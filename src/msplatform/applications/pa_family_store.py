@@ -787,8 +787,9 @@ def advance_private_pa_family(directory: Path, asset_id: str, identity: Mapping[
 
 def _validate_held_pa_operation(store, claim_id: str, session, operation_id: str, *, require_success: bool):
     """Require the actual session operation and its exact completed host binding."""
-    from msplatform.execution.native_artifact_controls import current_native_artifact_scope, validate_native_completion
-    from msplatform.execution.owner import validate_writer_completion
+    from msplatform.storage.native_control_evidence import validate_native_completion
+    from msplatform.execution.native_artifact_controls import current_native_artifact_scope
+    from msplatform.contracts.native_process_receipt import validate_writer_completion
 
     if claim_id not in store._active_control_ids:
         raise _identity.PAFamilyCacheError('PA builder claim is not held by this Store owner')
@@ -846,7 +847,7 @@ def publish_held_pa_family(store, *, asset_id: str, claim_id: str, directory: Pa
                            operation_id: str, build_completion: Path, context_sha256: str):
     """Publish a private family only after its exact bound writer has stopped."""
     from msplatform.execution.completion import append_native_stage_completion
-    from msplatform.execution.owner import validate_writer_completion
+    from msplatform.contracts.native_process_receipt import validate_writer_completion
 
     directory = Path(directory).resolve(strict=True)
     if claim_id not in store._active_control_ids:

@@ -25,8 +25,9 @@ from msplatform.execution.completion import append_native_stage_completion, no_p
 from msplatform.execution.stage_policy import read_stage_policy
 from msplatform.execution.native_source_guard import guard_native_source, guard_stopped_store_evidence, store_manifest_asset
 from msplatform.execution.native_artifact_controls import protect_native_controls
+from msplatform.contracts.native_process_receipt import validate_writer_completion
 from msplatform.execution.owner import (
-    current_managed_native_store, run_managed_stage, standalone_native_store, validate_writer_completion,
+    current_managed_native_store, run_managed_stage, standalone_native_store,
 )
 from msplatform.execution.recorded_file_removal import write_json_atomic
 from msplatform.execution.retention import declare_science_files

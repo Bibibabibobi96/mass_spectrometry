@@ -188,7 +188,7 @@ def publish_failed_historical_comsol_report(child_manifest, producer_manifest, *
                                             export_detected_observations: bool = False):
     """Hold the failed child and exact original science owner throughout publication."""
     from contextlib import ExitStack
-    from msplatform.execution.owner import validate_writer_completion
+    from msplatform.contracts.native_process_receipt import validate_writer_completion
     from msplatform.results.historical_comsol_source import guard_oa_failed_historical_run
     from msplatform.io.manifest_records import validate_file_record
     _budget(reserve_bytes)

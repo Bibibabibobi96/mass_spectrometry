@@ -6,7 +6,8 @@ import sys
 import tempfile
 from pathlib import Path
 from typing import Any, Mapping, Sequence
-from msplatform.execution.owner import current_managed_native_store, validate_recorded_writer_completions, validate_writer_completion
+from msplatform.contracts.native_process_receipt import validate_writer_completion
+from msplatform.execution.owner import current_managed_native_store, validate_recorded_writer_completions
 from msplatform.execution.process_observation import run_observed_process
 from msplatform.execution.recorded_file_removal import write_json_atomic
 from msplatform.execution.retention import classify_file

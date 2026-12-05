@@ -128,7 +128,7 @@ def append_native_stage_completion(
 
 def require_stopped_comsol_writer(completion: Path, run_id: str) -> None:
     """Require stopped COMSOL writer operations and a matching lease release."""
-    from msplatform.execution.owner import validate_writer_completion
+    from msplatform.contracts.native_process_receipt import validate_writer_completion
 
     writer: dict[str, Any] = {"operations": [], "resource_releases": []}
     append_native_stage_completion(writer, completion, role="comsol_launcher_completion", run_id=run_id)

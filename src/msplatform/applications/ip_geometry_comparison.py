@@ -10,7 +10,7 @@ from msplatform.io.manifest_records import record_path, validate_file_record
 from msplatform.io.file_identity import guarded_file_identity
 from msplatform.execution.retention import file_record, verify_record, classify_file
 from msplatform.execution.native_source_guard import guard_historical_run, guard_stopped_store_evidence, store_manifest_asset
-from msplatform.execution.owner import validate_writer_completion
+from msplatform.contracts.native_process_receipt import validate_writer_completion
 from msplatform.results.historical_run import HistoricalRun, guard_historical_writer
 from msplatform.results import ip_geometry_evidence as evidence
 from msplatform.analysis import ip_geometry_comparison as science

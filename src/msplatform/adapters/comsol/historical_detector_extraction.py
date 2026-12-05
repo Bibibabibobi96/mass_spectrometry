@@ -37,7 +37,7 @@ def extract_historical_detector(manifest_record, *, model_output, context_output
     if source_status == "success":
         guard = guard_historical_run(manifest_record, expected_project=PROJECT, expected_mode="design_candidate")
     elif source_status == "failed":
-        from msplatform.execution.owner import validate_writer_completion
+        from msplatform.contracts.native_process_receipt import validate_writer_completion
         from msplatform.results.historical_comsol_source import guard_oa_failed_historical_run
         guard = guard_oa_failed_historical_run(manifest_record, writer_validator=validate_writer_completion)
     else:
@@ -86,7 +86,7 @@ def extract_historical_detector(manifest_record, *, model_output, context_output
 def validate_historical_save_completion(source, *, require_final_pass=True):
     """Verify original public and native stop evidence when the old sidecar lacks a save state."""
     from msplatform.execution.completion import append_native_stage_completion
-    from msplatform.execution.owner import validate_writer_completion
+    from msplatform.contracts.native_process_receipt import validate_writer_completion
     from msplatform.io.manifest_records import record_path
     native = source.output("logs/comsol_build_completion.json")
     matches = [record_path(record, base_dir=source.root) for record in source.manifest.get("outputs", [])

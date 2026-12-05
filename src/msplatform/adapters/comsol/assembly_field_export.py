@@ -22,7 +22,8 @@ from msplatform.contracts.machine_contracts import ContractError
 from msplatform.execution.completion import no_particle_batch_completion_api
 from msplatform.io.executable_files import missing_executable_files
 from msplatform.io.manifest_records import freeze_file
-from msplatform.execution.owner import run_managed_stage, validate_writer_completion
+from msplatform.contracts.native_process_receipt import validate_writer_completion
+from msplatform.execution.owner import run_managed_stage
 from msplatform.execution.recorded_file_removal import write_json_atomic
 from msplatform.execution.stage_policy import read_stage_policy
 from msplatform.io.manifest_records import (

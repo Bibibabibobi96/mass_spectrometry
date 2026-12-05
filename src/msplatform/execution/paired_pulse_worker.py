@@ -9,7 +9,7 @@ import json
 import os
 from pathlib import Path
 
-from msplatform.execution.native_artifact_controls import require_active_store_worker
+from msplatform.storage.native_control_evidence import require_active_store_worker
 
 
 PHASES = {'prepare', 'baseline', 'replay', 'comsol', 'comparison'}

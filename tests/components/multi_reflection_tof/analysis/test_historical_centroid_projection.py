@@ -74,7 +74,7 @@ class HistoricalCentroidProjectionTests(unittest.TestCase):
 
     def test_readonly_analysis_never_uses_inert_metadata_as_actual_writer_proof(self):
         from msplatform.applications.historical_centroid_analysis import analyze_historical_centroid_trial
-        from msplatform.execution.owner import validate_writer_completion
+        from msplatform.contracts.native_process_receipt import validate_writer_completion
         with tempfile.TemporaryDirectory() as directory:
             records=fixture(Path(directory)/'inert-history')
             with self.assertRaises((ValueError,KeyError)):

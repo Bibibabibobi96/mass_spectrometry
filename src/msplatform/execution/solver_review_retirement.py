@@ -808,7 +808,7 @@ def _freeze_closed_diagnostic_consumers(
                         or record_path(completion["execution_request"]) != expected_paths["execution_request"]):
                     raise ValueError("consumer completion identity differs")
                 verify_record("consumer completion request", completion["execution_request"])
-                from msplatform.execution.owner import validate_writer_completion
+                from msplatform.contracts.native_process_receipt import validate_writer_completion
                 writers = completion["writer_completion"]
                 validate_writer_completion(writers_stopped=workflow["writers_confirmed"],
                     expected_operation_ids=tuple(request["expected_operation_ids"]),
@@ -917,7 +917,7 @@ def validate_failed_payload_equivalence(
     Each target maps to an explicit published artifact reference and member key.
     """
     from msplatform.execution.capacity_ledger import load_capacity_ledger
-    from msplatform.execution.owner import validate_writer_completion
+    from msplatform.contracts.native_process_receipt import validate_writer_completion
     from msplatform.results.artifacts import open_artifact
 
     root = artifact_root.resolve(strict=True)

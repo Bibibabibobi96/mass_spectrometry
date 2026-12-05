@@ -351,7 +351,7 @@ def _analysis_parent(manifest_path: Path) -> dict:
     for name, record in records.items():
         verify_record('L1 parent reusable ' + name, record, base_dir=parent)
     if checkpoint_only:
-        from msplatform.execution.owner import validate_writer_completion
+        from msplatform.contracts.native_process_receipt import validate_writer_completion
         if response_name != 'mass-response__finite-length.parquet' or summary.get('functional_gate') is not None:
             raise ValueError('L1 failed checkpoint must bind the current typed response without a functional verdict')
         for name in ('failure_context.json', 'execution_completion.json'):
@@ -414,7 +414,7 @@ def _guard_analysis_parent(store, manifest_path):
     from contextlib import ExitStack, contextmanager
     from msplatform.io.file_identity import guarded_file_identity
     from msplatform.io.manifest_records import file_record, record_path, validate_file_record
-    from msplatform.execution.owner import validate_writer_completion
+    from msplatform.contracts.native_process_receipt import validate_writer_completion
     from msplatform.execution.native_source_guard import guard_failed_store_evidence
 
     @contextmanager

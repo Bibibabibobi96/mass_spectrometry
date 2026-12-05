@@ -246,7 +246,7 @@ def _read_native_control_json(path):
 
 def _invoke_native_artifact_owner(context, request, scope, interpret, resource_name):
     """Handshake with the existing process owner before permitting native launch."""
-    from msplatform.execution.native_artifact_controls import acquired_host_owner
+    from msplatform.storage.native_control_evidence import acquired_host_owner, reconcile_native_receipt
     work = Path(scope["work_directory"])
     if not work.is_absolute() or not work.is_dir():
         raise ValueError("native control work directory must be an existing absolute directory")
@@ -375,13 +375,11 @@ def _invoke_native_artifact_owner(context, request, scope, interpret, resource_n
     if not worker_recorded and "not_started" not in durable:
         raise ValueError("native owner did not complete the protected handshake")
     if group:
-        from msplatform.execution.native_artifact_controls import reconcile_native_receipt
         reconcile_native_receipt(scope["store"], Path(paths["receipt"]))
         Path(paths["worker-ack"]).unlink(missing_ok=True)
         if interpretation_failure is not None:
             raise interpretation_failure
         return receipt
-    from msplatform.execution.native_artifact_controls import reconcile_native_receipt
     reconcile_native_receipt(scope["store"], Path(paths["receipt"]))
     if not worker_recorded:
         receipt["not_started"] = True  # Proven by the original owner and exact bound release.

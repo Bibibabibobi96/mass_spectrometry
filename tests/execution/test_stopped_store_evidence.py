@@ -78,7 +78,7 @@ class StoppedStoreEvidenceTests(unittest.TestCase):
                     self.fail('modified checkpoint admitted as sealed output')
 
     def test_group_attempt_set_rejects_missing_and_duplicate_records(self):
-        from msplatform.execution.native_artifact_controls import validate_native_group_completion
+        from msplatform.storage.native_control_evidence import validate_native_group_completion
         members=[('a',1,2),('b',3,4)]
         attempts=[('a',1,1,2),('b',1,3,4)]
         incomplete={'writers_stopped':True,'operations':[{'operation_id':'a','attempt':1}],

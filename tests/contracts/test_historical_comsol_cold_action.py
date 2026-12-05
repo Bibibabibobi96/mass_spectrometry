@@ -237,7 +237,7 @@ class ColdActionTests(unittest.TestCase):
             def append(writer, *args, **kwargs):
                 writer["operations"].append({"operation_id": "x", "observation": {"returncode": 0, "exit_confirmed": True}})
             with (patch("msplatform.execution.completion.append_native_stage_completion", side_effect=append),
-                  patch("msplatform.execution.owner.validate_writer_completion")):
+                  patch("msplatform.contracts.native_process_receipt.validate_writer_completion")):
                 validate_historical_save_completion(Source())
                 completion["execution_request"] = dict(completion["execution_request"], sha256="0" * 64)
                 completion_path.write_text(json.dumps(completion), encoding="utf-8")

@@ -8,7 +8,8 @@ from dataclasses import replace
 from pathlib import Path
 
 from msplatform.execution.completion import no_particle_batch_completion_api
-from msplatform.execution.owner import run_managed_stage, validate_writer_completion
+from msplatform.contracts.native_process_receipt import validate_writer_completion
+from msplatform.execution.owner import run_managed_stage
 from msplatform.results.historical_joint_source import guard_historical_measured_flight, guard_historical_joint_component
 from msplatform.io.manifest_records import file_record
 from tests.contracts import test_execution_runtime

@@ -780,10 +780,61 @@ class NativeArtifactControlsTests(unittest.TestCase):
                 self.assertEqual(self.store.collect(100)["released_bytes"], 0)
             self.assertEqual(self.store.collect(100)["released_bytes"], 5)
 
+    def test_durable_receipt_recovery_refuses_wrong_origin_nonce_and_live_writer(self) -> None:
+        from msplatform.storage.native_control_evidence import reconcile_native_receipt
+
+        run, work = self.store.begin_run()
+        _, other_work = self.store.begin_run()
+        nonce = "1" * 32
+        stem = f"native-control-{nonce}"
+        with self.store.run_writer(run):
+            self.store.mark_running(run)
+            with self.store.claim_token(self.asset) as (claim, _), self.store.reserve(9) as reservation:
+                binding = self.store.bind_native_controls(run, host_state_path=self.host, host_token="fixture-token",
+                    host_owner={"pid": 7, "started": "123"}, operation_id="fly",
+                    claim_ids=(claim,), reservation_ids=(reservation,))
+                _host(self.host, roots=[{"pid": 12, "started": "1234"}])
+                self.store.record_native_worker(binding, process_id=12, started_at_utc_ticks=1234)
+
+        release = {"inherited": False, "token": "fixture-token", "error": None,
+                   "result": {"status": "released", "token": "fixture-token"}}
+        document = {"nonce": nonce, "binding_id": binding, "receipt": {
+            "error": None, "observation": {"root_process_id": 12, "root_process_started_at_utc_ticks": 1234,
+                                            "exit_code": 0}, "host_release": release}}
+
+        def write_sidecars(directory: Path, ack_nonce: str) -> Path:
+            facts = {"host": {"nonce": nonce, "token": "fixture-token"},
+                     "ack": {"nonce": ack_nonce, "binding_id": binding},
+                     "worker": {"nonce": nonce, "binding_id": binding, "process_id": 12,
+                                "started_at_utc_ticks": 1234, "registration": "registered"},
+                     "receipt": document}
+            for role, value in facts.items():
+                (directory / f"{stem}.{role}.json").write_text(json.dumps(value), encoding="utf-8")
+            return directory / f"{stem}.receipt.json"
+
+        with self.assertRaisesRegex(ValueError, "not bound to this run and host"):
+            reconcile_native_receipt(self.store, write_sidecars(other_work, nonce))
+        write_sidecars(work, "2" * 32)
+        self.assertEqual(self.store.recover_interrupted_runs(), [])
+        self.assertRegex(self.store.native_recovery_issues()[0]["reason"], "registration and release receipts differ")
+        self.assertEqual(self.store.collect(100)["released_bytes"], 0)
+
+        receipt = write_sidecars(work, nonce)
+        self.assertEqual(self.store.recover_interrupted_runs(), [])
+        self.assertRegex(self.store.native_recovery_issues()[0]["reason"], "host token remains present")
+        self.assertEqual(self.store.collect(100)["released_bytes"], 0)
+
+        _host(self.host, present=False)
+        self.assertEqual(self.store.recover_interrupted_runs(), [run])
+        self.assertEqual(self.store.native_recovery_issues(), [])
+        self.assertFalse(reconcile_native_receipt(self.store, receipt))
+        self.assertEqual(self.store.collect(100)["released_bytes"], 5)
+
     @unittest.skipUnless(os.name == "nt" and shutil.which("pwsh"), "Windows PowerShell required")
     def test_os_launch_failure_reconciles_without_releasing_live_outer_controls(self) -> None:
         from msplatform.execution.context import ExecutionContext
-        from msplatform.execution.native_artifact_controls import protect_native_controls, reconcile_native_receipt
+        from msplatform.storage.native_control_evidence import reconcile_native_receipt
+        from msplatform.execution.native_artifact_controls import protect_native_controls
         from msplatform.execution.processes import ProcessExecutionError, run_observed_process
         from msplatform.execution.resources import resource_path
         invalid = self.root / "invalid.exe"
@@ -830,7 +881,7 @@ class NativeArtifactControlsTests(unittest.TestCase):
                 with self.store.claim_token(self.asset) as (claim, _), self.store.reserve(9) as reservation:
                     with protect_native_controls(self.store, run_id=run, claim_ids=(claim,),
                             reservation_ids=(reservation,), work_directory=work), patch(
-                            "msplatform.execution.native_artifact_controls.reconcile_native_receipt",
+                            "msplatform.storage.native_control_evidence.reconcile_native_receipt",
                             side_effect=RuntimeError("interrupt reconciliation")):
                         run_observed_process(context, executable=invalid, arguments=[], working_directory=self.root,
                             run_directory=self.root, stdout_path=self.root / "stdout.log", stderr_path=self.root / "stderr.log",
@@ -993,7 +1044,7 @@ class NativeArtifactControlsTests(unittest.TestCase):
     @unittest.skipUnless(os.name == "nt" and shutil.which("pwsh"), "Windows PowerShell required")
     def test_single_quick_exit_receipt_covers_success_and_failure(self) -> None:
         from unittest.mock import patch
-        from msplatform.execution import native_artifact_controls as controls
+        from msplatform.storage import native_control_evidence as controls
         from msplatform.execution.context import ExecutionContext
         from msplatform.execution.native_artifact_controls import protect_native_controls
         from msplatform.execution.processes import ProcessExecutionError, run_observed_process
@@ -1033,7 +1084,7 @@ class NativeArtifactControlsTests(unittest.TestCase):
     @unittest.skipUnless(os.name == "nt" and shutil.which("pwsh"), "Windows PowerShell required")
     def test_group_quick_exit_and_mixed_failure_remain_proven(self) -> None:
         from unittest.mock import patch
-        from msplatform.execution import native_artifact_controls as controls
+        from msplatform.storage import native_control_evidence as controls
         from msplatform.execution.native_artifact_controls import protect_native_controls
         from msplatform.execution.processes import ProcessExecutionError, run_observed_process_group
         from msplatform.execution.resources import resource_path

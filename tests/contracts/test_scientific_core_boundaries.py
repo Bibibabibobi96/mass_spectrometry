@@ -261,13 +261,7 @@ def _target_error(target: str, dependencies: set[str], source_domain: str, sourc
                 return None
             return f"assembly imports provider-specific physics instead of neutral component data: {target}"
         if source_module == "msplatform.storage.store" and target in {
-                "msplatform.execution.file_lock", "msplatform.execution.file_lock.process_file_lock",
-                "msplatform.execution.native_artifact_controls",
-                "msplatform.execution.native_artifact_controls.validate_host_binding",
-                "msplatform.execution.native_artifact_controls.validate_host_worker",
-                "msplatform.execution.native_artifact_controls.validate_native_completion",
-                "msplatform.execution.native_artifact_controls.validate_native_group_completion",
-                "msplatform.execution.native_artifact_controls.reconcile_native_receipt"}:
+                "msplatform.execution.file_lock", "msplatform.execution.file_lock.process_file_lock"}:
             return None
         allowed = DOMAIN_IMPORTS.get(source_domain, set())
         if source_domain == "applications" and parts[1:2] == ["adapters"] and len(parts) > 3:
@@ -569,6 +563,7 @@ class ScientificCoreBoundaryTests(unittest.TestCase):
             ("msplatform.storage.other", "from msplatform.execution.file_lock import process_file_lock"),
             ("msplatform.storage.store", "from msplatform.execution import recovery"),
             ("msplatform.storage.store", "from msplatform.execution.native_artifact_controls import validate_native_job_receipt"),
+            ("msplatform.storage.store", "from msplatform.execution.native_artifact_controls import reconcile_native_receipt"),
             ("msplatform.cli.unreviewed", "import math"),
             ("msplatform.components.orthogonal_accelerator.ideal_field",
              "from msplatform.adapters.comsol import assembly_field_solution"),

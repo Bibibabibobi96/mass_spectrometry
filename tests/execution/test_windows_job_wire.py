@@ -12,7 +12,8 @@ import unittest
 from unittest import mock
 from msplatform.execution.context import ExecutionContext
 from msplatform.execution.resources import resource_path
-from msplatform.execution.native_artifact_controls import protect_native_controls, reconcile_native_receipt
+from msplatform.storage.native_control_evidence import reconcile_native_receipt
+from msplatform.execution.native_artifact_controls import protect_native_controls
 from msplatform.execution.processes import run_job_bound_worker
 from msplatform.storage import ArtifactStore
 from msplatform.io.manifest_records import file_record

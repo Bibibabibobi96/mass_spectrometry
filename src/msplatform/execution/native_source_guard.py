@@ -165,8 +165,9 @@ def _guard_store_stage_evidence(store, manifest_record: Mapping[str, Any], *, re
     to ready or treats its output as a successful result. The yielded selector
     accepts only exact manifest-bound inputs/outputs and holds them until exit.
     """
-    from msplatform.execution.owner import native_stage_failure_reason, validate_writer_completion
-    from msplatform.execution.native_artifact_controls import validate_native_completion, validate_native_group_completion
+    from msplatform.contracts.native_process_receipt import validate_writer_completion
+    from msplatform.execution.owner import native_stage_failure_reason
+    from msplatform.storage.native_control_evidence import validate_native_completion, validate_native_group_completion
     manifest_record = validate_file_record(manifest_record, 'failed stage manifest')
     path = record_path(manifest_record).resolve(strict=True)
     if not path.is_relative_to(store.root / 'assets' / 'native_stage') or path.name != 'run_manifest.json':

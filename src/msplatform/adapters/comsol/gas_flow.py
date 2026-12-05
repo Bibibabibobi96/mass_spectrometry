@@ -8,7 +8,7 @@ import hashlib
 from pathlib import Path
 from typing import Any, Mapping
 from msplatform.io.manifest_records import freeze_file
-from msplatform.execution.owner import validate_writer_completion
+from msplatform.contracts.native_process_receipt import validate_writer_completion
 from msplatform.io.manifest_records import file_record, require_completed_terminal_publication, verify_record
 from .native_execution import (
     declare_runtime_files,

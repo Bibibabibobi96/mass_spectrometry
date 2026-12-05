@@ -54,7 +54,7 @@ def require_launcher_completion(path: Path, run_id: str) -> None:
 
 def validate_stopped_cold_launcher(path: Path, run_id: str) -> None:
     """Bind the COMSOL launcher format to the shared native writer validator."""
-    from msplatform.execution.owner import validate_writer_completion
+    from msplatform.contracts.native_process_receipt import validate_writer_completion
     receipt = json.loads(path.read_text(encoding="utf-8-sig"))
     operations = receipt.get("operations")
     if (receipt.get("schema_version") != 1 or receipt.get("role") != "comsol_launcher_completion"

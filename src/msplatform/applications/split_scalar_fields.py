@@ -13,7 +13,7 @@ from msplatform.adapters.simion.model_types import CompiledPreparedModel
 from msplatform.adapters.simion.prepared_model import compile_prepared_model, model_geometry, require_prepared_model
 from msplatform.adapters.comsol.assembly_geometry import project_assembly_geometry
 from msplatform.results.comsol_field_source import resolve_model_source_manifests
-from msplatform.execution.owner import validate_writer_completion
+from msplatform.contracts.native_process_receipt import validate_writer_completion
 from msplatform.io.manifest_records import record_path, validate_file_record, verify_record
 from msplatform.results.artifacts import OpenedArtifact
 from msplatform.assembly.models.oa_tof.split_fields import split_scalar_workpoints

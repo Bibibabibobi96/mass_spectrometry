@@ -19,6 +19,7 @@ from typing import Any, Callable, Mapping, Sequence
 from msplatform.contracts.stage_wire import request_stage_action, completion_runtime, stage_wire_version
 from msplatform.execution import artifact_retention as retention_policy
 from msplatform.contracts.artifact_naming import validate_run_id
+from msplatform.contracts import native_process_receipt
 from msplatform.execution.capacity_policy import capture_capacity_policy
 from msplatform.execution.context import ExecutionContext
 from msplatform.execution.manifest_publication import build_run_manifest
@@ -240,7 +241,7 @@ def recover_managed_native_store_stage(store, asset_id: str, *, context: Executi
         writer = completion.get("writer_completion", {})
         operations = writer.get("operations", [])
         expected = tuple(request["expected_operation_ids"])
-        validate_writer_completion(writers_stopped=True, expected_operation_ids=expected,
+        native_process_receipt.validate_writer_completion(writers_stopped=True, expected_operation_ids=expected,
             operations=operations, resource_releases=writer.get("resource_releases", []))
         operation_ids = {item["operation_id"] for item in operations}
         if terminal_status == "success" and operation_ids != set(expected):
@@ -565,70 +566,13 @@ def validate_recorded_writer_completions(manifest_paths: Sequence[Path]) -> None
             continue
         writer = _json(completion_path).get("writer_completion", {})
         operations = writer.get("operations", [])
-        validate_writer_completion(writers_stopped=True,
+        native_process_receipt.validate_writer_completion(writers_stopped=True,
             expected_operation_ids=tuple(row.get("operation_id") for row in operations),
             operations=operations, resource_releases=writer.get("resource_releases", []), powershell_owner=True)
 
 
-def validate_writer_completion(*, writers_stopped: bool, expected_operation_ids: tuple[str, ...],
-                               operations: list[dict[str, Any]],
-                               resource_releases: list[dict[str, Any]],
-                               powershell_owner: bool = False,
-                               require_process_identity: bool = True) -> dict[str, Any]:
-    """Validate actual exit/release facts before allowing retention or publication."""
-    if not writers_stopped:
-        raise ValueError("Native writer completion is unknown; retain all protection")
-    releases = {}
-    tokens = set()
-    for row in resource_releases:
-        if set(row) != {"release_id", "completion_receipt"} or row["release_id"] in releases:
-            raise ValueError("Resource release identity is missing or duplicated")
-        completion_receipt = row["completion_receipt"]
-        if not isinstance(completion_receipt, dict) or "host_release" not in completion_receipt:
-            raise ValueError("Resource release lacks the actual owner receipt")
-        if ({"bridge_process_exit_confirmed", "bridge_process_returncode"} & completion_receipt.keys()
-                and (completion_receipt.get("bridge_process_exit_confirmed") is not True
-                     or type(completion_receipt.get("bridge_process_returncode")) is not int)):
-            raise ValueError("Resource bridge completion is unconfirmed")
-        if completion_receipt.get("host_release_confirmed") is False:
-            raise ValueError("Resource completion contradicts its owner release")
-        release = completion_receipt["host_release"]
-        if (not {"inherited", "token", "result", "error"}.issubset(release)
-                or set(release) - {"inherited", "token", "result", "error",
-                                   "admission_wait_seconds", "initial_wait_reason"}
-                or type(release["inherited"]) is not bool
-                or (release["inherited"] and not powershell_owner)
-                or release["error"] is not None
-                or not isinstance(release["token"], str) or not release["token"]
-                or release["token"] in tokens
-                or (release["inherited"] and release["result"] is not None)
-                or (not release["inherited"] and release["result"] != {
-                    "status": "released", "token": release["token"]})):
-            raise ValueError("Resource owner release is unconfirmed or inherited")
-        tokens.add(release["token"])
-        releases[row["release_id"]] = False
-    operation_ids = set()
-    for row in operations:
-        observation = row["observation"]
-        if (row["operation_id"] in operation_ids or row["operation_id"] not in expected_operation_ids
-                or observation.get("exit_confirmed") is not True
-                or type(observation.get("returncode")) is not int
-                or (require_process_identity and (
-                    any(type(observation.get(name)) is not int for name in (
-                        "process_id", "process_started_at_utc_ticks"))
-                    or observation["process_id"] <= 0 or observation["process_started_at_utc_ticks"] <= 0))
-                or row["resource_release_id"] not in releases):
-            raise ValueError("Native writer observation lacks its actual process or bound release")
-        operation_ids.add(row["operation_id"])
-        releases[row["resource_release_id"]] = True
-    if any(not used for used in releases.values()):
-        raise ValueError("Resource release has no corresponding started operation")
-    return dict(operations=operations, resource_releases=resource_releases)
-
-
-
 def _writer_completion(session: RunSession) -> dict[str, Any]:
-    return validate_writer_completion(writers_stopped=session.writers_stopped,
+    return native_process_receipt.validate_writer_completion(writers_stopped=session.writers_stopped,
         expected_operation_ids=session.expected_operation_ids, operations=session.operations,
         resource_releases=session.resource_releases)
 

@@ -6,7 +6,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from msplatform.execution.owner import validate_writer_completion
+from msplatform.contracts.native_process_receipt import validate_writer_completion
 from msplatform.io.manifest_records import file_record
 from msplatform.results.historical_comsol_request import validate_detector_cohort
 from msplatform.results.historical_comsol_source import guard_oa_failed_historical_run

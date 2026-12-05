@@ -22,7 +22,7 @@ def _guard_joint_sources(source_manifest: Path, ancestor_manifests: tuple[Path, 
     The supported graph contains only individually stopped joint and IP native
     component owners. Unknown owner versions and unresolved references fail closed.
     """
-    from msplatform.execution.owner import validate_writer_completion
+    from msplatform.contracts.native_process_receipt import validate_writer_completion
     paths = [Path(source_manifest).resolve(strict=True), *(Path(p).resolve(strict=True) for p in ancestor_manifests)]
     if len(paths) != len(set(paths)):
         raise ValueError("duplicate historical owner manifest")

@@ -18,6 +18,10 @@ import stat
 from typing import Iterator
 from uuid import uuid4
 from msplatform.contracts.native_process_receipt import validate_job_receipt, validate_job_requirement
+from msplatform.storage.native_control_evidence import (
+    reconcile_native_receipt, validate_host_binding, validate_host_worker,
+    validate_native_completion, validate_native_group_completion,
+)
 from msplatform.execution.file_lock import process_file_lock
 
 
@@ -544,7 +548,6 @@ class ArtifactStore:
                              host_owner: dict, operation_id: str, claim_ids: tuple[str, ...],
                              reservation_ids: tuple[str, ...], job_requirement: dict | None = None) -> str:
         """Bind held controls to an acquired host grant before permitting native launch."""
-        from msplatform.execution.native_artifact_controls import validate_host_binding
         host = validate_host_binding(host_state_path, host_token, host_owner)
         ids = [*claim_ids, *reservation_ids]
         if (not isinstance(operation_id, str) or not operation_id or not claim_ids or not reservation_ids
@@ -577,7 +580,6 @@ class ArtifactStore:
 
     def record_native_worker(self, binding_id: str, *, process_id: int, started_at_utc_ticks: int) -> None:
         """Record the process owner's observed exact worker creation identity."""
-        from msplatform.execution.native_artifact_controls import validate_host_worker
         if any(type(value) is not int or value <= 0 for value in (process_id, started_at_utc_ticks)):
             raise ValueError("worker requires positive process and creation identities")
         with self._db() as db:
@@ -610,7 +612,6 @@ class ArtifactStore:
     def record_native_group_worker(self, binding_id: str, operation_id: str, *, process_id: int,
                                    started_at_utc_ticks: int, attempt: int = 1) -> None:
         """Bind an exact declared group attempt to a registered host work root."""
-        from msplatform.execution.native_artifact_controls import validate_host_worker
         if any(type(value) is not int or value <= 0 for value in (process_id, started_at_utc_ticks, attempt)):
             raise ValueError("worker requires positive process, creation and attempt identities")
         with self._db() as db:
@@ -644,7 +645,6 @@ class ArtifactStore:
 
     def complete_native_controls(self, binding_id: str, *, completion: dict) -> bool:
         """Release bound controls after exact existing owner completion, idempotently."""
-        from msplatform.execution.native_artifact_controls import validate_native_completion
         with self._db() as db:
             row = db.execute("""SELECT host_token,operation_id,worker_pid,worker_started,state,host_state_path,host_file_id
                 FROM native_bindings WHERE id=?""", (binding_id,)).fetchone()
@@ -704,7 +704,6 @@ class ArtifactStore:
 
     def complete_native_group_controls(self, binding_id: str, *, completion: dict) -> bool:
         """Release only after every declared started worker and host release is proven."""
-        from msplatform.execution.native_artifact_controls import validate_native_group_completion
         with self._db() as db:
             row = db.execute("""SELECT host_token,state,host_state_path,host_file_id FROM native_bindings
                 WHERE id=? AND operation_id='group'""", (binding_id,)).fetchone()
@@ -1007,7 +1006,6 @@ class ArtifactStore:
 
     def _reconcile_native_receipts(self) -> None:
         """Inspect only each active binding's registered private work directory."""
-        from msplatform.execution.native_artifact_controls import reconcile_native_receipt
         with self._db() as db:
             rows = db.execute("""SELECT b.id,e.work FROM native_bindings b
                 JOIN run_execution e ON e.id=b.run_id WHERE b.state='active'""").fetchall()

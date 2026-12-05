@@ -1,6 +1,6 @@
 """Scientific slot planning for a split scalar world; no native execution."""
 from functools import partial
-from msplatform.execution.owner import validate_writer_completion
+from msplatform.contracts.native_process_receipt import validate_writer_completion
 import copy
 
 from msplatform.adapters.simion.split_scalar_workbench import project_split_scalar_world, WORLD_SLOTS
