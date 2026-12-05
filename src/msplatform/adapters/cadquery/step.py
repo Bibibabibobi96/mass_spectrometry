@@ -1,4 +1,4 @@
-"""Optional STEP projection of a complete explicit Assembly snapshot."""
+"""Optional CadQuery STEP writer and cold reader for admitted projections."""
 from __future__ import annotations
 import math
 import re
@@ -6,16 +6,7 @@ from importlib.metadata import version
 from pathlib import Path, PureWindowsPath
 from collections.abc import Mapping
 
-from msplatform.components.geometry_members import assembly_geometry_members as _assembly_geometry_members
-
-
-
-
-
-
-
-
-from msplatform.components.cad_geometry import _finite, _validate_shape
+from msplatform.components.cad_geometry import _finite
 from msplatform.adapters.cadquery.geometry import _shape, _cad_precision_profile, _member_location
 
 
@@ -53,7 +44,16 @@ def _exchange_face(cq, spec):
     return cq.Face.makeFromWires(outer, holes)
 
 
-def _exchange_shape(cq, member):
+def _exchange_shape(cq, member, neutral_paths=None):
+    if member['shape']['kind'] == 'sealed_neutral_step':
+        key = member['shape']['source_id']
+        if neutral_paths is None or key not in neutral_paths:
+            raise ValueError('Exact CAD body has no admitted neutral STEP input')
+        shape = cq.importers.importStep(str(neutral_paths[key])).val()
+        solids = shape.Solids()
+        if len(solids) != 1 or len(shape.Faces()) != len(solids[0].Faces()):
+            raise ValueError('Admitted neutral CAD body must contain one independent solid')
+        return shape
     if member['representation_role'] == 'physical_solid':
         return _shape(cq, member['shape'])
     return _exchange_face(cq, member['shape'])
@@ -89,100 +89,17 @@ def step_export_filename(options: Mapping) -> str:
     return name + '.step'
 
 
-def _label_token(value: str) -> str:
-    """Injectively encode a source token; dot separates tokens, not identity."""
-    if not isinstance(value, str) or not value:
-        raise ValueError('STEP label requires a nonempty source identity token')
-    return ''.join(chr(byte) if (48 <= byte <= 57 or 65 <= byte <= 90
-                    or 97 <= byte <= 122 or byte in (45, 95)) else f'%{byte:02X}'
-                   for byte in value.encode('utf-8'))
+def _verify_neutral_inputs(projection, paths):
+    records = projection['neutral_members']
+    if set(paths or ()) != set(records):
+        raise ValueError('Frozen engineering neutral STEP input closure differs')
+    if records:
+        from msplatform.io.manifest_records import verify_record
+        for key, path in paths.items():
+            verify_record('frozen engineering STEP body', dict(records[key]['content'], path=str(path)))
 
 
-def step_member_names(assembly: Mapping, members) -> dict[tuple[str, str], str]:
-    """Name actual instance/member products, independently of iteration order.
-
-    RF references supply physical rod/segment identity; electrical groups only
-    qualify that label. TOF and OA source member roles carry their actual bodies.
-    A compound stays one named product and retains all its physical solids.
-    """
-    names, used = {}, set()
-    for member in members:
-        instance, identity = member['instance_id'], member['member_id']
-        key = (instance, identity)
-        component_id = assembly['composition_plan']['components'][instance]['component_id']
-        if component_id == 'rf_multipole_ion_optics':
-            row = assembly['components_resolved'][instance]
-            for part in identity.split('/')[1:]:
-                row = row[int(part)] if isinstance(row, list) else row[part]
-            if 'rod_id' in row or 'parent_rod_id' in row:
-                tokens = ([f"segment_{row['segment_id']:04d}"] if 'segment_id' in row else [])
-                rod = row['parent_rod_id'] if 'parent_rod_id' in row else row['rod_id']
-                tokens += [f'rod_{rod:04d}', f"rf_group_{row['electrode_group']}"]
-            else:
-                tokens = [row['role']]
-        else:
-            # Canonical provider member IDs already carry the physical role.
-            # Naming adds instance scope, not a second provider support catalog.
-            tokens = identity.split('/')
-        label = '.'.join(_label_token(value) for value in [instance, *tokens])
-        if key in names or label.casefold() in used:
-            raise ValueError('duplicate STEP physical member display name')
-        names[key] = label
-        used.add(label.casefold())
-    return names
-
-
-def _step_members(snapshot):
-    if 'cad_target' not in snapshot:
-        return _assembly_geometry_members(snapshot)
-    if snapshot['cad_target'] != 'component':
-        raise ValueError('unsupported explicit CAD target')
-    from msplatform.components.model import ResolvedComponent
-    from msplatform.components.geometry_members import component_geometry_members
-    if set(snapshot) != {'cad_target', 'provider_id', 'composition_plan', 'components_resolved', 'components_source'}:
-        raise ValueError('invalid Component STEP snapshot')
-    plan = snapshot['composition_plan']
-    ids = plan['scope']['instance_ids']
-    if len(ids) != 1 or set(plan) != {'components', 'scope'} or set(plan['components']) != set(ids):
-        raise ValueError('invalid Component STEP identity')
-    instance = ids[0]
-    if set(snapshot['components_resolved']) != set(ids) or set(snapshot['components_source']) != set(ids):
-        raise ValueError('invalid Component STEP authority')
-    component = ResolvedComponent(snapshot['provider_id'], snapshot['components_resolved'][instance],
-        plan['components'][instance], source_design=snapshot['components_source'][instance])
-    return component_geometry_members(component)
-
-
-def resolve_step_projection(assembly: Mapping, *, representation: str, options: Mapping) -> dict:
-    """Pure STEP member/name preflight; no engine import, owner or filesystem I/O.
-
-    Physical bodies keep source semantic IDs and one local-to-Assembly transform.
-    Mechanical projection excludes ideal surfaces. Explicit exchange geometry
-    preserves only declared reference faces, never inferred boundaries.
-    """
-    if not isinstance(representation, str) or representation not in STEP_REPRESENTATIONS:
-        raise ValueError('unsupported STEP representation')
-    filename = step_export_filename(options)
-    members=_step_members(assembly)
-    for member in members:
-        is_surface = member['representation_role'] == 'ideal_surface'
-        _validate_shape(member['shape'], surface=is_surface)
-        if is_surface and representation == 'exchange_geometry':
-            _require_exchange_face(member['shape'])
-    names=step_member_names(assembly,members)
-    root_name = options.get('name', 'mass_spectrometry')
-    if any(root_name == names[(member['instance_id'], member['member_id'])]
-           for member in members if representation == 'exchange_geometry' or member['representation_role'] == 'physical_solid'):
-        raise ValueError('STEP root name matches an exported physical member; choose another export name')
-    if 'cad_target' not in assembly and any(root_name.casefold() == ('component.' + _label_token(member['instance_id'])).casefold()
-           for member in members):
-        raise ValueError('STEP root name matches a component node; choose another export name')
-    if not any(member['representation_role'] == 'physical_solid' for member in members):
-        raise ValueError('no actual physical solids selected')
-    return dict(filename=filename, members=members, names=names, root_name=root_name)
-
-
-def export_assembly_step(assembly: Mapping, *, destination: Path, representation: str, options: Mapping) -> dict:
+def export_assembly_step(projection: Mapping, *, destination: Path, neutral_paths=None) -> dict:
     """Write an explicit STEP representation; never open GUI or launch a solver.
 
     Requires the optional CadQuery installation. Caller owns workspace/capacity/
@@ -190,7 +107,8 @@ def export_assembly_step(assembly: Mapping, *, destination: Path, representation
     Assembly locations apply proper R+t once, in mm; no manufacturing thickness
     is invented for ideal sheets. Export tolerance settings must be explicit.
     """
-    projection = resolve_step_projection(assembly, representation=representation, options=options)
+    _verify_neutral_inputs(projection, neutral_paths)
+    representation, options = projection['representation'], projection['step_options']
     filename, members = projection['filename'], projection['members']
     names, root_name = projection['names'], projection['root_name']
     destination=Path(destination)
@@ -203,13 +121,13 @@ def export_assembly_step(assembly: Mapping, *, destination: Path, representation
     model=cq.Assembly(name=root_name)
     exported,excluded=[],[]
     groups = {}
-    local_component = assembly.get("cad_target") == "component"
+    local_component = projection['local_component']
     for member in members:
         is_surface = member['representation_role'] == 'ideal_surface'
         if is_surface and representation == 'physical_solids':
             excluded.append(dict(instance_id=member['instance_id'],member_id=member['member_id'],source_refs=member['source_refs'],reason='ideal_zero_thickness_surface_not_mechanical_solid'))
             continue
-        shape = _exchange_shape(cq, member)
+        shape = _exchange_shape(cq, member, neutral_paths)
         if not shape.isValid() or (is_surface and (shape.Solids() or len(shape.Faces()) != 1 or shape.Area() <= 0)):
             raise ValueError('invalid STEP member: ' + member['member_id'])
         if not is_surface and (not shape.Solids() or shape.Volume() <= 0):
@@ -220,7 +138,7 @@ def export_assembly_step(assembly: Mapping, *, destination: Path, representation
             model.add(shape, name=name)
         else:
             if instance not in groups:
-                node = cq.Assembly(name='component.' + _label_token(instance))
+                node = cq.Assembly(name=projection['node_names'][instance])
                 groups[instance] = (node, _member_location(cq, member['transform']))
             groups[instance][0].add(shape,name=name)
         exported.append(dict(instance_id=member['instance_id'],member_id=member['member_id'],step_name=name,
@@ -238,8 +156,8 @@ def export_assembly_step(assembly: Mapping, *, destination: Path, representation
         if destination.exists(): destination.unlink()
         raise
     return dict(schema_version=1,role='assembly_step_projection',representation=representation,length_unit='mm',
-        parent_instance_ids=list(assembly['composition_plan']['components']),
-        selected_instance_ids=list(assembly['composition_plan']['scope']['instance_ids']),
+        parent_instance_ids=projection['parent_instance_ids'],
+        selected_instance_ids=projection['selected_instance_ids'],
         source_member_count=len(members),boolean_tool_policy='nested_CSG_tools_not_exported_as_separate_members',
         transform_policy='component_standard_local_frame' if local_component else 'local_bodies_plus_single_component_location',
         structure='component_member' if local_component else 'assembly_component_member',
@@ -286,8 +204,8 @@ def _probe_inside(cached, point, tolerance):
     return False
 
 
-def inspect_assembly_step(step_path: Path, *, assembly: Mapping, export_report: Mapping,
-                          probes=()) -> dict:
+def inspect_assembly_step(step_path: Path, *, source_projection: Mapping, export_report: Mapping,
+                          probes=(), neutral_paths=None) -> dict:
     """Cold-read an existing STEP; compare only named source/serialization checks.
 
     No export, file write, GUI or solver runs. Explicit probes compare the
@@ -300,9 +218,11 @@ def inspect_assembly_step(step_path: Path, *, assembly: Mapping, export_report: 
             or projection.get("representation") not in STEP_REPRESENTATIONS or projection.get("length_unit") != "mm"):
         raise ValueError("current STEP report required")
     points = _inspection_probes(probes)
-    members = _step_members(assembly)
-    for member in members:
-        _validate_shape(member['shape'],surface=member['representation_role']=='ideal_surface')
+    if (source_projection['representation'] != projection['representation']
+            or source_projection['step_options'] != projection['options']):
+        raise ValueError('STEP report options differ from its frozen input')
+    _verify_neutral_inputs(source_projection, neutral_paths)
+    members = source_projection['members']
     try: import cadquery as cq
     except ImportError as error: raise RuntimeError("STEP inspection requires the optional cad-step CadQuery dependency") from error
     profile = _cad_precision_profile()
@@ -314,7 +234,7 @@ def inspect_assembly_step(step_path: Path, *, assembly: Mapping, export_report: 
     expected_keys = [(member['instance_id'],member['member_id']) for member in emitted]
     if [(member['instance_id'],member['member_id']) for member in projection['exported_members']] != expected_keys:
         raise ValueError("STEP report member coverage differs from the authoritative source")
-    shapes = [_exchange_shape(cq,member).moved(_member_location(cq,member['transform'])) for member in physical]
+    shapes = [_exchange_shape(cq,member,neutral_paths).moved(_member_location(cq,member['transform'])) for member in physical]
     expected_volume = sum(shape.Volume() for shape in shapes)
     expected_area = sum(shape.Area() for shape in shapes)
     expected_solids = sum(len(shape.Solids()) for shape in shapes)
@@ -341,17 +261,17 @@ def inspect_assembly_step(step_path: Path, *, assembly: Mapping, export_report: 
             raise
         importer_diagnostic = str(error)
         failed.append('step_missing_assembly_structure')
-    names = step_member_names(assembly, emitted)
+    names = {key: source_projection['names'][key] for key in expected_keys}
     hierarchy = projection.get('structure')
     policies = {'assembly_component_member': 'local_bodies_plus_single_component_location',
                 'component_member': 'component_standard_local_frame',
                 None: 'local_bodies_plus_single_assembly_location'}
     if hierarchy not in policies or projection.get('transform_policy') != policies[hierarchy]:
         raise ValueError('STEP structure does not match its serialized placement policy')
-    if (assembly.get('cad_target') == 'component') != (hierarchy == 'component_member'):
+    if source_projection['local_component'] != (hierarchy == 'component_member'):
         raise ValueError('STEP report structure differs from its source target')
     if hierarchy == 'assembly_component_member':
-        expected_nodes = {'component.' + _label_token(member['instance_id']) for member in emitted}
+        expected_nodes = {source_projection['node_names'][member['instance_id']] for member in emitted}
         actual_nodes = {node.name for node in model.children}
         if actual_nodes != expected_nodes or len(model.children) != len(actual_nodes):
             failed.append('step_component_nodes_differ')
@@ -385,7 +305,7 @@ def inspect_assembly_step(step_path: Path, *, assembly: Mapping, export_report: 
             continue
         if row.get('electrical_identity') != member.get('electrical_identity'):
             failed.append('step_electrical_identity:' + name)
-        expected = (_exchange_shape(cq, member).moved(_member_location(cq, member['transform']))
+        expected = (_exchange_shape(cq, member, neutral_paths).moved(_member_location(cq, member['transform']))
                     if mixed else shapes[index])
         child, world_pose = by_name[name]
         if hierarchy:

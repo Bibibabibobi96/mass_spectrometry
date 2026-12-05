@@ -9,7 +9,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from msplatform.adapters.cadquery.step import inspect_assembly_step
+from tests.contracts.test_support.cad_projection import inspect_assembly_step
 from msplatform.applications.cad_execution import export_worker
 from msplatform.compute.cad import CadInspectionRequest, inspect_cad, plan_step_export
 from msplatform.contracts.machine_contracts import ContractError
@@ -96,7 +96,7 @@ class CadStepExchangeGeometryTests(unittest.TestCase):
         inconsistent = copy.deepcopy(plan['snapshot'])
         instance = inconsistent['composition_plan']['scope']['instance_ids'][0]
         inconsistent['composition_plan']['components'][instance]['local_frame_id'] = 'tampered_frame'
-        from msplatform.adapters.cadquery.step import resolve_step_projection
+        from msplatform.applications.cad_projection import resolve_step_projection
         with self.assertRaises(ValueError):
             resolve_step_projection(inconsistent, representation='exchange_geometry', options=self.options)
 

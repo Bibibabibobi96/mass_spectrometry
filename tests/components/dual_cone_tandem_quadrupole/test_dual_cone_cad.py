@@ -11,7 +11,7 @@ import unittest
 from msplatform import assembly, components
 from msplatform.contracts.rigid_transform import RigidTransform, FramedPosition
 from msplatform.components.geometry_members import assembly_geometry_members
-from msplatform.adapters.cadquery.step import step_member_names
+from msplatform.applications.cad_projection import step_member_names
 
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -26,12 +26,11 @@ def instrument():
     part = components.resolve_component(dict(provider_id='dual_cone_tandem_quadrupole', design=source()))
     pose = RigidTransform(part.assembly_interface['local_frame_id'], 'cad_lab',
                           ((0, 1, 0), (0, 0, -1), (-1, 0, 0)), (12, -7, 31))
-    recipe = dict(schema_version=1, role='assembly_recipe', integration_id='instrument_assembly',
-        recipe_id='declared_dual_cone_cad', assembly_frame_id='cad_lab',
+    composition = dict(schema_version=5, role='assembly_composition', assembly_definition_id='declared_dual_cone_cad', assembly_frame_id='cad_lab',
         position_tolerance_mm=1e-9, angular_tolerance_rad=1e-12,
-        instances=[dict(instance_id='interface', project_id=part.assembly_interface['project_id'],
-                        transform=pose.to_contract())], connections=[])
-    result = assembly.assemble(recipe, {'interface': part})
+        instances=[dict(instance_id='interface', component_id=part.assembly_interface['component_id'],
+                        transform=pose.to_contract())], connections=[], containments=[])
+    result = assembly.assemble(composition, {'interface': part})
     return result
 
 
@@ -147,11 +146,11 @@ class DualConeCadTests(unittest.TestCase):
     @unittest.skipUnless(importlib.util.find_spec('cadquery'), 'optional CadQuery engine unavailable')
     def test_actual_step_cold_eleven_bodies_labels_and_declared_cut_probe(self):
         from tests.contracts.test_step_export import StepExportTests
-        from msplatform.adapters.cadquery.step import export_assembly_step, inspect_assembly_step
+        from tests.contracts.test_support.cad_projection import export_assembly_step, inspect_assembly_step
 
         value = snapshot()
         before = copy.deepcopy(value)
-        transform = RigidTransform.from_contract(value['composition_plan']['recipe']['instances'][0]['transform'])
+        transform = RigidTransform.from_contract(value['composition_plan']['composition']['instances'][0]['transform'])
         local_probes = [('first_aperture', (0, 0, 0), False),
                         ('second_aperture', (0, 0, 3), False),
                         ('plate_aperture', (0, 0, 110.47), False),

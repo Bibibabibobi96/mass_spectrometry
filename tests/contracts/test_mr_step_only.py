@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 
 from msplatform import assembly as assembly_api, components as components_api
-from msplatform.adapters.cadquery.step import inspect_assembly_step
+from tests.contracts.test_support.cad_projection import inspect_assembly_step
 from msplatform.applications.cad_execution import export_worker
 from msplatform.compute.cad import plan_step_export
 from msplatform.contracts.rigid_transform import RigidTransform
@@ -33,14 +33,14 @@ def real_mr_oa():
     mr_pose = RigidTransform(frame, frame, _IDENTITY, (0, 0, 0))
     oa_pose = assembly_api.mate_ports(mr.port('accelerator_entry'), oa.port('axial_exit'),
         rotation=_IDENTITY, gap_mm=0)
-    composition = dict(schema_version=3, role='assembly_composition', integration_id='instrument_assembly',
+    composition = dict(schema_version=5, role='assembly_composition', assembly_definition_id='mr_step_geometry',
         assembly_frame_id=frame,
         position_tolerance_mm=1e-8, angular_tolerance_rad=1e-8, instances=[
-            dict(instance_id='mr', project_id='multi_reflection_tof', transform=mr_pose.to_contract()),
-            dict(instance_id='oa', project_id='orthogonal_accelerator', transform=oa_pose.to_contract()),
+            dict(instance_id='mr', component_id='multi_reflection_tof', transform=mr_pose.to_contract()),
+            dict(instance_id='oa', component_id='orthogonal_accelerator', transform=oa_pose.to_contract()),
         ], connections=[dict(connection_id='oa_mr', upstream=dict(instance_id='oa', port_id='axial_exit'),
             downstream=dict(instance_id='mr', port_id='accelerator_entry'), gap_mm=0.0,
-            coupling_mode='monolithic_joint_solve')])
+            coupling_mode='monolithic_joint_solve')], containments=[])
     return assembly_api.assemble(composition, {'mr': mr, 'oa': oa}), mr, oa_pose
 
 

@@ -34,6 +34,7 @@ def _read(path: Path):
 def export_worker(path: str | Path) -> None:
     """Consume the frozen request using installed imports; no solver/GUI/source."""
     from msplatform.adapters.cadquery.step import export_assembly_step
+    from msplatform.applications.cad_projection import resolve_step_projection
 
     path = Path(path).resolve()
     request = _read(path)
@@ -62,8 +63,10 @@ def export_worker(path: str | Path) -> None:
     snapshot, options = map(_read, inputs)
     if step != root / 'results' / step_export_filename(options) or report != root / 'results/cad_export_report.json':
         raise ValueError('CAD output differs from its owned destination')
-    projection = export_assembly_step(snapshot, destination=step,
-        representation=request["representation"], options=options)
+    source_projection = resolve_step_projection(snapshot, representation=request["representation"], options=options)
+    neutral = _owned_neutral_paths(root, snapshot)
+    extra = {'neutral_paths': neutral} if neutral else {}
+    projection = export_assembly_step(source_projection, destination=step, **extra)
     if not step.is_file() or step.stat().st_size == 0:
         raise FileNotFoundError("CAD exporter produced no STEP")
     _write_new(report, dict(schema_version=1, role="owned_assembly_step_export",
@@ -72,8 +75,23 @@ def export_worker(path: str | Path) -> None:
     print("ASSEMBLY_STEP_EXPORT=PASS", flush=True)
 
 
+def _owned_neutral_paths(root: Path, snapshot: Mapping) -> dict:
+    if snapshot.get('cad_target') != 'frozen_engineering':
+        return {}
+    import re
+    inputs = {}
+    for key in snapshot['neutral_source']['members']:
+        if not isinstance(key, str) or re.fullmatch(r'[a-z][a-z0-9_]{0,95}', key) is None:
+            raise ValueError('Invalid exact STEP body identity')
+        path = root / 'inputs' / 'neutral' / (key + '.step')
+        if path.is_symlink() or path.resolve() != path:
+            raise ValueError('Exact neutral STEP must be owned, not a link')
+        inputs[key] = _inside(path, root)
+    return inputs
+
+
 def execute_cad_export(session, *, snapshot: Mapping, representation: str,
-                       options: Mapping, limits: Mapping) -> dict:
+                       options: Mapping, limits: Mapping, neutral_sources=None) -> dict:
     """Freeze one complete snapshot and delegate transport to the real RunSession."""
     if session.expected_operation_ids != ("export_step",):
         raise ValueError("CAD action requires exactly its admitted export_step operation")
@@ -97,14 +115,29 @@ def execute_cad_export(session, *, snapshot: Mapping, representation: str,
     _write_new(option_path, options)
     records = {"assembly_snapshot": file_record(assembly, "required_evidence"),
                "export_options": file_record(option_path, "required_evidence")}
+    neutral = _owned_neutral_paths(root, snapshot)
+    if set(neutral) != set(neutral_sources or ()):
+        raise ValueError('Owned exact STEP source copy closure differs')
+    if neutral:
+        from msplatform.io.manifest_records import freeze_file
+        for key, path in neutral.items():
+            declared = snapshot['neutral_source']['members'][key]['content']
+            source = neutral_sources[key]
+            verify_record('claimed exact STEP body', dict(declared, path=str(source)))
+            target = owned(path, 'solver_native_binary')
+            target.parent.mkdir(parents=True, exist_ok=True)
+            freeze_file(source, target, retention_role='solver_native_binary')
+            verify_record('copied exact STEP body', dict(declared, path=str(target)))
+            records['neutral_' + key] = file_record(target, 'solver_native_binary')
     _write_new(request_path, dict(schema_version=1, role="assembly_step_export_request",
         snapshot_record=records["assembly_snapshot"], options_record=records["export_options"],
         representation=representation, run_directory=str(root), step_path=str(step), report_path=str(report)))
     records["export_request"] = file_record(request_path, "required_evidence")
     for name, record in records.items():
         session.add_input("cad_" + name, record)
+    process_inputs = dict(immutable_input_records=list(records.values())) if neutral else {}
     session.run_process("export_step", executable=session.context.python_executable,
-        arguments=["-c", WORKER_CODE, str(request_path)], role="GATE", stage="cad_export", limits=limits)
+        arguments=["-c", WORKER_CODE, str(request_path)], role="GATE", stage="cad_export", limits=limits, **process_inputs)
     for name, record in records.items():
         verify_record(name, record)
     stdout = session.log_dir / "operation_0001.stdout.log"
@@ -133,6 +166,8 @@ def execute_cad_export(session, *, snapshot: Mapping, representation: str,
     metadata = dict(representation=representation, length_unit="mm", source_status="not_requested",
         field_status="not_solved", refine_calls=0, fly_calls=0, gui_calls=0,
         scientific_qualification="not_granted")
+    if neutral:
+        metadata["engineering_source_asset_id"] = snapshot["neutral_source"]["asset_id"]
     return dict(status="success", summary=metadata, output_paths=[str(step), str(report)],
         required_output_paths=[str(step), str(report)], retention_preserve_paths=[],
         manifest_extra_fields={"products": {"cad_geometry": dict(schema_version=1,

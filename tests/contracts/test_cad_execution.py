@@ -68,17 +68,22 @@ class InertSession(RunSession):
             path.write_text(json.dumps(report), encoding="utf-8")
 
 
-def inert_export(snapshot, *, destination, representation, options):
+def inert_export(projection, *, destination):
     """Explicit tiny fake STEP only; actual CAD engine is tested separately."""
     destination.parent.mkdir(parents=True, exist_ok=True)
     destination.write_bytes(b"INERT_TRANSPORT_NOT_STEP_OR_SCIENTIFIC_EVIDENCE")
-    return dict(schema_version=1, role="assembly_step_projection", representation=representation,
-                length_unit="mm", step_path=str(destination), options=options)
+    return dict(schema_version=1, role="assembly_step_projection", representation=projection["representation"],
+                length_unit="mm", step_path=str(destination), options=projection["step_options"])
+
+
+def inert_projection(snapshot, *, representation, options):
+    return dict(representation=representation, step_options=options)
 
 
 class CadExecutionTests(unittest.TestCase):
     def execute(self, session):
-        with patch("msplatform.adapters.cadquery.step.export_assembly_step", side_effect=inert_export) as exporter:
+        with patch("msplatform.adapters.cadquery.step.export_assembly_step", side_effect=inert_export) as exporter, \
+             patch("msplatform.applications.cad_projection.resolve_step_projection", side_effect=inert_projection):
             result = execute_cad_export(session, snapshot={"explicit_complete_test_snapshot": "transport_only"},
                 representation="physical_solids", options={"write_pcurves": False, "precision_mode": 0},
                 limits={"timeout_seconds": 20})
@@ -115,7 +120,8 @@ class CadExecutionTests(unittest.TestCase):
         options = dict(write_pcurves=False,precision_mode=0,name="O'Brien RF")
         with tempfile.TemporaryDirectory() as directory:
             session = InertSession(Path(directory))
-            with patch('msplatform.adapters.cadquery.step.export_assembly_step', side_effect=inert_export):
+            with patch('msplatform.adapters.cadquery.step.export_assembly_step', side_effect=inert_export), \
+                 patch("msplatform.applications.cad_projection.resolve_step_projection", side_effect=inert_projection):
                 result = execute_cad_export(session, snapshot={'transport':'inert'},representation='physical_solids',
                     options=options,limits={'timeout_seconds':20})
             step = session.result_dir/(options['name']+'.step')

@@ -57,7 +57,7 @@ class WehneltCadProfileTests(TestCase):
         import math
         import cadquery as cq
         from cadquery.occ_impl.importers.assembly import importStep
-        from msplatform.adapters.cadquery.step import export_assembly_step, inspect_assembly_step
+        from tests.contracts.test_support.cad_projection import export_assembly_step, inspect_assembly_step
         from msplatform.components.catalog import resolve_component
         from msplatform.compute.cad import CadExportRequest, plan_step_export
 
@@ -98,7 +98,7 @@ class WehneltCadProfileTests(TestCase):
     def test_wehnelt_assembly_moves_filament_geometry_exactly_once(self):
         import cadquery as cq
         from cadquery.occ_impl.importers.assembly import importStep
-        from msplatform.adapters.cadquery.step import export_assembly_step
+        from tests.contracts.test_support.cad_projection import export_assembly_step
         from msplatform.assembly.factory import assemble
         from msplatform.components.catalog import resolve_component
         from msplatform.compute.cad import plan_step_export
@@ -109,10 +109,10 @@ class WehneltCadProfileTests(TestCase):
         world='whole_instrument'
         transform = RigidTransform(component.assembly_interface['local_frame_id'], world,
                                    ((0,-1,0),(1,0,0),(0,0,1)), (3.,4.,5.))
-        composition = dict(schema_version=3, role='assembly_composition', integration_id='instrument_assembly',
+        composition = dict(schema_version=5, role='assembly_composition', assembly_definition_id='wehnelt_cad_geometry',
             assembly_frame_id=world, position_tolerance_mm=1e-8,
-            angular_tolerance_rad=1e-8, instances=[dict(instance_id='gun', project_id=project,
-                                                       transform=transform.to_contract())], connections=[])
+            angular_tolerance_rad=1e-8, instances=[dict(instance_id='gun', component_id=project,
+                                                       transform=transform.to_contract())], connections=[], containments=[])
         settings = dict(write_pcurves=True,precision_mode=0)
         assembly = assemble(composition,{'gun':component})
         planned = plan_step_export(assembly,format='step',options=dict(representation='physical_solids',**settings))

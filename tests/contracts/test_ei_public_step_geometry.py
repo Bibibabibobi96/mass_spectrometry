@@ -7,7 +7,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase, skipUnless
 
-from msplatform.adapters.cadquery.step import export_assembly_step
+from tests.contracts.test_support.cad_projection import export_assembly_step
 from msplatform.components.catalog import resolve_component
 from msplatform.compute.cad import plan_step_export
 

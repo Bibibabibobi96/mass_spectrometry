@@ -2457,8 +2457,12 @@
           {
             "matches": [
               {
-                "regex": "^src/msplatform/(?:compute/cad\\.py$|applications/cad_execution\\.py$|adapters/cadquery/|components/(?:(?:[^/]+/)?geometry_members|cad_geometry)\\.py)",
+                "regex": "^src/msplatform/(?:compute/cad\\.py$|applications/cad_(?:execution|projection|engineering|neutral_sources)\\.py$|adapters/cadquery/|components/(?:(?:[^/]+/)?geometry_members|cad_geometry)\\.py)",
                 "reason": "assembly_cad_projection_changed"
+              },
+              {
+                "exact": "tests/contracts/test_support/cad_projection.py",
+                "reason": "step_projection_contract_test_support_changed"
               },
               {
                 "exact": "src/msplatform/components/orthogonal_accelerator/provider.py",
@@ -2482,6 +2486,7 @@
               "tests/contracts/test_step_probe_culling.py",
               "tests/contracts/test_step_probe_culling_kernel.py",
               "tests/contracts/test_cad_execution.py",
+              "tests/contracts/test_cad_neutral_sources.py",
               "tests/contracts/test_cad_step_exchange_geometry.py",
               "tests/contracts/test_cad_geometry_only_dispatch.py",
               "tests/contracts/test_ei_public_step_geometry.py",

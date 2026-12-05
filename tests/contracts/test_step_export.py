@@ -11,7 +11,7 @@ import unittest
 from unittest.mock import patch
 
 from tests.contracts.test_geometry_members import real_snapshot, independent_oa_snapshot, independent_oa_objects
-from msplatform.adapters.cadquery.step import export_assembly_step
+from tests.contracts.test_support.cad_projection import export_assembly_step
 from msplatform.compute.api import calculate
 from msplatform.compute.cad import CadInspectionRequest
 from msplatform.results.artifacts import open_artifact
@@ -36,6 +36,9 @@ assert not hasattr(cad_geometry, '_cad_precision_profile')
 assert importlib.util.find_spec('msplatform.exporters') is None
 assert not {'cadquery', 'OCP'} & set(sys.modules)
 assert step.export_assembly_step.__module__ == 'msplatform.adapters.cadquery.step'
+assert not hasattr(step, 'resolve_step_projection')
+assert not hasattr(step, 'step_member_names')
+assert not hasattr(step, '_step_members')
 assert geometry.placed_physical_solid.__module__ == 'msplatform.adapters.cadquery.geometry'
 print('CAD_ADAPTER_IMPORT=PASS')
 '''
@@ -82,7 +85,7 @@ print('CAD_ADAPTER_IMPORT=PASS')
         # is checked by the pure projection, not claimed by this cold read.
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / 'assembly.step'
-            with patch('msplatform.adapters.cadquery.step._assembly_geometry_members', return_value=(detector,)):
+            with patch('msplatform.applications.cad_projection._assembly_geometry_members', return_value=(detector,)):
                 report = export_assembly_step(projection['snapshot'], destination=path,
                     representation='physical_solids', options=dict(write_pcurves=True, precision_mode=0))
             cold = self._cold_product_names(path)
@@ -94,7 +97,7 @@ print('CAD_ADAPTER_IMPORT=PASS')
 
     def test_root_member_collision_rejects_before_engine_import_without_mutation(self):
         from msplatform.components.geometry_members import assembly_geometry_members
-        from msplatform.adapters.cadquery.step import step_member_names
+        from msplatform.applications.cad_projection import step_member_names
         snapshot = real_snapshot()
         before = copy.deepcopy(snapshot)
         members = assembly_geometry_members(snapshot)
@@ -138,31 +141,31 @@ print('CAD_ADAPTER_IMPORT=PASS')
 
     def test_member_labels_use_physical_rod_segment_and_instance_not_iteration(self):
         from msplatform.components.geometry_members import assembly_geometry_members
-        from msplatform.adapters.cadquery.step import step_member_names, _label_token
+        from msplatform.applications.cad_projection import step_member_names, _label_token
         from msplatform.assembly.resolve_assembly import compile_assembly_layout
         snapshot = real_snapshot()
-        recipe = copy.deepcopy(snapshot['composition_plan']['recipe'])
+        composition = copy.deepcopy(snapshot['composition_plan']['composition'])
         interfaces = copy.deepcopy(snapshot['composition_plan']['components'])
-        instance = copy.deepcopy(next(i for i in recipe['instances'] if i['instance_id'] == 'multipole'))
+        instance = copy.deepcopy(next(i for i in composition['instances'] if i['instance_id'] == 'multipole'))
         instance['instance_id'] = 'second_rf'
         ports = interfaces['multipole']['ports']
         span = ports['mechanical_exit']['center_mm'][2] - ports['mechanical_entrance']['center_mm'][2]
         instance['transform']['translation_mm'][0] -= span + 1.
-        recipe['connections'].append(dict(connection_id='second_to_first',
+        composition['connections'].append(dict(connection_id='second_to_first',
             upstream=dict(instance_id='second_rf', port_id='mechanical_exit'),
             downstream=dict(instance_id='multipole', port_id='mechanical_entrance'),
             gap_mm=1., coupling_mode='monolithic_joint_solve'))
-        recipe['instances'].append(instance)
+        composition['instances'].append(instance)
         interfaces['second_rf'] = copy.deepcopy(interfaces['multipole'])
         snapshot['components_resolved']['second_rf'] = copy.deepcopy(snapshot['components_resolved']['multipole'])
         snapshot['components_source']['second_rf'] = copy.deepcopy(snapshot['components_source']['multipole'])
-        snapshot['composition_plan'] = compile_assembly_layout(recipe, interfaces)
+        snapshot['composition_plan'] = compile_assembly_layout(composition, interfaces)
         before = copy.deepcopy(snapshot)
         members = assembly_geometry_members(snapshot)
         names = step_member_names(snapshot, members)
         self.assertEqual(names, step_member_names(snapshot, reversed(members)))
-        recipe['instances'].reverse()
-        snapshot['composition_plan'] = compile_assembly_layout(recipe, interfaces)
+        composition['instances'].reverse()
+        snapshot['composition_plan'] = compile_assembly_layout(composition, interfaces)
         self.assertEqual(names, step_member_names(snapshot, assembly_geometry_members(snapshot)))
         self.assertEqual(snapshot['components_resolved'], before['components_resolved'])
         self.assertEqual(len(names), len(set(names.values())))
@@ -229,7 +232,7 @@ print(json.dumps(dict(root=model.name,members=rows,volume_mm3=compound.Volume(),
             # not a second physical geometry or manufacturing qualification.
             member = copy.deepcopy(next(m for m in assembly_geometry_members(snapshot) if m['member_id']=='detector'))
             member['shape'] = dict(kind='union', parts=[dict(kind='box', center_mm=[x,0,0], size_mm=[1,1,1]) for x in (0,3)])
-            with patch('msplatform.adapters.cadquery.step._assembly_geometry_members', return_value=(member,)):
+            with patch('msplatform.applications.cad_projection._assembly_geometry_members', return_value=(member,)):
                 compound = export_assembly_step(snapshot, destination=root/'compound.step', representation='physical_solids',
                     options=dict(write_pcurves=True,precision_mode=0))
             self.assertEqual(compound['exported_members'][0]['solid_count'], 2)
@@ -252,7 +255,7 @@ print(json.dumps(dict(root=model.name,members=rows,volume_mm3=compound.Volume(),
             raise RuntimeError('ORIGINAL_CAF_WRITE_FAILURE')
         with tempfile.TemporaryDirectory() as directory:
             destination = Path(directory)/'partial.step'
-            with patch('msplatform.adapters.cadquery.step._assembly_geometry_members',return_value=(detector,)), \
+            with patch('msplatform.applications.cad_projection._assembly_geometry_members',return_value=(detector,)), \
                  patch('cadquery.Assembly.export',side_effect=failed_write):
                 with self.assertRaisesRegex(RuntimeError,'ORIGINAL_CAF_WRITE_FAILURE'):
                     export_assembly_step(snapshot,destination=destination,representation='physical_solids',
@@ -324,7 +327,7 @@ print(json.dumps(dict(root=model.name,members=rows,volume_mm3=compound.Volume(),
             self.assertEqual(report['cad_profile']['occt_approximation'],1e-6)
             # Independent substitution of the real example's cyclic RF rotation.
             rf=snapshot['components_resolved']['multipole']['segmentation']['segmented_rod_array']['electrodes'][0]
-            pose=next(r['transform'] for r in snapshot['composition_plan']['recipe']['instances'] if r['instance_id']=='multipole')
+            pose=next(r['transform'] for r in snapshot['composition_plan']['composition']['instances'] if r['instance_id']=='multipole')
             self.assertEqual(pose['rotation'],[[0,0,1],[1,0,0],[0,1,0]])
             tx,ty,tz=pose['translation_mm']
             expected_center=((rf['z_min_mm']+rf['z_max_mm'])/2+tx,rf['center_x_mm']+ty,rf['center_y_mm']+tz)
@@ -438,7 +441,7 @@ print(json.dumps(dict(root=model.name,members=rows,volume_mm3=compound.Volume(),
 
     @unittest.skipUnless(importlib.util.find_spec('cadquery'), 'optional CadQuery engine unavailable')
     def test_independent_two_three_zone_oa_step_export_and_cold_semantic_read(self):
-        from msplatform.adapters.cadquery.step import inspect_assembly_step
+        from tests.contracts.test_support.cad_projection import inspect_assembly_step
         snapshot = independent_oa_snapshot()
         before = copy.deepcopy(snapshot)
         with tempfile.TemporaryDirectory() as folder:
@@ -463,17 +466,17 @@ print(json.dumps(dict(root=model.name,members=rows,volume_mm3=compound.Volume(),
     def test_cylindrical_oa_side_entry_cuts_past_curved_inner_wall_off_axis(self):
         from msplatform import assembly as assembly_api, components as component_api
         from msplatform.contracts.rigid_transform import FramedPosition, RigidTransform
-        from msplatform.adapters.cadquery.step import inspect_assembly_step
+        from tests.contracts.test_support.cad_projection import inspect_assembly_step
         parts, instrument, _ = independent_oa_objects()
         source = parts['three'].source_design
         source['requirements']['geometry']['cross_section'] = 'cylindrical'
         parts['three'] = component_api.resolve_component(dict(provider_id='orthogonal_accelerator', design=source))
-        instrument = assembly_api.assemble(instrument.composition_plan['recipe'], parts)
+        instrument = assembly_api.assemble(instrument.composition_plan['composition'], parts)
         snapshot = dict(composition_plan=instrument.composition_plan,
                         components_resolved=instrument.components_resolved,
                         components_source=instrument.components_source)
         local_probe = [-15.99, 1.0, 2.0]
-        pose = next(row['transform'] for row in snapshot['composition_plan']['recipe']['instances']
+        pose = next(row['transform'] for row in snapshot['composition_plan']['composition']['instances']
                     if row['instance_id'] == 'three')
         transform = RigidTransform.from_contract(pose)
         point = transform.transform_position(FramedPosition(transform.from_frame_id, local_probe)).coordinates_mm

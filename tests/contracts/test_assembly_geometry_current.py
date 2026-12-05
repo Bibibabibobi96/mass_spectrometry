@@ -5,7 +5,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from msplatform.adapters.cadquery.step import resolve_step_projection
+from msplatform.applications.cad_projection import resolve_step_projection
 from msplatform.adapters.comsol.assembly_geometry import project_assembly_geometry
 from msplatform.components.geometry_members import assembly_geometry_members
 from msplatform.inputs.assembly import capture_assembly_sources, capture_recorded_assembly_sources
@@ -23,7 +23,7 @@ class AssemblyGeometryCurrentTests(unittest.TestCase):
         snapshot = self.snapshot()
         original = copy.deepcopy(snapshot)
         plan = snapshot['composition_plan']
-        self.assertEqual(plan['schema_version'], 8)
+        self.assertEqual(plan['schema_version'], 9)
         self.assertEqual(read_current_assembly_plan(plan), plan)
         members = assembly_geometry_members(snapshot)
         self.assertEqual(len(members), 45)
