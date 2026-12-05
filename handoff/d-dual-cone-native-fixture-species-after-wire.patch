@@ -1,0 +1,61 @@
+diff --git a/tests/components/dual_cone_tandem_quadrupole/test_dual_cone_managed_stages.py b/tests/components/dual_cone_tandem_quadrupole/test_dual_cone_managed_stages.py
+--- a/tests/components/dual_cone_tandem_quadrupole/test_dual_cone_managed_stages.py
++++ b/tests/components/dual_cone_tandem_quadrupole/test_dual_cone_managed_stages.py
+@@ -159,7 +159,26 @@
+     return wire("trajectory_stream"), wire("final_stream")
+ 
+ 
++def _fixture_species(source_spec):
++    from msplatform.contracts.particle_physics import CONSTANTS
++    from msplatform.contracts.species import validate_species
++
++    species = source_spec["species"]
++    charge = species["charge_state"]
++    return validate_species(dict(species_id="ion", species_kind=species["species_kind"],
++        charge_state=charge, mass_kg=species["mass_amu"] * CONSTANTS["atomic_mass_constant_kg"],
++        charge_c=charge * CONSTANTS["elementary_charge_c"]))
++
++
+ class ManagedIndependentStagesTests(unittest.TestCase):
++    def test_fly_fixture_uses_resolved_species_accepted_by_the_particle_writer(self):
++        from msplatform.results.particle_data import _data_version
++
++        registry = [_fixture_species(request()["source_spec"])]
++        self.assertEqual(registry[0]["mass_data_version"], "author_supplied")
++        self.assertEqual(_data_version(dict(schema_version=2, initial_state_basis="native_birth_verified",
++                                            species=registry)), 2)
++
+     def test_inert_fly_samples_have_no_extra_native_columns(self):
+         import csv
+         import io
+@@ -421,17 +440,13 @@
+             for name in ("collision_sds.lua", "mbmr.dat", "textfilelib.lua", "arraylib.lua", "m_defs.dat"):
+                 (sds / name).write_text("INERT_SDS_NOT_VENDOR")
+             from msplatform.adapters.simion.dual_cone_geometry import device_placement
+-            from msplatform.contracts.particle_physics import CONSTANTS
+             from msplatform.results.gas_field import read_gas_field
+             interface = ROOT / "src/msplatform/components/dual_cone_tandem_quadrupole/config/gas_field_interface.json"
+             environment = read_gas_field(gas_reference).artifact.data_path("environment").read_bytes()
+             _, _, _, conditions = admit_sds_gas_field(gas_reference, environment_bytes=environment,
+                 resolved=values["resolved"], interface=json.loads(interface.read_text()))
+-            mass = values["source_spec"]["species"]["mass_amu"]
+-            charge = values["source_spec"]["species"]["charge_state"]
+             output_contract = dict(
+-                canonical_result=dict(species=dict(species_id="ion", species_kind="ion", charge_state=charge,
+-                    mass_kg=mass * CONSTANTS["atomic_mass_constant_kg"], charge_c=charge * CONSTANTS["elementary_charge_c"]),
++                canonical_result=dict(species=_fixture_species(values["source_spec"]),
+                     frame_id=device_placement(values["resolved"], numerics, tracing_placement).to_frame_id,
+                     clock={"basis": "experiment_relative", "unit": "s",
+                            **{key: CLOCK[key] for key in ("clock_epoch_id", "authority_sha256")}}),
+@@ -472,6 +487,11 @@
+             self.assertEqual(trajectory.metadata["execution_count"], 100)
+             self.assertIn("particle_data_terminal_states_parquet", trajectory.data_records)
+             self.assertNotIn("final_state", trajectory.data_records)
++            from msplatform.results.particle_data import read_particle_data
++            typed = read_particle_data(trajectory.data_path("particle_data_execution_json").parent)
++            self.assertEqual([row["particle_id"] for row in typed["initial_states"]], list(range(1, 101)))
++            self.assertEqual([row["particle_id"] for row in typed["terminal_states"]], list(range(1, 101)))
++            self.assertEqual(typed["metadata"]["species"], [output_contract["canonical_result"]["species"]])
+             self.assertFalse(list((trajectory.manifest_location.parent / "transport").rglob("*.csv")))
+             if placed:
+                 self.assertEqual(geometry.metadata["placement"], placement)
