@@ -17,6 +17,7 @@ import sqlite3
 import stat
 from typing import Iterator
 from uuid import uuid4
+from msplatform.contracts.native_process_receipt import validate_job_receipt, validate_job_requirement
 from msplatform.execution.file_lock import process_file_lock
 
 
@@ -551,7 +552,6 @@ class ArtifactStore:
                 or run_id not in self._active_run_writers):
             raise ValueError("native binding requires this instance's active writer, claims and reservations")
         if job_requirement is not None:
-            from msplatform.execution.native_artifact_controls import validate_job_requirement
             validate_job_requirement(job_requirement)
         binding_id = uuid4().hex
         with self._transaction() as db:
@@ -629,6 +629,19 @@ class ArtifactStore:
             db.execute("UPDATE native_group_workers SET worker_pid=?,worker_started=? WHERE binding_id=? AND operation_id=? AND worker_pid IS NULL",
                        (process_id, started_at_utc_ticks, binding_id, operation_id))
 
+    def _validate_native_job_receipt(self, binding_id: str, native: dict, *, not_started: bool = False) -> bool:
+        """Read the binding in this Store; never infer a missing Job proof."""
+        with self._db() as db:
+            requirement = db.execute("SELECT document FROM native_job_requirements WHERE binding_id=?",
+                                     (binding_id,)).fetchone()
+            worker = db.execute("SELECT worker_pid,worker_started FROM native_bindings WHERE id=?",
+                                (binding_id,)).fetchone()
+        if worker is None:
+            raise KeyError(binding_id)
+        if requirement is None:
+            return False
+        return validate_job_receipt(binding_id, json.loads(requirement[0]), worker, native, not_started=not_started)
+
     def complete_native_controls(self, binding_id: str, *, completion: dict) -> bool:
         """Release bound controls after exact existing owner completion, idempotently."""
         from msplatform.execution.native_artifact_controls import validate_native_completion
@@ -642,8 +655,7 @@ class ArtifactStore:
         binding = dict(zip(("host_token", "operation_id", "worker_pid", "worker_started"), row[:4]))
         binding.update(host_state_path=row[5], host_file_id=json.loads(row[6]))
         validate_native_completion(binding, completion)
-        from msplatform.execution.native_artifact_controls import validate_native_job_receipt
-        validate_native_job_receipt(self, binding_id, {"observation": completion["operations"][0]["observation"]})
+        self._validate_native_job_receipt(binding_id, {"observation": completion["operations"][0]["observation"]})
         with self._transaction() as db:
             current = db.execute("SELECT state FROM native_bindings WHERE id=?", (binding_id,)).fetchone()
             if current is None:
@@ -666,9 +678,8 @@ class ArtifactStore:
                 FROM native_bindings WHERE id=?""", (binding_id,)).fetchone()
         if row is None:
             raise KeyError(binding_id)
-        from msplatform.execution.native_artifact_controls import validate_native_job_receipt
         native = receipt.get("receipt", {})
-        validate_native_job_receipt(self, binding_id, native, not_started=True)
+        self._validate_native_job_receipt(binding_id, native, not_started=True)
         proof = receipt.get("not_started")
         release = native.get("host_release", {})
         if (proof != {"operation_id": row[1], "reason": "os_start_failed"} or row[1] == "group"

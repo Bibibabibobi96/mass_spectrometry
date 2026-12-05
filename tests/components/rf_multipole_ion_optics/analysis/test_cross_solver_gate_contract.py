@@ -490,7 +490,8 @@ class CandidateGateParameterContractTests(unittest.TestCase):
             resources.mkdir(parents=True)
             for name in ("require_powershell7.ps1", "host_execution_lease.ps1", "host_resource_policy.json"):
                 shutil.copyfile(REPO_ROOT / "src/msplatform/execution/resources" / name, resources / name)
-            for relative in ("__init__.py", "execution/__init__.py", "execution/host_resource_scheduler.py"):
+            for relative in ("__init__.py", "execution/__init__.py", "execution/host_resource_scheduler.py",
+                             "contracts/__init__.py", "contracts/native_process_receipt.py"):
                 destination = root / "src/msplatform" / relative
                 destination.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(REPO_ROOT / "src/msplatform" / relative, destination)

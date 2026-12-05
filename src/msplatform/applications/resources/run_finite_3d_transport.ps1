@@ -850,7 +850,7 @@ function Invoke-FiniteComsolAnalysisChild {
     $analysisAreas=@('src/msplatform','src/msplatform/components/rf_multipole/config','src/msplatform/components/rf_multipole/variants')
     $analysisAdditional=@()
     if($ReextractFromModel){
-      $analysisAdditional=@('src/msplatform/execution/resources/host_execution_lease.ps1','src/msplatform/execution/host_resource_scheduler.py','src/msplatform/execution/resources/host_resource_policy.json','src/msplatform/execution/resources/require_powershell7.ps1','src/msplatform/execution/resources/resource_process_support.ps1')
+      $analysisAdditional=@('src/msplatform/execution/resources/host_execution_lease.ps1','src/msplatform/execution/host_resource_scheduler.py','src/msplatform/contracts/__init__.py','src/msplatform/contracts/native_process_receipt.py','src/msplatform/execution/resources/host_resource_policy.json','src/msplatform/execution/resources/require_powershell7.ps1','src/msplatform/execution/resources/resource_process_support.ps1')
     }
     $copiedPaths=@(foreach($area in $analysisAreas){
       $providerRoot=Join-Path $packageRoot ($area -replace '^src/msplatform/?','')
@@ -1050,7 +1050,7 @@ try{
   Remove-Item -LiteralPath $budgetPreflight -Force -ErrorAction SilentlyContinue
 }
 $hostRuntimeSourcePaths=@(
-  'src/msplatform/execution/resources/host_execution_lease.ps1','src/msplatform/execution/host_resource_scheduler.py',
+  'src/msplatform/execution/resources/host_execution_lease.ps1','src/msplatform/execution/host_resource_scheduler.py','src/msplatform/contracts/__init__.py','src/msplatform/contracts/native_process_receipt.py',
   'src/msplatform/execution/resources/host_resource_policy.json','src/msplatform/execution/resources/require_powershell7.ps1','src/msplatform/execution/resources/resource_process_support.ps1')
 $analysisSourcePaths=@('src/msplatform/analysis/particle_census.py','src/msplatform/adapters/simion/native_completion.py')
 $entryScriptHash=(Get-FileHash -LiteralPath $PSCommandPath -Algorithm SHA256).Hash

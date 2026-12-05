@@ -686,6 +686,10 @@ $null=Invoke-HostResourceTransaction -StatePath $context.host_state_path -Reques
             (execution / "__init__.py").write_text("", encoding="utf-8")
             for name in ("host_resource_python.py", "process_transport.py", "host_resource_scheduler.py"):
                 shutil.copyfile(Path(adapter.__file__).with_name(name), execution / name)
+            contracts = execution.parent / "contracts"
+            contracts.mkdir()
+            for name in ("__init__.py", "native_process_receipt.py"):
+                shutil.copyfile(Path(adapter.__file__).resolve().parents[1] / "contracts" / name, contracts / name)
             for name in ("host_resource_python.ps1", "resource_process_support.ps1", "host_resource_policy.json"):
                 shutil.copyfile(Path(adapter.__file__).parent / "resources" / name, resources / name)
             facade = _FACADE

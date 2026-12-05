@@ -68,6 +68,7 @@ try {
     'src\msplatform\execution\resources\artifact_retention.json',
     'src\msplatform\execution\resources\host_execution_lease.ps1',
     'src\msplatform\execution\host_resource_scheduler.py',
+    'src\msplatform\contracts\native_process_receipt.py',
     'src\msplatform\execution\resources\host_resource_policy.json',
     'src\msplatform\components\multi_reflection_tof\dual_stripe_l0.py',
     'src\msplatform\contracts\drift_phase_contract.py',

@@ -20,6 +20,8 @@ import sys
 import uuid
 from typing import Any
 
+from msplatform.contracts.native_process_receipt import same_process_creation_time
+
 
 class StaleSnapshotError(ValueError):
     """The client must recollect telemetry; this transaction changed no state."""
@@ -67,20 +69,8 @@ def _identity(process: dict[str, Any]) -> tuple[int, str]:
     return int(process["pid"]), str(process["started"])
 
 
-def _same_creation_time(left: str, right: str) -> bool:
-    """Match CIM microseconds to native 100-ns .NET ticks, never a reused PID."""
-    if left == right:
-        return True
-    # Win32_Process.CreationDate loses the final .NET tick digit. Only one
-    # microsecond-quantized observation may match a native sub-microsecond one,
-    # as in the adapter's Wait-HostResourceProcessCompletion identity check.
-    return (left.isdecimal() and right.isdecimal()
-            and (int(left) % 10 == 0 or int(right) % 10 == 0)
-            and abs(int(left) - int(right)) < 10)
-
-
 def _same_process(left: dict[str, Any], right: dict[str, Any]) -> bool:
-    return int(left["pid"]) == int(right["pid"]) and _same_creation_time(
+    return int(left["pid"]) == int(right["pid"]) and same_process_creation_time(
         str(left["started"]), str(right["started"]))
 
 
@@ -137,7 +127,7 @@ def _uncompleted_process_ids(
 ) -> set[int]:
     """Completion covers only the registered creation identity, never the PID alone."""
     return {pid for pid, started in map(_identity, processes)
-            if not any(pid == ended_pid and _same_creation_time(started, ended_at)
+            if not any(pid == ended_pid and same_process_creation_time(started, ended_at)
                        for ended_pid, ended_at in completed)}
 
 
@@ -161,7 +151,7 @@ def _processes(snapshot: dict[str, Any]) -> dict[int, dict[str, Any]]:
 
 def _live_descendants(roots: set[tuple[int, str]], processes: dict[int, dict[str, Any]]) -> set[int]:
     """Follow every retained creation identity, including older reused parents."""
-    live = {pid for pid, started in roots if pid in processes and _same_creation_time(str(processes[pid]["started"]), started)}
+    live = {pid for pid, started in roots if pid in processes and same_process_creation_time(str(processes[pid]["started"]), started)}
     parent_births: dict[int, set[str]] = {}
     for pid, started in roots:
         parent_births.setdefault(pid, set()).add(started)
@@ -178,7 +168,7 @@ def _live_descendants(roots: set[tuple[int, str]], processes: dict[int, dict[str
             # parent identity can coexist. A PID alone must never choose one.
             if not any(started >= birth and (
                 observed_parent is None
-                or _same_creation_time(str(observed_parent["started"]), birth)
+                or same_process_creation_time(str(observed_parent["started"]), birth)
                 or started < str(observed_parent["started"])
             ) for birth in parent_births[parent]):
                 continue
@@ -194,13 +184,13 @@ def _refresh(record: dict[str, Any], processes: dict[int, dict[str, Any]]) -> bo
     live = _live_descendants(roots, processes)
     # A snapshot can supply the native 100-ns creation tick for a process
     # already recorded with CIM's microsecond tick.  They are one identity
-    # under _same_creation_time, so replace the older spelling with the
+    # under same_process_creation_time, so replace the older spelling with the
     # observed one instead of retaining two (pid, started) tuples.
     normalized_roots = set(roots)
     for pid in live:
         observed_started = str(processes[pid]["started"])
         matching = {(root_pid, root_started) for root_pid, root_started in normalized_roots
-                    if root_pid == pid and _same_creation_time(root_started, observed_started)}
+                    if root_pid == pid and same_process_creation_time(root_started, observed_started)}
         if matching:
             normalized_roots.difference_update(matching)
         normalized_roots.add((pid, observed_started))

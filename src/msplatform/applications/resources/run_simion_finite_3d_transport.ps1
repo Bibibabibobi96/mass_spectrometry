@@ -211,7 +211,7 @@ if(-not(Test-Path -LiteralPath $simion -PathType Leaf)){
   throw "SIMION executable is missing: $simion"
 }
 $hostRuntimeSourcePaths=@(
-  'src/msplatform/execution/resources/host_execution_lease.ps1','src/msplatform/execution/host_resource_scheduler.py',
+  'src/msplatform/execution/resources/host_execution_lease.ps1','src/msplatform/execution/host_resource_scheduler.py','src/msplatform/contracts/__init__.py','src/msplatform/contracts/native_process_receipt.py',
   'src/msplatform/execution/resources/host_resource_policy.json','src/msplatform/execution/resources/require_powershell7.ps1','src/msplatform/execution/resources/resource_process_support.ps1')
 $analysisSourcePaths=@('src/msplatform/analysis/particle_census.py')
 $continuationGuards=[Collections.ArrayList]::new();$continuationPredecessor=$null;$continuationChain=@()

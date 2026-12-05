@@ -7,7 +7,7 @@ import re
 from pathlib import Path
 
 from msplatform.io.manifest_records import file_record
-from msplatform.execution.host_resource_scheduler import _same_creation_time
+from msplatform.contracts.native_process_receipt import same_process_creation_time
 
 
 def _read(path: Path):
@@ -29,7 +29,7 @@ def _identity(registration, observation):
         raise ValueError('native worker identity unavailable')
     if (not isinstance(observation, dict) or observation.get('root_process_id') != pid
             or type(observation.get('root_process_started_at_utc_ticks')) is not int
-            or not _same_creation_time(str(observation['root_process_started_at_utc_ticks']), str(started))
+            or not same_process_creation_time(str(observation['root_process_started_at_utc_ticks']), str(started))
             or type(observation.get('exit_code')) is not int):
         raise ValueError('native worker exit observation differs from registration')
     return pid, started, observation['exit_code']
@@ -100,7 +100,7 @@ def _control(documents):
             if not isinstance(observation, dict) or not any(row['operation_id'] == name and row['returncode'] == observation.get('exit_code')
                        and row['process_id'] == observation.get('root_process_id')
                        and type(observation.get('root_process_started_at_utc_ticks')) is int
-                       and _same_creation_time(str(row['started_at_utc_ticks']), str(observation['root_process_started_at_utc_ticks']))
+                       and same_process_creation_time(str(row['started_at_utc_ticks']), str(observation['root_process_started_at_utc_ticks']))
                        for row in result):
                 raise ValueError('native final group observation is not a completed attempt')
     else:
@@ -142,7 +142,7 @@ def summarize_native_workers(work_directory: str | Path) -> dict:
             workers = _control(documents)
             identities = [(row['process_id'], row['started_at_utc_ticks']) for row in workers]
             all_identities = seen + identities
-            if any(a[0] == b[0] and _same_creation_time(str(a[1]), str(b[1]))
+            if any(a[0] == b[0] and same_process_creation_time(str(a[1]), str(b[1]))
                    for i, a in enumerate(all_identities) for b in all_identities[i+1:]):
                 raise ValueError('duplicate native worker process identity')
             seen.extend(identities)

@@ -34,7 +34,8 @@ DOMAIN_IMPORTS = {
     # Explicit Species validation is a neutral contract consumed by the SI
     # tracer; execution and workflow dependencies remain forbidden here.
     "tracing": {"tracing", "fields", "physics", "contracts", "analysis", "results"},
-    "storage": {"storage"},
+    # Storage may interpret neutral contracts, but must not depend on execution.
+    "storage": {"storage", "contracts"},
     "cli": {"cli", "compute", "inputs", "tracing", "results", "storage", "execution", "io"},
     "__main__": {"cli"},
     "analysis": SCIENTIFIC_DOMAINS | {"gas"},
@@ -533,6 +534,7 @@ class ScientificCoreBoundaryTests(unittest.TestCase):
             ("msplatform.applications.reflectron_compensation", "from msplatform.storage import ArtifactStore"),
             ("msplatform.storage.store", "import os; windows = os.name == 'nt'"),
             ("msplatform.storage.store", "from msplatform.execution.file_lock import process_file_lock"),
+            ("msplatform.storage.store", "from msplatform.contracts.native_process_receipt import validate_job_receipt"),
             ("msplatform.__main__", "from msplatform.cli import main"),
             ("msplatform.adapters.comsol.model_execution", "from msplatform.execution.owner import run_managed_stage"),
         )
@@ -566,6 +568,7 @@ class ScientificCoreBoundaryTests(unittest.TestCase):
             ("msplatform.storage.other", "import os; windows = os.name == 'nt'"),
             ("msplatform.storage.other", "from msplatform.execution.file_lock import process_file_lock"),
             ("msplatform.storage.store", "from msplatform.execution import recovery"),
+            ("msplatform.storage.store", "from msplatform.execution.native_artifact_controls import validate_native_job_receipt"),
             ("msplatform.cli.unreviewed", "import math"),
             ("msplatform.components.orthogonal_accelerator.ideal_field",
              "from msplatform.adapters.comsol import assembly_field_solution"),

@@ -206,6 +206,27 @@ def _single_fault_controller(root: str, asset: str, started, mode: str) -> None:
                         limits=None, operation_id="single")
 
 
+class NativeJobReceiptContractTests(unittest.TestCase):
+    def test_owner_record_and_kernel_receipt_must_describe_the_same_worker(self):
+        from msplatform.contracts.native_process_receipt import validate_job_receipt
+
+        requirement = dict(schema_version=1, kind='windows_job_v1', nonce='a'*32)
+        proof = dict(requirement, binding_id='bound', state='resumed_drained', active_processes=0,
+                     process_id=12, started_at_utc_ticks=1234, root_exit_code=0)
+        observed = dict(process_id=12, process_started_at_utc_ticks=1234, returncode=0, job=proof)
+        worker = (12, 1230)  # CIM precision: same start within one quantization step.
+        self.assertTrue(validate_job_receipt('bound', requirement, worker, dict(observation=observed)))
+        for override in ({'process_id': 13}, {'process_started_at_utc_ticks': 1235}, {'returncode': 7}):
+            with self.subTest(override=override), self.assertRaisesRegex(ValueError, 'Job observation differs'):
+                validate_job_receipt('bound', requirement, worker, dict(observation={**observed, **override}))
+        not_created = dict(proof, state='not_created', process_id=None,
+                           started_at_utc_ticks=None, root_exit_code=None)
+        before_launch = dict(error=dict(data=dict(job=not_created)))
+        self.assertTrue(validate_job_receipt('bound', requirement, (None, None), before_launch, not_started=True))
+        with self.assertRaisesRegex(ValueError, 'Job not-created proof differs'):
+            validate_job_receipt('bound', requirement, worker, before_launch, not_started=True)
+
+
 class NativeArtifactControlsTests(unittest.TestCase):
     def setUp(self) -> None:
         self.temp = tempfile.TemporaryDirectory()

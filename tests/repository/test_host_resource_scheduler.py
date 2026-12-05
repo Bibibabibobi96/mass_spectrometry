@@ -16,7 +16,8 @@ import time
 import unittest
 from unittest.mock import patch
 
-from msplatform.execution.host_resource_scheduler import ReservedIdentityUnavailable, StaleSnapshotError, _same_creation_time, load_policy, transact, validate_budget
+from msplatform.contracts.native_process_receipt import same_process_creation_time
+from msplatform.execution.host_resource_scheduler import ReservedIdentityUnavailable, StaleSnapshotError, load_policy, transact, validate_budget
 
 GIB = 1024**3
 ROOT = Path(__file__).resolve().parents[2]
@@ -636,9 +637,9 @@ class HostResourceSchedulerTests(unittest.TestCase):
     def test_creation_precision_does_not_match_different_process_birth(self) -> None:
         cim = "0639590650123456700"
         for other in ("0639590650123456710", "0639590650123456690", "wrong"):
-            self.assertFalse(_same_creation_time(cim, other))
+            self.assertFalse(same_process_creation_time(cim, other))
         # Two native observations are not rounded; any difference remains real.
-        self.assertFalse(_same_creation_time("0639590650123456703", "0639590650123456704"))
+        self.assertFalse(same_process_creation_time("0639590650123456703", "0639590650123456704"))
         self.snapshot["processes"][0]["started"] = cim
         request = dict(operation="request", token="reused", role="GATE", stage="test",
                        owner=dict(pid=1, started=cim), budget=budget(cpu=4))
