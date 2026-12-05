@@ -11,7 +11,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[3]
 OWNER = ROOT / 'src/msplatform/applications/resources/paired_pulse_phase.ps1'
-BASELINE = ROOT / 'src/msplatform/adapters/simion/resources/run_paired_pulse_baseline.ps1'
+RETIRED_BASELINE = ROOT / 'src/msplatform/adapters/simion/resources/run_paired_pulse_baseline.ps1'
 REPLAY = ROOT / 'src/msplatform/adapters/simion/resources/run_paired_pulse_replay.ps1'
 IOB = ROOT / 'src/msplatform/adapters/simion/resources/paired_pulse_iob_verification.ps1'
 
@@ -103,7 +103,23 @@ class PairedPulseOwnerTests(unittest.TestCase):
                 (ROOT / 'src/msplatform/adapters/simion/resources/paired_accelerator_pulse.lua').read_bytes())
             self.assertEqual((frozen / 'src/msplatform/applications/resources/paired_pulse_phase.ps1').read_bytes(), OWNER.read_bytes())
             self.assertFalse((frozen / 'src/msplatform/workflows/resources/paired_accelerator_pulse.ps1').exists())
+            self.assertFalse((frozen / RETIRED_BASELINE.relative_to(ROOT)).exists())
             self.assertFalse((frozen / 'projects/single_reflection_oa_tof_mass_analyzer/simion/paired_accelerator_pulse.lua').exists())
+
+    def test_baseline_has_one_authenticated_application_owner(self):
+        from msplatform.applications.paired_accelerator_pulse import _resource_records
+
+        self.assertFalse(RETIRED_BASELINE.exists())
+        source = OWNER.read_text(encoding="utf-8")
+        self.assertEqual(source.count("function Invoke-PairedPulseBaseline {"), 1)
+        self.assertIn(". Invoke-PairedPulseBaseline", source)
+        body = source.split("function Invoke-PairedPulseBaseline {", 1)[1].split("function Register-PulseInputs {", 1)[0]
+        self.assertTrue(body.strip().startswith("Assert-PairedPulseCapability -ExpectedPhase baseline"))
+        self.assertIn("Invoke-FrontendFlightPhase", body)
+        paths = {Path(row["path"]).resolve() for row in _resource_records()}
+        self.assertIn(OWNER, paths)
+        self.assertNotIn(RETIRED_BASELINE, paths)
+        self.assertTrue({REPLAY, IOB} <= paths)
 
     def test_baseline_reuse_rebinds_ancestor_outputs_from_hashtable_cases(self):
         script=r'''param($Owner)
@@ -119,7 +135,7 @@ exit 0
 '''
         with tempfile.TemporaryDirectory() as directory:
             wrapper=Path(directory)/'rebind.ps1';wrapper.write_text(script,encoding='utf-8')
-            result=subprocess.run(['pwsh','-NoProfile','-File',str(wrapper),str(BASELINE)],cwd=ROOT,capture_output=True,text=True,encoding='utf-8',timeout=30)
+            result=subprocess.run(['pwsh','-NoProfile','-File',str(wrapper),str(OWNER)],cwd=ROOT,capture_output=True,text=True,encoding='utf-8',timeout=30)
         self.assertEqual(result.returncode,0,result.stdout+result.stderr)
 
 

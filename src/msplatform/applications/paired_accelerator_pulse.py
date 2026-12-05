@@ -107,7 +107,6 @@ def _resource_records():
     return [file_record(package/path,'required_evidence') for path in (
         'applications/resources/paired_pulse_phase.ps1',
         'adapters/simion/resources/paired_pulse_iob_verification.ps1',
-        'adapters/simion/resources/run_paired_pulse_baseline.ps1',
         'adapters/simion/resources/run_paired_pulse_replay.ps1',
         'adapters/comsol/launcher/run_paired_pulse.ps1')]
 

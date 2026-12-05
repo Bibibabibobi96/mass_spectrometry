@@ -359,11 +359,11 @@ assert oa_mr._native._controller_path() == root / 'src/msplatform/applications/r
                     self.assertTrue({
                         'src/msplatform/applications/resources/paired_pulse_phase.ps1',
                         'src/msplatform/adapters/simion/resources/paired_pulse_iob_verification.ps1',
-                        'src/msplatform/adapters/simion/resources/run_paired_pulse_baseline.ps1',
                         'src/msplatform/adapters/simion/resources/run_paired_pulse_replay.ps1',
                         'src/msplatform/adapters/comsol/launcher/run_paired_pulse.ps1',
                     } <= paths)
                     self.assertNotIn('src/msplatform/workflows/resources/paired_accelerator_pulse_controller.ps1', paths)
+                    self.assertNotIn('src/msplatform/adapters/simion/resources/run_paired_pulse_baseline.ps1', paths)
 
     def test_joint_dependencies_do_not_restore_retired_public_adapters(self) -> None:
         entries = {item["source_repo_path"]: set(item["consumers"])

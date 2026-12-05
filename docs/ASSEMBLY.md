@@ -167,6 +167,7 @@ OA→MR 的独立计算入口是 `msplatform oa-mr-continuous`。API 将 `OaMrCo
 历史平面成功借用链按冻结版本只读，核对消费者及原成功来源。有限脉冲诊断使用 `msplatform paired-accelerator-pulse` 或
 `calculate(PairedAcceleratorPulseRequest(...), ...)`，消费同一 Store 的已求解配对静场与实际轨迹观测。
 发现模式还要核验轨迹绑定的 pilot 和冻结决策。可选前驱仅消费同 Store 的已完成阶段和完整批。
+基线飞行的接续、阶段准入和证据登记由应用层统一编排；SIMION 适配器负责原生飞行与技术验证。
 `msplatform recover-store-stage` 接续已有阶段或 Run 发布，不重新准备、求解或飞行。
 软件测试覆盖准备与接续。商业原生求解、联合飞行和数值精度的验收见当前迁移记录。
 

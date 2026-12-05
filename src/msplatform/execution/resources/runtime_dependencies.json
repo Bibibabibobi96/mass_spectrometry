@@ -52,13 +52,6 @@
           ]
         },
         {
-          "id": "paired_pulse_simion_baseline",
-          "source_repo_path": "src/msplatform/adapters/simion/resources/run_paired_pulse_baseline.ps1",
-          "consumers": [
-            "paired_accelerator_pulse"
-          ]
-        },
-        {
           "id": "paired_pulse_simion_replay",
           "source_repo_path": "src/msplatform/adapters/simion/resources/run_paired_pulse_replay.ps1",
           "consumers": [
