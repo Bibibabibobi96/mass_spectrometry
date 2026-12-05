@@ -8,7 +8,6 @@ from pathlib import Path
 
 from msplatform.assembly.factory import assemble
 from msplatform.components.catalog import resolve_component
-from msplatform.components.ion_processor.assembly_interface import resolve_assembly_interface
 from msplatform.components.ion_processor.native_geometry import select_physical_design
 from msplatform.contracts.machine_contracts import ContractError
 
@@ -27,12 +26,14 @@ class SelectedIpProviderTests(unittest.TestCase):
         expected = select_physical_design(self.baseline, selection_grid_mm=0.1, auxiliary_segments=60)
         self.assertEqual(actual.resolved_design, expected)
         self.assertEqual(self.request, before)
-        old = resolve_assembly_interface(expected["projection"])
-        self.assertEqual(actual.assembly_interface["ports"], old["ports"])
+        ports = actual.assembly_interface["ports"]
+        self.assertEqual(set(ports), {"guide_inlet", "extraction_exit"})
+        self.assertEqual(ports["guide_inlet"]["center_mm"], [0, 0, 0])
+        self.assertEqual(ports["extraction_exit"]["center_mm"], [170, 3.5, 0])
         self.assertEqual(len(actual.assembly_interface["component_electrodes"]), 15)
         self.assertEqual([x["electrode_group_id"] for x in actual.assembly_interface["component_electrodes"]],
                          [x["name"] for x in expected["projection"]["electrodes"]])
-        self.assertEqual(old["schema_version"], 1)
+        self.assertEqual(actual.assembly_interface["schema_version"], 5)
         self.assertNotIn("grid_mm", expected["projection"])
 
     def test_explicit_selection_and_nondefault_are_enforced(self):
@@ -50,13 +51,13 @@ class SelectedIpProviderTests(unittest.TestCase):
         example = json.loads((ROOT / "src/msplatform/examples/rf_split_oatof_native_small_v1.json").read_text(encoding="utf-8"))
         rf = resolve_component(example["component_requests"]["multipole"])
         ip = resolve_component(self.request)
-        recipe = copy.deepcopy(example["recipe"])
+        recipe = copy.deepcopy(example["composition"])
         recipe["instances"] = [recipe["instances"][0], recipe["instances"][1]]
         recipe["containments"] = []
         rf_instance, ip_instance = recipe["instances"]
         exit_z = rf.assembly_interface["ports"]["mechanical_exit"]["center_mm"][2]
         rf_instance["transform"]["translation_mm"] = [-exit_z, 0, 0]
-        ip_instance.update(instance_id="ion_processor", project_id="ion_processor")
+        ip_instance.update(instance_id="ion_processor", component_id="ion_processor")
         ip_instance["transform"]["from_frame_id"] = ip.assembly_interface["local_frame_id"]
         recipe["connections"] = [dict(connection_id="mp_ip", upstream=dict(instance_id="multipole", port_id="mechanical_exit"),
                                       downstream=dict(instance_id="ion_processor", port_id="guide_inlet"),
