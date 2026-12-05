@@ -1,0 +1,461 @@
+diff --git a/src/msplatform/adapters/simion/dual_cone_stage_operations.py b/src/msplatform/adapters/simion/dual_cone_stage_operations.py
+index 3a56c96a..f147be0a 100644
+--- a/src/msplatform/adapters/simion/dual_cone_stage_operations.py
++++ b/src/msplatform/adapters/simion/dual_cone_stage_operations.py
+@@ -3,6 +3,7 @@
+ from pathlib import Path
+ import json
+ 
++from msplatform.adapters.simion.dual_cone_surface_wire import close_surface_capture, write_private_surface_wire
+ from msplatform.io.manifest_records import freeze_file
+ from msplatform.io.manifest_records import file_record, verify_record
+ from msplatform.adapters.simion.dual_cone_geometry import ELECTRODE_IDS, native_geometry_specification
+@@ -73,13 +74,14 @@ def _sourcefree_model(session, *, geometry, raw_records, sources, model, prepare
+     session.declare_file(iob.with_suffix(".fly2"), "required_evidence")
+     spec = native_geometry_specification(geometry["resolved"], geometry["numerics"], solver)
+     pose, native_placement = native_instance_pose(geometry["resolved"], geometry["numerics"], placement)
++    native_witnesses = write_private_surface_wire(session, raw_records["surface_witnesses"])
+     row = dict(
+         role="dual_cone",
+         instance_index=1,
+         priority_number=1,
+         path=raw_records["raw_geometry"]["path"],
+         fractional_surface=raw_records["fractional_surface"]["path"],
+-        surface_witnesses=raw_records["surface_witnesses"]["path"],
++        surface_witnesses=str(native_witnesses),
+         response_ids=list(ELECTRODE_IDS),
+         grid=geometry["grid"],
+         physical_samples=spec["physical_samples"],
+@@ -115,6 +117,7 @@ def _sourcefree_model(session, *, geometry, raw_records, sources, model, prepare
+     path = _write_spec(session, "sourcefree_model", request)
+     guards = [
+         *raw_records.values(),
++        _record(session, native_witnesses),
+         _record(session, empty),
+         seed_record,
+         _record(session, path),
+@@ -154,6 +157,7 @@ def _sourcefree_model(session, *, geometry, raw_records, sources, model, prepare
+         if index == 0:
+             # Capture newly closed workbench once; subsequent reads cannot adopt changes.
+             guards.extend([_record(session, iob, "solver_native_binary"), _record(session, iob.with_suffix(".fly2"))])
++    native_witnesses.unlink()
+     return dict(workbench=iob, zero_particle_format_control=iob.with_suffix(".fly2"), **extra)
+ 
+ 
+@@ -174,12 +178,15 @@ def execute_geometry(session, *, plan, sources, prepare_seed, limits, allow_asyn
+         limits=limits,
+         allow_asynchronous_io=allow_asynchronous_io,
+     )
++    _closed_rows(session, ("build_geometry",))
++    witness_table = session.declare_file(solver / "dual_cone_surface.parquet", "required_evidence")
++    close_surface_capture(spec["surface_witnesses"], witness_table)
+     records = {
+         name: _record(session, path, role)
+         for name, path, role in (
+             ("raw_geometry", raw, "solver_native_binary"),
+             ("fractional_surface", Path(spec["fractional_surface"]), "solver_native_binary"),
+-            ("surface_witnesses", Path(spec["surface_witnesses"]), "required_evidence"),
++            ("surface_witnesses", witness_table, "required_evidence"),
+         )
+     }
+     companions = _sourcefree_model(
+@@ -325,6 +332,7 @@ def execute_fields(
+         family = [Path(row["path"]) for name, row in external.items() if name != "surface_witnesses"]
+         guards = list(external.values())
+     spec = native_geometry_specification(model["geometry"]["resolved"], model["geometry"]["numerics"], solver)
++    native_witnesses = write_private_surface_wire(session, records["surface_witnesses"])
+     audit = session.declare_file(session.result_dir / "field_audit.json", "required_evidence")
+     audit.parent.mkdir(exist_ok=True)
+     request = _write_spec(
+@@ -339,7 +347,7 @@ def execute_fields(
+                     response_ids=list(ELECTRODE_IDS),
+                     grid=model["geometry"]["grid"],
+                     physical_samples=spec["physical_samples"],
+-                    surface_witnesses=records["surface_witnesses"]["path"],
++                    surface_witnesses=str(native_witnesses),
+                 )
+             ],
+             output=str(audit),
+@@ -351,12 +359,13 @@ def execute_fields(
+         arguments=["--nogui", "--noprompt", "lua", str(sources["audit_rf_field_family.lua"]), str(request)],
+         limits=limits,
+         marker="INDEPENDENT_RF_FIELDS_READBACK=PASS",
+-        immutable_input_records=guards,
++        immutable_input_records=[*guards, _record(session, native_witnesses)],
+         allow_asynchronous_io=allow_asynchronous_io,
+     )
+     actual = json.loads(audit.read_text())
+     if actual.get("status") != "success" or actual.get("checked_domains") != ["dual_cone"]:
+         raise ValueError("field audit did not close the actual dual-cone domain")
++    native_witnesses.unlink()
+     projection = _document(session, "compiled_model", model)
+     receipts = dict(
+         field_audit_receipts=_write(
+@@ -464,6 +473,9 @@ def execute_saved_fly(session, *, fields, producer, plan, request, model, admitt
+     raw = producer.data_path("family_raw")
+     solver = prepared / "solver/simion"
+     spec = native_geometry_specification(model["geometry"]["resolved"], model["geometry"]["numerics"], solver)
++    witness = producer.data_path("surface_witnesses")
++    native_witnesses = write_private_surface_wire(
++        session, dict(producer.data_records["surface_witnesses"], path=str(witness)))
+     iob, native_guards = build_transport_tracing_model(
+         session,
+         solver=solver,
+@@ -471,8 +483,8 @@ def execute_saved_fly(session, *, fields, producer, plan, request, model, admitt
+         raw=raw,
+         grid=model["geometry"]["grid"],
+         samples=spec["physical_samples"],
+-        witnesses=producer.data_path("surface_witnesses"),
+-        guards=guards,
++        witnesses=native_witnesses,
++        guards=[*guards, _record(session, native_witnesses)],
+         prepared_records=records,
+         sources=sources,
+         path_helper=path_helper,
+@@ -501,6 +513,7 @@ def execute_saved_fly(session, *, fields, producer, plan, request, model, admitt
+         allow_asynchronous_io=allow_asynchronous_io,
+         canonical_result=request["canonical_result"],
+     )
++    native_witnesses.unlink()
+     metadata = result["summary"]
+     metadata.update(
+         refine_calls=0,
+diff --git a/src/msplatform/adapters/simion/dual_cone_surface_wire.py b/src/msplatform/adapters/simion/dual_cone_surface_wire.py
+new file mode 100644
+index 00000000..8ae86231
+--- /dev/null
++++ b/src/msplatform/adapters/simion/dual_cone_surface_wire.py
+@@ -0,0 +1,38 @@
++"""Private Lua CSV interchange for exact fractional-surface observations."""
++
++from pathlib import Path
++
++from msplatform.io.dual_cone_surface_samples import read_surface_samples, write_surface_samples
++from msplatform.io.manifest_records import verify_record
++
++
++def close_surface_capture(wire_path, canonical_path):
++    """Only call after the actual native writer has closed successfully."""
++    wire_path = Path(wire_path)
++    canonical_path = Path(canonical_path)
++    rows = []
++    for line in wire_path.read_text(encoding="ascii").splitlines():
++        samples = line.split(",")
++        if len(samples) != 6 or any(not item.isascii() or not item.isdecimal() for item in samples[:3]):
++            raise ValueError("invalid private SIMION fractional-surface row")
++        rows.append(tuple(int(item) for item in samples[:3]) +
++                    tuple(None if item == "nil" else float(item) for item in samples[3:]))
++    write_surface_samples(canonical_path, rows)
++    if read_surface_samples(canonical_path) != rows:
++        raise ValueError("fractional-surface publication differs from its closed native wire")
++    wire_path.unlink()
++
++
++def write_private_surface_wire(session, record):
++    """Produce the existing Lua wire from its verified Parquet product; never publish the wire."""
++    verify_record("selected fractional-surface samples", record)
++    rows = read_surface_samples(record["path"])
++    verify_record("selected fractional-surface samples after decoding", record)
++    path = session.input_dir / "dual_cone_surface_native.csv"
++    session.declare_file(path, "required_evidence")
++    path.parent.mkdir(parents=True, exist_ok=True)
++    with path.open("x", encoding="ascii", newline="\n") as stream:
++        for x, y, z, *offsets in rows:
++            native = ",".join("nil" if item is None else format(item, ".17g") for item in offsets)
++            stream.write(f"{x},{y},{z},{native}\n")
++    return path
+diff --git a/src/msplatform/applications/native_tracing.py b/src/msplatform/applications/native_tracing.py
+index e660cc9a..ed77ea7f 100644
+--- a/src/msplatform/applications/native_tracing.py
++++ b/src/msplatform/applications/native_tracing.py
+@@ -86,7 +86,8 @@ def _native_owner_sources(inputs, *, geometry_role=None):
+     if inputs["gas_environment"]["status"] == "sds":
+         stages["trace"].update({"assembly/dual_cone_source_placement.py"})
+         for paths in stages.values():
+-            paths.update({"inputs/dual_cone_tracing.py", "applications/dual_cone_native.py"})
++            paths.update({"inputs/dual_cone_tracing.py", "applications/dual_cone_native.py",
++                          "io/dual_cone_surface_samples.py", "io/scientific_parquet.py"})
+     elif inputs["field_source"]["kind"] == "comsol_native":
+         bridge = ("applications/scalar_world_tracing.py" if inputs["particle_tracer"] == "simion"
+                   else "applications/comsol_tracing.py")
+diff --git a/src/msplatform/components/dual_cone_tandem_quadrupole/docs/SIMION.md b/src/msplatform/components/dual_cone_tandem_quadrupole/docs/SIMION.md
+index 52d7c475..dc62932f 100644
+--- a/src/msplatform/components/dual_cone_tandem_quadrupole/docs/SIMION.md
++++ b/src/msplatform/components/dual_cone_tandem_quadrupole/docs/SIMION.md
+@@ -10,6 +10,7 @@
+ ## 当前能力与验证边界
+ 
+ 当前数值合同和 GEM 使用 fractional 表面增强，`.pa-surf` 与原始场族保护继续保持。
++表面采样见证发布为 Parquet，Lua 原始读取所需 CSV 仅在适配器内暂存；不属于默认产物。
+ `msplatform run` 读取显式原生追踪输入，调用 `applications.dual_cone_native` 的
+ `build_geometry`、`prepare_model`、`solve_fields` 和内部的已存场追踪阶段。追踪只通过 `msplatform run` 发起。
+ 各阶段绑定实际场族、表面输入和相同释放源，经现有 Store 保持引用与恢复证据。
+diff --git a/src/msplatform/io/dual_cone_surface_samples.py b/src/msplatform/io/dual_cone_surface_samples.py
+new file mode 100644
+index 00000000..0136bdbb
+--- /dev/null
++++ b/src/msplatform/io/dual_cone_surface_samples.py
+@@ -0,0 +1,35 @@
++"""Canonical typed SIMION fractional-surface sample table, in grid units."""
++
++import math
++
++import pyarrow as pa
++
++from msplatform.io.scientific_parquet import iter_rows, publish_rows
++
++COLUMNS = ("x_gu", "y_gu", "z_gu", "offset_x_gu", "offset_y_gu", "offset_z_gu")
++SCHEMA = pa.schema(
++    [pa.field(name, pa.int64(), nullable=False) for name in COLUMNS[:3]]
++    + [pa.field(name, pa.float64()) for name in COLUMNS[3:]],
++    metadata={b"msplatform": b"dual_cone_fractional_surface_samples_v1;units=gu;null=no_offset"},
++)
++
++
++def _require_samples(rows):
++    observed = False
++    for row in rows:
++        observed = True
++        if len(row) != 6 or any(type(value) is not int or not 0 <= value < 2**63 for value in row[:3]):
++            raise ValueError("invalid fractional-surface grid index")
++        if any(value is not None and (type(value) is not float or not math.isfinite(value)) for value in row[3:]):
++            raise ValueError("invalid fractional-surface offset")
++        yield row
++    if not observed:
++        raise ValueError("dual-cone fractional surface requires observed samples")
++
++
++def write_surface_samples(path, rows):
++    publish_rows(path, SCHEMA, (dict(zip(COLUMNS, row, strict=True)) for row in _require_samples(rows)))
++
++
++def read_surface_samples(path):
++    return list(_require_samples(tuple(row[column] for column in COLUMNS) for row in iter_rows(path, SCHEMA)))
+diff --git a/src/msplatform/results/dual_cone_stage_source.py b/src/msplatform/results/dual_cone_stage_source.py
+index 95bc86f9..9871a486 100644
+--- a/src/msplatform/results/dual_cone_stage_source.py
++++ b/src/msplatform/results/dual_cone_stage_source.py
+@@ -34,6 +34,8 @@ def _raw_closure(product):
+     raw = locations["raw_geometry"]
+     if not str(raw).endswith(".pa#") or locations["fractional_surface"] != raw.with_suffix(".pa-surf"):
+         raise ValueError("raw geometry has no actual same-stem fractional surface")
++    if locations["surface_witnesses"].suffix != ".parquet":
++        raise ValueError("dual-cone execution requires the published fractional-surface Parquet table")
+     # open_artifact already verified these exact native records. Shape checks
+     # use its verified snapshot rather than hashing a large PA repeatedly.
+     return {
+@@ -158,6 +160,8 @@ def require_fields_product(reference, *, validate_projection, validate_spatial_i
+         locations = selected.data_locations
+         if any(name not in locations for name in names):
+             raise ValueError("saved basis member is missing")
++        if locations["surface_witnesses"].suffix != ".parquet":
++            raise ValueError("dual-cone field reuse requires the published fractional-surface Parquet table")
+         records = {name: dict(selected.data_records[name], path=str(locations[name])) for name in names}
+         carrier = Path(records["family_carrier"]["path"])
+         paths = [Path(row["path"]) for name, row in records.items() if name != "surface_witnesses"]
+diff --git a/tests/components/dual_cone_tandem_quadrupole/test_dual_cone_managed_stages.py b/tests/components/dual_cone_tandem_quadrupole/test_dual_cone_managed_stages.py
+index 06fa2bea..0aa6e16b 100644
+--- a/tests/components/dual_cone_tandem_quadrupole/test_dual_cone_managed_stages.py
++++ b/tests/components/dual_cone_tandem_quadrupole/test_dual_cone_managed_stages.py
+@@ -16,6 +16,106 @@ from tests.components.dual_cone_tandem_quadrupole.test_dual_cone_stages import C
+ 
+ 
+ class TechnicalStageOperationTests(unittest.TestCase):
++    def test_fractional_surface_rows_keep_exact_values_nulls_and_producer_hash(self):
++        import math
++        from types import SimpleNamespace
++        from msplatform.adapters.simion.dual_cone_surface_wire import close_surface_capture, write_private_surface_wire
++        from msplatform.io.dual_cone_surface_samples import read_surface_samples
++
++        with tempfile.TemporaryDirectory() as directory:
++            root = Path(directory)
++            capture = root / "capture.csv"
++            table = root / "surface.parquet"
++            payload = b"1,0,9,nil,-0,0.25000000000000006\n1,0,9,0,1.25,nil\n"
++            capture.write_bytes(payload)
++            close_surface_capture(capture, table)
++            self.assertFalse(capture.exists())
++            rows = read_surface_samples(table)
++            self.assertEqual(rows, [(1, 0, 9, None, -0.0, 0.25000000000000006),
++                                    (1, 0, 9, 0.0, 1.25, None)])
++            self.assertEqual(math.copysign(1, rows[0][4]), -1)
++            authority = file_record(table, "required_evidence")
++            session = SimpleNamespace(input_dir=root / "private", declare_file=lambda path, role: path)
++            wire = write_private_surface_wire(session, authority)
++            self.assertEqual(wire.read_bytes(), payload)
++            self.assertEqual(file_record(table, "required_evidence"), authority)
++            with self.assertRaises(FileExistsError):
++                write_private_surface_wire(session, authority)
++            wire.unlink()
++            capture.write_bytes(payload)
++            with self.assertRaises(FileExistsError):
++                close_surface_capture(capture, table)
++            self.assertEqual(file_record(table, "required_evidence"), authority)
++            self.assertEqual(capture.read_bytes(), payload)
++            self.assertFalse(list(root.glob("*.partial")))
++            table.write_bytes(b"tampered")
++            with self.assertRaises((ValueError, AssertionError)):
++                write_private_surface_wire(session, authority)
++            self.assertFalse(wire.exists())
++            for index, value in enumerate((b"", b"0,0,0,nan,nil,0\n", b"-1,0,0,0,nil,0\n")):
++                capture.write_bytes(value)
++                invalid = root / f"invalid-{index}.parquet"
++                with self.assertRaises(ValueError):
++                    close_surface_capture(capture, invalid)
++                self.assertEqual(capture.read_bytes(), value)
++                self.assertFalse(invalid.exists())
++
++    def test_field_audit_uses_private_wire_but_publishes_only_typed_witness(self):
++        from types import SimpleNamespace
++        from msplatform.adapters.simion import dual_cone_stage_operations as operations
++        from msplatform.adapters.simion.dual_cone_geometry import ELECTRODE_IDS
++        from msplatform.adapters.simion.resources import native_resource_path
++        from msplatform.io.dual_cone_surface_samples import write_surface_samples
++        from tests.components.dual_cone_tandem_quadrupole.test_dual_cone_stages import model
++
++        with tempfile.TemporaryDirectory() as directory:
++            root = Path(directory)
++            tool = root / "inert-simion.exe"
++            tool.write_bytes(b"INERT_TOOL")
++            raw = root / "local.pa#"
++            raw.write_bytes(b"INERT_RAW")
++            surface = raw.with_suffix(".pa-surf")
++            surface.write_bytes(b"INERT_SURFACE")
++            table = root / "surface.parquet"
++            write_surface_samples(table, [(2, 0, 0, None, 0.25, 0.0)])
++            records = {name: file_record(path, "required_evidence") for name, path in (
++                ("raw_geometry", raw), ("fractional_surface", surface), ("surface_witnesses", table))}
++            session = SimpleNamespace(
++                input_dir=root / "inputs", result_dir=root / "results", artifact_run_dir=root,
++                context=SimpleNamespace(tools={"simion": tool}), operations=[],
++                canonical_path=lambda p: p, declare_file=lambda p, role: p, add_input=lambda *args: None,
++            )
++            spec_values = {}
++            def spec(_session, _name, value):
++                spec_values.update(value)
++                return root / "inert-request.lua"
++            def receipt(name):
++                session.operations.append(dict(operation_id=name, observation=dict(
++                    exit_confirmed=True, returncode=0, process_id=123, process_started_at_utc_ticks=456)))
++            def refine(*_args, **_kwargs):
++                paths = [raw.with_suffix(f".pa{eid}") for eid in (0, *ELECTRODE_IDS)]
++                for path in paths:
++                    path.write_bytes(b"INERT_RESPONSE")
++                receipt("refine_fields")
++                return paths
++            def audit(_session, operation, *, immutable_input_records, **_kwargs):
++                witness = Path(spec_values["assets"][0]["surface_witnesses"])
++                self.assertEqual(witness.read_bytes(), b"2,0,0,nil,0.25,0\n")
++                bound = {path["path"] for path in immutable_input_records}
++                self.assertTrue({str(table), str(witness)} <= bound)
++                Path(spec_values["output"]).write_text('{"status":"success","checked_domains":["dual_cone"]}')
++                receipt(operation)
++            sources = {name: native_resource_path(name) for name in
++                       ("refine_rf_field_family.lua", "audit_rf_field_family.lua")}
++            with patch.object(operations, "_write_spec", side_effect=spec), \
++                    patch.object(operations, "refine_transport_fields", side_effect=refine), \
++                    patch.object(operations, "_native_operation", side_effect=audit):
++                result = operations.execute_fields(session, raw_records=records, model=model(),
++                    numerics=request()["numerics"], sources=sources, clocks={}, limits={}, allow_asynchronous_io=False)
++            witness = result["manifest_extra_fields"]["products"]["stage"]["data"]["surface_witnesses"]
++            self.assertEqual(witness, records["surface_witnesses"])
++            self.assertFalse(list(root.rglob("*.csv")))
++
+     def test_native_source_admission_refuses_unknown_resource_without_native_dispatch(self):
+         from types import SimpleNamespace
+         from msplatform.applications.dual_cone_native import _prepare_native_sources
+@@ -95,10 +195,12 @@ class TechnicalStageOperationTests(unittest.TestCase):
+         def inert_geometry(session, *, specification, **_kwargs):
+             for key in ('output', 'fractional_surface', 'surface_witnesses'):
+                 path = Path(specification[key]); path.parent.mkdir(parents=True, exist_ok=True)
+-                path.write_bytes(b'INERT_NOT_NATIVE')
++                path.write_bytes(b'0,0,0,0.25000000000000006,nil,-0\n' if key == 'surface_witnesses' else b'INERT_NOT_NATIVE')
+             closed(session, 'build_geometry')
+         def inert_native(session, name, *, arguments, **_kwargs):
+             task = tasks[arguments[4]]
++            native_witness = Path(task['instances'][0]['surface_witnesses'])
++            self.assertEqual(native_witness.read_bytes(), b'0,0,0,0.25000000000000006,nil,-0\n')
+             for value in (task['output_iob'], *task['bootstrap_paths']):
+                 path = Path(value); path.parent.mkdir(parents=True, exist_ok=True); path.write_bytes(b'INERT_NOT_NATIVE')
+             Path(task['output_iob']).with_suffix('.fly2').write_text('particles{coordinates=0,}')
+@@ -123,6 +225,8 @@ class TechnicalStageOperationTests(unittest.TestCase):
+             self.assertEqual(geometry_result['output_paths'], geometry_result['required_output_paths'])
+             for row in product['data'].values(): self.assertTrue(Path(row['path']).is_file())
+             self.assertEqual(Path(product['data']['raw_geometry']['path']).suffix, '.pa#')
++            self.assertEqual(Path(product['data']['surface_witnesses']['path']).suffix, '.parquet')
++            self.assertFalse(list(geometry_session.run_dir.rglob('*.csv')))
+             self.assertEqual(json.loads(Path(product['data']['native_stage_receipts']['path']).read_text()), geometry_session.operations)
+             for name in ('build_frontend_geometry.lua', 'gem2pa_geometry.lua', 'build_geometry_iob.lua', 'iob_core.lua'):
+                 self.assertEqual(Path(geometry_session.inputs['native_' + name]['path']).read_bytes(), native_resource_path(name).read_bytes())
+@@ -134,6 +238,7 @@ class TechnicalStageOperationTests(unittest.TestCase):
+                  patch.object(operations, '_write_spec', side_effect=capture_spec):
+                 result = operations.execute_model(model_session, raw_records=application._copy_raw(model_session, source, limits={}), model=model(), clocks=_prepare_clock(model_session, model(), clock), prepare_seed=_prepare_structural_seed, sources=_prepare_native_sources(model_session, MODEL_RESOURCES),
+                     limits={}, allow_asynchronous_io=False)
++            self.assertFalse(list(model_session.run_dir.rglob('*.csv')))
+             protected.assert_called_once()
+             model_product = result['manifest_extra_fields']['products']['stage']
+             self.assertEqual(model_product['kind'], 'prepared_model')
+diff --git a/tests/components/dual_cone_tandem_quadrupole/test_dual_cone_stages.py b/tests/components/dual_cone_tandem_quadrupole/test_dual_cone_stages.py
+index ce27b571..d088f42d 100644
+--- a/tests/components/dual_cone_tandem_quadrupole/test_dual_cone_stages.py
++++ b/tests/components/dual_cone_tandem_quadrupole/test_dual_cone_stages.py
+@@ -39,8 +39,12 @@ def model(*, amplitude=None, placement=None):
+ 
+ 
+ def record(root, name, text="INERT_NOT_NATIVE"):
+-    path = root / name
++    path = root / ("surface.parquet" if name == "surface_witnesses" else name)
+     path.parent.mkdir(parents=True, exist_ok=True)
++    if path.name == "surface.parquet":
++        from msplatform.io.dual_cone_surface_samples import write_surface_samples
++        write_surface_samples(path, [(0, 0, 0, 0.25, None, None)])
++        return file_record(path, "required_evidence")
+     path.write_text(text)
+     return file_record(path, "required_evidence")
+ 
+@@ -105,7 +109,7 @@ def raw_data(root):
+         for name, filename in (
+             ("raw_geometry", "dual_cone.pa#"),
+             ("fractional_surface", "dual_cone.pa-surf"),
+-            ("surface_witnesses", "surface.csv"),
++            ("surface_witnesses", "surface.parquet"),
+             ("workbench", "model.iob"),
+             ("zero_particle_format_control", "model.fly2"),
+         )
+diff --git a/tools/repository/gate_catalog.json b/tools/repository/gate_catalog.json
+index 529784e8..45a439f4 100644
+--- a/tools/repository/gate_catalog.json
++++ b/tools/repository/gate_catalog.json
+@@ -961,6 +961,10 @@
+           "exact": "src/msplatform/adapters/simion/dual_cone_transport_operations.py",
+           "reason": "dual_cone_transport_operation_changed"
+         },
++        {
++          "regex": "^src/msplatform/(?:adapters/simion/dual_cone_surface_wire|io/(?:dual_cone_surface_samples|scientific_parquet))\\.py$",
++          "reason": "dual_cone_surface_samples_changed"
++        },
+         {
+           "exact": "src/msplatform/adapters/simion/dual_cone_input_files.py",
+           "reason": "dual_cone_transport_operation_changed"
+@@ -2687,6 +2691,10 @@
+                 "exact": "src/msplatform/adapters/simion/dual_cone_transport_operations.py",
+                 "reason": "dual_cone_transport_operation_changed"
+               },
++              {
++                "regex": "^src/msplatform/(?:adapters/simion/dual_cone_surface_wire|io/(?:dual_cone_surface_samples|scientific_parquet))\\.py$",
++                "reason": "dual_cone_surface_samples_changed"
++              },
+               {
+                 "exact": "src/msplatform/adapters/simion/dual_cone_input_files.py",
+                 "reason": "dual_cone_transport_operation_changed"
+@@ -8663,6 +8671,10 @@
+           "exact": "src/msplatform/adapters/simion/dual_cone_transport_operations.py",
+           "reason": "dual_cone_transport_operation_changed"
+         },
++        {
++          "regex": "^src/msplatform/(?:adapters/simion/dual_cone_surface_wire|io/(?:dual_cone_surface_samples|scientific_parquet))\\.py$",
++          "reason": "dual_cone_surface_samples_changed"
++        },
+         {
+           "exact": "src/msplatform/adapters/simion/dual_cone_geometry.py",
+           "reason": "dual_cone_transport_operation_changed"
