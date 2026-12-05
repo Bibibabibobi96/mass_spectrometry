@@ -120,15 +120,20 @@ if __name__ == "__main__":
 
 def compile_approved_design(proposal_path: Path, *, science_root: Path) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
     paths = select_oa_design_sources(science_root)
-    REGISTRY_PATH = paths["registry"]
     CATALOG_PATH = paths["catalog"]
     ENVELOPE_PATH = paths["envelope"]
     BASELINE_PATH = paths["baseline"]
     NUMERICS_PATH = paths["numerics"]
     proposal_path = proposal_path.resolve()
     proposal,request_path,request=read_proposal_request(proposal_path)
-    registry = load_json(REGISTRY_PATH)
-    selection = validate_request(request, registry)
+    # Use the installed OA instrument's capability authority, not a discovery index.
+    owner = load_json(PROJECT_ROOT / "config/project.json")
+    if owner.get("project_id") != OA_DESIGN_PROJECT_ID:
+        raise ValueError("installed OA design capability owner differs")
+    selection = validate_request(request, {"projects": [owner]})
+    if (selection["status"] == "READY" and request["target"]["preferred_project_id"] is None
+            and request["target"]["mode"] is None):
+        raise ValueError("design request is not ready for " + OA_DESIGN_PROJECT_ID + ": NEEDS_CLARIFICATION")
     if selection["status"] != "READY" or selection["selected_project_id"] != "single_reflection_oa_tof_mass_analyzer":
         raise ValueError(
             "design request is not ready for "

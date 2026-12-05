@@ -43,7 +43,7 @@ def select_oa_design_sources(science_root: Path) -> dict[str,Path]:
         raise ValueError(f'OA science root is not a directory: {root}')
     project=root if (root/'config/baseline.json').is_file() else root/'src/msplatform/components/single_reflection_oa_tof'
     config=project/'config'
-    return dict(root=root,registry=root/'config/project_registry.json',baseline=config/'baseline.json',
+    return dict(root=root,baseline=config/'baseline.json',
         catalog=config/'design_variables.json',envelope=config/'optimization_envelope.json',
         numerics=config/'solver_numerics.json',mode=config/'modes/current_design.json',
         analysis_contract=config/'analysis_contract.json')

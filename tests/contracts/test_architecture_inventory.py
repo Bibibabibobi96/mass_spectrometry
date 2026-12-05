@@ -145,15 +145,13 @@ class ArchitectureInventoryTests(unittest.TestCase):
             tracked = paths + ["src/msplatform/producer.py", "tests/support/payload.py"]
             self.assertIn("tests/support/payload.py", selected_paths(root, tracked))
 
-    def test_project_registry_has_current_python_and_powershell_consumers(self) -> None:
+    def test_project_registry_is_generated_and_not_an_oa_execution_input(self) -> None:
         items = {item["path"]: item for item in _observed_repository_inventory()["items"]}
-        consumers = set(items["config/project_registry.json"]["consumers"])
-        expected = {
-            "src/msplatform/inputs/rf_design.py",
-            "src/msplatform/inputs/oa_design.py",
-            "tools/repository/build_project_registry.py",
-        }
-        self.assertTrue(expected <= consumers, sorted(expected - consumers))
+        entry = items["config/project_registry.json"]
+        consumers = set(entry["consumers"])
+        self.assertIn("tools/repository/build_project_registry.py", consumers)
+        self.assertNotIn("src/msplatform/inputs/oa_design.py", consumers)
+        self.assertNotIn("src/msplatform/applications/oa_design.py", consumers)
         self.assertIn("src/msplatform/applications/rf_round_rod_field.py", items)
         self.assertNotIn("run_round_rod_field_screen.ps1", {Path(path).name for path in items})
         self.assertTrue(consumers.isdisjoint({"tools/repository/compile_execution_plan.py",

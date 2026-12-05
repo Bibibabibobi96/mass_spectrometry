@@ -63,20 +63,84 @@ class OaDesignChangeTests(unittest.TestCase):
             self.assertEqual(change.read_bytes(),original)
 
 
+    def test_explicit_oa_midgrid_compiles_with_only_installed_scientific_authorities(self):
+        from msplatform.applications import oa_design
+        from msplatform.contracts.machine_contracts import load_json
+
+        checkout = Path(__file__).resolve().parents[2]
+        historical = load_json(oa_design.PROJECT_ROOT/'config/requests/reflectron_midgrid_structural_campaign.json')
+        # Test fixture only: retain recorded values/approval, but author the v2
+        # wire shape in isolation; never promote the checked-in v1 document.
+        current = copy.deepcopy(historical)
+        current.pop('evidence_level')
+        current['schema_version'] = 2
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            request, proposal = root/'request.json', root/'proposal.json'
+
+            def write_input(document, *, voltage=1601.0, wrong_hash=False):
+                request.write_text(json.dumps(document), encoding='utf-8')
+                change = author(dict(path=request.name, sha256='0'*64 if wrong_hash else sha256(request)))
+                change['values'][0]['value'] = voltage
+                proposal.write_text(json.dumps(change), encoding='utf-8')
+
+            read = Path.read_text
+            def reject_checkout_registry(path, *args, **kwargs):
+                if path.name == 'project_registry.json':
+                    self.fail('generated checkout registry is not an execution authority')
+                return read(path, *args, **kwargs)
+
+            with patch.object(Path, 'read_text', reject_checkout_registry), \
+                    patch('subprocess.Popen', side_effect=AssertionError('unexpected process')):
+                write_input(current)
+                expected = oa_design.compile_approved_design(proposal, science_root=checkout)
+                actual = oa_design.compile_approved_design(proposal, science_root=oa_design.PROJECT_ROOT)
+                # Each locator must identify its own selected file. For relocating
+                # an installed package, only these two absolute paths may differ.
+                checked_report = copy.deepcopy(actual[1])
+                checkout_data = checkout/'src/msplatform/components/single_reflection_oa_tof'
+                for role, relative in (
+                    ('design_variable_catalog', 'config/design_variables.json'),
+                    ('reference_solver_numerics', 'config/solver_numerics.json'),
+                ):
+                    installed_path = oa_design.PROJECT_ROOT/relative
+                    checkout_path = checkout_data/relative
+                    self.assertEqual(actual[1]['provenance'][role],
+                                     {'path': str(installed_path), 'sha256': sha256(installed_path)})
+                    self.assertEqual(expected[1]['provenance'][role],
+                                     {'path': str(checkout_path), 'sha256': sha256(checkout_path)})
+                    checked_report['provenance'][role]['path'] = str(checkout_path)
+                self.assertEqual((actual[0], checked_report, actual[2]), expected)
+                self.assertEqual(actual[1]['changed_variables'][0]['after'], 1601.0)
+                self.assertFalse(actual[1]['solver_or_cad_executed'])
+                self.assertEqual(actual[1]['provenance']['request']['sha256'], sha256(request))
+                ambiguous = dict(current, target=dict(current['target'], preferred_project_id=None, mode=None))
+                other = dict(current, target=dict(current['target'], preferred_project_id='multi_reflection_tof'))
+                for document, options, diagnostic in (
+                    (ambiguous, {}, 'NEEDS_CLARIFICATION'),
+                    (other, {}, 'NEEDS_NEW_PROJECT'),
+                    (historical, {}, 'NEEDS_CLARIFICATION'),
+                    (dict(current, approval=None), {}, 'NEEDS_CLARIFICATION'),
+                    (current, {'voltage': 1599.0}, 'NEEDS_ENVELOPE_REVIEW'),
+                    (current, {'wrong_hash': True}, 'request hash differs'),
+                ):
+                    with self.subTest(diagnostic=diagnostic, options=options):
+                        write_input(document, **options)
+                        with self.assertRaisesRegex(ValueError, diagnostic):
+                            oa_design.compile_approved_design(proposal, science_root=oa_design.PROJECT_ROOT)
+
     def test_science_sources_preserve_both_explicit_root_forms_without_identity_or_discovery(self):
         with tempfile.TemporaryDirectory() as directory:
             root=Path(directory);checkout=root/'checkout';checkout.mkdir()
             project=checkout/'src/msplatform/components/single_reflection_oa_tof'
             (project/'config').mkdir(parents=True);(project/'config/baseline.json').write_bytes(b'baseline fixture')
             selected=select_oa_design_sources(checkout)
-            self.assertEqual(set(selected),{'root','registry','baseline','catalog','envelope','numerics','mode','analysis_contract'})
+            self.assertEqual(set(selected),{'root','baseline','catalog','envelope','numerics','mode','analysis_contract'})
             self.assertEqual(selected['root'],checkout)
-            self.assertEqual(selected['registry'],checkout/'config/project_registry.json')
             self.assertEqual(selected['baseline'],project/'config/baseline.json')
             direct=select_oa_design_sources(project)
             self.assertEqual(direct['root'],project)
-            self.assertEqual(direct['registry'],project/'config/project_registry.json')
-            for name in set(selected)-{'root','registry'}:
+            for name in set(selected)-{'root'}:
                 self.assertEqual(direct[name],selected[name])
             self.assertEqual(selected['mode'],project/'config/modes/current_design.json')
             self.assertEqual(selected['numerics'],project/'config/solver_numerics.json')
