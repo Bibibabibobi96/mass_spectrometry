@@ -1617,7 +1617,7 @@ $results|ConvertTo-Json -Depth 8 -Compress
             "test_generate_interface_particle_table", "test_same_solver_numerical_convergence",
             "test_simion_transport_runner_source", "test_workflow_architecture_contract")}
         paths = (
-            "src/msplatform/workflows/rf_convergence_comparison.py",
+            "src/msplatform/applications/rf_numerical_convergence.py",
             "src/msplatform/components/rf_multipole/paired_particle_source_bundle.py",
             "src/msplatform/components/rf_multipole/particle_source_binding.py",
         )
@@ -1901,7 +1901,7 @@ $results|ConvertTo-Json -Depth 20 -Compress
 . __SUPPORT__
 $routes=(Get-Content -LiteralPath __CATALOG__ -Raw|ConvertFrom-Json).routes
 $roots=@($routes|Where-Object{$null-ne$_.PSObject.Properties['test_selection']}|ForEach-Object{@($_.test_selection.roots)})
-$compiler='src/msplatform/workflows/resources/comsol_solver_numerics.ps1'
+$compiler='src/msplatform/applications/resources/rf_comsol_numerics.ps1'
 $four=@('src/msplatform/components/rf_multipole/docs/COMSOL.md',$compiler,
  'tests/components/rf_multipole_ion_optics/analysis/test_comsol_workflow_architecture_contract.py',
  'src/msplatform/components/rf_multipole/variants/quadrupole/config/comsol_solver_numerics.json')
@@ -1929,7 +1929,8 @@ ConvertTo-Json -InputObject $result -Depth 12 -Compress
         self.assertEqual(outcome.returncode, 0, outcome.stdout + outcome.stderr)
         cases = {case["name"]: case for case in json.loads(outcome.stdout)}
         expected = sorted([f"{RF}/analysis/test_comsol_workflow_architecture_contract.py",
-                           f"{RF}/analysis/test_comsol_mass_filter_contract.py"])
+                           f"{RF}/analysis/test_comsol_mass_filter_contract.py",
+                           f"{RF}/analysis/test_rf_mass_filter_comsol_worker.py"])
         for name in ("four", "deleted"):
             with self.subTest(case=name):
                 selected = cases[name]["selected"]
@@ -2037,8 +2038,9 @@ ConvertTo-Json -InputObject $results -Depth 12 -Compress
 
     def test_mapped_numerics_modules_keep_real_dispatch_failure_propagation(self) -> None:
         self._assert_mapped_modules_keep_real_dispatch_failure_propagation(
-            ["test_comsol_workflow_architecture_contract", "test_comsol_mass_filter_contract"],
-            "src/msplatform/workflows/resources/comsol_solver_numerics.ps1")
+            ["test_comsol_workflow_architecture_contract", "test_comsol_mass_filter_contract",
+             "test_rf_mass_filter_comsol_worker"],
+            "src/msplatform/applications/resources/rf_comsol_numerics.ps1")
 
     def test_mesh_modules_keep_real_dispatch_failure_propagation(self) -> None:
         self._assert_mapped_modules_keep_real_dispatch_failure_propagation(

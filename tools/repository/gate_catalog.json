@@ -1328,6 +1328,10 @@
                 "reason": "reference_constants_changed"
               },
               {
+                "exact": "src/msplatform/inputs/reference_trace_contract.py",
+                "reason": "reference_chain_changed"
+              },
+              {
                 "regex": "^src/msplatform/(?:compute/(?:reference_trace|api|inputs|sampling|__init__))\\.py$",
                 "reason": "reference_chain_changed"
               },
@@ -2405,6 +2409,75 @@
               "tests/contracts/test_simion_trajectory_analysis.py",
               "tests/contracts/test_simion_trajectory_comparison.py",
               "tests/contracts/test_native_io.py"
+            ],
+            "dependency_profile": "locked"
+          },
+          {
+            "matches": [{"exact": "src/msplatform/adapters/simion/field_validation.py", "reason": "simion_field_validation_changed"}],
+            "modules": ["tests/contracts/test_simion_field_workbench.py"],
+            "dependency_profile": "locked"
+          },
+          {
+            "matches": [{"exact": "src/msplatform/applications/simion_operations.py", "reason": "joint_geometry_application_changed"}],
+            "modules": [
+              "tests/contracts/test_joint_geometry_plan.py",
+              "tests/contracts/test_joint_geometry_iob.py"
+            ],
+            "dependency_profile": "locked"
+          },
+          {
+            "matches": [
+              {
+                "exact": "src/msplatform/adapters/simion/downstream.py",
+                "reason": "simion_detector_geometry_changed"
+              },
+              {
+                "exact": "src/msplatform/adapters/simion/resources/oatof_detector_ground.gem",
+                "reason": "simion_detector_geometry_changed"
+              },
+              {
+                "exact": "src/msplatform/adapters/simion/resources/build_detector_variant.lua",
+                "reason": "simion_detector_geometry_changed"
+              }
+            ],
+            "modules": [
+              "tests/contracts/test_detector_physical_projection.py"
+            ],
+            "dependency_profile": "locked"
+          },
+          {
+            "matches": [
+              {
+                "exact": "src/msplatform/adapters/simion/downstream.py",
+                "reason": "simion_downstream_projection_changed"
+              }
+            ],
+            "modules": [
+              "tests/contracts/test_split_tof_simion.py"
+            ],
+            "dependency_profile": "locked"
+          },
+          {
+            "matches": [
+              {
+                "exact": "src/msplatform/adapters/simion/resources/build_detector_variant.lua",
+                "reason": "simion_detector_build_resource_changed"
+              }
+            ],
+            "modules": [
+              "tests/contracts/test_simion_fields_execution.py"
+            ],
+            "dependency_profile": "locked"
+          },
+          {
+            "matches": [
+              {
+                "exact": "src/msplatform/adapters/simion/oa_mr_prepared_model.py",
+                "reason": "simion_oa_mr_prepared_model_changed"
+              }
+            ],
+            "modules": [
+              "tests/contracts/test_oa_mr_model.py"
             ],
             "dependency_profile": "locked"
           },
@@ -6722,6 +6795,14 @@
       "repository_gate_group": "regression",
       "project_id": "single_reflection_oa_tof_mass_analyzer",
       "matches": [
+        {
+          "exact": "src/msplatform/adapters/simion/resources/oatof_detector_ground.gem",
+          "reason": "oa_native_detector_geometry_resource_changed"
+        },
+        {
+          "exact": "src/msplatform/adapters/simion/resources/build_detector_variant.lua",
+          "reason": "oa_native_detector_geometry_resource_changed"
+        },
         {"regex": "^src/msplatform/(?:adapters/simion/(?:split_compiler|frontend_field_design|field_validation)|applications/(?:reflectron_response|split_scalar_fields))\\.py$", "reason": "split_tof_field_or_geometry_owner_changed"},
         {"exact": "src/msplatform/adapters/simion/oa_component_pa.py", "reason": "oa_tof_simion_component_pa_plan_changed"},
         {"exact": "src/msplatform/results/pa_producer_handoffs.py", "reason": "pa_producer_result_reader_changed"},
@@ -6983,6 +7064,34 @@
         "scope": "tests/components/single_reflection_oa_tof_mass_analyzer/",
         "module_parameter": "SelectedTestModules",
         "dependencies": [
+          {
+            "matches": [
+              {
+                "exact": "src/msplatform/adapters/simion/resources/oatof_detector_ground.gem",
+                "reason": "oa_native_detector_geometry_resource_changed"
+              },
+              {
+                "exact": "src/msplatform/adapters/simion/resources/build_detector_variant.lua",
+                "reason": "oa_native_detector_geometry_resource_changed"
+              }
+            ],
+            "modules": [
+              "tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_physical_geometry.py"
+            ],
+            "dependency_profile": "locked"
+          },
+          {
+            "matches": [
+              {
+                "exact": "src/msplatform/adapters/simion/resources/build_detector_variant.lua",
+                "reason": "oa_detector_builder_host_entry_changed"
+              }
+            ],
+            "modules": [
+              "tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_host_resource_entrypoints.py"
+            ],
+            "dependency_profile": "locked"
+          },
           {
             "matches": [
               {
