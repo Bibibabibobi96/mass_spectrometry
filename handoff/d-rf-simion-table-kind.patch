@@ -1,0 +1,59 @@
+diff --git a/src/msplatform/adapters/simion/resources/simion_execution.ps1 b/src/msplatform/adapters/simion/resources/simion_execution.ps1
+--- a/src/msplatform/adapters/simion/resources/simion_execution.ps1
++++ b/src/msplatform/adapters/simion/resources/simion_execution.ps1
+@@ -77,17 +77,17 @@
+         if($BatchRun.PSObject.Properties['mechanical']-and$BatchRun.mechanical){$completion+=@('--mechanical',$BatchRun.mechanical_wire)}
+         & $PythonExe @completion | Out-Null
+         if($LASTEXITCODE-ne0){throw 'RF prepared batch completion is invalid.'}
+-        $roles=@('state')
+-        if($TrajectoryRetentionClass-ne'compact'){$roles+='trajectory'}
+-        if($BatchRun.PSObject.Properties['mechanical']-and$BatchRun.mechanical){$roles+='mechanical'}
+-        foreach($role in $roles){
+-            $wire=$BatchRun.("${role}_wire")
+-            & $PythonExe -m msplatform.io.rf_simion_observations $role --wire $wire --output $BatchRun.$role | Out-Null
+-            if($LASTEXITCODE-ne0){throw "RF prepared typed $role publication failed."}
++        $tableKinds=@('state')
++        if($TrajectoryRetentionClass-ne'compact'){$tableKinds+='trajectory'}
++        if($BatchRun.PSObject.Properties['mechanical']-and$BatchRun.mechanical){$tableKinds+='mechanical'}
++        foreach($tableKind in $tableKinds){
++            $wire=$BatchRun.("${tableKind}_wire")
++            & $PythonExe -m msplatform.io.rf_simion_observations $tableKind --wire $wire --output $BatchRun.$tableKind | Out-Null
++            if($LASTEXITCODE-ne0){throw "RF prepared typed $tableKind publication failed."}
+         }
+     }finally{Pop-Location}
+     $paths=@([string]$Record.specification.stdout,[string]$BatchRun.state,[string]$BatchRun.summary)
+-    foreach($role in ($roles|Where-Object{$_-ne'state'})){$paths+=[string]$BatchRun.$role}
++    foreach($tableKind in ($tableKinds|Where-Object{$_-ne'state'})){$paths+=[string]$BatchRun.$tableKind}
+     $relative=@($paths|ForEach-Object{
+         $value=[IO.Path]::GetRelativePath($RunDir,$_).Replace('\','/')
+         if($value-eq'..'-or$value.StartsWith('../')-or[IO.Path]::IsPathRooted($value)){throw 'RF completed output escapes its run.'}
+@@ -417,20 +417,20 @@
+     if ($failed.Count -gt 0) { throw "SIMION particle batch wave failed: $($failed.name -join ', ')" }
+     Push-Location $RepositoryRoot
+     try {
+-        $mergeRoles=@('state')
+-        if($TrajectoryRetentionClass-ne'compact'){$mergeRoles+='trajectory'}
+-        if($BatchRuns[0].PSObject.Properties['mechanical']-and$BatchRuns[0].mechanical){$mergeRoles+='mechanical'}
+-        foreach ($role in $mergeRoles) {
+-            $output=$BatchRuns[0].("merged_$role")
+-            if($BatchRuns.Count-eq1-and[IO.Path]::GetFullPath($BatchRuns[0].$role)-ieq[IO.Path]::GetFullPath($output)){continue}
+-            $arguments=@('-m','msplatform.io.rf_simion_observations',$role,'--output',$output)
++        $mergeTableKinds=@('state')
++        if($TrajectoryRetentionClass-ne'compact'){$mergeTableKinds+='trajectory'}
++        if($BatchRuns[0].PSObject.Properties['mechanical']-and$BatchRuns[0].mechanical){$mergeTableKinds+='mechanical'}
++        foreach ($tableKind in $mergeTableKinds) {
++            $output=$BatchRuns[0].("merged_$tableKind")
++            if($BatchRuns.Count-eq1-and[IO.Path]::GetFullPath($BatchRuns[0].$tableKind)-ieq[IO.Path]::GetFullPath($output)){continue}
++            $arguments=@('-m','msplatform.io.rf_simion_observations',$tableKind,'--output',$output)
+             foreach ($batchRun in $BatchRuns) {
+                 $offset=[int]$batchRun.batch.simion_particle_id_offset
+                 $count=[int]$batchRun.batch.particle_id_max-[int]$batchRun.batch.particle_id_min+1
+-                $arguments+=@('--batch',[string]$batchRun.$role,[string]$offset,[string]$count)
++                $arguments+=@('--batch',[string]$batchRun.$tableKind,[string]$offset,[string]$count)
+             }
+             & $PythonExe @arguments | Out-Null
+-            if ($LASTEXITCODE -ne 0) { throw "SIMION prepared typed $role merge failed." }
++            if ($LASTEXITCODE -ne 0) { throw "SIMION prepared typed $tableKind merge failed." }
+         }
+         $summaryArguments = @('-m','msplatform.adapters.simion.particle_batch_io','--merge-summaries',
+             '--batch-plan',$BatchPlanPath,'--output',$BatchRuns[0].merged_summary)
