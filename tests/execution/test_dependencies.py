@@ -524,18 +524,31 @@ Copy-FrozenDependency -RepoRoot '{detached}' -InputDir '{destination}' -Dependen
     @unittest.skipUnless(shutil.which("pwsh"), "PowerShell 7 is unavailable")
     def test_oa_mr_derives_scope_from_its_complete_frozen_assembly_closure(self) -> None:
         """Run the actual parent compiler detached, including non-Python schemas."""
+        from msplatform.assembly.resolve_assembly import compile_assembly_layout
+        from tests.assembly.test_current_composition import current_interfaces, issue_current_author
+
         required = (
             "src/msplatform/assembly/resolve_assembly.py",
             "src/msplatform/contracts/machine_contracts.py",
             "src/msplatform/contracts/rigid_transform.py",
-            "src/msplatform/contracts/schemas/assembly_recipe.schema.json",
+            "src/msplatform/contracts/schemas/assembly_composition_authoring.schema.json",
+            "src/msplatform/contracts/schemas/assembly_composition_v5.schema.json",
             "src/msplatform/contracts/schemas/component_geometry_interface.schema.json",
-            "src/msplatform/contracts/schemas/composition_plan.schema.json",
+            "src/msplatform/contracts/schemas/component_geometry_interface_v5.schema.json",
+            "src/msplatform/contracts/schemas/composition_plan_v9.schema.json",
         )
         with tempfile.TemporaryDirectory() as directory:
             output = Path(directory)
             parent = output / "parent.json"
-            shutil.copyfile(REPO_ROOT / "tests/contracts/fixtures/rf_ip_mr_y_minus55_plan.json", parent)
+            historical = REPO_ROOT / "tests/contracts/fixtures/rf_ip_mr_y_minus55_plan.json"
+            geometry = load(historical)
+            # Issue a new software-test input with the same three-interface geometry.
+            # Do not relabel or execute the archived plan and segmented coupling.
+            author = issue_current_author(geometry["recipe"])
+            for edge in author["connections"]:
+                edge["coupling_mode"] = "monolithic_joint_solve"
+            issued = compile_assembly_layout(author, current_interfaces(geometry["components"]))
+            parent.write_text(json.dumps(issued), encoding="utf-8")
             freeze = f"""
 . '{DEPENDENCIES}'
 $null=Freeze-ConsumerDependencies -Python '{sys.executable}' -RepoRoot '{REPO_ROOT}' -ContractPath '{INVENTORY}' -InputDir '{output}' -OwnerId instrument_assembly -ConsumerId oa_mr
@@ -557,10 +570,12 @@ parent=json.loads(Path(sys.argv[1]).read_text())
 local=resolve_assembly.derive_assembly_scope(parent,local_scope=dict(
     instance_ids=['ion_processor','mrtof'],research_scope='frozen IP/MR segment',
     boundary_assumptions='upstream multipole metal excluded from this numerical domain'))
-assert len(parent['recipe']['instances'])==3
-assert local['recipe']==parent['recipe']
+assert parent['schema_version']==9
+assert len(parent['composition']['instances'])==3
+assert local['composition']==parent['composition']
 assert local['scope']==dict(kind='local',instance_ids=['ion_processor','mrtof'],
-    connection_ids=['ip_to_mr'],boundary_connection_ids=['multipole_to_ip'])
+    connection_ids=['ip_to_mr'],boundary_connection_ids=['multipole_to_ip'],
+    containment_ids=[],boundary_containment_ids=[])
 print('FROZEN_ASSEMBLY_SCOPE=PASS')
 """
             command = [sys.executable, "-B", "-s", "-c", statement, str(parent)]
@@ -568,6 +583,10 @@ print('FROZEN_ASSEMBLY_SCOPE=PASS')
                 capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60)
             self.assertEqual(complete.returncode, 0, complete.stdout + complete.stderr)
             self.assertIn("FROZEN_ASSEMBLY_SCOPE=PASS", complete.stdout)
+            legacy = subprocess.run([*command[:-1], str(historical)], cwd=snapshot, env=environment,
+                capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60)
+            self.assertNotEqual(legacy.returncode, 0, legacy.stdout + legacy.stderr)
+            self.assertIn("current composition plan requires version 9", legacy.stderr)
             for relative in required:
                 with self.subTest(missing=relative):
                     resource = snapshot / relative
