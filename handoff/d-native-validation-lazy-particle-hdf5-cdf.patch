@@ -1,0 +1,40 @@
+--- a/src/msplatform/applications/native_tracing.py
++++ b/src/msplatform/applications/native_tracing.py
+@@ -22,7 +22,6 @@
+ from msplatform.io.manifest_records import file_record
+ from msplatform.inputs.native_trace_contract import drive_with_frozen_clock, validate_native
+ from msplatform.particle_release.realization import particle_document, realize_particle_release
+-from msplatform.results.particle_data import read_particle_data, summarize_particle_data, write_particle_data
+ from msplatform.results.model import TraceResult
+ from msplatform.storage import ArtifactStore
+ 
+@@ -792,6 +791,13 @@
+     return canonical_json_sha256(identity)
+ 
+ 
++def read_particle_data(directory):
++    """Load HDF5 only at the retained trajectory I/O boundary, never during planning."""
++    from msplatform.results.particle_data import read_particle_data as read
++
++    return read(directory)
++
++
+ def _complete_trajectory(artifact, *, detector_required=True) -> bool:
+     if artifact.kind != "trajectory_result":
+         return True
+@@ -941,6 +947,7 @@
+ 
+ def _execute_sds(store, inputs, context, run_id, work, reservation, source_revision, budget):
+     """Publish one original-birth SDS run through the existing managed stage owners."""
++    from msplatform.results.particle_data import summarize_particle_data, write_particle_data
+     from msplatform.execution.native_artifact_controls import protect_native_controls
+     from msplatform.applications.simion_source_admission import guard_simion_native_source
+     from msplatform.execution.native_worker_evidence import summarize_native_workers
+@@ -1014,6 +1021,7 @@
+ def _execute(store, inputs, context, run_id, work, reservation, source_revision, budget, *, tracing_execution=None):
+     if inputs["gas_environment"]["status"] == "sds":
+         return _execute_sds(store, inputs, context, run_id, work, reservation, source_revision, budget)
++    from msplatform.results.particle_data import summarize_particle_data, write_particle_data
+     account = _growth_accountant(store, reservation, budget, work)
+     from msplatform.applications import simion_operations as simion
+     from msplatform.execution.native_artifact_controls import protect_native_controls
