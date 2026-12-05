@@ -1,0 +1,271 @@
+diff --git a/src/msplatform/adapters/simion/resources.py b/src/msplatform/adapters/simion/resources.py
+index b280a13..96c47f7 100644
+--- a/src/msplatform/adapters/simion/resources.py
++++ b/src/msplatform/adapters/simion/resources.py
+@@ -46,7 +46,7 @@ NATIVE_RESOURCES = frozenset({
+     "build_component_focus_pa.lua", "verify_component_focus_pa.lua",
+     "compare_static_fields_at_samples.lua", "ip_prism_lens_contact.lua", "build_component_basis.lua",
+     "build_component_pa.lua", "remap_pa_electrode_ids.lua", "run_native_corridor_qualification.ps1",
+-    "run_native_corridor_response_bank.ps1", "run_native_analyzer_coarse_raw.ps1", "rf_field_checkpoint_smoke.ps1",
++    "run_native_corridor_response_bank.ps1", "run_native_analyzer_coarse_raw.ps1",
+ })
+ 
+ 
+diff --git a/src/msplatform/adapters/simion/resources/simion_field_checkpoint_support.ps1 b/src/msplatform/adapters/simion/resources/simion_field_checkpoint_support.ps1
+index 165c8e0..f4647e6 100644
+--- a/src/msplatform/adapters/simion/resources/simion_field_checkpoint_support.ps1
++++ b/src/msplatform/adapters/simion/resources/simion_field_checkpoint_support.ps1
+@@ -32,19 +32,11 @@ function New-RfSimionFieldIdentity {
+         gem2pa_arguments=@($Gem2PaArguments);refine_arguments=@($RefineArguments)}
+ }
+ 
+-function Write-RfSimionFieldCheckpoint {
+-    param([Parameter(Mandatory)][string]$RunDirectory,[Parameter(Mandatory)][string]$IdentityPath,
+-          [Parameter(Mandatory)][string]$IobPath,[Parameter(Mandatory)]$NativeOperations,
+-          [Parameter(Mandatory)][string]$Python,[Parameter(Mandatory)][string]$RepoRoot)
+-    $result=Invoke-RunToolRootContext -RepoRoot $RepoRoot -Operation {
+-        $OutputEncoding=[Text.UTF8Encoding]::new($false)
+-        $output=(ConvertTo-Json -InputObject @($NativeOperations|ForEach-Object{$_}) -Depth 30 -Compress)|& $Python -m msplatform.applications.rf_field_reuse write --run $RunDirectory --identity $IdentityPath --iob $IobPath
+-        if($LASTEXITCODE-ne0){throw 'RF field checkpoint native completion or inventory is invalid.'}
+-        ($output-join"`n")|ConvertFrom-Json -Depth 50
+-    }
++function Seal-RfSimionCheckpointMembers {
++    param([Parameter(Mandatory)]$Checkpoint)
+     # Only the original producer changes attributes, after native construction
+     # has exited. A child never changes original family/IOB bytes or attributes.
+-    foreach($path in $result.output_paths|Where-Object{$_-ne$result.checkpoint_path}){
++    foreach($path in $Checkpoint.output_paths|Where-Object{$_-ne$Checkpoint.checkpoint_path}){
+         $item=Get-Item -LiteralPath $path
+         if(-not$item.IsReadOnly){
+             $stream=[IO.File]::Open($path,[IO.FileMode]::Open,[IO.FileAccess]::ReadWrite,[IO.FileShare]::None)
+@@ -52,19 +44,6 @@ function Write-RfSimionFieldCheckpoint {
+             $item.IsReadOnly=$true
+         }
+     }
+-    return $result
+-}
+-
+-function Read-RfSimionFieldCheckpoint {
+-    param([Parameter(Mandatory)][string]$SourceRunPath,[Parameter(Mandatory)][string]$IdentityPath,
+-          [Parameter(Mandatory)][string]$ProgramSourcePath,[Parameter(Mandatory)][string]$Python,
+-          [Parameter(Mandatory)][string]$RepoRoot,[Parameter(Mandatory)][string]$TemplateIobPath,
+-          [Parameter(Mandatory)][string]$TemplateConPath)
+-    return Invoke-RunToolRootContext -RepoRoot $RepoRoot -Operation {
+-        $output=& $Python -m msplatform.applications.rf_field_reuse read --run $SourceRunPath --identity $IdentityPath --program $ProgramSourcePath --template-iob $TemplateIobPath --template-con $TemplateConPath
+-        if($LASTEXITCODE-ne0){throw 'RF field checkpoint source identity is invalid.'}
+-        ($output-join"`n")|ConvertFrom-Json -Depth 50
+-    }
+ }
+ 
+ function Protect-RfSimionFieldCheckpoint {
+diff --git a/src/msplatform/adapters/simion/resources/rf_field_checkpoint_smoke.ps1 b/src/msplatform/applications/resources/rf_field_checkpoint_smoke.ps1
+similarity index 99%
+rename from src/msplatform/adapters/simion/resources/rf_field_checkpoint_smoke.ps1
+rename to src/msplatform/applications/resources/rf_field_checkpoint_smoke.ps1
+index 4f9e268..401342b 100644
+--- a/src/msplatform/adapters/simion/resources/rf_field_checkpoint_smoke.ps1
++++ b/src/msplatform/applications/resources/rf_field_checkpoint_smoke.ps1
+@@ -12,6 +12,7 @@ $Python=[string]$request.python
+ $SimionExe=[string]$request.simion_executable
+ $Evidence=[string]$request.evidence
+ . (Join-Path $request.resource_root 'simion_field_checkpoint_support.ps1')
++. (Join-Path $PSScriptRoot 'rf_simion_run_inputs.ps1')
+ . (Join-Path $request.resource_root 'simion_execution.ps1')
+ . (Join-Path $request.resource_root 'simion_layout_template_support.ps1')
+ $run=[string]$request.run_directory
+diff --git a/src/msplatform/applications/resources/rf_interface_simion_stage.ps1 b/src/msplatform/applications/resources/rf_interface_simion_stage.ps1
+index a82048b..e971680 100644
+--- a/src/msplatform/applications/resources/rf_interface_simion_stage.ps1
++++ b/src/msplatform/applications/resources/rf_interface_simion_stage.ps1
+@@ -61,6 +61,7 @@ $frozenPythonRelativePaths = Get-FrozenPythonPackageRelativePaths -SourceRoot $r
+     ) `
+     -RelativePaths @(
+         'src/msplatform/applications/resources/rf_simion_run_inputs.ps1',
++        'src/msplatform/adapters/simion/resources/simion_field_checkpoint_support.ps1',
+         'src/msplatform/adapters/simion/resources/rf_run_config.ps1',
+         'src\msplatform\contracts\particle_count_policy.json'
+     )
+diff --git a/src/msplatform/applications/resources/rf_simion_run_inputs.ps1 b/src/msplatform/applications/resources/rf_simion_run_inputs.ps1
+index e4f1455..e8a4994 100644
+--- a/src/msplatform/applications/resources/rf_simion_run_inputs.ps1
++++ b/src/msplatform/applications/resources/rf_simion_run_inputs.ps1
+@@ -293,3 +293,29 @@ function Write-RfSimionPreparedFlyIdentity {
+     }
+     Write-RunJson -Path $Path -Value @{schema_version=1;role='multipole_simion_fly_physics';source_modules=$source;cases=@{$CaseName=$physical}} -Depth 20
+ }
++
++function Write-RfSimionFieldCheckpoint {
++    param([Parameter(Mandatory)][string]$RunDirectory,[Parameter(Mandatory)][string]$IdentityPath,
++          [Parameter(Mandatory)][string]$IobPath,[Parameter(Mandatory)]$NativeOperations,
++          [Parameter(Mandatory)][string]$Python,[Parameter(Mandatory)][string]$RepoRoot)
++    $result=Invoke-RunToolRootContext -RepoRoot $RepoRoot -Operation {
++        $OutputEncoding=[Text.UTF8Encoding]::new($false)
++        $output=(ConvertTo-Json -InputObject @($NativeOperations|ForEach-Object{$_}) -Depth 30 -Compress)|& $Python -m msplatform.applications.rf_field_reuse write --run $RunDirectory --identity $IdentityPath --iob $IobPath
++        if($LASTEXITCODE-ne0){throw 'RF field checkpoint native completion or inventory is invalid.'}
++        ($output-join"`n")|ConvertFrom-Json -Depth 50
++    }
++    Seal-RfSimionCheckpointMembers -Checkpoint $result
++    return $result
++}
++
++function Read-RfSimionFieldCheckpoint {
++    param([Parameter(Mandatory)][string]$SourceRunPath,[Parameter(Mandatory)][string]$IdentityPath,
++          [Parameter(Mandatory)][string]$ProgramSourcePath,[Parameter(Mandatory)][string]$Python,
++          [Parameter(Mandatory)][string]$RepoRoot,[Parameter(Mandatory)][string]$TemplateIobPath,
++          [Parameter(Mandatory)][string]$TemplateConPath)
++    return Invoke-RunToolRootContext -RepoRoot $RepoRoot -Operation {
++        $output=& $Python -m msplatform.applications.rf_field_reuse read --run $SourceRunPath --identity $IdentityPath --program $ProgramSourcePath --template-iob $TemplateIobPath --template-con $TemplateConPath
++        if($LASTEXITCODE-ne0){throw 'RF field checkpoint source identity is invalid.'}
++        ($output-join"`n")|ConvertFrom-Json -Depth 50
++    }
++}
+diff --git a/src/msplatform/applications/resources/run_simion_finite_3d_transport.ps1 b/src/msplatform/applications/resources/run_simion_finite_3d_transport.ps1
+index 583b555..de745dc 100644
+--- a/src/msplatform/applications/resources/run_simion_finite_3d_transport.ps1
++++ b/src/msplatform/applications/resources/run_simion_finite_3d_transport.ps1
+@@ -103,6 +103,7 @@ $hostContext=@{workspace=$workspaceRoot;python_executable=$python;host_state_pat
+ $simionResources=Join-Path $packageRoot 'adapters/simion/resources'
+ . (Join-Path $simionResources 'simion_execution.ps1')
+ . (Join-Path $simionResources 'simion_field_checkpoint_support.ps1')
++. (Join-Path $packageRoot 'applications/resources/rf_simion_run_inputs.ps1')
+ $particleSourceInput=if($ParticleSourcePath){(Resolve-Path -LiteralPath $ParticleSourcePath).Path}else{$null}
+ $engineeringBudgetInput=(Resolve-Path -LiteralPath $EngineeringBudgetPath).Path
+ $engineeringBudgetAuthority=Get-Content -LiteralPath $engineeringBudgetInput -Raw -Encoding UTF8|ConvertFrom-Json
+@@ -310,6 +311,7 @@ try{
+   . (Join-Path $codeRoot 'src\msplatform\adapters\simion\resources\simion_layout_template_support.ps1')
+   . (Join-Path $codeRoot 'src/msplatform/adapters/simion/resources/simion_execution.ps1')
+   . (Join-Path $codeRoot 'src/msplatform/adapters/simion/resources/simion_field_checkpoint_support.ps1')
++  . (Join-Path $codeRoot 'src/msplatform/applications/resources/rf_simion_run_inputs.ps1')
+ 
+   $templateDir=Join-Path $inputDir 'simion_layout_template'
+   $template=Copy-RegisteredMultipoleSimionLayout -Python $python `
+diff --git a/src/msplatform/applications/rf_field_checkpoint.py b/src/msplatform/applications/rf_field_checkpoint.py
+index c339433..ec64cd8 100644
+--- a/src/msplatform/applications/rf_field_checkpoint.py
++++ b/src/msplatform/applications/rf_field_checkpoint.py
+@@ -133,6 +133,10 @@ def _run_stage(context: ExecutionContext, *, artifact_store: ArtifactStore, run_
+ 
+ 
+ 
++def _checkpoint_worker_path() -> Path:
++    return Path(__file__).with_name("resources").joinpath("rf_field_checkpoint_smoke.ps1").resolve(strict=True)
++
++
+ def run_field_checkpoint_diagnostic(context: ExecutionContext, *, artifact_store: ArtifactStore,
+                          producer_run_id: str, consumer_run_id: str, simion_executable: Path,
+                          evidence: Path, layout_reference_path: Path,
+@@ -157,7 +161,7 @@ def run_field_checkpoint_diagnostic(context: ExecutionContext, *, artifact_store
+         evidence = evidence.resolve()
+         evidence.mkdir(parents=True, exist_ok=True)
+         policy, policy_record = read_stage_policy(context, POLICY_ACTION, required_roles=("required_evidence",))
+-        worker = native_resource_path("rf_field_checkpoint_smoke.ps1").resolve(strict=True)
++        worker = _checkpoint_worker_path()
+         parent_bytes = None
+         if producer_manifest is None:
+             producer = _run_stage(context, artifact_store=artifact_store, run_id=producer_run_id,
+diff --git a/src/msplatform/applications/rf_transport.py b/src/msplatform/applications/rf_transport.py
+index 0b907d7..b50c728 100644
+--- a/src/msplatform/applications/rf_transport.py
++++ b/src/msplatform/applications/rf_transport.py
+@@ -22,7 +22,8 @@ _NATIVE_WORKERS = {
+         'mode': 'resolved_design_transport', 'role': 'COMSOL', 'stage': 'solver',
+         'software': ['COMSOL 6.4', 'MATLAB R2025b', 'Python 3.11']},
+     'finite-simion': {'script': 'applications/resources/run_simion_finite_3d_transport.ps1',
+-        'dependencies': ('execution/resources/rf_store_worker.ps1',),
++        'dependencies': ('execution/resources/rf_store_worker.ps1', 'applications/resources/rf_simion_run_inputs.ps1',
++            'adapters/simion/resources/simion_field_checkpoint_support.ps1'),
+         'mode': 'resolved_design_transport', 'role': 'SIMION', 'stage': 'prepare',
+         'software': ['SIMION 2020', 'Python 3.11']},
+     'interface-comsol': {'script': 'applications/resources/rf_interface_comsol_stage.ps1',
+@@ -30,7 +31,8 @@ _NATIVE_WORKERS = {
+         'mode': 'transport_interface_readiness', 'role': 'COMSOL', 'stage': 'solver',
+         'software': ['COMSOL 6.4', 'MATLAB R2025b', 'Python 3.11']},
+     'interface-simion': {'script': 'applications/resources/rf_interface_simion_stage.ps1',
+-        'dependencies': ('applications/resources/rf_simion_run_inputs.ps1', 'adapters/simion/resources/rf_run_config.ps1'),
++        'dependencies': ('applications/resources/rf_simion_run_inputs.ps1', 'adapters/simion/resources/rf_run_config.ps1',
++            'adapters/simion/resources/simion_field_checkpoint_support.ps1'),
+         'mode': 'transport_interface_readiness', 'role': 'SIMION', 'stage': 'prepare',
+         'software': ['SIMION 2020', 'Python 3.11']},
+     'mass-filter-simion': {'script': 'applications/resources/rf_mass_filter_simion_stage.ps1',
+diff --git a/tests/components/rf_multipole_ion_optics/analysis/test_simion_prepared_field.py b/tests/components/rf_multipole_ion_optics/analysis/test_simion_prepared_field.py
+index 70f3940..6467cef 100644
+--- a/tests/components/rf_multipole_ion_optics/analysis/test_simion_prepared_field.py
++++ b/tests/components/rf_multipole_ion_optics/analysis/test_simion_prepared_field.py
+@@ -110,6 +110,7 @@ $ErrorActionPreference='Stop';Set-StrictMode -Version Latest
+ . (Join-Path $env:RF_TEST_REPO 'src/msplatform/adapters/simion/resources/simion_execution.ps1')
+ . (Join-Path $env:RF_TEST_REPO 'src/msplatform/execution/resources/rf_store_worker.ps1')
+ . (Join-Path $env:RF_TEST_REPO 'src/msplatform/adapters/simion/resources/simion_field_checkpoint_support.ps1')
++. (Join-Path $env:RF_TEST_REPO 'src/msplatform/applications/resources/rf_simion_run_inputs.ps1')
+ function Initialize-RfSimionPaBasis {throw 'valid predecessor field must not be refined'}
+ $script:layouts=0
+ function Initialize-RfSimionPreparedBatch {param($SimionExe,$RunDirectory,$IobPath,$Fly2Path,$IobBuilderScript,$ProgramSourcePath,$RunConfigLua,$InspectScript,$IobReport,$LogDir,$RfDriveKernelPath,$NativeOperations,$ControllerPath)
+diff --git a/tests/components/rf_multipole_ion_optics/domain/test_simion_field_checkpoint.py b/tests/components/rf_multipole_ion_optics/domain/test_simion_field_checkpoint.py
+index 165528a..a63da87 100644
+--- a/tests/components/rf_multipole_ion_optics/domain/test_simion_field_checkpoint.py
++++ b/tests/components/rf_multipole_ion_optics/domain/test_simion_field_checkpoint.py
+@@ -147,6 +147,7 @@ if($config.inputs.simion_field_producer_manifest-cne'producer-manifest'){throw '
+             self.run_powershell(r'''
+ $ErrorActionPreference='Stop';Set-StrictMode -Version Latest
+ . (Join-Path $env:RF_TEST_REPO 'src/msplatform/adapters/simion/resources/simion_field_checkpoint_support.ps1')
++. (Join-Path $env:RF_TEST_REPO 'src/msplatform/applications/resources/rf_simion_run_inputs.ps1')
+ $run=Join-Path $env:RF_TEST_ROOT '20261030_000000__sim__simion__field-producer'
+ $native=[Collections.Generic.List[object]]::new()
+ $native.Add(@{operation_id='refine';observation=@{exit_confirmed=$true;returncode=0;process_id=11;process_started_at_utc_ticks=123456}})
+diff --git a/tests/components/rf_multipole_ion_optics/domain/test_simion_field_checkpoint_store.py b/tests/components/rf_multipole_ion_optics/domain/test_simion_field_checkpoint_store.py
+index cd21a72..610e34f 100644
+--- a/tests/components/rf_multipole_ion_optics/domain/test_simion_field_checkpoint_store.py
++++ b/tests/components/rf_multipole_ion_optics/domain/test_simion_field_checkpoint_store.py
+@@ -97,11 +97,8 @@ $summary=@{schema_version=1;role='rf_native_field_checkpoint_smoke';status='succ
+     def tearDown(self):
+         self.temporary.cleanup()
+ 
+-    def select_worker(self, name):
+-        return self.worker if name == "rf_field_checkpoint_smoke.ps1" else self.real_resource(name)
+-
+     def run_smoke(self, stem="contract"):
+-        with patch.object(checkpoint, "native_resource_path", side_effect=self.select_worker):
++        with patch.object(checkpoint, "_checkpoint_worker_path", return_value=self.worker):
+             return checkpoint.run_field_checkpoint_diagnostic(self.context, artifact_store=self.store,
+                 producer_run_id=_run_id("20261129_160000", stem + "-producer"),
+                 consumer_run_id=_run_id("20261129_160001", stem + "-consumer"),
+@@ -109,7 +106,7 @@ $summary=@{schema_version=1;role='rf_native_field_checkpoint_smoke';status='succ
+ 
+     def test_store_only_contract_and_explicit_native_opt_in(self):
+         source = (REPO / "src/msplatform/applications/rf_field_checkpoint.py").read_text(encoding="utf-8")
+-        worker = self.real_resource("rf_field_checkpoint_smoke.ps1").read_text(encoding="utf-8")
++        worker = checkpoint._checkpoint_worker_path().read_text(encoding="utf-8")
+         runtime_builder = self.real_resource("build_simion_runtime_iob.lua").read_text(encoding="utf-8")
+         self.assertIn("pa_load_path = arg[5] or pa_path", runtime_builder)
+         self.assertIn("instance.pa.path=pa_path", runtime_builder)
+@@ -126,8 +123,11 @@ $summary=@{schema_version=1;role='rf_native_field_checkpoint_smoke';status='succ
+                 self.assertIsNone(find_spec(name))
+             except ModuleNotFoundError as error:
+                 self.assertTrue(error.name and (name == error.name or name.startswith(error.name + ".")), error)
+-        support = self.real_resource("rf_field_checkpoint_smoke.ps1").with_name("simion_field_checkpoint_support.ps1").read_text(encoding="utf-8")
+-        self.assertEqual(support.count("-m msplatform.applications.rf_field_reuse "), 2)
++        adapter = self.real_resource("build_simion_runtime_iob.lua").with_name("simion_field_checkpoint_support.ps1").read_text(encoding="utf-8")
++        app = checkpoint._checkpoint_worker_path().with_name("rf_simion_run_inputs.ps1").read_text(encoding="utf-8")
++        self.assertNotIn("msplatform.applications", adapter)
++        self.assertEqual(app.count("-m msplatform.applications.rf_field_reuse "), 2)
++        self.assertIn("Seal-RfSimionCheckpointMembers", adapter)
+         self.assertFalse(hasattr(checkpoint, "recover_checkpoint_finalization"))
+         self.assertIn("claim_verified", source)
+         self.assertIn("guarded_file_identity", source)
+@@ -191,7 +191,7 @@ $summary=@{schema_version=1;role='rf_native_field_checkpoint_smoke';status='succ
+                 def observe(session, operation, **kwargs):
+                     observed.append(operation)
+                     return original_process(session, operation, **kwargs)
+-                with patch.object(checkpoint, "native_resource_path", side_effect=self.select_worker), \
++                with patch.object(checkpoint, "_checkpoint_worker_path", return_value=self.worker), \
+                         patch.object(RunSession, "run_process", observe), self.assertRaises(Exception):
+                     checkpoint.run_field_checkpoint_diagnostic(self.context, artifact_store=self.store,
+                         producer_run_id=_run_id("20261129_160100", damage + "-producer"),
+@@ -214,7 +214,7 @@ $summary=@{schema_version=1;role='rf_native_field_checkpoint_smoke';status='succ
+             if Path(source).is_relative_to(self.store.root / "work") and Path(destination).is_relative_to(self.store.root / "runs"):
+                 raise OSError("RF_CHECKPOINT_STORE_SEAL_SENTINEL")
+             return original_replace(source, destination)
+-        with patch.object(checkpoint, "native_resource_path", side_effect=self.select_worker), \
++        with patch.object(checkpoint, "_checkpoint_worker_path", return_value=self.worker), \
+                 patch.object(RunSession, "run_process", observe), \
+                 patch("msplatform.storage.store.os.replace", side_effect=interrupted), \
+                 self.assertRaisesRegex(OSError, "RF_CHECKPOINT_STORE_SEAL_SENTINEL"):
