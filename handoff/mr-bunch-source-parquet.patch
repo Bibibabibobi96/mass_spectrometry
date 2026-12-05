@@ -1,0 +1,879 @@
+diff --git a/src/msplatform/applications/mr_bunch_source.py b/src/msplatform/applications/mr_bunch_source.py
+index 355a34b..ee40f94 100644
+--- a/src/msplatform/applications/mr_bunch_source.py
++++ b/src/msplatform/applications/mr_bunch_source.py
+@@ -2,17 +2,19 @@
+ from __future__ import annotations
+ 
+ import argparse
+-import csv
+ import hashlib
+ import json
+ from pathlib import Path
+ from typing import Any, Mapping, Sequence
+ 
++import pyarrow as pa
++import pyarrow.parquet as pq
++
+ from msplatform.contracts.machine_contracts import ModelContractError
+ from msplatform.contracts.source_phase_space import finite_source_value, source_vector3, normalize_source_direction
+ from msplatform.io.file_identity import file_sha256
+ from msplatform.results.mr_bunch_source import (
+-    read_bunch_source_receipt, read_bunch_source_payload_rows, read_source_object,
++    bunch_source_state_schema, read_bunch_source_receipt, read_bunch_source_payload_rows, read_source_object,
+     read_frozen_source_interval, frozen_source_interval_identity, source_cohort_identity,
+ )
+ from msplatform.components.multi_reflection_tof.bunch_source import (
+@@ -58,7 +60,7 @@ def _source_action(session, *, definition: Path, geometry: Path, provider_receip
+             solver_execution='none', source_authority='complete_frozen_definition_checked_against_resolved_accelerator_release')
+         write_json_atomic(session.run_config, config)
+         stage = 'materialize_source'
+-        table = session.declare_file(session.result_dir / 'bunch_source_states.csv', 'required_evidence')
++        table = session.declare_file(session.result_dir / 'bunch_source_states.parquet', 'required_evidence')
+         fly2 = session.declare_file(session.result_dir / 'bunch_source.fly2', 'required_evidence')
+         receipt = session.declare_file(session.result_dir / 'bunch_source_receipt.json', 'required_evidence')
+         session.run_process('source_action', executable=session.context.python_executable,
+@@ -653,7 +655,7 @@ def materialize_bunch_source(
+     cohort_role: str = _CONTROLLED_DIAGNOSTIC_COHORT_ROLE,
+     nominal_center_state: Mapping[str, Any] | None = None,
+ ) -> dict[str, Any]:
+-    """Write one explicit cohort as a prefix-comparable CSV and Fly2 pair."""
++    """Write one explicit cohort as a canonical Parquet table and SIMION Fly2 input."""
+     if not source_profile_id or not frame_id:
+         raise ModelContractError("source profile and frame identities are required")
+     if not states:
+@@ -696,26 +698,25 @@ def materialize_bunch_source(
+         identity["sampling_method"] = _SLOW_ENERGY_SAMPLING_METHOD
+     elif controlled_focus_pair is None:
+         raise ModelContractError("controlled diagnostic source requires explicit current sentinel metadata")
+-    columns = (
+-        "particle_id", "tob_us", "mass_th", "charge_e", "kinetic_energy_ev",
+-        "x_mm", "y_mm", "z_mm", "direction_x", "direction_y", "direction_z",
+-    )
++    if state_table_path.suffix != ".parquet":
++        raise ModelContractError("current bunch source state table must be Parquet")
++    rows = []
++    schema = bunch_source_state_schema()
++    for state in states:
++        position = source_vector3(state["position_workbench_mm"], "state position")
++        direction = normalize_source_direction(source_vector3(state["direction_workbench"], "state direction"))
++        values = (
++            int(state["particle_id"]),
++            finite_source_value(state["tob_us"], "state tob"),
++            finite_source_value(state["mass_th"], "state mass"),
++            int(state["charge_e"]),
++            finite_source_value(state["kinetic_energy_ev"], "state energy"),
++            *position,
++            *direction,
++        )
++        rows.append(dict(zip(schema.names, values, strict=True)))
+     state_table_path.parent.mkdir(parents=True, exist_ok=True)
+-    with state_table_path.open("w", encoding="utf-8", newline="") as stream:
+-        writer = csv.writer(stream, lineterminator="\n")
+-        writer.writerow(columns)
+-        for state in states:
+-            position = source_vector3(state["position_workbench_mm"], "state position")
+-            direction = normalize_source_direction(source_vector3(state["direction_workbench"], "state direction"))
+-            writer.writerow((
+-                int(state["particle_id"]),
+-                f"{finite_source_value(state['tob_us'], 'state tob'):.17g}",
+-                f"{finite_source_value(state['mass_th'], 'state mass'):.17g}",
+-                int(state["charge_e"]),
+-                f"{finite_source_value(state['kinetic_energy_ev'], 'state energy'):.17g}",
+-                *(f"{value:.17g}" for value in position),
+-                *(f"{value:.17g}" for value in direction),
+-            ))
++    pq.write_table(pa.Table.from_pylist(rows, schema=schema), state_table_path)
+     fly2_path.parent.mkdir(parents=True, exist_ok=True)
+     fly2_path.write_text(render_bunch_fly2(states), encoding="utf-8", newline="\n")
+     receipt = {
+diff --git a/src/msplatform/applications/oa_mr_timing.py b/src/msplatform/applications/oa_mr_timing.py
+index ccdbd48..db344b4 100644
+--- a/src/msplatform/applications/oa_mr_timing.py
++++ b/src/msplatform/applications/oa_mr_timing.py
+@@ -2,7 +2,6 @@
+ from __future__ import annotations
+ import argparse
+ from collections import Counter
+-import csv
+ import hashlib
+ import json
+ import math
+@@ -10,6 +9,7 @@ import sys
+ from pathlib import Path
+ from typing import Any, Iterable
+ import numpy as np
++from msplatform.results.mr_bunch_source import read_bunch_source_state_table
+ from msplatform.io.strict_json import load_json_object, parse_json_object
+ from msplatform.io.file_identity import file_sha256
+ from msplatform.io.manifest_records import record_path
+@@ -789,8 +789,7 @@ def _load_source_rows_from_paths(
+         raise ModelContractError("bunch-source receipt records failed verification") from error
+     state_path = Path(str(receipt["state_table"]["path"])).resolve()
+     _unique_output(source_manifest, state_path, "source state table")
+-    with state_path.open("r", encoding="utf-8", newline="") as stream:
+-        rows = list(csv.DictReader(stream))
++    rows = read_bunch_source_state_table(state_path)
+     ids = [int(row["particle_id"]) for row in rows]
+ 
+     run_config = _load_object(run_config_path, "flight run config")
+@@ -1010,8 +1009,7 @@ def _source_rows_from_receipt(
+         state_path = record_path(receipt["state_table"], base_dir=receipt_path.parent)
+     except (AssertionError, KeyError, TypeError) as error:
+         raise ModelContractError("source receipt lacks its state table") from error
+-    with state_path.open("r", encoding="utf-8", newline="") as stream:
+-        rows = {int(row["particle_id"]): row for row in csv.DictReader(stream)}
++    rows = {int(row["particle_id"]): row for row in read_bunch_source_state_table(state_path)}
+     parsed: dict[int, dict[str, float]] = {}
+     for ion in particle_ids:
+         try:
+diff --git a/src/msplatform/applications/oa_mr_trial.py b/src/msplatform/applications/oa_mr_trial.py
+index 6c17634..34afb87 100644
+--- a/src/msplatform/applications/oa_mr_trial.py
++++ b/src/msplatform/applications/oa_mr_trial.py
+@@ -1,11 +1,11 @@
+ """Admit, materialize and analyze one current OA-MR trial; private stage worker."""
+ from __future__ import annotations
++from msplatform.results.mr_bunch_source import read_bunch_source_state_table
+ from msplatform.components.multi_reflection_tof.accelerator_requirements import read_accelerator_geometry_authority
+ from msplatform.analysis import mr_observations as _mrtof_observations
+ import argparse
+ import copy
+ from msplatform.execution.retention import file_record
+-import csv
+ import hashlib
+ import json
+ import math
+@@ -88,8 +88,8 @@ def _validate_center_view_source(bunch_source: dict[str, Any] | None,
+         states = [(float(s["position_workbench_mm"][0]), float(s["direction_workbench"][0]))
+                   for s in bunch_selection["states"]]
+     elif bunch_source is not None:
+-        with Path(bunch_source["state_table"]["path"]).open(encoding="utf-8", newline="") as stream:
+-            states = [(float(s["x_mm"]), float(s["direction_x"])) for s in csv.DictReader(stream)]
++        rows = read_bunch_source_state_table(Path(bunch_source["state_table"]["path"]))
++        states = [(float(row["x_mm"]), float(row["direction_x"])) for row in rows]
+     else:
+         # The existing analytic centre source emits position x=0, direction x=0.
+         states = [(0.0, 0.0)]
+@@ -114,15 +114,12 @@ def _source_transverse_reference(
+             ) / 1000.0
+             rows.append((int(particle_id), float(state["position_workbench_mm"][0]), speed * float(direction[0])))
+     elif bunch_source is not None:
+-        with Path(bunch_source["state_table"]["path"]).open(
+-            "r", encoding="utf-8", newline="",
+-        ) as stream:
+-            for row in csv.DictReader(stream):
+-                speed = math.sqrt(
+-                    2.0 * float(row["kinetic_energy_ev"]) * ELEMENTARY_CHARGE_C
+-                    / (float(row["mass_th"]) * AMU_KG)
+-                ) / 1000.0
+-                rows.append((int(row["particle_id"]), float(row["x_mm"]), speed * float(row["direction_x"])))
++        for row in read_bunch_source_state_table(Path(bunch_source["state_table"]["path"])):
++            speed = math.sqrt(
++                2.0 * float(row["kinetic_energy_ev"]) * ELEMENTARY_CHARGE_C
++                / (float(row["mass_th"]) * AMU_KG)
++            ) / 1000.0
++            rows.append((int(row["particle_id"]), float(row["x_mm"]), speed * float(row["direction_x"])))
+     else:
+         speed = math.sqrt(
+             2.0 * slow_energy_per_charge_v * abs(charge_state) * ELEMENTARY_CHARGE_C
+diff --git a/src/msplatform/components/multi_reflection_tof/bunch_source.py b/src/msplatform/components/multi_reflection_tof/bunch_source.py
+index b57d2ab..cfa93f4 100644
+--- a/src/msplatform/components/multi_reflection_tof/bunch_source.py
++++ b/src/msplatform/components/multi_reflection_tof/bunch_source.py
+@@ -89,7 +89,7 @@ def validate_bunch_receipt_identity(receipt: Any) -> None:
+         raise ModelContractError("bunch source ordered-ID identity changed")
+ 
+ 
+-def validate_bunch_source_rows(receipt: Mapping[str, Any], rows: Sequence[Mapping[str, str]]) -> None:
++def validate_bunch_source_rows(receipt: Mapping[str, Any], rows: Sequence[Mapping[str, Any]]) -> None:
+     """Check actual nominal and diagnostic sentinel states without regenerating births."""
+     count = int(receipt["particle_count"])
+     expected = receipt["expected_particle_ids"]
+diff --git a/src/msplatform/results/mr_bunch_source.py b/src/msplatform/results/mr_bunch_source.py
+index 5fcdc38..0f4474f 100644
+--- a/src/msplatform/results/mr_bunch_source.py
++++ b/src/msplatform/results/mr_bunch_source.py
+@@ -1,16 +1,54 @@
+ """Read immutable MR bunch receipt files and project frozen source lineage."""
+ from __future__ import annotations
+ 
+-import csv
+ import hashlib
+ import json
+ from pathlib import Path
+ from typing import Any, Mapping
+ 
++import pyarrow as pa
++import pyarrow.parquet as pq
++
+ from msplatform.contracts.machine_contracts import ModelContractError
+ from msplatform.io.file_identity import file_sha256
+ 
+ 
++_STATE_COLUMNS = (
++    "particle_id", "tob_us", "mass_th", "charge_e", "kinetic_energy_ev",
++    "x_mm", "y_mm", "z_mm", "direction_x", "direction_y", "direction_z",
++)
++
++
++def bunch_source_state_schema() -> pa.Schema:
++    """Canonical codec for the ordered MR bunch source state table."""
++    return pa.schema(
++        [
++            pa.field(name, pa.int64() if name in {"particle_id", "charge_e"} else pa.float64(), nullable=False)
++            for name in _STATE_COLUMNS
++        ],
++        metadata={b"role": b"mrtof_bunch_source_states", b"units": b"us,Th,e,eV,mm"},
++    )
++
++
++def read_bunch_source_state_table(path: Path) -> list[dict[str, Any]]:
++    """Read the typed current-state payload without legacy CSV fallback."""
++    if path.suffix != ".parquet":
++        raise ModelContractError("current bunch source state table must be Parquet")
++    try:
++        table = pq.ParquetFile(path).read()
++    except (OSError, ValueError) as error:
++        raise ModelContractError("bunch source state table is unreadable") from error
++    if not table.schema.equals(bunch_source_state_schema(), check_metadata=True):
++        raise ModelContractError("bunch source state table has the wrong schema")
++    if any(column.null_count for column in table.columns):
++        raise ModelContractError("bunch source state table contains null source values")
++    rows = table.to_pylist()
++    ids = [row["particle_id"] for row in rows]
++    if len(set(ids)) != len(ids) or any(particle_id < 1 for particle_id in ids):
++        raise ModelContractError("bunch source state table has duplicate or invalid particle IDs")
++    return rows
++
++
+ def read_source_object(path: Path, label: str) -> dict[str, Any]:
+     try:
+         value = json.loads(path.read_text(encoding="utf-8"))
+@@ -29,8 +67,8 @@ def read_bunch_source_receipt(receipt_path: Path) -> Any:
+         raise ModelContractError("bunch source receipt is unreadable") from error
+ 
+ 
+-def read_bunch_source_payload_rows(receipt: Mapping[str, Any]) -> list[dict[str, str]]:
+-    """Verify all declared source files and read CSV rows in their original order."""
++def read_bunch_source_payload_rows(receipt: Mapping[str, Any]) -> list[dict[str, Any]]:
++    """Verify all declared source files and read typed rows in their original order."""
+     for key in ("state_table", "fly2"):
+         record = receipt.get(key)
+         if not isinstance(record, dict) or not isinstance(record.get("path"), str):
+@@ -56,9 +94,7 @@ def read_bunch_source_payload_rows(receipt: Mapping[str, Any]) -> list[dict[str,
+         ):
+             raise ModelContractError(f"bunch source {key} identity changed")
+     state_table_path = Path(receipt["state_table"]["path"])
+-    with state_table_path.open("r", encoding="utf-8", newline="") as stream:
+-        rows = list(csv.DictReader(stream))
+-    return rows
++    return read_bunch_source_state_table(state_table_path)
+ 
+ 
+ def source_cohort_identity(receipt: Mapping[str, Any]) -> dict[str, Any]:
+@@ -77,14 +113,11 @@ def source_cohort_identity(receipt: Mapping[str, Any]) -> dict[str, Any]:
+ 
+ 
+ def read_frozen_source_interval(*, receipt: Mapping[str, Any], particle_id_min: int, particle_id_max: int) -> tuple[list[int], list[dict[str, Any]]]:
+-    """Select unchanged ordered CSV births by their original global IDs."""
++    """Select unchanged ordered births by their original global IDs."""
+     count = int(receipt["particle_count"])
+     if not 1 <= particle_id_min <= particle_id_max <= count:
+         raise ValueError("source particle interval is outside the frozen cohort")
+-    with Path(receipt["state_table"]["path"]).open(
+-        "r", encoding="utf-8", newline="",
+-    ) as stream:
+-        rows = list(csv.DictReader(stream))
++    rows = read_bunch_source_payload_rows(receipt)
+     selected = rows[particle_id_min - 1:particle_id_max]
+     particle_ids = list(range(particle_id_min, particle_id_max + 1))
+     if [int(row["particle_id"]) for row in selected] != particle_ids:
+diff --git a/src/msplatform/results/mr_interface_energy.py b/src/msplatform/results/mr_interface_energy.py
+index 0986855..750083b 100644
+--- a/src/msplatform/results/mr_interface_energy.py
++++ b/src/msplatform/results/mr_interface_energy.py
+@@ -8,6 +8,7 @@ import statistics
+ from pathlib import Path
+ from typing import Any
+ 
++from msplatform.results.mr_bunch_source import read_bunch_source_state_table
+ from msplatform.analysis.mr_observations import parse_events
+ from msplatform.analysis.particle_census import partition_cohort
+ from msplatform.assembly.ip_mr_connection import validate_component_exit_binding
+@@ -71,8 +72,7 @@ def _reference_exit(reference_mr_run: Path) -> tuple[float, dict[str, Any], dict
+     log_path = verified_reference(reference_mr_run, "logs/native_two_prism_flight.log")
+     provider, source = _read(provider_path), _read(source_path)
+     state_path = _bound_file(source["state_table"], source_path.parent)
+-    with state_path.open(encoding="utf-8-sig", newline="") as handle:
+-        source_rows = list(csv.DictReader(handle))
++    source_rows = read_bunch_source_state_table(state_path)
+     by_id = {int(row["particle_id"]): row for row in source_rows}
+     expected = set(source["expected_particle_ids"])
+     if len(by_id) != len(source_rows) or set(by_id) != expected or len(expected) != source["particle_count"]:
+diff --git a/tests/assembly/oa_mr_execute/test_oa_mr_execute.py b/tests/assembly/oa_mr_execute/test_oa_mr_execute.py
+index f8aed9d..aa0f8f3 100644
+--- a/tests/assembly/oa_mr_execute/test_oa_mr_execute.py
++++ b/tests/assembly/oa_mr_execute/test_oa_mr_execute.py
+@@ -432,7 +432,7 @@ if(@($pendingSpecs).Count-ne1-or$pendingSpecs[0].index-ne3){{throw 'observed or
+                 source_receipt = root / "source.json"
+                 materialize_bunch_source(controlled_focus_pair=_focus_pair(), states=_states(100), mother_particle_count=1000,
+                     source_profile_id="recovery_fixture", frame_id="fixture",
+-                    state_table_path=root / "states.csv", fly2_path=root / "source.fly2",
++                    state_table_path=root / "states.parquet", fly2_path=root / "source.fly2",
+                     receipt_path=source_receipt)
+                 solver = current / "inputs"
+                 (solver / "4_instance_seed.iob").write_bytes(Path(config["inputs"]["iob_seed"]).read_bytes())
+diff --git a/tests/components/multi_reflection_tof/analysis/test_bunch_source_and_schedule.py b/tests/components/multi_reflection_tof/analysis/test_bunch_source_and_schedule.py
+index 3b492e3..77584d6 100644
+--- a/tests/components/multi_reflection_tof/analysis/test_bunch_source_and_schedule.py
++++ b/tests/components/multi_reflection_tof/analysis/test_bunch_source_and_schedule.py
+@@ -1,6 +1,5 @@
+ from __future__ import annotations
+ 
+-import csv
+ import json
+ import subprocess
+ import sys
+@@ -8,7 +7,7 @@ import unittest
+ import tempfile
+ from pathlib import Path
+ 
+-from msplatform.contracts.particle_count_policy import validate_prefix_particle_sources
++from msplatform.results.mr_bunch_source import read_bunch_source_state_table
+ from msplatform.particle_release.cylinder import generate_center_axis_pair_halton_cylinder_phase_space
+ from msplatform.components.multi_reflection_tof.bunch_timing import (
+     derive_bunch_pulse_schedule,
+@@ -68,9 +67,9 @@ class BunchSourceAndScheduleTest(unittest.TestCase):
+             receipt = root / "receipt.json"
+             materialize_bunch_source(controlled_focus_pair=_focus_pair(), states=_states(100), mother_particle_count=1000,
+                 source_profile_id="installed-births", frame_id="mr-workbench",
+-                state_table_path=root / "states.csv", fly2_path=root / "source.fly2",
++                state_table_path=root / "states.parquet", fly2_path=root / "source.fly2",
+                 receipt_path=receipt)
+-            frozen = {path: path.read_bytes() for path in (receipt, root / "states.csv", root / "source.fly2")}
++            frozen = {path: path.read_bytes() for path in (receipt, root / "states.parquet", root / "source.fly2")}
+             output = root / "selected.fly2"
+             code = "import runpy,sys;sys.path.insert(0,sys.argv.pop(1));runpy.run_module(sys.argv.pop(1),run_name='__main__')"
+             def invoke(module, *arguments):
+@@ -88,7 +87,7 @@ class BunchSourceAndScheduleTest(unittest.TestCase):
+             provider = self._write_provider_receipt(root / "provider.json")
+             created = invoke("msplatform.applications.mr_bunch_source", "materialize-source",
+                 "--definition", CANDIDATE_DEFINITION, "--geometry-contract", GEOMETRY_CONTRACT,
+-                "--accelerator-provider-receipt", provider, "--state-table", root / "created.csv",
++                "--accelerator-provider-receipt", provider, "--state-table", root / "created.parquet",
+                 "--fly2", root / "created.fly2", "--receipt", root / "created.receipt.json")
+             self.assertEqual(created.returncode, 0, created.stdout + created.stderr)
+             self.assertIn("MRTOF_BUNCH_SOURCE_MATERIALIZE=PASS N=100", created.stdout)
+@@ -119,9 +118,9 @@ class BunchSourceAndScheduleTest(unittest.TestCase):
+             receipt_path = root / "receipt.json"
+             materialize_bunch_source(controlled_focus_pair=_focus_pair(), states=_states(100), mother_particle_count=1000,
+                 source_profile_id="held-births", frame_id="mr-workbench",
+-                state_table_path=root / "states.csv", fly2_path=root / "source.fly2",
++                state_table_path=root / "states.parquet", fly2_path=root / "source.fly2",
+                 receipt_path=receipt_path)
+-            paths = [receipt_path, root / "states.csv", root / "source.fly2"]
++            paths = [receipt_path, root / "states.parquet", root / "source.fly2"]
+             original = {path: path.read_bytes() for path in paths}
+             with ExitStack() as held:
+                 for path in paths:
+@@ -188,18 +187,18 @@ assert bunch_timing.solver_problem_identity_from_trial_receipt.__module__ == bun
+                     materialize_bunch_source_from_definition(definition_path=path,
+                         geometry_contract_path=GEOMETRY_CONTRACT,
+                         accelerator_provider_receipt_path=self._write_provider_receipt(root / "provider.json"),
+-                        state_table_path=root / "states.csv", fly2_path=root / "source.fly2",
++                        state_table_path=root / "states.parquet", fly2_path=root / "source.fly2",
+                         receipt_path=root / "receipt.json")
+-                for name in ("states.csv", "source.fly2", "receipt.json"):
++                for name in ("states.parquet", "source.fly2", "receipt.json"):
+                     self.assertFalse((root / name).exists())
+         with tempfile.TemporaryDirectory() as directory:
+             root = Path(directory)
+             with self.assertRaisesRegex(ModelContractError, "explicit current sentinel metadata"):
+                 materialize_bunch_source(states=_states(100), mother_particle_count=1000,
+                     source_profile_id="undefined-mode", frame_id="mr-workbench",
+-                    state_table_path=root / "states.csv", fly2_path=root / "source.fly2",
++                    state_table_path=root / "states.parquet", fly2_path=root / "source.fly2",
+                     receipt_path=root / "receipt.json")
+-            self.assertFalse((root / "states.csv").exists())
++            self.assertFalse((root / "states.parquet").exists())
+ 
+     def test_original_legacy_source_bytes_remain_read_only(self) -> None:
+         import hashlib
+@@ -220,9 +219,9 @@ assert bunch_timing.solver_problem_identity_from_trial_receipt.__module__ == bun
+                 receipt[key]["path"] = str(path)
+             path = root / "receipt.json"
+             path.write_text(json.dumps(receipt), encoding="utf-8", newline="\n")
+-            verified = load_verified_bunch_source_receipt(path)
+-            self.assertEqual(verified, receipt)
+-            self.assertEqual(verified["particle_count"], 100)
++            with self.assertRaisesRegex(ModelContractError, "current bunch source state table must be Parquet"):
++                load_verified_bunch_source_receipt(path)
++            self.assertEqual(receipt["particle_count"], 100)
+         self.assertEqual(fixture_path.read_bytes(), original_bytes)
+ 
+     def test_controlled_slow_energy_list_publishes_seven_pure_probe_states(self) -> None:
+@@ -234,7 +233,7 @@ assert bunch_timing.solver_problem_identity_from_trial_receipt.__module__ == bun
+             path = root / "definition.json"
+             path.write_text(json.dumps(definition), encoding="utf-8")
+             receipt = materialize_bunch_source_from_definition(geometry_contract_path=GEOMETRY_CONTRACT, accelerator_provider_receipt_path=self._write_provider_receipt(root / "provider.json"),
+-                definition_path=path, state_table_path=root / "states.csv",
++                definition_path=path, state_table_path=root / "states.parquet",
+                 fly2_path=root / "source.fly2", receipt_path=root / "receipt.json",
+             )
+             verified = load_verified_bunch_source_receipt(root / "receipt.json")
+@@ -247,8 +246,7 @@ assert bunch_timing.solver_problem_identity_from_trial_receipt.__module__ == bun
+             self.assertNotIn("controlled_focus_pair", receipt)
+             self.assertEqual([(p["negative_particle_id"], p["positive_particle_id"])
+                               for p in receipt["controlled_slow_energy_pairs"]], [(2, 3), (4, 5), (6, 7)])
+-            with (root / "states.csv").open(encoding="utf-8", newline="") as stream:
+-                rows = list(csv.DictReader(stream))
++            rows = read_bunch_source_state_table(root / "states.parquet")
+             self.assertEqual([float(r["kinetic_energy_ev"]) for r in rows],
+                              [5.0, 4.9, 5.1, 4.8, 5.2, 4.7, 5.3])
+             fixed = set(rows[0]) - {"particle_id", "kinetic_energy_ev"}
+@@ -282,7 +280,7 @@ assert bunch_timing.solver_problem_identity_from_trial_receipt.__module__ == bun
+                 path.write_text(json.dumps(definition), encoding="utf-8")
+                 with self.assertRaises(ModelContractError):
+                     materialize_bunch_source_from_definition(geometry_contract_path=GEOMETRY_CONTRACT, accelerator_provider_receipt_path=self._write_provider_receipt(root / "provider.json"),
+-                        definition_path=path, state_table_path=root / "states.csv",
++                        definition_path=path, state_table_path=root / "states.parquet",
+                         fly2_path=root / "source.fly2", receipt_path=root / "receipt.json",
+                     )
+ 
+@@ -366,7 +364,7 @@ assert bunch_timing.solver_problem_identity_from_trial_receipt.__module__ == bun
+             self.assertEqual(call[1]["arguments"][:5], ["-I", "-B", "-m", "msplatform.applications.mr_bunch_source", "materialize-source"])
+             self.assertEqual(call[1]["role"], "GATE")
+             self.assertEqual(call[1]["stage"], "mr_native_condition")
+-            outputs = [session.result_dir / name for name in ("bunch_source_states.csv", "bunch_source.fly2", "bunch_source_receipt.json")]
++            outputs = [session.result_dir / name for name in ("bunch_source_states.parquet", "bunch_source.fly2", "bunch_source_receipt.json")]
+             expected = {path: path.read_bytes() for path in outputs}
+             for path in outputs:
+                 self.assertIn(path, result["required_output_paths"])
+@@ -455,7 +453,7 @@ assert bunch_timing.solver_problem_identity_from_trial_receipt.__module__ == bun
+                 receipt = materialize_bunch_source_from_definition(
+                     definition_path=path, geometry_contract_path=GEOMETRY_CONTRACT,
+                     accelerator_provider_receipt_path=provider,
+-                    state_table_path=root / f"states_{sigma}.csv",
++                    state_table_path=root / f"states_{sigma}.parquet",
+                     fly2_path=root / f"source_{sigma}.fly2", receipt_path=root / f"receipt_{sigma}.json",
+                 )
+                 load_verified_bunch_source_receipt(root / f"receipt_{sigma}.json")
+@@ -463,8 +461,7 @@ assert bunch_timing.solver_problem_identity_from_trial_receipt.__module__ == bun
+                 self.assertEqual(receipt["sampling_method"], "halton_volume_position_gaussian_release_ey_v1")
+                 self.assertNotIn("center_particle_state", receipt)
+                 receipts.append(receipt)
+-                with Path(receipt["state_table"]["path"]).open(newline="") as stream:
+-                    tables.append(list(csv.DictReader(stream)))
++                tables.append(read_bunch_source_state_table(Path(receipt["state_table"]["path"])))
+             self.assertEqual(len({r["particle_states_sha256"] for r in receipts}), 3)
+             self.assertEqual(receipts[0]["latent_mother_sequence"], receipts[1]["latent_mother_sequence"])
+             self.assertEqual(receipts[0]["latent_mother_sequence"], receipts[2]["latent_mother_sequence"])
+@@ -481,7 +478,7 @@ assert bunch_timing.solver_problem_identity_from_trial_receipt.__module__ == bun
+                 materialize_bunch_source_from_definition(
+                     definition_path=path, geometry_contract_path=GEOMETRY_CONTRACT,
+                     accelerator_provider_receipt_path=provider,
+-                    state_table_path=root / "invalid.csv", fly2_path=root / "invalid.fly2",
++                    state_table_path=root / "invalid.parquet", fly2_path=root / "invalid.fly2",
+                     receipt_path=root / "invalid.json",
+                 )
+ 
+@@ -606,13 +603,13 @@ assert bunch_timing.solver_problem_identity_from_trial_receipt.__module__ == bun
+         self.assertEqual(render_bunch_fly2(first).count("standard_beam {"), 100)
+         self.assertNotIn("circle_distribution", render_bunch_fly2(first))
+ 
+-    def test_materialized_n100_csv_is_exact_prefix_of_n1000(self) -> None:
++    def test_materialized_n100_parquet_is_exact_prefix_of_n1000(self) -> None:
+         with tempfile.TemporaryDirectory() as directory:
+             root = Path(directory)
+             paths = {}
+             for count in (100, 1000):
+                 states = _states(count)
+-                table = root / f"n{count}.csv"
++                table = root / f"n{count}.parquet"
+                 receipt = materialize_bunch_source(controlled_focus_pair=_focus_pair(),
+                     states=states, mother_particle_count=1000,
+                     source_profile_id="full_mrtof_ideal_bunch_v1",
+@@ -628,17 +625,29 @@ assert bunch_timing.solver_problem_identity_from_trial_receipt.__module__ == bun
+                     load_verified_bunch_source_receipt(root / f"n{count}.json")["particle_count"],
+                     count,
+                 )
+-            validate_prefix_particle_sources(paths[100], paths[1000])
++            self.assertEqual(
++                read_bunch_source_state_table(paths[100]),
++                read_bunch_source_state_table(paths[1000])[:100],
++            )
+ 
+     def test_source_receipt_fails_closed_after_payload_change(self) -> None:
+         with tempfile.TemporaryDirectory() as directory:
+             root = Path(directory)
+-            table, fly2, receipt_path = root / "source.csv", root / "source.fly2", root / "source.json"
++            table, fly2, receipt_path = root / "source.parquet", root / "source.fly2", root / "source.json"
+             materialize_bunch_source(controlled_focus_pair=_focus_pair(),
+                 states=_states(100), mother_particle_count=1000,
+                 source_profile_id="full_mrtof_ideal_bunch_v1", frame_id="mrtof_workbench_v2",
+                 state_table_path=table, fly2_path=fly2, receipt_path=receipt_path,
+             )
++            original = table.read_bytes()
++            table.unlink()
++            with self.assertRaisesRegex(ModelContractError, "state_table identity changed"):
++                load_verified_bunch_source_receipt(receipt_path)
++            table.write_bytes(original[:4] + bytes([original[4] ^ 1]) + original[5:])
++            with self.assertRaisesRegex(ModelContractError, "state_table identity changed"):
++                load_verified_bunch_source_receipt(receipt_path)
++            table.write_bytes(original)
++            self.assertEqual(load_verified_bunch_source_receipt(receipt_path)["particle_count"], 100)
+             fly2.write_text(fly2.read_text(encoding="utf-8") + "-- changed\n", encoding="utf-8")
+             with self.assertRaisesRegex(ModelContractError, "fly2 identity changed"):
+                 load_verified_bunch_source_receipt(receipt_path)
+@@ -652,7 +661,7 @@ assert bunch_timing.solver_problem_identity_from_trial_receipt.__module__ == bun
+             )
+             receipt = materialize_bunch_source_from_definition(geometry_contract_path=GEOMETRY_CONTRACT, accelerator_provider_receipt_path=self._write_provider_receipt(root / "provider.json"),
+                 definition_path=definition_path,
+-                state_table_path=root / "source.csv",
++                state_table_path=root / "source.parquet",
+                 fly2_path=root / "source.fly2",
+                 receipt_path=root / "source.json",
+             )
+@@ -666,7 +675,7 @@ assert bunch_timing.solver_problem_identity_from_trial_receipt.__module__ == bun
+             with self.assertRaisesRegex(ModelContractError, "angular_full_width_deg"):
+                 materialize_bunch_source_from_definition(geometry_contract_path=GEOMETRY_CONTRACT, accelerator_provider_receipt_path=self._write_provider_receipt(root / "provider.json"),
+                     definition_path=definition_path,
+-                    state_table_path=root / "bad.csv",
++                    state_table_path=root / "bad.parquet",
+                     fly2_path=root / "bad.fly2",
+                     receipt_path=root / "bad.json",
+                 )
+@@ -682,7 +691,7 @@ assert bunch_timing.solver_problem_identity_from_trial_receipt.__module__ == bun
+             receipt_path = root / "source.json"
+             receipt = materialize_bunch_source_from_definition(geometry_contract_path=GEOMETRY_CONTRACT, accelerator_provider_receipt_path=self._write_provider_receipt(root / "provider.json"),
+                 definition_path=definition_path,
+-                state_table_path=root / "source.csv",
++                state_table_path=root / "source.parquet",
+                 fly2_path=root / "source.fly2",
+                 receipt_path=receipt_path,
+             )
+@@ -690,10 +699,8 @@ assert bunch_timing.solver_problem_identity_from_trial_receipt.__module__ == bun
+             self.assertEqual(
+                 receipt["controlled_slow_energy_pair"]["coordinate_span_ev"], 0.2,
+             )
+-            rows = (root / "source.csv").read_text(encoding="utf-8").splitlines()
+-            self.assertIn(",5,", rows[1])
+-            self.assertIn(",4.9000000000000004,", rows[2])
+-            self.assertIn(",5.0999999999999996,", rows[3])
++            rows = read_bunch_source_state_table(root / "source.parquet")
++            self.assertEqual([row["kinetic_energy_ev"] for row in rows[:3]], [5.0, 4.9, 5.1])
+             load_verified_bunch_source_receipt(receipt_path)
+ 
+     def test_current_candidate_definition_matches_resolved_accelerator_release(self) -> None:
+@@ -704,7 +711,7 @@ assert bunch_timing.solver_problem_identity_from_trial_receipt.__module__ == bun
+                 definition_path=CANDIDATE_DEFINITION,
+                 geometry_contract_path=GEOMETRY_CONTRACT,
+                 accelerator_provider_receipt_path=provider,
+-                state_table_path=root / "source.csv",
++                state_table_path=root / "source.parquet",
+                 fly2_path=root / "source.fly2",
+                 receipt_path=root / "source.json",
+             )
+@@ -752,10 +759,7 @@ assert bunch_timing.solver_problem_identity_from_trial_receipt.__module__ == bun
+                     ),
+                 },
+             )
+-            with Path(receipt["state_table"]["path"]).open(
+-                "r", encoding="utf-8", newline="",
+-            ) as stream:
+-                sentinel_rows = list(csv.DictReader(stream))[:13]
++            sentinel_rows = read_bunch_source_state_table(Path(receipt["state_table"]["path"]))[:13]
+             self.assertEqual(
+                 [float(row["z_mm"]) for row in sentinel_rows[:3]],
+                 [32.0, 31.9, 32.1],
+@@ -792,7 +796,7 @@ assert bunch_timing.solver_problem_identity_from_trial_receipt.__module__ == bun
+             self.assertEqual(receipt["field_cache_dependency"], "none")
+             self.assertEqual(receipt["common_time_of_birth_us"], 0.0)
+             self.assertEqual(receipt["species"], {"mass_th": 524.0, "charge_e": 1})
+-            self.assertEqual(Path(receipt["state_table"]["path"]).read_text().count("\n"), 101)
++            self.assertEqual(len(read_bunch_source_state_table(Path(receipt["state_table"]["path"]))), 100)
+             self.assertEqual(Path(receipt["fly2"]["path"]).read_text().count("standard_beam {"), 100)
+             load_verified_bunch_source_receipt(root / "source.json")
+             frozen_definition = root / "definition.json"
+@@ -801,7 +805,7 @@ assert bunch_timing.solver_problem_identity_from_trial_receipt.__module__ == bun
+                 definition_path=frozen_definition,
+                 geometry_contract_path=GEOMETRY_CONTRACT,
+                 accelerator_provider_receipt_path=provider,
+-                state_table_path=root / "bound.csv",
++                state_table_path=root / "bound.parquet",
+                 fly2_path=root / "bound.fly2",
+                 receipt_path=root / "bound.json",
+             )
+@@ -829,7 +833,7 @@ assert bunch_timing.solver_problem_identity_from_trial_receipt.__module__ == bun
+                 definition_path=definition_path,
+                 geometry_contract_path=GEOMETRY_CONTRACT,
+                 accelerator_provider_receipt_path=provider,
+-                state_table_path=root / "formal.csv",
++                state_table_path=root / "formal.parquet",
+                 fly2_path=root / "formal.fly2",
+                 receipt_path=root / "formal.json",
+             )
+@@ -842,8 +846,7 @@ assert bunch_timing.solver_problem_identity_from_trial_receipt.__module__ == bun
+             self.assertNotIn("controlled_position_pairs", receipt)
+             self.assertNotIn("volume_particle_id_min", receipt)
+             nominal = receipt["nominal_center_state"]
+-            with (root / "formal.csv").open("r", encoding="utf-8", newline="") as stream:
+-                rows = list(csv.DictReader(stream))
++            rows = read_bunch_source_state_table(root / "formal.parquet")
+             first_position = [float(rows[0][name]) for name in ("x_mm", "y_mm", "z_mm")]
+             self.assertNotEqual(first_position, nominal["position_workbench_mm"])
+             self.assertEqual([int(row["particle_id"]) for row in rows], list(range(1, 101)))
+@@ -868,7 +871,7 @@ assert bunch_timing.solver_problem_identity_from_trial_receipt.__module__ == bun
+                         definition_path=path,
+                         geometry_contract_path=GEOMETRY_CONTRACT,
+                         accelerator_provider_receipt_path=provider,
+-                        state_table_path=root / "source.csv",
++                        state_table_path=root / "source.parquet",
+                         fly2_path=root / "source.fly2",
+                         receipt_path=root / "source.json",
+                     )
+@@ -881,7 +884,7 @@ assert bunch_timing.solver_problem_identity_from_trial_receipt.__module__ == bun
+                 states=_states(100), mother_particle_count=1000,
+                 source_profile_id="full_mrtof_ideal_bunch_v1",
+                 frame_id="mrtof_workbench_v2",
+-                state_table_path=root / "source.csv",
++                state_table_path=root / "source.parquet",
+                 fly2_path=root / "source.fly2",
+                 receipt_path=source_receipt_path,
+             )
+@@ -947,7 +950,7 @@ assert bunch_timing.solver_problem_identity_from_trial_receipt.__module__ == bun
+                 states=_states(100), mother_particle_count=1000,
+                 source_profile_id="interval_schedule_test",
+                 frame_id="mrtof_workbench_v2",
+-                state_table_path=root / "source.csv",
++                state_table_path=root / "source.parquet",
+                 fly2_path=root / "source.fly2",
+                 receipt_path=source_receipt_path,
+             )
+@@ -1003,7 +1006,7 @@ assert bunch_timing.solver_problem_identity_from_trial_receipt.__module__ == bun
+                 states=_states(100), mother_particle_count=1000,
+                 source_profile_id="complete_interval_schedule_test",
+                 frame_id="mrtof_workbench_v2",
+-                state_table_path=root / "source.csv",
++                state_table_path=root / "source.parquet",
+                 fly2_path=root / "source.fly2",
+                 receipt_path=source_receipt_path,
+             )
+diff --git a/tests/components/multi_reflection_tof/analysis/test_ion_processor_energy_comparison.py b/tests/components/multi_reflection_tof/analysis/test_ion_processor_energy_comparison.py
+index 18782fa..bfaec91 100644
+--- a/tests/components/multi_reflection_tof/analysis/test_ion_processor_energy_comparison.py
++++ b/tests/components/multi_reflection_tof/analysis/test_ion_processor_energy_comparison.py
+@@ -9,6 +9,10 @@ import tempfile
+ import unittest
+ from unittest.mock import patch
+ 
++import pyarrow as pa
++import pyarrow.parquet as pq
++
++from msplatform.results.mr_bunch_source import bunch_source_state_schema
+ from msplatform.contracts.particle_state import write_component_particle_state_csv, load_component_particle_state_csv
+ from msplatform.contracts.particle_physics import kinetic_energy_ev
+ from msplatform.results.mr_interface_energy import compare_measured_exit_energy
+@@ -45,8 +49,13 @@ class IonProcessorEnergyComparisonTests(unittest.TestCase):
+         self._write(self.reference / "run_manifest.json", {"status": "synthetic_fixture"})
+         self.provider = self.reference / "provider.json"
+         self._write(self.provider, {"mrtof_projection": {"target_axial_energy_per_charge_v": 4372.010347796}})
+-        self.states = self.reference / "states.csv"
+-        self.states.write_text("particle_id,mass_th,charge_e,kinetic_energy_ev\n7,524,1,5.2\n64,524,1,5.5\n", encoding="utf-8")
++        self.states = self.reference / "states.parquet"
++        rows = [
++            dict(particle_id=ion, tob_us=0.0, mass_th=524.0, charge_e=1, kinetic_energy_ev=energy,
++                x_mm=0.0, y_mm=-55.0, z_mm=0.0, direction_x=0.0, direction_y=1.0, direction_z=0.0)
++            for ion, energy in ((7, 5.2), (64, 5.5))
++        ]
++        pq.write_table(pa.Table.from_pylist(rows, schema=bunch_source_state_schema()), self.states)
+         self.reference_source = self.reference / "source.json"
+         self._write(self.reference_source, {"expected_particle_ids": [7, 64], "particle_count": 2,
+                                          "state_table": self._identity(self.states),
+diff --git a/tests/components/multi_reflection_tof/analysis/test_mr_calculations.py b/tests/components/multi_reflection_tof/analysis/test_mr_calculations.py
+index 942c02d..f160360 100644
+--- a/tests/components/multi_reflection_tof/analysis/test_mr_calculations.py
++++ b/tests/components/multi_reflection_tof/analysis/test_mr_calculations.py
+@@ -372,7 +372,7 @@ class MrCalculationStoreTests(unittest.TestCase):
+         suffix = "-invalid" if invalid else ""
+         source_run = self.root / ("20261129_010000__analysis__python__bunch-source" + suffix)
+         (source_run / "results").mkdir(parents=True)
+-        table = source_run / "results/bunch_source_states.csv"
++        table = source_run / "results/bunch_source_states.parquet"
+         fly2 = source_run / "results/bunch_source.fly2"
+         receipt = source_run / "results/bunch_source_receipt.json"
+         summary = source_run / "summary.json"
+diff --git a/tests/components/multi_reflection_tof/analysis/test_source_z_energy_timing_diagnostic.py b/tests/components/multi_reflection_tof/analysis/test_source_z_energy_timing_diagnostic.py
+index 87a3db1..eba1cc8 100644
+--- a/tests/components/multi_reflection_tof/analysis/test_source_z_energy_timing_diagnostic.py
++++ b/tests/components/multi_reflection_tof/analysis/test_source_z_energy_timing_diagnostic.py
+@@ -1,6 +1,5 @@
+ from __future__ import annotations
+ 
+-import csv
+ import hashlib
+ import json
+ import math
+@@ -12,6 +11,10 @@ import tempfile
+ import unittest
+ from unittest.mock import patch
+ 
++import pyarrow as pa
++import pyarrow.parquet as pq
++
++from msplatform.results.mr_bunch_source import bunch_source_state_schema
+ from msplatform.analysis.peak_metrics import AnalysisSettings, peak_time_metrics
+ from msplatform.contracts.machine_contracts import ModelContractError
+ from msplatform.applications.mr_bunch_source import resolve_bunch_source_interval
+@@ -149,29 +152,24 @@ def _fixture(
+     (run / "logs").mkdir(parents=True)
+     (run / "results").mkdir()
+     (run / "simion").mkdir()
+-    state = source / "bunch_source_states.csv"
+-    fields = [
+-        "particle_id", "tob_us", "mass_th", "charge_e", "kinetic_energy_ev",
+-        "x_mm", "y_mm", "z_mm", "direction_x", "direction_y", "direction_z",
+-    ]
+-    with state.open("w", encoding="utf-8", newline="") as stream:
+-        writer = csv.DictWriter(stream, fieldnames=fields)
+-        writer.writeheader()
+-        source_count = 100 if selected_parent_interval is not None else 4
+-        for ion in range(1, source_count + 1):
+-            z_mm = {1: 0.0, 2: -0.5, 3: 0.5}.get(ion, float(ion - 1)) if controlled_focus_pair else ion - 1
+-            kinetic_energy_ev = (
+-                {1: 5.0, 2: 4.95, 3: 5.05}.get(ion, 5.0)
+-                if controlled_slow_energy_pair else 5.0
+-            )
+-            if controlled_slow_energy_pair and ion <= 3:
+-                z_mm = 0.0
+-            writer.writerow({
+-                "particle_id": ion, "tob_us": 0, "mass_th": 524, "charge_e": 1,
+-                "kinetic_energy_ev": kinetic_energy_ev,
+-                "x_mm": 0, "y_mm": -55, "z_mm": z_mm,
+-                "direction_x": 0, "direction_y": 1, "direction_z": 0,
+-            })
++    state = source / "bunch_source_states.parquet"
++    rows = []
++    source_count = 100 if selected_parent_interval is not None else 4
++    for ion in range(1, source_count + 1):
++        z_mm = {1: 0.0, 2: -0.5, 3: 0.5}.get(ion, float(ion - 1)) if controlled_focus_pair else ion - 1
++        kinetic_energy_ev = (
++            {1: 5.0, 2: 4.95, 3: 5.05}.get(ion, 5.0)
++            if controlled_slow_energy_pair else 5.0
++        )
++        if controlled_slow_energy_pair and ion <= 3:
++            z_mm = 0.0
++        rows.append({
++            "particle_id": ion, "tob_us": 0, "mass_th": 524, "charge_e": 1,
++            "kinetic_energy_ev": kinetic_energy_ev,
++            "x_mm": 0, "y_mm": -55, "z_mm": z_mm,
++            "direction_x": 0, "direction_y": 1, "direction_z": 0,
++        })
++    pq.write_table(pa.Table.from_pylist(rows, schema=bunch_source_state_schema()), state)
+     fly2 = source / "bunch_source.fly2"
+     fly2.write_text(
+         "\n".join("standard_beam {" for _ in range(source_count)), encoding="utf-8"
+@@ -374,26 +372,21 @@ def _fixture(
+ 
+ 
+ def _first_batch_fixture(root: Path) -> tuple[Path, Path]:
+-    state = root / "bunch_source_states.csv"
+-    fields = [
+-        "particle_id", "tob_us", "mass_th", "charge_e", "kinetic_energy_ev",
+-        "x_mm", "y_mm", "z_mm", "direction_x", "direction_y", "direction_z",
+-    ]
++    state = root / "bunch_source_states.parquet"
+     states: dict[int, dict[str, float]] = {}
+-    with state.open("w", encoding="utf-8", newline="") as stream:
+-        writer = csv.DictWriter(stream, fieldnames=fields)
+-        writer.writeheader()
+-        for ion in range(1, 14):
+-            values = {
+-                "particle_id": ion, "tob_us": 0.0, "mass_th": 524.0, "charge_e": 1,
+-                "kinetic_energy_ev": {4: 4.95, 5: 5.05}.get(ion, 5.0),
+-                "x_mm": {6: -0.1, 7: 0.1, 10: -0.5, 11: 0.5}.get(ion, 0.0),
+-                "y_mm": {8: -51.5, 9: -50.5}.get(ion, -51.0),
+-                "z_mm": {2: -0.1, 3: 0.1, 12: -0.5, 13: 0.5}.get(ion, 0.0),
+-                "direction_x": 0.0, "direction_y": 1.0, "direction_z": 0.0,
+-            }
+-            writer.writerow(values)
+-            states[ion] = values
++    rows = []
++    for ion in range(1, 14):
++        values = {
++            "particle_id": ion, "tob_us": 0.0, "mass_th": 524.0, "charge_e": 1,
++            "kinetic_energy_ev": {4: 4.95, 5: 5.05}.get(ion, 5.0),
++            "x_mm": {6: -0.1, 7: 0.1, 10: -0.5, 11: 0.5}.get(ion, 0.0),
++            "y_mm": {8: -51.5, 9: -50.5}.get(ion, -51.0),
++            "z_mm": {2: -0.1, 3: 0.1, 12: -0.5, 13: 0.5}.get(ion, 0.0),
++            "direction_x": 0.0, "direction_y": 1.0, "direction_z": 0.0,
++        }
++        rows.append(values)
++        states[ion] = values
++    pq.write_table(pa.Table.from_pylist(rows, schema=bunch_source_state_schema()), state)
+     receipt = root / "bunch_source_receipt.json"
+     _write_json(receipt, {
+         "schema_version": 1,
+diff --git a/tests/components/multi_reflection_tof/analysis/test_two_prism_simion_trial.py b/tests/components/multi_reflection_tof/analysis/test_two_prism_simion_trial.py
+index 6a62f0e..c85ef66 100644
+--- a/tests/components/multi_reflection_tof/analysis/test_two_prism_simion_trial.py
++++ b/tests/components/multi_reflection_tof/analysis/test_two_prism_simion_trial.py
+@@ -1,4 +1,8 @@
+ from __future__ import annotations
++import pyarrow as pa
++import pyarrow.parquet as pq
++
++from msplatform.results.mr_bunch_source import bunch_source_state_schema
+ from msplatform.components.multi_reflection_tof.dual_stripe_l0 import CONVERGING_PRISM_ENERGY_RESIDUAL, clean_phase_effective_slow_action
+ from msplatform.components.multi_reflection_tof.prism_handoff import ProjectPhaseSpaceState
+ import msplatform.assembly.models.oa_mr_observations as _oa_owner_analysis_oa_mr_trial
+@@ -742,12 +746,13 @@ print('WORKBENCH_LOAD_PRELOAD_PASS')
+ 
+     def test_formal_volume_transverse_reference_does_not_invent_a_center(self) -> None:
+         with tempfile.TemporaryDirectory() as directory:
+-            table = Path(directory) / "source.csv"
+-            table.write_text(
+-                "particle_id,mass_th,kinetic_energy_ev,x_mm,direction_x\n"
+-                "1,524,5,0.25,0\n2,524,5,-0.25,0\n",
+-                encoding="utf-8",
+-            )
++            table = Path(directory) / "source.parquet"
++            rows = [
++                dict(particle_id=ion, tob_us=0.0, mass_th=524.0, charge_e=1, kinetic_energy_ev=5.0,
++                    x_mm=x, y_mm=-55.0, z_mm=0.0, direction_x=0.0, direction_y=1.0, direction_z=0.0)
++                for ion, x in ((1, 0.25), (2, -0.25))
++            ]
++            pq.write_table(pa.Table.from_pylist(rows, schema=bunch_source_state_schema()), table)
+             formal = _source_transverse_reference(
+                 bunch_source={"state_table": {"path": str(table)}},
+                 bunch_selection=None,
+@@ -761,12 +766,13 @@ print('WORKBENCH_LOAD_PRELOAD_PASS')
+ 
+     def test_transverse_reference_uses_declared_center_particle_identity(self) -> None:
+         with tempfile.TemporaryDirectory() as directory:
+-            table = Path(directory) / "source.csv"
+-            table.write_text(
+-                "particle_id,mass_th,kinetic_energy_ev,x_mm,direction_x\n"
+-                "1,524,5,0.25,0\n7,524,5,-0.1,0\n",
+-                encoding="utf-8",
+-            )
++            table = Path(directory) / "source.parquet"
++            rows = [
++                dict(particle_id=ion, tob_us=0.0, mass_th=524.0, charge_e=1, kinetic_energy_ev=5.0,
++                    x_mm=x, y_mm=-55.0, z_mm=0.0, direction_x=0.0, direction_y=1.0, direction_z=0.0)
++                for ion, x in ((1, 0.25), (7, -0.1))
++            ]
++            pq.write_table(pa.Table.from_pylist(rows, schema=bunch_source_state_schema()), table)
+             controlled = _source_transverse_reference(
+                 bunch_source={
+                     "state_table": {"path": str(table)},
+@@ -979,7 +985,7 @@ print('WORKBENCH_LOAD_PRELOAD_PASS')
+             receipt = materialize_bunch_source(
+                 states=states, mother_particle_count=100,
+                 source_profile_id="test", frame_id="mrtof_workbench",
+-                state_table_path=root / "states.csv", fly2_path=root / "source.fly2",
++                state_table_path=root / "states.parquet", fly2_path=root / "source.fly2",
+                 receipt_path=receipt_path, cohort_role="formal_volume",
+             )
+             typed_selection = two_prism_simion_trial.resolve_bunch_source_interval(
