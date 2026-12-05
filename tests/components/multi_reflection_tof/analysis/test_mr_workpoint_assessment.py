@@ -11,6 +11,7 @@ import hashlib
 
 
 REPO_ROOT = Path(__file__).resolve().parents[4]
+ARTIFACT_SUPPORT = REPO_ROOT / "src/msplatform/execution/resources/run_artifact_support.ps1"
 RUNNER = Path(__file__).resolve().parents[4] / "src/msplatform/applications/resources" / "mr_workpoint_assessment.ps1"
 
 
@@ -303,9 +304,10 @@ class MrWorkpointAssessmentTests(unittest.TestCase):
         manifest = json.loads((run/"run_manifest.json").read_text())
         source = RUNNER.read_text(encoding="utf-8-sig")
         helpers = ""
-        for name in ("Assert-Manifest", "Get-ManifestOutputPath"):
-            start = source.index(f"function {name} {{")
-            helpers += source[start:source.index("\nfunction ", start+1)]+"\n"
+        for name, owner in (("Assert-Manifest", source),
+                            ("Get-ManifestOutputPath", ARTIFACT_SUPPORT.read_text(encoding="utf-8-sig"))):
+            start = owner.index(f"function {name} {{")
+            helpers += owner[start:owner.index("\nfunction ", start+1)]+"\n"
         with TemporaryDirectory() as directory:
             root = Path(directory)
             for change in (None, "missing", "hash"):
@@ -642,8 +644,11 @@ if($caught-notlike'*frozen numerical contract*'){throw 'Centre projection omitte
                         "$ErrorActionPreference='Stop';Set-StrictMode -Version Latest;"
                         + f"$path={quote(RUNNER)};$fixture={quote(root)};"
                         + "$tokens=$null;$errors=$null;$ast=[System.Management.Automation.Language.Parser]::ParseFile($path,[ref]$tokens,[ref]$errors);"
-                        + "$ast.FindAll({param($n) $n-is[System.Management.Automation.Language.FunctionDefinitionAst]-and"
-                        + "$n.Name-in@('Get-ManifestOutputPath','Invoke-Diagnostic')},$true)|ForEach-Object {Invoke-Expression $_.Extent.Text};"
+                        + f"$support=[System.Management.Automation.Language.Parser]::ParseFile({quote(ARTIFACT_SUPPORT)},[ref]$null,[ref]$null);"
+                        + "$support.Find({param($n) $n-is[System.Management.Automation.Language.FunctionDefinitionAst]-and"
+                        + "$n.Name-eq'Get-ManifestOutputPath'},$true)|ForEach-Object {Invoke-Expression $_.Extent.Text};"
+                        + "$ast.Find({param($n) $n-is[System.Management.Automation.Language.FunctionDefinitionAst]-and"
+                        + "$n.Name-eq'Invoke-Diagnostic'},$true)|ForEach-Object {Invoke-Expression $_.Extent.Text};"
                         + "function Protect-MrtofCandidateSourceRun {param($RunPath)};"
                         + "function Copy-VerifiedRunInput {param($Source,$Destination)Copy-Item -Force -LiteralPath $Source -Destination $Destination;return $Destination};"
                         + "function Write-RunJson {param($Path,$Depth,$Value)$Value|ConvertTo-Json -Depth $Depth|Set-Content -LiteralPath $Path};"
@@ -1306,8 +1311,9 @@ if((Get-FileHash -LiteralPath (Join-Path $Run 'run_manifest.json') -Algorithm SH
         if shell is None:
             self.skipTest("PowerShell 7 is required for the reclosure argument regression")
         source = RUNNER.read_text(encoding="utf-8-sig")
-        resolver = source[source.index("function Get-ManifestOutputPath"):
-                          source.index("function Invoke-ProjectPython")]
+        support = ARTIFACT_SUPPORT.read_text(encoding="utf-8-sig")
+        resolver = support[support.index("function Get-ManifestOutputPath"):
+                           support.index("function Get-VerifiedRunManifestInputRecord")]
         helper = source[source.index("function Invoke-Te1WorkpointReclosure"):
                         source.index("function Read-CompletedTe1WorkpointReclosure")]
         with TemporaryDirectory() as temporary:

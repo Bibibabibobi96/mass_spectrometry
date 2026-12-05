@@ -39,31 +39,6 @@ $runConfig = $package['run_config']
 $summary = $package['summary']
 $failureStage = 'preflight'
 
-function Invoke-ProjectPython {
-  param([Parameter(Mandatory)][string[]]$Arguments, [Parameter(Mandatory)][string]$LogPath)
-  Push-Location -LiteralPath $workspaceRoot
-  $savedOpenBlasThreads = $env:OPENBLAS_NUM_THREADS
-  $savedOmpThreads = $env:OMP_NUM_THREADS
-  $savedMklThreads = $env:MKL_NUM_THREADS
-  $savedNumExprThreads = $env:NUMEXPR_NUM_THREADS
-  try {
-    # The outer energy-node pool owns CPU parallelism.  Keep numerical kernels
-    # single-threaded so each worker does not create a nested BLAS/OpenMP pool.
-    $env:OPENBLAS_NUM_THREADS = '1'
-    $env:OMP_NUM_THREADS = '1'
-    $env:MKL_NUM_THREADS = '1'
-    $env:NUMEXPR_NUM_THREADS = '1'
-    & $python -I -B @Arguments 2>&1 | Tee-Object -FilePath $LogPath
-    if ($LASTEXITCODE -ne 0) { throw "MR-TOF Python stage failed: $($Arguments -join ' ')" }
-  } finally {
-    $env:OPENBLAS_NUM_THREADS = $savedOpenBlasThreads
-    $env:OMP_NUM_THREADS = $savedOmpThreads
-    $env:MKL_NUM_THREADS = $savedMklThreads
-    $env:NUMEXPR_NUM_THREADS = $savedNumExprThreads
-    Pop-Location
-  }
-}
-
 try {
   $failureStage = 'freeze_inputs'
   $frozenContract = Copy-VerifiedRunInput -Source $contract `
@@ -120,6 +95,7 @@ try {
     'src\msplatform\adapters\simion\two_zone_electrodes.py',
     'src\msplatform\adapters\simion\rectangular_accelerator.py',
     'src\msplatform\adapters\simion\bare_three_zone_electrodes.py',
+    'src\msplatform\execution\resources\run_artifact_support.ps1',
     'src\msplatform\applications\resources\mirror_exact_k_operating_point_action.ps1'
   )
   $configuration = Get-Content -LiteralPath $runConfig -Raw -Encoding UTF8 | ConvertFrom-Json -AsHashtable
@@ -153,7 +129,8 @@ try {
   $theoryLease = $null
   try {
     $theoryLease = Enter-HostExecutionLease -Role GATE -Stage theory_compute -RunId $RunId
-    Invoke-ProjectPython -LogPath (Join-Path $logDir 'exact_k_operating_point.log') -Arguments @(
+    Invoke-IsolatedSingleThreadPython -PythonExe $python -WorkingDirectory $workspaceRoot `
+      -StageLabel 'MR-TOF Python stage' -LogPath (Join-Path $logDir 'exact_k_operating_point.log') -Arguments @(
       '-m', 'msplatform.applications.mr_exact_k',
       '--package', $PackagePath
     )

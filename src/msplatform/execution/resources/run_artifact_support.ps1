@@ -149,6 +149,23 @@ function Invoke-RunToolRootContext {
   }
 }
 
+function Get-ManifestOutputPath {
+  param([Parameter(Mandatory)][string]$ManifestPath,[Parameter(Mandatory)][string]$FileName)
+  $manifest = Get-Content -LiteralPath $ManifestPath -Raw | ConvertFrom-Json -Depth 50
+  $matches = @($manifest.outputs | Where-Object { [IO.Path]::GetFileName([string]$_.path) -eq $FileName })
+  if ($matches.Count -ne 1) { throw "Manifest must bind exactly one $FileName output: $ManifestPath" }
+  $declared = [string]$matches[0].path
+  $path = if ([IO.Path]::IsPathRooted($declared)) {
+    [IO.Path]::GetFullPath($declared)
+  } else {
+    [IO.Path]::GetFullPath((Join-Path (Split-Path -Parent $ManifestPath) $declared))
+  }
+  if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "Manifest output is missing: $path" }
+  $hash = (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant()
+  if ($hash -ne ([string]$matches[0].sha256).ToLowerInvariant()) { throw "Manifest output hash differs: $path" }
+  return $path
+}
+
 function Get-VerifiedRunManifestInputRecord {
   [CmdletBinding()]
   param(
@@ -365,6 +382,24 @@ function Restore-RunEnvironment {
   foreach($name in $Names){
     if($null-eq$Snapshot[$name]){Remove-Item -LiteralPath ('Env:\'+$name) -ErrorAction SilentlyContinue}
     else{[Environment]::SetEnvironmentVariable($name,$Snapshot[$name])}
+  }
+}
+
+function Invoke-IsolatedSingleThreadPython {
+  # The caller owns outer parallelism, leases, and run evidence.
+  param([Parameter(Mandatory)][string]$PythonExe, [Parameter(Mandatory)][string]$WorkingDirectory,
+        [Parameter(Mandatory)][string[]]$Arguments, [Parameter(Mandatory)][string]$LogPath,
+        [Parameter(Mandatory)][string]$StageLabel)
+  $names = @('OPENBLAS_NUM_THREADS', 'OMP_NUM_THREADS', 'MKL_NUM_THREADS', 'NUMEXPR_NUM_THREADS')
+  $saved = Save-RunEnvironment -Names $names
+  Push-Location -LiteralPath $WorkingDirectory
+  try {
+    foreach ($name in $names) { [Environment]::SetEnvironmentVariable($name, '1', 'Process') }
+    & $PythonExe -I -B @Arguments 2>&1 | Tee-Object -FilePath $LogPath
+    if ($LASTEXITCODE -ne 0) { throw "$StageLabel failed: $($Arguments -join ' ')" }
+  } finally {
+    Restore-RunEnvironment -Names $names -Snapshot $saved
+    Pop-Location
   }
 }
 

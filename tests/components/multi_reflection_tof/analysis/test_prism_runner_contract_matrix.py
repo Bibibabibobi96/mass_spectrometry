@@ -13,7 +13,7 @@ from pathlib import Path
 
 PROJECT = Path(__file__).resolve().parents[4] / "src/msplatform/components/multi_reflection_tof"
 ANALYSIS = PROJECT.parents[3] / "src/msplatform/applications"
-RUNNERS = PROJECT.parents[3] / "src/msplatform/workflows/resources"
+RUNNERS = PROJECT.parents[3] / "src/msplatform/applications/resources"
 
 
 class PrismRunnerContractMatrixTests(unittest.TestCase):
@@ -38,16 +38,16 @@ class PrismRunnerContractMatrixTests(unittest.TestCase):
     def test_downstream_iteration_is_bounded_resumable_and_reuses_one_session(self) -> None:
         source = (RUNNERS / "mr_workpoint_iteration.ps1").read_text(encoding="utf-8-sig")
         for token in (
-            "msplatform.inputs.oa_mr.OaMrContinuousFlightRequest", "NativeCorridorBankRunPath is required",
+            "msplatform.compute.oa_mr.OaMrContinuousFlightRequest", "NativeCorridorBankRunPath is required",
             "NativeCorridorBankRunPath requires NativeSystemRuntimeBundlePath.",
-            "NativeRuntimeCheckpoint=$nativeRuntimeSession.checkpoint_path",
+            "native_family_manifest=$nativeFamilyManifest",
             "Stripe1VoltageV=$Voltages[0]", "Prism1VoltageV=$prisms[0]",
             "native_corridor_private_fast_adjust_family__four_instances__n1", "maximumIterations",
             "iteration_lineage.json", "parent_manifest=$previousManifest",
             "child_manifest_sha256", "iteration_{0:D2}_decision.json",
             "__sim__simion__mrtof-downstream-auto-workpoint",
             "$childRunId = '{0}-iter-{1:D2}'", "terminal_reason='solver_failure'",
-            "PackagePath", "-CapacityWorkflowSession $capacitySession",
+            "PackagePath", "$capacitySession=$package.capacity_session",
             "Update-WorkpointSourceProtection", "Protect-WorkpointSourcePath",
             "native_corridor_protection_renewal.json", "--cache-protection-renewal",
             "$operatingCacheKey = [string]$cacheBinding.cache_key",
@@ -68,7 +68,7 @@ class PrismRunnerContractMatrixTests(unittest.TestCase):
             "standalone_response_linear_composition__no_refine",
         ):
             self.assertNotIn(token, source, token)
-        argument_binding = source.index("NativeRuntimeCheckpoint=$nativeRuntimeSession.checkpoint_path")
+        argument_binding = source.index("native_family_manifest=$nativeFamilyManifest")
         loop = source.index("for ($iteration = $startIteration;")
         self.assertLess(argument_binding, loop)
         native_checkpoint = source.index("Save-NativeWorkflowCheckpoint -Reason", loop)

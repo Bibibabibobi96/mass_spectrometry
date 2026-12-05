@@ -3313,9 +3313,6 @@ param($Source,$repoRoot,$python,$SeedTrialManifest,$Inputs)
 $ErrorActionPreference='Stop'
 Set-StrictMode -Version Latest
 . (Join-Path $repoRoot 'src/msplatform/execution/resources/run_artifact_support.ps1')
-$ast=[System.Management.Automation.Language.Parser]::ParseFile($Source,[ref]$null,[ref]$null)
-$node=$ast.Find({param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name-eq'Get-ManifestOutputPath'},$true)
-Invoke-Expression $node.Extent.Text
 $project='multi_reflection_tof'
 $package=@{input_dir=$Inputs}
 $sourceText=Get-Content -LiteralPath $Source -Raw

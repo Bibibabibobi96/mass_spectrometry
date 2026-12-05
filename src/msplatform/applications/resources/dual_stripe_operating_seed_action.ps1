@@ -65,29 +65,6 @@ $runConfig = $package['run_config']
 $summary = $package['summary']
 $failureStage = 'preflight'
 
-function Invoke-ProjectPython {
-  param([Parameter(Mandatory)][string[]]$Arguments, [Parameter(Mandatory)][string]$LogPath)
-  Push-Location -LiteralPath $workspaceRoot
-  $savedOpenBlasThreads = $env:OPENBLAS_NUM_THREADS
-  $savedOmpThreads = $env:OMP_NUM_THREADS
-  $savedMklThreads = $env:MKL_NUM_THREADS
-  $savedNumExprThreads = $env:NUMEXPR_NUM_THREADS
-  try {
-    $env:OPENBLAS_NUM_THREADS = '1'
-    $env:OMP_NUM_THREADS = '1'
-    $env:MKL_NUM_THREADS = '1'
-    $env:NUMEXPR_NUM_THREADS = '1'
-    & $python -I -B @Arguments 2>&1 | Tee-Object -FilePath $LogPath
-    if ($LASTEXITCODE -ne 0) { throw "MR-TOF Python stage failed: $($Arguments -join ' ')" }
-  } finally {
-    $env:OPENBLAS_NUM_THREADS = $savedOpenBlasThreads
-    $env:OMP_NUM_THREADS = $savedOmpThreads
-    $env:MKL_NUM_THREADS = $savedMklThreads
-    $env:NUMEXPR_NUM_THREADS = $savedNumExprThreads
-    Pop-Location
-  }
-}
-
 try {
   $failureStage = 'freeze_inputs'
   if ($authorityOnly) {
@@ -146,7 +123,8 @@ try {
     'src\msplatform\components\multi_reflection_tof\physical_model.py',
     'src\msplatform\components\multi_reflection_tof\prism_handoff.py',
     'src\msplatform\applications\resources\dual_stripe_operating_seed_action.ps1',
-    'src\msplatform\applications\mr_native_dual_stripe.py'
+    'src\msplatform\applications\mr_native_dual_stripe.py',
+    'src\msplatform\execution\resources\run_artifact_support.ps1'
   )
   $sourceInputs = [ordered]@{}
   $sourceChecks = @()
@@ -190,7 +168,8 @@ try {
     if (-not $authorityOnly) {
       $theoryLease = Enter-HostExecutionLease -Role GATE -Stage theory_compute -RunId $RunId
     }
-    Invoke-ProjectPython -LogPath $logPath -Arguments $pythonArguments
+    Invoke-IsolatedSingleThreadPython -PythonExe $python -WorkingDirectory $workspaceRoot `
+      -StageLabel 'MR-TOF Python stage' -LogPath $logPath -Arguments $pythonArguments
   } finally {
     if ($theoryLease) { Exit-HostExecutionLease -Lease $theoryLease }
   }

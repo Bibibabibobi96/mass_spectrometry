@@ -126,23 +126,6 @@ function Assert-Manifest {
   return $manifest
 }
 
-function Get-ManifestOutputPath {
-  param([Parameter(Mandatory)][string]$ManifestPath,[Parameter(Mandatory)][string]$FileName)
-  $manifest = Get-Content -LiteralPath $ManifestPath -Raw | ConvertFrom-Json -Depth 50
-  $matches = @($manifest.outputs | Where-Object { [IO.Path]::GetFileName([string]$_.path) -eq $FileName })
-  if ($matches.Count -ne 1) { throw "Manifest must bind exactly one $FileName output: $ManifestPath" }
-  $declared = [string]$matches[0].path
-  $path = if ([IO.Path]::IsPathRooted($declared)) {
-    [IO.Path]::GetFullPath($declared)
-  } else {
-    [IO.Path]::GetFullPath((Join-Path (Split-Path -Parent $ManifestPath) $declared))
-  }
-  if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "Manifest output is missing: $path" }
-  $hash = (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant()
-  if ($hash -ne ([string]$matches[0].sha256).ToLowerInvariant()) { throw "Manifest output hash differs: $path" }
-  return $path
-}
-
 function Invoke-ProjectPython {
   param([Parameter(Mandatory)][string[]]$Arguments,[Collections.IDictionary]$Request)
   if($PSBoundParameters.ContainsKey('Request')){$Request|ConvertTo-Json -Depth 100 -Compress|& $python -I -B @Arguments}
