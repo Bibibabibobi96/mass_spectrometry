@@ -35,9 +35,19 @@ class PrismEntryInterfaceTests(unittest.TestCase):
         source = copy.deepcopy(complete_geometry())
         before = copy.deepcopy(source)
         interface = resolve_assembly_interface(source)
-        validate_schema(interface, "component_geometry_interface.schema.json")
-        identities = [item["component_electrode_id"] for item in interface["component_electrodes"]]
+        validate_schema(interface, "component_geometry_interface_v5.schema.json")
+        from msplatform.components.multi_reflection_tof.assembly_interface import _component_electrodes
+        identities = [item["component_electrode_id"] for item in _component_electrodes(source)]
         self.assertEqual(identities, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 20, 25])
+        self.assertCountEqual(
+            [item["electrode_group_id"] for item in interface["component_electrodes"]],
+            [f"{side}_mirror_layer_{layer}" for side in ("positive", "negative") for layer in range(1, 6)]
+            + [f"{side}_{suffix}" for side in ("positive", "negative")
+               for suffix in ("stripe_set_1", "stripe_set_2", "mirror_ground_shield")]
+            + [f"{station}_{suffix}" for station in ("accelerator_exit", "central_ground_left")
+               for suffix in ("prism", "prism_shield")]
+            + ["central_ground", "detector"],
+        )
         self.assertEqual(source, before)
         self.assertEqual(set(interface["ports"]), {"accelerator_entry"})
         self.assertEqual({item["id"] for item in source["mirror_e_closures"]}, {5, 10})
@@ -59,7 +69,7 @@ class PrismEntryInterfaceTests(unittest.TestCase):
         self.assertEqual(design, before)
         self.assertEqual(actual["resolved_design"], complete_geometry())
         interface = actual["assembly_interface"]
-        validate_schema(interface, "component_geometry_interface_v3.schema.json")
+        validate_schema(interface, "component_geometry_interface_v5.schema.json")
         self.assertEqual(interface["ports"], resolve_assembly_interface(complete_geometry())["ports"])
         groups = {item["electrode_group_id"] for item in interface["component_electrodes"]}
         self.assertEqual(len(groups), 22)
@@ -77,7 +87,9 @@ class PrismEntryInterfaceTests(unittest.TestCase):
         missing_shield = copy.deepcopy(actual["resolved_design"])
         missing_shield["mirror_ground_shields"].pop()
         with self.assertRaisesRegex(ValueError, "mirror ground shield"):
-            resolve_assembly_interface(missing_shield, geometry_profile_id=authority["geometry_profile_id"], schema_version=3)
+            resolve_assembly_interface(missing_shield, geometry_profile_id=authority["geometry_profile_id"])
+        with self.assertRaisesRegex(ValueError, "schema version 5"):
+            resolve_assembly_interface(complete_geometry(), schema_version=3)
         from msplatform.contracts.rigid_transform import RigidTransform
         transform = RigidTransform("orthogonal_accelerator_exit_origin_v1",
             "astral.xyz.reflection_z.drift_y.transverse_x.v2",
@@ -145,10 +157,10 @@ class PrismEntryInterfaceTests(unittest.TestCase):
         source = geometry()
         before = copy.deepcopy(source)
         interface = resolve_assembly_interface(source)
-        validate_schema(interface, "component_geometry_interface.schema.json")
+        validate_schema(interface, "component_geometry_interface_v5.schema.json")
         self.assertEqual(source, before)
         self.assertEqual(interface["variant_id"], "complete_mr_analyzer")
-        self.assertIn(dict(component_electrode_id=18, role="prism_ground_shield"), interface["component_electrodes"])
+        self.assertIn(dict(electrode_group_id="accelerator_exit_prism_shield", role="prism_ground_shield"), interface["component_electrodes"])
         port = interface["ports"]["accelerator_entry"]
         self.assertEqual(port["center_mm"], [0, -55, 5.3])
         self.assertEqual(port["outward_normal"], [0, 0, 1])
