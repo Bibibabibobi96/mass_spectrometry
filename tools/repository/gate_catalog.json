@@ -1052,6 +1052,14 @@
         {
           "exact": "tests/contracts/test_particle_physics.py",
           "reason": "physical_constant_test_changed"
+        },
+        {
+          "exact": "tests/fixtures/single_reflection_historical/legacy_transport.json",
+          "reason": "legacy_transport_witness_changed"
+        },
+        {
+          "exact": "tests/assembly/single_reflection/test_support/legacy_transport.py",
+          "reason": "legacy_transport_witness_changed"
         }
       ],
       "command": {
@@ -3465,6 +3473,22 @@
               "tests/contracts/test_installed_scientific_core.py"
             ],
             "dependency_profile": "locked"
+          },
+          {
+            "matches": [
+              {
+                "exact": "tests/fixtures/single_reflection_historical/legacy_transport.json",
+                "reason": "legacy_transport_witness_changed"
+              },
+              {
+                "exact": "tests/assembly/single_reflection/test_support/legacy_transport.py",
+                "reason": "legacy_transport_witness_changed"
+              }
+            ],
+            "modules": [
+              "tests/contracts/test_simion_frontend_projection.py"
+            ],
+            "dependency_profile": "locked"
           }
         ],
         "scope": "tests/contracts/"
@@ -4669,6 +4693,14 @@
         {
           "exact": "src/msplatform/adapters/simion/resources/rf_drive.lua",
           "reason": "installed_shared_simion_resource_consumer_changed"
+        },
+        {
+          "exact": "tests/fixtures/single_reflection_historical/legacy_transport.json",
+          "reason": "legacy_transport_witness_changed"
+        },
+        {
+          "exact": "tests/assembly/single_reflection/test_support/legacy_transport.py",
+          "reason": "legacy_transport_witness_changed"
         }
       ],
       "command": {
@@ -5211,6 +5243,25 @@
               }
             ],
             "modules": ["tests/execution/test_dependencies.py"],
+            "dependency_profile": "locked"
+          },
+          {
+            "matches": [
+              {
+                "exact": "tests/fixtures/single_reflection_historical/legacy_transport.json",
+                "reason": "legacy_transport_witness_changed"
+              },
+              {
+                "exact": "tests/assembly/single_reflection/test_support/legacy_transport.py",
+                "reason": "legacy_transport_witness_changed"
+              }
+            ],
+            "modules": [
+              "tests/assembly/single_reflection/test_single_reflection_geometry.py",
+              "tests/assembly/single_reflection/test_single_reflection_iob_verifier.py",
+              "tests/assembly/single_reflection/test_single_reflection_program.py",
+              "tests/assembly/single_reflection/test_single_reflection_pulse.py"
+            ],
             "dependency_profile": "locked"
           }
         ]
