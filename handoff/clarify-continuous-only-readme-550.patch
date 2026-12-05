@@ -1,0 +1,46 @@
+diff --git a/README.md b/README.md
+--- a/README.md
++++ b/README.md
+@@ -42,8 +42,8 @@
+ 两项普通研究使用同一个 `calculate_many` 与 `msplatform run-batch`，详见
+ [电场响应](research/reference_field_response/README.md)和[注入速度与飞行时长](research/reference_injection_velocity/README.md)。
+ 
+-模拟入口分为[分段接续模拟](docs/ASSEMBLY.md#分段接续模拟)和
+-[联合连续模拟](docs/ASSEMBLY.md#联合连续模拟)。选择表、完整命令及实际场范围只在组装入口维护。
++新整机模拟使用[联合连续模拟](docs/ASSEMBLY.md#联合连续模拟)：粒子从原始出生事件连续传播，
++不在组件边界重新释放。独立粒子批及失败恢复不构成另一种模拟方式。
+ 
+ | 要解决的问题 | 入口 |
+ |---|---|
+diff --git a/AGENTS.md b/AGENTS.md
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -8,7 +8,7 @@
+ 
+ 部件复用、新增能力或组装任务先按[部件与组装边界](docs/REPOSITORY_ARCHITECTURE.md#部件实例与组装)
+ 确认知识所有者与现有能力；文档任务按[存放位置](docs/REPOSITORY_ARCHITECTURE.md#文档存放位置)选择唯一正文。
+-选择分段接续或联合连续模拟时，从[统一集成入口](docs/ASSEMBLY.md#模拟路径选择)查实际范围、正常命令与复用边界。
++启动整机连续模拟时，从[组装入口](docs/ASSEMBLY.md#联合连续模拟)查实际范围、正常命令与复用边界。
+ 参考资料仅在需要核对物理或接口来源时定向读取，不把整本教材加入默认启动阅读链。
+ 
+ ## 必须遵守
+diff --git a/docs/ASSEMBLY.md b/docs/ASSEMBLY.md
+--- a/docs/ASSEMBLY.md
++++ b/docs/ASSEMBLY.md
+@@ -131,12 +131,10 @@
+ 声明的科学范围决定轨迹起点、场、时钟和母群；新整机追踪使用原出生连续传播，
+ 组件边界观测不等于重新释放。局部研究须明确独立初态和边界。
+ 
+-### 分段接续模拟
+-
+-历史跨组件状态重释放只按原版本读取，不作为新的整机执行入口。独立粒子批、事件、积分分区和
+-已支持的完整批次恢复仍按各自合同处理；它们不改变原出生或创建接续粒子。
+-
+-### 联合连续模拟
++### 联合连续模拟
++
++历史跨组件重新释放只按原版本读取，不可用于新运行。独立粒子批、观测事件、数值积分分区及失败恢复
++都不把上游终态当成新的粒子源。
+ 
+ 当前公共入口是 `msplatform run` 和 `compute.trace_input.calculate_trace_input`。显式输入确定组件、
+ 连接、场、原出生、时钟和数值。一次连续追踪保留同一母群，中间观测不触发重新释放。
