@@ -1,0 +1,901 @@
+diff --git a/src/msplatform/adapters/comsol/assembly_native_scope.py b/src/msplatform/adapters/comsol/assembly_native_scope.py
+index 4b8bd07..4f0c7b4 100644
+--- a/src/msplatform/adapters/comsol/assembly_native_scope.py
++++ b/src/msplatform/adapters/comsol/assembly_native_scope.py
+@@ -5,7 +5,7 @@ import json
+ from collections.abc import Mapping
+ 
+ from msplatform.assembly.model import Assembly
+-from msplatform.assembly.resolve_assembly import validate_composition_plan_contract
++from msplatform.contracts.machine_contracts import validate_composition_plan_contract
+ from msplatform.adapters.comsol.assembly_geometry import project_assembly_geometry
+ from msplatform.io.manifest_records import record_path, require_completed_terminal_publication, verify_record
+ from msplatform.results.artifacts import OpenedArtifact
+diff --git a/src/msplatform/adapters/simion/ip_prepared_model.py b/src/msplatform/adapters/simion/ip_prepared_model.py
+index 3f02a70..48e52eb 100644
+--- a/src/msplatform/adapters/simion/ip_prepared_model.py
++++ b/src/msplatform/adapters/simion/ip_prepared_model.py
+@@ -9,7 +9,7 @@ from typing import Any
+ 
+ from msplatform.adapters.simion.model_types import CompiledPreparedModel
+ from msplatform.io.file_identity import canonical_json_sha256
+-from msplatform.assembly.resolve_assembly import validate_composition_plan_contract
++from msplatform.contracts.machine_contracts import validate_composition_plan_contract
+ from msplatform.components.rf_multipole.drive import validate_multipole_groups
+ from msplatform.adapters.simion.model_types import CompiledSimionGeometry
+ from .prepared_model import (RF_IP_PHYSICS, _exact, _validate_timing,
+diff --git a/src/msplatform/adapters/simion/rf_tracing_collection.py b/src/msplatform/adapters/simion/rf_tracing_collection.py
+index 7141a83..629d7c6 100644
+--- a/src/msplatform/adapters/simion/rf_tracing_collection.py
++++ b/src/msplatform/adapters/simion/rf_tracing_collection.py
+@@ -1,6 +1,5 @@
+ """Collect shared independent RF/OA native states without TOF reflectron taxonomy."""
+ from __future__ import annotations
+-import copy
+ import json
+ import math
+ from pathlib import Path
+@@ -117,7 +116,7 @@ def _collect_assembly_observations(raw, metadata, births, terminals):
+                 order=order, raw_logs=list(dict.fromkeys(str(item[3]) for item in raw)))
+ 
+ 
+-def collect_rf_tracing_logs(log_paths,*,source_rows,source_provenance,flight,batches,cohort_scope='complete'):
++def read_rf_tracing_facts(log_paths,*,source_rows,source_provenance,flight,batches,cohort_scope='complete'):
+     from msplatform.adapters.simion.tracing_observations import read_plane_observations,read_cut_stop_events
+     if len(log_paths)!=len(batches) or not batches:raise ValueError('RF log/unit binding differs')
+     ordered=list(source_rows);seen=[];births={};terminals={};shared=[];events=[];ends={};contacts={};incomplete={};counts=[];logs=[];deadlines={};dynamics=[];focus_stops={}
+@@ -324,48 +323,10 @@ def collect_rf_tracing_logs(log_paths,*,source_rows,source_provenance,flight,bat
+                 if (row['step_start_instrument_time_us']<births[pid]['instrument_time_us'] or
+                         (row['step_end_instrument_time_us']>terminals[pid]['instrument_time_us'] and not reconciled)):
+                     raise ValueError('IP–MR plane observation exceeds native lifetime')
+-    from msplatform.results.terminal_facts import classify_tracing_terminals
+-    outcomes = classify_tracing_terminals(ordered, births=births, terminals=terminals,
+-        focus_stops=focus_stops, cuts=cuts, ends=ends, deadlines=deadlines,
+-        strict_birth_and_observations=strict_birth_and_observations, contacts=contacts,
+-        observation=observation)
+-    result=dict(native_complete=True,native_dynamics=dynamics,canonical_events=events,native_terminals=[terminals[pid] for pid in ordered],
+-        native_shared_states=shared,native_pulse_states=[],
+-        census=dict(role='rf_full_mother_census',execution_particle_ids=ordered,mother_particle_ids=copy.deepcopy(source_provenance['mother_particle_ids']),
+-            terminal_taxonomy=dict(role='rf_raw_terminal_taxonomy',particle_outcomes=outcomes,
+-                classification_is_mutually_exclusive_and_exhaustive=True),unknown_is_loss=False),
+-        original_mother={key:copy.deepcopy(source_provenance[key]) for key in
+-            ('mother_particle_ids','mother_records','mother_fates','clock_authority_sha256','clock_records')})
+-    if strict_birth_and_observations and cohort_scope=='partition':
+-        result['native_complete']=False
+-        result['evidence_scope']='ordinal_partition_of_original_mother'
+-    if flight.get('tracing_kind')=='independent_oa':
+-        result.update(component_kind='orthogonal_accelerator',native_state_wire_format='legacy_shared_RF_NATIVE_STATE_V1',native_pulse_state_recording='not_requested')
+-        result['census']['role']='oa_full_mother_census'
+-        result['census']['terminal_taxonomy']['role']='oa_raw_terminal_taxonomy'
+-    if flight.get('tracing_kind')=='rf_ip':
+-        result.update(tracing_kind='rf_ip',native_state_wire_format='legacy_shared_RF_NATIVE_STATE_V1')
+-        result['census']['role']='rf_ip_full_mother_census'
+-        result['census']['terminal_taxonomy']['role']='rf_ip_raw_terminal_taxonomy'
+-    if flight.get('tracing_kind')=='assembly_pulse':
+-        result.update(tracing_kind='assembly_pulse',native_state_wire_format='legacy_shared_RF_NATIVE_STATE_V1',
+-                      propagation_scope='original_birth_to_native_terminal')
+-        result['assembly_observations'] = _collect_assembly_observations(assembly_raw, assembly_metadata, births, terminals)
+-        result['assembly_observations']['raw_logs'] = [str(path) for path in logs]
+-        result['census']['role']='assembly_full_mother_census'
+-        result['census']['terminal_taxonomy']['role']='assembly_raw_terminal_taxonomy'
+-    if strict_birth_and_observations:
+-        result.update(observation_complete=not incomplete and (observation is None or observation['status']=='complete'),observation_incomplete=incomplete,uncommitted_observations=dict(shared=diagnostic_shared,planes=diagnostic_planes))
+-    if ip_mr:
+-        result.update(tracing_kind='ip_mr',native_state_wire_format='legacy_shared_RF_NATIVE_STATE_V1',
+-                      propagation_scope='original_birth_to_native_terminal',
+-                      mr_observations=dict(status='not_recorded',events=[]))
+-        result['census']['role']='ip_mr_full_mother_census'
+-        result['census']['terminal_taxonomy']['role']='ip_mr_raw_terminal_taxonomy'
+-        for row in result['census']['terminal_taxonomy']['particle_outcomes']:
+-            row['terminal_splat']=None
+-            row['terminal_splat_availability']='not_read'
+-            row['native_preaction_contact']=contacts.get(row['particle_id'])
+-    if observation is not None:result['plane_observations']=observation
+-    if policy is not None:result.update(propagation_stop=policy,propagation_scope='segmented_upstream',observation_complete=observation['status']=='complete')
+-    return result
++    return dict(ordered=ordered, births=births, terminals=terminals,
++                focus_stops=focus_stops, cuts=cuts, ends=ends,
++                deadlines=deadlines, strict_birth_and_observations=strict_birth_and_observations, contacts=contacts,
++                observation=observation, dynamics=dynamics, events=events,
++                shared=shared, assembly_raw=assembly_raw, assembly_metadata=assembly_metadata,
++                logs=logs, incomplete=incomplete, diagnostic_shared=(diagnostic_shared if strict_birth_and_observations else None),
++                diagnostic_planes=(diagnostic_planes if strict_birth_and_observations else None), ip_mr=ip_mr, policy=policy)
+diff --git a/src/msplatform/adapters/simion/tracing_collection.py b/src/msplatform/adapters/simion/tracing_collection.py
+index 0d18c41..da90d09 100644
+--- a/src/msplatform/adapters/simion/tracing_collection.py
++++ b/src/msplatform/adapters/simion/tracing_collection.py
+@@ -483,8 +483,8 @@ from msplatform.contracts.particle_state import binary64_serialization_close
+ _close = binary64_serialization_close
+ 
+ 
+-def _collect_tracing_logs(log_paths, *, source_rows: dict, source_provenance: dict,
+-                           flight: dict, batches: Sequence[dict], cohort_scope='complete') -> dict:
++def read_single_flight_tracing_facts(log_paths, *, source_rows: dict, source_provenance: dict, flight: dict,
++                                     batches: Sequence[dict]) -> dict:
+     """Collect verified native logs without a checkout, payload or solver.
+ 
+     The caller binds log/control/source records and native natural-exit facts.
+@@ -494,10 +494,6 @@ def _collect_tracing_logs(log_paths, *, source_rows: dict, source_provenance: di
+     This parser preserves the existing single-species and nonempty-flight scope.
+     It does not locate exact physical crossings or grant numerical qualification.
+     """
+-    if flight.get('tracing_kind') in {'independent_rf','independent_oa','rf_ip','ip_mr','static_world','neutral_sampled','assembly_pulse'}:
+-        from msplatform.adapters.simion.rf_tracing_collection import collect_rf_tracing_logs
+-        return collect_rf_tracing_logs(log_paths,source_rows=source_rows,source_provenance=source_provenance,flight=flight,batches=batches,cohort_scope=cohort_scope)
+-    from msplatform.results.flight_census import canonical_census as _canonical_census, _validate_states
+     source, provenance, cases = source_rows, source_provenance, list(batches)
+     if not cases or len(log_paths) != len(cases):
+         raise ValueError('tracing logs and batch declarations differ')
+@@ -661,44 +657,7 @@ def _collect_tracing_logs(log_paths, *, source_rows: dict, source_provenance: di
+             legacy_cut=(stop is not None and not stop['projected_cut'] and row is stop['projection_event'])
+             if row['step_end_instrument_time_us'] > terminal and not legacy_cut:
+                 raise ValueError('ordinary plane bracket exceeds native terminal')
+-    census = _canonical_census(evidence, list(source), pulse_time_us=flight['pulse'].get('time_us'))
+-    if stop_policy is not None:
+-        census['analysis_scope'] = 'segmented_upstream_complete_mother_and_declared_cut'
+-        census['terminal_taxonomy']['role'] = 'segmented_upstream_terminal_taxonomy'
+-    rows = evidence['rows']
+-    _validate_states(rows, source, terminals, locations, log,
+-                     cut_observation_windows=cut_observation_windows)
+-    _validate_states(pulse_states, source, terminals, locations, log)
+-    _validate_states(shared_states, source, terminals, locations, log)
+-    if any(not math.isfinite(value) for row in census['terminal_taxonomy']['particle_outcomes']
+-           for value in row.values() if isinstance(value, (int, float))):
+-        raise ValueError('nonfinite terminal classification')
+-    for row in census['terminal_taxonomy']['particle_outcomes']:
+-        if row['instance_id'] != terminals[row['particle_id']]['instance']:
+-            raise ValueError(f"particle {row['particle_id']}: terminal classification/native instance differ")
+-    result = dict(census=census, canonical_events=rows, native_pulse_states=pulse_states,
+-                  native_shared_states=shared_states, native_terminals=[terminals[pid] for pid in source],
+-                  native_complete=True)
+-    if observation_incomplete:
+-        result['observation_complete']=False
+-        result['observation_incomplete']=observation_incomplete
+-        result['uncommitted_observations']=uncommitted
+-    if plane_observation is not None:
+-        result['plane_observations'] = plane_observation
+-    if stop_policy is not None:
+-        result.update(propagation_stop=stop_policy, propagation_scope='segmented_upstream',
+-                      handoff_stop_basis='interpolated crossing separate from actual accepted endpoint',
+-                      observation_complete=plane_observation['status']=='complete')
+-    if provenance.get('schema_version') == 2:
+-        result['original_mother'] = {key: provenance[key] for key in
+-            ('mother_particle_ids', 'mother_records', 'mother_fates', 'clock_authority_sha256', 'clock_records')}
+-    return result
+-
+-
+-def collect_tracing_logs(log_paths, *, source_rows: dict, source_provenance: dict,
+-                          flight: dict, batches: Sequence[dict], cohort_scope='complete') -> dict:
+-    """Collect scientific observations and independent raw terminal evidence."""
+-    result = _collect_tracing_logs(log_paths, source_rows=source_rows,
+-        source_provenance=source_provenance, flight=flight, batches=batches,cohort_scope=cohort_scope)
+-    from msplatform.adapters.simion.terminal_recording import attach_terminal_evidence
+-    return attach_terminal_evidence(result, log_paths, batches)
++    return dict(evidence=evidence, stop_policy=stop_policy, terminals=terminals,
++                locations=locations, log=log, cut_observation_windows=cut_observation_windows,
++                pulse_states=pulse_states, shared_states=shared_states, observation_incomplete=observation_incomplete,
++                uncommitted=uncommitted, plane_observation=plane_observation)
+diff --git a/src/msplatform/adapters/simion/tracing_units.py b/src/msplatform/adapters/simion/tracing_units.py
+index 7e8e410..c95b5b1 100644
+--- a/src/msplatform/adapters/simion/tracing_units.py
++++ b/src/msplatform/adapters/simion/tracing_units.py
+@@ -69,8 +69,7 @@ def require_tracing_executable_identity(plan, recovery, executable):
+     return selected
+ 
+ 
+-def _validate_completed_unit(row, plan, unit):
+-    from msplatform.adapters.simion.tracing_collection import collect_tracing_logs
++def _validate_completed_unit(row, plan, unit, *, collect):
+     from msplatform.adapters.simion.native_completion import require_one_fly_completion
+     for key in ('stdout_record','process_record'):
+         verify_record('completed tracing unit '+key,row[key])
+@@ -93,7 +92,7 @@ def _validate_completed_unit(row, plan, unit):
+     strict = (plan['flight'].get('tracing_kind') in {'ip_mr','neutral_sampled'}
+               or plan['flight'].get('oa_focus_runtime') is not None
+               or (plan['flight'].get('tracing_kind') == 'rf_ip' and plan['flight'].get('original_birth_si') is True))
+-    return collect_tracing_logs([stdout],source_rows={item['particle_id']:item for item in subset['rows']},
++    return collect([stdout],source_rows={item['particle_id']:item for item in subset['rows']},
+         source_provenance=plan['source_provenance'],flight=plan['flight'],batches=[batch],
+         cohort_scope='partition' if strict else 'complete')
+ 
+diff --git a/src/msplatform/applications/assembly.py b/src/msplatform/applications/assembly.py
+index 301ddd6..11b2ff8 100644
+--- a/src/msplatform/applications/assembly.py
++++ b/src/msplatform/applications/assembly.py
+@@ -1,6 +1,7 @@
+ """Compile and verify explicit current assembly files through the sole physical compiler."""
+ from pathlib import Path
+-from msplatform.assembly.resolve_assembly import compile_assembly_layout,validate_composition_plan_contract
++from msplatform.assembly.resolve_assembly import compile_assembly_layout
++from msplatform.contracts.machine_contracts import validate_composition_plan_contract
+ from msplatform.contracts.machine_contracts import ContractError
+ from msplatform.inputs.assembly import capture_assembly_sources,capture_recorded_assembly_sources
+ from msplatform.io.file_identity import guarded_file_identity
+diff --git a/src/msplatform/applications/oa_mr_geometry.py b/src/msplatform/applications/oa_mr_geometry.py
+index 317ffc4..a13bcac 100644
+--- a/src/msplatform/applications/oa_mr_geometry.py
++++ b/src/msplatform/applications/oa_mr_geometry.py
+@@ -1,7 +1,7 @@
+ """Project admitted OA/MR assembly interfaces into the selected native PA origin."""
+ from __future__ import annotations
+ from msplatform.assembly.models.oa_mr import resolve_oa_mr_direct_pose
+-from msplatform.assembly.resolve_assembly import validate_composition_plan_contract
++from msplatform.contracts.machine_contracts import validate_composition_plan_contract
+ from msplatform.adapters.simion.mr_geometry import resolve_mr_geometry as resolve_geometry
+ from msplatform.adapters.simion.two_zone_electrodes import resolve_closed_two_zone_electrodes
+ from msplatform.components.orthogonal_accelerator.assembly_interface import resolve_assembly_interface as resolve_oa_assembly_interface
+diff --git a/src/msplatform/applications/simion_tracing_execution.py b/src/msplatform/applications/simion_tracing_execution.py
+index de4d542..4e06c76 100644
+--- a/src/msplatform/applications/simion_tracing_execution.py
++++ b/src/msplatform/applications/simion_tracing_execution.py
+@@ -21,6 +21,130 @@ from msplatform.adapters.simion.tracing_execution import (
+     _collect_unit_field_observation,
+ )
+ 
++def collect_rf_tracing_logs(log_paths, *, source_rows, source_provenance, flight, batches, cohort_scope='complete'):
++    """Compose the RF-family census from the adapter's verified protocol facts."""
++    from msplatform.adapters.simion.rf_tracing_collection import read_rf_tracing_facts
++
++    facts = read_rf_tracing_facts(log_paths, source_rows=source_rows, source_provenance=source_provenance,
++                                 flight=flight, batches=batches, cohort_scope=cohort_scope)
++    return _finish_rf_tracing_collection(source_provenance, flight, cohort_scope, **facts)
++
++
++def _finish_rf_tracing_collection(source_provenance, flight, cohort_scope, *,
++                                  ordered, births, terminals, focus_stops, cuts, ends, deadlines,
++                                  strict_birth_and_observations, contacts, observation, dynamics, events, shared,
++                                  assembly_raw, assembly_metadata, logs, incomplete, diagnostic_shared,
++                                  diagnostic_planes, ip_mr, policy):
++    from msplatform.adapters.simion.rf_tracing_collection import _collect_assembly_observations
++    from msplatform.results.terminal_facts import classify_tracing_terminals
++
++    outcomes = classify_tracing_terminals(ordered, births=births, terminals=terminals,
++        focus_stops=focus_stops, cuts=cuts, ends=ends, deadlines=deadlines,
++        strict_birth_and_observations=strict_birth_and_observations, contacts=contacts,
++        observation=observation)
++    result=dict(native_complete=True,native_dynamics=dynamics,canonical_events=events,native_terminals=[terminals[pid] for pid in ordered],
++        native_shared_states=shared,native_pulse_states=[],
++        census=dict(role='rf_full_mother_census',execution_particle_ids=ordered,mother_particle_ids=copy.deepcopy(source_provenance['mother_particle_ids']),
++            terminal_taxonomy=dict(role='rf_raw_terminal_taxonomy',particle_outcomes=outcomes,
++                classification_is_mutually_exclusive_and_exhaustive=True),unknown_is_loss=False),
++        original_mother={key:copy.deepcopy(source_provenance[key]) for key in
++            ('mother_particle_ids','mother_records','mother_fates','clock_authority_sha256','clock_records')})
++    if strict_birth_and_observations and cohort_scope=='partition':
++        result['native_complete']=False
++        result['evidence_scope']='ordinal_partition_of_original_mother'
++    if flight.get('tracing_kind')=='independent_oa':
++        result.update(component_kind='orthogonal_accelerator',native_state_wire_format='legacy_shared_RF_NATIVE_STATE_V1',native_pulse_state_recording='not_requested')
++        result['census']['role']='oa_full_mother_census'
++        result['census']['terminal_taxonomy']['role']='oa_raw_terminal_taxonomy'
++    if flight.get('tracing_kind')=='rf_ip':
++        result.update(tracing_kind='rf_ip',native_state_wire_format='legacy_shared_RF_NATIVE_STATE_V1')
++        result['census']['role']='rf_ip_full_mother_census'
++        result['census']['terminal_taxonomy']['role']='rf_ip_raw_terminal_taxonomy'
++    if flight.get('tracing_kind')=='assembly_pulse':
++        result.update(tracing_kind='assembly_pulse',native_state_wire_format='legacy_shared_RF_NATIVE_STATE_V1',
++                      propagation_scope='original_birth_to_native_terminal')
++        result['assembly_observations'] = _collect_assembly_observations(assembly_raw, assembly_metadata, births, terminals)
++        result['assembly_observations']['raw_logs'] = [str(path) for path in logs]
++        result['census']['role']='assembly_full_mother_census'
++        result['census']['terminal_taxonomy']['role']='assembly_raw_terminal_taxonomy'
++    if strict_birth_and_observations:
++        result.update(observation_complete=not incomplete and (observation is None or observation['status']=='complete'),observation_incomplete=incomplete,uncommitted_observations=dict(shared=diagnostic_shared,planes=diagnostic_planes))
++    if ip_mr:
++        result.update(tracing_kind='ip_mr',native_state_wire_format='legacy_shared_RF_NATIVE_STATE_V1',
++                      propagation_scope='original_birth_to_native_terminal',
++                      mr_observations=dict(status='not_recorded',events=[]))
++        result['census']['role']='ip_mr_full_mother_census'
++        result['census']['terminal_taxonomy']['role']='ip_mr_raw_terminal_taxonomy'
++        for row in result['census']['terminal_taxonomy']['particle_outcomes']:
++            row['terminal_splat']=None
++            row['terminal_splat_availability']='not_read'
++            row['native_preaction_contact']=contacts.get(row['particle_id'])
++    if observation is not None:result['plane_observations']=observation
++    if policy is not None:result.update(propagation_stop=policy,propagation_scope='segmented_upstream',observation_complete=observation['status']=='complete')
++    return result
++
++
++def collect_tracing_observations(log_paths, *, source_rows, source_provenance, flight, batches, cohort_scope='complete'):
++    """Verify one native log family and materialize its complete observation census."""
++    if flight.get('tracing_kind') in {'independent_rf','independent_oa','rf_ip','ip_mr','static_world','neutral_sampled','assembly_pulse'}:
++        return collect_rf_tracing_logs(log_paths, source_rows=source_rows, source_provenance=source_provenance,
++                                       flight=flight, batches=batches, cohort_scope=cohort_scope)
++    from msplatform.adapters.simion.tracing_collection import read_single_flight_tracing_facts
++
++    facts = read_single_flight_tracing_facts(log_paths, source_rows=source_rows,
++        source_provenance=source_provenance, flight=flight, batches=batches)
++    return _finish_single_flight_collection(source_rows, source_provenance, flight, **facts)
++
++
++def _finish_single_flight_collection(source, provenance, flight, *, evidence, stop_policy, terminals,
++                                     locations, log, cut_observation_windows, pulse_states, shared_states,
++                                     observation_incomplete, uncommitted, plane_observation):
++    import math
++    from msplatform.results.flight_census import canonical_census, _validate_states
++
++    census = canonical_census(evidence, list(source), pulse_time_us=flight['pulse'].get('time_us'))
++    if stop_policy is not None:
++        census['analysis_scope'] = 'segmented_upstream_complete_mother_and_declared_cut'
++        census['terminal_taxonomy']['role'] = 'segmented_upstream_terminal_taxonomy'
++    rows = evidence['rows']
++    _validate_states(rows, source, terminals, locations, log,
++                     cut_observation_windows=cut_observation_windows)
++    _validate_states(pulse_states, source, terminals, locations, log)
++    _validate_states(shared_states, source, terminals, locations, log)
++    if any(not math.isfinite(value) for row in census['terminal_taxonomy']['particle_outcomes']
++           for value in row.values() if isinstance(value, (int, float))):
++        raise ValueError('nonfinite terminal classification')
++    for row in census['terminal_taxonomy']['particle_outcomes']:
++        if row['instance_id'] != terminals[row['particle_id']]['instance']:
++            raise ValueError(f"particle {row['particle_id']}: terminal classification/native instance differ")
++    result = dict(census=census, canonical_events=rows, native_pulse_states=pulse_states,
++                  native_shared_states=shared_states, native_terminals=[terminals[pid] for pid in source],
++                  native_complete=True)
++    if observation_incomplete:
++        result['observation_complete']=False
++        result['observation_incomplete']=observation_incomplete
++        result['uncommitted_observations']=uncommitted
++    if plane_observation is not None:
++        result['plane_observations'] = plane_observation
++    if stop_policy is not None:
++        result.update(propagation_stop=stop_policy, propagation_scope='segmented_upstream',
++                      handoff_stop_basis='interpolated crossing separate from actual accepted endpoint',
++                      observation_complete=plane_observation['status']=='complete')
++    if provenance.get('schema_version') == 2:
++        result['original_mother'] = {key: provenance[key] for key in
++            ('mother_particle_ids', 'mother_records', 'mother_fates', 'clock_authority_sha256', 'clock_records')}
++    return result
++
++
++def collect_tracing_logs(log_paths, *, source_rows: dict, source_provenance: dict,
++                          flight: dict, batches, cohort_scope='complete') -> dict:
++    """Collect scientific observations and independent raw terminal evidence."""
++    result = collect_tracing_observations(log_paths, source_rows=source_rows,
++        source_provenance=source_provenance, flight=flight, batches=batches,cohort_scope=cohort_scope)
++    from msplatform.adapters.simion.terminal_recording import attach_terminal_evidence
++    return attach_terminal_evidence(result, log_paths, batches)
++
++
+ def _artifact_record(source, key):
+     """Use the reader's verified location, not a guessed author/generation path."""
+     return dict(source.data_records[key],path=str(source.data_path(key)))
+@@ -47,7 +171,6 @@ def _execute_tracing_units(session, *, applicability_sha256, model, plan, design
+     from msplatform.io.manifest_records import file_record,verify_record
+     from msplatform.execution.recorded_file_removal import write_json_atomic
+     from msplatform.execution.simion_dispatch import plan_simion_dispatch,prepare_fixed_partition_dispatch
+-    from msplatform.adapters.simion.tracing_collection import collect_tracing_logs
+     from msplatform.adapters.simion.tracing_units import slice_tracing_plan,_validate_completed_unit
+ 
+     from msplatform.applications.simion_operations import admit_published_neutral_layout
+@@ -175,7 +298,7 @@ def _execute_tracing_units(session, *, applicability_sha256, model, plan, design
+                     for record in control_records.values():verify_record('unchanged flown tracing control',record)
+                     row['stdout_record'] = file_record(Path(row['stdout_record']['path']),'required_evidence')
+                     row['process_record'] = file_record(process_path,'required_evidence')
+-                    _validate_completed_unit(row,plan,unit)
++                    _validate_completed_unit(row,plan,unit,collect=collect_tracing_logs)
+                     row['complete'] = True
+                     records[stdout_key] = row['stdout_record']
+                 except BaseException as secondary:
+@@ -401,7 +524,6 @@ def execute_assembly_pulse(session, *, plan, compiled, geometry, workpoints, dri
+     import csv
+     from msplatform.adapters.simion.resources import native_resource_path
+     from msplatform.adapters.simion.rf_tracing_program import render_assembly_pulse_controls
+-    from msplatform.adapters.simion.tracing_collection import collect_tracing_logs
+     from msplatform.adapters.simion.tracing_workbench import (
+         plan_assembly_pulse_collision_carriers, plan_assembly_pulse_tracing_workbench,
+     )
+diff --git a/src/msplatform/applications/tracing_recovery.py b/src/msplatform/applications/tracing_recovery.py
+index f6f6946..2d25072 100644
+--- a/src/msplatform/applications/tracing_recovery.py
++++ b/src/msplatform/applications/tracing_recovery.py
+@@ -122,6 +122,8 @@ def tracing_applicability(plan):
+ 
+ def inspect_tracing_recovery(plan, recovery_reference):
+     """Read only a directly bound terminal manifest; never search ancestors."""
++    from msplatform.applications.simion_tracing_execution import collect_tracing_logs
++
+     verify_record('tracing predecessor manifest',recovery_reference)
+     manifest_path = Path(recovery_reference['path']).resolve()
+     if manifest_path.name != 'run_manifest.json':
+@@ -153,7 +155,7 @@ def inspect_tracing_recovery(plan, recovery_reference):
+             record = row[name]; target = Path(record['path']).resolve()
+             if hashes.get(target) != record['sha256'].upper():
+                 raise ValueError('completed tracing unit record is not direct-parent manifest-bound')
+-        _validate_completed_unit(row,plan,unit)
++        _validate_completed_unit(row,plan,unit,collect=collect_tracing_logs)
+         reused.append(unit['key'])
+     return dict(reused_unit_keys=reused,index=index,index_path=str(path),manifest=manifest,
+                 predecessor_run_dir=str(manifest_path.parent))
+diff --git a/src/msplatform/assembly/ip_mr_connection.py b/src/msplatform/assembly/ip_mr_connection.py
+index dccfffa..09d3a49 100644
+--- a/src/msplatform/assembly/ip_mr_connection.py
++++ b/src/msplatform/assembly/ip_mr_connection.py
+@@ -4,7 +4,7 @@ from __future__ import annotations
+ from typing import Any
+ 
+ from msplatform.contracts.rigid_transform import RigidTransform, relative_transform
+-from msplatform.assembly.resolve_assembly import validate_composition_plan_contract
++from msplatform.contracts.machine_contracts import validate_composition_plan_contract
+ 
+ 
+ def validate_component_exit_binding(component: dict[str, Any]) -> tuple[str, str]:
+diff --git a/src/msplatform/assembly/model.py b/src/msplatform/assembly/model.py
+index 1f63de2..54d1550 100644
+--- a/src/msplatform/assembly/model.py
++++ b/src/msplatform/assembly/model.py
+@@ -9,7 +9,8 @@ from typing import Any
+ from msplatform.contracts.machine_contracts import ContractError
+ from msplatform.components.model import ResolvedComponent
+ from msplatform.components.catalog import _from_provider
+-from .resolve_assembly import compile_assembly_layout, validate_composition_plan_contract
++from .resolve_assembly import compile_assembly_layout
++from msplatform.contracts.machine_contracts import validate_composition_plan_contract
+ 
+ 
+ @dataclass(frozen=True, init=False)
+diff --git a/src/msplatform/assembly/resolve_assembly.py b/src/msplatform/assembly/resolve_assembly.py
+index f62acbf..1069488 100644
+--- a/src/msplatform/assembly/resolve_assembly.py
++++ b/src/msplatform/assembly/resolve_assembly.py
+@@ -9,6 +9,7 @@ import copy
+ import math
+ from typing import Any
+ 
++from msplatform.contracts import machine_contracts
+ from msplatform.contracts.machine_contracts import ContractError, validate_schema
+ from msplatform.contracts.rigid_transform import FramedPosition, FramedVector, RigidTransform
+ from .containment import check_containments, validate_envelopes, validate_layout_connectivity
+@@ -46,16 +47,6 @@ def validate_component_geometry_interface(interface: dict) -> int:
+     return version
+ 
+ 
+-def validate_composition_plan_contract(plan: dict) -> None:
+-    """Admit only the current explicitly versioned composition plan."""
+-    if not isinstance(plan, dict) or type(plan.get("schema_version")) is not int:
+-        raise ContractError("composition plan requires an explicit integer schema version")
+-    version = plan["schema_version"]
+-    if version != 9:
+-        raise ContractError("current composition plan requires version 9")
+-    validate_schema(plan, f"composition_plan_v{version}.schema.json")
+-
+-
+ def _dot(left: list | tuple, right: list | tuple) -> float:
+     return sum(a * b for a, b in zip(left, right, strict=True))
+ 
+@@ -222,7 +213,7 @@ def compile_assembly_layout(
+         raise ContractError("field overlap with containment is not an admitted composition")
+     plan = _layout_facts(composition, components, enclosure_layout=enclosure_layout, local_scope=local_scope)
+     plan.update(schema_version=9, composition=copy.deepcopy(composition))
+-    validate_composition_plan_contract(plan)
++    machine_contracts.validate_composition_plan_contract(plan)
+     return plan
+ 
+ 
+@@ -266,7 +257,7 @@ def derive_assembly_scope(parent_plan: dict, *, local_scope: dict | None = None)
+     input_files records describe provenance; their mutable paths are not read.
+     File identity verification belongs to the caller's freezing boundary.
+     """
+-    validate_composition_plan_contract(parent_plan)
++    machine_contracts.validate_composition_plan_contract(parent_plan)
+     full = compile_assembly_layout(parent_plan["composition"], parent_plan["components"])
+     if {key: value for key, value in parent_plan.items() if key != "input_files"} != full:
+         raise ContractError("parent composition plan differs from its frozen full assembly inputs")
+diff --git a/src/msplatform/components/geometry_members.py b/src/msplatform/components/geometry_members.py
+index 8b2628e..4c64c97 100644
+--- a/src/msplatform/components/geometry_members.py
++++ b/src/msplatform/components/geometry_members.py
+@@ -5,7 +5,8 @@ import copy
+ from collections.abc import Mapping
+ from typing import Any
+ 
+-from msplatform.assembly.resolve_assembly import compile_assembly_layout, validate_composition_plan_contract
++from msplatform.assembly.resolve_assembly import compile_assembly_layout
++from msplatform.contracts.machine_contracts import validate_composition_plan_contract
+ from msplatform.components.catalog import _from_provider
+ from msplatform.components.registry import component_descriptor, provider_descriptor
+ from msplatform.contracts.rigid_transform import RigidTransform
+diff --git a/src/msplatform/contracts/machine_contracts.py b/src/msplatform/contracts/machine_contracts.py
+index a48ef3f..f92c788 100644
+--- a/src/msplatform/contracts/machine_contracts.py
++++ b/src/msplatform/contracts/machine_contracts.py
+@@ -95,3 +95,13 @@ def validate_schema(instance: Any, schema_name: str | Path) -> None:
+         location = ".".join(str(item) for item in error.absolute_path) or "<root>"
+         messages.append(f"{location}: {error.message}")
+     raise ContractError("; ".join(messages))
++
++
++def validate_composition_plan_contract(plan: dict) -> None:
++    """Admit only the current explicitly versioned composition plan."""
++    if not isinstance(plan, dict) or type(plan.get("schema_version")) is not int:
++        raise ContractError("composition plan requires an explicit integer schema version")
++    version = plan["schema_version"]
++    if version != 9:
++        raise ContractError("current composition plan requires version 9")
++    validate_schema(plan, f"composition_plan_v{version}.schema.json")
+diff --git a/src/msplatform/results/assembly.py b/src/msplatform/results/assembly.py
+index b98afbd..f69284e 100644
+--- a/src/msplatform/results/assembly.py
++++ b/src/msplatform/results/assembly.py
+@@ -1,6 +1,7 @@
+ """Validate current embedded assembly facts without reopening author paths."""
+ import copy
+-from msplatform.assembly.resolve_assembly import compile_assembly_layout,validate_composition_plan_contract
++from msplatform.assembly.resolve_assembly import compile_assembly_layout
++from msplatform.contracts.machine_contracts import validate_composition_plan_contract
+ from msplatform.contracts.machine_contracts import ContractError
+ 
+ 
+diff --git a/tests/assembly/rf_ip/test_ip_compiler.py b/tests/assembly/rf_ip/test_ip_compiler.py
+index d543f96..13711db 100644
+--- a/tests/assembly/rf_ip/test_ip_compiler.py
++++ b/tests/assembly/rf_ip/test_ip_compiler.py
+@@ -197,7 +197,8 @@ class IpCompilerTests(unittest.TestCase):
+                 with self.assertRaises(ValueError): assemble(recipe, components)
+ 
+     def test_current_plan_refuses_disconnected_authoring_with_stale_connection_checks(self):
+-        from msplatform.assembly.resolve_assembly import compile_assembly_layout, validate_composition_plan_contract
++        from msplatform.assembly.resolve_assembly import compile_assembly_layout
++        from msplatform.contracts.machine_contracts import validate_composition_plan_contract
+         recipe = self.assembly.composition_plan["composition"]
+         interfaces = {name: obj.assembly_interface for name, obj in self.assembly.components.items()}
+         plan = compile_assembly_layout(recipe, interfaces)
+diff --git a/tests/assembly/single_reflection/test_single_reflection_zero_gap.py b/tests/assembly/single_reflection/test_single_reflection_zero_gap.py
+index 23b3aa6..c49f7f0 100644
+--- a/tests/assembly/single_reflection/test_single_reflection_zero_gap.py
++++ b/tests/assembly/single_reflection/test_single_reflection_zero_gap.py
+@@ -14,7 +14,7 @@ from msplatform.contracts.rigid_transform import RigidTransform, relative_transf
+ from msplatform.assembly.models.oa_tof.mechanical_contacts import multipole_face_sections, require_separate_face_conductors
+ from msplatform.components.rf_multipole.face_sections import local_face_conductor_sections
+ from msplatform.adapters.simion.rf_electrode_mapping import build_simion_electrode_map
+-from msplatform.assembly.resolve_assembly import validate_composition_plan_contract
++from msplatform.contracts.machine_contracts import validate_composition_plan_contract
+ from msplatform.components.rf_multipole.design_request_files import compile_design_request
+ from msplatform.components.rf_multipole.assembly_interface import build_assembly_interface
+ from msplatform.components.orthogonal_accelerator.assembly_interface import build_assembly_interface as build_oa_interface
+diff --git a/tests/assembly/test_assembly_identity_v5.py b/tests/assembly/test_assembly_identity_v5.py
+index 5813cf1..22dcef6 100644
+--- a/tests/assembly/test_assembly_identity_v5.py
++++ b/tests/assembly/test_assembly_identity_v5.py
+@@ -2,7 +2,8 @@
+ import copy
+ import unittest
+ from msplatform.assembly.resolve_assembly import (_layout_facts, compile_assembly_layout,
+-    read_historical_assembly_plan, validate_composition_plan_contract)
++    read_historical_assembly_plan)
++from msplatform.contracts.machine_contracts import validate_composition_plan_contract
+ from msplatform.contracts.machine_contracts import ContractError
+ from tests.assembly.test_resolve_assembly import direct_fixture
+ 
+diff --git a/tests/assembly/test_current_composition.py b/tests/assembly/test_current_composition.py
+index 536425a..5e08a95 100644
+--- a/tests/assembly/test_current_composition.py
++++ b/tests/assembly/test_current_composition.py
+@@ -11,8 +11,8 @@ from msplatform import assembly, components
+ from msplatform.assembly.model import Assembly
+ from msplatform.assembly.resolve_assembly import (
+     compile_assembly_layout, derive_assembly_scope, read_historical_assembly_plan,
+-    validate_composition_plan_contract,
+ )
++from msplatform.contracts.machine_contracts import validate_composition_plan_contract
+ from msplatform.contracts.machine_contracts import ContractError, validate_schema
+ from msplatform.io.file_identity import canonical_json_sha256
+ from tests.assembly.test_resolve_assembly import direct_fixture
+diff --git a/tests/components/multi_reflection_tof/analysis/test_mr_provider_trial_transport.py b/tests/components/multi_reflection_tof/analysis/test_mr_provider_trial_transport.py
+index 14fca25..e6e003b 100644
+--- a/tests/components/multi_reflection_tof/analysis/test_mr_provider_trial_transport.py
++++ b/tests/components/multi_reflection_tof/analysis/test_mr_provider_trial_transport.py
+@@ -121,7 +121,7 @@ class MRProviderTrialTransportTests(unittest.TestCase):
+         self.assertEqual(__import__('hashlib').sha256(witness_path.read_bytes()).hexdigest(),
+                          '2eb1532b9dd0c4f9454c9754b9477eb014e4201e347e7dc13c459b17d089902c')
+         from msplatform.contracts.machine_contracts import ContractError
+-        from msplatform.assembly.resolve_assembly import validate_composition_plan_contract
++        from msplatform.contracts.machine_contracts import validate_composition_plan_contract
+         with self.assertRaises(ContractError):
+             validate_composition_plan_contract(legacy)
+         # Only the current plan and its byte-preserving JSON readback execute.
+diff --git a/tests/contracts/test_installed_scientific_core.py b/tests/contracts/test_installed_scientific_core.py
+index 0bf0aec..ab88625 100644
+--- a/tests/contracts/test_installed_scientific_core.py
++++ b/tests/contracts/test_installed_scientific_core.py
+@@ -3565,7 +3565,7 @@ assert {name:len(actual_components[name].assembly_interface['component_electrode
+         for name in ('oa','tof')} == {'oa':25,'tof':18}
+ assert len(actual_geometry.downstream_specs) == 3 and all(actual_geometry.frontend_gems.values())
+ # Explicit inert RF wire fixture exercises the installed parser, not SIMION.
+-from msplatform.adapters.simion.rf_tracing_collection import collect_rf_tracing_logs
++from msplatform.applications.simion_tracing_execution import collect_rf_tracing_logs
+ wire_source=rf_tracing_plan['rows'][0]
+ rf_control=render_rf_controls(rf_model,rf_tracing_plan,assets={},native_sources={})
+ wire_birth=dict(event='source_release',reason='none',particle_id=wire_source['particle_id'],ion=1,
+@@ -4194,7 +4194,7 @@ with temporarily_hide_selected(producer_path, producer_backup):
+ 
+ # Read an exact historical native-log fixture through the installed collector.
+ collection_case = fixture['single_reflection_historical_collection']
+-from msplatform.adapters.simion.tracing_collection import collect_tracing_logs
++from msplatform.applications.simion_tracing_execution import collect_tracing_logs
+ collection_source_rows = {int(pid):row for pid,row in collection_case['source_rows'].items()}
+ actual_collection = collect_tracing_logs([pathlib.Path(collection_case['log'])],
+     source_rows=collection_source_rows, source_provenance=collection_case['source_provenance'],
+@@ -8130,7 +8130,7 @@ print("HOSTED_STDLIB_ALLOWED_AUTHOR_DENIED")
+ 
+     def single_reflection_historical_collection_probe_fixture(self) -> dict:
+         from tests.contracts.test_simion_tracing_execution import TracingExecutionPlanTests
+-        from msplatform.adapters.simion.tracing_collection import collect_tracing_logs
++        from msplatform.applications.simion_tracing_execution import collect_tracing_logs
+ 
+         case = TracingExecutionPlanTests(methodName='runTest')
+         case.setUp()
+diff --git a/tests/contracts/test_ip_mr_tracing_program.py b/tests/contracts/test_ip_mr_tracing_program.py
+index 905b617..feb8f46 100644
+--- a/tests/contracts/test_ip_mr_tracing_program.py
++++ b/tests/contracts/test_ip_mr_tracing_program.py
+@@ -258,7 +258,7 @@ end
+             self.assertIn('IP_MR_PROGRAM_INERT_LUA=PASS',run.stdout)
+             # Actual generated IP–MR Program, committed samples and original mother census.
+             import json
+-            from msplatform.adapters.simion.tracing_collection import collect_tracing_logs
++            from msplatform.applications.simion_tracing_execution import collect_tracing_logs
+             plan2=copy.deepcopy(plan)
+             plan2['flight']['observation_times_us']=[4.25]
+             source=[]
+diff --git a/tests/contracts/test_negative_ion_tracing.py b/tests/contracts/test_negative_ion_tracing.py
+index aa8f14a..f9c22d5 100644
+--- a/tests/contracts/test_negative_ion_tracing.py
++++ b/tests/contracts/test_negative_ion_tracing.py
+@@ -6,7 +6,7 @@ from tempfile import TemporaryDirectory
+ import unittest
+ 
+ from msplatform.adapters.simion.rf_tracing_program import render_rf_controls
+-from msplatform.adapters.simion.tracing_collection import collect_tracing_logs
++from msplatform.applications.simion_tracing_execution import collect_tracing_logs
+ from msplatform.adapters.simion.tracing_execution import plan_tracing_execution
+ from tests.contracts.test_simion_rf_tracing import rf_tracing_case
+ from tests.contracts.test_support.terminal_evidence_fixture import terminal_wire_lines
+diff --git a/tests/contracts/test_neutral_particle_evidence.py b/tests/contracts/test_neutral_particle_evidence.py
+index ebb4ede..f14dfe6 100644
+--- a/tests/contracts/test_neutral_particle_evidence.py
++++ b/tests/contracts/test_neutral_particle_evidence.py
+@@ -6,7 +6,7 @@ from pathlib import Path
+ from tempfile import TemporaryDirectory
+ import unittest
+ 
+-from msplatform.adapters.simion.rf_tracing_collection import collect_rf_tracing_logs
++from msplatform.applications.simion_tracing_execution import collect_rf_tracing_logs
+ 
+ 
+ class NeutralEvidenceTests(unittest.TestCase):
+@@ -105,7 +105,7 @@ print('status,Fly completed. 1 splats')
+                     self.assertEqual(result['tracing_kind'], 'assembly_pulse')
+                     self.assertEqual(result['census']['role'], 'assembly_full_mother_census')
+                     self.assertEqual(result['propagation_scope'], 'original_birth_to_native_terminal')
+-                    from msplatform.adapters.simion.tracing_collection import collect_tracing_logs
++                    from msplatform.applications.simion_tracing_execution import collect_tracing_logs
+                     bound_batch = copy.deepcopy(batch)
+                     bound_batch['build_metadata']['terminal_evidence'] = dict(schema_version=1, native_run='assembly-unit')
+                     bound_arguments = dict(args, batches=[bound_batch])
+diff --git a/tests/contracts/test_oa_focus_callback.py b/tests/contracts/test_oa_focus_callback.py
+index de33c1a..b680840 100644
+--- a/tests/contracts/test_oa_focus_callback.py
++++ b/tests/contracts/test_oa_focus_callback.py
+@@ -271,7 +271,7 @@ obs.initialize();obs.tstep_adjust();assert(ion_time_step>0 and ion_time_step<10)
+             self.assertEqual(result.stdout.count('PLANE_OBSERVATION_V1:'), 2)
+             log = Path(directory) / 'inert-stdout.log'
+             log.write_text(result.stdout+'status,Fly completed. 1 splats\n', encoding='utf8')
+-            from msplatform.adapters.simion.rf_tracing_collection import collect_rf_tracing_logs
++            from msplatform.applications.simion_tracing_execution import collect_rf_tracing_logs
+             collected = collect_rf_tracing_logs([log], source_rows={state['particle_id']:state},
+                 source_provenance=plan['source_provenance'], flight=plan['flight'], batches=[dict(
+                     source_row_range=[1,1], expected_particle_ids=[state['particle_id']], build_metadata=controls['build_metadata'])])
+diff --git a/tests/contracts/test_oa_tracing.py b/tests/contracts/test_oa_tracing.py
+index 0a1cd2c..015a5c2 100644
+--- a/tests/contracts/test_oa_tracing.py
++++ b/tests/contracts/test_oa_tracing.py
+@@ -129,7 +129,7 @@ class OaTracingTests(unittest.TestCase):
+         with self.assertRaises(ValueError):oa_plan(particles=packet)
+ 
+     def test_actual_oa_program_plane_recrossing_and_cut_preserve_accepted_endpoints(self):
+-        from msplatform.adapters.simion.rf_tracing_collection import collect_rf_tracing_logs
++        from msplatform.applications.simion_tracing_execution import collect_rf_tracing_logs
+         compiled,model,packet,clocks,propagation,numerics=oa_tracing_case()
+         component=compiled.frontend_geometry['composition_plan']['components']['two']
+         port=component['ports']['axial_exit']
+@@ -186,7 +186,7 @@ class OaTracingTests(unittest.TestCase):
+                     self.assertFalse(collected['census']['unknown_is_loss'])
+ 
+     def test_actual_oa_collector_preserves_unknown_deadline_and_original_mother(self):
+-        from msplatform.adapters.simion.rf_tracing_collection import collect_rf_tracing_logs
++        from msplatform.applications.simion_tracing_execution import collect_rf_tracing_logs
+         _,model,_,plan=oa_plan()
+         controls=render_rf_controls(model,plan,assets={},native_sources={})
+         lines=['RF_DYNAMICS_V1: {"grouped":1,"repulsion":"none","relativity":0,"segment_global":1}']
+diff --git a/tests/contracts/test_platform_api.py b/tests/contracts/test_platform_api.py
+index 14df477..ac8bb56 100644
+--- a/tests/contracts/test_platform_api.py
++++ b/tests/contracts/test_platform_api.py
+@@ -949,7 +949,7 @@ class PlatformApiTests(unittest.TestCase):
+             particle_release_api.sample_release(invalid)
+ 
+     def test_real_example_full_geometry_without_source_or_side_effects(self):
+-        from msplatform.assembly.resolve_assembly import validate_composition_plan_contract
++        from msplatform.contracts.machine_contracts import validate_composition_plan_contract
+ 
+         with patch("subprocess.Popen", side_effect=AssertionError("native launch")),\
+              patch.object(Path, "mkdir", side_effect=AssertionError("workspace creation")),\
+diff --git a/tests/contracts/test_rf_ip_composed.py b/tests/contracts/test_rf_ip_composed.py
+index 6ca7c93..3641b90 100644
+--- a/tests/contracts/test_rf_ip_composed.py
++++ b/tests/contracts/test_rf_ip_composed.py
+@@ -158,7 +158,7 @@ print('ACTUAL_PROGRAM_PLACED_GAS=PASS')
+         from types import SimpleNamespace
+         from unittest.mock import patch
+         from msplatform.adapters.simion.terminal_recording import append_terminal_recorder
+-        from msplatform.adapters.simion.tracing_collection import collect_tracing_logs
++        from msplatform.applications.simion_tracing_execution import collect_tracing_logs
+         from msplatform.applications.simion_tracing_execution import _publish_split_particle_data
+         from msplatform.results.particle_data import read_particle_data
+         controls=render_rf_controls(model,plan,assets={},native_sources={})
+@@ -199,7 +199,7 @@ print('ACTUAL_PROGRAM_PLACED_GAS=PASS')
+ 
+     def _g13_rendered_samples(self, root, model, packet, clocks, propagation, numerics, request, base_plan, stub, re):
+         from msplatform.adapters.simion.tracing_units import partition_tracing_units, slice_tracing_plan
+-        from msplatform.adapters.simion.rf_tracing_collection import collect_rf_tracing_logs
++        from msplatform.applications.simion_tracing_execution import collect_rf_tracing_logs
+         unit_plan=copy.deepcopy(base_plan);unit_plan.update(partition_tracing_units(unit_plan,unit_size=1))
+         reversed_units=[slice_tracing_plan(unit_plan,unit) for unit in reversed(unit_plan['units'])]
+         self.assertEqual([[row['particle_id'] for row in part['rows']] for part in reversed_units],[[91],[7]])
+diff --git a/tests/contracts/test_rf_ip_particle_data.py b/tests/contracts/test_rf_ip_particle_data.py
+index ef05d20..d816acc 100644
+--- a/tests/contracts/test_rf_ip_particle_data.py
++++ b/tests/contracts/test_rf_ip_particle_data.py
+@@ -9,7 +9,7 @@ import unittest
+ from unittest.mock import patch
+ 
+ from msplatform.adapters.simion.terminal_recording import append_terminal_recorder
+-from msplatform.adapters.simion.tracing_collection import collect_tracing_logs
++from msplatform.applications.simion_tracing_execution import collect_tracing_logs
+ from msplatform.applications.simion_tracing_execution import _publish_split_particle_data
+ from msplatform.io.manifest_records import file_record
+ from msplatform.results.particle_data import read_particle_data
+@@ -85,7 +85,7 @@ print('status,Fly completed. 1 splats')
+             unit_spec=dict(source_row_range=[1,1],expected_particle_ids=[7])
+             plan_for_unit=dict(rows=[source,dict(source,particle_id=8)],native_source_rows=[{},{}],
+                 source_provenance=whole,flight=flight,propagation={'consumed_plane_events':[]})
+-            checked=_validate_completed_unit(unit_row,plan_for_unit,unit_spec)
++            checked=_validate_completed_unit(unit_row,plan_for_unit,unit_spec,collect=collect_tracing_logs)
+             self.assertFalse(checked['native_complete'])
+             self.assertEqual(checked['census']['mother_particle_ids'],[7,8])
+             with self.assertRaisesRegex(ValueError,'original birth cohort'):
+diff --git a/tests/contracts/test_simion_rf_tracing.py b/tests/contracts/test_simion_rf_tracing.py
+index baca65a..f38bd2d 100644
+--- a/tests/contracts/test_simion_rf_tracing.py
++++ b/tests/contracts/test_simion_rf_tracing.py
+@@ -97,7 +97,7 @@ class RfTracingTests(unittest.TestCase):
+ 
+     @unittest.skipUnless(LUA.is_file(),'plain Lua interpreter unavailable')
+     def test_callback_permissions_and_outside_instance_terminal_keep_full_mother(self):
+-        from msplatform.adapters.simion.rf_tracing_collection import collect_rf_tracing_logs
++        from msplatform.applications.simion_tracing_execution import collect_rf_tracing_logs
+         _,model,_,plan=plan_case()
+         controls=render_rf_controls(model,plan,assets={},native_sources={})
+         stub='''local current='load'
+@@ -397,7 +397,7 @@ simion={wb={instances={item}},pas={open=function() return {close=function()end}
+             self.assertNotIn('refine',str([op['arguments'] for op in projected.operations]).lower())
+     @unittest.skipUnless(LUA.is_file(),'plain Lua interpreter unavailable')
+     def test_rf_program_plane_recrossing_cap_and_cut_keep_accepted_endpoint(self):
+-        from msplatform.adapters.simion.rf_tracing_collection import collect_rf_tracing_logs
++        from msplatform.applications.simion_tracing_execution import collect_rf_tracing_logs
+         compiled,model,packet,clocks,propagation,numerics=rf_tracing_case()
+         component=compiled.frontend_geometry['composition_plan']['components']['first']
+         port=component['ports']['mechanical_exit']
+@@ -475,7 +475,7 @@ simion={wb={instances={item}},pas={open=function() return {close=function()end}
+         self.assertLessEqual(step,.01)
+ 
+     def test_collector_preserves_unknown_and_deadline_endpoints_without_calling_tof_taxonomy(self):
+-        from msplatform.adapters.simion.rf_tracing_collection import collect_rf_tracing_logs
++        from msplatform.applications.simion_tracing_execution import collect_rf_tracing_logs
+         _,model,_,plan=plan_case()
+         controls=render_rf_controls(model,plan,assets={},native_sources={})
+         lines=['RF_DYNAMICS_V1: {"grouped":1,"repulsion":"none","relativity":0,"segment_global":1}']
+diff --git a/tests/contracts/test_split_tof_tracing.py b/tests/contracts/test_split_tof_tracing.py
+index ae964e8..2243345 100644
+--- a/tests/contracts/test_split_tof_tracing.py
++++ b/tests/contracts/test_split_tof_tracing.py
+@@ -6,7 +6,7 @@ import subprocess
+ import unittest
+ from unittest.mock import patch
+ 
+-from msplatform.adapters.simion.tracing_collection import _collect_tracing_logs
++from msplatform.applications.simion_tracing_execution import collect_tracing_observations
+ from msplatform.adapters.simion.tracing_observations import read_plane_observations
+ from msplatform.adapters.simion.tracing_program import _instrument_plane_observations
+ from msplatform.adapters.simion.tracing_execution import _split_tracing_contract
+@@ -333,7 +333,7 @@ cross(.5,1);cross(2,4)
+                              'status,Fly completed. 2 splats, 0.1 seconds\n', encoding='utf8')
+             second.write_text(native_particle(1, 103) +
+                               'status,Fly completed. 1 splats, 0.1 seconds\n', encoding='utf8')
+-            result = _collect_tracing_logs([first, second], source_rows=rows, source_provenance={},
++            result = collect_tracing_observations([first, second], source_rows=rows, source_provenance={},
+                 flight=dict(tracing_kind='split_oa_tof', detector_instance=9, pulse=dict(mode='held_off')),
+                 batches=batches)
+             self.assertTrue(result['native_complete'])
+@@ -341,7 +341,7 @@ cross(.5,1);cross(2,4)
+             self.assertEqual(result['census']['terminal_taxonomy']['category_counts'], {'timeout_splat': 3})
+             second.write_text('status,Fly completed. 1 splats, 0.1 seconds\n', encoding='utf8')
+             with self.assertRaises(ValueError):
+-                _collect_tracing_logs([first, second], source_rows=rows, source_provenance={},
++                collect_tracing_observations([first, second], source_rows=rows, source_provenance={},
+                     flight=dict(tracing_kind='split_oa_tof', detector_instance=9, pulse=dict(mode='held_off')),
+                     batches=batches)
+ 
+diff --git a/tests/contracts/test_static_world_model.py b/tests/contracts/test_static_world_model.py
+index 20ddd3b..d4c9076 100644
+--- a/tests/contracts/test_static_world_model.py
++++ b/tests/contracts/test_static_world_model.py
+@@ -250,7 +250,7 @@ class StaticWorldModelTests(unittest.TestCase):
+             path.write_text(coverage,encoding='utf-8');child=subprocess.run([str(lua),str(path)],cwd=directory,capture_output=True,text=True,timeout=30)
+             self.assertEqual(child.returncode,0,child.stderr);self.assertIn('COVERAGE_PASS',child.stdout)
+         import json
+-        from msplatform.adapters.simion.tracing_collection import collect_tracing_logs
++        from msplatform.applications.simion_tracing_execution import collect_tracing_logs
+         lines=['RF_DYNAMICS_V1: {"grouped":1,"repulsion":"none","relativity":0,"segment_global":1}']
+         for ion,state in enumerate(plan['rows'],1):
+             row=dict(event='source_release',reason='none',particle_id=state['particle_id'],ion=ion,instrument_time_us=state['instrument_time_us'],mass_amu=state['mass_amu'],charge_state=state['charge_state'],instance=1)
+diff --git a/tests/execution/test_tracing_collection.py b/tests/execution/test_tracing_collection.py
+index dfab097..dea0d07 100644
+--- a/tests/execution/test_tracing_collection.py
++++ b/tests/execution/test_tracing_collection.py
+@@ -8,6 +8,7 @@ import tempfile
+ import unittest
+ 
+ from msplatform.adapters.simion import tracing_collection as collection
++from msplatform.applications import simion_tracing_execution
+ from msplatform.contracts.particle_state import binary64_serialization_close
+ 
+ 
+@@ -31,7 +32,7 @@ class TracingCollectionTests(unittest.TestCase):
+         flight = {"pulse": {"mode": "held_off"}}
+         if observation_times:
+             flight["observation_times_us"] = list(observation_times)
+-        return collection.collect_tracing_logs([self.log], source_rows=self.source,
++        return simion_tracing_execution.collect_tracing_logs([self.log], source_rows=self.source,
+             source_provenance=provenance or {}, flight=flight, batches=[self.batch])
+ 
+     def shared_line(self, *, ion=1, particle_id=41, target=7.5, actual=None):
+@@ -41,6 +42,20 @@ class TracingCollectionTests(unittest.TestCase):
+             f"instrument_time_us={actual:.17g} x_mm=2 y_mm=3 z_mm=4 "
+             "vx_mm_per_us=1 vy_mm_per_us=2 vz_mm_per_us=3 kinetic_energy_eV=4")
+ 
++    def test_declared_cut_refuses_non_birth_provenance(self):
++        definition = dict(schema_version=1, observation_id='cut', source_instance_id='first',
++                          port_id='mechanical_exit', max_records=10)
++        policy = dict(schema_version=1, scope='segmented_upstream', observation_id='cut',
++                      direction='outward', occurrence=1)
++        self.batch['build_metadata']['plane_observations'] = [definition]
++        result = self.collect(provenance=dict(target_frame_id='world'))
++        self.assertEqual(result['plane_observations']['rows'], [])
++        self.assertEqual(result['plane_observations']['definitions'], [definition])
++        self.assertTrue(result['native_complete'])
++        self.batch['build_metadata']['propagation_stop'] = policy
++        with self.assertRaisesRegex(ValueError, 'cut stop requires a modern source_birth'):
++            self.collect(provenance=dict(schema_version=2, state_kind='not_a_birth'))
++
+     def test_direct_sparse_state_collection_preserves_raw_velocity_and_full_mother(self):
+         provenance = dict(schema_version=2, mother_particle_ids=[41, 99],
+             mother_records=[{"particle_id": 41, "weight": 2, "particle_birth_time_us": 1},
+@@ -138,6 +153,8 @@ class TracingCollectionTests(unittest.TestCase):
+         from msplatform.results import flight_census
+         self.assertIsNone(find_spec('msplatform.backends'))
+         self.assertFalse(hasattr(collection, 'canonical_census'))
++        self.assertFalse(hasattr(collection, 'collect_tracing_logs'))
++        self.assertIs(simion_tracing_execution.collect_tracing_logs.__globals__, vars(simion_tracing_execution))
+         self.assertEqual(flight_census.canonical_census.__module__, 'msplatform.results.flight_census')
+         import importlib
+         with self.assertRaises(ModuleNotFoundError):
+@@ -155,7 +172,7 @@ class TracingCollectionTests(unittest.TestCase):
+             self.assertEqual(module.__name__, canonical_name)
+             self.assertEqual(Path(module.__file__).resolve(), expected)
+             self.assertEqual(Path(module.__spec__.origin).resolve(), expected)
+-            self.assertIs(module.collect_tracing_logs.__globals__, vars(module))
++            self.assertIs(module.read_single_flight_tracing_facts.__globals__, vars(module))
+ 
+         assert_canonical_origin(collection)
+         with tempfile.TemporaryDirectory() as directory:
