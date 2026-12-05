@@ -1,0 +1,543 @@
+diff --git a/src/msplatform/applications/mr_prism_coverage.py b/src/msplatform/applications/mr_prism_coverage.py
+index aca97d9..18f3aa4 100644
+--- a/src/msplatform/applications/mr_prism_coverage.py
++++ b/src/msplatform/applications/mr_prism_coverage.py
+@@ -455,6 +455,8 @@ _PRISM_SOURCES = ('applications/mr_prism_coverage.py',
+  'io/file_identity.py',
+  'execution/manifest_verification.py',
+  'execution/host_resource_scheduler.py',
++ 'contracts/__init__.py',
++ 'contracts/native_process_receipt.py',
+  'components/multi_reflection_tof/prism_analytic.py',
+  'components/multi_reflection_tof/prism_l0.py',
+  'components/multi_reflection_tof/prism_voltage_coverage.py',
+diff --git a/src/msplatform/applications/resources/mirror_exact_k_operating_point_action.ps1 b/src/msplatform/applications/resources/mirror_exact_k_operating_point_action.ps1
+index a7f7d08..2cf99c4 100644
+--- a/src/msplatform/applications/resources/mirror_exact_k_operating_point_action.ps1
++++ b/src/msplatform/applications/resources/mirror_exact_k_operating_point_action.ps1
+@@ -68,6 +68,7 @@ try {
+     'src\msplatform\execution\resources\artifact_retention.json',
+     'src\msplatform\execution\resources\host_execution_lease.ps1',
+     'src\msplatform\execution\host_resource_scheduler.py',
++    'src\msplatform\contracts\native_process_receipt.py',
+     'src\msplatform\execution\resources\host_resource_policy.json',
+     'src\msplatform\components\multi_reflection_tof\dual_stripe_l0.py',
+     'src\msplatform\contracts\drift_phase_contract.py',
+diff --git a/src/msplatform/applications/resources/run_finite_3d_transport.ps1 b/src/msplatform/applications/resources/run_finite_3d_transport.ps1
+index 3c98838..b082454 100644
+--- a/src/msplatform/applications/resources/run_finite_3d_transport.ps1
++++ b/src/msplatform/applications/resources/run_finite_3d_transport.ps1
+@@ -850,7 +850,7 @@ function Invoke-FiniteComsolAnalysisChild {
+     $analysisAreas=@('src/msplatform','src/msplatform/components/rf_multipole/config','src/msplatform/components/rf_multipole/variants')
+     $analysisAdditional=@()
+     if($ReextractFromModel){
+-      $analysisAdditional=@('src/msplatform/execution/resources/host_execution_lease.ps1','src/msplatform/execution/host_resource_scheduler.py','src/msplatform/execution/resources/host_resource_policy.json','src/msplatform/execution/resources/require_powershell7.ps1','src/msplatform/execution/resources/resource_process_support.ps1')
++      $analysisAdditional=@('src/msplatform/execution/resources/host_execution_lease.ps1','src/msplatform/execution/host_resource_scheduler.py','src/msplatform/contracts/__init__.py','src/msplatform/contracts/native_process_receipt.py','src/msplatform/execution/resources/host_resource_policy.json','src/msplatform/execution/resources/require_powershell7.ps1','src/msplatform/execution/resources/resource_process_support.ps1')
+     }
+     $copiedPaths=@(foreach($area in $analysisAreas){
+       $providerRoot=Join-Path $packageRoot ($area -replace '^src/msplatform/?','')
+@@ -1050,7 +1050,7 @@ try{
+   Remove-Item -LiteralPath $budgetPreflight -Force -ErrorAction SilentlyContinue
+ }
+ $hostRuntimeSourcePaths=@(
+-  'src/msplatform/execution/resources/host_execution_lease.ps1','src/msplatform/execution/host_resource_scheduler.py',
++  'src/msplatform/execution/resources/host_execution_lease.ps1','src/msplatform/execution/host_resource_scheduler.py','src/msplatform/contracts/__init__.py','src/msplatform/contracts/native_process_receipt.py',
+   'src/msplatform/execution/resources/host_resource_policy.json','src/msplatform/execution/resources/require_powershell7.ps1','src/msplatform/execution/resources/resource_process_support.ps1')
+ $analysisSourcePaths=@('src/msplatform/analysis/particle_census.py','src/msplatform/adapters/simion/native_completion.py')
+ $entryScriptHash=(Get-FileHash -LiteralPath $PSCommandPath -Algorithm SHA256).Hash
+diff --git a/src/msplatform/applications/resources/run_simion_finite_3d_transport.ps1 b/src/msplatform/applications/resources/run_simion_finite_3d_transport.ps1
+index 433e514..b61d764 100644
+--- a/src/msplatform/applications/resources/run_simion_finite_3d_transport.ps1
++++ b/src/msplatform/applications/resources/run_simion_finite_3d_transport.ps1
+@@ -211,7 +211,7 @@ if(-not(Test-Path -LiteralPath $simion -PathType Leaf)){
+   throw "SIMION executable is missing: $simion"
+ }
+ $hostRuntimeSourcePaths=@(
+-  'src/msplatform/execution/resources/host_execution_lease.ps1','src/msplatform/execution/host_resource_scheduler.py',
++  'src/msplatform/execution/resources/host_execution_lease.ps1','src/msplatform/execution/host_resource_scheduler.py','src/msplatform/contracts/__init__.py','src/msplatform/contracts/native_process_receipt.py',
+   'src/msplatform/execution/resources/host_resource_policy.json','src/msplatform/execution/resources/require_powershell7.ps1','src/msplatform/execution/resources/resource_process_support.ps1')
+ $analysisSourcePaths=@('src/msplatform/analysis/particle_census.py')
+ $continuationGuards=[Collections.ArrayList]::new();$continuationPredecessor=$null;$continuationChain=@()
+diff --git a/src/msplatform/contracts/native_process_receipt.py b/src/msplatform/contracts/native_process_receipt.py
+new file mode 100644
+index 0000000..d9c9060
+--- /dev/null
++++ b/src/msplatform/contracts/native_process_receipt.py
+@@ -0,0 +1,59 @@
++"""Pure native process identity and Job receipt contracts."""
++from __future__ import annotations
++
++import re
++from typing import Any, Mapping
++
++
++def same_process_creation_time(left: str, right: str) -> bool:
++    """Match CIM microseconds to native 100-ns .NET ticks, never a reused PID."""
++    if left == right:
++        return True
++    # Win32_Process.CreationDate loses the final .NET tick digit. Only one
++    # microsecond-quantized observation may match a native sub-microsecond one,
++    # as in the adapter's Wait-HostResourceProcessCompletion identity check.
++    return (left.isdecimal() and right.isdecimal()
++            and (int(left) % 10 == 0 or int(right) % 10 == 0)
++            and abs(int(left) - int(right)) < 10)
++
++
++def validate_job_requirement(requirement: Mapping[str, Any]) -> None:
++    if (not isinstance(requirement, dict) or set(requirement) != {"schema_version", "kind", "nonce"}
++            or type(requirement["schema_version"]) is not int or requirement["schema_version"] != 1
++            or requirement["kind"] != "windows_job_v1" or not isinstance(requirement["nonce"], str)
++            or re.fullmatch(r"[0-9a-f]{32}", requirement["nonce"]) is None):
++        raise ValueError("native Job requirement differs")
++
++
++def validate_job_receipt(binding_id: str, requirement: Mapping[str, Any], row: tuple,
++                         native: Mapping[str, Any], *, not_started: bool = False) -> bool:
++    """Check bound kernel evidence; query and release ownership stay with the caller."""
++    validate_job_requirement(requirement)
++    observation = native.get("observation")
++    if not_started:
++        error = native.get("error")
++        job = error.get("data", {}).get("job") if isinstance(error, dict) and isinstance(error.get("data"), dict) else None
++    else:
++        job = observation.get("job") if isinstance(observation, dict) else None
++    fields = {"schema_version", "kind", "nonce", "binding_id", "state", "active_processes", "process_id", "started_at_utc_ticks", "root_exit_code"}
++    if (not isinstance(job, dict) or set(job) != fields or type(job["schema_version"]) is not int
++            or job["schema_version"] != 1 or job["kind"] != requirement["kind"]
++            or job["nonce"] != requirement["nonce"] or job["binding_id"] != binding_id
++            or type(job["active_processes"]) is not int or job["active_processes"] != 0):
++        raise ValueError("native Job proof differs")
++    if not_started:
++        if job["state"] != "not_created" or row != (None, None) or any(job[k] is not None for k in ("process_id", "started_at_utc_ticks", "root_exit_code")):
++            raise ValueError("native Job not-created proof differs")
++    else:
++        if (job["state"] not in {"resumed_drained", "created_suspended_drained"}
++                or type(job["process_id"]) is not int or job["process_id"] <= 0
++                or type(job["started_at_utc_ticks"]) is not int or job["started_at_utc_ticks"] <= 0
++                or type(job["root_exit_code"]) is not int or job["process_id"] != row[0]
++                or row[1] is None or not same_process_creation_time(str(job["started_at_utc_ticks"]), str(row[1]))):
++            raise ValueError("native Job worker or drain proof differs")
++        pid = observation.get("root_process_id", observation.get("process_id"))
++        started = observation.get("root_process_started_at_utc_ticks", observation.get("process_started_at_utc_ticks"))
++        code = observation.get("exit_code", observation.get("returncode"))
++        if pid != job["process_id"] or started is None or not same_process_creation_time(str(started), str(job["started_at_utc_ticks"])) or code != job["root_exit_code"]:
++            raise ValueError("native Job observation differs")
++    return True
+diff --git a/src/msplatform/execution/host_resource_scheduler.py b/src/msplatform/execution/host_resource_scheduler.py
+index e392fbb..36e1fa0 100644
+--- a/src/msplatform/execution/host_resource_scheduler.py
++++ b/src/msplatform/execution/host_resource_scheduler.py
+@@ -20,6 +20,8 @@ import sys
+ import uuid
+ from typing import Any
+ 
++from msplatform.contracts.native_process_receipt import same_process_creation_time
++
+ 
+ class StaleSnapshotError(ValueError):
+     """The client must recollect telemetry; this transaction changed no state."""
+@@ -67,20 +69,8 @@ def _identity(process: dict[str, Any]) -> tuple[int, str]:
+     return int(process["pid"]), str(process["started"])
+ 
+ 
+-def _same_creation_time(left: str, right: str) -> bool:
+-    """Match CIM microseconds to native 100-ns .NET ticks, never a reused PID."""
+-    if left == right:
+-        return True
+-    # Win32_Process.CreationDate loses the final .NET tick digit. Only one
+-    # microsecond-quantized observation may match a native sub-microsecond one,
+-    # as in the adapter's Wait-HostResourceProcessCompletion identity check.
+-    return (left.isdecimal() and right.isdecimal()
+-            and (int(left) % 10 == 0 or int(right) % 10 == 0)
+-            and abs(int(left) - int(right)) < 10)
+-
+-
+ def _same_process(left: dict[str, Any], right: dict[str, Any]) -> bool:
+-    return int(left["pid"]) == int(right["pid"]) and _same_creation_time(
++    return int(left["pid"]) == int(right["pid"]) and same_process_creation_time(
+         str(left["started"]), str(right["started"]))
+ 
+ 
+@@ -137,7 +127,7 @@ def _uncompleted_process_ids(
+ ) -> set[int]:
+     """Completion covers only the registered creation identity, never the PID alone."""
+     return {pid for pid, started in map(_identity, processes)
+-            if not any(pid == ended_pid and _same_creation_time(started, ended_at)
++            if not any(pid == ended_pid and same_process_creation_time(started, ended_at)
+                        for ended_pid, ended_at in completed)}
+ 
+ 
+@@ -161,7 +151,7 @@ def _processes(snapshot: dict[str, Any]) -> dict[int, dict[str, Any]]:
+ 
+ def _live_descendants(roots: set[tuple[int, str]], processes: dict[int, dict[str, Any]]) -> set[int]:
+     """Follow every retained creation identity, including older reused parents."""
+-    live = {pid for pid, started in roots if pid in processes and _same_creation_time(str(processes[pid]["started"]), started)}
++    live = {pid for pid, started in roots if pid in processes and same_process_creation_time(str(processes[pid]["started"]), started)}
+     parent_births: dict[int, set[str]] = {}
+     for pid, started in roots:
+         parent_births.setdefault(pid, set()).add(started)
+@@ -178,7 +168,7 @@ def _live_descendants(roots: set[tuple[int, str]], processes: dict[int, dict[str
+             # parent identity can coexist. A PID alone must never choose one.
+             if not any(started >= birth and (
+                 observed_parent is None
+-                or _same_creation_time(str(observed_parent["started"]), birth)
++                or same_process_creation_time(str(observed_parent["started"]), birth)
+                 or started < str(observed_parent["started"])
+             ) for birth in parent_births[parent]):
+                 continue
+@@ -194,13 +184,13 @@ def _refresh(record: dict[str, Any], processes: dict[int, dict[str, Any]]) -> bo
+     live = _live_descendants(roots, processes)
+     # A snapshot can supply the native 100-ns creation tick for a process
+     # already recorded with CIM's microsecond tick.  They are one identity
+-    # under _same_creation_time, so replace the older spelling with the
++    # under same_process_creation_time, so replace the older spelling with the
+     # observed one instead of retaining two (pid, started) tuples.
+     normalized_roots = set(roots)
+     for pid in live:
+         observed_started = str(processes[pid]["started"])
+         matching = {(root_pid, root_started) for root_pid, root_started in normalized_roots
+-                    if root_pid == pid and _same_creation_time(root_started, observed_started)}
++                    if root_pid == pid and same_process_creation_time(root_started, observed_started)}
+         if matching:
+             normalized_roots.difference_update(matching)
+         normalized_roots.add((pid, observed_started))
+diff --git a/src/msplatform/execution/native_artifact_controls.py b/src/msplatform/execution/native_artifact_controls.py
+index 8a2701f..56b0084 100644
+--- a/src/msplatform/execution/native_artifact_controls.py
++++ b/src/msplatform/execution/native_artifact_controls.py
+@@ -6,7 +6,6 @@ missing/unknown state is never evidence that a process has stopped.
+ from __future__ import annotations
+ 
+ import json
+-import re
+ from contextlib import contextmanager
+ from pathlib import Path
+ import sqlite3
+@@ -16,7 +15,7 @@ from contextvars import ContextVar
+ from typing import Any, Mapping
+ 
+ from msplatform.execution.owner import validate_writer_completion
+-from msplatform.execution.host_resource_scheduler import _same_creation_time
++from msplatform.contracts.native_process_receipt import same_process_creation_time
+ 
+ 
+ _SCOPE = ContextVar("native_artifact_scope", default=None)
+@@ -117,7 +116,7 @@ def validate_native_completion(binding: Mapping[str, Any], completion: Mapping[s
+     release = releases[0]["completion_receipt"]["host_release"]
+     if (operations[0]["operation_id"] != operation_id or release["token"] != binding["host_token"]
+             or observation["process_id"] != binding["worker_pid"]
+-            or not _same_creation_time(str(observation["process_started_at_utc_ticks"]), str(binding["worker_started"]))):
++            or not same_process_creation_time(str(observation["process_started_at_utc_ticks"]), str(binding["worker_started"]))):
+         raise ValueError(f"native completion does not match the bound operation, token and worker: "
+                          f"operation={operation_id} expected=({binding['worker_pid']},{binding['worker_started']}) "
+                          f"observed=({observation['process_id']},{observation['process_started_at_utc_ticks']})")
+@@ -166,55 +165,6 @@ def _validate_released_host(binding: Mapping[str, Any]) -> None:
+         raise ValueError("host token remains present; its work may still be live")
+ 
+ 
+-def validate_job_requirement(requirement: Mapping[str, Any]) -> None:
+-    if (not isinstance(requirement, dict) or set(requirement) != {"schema_version", "kind", "nonce"}
+-            or type(requirement["schema_version"]) is not int or requirement["schema_version"] != 1
+-            or requirement["kind"] != "windows_job_v1" or not isinstance(requirement["nonce"], str)
+-            or re.fullmatch(r"[0-9a-f]{32}", requirement["nonce"]) is None):
+-        raise ValueError("native Job requirement differs")
+-
+-
+-def validate_native_job_receipt(store, binding_id: str, native: Mapping[str, Any], *, not_started=False) -> bool:
+-    """Validate required Job proof, without changing legacy bindings."""
+-    with store._db() as db:
+-        req = db.execute("SELECT document FROM native_job_requirements WHERE binding_id=?", (binding_id,)).fetchone()
+-        row = db.execute("SELECT worker_pid,worker_started FROM native_bindings WHERE id=?", (binding_id,)).fetchone()
+-    if row is None:
+-        raise KeyError(binding_id)
+-    if req is None:
+-        return False
+-    requirement = json.loads(req[0])
+-    validate_job_requirement(requirement)
+-    observation = native.get("observation")
+-    if not_started:
+-        error = native.get("error")
+-        job = error.get("data", {}).get("job") if isinstance(error, dict) and isinstance(error.get("data"), dict) else None
+-    else:
+-        job = observation.get("job") if isinstance(observation, dict) else None
+-    fields = {"schema_version", "kind", "nonce", "binding_id", "state", "active_processes", "process_id", "started_at_utc_ticks", "root_exit_code"}
+-    if (not isinstance(job, dict) or set(job) != fields or type(job["schema_version"]) is not int
+-            or job["schema_version"] != 1 or job["kind"] != requirement["kind"]
+-            or job["nonce"] != requirement["nonce"] or job["binding_id"] != binding_id
+-            or type(job["active_processes"]) is not int or job["active_processes"] != 0):
+-        raise ValueError("native Job proof differs")
+-    if not_started:
+-        if job["state"] != "not_created" or row != (None, None) or any(job[k] is not None for k in ("process_id", "started_at_utc_ticks", "root_exit_code")):
+-            raise ValueError("native Job not-created proof differs")
+-    else:
+-        if (job["state"] not in {"resumed_drained", "created_suspended_drained"}
+-                or type(job["process_id"]) is not int or job["process_id"] <= 0
+-                or type(job["started_at_utc_ticks"]) is not int or job["started_at_utc_ticks"] <= 0
+-                or type(job["root_exit_code"]) is not int or job["process_id"] != row[0]
+-                or row[1] is None or not _same_creation_time(str(job["started_at_utc_ticks"]), str(row[1]))):
+-            raise ValueError("native Job worker or drain proof differs")
+-        pid = observation.get("root_process_id", observation.get("process_id"))
+-        started = observation.get("root_process_started_at_utc_ticks", observation.get("process_started_at_utc_ticks"))
+-        code = observation.get("exit_code", observation.get("returncode"))
+-        if pid != job["process_id"] or started is None or not _same_creation_time(str(started), str(job["started_at_utc_ticks"])) or code != job["root_exit_code"]:
+-            raise ValueError("native Job observation differs")
+-    return True
+-
+-
+ def reconcile_native_receipt(store, receipt_path: Path) -> bool:
+     """Reconcile the original owner's durable receipt after a controller exits."""
+     path = Path(receipt_path).absolute()
+@@ -262,7 +212,7 @@ def reconcile_native_receipt(store, receipt_path: Path) -> bool:
+         return _reconcile_group(store, binding_id, row, worker, native)
+     if not isinstance(native.get("observation"), dict):
+         raise ValueError("native owner completion is unavailable")
+-    job_verified = validate_native_job_receipt(store, binding_id, native)
++    job_verified = store._validate_native_job_receipt(binding_id, native)
+     if native.get("error") is not None and not job_verified:
+         raise ValueError("native owner completion is unavailable")
+     observation = native["observation"]
+@@ -327,7 +277,7 @@ def _reconcile_group(store, binding_id: str, row, worker: dict, native: dict) ->
+     for name, pid, birth in members:
+         if pid is not None:
+             first = [item for item in registered if item[:2] == (name, 1)]
+-            if len(first) != 1 or first[0][2] != pid or not _same_creation_time(str(first[0][3]), str(birth)):
++            if len(first) != 1 or first[0][2] != pid or not same_process_creation_time(str(first[0][3]), str(birth)):
+                 raise ValueError("native group first attempt differs from Store")
+     if (set(observations) | set(pending) != declared or set(observations) & set(pending)
+             or {item[0] for item in registered} != set(observations)
+@@ -356,7 +306,7 @@ def _reconcile_group(store, binding_id: str, row, worker: dict, native: dict) ->
+     for name, observation in observations.items():
+         if not any(item["operation_id"] == name and item["observation"]["process_id"] == observation["root_process_id"] and
+                    item["observation"]["returncode"] == observation["exit_code"] and
+-                   _same_creation_time(str(item["observation"]["process_started_at_utc_ticks"]),
++                   same_process_creation_time(str(item["observation"]["process_started_at_utc_ticks"]),
+                                        str(observation["root_process_started_at_utc_ticks"]))
+                    for item in operations):
+             raise ValueError("native final group observation is not a drained attempt")
+@@ -396,7 +346,7 @@ def require_active_store_worker(store_root: Path, store_run_id: str, operation_i
+                 raise ValueError(label+' has no exact active Store worker')
+             time.sleep(.03)
+     state, token, owner, birth = row
+-    if started is not None and not _same_creation_time(str(birth),str(started)):
++    if started is not None and not same_process_creation_time(str(birth),str(started)):
+         raise ValueError(label+' worker creation identity differs')
+     host=validate_host_binding(Path(state),token,json.loads(owner))['record']
+     validate_host_worker(Path(state), token, json.loads(owner), process_id, birth)
+diff --git a/src/msplatform/execution/native_worker_evidence.py b/src/msplatform/execution/native_worker_evidence.py
+index a33031c..d51afca 100644
+--- a/src/msplatform/execution/native_worker_evidence.py
++++ b/src/msplatform/execution/native_worker_evidence.py
+@@ -7,7 +7,7 @@ import re
+ from pathlib import Path
+ 
+ from msplatform.io.manifest_records import file_record
+-from msplatform.execution.host_resource_scheduler import _same_creation_time
++from msplatform.contracts.native_process_receipt import same_process_creation_time
+ 
+ 
+ def _read(path: Path):
+@@ -29,7 +29,7 @@ def _identity(registration, observation):
+         raise ValueError('native worker identity unavailable')
+     if (not isinstance(observation, dict) or observation.get('root_process_id') != pid
+             or type(observation.get('root_process_started_at_utc_ticks')) is not int
+-            or not _same_creation_time(str(observation['root_process_started_at_utc_ticks']), str(started))
++            or not same_process_creation_time(str(observation['root_process_started_at_utc_ticks']), str(started))
+             or type(observation.get('exit_code')) is not int):
+         raise ValueError('native worker exit observation differs from registration')
+     return pid, started, observation['exit_code']
+@@ -100,7 +100,7 @@ def _control(documents):
+             if not isinstance(observation, dict) or not any(row['operation_id'] == name and row['returncode'] == observation.get('exit_code')
+                        and row['process_id'] == observation.get('root_process_id')
+                        and type(observation.get('root_process_started_at_utc_ticks')) is int
+-                       and _same_creation_time(str(row['started_at_utc_ticks']), str(observation['root_process_started_at_utc_ticks']))
++                       and same_process_creation_time(str(row['started_at_utc_ticks']), str(observation['root_process_started_at_utc_ticks']))
+                        for row in result):
+                 raise ValueError('native final group observation is not a completed attempt')
+     else:
+@@ -142,7 +142,7 @@ def summarize_native_workers(work_directory: str | Path) -> dict:
+             workers = _control(documents)
+             identities = [(row['process_id'], row['started_at_utc_ticks']) for row in workers]
+             all_identities = seen + identities
+-            if any(a[0] == b[0] and _same_creation_time(str(a[1]), str(b[1]))
++            if any(a[0] == b[0] and same_process_creation_time(str(a[1]), str(b[1]))
+                    for i, a in enumerate(all_identities) for b in all_identities[i+1:]):
+                 raise ValueError('duplicate native worker process identity')
+             seen.extend(identities)
+diff --git a/src/msplatform/storage/store.py b/src/msplatform/storage/store.py
+index 3a60def..1471b3c 100644
+--- a/src/msplatform/storage/store.py
++++ b/src/msplatform/storage/store.py
+@@ -17,6 +17,7 @@ import sqlite3
+ import stat
+ from typing import Iterator
+ from uuid import uuid4
++from msplatform.contracts.native_process_receipt import validate_job_receipt, validate_job_requirement
+ from msplatform.execution.file_lock import process_file_lock
+ 
+ 
+@@ -551,7 +552,6 @@ class ArtifactStore:
+                 or run_id not in self._active_run_writers):
+             raise ValueError("native binding requires this instance's active writer, claims and reservations")
+         if job_requirement is not None:
+-            from msplatform.execution.native_artifact_controls import validate_job_requirement
+             validate_job_requirement(job_requirement)
+         binding_id = uuid4().hex
+         with self._transaction() as db:
+@@ -629,6 +629,19 @@ class ArtifactStore:
+             db.execute("UPDATE native_group_workers SET worker_pid=?,worker_started=? WHERE binding_id=? AND operation_id=? AND worker_pid IS NULL",
+                        (process_id, started_at_utc_ticks, binding_id, operation_id))
+ 
++    def _validate_native_job_receipt(self, binding_id: str, native: dict, *, not_started: bool = False) -> bool:
++        """Read the binding in this Store; never infer a missing Job proof."""
++        with self._db() as db:
++            requirement = db.execute("SELECT document FROM native_job_requirements WHERE binding_id=?",
++                                     (binding_id,)).fetchone()
++            worker = db.execute("SELECT worker_pid,worker_started FROM native_bindings WHERE id=?",
++                                (binding_id,)).fetchone()
++        if worker is None:
++            raise KeyError(binding_id)
++        if requirement is None:
++            return False
++        return validate_job_receipt(binding_id, json.loads(requirement[0]), worker, native, not_started=not_started)
++
+     def complete_native_controls(self, binding_id: str, *, completion: dict) -> bool:
+         """Release bound controls after exact existing owner completion, idempotently."""
+         from msplatform.execution.native_artifact_controls import validate_native_completion
+@@ -642,8 +655,7 @@ class ArtifactStore:
+         binding = dict(zip(("host_token", "operation_id", "worker_pid", "worker_started"), row[:4]))
+         binding.update(host_state_path=row[5], host_file_id=json.loads(row[6]))
+         validate_native_completion(binding, completion)
+-        from msplatform.execution.native_artifact_controls import validate_native_job_receipt
+-        validate_native_job_receipt(self, binding_id, {"observation": completion["operations"][0]["observation"]})
++        self._validate_native_job_receipt(binding_id, {"observation": completion["operations"][0]["observation"]})
+         with self._transaction() as db:
+             current = db.execute("SELECT state FROM native_bindings WHERE id=?", (binding_id,)).fetchone()
+             if current is None:
+@@ -666,9 +678,8 @@ class ArtifactStore:
+                 FROM native_bindings WHERE id=?""", (binding_id,)).fetchone()
+         if row is None:
+             raise KeyError(binding_id)
+-        from msplatform.execution.native_artifact_controls import validate_native_job_receipt
+         native = receipt.get("receipt", {})
+-        validate_native_job_receipt(self, binding_id, native, not_started=True)
++        self._validate_native_job_receipt(binding_id, native, not_started=True)
+         proof = receipt.get("not_started")
+         release = native.get("host_release", {})
+         if (proof != {"operation_id": row[1], "reason": "os_start_failed"} or row[1] == "group"
+diff --git a/tests/components/rf_multipole_ion_optics/analysis/test_cross_solver_gate_contract.py b/tests/components/rf_multipole_ion_optics/analysis/test_cross_solver_gate_contract.py
+index 1db6c53..86e926a 100644
+--- a/tests/components/rf_multipole_ion_optics/analysis/test_cross_solver_gate_contract.py
++++ b/tests/components/rf_multipole_ion_optics/analysis/test_cross_solver_gate_contract.py
+@@ -490,7 +490,8 @@ class CandidateGateParameterContractTests(unittest.TestCase):
+             resources.mkdir(parents=True)
+             for name in ("require_powershell7.ps1", "host_execution_lease.ps1", "host_resource_policy.json"):
+                 shutil.copyfile(REPO_ROOT / "src/msplatform/execution/resources" / name, resources / name)
+-            for relative in ("__init__.py", "execution/__init__.py", "execution/host_resource_scheduler.py"):
++            for relative in ("__init__.py", "execution/__init__.py", "execution/host_resource_scheduler.py",
++                             "contracts/__init__.py", "contracts/native_process_receipt.py"):
+                 destination = root / "src/msplatform" / relative
+                 destination.parent.mkdir(parents=True, exist_ok=True)
+                 shutil.copyfile(REPO_ROOT / "src/msplatform" / relative, destination)
+diff --git a/tests/contracts/test_scientific_core_boundaries.py b/tests/contracts/test_scientific_core_boundaries.py
+index db938ec..56a7f81 100644
+--- a/tests/contracts/test_scientific_core_boundaries.py
++++ b/tests/contracts/test_scientific_core_boundaries.py
+@@ -34,7 +34,8 @@ DOMAIN_IMPORTS = {
+     # Explicit Species validation is a neutral contract consumed by the SI
+     # tracer; execution and workflow dependencies remain forbidden here.
+     "tracing": {"tracing", "fields", "physics", "contracts", "analysis", "results"},
+-    "storage": {"storage"},
++    # Storage may interpret neutral contracts, but must not depend on execution.
++    "storage": {"storage", "contracts"},
+     "cli": {"cli", "compute", "inputs", "tracing", "results", "storage", "execution", "io"},
+     "__main__": {"cli"},
+     "analysis": SCIENTIFIC_DOMAINS | {"gas"},
+@@ -533,6 +534,7 @@ class ScientificCoreBoundaryTests(unittest.TestCase):
+             ("msplatform.applications.reflectron_compensation", "from msplatform.storage import ArtifactStore"),
+             ("msplatform.storage.store", "import os; windows = os.name == 'nt'"),
+             ("msplatform.storage.store", "from msplatform.execution.file_lock import process_file_lock"),
++            ("msplatform.storage.store", "from msplatform.contracts.native_process_receipt import validate_job_receipt"),
+             ("msplatform.__main__", "from msplatform.cli import main"),
+             ("msplatform.adapters.comsol.model_execution", "from msplatform.execution.owner import run_managed_stage"),
+         )
+@@ -566,6 +568,7 @@ class ScientificCoreBoundaryTests(unittest.TestCase):
+             ("msplatform.storage.other", "import os; windows = os.name == 'nt'"),
+             ("msplatform.storage.other", "from msplatform.execution.file_lock import process_file_lock"),
+             ("msplatform.storage.store", "from msplatform.execution import recovery"),
++            ("msplatform.storage.store", "from msplatform.execution.native_artifact_controls import validate_native_job_receipt"),
+             ("msplatform.cli.unreviewed", "import math"),
+             ("msplatform.components.orthogonal_accelerator.ideal_field",
+              "from msplatform.adapters.comsol import assembly_field_solution"),
+diff --git a/tests/repository/test_host_resource_python.py b/tests/repository/test_host_resource_python.py
+index 697185b..8135560 100644
+--- a/tests/repository/test_host_resource_python.py
++++ b/tests/repository/test_host_resource_python.py
+@@ -686,6 +686,10 @@ $null=Invoke-HostResourceTransaction -StatePath $context.host_state_path -Reques
+             (execution / "__init__.py").write_text("", encoding="utf-8")
+             for name in ("host_resource_python.py", "process_transport.py", "host_resource_scheduler.py"):
+                 shutil.copyfile(Path(adapter.__file__).with_name(name), execution / name)
++            contracts = execution.parent / "contracts"
++            contracts.mkdir()
++            for name in ("__init__.py", "native_process_receipt.py"):
++                shutil.copyfile(Path(adapter.__file__).resolve().parents[1] / "contracts" / name, contracts / name)
+             for name in ("host_resource_python.ps1", "resource_process_support.ps1", "host_resource_policy.json"):
+                 shutil.copyfile(Path(adapter.__file__).parent / "resources" / name, resources / name)
+             facade = _FACADE
+diff --git a/tests/repository/test_host_resource_scheduler.py b/tests/repository/test_host_resource_scheduler.py
+index 3b9caf4..f1499da 100644
+--- a/tests/repository/test_host_resource_scheduler.py
++++ b/tests/repository/test_host_resource_scheduler.py
+@@ -16,7 +16,8 @@ import time
+ import unittest
+ from unittest.mock import patch
+ 
+-from msplatform.execution.host_resource_scheduler import ReservedIdentityUnavailable, StaleSnapshotError, _same_creation_time, load_policy, transact, validate_budget
++from msplatform.contracts.native_process_receipt import same_process_creation_time
++from msplatform.execution.host_resource_scheduler import ReservedIdentityUnavailable, StaleSnapshotError, load_policy, transact, validate_budget
+ 
+ GIB = 1024**3
+ ROOT = Path(__file__).resolve().parents[2]
+@@ -636,9 +637,9 @@ class HostResourceSchedulerTests(unittest.TestCase):
+     def test_creation_precision_does_not_match_different_process_birth(self) -> None:
+         cim = "0639590650123456700"
+         for other in ("0639590650123456710", "0639590650123456690", "wrong"):
+-            self.assertFalse(_same_creation_time(cim, other))
++            self.assertFalse(same_process_creation_time(cim, other))
+         # Two native observations are not rounded; any difference remains real.
+-        self.assertFalse(_same_creation_time("0639590650123456703", "0639590650123456704"))
++        self.assertFalse(same_process_creation_time("0639590650123456703", "0639590650123456704"))
+         self.snapshot["processes"][0]["started"] = cim
+         request = dict(operation="request", token="reused", role="GATE", stage="test",
+                        owner=dict(pid=1, started=cim), budget=budget(cpu=4))
+diff --git a/tests/repository/test_native_artifact_controls.py b/tests/repository/test_native_artifact_controls.py
+index fb3f5f3..6e40e5b 100644
+--- a/tests/repository/test_native_artifact_controls.py
++++ b/tests/repository/test_native_artifact_controls.py
+@@ -206,6 +206,27 @@ def _single_fault_controller(root: str, asset: str, started, mode: str) -> None:
+                         limits=None, operation_id="single")
+ 
+ 
++class NativeJobReceiptContractTests(unittest.TestCase):
++    def test_owner_record_and_kernel_receipt_must_describe_the_same_worker(self):
++        from msplatform.contracts.native_process_receipt import validate_job_receipt
++
++        requirement = dict(schema_version=1, kind='windows_job_v1', nonce='a'*32)
++        proof = dict(requirement, binding_id='bound', state='resumed_drained', active_processes=0,
++                     process_id=12, started_at_utc_ticks=1234, root_exit_code=0)
++        observed = dict(process_id=12, process_started_at_utc_ticks=1234, returncode=0, job=proof)
++        worker = (12, 1230)  # CIM precision: same start within one quantization step.
++        self.assertTrue(validate_job_receipt('bound', requirement, worker, dict(observation=observed)))
++        for override in ({'process_id': 13}, {'process_started_at_utc_ticks': 1235}, {'returncode': 7}):
++            with self.subTest(override=override), self.assertRaisesRegex(ValueError, 'Job observation differs'):
++                validate_job_receipt('bound', requirement, worker, dict(observation={**observed, **override}))
++        not_created = dict(proof, state='not_created', process_id=None,
++                           started_at_utc_ticks=None, root_exit_code=None)
++        before_launch = dict(error=dict(data=dict(job=not_created)))
++        self.assertTrue(validate_job_receipt('bound', requirement, (None, None), before_launch, not_started=True))
++        with self.assertRaisesRegex(ValueError, 'Job not-created proof differs'):
++            validate_job_receipt('bound', requirement, worker, before_launch, not_started=True)
++
++
+ class NativeArtifactControlsTests(unittest.TestCase):
+     def setUp(self) -> None:
+         self.temp = tempfile.TemporaryDirectory()
