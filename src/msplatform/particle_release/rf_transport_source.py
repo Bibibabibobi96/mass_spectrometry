@@ -6,7 +6,7 @@ from typing import Any, Mapping
 
 from msplatform.io.file_identity import file_sha256
 from msplatform.io.scientific_csv import iter_csv_rows
-from msplatform.particle_release.state_table import RELEASE_STATE_TABLE_FORMAT, read_release_state_table
+from msplatform.io.release_state_table import RELEASE_STATE_TABLE_FORMAT, read_release_state_table
 
 
 def read_bound_rf_transport_source(path: Path, metadata: Mapping[str, Any]) -> list[dict[str, Any]]:

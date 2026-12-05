@@ -7,7 +7,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from msplatform.adapters.simion.tracing_collection import read_native_events
-from msplatform.adapters.simion.particle_data import adapt_native_results
+from msplatform.applications.simion_tracing_execution import build_simion_trace_result
 from tests.contracts.test_support.species import fixture_ion_species, fixture_ion_species_from_amu
 from msplatform.results.particle_data import read_particle_data, write_particle_data, summarize_particle_data
 from msplatform.physics import CONSTANTS
@@ -92,7 +92,7 @@ class SimionParticleDataTests(unittest.TestCase):
         collection.pop('plane_observations')
         for outcome in collection['census']['terminal_taxonomy']['particle_outcomes']:
             outcome['category'] = 'unknown_native_terminal'
-        result = adapt_native_results(source, collection, backend_version='fixture-version',
+        result = build_simion_trace_result(source, collection, backend_version='fixture-version',
             observation_bindings={}, observation_times_us=[1.5], constants=CONSTANTS,
             detector_instance=None)
         self.assertEqual(len(result.initial_states), 3)
@@ -120,19 +120,19 @@ class SimionParticleDataTests(unittest.TestCase):
         broken = copy.deepcopy(collection)
         broken['terminal_evidence']['particle_evidence'].pop()
         with self.assertRaisesRegex(ValueError, 'identities must close'):
-            adapt_native_results(source, broken, backend_version='fixture-version',
+            build_simion_trace_result(source, broken, backend_version='fixture-version',
                 observation_bindings={}, observation_times_us=[1.5], constants=CONSTANTS,
                 detector_instance=None)
         broken = copy.deepcopy(collection)
         broken['native_shared_states'].pop()
         with self.assertRaisesRegex(ValueError, 'missing'):
-            adapt_native_results(source, broken, backend_version='fixture-version',
+            build_simion_trace_result(source, broken, backend_version='fixture-version',
                 observation_bindings={}, observation_times_us=[1.5], constants=CONSTANTS,
                 detector_instance=None)
 
     def test_actual_primary_birth_terminal_and_plane_cold_read(self):
         source, collection, bindings = self.collected_fixture()
-        result = adapt_native_results(source, collection, backend_version='SIMION 8.2',
+        result = build_simion_trace_result(source, collection, backend_version='SIMION 8.2',
                                       observation_bindings=bindings, observation_times_us=[1.5], constants=CONSTANTS, detector_instance=4)
         self.assertEqual([row['particle_id'] for row in result.initial_states], [91, 7, 103])
         self.assertEqual([row['charge_state'] for row in result.initial_states], [1, 2, 1])
@@ -151,7 +151,7 @@ class SimionParticleDataTests(unittest.TestCase):
         signed_source = copy.deepcopy(source)
         signed_source[91]['charge_state'] = -1
         signed_source[7]['charge_state'] = -2
-        signed = adapt_native_results(signed_source, collection, backend_version='SIMION 8.2',
+        signed = build_simion_trace_result(signed_source, collection, backend_version='SIMION 8.2',
             observation_bindings=bindings, observation_times_us=[1.5], constants=CONSTANTS, detector_instance=4)
         self.assertEqual([row['particle_id'] for row in signed.initial_states], [91, 7, 103])
         self.assertEqual([row['species_id'] for row in signed.initial_states], ['s91', 's7', 's103'])
@@ -173,7 +173,7 @@ class SimionParticleDataTests(unittest.TestCase):
         child = copy.deepcopy(signed_source)
         child[91]['parent_particle_id'] = 7
         with self.assertRaisesRegex(ValueError, 'primary births'):
-            adapt_native_results(child, collection, backend_version='SIMION 8.2', observation_bindings=bindings,
+            build_simion_trace_result(child, collection, backend_version='SIMION 8.2', observation_bindings=bindings,
                 observation_times_us=[1.5], constants=CONSTANTS, detector_instance=4)
 
     def test_zero_hit_and_incomplete_or_contradictory_evidence(self):
@@ -181,7 +181,7 @@ class SimionParticleDataTests(unittest.TestCase):
         collection['census']['terminal_taxonomy']['particle_outcomes'][0]['category'] = 'programmatic_age_stop'
         collection['plane_observations']['rows'] = []
         collection['canonical_events'] = []
-        result = adapt_native_results(source, collection, backend_version='SIMION 8.2',
+        result = build_simion_trace_result(source, collection, backend_version='SIMION 8.2',
                                       observation_bindings=bindings, observation_times_us=[1.5], constants=CONSTANTS, detector_instance=4)
         self.assertTrue(all(row['physical_outcome'] == 'unknown' for row in result.terminal_states))
         self.assertEqual(result.events, [])
@@ -189,7 +189,7 @@ class SimionParticleDataTests(unittest.TestCase):
         unobserved['census']['terminal_taxonomy']['particle_outcomes'][0]['category'] = 'detector_crossing'
         unobserved['canonical_events'] = [dict(particle_id=91, event='detector_crossing', instrument_time_us=1.8,
                                               x_mm=.8, y_mm=0., z_mm=0.)]
-        incomplete = adapt_native_results(source, unobserved, backend_version='SIMION 8.2',
+        incomplete = build_simion_trace_result(source, unobserved, backend_version='SIMION 8.2',
             observation_bindings=bindings, observation_times_us=[1.5], constants=CONSTANTS, detector_instance=4)
         self.assertEqual(incomplete.data_integrity['missing_detector_observation_particle_ids'], [91])
         self.assertEqual(incomplete.data_integrity['status'], 'incomplete')
@@ -201,7 +201,7 @@ class SimionParticleDataTests(unittest.TestCase):
             invalid = copy.deepcopy(collection)
             mutate(invalid)
             with self.assertRaises(ValueError):
-                adapt_native_results(source, invalid, backend_version='SIMION 8.2',
+                build_simion_trace_result(source, invalid, backend_version='SIMION 8.2',
                                      observation_bindings=bindings, observation_times_us=[1.5], constants=CONSTANTS, detector_instance=4)
 
     def test_event_energy_uses_mass_of_each_original_particle_across_batches(self):

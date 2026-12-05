@@ -8,7 +8,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from msplatform.io.file_identity import file_sha256
-from msplatform.particle_release.state_table import read_release_state_table
+from msplatform.io.release_state_table import read_release_state_table
 from tests.particle_release.frozen_tables import frozen_csv
 from msplatform.particle_release.continuous_axial_volume import (
     CONTINUOUS_AXIAL_VOLUME_RELEASE_KEY,

@@ -1071,7 +1071,7 @@ class NormalOwnerTests(unittest.TestCase):
         from msplatform.execution import owner
         from msplatform.io.manifest_records import file_record
         from msplatform.particle_release import load_recorded_release
-        from msplatform.particle_release.state_table import write_release_state_table
+        from msplatform.io.release_state_table import write_release_state_table
 
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

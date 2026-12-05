@@ -7,7 +7,7 @@ import numpy as np
 
 from tests.particle_release.test_mt19937_disk_cone_rf_phase import _spec
 from tests.contracts import test_simion_particle_data as particle_fixture
-from msplatform.adapters.simion.particle_data import adapt_native_results
+from msplatform.applications.simion_tracing_execution import build_simion_trace_result
 from msplatform.physics import CONSTANTS
 from tests.contracts.test_support.species import fixture_ion_species
 from msplatform.results.particle_data import read_particle_data, write_particle_data
@@ -32,7 +32,7 @@ def scan(*rows):
 class MassScanTests(unittest.TestCase):
     def test_one_hit_and_zero_hit_remain_publishable(self):
         source, collection, bindings = particle_fixture.SimionParticleDataTests.collected_fixture()
-        batch = adapt_native_results(source, collection, backend_version='fixture', observation_bindings=bindings,
+        batch = build_simion_trace_result(source, collection, backend_version='fixture', observation_bindings=bindings,
             observation_times_us=[1.5], constants=CONSTANTS, detector_instance=4)
         merged = merge_complete_trace_batches([batch])
         with TemporaryDirectory() as folder:
@@ -48,7 +48,7 @@ class MassScanTests(unittest.TestCase):
     def test_mixed_detector_capabilities_are_per_species_and_survive_roundtrip(self):
         from msplatform.results.detector_observation import detector_observation
         source, collection, bindings = particle_fixture.SimionParticleDataTests.collected_fixture()
-        batch = adapt_native_results(source, collection, backend_version='fixture', observation_bindings=bindings,
+        batch = build_simion_trace_result(source, collection, backend_version='fixture', observation_bindings=bindings,
             observation_times_us=[1.5], constants=CONSTANTS, detector_instance=4)
         results = []
         for index, row in enumerate(batch.initial_states):
@@ -80,7 +80,7 @@ class MassScanTests(unittest.TestCase):
     def test_unknown_terminals_without_detector_capability_are_not_zero_hits(self):
         from msplatform.results.detector_observation import detector_observation
         source, collection, bindings = particle_fixture.SimionParticleDataTests.collected_fixture()
-        batch = adapt_native_results(source, collection, backend_version='fixture', observation_bindings=bindings,
+        batch = build_simion_trace_result(source, collection, backend_version='fixture', observation_bindings=bindings,
             observation_times_us=[1.5], constants=CONSTANTS, detector_instance=4)
         for row in batch.terminal_states:
             row['physical_outcome'] = 'unknown'
@@ -142,7 +142,7 @@ class MassScanTests(unittest.TestCase):
     def test_missing_requested_detector_records_are_incomplete(self):
         source, collection, bindings = particle_fixture.SimionParticleDataTests.collected_fixture()
         del collection['plane_observations']
-        batch = adapt_native_results(source, collection, backend_version='fixture', observation_bindings=bindings,
+        batch = build_simion_trace_result(source, collection, backend_version='fixture', observation_bindings=bindings,
             observation_times_us=[1.5], constants=CONSTANTS, detector_instance=4)
         self.assertEqual(batch.data_integrity['status'], 'incomplete')
         self.assertEqual(batch.data_integrity['detector_observation']['status'], 'incomplete')
@@ -193,7 +193,7 @@ class MassScanTests(unittest.TestCase):
         collection['census']['terminal_taxonomy']['particle_outcomes'][0]['category'] = 'programmatic_age_stop'
         collection['plane_observations']['rows'] = []
         collection['canonical_events'] = []
-        batch = adapt_native_results(source, collection, backend_version='fixture', observation_bindings=bindings,
+        batch = build_simion_trace_result(source, collection, backend_version='fixture', observation_bindings=bindings,
             observation_times_us=[1.5], constants=CONSTANTS, detector_instance=4)
         result = merge_complete_trace_batches([batch])
         data = dict(initial_states=result.initial_states, terminal_states=result.terminal_states, events=result.events,

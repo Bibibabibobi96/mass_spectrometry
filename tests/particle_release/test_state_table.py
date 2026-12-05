@@ -11,7 +11,7 @@ import pyarrow.parquet as pq
 from msplatform.particle_release.release import (
     generate_release_states, materialize_release, validate_materialized_release,
 )
-from msplatform.particle_release.state_table import (
+from msplatform.io.release_state_table import (
     CANONICAL_COLUMNS, read_release_state_table, release_state_identity,
     verify_release_state_table, write_release_state_table,
 )

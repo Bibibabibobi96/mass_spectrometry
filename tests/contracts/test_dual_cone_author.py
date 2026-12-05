@@ -79,7 +79,7 @@ class DualConeAuthorTests(unittest.TestCase):
         packet = sample_release(release).to_dict()
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory)
-            from msplatform.particle_release.state_table import read_release_state_table
+            from msplatform.io.release_state_table import read_release_state_table
             table = path / "source.parquet"
             materialize_release(selected, table, path / "receipt.json")
             rows = read_release_state_table(table)

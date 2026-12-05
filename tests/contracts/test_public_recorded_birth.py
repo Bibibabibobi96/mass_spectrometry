@@ -8,7 +8,7 @@ import tempfile
 import unittest
 
 from msplatform.particle_release import sample_release
-from msplatform.particle_release.state_table import write_release_state_table
+from msplatform.io.release_state_table import write_release_state_table
 from msplatform.inputs.tracing_author import read_trace_author
 from msplatform.applications.native_tracing import preflight_native
 from msplatform.particle_release.realization import realize_particle_release

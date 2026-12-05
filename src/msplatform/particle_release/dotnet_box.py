@@ -11,7 +11,7 @@ from .dotnet_gaussian_box_ion11 import generate_particle_source
 from .cylinder import _sha256_text, _canonical_json
 from msplatform.io.file_identity import file_sha256
 from ._history import receipt_reader
-from .state_table import release_state_identity, verify_release_state_table, write_release_state_table
+from msplatform.io.release_state_table import release_state_identity, verify_release_state_table, write_release_state_table
 from msplatform.contracts.species import validate_release_species
 
 STRATEGY = "dotnet_gaussian_box_ion11_v1"

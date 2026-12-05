@@ -171,7 +171,7 @@ def load_recorded_release(record: Mapping[str, Any], *, clock: ClockIdentity, fr
             weights[key] = value
         if set(weights) != set(ids):
             raise ValueError("recorded birth weights must cover the complete expected mother")
-    from msplatform.particle_release.state_table import read_release_state_table
+    from msplatform.io.release_state_table import read_release_state_table
 
     verify_record("recorded birth source", selected)
     generated = read_release_state_table(Path(selected["path"]))

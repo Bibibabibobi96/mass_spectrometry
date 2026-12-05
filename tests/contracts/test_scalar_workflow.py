@@ -190,7 +190,7 @@ class ScalarWorkflowTests(unittest.TestCase):
     def test_recorded_birth_is_reconstructed_before_scalar_owner(self):
         import tempfile
         from msplatform.particle_release import sample_release
-        from msplatform.particle_release.state_table import write_release_state_table
+        from msplatform.io.release_state_table import write_release_state_table
         from msplatform.particle_release.realization import realize_particle_release
         from msplatform.applications.scalar_world_tracing import run_scalar_stages
 

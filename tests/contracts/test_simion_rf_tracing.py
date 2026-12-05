@@ -305,7 +305,7 @@ simion={wb={instances={item}},pas={open=function() return {close=function()end} 
                 self.assertIn(str(removed.manifest_location.parent/'simion/geometry/iob_seed/iob_seed_placeholder_01.pa0'),removed_completion['file_roles'])
                 # One explicit recorded producer follows the same actual independent RF owner.
                 from msplatform.particle_release import load_recorded_release
-                from msplatform.particle_release.state_table import write_release_state_table
+                from msplatform.io.release_state_table import write_release_state_table
                 rows = [dict(particle_id=row['particle_id'], birth_time_s=row['particle_birth_time_us']/1e6,
                     mass_amu=100., charge_state=1,
                     **{axis+'_mm':row['position_'+axis+'_mm'] for axis in 'xyz'},

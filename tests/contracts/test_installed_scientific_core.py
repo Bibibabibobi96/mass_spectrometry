@@ -624,7 +624,7 @@ with section_timing('b_native_preflight', sys.argv[2]):
     # public recipe. This software probe does not invoke a native tracer.
     import base64 as recorded_base64, copy as recorded_copy
     from msplatform.particle_release import sample_release as recorded_sample_release
-    from msplatform.particle_release.state_table import CANONICAL_COLUMNS as recorded_columns, write_release_state_table as recorded_write_table
+    from msplatform.io.release_state_table import CANONICAL_COLUMNS as recorded_columns, write_release_state_table as recorded_write_table
     from msplatform.particle_release.realization import RECORDED_BIRTH_RESOURCE, realize_particle_release as recorded_realizations
     recorded_root = root / ('public-recorded-birth-' + sys.argv[2]); recorded_root.mkdir()
     recorded_name = 'oa_split_tof_native_small_v1'
@@ -3069,7 +3069,7 @@ spec = fixture['source']
 states = generate_release_states(spec)
 assert states == fixture['expected_states']
 assert [state['particle_id'] for state in states] == list(range(1, len(states) + 1))
-from msplatform.particle_release.state_table import CANONICAL_COLUMNS, read_release_state_table
+from msplatform.io.release_state_table import CANONICAL_COLUMNS, read_release_state_table
 logical_identity = []
 for index in range(2):
     table, receipt = root / f'states-{index}.parquet', root / f'receipt-{index}.json'
@@ -8175,7 +8175,7 @@ print("HOSTED_STDLIB_ALLOWED_AUTHOR_DENIED")
     def single_reflection_workflow_probe_fixture(self, root: Path) -> list[dict]:
         import base64
         from msplatform.particle_release import sample_release
-        from msplatform.particle_release.state_table import CANONICAL_COLUMNS, write_release_state_table
+        from msplatform.io.release_state_table import CANONICAL_COLUMNS, write_release_state_table
         from msplatform.inputs.tracing_author import read_trace_author
         from msplatform.applications.native_tracing import compile_simion_model
         from msplatform.particle_release.realization import realize_particle_release

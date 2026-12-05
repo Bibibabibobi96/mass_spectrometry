@@ -11,7 +11,7 @@ from unittest.mock import patch
 
 from msplatform.adapters.comsol import rf_source_wire as wire
 from msplatform.io.file_identity import file_sha256
-from msplatform.particle_release.state_table import write_release_state_table
+from msplatform.io.release_state_table import write_release_state_table
 
 
 def make_source(tmp_path):

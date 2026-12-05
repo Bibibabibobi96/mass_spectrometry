@@ -56,7 +56,7 @@ try{
  if(-not[object]::ReferenceEquals($OutputEncoding,$savedEncoding)){throw 'Package enumeration changed caller OutputEncoding'}
  if($Mode-eq'failure'){
   $cases=@()
-  foreach($relative in @('src/msplatform/components/orthogonal_accelerator/component_contract.json','src/msplatform/components/orthogonal_accelerator/accelerator_time_focus.py','src/msplatform/particle_release/cylinder.py','src/msplatform/particle_release/state_table.py','src/msplatform/components/orthogonal_accelerator/focus_source.py')){
+  foreach($relative in @('src/msplatform/components/orthogonal_accelerator/component_contract.json','src/msplatform/components/orthogonal_accelerator/accelerator_time_focus.py','src/msplatform/particle_release/cylinder.py','src/msplatform/io/release_state_table.py','src/msplatform/components/orthogonal_accelerator/focus_source.py')){
    $path=Join-Path $context.code_root $relative;$bytes=[IO.File]::ReadAllBytes($path);Remove-Item -LiteralPath $path
    try{
     $vendorCalls=0
@@ -194,7 +194,7 @@ class FocusFrozenPythonTests(unittest.TestCase):
                 "msplatform.applications.oa_focus_flight",
                 "msplatform.applications.oa_focus_results"])
             for record in origins:
-                self.assertIn('msplatform.particle_release.state_table', record['module_paths'])
+                self.assertIn('msplatform.io.release_state_table', record['module_paths'])
             self.assertTrue(all(Path(path).is_relative_to(code) for row in origins for path in row["module_paths"].values()))
             self.assertTrue(all(Path(row["geometry_contract_path"]).is_relative_to(code) for row in origins))
 

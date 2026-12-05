@@ -16,7 +16,7 @@ from msplatform.contracts.particle_count import validate_positive_particle_count
 from msplatform.contracts.transport_interface import transport_observations, transport_numerical_domain
 from msplatform.contracts.particle_state import CANONICAL_SOURCE_COLUMNS
 from msplatform.io.file_identity import file_sha256
-from msplatform.particle_release.state_table import RELEASE_STATE_TABLE_FORMAT, read_release_state_table
+from msplatform.io.release_state_table import RELEASE_STATE_TABLE_FORMAT, read_release_state_table
 
 COLUMNS = list(CANONICAL_SOURCE_COLUMNS)
 ENERGY_BOUND_TOLERANCE_EV = 2e-9

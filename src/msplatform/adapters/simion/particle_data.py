@@ -6,8 +6,7 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from msplatform.contracts.particle_state import binary64_serialization_close
-from msplatform.physics import CONSTANTS
-from msplatform.results.model import TraceResult, _trace_result_from_recorded_si
+from msplatform.contracts.particle_physics import CONSTANTS
 
 
 def _unique(rows: Sequence[Mapping[str, Any]], label: str) -> dict[int, Mapping[str, Any]]:
@@ -47,14 +46,14 @@ def _state_row(pid: int, species: str, state: Mapping[str, Any], *, backend_vers
                 backend_version=backend_version, native_termination_code=None, native_entity_id=None, detail=None)
 
 
-def adapt_native_results(source_rows: Mapping[int, Mapping[str, Any]], collection: Mapping[str, Any], *,
-                         backend_version: str, observation_bindings: Mapping[str, Mapping[str, Any]],
-                         observation_times_us: Sequence[float], constants: Mapping[str, Any],
-                         detector_instance: int | None) -> TraceResult:
-    """Adapt collector-verified primary births and actual native 6D records.
+def native_result_rows(source_rows: Mapping[int, Mapping[str, Any]], collection: Mapping[str, Any], *,
+                       backend_version: str, observation_bindings: Mapping[str, Mapping[str, Any]],
+                       observation_times_us: Sequence[float], constants: Mapping[str, Any],
+                       detector_instance: int | None) -> dict[str, Any]:
+    """Project verified SIMION births and native 6D observations into SI rows.
 
-    Each plane ID is explicitly bound to component/surface/electrode and kind;
-    missing or contradictory native evidence raises instead of inventing outcomes.
+    Each plane ID requires an explicit physical binding. This projection does
+    not materialize a public result or grant qualification.
     """
     if not isinstance(backend_version, str) or not backend_version:
         raise ValueError('native backend version is required')
@@ -176,6 +175,6 @@ def adapt_native_results(source_rows: Mapping[int, Mapping[str, Any]], collectio
                 if key not in samples:
                     raise ValueError('selected native trajectory observation is missing')
                 sample_rows.append((pid, *_coordinates(samples[key])))
-    return _trace_result_from_recorded_si(initial_rows, terminal_rows, event_rows, sample_rows,
-        ids=ids, detector_requested=detector_requested, missing_detector=missing_detector,
-        detector_records_present=detector_records_present)
+    return dict(initial_rows=initial_rows, terminal_rows=terminal_rows, event_rows=event_rows,
+        sample_rows=sample_rows, ids=ids, detector_requested=detector_requested,
+        missing_detector=missing_detector, detector_records_present=detector_records_present)

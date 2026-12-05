@@ -106,7 +106,7 @@ class PlatformApiTests(unittest.TestCase):
         from msplatform.contracts.clock import ClockIdentity
         from msplatform.io.manifest_records import file_record
         from msplatform.particle_release.authoring import load_recorded_release
-        from msplatform.particle_release.state_table import write_release_state_table
+        from msplatform.io.release_state_table import write_release_state_table
         from msplatform.adapters.simion.tracing_execution import plan_tracing_execution
         from msplatform.inputs.tracing_author import read_trace_author
         from msplatform.applications.native_tracing import compile_simion_model

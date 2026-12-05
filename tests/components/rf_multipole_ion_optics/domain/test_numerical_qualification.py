@@ -352,7 +352,7 @@ class NumericalQualificationTests(unittest.TestCase):
                     }
                 )
             from msplatform.io.file_identity import file_sha256
-            from msplatform.particle_release.state_table import RELEASE_STATE_TABLE_FORMAT, write_release_state_table
+            from msplatform.io.release_state_table import RELEASE_STATE_TABLE_FORMAT, write_release_state_table
 
             recorded = {"schema_version": 1, "role": "multipole_canonical_particle_source_metadata",
                         "source_sha256": file_sha256(source)}

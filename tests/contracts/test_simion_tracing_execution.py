@@ -151,7 +151,7 @@ class TracingExecutionPlanTests(unittest.TestCase):
         from msplatform.results.artifacts import open_artifact as actual_open_artifact
         from msplatform.io.manifest_records import file_record
         from msplatform.particle_release.authoring import load_recorded_release
-        from msplatform.particle_release.state_table import write_release_state_table
+        from msplatform.io.release_state_table import write_release_state_table
 
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -210,7 +210,7 @@ class TracingExecutionPlanTests(unittest.TestCase):
         from msplatform.io.manifest_records import file_record
         from msplatform.execution.terminal_publication import publish_terminal_state
         from msplatform.particle_release.authoring import load_recorded_release
-        from msplatform.particle_release.state_table import write_release_state_table
+        from msplatform.io.release_state_table import write_release_state_table
         from msplatform.applications.field_admission import require_downstream_reuse
         from msplatform.applications.native_tracing_admission import resolve_discovery_selection, validate_birth_authority
 

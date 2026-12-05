@@ -340,11 +340,22 @@ def execute_tracing(session, *, fields_reference, particles, propagation, observ
         tracing_identity=tracing_identity, recovery_preparer=recovery_preparer, scalar_field_basis=scalar_field_basis,expected_scalar_basis=expected_scalar_basis, scalar_basis_admission=scalar_basis_admission, neutral_source_resolver=neutral_source_resolver, neutral_field_admission=neutral_field_admission, source_records_protector=source_records_protector, birth_authority_validator=birth_authority_validator, discovery_resolver=discovery_resolver, ip_mr_field_admission=ip_mr_field_admission, ip_mr_field_protection=ip_mr_field_protection)
 
 
+def build_simion_trace_result(source_rows, collection, *, backend_version, observation_bindings,
+                              observation_times_us, constants, detector_instance):
+    """Materialize the neutral result from explicitly verified SIMION rows."""
+    from msplatform.adapters.simion.particle_data import native_result_rows
+    from msplatform.results.model import _trace_result_from_recorded_si
+
+    rows = native_result_rows(source_rows, collection, backend_version=backend_version,
+        observation_bindings=observation_bindings, observation_times_us=observation_times_us,
+        constants=constants, detector_instance=detector_instance)
+    return _trace_result_from_recorded_si(**rows)
+
+
 def _publish_split_particle_data(session, plan, collection, geometry, document, executable_identity, records, *, recovery=None):
     from msplatform.io.manifest_records import file_record
-    from msplatform.physics import CONSTANTS
+    from msplatform.contracts.particle_physics import CONSTANTS
     from msplatform.results.particle_data import read_particle_data, write_particle_data
-    from msplatform.adapters.simion.particle_data import adapt_native_results
     if plan['expected_operation_ids']:
         version = windows_binary_version(session.context.tools.get('simion'))
         binary = file_record(Path(session.context.tools['simion']), 'solver_native_binary')
@@ -365,7 +376,7 @@ def _publish_split_particle_data(session, plan, collection, geometry, document, 
     bindings = {row['observation_id']: dict(component_id=row['source_instance_id'],
                 surface_id=row['observation_id'] if focus else row['surface_id'], electrode_id=None,
                 kind='observation' if focus else 'detector') for row in definitions}
-    result = adapt_native_results({row['particle_id']: row for row in plan['rows']}, collection,
+    result = build_simion_trace_result({row['particle_id']: row for row in plan['rows']}, collection,
         backend_version=version, observation_bindings=bindings,
         observation_times_us=plan['observations'].get('observation_times_us', []), constants=CONSTANTS,
         detector_instance=plan['flight'].get('detector_instance'))

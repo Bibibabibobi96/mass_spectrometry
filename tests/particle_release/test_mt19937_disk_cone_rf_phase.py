@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 
 from msplatform.io.file_identity import file_sha256
-from msplatform.particle_release.state_table import read_release_state_table
+from msplatform.io.release_state_table import read_release_state_table
 from tests.particle_release.frozen_tables import frozen_csv
 from msplatform.particle_release.mt19937_disk_cone_rf_phase import (
     IDEAL_TRANSPORT_STRATEGY,

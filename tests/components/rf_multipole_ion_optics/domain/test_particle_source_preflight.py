@@ -435,7 +435,7 @@ print('DETACHED_RELEASE=PASS SAMPLES=1')
             materialize(spec_path, source_path, receipt_path)
             with self.assertRaisesRegex(ValueError, "requires an explicit current release or volume receipt"):
                 validate_source(source_path, self.resolved)
-            from msplatform.particle_release.state_table import read_release_state_table
+            from msplatform.io.release_state_table import read_release_state_table
             from tests.particle_release.frozen_tables import frozen_csv
             unbound = root / "unbound.csv"
             unbound.write_bytes(frozen_csv(read_release_state_table(source_path)))

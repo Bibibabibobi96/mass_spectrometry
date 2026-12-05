@@ -12,7 +12,7 @@ from msplatform.particle_release.birth_admission import validate_birth_source
 from msplatform.contracts.clock import ClockIdentity
 from msplatform.io.manifest_records import file_record
 from msplatform.particle_release.authoring import load_recorded_release
-from msplatform.particle_release.state_table import write_release_state_table
+from msplatform.io.release_state_table import write_release_state_table
 from msplatform.particle_release.release import generate_release_states
 
 

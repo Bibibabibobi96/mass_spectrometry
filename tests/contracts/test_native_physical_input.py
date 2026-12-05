@@ -12,7 +12,7 @@ from unittest.mock import patch
 from msplatform.inputs.native_trace_contract import NATIVE_PHYSICAL_FIELDS, _snapshot
 from msplatform.inputs.tracing_author import read_trace_author, validate_trace_input
 from msplatform.particle_release import sample_release
-from msplatform.particle_release.state_table import write_release_state_table
+from msplatform.io.release_state_table import write_release_state_table
 
 EXAMPLES = Path(__file__).resolve().parents[2] / "src/msplatform/examples"
 

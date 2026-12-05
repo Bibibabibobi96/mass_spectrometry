@@ -8,7 +8,7 @@ import re
 from tempfile import NamedTemporaryFile
 
 from msplatform.io.file_identity import file_sha256
-from msplatform.particle_release.state_table import CANONICAL_COLUMNS, read_release_state_table
+from msplatform.io.release_state_table import CANONICAL_COLUMNS, read_release_state_table
 
 
 def materialize_rf_source_wire(

@@ -2,7 +2,7 @@
 import csv
 import io
 
-from msplatform.particle_release.state_table import CANONICAL_COLUMNS
+from msplatform.io.release_state_table import CANONICAL_COLUMNS
 
 
 def frozen_csv(states, *, use_repr=False):

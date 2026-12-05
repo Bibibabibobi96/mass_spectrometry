@@ -14,7 +14,7 @@ from msplatform.adapters.simion.tracing_execution import _birth_states
 from msplatform.components.orthogonal_accelerator.focus_result import analyze_focus_result,analyze_recorded_focus_events
 from msplatform.components.orthogonal_accelerator.focus_campaign import ComponentFocusError,_finite,validate_campaign,geometry_profile_identity
 from msplatform.particle_release.release import validate_materialized_release
-from msplatform.particle_release.state_table import read_release_state_table
+from msplatform.io.release_state_table import read_release_state_table
 from msplatform.io.file_identity import file_sha256
 from msplatform.adapters.simion.oa_focus_events import _events, read_observation_wire
 from msplatform.execution.owner import store_growth_accountant

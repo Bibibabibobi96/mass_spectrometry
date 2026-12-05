@@ -3,7 +3,7 @@ from __future__ import annotations
 import argparse
 from typing import Any,Mapping
 from msplatform.particle_release.release import validate_materialized_release
-from msplatform.particle_release.state_table import read_release_state_table
+from msplatform.io.release_state_table import read_release_state_table
 from msplatform.components.orthogonal_accelerator.focus_source import project_focus_source
 from msplatform.adapters.simion.oa_focus_source import write_focus_source
 

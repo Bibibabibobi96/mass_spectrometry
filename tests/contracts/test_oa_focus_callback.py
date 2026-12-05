@@ -288,10 +288,10 @@ obs.initialize();obs.tstep_adjust();assert(ion_time_step>0 and ion_time_step<10)
                         source_row_range=[1,1],expected_particle_ids=[state['particle_id']],build_metadata=controls['build_metadata'])])
             from msplatform.adapters.simion.terminal_recording import attach_terminal_evidence
             attach_terminal_evidence(collected, [log], [dict(expected_particle_ids=[state['particle_id']],build_metadata=controls['build_metadata'])])
-            from msplatform.adapters.simion.particle_data import adapt_native_results
+            from msplatform.applications.simion_tracing_execution import build_simion_trace_result
             from msplatform.physics import CONSTANTS
             bindings={name:dict(component_id='two',surface_id=name,electrode_id=None,kind='observation') for name in ('oa_focus_exit','oa_focus_plane')}
-            result_si=adapt_native_results({state['particle_id']:state},collected,backend_version='inert_fixture',
+            result_si=build_simion_trace_result({state['particle_id']:state},collected,backend_version='inert_fixture',
                 observation_bindings=bindings,observation_times_us=[],constants=CONSTANTS,detector_instance=None)
             self.assertEqual([event['surface_id'] for event in result_si.events],['oa_focus_exit','oa_focus_plane'])
             self.assertEqual(result_si.events[0]['position_m'],result_si.events[1]['position_m'])

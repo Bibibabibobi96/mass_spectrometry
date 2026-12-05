@@ -15,8 +15,8 @@ from pathlib import Path
 from typing import Any, Mapping
 
 from ._history import receipt_reader
-from .state_table import CANONICAL_COLUMNS as COLUMNS
-from .state_table import release_state_identity, verify_release_state_table, write_release_state_table
+from msplatform.io.release_state_table import CANONICAL_COLUMNS as COLUMNS
+from msplatform.io.release_state_table import release_state_identity, verify_release_state_table, write_release_state_table
 from msplatform.contracts.species import validate_release_species
 from msplatform.io.file_identity import file_sha256
 from msplatform.contracts.particle_physics import AMU_KG, ELEMENTARY_CHARGE_C

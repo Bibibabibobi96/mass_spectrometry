@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Any, Mapping, Sequence
 
 from ._history import receipt_reader
-from .state_table import release_state_identity, verify_release_state_table, write_release_state_table
+from msplatform.io.release_state_table import release_state_identity, verify_release_state_table, write_release_state_table
 from msplatform.io.file_identity import file_sha256
 from msplatform.contracts.particle_physics import AMU_KG, BOLTZMANN_CONSTANT_J_K, speed_m_s_from_kinetic_energy_ev
 

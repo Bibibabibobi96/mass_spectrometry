@@ -231,7 +231,7 @@ class TracingUnitPlanTests(unittest.TestCase):
                 recovery={'manifest':{'products':{'trajectory':{'status':status,'metadata':{'backend_version':parent_version}}}},
                           'index':{'native_executable_identity':previous}}
                 with patch('msplatform.applications.simion_tracing_execution.windows_binary_version') as lookup,\
-                     patch('msplatform.adapters.simion.particle_data.adapt_native_results',return_value='inert'),\
+                     patch('msplatform.applications.simion_tracing_execution.build_simion_trace_result',return_value='inert'),\
                      patch('msplatform.results.particle_data.write_particle_data',side_effect=write_fixture),\
                      patch('msplatform.results.particle_data.read_particle_data'):
                     if expected is None:
