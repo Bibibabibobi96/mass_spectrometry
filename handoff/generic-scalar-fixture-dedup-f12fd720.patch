@@ -1,0 +1,560 @@
+diff --git a/tests/contracts/test_generic_connected_consumer.py b/tests/contracts/test_generic_connected_consumer.py
+index 9921555..182c8a5 100644
+--- a/tests/contracts/test_generic_connected_consumer.py
++++ b/tests/contracts/test_generic_connected_consumer.py
+@@ -5,7 +5,7 @@ import unittest
+ from unittest.mock import patch
+ 
+ from tests.contracts import test_generic_scalar_tracing_managed as managed
+-from tests.contracts.test_support import generic_scalar_renamed as fixture
++from tests.contracts.test_generic_scalar_binding import GenericScalarTests
+ from msplatform import assembly, components
+ from msplatform.applications.capability_planning import compile_admitted_simion_geometry as compile_geometry
+ from msplatform.contracts.machine_contracts import ContractError
+@@ -17,8 +17,9 @@ class ConnectedConsumerTests(unittest.TestCase):
+         made = []
+ 
+         def make_fixture(*args, **kwargs):
+-            case = fixture.GenericScalarTests(*args, **kwargs)
+-            case.connected_case = True
++            case = GenericScalarTests(*args, **kwargs)
++            case.renamed = True
++            case.connected = True
+             made.append(case)
+             return case
+ 
+@@ -29,9 +30,9 @@ class ConnectedConsumerTests(unittest.TestCase):
+             parent.test_public_sampled_tracing()
+         self.assertEqual(len(made), 1)
+         case = made[0]
+-        recipe = case.assembly.composition_plan["recipe"]
+-        self.assertEqual([item["instance_id"] for item in recipe["instances"]], ["a_second", "z_first"])
+-        self.assertEqual(recipe["connections"][0]["gap_mm"], 2)
++        composition = case.assembly.composition_plan["composition"]
++        self.assertEqual([item["instance_id"] for item in composition["instances"]], ["a_second", "z_first"])
++        self.assertEqual(composition["connections"][0]["gap_mm"], 2)
+         self.assertEqual(case.assembly.components_resolved["a_second"]["width_mm"], 4)
+         member = next(row for row in case.projection["members"] if row["instance_id"] == "a_second")
+         self.assertEqual(member["shape"]["parts"][0]["size_mm"], [4, 4, 4])
+@@ -39,7 +40,7 @@ class ConnectedConsumerTests(unittest.TestCase):
+ 
+         first = components.resolve_component({"provider_id": "toy_registered", "design": {"width_mm": 2}})
+         second = components.resolve_component({"provider_id": "toy_other", "design": {"width_mm": 4}})
+-        bad = copy.deepcopy(recipe)
++        bad = copy.deepcopy(composition)
+         bad["connections"][0]["downstream"]["port_id"] = "missing"
+         with self.assertRaisesRegex(ContractError, "omits mechanical port"):
+             assembly.assemble(bad, {"z_first": first, "a_second": second})
+diff --git a/tests/contracts/test_generic_scalar_binding.py b/tests/contracts/test_generic_scalar_binding.py
+index ac9a04a..7966229 100644
+--- a/tests/contracts/test_generic_scalar_binding.py
++++ b/tests/contracts/test_generic_scalar_binding.py
+@@ -17,19 +17,35 @@ from msplatform import assembly, components
+ 
+ 
+ class GenericScalarTests(unittest.TestCase):
++    renamed = False
++    connected = False
++
+     def setUp(self, *, sealed=False):
++        first_id, second_id = ("z_first", "a_second") if self.renamed else ("first", "second")
+         parent = toy_fixture.StaticWorldModelTests(methodName="runTest")
+         parent.setUp()
+         generic_other_provider.ensure_registered()
+-        recipe = copy.deepcopy(parent.assembly.composition_plan["composition"])
+-        recipe["instances"][1]["component_id"] = "toy_other"
++        composition = copy.deepcopy(parent.assembly.composition_plan["composition"])
++        first_member, second_member = composition["instances"]
++        first_member["instance_id"] = first_id
++        second_member["instance_id"] = second_id
++        second_member["component_id"] = "toy_other"
++        if self.renamed:
++            composition["instances"].reverse()
++        if self.connected:
++            second_member["transform"]["rotation"] = [[1, 0, 0], [0, -1, 0], [0, 0, -1]]
++            second_member["transform"]["translation_mm"] = [0, 0, 5]
++            composition["connections"] = [dict(
++                connection_id="toy_link", upstream=dict(instance_id=first_id, port_id="out"),
++                downstream=dict(instance_id=second_id, port_id="out"), gap_mm=2,
++                coupling_mode="monolithic_joint_solve")]
+         first = components.resolve_component(
+             {"provider_id": "toy_registered", "design": {"width_mm": 2}}
+         )
+         second = components.resolve_component(
+-            {"provider_id": "toy_other", "design": {"width_mm": 3}}
++            {"provider_id": "toy_other", "design": {"width_mm": 4 if self.connected else 3}}
+         )
+-        self.assembly = assembly.assemble(recipe, {"first": first, "second": second})
++        self.assembly = assembly.assemble(composition, {first_id: first, second_id: second})
+         self.snapshot = dict(
+             composition_plan=self.assembly.composition_plan,
+             components_resolved=self.assembly.components_resolved,
+@@ -52,7 +68,7 @@ class GenericScalarTests(unittest.TestCase):
+             ),
+             pulse=dict(mode="timed", time_us=0.2, width_us=0.5),
+             groups={
+-                "first": {
++                first_id: {
+                     "body": dict(
+                         kind="rf",
+                         waveform="sine",
+@@ -64,7 +80,7 @@ class GenericScalarTests(unittest.TestCase):
+                         dc_v=0.0,
+                     )
+                 },
+-                "second": {
++                second_id: {
+                     "body": dict(kind="pulse", off_voltage_v=-2.0, on_voltage_v=5.0)
+                 },
+             },
+@@ -81,11 +97,14 @@ class GenericScalarTests(unittest.TestCase):
+             pitch_mm=1,
+             boundary="native_zero_neumann",
+             metal_witnesses=[
+-                dict(instance_id="first", electrode_group_id="body", gu=[5, 5, 5]),
+-                dict(instance_id="second", electrode_group_id="body", gu=[15, 5, 5]),
++                dict(instance_id=first_id, electrode_group_id="body", gu=[5, 5, 5]),
++                dict(instance_id=second_id, electrode_group_id="body", gu=[15, 5, 5]),
+             ],
+             void_witnesses=[[0, 0, 0]],
+         )
++        if self.connected:
++            numerics["domain"]["maximum_mm"][2] = 10
++            numerics["metal_witnesses"][1]["gu"] = [5, 5, 10]
+         compiled = compile_geometry(self.assembly, numerics=numerics)
+         if sealed:
+             from msplatform.adapters.simion.prepared_model import _compile_static_world_published_model
+@@ -175,18 +194,18 @@ class GenericScalarTests(unittest.TestCase):
+         for name, vector, coeff in [
+             (
+                 "one",
+-                {("first", "body"): 1.0, ("second", "body"): 0.0},
++                {(first_id, "body"): 1.0, (second_id, "body"): 0.0},
+                 [
+-                    dict(instance_id="first", electrode_group_id="body", weight=1.0),
+-                    dict(instance_id="second", electrode_group_id="body", weight=0.0),
++                    dict(instance_id=first_id, electrode_group_id="body", weight=1.0),
++                    dict(instance_id=second_id, electrode_group_id="body", weight=0.0),
+                 ],
+             ),
+             (
+                 "two",
+-                {("first", "body"): 0.0, ("second", "body"): 1.0},
++                {(first_id, "body"): 0.0, (second_id, "body"): 1.0},
+                 [
+-                    dict(instance_id="first", electrode_group_id="body", weight=0.0),
+-                    dict(instance_id="second", electrode_group_id="body", weight=1.0),
++                    dict(instance_id=first_id, electrode_group_id="body", weight=0.0),
++                    dict(instance_id=second_id, electrode_group_id="body", weight=1.0),
+                 ],
+             ),
+         ]:
+@@ -340,6 +359,11 @@ class GenericScalarTests(unittest.TestCase):
+         from msplatform.adapters.simion.resources import native_resource_path
+         from msplatform.adapters.simion.lua_serialization import lua_value
+ 
++        if self.connected:
++            snapshot = self.model.document["geometry"]["frontend_geometry"]["source_snapshot"]
++            self.assertEqual(snapshot["components_resolved"]["a_second"]["width_mm"], 4)
++            self.assertEqual(snapshot["composition_plan"]["composition"]["connections"][0]["connection_id"], "toy_link")
++
+         admitted = admit_linear_samples(
+             assembly=self.assembly,
+             geometry_artifact=self.geometry,
+@@ -427,6 +451,23 @@ print('GENERIC_SCALAR=PASS')
+             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+             self.assertIn("GENERIC_SCALAR=PASS", result.stdout)
+ 
++    def test_registered_renamed_models_use_same_scalar_and_lua_contract(self):
++        for connected in (False, True):
++            with self.subTest(connected=connected):
++                case = GenericScalarTests()
++                case.renamed, case.connected = True, connected
++                try:
++                    case.setUp()
++                    composition = case.assembly.composition_plan["composition"]
++                    self.assertEqual([row["instance_id"] for row in composition["instances"]],
++                                     ["a_second", "z_first"])
++                    if connected:
++                        self.assertEqual(composition["connections"][0]["gap_mm"], 2)
++                    case.test_published_products_span_and_refuse_missing()
++                    case.test_actual_lua_model_and_scalar_adapter()
++                finally:
++                    case.doCleanups()
++
+ 
+ class GenericDescriptorTests(unittest.TestCase):
+     def test_descriptor_validation_and_query_scoped_support(self):
+diff --git a/tests/contracts/test_generic_scalar_tracing_renamed.py b/tests/contracts/test_generic_scalar_tracing_renamed.py
+index 188d64f..b106776 100644
+--- a/tests/contracts/test_generic_scalar_tracing_renamed.py
++++ b/tests/contracts/test_generic_scalar_tracing_renamed.py
+@@ -3,12 +3,18 @@ import unittest
+ from unittest.mock import patch
+ 
+ from tests.contracts import test_generic_scalar_tracing_managed as managed
+-from tests.contracts.test_support import generic_scalar_renamed as renamed
++from tests.contracts.test_generic_scalar_binding import GenericScalarTests
++
++
++def _renamed_fixture(*args, **kwargs):
++    case = GenericScalarTests(*args, **kwargs)
++    case.renamed = True
++    return case
+ 
+ 
+ class RenamedSampledTracingTests(unittest.TestCase):
+     def test_renamed_reordered_tracing(self):
+         case = managed.GenericScalarTracingManagedTests(methodName="runTest")
+         self.addCleanup(case.doCleanups)
+-        with patch.object(managed.fixture, "GenericScalarTests", renamed.GenericScalarTests):
++        with patch.object(managed.fixture, "GenericScalarTests", _renamed_fixture):
+             case.test_public_sampled_tracing()
+diff --git a/tests/contracts/test_neutral_sampled_renamed_managed.py b/tests/contracts/test_neutral_sampled_renamed_managed.py
+index a7124a7..be5c740 100644
+--- a/tests/contracts/test_neutral_sampled_renamed_managed.py
++++ b/tests/contracts/test_neutral_sampled_renamed_managed.py
+@@ -2,11 +2,17 @@
+ import unittest
+ from unittest.mock import patch
+ from tests.contracts import test_generic_scalar_managed as managed
+-from tests.contracts.test_support import generic_scalar_renamed as renamed
++from tests.contracts.test_generic_scalar_binding import GenericScalarTests
++
++def _renamed_fixture(*args, **kwargs):
++    case = GenericScalarTests(*args, **kwargs)
++    case.renamed = True
++    return case
++
+ 
+ class RenamedNeutralManagedTests(unittest.TestCase):
+     def test_renamed_reordered_public_field(self):
+         case=managed.GenericScalarManagedTests(methodName="runTest")
+         self.addCleanup(case.doCleanups)
+-        with patch.object(managed.fixture,"GenericScalarTests",renamed.GenericScalarTests):
++        with patch.object(managed.fixture,"GenericScalarTests",_renamed_fixture):
+             case.test_public_model_then_public_scalar_admission()
+diff --git a/tests/contracts/test_support/generic_scalar_renamed.py b/tests/contracts/test_support/generic_scalar_renamed.py
+deleted file mode 100644
+index ed7bbde..0000000
+--- a/tests/contracts/test_support/generic_scalar_renamed.py
++++ /dev/null
+@@ -1,305 +0,0 @@
+-"""Generic linear sample admission with registered toy components and inert products."""
+-
+-import copy
+-import tempfile
+-import unittest
+-from pathlib import Path
+-from tests.contracts import test_static_world_model as toy_fixture
+-from tests.contracts import test_carrier_rf_pulse_scalar_binding as fixtures
+-from msplatform.adapters.comsol.assembly_geometry import project_assembly_geometry
+-from msplatform.applications.linear_scalar_fields import (
+-    admit_linear_samples,
+-)
+-from tests.contracts.test_support import generic_other_provider
+-from msplatform import assembly, components
+-
+-
+-class GenericScalarTests(unittest.TestCase):
+-    def setUp(self):
+-        parent = toy_fixture.StaticWorldModelTests(methodName="runTest")
+-        parent.setUp()
+-        generic_other_provider.ensure_registered()
+-        recipe = copy.deepcopy(parent.assembly.composition_plan["recipe"])
+-        recipe["instances"][1]["project_id"] = "toy_other"
+-        for item in recipe["instances"]:
+-            item["instance_id"] = {"first": "z_first", "second": "a_second"}[item["instance_id"]]
+-        recipe["instances"].reverse()
+-        if getattr(self, "connected_case", False):
+-            second_row = next(row for row in recipe["instances"] if row["instance_id"] == "a_second")
+-            second_row["transform"]["rotation"] = [[1, 0, 0], [0, -1, 0], [0, 0, -1]]
+-            second_row["transform"]["translation_mm"] = [0, 0, 5]
+-            recipe["connections"] = [dict(
+-                connection_id="toy_link", upstream=dict(instance_id="z_first", port_id="out"),
+-                downstream=dict(instance_id="a_second", port_id="out"), gap_mm=2,
+-                coupling_mode="monolithic_joint_solve")]
+-        first = components.resolve_component(
+-            {"provider_id": "toy_registered", "design": {"width_mm": 2}}
+-        )
+-        second = components.resolve_component(
+-            {"provider_id": "toy_other", "design": {"width_mm": 4 if getattr(self, "connected_case", False) else 3}}
+-        )
+-        self.assembly = assembly.assemble(recipe, {"z_first": first, "a_second": second})
+-        self.snapshot = dict(
+-            composition_plan=self.assembly.composition_plan,
+-            components_resolved=self.assembly.components_resolved,
+-            components_source=self.assembly.components_source,
+-        )
+-        self.projection = project_assembly_geometry(
+-            self.snapshot, outer_box_mm={"min": [-100] * 3, "max": [100] * 3}
+-        )
+-        self.operator = dict(
+-            relative_permittivity=1.0,
+-            exterior={"kind": "potential", "voltage_v": 0.0},
+-            mesh={"global_automatic_level": 9, "electrode_hmax_mm": 5.0},
+-            study={"kind": "stationary"},
+-        )
+-        self.drive = dict(
+-            clock=dict(
+-                clock_epoch_id="instrument_clock_epoch_v1",
+-                authority_sha256="6A035131B2BDBA6F7F20CBF6B6FD20EDAA5DCB3D7EC8EB7349F74F7AC35238A0",
+-                phase_reference_instrument_time_us=0.0,
+-            ),
+-            pulse=dict(mode="timed", time_us=0.2, width_us=0.5),
+-            groups={
+-                "z_first": {
+-                    "body": dict(
+-                        kind="rf",
+-                        waveform="sine",
+-                        frequency_hz=1e6,
+-                        phase_rad=0.0,
+-                        rf_amplitude_v=3.0,
+-                        polarity=1,
+-                        common_mode_v=2.0,
+-                        dc_v=0.0,
+-                    )
+-                },
+-                "a_second": {
+-                    "body": dict(kind="pulse", off_voltage_v=-2.0, on_voltage_v=5.0)
+-                },
+-            },
+-        )
+-        from msplatform.applications.capability_planning import compile_admitted_simion_geometry as compile_geometry
+-        from msplatform.adapters.simion.prepared_model import RF_PHYSICS
+-        from msplatform.applications.prepared_model_admission import compile_admitted_prepared_model
+-
+-        numerics = dict(
+-            representation="neutral_world_collision",
+-            domain=dict(
+-                frame_id="world", minimum_mm=[-5, -5, -5], maximum_mm=[20, 5, 5]
+-            ),
+-            pitch_mm=1,
+-            boundary="native_zero_neumann",
+-            metal_witnesses=[
+-                dict(instance_id="z_first", electrode_group_id="body", gu=[5, 5, 5]),
+-                dict(instance_id="a_second", electrode_group_id="body", gu=[15, 5, 5]),
+-            ],
+-            void_witnesses=[[0, 0, 0]],
+-        )
+-        if getattr(self, "connected_case", False):
+-            numerics["domain"]["maximum_mm"][2] = 10
+-            numerics["metal_witnesses"][1]["gu"] = [5, 5, 10]
+-        compiled = compile_geometry(self.assembly, numerics=numerics)
+-        self.model = compile_admitted_prepared_model(
+-            compiled,
+-            self.assembly.components_resolved,
+-            drive=self.drive,
+-            physics=RF_PHYSICS,
+-        )
+-        self.temp = tempfile.TemporaryDirectory()
+-        self.addCleanup(self.temp.cleanup)
+-        self.fixture = fixtures.CarrierRfPulseScalarAdmissionTests(methodName="runTest")
+-        self.fixture.root = Path(self.temp.name)
+-        self.fixture.projection = self.projection
+-        self.fixture.snapshot = self.snapshot
+-        from msplatform.execution.terminal_publication import publish_terminal_state
+-        from msplatform.io.manifest_records import file_record
+-        from importlib.resources import files
+-        import json, shutil
+-
+-        root = self.fixture.root / "model"
+-        root.mkdir()
+-        clock = root / "clock"
+-        clock.mkdir()
+-        for name in ("instrument_clock_authority_v1.json", "instrument_epoch_v1.json"):
+-            shutil.copyfile(files("msplatform.examples").joinpath(name), clock / name)
+-        paths = {
+-            "compiled_model": root / "model.json",
+-            "clock_authority": clock / "instrument_clock_authority_v1.json",
+-            "instrument_epoch": clock / "instrument_epoch_v1.json",
+-            "raw_geometry": root / "raw.pa#",
+-            "fractional_surface": root / "raw.pa-surf",
+-            "surface_witnesses": root / "witness.csv",
+-        }
+-        paths["compiled_model"].write_text(
+-            json.dumps(self.model.document), encoding="utf8"
+-        )
+-        for key in ("raw_geometry", "fractional_surface", "surface_witnesses"):
+-            paths[key].write_bytes(b"inert")
+-        records = {key: file_record(path) for key, path in paths.items()}
+-        metadata = dict(
+-            backend="simion",
+-            drive_configured=True,
+-            geometry_materialized=True,
+-            field_status="not_solved",
+-            source_status="not_requested",
+-            native_assets={
+-                "world": {
+-                    "raw_geometry": "raw_geometry",
+-                    "fractional_surface": "fractional_surface",
+-                    "surface_witnesses": "surface_witnesses",
+-                }
+-            },
+-        )
+-        manifest = dict(
+-            schema_version=2,
+-            role="simulation_run_manifest",
+-            run_id="model",
+-            project="instrument_assembly",
+-            mode="prepared_model",
+-            status="success",
+-            inputs={},
+-            outputs=list(records.values()),
+-            products={
+-                "model": dict(
+-                    schema_version=1,
+-                    kind="prepared_model",
+-                    status="complete",
+-                    metadata=metadata,
+-                    data=records,
+-                )
+-            },
+-        )
+-        publish_terminal_state(root, {"status": "success"}, manifest)
+-        self.model_reference = {
+-            "manifest": file_record(root / "run_manifest.json"),
+-            "product_id": "model",
+-        }
+-        self.geometry = self.fixture.make_geometry()
+-        self.samples = {}
+-        for name, vector, coeff in [
+-            (
+-                "one",
+-                {("z_first", "body"): 1.0, ("a_second", "body"): 0.0},
+-                [
+-                    dict(instance_id="z_first", electrode_group_id="body", weight=1.0),
+-                    dict(instance_id="a_second", electrode_group_id="body", weight=0.0),
+-                ],
+-            ),
+-            (
+-                "two",
+-                {("z_first", "body"): 0.0, ("a_second", "body"): 1.0},
+-                [
+-                    dict(instance_id="z_first", electrode_group_id="body", weight=0.0),
+-                    dict(instance_id="a_second", electrode_group_id="body", weight=1.0),
+-                ],
+-            ),
+-        ]:
+-            self.fixture.vectors = {name: vector}
+-            ref = self.fixture.make_sample(name)
+-            from msplatform.results.artifacts import open_artifact
+-
+-            request = __import__("json").loads(
+-                open_artifact(ref, expected_kind="scalar_field_samples")
+-                .data_path("request")
+-                .read_text(encoding="utf8")
+-            )
+-            self.samples[name] = dict(reference=ref, request=request, weights=coeff)
+-
+-    def test_actual_lua_model_and_scalar_adapter(self):
+-        import os, shutil, subprocess
+-        from msplatform.adapters.simion.prepared_model import render_model_configuration
+-        from msplatform.adapters.simion.resources import native_resource_path
+-        from msplatform.adapters.simion.lua_serialization import lua_value
+-
+-        if getattr(self, "connected_case", False):
+-            geometry = self.model.document["geometry"]["frontend_geometry"]
+-            snapshot = geometry["source_snapshot"]
+-            self.assertEqual(snapshot["components_resolved"]["a_second"]["width_mm"], 4)
+-            self.assertEqual(snapshot["composition_plan"]["recipe"]["connections"][0]["connection_id"], "toy_link")
+-
+-        admitted = admit_linear_samples(
+-            assembly=self.assembly,
+-            geometry_artifact=self.geometry,
+-            operator=self.operator,
+-            model_reference=self.model_reference,
+-            samples=self.samples,
+-        )
+-        bases = []
+-        for name, item in admitted["bases"].items():
+-            grid = item["grid"]
+-            r = item["records"]
+-            bases.append(
+-                dict(
+-                    binding=dict(
+-                        mode="comsol_static_scalar_v",
+-                        scalar_pa=r["field_v"]["path"],
+-                        valid_pa=r["field_valid"]["path"],
+-                        origin_mm=grid["origin_mm"],
+-                        pitch_mm=grid["pitch_mm"],
+-                        dimensions=grid["dimensions"],
+-                        ideal_sheet_projection=item["ideal_sheet_projection"],
+-                    ),
+-                    weights=admitted["weights"][name],
+-                )
+-            )
+-        binding = dict(
+-            model_identity_sha256=admitted["model_identity_sha256"],
+-            bases=bases,
+-        )
+-        lua = os.environ.get("SIMION_LUA_EXE") or shutil.which("lua") or shutil.which("lua5.1")
+-        if not lua:
+-            raise FileNotFoundError("required standalone Lua executable unavailable")
+-        resources = native_resource_path("model_drive.lua").parent
+-        composer = (
+-            Path(__file__).resolve().parents[3]
+-            / "src/msplatform/adapters/simion/resources/generic_scalar_field.lua"
+-        )
+-        with tempfile.TemporaryDirectory() as d:
+-            root = Path(d)
+-            config = root / "model.lua"
+-            config.write_text(render_model_configuration(self.model), encoding="utf8")
+-            script = r"""
+-local dir=arg[1]; local config=dofile(arg[2]);local bindings=BINDINGS
+-local model=dofile(dir..'/model_drive.lua');local rf=dofile(dir..'/rf_drive.lua');local pulse=dofile(dir..'/pulse_timing_hook.lua');local waves=dofile(dir..'/voltage_waveforms.lua')
+-local bad=nil
+-simion={early_access=function()end,pas={},experimental={}}
+-function simion.pas:open(path)
+- local mask=path:find('field_valid',1,true)~=nil
+- local pa={path=path,symmetry='3dplanar',nx=3,ny=3,nz=3,dx_mm=1,dy_mm=1,dz_mm=1}
+- function pa:potential() if mask then return bad~=path and 1 or 0 end return 0 end
+- return pa
+-end
+-function simion.experimental.field_array(args)
+- local value=args.V.path==bindings.bases[1].binding.scalar_pa and 1 or 2
+- return {efield=function()return value,0,0 end}
+-end
+-local adapter=dofile(dir..'/scalar_field_adapter.lua');local composer=dofile(arg[3]);local consumer=model.new(config,rf,pulse,waves);local sample=composer.new(adapter,consumer,bindings)
+-local inst={scale=1,pa={dx_mm=1,dy_mm=1,dz_mm=1}};function inst:wb_to_pa_orient(x,y,z)return x,y,z end
+-for _,row in ipairs({{0,2},{.25,-15},{.75,5}}) do local x=sample(inst,1,1,1,row[1]);print('actual',row[1],x,'expected',row[2]);assert(math.abs(x-row[2])<1e-10) end
+-bad=bindings.bases[1].binding.valid_pa;local zero=(2*math.pi+math.asin(-2/3))/(2*math.pi);assert(math.abs(2+3*math.sin(2*math.pi*zero))<1e-14);local ok=pcall(sample,inst,1,1,1,zero);assert(not ok,'zero-coefficient invalid support must refuse')
+-bad=nil
+-local original=consumer.evaluate_at
+-consumer.evaluate_at=function(t) local rows=original(t);rows[2]=rows[1];return rows end
+-local duplicate,reason=pcall(sample,inst,1,1,1,0);assert(not duplicate and reason:find('duplicate evaluated group',1,true))
+-consumer.evaluate_at=function(t) local rows=original(t);rows[2]=nil;return rows end
+-a=pcall(sample,inst,1,1,1,0);assert(not a,'missing evaluated group must refuse')
+-print('GENERIC_SCALAR=PASS')
+-""".replace("BINDINGS", lua_value(binding))
+-            path = root / "test.lua"
+-            path.write_text(script, encoding="utf8")
+-            result = subprocess.run(
+-                [
+-                    lua,
+-                    str(path),
+-                    str(resources),
+-                    str(config),
+-                    str(composer),
+-                ],
+-                cwd=root,
+-                capture_output=True,
+-                text=True,
+-                encoding="utf8",
+-                timeout=30,
+-            )
+-            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+-            self.assertIn("GENERIC_SCALAR=PASS", result.stdout)
+diff --git a/tools/repository/gate_catalog.json b/tools/repository/gate_catalog.json
+index 7734d5e..bdf7841 100644
+--- a/tools/repository/gate_catalog.json
++++ b/tools/repository/gate_catalog.json
+@@ -3087,7 +3087,7 @@
+                 "reason": "canonical_rf_assembly_request_changed"
+               },
+               {
+-                "regex": "^tests/contracts/(?:test_(?:canonical_rf_free_assembly|simion_rf_tracing|generic_dynamic_model|generic_scalar_binding|generic_scalar_managed|generic_scalar_tracing_managed|generic_scalar_tracing_renamed|generic_scalar_tracing_recovery|generic_scalar_derived_tracing_managed|neutral_sampled_iob|neutral_sampled_renamed_managed|scalar_pa_reinit|carrier_rf_pulse_scalar_binding|static_world_model)|test_support/(?:canonical_rf_fixture|generic_scalar_owner_harness|carrier_rf_pulse_scalar_owner_fixture|generic_other_provider|generic_scalar_renamed|grouped_tracing_fixture))\\.py$",
++                "regex": "^tests/contracts/(?:test_(?:canonical_rf_free_assembly|simion_rf_tracing|generic_dynamic_model|generic_scalar_binding|generic_scalar_managed|generic_scalar_tracing_managed|generic_scalar_tracing_renamed|generic_scalar_tracing_recovery|generic_scalar_derived_tracing_managed|neutral_sampled_iob|neutral_sampled_renamed_managed|scalar_pa_reinit|carrier_rf_pulse_scalar_binding|static_world_model)|test_support/(?:canonical_rf_fixture|generic_scalar_owner_harness|carrier_rf_pulse_scalar_owner_fixture|generic_other_provider|grouped_tracing_fixture))\\.py$",
+                 "reason": "generic_sampled_fixture_or_consumer_changed"
+               }
+             ],
