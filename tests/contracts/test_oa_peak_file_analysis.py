@@ -13,7 +13,7 @@ import numpy as np
 import pandas as pd
 
 from msplatform.applications import oa_peak_analysis as peak
-from msplatform.results.export import export_csv
+from msplatform.applications.results_export import export_csv
 from msplatform.results.peak_spectrum import write_source_mapping_bins, read_source_mapping_bins
 
 

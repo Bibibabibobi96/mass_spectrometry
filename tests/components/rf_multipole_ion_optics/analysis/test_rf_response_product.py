@@ -83,7 +83,7 @@ class RFResponseProductTests(unittest.TestCase):
         self.assertEqual({path.name for path in session.result_dir.iterdir()}, {
             RESPONSE_FILENAME, RESPONSE_REPORT_FILENAME, 'mass-response__l0-l1-simion-comsol.png'})
         csv_export = self.root / 'samples.csv'
-        from msplatform.results.export import export_csv
+        from msplatform.applications.results_export import export_csv
 
         self.assertEqual(Path(export_csv("rf-mass-response", report_path, csv_export)["path"]), csv_export)
         self.assertEqual(len(csv_export.read_text(encoding='utf-8').splitlines()), 44)

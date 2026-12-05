@@ -371,7 +371,7 @@ class TwoZoneSimionTests(unittest.TestCase):
         import csv
         import pyarrow.parquet as pq
         from msplatform.results.artifacts import open_artifact
-        from msplatform.results.export import export_csv
+        from msplatform.applications.results_export import export_csv
         with tempfile.TemporaryDirectory(prefix='oa-two-zone-inert-') as directory:
             root=Path(directory)
             product,store,operations=self._managed_inert_action(root)

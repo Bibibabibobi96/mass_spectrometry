@@ -25,7 +25,7 @@ from msplatform.inputs.oa_truncation import OaTruncationRequest
 from msplatform.storage import ArtifactStore
 from msplatform.io.file_identity import file_sha256
 from msplatform.io.manifest_records import file_record
-from msplatform.results.export import export_csv
+from msplatform.applications.results_export import export_csv
 from msplatform.results.oa_truncation import (read_truncation_metrics,
     write_truncation_metrics, metrics_schema, COLUMNS)
 
@@ -273,7 +273,7 @@ class TruncationProductReaderTests(unittest.TestCase):
             self.assertEqual(before, {path.name: path.read_bytes() for path in publication.iterdir()})
 
     def test_export_preserves_a_target_created_at_the_publication_boundary(self):
-        from msplatform.results import export
+        from msplatform.applications import results_export
 
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
@@ -282,7 +282,7 @@ class TruncationProductReaderTests(unittest.TestCase):
             _, _, summary = self.fixture(publication)
             original = {path.name: path.read_bytes() for path in publication.iterdir()}
             output = root / "report.csv"
-            actual_publish = export.publish_new_file
+            actual_publish = results_export.publish_new_file
 
             def concurrent_writer(temporary, target):
                 self.assertEqual(target, output)
@@ -290,7 +290,7 @@ class TruncationProductReaderTests(unittest.TestCase):
                 target.write_bytes(b"another writer's result")
                 actual_publish(temporary, target)
 
-            with patch.object(export, "publish_new_file", side_effect=concurrent_writer):
+            with patch.object(results_export, "publish_new_file", side_effect=concurrent_writer):
                 with self.assertRaises(FileExistsError):
                     export_csv("oa-truncation", summary, output)
             self.assertEqual(output.read_bytes(), b"another writer's result")

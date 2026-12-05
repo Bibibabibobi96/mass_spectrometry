@@ -207,7 +207,7 @@ class MeasuredComponentAnalysisTests(unittest.TestCase):
         for row, t, density, normalized in zip(rows, spectra["time_grid_us"], spectra["time_density"], spectra["time_density_normalized"], strict=True):
             self.assertEqual(tuple(row.values()), (t, density, normalized))
         self.assertFalse((self.output / "detector_peak_spectrum.csv").exists())
-        from msplatform.results.export import export_csv
+        from msplatform.applications.results_export import export_csv
 
         destination = self.root / "explicit_spectrum.csv"
         report = self.output / "detector_peak.metadata.json"
@@ -352,7 +352,7 @@ class MeasuredComponentAnalysisTests(unittest.TestCase):
         self.assertEqual(rows[0]["terminal_velocity_z_m_s"], -30000.0)
 
     def test_census_preserves_original_provenance_order_exact_ids_and_optional_export(self):
-        from msplatform.results.export import export_csv
+        from msplatform.applications.results_export import export_csv
 
         source = self.source / "source_census.csv"
         receipt = self.source / "source_receipt.json"

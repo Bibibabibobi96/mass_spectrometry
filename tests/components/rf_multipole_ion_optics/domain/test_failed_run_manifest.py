@@ -16,7 +16,7 @@ from msplatform.components.rf_multipole import ideal_transport
 from msplatform.io.manifest_records import file_record
 from msplatform.results import rf_analytic_transport as product
 from msplatform.results import rf_round_rod_screen as screen
-from msplatform.results.export import export_csv
+from msplatform.applications.results_export import export_csv
 
 
 class AnalyticSession:

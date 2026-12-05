@@ -8,6 +8,7 @@ import unittest
 from unittest.mock import patch
 
 from msplatform.io.manifest_records import file_record
+from msplatform.applications.results_export import export_csv
 from msplatform.results import export
 from msplatform.results.axis_response_samples import FILENAME, write_axis_response_samples
 
@@ -50,7 +51,7 @@ class ReflectronAxisExportTests(unittest.TestCase):
         target = self.root / "axis.csv"
         before = (self.manifest.read_bytes(), self.table.read_bytes())
         with patch.object(export, "_BATCH_SIZE", 2):
-            record = export.export_csv("reflectron-axis-samples", self.manifest, target)
+            record = export_csv("reflectron-axis-samples", self.manifest, target)
         self.assertEqual(record["sha256"], file_record(target)["sha256"])
         with target.open(encoding="utf-8", newline="") as stream:
             rows = list(csv.reader(stream))
@@ -65,24 +66,24 @@ class ReflectronAxisExportTests(unittest.TestCase):
         responses.reverse()
         self.write_manifest()
         with self.assertRaisesRegex(ValueError, "response.*order"):
-            export.export_csv("reflectron-axis-samples", self.manifest, target)
+            export_csv("reflectron-axis-samples", self.manifest, target)
         self.assertFalse(target.exists())
 
         responses.reverse()
         axis["data"]["axis_parquet"]["sha256"] = "0" * 64
         self.write_manifest()
         with self.assertRaisesRegex((AssertionError, ValueError), "hash|SHA"):
-            export.export_csv("reflectron-axis-samples", self.manifest, target)
+            export_csv("reflectron-axis-samples", self.manifest, target)
         self.assertFalse(target.exists())
 
     def test_export_rejects_existing_file_and_managed_directory(self):
         target = self.root / "previous.csv"
         target.write_bytes(b"keep")
         with self.assertRaises(FileExistsError):
-            export.export_csv("reflectron-axis-samples", self.manifest, target)
+            export_csv("reflectron-axis-samples", self.manifest, target)
         self.assertEqual(target.read_bytes(), b"keep")
 
         managed = self.published / "axis.csv"
         with self.assertRaisesRegex(ValueError, "inside|outside"):
-            export.export_csv("reflectron-axis-samples", self.manifest, managed)
+            export_csv("reflectron-axis-samples", self.manifest, managed)
         self.assertFalse(managed.exists())

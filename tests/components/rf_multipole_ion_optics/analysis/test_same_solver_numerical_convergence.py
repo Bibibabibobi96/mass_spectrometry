@@ -206,7 +206,7 @@ class SameSolverNumericalConvergenceTests(unittest.TestCase):
     particles = 100
 
     def test_typed_particle_event_census_roundtrip_and_export(self):
-        from msplatform.results.export import export_csv
+        from msplatform.applications.results_export import export_csv
         from msplatform.results.rf_particle_event_census import (
             FIELDS, FLAGS, RESIDUAL_UNITS, write_particle_event_census,
             read_particle_event_census,
@@ -245,7 +245,7 @@ class SameSolverNumericalConvergenceTests(unittest.TestCase):
                 read_particle_event_census(results, reference)
 
     def test_typed_census_matches_actual_comparison_rows(self):
-        from msplatform.results.export import export_csv
+        from msplatform.applications.results_export import export_csv
         from msplatform.results.rf_particle_event_census import write_particle_event_census
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

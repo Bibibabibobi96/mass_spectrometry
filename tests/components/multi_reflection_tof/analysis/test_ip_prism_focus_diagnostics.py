@@ -98,7 +98,7 @@ class FocusDiagnosticsTests(unittest.TestCase):
             self.assertGreater(len(read_transport_snapshot_table(metadata,name)),0)
         with self.assertRaisesRegex(ValueError,"unknown recorded focus table"):
             read_focus_table(metadata,"not_a_table")
-        from msplatform.results.export import export_csv
+        from msplatform.applications.results_export import export_csv
         external=Path(tempfile.mkdtemp());self.addCleanup(shutil.rmtree,external)
         exported=external/"hamiltonian.csv"
         export_csv("ip-prism-focus",metadata,exported,table="hamiltonian_drift",artifact_root=self.result_store)

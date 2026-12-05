@@ -325,7 +325,7 @@ class RecordedJointDiagnosticsTests(unittest.TestCase):
                 scientific_event_output={"events_path": str(native_csv)}, verify=verify_record, record_file=file_record)
 
     def test_explicit_nested_export_cannot_write_into_standalone_joint_publication(self) -> None:
-        from msplatform.results.export import export_csv
+        from msplatform.applications.results_export import export_csv
 
         outside = Path(self.enterContext(TemporaryDirectory(prefix="mr_joint_nested_export_")))
         publication = outside / "diagnostics"
@@ -404,7 +404,7 @@ class RecordedJointDiagnosticsTests(unittest.TestCase):
             self.assertFalse((self.output / (name + ".csv")).exists())
         self.assertEqual(before, self.log.read_bytes())
 
-        from msplatform.results.export import export_csv
+        from msplatform.applications.results_export import export_csv
         receipt = self.output / "diagnostics_receipt.json"
         receipt_record = file_record(receipt, "required_evidence")
         sidecars = {"birth_clock_projection.json": ("birth_clock_projection",),

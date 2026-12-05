@@ -9,7 +9,7 @@ import pandas as pd
 import pyarrow as pa
 import pyarrow.parquet as pq
 from msplatform.io.manifest_records import file_record
-from msplatform.results.export import export_csv
+from msplatform.applications.results_export import export_csv
 from msplatform.results.peak_spectrum import write_source_mapping_bins, read_source_mapping_bins
 
 

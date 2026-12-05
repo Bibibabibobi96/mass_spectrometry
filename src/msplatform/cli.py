@@ -387,7 +387,7 @@ def _run_rf_mass_filter_theory(args) -> int:
 
 
 def _run_result_csv_export(args) -> int:
-    from msplatform.results.export import export_csv
+    from msplatform.applications.results_export import export_csv
 
     try:
         result = export_csv(args.kind, args.reference, args.output, table=args.table, artifact_root=args.artifact_root)

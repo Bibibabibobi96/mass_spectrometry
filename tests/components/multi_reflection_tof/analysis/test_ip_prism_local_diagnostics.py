@@ -60,7 +60,7 @@ class LocalPrismDiagnosticsTests(unittest.TestCase):
 
     def test_public_store_action_cold_read_no_csv_and_source_unchanged(self):
         from msplatform.compute.api import calculate
-        from msplatform.results.export import export_csv
+        from msplatform.applications.results_export import export_csv
         from msplatform.storage import ArtifactStore
         from msplatform.inputs.ip_prism_distance_observations import RecordedPrismDistanceObservationsRequest
         self._seal_recorded_fixture()

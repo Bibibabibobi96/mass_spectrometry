@@ -13,7 +13,7 @@ from msplatform.analysis.oa_accelerator_field import analyze
 from msplatform.applications.oa_accelerator_field import _write_transverse_field as analyze_transverse_field, calculate_transverse_field
 from msplatform.inputs.oa_transverse_field import TransverseFieldRequest
 from msplatform.storage import ArtifactStore
-from msplatform.results.export import export_csv
+from msplatform.applications.results_export import export_csv
 from msplatform.results.oa_transverse_field import CURVE_FILENAME, REPORT_FILENAME, read_report_transverse_curve
 
 

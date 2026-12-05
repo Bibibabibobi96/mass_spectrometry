@@ -12,7 +12,7 @@ import unittest
 from unittest.mock import patch
 
 from msplatform.analysis.paired_accelerator_pulse import (
-    COMSOL_COLUMNS, FIELDS, SOURCE_COLUMNS, compare_pulse_rows,
+    COMSOL_COLUMNS, FIELDS, compare_pulse_rows,
 )
 from msplatform.applications.paired_accelerator_pulse import compare_paired_accelerator_pulse
 from msplatform.io.paired_pulse_observation_table import COLUMNS
@@ -128,7 +128,7 @@ class PairedPulseComparisonTests(unittest.TestCase):
 
     def test_public_csv_export_reads_the_only_scientific_table_and_does_not_replace_files(self):
         import pyarrow.parquet as pq
-        from msplatform.results.export import export_csv
+        from msplatform.applications.results_export import export_csv
 
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -159,7 +159,7 @@ class PairedPulseComparisonTests(unittest.TestCase):
             self.assertEqual({path: path.read_bytes() for path in publication.iterdir()}, before)
 
     def test_public_export_preserves_original_simion_observation_states(self):
-        from msplatform.results.export import export_csv
+        from msplatform.applications.results_export import export_csv
         from msplatform.io.paired_pulse_observation_table import read_observations
 
         with tempfile.TemporaryDirectory() as temporary:

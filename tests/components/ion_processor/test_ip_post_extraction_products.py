@@ -167,7 +167,7 @@ class PostExtractionProductTests(unittest.TestCase):
 
     def test_explicit_csv_export_from_published_store_uses_same_tables_and_guards(self):
         from msplatform.execution.owner import store_growth_accountant
-        from msplatform.results.export import export_csv
+        from msplatform.applications.results_export import export_csv
         from msplatform.storage import ArtifactStore
         _,original,witness,_,_=self.cases['packet_extracted']
         store=ArtifactStore(self.root/'export-store')

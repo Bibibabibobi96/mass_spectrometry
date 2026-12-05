@@ -20,7 +20,7 @@
 
 `msplatform results export-csv` 验证报告中绑定的规范表并创建一个新 CSV。目标应位于发布目录外。
 直接读取 Store 运行时应给出其 `--artifact-root`，命令会持有已发布的来源资产直到导出结束。
-Python 调用 `msplatform.results.export.export_csv(kind, reference, output, table=..., artifact_root=...)`。
+Python 调用 `msplatform.applications.results_export.export_csv(kind, reference, output, table=..., artifact_root=...)`。
 CSV 使用 UTF-8，保持表列顺序，缺失值写为空单元格。只有全部批次和来源身份核验完成后，目标文件才可见。
 
 | `--kind` | `--reference` |

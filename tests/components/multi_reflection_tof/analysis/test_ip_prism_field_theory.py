@@ -25,7 +25,7 @@ from msplatform.analysis import beam_linear_optics
 from msplatform.adapters.simion import pa_field_diagnostics
 from msplatform.adapters.simion.standalone_pa_composition import PaHeader
 from msplatform.io.manifest_records import file_record
-from msplatform.results.export import export_csv
+from msplatform.applications.results_export import export_csv
 from msplatform.results.ip_prism_records import (read_field_theory_table,
     FIELD_THEORY_FIELDS, field_theory_table_schema)
 

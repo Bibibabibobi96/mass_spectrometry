@@ -11,7 +11,7 @@ import pyarrow as pa
 from msplatform.adapters.simion.detector_census import analyze_simion_log
 from msplatform.applications.oa_two_zone_simion import analyze_transport
 from msplatform.io.manifest_records import file_record
-from msplatform.results.export import export_csv
+from msplatform.applications.results_export import export_csv
 from msplatform.results.oa_two_zone_products import open_transport_particles
 from tests.components.single_reflection_oa_tof_mass_analyzer.analysis.test_oa_two_zone_transport import source
 

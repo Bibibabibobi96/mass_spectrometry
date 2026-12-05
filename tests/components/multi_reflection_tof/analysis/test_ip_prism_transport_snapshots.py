@@ -1,7 +1,7 @@
 """Lifecycle coverage and interpolation support; no solver or GUI."""
 from __future__ import annotations
 from msplatform.contracts.particle_events import PROJECT_TIMED_STATE_FIELDS
-from msplatform.results.export import export_csv
+from msplatform.applications.results_export import export_csv
 from msplatform.results.ip_prism_records import (read_transport_snapshot_table,
     TRANSPORT_SNAPSHOT_FIELDS, transport_snapshot_table_schema)
 from msplatform.io.manifest_records import file_record

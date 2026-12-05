@@ -1149,7 +1149,7 @@ with section_timing('ip_force_budget', sys.argv[2]):
     from msplatform.applications import ip_diagnostics as ipf_application
     from msplatform.components.ion_processor import force_geometry as ipf_geometry, force_protocol as ipf_protocol
     from msplatform.visualization import ip_extraction_force_budget as ipf_figure
-    from msplatform.results.export import export_csv as ipf_export
+    from msplatform.applications.results_export import export_csv as ipf_export
     from msplatform.results.ip_force_budget import TABLES as ipf_tables, open_force_budget_table
     from msplatform.io.manifest_records import file_record as ipf_make_record
     import pyarrow as ipf_pa
@@ -3654,7 +3654,7 @@ for expected, actual in zip(prepared_rows, private_wire, strict=True):
 assert hashlib.sha256(pathlib.Path(prepared_plan['source_table']['path']).read_bytes()).hexdigest() == prepared_before
 comparison_report = compare_paired_accelerator_pulse(pathlib.Path(paired_fixture['plan']),
     pathlib.Path(paired_fixture['comsol']), pathlib.Path(paired_fixture['simion']), paired_output/'comparison')
-from msplatform.results.export import export_csv
+from msplatform.applications.results_export import export_csv
 comparison_dir = paired_output/'comparison'
 assert not (comparison_dir/'paired_pulse_differences.csv').exists()
 export_csv('paired-pulse-differences', comparison_dir/'paired_pulse_comparison.json', paired_output/'differences.csv')
@@ -7251,7 +7251,7 @@ def main():
                 assert list((run/'results').glob('*.png')) and list((run/'results').glob('*.svg'))
             if name in ('single_candidate','fixed_length'):
                 from msplatform.results.oa_ideal_source import open_ideal_table
-                from msplatform.results.export import export_csv
+                from msplatform.applications.results_export import export_csv
                 product_dir=run/'results'
                 source_manifest=json.loads((run/'run_manifest.json').read_bytes())
                 assert not list(product_dir.glob('*.csv'))
@@ -9063,7 +9063,7 @@ print("HOSTED_STDLIB_ALLOWED_AUTHOR_DENIED")
 
     def paired_pulse_analysis_probe_fixture(self, root: Path) -> dict:
         from msplatform.io.paired_pulse_comsol_table import FILENAME, write_from_wire
-        from msplatform.results.export import export_csv
+        from msplatform.applications.results_export import export_csv
         from tests.assembly.paired_accelerator.test_paired_accelerator_pulse_comparison import PairedPulseComparisonTests
         from tests.contracts.test_paired_current_pulse_observation import CurrentPairedPulseObservationTests
         source = root / 'paired-pulse-fixture'

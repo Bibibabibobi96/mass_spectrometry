@@ -10,7 +10,7 @@ from unittest.mock import patch
 
 from msplatform.cli import main
 from msplatform.io.manifest_records import file_record
-from msplatform.results.export import export_csv
+from msplatform.applications.results_export import export_csv
 from msplatform.results.oa_ideal_source import write_ideal_table
 from msplatform.storage import ArtifactStore
 

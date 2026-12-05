@@ -13,7 +13,7 @@ from msplatform.applications.oa_accelerator_field import _write_grid_phase as an
 from msplatform.inputs.oa_grid_phase import OaGridPhaseRequest
 from msplatform.storage import ArtifactStore
 from msplatform.results.oa_grid_phase import read_grid_phase_cases
-from msplatform.results.export import export_csv
+from msplatform.applications.results_export import export_csv
 from msplatform.analysis.oa_grid_phase import analyze_grid_phase_frames
 
 

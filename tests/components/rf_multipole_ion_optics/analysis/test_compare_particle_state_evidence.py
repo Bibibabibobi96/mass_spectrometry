@@ -41,7 +41,7 @@ class SplitParticleStateComparisonTests(unittest.TestCase):
     def test_typed_cross_solver_census_matches_both_mode_wires(self):
         from msplatform.analysis.particle_state_comparison import load_event_table, write_census
         from msplatform.components.rf_multipole.transport_comparison import evaluate_cross_solver
-        from msplatform.results.export import export_csv
+        from msplatform.applications.results_export import export_csv
         from msplatform.results.rf_cross_solver_census import (
             FIELDS, write_cross_solver_census, read_cross_solver_census,
         )

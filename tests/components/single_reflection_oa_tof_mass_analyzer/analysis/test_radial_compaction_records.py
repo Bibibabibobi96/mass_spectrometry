@@ -280,7 +280,7 @@ class RadialRecordedResultTests(unittest.TestCase):
 
     def test_radial_typed_nulls_and_explicit_export(self):
         from msplatform.results.oa_radial_particles import open_particles
-        from msplatform.results.export import export_csv
+        from msplatform.applications.results_export import export_csv
         from msplatform.io.manifest_records import file_record
         import pyarrow as pa
         for crossings in (0, 2):
@@ -321,7 +321,7 @@ class RadialRecordedResultTests(unittest.TestCase):
                 self.assertEqual(before, {path: path.read_bytes() for path in before})
 
     def test_radial_public_export_holds_real_store_publication(self):
-        from msplatform.results.export import export_csv
+        from msplatform.applications.results_export import export_csv
         from msplatform.io.manifest_records import file_record
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
