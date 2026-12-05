@@ -1,0 +1,11 @@
+--- a/tests/components/rf_multipole_ion_optics/analysis/test_comsol_finite_typed_wires.py
++++ b/tests/components/rf_multipole_ion_optics/analysis/test_comsol_finite_typed_wires.py
+@@ -138,7 +138,7 @@
+             env = dict(os.environ, PYTHONPATH=str(ROOT / "src"))
+             result = subprocess.run([shutil.which("pwsh"), "-NoProfile", "-File", str(wrapper),
+                                      str(PS), str(root), str(ROOT), sys.executable],
+-                                    capture_output=True, text=True, encoding="utf-8", env=env, timeout=45)
++                                    cwd=root, capture_output=True, text=True, encoding="utf-8", env=env, timeout=45)
+             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+             payload = json.loads(result.stdout)
+             self.assertEqual(Path(payload["exports"]["primary_state"]["path"]), results / TABLES["primary_canonical"])
