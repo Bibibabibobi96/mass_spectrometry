@@ -1,0 +1,43 @@
+diff --git a/tests/contracts/test_scientific_core_boundaries.py b/tests/contracts/test_scientific_core_boundaries.py
+index e465685..b51a7e2 100644
+--- a/tests/contracts/test_scientific_core_boundaries.py
++++ b/tests/contracts/test_scientific_core_boundaries.py
+@@ -314,6 +314,14 @@ def _target_error(target: str, dependencies: set[str], source_domain: str, sourc
+             return None
+         if source_module == "msplatform.adapters.simion.scalar_fill" and ".".join(parts[:4]) == "msplatform.applications.static_field_binding":
+             return None
++        if source_module in {
++                "msplatform.adapters.comsol.geometry_execution",
++                "msplatform.adapters.comsol.assembly_electrostatic_model",
++        } and (parts[1] == "storage" or ".".join(parts[:3]) in {
++                "msplatform.execution.owner", "msplatform.execution.native_source_guard",
++                "msplatform.execution.stage_policy",
++        }):
++            return f"COMSOL application owns the native stage lifecycle: {target}"
+         if source_module.startswith("msplatform.adapters.comsol."):
+             allowed = allowed | {"assembly", "execution", "physics", "results", "storage"}
+         if source_module == "msplatform.compute.cad":
+@@ -802,6 +810,23 @@ lib.import_module('.helper', __package__)
+                                               "msplatform." + domain, dependencies=set())
+                 self.assertTrue(any("reverse dependency" in error for error in errors))
+ 
++    def test_migrated_comsol_native_actions_do_not_own_store_or_stage_policy(self):
++        for name in ("geometry_execution", "assembly_electrostatic_model"):
++            module = "msplatform.adapters.comsol." + name
++            source = (CORE_ROOT / "adapters" / "comsol" / (name + ".py")).read_text(encoding="utf-8")
++            self.assertEqual(core_boundary_errors(source, module, dependencies=set()), [])
++            self.assertEqual(core_boundary_errors(
++                "from msplatform.execution.run_session import RunSession", module, dependencies=set()), [])
++            for invalid in (
++                "from msplatform.execution.owner import run_managed_stage",
++                "from msplatform.execution import stage_policy",
++                "from msplatform.execution.native_source_guard import guard_native_source",
++                "import importlib; importlib.import_module('msplatform.storage')",
++            ):
++                with self.subTest(module=module, invalid=invalid):
++                    self.assertTrue(any("application owns the native stage lifecycle" in error
++                        for error in core_boundary_errors(invalid, module, dependencies=set())))
++
+     def test_native_trace_input_and_application_reject_reverse_layer_edges(self):
+         for module in ("inputs.native_trace_request", "inputs.tracing_author", "inputs.native_trace_contract",
+                        "inputs.oa_focus_request", "inputs.oa_mr", "inputs.mr_operations"):
