@@ -1,0 +1,497 @@
+--- a/src/msplatform/applications/simion_tracing_execution.py
++++ b/src/msplatform/applications/simion_tracing_execution.py
+@@ -1153,7 +1153,7 @@
+         from msplatform.io.manifest_records import verify_record
+         for record in neutral_code_guards:
+             verify_record('neutral tracing source before publication', record)
+-    collection.update(schema_version=1,role='simion_tracing_collection',clock_epoch_id=document['drive']['clock']['clock_epoch_id'],
++    collection.update(clock_epoch_id=document['drive']['clock']['clock_epoch_id'],
+         field_reference=source.reference,model_identity_sha256=document['model_identity_sha256'],
+         source_provenance_record=records['source_provenance'],propagation=plan['propagation'],
+         execution_profile=plan['execution_profile'],native_calls=native_calls if plan['rows'] else 0,
+@@ -1191,8 +1191,10 @@
+         with terminal_rec.open('x',encoding='utf-8',newline='\n') as stream:
+             stream.write(render_terminal_6d_rec(collection['terminal_evidence']))
+         records['terminal_6d_rec'] = file_record(session.canonical_path(terminal_rec),'required_evidence')
++    from msplatform.results.simion_trajectory import canonical_simion_collection
++    publication = canonical_simion_collection(collection, plan['source_provenance'])
+     with output.open('x',encoding='utf-8',newline='\n') as stream:
+-        stream.write(json.dumps(collection,ensure_ascii=False,allow_nan=False,indent=2)+'\n')
++        stream.write(json.dumps(publication,ensure_ascii=False,allow_nan=False,indent=2)+'\n')
+     records['collection'] = file_record(session.canonical_path(output),'required_evidence')
+     # PA/IOB execution dependencies are deliberately not mandatory analysis data.
+     data = {key:record for key,record in records.items() if not key.startswith('tracing_workbench') and not key.startswith('resource_')}
+--- a/src/msplatform/results/simion_trajectory.py
++++ b/src/msplatform/results/simion_trajectory.py
+@@ -1,6 +1,6 @@
+ """Admit published SIMION collection data without resolving a native backend.
+ 
+-This adapter preserves the deployed collection-v1 and source provenance contracts;
++This adapter verifies the canonical collection and its single source provenance;
+ missing observations/classifications remain unavailable. It never opens PA data,
+ starts a solver, changes producer state or reconstructs a mother from survivors.
+ """
+@@ -16,6 +16,27 @@
+ from msplatform.io.clock_authority import validate_clock_authority
+ from msplatform.io.manifest_records import validate_file_record
+ 
++COLLECTION_VERSION = 2
++_MOTHER_KEYS = ("mother_particle_ids", "mother_records", "mother_fates", "clock_authority_sha256", "clock_records")
++
++
++def canonical_simion_collection(collection, provenance):
++    """Keep provenance authoritative; check raw native facts before dropping their duplicate."""
++    if collection.get("original_mother") != {key: provenance[key] for key in _MOTHER_KEYS}:
++        raise ValueError("collected mother/clock differs from resolved source provenance")
++    payload = {key: value for key, value in collection.items() if key != "original_mother"}
++    payload.update(schema_version=COLLECTION_VERSION, role="simion_tracing_collection")
++    return payload
++
++
++def require_current_simion_collection(collection):
++    """Require the current single-authority format; never infer or repair v1."""
++    if (not isinstance(collection, dict) or type(collection.get("schema_version")) is not int
++            or collection["schema_version"] != COLLECTION_VERSION
++            or collection.get("role") != "simion_tracing_collection" or "original_mother" in collection):
++        raise ValueError("current published tracing collection required")
++
++
+ def _read(source, key):
+     return json.loads(source.data_path(key).read_text(encoding="utf-8-sig"))
+ 
+@@ -95,7 +116,9 @@
+     """Reuse the unique data/source/mother/clock validation for read-only consumers."""
+     if not isinstance(source, OpenedArtifact) or source.kind != "trajectory_result":
+         raise ValueError("analysis requires an opened trajectory_result")
+-    collection, provenance = _read(source, "collection"), _read(source, "source_provenance")
++    collection = _read(source, "collection")
++    require_current_simion_collection(collection)
++    provenance = _read(source, "source_provenance")
+     states = _read(source, "canonical_source_states")
+     bound = collection["source_provenance_record"]
+     actual = source.data_records["source_provenance"]
+@@ -103,18 +126,14 @@
+         raise ValueError("collection source provenance content identity differs")
+     if collection["model_identity_sha256"] != source.metadata["model_identity_sha256"]:
+         raise ValueError("collection model identity differs from published metadata")
+-    if (type(collection.get("schema_version")) is not int or collection["schema_version"] != 1
+-            or collection.get("role") != "simion_tracing_collection" or provenance.get("schema_version") != 2):
+-        raise ValueError("current published tracing/source versions required")
++    if provenance.get("schema_version") != 2:
++        raise ValueError("current published source provenance required")
+     if states:
+         validate_component_particle_state_rows(states)
+     executed = execution_particle_ids(provenance, len(states))
+     if [row["particle_id"] for row in states] != executed:
+         raise ValueError("published actual source rows differ from declared execution IDs")
+-    original = collection["original_mother"]
+-    for key in ("mother_particle_ids", "mother_records", "mother_fates", "clock_authority_sha256", "clock_records"):
+-        if original[key] != provenance[key]:
+-            raise ValueError("collection original mother/clock differs from source provenance")
++    original = {key: provenance[key] for key in _MOTHER_KEYS}
+     records = original["mother_records"]
+     mother = original["mother_particle_ids"]
+     mother_contract = ParticleMother({row["particle_id"]: row for row in records}, original["mother_fates"])
+--- a/src/msplatform/applications/native_tracing_admission.py
++++ b/src/msplatform/applications/native_tracing_admission.py
+@@ -67,11 +67,13 @@
+         raise ValueError('discovery pilot requires a SIMION tracing product')
+     def read(key):
+         return json.loads(pilot.data_path(key).read_text(encoding='utf-8-sig'))
++    from msplatform.results.simion_trajectory import require_current_simion_collection
+     collection, observations, source = read('collection'), read('observations'), read('source_provenance')
++    require_current_simion_collection(collection)
+     pilot_model = CompiledPreparedModel(pilot.data_path('compiled_model').read_text(encoding='utf-8-sig'))
+     if require_prepared_model(pilot_model) != document:
+         raise ValueError('discovery pilot model differs from the selected field model')
+-    if (collection.get('role') != 'simion_tracing_collection' or collection.get('native_complete') is not True
++    if (collection.get('native_complete') is not True
+             or collection.get('observation_complete') is False or collection.get('pulse_discovery') != pilot_author
+             or observations.get('pulse_discovery') != pilot_author
+             or observations.get('observation_times_us') != author['candidate_times_us']
+--- a/src/msplatform/applications/paired_accelerator_pulse.py
++++ b/src/msplatform/applications/paired_accelerator_pulse.py
+@@ -519,7 +519,9 @@
+                 'trajectory_instrument_epoch', 'trajectory_observations'):
+         verify_record(key, records[key])
+     verify_record('pulse Cartesian source', plan['source_table'])
++    from msplatform.results.simion_trajectory import require_current_simion_collection
+     collection = load_json_object(Path(records['trajectory_collection']['path']))
++    require_current_simion_collection(collection)
+     selected_ids = plan['selected_particle_ids']
+     observed = [row for row in collection['native_shared_states'] if row['candidate_time_us'] == plan['source_time_us']]
+     recorded = {row['particle_id']: row for row in observed}
+--- a/tests/contracts/test_simion_trajectory_analysis.py
++++ b/tests/contracts/test_simion_trajectory_analysis.py
+@@ -42,10 +42,8 @@
+             mother_fates=evidence['mother_fates'], clock_epoch_id=self.clock.clock_epoch_id,
+             clock_authority_sha256=self.clock.authority_sha256, clock_records=self.clock_records,
+             target_frame_id='source', state_time_semantics='per_particle_arrival_instrument_time_without_original_birth_reset')
+-        self.collection = dict(schema_version=1, role="simion_tracing_collection", native_complete=True,
++        self.collection = dict(schema_version=2, role="simion_tracing_collection", native_complete=True,
+             native_calls=3, clock_epoch_id="epoch", model_identity_sha256="B" * 64,
+-            original_mother={key: copy.deepcopy(self.provenance[key]) for key in
+-                ("mother_particle_ids", "mother_records", "mother_fates", "clock_authority_sha256", "clock_records")},
+             census={"terminal_taxonomy": {"classification_is_mutually_exclusive_and_exhaustive": True,
+                 "particle_outcomes": [dict(particle_id=pid, category="detector_crossing") for pid in (7, 99, 123)]}},
+             canonical_events=[dict(particle_id=pid, event="detector_crossing", instrument_time_us=t)
+@@ -168,7 +166,6 @@
+         self.provenance.update(particle_count=0, execution_particle_ids=[], target_frame_id=None)
+         self.collection.update(native_complete=None, native_calls=0, execution_status="not_requested_zero_handoff",
+                                canonical_events=[])
+-        self.collection["original_mother"] = {key: copy.deepcopy(self.provenance[key]) for key in self.collection["original_mother"]}
+         self.selection["particle_ids"] = []
+         result = calculate(TrajectoryAnalysisRequest(self.opened(), selection=self.selection, method=self.method))
+         self.assertEqual(result["status"], "insufficient_observations")
+@@ -186,17 +183,38 @@
+         self.assertEqual(result["missing_observation_particle_ids"], [7, 99, 123])
+ 
+     def test_bad_mother_clock_and_unknown_versions_fail_closed(self):
+-        for case in ("mother", "clock", "version"):
++        for case in ("mother", "clock", "version", "old_collection", "duplicated_mother"):
+             with self.subTest(case=case):
+                 collection = copy.deepcopy(self.collection)
+                 selection = copy.deepcopy(self.selection)
+                 method = copy.deepcopy(self.method)
+-                if case == "mother": self.collection["original_mother"]["mother_records"].pop()
++                provenance = copy.deepcopy(self.provenance)
++                if case == "mother": self.provenance["mother_records"].pop()
+                 elif case == "clock": method["time_reference"]["authority_sha256"] = "C" * 64
++                elif case == "old_collection": self.collection["schema_version"] = 1
++                elif case == "duplicated_mother": self.collection["original_mother"] = self.provenance["mother_records"]
+                 else: selection["schema_version"] = 2
+-                with self.assertRaises(ValueError):
+-                    calculate(TrajectoryAnalysisRequest(self.opened(), selection=selection, method=method))
+-                self.collection = collection
++                try:
++                    with self.assertRaises(ValueError):
++                        calculate(TrajectoryAnalysisRequest(self.opened(), selection=selection, method=method))
++                finally:
++                    self.collection = collection
++                    self.provenance = provenance
++
++    def test_resealed_collection_cannot_point_to_another_source_provenance(self):
++        source = self.opened()
++        self.collection["source_provenance_record"] = dict(source.data_records["source_provenance"], sha256="F" * 64)
++        self.write("collection.json", self.collection)
++        data = dict(source.data_records, collection=file_record(self.root / "collection.json"))
++        manifest = json.loads(Path(source.reference["manifest"]["path"]).read_text())
++        manifest["outputs"] = list(data.values())
++        manifest["products"]["trajectory"]["data"] = data
++        run = self.root / "rebound"
++        run.mkdir()
++        publish_terminal_state(run, {"status": "failed"}, manifest)
++        reference = dict(manifest=file_record(run / "run_manifest.json"), product_id="trajectory")
++        with self.assertRaisesRegex(ValueError, "source provenance content identity differs"):
++            calculate(TrajectoryAnalysisRequest(reference, selection=self.selection, method=self.method))
+ 
+     def test_opened_member_tampering_is_reverified_not_silently_reanalysed(self):
+         source = self.opened()
+--- a/tests/contracts/test_simion_trajectory_comparison.py
++++ b/tests/contracts/test_simion_trajectory_comparison.py
+@@ -121,7 +121,6 @@
+                         provenance["target_frame_id"]="other_world"
+                     elif case == "lineage":
+                         for row in provenance["mother_records"]:row["generation"]=1
+-                        collection["original_mother"]["mother_records"]=copy.deepcopy(provenance["mother_records"])
+                 right = self.opened(self.fixtures[1],field=field,changes=change)
+                 with self.assertRaises(ValueError):
+                     calculate(TrajectoryComparisonRequest(left, right, selection=self.selection, method=self.method))
+--- a/tests/contracts/test_paired_current_pulse_observation.py
++++ b/tests/contracts/test_paired_current_pulse_observation.py
+@@ -36,7 +36,6 @@
+             row.update(frame_id=self.frame,clock_epoch_id=clock['clock_epoch_id'],particle_weight=1.,instrument_time_us=5.,lineage_age_us=0.,particle_age_us=0.,last_component_elapsed_time_us=0.)
+         self.collection=fixture.collection
+         self.collection.update(clock_epoch_id=clock['clock_epoch_id'],model_identity_sha256=self.model['model_identity_sha256'],
+-            original_mother={key:copy.deepcopy(self.provenance[key]) for key in ('mother_particle_ids','mother_records','mother_fates','clock_authority_sha256','clock_records')},
+             native_terminals=[dict(particle_id=pid,instrument_time_us=self.time+1) for pid in (7,99,123)],
+             native_shared_states=[dict(particle_id=pid,candidate_time_us=self.time,instrument_time_us=self.time,instance=1,
+                 x_mm=1.,y_mm=-2.,z_mm=-18.,vx_mm_per_us=1.,vy_mm_per_us=-2.,vz_mm_per_us=3.,kinetic_energy_eV=7.254988756876354)
+@@ -128,7 +127,6 @@
+         old_collection=copy.deepcopy(self.collection)
+         self.f.states[0]['particle_weight']=2.
+         self.provenance['mother_records'][0]['particle_weight']=2.
+-        self.collection['original_mother']['mother_records'][0]['particle_weight']=2.
+         with self.assertRaisesRegex(ValueError,'unit-weight'):
+             select_current_prepulse_states(self.opened(),static_plan=self.plan,capture_time_us=self.time)
+         self.f.states=old_states;self.provenance=old_provenance;self.collection=old_collection
+--- a/tests/assembly/paired_accelerator/test_paired_accelerator_pulse_preparation.py
++++ b/tests/assembly/paired_accelerator/test_paired_accelerator_pulse_preparation.py
+@@ -234,7 +234,6 @@
+                     if mode=='clock':witness.collection['clock_epoch_id']='other'
+                     elif mode=='charge':
+                         for row in witness.f.states+witness.provenance['mother_records']:row['charge_state']=0
+-                        witness.collection['original_mother']['mother_records']=copy.deepcopy(witness.provenance['mother_records'])
+                     elif mode=='energy':witness.collection['native_shared_states'][0]['kinetic_energy_eV']+=10.
+                     else:witness.collection['native_shared_states'][0]['z_mm']=witness.plan['accelerator_geometry']['grid1_z_mm']+1.
+                     source=witness.opened();off=witness.time+witness.model['drive']['pulse']['width_us']
+--- a/tests/contracts/test_discovery_tracing.py
++++ b/tests/contracts/test_discovery_tracing.py
+@@ -38,7 +38,7 @@
+             mother_fates=[], clock_authority_sha256=doc['drive']['clock']['authority_sha256'])
+         with TemporaryDirectory() as directory:
+             root = Path(directory)
+-            def publish(name, *, missing=False, incomplete=False):
++            def publish(name, *, missing=False, incomplete=False, version=2):
+                 run = root/name; run.mkdir()
+                 records = {}
+                 def put(key, value):
+@@ -50,7 +50,7 @@
+                 rows = [dict(particle_id=1, candidate_time_us=t, instrument_time_us=t,
+                     **{a+'_mm': bounds[a]['center_mm'] for a in 'xyz'},
+                     vx_mm_per_us=0., vy_mm_per_us=0., vz_mm_per_us=1.) for t in times]
+-                put('collection', dict(role='simion_tracing_collection', native_complete=not incomplete,
++                put('collection', dict(schema_version=version, role='simion_tracing_collection', native_complete=not incomplete,
+                     pulse_discovery=phase, effective_flight={'pulse': {'mode': 'held_off'}},
+                     clock_epoch_id=doc['drive']['clock']['clock_epoch_id'],
+                     model_identity_sha256=doc['model_identity_sha256'],
+@@ -89,6 +89,10 @@
+             with self.assertRaises(ValueError):
+                 resolve_discovery_selection(dict(selected, pilot=incomplete), model,
+                     field_manifest_record=field, field_product_id='field', provenance=source)
++            obsolete, _ = publish('obsolete', version=1)
++            with self.assertRaisesRegex(ValueError, 'current published tracing collection required'):
++                resolve_discovery_selection(dict(selected, pilot=obsolete), model,
++                    field_manifest_record=field, field_product_id='field', provenance=source)
+             (run/'collection.json').write_text('{}', encoding='utf-8')
+             with self.assertRaises((AssertionError, ValueError)):
+                 resolve_discovery_selection(selected, model, field_manifest_record=field, field_product_id='field', provenance=source)
+@@ -108,7 +112,7 @@
+         identity = dict(bytes=7, sha256='c' * 64)
+         with TemporaryDirectory() as directory:
+             root = Path(directory)
+-            collection = dict(role='simion_tracing_collection', native_complete=True,
++            collection = dict(schema_version=2, role='simion_tracing_collection', native_complete=True,
+                 pulse_discovery=pilot_author, effective_flight={'pulse': {'mode': 'held_off'}},
+                 clock_epoch_id='epoch', model_identity_sha256='a' * 64,
+                 field_reference={'manifest': identity, 'product_id': 'field'},
+--- a/tests/assembly/paired_accelerator/test_paired_pulse_current_static_source.py
++++ b/tests/assembly/paired_accelerator/test_paired_pulse_current_static_source.py
+@@ -90,8 +90,6 @@
+                                       mother_particle_ids=list(particle_ids))
+             for key in ('native_terminals', 'native_shared_states'):
+                 witness.collection[key] = remap(witness.collection[key])
+-            witness.collection['original_mother'] = {key: copy.deepcopy(witness.provenance[key]) for key in
+-                ('mother_particle_ids','mother_records','mother_fates','clock_authority_sha256','clock_records')}
+         trajectory=witness.publish_in_store(store)
+         static=root/'static';(static/'comsol').mkdir(parents=True);(static/'results').mkdir()
+         reference={'manifest':{'path':'inert-test-manifest','bytes':1,'sha256':'0'*64},'product_id':'model'}
+--- a/tests/assembly/paired_accelerator/test_paired_accelerator_pulse_runtime.py
++++ b/tests/assembly/paired_accelerator/test_paired_accelerator_pulse_runtime.py
+@@ -50,7 +50,7 @@
+         return file_record(path)
+     rows=[dict(particle_id=pid,x_mm=0.,y_mm=0.,z_mm=0.,vx_mm_per_us=1.25,vy_mm_per_us=-.5,
+                vz_mm_per_us=2.,kinetic_energy_eV=1.,candidate_time_us=10.,instrument_time_us=10.) for pid in (41,7)]
+-    collection=write('collection.json', dict(native_shared_states=rows,
++    collection=write('collection.json', dict(schema_version=2, role='simion_tracing_collection', native_shared_states=rows,
+         discovery_resolution=dict(decision=dict(selection=dict(selected=dict(eligible_ids=[41,7]))))))
+     provenance=write('source_provenance.json', dict(mother_particle_ids=[7,41],
+         mother_records=[dict(particle_id=7,particle_birth_time_us=.007),dict(particle_id=41,particle_birth_time_us=.041)]))
+@@ -85,6 +85,23 @@
+ 
+ 
+ class PairedPulseRuntimeTests(unittest.TestCase):
++    def test_prepared_pulse_requires_current_sealed_trajectory_collection(self):
++        from msplatform.applications.paired_accelerator_pulse import _read_pulse_source
++
++        with tempfile.TemporaryDirectory() as directory:
++            plan_path, _, _ = fixture(Path(directory))
++            plan = json.loads(plan_path.read_text(encoding="utf-8"))
++            _, states = _read_pulse_source(plan)
++            self.assertEqual(list(states), plan["selected_particle_ids"])
++            records = plan["input_records"]
++            path = Path(records["trajectory_collection"]["path"])
++            collection = json.loads(path.read_text(encoding="utf-8"))
++            collection["schema_version"] = 1
++            path.write_text(json.dumps(collection), encoding="utf-8")
++            records["trajectory_collection"] = file_record(path)
++            with self.assertRaisesRegex(ValueError, "current published tracing collection required"):
++                _read_pulse_source(plan)
++
+     def test_current_receipt_identity_is_shared_without_changing_pulse_evidence(self):
+         with tempfile.TemporaryDirectory() as temp:
+             root=Path(temp);plan_path,pa,_=fixture(root)
+--- a/tests/contracts/test_simion_tracing_execution.py
++++ b/tests/contracts/test_simion_tracing_execution.py
+@@ -559,8 +559,13 @@
+                                 self.assertFalse((canonical/'results/collection.json').exists())
+                             else:
+                                 result=execute_tracing(session,tracing_identity=tracing_applicability,recovery_preparer=prepare_tracing_recovery_for_session,**arguments)
+-                                collection=json.loads(Path(result['manifest_extra_fields']['products']['trajectory']['data']['collection']['path']).read_text())
+-                                self.assertEqual(len(collection['original_mother']['mother_records']),100)
++                                data=result['manifest_extra_fields']['products']['trajectory']['data']
++                                collection=json.loads(Path(data['collection']['path']).read_text())
++                                provenance=json.loads(Path(data['source_provenance']['path']).read_text())
++                                self.assertEqual(collection['schema_version'], 2)
++                                self.assertNotIn('original_mother', collection)
++                                self.assertEqual(collection['source_provenance_record'], data['source_provenance'])
++                                self.assertEqual(len(provenance['mother_records']), 100)
+                                 self.assertTrue(collection['native_complete'])
+                                 mode=collection['fly_io_mode_override']
+                                 self.assertIs(mode['requested'],False)
+@@ -630,11 +635,14 @@
+             index=json.loads((session.log_dir/'tracing_units.json').read_text(encoding='utf-8'))
+             self.assertEqual((index['schema_version'], index['role']), (2, 'simion_tracing_units'))
+             collection=json.loads(Path(product['data']['collection']['path']).read_text())
+-            self.assertEqual(collection['role'], 'simion_tracing_collection')
++            self.assertEqual((collection['role'], collection['schema_version']), ('simion_tracing_collection', 2))
++            self.assertNotIn('original_mother', collection)
++            self.assertEqual(collection['source_provenance_record'], product['data']['source_provenance'])
+             self.assertEqual(collection['execution_profile'], 'explicit_one_complete_cohort_unit_v1')
+             self.assertTrue(collection['native_complete'])
+             self.assertEqual(len(collection['native_terminals']),100)
+-            self.assertEqual(collection['original_mother']['mother_particle_ids'],self.case['release']['particle_ids'])
++            provenance=json.loads(Path(product['data']['source_provenance']['path']).read_text())
++            self.assertEqual(provenance['mother_particle_ids'],self.case['release']['particle_ids'])
+             self.assertEqual(collection['native_calls'],3)
+             self.assertTrue(all(row['kwargs']['role']=='SIMION' for row in session.calls))
+             empty={'role':'retired_state_handoff','rows':[]}
+--- a/tests/contracts/test_ip_mr_tracing_producer_admission.py
++++ b/tests/contracts/test_ip_mr_tracing_producer_admission.py
+@@ -95,7 +95,9 @@
+     collection=json.loads(result.data_path('collection').read_text(encoding='utf8'))
+     test.assertEqual(collection['census']['execution_particle_ids'],collection['census']['mother_particle_ids'])
+     test.assertEqual(len(collection['native_terminals']),len(packet['rows']))
+-    test.assertEqual(len(collection['original_mother']['mother_records']),len(packet['rows']))
++    provenance=json.loads(result.data_path('source_provenance').read_text(encoding='utf-8'))
++    test.assertNotIn('original_mother', collection)
++    test.assertEqual(len(provenance['mother_records']),len(packet['rows']))
+     test.assertEqual(collection['mr_observations']['status'],'not_recorded')
+     test.assertTrue(all(row['category']=='unknown_native_terminal' for row in collection['census']['terminal_taxonomy']['particle_outcomes']))
+ 
+--- a/tests/contracts/test_canonical_rf_free_assembly.py
++++ b/tests/contracts/test_canonical_rf_free_assembly.py
+@@ -170,7 +170,9 @@
+                 self.assertEqual(trajectory.metadata['mother_count'],2)
+                 collection=json.loads(trajectory.data_path('collection').read_text(encoding='utf8'))
+                 self.assertEqual([x['particle_id'] for x in collection['native_terminals']],[7,91])
+-                self.assertEqual(collection['original_mother']['mother_records'],list(packet['mother']['records'].values()))
++                provenance=json.loads(trajectory.data_path('source_provenance').read_text(encoding='utf-8'))
++                self.assertNotIn('original_mother', collection)
++                self.assertEqual(provenance['mother_records'],list(packet['mother']['records'].values()))
+                 bad=copy.deepcopy(packet);bad['rows'][0]['position_x_mm']=1000.;bad['mother']['records'][7]['position_x_mm']=1000.
+                 with self.assertRaisesRegex(ValueError,'(?i)(coverage|domain|outside)'):
+                     operations.trace_particles(field,bad,propagation=propagation,observations=dict(plane_observations=[]),numerics=numerics,context=context,artifact_store=store)
+--- a/tests/contracts/test_generic_scalar_tracing_managed.py
++++ b/tests/contracts/test_generic_scalar_tracing_managed.py
+@@ -180,7 +180,9 @@
+                 self.assertEqual(trajectory.metadata['execution_count'], 2)
+                 collection = json.loads(trajectory.data_path('collection').read_text(encoding='utf8'))
+                 self.assertEqual([row['particle_id'] for row in collection['native_terminals']], [7, 91])
+-                self.assertEqual(collection['original_mother']['mother_records'], list(packet['mother']['records'].values()))
++                provenance=json.loads(trajectory.data_path('source_provenance').read_text(encoding='utf-8'))
++                self.assertNotIn('original_mother', collection)
++                self.assertEqual(provenance['mother_records'], list(packet['mother']['records'].values()))
+                 self.assertEqual(collection['clock_epoch_id'], packet['clock']['clock_epoch_id'])
+                 program = (trajectory.manifest_location.parent/'simion/tracing/instrument.lua').read_text(encoding='utf8')
+                 self.assertIn('local rf_static_operating=true', program)
+--- a/tests/contracts/test_generic_scalar_derived_tracing_managed.py
++++ b/tests/contracts/test_generic_scalar_derived_tracing_managed.py
+@@ -352,7 +352,9 @@
+                 self.assertEqual(trajectory.metadata['execution_count'], 2)
+                 collection = json.loads(trajectory.data_path('collection').read_text(encoding='utf8'))
+                 self.assertEqual([row['particle_id'] for row in collection['native_terminals']], [7, 91])
+-                self.assertEqual(collection['original_mother']['mother_records'], list(packet['mother']['records'].values()))
++                provenance=json.loads(trajectory.data_path('source_provenance').read_text(encoding='utf-8'))
++                self.assertNotIn('original_mother', collection)
++                self.assertEqual(provenance['mother_records'], list(packet['mother']['records'].values()))
+                 self.assertEqual(collection['clock_epoch_id'], packet['clock']['clock_epoch_id'])
+                 program = (trajectory.manifest_location.parent/'simion/tracing/instrument.lua').read_text(encoding='utf8')
+                 self.assertIn('local rf_static_operating=true', program)
+--- a/tests/contracts/test_generic_scalar_tracing_recovery.py
++++ b/tests/contracts/test_generic_scalar_tracing_recovery.py
+@@ -212,7 +212,9 @@
+                 self.assertEqual(len(calls), prior)
+             collection = json.loads(result.data_path('collection').read_text(encoding='utf8'))
+             self.assertEqual([row['particle_id'] for row in collection['native_terminals']], [7,91])
+-            self.assertEqual(collection['original_mother']['mother_records'], list(packet['mother']['records'].values()))
++            provenance=json.loads(result.data_path('source_provenance').read_text(encoding='utf-8'))
++            self.assertNotIn('original_mother', collection)
++            self.assertEqual(provenance['mother_records'], list(packet['mother']['records'].values()))
+             self.assertEqual(collection['clock_epoch_id'], packet['clock']['clock_epoch_id'])
+             self.assertTrue(checks and all(value == len(refs) for value in checks))
+         with store._db() as db:
+--- a/tests/contracts/test_static_world_managed.py
++++ b/tests/contracts/test_static_world_managed.py
+@@ -192,7 +192,9 @@
+                 reopened=open_artifact(trajectory.reference,expected_kind='trajectory_result')
+                 collection=json.loads(reopened.data_path('collection').read_text(encoding='utf-8'))
+                 self.assertEqual([row['particle_id'] for row in collection['native_terminals']],[7,91])
+-                self.assertEqual(collection['original_mother']['mother_records'],list(packet['mother']['records'].values()))
++                provenance=json.loads(reopened.data_path('source_provenance').read_text(encoding='utf-8'))
++                self.assertNotIn('original_mother', collection)
++                self.assertEqual(provenance['mother_records'],list(packet['mother']['records'].values()))
+                 program=(trajectory.manifest_location.parent/'simion/tracing/instrument.lua').read_text(encoding='utf-8')
+                 self.assertIn('local rf_static_operating=true',program)
+                 self.assertIn('if not rf_static_operating then\nfunction segment.fast_adjust()',program)
+--- a/tests/contracts/test_neutral_ip_schedule_managed.py
++++ b/tests/contracts/test_neutral_ip_schedule_managed.py
+@@ -145,7 +145,9 @@
+      self.assertEqual(len(tracing_guards),6)
+      hs1_collection=json.loads(hs1_trajectory.data_path('collection').read_text(encoding='utf8'))
+      self.assertEqual([r['particle_id'] for r in hs1_collection['native_terminals']],[7,91])
+-     self.assertEqual(len(hs1_collection['original_mother']['mother_records']),2)
++     provenance=json.loads(hs1_trajectory.data_path('source_provenance').read_text(encoding='utf-8'))
++     self.assertNotIn('original_mother', hs1_collection)
++     self.assertEqual(len(provenance['mother_records']),2)
+      from msplatform.io.manifest_records import record_path
+      from msplatform.adapters.simion.resources import native_resource_path
+      manifest_path=Path(hs1_trajectory.reference['manifest']['path'])
+@@ -171,7 +173,9 @@
+       with self.assertRaises(ProcessExecutionError):operations.trace_particles(field,packet,propagation=propagation,observations={'plane_observations':[]},numerics=numerics,context=context)
+       failed_scope['reported_status']='failed'
+     collection=json.loads(trajectory.data_path('collection').read_text(encoding='utf8'))
+-    self.assertEqual([r['particle_id'] for r in collection['native_terminals']],[7,91]);self.assertEqual(len(collection['original_mother']['mother_records']),2)
++    provenance=json.loads(trajectory.data_path('source_provenance').read_text(encoding='utf-8'))
++    self.assertNotIn('original_mother', collection)
++    self.assertEqual([r['particle_id'] for r in collection['native_terminals']],[7,91]);self.assertEqual(len(provenance['mother_records']),2)
+     self.assertEqual(calls[-2:],['build_tracing_iob','verify_tracing_iob'])
+     self.assertEqual(len(tracing_guards),8)
+     selected_paths={str(open_artifact(row['reference'],expected_kind='scalar_field_samples').data_path(key).resolve()) for row in samples.values() for key in ('field_v','field_valid','grid')}
+--- a/tests/contracts/test_simion_tracing_units.py
++++ b/tests/contracts/test_simion_tracing_units.py
+@@ -429,7 +429,9 @@
+                 collection=json.loads((child/'results/collection.json').read_text())
+                 self.assertEqual(collection['native_calls'],6)
+                 self.assertEqual(len(collection['native_terminals']),100)
+-                self.assertEqual(collection['original_mother']['mother_particle_ids'],case.case.release['particle_ids'])
++                provenance=json.loads((child/'inputs/source_provenance.json').read_text(encoding='utf-8'))
++                self.assertNotIn('original_mother', collection)
++                self.assertEqual(provenance['mother_particle_ids'],case.case.release['particle_ids'])
+                 version_calls_before_reuse=version_lookup.call_count
+                 all_reused=run('all-reused',file_record(child/'run_manifest.json','required_evidence'))
+                 self.assertEqual(version_lookup.call_count,version_calls_before_reuse)
+@@ -439,9 +441,9 @@
+                 self.assertEqual(recovered_meta['backend_version_evidence'],'producer_verified')
+                 self.assertEqual(len([x for rid,x in calls if rid.endswith('all-reused')]),0)
+                 self.assertEqual(json.loads((Path(all_reused['run_directory'])/'results/collection.json').read_text())['native_calls'],0)
+-                self.assertEqual([row['particle_weight'] for row in collection['original_mother']['mother_records']],
++                self.assertEqual([row['particle_weight'] for row in provenance['mother_records']],
+                     [1.+i/100 for i in range(100)])
+-                self.assertEqual([row['particle_birth_time_us'] for row in collection['original_mother']['mother_records']],
++                self.assertEqual([row['particle_birth_time_us'] for row in provenance['mother_records']],
+                     [row['particle_birth_time_us'] for row in case.packet['rows']])
+                 # Fail after a zero-native reused calculation: its immutable
+                 # replay plan must remain bound by this FAILED direct parent.
+@@ -464,7 +466,7 @@
+                     fresh_calls=12,resumed_calls=6,all_reuse_calls=0,refine_calls=0,
+                     resumed_actual_operations=completion['writer_completion']['operations'],
+                     resumed_release_count=len(completion['writer_completion']['resource_releases']),
+-                    clock=collection['original_mother']['clock_authority_sha256']),sort_keys=True))
++                    clock=provenance['clock_authority_sha256']),sort_keys=True))
+             for name,raw in originals.items():self.assertEqual(resource_path(name).read_bytes(),raw)
+ 
+ 
+--- a/tests/contracts/test_installed_scientific_core.py
++++ b/tests/contracts/test_installed_scientific_core.py
+@@ -3855,8 +3855,8 @@
+ collection = comparison['collection']
+ collection['source_provenance_record'] = data['source_provenance']
+ collection['field_reference'] = field_reference
+-collection['original_mother'] = {key:copy.deepcopy(provenance[key]) for key in
+-    ('mother_particle_ids','mother_records','mother_fates','clock_authority_sha256','clock_records')}
++collection.pop('original_mother',None)  # Only the sealed author provenance carries the mother in current results.
++collection['schema_version'] = 2
+ for event in collection['canonical_events']: event.update(x_mm=1.,y_mm=2.,z_mm=3.)
+ data['collection'] = comparison_write('collection.json',collection)
+ comparison_manifest = dict(schema_version=2,role='simulation_run_manifest',status='failed',inputs={},
