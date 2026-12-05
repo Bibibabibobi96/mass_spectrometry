@@ -20,6 +20,7 @@ from msplatform.applications import ip_diagnostics as application
 from msplatform.io.manifest_records import file_record
 from msplatform.results import ip_diagnostics as product
 from tests.components.ion_processor import test_diagnostics as fixtures
+from tests.components.ion_processor.test_support.exporters_witness import decode_ip_exporters_witness
 
 
 class DiagnosticProductTests(unittest.TestCase):
@@ -31,7 +32,7 @@ class DiagnosticProductTests(unittest.TestCase):
         cls.output = cls.root/"report"
         cls.witness_path = Path(__file__).parent/"fixtures/ip_exporters_old_witness.json"
         cls.witness_bytes = cls.witness_path.read_bytes()
-        cls.witness = json.loads(cls.witness_bytes)["general_diagnostics"]
+        cls.witness = decode_ip_exporters_witness(cls.witness_bytes)["general_diagnostics"]
         for relative, record in cls.witness["inputs"].items():
             raw = zlib.decompress(base64.b64decode(record["zlib_base64"], validate=True))
             assert len(raw) == record["size"] and hashlib.sha256(raw).hexdigest() == record["sha256"]

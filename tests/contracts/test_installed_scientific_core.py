@@ -21,6 +21,7 @@ import zipfile
 
 from tests.assembly.test_assembly_identity_v5 import current_fixture
 from tests.particle_release.test_cylinder import halton_spec
+from tests.components.ion_processor.test_support.exporters_witness import decode_ip_exporters_witness
 
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -7883,7 +7884,7 @@ print("HOSTED_STDLIB_ALLOWED_AUTHOR_DENIED")
         namespace = {'math': math}
         exec(compile(ast.Module(body=helpers, type_ignores=[]), '<actual-installed-field-check>', 'exec'), namespace)
         check = namespace['ipd_assert_field_equivalence']
-        fixture = json.loads((REPO_ROOT / 'tests/components/ion_processor/fixtures/ip_exporters_old_witness.json').read_text(encoding='utf-8'))
+        fixture = decode_ip_exporters_witness((REPO_ROOT / 'tests/components/ion_processor/fixtures/ip_exporters_old_witness.json').read_bytes())
         expected = fixture['field_diagnostics']['scientific_metadata']
         images = fixture['field_diagnostics']['image_sha256']
         check(expected, copy.deepcopy(expected), images, dict(images))
@@ -9446,7 +9447,7 @@ print("HOSTED_STDLIB_ALLOWED_AUTHOR_DENIED")
                                               tof_mass_spectrum_old_witness=tof_spectrum_old_witness,
                                               rf_event_old_capture=json.loads((REPO_ROOT / 'tests/components/rf_multipole_ion_optics/fixtures/rf_event_old_capture.json').read_text(encoding='utf-8')),
                                               ip_analyzer_old_witness=json.loads((REPO_ROOT / 'tests/components/ion_processor/fixtures/ip_analyzer_old_witness.json').read_text(encoding='utf-8')),
-                                              ip_exporters_old_witness=json.loads((REPO_ROOT / 'tests/components/ion_processor/fixtures/ip_exporters_old_witness.json').read_text(encoding='utf-8')),
+                                              ip_exporters_old_witness=decode_ip_exporters_witness((REPO_ROOT / 'tests/components/ion_processor/fixtures/ip_exporters_old_witness.json').read_bytes()),
                                               mr_measured_source_old_witness=json.loads((REPO_ROOT / 'tests/components/multi_reflection_tof/fixtures/mr_measured_source_old_witness.json').read_text(encoding='utf-8')),
                                               strict_json_old_witness=json.loads((REPO_ROOT / 'tests/contracts/fixtures/strict_json_old_witness.json').read_text(encoding='utf-8')),
                                               mr_prepared_field_old_witness=json.loads((REPO_ROOT / 'tests/components/multi_reflection_tof/fixtures/mr_prepared_field_old_witness.json').read_text(encoding='utf-8')),

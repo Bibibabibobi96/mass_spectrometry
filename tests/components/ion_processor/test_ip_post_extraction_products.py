@@ -20,12 +20,13 @@ from msplatform.applications import ip_post_extraction_diagnostics as applicatio
 from msplatform.io.manifest_records import file_record
 from msplatform.results import ip_post_extraction as product
 from tests.components.ion_processor import test_diagnostics as fixtures
+from tests.components.ion_processor.test_support.exporters_witness import decode_ip_exporters_witness
 
 
 def packet_fixture(root: Path, case="packet_extracted"):
     """Keep old five-file witness unchanged; build a separate current event control."""
     witness_path=Path(__file__).parent/'fixtures/ip_exporters_old_witness.json'
-    witness=json.loads(witness_path.read_text(encoding='utf-8'))[case]
+    witness=decode_ip_exporters_witness(witness_path.read_bytes())[case]
     source=root/'original'
     for relative,record in witness['inputs'].items():
         raw=zlib.decompress(base64.b64decode(record['zlib_base64'],validate=True))
