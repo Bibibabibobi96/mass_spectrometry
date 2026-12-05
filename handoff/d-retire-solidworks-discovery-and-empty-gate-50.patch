@@ -1,0 +1,228 @@
+diff --git a/docs/SOLIDWORKS.md b/docs/SOLIDWORKS.md
+index 488c84c..2a41c31 100644
+--- a/docs/SOLIDWORKS.md
++++ b/docs/SOLIDWORKS.md
+@@ -7,7 +7,6 @@ SolidWorks 提供显式选择的外部 STEP 冷重开。项目按需输出使用
+ 
+ | 任务 | 入口与职责 |
+ |---|---|
+-| 解析受支持的安装 | [PowerShell 解析器](../src/msplatform/adapters/solidworks/resources/resolve_solidworks_2022.ps1)、[Python 解析器](../src/msplatform/adapters/solidworks/installation.py) |
+ | 查看已发布 STEP | `msplatform.applications.open_model(..., application="solidworks", artifact_store=store)` |
+ | 核对项目交付与资格 | 项目 README 中的 CAD 文档和交付 manifest |
+ 
+@@ -45,8 +44,7 @@ Toolbox数据库缺失是独立环境问题。官方`swHoleWizardToolBoxFolder=5
+ 
+ ## 安装发现与验证
+ 
+-PowerShell 入口通过[`resolve_solidworks_2022.ps1`](../src/msplatform/adapters/solidworks/resources/resolve_solidworks_2022.ps1)、Python 入口通过[`../../src/msplatform/adapters/solidworks/installation.py`](../src/msplatform/adapters/solidworks/installation.py)解析同一
+-SolidWorks 2022 安装。默认读取系统注册表；非标准或便携安装可以设置`SOLIDWORKS_2022_ROOT`，其值
+-必须直接指向包含`SLDWORKS.exe`和2022 PIA程序集的安装目录。调用者不得复制安装盘符或PIA路径。
++仅在选择只读查看时，由调用者在执行环境中显式提供 `SLDWORKS.exe` 和干净模板；仓库不会搜索注册表或
++猜测安装路径。安装公共包、生成 STEP、求解和追踪均不需要 SolidWorks。
+ 
+ 显式选择 SolidWorks 冷重开时，分别核对实际加载、原件哈希、引用和会话退出。
+diff --git a/pyproject.toml b/pyproject.toml
+index ab9f99e..8f64288 100644
+--- a/pyproject.toml
++++ b/pyproject.toml
+@@ -59,7 +59,6 @@ namespaces = false
+ "msplatform.adapters.comsol" = ["matlab/*.m", "matlab/private/*.m", "matlab/interface_readiness/*.m", "matlab/mass_filter_reference/*.m", "launcher/*.ps1"]
+ "msplatform.results" = ["historical_schemas/*.schema.json"]
+ "msplatform.execution" = ["resources/*.ps1", "resources/*.lua", "resources/*.json"]
+-"msplatform.adapters.solidworks" = ["resources/*.m", "resources/*.ps1"]
+ 
+ [tool.setuptools.exclude-package-data]
+ "msplatform.components.rf_multipole" = ["docs/theory/figures/generate_figures.py"]
+diff --git a/src/msplatform/adapters/solidworks/installation.py b/src/msplatform/adapters/solidworks/installation.py
+deleted file mode 100644
+index ad99794..0000000
+--- a/src/msplatform/adapters/solidworks/installation.py
++++ /dev/null
+@@ -1,34 +0,0 @@
+-"""Resolve the registered SolidWorks 2022 installation on Windows."""
+-
+-from __future__ import annotations
+-
+-import os
+-from pathlib import Path
+-import winreg
+-
+-
+-REGISTRY_KEYS = (
+-    r"SOFTWARE\SolidWorks\SOLIDWORKS 2022\Setup",
+-    r"SOFTWARE\WOW6432Node\SolidWorks\SOLIDWORKS 2022\Setup",
+-)
+-
+-
+-def resolve_solidworks_2022_root() -> Path:
+-    """Return a validated SolidWorks 2022 installation directory."""
+-    configured = os.environ.get("SOLIDWORKS_2022_ROOT")
+-    candidates: list[Path] = [Path(configured)] if configured else []
+-    for key_name in REGISTRY_KEYS:
+-        try:
+-            with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, key_name) as key:
+-                value, _ = winreg.QueryValueEx(key, "SolidWorks Folder")
+-                candidates.append(Path(value))
+-        except FileNotFoundError:
+-            continue
+-    for candidate in candidates:
+-        root = candidate.resolve()
+-        if root.is_dir() and (root / "SLDWORKS.exe").is_file():
+-            return root
+-    raise FileNotFoundError(
+-        "SolidWorks 2022 installation was not found; set SOLIDWORKS_2022_ROOT "
+-        "or repair its registry entry"
+-    )
+diff --git a/src/msplatform/adapters/solidworks/resources/resolve_solidworks_2022.ps1 b/src/msplatform/adapters/solidworks/resources/resolve_solidworks_2022.ps1
+deleted file mode 100644
+index a9fa94d..0000000
+--- a/src/msplatform/adapters/solidworks/resources/resolve_solidworks_2022.ps1
++++ /dev/null
+@@ -1,40 +0,0 @@
+-Set-StrictMode -Version Latest
+-$ErrorActionPreference = 'Stop'
+-
+-function Get-SolidWorks2022Paths {
+-    [CmdletBinding()]
+-    param([string]$InstallationRoot = $env:SOLIDWORKS_2022_ROOT)
+-
+-    if ([string]::IsNullOrWhiteSpace($InstallationRoot)) {
+-        $registryKeys = @(
+-            'HKLM:\SOFTWARE\SolidWorks\SOLIDWORKS 2022\Setup',
+-            'HKLM:\SOFTWARE\WOW6432Node\SolidWorks\SOLIDWORKS 2022\Setup'
+-        )
+-        foreach ($registryKey in $registryKeys) {
+-            if (Test-Path -LiteralPath $registryKey) {
+-                $record = Get-ItemProperty -LiteralPath $registryKey
+-                if ($record.PSObject.Properties.Name -contains 'SolidWorks Folder') {
+-                    $InstallationRoot = $record.'SolidWorks Folder'
+-                    if (-not [string]::IsNullOrWhiteSpace($InstallationRoot)) { break }
+-                }
+-            }
+-        }
+-    }
+-    if ([string]::IsNullOrWhiteSpace($InstallationRoot)) {
+-        throw 'SolidWorks 2022 installation was not found; set SOLIDWORKS_2022_ROOT or repair its registry entry.'
+-    }
+-
+-    $root = [IO.Path]::GetFullPath($InstallationRoot)
+-    $paths = [PSCustomObject]@{
+-        Root = $root
+-        Executable = Join-Path $root 'SLDWORKS.exe'
+-        Interop = Join-Path $root 'SolidWorks.Interop.sldworks.dll'
+-        Constants = Join-Path $root 'SolidWorks.Interop.swconst.dll'
+-    }
+-    foreach ($path in @($paths.Executable, $paths.Interop, $paths.Constants)) {
+-        if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
+-            throw "SolidWorks 2022 installation is incomplete: $path"
+-        }
+-    }
+-    return $paths
+-}
+diff --git a/tests/contracts/test_changed_test_selection.py b/tests/contracts/test_changed_test_selection.py
+index 3e487a8..3fd4a15 100644
+--- a/tests/contracts/test_changed_test_selection.py
++++ b/tests/contracts/test_changed_test_selection.py
+@@ -2623,10 +2623,6 @@ $reports|ConvertTo-Json -Depth 100|Set-Content -LiteralPath (Join-Path $Root 'pl
+ 
+     def test_owner_plan_includes_canonical_source_test_roots_and_prefix_matches(self) -> None:
+         cases = {
+-            "solidworks": {
+-                "src/msplatform/adapters/solidworks/installation.py",
+-                "tests/solidworks/test_installation.py",
+-            },
+             "orthogonal_accelerator": {
+                 "src/msplatform/components/orthogonal_accelerator/provider.py",
+                 "tests/components/orthogonal_accelerator/analysis/test_component_focus_workflow.py",
+diff --git a/tests/contracts/test_verify_changed.py b/tests/contracts/test_verify_changed.py
+index 6235c49..5015c4c 100644
+--- a/tests/contracts/test_verify_changed.py
++++ b/tests/contracts/test_verify_changed.py
+@@ -1560,8 +1560,9 @@ exit 0
+         self.assertEqual(self.route_contract["role"], "repository_gate_catalog")
+         self.assertTrue({
+             "contracts_registry", "machine_contracts", "simion_backend",
+-            "assembly_contracts", "instrument_assembly", "solidworks_exporter",
++            "assembly_contracts", "instrument_assembly",
+         } <= {route["stage"] for route in self.routes})
++        self.assertNotIn("solidworks_exporter", {route["stage"] for route in self.routes})
+         for route in self.routes:
+             self.assertIn(route["dependency_profile"], {"stdlib", "locked"})
+             self.assertIn(
+diff --git a/tests/solidworks/__init__.py b/tests/solidworks/__init__.py
+deleted file mode 100644
+index e69de29..0000000
+diff --git a/tests/solidworks/test_installation.py b/tests/solidworks/test_installation.py
+deleted file mode 100644
+index 09d0ce8..0000000
+--- a/tests/solidworks/test_installation.py
++++ /dev/null
+@@ -1,29 +0,0 @@
+-from __future__ import annotations
+-
+-import tempfile
+-import unittest
+-from pathlib import Path
+-from unittest.mock import patch
+-
+-from msplatform.adapters.solidworks.installation import resolve_solidworks_2022_root
+-
+-
+-class SolidWorksInstallationTests(unittest.TestCase):
+-    def test_environment_override_resolves_valid_installation(self) -> None:
+-        with tempfile.TemporaryDirectory() as root_text:
+-            root = Path(root_text)
+-            (root / "SLDWORKS.exe").touch()
+-            with patch.dict("os.environ", {"SOLIDWORKS_2022_ROOT": str(root)}, clear=False):
+-                self.assertEqual(resolve_solidworks_2022_root(), root.resolve())
+-
+-    def test_missing_environment_and_registry_fail_closed(self) -> None:
+-        with (
+-            patch.dict("os.environ", {}, clear=True),
+-            patch("msplatform.adapters.solidworks.installation.REGISTRY_KEYS", ()),
+-        ):
+-            with self.assertRaisesRegex(FileNotFoundError, "SOLIDWORKS_2022_ROOT"):
+-                resolve_solidworks_2022_root()
+-
+-
+-if __name__ == "__main__":
+-    unittest.main()
+diff --git a/tools/repository/gate_catalog.json b/tools/repository/gate_catalog.json
+index c7754b9..9e1215b 100644
+--- a/tools/repository/gate_catalog.json
++++ b/tools/repository/gate_catalog.json
+@@ -5218,34 +5218,6 @@
+       "partition_preflight": false,
+       "owner": "instrument_assembly"
+     },
+-    {
+-      "stage": "solidworks_exporter",
+-      "dependency_profile": "locked",
+-      "repository_gate_group": "regression",
+-      "matches": [
+-        {
+-          "reason": "solidworks_backend_changed",
+-          "prefix": "src/msplatform/adapters/solidworks/"
+-        },
+-        {
+-          "prefix": "tests/solidworks/",
+-          "reason": "solidworks_tests_changed"
+-        }
+-      ],
+-      "command": {
+-        "runner": "python",
+-        "arguments": [
+-          "-m",
+-          "unittest",
+-          "discover",
+-          "-s",
+-          "tests/solidworks",
+-          "-p",
+-          "test_*.py"
+-        ]
+-      },
+-      "owner": "solidworks"
+-    },
+     {
+       "stage": "orthogonal_accelerator_static",
+       "dependency_profile": "locked",
