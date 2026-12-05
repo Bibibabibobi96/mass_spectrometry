@@ -76,10 +76,10 @@ class SavedAxisAdmissionTests(unittest.TestCase):
             with mock.patch.object(subject,'_execute_sampler') as execute:
                 bad=dict(record,sha256='0'*64)
                 with self.assertRaises((ValueError,AssertionError,OSError)):
-                    subject.execute_saved_vector_sampling(session,model={'path':'model'},geometry={'path':'geometry'},flight_manifest={},formal_manifest={},diagnostic_manifest={},sample_record=bad,limits={})
+                    subject.execute_saved_vector_sampling(session,model={'path':'model'},geometry={'path':'geometry'},flight_manifest={},formal_manifest={},diagnostic_manifest={},sample_record=bad,limits={},output=path.with_name('raw.csv'))
                 execute.assert_not_called()
                 execute.return_value={'csv':'result'}
-                value=subject.execute_saved_vector_sampling(session,model={'path':'model'},geometry={'path':'geometry'},flight_manifest={},formal_manifest={},diagnostic_manifest={},sample_record=record,limits={})
+                value=subject.execute_saved_vector_sampling(session,model={'path':'model'},geometry={'path':'geometry'},flight_manifest={},formal_manifest={},diagnostic_manifest={},sample_record=record,limits={},output=path.with_name('raw.csv'))
                 self.assertEqual(value['source_simion_samples'],record)
                 args=execute.call_args.kwargs
                 self.assertEqual(args['operation'],subject.VECTOR_OPERATION)

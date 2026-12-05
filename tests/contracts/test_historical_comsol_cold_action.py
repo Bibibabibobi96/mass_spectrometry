@@ -7,8 +7,9 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
+from msplatform.adapters.comsol.native_execution import validate_stopped_cold_launcher
 from msplatform.adapters.comsol.historical_detector_extraction import (
-    _extract_action, validate_historical_save_completion, extract_historical_detector, validate_stopped_cold_launcher,
+    _extract_action, validate_historical_save_completion, extract_historical_detector,
 )
 from msplatform.io.manifest_records import file_record
 from msplatform.results.historical_comsol_request import validate_detector_cohort

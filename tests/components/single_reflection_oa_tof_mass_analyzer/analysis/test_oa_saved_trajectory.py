@@ -6,6 +6,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import pandas as pd
@@ -21,8 +22,8 @@ from msplatform.storage import ArtifactStore
 
 class SavedTrajectoryTests(unittest.TestCase):
     def test_explicit_dataset_and_ids(self):
-        record = {'path':str(Path('C:/test/run_manifest.json')), 'bytes':1, 'sha256':'a'*64, 'exists':True}
-        formal = {'path':str(Path('C:/test/asset_manifest.json')), 'bytes':1, 'sha256':'b'*64, 'exists':True}
+        record = {'path':str(Path('run_manifest.json').absolute()), 'bytes':1, 'sha256':'a'*64, 'exists':True}
+        formal = {'path':str(Path('asset_manifest.json').absolute()), 'bytes':1, 'sha256':'b'*64, 'exists':True}
         request = OaSavedTrajectoryRequest(record,(18,52,97),formal)
         self.assertEqual(request.dataset,'pdset1')
         for ids, dataset in [((18,18),'pdset1'),((True,),'pdset1'),((18,),'wrong')]:
@@ -41,6 +42,79 @@ class SavedTrajectoryTests(unittest.TestCase):
             with self.assertRaises(ValueError): write_saved_trajectory(original,root/'wrong.parquet',particle_ids=(18,))
             changed=root/'changed.csv'; changed.write_text('particle_id,time_us,x_mm,y_mm,z_mm\n18,0,nan,0,0\n',encoding='utf8')
             with self.assertRaises(ValueError): write_saved_trajectory(changed,root/'bad.parquet',particle_ids=(18,))
+
+    def test_native_wire_is_private_and_nested_unknown_exit_cannot_finalize(self):
+        for state in ('success', 'stopped_failure', 'unknown_writer', 'outer_success_invalid_receipt'):
+            with self.subTest(state=state), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary)
+                store = ArtifactStore(root / 'store', high_water_bytes=10_000_000,
+                                      low_water_bytes=8_000_000, safety_bytes=0)
+                scratch = store.new_work()
+                run = root / 'run'
+                run.mkdir()
+                model = root / 'model.mph'
+                model.write_bytes(b'INERT MODEL')
+                launcher = root / 'launcher.ps1'
+                source = dict(file_record(model))
+                declared = []
+                writer_uncertain = []
+
+                def declare(path, role):
+                    declared.append(path)
+                    self.assertNotEqual(path.suffix, '.csv')
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    return path
+
+                def transport(_operation, *, arguments, **options):
+                    self.assertEqual(writer_uncertain, [True])
+                    task = Path(arguments[arguments.index('-TaskScript') + 1])
+                    wire = scratch / 'saved_trajectory.native.csv'
+                    self.assertIn(f"setenv('OATOF_COMSOL_TRAJECTORY_CSV','{wire}');", task.read_text())
+                    wire.write_text('particle_id,time_us,x_mm,y_mm,z_mm\n18,0,1.25,2.5,3.75\n'
+                                    '18,1,1.5,2.5,3.75\n', encoding='utf-8')
+                    if state != 'unknown_writer':
+                        logs = run / 'logs'
+                        (logs / 'saved_trajectory.bootstrap.log').write_text('STATUS=PASS\n')
+                        (logs / 'saved_trajectory.launcher.json').write_text(json.dumps(dict(schema_version=1,
+                            role='comsol_launcher_completion', run_id='fixture',
+                            operations=[{'operation_id': 'comsol_attempt_1', 'observation': dict(exit_confirmed=True,
+                                returncode=1 if state == 'stopped_failure' else 0,
+                                process_id=0 if state == 'outer_success_invalid_receipt' else 111,
+                                process_started_at_utc_ticks=222)}],
+                            host_release=dict(inherited=True, result=None, error=None, token='owner-token'))))
+                    if state in ('stopped_failure', 'unknown_writer'):
+                        raise RuntimeError('inert outer process failure')
+
+                ctx = SimpleNamespace(workspace=root, python_executable=Path(sys.executable),
+                    powershell_executable=Path(sys.executable), host_state_path=root / 'host.sqlite3',
+                    policy_path=root / 'policy.json', tools={'comsol_launcher': Path(sys.executable),
+                    'matlab_root': Path(sys.executable).parent})
+                session = SimpleNamespace(run_id='fixture', run_dir=run, result_dir=run / 'results',
+                    input_dir=run / 'inputs', log_dir=run / 'logs', context=ctx,
+                    declare_file=declare, add_input=lambda name, rec: None, native_work_directory=lambda: scratch,
+                    mark_native_work_writer_uncertain=writer_uncertain.append, run_process=transport,
+                    canonical_path=lambda path: path)
+                request = OaSavedTrajectoryRequest(dict(source, path=str(root / 'run_manifest.json')),
+                                                   (18,), dict(source, path=str(root / 'asset_manifest.json')))
+                with patch.object(application, 'freeze_native_sources', return_value=(launcher, [])):
+                    if state == 'success':
+                        result = application._action(session, request=request, model=source, limits={})
+                        self.assertEqual(result['summary']['solve_calls'], 0)
+                        table, = map(Path, result['required_output_paths'])
+                        shutil.rmtree(scratch)
+                        self.assertEqual(pq.read_table(table)['x_mm'].to_pylist(), [1.25, 1.5])
+                    elif state == 'outer_success_invalid_receipt':
+                        with self.assertRaisesRegex(ValueError, 'actual process'):
+                            application._action(session, request=request, model=source, limits={})
+                    else:
+                        with self.assertRaisesRegex(RuntimeError, 'inert outer process failure') as error:
+                            application._action(session, request=request, model=source, limits={})
+                        self.assertEqual(bool(getattr(error.exception, '__notes__', ())), state == 'unknown_writer')
+                    if state != 'success':
+                        self.assertFalse((session.result_dir / 'saved_trajectory.parquet').exists())
+                unconfirmed = state in ('unknown_writer', 'outer_success_invalid_receipt')
+                self.assertEqual(writer_uncertain, [True] if unconfirmed else [True, False])
+                self.assertEqual(list(run.rglob('*.csv')), [])
 
     @unittest.skipUnless(os.name == 'nt' and shutil.which('pwsh'), 'Windows managed source guard required')
     def test_explicit_cold_source_publishes_once_and_rejects_mismatched_model(self):
@@ -85,21 +159,26 @@ class SavedTrajectoryTests(unittest.TestCase):
             run_process = RunSession.run_process
             child = '''import json, sys
 from pathlib import Path
-run, run_id = Path(sys.argv[1]), sys.argv[2]
-(run/'results/saved_trajectory.native.csv').write_text(
+run, run_id, wire = Path(sys.argv[1]), sys.argv[2], Path(sys.argv[3])
+wire.write_text(
     'particle_id,time_us,x_mm,y_mm,z_mm\\n18,0,1.25,2.5,3.75\\n18,1,1.5,2.5,3.75\\n', encoding='utf-8')
 (run/'logs/saved_trajectory.bootstrap.log').write_text('STATUS=PASS\\n', encoding='utf-8')
 (run/'logs/saved_trajectory.launcher.json').write_text(json.dumps(dict(schema_version=1,
-    role='comsol_launcher_completion',run_id=run_id,operations=[{'observation':dict(exit_confirmed=True,
-    returncode=0,process_id=111,process_started_at_utc_ticks=222)}],host_release={'inherited':True})),encoding='utf-8')
+    role='comsol_launcher_completion',run_id=run_id,operations=[{'operation_id':'comsol_attempt_1','observation':dict(exit_confirmed=True,
+    returncode=0,process_id=111,process_started_at_utc_ticks=222)}],host_release=dict(inherited=True,result=None,error=None,token='owner-token'))),encoding='utf-8')
 '''
             calls = []
 
             def transport(session, operation, **options):
                 calls.append(operation)
                 self.assertEqual((options['role'], options['stage']), ('COMSOL', 'solver'))
+                private = session.native_work_directory()
+                self.assertFalse(private.is_relative_to(session.artifact_run_dir))
+                wire = private / 'saved_trajectory.native.csv'
+                task = Path(options['arguments'][options['arguments'].index('-TaskScript') + 1])
+                self.assertIn(str(wire), task.read_text())
                 return run_process(session, operation, executable=Path(sys.executable),
-                    arguments=['-c', child, str(session.run_dir), session.run_id], role='GATE',
+                    arguments=['-c', child, str(session.run_dir), session.run_id, str(wire)], role='GATE',
                     stage='saved_trajectory_fixture', limits=options['limits'],
                     immutable_input_records=options['immutable_input_records'])
 

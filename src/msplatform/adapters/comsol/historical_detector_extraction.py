@@ -12,6 +12,7 @@ from uuid import uuid4
 
 from msplatform.adapters.comsol.native_execution import (
     declare_runtime_files, freeze_native_sources, matlab_text, require_launcher_completion,
+    validate_stopped_cold_launcher,
 )
 from msplatform.execution.completion import no_particle_batch_completion_api
 from msplatform.execution.native_source_guard import guard_historical_run
@@ -134,23 +135,6 @@ def validate_historical_save_completion(source, *, require_final_pass=True):
     except (KeyError, TypeError, ValueError) as error:
         raise ValueError("legacy COMSOL public writer is not stopped") from error
 
-
-def validate_stopped_cold_launcher(path: Path, run_id: str) -> None:
-    """Bind the COMSOL launcher format to the shared native writer validator."""
-    from msplatform.execution.owner import validate_writer_completion
-    receipt = json.loads(path.read_text(encoding="utf-8-sig"))
-    operations = receipt.get("operations")
-    if (receipt.get("schema_version") != 1 or receipt.get("role") != "comsol_launcher_completion"
-            or receipt.get("run_id") != run_id or not isinstance(operations, list) or len(operations) != 1
-            or not isinstance(operations[0], dict) or not isinstance(operations[0].get("operation_id"), str)
-            or not operations[0]["operation_id"].strip()
-            or not isinstance(operations[0].get("observation"), dict)):
-        raise ValueError("cold COMSOL launcher completion identity differs")
-    operation = {"operation_id": operations[0]["operation_id"], "observation": operations[0]["observation"],
-                 "resource_release_id": "comsol-launcher"}
-    validate_writer_completion(writers_stopped=True, expected_operation_ids=(operation["operation_id"],),
-        operations=[operation], resource_releases=[{"release_id": "comsol-launcher", "completion_receipt": receipt}],
-        powershell_owner=True, require_process_identity=True)
 
 
 def _extract_action(session, *, model, saved_context, geometry, analysis_contract, manifest_record, source_root, source_status, label, limits):

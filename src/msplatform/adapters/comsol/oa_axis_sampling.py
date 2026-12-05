@@ -1,8 +1,9 @@
 """Read OA axis samples from one manifest-bound historical COMSOL solution."""
+from contextlib import nullcontext
 import json
 from pathlib import Path
 
-from msplatform.adapters.comsol.native_execution import declare_runtime_files, freeze_native_sources, matlab_text, require_launcher_completion
+from msplatform.adapters.comsol.native_execution import declare_runtime_files, freeze_native_sources, matlab_text, observe_private_comsol_writer, require_launcher_completion
 from msplatform.io.manifest_records import file_record, validate_file_record, verify_record
 from msplatform.io.file_identity import guarded_file_identity
 
@@ -15,14 +16,16 @@ VECTOR_OPERATION = 'oa_comsol_vector_sample'
 VECTOR_RESOURCE = 'export_accelerator_vector_field_samples.m'
 
 def _execute_sampler(session, *, model, geometry, flight_manifest, formal_manifest, diagnostic_manifest,
-                     limits, operation, resource, stem, output_setting, extra_settings=None, extra_records=()):
+                     limits, operation, resource, stem, output_setting, extra_settings=None, extra_records=(),
+                     private_output=None):
     launcher, frozen = freeze_native_sources(session, ('comsolstartup.m', resource))
     script = launcher.parent.parent / 'matlab' / resource
     for name, record in (('source_model', model), ('source_geometry', geometry),
                          ('source_flight_manifest', flight_manifest), ('source_formal_manifest', formal_manifest),
                          ('source_diagnostic_manifest', diagnostic_manifest)):
         session.add_input(name, dict(record, retention_role='solver_native_binary' if name == 'source_model' else 'required_evidence'))
-    output = session.declare_file(session.result_dir/(stem+'.native.csv'), 'lightweight_optional')
+    output = (session.declare_file(session.result_dir/(stem+'.native.csv'), 'lightweight_optional')
+              if private_output is None else private_output)
     task = session.declare_file(session.input_dir/(stem+'.m'), 'required_evidence')
     bootstrap = session.declare_file(session.log_dir/(stem+'.bootstrap.log'), 'required_evidence')
     completion = session.declare_file(session.log_dir/(stem+'.launcher.json'), 'required_evidence')
@@ -38,8 +41,10 @@ def _execute_sampler(session, *, model, geometry, flight_manifest, formal_manife
         '-RunDir',str(runtime),'-CompletionPath',str(completion)]
     records=[*frozen,dict(model,retention_role='solver_native_binary'),geometry,*extra_records,file_record(task,'required_evidence')]
     try:
-        session.run_process(operation,executable=session.context.powershell_executable,arguments=args,
-            role='COMSOL',stage='solver',limits=limits,immutable_input_records=records)
+        witness = observe_private_comsol_writer(session, completion) if private_output is not None else nullcontext()
+        with witness:
+            session.run_process(operation,executable=session.context.powershell_executable,arguments=args,
+                role='COMSOL',stage='solver',limits=limits,immutable_input_records=records)
     finally:
         declare_runtime_files(session,runtime,bootstrap=bootstrap)
     for record in records: verify_record('OA saved sampling immutable input',record)
@@ -61,7 +66,7 @@ def execute_saved_axis_sampling(session, *, model, geometry, flight_manifest, fo
 
 
 def execute_saved_vector_sampling(session, *, model, geometry, flight_manifest, formal_manifest, diagnostic_manifest,
-                                  sample_record, limits):
+                                  sample_record, limits, output):
     """Sample every explicitly protected SIMION-selected coordinate on saved dset1."""
     sample = validate_file_record(sample_record, 'SIMION-selected sample CSV')
     path = Path(sample['path'])
@@ -72,6 +77,6 @@ def execute_saved_vector_sampling(session, *, model, geometry, flight_manifest, 
             formal_manifest=formal_manifest,diagnostic_manifest=diagnostic_manifest,limits=limits,
             operation=VECTOR_OPERATION,resource=VECTOR_RESOURCE,stem='comsol_vector',
             output_setting='OATOF_COMSOL_VECTOR_FIELD_CSV',
-            extra_settings={'OATOF_ACCELERATOR_SAMPLE_CSV':str(path)},extra_records=(sample,))
+            extra_settings={'OATOF_ACCELERATOR_SAMPLE_CSV':str(path)},extra_records=(sample,),private_output=output)
         result['source_simion_samples']=sample
         return result

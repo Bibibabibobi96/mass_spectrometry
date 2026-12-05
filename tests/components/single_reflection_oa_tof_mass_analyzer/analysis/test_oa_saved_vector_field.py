@@ -57,6 +57,7 @@ class SavedVectorFieldTests(unittest.TestCase):
         from msplatform.applications import oa_saved_vector_field as app
         from msplatform.execution.terminal_publication import publish_terminal_state
         from msplatform.results.oa_saved_trajectory import KIND, read_saved_trajectory, write_saved_trajectory
+        from msplatform.results.vector_field_comparison import read_vector_field_comparison
 
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -97,6 +98,7 @@ class SavedVectorFieldTests(unittest.TestCase):
                 return real_is_file(path)
             policy = {'limits': {'transient_run_directory_bytes': 1}, 'artifact_retention': {}}
             coordinates_seen = []
+            states = {'failure': None}
 
             def fake_fields(source, target, xyz):
                 with source.open(newline='', encoding='utf-8') as stream:
@@ -111,15 +113,45 @@ class SavedVectorFieldTests(unittest.TestCase):
                 self.assertEqual(operation, VECTOR_OPERATION)
                 self.assertEqual(selected('-ComsolLauncherPath'), launcher)
                 self.assertEqual(selected('-MatlabRootPath'), root)
-                points = session.input_dir/'accelerator_points.native.csv'
+                points = session.native_work_directory()/'accelerator_points.native.csv'
+                output = session.native_work_directory()/'comsol_vector.native.csv'
                 script = selected('-TaskScript').read_text(encoding='utf-8')
                 self.assertIn(str(points), script); self.assertIn(str(model), script)
-                coordinates_seen.append(fake_fields(points, session.result_dir/'comsol_vector.native.csv', (1., 2., 3.)))
+                self.assertIn(str(output), script)
+                coordinates_seen.append(fake_fields(points, output, (1., 2., 3.)))
+
+            test = self
 
             class BothInertSession(InertComsolSamplerSession):
+                def native_work_directory(self):
+                    if not hasattr(self, 'scratch'):
+                        self.scratch = store.new_work()
+                    return self.scratch
+
+                def mark_native_work_writer_uncertain(self, value):
+                    self.transitions.append(value)
+
+                def declare_file(self, path, role):
+                    test.assertNotEqual(path.suffix, '.csv', str(path))
+                    return super().declare_file(path, role)
+
                 def run_process(self, operation, **options):
                     if operation == VECTOR_OPERATION:
-                        return super().run_process(operation, **options)
+                        super().run_process(operation, **options)
+                        flags = options['arguments']
+                        completion = Path(flags[flags.index('-CompletionPath') + 1])
+                        record = json.loads(completion.read_text())
+                        record['operations'][0]['operation_id'] = 'launcher-attempt-1'
+                        record['host_release'].update(token='fixture', result=None, error=None)
+                        if states['failure'] == 'unknown':
+                            completion.unlink()
+                            raise RuntimeError('controlled native failure')
+                        if states['failure'] == 'stopped':
+                            record['operations'][0]['observation']['returncode'] = 1
+                        completion.write_text(json.dumps(record))
+                        if states['failure'] == 'stopped':
+                            raise RuntimeError('controlled native failure')
+                        return
                     self.operations.append({'operation_id': operation})
                     number = VECTOR_OPERATIONS.index(operation) + 1
                     if number == 1:
@@ -132,20 +164,51 @@ class SavedVectorFieldTests(unittest.TestCase):
                     else:
                         env = options['environment']
                         coordinates_seen.append(fake_fields(Path(env['OATOF_ACCELERATOR_SAMPLE_CSV']),
-                            self.result_dir/'simion_vector.native.csv', (2., 2., 3.)))
+                            Path(env['OATOF_SIMION_VECTOR_FIELD_CSV']), (2., 2., 3.)))
+                        test.assertEqual(Path(env['OATOF_SIMION_VECTOR_FIELD_CSV']).parent, self.native_work_directory())
                         (self.log_dir/'simion_vector_sampling.log').write_text('STATUS=PASS\n', encoding='utf-8')
 
             def stage(context, **opts):
                 for key in ('workspace', 'python_executable', 'powershell_executable', 'host_state_path', 'policy_path'):
                     setattr(context, key, root/key)
-                session = BothInertSession(root/'inert-vector', context, expected=(*VECTOR_OPERATIONS, VECTOR_OPERATION), writer=inert_comsol)
+                session = BothInertSession(root/('inert-vector-' + str(states['failure'])), context,
+                    expected=(*VECTOR_OPERATIONS, VECTOR_OPERATION), writer=inert_comsol)
+                session.transitions = []
+                coordinates_seen.clear()
+                if states['failure'] is not None:
+                    try:
+                        return opts['action'](session)
+                    finally:
+                        self.assertEqual(session.transitions, [True] if states['failure'] == 'unknown' else [True, False])
+                        self.assertTrue((session.scratch/'comsol_vector.native.csv').is_file())
+                        self.assertFalse(any(session.run_dir.rglob('*.csv')))
+                        self.assertFalse(any(session.result_dir.glob('*.parquet')))
+                        # The inert fixture owns no external writer.
+                        store.discard_work(session.scratch)
                 observed = opts['action'](session)
+                self.assertEqual(session.transitions, [True, False])
                 self.assertEqual([r['operation_id'] for r in session.operations], [*VECTOR_OPERATIONS, VECTOR_OPERATION])
                 self.assertEqual(coordinates_seen[0], coordinates_seen[1])
                 self.assertEqual(observed['summary']['rows'], 2)
                 self.assertEqual(observed['summary']['solve_calls'], 0)
                 metrics = json.loads((session.result_dir/'accelerator_vector_field_metrics.json').read_text(encoding='utf-8'))
                 self.assertEqual(metrics['aggregate']['Ex']['difference_mean_V_per_m'], 1.)
+                evidence = observed['manifest_extra_fields']['products']['vector_field']['metadata']['private_transfer_fingerprints']
+                for key, filename in {'simion_trajectory': 'trajectory.native.csv', 'simion_vector': 'simion_vector.native.csv',
+                                      'comsol_points': 'accelerator_points.native.csv', 'comsol_vector': 'comsol_vector.native.csv'}.items():
+                    record = file_record(session.scratch/filename)
+                    self.assertEqual(set(evidence[key]), {'format', 'columns', 'rows', 'bytes', 'sha256'})
+                    self.assertEqual(evidence[key]['rows'], 2)
+                    self.assertEqual(evidence[key]['sha256'], record['sha256'])
+                    self.assertEqual(evidence[key]['bytes'], record['bytes'])
+                store.discard_work(session.scratch)
+                self.assertFalse(any(session.run_dir.rglob('*.csv')))
+                table = read_vector_field_comparison(session.result_dir, metrics['comparison_product'])
+                self.assertEqual(table['particle_id'].to_pylist(), [18, 18])
+                self.assertEqual(table['x_mm'].to_pylist(), [-2.4331225666992, 2.0])
+                sources = json.loads(table.schema.metadata[b'msplatform'])['source_records']
+                self.assertEqual(sources['SIMION']['path'], formal['path'])
+                self.assertEqual(sources['COMSOL']['path'], str(model))
                 return {'status': observed['status'], 'manifest': trajectory}
 
             with patch.object(Path, 'is_file', audit_file), \
@@ -169,6 +232,10 @@ class SavedVectorFieldTests(unittest.TestCase):
                 self.assertEqual(selected['coordinates']['particle_id'].tolist(), [18, 18])
                 self.assertEqual(selected['coordinates']['x_mm'].tolist(), [-2.4331225666992, 2.0])
                 self.assertEqual(selected['model']['sha256'], metadata['source_model']['sha256'])
+                for status in ('stopped', 'unknown'):
+                    states['failure'] = status
+                    with self.subTest(status=status), self.assertRaisesRegex(RuntimeError, 'controlled native failure'):
+                        calculate(request, context=SimpleNamespace(tools=present), artifact_store=store)
             self.assertEqual(originals, {path: path.read_bytes() for path in protected})
 
     def test_saved_trajectory_cannot_change_model_bytes_or_flight_identity(self):

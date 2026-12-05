@@ -85,38 +85,51 @@ def _observe(session, *, sources, trajectory, model, geometry, coordinates, simi
     from msplatform.adapters.simion.oa_axis_sampling import execute_historical_vector_sampling
 
     session.add_input('source_saved_trajectory', dict(trajectory, retention_role='required_evidence'))
-    wire = session.declare_file(session.input_dir / 'trajectory.native.csv', 'required_evidence')
+    work = session.native_work_directory()
+    wire = work / 'trajectory.native.csv'
     coordinates.to_csv(wire, index=False, float_format='%.17g', lineterminator='\n')
     simion_native = execute_historical_vector_sampling(session, **simion_sources, simion_executable=simion, limits=limits,
-        trajectory_csv=wire)
-    simion_record = file_record(simion_native['csv'], 'lightweight_optional')
-    selection = session.declare_file(session.input_dir / 'accelerator_points.native.csv', 'required_evidence')
-    _write_comsol_points(simion_native['csv'], selection)
-    comsol_native = execute_saved_vector_sampling(session, **sources, model=model, geometry=geometry, sample_record=file_record(selection, 'required_evidence'), limits=limits)
-    transfers = {'SIMION': simion_record, 'COMSOL': file_record(comsol_native['csv'], 'lightweight_optional')}
-    comsol_table, simion_table = (pd.read_csv(transfers[n]['path'], float_precision='round_trip') for n in ('COMSOL', 'SIMION'))
+        trajectory_csv=wire, output=work / 'simion_vector.native.csv')
+    selection = work / 'accelerator_points.native.csv'
+    num_points = _write_comsol_points(simion_native['csv'], selection)
+    sample_record = file_record(selection, 'required_evidence')
+    comsol_native = execute_saved_vector_sampling(session, **sources, model=model, geometry=geometry,
+        sample_record=sample_record, limits=limits, output=work / 'comsol_vector.native.csv')
+    comsol_table, simion_table = (pd.read_csv(native['csv'], float_precision='round_trip')
+                                 for native in (comsol_native, simion_native))
+    # Transfer fingerprints preserve what crossed each adapter without making
+    # a discarded private transport file a published input or output record.
+    transfers = dict(
+        simion_trajectory=_wire_fingerprint(simion_native['trajectory_source'], COORDINATE_COLUMNS, len(coordinates)),
+        comsol_points=_wire_fingerprint(sample_record, COORDINATE_COLUMNS, num_points),
+        simion_vector=_wire_fingerprint(file_record(simion_native['csv']), simion_table.columns, len(simion_table)),
+        comsol_vector=_wire_fingerprint(file_record(comsol_native['csv']), comsol_table.columns, len(comsol_table)))
+    source_records = {'SIMION': simion_sources['manifest_record'], 'COMSOL': comsol_native['model']}
     frame, metrics = compare_vector_field_samples(comsol_table, simion_table)
     if metrics['sample_contract'] != 'trajectory':
         raise ValueError('saved OA vector observations require the trajectory sample contract')
     data = session.declare_file(session.result_dir / FILENAME, 'required_evidence')
     report = session.declare_file(session.result_dir / 'accelerator_vector_field_metrics.json', 'required_evidence')
     plot = session.declare_file(session.result_dir / 'accelerator_vector_field_comparison.png', 'lightweight_optional')
-    comparison = write_vector_field_comparison(session.result_dir, frame, sample_contract='trajectory', source_records=transfers)
+    comparison = write_vector_field_comparison(session.result_dir, frame, sample_contract='trajectory', source_records=source_records)
     metrics['comparison_product'] = comparison
     write_json_atomic(report, metrics, allow_nan=False)
     plot_vector_field_comparison(frame, metrics, plot)
-    for path in (simion_native['csv'], comsol_native['csv']):
-        path.unlink()
     product = {'schema_version': 1, 'kind': comparison['kind'], 'status': 'complete',
                'metadata': {'source_trajectory': trajectory, 'comsol_source_geometry': geometry,
                             'simion_source_geometry': simion_native['geometry'], 'simion_fields': simion_native['source_fields'],
-                            'model': comsol_native['model'], 'sample_points': comsol_native['source_simion_samples'],
+                            'model': comsol_native['model'], 'private_transfer_fingerprints': transfers,
                             'native_field_solve_count': 0, 'native_particle_solve_count': 0, 'parent_model_saved': False},
                'data': {name: file_record(session.canonical_path(path), 'required_evidence')
                         for name, path in (('samples', data), ('metrics', report))}}
     return {'status': 'success', 'summary': {'scope': 'saved_fields_read_only', 'solve_calls': 0, 'rows': len(frame)},
             'output_paths': [str(data), str(report), str(plot)], 'required_output_paths': [str(data), str(report)],
             'retention_preserve_paths': [], 'manifest_extra_fields': {'products': {'vector_field': product}}}
+
+
+def _wire_fingerprint(record, columns, rows):
+    return {'format': 'native_csv', 'columns': list(columns), 'rows': rows,
+            'bytes': record['bytes'], 'sha256': record['sha256']}
 
 
 def _write_comsol_points(simion_csv, selection):
@@ -127,4 +140,8 @@ def _write_comsol_points(simion_csv, selection):
             raise ValueError('SIMION selected points lack native trajectory keys')
         writer = csv.DictWriter(output, fieldnames=COORDINATE_COLUMNS, extrasaction='ignore', lineterminator='\n')
         writer.writeheader()
-        writer.writerows(rows)
+        count = 0
+        for row in rows:
+            writer.writerow(row)
+            count += 1
+        return count

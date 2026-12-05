@@ -173,7 +173,7 @@ def publish_failed_extracted_comsol_report(manifest_record, *, events_record, re
                                            reserve_bytes: int, export_detected_observations: bool = False):
     """Retain the failed cold export's real status while publishing available observations."""
     from msplatform.execution.native_source_guard import guard_stopped_store_evidence
-    from msplatform.adapters.comsol.historical_detector_extraction import validate_stopped_cold_launcher
+    from msplatform.adapters.comsol.native_execution import validate_stopped_cold_launcher
     _budget(reserve_bytes)
     with guard_stopped_store_evidence(store, manifest_record) as (manifest, hold):
         records, extra_inputs, provenance = read_failed_extracted_detector_records(manifest, hold,

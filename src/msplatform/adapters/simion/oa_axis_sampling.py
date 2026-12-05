@@ -130,7 +130,7 @@ def execute_historical_axis_sampling(session, *, manifest_record, admitted_manif
 
 
 def execute_historical_vector_sampling(session, *, manifest_record, admitted_manifest, source_paths, native_path_record,
-                                       simion_executable, limits, trajectory_csv):
+                                       simion_executable, limits, trajectory_csv, output):
     """Sample exact admitted trajectory points using the current vector exporter.
 
     Caller owns Store and VECTOR_OPERATIONS/VECTOR_DEPENDENCIES. The exporter
@@ -143,7 +143,7 @@ def execute_historical_vector_sampling(session, *, manifest_record, admitted_man
                 admitted_manifest=admitted_manifest, source_paths=source_paths, native_path_record=native_path_record,simion_executable=simion_executable,
                 limits=limits,operations=VECTOR_OPERATIONS,runtime_name='oa_vector_runtime',
                 sampler_name='export_accelerator_vector_field_samples.lua') as workbench:
-            csv=session.declare_file(session.result_dir/'simion_vector.native.csv','required_evidence')
+            csv=output
             report=session.declare_file(session.log_dir/'simion_vector_sampling.log','required_evidence')
             environment=dict(OATOF_FORMAL_IOB_PATH=str(workbench['output']),
                 OATOF_ACCELERATOR_SAMPLE_CSV=str(trajectory_csv),OATOF_SIMION_VECTOR_FIELD_CSV=str(csv),

@@ -117,7 +117,7 @@ class OaAxisSamplingTests(unittest.TestCase):
                 session=Session()
                 with mock.patch.object(subject,'structural_seed_path',return_value=resources/'seed'),mock.patch.object(subject,'native_resource_path',side_effect=lambda n:resources/n):
                     arguments=dict(manifest_record={'path':'x'},admitted_manifest={'assets':assets},source_paths=sources,native_path_record=subject.file_record(resources/'native_run_path.lua','required_evidence'),
-                                   simion_executable=resources/'seed',limits={},trajectory_csv=trajectory)
+                                   simion_executable=resources/'seed',limits={},trajectory_csv=trajectory,output=root/'vector.native.csv')
                     if fail:
                         with self.assertRaisesRegex(RuntimeError,'controlled vector worker failure'):
                             subject.execute_historical_vector_sampling(session,**arguments)

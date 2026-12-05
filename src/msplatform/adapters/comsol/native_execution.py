@@ -1,5 +1,6 @@
 """Shared source materialization and receipt checks for COMSOL operations."""
 from __future__ import annotations
+from contextlib import contextmanager
 import json
 from pathlib import Path
 from msplatform.io.manifest_records import freeze_file
@@ -49,6 +50,44 @@ def require_launcher_completion(path: Path, run_id: str) -> None:
     if release.get("error") is not None or (release.get("inherited") is not True
             and release.get("result", {}).get("status") != "released"):
         raise ValueError("COMSOL launcher host release is unconfirmed")
+
+
+def validate_stopped_cold_launcher(path: Path, run_id: str) -> None:
+    """Bind the COMSOL launcher format to the shared native writer validator."""
+    from msplatform.execution.owner import validate_writer_completion
+    receipt = json.loads(path.read_text(encoding="utf-8-sig"))
+    operations = receipt.get("operations")
+    if (receipt.get("schema_version") != 1 or receipt.get("role") != "comsol_launcher_completion"
+            or receipt.get("run_id") != run_id or not isinstance(operations, list) or len(operations) != 1
+            or not isinstance(operations[0], dict) or not isinstance(operations[0].get("operation_id"), str)
+            or not operations[0]["operation_id"].strip()
+            or not isinstance(operations[0].get("observation"), dict)):
+        raise ValueError("cold COMSOL launcher completion identity differs")
+    operation = {"operation_id": operations[0]["operation_id"], "observation": operations[0]["observation"],
+                 "resource_release_id": "comsol-launcher"}
+    validate_writer_completion(writers_stopped=True, expected_operation_ids=(operation["operation_id"],),
+        operations=[operation], resource_releases=[{"release_id": "comsol-launcher", "completion_receipt": receipt}],
+        powershell_owner=True, require_process_identity=True)
+
+@contextmanager
+def observe_private_comsol_writer(session, completion: Path):
+    """Retain private Store work until the launcher confirms its nested writer stopped."""
+    from msplatform.execution.processes import ProcessExecutionError
+
+    session.mark_native_work_writer_uncertain(True)
+    try:
+        yield
+    except BaseException as primary:
+        try:
+            if not isinstance(primary, ProcessExecutionError) or primary.receipt.get("not_started") is not True:
+                validate_stopped_cold_launcher(completion, session.run_id)
+        except Exception as closeout:
+            primary.add_note(f"Private COMSOL writer unconfirmed: {closeout}")
+        else:
+            session.mark_native_work_writer_uncertain(False)
+        raise
+    validate_stopped_cold_launcher(completion, session.run_id)
+    session.mark_native_work_writer_uncertain(False)
 
 
 def declare_runtime_files(session, directory: Path, *, bootstrap: Path) -> None:

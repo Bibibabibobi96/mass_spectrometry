@@ -6,7 +6,9 @@ from contextlib import ExitStack
 from pathlib import Path
 from uuid import uuid4
 
-from msplatform.adapters.comsol.native_execution import declare_runtime_files, freeze_native_sources, matlab_text, require_launcher_completion
+from msplatform.adapters.comsol.native_execution import (
+    declare_runtime_files, freeze_native_sources, matlab_text, observe_private_comsol_writer, require_launcher_completion,
+)
 from msplatform.execution.completion import no_particle_batch_completion_api
 from msplatform.execution.native_source_guard import guard_historical_run, guard_formal_v1
 from msplatform.execution.owner import run_managed_stage, standalone_native_store
@@ -57,7 +59,7 @@ def _action(session, *, request, model, limits):
     session.add_input('source_model', model_record)
     session.add_input('source_manifest', dict(request.flight_manifest, retention_role='required_evidence'))
     session.add_input('formal_manifest', dict(request.formal_manifest, retention_role='required_evidence'))
-    raw = session.declare_file(session.result_dir/'saved_trajectory.native.csv', 'lightweight_optional')
+    raw = session.native_work_directory() / 'saved_trajectory.native.csv'
     table = session.declare_file(session.result_dir/'saved_trajectory.parquet', 'required_evidence')
     task = session.declare_file(session.input_dir/'saved_trajectory.m', 'required_evidence')
     bootstrap = session.declare_file(session.log_dir/'saved_trajectory.bootstrap.log', 'required_evidence')
@@ -76,8 +78,9 @@ def _action(session, *, request, model, limits):
             '-RunDir',str(runtime),'-CompletionPath',str(completion)]
     guards = [*frozen, model_record, file_record(task,'required_evidence')]
     try:
-        session.run_process('saved_trajectory', executable=session.context.powershell_executable, arguments=args,
-            role='COMSOL',stage='solver',limits=limits,immutable_input_records=guards)
+        with observe_private_comsol_writer(session, completion):
+            session.run_process('saved_trajectory', executable=session.context.powershell_executable, arguments=args,
+                role='COMSOL',stage='solver',limits=limits,immutable_input_records=guards)
     finally:
         declare_runtime_files(session,runtime,bootstrap=bootstrap)
     for record in guards: verify_record('saved trajectory source',record)
@@ -86,7 +89,6 @@ def _action(session, *, request, model, limits):
         raise ValueError('saved trajectory native extraction did not complete')
     write_saved_trajectory(raw, table, particle_ids=request.particle_ids)
     table_record = file_record(session.canonical_path(table), 'required_evidence')
-    raw.unlink()
     product = {'schema_version':1,'kind':'oa_saved_particle_trajectory','status':'complete',
         'metadata':{'dataset':request.dataset,'particle_ids':list(request.particle_ids),'source_model':model,
                     'source_manifest':dict(request.flight_manifest),'formal_manifest':dict(request.formal_manifest),'native_particle_solve_count':0,
