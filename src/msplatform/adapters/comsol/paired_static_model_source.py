@@ -133,7 +133,8 @@ def guard_paired_saved_samples(store, manifest_path: Path):
     record=file_record(path,'required_evidence')
     with ExitStack() as stack:
         asset_id=None
-        if path.is_relative_to(store.root/'assets'):
+        current_store = path.is_relative_to(store.root / 'assets')
+        if current_store:
             parts=path.relative_to(store.root).parts
             if len(parts)<6 or parts[:2]!=('assets','native_stage'):
                 raise ValueError('paired Store samples source identity differs')
@@ -159,12 +160,14 @@ def guard_paired_saved_samples(store, manifest_path: Path):
                 return value
             plan=held('inputs/bvp/paired_accelerator_static_field_plan.json')
             plan_data=json.loads(Path(plan['path']).read_text(encoding='utf8'))
-            sample_format=plan_data['sample_points'].get('format','csv')
-            if sample_format not in ('csv','parquet'):
-                raise ValueError('paired completed sample representation differs')
-            samples=held('comsol/comsol_field_samples.'+sample_format)
-            if sample_format == 'parquet':
-                points=held('inputs/bvp/paired_accelerator_field_points.parquet')
+            point_authority = plan_data.get('sample_points')
+            if (type(plan_data.get('schema_version')) is not int or plan_data['schema_version'] != 3
+                    or plan_data.get('role') != 'oatof_paired_accelerator_static_field_plan'
+                    or not isinstance(point_authority, dict) or point_authority.get('format') != 'parquet'):
+                raise ValueError('paired Store samples require the current plan and explicit Parquet')
+            sample_format = 'parquet'
+            samples = held('comsol/comsol_field_samples.parquet')
+            points = held('inputs/bvp/paired_accelerator_field_points.parquet')
             facts=held('comsol/comsol_field_native_facts.json')
             completion=held('results/execution_completion.json')
             metadata=json.loads(Path(completion['path']).read_text(encoding='utf8'))
@@ -182,7 +185,7 @@ def guard_paired_saved_samples(store, manifest_path: Path):
             plan=source.input(names[0]);samples=source.output('comsol/comsol_field_samples.csv')
             facts=source.output('comsol/comsol_field_native_facts.json');alias=None;sample_format='csv'
             rows=[*source.manifest['inputs'].values(),*source.manifest['outputs']]
-        data=read_sample_facts(Path(facts['path']), allow_legacy=True)
+        data=read_sample_facts(Path(facts['path']), allow_legacy=not current_store)
         plan_data=json.loads(Path(plan['path']).read_text(encoding='utf8'))
         def persistent(value):
             if not isinstance(value,str) or not value:

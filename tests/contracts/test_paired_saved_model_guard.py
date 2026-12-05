@@ -76,33 +76,58 @@ class PairedSavedModelGuardTests(unittest.TestCase):
             from msplatform.applications.paired_static_preparation import prepare
             request_path, model_inputs=fixtures.current_static_request(root/'author')
             store=ArtifactStore(root/'store')
-            with store.inplace_asset('native_stage','inert-paired-source') as (asset_id,asset,_claim,seal):
-                run=asset/'runs'/'source';(run/'inputs/bvp').mkdir(parents=True);(run/'comsol').mkdir()
-                from msplatform.io.paired_field_samples import read_planned_field_points, write_paired_field_samples
-                document=prepare(request_path,run/'inputs/bvp',**model_inputs)
-                points=Path(document['sample_points']['path'])
-                field=read_planned_field_points(document,points).assign(Ex_V_per_m=1.,Ey_V_per_m=2.,Ez_V_per_m=3.)
-                plan=run/'inputs/bvp/paired_accelerator_static_field_plan.json'
-                model=run/'comsol/paired_accelerator_static.mph';model.write_bytes(b'INERT NOT COMSOL')
-                solution=run/'comsol/comsol_field_solution.json'
-                solution.write_text(json.dumps(dict(schema_version=1,role='oatof_paired_accelerator_static_field_solution',
-                    status='solved_saved',solution_present=True,solution_tag='sol1',plan_path=str(plan),model_path=str(model))),encoding='utf8')
-                completion=run/'results/execution_completion.json';completion.parent.mkdir()
-                completion.write_text(json.dumps(dict(schema_version=2,role='managed_stage_completion',
-                    run_id='source',runtime={'execution_alias':None})),encoding='utf8')
-                samples=run/'comsol/comsol_field_samples.parquet'
-                write_paired_field_samples(samples,field,sampler='comsol',coordinate_frame=document['coordinate_frame'])
-                facts=run/'comsol/comsol_field_native_facts.json'
-                facts.write_text(json.dumps(dict(schema_version=2,role='paired_accelerator_field_sample_facts',field_sampler='comsol',coordinate_unit='mm',field_unit=['V/m']*3,
-                    point_count=2,sample_format='parquet',plan_path=str(plan),sample_path=str(samples),model_path=str(model))),encoding='utf8')
-                manifest=run/'run_manifest.json'
-                manifest.write_text(json.dumps(dict(role='simulation_run_manifest',status='success',project='instrument_assembly',
-                    mode='paired_accelerator_static_field',run_id='source',inputs={'plan':file_record(plan,'required_evidence'),
-                        'points':file_record(points,'required_evidence')},
-                    outputs=[file_record(solution,'required_evidence'),file_record(model,'required_evidence'),
-                             file_record(completion,'required_evidence'),file_record(samples,'required_evidence'),
-                             file_record(facts,'required_evidence')])),encoding='utf8')
-                seal()
+            def sealed_sample_run(variant):
+                with store.inplace_asset('native_stage','inert-paired-source-' + variant) as (asset_id,asset,_claim,seal):
+                    run=asset/'runs'/'source';(run/'inputs/bvp').mkdir(parents=True);(run/'comsol').mkdir()
+                    from msplatform.io.paired_field_samples import read_planned_field_points, write_paired_field_samples
+                    document=prepare(request_path,run/'inputs/bvp',**model_inputs)
+                    points=Path(document['sample_points']['path'])
+                    field=read_planned_field_points(document,points).assign(Ex_V_per_m=1.,Ey_V_per_m=2.,Ez_V_per_m=3.)
+                    plan=run/'inputs/bvp/paired_accelerator_static_field_plan.json'
+                    if variant == 'missing-format':
+                        document['sample_points'].pop('format')
+                    elif variant == 'csv-format':
+                        document['sample_points']['format'] = 'csv'
+                    elif variant == 'wrong-plan-version':
+                        document['schema_version'] = 2
+                    if variant != 'current':
+                        plan.write_text(json.dumps(document), encoding='utf8')
+                    model=run/'comsol/paired_accelerator_static.mph';model.write_bytes(b'INERT NOT COMSOL')
+                    solution=run/'comsol/comsol_field_solution.json'
+                    solution.write_text(json.dumps(dict(schema_version=1,role='oatof_paired_accelerator_static_field_solution',
+                        status='solved_saved',solution_present=True,solution_tag='sol1',plan_path=str(plan),model_path=str(model))),encoding='utf8')
+                    completion=run/'results/execution_completion.json';completion.parent.mkdir()
+                    completion.write_text(json.dumps(dict(schema_version=2,role='managed_stage_completion',
+                        run_id='source',runtime={'execution_alias':None})),encoding='utf8')
+                    csv_case = variant in {'missing-format', 'csv-format'}
+                    samples = run / 'comsol' / ('comsol_field_samples.csv' if csv_case else 'comsol_field_samples.parquet')
+                    if csv_case:
+                        field.to_csv(samples, index=False)
+                    else:
+                        write_paired_field_samples(samples, field, sampler='comsol',
+                                                   coordinate_frame=document['coordinate_frame'])
+                    facts = run / 'comsol/comsol_field_native_facts.json'
+                    fact_document = dict(coordinate_unit='mm', field_unit=['V/m'] * 3, point_count=2,
+                                         plan_path=str(plan), sample_path=str(samples), model_path=str(model))
+                    if csv_case or variant == 'legacy-facts':
+                        fact_document['backend'] = 'COMSOL'
+                    else:
+                        fact_document.update(schema_version=2, role='paired_accelerator_field_sample_facts',
+                                             field_sampler='comsol')
+                    if not csv_case:
+                        fact_document['sample_format'] = 'parquet'
+                    facts.write_text(json.dumps(fact_document), encoding='utf8')
+                    manifest=run/'run_manifest.json'
+                    manifest.write_text(json.dumps(dict(role='simulation_run_manifest',status='success',project='instrument_assembly',
+                        mode='paired_accelerator_static_field',run_id='source',inputs={'plan':file_record(plan,'required_evidence'),
+                            'points':file_record(points,'required_evidence')},
+                        outputs=[file_record(solution,'required_evidence'),file_record(model,'required_evidence'),
+                                 file_record(completion,'required_evidence'),file_record(samples,'required_evidence'),
+                                 file_record(facts,'required_evidence')])),encoding='utf8')
+                    seal()
+                return asset_id, manifest, model
+
+            asset_id, manifest, model = sealed_sample_run('current')
             with guard_paired_saved_model(store,manifest) as source:
                 self.assertEqual(source['asset_id'],asset_id)
                 self.assertTrue(source['claim_token'])
@@ -110,6 +135,18 @@ class PairedSavedModelGuardTests(unittest.TestCase):
             from msplatform.adapters.comsol.paired_static_model_source import guard_paired_saved_samples
             with guard_paired_saved_samples(store,manifest) as source:
                 self.assertEqual(source['asset_id'],asset_id)
+                self.assertEqual(source['sample_format'], 'parquet')
+            for variant, error in (
+                ('missing-format', 'current plan and explicit Parquet'),
+                ('csv-format', 'current plan and explicit Parquet'),
+                ('wrong-plan-version', 'current plan and explicit Parquet'),
+                ('legacy-facts', 'sample facts require current version'),
+            ):
+                with self.subTest(variant=variant):
+                    _, bad_manifest, _ = sealed_sample_run(variant)
+                    with self.assertRaisesRegex(ValueError, error):
+                        with guard_paired_saved_samples(store, bad_manifest):
+                            self.fail('outdated sample authority was admitted as current Store evidence')
             model.write_bytes(b'tampered')
             with self.assertRaises(ValueError):
                 with guard_paired_saved_model(store,manifest): pass
