@@ -8,6 +8,7 @@ import unittest
 
 from msplatform.components import PROVIDER_DEPENDENCIES
 from msplatform.inputs.tracing_author import read_trace_author, validate_trace_input
+from tests.test_support.retirement import module_is_retired
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -21,11 +22,26 @@ class PublicTraceEntryTests(unittest.TestCase):
             self.assertEqual(validate_trace_input(author.to_dict()), author.to_dict())
         with tempfile.TemporaryDirectory() as tmp:
             old = Path(tmp) / 'old.toml'
-            old.write_text('schema_version = 1\n', encoding='utf-8')
-            with self.assertRaisesRegex(ValueError, 'reference tracing requires schema 3 TOML'):
-                read_trace_author(old)
-        with self.assertRaisesRegex(ValueError, 'unsupported trace input schema_version'):
-            validate_trace_input({'schema_version': 1})
+            for revision in (1, 2):
+                old.write_text(f'schema_version = {revision}\n', encoding='utf-8')
+                with self.subTest(revision=revision), self.assertRaisesRegex(
+                        ValueError, 'reference tracing requires schema 3 TOML'):
+                    read_trace_author(old)
+        for revision in (1, 2):
+            with self.subTest(revision=revision), self.assertRaisesRegex(ValueError, 'unsupported trace input schema_version'):
+                validate_trace_input({'schema_version': revision})
+
+    def test_retired_author_package_has_no_alias_or_executable_entry(self):
+        import runpy
+        from msplatform.inputs import tracing_author
+        self.assertIsNone(importlib.util.find_spec("msplatform.recipes"))
+        for name in ("SimulationRecipe", "load_recipe", "validate_recipe"):
+            self.assertFalse(hasattr(tracing_author, name))
+        for name in ("msplatform.recipes", "msplatform.recipes.native", "msplatform.recipes.reference"):
+            with self.subTest(name=name), self.assertRaises(ImportError):
+                runpy.run_module(name, run_name="__main__")
+        with self.assertRaises(ValueError):
+            validate_trace_input({"schema_version": 4})
 
     def test_components_have_one_active_namespace_and_packaged_resources(self):
         registry = json.loads((ROOT / 'config/project_registry.json').read_text(encoding='utf-8'))
@@ -62,7 +78,7 @@ class PublicTraceEntryTests(unittest.TestCase):
                      'msplatform.backends.simion.frontend_fields',
                      'msplatform.backends.simion.downstream_fields',
                      'msplatform.backends.simion.rf_tracing_program'):
-            self.assertIsNone(importlib.util.find_spec(name), name)
+            self.assertTrue(module_is_retired(name), name)
 
     def test_reference_implementation_does_not_export_generic_entry_points(self):
         reference = importlib.import_module('msplatform.inputs.reference_trace_contract')
