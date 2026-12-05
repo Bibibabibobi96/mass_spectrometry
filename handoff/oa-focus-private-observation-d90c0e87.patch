@@ -1,0 +1,733 @@
+diff --git a/src/msplatform/adapters/simion/oa_focus_events.py b/src/msplatform/adapters/simion/oa_focus_events.py
+index 797152e..c226657 100644
+--- a/src/msplatform/adapters/simion/oa_focus_events.py
++++ b/src/msplatform/adapters/simion/oa_focus_events.py
+@@ -1,6 +1,6 @@
+ """Decode the exact native component-focus observation CSV format."""
+ from pathlib import Path
+-from msplatform.io.scientific_csv import iter_csv_rows
++from msplatform.io.scientific_csv import iter_csv_rows, parse_positive_int64
+ from msplatform.components.orthogonal_accelerator.focus_campaign import ComponentFocusError,_finite
+ 
+ _CSV_FIELDS = ("kind", "ion", "code", "t_us", "x_mm", "y_mm", "z_mm", "vx_mm_us", "vy_mm_us", "vz_mm_us")
+@@ -12,19 +12,27 @@ _REQUIRED = {
+ }
+ 
+ 
++def _events(path: Path) -> dict[int, dict[str, dict[str, float]]]:
++    return _decode(path)
+ 
+ 
++def read_observation_wire(path: Path, *, expected_record: dict):
++    """Decode a sealed native wire once and keep its full original row order."""
++    ordered = []
++    events = _decode(path, expected_record=expected_record, observations=ordered)
++    return events, ordered
+ 
+ 
+-
+-def _events(path: Path) -> dict[int, dict[str, dict[str, float]]]:
++def _decode(path, *, expected_record=None, observations=None):
++    options = {} if expected_record is None else {"expected_record": expected_record}
+     try:
+-        rows = iter_csv_rows(path, _CSV_FIELDS, exact_header=_CSV_FIELDS)
+-        return _collect_events(rows)
++        return _collect_events(iter_csv_rows(path, _CSV_FIELDS, exact_header=_CSV_FIELDS, **options),
++                               observations=observations)
+     except (OSError, ValueError) as error:
+         raise ComponentFocusError(f"component-focus event CSV is unreadable or invalid: {error}") from error
+ 
+-def _collect_events(rows) -> dict[int, dict[str, dict[str, float]]]:
++
++def _collect_events(rows, *, observations=None) -> dict[int, dict[str, dict[str, float]]]:
+     result: dict[int, dict[str, dict[str, float]]] = {}
+     for row in rows:
+         if set(row) != set(_CSV_FIELDS) or any(value is None for value in row.values()):
+@@ -32,18 +40,16 @@ def _collect_events(rows) -> dict[int, dict[str, dict[str, float]]]:
+         kind = row["kind"]
+         if kind not in _REQUIRED:
+             raise ComponentFocusError(f"unknown component-focus event: {kind}")
+-        fields = {
+-            name: _finite(value, f"{kind} event")
+-            for name, value in row.items()
+-            if name in _REQUIRED[kind]
+-        }
+-        if len(fields) != len(_REQUIRED[kind]):
+-            raise ComponentFocusError(f"component-focus {kind} event is incomplete")
+-        ion_value = fields.pop("ion")
+-        if not ion_value.is_integer() or ion_value < 1:
+-            raise ComponentFocusError("component-focus ion must be a positive integer")
+-        bucket = result.setdefault(int(ion_value), {})
++        ion = parse_positive_int64(row["ion"], error_message="component-focus ion must be a positive integer")
++        fields = {name: _finite(value, f"{kind} event") for name, value in row.items()
++                  if name in _REQUIRED[kind] and name != "ion"}
++        bucket = result.setdefault(ion, {})
+         if kind in bucket:
+-            raise ComponentFocusError(f"duplicate component-focus {kind} event for ion {int(ion_value)}")
++            raise ComponentFocusError(f"duplicate component-focus {kind} event for ion {ion}")
+         bucket[kind] = fields
++        if observations is not None:
++            observations.append(dict(event_kind=kind, particle_id=ion,
++                **{name: (fields[name] if name in fields else
++                          (_finite(row[name], f"{kind} event") if row[name] else None))
++                   for name in _CSV_FIELDS if name not in ("kind", "ion")}))
+     return result
+diff --git a/src/msplatform/adapters/simion/oa_focus_flight.py b/src/msplatform/adapters/simion/oa_focus_flight.py
+index 64868f8..d34f5ba 100644
+--- a/src/msplatform/adapters/simion/oa_focus_flight.py
++++ b/src/msplatform/adapters/simion/oa_focus_flight.py
+@@ -31,6 +31,6 @@ def fly(session, *, script: Path, arguments: Mapping[str, Any],
+         values = value if isinstance(value, (list, tuple)) else (value,)
+         argv.extend(str(item) for item in values)
+     session.run_process('action', executable=session.context.powershell_executable, arguments=argv,
+-        role=role, stage='oa_focus_'+role.lower(), limits=limits,
++        role=role, stage='flight', limits=limits,
+         immutable_input_records=[file_record(script, 'required_evidence'),
+             file_record(transport, 'required_evidence'), frozen, *source_records])
+diff --git a/src/msplatform/adapters/simion/resources/component_focus.lua b/src/msplatform/adapters/simion/resources/component_focus.lua
+index 575b161..0134015 100644
+--- a/src/msplatform/adapters/simion/resources/component_focus.lua
++++ b/src/msplatform/adapters/simion/resources/component_focus.lua
+@@ -73,11 +73,13 @@ function segment.initialize_run()
+  previous_state={};terminal_written={};focus_written={};exit_written={}
+  exit_plane=TestPlane(0,0,point.local_exit_z_mm,0,0,-1,function() end)
+  focus_plane=TestPlane(0,0,point.focus_plane_local_z_mm,0,0,-1,function() end)
+- event_file=CSV.open('component_focus.events.csv',{'kind','ion','code','t_us','x_mm','y_mm','z_mm','vx_mm_us','vy_mm_us','vz_mm_us'},12)
++ local wire=os.getenv('MSPLATFORM_OA_FOCUS_EVENTS_WIRE')
++ assert(wire and wire~='','OA focus private event wire is required')
++ event_file=CSV.open(wire,{'kind','ion','code','t_us','x_mm','y_mm','z_mm','vx_mm_us','vy_mm_us','vz_mm_us'},12)
+  event_file:flush()
+  local pa=simion.wb.instances[1].pa;pa:fast_adjust(point.voltages)
+  sim_trajectory_quality=point.trajectory_quality
+- print('ACCELERATOR_COMPONENT_FOCUS status=prototype runtime_fast_adjust=true pa_save=false event_csv=component_focus.events.csv')
++ print('ACCELERATOR_COMPONENT_FOCUS status=prototype runtime_fast_adjust=true pa_save=false private_event_wire=true')
+ end
+ function segment.efield_adjust()
+  local z=ion_pz_mm
+diff --git a/src/msplatform/applications/oa_focus_flight.py b/src/msplatform/applications/oa_focus_flight.py
+index c44428d..b7e8b72 100644
+--- a/src/msplatform/applications/oa_focus_flight.py
++++ b/src/msplatform/applications/oa_focus_flight.py
+@@ -15,6 +15,7 @@ import time
+ import json
+ from importlib.resources import files
+ from pathlib import Path
++from tempfile import mkdtemp
+ 
+ from msplatform.adapters.simion.oa_focus_flight import fly
+ from msplatform.applications.oa_focus_model import prepare_focus_plan
+@@ -149,7 +150,12 @@ def _execute(session, *, arguments, limits, records, script, launcher_record, im
+     records = [*records, *frozen_code]
+     try:
+         controller = _copy_focus_flight_runtime(session, runtime_records, limits=limits)
+-        arguments = dict(arguments, RuntimeControllerPath=controller)
++        private_wire_dir = Path(mkdtemp(prefix='oa-focus-native-wire-')).resolve()
++        if private_wire_dir.is_relative_to(session.artifact_run_dir.resolve()):
++            private_wire_dir.rmdir()
++            raise ValueError('Focus native wire directory must be outside the published run')
++        arguments = dict(arguments, RuntimeControllerPath=controller,
++                         EventsWire=private_wire_dir/'events.csv')
+         fly(session, script=script, arguments=arguments, limits=limits,
+             source_records=records, role='SIMION', launcher_record=launcher_record)
+         publication_path = session.artifact_run_dir/'results/action_publication.json'
+@@ -157,15 +163,24 @@ def _execute(session, *, arguments, limits, records, script, launcher_record, im
+         if publication.get('role') != 'oa_focus_action_publication' or not isinstance(publication.get('outputs'), list):
+             raise ValueError('focus action did not publish its explicit output list')
+         outputs = [session.canonical_path(path) for path in publication['outputs']]+[publication_path]
++        required = {session.canonical_path(path) for path in (session.result_dir/'focus_observations.parquet',
++                    session.log_dir/'focus_fly_process.json', session.log_dir/'focus.stderr.log')}
++        if not required <= set(outputs) or any(
++                path.name == 'component_focus.events.csv' for path in outputs):
++            raise ValueError('Focus action must publish typed observations and actual Fly stop evidence')
+         _declare(session, outputs)
+         return dict(status='success', summary=_read(session.artifact_run_dir/'summary.json'),
+             output_paths=outputs, required_output_paths=outputs, retention_preserve_paths=[], manifest_extra_fields={})
+     except BaseException as failure:
+-        outputs = [session.artifact_run_dir/'summary.json']
++        summary_path = session.artifact_run_dir/'summary.json'
++        outputs = [summary_path] if summary_path.is_file() else []
+         for name in ('results', 'simion'):
+             root = session.artifact_run_dir/name
+             if root.is_dir():
+-                outputs.extend(p for p in root.rglob('*') if p.is_file() and p.name != 'execution_completion.json')
++                outputs.extend(p for p in root.rglob('*') if p.is_file() and
++                    p.name not in {'execution_completion.json', 'component_focus.events.csv'})
++        outputs.extend(path for path in (session.log_dir/'focus.log', session.log_dir/'focus.stderr.log',
++                                        session.log_dir/'focus_fly_process.json') if path.is_file())
+         outputs = list(dict.fromkeys(outputs))
+         _declare(session, outputs)
+         failure.failure_output_paths = outputs
+@@ -194,7 +209,9 @@ def fly_focus(request, *, context, artifact_store, run_id):
+         from msplatform.adapters.simion import oa_focus_flight as native_flight
+         implementation_records = [file_record(path, 'required_evidence') for path in
+             (Path(__file__).resolve(), Path(native_flight.__file__).resolve(),
+-             script.with_name('focus_python.ps1').resolve(strict=True))]
++             script.with_name('focus_python.ps1').resolve(strict=True),
++             Path(str(files('msplatform.execution').joinpath(
++                 'resources/resource_process_support.ps1'))).resolve(strict=True))]
+         for record in implementation_records:
+             _hold(stack, record)
+         arguments = dict(RunId=run_id, PABuildRunPath=parent.parent,
+diff --git a/src/msplatform/applications/oa_focus_results.py b/src/msplatform/applications/oa_focus_results.py
+index 1fd40cd..53b237b 100644
+--- a/src/msplatform/applications/oa_focus_results.py
++++ b/src/msplatform/applications/oa_focus_results.py
+@@ -16,11 +16,11 @@ from msplatform.components.orthogonal_accelerator.focus_result import analyze_fo
+ from msplatform.components.orthogonal_accelerator.focus_campaign import ComponentFocusError,_finite,validate_campaign,geometry_profile_identity
+ from msplatform.particle_release.release import validate_materialized_release
+ from msplatform.io.file_identity import file_sha256
+-from msplatform.adapters.simion.oa_focus_events import _events
++from msplatform.adapters.simion.oa_focus_events import _events, read_observation_wire
+ from msplatform.execution.owner import store_growth_accountant
+ from msplatform.io.file_identity import guarded_file_identity
+ from msplatform.results.particle_data import read_particle_data
+-from msplatform.results.oa_focus import guard_focus_analysis,read_focus_source_projection
++from msplatform.results.oa_focus import guard_focus_analysis, read_focus_source_projection, write_focus_observations
+ 
+ # These immutable native source members precede all versioned cold interpretation.
+ _NAMES = ('resolved.json','oa_focus_campaign.json','oa_focus_component_contract.json',
+@@ -199,21 +199,33 @@ def _source_rows(receipt_path: Path, campaign: dict[str, Any]) -> tuple[dict[int
+     return result, receipt
+ 
+ 
+-def analyze(event_csv_path,release_receipt_path,campaign_path,*,geometry_profile):
+-    """Read exact native observations and admitted original source, then apply component science."""
++def analyze(event_csv_path,release_receipt_path,campaign_path,*,geometry_profile, observations_path=None):
++    """Interpret the native observation wire, optionally sealing the admitted typed product."""
+     campaign=_load_campaign(campaign_path,geometry_profile=geometry_profile)
+     sources,release=_source_rows(release_receipt_path,campaign)
+-    events=_events(event_csv_path)
+-    return analyze_recorded_focus_events(events,sources,campaign,
+-        mother_particle_count=release['mother_particle_count'],geometry_profile=geometry_profile,
+-        identity=dict(geometry_profile_sha256=geometry_profile_identity(geometry_profile),
+-            campaign_sha256=file_sha256(campaign_path).lower(),release_receipt_sha256=file_sha256(release_receipt_path).lower(),
+-            release_state_table_sha256=release['state_table']['sha256'],event_csv_sha256=file_sha256(event_csv_path).lower()))
++    identity=dict(geometry_profile_sha256=geometry_profile_identity(geometry_profile),
++        campaign_sha256=file_sha256(campaign_path).lower(),release_receipt_sha256=file_sha256(release_receipt_path).lower(),
++        release_state_table_sha256=release['state_table']['sha256'])
++    def observed_result(events, wire_sha256):
++        return analyze_recorded_focus_events(events,sources,campaign,
++            mother_particle_count=release['mother_particle_count'],geometry_profile=geometry_profile,
++            identity=dict(identity,event_csv_sha256=wire_sha256))
++    if observations_path is None:
++        return observed_result(_events(event_csv_path), file_sha256(event_csv_path).lower())
++    with guarded_file_identity(event_csv_path) as wire:
++        wire_record=dict(path=str(Path(event_csv_path).resolve(strict=True)),
++                         bytes=wire.bytes_count, sha256=wire.sha256)
++        events, ordered=read_observation_wire(event_csv_path, expected_record=wire_record)
++        result=observed_result(events, wire.sha256.lower())
++        result["observation_product"]=write_focus_observations(observations_path, ordered,
++            wire_sha256=wire.sha256.lower(), wire_bytes=wire.bytes_count)
++        return result
+ 
+ 
+ def main() -> int:
+     parser = argparse.ArgumentParser(description=__doc__)
+     parser.add_argument("--events", required=True, type=Path)
++    parser.add_argument("--observations", type=Path)
+     parser.add_argument("--release-receipt", required=True, type=Path)
+     parser.add_argument("--campaign", required=True, type=Path)
+     parser.add_argument("--output", required=True, type=Path)
+@@ -222,7 +234,8 @@ def main() -> int:
+     try:
+         campaign = json.loads(args.campaign.read_text(encoding="utf-8"))
+         profile = json.loads(args.component_contract.read_text(encoding="utf-8"))["geometry_profiles"][campaign["geometry_profile_id"]]
+-        result = analyze(args.events, args.release_receipt, args.campaign, geometry_profile=profile)
++        result = analyze(args.events, args.release_receipt, args.campaign, geometry_profile=profile,
++                         observations_path=args.observations)
+     except (OSError, ValueError, KeyError, TypeError) as error:
+         print(f"ACCELERATOR_COMPONENT_FOCUS_ANALYSIS=FAIL ERROR={error}")
+         return 1
+diff --git a/src/msplatform/applications/resources/component_focus_flight_action.ps1 b/src/msplatform/applications/resources/component_focus_flight_action.ps1
+index 4482ac2..da544c6 100644
+--- a/src/msplatform/applications/resources/component_focus_flight_action.ps1
++++ b/src/msplatform/applications/resources/component_focus_flight_action.ps1
+@@ -1,5 +1,5 @@
+ [CmdletBinding()]
+-param([Parameter(Mandatory)][string]$PackagePath,[Parameter(Mandatory)][string]$RunId,[Parameter(Mandatory)][string]$PABuildRunPath,[Parameter(Mandatory)][string]$RuntimeControllerPath,[Parameter(Mandatory)][string]$CampaignPath,[Parameter(Mandatory)][string]$ReleaseSpecPath,[Parameter(Mandatory)][string]$WorkspaceRoot,[Parameter(Mandatory)][string]$ArtifactRoot,[string]$PythonExe='',[ValidateSet('native','zone1_ideal','zone2_ideal','full_ideal')][string]$FieldMode='native',[string]$SimionExe='')
++param([Parameter(Mandatory)][string]$PackagePath,[Parameter(Mandatory)][string]$RunId,[Parameter(Mandatory)][string]$PABuildRunPath,[Parameter(Mandatory)][string]$RuntimeControllerPath,[Parameter(Mandatory)][string]$CampaignPath,[Parameter(Mandatory)][string]$ReleaseSpecPath,[Parameter(Mandatory)][string]$WorkspaceRoot,[Parameter(Mandatory)][string]$ArtifactRoot,[Parameter(Mandatory)][string]$EventsWire,[string]$PythonExe='',[ValidateSet('native','zone1_ideal','zone2_ideal','full_ideal')][string]$FieldMode='native',[string]$SimionExe='')
+ # Store-stage scientific action, not a public run/lifecycle entrypoint.
+ Set-StrictMode -Version Latest;$ErrorActionPreference='Stop'
+ $workspaceRoot=(Resolve-Path -LiteralPath $WorkspaceRoot).Path;$artifactRoot=$ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($ArtifactRoot)
+@@ -16,10 +16,60 @@ $hostContext=@{workspace=$workspaceRoot;python_executable=$python;host_state_pat
+ if(-not$SimionExe){$SimionExe=Join-Path $env:ProgramFiles 'SIMION-2020\simion.exe'};if(-not(Test-Path $SimionExe)){throw 'SIMION executable is missing'}
+ 
+ . (Join-Path $PSScriptRoot 'focus_python.ps1')
++. (Join-Path $executionResources 'resource_process_support.ps1')
++function Invoke-OaFocusNativeFly {
++ param([string]$SimionExe,[string]$Solver,[string]$RunDir,[string]$Logs,[string]$RunId,
++       $TrajectoryQuality,[string]$Fly,[string]$Iob,[string]$EventsWire)
++ $selected=(Resolve-Path -LiteralPath $SimionExe).Path
++ if([IO.Path]::GetFileName($selected)-ine'simion.exe'-or-not(Test-Path -LiteralPath $selected -PathType Leaf)){
++   throw 'Focus Fly requires the selected SIMION executable'
++ }
++ if(-not[IO.Path]::IsPathFullyQualified($EventsWire)){throw 'Focus Fly requires the explicit private events wire path'}
++ $wire=[IO.Path]::GetFullPath($EventsWire)
++ if(Test-Path -LiteralPath $wire){throw 'Focus Fly private events wire already exists'}
++ $usage=Join-Path $Logs 'focus_fly_process.json'
++ if(Test-Path -LiteralPath $usage){throw 'Focus Fly process receipt already exists'}
++ $argv=@('--nogui','--noprompt','fly','--trajectory-quality',[string]$TrajectoryQuality,
++          '--particles',(ConvertTo-GateProcessArgument $Fly),'--programs','1',
++          '--retain-trajectories','0',(ConvertTo-GateProcessArgument $Iob))
++ $operation=@{run_id=$RunId;role='SIMION';stage='oa_focus_fly'}
++ # The existing outer action owns the heavy lease and budget. Observe the actual Fly child here.
++ $observed=Invoke-ResourceBudgetedProcess -Limits $null -RunDir $RunDir -UsagePath $usage `
++   -FilePath $selected -ArgumentList $argv -WorkingDirectory $Solver `
++   -RedirectStandardOutput (Join-Path $Logs 'focus.log') -RedirectStandardError (Join-Path $Logs 'focus.stderr.log') `
++   -Environment @{MSPLATFORM_OA_FOCUS_EVENTS_WIRE=$wire} -RequireImmutableInputDrain -ProcessObservationMetadata $operation
++ if($observed.exit_code-ne0-or$observed.resource_budget_exceeded){throw 'SIMION flight failed'}
++ if(-not(Test-Path -LiteralPath $usage -PathType Leaf)){throw 'Focus Fly process receipt is missing'}
++ $receipt=Get-Content -LiteralPath $usage -Raw -Encoding utf8|ConvertFrom-Json -AsHashtable
++ $start=$receipt.process_start;$stop=$receipt.last_process_observation;$sample=$stop.sample
++ if($observed.root_process_id-le0-or$observed.root_process_started_at_utc_ticks-le0-or
++    $start.identity_status-cne'known'-or$start.actual_image_status-cne'known'-or
++    -not[string]::Equals($start.requested_executable,$selected,[StringComparison]::OrdinalIgnoreCase)-or
++    -not[string]::Equals($start.actual_image_path,$selected,[StringComparison]::OrdinalIgnoreCase)-or
++    $start.operation.run_id-cne$RunId-or$start.operation.role-cne$operation.role-or
++    $start.operation.stage-cne$operation.stage-or
++    $start.root_process_id-ne$observed.root_process_id-or
++    $start.root_process_started_at_utc_ticks-ne$observed.root_process_started_at_utc_ticks-or
++    $stop.root_process_id-ne$observed.root_process_id-or
++    $stop.root_process_started_at_utc_ticks-ne$observed.root_process_started_at_utc_ticks-or
++    $stop.wait_phase-cne'immutable_drain_confirmed_empty'-or$stop.wait_reason-cne'confirmed_empty'-or
++    $stop.root_exit_confirmed-isnot[bool]-or-not$stop.root_exit_confirmed-or
++    $sample.ancestry_complete-isnot[bool]-or-not$sample.ancestry_complete-or
++    @($sample.active_process_ids).Count-ne0-or@($sample.unknown_ancestry_process_ids).Count-ne0){
++   throw 'Focus Fly native process stop is unverified'
++ }
++}
+ $family=(Resolve-Path $PABuildRunPath).Path;$paManifest=Get-Content -LiteralPath (Join-Path $family 'run_manifest.json') -Raw -Encoding UTF8|ConvertFrom-Json;$paStatus=[string]$paManifest.status;if($paStatus-notin@('success','checkpoint')){throw 'Provider focus-PA manifest is neither reusable success nor retained runtime checkpoint'};& $python -I -B -c 'from msplatform.execution.manifest_verification import main; from msplatform.adapters.simion.native_completion import retention_api; main(retention_api=retention_api)' (Join-Path $family 'run_manifest.json') --require-status $paStatus --require-project orthogonal_accelerator --require-mode component_focus_pa_build;if($LASTEXITCODE-ne0){throw 'Provider focus-PA manifest verification failed'}
+ $result=Get-Content -Raw (Join-Path $family 'results\component_focus_pa_result.json')|ConvertFrom-Json;$disposition=if($null-ne$result.PSObject.Properties['disposition']){[string]$result.disposition}else{''};$published=(@('published','hit')-contains$disposition)-or($result.status-eq'published'-and$result.action_required-eq'complete');if(-not$published){throw 'Focus PA is not a published cache generation'}
+  $plan=Join-Path $family 'results\component_focus_pa_plan.json';if(-not(Test-Path $plan)){throw 'Provider focus PA plan is missing'};$planDocument=Get-Content -Raw $plan|ConvertFrom-Json -Depth 30;$electrodeCount=[int]$planDocument.electrode_count;$generation=(Resolve-Path $result.generation_directory).Path;$manifestPath=if(Test-Path -LiteralPath (Join-Path $generation 'cache_manifest.json')){Join-Path $generation 'cache_manifest.json'}else{Join-Path $generation 'focus_manifest.json'};$manifest=Get-Content -Raw $manifestPath|ConvertFrom-Json;$expectedNames=@('orthogonal_accelerator_focus.pa#')+@(0..$electrodeCount|ForEach-Object{"orthogonal_accelerator_focus.pa$_"})+@(1..$electrodeCount|ForEach-Object{"orthogonal_accelerator_focus.response$_.pa"})+@('orthogonal_accelerator_focus.standalone_responses.json');$expectedNames=@($expectedNames|Sort-Object);if((@($manifest.files|ForEach-Object{$_.name})-join ',')-ne($expectedNames-join ',')){throw 'Published provider cache inventory lacks its exact standalone response bank'};$controller=(Resolve-Path -LiteralPath $RuntimeControllerPath).Path;if([IO.Path]::GetFullPath($controller).StartsWith([IO.Path]::GetFullPath($generation)+[IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase)){throw 'Flight refuses a controller inside the published cache generation'};$runtimeDirectory=Split-Path -Parent $controller;$runtimeNames=@(Get-ChildItem -LiteralPath $runtimeDirectory -File|ForEach-Object{$_.Name}|Sort-Object);$expectedRuntimeNames=@(0..$electrodeCount|ForEach-Object{"orthogonal_accelerator_focus.pa$_"});if(($runtimeNames-join ',')-ne(($expectedRuntimeNames|Sort-Object)-join ',')){throw 'Private runtime family inventory differs from the provider electrode namespace'}
+ $campaign=(Resolve-Path -LiteralPath $CampaignPath).Path;$package=Get-Content -LiteralPath $PackagePath -Raw -Encoding UTF8|ConvertFrom-Json
++$wireDir=Get-Item -LiteralPath ([IO.Path]::GetDirectoryName($EventsWire))
++$tempRoot=(Resolve-Path -LiteralPath ([IO.Path]::GetTempPath())).Path.TrimEnd([IO.Path]::DirectorySeparatorChar)
++if(-not $wireDir.PSIsContainer -or ($wireDir.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
++   $wireDir.Parent.FullName.TrimEnd([IO.Path]::DirectorySeparatorChar)-ine$tempRoot -or
++   $wireDir.Name-notlike'oa-focus-native-wire-*'-or [IO.Path]::GetFileName($EventsWire)-cne'events.csv'){
++ throw 'Focus requires a private owner-created native wire directory'
++}
+ try{$run=$package.run_dir;$inputs=$package.input_dir;$solver=Join-Path $run 'simion';$results=$package.result_dir;$logs=$package.log_dir
+  New-Item -ItemType Directory -Path $solver -Force|Out-Null
+  $campaignTemplate=Join-Path $inputs 'campaign_template.json';$runCampaign=Join-Path $inputs 'campaign.json';Copy-VerifiedRunInput $campaign $campaignTemplate|Out-Null;Copy-VerifiedRunInput $plan (Join-Path $inputs 'component_focus_pa_plan.json')|Out-Null;Copy-VerifiedRunInput (Join-Path $simionResources 'scientific_event_csv.lua') (Join-Path $solver 'component_focus.scientific_event_csv.lua')|Out-Null;Copy-VerifiedRunInput (Join-Path $simionResources 'component_focus.lua') (Join-Path $solver 'component_focus.lua')|Out-Null;Copy-VerifiedRunInput (Join-Path $simionResources 'build_component_focus_iob.lua') (Join-Path $solver 'build_component_focus_iob.lua')|Out-Null
+@@ -29,13 +79,24 @@ try{$run=$package.run_dir;$inputs=$package.input_dir;$solver=Join-Path $run 'sim
+  $testPlaneLibrary=Join-Path (Split-Path -Parent $SimionExe) 'examples\test_plane\testplanelib.lua';if(-not(Test-Path -LiteralPath $testPlaneLibrary -PathType Leaf)){throw 'SIMION official test_plane library is required'};Copy-VerifiedRunInput $testPlaneLibrary (Join-Path $solver 'testplanelib.lua')|Out-Null
+  $op=Join-Path $solver 'component_focus.operating_point.lua';$volts=($c.operating_point.electrode_voltages_v|ForEach-Object{[string]$_}) -join ',';@("return { voltages={ $volts }, field_mode='$FieldMode', trajectory_quality=$($c.numerics.trajectory_quality), maximum_step_us=$($c.numerics.maximum_step_us), particle_count=$($c.release_spec.particle_count), focus_plane_tolerance_mm=$($c.acceptance.focus_plane_tolerance_mm), local_exit_z_mm=$($p.numerical_domain.local_exit_z_mm), focus_plane_offset_from_exit_mm=$($c.operating_point.focus_plane_offset_from_exit_mm), focus_plane_local_z_mm=$($p.numerical_domain.focus_plane_local_z_mm), grid1_local_z_mm=$($p.layout.local_exit_z_mm + $p.layout.gap_2_mm), repeller_local_z_mm=$($p.layout.local_repeller_z_mm) }")|Set-Content $op -Encoding ascii
+  $seed=Join-Path $simionResources '1_instance_seed.iob';$iob=Join-Path $solver 'component_focus.iob';&$SimionExe --nogui --noprompt lua (Join-Path $solver 'build_component_focus_iob.lua') -- $seed $controller $iob (Join-Path $solver 'component_focus.lua') $fly $originX $originY $originZ 2>&1|Tee-Object (Join-Path $logs 'iob_build.log');if($LASTEXITCODE-ne0){throw 'IOB build failed'}
+- Push-Location $solver;try{&$SimionExe --nogui --noprompt fly --trajectory-quality $($c.numerics.trajectory_quality) --particles $fly --programs 1 --retain-trajectories 0 $iob 2>&1|Tee-Object (Join-Path $logs 'focus.log');if($LASTEXITCODE-ne0){throw 'SIMION flight failed'}}finally{Pop-Location}
+- $events=Join-Path $solver 'component_focus.events.csv';if(-not(Test-Path -LiteralPath $events) -or (Get-Item -LiteralPath $events).Length -le 0){throw 'SIMION did not produce component-focus event CSV'}
+- $analysis=Join-Path $results 'focus_analysis.json';Invoke-FocusFrozenPython -Python $python -CodeRoot $focusPython.code_root -OriginsPath $focusPython.origins_path -Module msplatform.applications.oa_focus_results -Arguments @('--component-contract',(Join-Path $focusPython.code_root 'src/msplatform/components/orthogonal_accelerator/component_contract.json'),'--events',$events,'--release-receipt',$releaseReceipt,'--campaign',$runCampaign,'--output',$analysis);$analysisExit=$LASTEXITCODE;if($analysisExit-ne0-and-not(Test-Path -LiteralPath $analysis)){throw 'Component focus analysis did not produce evidence'};$analysisResult=Get-Content -Raw $analysis|ConvertFrom-Json;if($analysisResult.status-notin@('candidate_complete','candidate_incomplete')){throw 'Component focus analysis status is invalid'}
++ Invoke-OaFocusNativeFly -SimionExe $SimionExe -Solver $solver -RunDir $run -Logs $logs -RunId $RunId -TrajectoryQuality ($c.numerics.trajectory_quality) -Fly $fly -Iob $iob -EventsWire $EventsWire
++ $events=(Resolve-Path -LiteralPath $EventsWire).Path
++ if((Get-Item -LiteralPath $events).Length-le0){throw 'SIMION did not produce component-focus observations'}
++ $analysis=Join-Path $results 'focus_analysis.json'
++ $observationTable=Join-Path $results 'focus_observations.parquet'
++ Invoke-FocusFrozenPython -Python $python -CodeRoot $focusPython.code_root -OriginsPath $focusPython.origins_path -Module msplatform.applications.oa_focus_results -Arguments @('--component-contract',(Join-Path $focusPython.code_root 'src/msplatform/components/orthogonal_accelerator/component_contract.json'),'--events',$events,'--release-receipt',$releaseReceipt,'--campaign',$runCampaign,'--output',$analysis,'--observations',$observationTable)
++   $analysisExit=$LASTEXITCODE
++   if($analysisExit-ne0-and-not(Test-Path -LiteralPath $analysis)){throw 'Component focus analysis did not produce evidence'}
++   $analysisResult=Get-Content -Raw -LiteralPath $analysis|ConvertFrom-Json
++   if($analysisResult.status-notin@('candidate_complete','candidate_incomplete')-or
++      -not(Test-Path -LiteralPath $observationTable -PathType Leaf)){throw 'Component focus analysis evidence is invalid'}
++ # Only reached after the actual Fly receipt and successful typed publication.
++ Remove-Item -LiteralPath $events -Force
++ [IO.Directory]::Delete([IO.Path]::GetDirectoryName($events),$false)
+  $storeAssetId=if($null-ne$result.PSObject.Properties['store_asset_id']){[string]$result.store_asset_id}else{''}
+  $cacheManifest=if(Test-Path -LiteralPath (Join-Path $generation 'cache_manifest.json')){Join-Path $generation 'cache_manifest.json'}else{Join-Path $generation 'focus_manifest.json'}
+  $summary=Join-Path $run 'summary.json';@{schema_version=1;role='orthogonal_accelerator_component_focus';status=[string]$analysisResult.status;qualification='candidate_prototype_numeric_component_focus_only';cache_key=$result.cache_key;generation_sha256=$result.generation_sha256;pa_build_run_manifest_sha256=(Get-FileHash (Join-Path $family 'run_manifest.json') -Algorithm SHA256).Hash;cache_manifest_sha256=(Get-FileHash $cacheManifest -Algorithm SHA256).Hash;store_asset_id=$storeAssetId;runtime_controller_path=$controller;runtime_controller_bytes=(Get-Item -LiteralPath $controller).Length;pa_cache_policy='published_standalone_responses__shared_private_native_fast_adjust_family'}|ConvertTo-Json|Set-Content $summary -Encoding utf8
+- $outputs=@($summary,$analysis,$focusPython.origins_path,$sourceReceipt,$releaseReceipt,$fly,$sourceStates,$iob,$events,(Join-Path $logs 'focus.log'),(Join-Path $solver 'component_focus.lua'),(Join-Path $solver 'component_focus.scientific_event_csv.lua'),(Join-Path $solver 'component_focus.operating_point.lua'),(Join-Path $solver 'testplanelib.lua'))
++ $outputs=@($summary,$analysis,$focusPython.origins_path,$sourceReceipt,$releaseReceipt,$fly,$sourceStates,$iob,$observationTable,(Join-Path $logs 'focus.log'),(Join-Path $logs 'focus.stderr.log'),(Join-Path $logs 'focus_fly_process.json'),(Join-Path $solver 'component_focus.lua'),(Join-Path $solver 'component_focus.scientific_event_csv.lua'),(Join-Path $solver 'component_focus.operating_point.lua'),(Join-Path $solver 'testplanelib.lua'))
+  Write-RunJson -Path (Join-Path $results 'action_publication.json') -Depth 8 -Value ([ordered]@{schema_version=1;role='oa_focus_action_publication';outputs=$outputs})
+ }catch{throw
+ }
+diff --git a/src/msplatform/results/oa_focus.py b/src/msplatform/results/oa_focus.py
+index 886b880..fc66e37 100644
+--- a/src/msplatform/results/oa_focus.py
++++ b/src/msplatform/results/oa_focus.py
+@@ -6,7 +6,40 @@ import json
+ import base64
+ import copy
+ import hashlib
+-from msplatform.io.file_identity import guarded_file_identity
++from pathlib import Path
++from tempfile import NamedTemporaryFile
++
++from msplatform.io.file_identity import guarded_file_identity, publish_new_file
++from msplatform.io.manifest_records import file_record
++
++
++def write_focus_observations(path, rows, *, wire_sha256, wire_bytes):
++    """Seal the actually observed records without inventing terminal state or trajectories."""
++    import pyarrow as pa
++    import pyarrow.parquet as pq
++
++    path = Path(path)
++    if path.suffix != '.parquet' or not rows:
++        raise ValueError('focus observations require a nonempty Parquet table')
++    schema = pa.schema([pa.field('event_kind', pa.string(), nullable=False),
++        pa.field('particle_id', pa.int64(), nullable=False),
++        pa.field('code', pa.float64()), pa.field('t_us', pa.float64(), nullable=False),
++        *(pa.field(f'{axis}_mm', pa.float64(), nullable=False) for axis in 'xyz'),
++        *(pa.field(f'v{axis}_mm_us', pa.float64()) for axis in 'xyz')],
++        metadata={b'msplatform': json.dumps(dict(
++            schema_version=1, role='oa_focus_observations', position_unit='mm',
++            velocity_unit='mm/us', time_unit='us', time_semantics='instrument_clock',
++            z_origin='local_exit', native_wire=dict(bytes=wire_bytes, sha256=wire_sha256)),
++            sort_keys=True).encode('utf-8')})
++    table = pa.Table.from_pylist(rows, schema=schema)
++    with NamedTemporaryFile(dir=path.parent, prefix='.focus-observations-', suffix='.partial', delete=False) as stream:
++        pending = Path(stream.name)
++    try:
++        pq.write_table(table, pending)
++        publish_new_file(pending, path)
++    finally:
++        pending.unlink(missing_ok=True)
++    return dict(file_record(path, 'required_evidence', recorded_path=Path(path.name)), rows=table.num_rows)
+ 
+ 
+ @contextmanager
+diff --git a/tests/components/orthogonal_accelerator/analysis/test_component_focus_analysis.py b/tests/components/orthogonal_accelerator/analysis/test_component_focus_analysis.py
+index 51d4427..3f46859 100644
+--- a/tests/components/orthogonal_accelerator/analysis/test_component_focus_analysis.py
++++ b/tests/components/orthogonal_accelerator/analysis/test_component_focus_analysis.py
+@@ -346,7 +346,7 @@ $analysisCalls=@($ast.FindAll({param($n)$n-is[Management.Automation.Language.Com
+  @($n.CommandElements|Where-Object{$_-is[Management.Automation.Language.StringConstantExpressionAst]-and$_.Value-eq'msplatform.applications.oa_focus_results'}).Count},$true))
+ if($analysisCalls.Count-ne1){throw 'Expected one actual frozen analysis call'}
+ $family=Join-Path $Root 'parent';$generation=Join-Path $Root 'generation';$controller=Join-Path $Root 'private controller.pa0'
+-$summary=Join-Path $Root 'summary.json';$analysis=Join-Path $Root 'analysis.json'
++$summary=Join-Path $Root 'summary.json';$analysis=Join-Path $Root 'analysis.json';$observationTable=Join-Path $Root 'focus_observations.parquet'
+ $releaseReceipt=$Receipt;$runCampaign=$Campaign
+ $focusPython=@{code_root=(Join-Path $Root 'frozen code');origins_path=(Join-Path $Root 'origins.json')}
+ $analysisResult=@{status='candidate_incomplete'};$result=@{cache_key='fixture-key';generation_sha256='fixture-generation'}
+@@ -380,7 +380,8 @@ finally {$guard.Dispose()}
+         self.assertEqual(summary["status"], "candidate_incomplete")
+         arguments = observed["analysis"]["arguments"]
+         self.assertEqual(arguments, ["--component-contract", str(self.root / "frozen code/src/msplatform/components/orthogonal_accelerator/component_contract.json"), "--events", str(events), "--release-receipt", str(self.receipt),
+-                                    "--campaign", str(self.campaign), "--output", str(self.root / "analysis.json")])
++                                    "--campaign", str(self.campaign), "--output", str(self.root / "analysis.json"),
++                                    "--observations", str(self.root / "focus_observations.parquet")])
+         self.assertEqual(observed["analysis"]["code_root"], str(self.root / "frozen code"))
+         self.assertEqual(observed["analysis"]["python"], sys.executable)
+         frozen_contract = self.root / "frozen code/src/msplatform/components/orthogonal_accelerator/component_contract.json"
+diff --git a/tests/components/orthogonal_accelerator/analysis/test_component_focus_fly_stop.py b/tests/components/orthogonal_accelerator/analysis/test_component_focus_fly_stop.py
+new file mode 100644
+index 0000000..c5a4247
+--- /dev/null
++++ b/tests/components/orthogonal_accelerator/analysis/test_component_focus_fly_stop.py
+@@ -0,0 +1,148 @@
++"""The Focus action must confirm the actual Fly writer before reading its wire."""
++from pathlib import Path
++import os
++import shutil
++import subprocess
++import sys
++import tempfile
++import unittest
++
++
++REPO = Path(__file__).resolve().parents[4]
++ACTION = REPO / "src/msplatform/applications/resources/component_focus_flight_action.ps1"
++SUPPORT = REPO / "src/msplatform/execution/resources/resource_process_support.ps1"
++PROBE = r"""
++param($Action,$Support,$Root,$InertPython,$ArgvProbe)
++$ErrorActionPreference='Stop'
++Set-StrictMode -Version Latest
++foreach($definition in @(@{path=$Action;name='Invoke-OaFocusNativeFly'},
++                         @{path=$Support;name='ConvertTo-GateProcessArgument'})){
++ $errors=$null
++ $ast=[Management.Automation.Language.Parser]::ParseFile($definition.path,[ref]$null,[ref]$errors)
++ if($errors.Count){throw ("Script failed to parse: "+($errors -join '; '))}
++ $fn=$ast.Find({param($n)$n-is[Management.Automation.Language.FunctionDefinitionAst]-and$n.Name-eq$definition.name},$true)
++ if($null-eq$fn){throw "Missing helper: $($definition.name)"}
++ . ([scriptblock]::Create($fn.Extent.Text))
++}
++$script:selected=Join-Path $Root 'simion.exe'
++$script:solver=Join-Path $Root 'solver λ directory'
++$null=[IO.Directory]::CreateDirectory($script:solver)
++$script:inputFly=Join-Path $script:solver 'birth λ packet.fly2'
++$script:inputIob=Join-Path $script:solver 'focus μ model.iob'
++$script:wire=Join-Path $Root 'private λ wire.csv'
++[IO.File]::WriteAllText($selected,'inert: not an executable')
++function Invoke-ResourceBudgetedProcess {
++ param($Limits,$RunDir,$UsagePath,$FilePath,$ArgumentList,$WorkingDirectory,
++       $RedirectStandardOutput,$RedirectStandardError,[hashtable]$Environment,[switch]$RequireImmutableInputDrain,
++       $ProcessObservationMetadata)
++ $script:calls++
++ if($null-ne$Limits-or-not$RequireImmutableInputDrain-or$FilePath-cne$script:selected-or
++    $WorkingDirectory-cne$script:solver-or$RunDir-cne$Root-or
++    $Environment.Count-ne1-or$Environment['MSPLATFORM_OA_FOCUS_EVENTS_WIRE']-cne$script:wire-or
++    $RedirectStandardOutput-ne(Join-Path $Root 'focus.log')-or
++    $RedirectStandardError-ne(Join-Path $Root 'focus.stderr.log')){
++   throw 'Fly passed the wrong lease, capture, or process scope'
++ }
++ if(($ArgumentList-join'|')-cne('--nogui|--noprompt|fly|--trajectory-quality|12.5|--particles|"'+
++    $script:inputFly+'"|--programs|1|--retain-trajectories|0|"'+$script:inputIob+'"')){
++   throw 'Fly argv changed or absolute paths with spaces were not encoded'
++ }
++ if($ProcessObservationMetadata.stage-cne'oa_focus_fly'-or
++    $ProcessObservationMetadata.role-cne'SIMION'-or$ProcessObservationMetadata.run_id-cne'focus-fixture'){
++   throw 'Fly passed the wrong operation identity'
++ }
++ if($IsWindows-and$script:scenario-eq'ok'){
++   $previous=$env:MSPLATFORM_OA_FOCUS_EVENTS_WIRE
++   Push-Location -LiteralPath $script:solver
++   try{
++     $env:MSPLATFORM_OA_FOCUS_EVENTS_WIRE=$script:wire
++     $legacy=& $InertPython -I -B $ArgvProbe --nogui --noprompt fly --trajectory-quality $(12.5) --particles $script:inputFly --programs 1 --retain-trajectories 0 $script:inputIob
++     if($LASTEXITCODE-ne0){throw 'Legacy argv witness failed'}
++   }finally{
++     $env:MSPLATFORM_OA_FOCUS_EVENTS_WIRE=$previous
++     Pop-Location
++   }
++   $actual=Join-Path $Root 'actual-argv.json'
++   $errorLog=Join-Path $Root 'argv.stderr.log'
++   $encoded=@('-I','-B',(ConvertTo-GateProcessArgument $ArgvProbe))+@($ArgumentList)
++   $p=Start-Process -FilePath $InertPython -ArgumentList $encoded -WorkingDirectory $WorkingDirectory -Environment $Environment -RedirectStandardOutput $actual -RedirectStandardError $errorLog -PassThru -Wait -WindowStyle Hidden
++   if($p.ExitCode-ne0-or($legacy|Out-String).Trim()-cne(Get-Content -LiteralPath $actual -Raw).Trim()){
++     throw "Windows inert argv, CWD, or wire environment changed: $legacy / $(Get-Content -LiteralPath $actual -Raw)"
++   }
++   Write-Host 'FOCUS_FLY_WINDOWS_ARGV=PASS'
++ }
++ $start=@{requested_executable=$FilePath;actual_image_path=$FilePath;actual_image_status='known';
++          identity_status='known';root_process_id=374;root_process_started_at_utc_ticks=[long]700;
++          operation=$ProcessObservationMetadata}
++ $sample=@{active_process_ids=@();unknown_ancestry_process_ids=@();ancestry_complete=$true}
++ $stop=@{wait_phase='immutable_drain_confirmed_empty';wait_reason='confirmed_empty';
++         root_exit_confirmed=$true;root_process_id=374;root_process_started_at_utc_ticks=[long]700;sample=$sample}
++ if($script:scenario-eq'late_child'){$sample.active_process_ids=@(375)}
++ if($script:scenario-eq'unknown_family'){$sample.ancestry_complete=$false;$sample.unknown_ancestry_process_ids=@(375)}
++ if($script:scenario-eq'wrong_image'){$start.actual_image_path=Join-Path $Root 'pwsh.exe'}
++ if($script:scenario-eq'unknown_image'){$start.actual_image_status='unknown'}
++ if($script:scenario-eq'reused_pid'){$stop.root_process_started_at_utc_ticks=[long]701}
++ if($script:scenario-eq'parent_only'){$stop.wait_phase='root_handle_exited'}
++ if($script:scenario-ne'missing'){
++   @{process_start=$start;last_process_observation=$stop}|ConvertTo-Json -Depth 10|
++     Set-Content -LiteralPath $UsagePath -Encoding utf8
++ }
++ return @{exit_code=0;resource_budget_exceeded=$false;root_process_id=374;root_process_started_at_utc_ticks=[long]700}
++}
++$script:calls=0
++foreach($mode in @('ok','late_child','unknown_family','wrong_image','unknown_image','reused_pid','parent_only','missing','stale','existing_wire','relative_wire')){
++ $script:scenario=$mode
++ $usage=Join-Path $Root 'focus_fly_process.json'
++ if(Test-Path -LiteralPath $usage){Remove-Item -LiteralPath $usage}
++ if(Test-Path -LiteralPath $wire){Remove-Item -LiteralPath $wire}
++ if($mode-eq'existing_wire'){[IO.File]::WriteAllText($wire,'stale')}
++ $wireArgument=if($mode-eq'relative_wire'){'relative.csv'}else{$wire}
++ if($mode-eq'stale'){[IO.File]::WriteAllText($usage,'{}')}
++ $before=$script:calls;$failure=$null
++ try{
++   Invoke-OaFocusNativeFly -SimionExe $selected -Solver $script:solver -RunDir $Root -Logs $Root -RunId focus-fixture -TrajectoryQuality 12.5 -Fly $inputFly -Iob $inputIob -EventsWire $wireArgument
++ }catch{$failure=$_.Exception.Message}
++ if($mode-eq'ok'){
++   if($null-ne$failure){throw $failure}
++ }elseif($mode-eq'stale'){
++   if($failure-notlike'*already exists*'){throw "Stale receipt not refused: $failure"}
++ }elseif($mode-eq'existing_wire'){
++   if($failure-notlike'*private events wire already exists*'){throw "Existing wire not refused: $failure"}
++ }elseif($mode-eq'relative_wire'){
++   if($failure-notlike'*requires the explicit private events wire path*'){throw "Relative wire not refused: $failure"}
++ }elseif($mode-eq'missing'){
++   if($failure-notlike'*receipt is missing*'){throw "Missing receipt not refused: $failure"}
++ }elseif($failure-notlike'*native process stop is unverified*'){
++   throw "Invalid native stop not refused in $mode : $failure"
++ }
++ if($script:calls-ne($before+$(if($mode-in@('stale','relative_wire','existing_wire')){0}else{1}))){
++   throw "Unexpected number of Fly launches in $mode"
++ }
++}
++'FOCUS_FLY_STOP_CASES=11'
++"""
++
++
++@unittest.skipUnless(shutil.which("pwsh"), "PowerShell 7 required")
++class FocusNativeFlyStopTests(unittest.TestCase):
++    def test_exact_fly_identity_and_complete_drain_are_required(self):
++        with tempfile.TemporaryDirectory() as directory:
++            root = Path(directory)
++            probe = root / "probe.ps1"
++            probe.write_text(PROBE, encoding="utf-8")
++            argv_probe = root / "capture argv.py"
++            argv_probe.write_text(
++                "import json,os,sys; print(json.dumps(dict("
++                "argv=sys.argv[1:],cwd=os.getcwd(),wire=os.environ.get("
++                "'MSPLATFORM_OA_FOCUS_EVENTS_WIRE')),ensure_ascii=True))\n",
++                encoding="utf-8",
++            )
++            result = subprocess.run(
++                ["pwsh", "-NoProfile", "-NonInteractive", "-File", str(probe),
++                 str(ACTION), str(SUPPORT), str(root), sys.executable, str(argv_probe)],
++                cwd=root, capture_output=True, encoding="utf-8", timeout=30, check=False,
++            )
++        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
++        self.assertIn("FOCUS_FLY_STOP_CASES=11", result.stdout)
++        if os.name == "nt":
++            self.assertIn("FOCUS_FLY_WINDOWS_ARGV=PASS", result.stdout)
+diff --git a/tests/components/orthogonal_accelerator/analysis/test_component_focus_observations.py b/tests/components/orthogonal_accelerator/analysis/test_component_focus_observations.py
+new file mode 100644
+index 0000000..93a43ec
+--- /dev/null
++++ b/tests/components/orthogonal_accelerator/analysis/test_component_focus_observations.py
+@@ -0,0 +1,73 @@
++"""Focus observation table preserves actual rows without promoting native wire."""
++from __future__ import annotations
++
++import csv
++import json
++import os
++from contextlib import contextmanager, nullcontext
++from types import SimpleNamespace
++import unittest
++from unittest.mock import patch
++
++import pyarrow.parquet as pq
++
++from msplatform.applications import oa_focus_results as app
++from msplatform.adapters.simion.oa_focus_events import read_observation_wire
++from msplatform.io.file_identity import file_sha256
++from tests.components.orthogonal_accelerator.analysis import test_component_focus_analysis as shared
++
++
++class FocusObservationProductTests(unittest.TestCase):
++    def setUp(self):
++        self.fixture = shared.ComponentFocusAnalysisTests()
++        self.fixture.setUp()
++        self.addCleanup(self.fixture.tearDown)
++        self.wire = self.fixture.write_events()
++        self.target = self.fixture.root / "focus_observations.parquet"
++        self.profile = shared._geometry_profile()
++
++    @contextmanager
++    def _identity(self, path):
++        # Linux exercises real native wire bytes, format and science, not Windows file exclusion.
++        yield SimpleNamespace(bytes_count=path.stat().st_size, sha256=file_sha256(path))
++
++    def test_published_observations_preserve_native_order_nulls_and_analysis(self):
++        baseline = app.analyze(self.wire, self.fixture.receipt, self.fixture.campaign,
++                               geometry_profile=self.profile)
++        guard = (nullcontext() if os.name == "nt" else
++                 patch.object(app, "guarded_file_identity", self._identity))
++        with guard:
++            actual = app.analyze(self.wire, self.fixture.receipt, self.fixture.campaign,
++                                 geometry_profile=self.profile, observations_path=self.target)
++        product = actual.pop("observation_product")
++        self.assertEqual(actual, baseline)
++        self.assertEqual(product["sha256"], file_sha256(self.target))
++        self.assertEqual(product["path"], self.target.name)
++        table = pq.ParquetFile(self.target).read()
++        metadata = json.loads(table.schema.metadata[b"msplatform"])
++        self.assertEqual(metadata["native_wire"], {"bytes": self.wire.stat().st_size,
++                                                   "sha256": file_sha256(self.wire).lower()})
++        self.assertEqual((metadata["velocity_unit"], metadata["time_unit"]), ("mm/us", "us"))
++        self.assertEqual(str(table.schema.field("particle_id").type), "int64")
++        with self.wire.open(newline="") as stream:
++            reference = list(csv.DictReader(stream))
++        self.assertEqual(product["rows"], len(reference))
++        for row, expected in zip(table.to_pylist(), reference, strict=True):
++            self.assertEqual((row.pop("event_kind"), row.pop("particle_id")),
++                             (expected["kind"], int(expected["ion"])))
++            self.assertEqual(row, {k: (float(expected[k]) if expected[k] else None) for k in row})
++        self.assertFalse(any(self.fixture.root.glob("*.partial")))
++
++    def test_wire_digest_or_duplicate_event_prevents_output(self):
++        source_record = dict(path=str(self.wire.resolve()), bytes=self.wire.stat().st_size,
++                             sha256="0" * 64)
++        with self.assertRaisesRegex(ValueError, "differs from bound file record"):
++            read_observation_wire(self.wire, expected_record=source_record)
++        text = self.wire.read_text(encoding="utf-8")
++        self.wire.write_text(text + text.splitlines()[1] + "\n", encoding="utf-8")
++        guard = (nullcontext() if os.name == "nt" else
++                 patch.object(app, "guarded_file_identity", self._identity))
++        with guard, self.assertRaisesRegex(ValueError, "duplicate component-focus"):
++            app.analyze(self.wire, self.fixture.receipt, self.fixture.campaign,
++                        geometry_profile=self.profile, observations_path=self.target)
++        self.assertFalse(self.target.exists())
+diff --git a/tests/components/orthogonal_accelerator/analysis/test_focus_flight_calculation.py b/tests/components/orthogonal_accelerator/analysis/test_focus_flight_calculation.py
+index e9b3799..85f6af1 100644
+--- a/tests/components/orthogonal_accelerator/analysis/test_focus_flight_calculation.py
++++ b/tests/components/orthogonal_accelerator/analysis/test_focus_flight_calculation.py
+@@ -153,6 +153,7 @@ class FocusFlightCalculationTests(unittest.TestCase):
+         action_root = self.root/'foreign cwd'/'private stage'
+         outputs, source_inputs, accounted = {}, {}, []
+         session = SimpleNamespace(input_dir=action_root/'inputs', artifact_run_dir=action_root,
++            result_dir=action_root/'results', log_dir=action_root/'logs',
+             add_input=source_inputs.__setitem__, canonical_path=Path,
+             declare_file=lambda path, role: outputs.setdefault(str(path), role) and path,
+             _account_store_growth=lambda primary: accounted.append(primary))
+@@ -168,9 +169,17 @@ class FocusFlightCalculationTests(unittest.TestCase):
+             runtime.write_bytes(b'VENDOR_WRITE')
+             self.assertEqual(controller.read_bytes(), b'INERT_NOT_NATIVE')
+             self.assertFalse(any(str(runtime.parent) in record['path'] for record in source_records))
++            wire = arguments['EventsWire']
++            self.addCleanup(wire.parent.rmdir)
++            self.assertFalse(wire.is_relative_to(action_root))
++            self.assertFalse(wire.exists())
+             summary = write(action_root/'summary.json', dict(status='candidate_complete'))
++            observations = write(session.result_dir/'focus_observations.parquet', dict(inert=True))
++            receipt = write(session.log_dir/'focus_fly_process.json', dict(inert=True))
++            stderr = write(session.log_dir/'focus.stderr.log', dict(inert=True))
+             write(action_root/'results/action_publication.json',
+-                  dict(role='oa_focus_action_publication', outputs=[str(summary)]))
++                  dict(role='oa_focus_action_publication', outputs=list(map(str,
++                        (summary, observations, receipt, stderr)))))
+ 
+         def submit_action(_context, **kwargs):
+             return kwargs['action'](session)
+diff --git a/tests/components/orthogonal_accelerator/simion/test_component_focus_callbacks.lua b/tests/components/orthogonal_accelerator/simion/test_component_focus_callbacks.lua
+index 89149cd..0e8f053 100644
+--- a/tests/components/orthogonal_accelerator/simion/test_component_focus_callbacks.lua
++++ b/tests/components/orthogonal_accelerator/simion/test_component_focus_callbacks.lua
+@@ -2,7 +2,8 @@
+ -- Inert PA/stream adapters isolate callback behavior; no native Fly is claimed.
+ local program=assert(arg[1],'production component_focus.lua is required')
+ local library=assert(arg[2],'installed official testplanelib.lua is required')
+-local real_loadfile,real_open=loadfile,io.open
++local real_loadfile,real_open,real_getenv=loadfile,io.open,os.getenv
++local private_wire='private fixture/component_focus.events.csv'
+ local writer_source=program:gsub("component_focus%.lua$","scientific_event_csv.lua")
+ assert(writer_source~=program,"production Program must be the canonical component_focus.lua")
+ local rows
+@@ -19,8 +20,12 @@ local function setup()
+   end
+   return real_loadfile(path)
+  end
++ os.getenv=function(key)
++  if key=='MSPLATFORM_OA_FOCUS_EVENTS_WIRE' then return private_wire end
++  return real_getenv(key)
++ end
+  io.open=function(path,mode)
+-  assert(path=='component_focus.events.csv' and mode=='w')
++  assert(path==private_wire and mode=='w')
+   return {write=function(self,text) rows[#rows+1]=text;return self end,flush=function() return true end,close=function() return true end}
+  end
+  simion={workbench_program=function() end,import=function(name)
+@@ -72,5 +77,5 @@ ion_number=2;state(2,0.2,-1);segment.other_actions()
+ ion_number=1;state(1.2,-0.1,-1);segment.other_actions()
+ ion_number=2;ion_splat=0;state(2.4,-0.2,-1);segment.other_actions()
+ assert(#events('focus')==2 and #events('source')==2,'interleaved particle identity')
+-loadfile=real_loadfile;io.open=real_open
++loadfile=real_loadfile;io.open=real_open;os.getenv=real_getenv
+ print('ACCELERATOR_COMPONENT_FOCUS_CALLBACKS=PASS cases=6 native_solver=false')
+diff --git a/tools/repository/gate_catalog.json b/tools/repository/gate_catalog.json
+index a4e6a0d..3cddda7 100644
+--- a/tools/repository/gate_catalog.json
++++ b/tools/repository/gate_catalog.json
+@@ -3284,13 +3284,16 @@
+             "dependency_profile": "locked"
+           },
+           {
+-            "matches": [{"regex": "^src/msplatform/(?:applications/(?:oa_focus_results|oa_focus_adjustment|oa_focus_flight)|adapters/simion/oa_focus_(?:source|events)|results/oa_focus|compute/oa_focus|components/orthogonal_accelerator/focus_(?:source|result|voltage_adjustment))\\.py$", "reason": "explicit_oa_focus_analysis_changed"}],
+-            "modules": ["tests/contracts/test_oa_focus_store_analysis.py", "tests/contracts/test_public_oa_focus_store.py", "tests/contracts/test_installed_scientific_core.py"],
++            "matches": [{"regex": "^src/msplatform/(?:applications/(?:oa_focus_results|oa_focus_adjustment|oa_focus_flight)|adapters/simion/oa_focus_(?:source|events|flight)|results/oa_focus|compute/oa_focus|components/orthogonal_accelerator/focus_(?:source|result|voltage_adjustment))\\.py$", "reason": "explicit_oa_focus_analysis_changed"}],
++            "modules": ["tests/contracts/test_oa_focus_store_analysis.py", "tests/contracts/test_public_oa_focus_store.py", "tests/contracts/test_installed_scientific_core.py",
++              "tests/components/orthogonal_accelerator/analysis/test_component_focus_observations.py"],
+             "dependency_profile": "locked"
+           },
+           {
+             "matches": [{"regex": "^src/msplatform/applications/resources/(?:component_focus_flight_action|focus_python)\\.ps1$", "reason": "oa_focus_frozen_stage_changed"}],
+-            "modules": ["tests/components/orthogonal_accelerator/analysis/test_component_focus_frozen_python.py", "tests/components/orthogonal_accelerator/analysis/test_focus_flight_calculation.py", "tests/contracts/test_public_oa_focus_store.py"],
++            "modules": ["tests/components/orthogonal_accelerator/analysis/test_component_focus_frozen_python.py", "tests/components/orthogonal_accelerator/analysis/test_focus_flight_calculation.py", "tests/contracts/test_public_oa_focus_store.py",
++              "tests/components/orthogonal_accelerator/analysis/test_component_focus_fly_stop.py",
++              "tests/components/orthogonal_accelerator/analysis/test_component_focus_observations.py"],
+             "dependency_profile": "locked"
+           },
+           {
