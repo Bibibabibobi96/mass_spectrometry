@@ -29,7 +29,6 @@ from msplatform.adapters.simion.tracing_program import (
     DOWNSTREAM_STATIC_ASSET_ROLE, DOWNSTREAM_STATIC_ASSET_REPRESENTATION,
 )
 from msplatform.adapters.simion.lua_serialization import lua_value as _lua_value
-from msplatform.assembly.models.oa_tof.frontend import composite_frontend_instances
 from tests.assembly.single_reflection.test_support.legacy_transport import load_transport_case
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -536,17 +535,13 @@ end
             bank = kwargs['standalone_dynamic_field_bank']
             kwargs['standalone_dynamic_field_paths'] = response_paths(
                 bank if isinstance(bank, dict) else self.dynamic, self.root)
-        if hasattr(self, "prepared_model"):
-            kwargs.setdefault("prepared_model", self.prepared_model)
-            kwargs["split_facts"] = model_split_facts(self.prepared_model)
-            kwargs["field_facts"] = admit_split_field_facts(self.prepared_model,
-                rf_reference_voltage_v=self.field_reference_voltage_v)
-            return build_successor_program(
-                {self.rf_instance: self.upstream}, self.design, self.oatof, **kwargs,
-                native_path_source=resource_path('native_run_path.lua').read_text(encoding='utf-8-sig'))
-        instances, _ = composite_frontend_instances(kwargs['frontend_geometry']['composition_plan'])
-        providers = {instances[0]: self.upstream} if instances else {}
-        return build_successor_program(providers,self.design,self.oatof,**kwargs, native_path_source=resource_path('native_run_path.lua').read_text(encoding='utf-8-sig'))
+        kwargs.setdefault("prepared_model", self.prepared_model)
+        kwargs["split_facts"] = model_split_facts(self.prepared_model)
+        kwargs["field_facts"] = admit_split_field_facts(self.prepared_model,
+            rf_reference_voltage_v=self.field_reference_voltage_v)
+        return build_successor_program(
+            {self.rf_instance: self.upstream}, self.design, self.oatof, **kwargs,
+            native_path_source=resource_path('native_run_path.lua').read_text(encoding='utf-8-sig'))
 
     def use_current_program(self, *, pulse=None, change_author=None, fine=False, rf_reference_voltage_v=10000.):
         """Prepare real current geometry, electrical drive and workpoints."""

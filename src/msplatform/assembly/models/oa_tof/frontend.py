@@ -2,23 +2,6 @@
 from msplatform.assembly.electrode_binding import validate_electrode_bindings
 
 
-def composite_frontend_instances(plan: dict) -> tuple[tuple[str, ...], str]:
-    """Select all native multipoles and the one oaTOF body in scope."""
-    multipoles, analyzers = [], []
-    for instance_id in plan['scope']['instance_ids']:
-        project = plan['components'][instance_id]['component_id']
-        if project == 'single_reflection_oa_tof_mass_analyzer':
-            analyzers.append(instance_id)
-        elif project == 'rf_multipole_ion_optics':
-            multipoles.append(instance_id)
-        else:
-            raise ValueError(f'{instance_id}: native single-reflection renderer/field/drive is unsupported for {project}')
-    if len(analyzers) != 1:
-        raise ValueError(f'native single-reflection requires one oaTOF and zero or more multipoles; '
-                         f'oaTOF={analyzers}, multipoles={multipoles}')
-    return tuple(multipoles), analyzers[0]
-
-
 def split_frontend_instances(plan: dict) -> tuple[tuple[str, ...], str, str]:
     """Select distinct RF, OA and downstream providers from a contained composition."""
     if type(plan.get("schema_version")) is not int or plan["schema_version"] != 9:
