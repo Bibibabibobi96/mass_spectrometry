@@ -1,0 +1,33 @@
+diff --git a/tests/contracts/test_execution_runtime.py b/tests/contracts/test_execution_runtime.py
+--- a/tests/contracts/test_execution_runtime.py
++++ b/tests/contracts/test_execution_runtime.py
+@@ -267,11 +267,27 @@
+                 self.assertEqual(receipt["observation"]["exit_code"], 0)
+                 self.assertEqual((scratch / "relative.trj").stat().st_size, 1024**2)
+                 self.assertFalse((session.artifact_run_dir / "relative.trj").exists())
+-                usage = json.loads((session.log_dir / "operation_0002.usage.json").read_text(encoding="utf-8-sig"))
++                usage_path = session.log_dir / "operation_0002.usage.json"
++                usage = json.loads(usage_path.read_text(encoding="utf-8-sig"))
+                 self.assertEqual(usage["peak_run_directory_measurement_scope"], "run_directory_and_tracked_scratch")
+                 self.assertGreaterEqual(usage["peak_run_directory_bytes"], 1280 * 1024)
+-                self.assertLess(usage["final_retained_bytes"], 1024**2)
++                self.assertIsNone(usage["final_retained_bytes"])
+                 self.assertTrue(session.writers_stopped)
++                retained = sum(path.stat().st_size for path in session.artifact_run_dir.rglob("*") if path.is_file())
++                completed = subprocess.run(
++                    [str(session.context.powershell_executable), "-NoProfile", "-NonInteractive", "-Command",
++                     ". $env:MS_TEST_METER_SUPPORT; "
++                     "$null = Complete-ResourceUsage -RunDir $env:MS_TEST_METER_RUN -UsagePath $env:MS_TEST_METER_USAGE"],
++                    cwd=session.artifact_run_dir, timeout=30, check=False, capture_output=True, text=True,
++                    env={**os.environ, "MS_TEST_METER_SUPPORT": str(resource_path("resource_process_support.ps1")),
++                         "MS_TEST_METER_RUN": str(session.artifact_run_dir), "MS_TEST_METER_USAGE": str(usage_path)},
++                )
++                self.assertEqual(completed.returncode, 0, completed.stdout + completed.stderr)
++                closed_usage = json.loads(usage_path.read_text(encoding="utf-8-sig"))
++                self.assertEqual(closed_usage["final_retained_bytes"], retained)
++                self.assertLess(retained, 1024**2)
++                self.assertEqual(closed_usage["peak_run_directory_bytes"], usage["peak_run_directory_bytes"])
++                self.assertEqual((scratch / "relative.trj").stat().st_size, 1024**2)
+ 
+     def test_bulk_input_binding_commits_once_and_single_calls_keep_record_durability(self):
+         from msplatform.execution import run_session
