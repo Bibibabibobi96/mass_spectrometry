@@ -1,0 +1,142 @@
+--- a/src/msplatform/analysis/mr_observations.py
++++ b/src/msplatform/analysis/mr_observations.py
+@@ -3,9 +3,7 @@
+ import argparse
+ from collections import Counter
+ from collections.abc import Iterable
+-from contextlib import nullcontext
+ import copy
+-import csv
+ import json
+ from io import StringIO
+ import math
+@@ -938,6 +936,11 @@
+     """Validate callback lifecycles without rewriting a declared source table."""
+     if typed_inline_particle_ids is not None and scientific_event_output is not None:
+         raise ValueError("typed inline publication requires the original callback log")
++    if scientific_event_output is None:
++        if typed_inline_particle_ids is None:
++            raise ValueError("callback trajectory publication requires a frozen particle cohort")
++        if output_path.suffix.casefold() != ".parquet":
++            raise ValueError("callback trajectory publication requires a .parquet destination")
+     recording = resolve_trajectory_recording({"simion": {"trajectory_recording": recording_config}})
+     mode = recording["mode"] if recording else "every_step"
+     columns = ["ion", "phase", "t_us", "x_mm", "y_mm", "z_mm", "vx_mm_us", "vy_mm_us", "vz_mm_us"]
+@@ -1014,13 +1017,9 @@
+         trajectory_identity = write_trajectory(output_path, rows, expected_ids=typed_inline_particle_ids)
+         typed = True
+     else:
+-        # Legacy extraction and explicit sealed source receipts keep their
+-        # existing input path/format; no second table is emitted for them.
+-        with (output_path.open("w",encoding="utf-8",newline="") if scientific_event_output is None else nullcontext(None)) as target:
+-            writer=csv.DictWriter(target,fieldnames=columns) if target is not None else None
+-            if writer is not None: writer.writeheader()
+-            for row, *_ in validated_rows():
+-                if writer is not None: writer.writerow(row)
++        # Explicit historical receipts authenticate an existing table; never write a new CSV.
++        for _ in validated_rows():
++            pass
+     if declared_path is not None: output_path=declared_path
+     result = {"schema_version": 1, "role": "mrtof_solver_step_trajectory", "status": "success",
+               "sampling": ("initialize__first_other_actions_callback_per_absolute_clock_bucket__terminate"
+@@ -1038,7 +1037,7 @@
+         result.update(schema_version=2, trajectory_format=BATCH_TRAJECTORY_FORMAT, trajectory_record=trajectory_identity)
+     else:
+         result.update(trajectory_csv=str(output_path.resolve()),
+-                      trajectory_csv_sha256=trajectory_identity["sha256"] if declared_path is not None else file_sha256(output_path).lower())
++                      trajectory_csv_sha256=trajectory_identity["sha256"])
+     receipt_path.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
+     return result
+ 
+@@ -1051,7 +1050,7 @@
+     extract.add_argument("--output", required=True, type=Path)
+     extract.add_argument("--receipt", required=True, type=Path)
+     extract.add_argument("--contract", type=Path)
+-    extract.add_argument("--scientific-event-receipt", type=Path)
++    extract.add_argument("--scientific-event-receipt", required=True, type=Path)
+     extract.add_argument("--trial-receipt", type=Path)
+     args = parser.parse_args()
+     recording = resolve_trajectory_recording(json.loads(args.contract.read_text(encoding="utf-8-sig"))) if args.contract else None
+--- a/tests/components/multi_reflection_tof/analysis/test_trajectory_recording.py
++++ b/tests/components/multi_reflection_tof/analysis/test_trajectory_recording.py
+@@ -8,6 +8,7 @@
+ import unittest
+ 
+ from msplatform.analysis.mr_observations import extract_trajectory_samples
++from msplatform.io.mr_batch_trajectory import read_trajectory
+ 
+ from msplatform.contracts.trajectory_recording import resolve_trajectory_recording
+ from msplatform.adapters.simion.resources import native_resource_path
+@@ -38,21 +39,22 @@
+         policy={"schema_version":1,"mode":"fixed_interval","interval_us":.1,"retention_class":"solver_review","reason":"cloud diagnosis","output_budget_bytes":2*1024**3}
+         row="MRTOF_TRAJECTORY ion=20 phase={phase} t_us={time} x_mm=1 y_mm=2 z_mm=3 vx_mm_us=4 vy_mm_us=5 vz_mm_us=6\n"
+         with TemporaryDirectory() as temporary:
+-            root=Path(temporary);log=root/"raw.log";csv=root/"samples.csv";receipt=root/"receipt.json"
++            root=Path(temporary);log=root/"raw.log";table=root/"samples.parquet";receipt=root/"receipt.json"
+             for phases in ((("birth",7500.061),("terminal",7500.09)),
+                            (("birth",7500.061),("step",7500.101),("step",7500.205),("terminal",7500.201))):
+                 log.write_text("".join(row.format(phase=p,time=t) for p,t in phases))
+-                result=extract_trajectory_samples(log_path=log,output_path=csv,receipt_path=receipt,recording_config=policy)
++                table.unlink(missing_ok=True)
++                result=extract_trajectory_samples(log_path=log,output_path=table,receipt_path=receipt,recording_config=policy,typed_inline_particle_ids={20})
+                 self.assertEqual(result["sampling_mode"],"fixed_interval")
+                 self.assertEqual(result["sampling_interval_us"],.1)
+                 self.assertEqual(result["samples_per_particle"][20],len(phases))
+-                self.assertIn("7500.061",csv.read_text())
+-                with self.assertRaises(ValueError):extract_trajectory_samples(log_path=log,output_path=csv,receipt_path=receipt)
++                self.assertEqual(next(read_trajectory(result["trajectory_record"]))["t_us"],7500.061)
++                with self.assertRaises(ValueError):extract_trajectory_samples(log_path=log,output_path=table,receipt_path=receipt,typed_inline_particle_ids={20})
+             self.assertEqual(result["terminal_clock_backsteps"][0]["ion"],20)
+             for bad in (log.read_text().replace("t_us=7500.201","t_us=7500.01"),
+                         log.read_text().replace("phase=terminal t_us=7500.201 x_mm=1","phase=terminal t_us=7500.201 x_mm=9")):
+                 log.write_text(bad)
+-                with self.assertRaises(ValueError):extract_trajectory_samples(log_path=log,output_path=csv,receipt_path=receipt,recording_config=policy)
++                with self.assertRaises(ValueError):extract_trajectory_samples(log_path=log,output_path=table,receipt_path=receipt,recording_config=policy,typed_inline_particle_ids={20})
+ 
+     def test_fixed_interval_actual_lua_callbacks_keep_clock_identity_and_state(self):
+         lua=shutil.which("lua") or shutil.which("lua5.1") or "C:/Program Files/SIMION-2020/lua.exe"
+@@ -98,20 +100,27 @@
+         line = "MRTOF_TRAJECTORY ion=7 phase={phase} t_us={time} x_mm=1 y_mm=2 z_mm=3 vx_mm_us=4 vy_mm_us=5 vz_mm_us=6\n"
+         with TemporaryDirectory() as temporary:
+             root = Path(temporary)
+-            log, csv, receipt = root / "raw.log", root / "trajectory_samples.csv", root / "receipt.json"
++            log, table, receipt = root / "raw.log", root / "trajectory_samples.parquet", root / "receipt.json"
+             good = "".join(line.format(phase=phase, time=time) for phase, time in (("birth", 0), ("step", .004), ("terminal", .004)))
+             log.write_text(good, encoding="utf-8")
+-            result = extract_trajectory_samples(log_path=log, output_path=csv, receipt_path=receipt)
++            with self.assertRaisesRegex(ValueError, "frozen particle cohort"):
++                extract_trajectory_samples(log_path=log, output_path=table, receipt_path=receipt)
++            with self.assertRaisesRegex(ValueError, "parquet destination"):
++                extract_trajectory_samples(log_path=log, output_path=root/"old.csv", receipt_path=receipt, typed_inline_particle_ids={7})
++            self.assertFalse((root/"old.csv").exists() or receipt.exists())
++            result = extract_trajectory_samples(log_path=log, output_path=table, receipt_path=receipt, typed_inline_particle_ids={7})
+             self.assertEqual(result["samples_per_particle"], {7: 3})
+-            self.assertIn("7,step,0.004,1,2,3,4,5,6", csv.read_text())
++            self.assertEqual(list(read_trajectory(result["trajectory_record"]))[1],
++                {"ion":7,"phase":"step","t_us":.004,"x_mm":1.,"y_mm":2.,"z_mm":3.,"vx_mm_us":4.,"vy_mm_us":5.,"vz_mm_us":6.})
+             native_contact = "".join(line.format(phase=phase, time=time) for phase, time in (("birth", 0), ("step", .004), ("step", .008), ("terminal", .004)))
+             log.write_text(native_contact, encoding="utf-8")
+-            native = extract_trajectory_samples(log_path=log, output_path=csv, receipt_path=receipt)
++            table.unlink()
++            native = extract_trajectory_samples(log_path=log, output_path=table, receipt_path=receipt, typed_inline_particle_ids={7})
+             self.assertEqual(native["terminal_clock_backsteps"], [{"ion": 7, "backstep_us": .004}])
+             for bad in ("", good.splitlines(True)[1] + good, good.rsplit("MRTOF_TRAJECTORY", 1)[0], good.replace("t_us=0.004", "t_us=nan")):
+                 log.write_text(bad, encoding="utf-8")
+                 with self.assertRaises(ValueError):
+-                    extract_trajectory_samples(log_path=log, output_path=csv, receipt_path=receipt)
++                    extract_trajectory_samples(log_path=log, output_path=table, receipt_path=receipt, typed_inline_particle_ids={7})
+ 
+     def test_real_lua_observation_is_off_by_default_and_does_not_mutate_state(self):
+         lua = shutil.which("lua") or shutil.which("lua5.1") or "C:/Program Files/SIMION-2020/lua.exe"
+@@ -162,7 +171,10 @@
+             self.assertIsNone(json.loads(result.stdout))
+         runner = (PROJECT.parents[3] / "src/msplatform/applications/resources/oa_mr_continuous_stage.ps1").read_text(encoding="utf-8")
+         self.assertIn("$config.parameters.trajectory_recording=$trajectoryRecording", runner)
+-        self.assertIn("$manifestOutputs+=@($trajectorySamples,$trajectorySampleReceipt)", runner)
++        self.assertIn("$manifestOutputs+=$trajectorySampleReceipt", runner)
++        self.assertIn("$singleScience.scientific_event_output.trajectory_path", runner)
++        self.assertIn("'trajectory_path'", runner)
++        self.assertIn("'--scientific-event-receipt',$scientificReceipt", runner)
+         self.assertIn("'extract-trajectory','--log',$rawLog", runner)
+         self.assertNotIn("Complete-RunArtifactPowerShellOwner", runner)
+         self.assertNotIn("Apply-RunArtifactRetention", runner)
