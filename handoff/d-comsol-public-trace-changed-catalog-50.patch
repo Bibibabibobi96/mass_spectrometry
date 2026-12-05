@@ -1,0 +1,28 @@
+diff --git a/tools/repository/gate_catalog.json b/tools/repository/gate_catalog.json
+index c7754b9..5da4f3f 100644
+--- a/tools/repository/gate_catalog.json
++++ b/tools/repository/gate_catalog.json
+@@ -2093,6 +2093,23 @@
+             ],
+             "dependency_profile": "locked"
+           },
++          {
++            "matches": [{"exact": "src/msplatform/applications/comsol_tracing.py", "reason": "comsol_public_trace_stage_owners_changed"}],
++            "modules": [
++              "tests/contracts/test_comsol_workflow.py",
++              "tests/contracts/test_comsol_assembly_electrostatic_model_managed.py",
++              "tests/contracts/test_comsol_particle_tracing.py"
++            ],
++            "dependency_profile": "locked"
++          },
++          {
++            "matches": [{"exact": "src/msplatform/adapters/comsol/assembly_trace_inputs.py", "reason": "comsol_public_trace_input_projection_changed"}],
++            "modules": [
++              "tests/contracts/test_comsol_workflow.py",
++              "tests/contracts/test_comsol_native_example.py"
++            ],
++            "dependency_profile": "locked"
++          },
+           {
+             "matches": [{"regex": "^src/msplatform/(?:io/executable_files|applications/comsol_tracing|adapters/comsol/(?:tool_paths|geometry_execution))\\.py$", "reason": "comsol_selected_livelink_geometry_changed"}],
+             "modules": ["tests/contracts/test_comsol_assembly_geometry_execution.py"],
