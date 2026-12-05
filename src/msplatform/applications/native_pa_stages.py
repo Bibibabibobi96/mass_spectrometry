@@ -81,7 +81,7 @@ def run_store_coarse_raw(*, store, workspace: Path, python_executable: Path, pow
         action = partial(_store_coarse_action, script=script, action_arguments=action_arguments, source_records=records)
         return run_managed_stage(context, descriptor={'project': 'multi_reflection_tof', 'mode': 'native_analyzer_symmetric_coarse_raw', 'software': ['SIMION 2020', 'Python 3.11']}, run_id=run_id, payload={'store_root': str(store_root)}, committed_new_bytes=2 * estimated + 1048576, commitment_inputs=records, retention={'policy_version': policy['schema_version'], 'class': policy['default_class'], 'reason': None}, expected_operation_ids=('native_action',), operation_dependencies={}, action=action, action_record=file_record(Path(__file__).resolve(), 'required_evidence'), use_short_execution_path=True, completion_api=no_particle_batch_completion_api, artifact_store=store)
 
-def run_store_corridor_action(*, store, kind: str, request_path: Path, workspace: Path, python_executable: Path, powershell_executable: Path, host_state_path: Path, policy_path: Path, execution_root: Path, script: Path) -> dict[str, Any]:
+def run_store_corridor_action(*, store, kind: str, request_path: Path, workspace: Path, python_executable: Path, powershell_executable: Path, host_state_path: Path, policy_path: Path, execution_root: Path) -> dict[str, Any]:
     """Run one reviewed corridor PowerShell action with its original argument vector."""
     from msplatform.adapters.simion import mr_corridor_geometry, mr_corridor_identity, native_corridor_plan
     from msplatform.applications import mr_corridor_preparation
@@ -91,6 +91,7 @@ def run_store_corridor_action(*, store, kind: str, request_path: Path, workspace
     from msplatform.execution.artifact_retention import load_policy
     from msplatform.inputs import mr_physical_model
     from msplatform.results import mr_corridor_inputs
+    from msplatform.contracts.mr_corridor_freeze import FROZEN_NAMES, MANIFEST_NAME
     request = json.loads(request_path.read_text(encoding='utf-8-sig'))
     parameters = request['parameters']
     if request.get('kind') != kind or not isinstance(parameters, dict):
@@ -101,6 +102,11 @@ def run_store_corridor_action(*, store, kind: str, request_path: Path, workspace
         raise ValueError('corridor PA stage must use its explicit operation Store')
     artifact_root = Path(parameters['ArtifactRoot'])
     package_root = Path(__file__).resolve().parents[1]
+    qualification = kind == 'native_corridor_pa_family_qualification'
+    qualification_script = package_root / 'applications/resources/run_native_corridor_qualification.ps1'
+    script = qualification_script if qualification else (
+        package_root / 'applications/resources/run_native_corridor_response_bank.ps1'
+    )
     paths = {
         script, request_path, Path(mr_corridor_preparation.__file__),
         Path(mr_corridor_geometry.__file__), Path(mr_corridor_identity.__file__),
@@ -111,7 +117,6 @@ def run_store_corridor_action(*, store, kind: str, request_path: Path, workspace
     for value in parameters.values():
         if isinstance(value, str) and value and Path(value).is_file():
             paths.add(Path(value))
-    qualification = kind == 'native_corridor_pa_family_qualification'
     author_path = (
         Path(parameters['ContractPath']) if qualification
         else package_root / 'components/multi_reflection_tof/config/mr_physical_model_v2.json'
@@ -121,9 +126,9 @@ def run_store_corridor_action(*, store, kind: str, request_path: Path, workspace
     explicit_coarse = None
     if frozen:
         frozen_root = Path(frozen).resolve(strict=True)
-        paths.update(frozen_root / name for name in mr_corridor_inputs.FROZEN_NAMES)
+        paths.update(frozen_root / name for name in FROZEN_NAMES)
         mr_corridor_preparation.require_frozen_physical_model(
-            author, frozen_root / mr_corridor_inputs.MANIFEST_NAME
+            author, frozen_root / MANIFEST_NAME
         )
         frozen_identity, plan, recipe, _ = mr_corridor_inputs.read_frozen_corridor_inputs(frozen_root)
         generation_identity = recipe['coarse_raw_generation_identity']
@@ -134,8 +139,20 @@ def run_store_corridor_action(*, store, kind: str, request_path: Path, workspace
         explicit_coarse = Path(parameters['CoarseRawGenerationManifest']).resolve(strict=True)
         generation_identity = json.loads(explicit_coarse.read_text(encoding='utf-8-sig'))
     operation = 'run-corridor-qualification' if qualification else 'run-response-bank'
+    native_resources = package_root / 'adapters/simion/resources'
+    paths.add(native_resources / 'run_gem2pa.ps1')
+    if qualification or frozen:
+        paths.update(native_resources / name for name in (
+            'build_dirichlet_patch_basis.lua', 'assemble_native_fast_adjust_family.lua',
+            'verify_native_corridor_family.lua',
+        ))
     if not qualification:
+        paths.update(native_resources / name for name in (
+            'build_component_basis.lua', 'verify_coarse_basis_bank.lua',
+            'export_standalone_pa.lua', 'verify_native_corridor_response_bank.lua',
+        ))
         paths.update((
+            qualification_script,
             package_root / 'applications/mr_response_bank_worker.py',
             package_root / 'applications/mr_coarse_basis_identity.py',
             package_root / 'adapters/simion/mr_response_bank.py',

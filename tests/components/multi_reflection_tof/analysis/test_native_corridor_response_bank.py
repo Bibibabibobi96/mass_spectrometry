@@ -124,14 +124,14 @@ Write-Output 'CORRECTION_REQUEST=PASS'
             fixture.write_text(script, encoding='utf-8')
             result = subprocess.run(
                 ['pwsh', '-NoProfile', '-File', str(fixture),
-                 str(PROJECT.parents[3] / 'src/msplatform/adapters/simion/resources/run_native_corridor_response_bank.ps1'), temporary],
+                 str(PROJECT.parents[3] / 'src/msplatform/applications/resources/run_native_corridor_response_bank.ps1'), temporary],
                 cwd=PROJECT, capture_output=True, text=True, timeout=30,
             )
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn('CORRECTION_REQUEST=PASS', result.stdout)
 
     def test_frozen_transaction_continuation_rejects_builder_and_verified_changes(self) -> None:
-        source = (PROJECT.parents[3] / 'src/msplatform/adapters/simion/resources/run_native_corridor_response_bank.ps1').read_text(encoding='utf-8-sig')
+        source = (PROJECT.parents[3] / 'src/msplatform/applications/resources/run_native_corridor_response_bank.ps1').read_text(encoding='utf-8-sig')
         function = source.split('function Select-FrozenTransactionIdentity {', 1)[1].split('\nfunction ', 1)[0]
         current = {'builder_identity': {'response_set_contract_sha256': 'B' * 64, 'producer': 'same'}, 'mesh': [0.25]}
         frozen = json.loads(json.dumps(current))
@@ -186,7 +186,8 @@ $commands=@($ast.FindAll({param($n) $n -is [System.Management.Automation.Languag
 if($commands.Count-ne1){throw 'Expected one actual response recipe writer'}
 $responseReceiptPath=$Output
 function Write-RunJson {param($Path,$Depth,$Value) $Value|ConvertTo-Json -Depth $Depth|Set-Content -LiteralPath $Path -Encoding utf8}
-. ([scriptblock]::Create($commands[0].Extent.Text.Replace('$PSScriptRoot',"'$(Split-Path -Parent $Source)'")))
+$simionResources=Join-Path $RepoRoot 'src/msplatform/adapters/simion/resources'
+. ([scriptblock]::Create($commands[0].Extent.Text))
 '''
         with TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -194,7 +195,7 @@ function Write-RunJson {param($Path,$Depth,$Value) $Value|ConvertTo-Json -Depth 
             fixture.write_text(script, encoding='utf-8-sig')
             output = root / 'recipe.json'
             result = subprocess.run(['pwsh', '-NoProfile', '-NonInteractive', '-File', str(fixture),
-                str(PROJECT.parents[3] / 'src/msplatform/adapters/simion/resources/run_native_corridor_response_bank.ps1'), str(PROJECT.parents[3]), str(output)],
+                str(PROJECT.parents[3] / 'src/msplatform/applications/resources/run_native_corridor_response_bank.ps1'), str(PROJECT.parents[3]), str(output)],
                 cwd=PROJECT, capture_output=True, text=True, encoding='utf-8', timeout=30)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             recipe = json.loads(output.read_text(encoding='utf-8-sig'))
@@ -276,7 +277,9 @@ function Write-RunJson {param($Path,$Depth,$Value) $Value|ConvertTo-Json -Depth 
             from msplatform.applications import mr_response_bank_worker as worker
             from msplatform.results import mr_corridor_inputs as reader
             for key,source in (('frozen_input_reader_sha256',Path(reader.__file__).resolve()),
-                               ('response_bank_worker_sha256',Path(worker.__file__).resolve())):
+                               ('response_bank_worker_sha256',Path(worker.__file__).resolve()),
+                               ('legacy_private_worker_sha256',Path(worker.__file__).resolve().with_name('resources') /
+                                'run_native_corridor_qualification.ps1')):
                 self.assertEqual(before['builder_identity'][key],file_sha256(source).upper())
                 def changed_admission(path):
                     return 'A'*64 if Path(path)==source else file_sha256(path)
@@ -500,7 +503,7 @@ function Write-RunJson {param($Path,$Depth,$Value) $Value|ConvertTo-Json -Depth 
             self.assertIn('No module named',retired.stderr)
 
     def test_runner_exports_before_receipt_and_never_materializes_published_family(self) -> None:
-        source = (PROJECT.parents[3] / "src/msplatform/adapters/simion/resources" / "run_native_corridor_response_bank.ps1").read_text(encoding="utf-8-sig")
+        source = (PROJECT.parents[3] / "src/msplatform/applications/resources" / "run_native_corridor_response_bank.ps1").read_text(encoding="utf-8-sig")
         self.assertIn("$bankModule='msplatform.applications.mr_response_bank_worker'",source)
         self.assertIn("-InternalResponseId $ResponseId", source)
         self.assertIn("native_corridor_response_{0:D2}.log", source)
@@ -519,7 +522,7 @@ function Write-RunJson {param($Path,$Depth,$Value) $Value|ConvertTo-Json -Depth 
         self.assertNotIn("run_analyzer_local_pa_family", source)
 
     def test_runner_republishes_frozen_inputs_inside_its_pre_registered_run(self) -> None:
-        source = (PROJECT.parents[3] / "src/msplatform/adapters/simion/resources" / "run_native_corridor_response_bank.ps1").read_text(encoding="utf-8-sig")
+        source = (PROJECT.parents[3] / "src/msplatform/applications/resources" / "run_native_corridor_response_bank.ps1").read_text(encoding="utf-8-sig")
         self.assertIn("function New-ManagedFrozenInputs", source)
         self.assertIn("--output-directory',$destination,'--run-config',[string]$Package.run_config", source)
         self.assertIn("$managedFrozen=New-ManagedFrozenInputs -Package $package", source)
@@ -591,7 +594,7 @@ elseif($scriptName-eq'verify_native_corridor_family.lua'){Write-Output 'MRTOF_NA
                 'cache_key':canonical_pa_family_cache_key(coarse_identity),
                 'inventory_sha256':canonical_json_sha256(records),'verification_output_path':str(coarse_log)}), encoding='utf-8')
             coarse = pa_family_store.publish_store_pa_family_cache(store, coarse_identity, coarse_source, ['mrtof_analyzer.pa#'], coarse_evidence)
-            script = package / 'adapters/simion/resources/run_native_corridor_response_bank.ps1'
+            script = package / 'applications/resources/run_native_corridor_response_bank.ps1'
             common = [str(script),'-CoarseRawGenerationManifest',str(coarse.generation_directory/'cache_manifest.json'),
                 '-AcceleratorComponentContractPath',str(accelerator),'-AcceleratorGeometryProfileId',accelerator_profile,
                 '-WorkspaceRoot',str(root),'-ArtifactRoot',str(root/'payload'),'-StoreRoot',str(root/'store'),

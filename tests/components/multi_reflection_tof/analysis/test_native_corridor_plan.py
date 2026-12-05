@@ -170,7 +170,7 @@ class NativeCorridorPlanTest(unittest.TestCase):
         self.assertEqual(verifier.count(':fast_adjust(values)'), 2)
 
     def test_end_to_end_runner_produces_each_full_response_from_coarse_basis(self) -> None:
-        source = (PROJECT.parents[3] / 'src/msplatform/adapters/simion/resources' / 'run_native_corridor_qualification.ps1').read_text(encoding='utf-8-sig')
+        source = (PROJECT.parents[3] / 'src/msplatform/applications/resources' / 'run_native_corridor_qualification.ps1').read_text(encoding='utf-8-sig')
         self.assertIn("'-m','msplatform.applications.pa_family_worker'", source)
         self.assertNotIn('msplatform.backends.simion.pa_family_cache', source)
         self.assertIn("--action','store-probe'", source)
@@ -182,7 +182,7 @@ class NativeCorridorPlanTest(unittest.TestCase):
         self.assertLess(source.index("--action','store-probe'"), source.rindex('Invoke-NativeCorridorTransactionLoop'))
         self.assertIn('build_dirichlet_patch_basis.lua', source)
         self.assertIn("'--active-physical-ids',$sourceActive,'--basis-voltage-v','10000'", source)
-        self.assertIn("Join-Path $PSScriptRoot 'run_gem2pa.ps1'", source)
+        self.assertIn("Join-Path $simionResources 'run_gem2pa.ps1'", source)
         self.assertIn("$scratchMember $basis ($coarseOriginValues-join',') ($corridorOriginValues-join',')", source)
         self.assertNotIn("($corridorOriginValues-join',') '10000'", source)
         self.assertIn('response_recipes', source)
@@ -201,7 +201,7 @@ class NativeCorridorPlanTest(unittest.TestCase):
         self.assertNotIn('renew-protection-lease', source)
         self.assertIn('$sourcePaths=@($record[0].scratch_basis_names', source)
         self.assertIn("function Ensure-CoarsePhysicalBasis", source)
-        self.assertNotIn("& $simion --nogui --noprompt lua (Join-Path $PSScriptRoot 'build_component_basis.lua')", source)
+        self.assertNotIn("& $simion --nogui --noprompt lua (Join-Path $simionResources 'build_component_basis.lua')", source)
         self.assertIn("$CoarseBasisDirectory", source)
         self.assertNotIn("source_basis_paths", source)
         self.assertIn('$buildAlias=New-RunExecutionAlias -TargetDirectory $buildDirectory', source)

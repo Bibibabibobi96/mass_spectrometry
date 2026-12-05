@@ -176,6 +176,8 @@ def main(arguments: Sequence[str] | None = None) -> int:
         parser.error('runtime-source arguments require runtime-source action')
     if args.private_builder_descriptor and args.action != 'store-advance':
         parser.error('private builder descriptor only applies to store-advance')
+    if args.action in {'run-corridor-qualification', 'run-response-bank'} and args.entry_script is not None:
+        parser.error('managed corridor actions use their installed application entry only')
     store = None if args.private_builder_descriptor else ArtifactStore(args.store_root)
     if args.action == 'run-coarse-raw':
         from msplatform.applications import native_pa_stages as _stages
@@ -186,10 +188,10 @@ def main(arguments: Sequence[str] | None = None) -> int:
         document = _stages.run_store_coarse_raw(store=store, workspace=args.workspace_root, python_executable=args.python_exe, powershell_executable=args.powershell_exe, host_state_path=args.host_state_path, policy_path=args.policy_path, execution_root=args.execution_root, script=args.entry_script, accelerator_contract=args.accelerator_contract, accelerator_profile_id=args.accelerator_profile_id, run_id=args.run_id, simion=args.simion_exe, store_root=args.store_root, artifact_root=args.artifact_root, contract=args.contract)
     elif args.action in {'run-corridor-qualification', 'run-response-bank'}:
         from msplatform.applications import native_pa_stages as _stages
-        required = [args.workspace_root, args.python_exe, args.powershell_exe, args.host_state_path, args.policy_path, args.execution_root, args.entry_script, args.action_request]
+        required = [args.workspace_root, args.python_exe, args.powershell_exe, args.host_state_path, args.policy_path, args.execution_root, args.action_request]
         if any((value is None for value in required)):
             parser.error('managed corridor action requires its complete execution context and request')
-        document = _stages.run_store_corridor_action(store=store, kind='native_corridor_pa_family_qualification' if args.action == 'run-corridor-qualification' else 'native_corridor_detached_response_bank', request_path=args.action_request, workspace=args.workspace_root, python_executable=args.python_exe, powershell_executable=args.powershell_exe, host_state_path=args.host_state_path, policy_path=args.policy_path, execution_root=args.execution_root, script=args.entry_script)
+        document = _stages.run_store_corridor_action(store=store, kind='native_corridor_pa_family_qualification' if args.action == 'run-corridor-qualification' else 'native_corridor_detached_response_bank', request_path=args.action_request, workspace=args.workspace_root, python_executable=args.python_exe, powershell_executable=args.powershell_exe, host_state_path=args.host_state_path, policy_path=args.policy_path, execution_root=args.execution_root)
     elif args.action == 'store-transaction-info':
         if args.cache_key is None:
             parser.error('transaction info requires cache key')

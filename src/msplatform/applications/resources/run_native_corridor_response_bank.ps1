@@ -42,6 +42,7 @@ if(-not$RunId){$RunId=(Get-Date -Format 'yyyyMMdd_HHmmss')+'__build__simion__mrt
 $packageRootText=& $python -I -B -c 'from pathlib import Path;import msplatform;print(Path(msplatform.__file__).resolve().parent)'
 if($LASTEXITCODE-ne0){throw 'Installed msplatform package is unavailable.'}
 $packageRoot=(Resolve-Path -LiteralPath $packageRootText).Path
+$simionResources=Join-Path $packageRoot 'adapters/simion/resources'
 $physicalModelPath=Join-Path $packageRoot 'components/multi_reflection_tof/config/mr_physical_model_v2.json'
 $repoRoot=$workspaceRoot
 . (Join-Path $packageRoot 'execution/resources/run_artifact_support.ps1')
@@ -195,7 +196,7 @@ function Invoke-CoarseBasisTransaction {
 function Ensure-CoarseBasisBank {
   param([Parameter(Mandatory)]$Coarse,[Parameter(Mandatory)][string]$Owner)
   $identityPath=Join-Path $resultDir 'coarse_basis_bank_identity.json'
-  $builder=Join-Path $PSScriptRoot 'build_component_basis.lua'
+  $builder=Join-Path $simionResources 'build_component_basis.lua'
   Invoke-ProjectPython -Arguments @('-m','msplatform.applications.mr_coarse_basis_identity',
     '--recipe',$recipePath,'--coarse-manifest',$Coarse.manifest,'--builder',$builder,
     '--simion-executable',$simion,'--simion-release','SIMION 2020','--output',$identityPath)|Out-Null
@@ -229,10 +230,10 @@ function Ensure-CoarseBasisBank {
   if([string]$state.action_required-ne'verify'){throw "Coarse basis transaction cannot verify: $($state.action_required)"}
   $verificationLog=Join-Path $resultDir 'coarse_basis_bank_verify.log'
   $verifyArguments=@($Coarse.raw)+@($Coarse.basis_names|ForEach-Object{Join-Path ([string]$state.build_directory) $_})
-  & $simion --nogui --noprompt lua (Join-Path $PSScriptRoot 'verify_coarse_basis_bank.lua') @verifyArguments 2>&1|Tee-Object -FilePath $verificationLog|Out-Host
+  & $simion --nogui --noprompt lua (Join-Path $simionResources 'verify_coarse_basis_bank.lua') @verifyArguments 2>&1|Tee-Object -FilePath $verificationLog|Out-Host
   if($LASTEXITCODE-ne0){throw 'Coarse physical-basis bank verification failed.'}
   $evidencePath=Join-Path $resultDir 'coarse_basis_bank_verification.json'
-  Write-RunJson -Path $evidencePath -Depth 10 -Value ([ordered]@{schema_version=1;role='simion_pa_family_verification';status='pass';cache_key=[string]$state.cache_key;inventory_sha256=[string]$state.inventory_sha256;solver_release='SIMION 2020';verifier_path=(Join-Path $PSScriptRoot 'verify_coarse_basis_bank.lua');verifier_sha256=(Get-FileHash -LiteralPath (Join-Path $PSScriptRoot 'verify_coarse_basis_bank.lua') -Algorithm SHA256).Hash;verification_output_path=$verificationLog;verification_output_sha256=(Get-FileHash -LiteralPath $verificationLog -Algorithm SHA256).Hash})
+  Write-RunJson -Path $evidencePath -Depth 10 -Value ([ordered]@{schema_version=1;role='simion_pa_family_verification';status='pass';cache_key=[string]$state.cache_key;inventory_sha256=[string]$state.inventory_sha256;solver_release='SIMION 2020';verifier_path=(Join-Path $simionResources 'verify_coarse_basis_bank.lua');verifier_sha256=(Get-FileHash -LiteralPath (Join-Path $simionResources 'verify_coarse_basis_bank.lua') -Algorithm SHA256).Hash;verification_output_path=$verificationLog;verification_output_sha256=(Get-FileHash -LiteralPath $verificationLog -Algorithm SHA256).Hash})
   $state=Invoke-CoarseBasisTransaction -IdentityPath $identityPath -Names $Coarse.basis_names -Evidence $evidencePath
   if([string]$state.action_required-ne'complete'){throw "Coarse basis transaction did not publish: $($state.action_required)"}
   # The common transaction's terminal ``complete`` reply exposes the
@@ -264,7 +265,7 @@ function Build-RawGeometry {
     $mapping=@($plan.physical_to_local_electrode_id.PSObject.Properties|Sort-Object {[int]$_.Name}|ForEach-Object{"$($_.Name):$($_.Value)"})-join','
     Invoke-ProjectPython -Arguments @('-m','msplatform.applications.mr_corridor_preparation','geometry','--accelerator-component-contract',$script:oaComponentContractFrozen,'--accelerator-geometry-profile-id',$script:oaGeometryProfileId,'--contract',$physicalModelPath,'--frozen-input-manifest',$freezeManifest,'--output',$mappedGem,'--physical-to-local-map',$mapping)|Out-Null
     $lease=Enter-HostExecutionLease -Role SIMION -Stage pa_refine -RunId $RunId
-    & (Join-Path $PSScriptRoot 'run_gem2pa.ps1') -SimionExe $simion -GemPath $mappedGem -OutputPaPath $raw
+    & (Join-Path $simionResources 'run_gem2pa.ps1') -SimionExe $simion -GemPath $mappedGem -OutputPaPath $raw
     Move-NewMember -Source (Join-Path $ScratchDirectory 'mrtof_analyzer_corridor.pa#') -Destination $destination
     Exit-HostExecutionLease -Lease $lease -Outcome success -RunId $RunId;$lease=$null
   } finally {
@@ -280,7 +281,7 @@ function Build-DetachedResponse {
   $native=Join-Path $BuildDirectory $nativeName;$detached=Join-Path $BuildDirectory $detachedName
   if(-not(Test-Path -LiteralPath $native -PathType Leaf)){
     $responseLog=Join-Path $resultDir ('native_corridor_response_{0:D2}.log'-f$ResponseId)
-    & (Join-Path $PSScriptRoot 'run_native_corridor_qualification.ps1') -FrozenInputDirectory $frozen -RunId $RunId `
+    & (Join-Path $packageRoot 'applications/resources/run_native_corridor_qualification.ps1') -FrozenInputDirectory $frozen -RunId $RunId `
       -SimionExe $simion -PythonExe $python -WorkspaceRoot $workspaceRoot -ArtifactRoot $artifactRoot -StoreRoot $storeRoot `
       -InternalResponseId $ResponseId -InternalBuildDirectory $BuildDirectory `
       -InternalScratchDirectory $ScratchDirectory -InternalCoarseRawGeometryPath $Coarse.raw `
@@ -293,7 +294,7 @@ function Build-DetachedResponse {
   try {
     $alias=New-RunExecutionAlias -TargetDirectory $BuildDirectory
     $lease=Enter-HostExecutionLease -Role SIMION -Stage prepare -RunId $RunId
-    & $simion --nogui --noprompt lua (Join-Path $PSScriptRoot 'export_standalone_pa.lua') `
+    & $simion --nogui --noprompt lua (Join-Path $simionResources 'export_standalone_pa.lua') `
       (Join-Path ([string]$alias.execution_alias) $nativeName) (Join-Path ([string]$alias.execution_alias) $detachedName)
     if($LASTEXITCODE-ne0){throw "Detached response export failed for ID $ResponseId"}
     Exit-HostExecutionLease -Lease $lease -Outcome success -RunId $RunId;$lease=$null
@@ -311,7 +312,7 @@ function Verify-PrivateResponseBank {
     $arguments=@((Join-Path ([string]$alias.execution_alias) 'mrtof_analyzer_corridor.pa#'))
     foreach($identifier in 1..8){$arguments+=@( (Join-Path ([string]$alias.execution_alias) ('mrtof_analyzer_corridor.pa{0}'-f$identifier)),(Join-Path ([string]$alias.execution_alias) ('mrtof_analyzer_corridor.response{0}.pa'-f$identifier)) )}
     $lease=Enter-HostExecutionLease -Role SIMION -Stage prepare -RunId $RunId
-    $lines=@(& $simion --nogui --noprompt lua (Join-Path $PSScriptRoot 'verify_native_corridor_response_bank.lua') @arguments 2>&1|Tee-Object -FilePath $OutputPath)
+    $lines=@(& $simion --nogui --noprompt lua (Join-Path $simionResources 'verify_native_corridor_response_bank.lua') @arguments 2>&1|Tee-Object -FilePath $OutputPath)
     if($LASTEXITCODE-ne0-or-not(@($lines|ForEach-Object{"$_"})-contains'MRTOF_NATIVE_CORRIDOR_RESPONSE_BANK_VERIFY=PASS responses=8 detached_runtime_only=true')){throw 'Private response-bank SIMION verification failed.'}
     Exit-HostExecutionLease -Lease $lease -Outcome success -RunId $RunId;$lease=$null
   } finally {
@@ -333,7 +334,7 @@ if(-not$PackagePath){
     & $python -I -B -m msplatform.applications.pa_family_worker --action run-response-bank --store-root $storeRoot `
       --workspace-root $workspaceRoot --artifact-root $artifactRoot --python-exe $python --powershell-exe (Get-Process -Id $PID).Path `
       --host-state-path ([string]$pathContext.host_resource_state_path) --policy-path (Join-Path $executionResources 'host_resource_policy.json') `
-      --execution-root (Join-Path $workspaceRoot 'artifacts\platform\execution_aliases') --entry-script $PSCommandPath --action-request $requestPath
+      --execution-root (Join-Path $workspaceRoot 'artifacts\platform\execution_aliases') --action-request $requestPath
     if($LASTEXITCODE-ne0){throw 'Managed native-corridor response-bank Store stage failed.'}
   }finally{Remove-Item -LiteralPath $requestPath -Force -ErrorAction SilentlyContinue}
   return
@@ -405,7 +406,7 @@ try {
     $responseReceiptPath=Join-Path $resultDir 'response_bank_receipt_recipe.json'
     Write-RunJson -Path $responseReceiptPath -Depth 20 -Value ([ordered]@{
       schema_version=2;source_location='payload';receipt_name='mrtof_analyzer_corridor.standalone_responses.json'
-      exporter_path=(Join-Path $PSScriptRoot 'export_standalone_pa.lua')
+      exporter_path=(Join-Path $simionResources 'export_standalone_pa.lua')
       exports=@(1..8|ForEach-Object{[ordered]@{
         response_id=$_;source_name=('mrtof_analyzer_corridor.pa{0}'-f$_)
         standalone_name=('mrtof_analyzer_corridor.response{0}.pa'-f$_)
@@ -460,7 +461,7 @@ try {
     if([string]$state.action_required-eq'verify'){
       $failureStage='private_response_verify';Verify-PrivateResponseBank -BuildDirectory ([string]$state.build_directory) -OutputPath $verificationLog
       $failureStage='receipt_verify';$transactionInventory=(Join-Path ([string]$state.transaction_directory) 'transaction.json');Invoke-ProjectPython -Arguments @('-m','msplatform.adapters.simion.standalone_pa_response_set','--validate-sealed-receipt','--generation-directory',([string]$state.build_directory),'--inventory',$transactionInventory,'--receipt-name','mrtof_analyzer_corridor.standalone_responses.json','--expected-response-ids','1,2,3,4,5,6,7,8')|Out-Null
-      $outputHash=(Get-FileHash -LiteralPath $verificationLog -Algorithm SHA256).Hash.ToUpperInvariant();$verifier=(Join-Path $PSScriptRoot 'verify_native_corridor_response_bank.lua')
+      $outputHash=(Get-FileHash -LiteralPath $verificationLog -Algorithm SHA256).Hash.ToUpperInvariant();$verifier=(Join-Path $simionResources 'verify_native_corridor_response_bank.lua')
       Write-RunJson -Path $evidencePath -Depth 10 -Value ([ordered]@{schema_version=1;role='simion_pa_family_verification';status='pass';cache_key=[string]$state.cache_key;inventory_sha256=[string]$state.inventory_sha256;solver_release='SIMION 2020';verifier_path=$verifier;verifier_sha256=(Get-FileHash -LiteralPath $verifier -Algorithm SHA256).Hash.ToUpperInvariant();verification_output_path=$verificationLog;verification_output_sha256=$outputHash})
       $evidence=$evidencePath;continue
     }

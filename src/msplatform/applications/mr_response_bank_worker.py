@@ -26,6 +26,10 @@ def prepare_response_bank_identity(frozen_input_directory: Path, *, simion_execu
     source_hashes = {
         'frozen_input_reader_sha256':file_sha256(Path(_inputs.__file__).resolve()).upper(),
         'response_bank_worker_sha256':file_sha256(Path(__file__).resolve()).upper(),
+        # Persisted field name; its bytes come from the current application owner.
+        'legacy_private_worker_sha256':file_sha256(
+            Path(__file__).resolve().with_name('resources') / 'run_native_corridor_qualification.ps1'
+        ).upper(),
     }
     return _bank.derive_response_bank_identity(native_identity,plan,recipe,
         frozen_package_sha256=hashes,simion_executable=simion_executable,

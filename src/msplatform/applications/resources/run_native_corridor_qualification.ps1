@@ -29,6 +29,7 @@ $simion=if($SimionExe){[IO.Path]::GetFullPath($SimionExe)}else{Join-Path $env:Pr
 $packageRootText=& $python -I -B -c 'from pathlib import Path;import msplatform;print(Path(msplatform.__file__).resolve().parent)'
 if($LASTEXITCODE-ne0){throw 'Installed msplatform package is unavailable.'}
 $packageRoot=(Resolve-Path -LiteralPath $packageRootText).Path
+$simionResources=Join-Path $packageRoot 'adapters/simion/resources'
 $repoRoot=$workspaceRoot
 $contract=if($ContractPath){[IO.Path]::GetFullPath($ContractPath)}else{Join-Path $packageRoot 'components\multi_reflection_tof\config\mr_physical_model_v2.json'}
 $frozenDirectory=(Resolve-Path -LiteralPath $FrozenInputDirectory).Path
@@ -198,7 +199,7 @@ function Invoke-NativeCorridorResponseMemberBuild {
     $responseGem=Join-Path $memberScratch 'prebiased_response.gem'
     Invoke-ProjectPython -Arguments @('-m','msplatform.applications.mr_corridor_preparation','geometry','--accelerator-component-contract',$script:oaComponentContractFrozen,'--accelerator-geometry-profile-id',$script:oaGeometryProfileId,'--contract',$contract,'--frozen-input-manifest',$freezeManifestPath,'--output',$responseGem,'--active-physical-ids',$sourceActive,'--basis-voltage-v','10000')|Out-Null
     $compiledMemberExecution=Join-Path ([string]$scratchAlias.execution_alias) 'prebiased_response.pa#'
-    & (Join-Path $PSScriptRoot 'run_gem2pa.ps1') -SimionExe $simion `
+    & (Join-Path $simionResources 'run_gem2pa.ps1') -SimionExe $simion `
       -GemPath (Join-Path ([string]$scratchAlias.execution_alias) 'prebiased_response.gem') `
       -OutputPaPath $compiledMemberExecution
     $compiledMember=Join-Path $memberScratch 'prebiased_response.pa#'
@@ -214,7 +215,7 @@ function Invoke-NativeCorridorResponseMemberBuild {
     }elseif(Test-Path -LiteralPath $compiledSurface){
       throw "surface=none unexpectedly produced a surface companion for ID $ResponseId"
     }
-    & $simion --nogui --noprompt lua (Join-Path $PSScriptRoot 'build_dirichlet_patch_basis.lua') `
+    & $simion --nogui --noprompt lua (Join-Path $simionResources 'build_dirichlet_patch_basis.lua') `
       $scratchMember $basis ($coarseOriginValues-join',') ($corridorOriginValues-join',') 'x_mirror_five_faces'
     if($LASTEXITCODE-ne0){throw "Native-corridor response build failed for ID $ResponseId"}
     Publish-NativeCorridorBuiltMember -ScratchPath $memberPath -DestinationPath $destination
@@ -329,7 +330,7 @@ function Invoke-NativeCorridorFamilyBuild {
       Invoke-ProjectPython -Arguments @('-m','msplatform.applications.mr_corridor_preparation','geometry','--accelerator-component-contract',$script:oaComponentContractFrozen,'--accelerator-geometry-profile-id',$script:oaGeometryProfileId,'--contract',$contract,'--frozen-input-manifest',$freezeManifestPath,'--output',$gem)|Out-Null
       $mapping=@($plan.physical_to_local_electrode_id.PSObject.Properties|Sort-Object {[int]$_.Name}|ForEach-Object{"$($_.Name):$($_.Value)"})-join','
       Invoke-ProjectPython -Arguments @('-m','msplatform.applications.mr_corridor_preparation','geometry','--accelerator-component-contract',$script:oaComponentContractFrozen,'--accelerator-geometry-profile-id',$script:oaGeometryProfileId,'--contract',$contract,'--frozen-input-manifest',$freezeManifestPath,'--output',$mappedGem,'--physical-to-local-map',$mapping)|Out-Null
-      & (Join-Path $PSScriptRoot 'run_gem2pa.ps1') -SimionExe $simion -GemPath $mappedGem -OutputPaPath $rawScratch 2>&1|Set-Content -LiteralPath $buildLog
+      & (Join-Path $simionResources 'run_gem2pa.ps1') -SimionExe $simion -GemPath $mappedGem -OutputPaPath $rawScratch 2>&1|Set-Content -LiteralPath $buildLog
       Publish-NativeCorridorBuiltMember -ScratchPath (Join-Path $scratchDirectory 'mrtof_analyzer_corridor.pa#') -DestinationPath (Join-Path $buildDirectory 'mrtof_analyzer_corridor.pa#')
     }
     if('mrtof_analyzer_corridor.pa0'-in$missing){
@@ -341,7 +342,7 @@ function Invoke-NativeCorridorFamilyBuild {
       $controllerScratch=Join-Path ([string]$controllerAlias.execution_alias) 'mrtof_analyzer_corridor.pa0'
       Copy-Item -LiteralPath (Join-Path $buildDirectory 'mrtof_analyzer_corridor.pa#') -Destination $controllerRaw
       try{
-        & $simion --nogui --noprompt lua (Join-Path $PSScriptRoot 'assemble_native_fast_adjust_family.lua') --controller $controllerRawExecution $controllerScratch 8 2>&1|Add-Content -LiteralPath $buildLog
+        & $simion --nogui --noprompt lua (Join-Path $simionResources 'assemble_native_fast_adjust_family.lua') --controller $controllerRawExecution $controllerScratch 8 2>&1|Add-Content -LiteralPath $buildLog
         if($LASTEXITCODE-ne0){throw 'Native-corridor controller creation failed.'}
         Publish-NativeCorridorBuiltMember -ScratchPath (Join-Path $controllerDirectory 'mrtof_analyzer_corridor.pa0') -DestinationPath (Join-Path $buildDirectory 'mrtof_analyzer_corridor.pa0')
       }finally{
@@ -369,7 +370,7 @@ function Invoke-NativeCorridorFamilyPreverification {
   )
   if(-not(Test-Path -LiteralPath $simion -PathType Leaf)){throw "SIMION executable is missing: $simion"}
   $buildDirectory=[IO.Path]::GetFullPath([string]$State.build_directory)
-  $verifier=(Resolve-Path -LiteralPath (Join-Path $PSScriptRoot 'verify_native_corridor_family.lua')).Path
+  $verifier=(Resolve-Path -LiteralPath (Join-Path $simionResources 'verify_native_corridor_family.lua')).Path
   $alias=$null;$lease=$null
   try{
     $alias=New-RunExecutionAlias -TargetDirectory $buildDirectory
@@ -397,7 +398,7 @@ function Write-NativeCorridorFamilyVerificationEvidence {
     throw 'Native-corridor verification evidence requires the final sealed inventory identity.'
   }
   $resolvedOutput=(Resolve-Path -LiteralPath $VerifiedOutputPath).Path
-  $verifier=(Resolve-Path -LiteralPath (Join-Path $PSScriptRoot 'verify_native_corridor_family.lua')).Path
+  $verifier=(Resolve-Path -LiteralPath (Join-Path $simionResources 'verify_native_corridor_family.lua')).Path
   Write-RunJson -Path $EvidencePath -Depth 10 -Value ([ordered]@{
     schema_version=1;role='simion_pa_family_verification';status='pass'
     cache_key=[string]$State.cache_key;inventory_sha256=[string]$State.inventory_sha256
@@ -441,7 +442,7 @@ if(-not$PackagePath){
     & $python -I -B -m msplatform.applications.pa_family_worker --action run-corridor-qualification --store-root $storeRoot `
       --workspace-root $workspaceRoot --artifact-root $artifactRoot --python-exe $python --powershell-exe (Get-Process -Id $PID).Path `
       --host-state-path ([string]$pathContext.host_resource_state_path) --policy-path (Join-Path $executionResources 'host_resource_policy.json') `
-      --execution-root (Join-Path $workspaceRoot 'artifacts\platform\execution_aliases') --entry-script $PSCommandPath --action-request $requestPath
+      --execution-root (Join-Path $workspaceRoot 'artifacts\platform\execution_aliases') --action-request $requestPath
     if($LASTEXITCODE-ne0){throw 'Managed native-corridor qualification Store stage failed.'}
   }finally{Remove-Item -LiteralPath $requestPath -Force -ErrorAction SilentlyContinue}
   return

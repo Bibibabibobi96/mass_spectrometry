@@ -12,11 +12,8 @@ from unittest.mock import patch
 from tests.components.multi_reflection_tof.test_support.mr_geometry_inputs import geometry_authority
 from tests.simion.test_pa_family_cache import write_historical_family
 from msplatform.adapters.simion.native_corridor_plan import derive_native_corridor_plan
-from msplatform.applications.mr_corridor_preparation import (
-    FROZEN_NAMES,
-    MANIFEST_NAME,
-    freeze_native_corridor_inputs,
-)
+from msplatform.applications.mr_corridor_preparation import freeze_native_corridor_inputs
+from msplatform.contracts.mr_corridor_freeze import FROZEN_NAMES, IDENTITY_NAME, MANIFEST_NAME
 from msplatform.adapters.simion.mr_corridor_geometry import (
     build_native_corridor_gem,
 )
@@ -202,7 +199,7 @@ class NativeCorridorFreezeTest(unittest.TestCase):
             manifest["inputs"]["baseline_contract"],
             {"bytes": CONTRACT.stat().st_size, "sha256": file_sha256(CONTRACT).lower()},
         )
-        identity = json.loads((output / FROZEN_NAMES[1]).read_text(encoding="utf-8"))
+        identity = json.loads((output / IDENTITY_NAME).read_text(encoding="utf-8"))
         self.assertIn(
             "physical_basis_builder_sha256", identity["builder_identity"]
         )
@@ -360,8 +357,12 @@ class NativeCorridorFreezeTest(unittest.TestCase):
             self.assertIn("No module named", retired.stderr)
 
     def test_qualification_binds_only_the_frozen_author_before_managed_admission(self) -> None:
-        from msplatform.applications.native_pa_stages import run_store_corridor_action
+        from msplatform.applications import native_pa_stages
 
+        run_store_corridor_action = native_pa_stages.run_store_corridor_action
+        package = Path(native_pa_stages.__file__).resolve().parents[1]
+        qualification_script = package / "applications/resources/run_native_corridor_qualification.ps1"
+        response_script = package / "applications/resources/run_native_corridor_response_bank.ps1"
         config, frozen = self._governed_output()
         self._freeze(frozen, config)
         author = self.root / CONTRACT.name
@@ -384,7 +385,7 @@ class NativeCorridorFreezeTest(unittest.TestCase):
             "store": self.store, "kind": mode, "request_path": request, "workspace": self.root,
             "python_executable": Path(sys.executable), "powershell_executable": self.simion,
             "host_state_path": self.root / "host.sqlite3", "policy_path": self.root / "policy.json",
-            "execution_root": self.root / "execution", "script": Path(__file__).resolve(),
+            "execution_root": self.root / "execution",
         }
         def verify_held_generation(*args, **kwargs):
             with self.store._db() as db:
@@ -404,6 +405,8 @@ class NativeCorridorFreezeTest(unittest.TestCase):
                 in managed.call_args.kwargs["commitment_inputs"]
             }
             self.assertEqual(selected[CONTRACT]["sha256"], file_sha256(CONTRACT))
+            self.assertEqual(selected[qualification_script]["sha256"], file_sha256(qualification_script))
+            self.assertEqual(managed.call_args.kwargs["action"].keywords["script"], qualification_script)
             for name in FROZEN_NAMES:
                 self.assertEqual(selected[frozen / name]["sha256"], file_sha256(frozen / name))
             self.assertEqual(selected[self.coarse_manifest]["sha256"], file_sha256(self.coarse_manifest))
@@ -437,6 +440,7 @@ class NativeCorridorFreezeTest(unittest.TestCase):
             request.write_text(json.dumps(response), encoding="utf-8")
             self.assertEqual(run_store_corridor_action(**response_context), {"admitted": True})
             self.assertEqual(managed.call_args.kwargs["committed_new_bytes"], 128 * self.coarse_raw.stat().st_size + 1048576)
+            self.assertEqual(managed.call_args.kwargs["action"].keywords["script"], response_script)
         request.write_text(json.dumps(document), encoding="utf-8")
 
         # A ready target family makes the missing upstream generation irrelevant.

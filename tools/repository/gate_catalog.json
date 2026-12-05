@@ -5436,7 +5436,7 @@
           "reason": "installed_mr_corridor_plan_changed"
         },
         {
-          "regex": "^src/msplatform/(?:applications/(?:mr_corridor_preparation|mr_response_bank_worker|mr_coarse_basis_identity)\\.py|adapters/simion/(?:mr_corridor_(?:geometry|identity)|mr_response_bank)\\.py|adapters/simion/resources/run_native_corridor_(?:qualification|response_bank)\\.ps1|results/mr_corridor_inputs\\.py|contracts/mr_corridor_freeze\\.py)$",
+          "regex": "^src/msplatform/(?:applications/(?:mr_corridor_preparation|mr_response_bank_worker|mr_coarse_basis_identity)\\.py|adapters/simion/(?:mr_corridor_(?:geometry|identity)|mr_response_bank)\\.py|applications/resources/run_native_corridor_(?:qualification|response_bank)\\.ps1|results/mr_corridor_inputs\\.py|contracts/mr_corridor_freeze\\.py)$",
           "reason": "installed_mr_corridor_preparation_changed"
         },
         {
@@ -5568,7 +5568,7 @@
           "reason": "mr_provider_and_gem_consumer_changed"
         },
         {
-          "regex": "^src/msplatform/(?:applications/(?:mr_corridor_preparation|mr_response_bank_worker|mr_coarse_basis_identity)\\.py|adapters/simion/(?:mr_corridor_(?:geometry|identity)|mr_response_bank)\\.py|adapters/simion/resources/run_native_corridor_(?:qualification|response_bank)\\.ps1|results/mr_corridor_inputs\\.py|contracts/mr_corridor_freeze\\.py)$",
+          "regex": "^src/msplatform/(?:applications/(?:mr_corridor_preparation|mr_response_bank_worker|mr_coarse_basis_identity)\\.py|adapters/simion/(?:mr_corridor_(?:geometry|identity)|mr_response_bank)\\.py|applications/resources/run_native_corridor_(?:qualification|response_bank)\\.ps1|results/mr_corridor_inputs\\.py|contracts/mr_corridor_freeze\\.py)$",
           "reason": "mr_corridor_preparation_consumers_changed"
         },
         {
@@ -5765,7 +5765,7 @@
           {
             "matches": [
               {
-                "regex": "^src/msplatform/(?:applications/(?:mr_corridor_preparation|mr_response_bank_worker|mr_coarse_basis_identity)\\.py|adapters/simion/(?:mr_corridor_(?:geometry|identity)|mr_response_bank)\\.py|adapters/simion/resources/run_native_corridor_(?:qualification|response_bank)\\.ps1|results/mr_corridor_inputs\\.py|contracts/mr_corridor_freeze\\.py)$",
+                "regex": "^src/msplatform/(?:applications/(?:mr_corridor_preparation|mr_response_bank_worker|mr_coarse_basis_identity)\\.py|adapters/simion/(?:mr_corridor_(?:geometry|identity)|mr_response_bank)\\.py|applications/resources/run_native_corridor_(?:qualification|response_bank)\\.ps1|results/mr_corridor_inputs\\.py|contracts/mr_corridor_freeze\\.py)$",
                 "reason": "mr_corridor_preparation_consumers_changed"
               }
             ],

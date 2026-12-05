@@ -195,7 +195,8 @@ class ChangedGateContractTests(unittest.TestCase):
             'tests.components.multi_reflection_tof.analysis.test_native_corridor_response_bank',
         }
         for path in ('applications/mr_corridor_preparation.py',
-                     'adapters/simion/resources/run_native_corridor_response_bank.ps1',
+                     'applications/resources/run_native_corridor_response_bank.ps1',
+                     'applications/resources/run_native_corridor_qualification.ps1',
                      'results/mr_corridor_inputs.py',
                      'contracts/mr_corridor_freeze.py'):
             with self.subTest(path=path):

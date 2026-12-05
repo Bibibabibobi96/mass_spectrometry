@@ -107,8 +107,9 @@ try {
     Get-Item -LiteralPath (Join-Path $repoRoot 'src/msplatform/applications/resources/mirror_exact_k_operating_point_action.ps1')
     Get-Item -LiteralPath (Join-Path $repoRoot 'src/msplatform/applications/resources/single_center_timestep_convergence_action.ps1')
     Get-Item -LiteralPath (Join-Path $repoRoot 'src/msplatform/applications/resources/freeze_bunch_pulse_schedule_action.ps1')
-    Get-ChildItem -LiteralPath (Join-Path $repoRoot 'src/msplatform/adapters/simion/resources') -Filter 'run_native_*.ps1' -File |
-      Where-Object { $_.Name -in @('run_native_analyzer_coarse_raw.ps1', 'run_native_corridor_qualification.ps1', 'run_native_corridor_response_bank.ps1') }
+    Get-Item -LiteralPath (Join-Path $repoRoot 'src/msplatform/adapters/simion/resources/run_native_analyzer_coarse_raw.ps1')
+    Get-Item -LiteralPath (Join-Path $repoRoot 'src/msplatform/applications/resources/run_native_corridor_qualification.ps1')
+    Get-Item -LiteralPath (Join-Path $repoRoot 'src/msplatform/applications/resources/run_native_corridor_response_bank.ps1')
     Get-Item -LiteralPath (Join-Path $repoRoot 'src/msplatform/applications/resources/run_corridor_field_provider.ps1')
   )
   $runnerPaths | ForEach-Object {

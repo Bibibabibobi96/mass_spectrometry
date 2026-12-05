@@ -50,7 +50,7 @@ def derive_response_bank_identity(
         raise ModelContractError("response bank requires SIMION executable and release")
     if set(frozen_package_sha256) != set(FROZEN_NAMES[:3]):
         raise ModelContractError('response bank frozen source inventory differs')
-    if set(admission_source_sha256) != {'frozen_input_reader_sha256','response_bank_worker_sha256'}:
+    if set(admission_source_sha256) != {'frozen_input_reader_sha256','response_bank_worker_sha256','legacy_private_worker_sha256'}:
         raise ModelContractError('response bank admission source inventory differs')
     required = {
         "geometry", "gem", "basis_namespace", "mesh", "grid_phase", "surface",
@@ -93,7 +93,6 @@ def derive_response_bank_identity(
             **{name:validate_sha256(value,label='response bank admission source hash')
                for name,value in admission_source_sha256.items()},
             "geometry_generator_sha256": file_sha256(adapter_root / "mr_corridor_geometry.py").upper(),
-            "legacy_private_worker_sha256": file_sha256(native_resource_path("run_native_corridor_qualification.ps1")).upper(),
             "standalone_exporter_sha256": file_sha256(native_resource_path('export_standalone_pa.lua')).upper(),
             "response_set_contract_sha256": file_sha256(Path(standalone_pa_response_set.__file__).resolve()).upper(),
         },

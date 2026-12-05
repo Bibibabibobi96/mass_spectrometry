@@ -12,7 +12,7 @@ from unittest.mock import patch
 
 
 PROJECT = Path(__file__).resolve().parents[4] / "src/msplatform/components/multi_reflection_tof"
-RUNNER = PROJECT.parents[3] / "src/msplatform/adapters/simion/resources" / "run_native_corridor_qualification.ps1"
+RUNNER = PROJECT.parents[3] / "src/msplatform/applications/resources" / "run_native_corridor_qualification.ps1"
 CONTROLLER = PROJECT.parents[3] / "src/msplatform/adapters/simion/resources/assemble_native_fast_adjust_family.lua"
 REMOVED_STREAM = PROJECT.parents[3] / "src/msplatform/adapters/simion/resources" / "run_native_corridor_family_stream.ps1"
 
@@ -24,10 +24,10 @@ class NativeCorridorQualificationRunnerTest(unittest.TestCase):
 
     def test_native_runners_separate_installed_code_from_output_roots(self) -> None:
         runners = [RUNNER.parent / name for name in (
-            "run_native_analyzer_coarse_raw.ps1",
             "run_native_corridor_qualification.ps1",
             "run_native_corridor_response_bank.ps1",
         )]
+        runners.append(CONTROLLER.with_name("run_native_analyzer_coarse_raw.ps1"))
         for runner in runners:
             source = runner.read_text(encoding="utf-8-sig")
             for parameter in ("WorkspaceRoot", "ArtifactRoot", "PythonExe"):
@@ -41,6 +41,34 @@ class NativeCorridorQualificationRunnerTest(unittest.TestCase):
             self.assertNotIn("Split-Path -Parent $repoRoot", source)
             self.assertNotIn("Join-Path $repoRoot 'src", source)
         self.assertIn("resource_process_support.ps1", self.source)
+
+    def test_corridor_applications_do_not_register_as_native_resources(self) -> None:
+        from msplatform.adapters.simion.resources import native_resource_path
+
+        for name in (RUNNER.name, "run_native_corridor_response_bank.ps1"):
+            with self.subTest(name=name):
+                self.assertFalse(CONTROLLER.with_name(name).exists())
+                with self.assertRaisesRegex(ValueError, "unsupported SIMION native resource"):
+                    native_resource_path(name)
+                source = RUNNER.with_name(name).read_text(encoding="utf-8-sig")
+                self.assertIn("$simionResources=Join-Path $packageRoot 'adapters/simion/resources'", source)
+                self.assertIn("Join-Path $simionResources 'run_gem2pa.ps1'", source)
+                self.assertNotIn("Join-Path $PSScriptRoot 'run_gem2pa.ps1'", source)
+
+    def test_corridor_store_worker_rejects_an_explicit_script_before_creating_store(self) -> None:
+        from msplatform.applications import pa_family_worker
+
+        with TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            store = root / "store"
+            for action in ("run-corridor-qualification", "run-response-bank"):
+                with self.subTest(action=action), self.assertRaises(SystemExit) as failure:
+                    pa_family_worker.main([
+                        "--action", action, "--store-root", str(store),
+                        "--entry-script", str(root / "foreign.ps1"),
+                    ])
+                self.assertEqual(failure.exception.code, 2)
+                self.assertFalse(store.exists())
 
     def test_one_owner_and_one_common_transaction(self) -> None:
         source = self.source
@@ -525,7 +553,8 @@ class NativeStartupBoundaryTests(unittest.TestCase):
                 environment["MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH"] = str(host_state)
                 result = subprocess.run(
                     [shutil.which("pwsh") or "pwsh", "-NoProfile", "-NonInteractive", "-File",
-                     str(self.package / "adapters/simion/resources" / name),
+                     str(self.package / ("adapters/simion/resources" if name == "run_native_analyzer_coarse_raw.ps1"
+                                         else "applications/resources") / name),
                      "-WorkspaceRoot", str(self.workspace), "-ArtifactRoot", str(self.root / f"{name}-payload"),
                      "-StoreRoot", str(self.root / f"{name}-store"),
                      "-PythonExe", str(self.python), "-SimionExe", str(missing_simion), *arguments],

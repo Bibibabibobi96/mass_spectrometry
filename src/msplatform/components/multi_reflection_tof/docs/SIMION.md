@@ -384,9 +384,9 @@ GUI 对等不能由 `efield_adjust` 回调推定，最终交付仍须满足实�
 本入口不再创建旧run package、容量会话或第二缓存账本。corridor qualification与response-bank使用同一Store owner和
 可恢复schema 3资产；构建期payload、scratch、receipt及member-recovery证据留在publishing资产内，不由另一GC管理。
 
-[run_native_corridor_response_bank.ps1](../../../../../src/msplatform/adapters/simion/resources/run_native_corridor_response_bank.ps1)组织 native bank
+[run_native_corridor_response_bank.ps1](../../../../../src/msplatform/applications/resources/run_native_corridor_response_bank.ps1)组织 native bank
 生成，调用Store-native PA advance完成Refine、inventory、封存和发布。
-底层 transaction 编排见 [run_native_corridor_qualification.ps1](../../../../../src/msplatform/adapters/simion/resources/run_native_corridor_qualification.ps1)。
+底层 transaction 编排见 [run_native_corridor_qualification.ps1](../../../../../src/msplatform/applications/resources/run_native_corridor_qualification.ps1)。
 [mr_corridor_identity.py](../../../adapters/simion/mr_corridor_identity.py)定义项目 family 身份。
 [mr_corridor_preparation.py](../../../applications/mr_corridor_preparation.py)负责当前物理模型的准入与运行内冻结。
 物理到局部 ID 映射和响应数量来自冻结 plan，不在本文固定某次 bank 的数量。
