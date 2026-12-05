@@ -1,0 +1,322 @@
+diff --git a/src/msplatform/adapters/simion/resources/run_simion_finite_3d_transport.ps1 b/src/msplatform/applications/resources/run_simion_finite_3d_transport.ps1
+similarity index 99%
+rename from src/msplatform/adapters/simion/resources/run_simion_finite_3d_transport.ps1
+rename to src/msplatform/applications/resources/run_simion_finite_3d_transport.ps1
+index 5423e68..1f6b409 100644
+--- a/src/msplatform/adapters/simion/resources/run_simion_finite_3d_transport.ps1
++++ b/src/msplatform/applications/resources/run_simion_finite_3d_transport.ps1
+@@ -90,7 +90,7 @@ $packageRootText=& $python -I -B -c 'from importlib.resources import files;print
+ if($LASTEXITCODE-ne0){throw 'Installed msplatform package is unavailable.'}
+ $packageRoot=(Resolve-Path -LiteralPath $packageRootText).Path
+ $repoRoot=Split-Path -Parent $packageRoot
+-. (Join-Path $PSScriptRoot '../../../execution/resources/rf_store_worker.ps1')
++. (Join-Path $packageRoot 'execution/resources/rf_store_worker.ps1')
+ $storeRequest=Read-RfStoreWorkerRequest -Path $StoreWorkerRequest
+ $package=New-RfStoreWorkerPackage -Request $storeRequest
+ $workspacePaths=$storeRequest.package.path_context
+@@ -100,8 +100,9 @@ $executionResources=Join-Path $packageRoot 'execution/resources'
+ . (Join-Path $executionResources 'run_artifact_support.ps1')
+ $hostState=[string]$workspacePaths.host_resource_state_path
+ $hostContext=@{workspace=$workspaceRoot;python_executable=$python;host_state_path=$hostState;policy_path=(Join-Path $executionResources 'host_resource_policy.json')}
+-. (Join-Path $PSScriptRoot 'simion_execution.ps1')
+-. (Join-Path $PSScriptRoot 'simion_field_checkpoint_support.ps1')
++$simionResources=Join-Path $packageRoot 'adapters/simion/resources'
++. (Join-Path $simionResources 'simion_execution.ps1')
++. (Join-Path $simionResources 'simion_field_checkpoint_support.ps1')
+ $particleSourceInput=if($ParticleSourcePath){(Resolve-Path -LiteralPath $ParticleSourcePath).Path}else{$null}
+ $engineeringBudgetInput=(Resolve-Path -LiteralPath $EngineeringBudgetPath).Path
+ $engineeringBudgetAuthority=Get-Content -LiteralPath $engineeringBudgetInput -Raw -Encoding UTF8|ConvertFrom-Json
+@@ -299,9 +300,9 @@ try{
+       -Arguments @('--help') -RequiredModuleNames @($coreModules[$moduleOffset..$moduleEnd]) -ForbiddenRoots @($repoRoot) -ProbeOnly|Out-Null
+   }
+ 
+-  $ownerSource=Join-Path $physicalRunDir 'inputs/code/src/msplatform/adapters/simion/resources/run_simion_finite_3d_transport.ps1'
++  $ownerSource=Join-Path $physicalRunDir 'inputs/code/src/msplatform/applications/resources/run_simion_finite_3d_transport.ps1'
+   $ownerRecord=Get-Item -LiteralPath $ownerSource
+-  $ownerInventory=@($inventory|Where-Object{$_.path-ceq'src/msplatform/adapters/simion/resources/run_simion_finite_3d_transport.ps1'})
++  $ownerInventory=@($inventory|Where-Object{$_.path-ceq'src/msplatform/applications/resources/run_simion_finite_3d_transport.ps1'})
+   if($ownerInventory.Count-ne1-or$ownerInventory[0].sha256-ine$entryScriptHash){throw 'Frozen PowerShell owner differs from the launched source.'}
+   $executionCapacityPaths=@($inventory|ForEach-Object{'inputs/code/'+$_.path})
+   $workflowRequestPath=$workerPackage.request_path
+diff --git a/src/msplatform/applications/rf_transport.py b/src/msplatform/applications/rf_transport.py
+index 1c5b303..0b907d7 100644
+--- a/src/msplatform/applications/rf_transport.py
++++ b/src/msplatform/applications/rf_transport.py
+@@ -21,7 +21,7 @@ _NATIVE_WORKERS = {
+         'dependencies': ('execution/resources/rf_store_worker.ps1',),
+         'mode': 'resolved_design_transport', 'role': 'COMSOL', 'stage': 'solver',
+         'software': ['COMSOL 6.4', 'MATLAB R2025b', 'Python 3.11']},
+-    'finite-simion': {'script': 'adapters/simion/resources/run_simion_finite_3d_transport.ps1',
++    'finite-simion': {'script': 'applications/resources/run_simion_finite_3d_transport.ps1',
+         'dependencies': ('execution/resources/rf_store_worker.ps1',),
+         'mode': 'resolved_design_transport', 'role': 'SIMION', 'stage': 'prepare',
+         'software': ['SIMION 2020', 'Python 3.11']},
+diff --git a/src/msplatform/execution/rf_worker.py b/src/msplatform/execution/rf_worker.py
+index 331aa0d..b62ce0a 100644
+--- a/src/msplatform/execution/rf_worker.py
++++ b/src/msplatform/execution/rf_worker.py
+@@ -123,7 +123,7 @@ def _execute_worker(session: RunSession, *, script: Path, arguments: Sequence[st
+         log_dir=str(session.log_dir), run_config=str(session.run_config),
+         summary=str(session.artifact_run_dir / "summary.json"), result_path=str(session.result_path),
+         request_path=str(session.execution_request), execution_request=str(session.execution_request),
+-        path_context=dict(source_root=str(script.resolve().parents[2].parent), workspace=str(session.context.workspace),
++        path_context=dict(source_root=str(Path(__file__).resolve().parents[1]), workspace=str(session.context.workspace),
+             python_executable=str(session.context.python_executable),
+             artifact_root=str(session.artifact_root), execution_root=str(session.context.execution_root),
+             host_resource_state_path=str(session.context.host_state_path)))
+diff --git a/tests/components/rf_multipole_ion_optics/analysis/test_comsol_workflow_architecture_contract.py b/tests/components/rf_multipole_ion_optics/analysis/test_comsol_workflow_architecture_contract.py
+index 6d9689e..898f338 100644
+--- a/tests/components/rf_multipole_ion_optics/analysis/test_comsol_workflow_architecture_contract.py
++++ b/tests/components/rf_multipole_ion_optics/analysis/test_comsol_workflow_architecture_contract.py
+@@ -574,7 +574,7 @@ if(-not$nativeOperations[0].observation.exit_confirmed){throw 'A stopped native
+         with tempfile.TemporaryDirectory(prefix="rf-host-unknown-") as directory:
+             environment = os.environ.copy()
+             environment.update(RF_CLOSURE_ROOT=directory, RF_TRANSPORT_RUNNER=str(
+-                PROJECT_ROOT.parents[3] / "src/msplatform/adapters/simion/resources/run_simion_finite_3d_transport.ps1"))
++                PROJECT_ROOT.parents[3] / "src/msplatform/applications/resources/run_simion_finite_3d_transport.ps1"))
+             result = _run_pwsh(command, environment)
+             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+             transport = json.loads((Path(directory) / "summary.json").read_text(encoding="utf-8-sig"))
+@@ -628,7 +628,7 @@ ConvertTo-Json -InputObject @($results|Where-Object{$_-is[Collections.IDictionar
+         with tempfile.TemporaryDirectory(prefix="rf-closure-") as directory:
+             environment = os.environ.copy()
+             environment["RF_TRANSPORT_RUNNER"] = str(PROJECT_ROOT.parents[3] /
+-                "src/msplatform/adapters/simion/resources/run_simion_finite_3d_transport.ps1")
++                "src/msplatform/applications/resources/run_simion_finite_3d_transport.ps1")
+             environment["RF_CLOSURE_ROOT"] = directory
+             result = _run_pwsh(command, environment)
+             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+diff --git a/tests/components/rf_multipole_ion_optics/analysis/test_dual_backend_finite_workers.py b/tests/components/rf_multipole_ion_optics/analysis/test_dual_backend_finite_workers.py
+index 79bf0e0..7dc9999 100644
+--- a/tests/components/rf_multipole_ion_optics/analysis/test_dual_backend_finite_workers.py
++++ b/tests/components/rf_multipole_ion_optics/analysis/test_dual_backend_finite_workers.py
+@@ -92,7 +92,7 @@ $freezeStart=$finiteText.IndexOf('  $solverNumericsDocument=[ordered]')
+ $freezeEnd=$finiteText.IndexOf('  $evidence=$null',$freezeStart)
+ $freezeText=$finiteText.Substring($freezeStart,$freezeEnd-$freezeStart)
+ foreach($solver in @('comsol','simion')){
+- $relative=if($solver-eq'comsol'){'src/msplatform/adapters/comsol/launcher/run_finite_3d_transport.ps1'}else{'src/msplatform/adapters/simion/resources/run_simion_finite_3d_transport.ps1'}
++ $relative=if($solver-eq'comsol'){'src/msplatform/adapters/comsol/launcher/run_finite_3d_transport.ps1'}else{'src/msplatform/applications/resources/run_simion_finite_3d_transport.ps1'}
+  $file=Join-Path $source $relative
+  $ast=[Management.Automation.Language.Parser]::ParseFile($file,[ref]$null,[ref]$null)
+  $body=@'
+diff --git a/tests/components/rf_multipole_ion_optics/analysis/test_rf_store_worker_lifecycle.py b/tests/components/rf_multipole_ion_optics/analysis/test_rf_store_worker_lifecycle.py
+index bfe9f9e..f332a93 100644
+--- a/tests/components/rf_multipole_ion_optics/analysis/test_rf_store_worker_lifecycle.py
++++ b/tests/components/rf_multipole_ion_optics/analysis/test_rf_store_worker_lifecycle.py
+@@ -227,7 +227,7 @@ class RfStoreWorkerLifecycleTests(RfStoreWorkerFixture):
+     def test_simion_workers_require_current_layout_product_reference(self):
+         resources = Path(transport.__file__).resolve().parents[1] / "workflows/resources"
+         for name in ("applications/resources/rf_interface_simion_stage.ps1",
+-                     "adapters/simion/resources/run_simion_finite_3d_transport.ps1",
++                     "applications/resources/run_simion_finite_3d_transport.ps1",
+                      "applications/resources/rf_mass_filter_simion_stage.ps1"):
+             with self.subTest(worker=name):
+                 path = resources.parent.parent / name
+diff --git a/tests/components/rf_multipole_ion_optics/analysis/test_simion_transport_runner_source.py b/tests/components/rf_multipole_ion_optics/analysis/test_simion_transport_runner_source.py
+index c19b2ae..3a2cba6 100644
+--- a/tests/components/rf_multipole_ion_optics/analysis/test_simion_transport_runner_source.py
++++ b/tests/components/rf_multipole_ion_optics/analysis/test_simion_transport_runner_source.py
+@@ -103,7 +103,7 @@ class SimionTransportRunnerSourceTests(unittest.TestCase):
+ $ErrorActionPreference='Stop';Set-StrictMode -Version Latest
+ [Console]::OutputEncoding=[Text.UTF8Encoding]::new($false)
+ . (Join-Path $Repo 'src/msplatform/execution/resources/run_artifact_support.ps1')
+-$errors=$null;$entry=Join-Path $Repo 'src/msplatform/adapters/simion/resources/run_simion_finite_3d_transport.ps1'
++$errors=$null;$entry=Join-Path $Repo 'src/msplatform/applications/resources/run_simion_finite_3d_transport.ps1'
+ $ast=[Management.Automation.Language.Parser]::ParseFile($entry,[ref]$null,[ref]$errors)
+ if($errors.Count){throw ($errors|Out-String)}
+ $pending=$ast.Find({param($n)$n-is[Management.Automation.Language.AssignmentStatementAst]-and$n.Left.Extent.Text-eq'$pendingRuns'},$true)
+diff --git a/tests/components/rf_multipole_ion_optics/domain/test_axial_acceleration.py b/tests/components/rf_multipole_ion_optics/domain/test_axial_acceleration.py
+index 1969196..e9d6e77 100644
+--- a/tests/components/rf_multipole_ion_optics/domain/test_axial_acceleration.py
++++ b/tests/components/rf_multipole_ion_optics/domain/test_axial_acceleration.py
+@@ -258,7 +258,7 @@ class AxialAccelerationTest(unittest.TestCase):
+         root = Path(__file__).resolve().parents[4]
+         for name in ("run_finite_3d_transport.ps1", "run_simion_finite_3d_transport.ps1"):
+             source = ({"run_finite_3d_transport.ps1": root / "src/msplatform/adapters/comsol/launcher/run_finite_3d_transport.ps1",
+-                       "run_simion_finite_3d_transport.ps1": root / "src/msplatform/adapters/simion/resources/run_simion_finite_3d_transport.ps1"}[name]).read_text(encoding="utf-8-sig")
++                       "run_simion_finite_3d_transport.ps1": root / "src/msplatform/applications/resources/run_simion_finite_3d_transport.ps1"}[name]).read_text(encoding="utf-8-sig")
+             self.assertIn("rf_store_worker.ps1", source)
+             self.assertIn("StoreWorkerRequest", source)
+             self.assertNotIn("project_transport_launcher_support.ps1", source)
+diff --git a/tests/components/rf_multipole_ion_optics/domain/test_family_contract.py b/tests/components/rf_multipole_ion_optics/domain/test_family_contract.py
+index 6403978..e0b4c64 100644
+--- a/tests/components/rf_multipole_ion_optics/domain/test_family_contract.py
++++ b/tests/components/rf_multipole_ion_optics/domain/test_family_contract.py
+@@ -25,7 +25,7 @@ from msplatform.particle_release.paired_mass_scan import build_paired_particle_r
+ 
+ 
+ REPO_ROOT = Path(__file__).parents[4]
+-SIMION_RUNNER = REPO_ROOT / "src/msplatform/adapters/simion/resources/run_simion_finite_3d_transport.ps1"
++SIMION_RUNNER = REPO_ROOT / "src/msplatform/applications/resources/run_simion_finite_3d_transport.ps1"
+ SIMION_PROGRAM = REPO_ROOT / "src/msplatform/adapters/simion/resources/simion_transport.lua"
+ PROJECTS = tuple(
+     ("rf_multipole_ion_optics", "workflows/no_collision_transport", f"{variant}_{profile}")
+diff --git a/tests/components/rf_multipole_ion_optics/domain/test_resolved_design_consumers.py b/tests/components/rf_multipole_ion_optics/domain/test_resolved_design_consumers.py
+index 74801b0..f556799 100644
+--- a/tests/components/rf_multipole_ion_optics/domain/test_resolved_design_consumers.py
++++ b/tests/components/rf_multipole_ion_optics/domain/test_resolved_design_consumers.py
+@@ -14,7 +14,7 @@ from msplatform.adapters.simion.rf_geometry import render_gem
+ 
+ ROOT = Path(__file__).parents[4]
+ FINITE_RUNNERS = {"run_finite_3d_transport.ps1": ROOT / "src/msplatform/adapters/comsol/launcher/run_finite_3d_transport.ps1",
+-                  "run_simion_finite_3d_transport.ps1": ROOT / "src/msplatform/adapters/simion/resources/run_simion_finite_3d_transport.ps1"}
++                  "run_simion_finite_3d_transport.ps1": ROOT / "src/msplatform/applications/resources/run_simion_finite_3d_transport.ps1"}
+ 
+ 
+ class ResolvedDesignConsumerContractTest(unittest.TestCase):
+@@ -65,7 +65,7 @@ class ResolvedDesignConsumerContractTest(unittest.TestCase):
+ 
+     def test_comsol_and_simion_consume_all_canonical_drive_fields(self) -> None:
+         comsol = (ROOT / "src/msplatform/adapters/comsol/matlab/solve_finite_3d_transport.m").read_text(encoding="utf-8")
+-        simion = (ROOT / "src/msplatform/adapters/simion/resources/run_simion_finite_3d_transport.ps1").read_text(
++        simion = (ROOT / "src/msplatform/applications/resources/run_simion_finite_3d_transport.ps1").read_text(
+             encoding="utf-8"
+         )
+         for field in (
+@@ -100,7 +100,7 @@ class ResolvedDesignConsumerContractTest(unittest.TestCase):
+             },
+         )
+         comsol = (ROOT / "src/msplatform/adapters/comsol/matlab/solve_finite_3d_transport.m").read_text(encoding="utf-8")
+-        simion = (ROOT / "src/msplatform/adapters/simion/resources/run_simion_finite_3d_transport.ps1").read_text(
++        simion = (ROOT / "src/msplatform/applications/resources/run_simion_finite_3d_transport.ps1").read_text(
+             encoding="utf-8"
+         )
+         for field in (
+diff --git a/tests/components/rf_multipole_ion_optics/domain/test_resource_budget.py b/tests/components/rf_multipole_ion_optics/domain/test_resource_budget.py
+index bf06072..e061cb0 100644
+--- a/tests/components/rf_multipole_ion_optics/domain/test_resource_budget.py
++++ b/tests/components/rf_multipole_ion_optics/domain/test_resource_budget.py
+@@ -2150,7 +2150,7 @@ Write-Output 'TERMINATION_FAILURE=PASS'
+         with tempfile.TemporaryDirectory() as directory:
+             for name in ("run_finite_3d_transport.ps1", "run_simion_finite_3d_transport.ps1"):
+                 runner = {"run_finite_3d_transport.ps1": REPO_ROOT / "src/msplatform/adapters/comsol/launcher/run_finite_3d_transport.ps1",
+-                          "run_simion_finite_3d_transport.ps1": REPO_ROOT / "src/msplatform/adapters/simion/resources/run_simion_finite_3d_transport.ps1"}[name]
++                          "run_simion_finite_3d_transport.ps1": REPO_ROOT / "src/msplatform/applications/resources/run_simion_finite_3d_transport.ps1"}[name]
+                 command = (
+                     f"$path='{runner}';$budgetPreflight='{Path(directory) / 'budget.json'}';"
+                     + r"""
+diff --git a/tests/components/rf_multipole_ion_optics/domain/test_simion_batch_completion.py b/tests/components/rf_multipole_ion_optics/domain/test_simion_batch_completion.py
+index 022407e..5776851 100644
+--- a/tests/components/rf_multipole_ion_optics/domain/test_simion_batch_completion.py
++++ b/tests/components/rf_multipole_ion_optics/domain/test_simion_batch_completion.py
+@@ -50,7 +50,7 @@ class SimionBatchCompletionTests(unittest.TestCase):
+     @unittest.skipUnless(shutil.which("pwsh"), "PowerShell 7 required")
+     def test_runner_receipts_only_stopped_complete_workers(self):
+         repo = Path(__file__).resolve().parents[4]
+-        runner = repo / "src/msplatform/adapters/simion/resources/run_simion_finite_3d_transport.ps1"
++        runner = repo / "src/msplatform/applications/resources/run_simion_finite_3d_transport.ps1"
+         source = runner.read_text(encoding="utf-8-sig")
+         action = source[source.index("      $checkpointAction={"):
+                         source.index("      $wave=Invoke-SimionBatchPhase", source.index("      $checkpointAction={"))]
+diff --git a/tests/components/rf_multipole_ion_optics/domain/test_simion_batch_continuation.py b/tests/components/rf_multipole_ion_optics/domain/test_simion_batch_continuation.py
+index ee7fe9c..4be9ad1 100644
+--- a/tests/components/rf_multipole_ion_optics/domain/test_simion_batch_continuation.py
++++ b/tests/components/rf_multipole_ion_optics/domain/test_simion_batch_continuation.py
+@@ -85,7 +85,7 @@ exit 0
+ $ErrorActionPreference='Stop';Set-StrictMode -Version Latest
+ [Console]::OutputEncoding=[Text.UTF8Encoding]::new($false)
+ . (Join-Path $Repo 'src/msplatform/execution/resources/run_artifact_support.ps1')
+-$errors=$null;$ast=[Management.Automation.Language.Parser]::ParseFile((Join-Path $Repo 'src/msplatform/adapters/simion/resources/run_simion_finite_3d_transport.ps1'),[ref]$null,[ref]$errors)
++$errors=$null;$ast=[Management.Automation.Language.Parser]::ParseFile((Join-Path $Repo 'src/msplatform/applications/resources/run_simion_finite_3d_transport.ps1'),[ref]$null,[ref]$errors)
+ if($errors.Count){throw ($errors|Out-String)}
+ $fixed=$ast.Find({param($n)$n-is[Management.Automation.Language.IfStatementAst]-and$n.Clauses[0].Item1.Extent.Text-eq'$continuationPredecessor-and$pendingRuns.Count-gt0'},$true)
+ $observe=$ast.Find({param($n)$n-is[Management.Automation.Language.IfStatementAst]-and$n.Clauses[0].Item1.Extent.Text-eq'$script:resourceCalibrationRequired-and$pendingRuns.Count-gt0'},$true)
+diff --git a/tests/components/rf_multipole_ion_optics/domain/test_simion_field_checkpoint.py b/tests/components/rf_multipole_ion_optics/domain/test_simion_field_checkpoint.py
+index 879e031..165528a 100644
+--- a/tests/components/rf_multipole_ion_optics/domain/test_simion_field_checkpoint.py
++++ b/tests/components/rf_multipole_ion_optics/domain/test_simion_field_checkpoint.py
+@@ -97,7 +97,7 @@ function Read-RfSimionFieldCheckpoint {$script:reads++;return @{protected_paths=
+ function Protect-RfSimionFieldCheckpoint {$script:protects++;return @{guard='held'}}
+ function Invoke-SimionStep {throw 'valid field unexpectedly recomputed or rebound'}
+ function Write-RfSimionFieldCheckpoint {throw 'child overwrote original checkpoint'}
+-$runner=Join-Path $codeRoot 'src/msplatform/adapters/simion/resources/run_simion_finite_3d_transport.ps1'
++$runner=Join-Path $codeRoot 'src/msplatform/applications/resources/run_simion_finite_3d_transport.ps1'
+ $text=Get-Content $runner -Raw
+ $start=$text.IndexOf('  if(-not$continuationAllReuse){', $text.IndexOf("Set-RfRunPhase 'field_and_layout'"))
+ $end=$text.IndexOf('  # All cases share one heavy flight stage',$start)
+@@ -108,7 +108,7 @@ if($config.inputs.simion_field_producer_manifest-cne'producer-manifest'){throw '
+ ''', Path(temporary))
+ 
+     def test_native_field_reuse_is_worker_scoped_without_changing_comsol_default(self):
+-        wrapper = (REPO / "src/msplatform/adapters/simion/resources/run_simion_finite_3d_transport.ps1").read_text(encoding="utf-8-sig")
++        wrapper = (REPO / "src/msplatform/applications/resources/run_simion_finite_3d_transport.ps1").read_text(encoding="utf-8-sig")
+         comsol = (REPO / "src/msplatform/adapters/comsol/launcher/run_finite_3d_transport.ps1").read_text(encoding="utf-8-sig")
+         transport = (REPO / "src/msplatform/inputs/rf_transport.py").read_text(encoding="utf-8-sig")
+         self.assertIn("[string]$NativeFieldRunPath=''", wrapper)
+@@ -121,7 +121,7 @@ if($config.inputs.simion_field_producer_manifest-cne'producer-manifest'){throw '
+         self.assertFalse((REPO/"src/msplatform/workflows/rf_native_transport.py").exists())
+ 
+     def test_finite_inspects_permanent_layout_with_actual_case_before_ready_receipt(self):
+-        finite = (REPO / "src/msplatform/adapters/simion/resources/run_simion_finite_3d_transport.ps1").read_text(encoding="utf-8-sig")
++        finite = (REPO / "src/msplatform/applications/resources/run_simion_finite_3d_transport.ps1").read_text(encoding="utf-8-sig")
+         self.assertIn("$iobBuildArguments[4]=$flightIobPath", finite)
+         layout = finite[finite.index("  $iobBuildArguments=@($flyPhysics.iob_args)"):]
+         self.assertLess(layout.index("New-RfSimionLayoutSeedCompanion"), layout.index("Invoke-SimionStep 'build_runtime_iob'"))
+diff --git a/tests/components/rf_multipole_ion_optics/domain/test_simion_layout_template_contract.py b/tests/components/rf_multipole_ion_optics/domain/test_simion_layout_template_contract.py
+index dc2d200..9e6e183 100644
+--- a/tests/components/rf_multipole_ion_optics/domain/test_simion_layout_template_contract.py
++++ b/tests/components/rf_multipole_ion_optics/domain/test_simion_layout_template_contract.py
+@@ -11,7 +11,7 @@ GEM = REPO / "src/msplatform/adapters/simion/resources/multipole_layout_placehol
+ BUILDER = REPO / "src/msplatform/adapters/simion/resources/build_simion_layout_placeholder.ps1"
+ REGISTER = REPO / "src/msplatform/applications/simion_layout_registration.py"
+ INSPECTOR = REPO / "src/msplatform/adapters/simion/resources/inspect_simion_layout_template.lua"
+-RUNNER = REPO / "src/msplatform/adapters/simion/resources/run_simion_finite_3d_transport.ps1"
++RUNNER = REPO / "src/msplatform/applications/resources/run_simion_finite_3d_transport.ps1"
+ RUNTIME_BUILDER = REPO / "src/msplatform/adapters/simion/resources/build_simion_runtime_iob.lua"
+ TEMPLATE_SUPPORT = REPO / "src/msplatform/adapters/simion/resources/simion_layout_template_support.ps1"
+ 
+diff --git a/tests/components/rf_multipole_ion_optics/domain/test_simion_runner_contract.py b/tests/components/rf_multipole_ion_optics/domain/test_simion_runner_contract.py
+index d5e6624..9296abc 100644
+--- a/tests/components/rf_multipole_ion_optics/domain/test_simion_runner_contract.py
++++ b/tests/components/rf_multipole_ion_optics/domain/test_simion_runner_contract.py
+@@ -17,7 +17,7 @@ from msplatform.applications.rf_simion_source import render_canonical_source
+ from msplatform.execution.resource_profile import publish_resource_profile
+ 
+ 
+-RUNNER = Path(__file__).resolve().parents[4] / "src/msplatform/adapters/simion/resources/run_simion_finite_3d_transport.ps1"
++RUNNER = Path(__file__).resolve().parents[4] / "src/msplatform/applications/resources/run_simion_finite_3d_transport.ps1"
+ REPO_ROOT = Path(__file__).parents[4]
+ FINITE_RUNNERS = {"run_finite_3d_transport.ps1": REPO_ROOT / "src/msplatform/adapters/comsol/launcher/run_finite_3d_transport.ps1", RUNNER.name: RUNNER}
+ 
+@@ -231,7 +231,7 @@ $codeRoot='{escaped_repo}';$python='{escaped_python}';$manifestRepoRoot=$codeRoo
+ . (Join-Path $codeRoot 'src/msplatform/execution/resources/run_artifact_support.ps1')
+ $tokens=$null;$parseErrors=$null
+ $runnerAst=[Management.Automation.Language.Parser]::ParseFile(
+- (Join-Path $codeRoot 'src/msplatform/adapters/simion/resources/run_simion_finite_3d_transport.ps1'),[ref]$tokens,[ref]$parseErrors)
++ (Join-Path $codeRoot 'src/msplatform/applications/resources/run_simion_finite_3d_transport.ps1'),[ref]$tokens,[ref]$parseErrors)
+ if($parseErrors.Count){{throw 'Production runner does not parse'}}
+ $scientificTry=@($runnerAst.EndBlock.Statements|Where-Object {{
+  $_-is[Management.Automation.Language.TryStatementAst]-and$_.Body.Extent.Text.Contains("`$scientificStatus='success'")
+@@ -1473,7 +1473,7 @@ exit 0
+         )
+ 
+     def test_project_wrappers_are_thin_profile_consumers(self) -> None:
+-        wrapper_path = REPO_ROOT / "src/msplatform/adapters/simion/resources/run_simion_finite_3d_transport.ps1"
++        wrapper_path = REPO_ROOT / "src/msplatform/applications/resources/run_simion_finite_3d_transport.ps1"
+         wrapper = wrapper_path.read_text(encoding="utf-8-sig")
+         self.assertIn("RuntimeProfileId", wrapper)
+         self.assertIn("ParameterSetName='Profile'", wrapper)
+diff --git a/tools/repository/gate_catalog.json b/tools/repository/gate_catalog.json
+index a142e68..321ba61 100644
+--- a/tools/repository/gate_catalog.json
++++ b/tools/repository/gate_catalog.json
+@@ -7269,7 +7269,7 @@
+       ],
+       "matches": [
+         {"regex": "^src/msplatform/(?:(?:applications/(?:rf_comparison_admission|rf_series_comparison|rf_source_comparison)|inputs/rf_recorded_comparison|results/(?:rf_comparison_sources|rf_source_comparison)|analysis/particles/(?:rf_transport_comparison|rf_source_comparison))\\.py)$", "reason": "rf_recorded_comparison_actual_consumer_changed"},
+-        {"regex": "^src/msplatform/(?:applications/(?:rf_transport(?:_analysis)?\\.py|resources/rf_interface_(?:comsol|simion)_stage\\.ps1)|adapters/comsol/launcher/rf_interface_task\\.ps1)$", "reason": "rf_interface_current_stage_workers_changed"},
++        {"regex": "^src/msplatform/(?:applications/(?:rf_transport(?:_analysis)?\\.py|resources/rf_interface_(?:comsol|simion)_stage\\.ps1)|adapters/comsol/launcher/rf_interface_task\\.ps1|applications/resources/run_simion_finite_3d_transport\\.ps1)$", "reason": "rf_interface_current_stage_workers_changed"},
+         {"regex": "^src/msplatform/(?:(?:applications|compute|inputs)/rf_mass_filter_l1|components/rf_multipole/mass_filter_l1|applications/_rf_mass_filter_l1_worker|execution/native_source_guard)\\.py$", "reason": "rf_l1_checkpoint_consumer_changed"},
+         {"regex": "^src/msplatform/(?:(?:applications|inputs)/rf_(?:phase_diagnostics|interface_assessment)|components/rf_multipole/integration_assessment|results/rf_phase_tracks|(?:analysis/particles|visualization)/rf_phase_differences)\\.py$", "reason": "rf_phase_diagnostic_actual_consumer_changed"},
+         {"regex": "^src/msplatform/(?:(?:applications/rf_mass_(?:scan_source|filter_evaluation)|results/rf_mass_filter_scan|inputs/rf_mass_scan|applications/_rf_(?:mass_scan_source|(?:simion_)?mass_filter_evaluation)_worker|particle_release/paired_mass_scan)\\.py)$", "reason": "rf_mass_filter_generation_and_evaluation_changed"},
+@@ -7575,8 +7575,9 @@
+             "modules": ["tests/components/rf_multipole_ion_optics/analysis/test_rf_recorded_comparison_store.py"],
+             "dependency_profile": "locked"
+           },
++          {"matches":[{"exact":"src/msplatform/applications/resources/run_simion_finite_3d_transport.ps1","reason":"rf_finite_simion_application_stage_changed"}],"modules":["tests/components/rf_multipole_ion_optics/domain/test_simion_runner_contract.py","tests/components/rf_multipole_ion_optics/analysis/test_rf_store_worker_lifecycle.py","tests/components/rf_multipole_ion_optics/analysis/test_dual_backend_finite_workers.py"],"dependency_profile":"locked"},
+           {
+-            "matches": [{"regex": "^src/msplatform/(?:applications/(?:rf_transport(?:_analysis)?\\.py|resources/rf_interface_(?:comsol|simion)_stage\\.ps1)|adapters/comsol/launcher/rf_interface_task\\.ps1)$", "reason": "rf_interface_current_stage_workers_changed"}],
++            "matches": [{"regex": "^src/msplatform/(?:applications/(?:rf_transport(?:_analysis)?\\.py|resources/rf_interface_(?:comsol|simion)_stage\\.ps1)|adapters/comsol/launcher/rf_interface_task\\.ps1|applications/resources/run_simion_finite_3d_transport\\.ps1)$", "reason": "rf_interface_current_stage_workers_changed"}],
+             "modules": [
+               "tests/components/rf_multipole_ion_optics/analysis/test_interface_installed_bootstrap.py",
+               "tests/components/rf_multipole_ion_optics/analysis/test_interface_postprocess_child.py",
