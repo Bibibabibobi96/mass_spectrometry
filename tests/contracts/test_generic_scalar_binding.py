@@ -17,19 +17,35 @@ from msplatform import assembly, components
 
 
 class GenericScalarTests(unittest.TestCase):
+    renamed = False
+    connected = False
+
     def setUp(self, *, sealed=False):
+        first_id, second_id = ("z_first", "a_second") if self.renamed else ("first", "second")
         parent = toy_fixture.StaticWorldModelTests(methodName="runTest")
         parent.setUp()
         generic_other_provider.ensure_registered()
-        recipe = copy.deepcopy(parent.assembly.composition_plan["composition"])
-        recipe["instances"][1]["component_id"] = "toy_other"
+        composition = copy.deepcopy(parent.assembly.composition_plan["composition"])
+        first_member, second_member = composition["instances"]
+        first_member["instance_id"] = first_id
+        second_member["instance_id"] = second_id
+        second_member["component_id"] = "toy_other"
+        if self.renamed:
+            composition["instances"].reverse()
+        if self.connected:
+            second_member["transform"]["rotation"] = [[1, 0, 0], [0, -1, 0], [0, 0, -1]]
+            second_member["transform"]["translation_mm"] = [0, 0, 5]
+            composition["connections"] = [dict(
+                connection_id="toy_link", upstream=dict(instance_id=first_id, port_id="out"),
+                downstream=dict(instance_id=second_id, port_id="out"), gap_mm=2,
+                coupling_mode="monolithic_joint_solve")]
         first = components.resolve_component(
             {"provider_id": "toy_registered", "design": {"width_mm": 2}}
         )
         second = components.resolve_component(
-            {"provider_id": "toy_other", "design": {"width_mm": 3}}
+            {"provider_id": "toy_other", "design": {"width_mm": 4 if self.connected else 3}}
         )
-        self.assembly = assembly.assemble(recipe, {"first": first, "second": second})
+        self.assembly = assembly.assemble(composition, {first_id: first, second_id: second})
         self.snapshot = dict(
             composition_plan=self.assembly.composition_plan,
             components_resolved=self.assembly.components_resolved,
@@ -52,7 +68,7 @@ class GenericScalarTests(unittest.TestCase):
             ),
             pulse=dict(mode="timed", time_us=0.2, width_us=0.5),
             groups={
-                "first": {
+                first_id: {
                     "body": dict(
                         kind="rf",
                         waveform="sine",
@@ -64,7 +80,7 @@ class GenericScalarTests(unittest.TestCase):
                         dc_v=0.0,
                     )
                 },
-                "second": {
+                second_id: {
                     "body": dict(kind="pulse", off_voltage_v=-2.0, on_voltage_v=5.0)
                 },
             },
@@ -81,11 +97,14 @@ class GenericScalarTests(unittest.TestCase):
             pitch_mm=1,
             boundary="native_zero_neumann",
             metal_witnesses=[
-                dict(instance_id="first", electrode_group_id="body", gu=[5, 5, 5]),
-                dict(instance_id="second", electrode_group_id="body", gu=[15, 5, 5]),
+                dict(instance_id=first_id, electrode_group_id="body", gu=[5, 5, 5]),
+                dict(instance_id=second_id, electrode_group_id="body", gu=[15, 5, 5]),
             ],
             void_witnesses=[[0, 0, 0]],
         )
+        if self.connected:
+            numerics["domain"]["maximum_mm"][2] = 10
+            numerics["metal_witnesses"][1]["gu"] = [5, 5, 10]
         compiled = compile_geometry(self.assembly, numerics=numerics)
         if sealed:
             from msplatform.adapters.simion.prepared_model import _compile_static_world_published_model
@@ -175,18 +194,18 @@ class GenericScalarTests(unittest.TestCase):
         for name, vector, coeff in [
             (
                 "one",
-                {("first", "body"): 1.0, ("second", "body"): 0.0},
+                {(first_id, "body"): 1.0, (second_id, "body"): 0.0},
                 [
-                    dict(instance_id="first", electrode_group_id="body", weight=1.0),
-                    dict(instance_id="second", electrode_group_id="body", weight=0.0),
+                    dict(instance_id=first_id, electrode_group_id="body", weight=1.0),
+                    dict(instance_id=second_id, electrode_group_id="body", weight=0.0),
                 ],
             ),
             (
                 "two",
-                {("first", "body"): 0.0, ("second", "body"): 1.0},
+                {(first_id, "body"): 0.0, (second_id, "body"): 1.0},
                 [
-                    dict(instance_id="first", electrode_group_id="body", weight=0.0),
-                    dict(instance_id="second", electrode_group_id="body", weight=1.0),
+                    dict(instance_id=first_id, electrode_group_id="body", weight=0.0),
+                    dict(instance_id=second_id, electrode_group_id="body", weight=1.0),
                 ],
             ),
         ]:
@@ -340,6 +359,11 @@ class GenericScalarTests(unittest.TestCase):
         from msplatform.adapters.simion.resources import native_resource_path
         from msplatform.adapters.simion.lua_serialization import lua_value
 
+        if self.connected:
+            snapshot = self.model.document["geometry"]["frontend_geometry"]["source_snapshot"]
+            self.assertEqual(snapshot["components_resolved"]["a_second"]["width_mm"], 4)
+            self.assertEqual(snapshot["composition_plan"]["composition"]["connections"][0]["connection_id"], "toy_link")
+
         admitted = admit_linear_samples(
             assembly=self.assembly,
             geometry_artifact=self.geometry,
@@ -426,6 +450,23 @@ print('GENERIC_SCALAR=PASS')
             )
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertIn("GENERIC_SCALAR=PASS", result.stdout)
+
+    def test_registered_renamed_models_use_same_scalar_and_lua_contract(self):
+        for connected in (False, True):
+            with self.subTest(connected=connected):
+                case = GenericScalarTests()
+                case.renamed, case.connected = True, connected
+                try:
+                    case.setUp()
+                    composition = case.assembly.composition_plan["composition"]
+                    self.assertEqual([row["instance_id"] for row in composition["instances"]],
+                                     ["a_second", "z_first"])
+                    if connected:
+                        self.assertEqual(composition["connections"][0]["gap_mm"], 2)
+                    case.test_published_products_span_and_refuse_missing()
+                    case.test_actual_lua_model_and_scalar_adapter()
+                finally:
+                    case.doCleanups()
 
 
 class GenericDescriptorTests(unittest.TestCase):

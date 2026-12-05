@@ -3087,7 +3087,7 @@
                 "reason": "canonical_rf_assembly_request_changed"
               },
               {
-                "regex": "^tests/contracts/(?:test_(?:canonical_rf_free_assembly|simion_rf_tracing|generic_dynamic_model|generic_scalar_binding|generic_scalar_managed|generic_scalar_tracing_managed|generic_scalar_tracing_renamed|generic_scalar_tracing_recovery|generic_scalar_derived_tracing_managed|neutral_sampled_iob|neutral_sampled_renamed_managed|scalar_pa_reinit|carrier_rf_pulse_scalar_binding|static_world_model)|test_support/(?:canonical_rf_fixture|generic_scalar_owner_harness|carrier_rf_pulse_scalar_owner_fixture|generic_other_provider|generic_scalar_renamed|grouped_tracing_fixture))\\.py$",
+                "regex": "^tests/contracts/(?:test_(?:canonical_rf_free_assembly|simion_rf_tracing|generic_dynamic_model|generic_scalar_binding|generic_scalar_managed|generic_scalar_tracing_managed|generic_scalar_tracing_renamed|generic_scalar_tracing_recovery|generic_scalar_derived_tracing_managed|neutral_sampled_iob|neutral_sampled_renamed_managed|scalar_pa_reinit|carrier_rf_pulse_scalar_binding|static_world_model)|test_support/(?:canonical_rf_fixture|generic_scalar_owner_harness|carrier_rf_pulse_scalar_owner_fixture|generic_other_provider|grouped_tracing_fixture))\\.py$",
                 "reason": "generic_sampled_fixture_or_consumer_changed"
               }
             ],

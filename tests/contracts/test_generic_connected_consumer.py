@@ -5,7 +5,7 @@ import unittest
 from unittest.mock import patch
 
 from tests.contracts import test_generic_scalar_tracing_managed as managed
-from tests.contracts.test_support import generic_scalar_renamed as fixture
+from tests.contracts import test_generic_scalar_binding as binding
 from msplatform import assembly, components
 from msplatform.applications.capability_planning import compile_admitted_simion_geometry as compile_geometry
 from msplatform.contracts.machine_contracts import ContractError
@@ -15,10 +15,12 @@ from msplatform.contracts.machine_contracts import ContractError
 class ConnectedConsumerTests(unittest.TestCase):
     def test_registered_connected_parameter_through_public_chain(self):
         made = []
+        case_type = binding.GenericScalarTests
 
         def make_fixture(*args, **kwargs):
-            case = fixture.GenericScalarTests(*args, **kwargs)
-            case.connected_case = True
+            case = case_type(*args, **kwargs)
+            case.renamed = True
+            case.connected = True
             made.append(case)
             return case
 
@@ -29,9 +31,9 @@ class ConnectedConsumerTests(unittest.TestCase):
             parent.test_public_sampled_tracing()
         self.assertEqual(len(made), 1)
         case = made[0]
-        recipe = case.assembly.composition_plan["recipe"]
-        self.assertEqual([item["instance_id"] for item in recipe["instances"]], ["a_second", "z_first"])
-        self.assertEqual(recipe["connections"][0]["gap_mm"], 2)
+        composition = case.assembly.composition_plan["composition"]
+        self.assertEqual([item["instance_id"] for item in composition["instances"]], ["a_second", "z_first"])
+        self.assertEqual(composition["connections"][0]["gap_mm"], 2)
         self.assertEqual(case.assembly.components_resolved["a_second"]["width_mm"], 4)
         member = next(row for row in case.projection["members"] if row["instance_id"] == "a_second")
         self.assertEqual(member["shape"]["parts"][0]["size_mm"], [4, 4, 4])
@@ -39,7 +41,7 @@ class ConnectedConsumerTests(unittest.TestCase):
 
         first = components.resolve_component({"provider_id": "toy_registered", "design": {"width_mm": 2}})
         second = components.resolve_component({"provider_id": "toy_other", "design": {"width_mm": 4}})
-        bad = copy.deepcopy(recipe)
+        bad = copy.deepcopy(composition)
         bad["connections"][0]["downstream"]["port_id"] = "missing"
         with self.assertRaisesRegex(ContractError, "omits mechanical port"):
             assembly.assemble(bad, {"z_first": first, "a_second": second})
