@@ -1,10 +1,9 @@
 """OA ideal-source paired canonical particle data; no vendor execution."""
-import ast,json,tempfile,unittest
+import json,tempfile,unittest
 from pathlib import Path
 import numpy as np
 import pyarrow as pa
 from msplatform.applications.oa_ideal_case import _run_case,build_case_plan,_settings
-from msplatform.applications.oa_ideal_replay import _verify_legacy_source,_ideal_case_scientific_projection,_ast_identity
 from msplatform.assembly.models.oa_tof.ideal_source_working_points import _working_points
 from msplatform.assembly.models.oa_tof.ideal_source_comparison import NumericalSourceSpec,build_numerical_source,propagate_ideal_source
 from msplatform.io.manifest_records import file_record
@@ -68,14 +67,3 @@ class IdealPairedParticlesTests(unittest.TestCase):
             report['particles'].update(bytes=table.stat().st_size,sha256=file_record(table)['sha256']);path.write_text(json.dumps(report),encoding='utf8')
             with self.assertRaisesRegex(ValueError,'mother IDs'):
                 with open_ideal_case_table(file_record(path),batch_size=1):self.fail('invalid IDs accepted')
-
-    def test_legacy_producer_science_is_exact_and_writer_changes_fail_closed(self):
-        old=(ROOT/'tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_support/legacy_ideal_source_producer.py').read_text()
-        current=(ROOT/'src/msplatform/applications/oa_ideal_case.py').read_text();_verify_legacy_source(old)
-        get=lambda text: next(n for n in ast.parse(text).body if isinstance(n,ast.FunctionDef) and n.name=='_run_case')
-        original=_ideal_case_scientific_projection(get(old),current=False)
-        self.assertEqual(_ast_identity(original),_ast_identity(_ideal_case_scientific_projection(get(current),current=True)))
-        with self.assertRaises(ValueError):
-            _ideal_case_scientific_projection(get(current.replace('write_ideal_table(parquet_path, table_name, rows)','write_ideal_table(parquet_path, table_name, ())')),current=True)
-        modified=current.replace('particle_count=config["sampling"]["particle_count"]','particle_count=3')
-        self.assertNotEqual(_ast_identity(original),_ast_identity(_ideal_case_scientific_projection(get(modified),current=True)))

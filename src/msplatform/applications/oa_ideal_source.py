@@ -15,7 +15,7 @@ from msplatform.io.file_identity import file_sha256
 from msplatform.inputs.oa_ideal_source_experiment import validate_experiment
 from msplatform.applications.oa_ideal_case import _settings
 from msplatform.applications.oa_ideal_replay import (
-    _write_json, _legacy_ideal_projection,
+    _write_json,
     _source_references, _guard_resume_source, _numerical_identity,
 )
 PROJECT_ID = "single_reflection_oa_tof_mass_analyzer"
@@ -247,8 +247,7 @@ def _invoke_worker(session: Any, request_path: Path, guards: list[dict], stage: 
 
 def _run_action(session: Any, *, requested: dict[str, Path], original: dict[str, dict],
                 config: dict, seed: int, identity: str, resume_from: Path | None,
-                max_workers: int | None, stage: dict, policy_record: dict,
-                legacy_protection: dict | None) -> dict:
+                max_workers: int | None, stage: dict, policy_record: dict) -> dict:
     """Freeze once, observe one scientific family, and return to the sole publisher."""
     from msplatform.io.manifest_records import freeze_file
     from msplatform.execution.recorded_file_removal import write_json_atomic
@@ -263,35 +262,13 @@ def _run_action(session: Any, *, requested: dict[str, Path], original: dict[str,
             session.add_input(name, record)
             frozen[name] = record
         identities = {name: record["sha256"] for name, record in frozen.items()}
-        projection = None
         if resume_from is not None:
             previous = load_json(resume_from / "run_config.json")
-            if legacy_protection is not None:
-                protection = dict(legacy_protection,
-                                  execution_context=load_json(session.run_config)["paths"])
-                projection = _legacy_ideal_projection(Path(protection["original_owner"]),
-                    identities, seed, config["role"], protection)
-                if "numerical_case" in previous.get("input_sha256", {}) and previous.get("numerical_identity") != identity:
-                    raise ValueError("derived legacy numerical code/config/seed/environment differs")
-            elif previous.get("numerical_identity") != identity:
+            if previous.get("numerical_identity") != identity:
                 raise ValueError("resume code/config/seed/environment differs; start a new comparison without --resume-from")
-            external = set(previous.get("legacy_external_case_inputs", {}).values()) if projection else set()
             for name, expected_sha in previous["input_sha256"].items():
-                path = previous["inputs"][name]
-                if name not in external and file_sha256(Path(path)) != expected_sha:
+                if file_sha256(Path(previous["inputs"][name])) != expected_sha:
                     raise ValueError("resume frozen input changed: " + name)
-        if projection is not None:
-            for name, source in (("legacy_original_entrypoint", Path(projection["original_source"]["path"])),
-                                 ("legacy_original_manifest", Path(projection["original_owner"]) / "run_manifest.json")):
-                target = session.declare_file(session.input_dir / (name + source.suffix), "required_evidence")
-                record = dict(freeze_file(source, target), retention_role="required_evidence")
-                frozen[name] = record
-                session.add_input(name, record)
-            projection["original_source_witness"] = frozen["legacy_original_entrypoint"]
-            target = session.declare_file(session.input_dir / "legacy_numerical_projection.json", "required_evidence")
-            _write_json(target, projection)
-            frozen["legacy_numerical_projection"] = file_record(target, "required_evidence")
-            session.add_input("legacy_numerical_projection", frozen["legacy_numerical_projection"])
         run_config = load_json(session.run_config)
         run_config.update(input_sha256={name: row["sha256"] for name, row in frozen.items()},
             numerical_input_sha256={name: value for name, value in identities.items()
@@ -307,17 +284,7 @@ def _run_action(session: Any, *, requested: dict[str, Path], original: dict[str,
             resume_from=resume_from, max_workers=max_workers)
         completion = _invoke_worker(session, request, guards, stage)
         scientific = completion["result"]
-        external = scientific.get("external_inputs", {})
-        external_roles = {}
-        for name, record in external.items():
-            session.add_input(name, dict(record, retention_role="required_evidence"))
-            run_config = load_json(session.run_config)
-            run_config["input_sha256"][name] = record["sha256"]
-            external_roles[name.removeprefix("legacy_case_csv_")] = name
-            write_json_atomic(session.run_config, run_config)
         run_config = load_json(session.run_config)
-        if external_roles:
-            run_config["legacy_external_case_inputs"] = external_roles
         run_config["scientific_execution"] = scientific.get("execution", {})
         write_json_atomic(session.run_config, run_config)
         outputs = [path for root in (session.result_dir, session.log_dir)
@@ -380,10 +347,7 @@ def _execute_role(config_path: Path, *, input_root: Path, context: Any, seed: in
     stage, policy_record = read_stage_policy(context, config["role"])
     with ExitStack() as source_guards:
         required_assets = set(source_guards.enter_context(_guard_resume_source(previous, store)))
-        references, legacy = _source_references(previous)
-        if legacy is not None and Path(legacy["original_owner"]) != previous:
-            required_assets.update(source_guards.enter_context(_guard_resume_source(
-                Path(legacy["original_owner"]), store)))
+        references = _source_references(previous)
         required_assets = tuple(sorted(required_assets))
         if parent_scope is not None and parent_scope["retain_source_assets"]:
             parent_scope["required_source_assets"].update(required_assets)
@@ -403,7 +367,7 @@ def _execute_role(config_path: Path, *, input_root: Path, context: Any, seed: in
                 expected_relative_paths=["."],
                 action=partial(_run_action, requested=requested, original=original, config=config,
                     seed=seed, identity=identity, resume_from=previous, max_workers=max_workers,
-                    stage=stage, policy_record=policy_record, legacy_protection=legacy),
+                    stage=stage, policy_record=policy_record),
                 action_record=file_record(Path(__file__).resolve(), "required_evidence"),
                 source_references=references, completion_api=no_particle_batch_completion_api,
                 artifact_store=store)

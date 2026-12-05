@@ -96,9 +96,8 @@ def _run_comparison_cases(config: dict[str, Any], *, seed: int, run_dir: Path,
                "elapsed_s": time.perf_counter() - started,
                "next_action": "inspect stage conclusions" if status == "success" else "inspect failure.log; fix inputs/code if needed; resume unchanged cases only into a new run"}
     _write_report(run_dir, records, summary)
-    external = {"legacy_case_csv_" + record["case"]["case_id"]: record["particles"]
-                for record in records if "derived_from" in record}
-    return {"summary": summary, "external_inputs": external}
+    return {"summary": summary}
+
 
 
 def _scientific_worker(request_path: Path) -> None:

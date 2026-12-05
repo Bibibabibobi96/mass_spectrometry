@@ -203,113 +203,7 @@ class IdealSourceComparisonTests(unittest.TestCase):
             self.assertFalse((context.workspace / "artifacts").exists())
         self.assertFalse(root.exists(), "a fully closed healthy owned workspace must be cleaned")
 
-    def legacy_ideal_parent(self, root):
-        from msplatform.execution.capacity_ledger import initialize_capacity_ledger
-        from msplatform.execution.manifest_publication import publish_run_manifest
-        input_root = copy_input_root(PROJECT_ROOT, root / "author-inputs")
-        context = make_context(root / "study")
-        project = Path(PROJECT_ROOT)
-        config = json.loads((project / "config/experiments/ideal_source_comparison.json").read_text(encoding="utf-8"))
-        config["sampling"] = {"particle_count": 31, "replicate_count": 1}
-        config["residual_scan"]["residual_sigma_m_per_s"] = [1.0, 3.0]
-        config["width_scan"]["residual_sigma_m_per_s"] = [3.0]
-        config["width_scan"]["full_widths_mm"] = [1.0]
-        config["scope"] = "Pure Python legacy projection fixture; no solver or scientific qualification"
-        config_path = root / "experiment.json"
-        config_path.write_text(json.dumps(config), encoding="utf-8")
-        artifact_root = context.workspace / "artifacts/components" / run_comparison.PROJECT_ID
-        artifact_root.mkdir(parents=True)
-        initialize_capacity_ledger(artifact_root.parents[1], objects=[])
-        parent = artifact_root / "runs/20261031_150100__analysis__python__legacy-ideal"
-        (parent / "inputs").mkdir(parents=True)
-        (parent / "results").mkdir()
-        inputs = run_comparison._source_files(config_path, input_root / "config/analysis_contract.json")
-        witness_root = Path(__file__).with_name("test_support")
-        original_entrypoint = witness_root / "legacy_ideal_source_producer.py"
-        self.assertEqual(file_sha256(original_entrypoint).lower(),
-                         "007a1946b6fe7e7839e9df5445a4a415b0471bfcea60b387e8e310879d947e17")
-        old_inputs = {name: path for name, path in inputs.items()
-                      if name not in {"numerical_case", "particle_physics", "ideal_source_working_points", "source_experiment_input", "source_comparison_conclusions"}}
-        old_inputs["entrypoint"] = original_entrypoint
-        old_inputs["ideal_source_comparison"] = witness_root / "legacy_scientific_sources/ideal_source_comparison.py.txt"
-        self.assertEqual(file_sha256(old_inputs["ideal_source_comparison"]).lower(),
-                         "8a0358b39edf3b614c3af04454e4926b66dd72ea709089e96cdcadea54b87d98")
-        # Exact old source witnesses are inspected only, never imported. The
-        # original paths identify the frozen wrappers, not live source lookups.
-        for name, relative, expected in (
-            ("oatof_oaaccelerator_coupling", "projects/single_reflection_oa_tof_mass_analyzer/analysis/oatof_oaaccelerator_coupling.py", "0D5D37C11D35A98E494DD2A76A152F2FA0AEDD36D9669978154676DD2F1395A2"),
-            ("reflectron_dual_stage_solver", "projects/single_reflection_oa_tof_mass_analyzer/analysis/reflectron_dual_stage_solver.py", "EE7D5D21F8E34A0601451FC79054A048452307CD304E67161978F7CD8F21591D"),
-            ("accelerator_time_focus", "projects/orthogonal_accelerator/analysis/accelerator_time_focus.py", "09888DE7F7929E074EF38C1B17E5AEE5CA7342FF647794E716B31EB5E95C31C7"),
-            ("accelerator_two_zone_geometry", "projects/orthogonal_accelerator/analysis/two_zone_geometry.py", "C85505DF65FB9ACD0C19085EDE5CC802A6F5729C33181AE0C4A69947B1D93D3C"),
-        ):
-            old_inputs[name] = witness_root / "legacy_scientific_sources" / Path(relative).name
-            self.assertEqual(file_sha256(old_inputs[name]).upper(), expected)
-        # Exact sealed bytes are data, independent of the current scientific owner.
-        witness = witness_root / "legacy_scientific_sources/ideal_source_experiment.py.txt"
-        self.assertEqual(file_sha256(witness).lower(),
-                         "7e29ac168e92e2b04ed6e403a6d7ba35823b8c725d8b7298a4be7d3304ee9ecb")
-        old_inputs["ideal_source_experiment"] = witness
-        hashes, frozen = {}, {}
-        for name, source in old_inputs.items():
-            destination = parent / "inputs" / (name + source.suffix)
-            destination.write_bytes(source.read_bytes())
-            hashes[name] = file_sha256(destination)
-            frozen[name] = str(destination)
-        identity = replay._digest({"inputs": hashes, "seed": 73, "python": replay.python_runtime_version(),
-            "numpy": np.__version__, "scipy": replay.scipy.__version__})
-        config_document = {"schema_version": 2, "run_id": parent.name, "project": run_comparison.PROJECT_ID, "mode": "ideal_source_comparison",
-            "inputs": frozen, "input_sha256": hashes, "numerical_identity": identity, "run_instance": {"seed": 73, "resume_from": None},
-            "artifact_retention": {"policy_version": 1, "class": "compact", "reason": None}}
-        (parent / "run_config.json").write_text(json.dumps(config_document), encoding="utf-8")
-        cases = worker.build_case_plan(config, 73)
-        points = working_points._working_points(config)
-        settings = worker._settings(Path(frozen["analysis_contract"]))
-        for case in cases:
-            document = worker._run_case(case, config, points, settings, parent / "results")
-            # This synthetic fixture explicitly reconstructs the legacy wire for
-            # testing its read-only decoder; no historical producer is executed.
-            import csv
-            import pyarrow.parquet as pq
-            table_path = parent / "results" / document["particles"]["path"]
-            table = pq.read_table(table_path)
-            csv_path = table_path.with_suffix(".csv")
-            with csv_path.open("w", encoding="utf-8", newline="") as stream:
-                writer = csv.writer(stream); writer.writerow(table.column_names)
-                writer.writerows([[row[name] for name in table.column_names] for row in table.to_pylist()])
-            table_path.unlink()
-            document["particles"] = {"path": csv_path.name, "bytes": csv_path.stat().st_size, "sha256": file_sha256(csv_path)}
-            document["identity"] = identity
-            document["record_sha256"] = replay._digest(document)
-            (parent / "results" / (case["case_id"] + ".json")).write_text(json.dumps(document), encoding="utf-8")
-        (parent / "summary.json").write_text(json.dumps({"role": "ideal_source_comparison_summary", "status": "success",
-            "completed_cases": len(cases), "planned_cases": len(cases)}), encoding="utf-8")
-        outputs = [path for path in parent.rglob("*") if path.is_file() and path.name != "run_config.json"]
-        publish_run_manifest(parent / "run_config.json", "success", output_paths=outputs, retention_api=_manifest_retention_api)
-        return artifact_root, parent, config_path, cases, input_root, context
 
-    def test_legacy_numeric_csv_with_changed_mass_constant_requires_recomputation(self):
-        """Frozen legacy science cannot be reused under the public u constant."""
-        from msplatform.execution.resources import resource_path
-        with retained_workspace() as root:
-            # Same explicit software policy fixture as the host-admission test.
-            # This rejection must never acquire a lease or open a host database.
-            unused_host_state = root / "unused-host-resources.sqlite3"
-            with patch.dict(os.environ, {
-                "MASS_SPECTROMETRY_HOST_CONTEXT_JSON": json.dumps({
-                    "policy_path": str(resource_path("host_resource_policy.json"))}),
-                "MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH": str(unused_host_state),
-            }):
-                _, parent, config_path, _, input_root, context = self.legacy_ideal_parent(root)
-            before = {path: path.read_bytes() for path in parent.rglob("*") if path.is_file()}
-            store = ArtifactStore(root / "store")
-            with owned_workflow_environment(), self.assertRaisesRegex(
-                ValueError, "legacy scientific input changed: accelerator_time_focus; recompute affected cases"
-            ):
-                run_comparison.execute(config_path, input_root=input_root, context=context, seed=73,
-                    run_id="20261031_150200__analysis__python__legacy-projected", resume_from=parent,
-                    artifact_store=store)
-            self.assertEqual(before, {path: path.read_bytes() for path in parent.rglob("*") if path.is_file()})
-            self.assertFalse(unused_host_state.exists())
 
     def test_execute_requires_store_or_protected_parent_before_source_reads(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -398,39 +292,7 @@ class IdealSourceComparisonTests(unittest.TestCase):
             self.assertEqual(store.run_status(parent)['publication_status'], 'ready')
             self.assertFalse(hasattr(run_comparison, 'recover_finalization'))
 
-    def test_legacy_association_requires_both_exact_source_identities(self):
-        for name, original, current in (
-            ("oatof_oaaccelerator_coupling", "0D5D37C11D35A98E494DD2A76A152F2FA0AEDD36D9669978154676DD2F1395A2", "C63A4E996780C519A7F05B20F12B927EEAB8CE6B4832F49C5FF8E07B274C5178"),
-            ("reflectron_dual_stage_solver", "EE7D5D21F8E34A0601451FC79054A048452307CD304E67161978F7CD8F21591D", "C73B0E452A2688FB05F4141ED6455F36C61824EE6C4EF125359DD1A419C620D2"),
-            ("accelerator_time_focus", "09888DE7F7929E074EF38C1B17E5AEE5CA7342FF647794E716B31EB5E95C31C7", "02E0A042FD2FF11946F8F959607435196E15AB97D86467B64086B79292886C1B"),
-            ("ideal_source_experiment", "7E29AC168E92E2B04ED6E403A6D7BA35823B8C725D8B7298A4BE7D3304EE9ECB", "124774594D4A242B0A9307CF837784E3E5EA4371238338FD0CD0F651015F4CA8"),
-        ):
-            with self.subTest(source=name):
-                self.assertTrue(replay._legacy_scientific_binding(name, original, current))
-                self.assertFalse(replay._legacy_scientific_binding(name, "F" * 64, current))
-                self.assertFalse(replay._legacy_scientific_binding(name, original, "F" * 64))
-                self.assertFalse(replay._legacy_scientific_binding("another_role", original, current))
 
-    def test_split_source_experiment_binds_all_actual_sources_and_rejects_mixtures(self):
-        sources = run_comparison._source_files(
-            PROJECT_ROOT / "config/experiments/ideal_source_comparison.json",
-            PROJECT_ROOT / "config/analysis_contract.json")
-        identities = {name: file_sha256(path) for name, path in sources.items()}
-        original = "7E29AC168E92E2B04ED6E403A6D7BA35823B8C725D8B7298A4BE7D3304EE9ECB"
-        current = replay._source_experiment_scientific_identity(identities)
-        self.assertTrue(replay._legacy_scientific_binding("ideal_source_experiment", original, current))
-        self.assertNotIn("ideal_source_experiment", identities)
-        for name in ("source_experiment_input", "source_comparison_conclusions", "numerical_case"):
-            with self.subTest(source=name):
-                changed = dict(identities, **{name: "F" * 64})
-                self.assertFalse(replay._legacy_scientific_binding("ideal_source_experiment", original,
-                                 replay._source_experiment_scientific_identity(changed)))
-                missing = dict(identities)
-                del missing[name]
-                with self.assertRaisesRegex(ValueError, "lacks exact source identity"):
-                    replay._source_experiment_scientific_identity(missing)
-        self.assertFalse(replay._legacy_scientific_binding("another_role", original, current))
-        self.assertFalse(replay._legacy_scientific_binding("ideal_source_experiment", "F" * 64, current))
 
     def test_frozen_package_matches_the_already_bound_scientific_source(self):
         from msplatform.io.manifest_records import freeze_file
@@ -694,86 +556,21 @@ $r | ConvertTo-Json -Depth 20 -Compress
                     self.assertTrue(worker_context._WORKER_ORIGIN_REPORTED)
                 self.assertEqual(ambient.read_bytes(), ambient_before)
 
-    def test_legacy_ideal_projection_rejects_unproven_inputs_environment_settings_and_owner(self):
-        from msplatform.execution.manifest_publication import build_run_manifest
-        from msplatform.execution.retention import file_record
-        from msplatform.execution.capacity_protection import load_capacity_protection_leases
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            artifact_root, parent, config_path, cases, input_root, context = self.legacy_ideal_parent(root)
-            originals = {path:path.read_bytes() for path in parent.rglob("*") if path.is_file()}
-            _, protection = run_comparison._source_references(parent)
-            # Direct rejected-reader cases do not claim source-lease acquisition;
-            # the positive parent above observes the actual owner's protection.
-            protection["execution_context"] = {}
-            identities = {name:file_sha256(path) for name,path in run_comparison._source_files(config_path, input_root / "config/analysis_contract.json").items()}
-            for scenario in ("missing_source", "environment", "changed_generator", "changed_execution", "unbound_input"):
-                with self.subTest(scenario=scenario):
-                    original_config = json.loads((parent / "run_config.json").read_text(encoding="utf-8"))
-                    if scenario == "missing_source":
-                        Path(original_config["inputs"]["entrypoint"]).unlink()
-                    elif scenario == "environment":
-                        original_config["numerical_identity"] = "unproven historical environment"
-                        (parent / "run_config.json").write_text(json.dumps(original_config), encoding="utf-8")
-                    elif scenario in {"changed_generator", "changed_execution"}:
-                        path = Path(original_config["inputs"]["entrypoint"])
-                        content = path.read_text(encoding="utf-8")
-                        old, changed = (
-                            ('full_width_mm=case["full_width_mm"]', 'full_width_mm=0.5')
-                            if scenario == "changed_generator" else
-                            ('plan = build_case_plan(config, seed)', 'plan = build_case_plan(config, seed + 1)')
-                        )
-                        self.assertEqual(content.count(old), 1)
-                        path.write_text(content.replace(old, changed), encoding="utf-8")
-                        original_config["input_sha256"]["entrypoint"] = file_sha256(path)
-                        original_config["numerical_identity"] = replay._digest({"inputs":original_config["input_sha256"], "seed":73,
-                            "python":replay.python_runtime_version(), "numpy":np.__version__, "scipy":replay.scipy.__version__})
-                        (parent / "run_config.json").write_text(json.dumps(original_config), encoding="utf-8")
-                    paths = [path for path in parent.rglob("*") if path.is_file() and path.name not in {"run_config.json", "run_manifest.json"}]
-                    if scenario == "missing_source":
-                        # Keep the original binding to expose the missing frozen producer.
-                        manifest = json.loads(originals[parent / "run_manifest.json"])
-                    else:
-                        manifest = build_run_manifest(parent / "run_config.json", "success", output_paths=paths, retention_api=_manifest_retention_api)
-                    if scenario == "unbound_input":
-                        missing = Path(original_config["inputs"]["analysis_contract"])
-                        manifest["inputs"] = {name:record for name,record in manifest["inputs"].items() if Path(record["path"]) != missing}
-                        manifest["outputs"] = [record for record in manifest["outputs"] if Path(record["path"]) != missing]
-                    (parent / "run_manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
-                    protection["source_reference"]["manifest_record"] = file_record(parent / "run_manifest.json")
-                    before = {path:path.read_bytes() for path in parent.rglob("*") if path.is_file()}
-                    with self.assertRaises((ValueError, AssertionError, OSError)):
-                        replay._legacy_ideal_projection(parent, identities, 73, "ideal_source_comparison", protection)
-                    self.assertEqual(before, {path:path.read_bytes() for path in parent.rglob("*") if path.is_file()})
-                    for path,content in originals.items():
-                        path.write_bytes(content)
-            document = json.loads((parent / "results" / (cases[0]["case_id"] + ".json")).read_text(encoding="utf-8"))
-            bad = AnalysisSettings(grid_points=203, bandwidth_multiplier=1.25)
-            with self.assertRaisesRegex(ValueError, "frozen analysis contract"):
-                replay._legacy_csv_analysis(parent, document, json.loads(config_path.read_text(encoding="utf-8")), bad)
-            for scenario in ("unfinished_journal", "active_writer", "missing_owner"):
-                with self.subTest(scenario=scenario):
-                    if scenario == "unfinished_journal":
-                        (parent / ".run_terminal_publication.json").write_text("{}", encoding="utf-8")
-                    elif scenario == "active_writer":
-                        manifest = json.loads(originals[parent / "run_manifest.json"])
-                        manifest.update(status="interrupted", lifecycle_state="provisional")
-                        (parent / "run_manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
-                    else:
-                        manifest = json.loads(originals[parent / "run_manifest.json"])
-                        config = json.loads(originals[parent / "run_config.json"])
-                        config["project"] = "another-owner"
-                        (parent / "run_config.json").write_text(json.dumps(config), encoding="utf-8")
-                        manifest["run_config"] = file_record(parent / "run_config.json")
-                        (parent / "run_manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
-                    protection["source_reference"]["manifest_record"] = file_record(parent / "run_manifest.json")
-                    with self.assertRaises((RuntimeError, ValueError, AssertionError)):
-                        replay._legacy_ideal_projection(parent, identities, 73,
-                            "ideal_source_comparison", protection)
-                    (parent / ".run_terminal_publication.json").unlink(missing_ok=True)
-                    for path,content in originals.items():
-                        path.write_bytes(content)
-            self.assertFalse(load_capacity_protection_leases(artifact_root.parents[1])["protected_paths"])
+
+    def test_retired_resume_and_derived_projection_are_rejected_without_writing(self):
+        for config in ({"inputs": {}, "input_sha256": {}},
+                       {"inputs": {"legacy_numerical_projection": "proof.json"},
+                        "input_sha256": {"numerical_case": "x"}},
+                       {"inputs": {}, "input_sha256": {"numerical_case": "x"},
+                        "legacy_external_case_inputs": {"case": "external"}}):
+            with self.subTest(config=config), tempfile.TemporaryDirectory() as directory:
+                parent = Path(directory)
+                (parent / "run_config.json").write_text(json.dumps(config), encoding="utf-8")
+                (parent / "run_manifest.json").write_text("{}", encoding="utf-8")
+                before = {p.name: p.read_bytes() for p in parent.iterdir()}
+                with self.assertRaisesRegex(ValueError, "retired ideal-source resume is unsupported"):
+                    run_comparison._source_references(parent)
+                self.assertEqual(before, {p.name: p.read_bytes() for p in parent.iterdir()})
 
     def test_resume_retains_numeric_cases_after_plot_or_report_change_but_rejects_numeric_change(self):
         from msplatform.io.manifest_records import freeze_file
@@ -798,8 +595,10 @@ $r | ConvertTo-Json -Depth 20 -Compress
             (parent/'run_config.json').write_text(json.dumps(dict(inputs=frozen,
                 input_sha256=identities, numerical_identity=identity)), encoding='utf-8')
             case = dict(case_id='fixture')
-            particles = parent/'results/fixture.csv'
-            particles.write_text('particle_id,tof_us\n1,2\n', encoding='utf-8')
+            import pyarrow as pa
+            import pyarrow.parquet as pq
+            particles = parent/'results/fixture.parquet'
+            pq.write_table(pa.table({'particle_id': [1], 'tof_us': [2.0]}), particles)
             document = dict(identity=identity, case=case,
                 particles=dict(path=particles.name, bytes=particles.stat().st_size, sha256=file_sha256(particles)))
             document['record_sha256'] = replay._digest(document)
@@ -814,7 +613,29 @@ $r | ConvertTo-Json -Depth 20 -Compress
             self.assertEqual(child_identity, identity)
             self.assertEqual(replay._reuse_case(parent, case, child_identity, child/'results',
                 frozen_inputs={}, settings=self.settings), document)
-            self.assertEqual((child/'results/fixture.csv').read_bytes(), particles.read_bytes())
+            self.assertEqual((child/'results/fixture.parquet').read_bytes(), particles.read_bytes())
+            particles.write_bytes(b"tampered")
+            with self.assertRaises((ValueError, OSError, AssertionError)):
+                replay._reuse_case(parent, case, child_identity, child/'results',
+                    frozen_inputs={}, settings=self.settings)
+            particles.write_bytes(before[particles])
+            projected = dict(document, derived_from={"source_owner": "legacy"})
+            projected["record_sha256"] = replay._digest({k: v for k, v in projected.items() if k != "record_sha256"})
+            (parent/'results/fixture.json').write_text(json.dumps(projected), encoding='utf-8')
+            with self.assertRaisesRegex(ValueError, 'retired projected checkpoint'):
+                replay._reuse_case(parent, case, child_identity, child/'results',
+                    frozen_inputs={}, settings=self.settings)
+            (parent/'results/fixture.json').write_bytes(before[parent/'results/fixture.json'])
+            old_csv = dict(document, particles=dict(document["particles"], path="fixture.csv"))
+            old_csv["record_sha256"] = replay._digest({k: v for k, v in old_csv.items() if k != "record_sha256"})
+            (parent/'results/fixture.json').write_text(json.dumps(old_csv), encoding='utf-8')
+            with self.assertRaisesRegex(ValueError, 'retired checkpoint particle format'):
+                replay._reuse_case(parent, case, child_identity, child/'results',
+                    frozen_inputs={}, settings=self.settings)
+            (parent/'results/fixture.json').unlink()
+            self.assertIsNone(replay._reuse_case(parent, case, child_identity, child/'results',
+                frozen_inputs={}, settings=self.settings))
+            (parent/'results/fixture.json').write_bytes(before[parent/'results/fixture.json'])
             self.assertIn('entrypoint', changed)
             self.assertIn('ideal_source_comparison_plot', changed)
             scientific = {name: value for name, value in changed.items()
