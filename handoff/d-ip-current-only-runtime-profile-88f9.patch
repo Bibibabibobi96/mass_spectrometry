@@ -1,0 +1,197 @@
+diff --git a/src/msplatform/results/ip_frozen_runtime.py b/src/msplatform/results/ip_frozen_runtime.py
+--- a/src/msplatform/results/ip_frozen_runtime.py
++++ b/src/msplatform/results/ip_frozen_runtime.py
+@@ -6,17 +6,17 @@
+ from msplatform.io.strict_json import parse_json_object
+ 
+ 
+-def read_frozen_runtime_profile(run: Path, *, allow_legacy: bool = False) -> dict:
+-    """Select one private budget; legacy names are read only for historical replay."""
++def read_frozen_runtime_profile(run: Path) -> dict:
++    """Read the exact current frozen profile; never promote a legacy profile."""
+     path = run / "inputs/runtime_profiles.json"
+     legacy = run / "inputs/execution_profiles.json"
+-    if path.is_file() and legacy.is_file():
+-        raise ValueError("ambiguous frozen runtime profile contracts")
+-    role = "ion_processor_runtime_profiles"
+-    if not path.is_file() and allow_legacy:
+-        path, role = legacy, "ion_processor_execution_profiles"
++    if legacy.is_file():
++        if path.is_file():
++            raise ValueError("ambiguous frozen runtime profile contracts")
++        raise ValueError("retired IP execution profile cannot authorize new execution")
+     registry = parse_json_object(path.read_bytes(), source=str(path))
+-    if (registry.get("schema_version") != 1 or registry.get("role") != role
++    if (registry.get("schema_version") != 1
++            or registry.get("role") != "ion_processor_runtime_profiles"
+             or registry.get("project_id") != "ion_processor"):
+         raise ValueError("frozen runtime profile identity differs")
+     matches = [item for item in registry["profiles"] if item["profile_id"] == "native_functional"]
+diff --git a/src/msplatform/applications/ip_batch_continuation.py b/src/msplatform/applications/ip_batch_continuation.py
+--- a/src/msplatform/applications/ip_batch_continuation.py
++++ b/src/msplatform/applications/ip_batch_continuation.py
+@@ -61,7 +61,8 @@
+         previous = bound("simion/" + name)
+         if file_sha256(previous) != file_sha256(run / "simion" / name):
+             raise ValueError("IP predecessor native input differs: " + name)
+-    old_profile = ip_frozen_runtime.read_frozen_runtime_profile(predecessor, allow_legacy=True)
++    old_profile = ip_frozen_runtime.read_frozen_runtime_profile(predecessor)
++    bound("inputs/runtime_profiles.json")
+     new_profile = ip_frozen_runtime.read_frozen_runtime_profile(run)
+     if old_profile["retain_batch_trajectories"] != new_profile["retain_batch_trajectories"]:
+         raise ValueError("IP predecessor trajectory output policy differs")
+diff --git a/src/msplatform/applications/ip_gui_replay.py b/src/msplatform/applications/ip_gui_replay.py
+--- a/src/msplatform/applications/ip_gui_replay.py
++++ b/src/msplatform/applications/ip_gui_replay.py
+@@ -426,7 +426,7 @@
+ 
+ 
+ def _gui_profile(run: Path) -> dict[str, Any]:
+-    profile = read_frozen_runtime_profile(run, allow_legacy=True)
++    profile = read_frozen_runtime_profile(run)
+     memory = profile.get("native_field_query_memory_bytes")
+     if type(memory) is not int or memory <= 0:
+         raise ValueError("Native query memory declaration must be positive integer bytes")
+diff --git a/tests/components/ion_processor/test_batching.py b/tests/components/ion_processor/test_batching.py
+--- a/tests/components/ion_processor/test_batching.py
++++ b/tests/components/ion_processor/test_batching.py
+@@ -93,7 +93,7 @@
+             ip_continuation.native_field_sample_path(self.run)
+         with self.assertRaisesRegex(ValueError, "diagnostic source is not bound"):
+             ip_continuation.analysis_source_record(self.run, source)
+-    def current_partial_fixture(self, *, incomplete=False):
++    def current_partial_fixture(self, *, incomplete=False, legacy_profile=False):
+         """Current FileRecords and genuinely validated synthetic worker rows; no native producer claim."""
+         child = self.run
+         parent = self.run.parent/"20261203_120000__test__simion__inert-partial-parent"
+@@ -114,6 +114,12 @@
+             functional.write_json(parent/"results/simion_execution_batch_plan.json", plan)
+             if incomplete:
+                 (parent/f"results/native_batch_completion_{plan['batches'][-1]['index']:04d}.json").unlink()
++            if legacy_profile:
++                current = parent/"inputs/runtime_profiles.json"
++                registry = functional.read_json(current)
++                registry["role"] = "ion_processor_execution_profiles"
++                functional.write_json(parent/"inputs/execution_profiles.json", registry)
++                current.unlink()
+             inputs = {path.relative_to(parent).as_posix(): str(path) for path in (parent/"inputs").rglob("*") if path.is_file()}
+             inputs.update({path.relative_to(parent).as_posix(): str(path) for path in (parent/"simion").iterdir()
+                            if path.is_file() and path.suffix not in {".csv"}})
+@@ -158,6 +164,18 @@
+         self.assertEqual(first.read_bytes(), original)
+         self.assertEqual(parent_before, {path: path.read_bytes() for path in parent.rglob("*") if path.is_file()})
+ 
++    def test_partial_replay_rejects_manifest_bound_legacy_profile_before_planning(self) -> None:
++        parent, _, manifest = self.current_partial_fixture(incomplete=True, legacy_profile=True)
++        legacy = parent/"inputs/execution_profiles.json"
++        original = legacy.read_bytes()
++        from msplatform.io.manifest_records import record_path
++        self.assertIn(legacy.resolve(), {record_path(record, base_dir=parent)
++                                         for record in manifest["inputs"].values()})
++        with self.assertRaisesRegex(ValueError, "retired IP execution profile"):
++            continuation_app.prepare_partial_batch_replay(self.run, parent)
++        self.assertFalse((self.run/"inputs/partial_batch_replay").exists())
++        self.assertEqual(legacy.read_bytes(), original)
++
+     def test_frozen_current_partial_and_zero_native_complete_reuse(self) -> None:
+         """Verified synthetic records; real frozen CLI/PS with lease/projection stubs."""
+         from msplatform.execution.inputs import enumerate_python_sources, freeze_python_package
+@@ -549,7 +567,7 @@
+             read_frozen_runtime_profile(self.run)
+         self.assertEqual(current.read_bytes(), payload)
+ 
+-    def test_runtime_budget_identity_is_explicit_and_legacy_is_replay_only(self) -> None:
++    def test_runtime_budget_identity_is_explicit_and_legacy_cannot_authorize_execution(self) -> None:
+         current = self.run / "inputs/runtime_profiles.json"
+         registry = functional.read_json(current)
+         expected = registry["profiles"][0]
+@@ -558,17 +576,16 @@
+         registry["role"] = "ion_processor_execution_profiles"
+         functional.write_json(legacy, registry)
+         with self.assertRaisesRegex(ValueError, "ambiguous"):
+-            ip_frozen_runtime.read_frozen_runtime_profile(self.run, allow_legacy=True)
+-        current.unlink()
+-        with self.assertRaises(FileNotFoundError):
+             ip_frozen_runtime.read_frozen_runtime_profile(self.run)
++        current.unlink()
+         original = legacy.read_bytes()
+-        self.assertEqual(ip_frozen_runtime.read_frozen_runtime_profile(self.run, allow_legacy=True), expected)
++        with self.assertRaisesRegex(ValueError, "retired IP execution profile"):
++            ip_frozen_runtime.read_frozen_runtime_profile(self.run)
+         self.assertEqual(legacy.read_bytes(), original)
+-        registry["role"] = "project_execution_profiles"
+-        functional.write_json(legacy, registry)
++        legacy.rename(current)
+         with self.assertRaisesRegex(ValueError, "identity differs"):
+-            ip_frozen_runtime.read_frozen_runtime_profile(self.run, allow_legacy=True)
++            ip_frozen_runtime.read_frozen_runtime_profile(self.run)
++        self.assertEqual(current.read_bytes(), original)
+ 
+     def publishable_config(self) -> None:
+         functional.write_json(self.run/"run_config.json", dict(
+diff --git a/tests/components/ion_processor/test_gui_replay_plan.py b/tests/components/ion_processor/test_gui_replay_plan.py
+--- a/tests/components/ion_processor/test_gui_replay_plan.py
++++ b/tests/components/ion_processor/test_gui_replay_plan.py
+@@ -291,12 +291,11 @@
+         copied=json.loads((self.run/"inputs/resolved_model.json").read_text())
+         self.assertNotIn("extraction_force_audit",copied)
+ 
+-    def test_gui_limits_match_legacy_budget_without_copying_derived_budget(self) -> None:
++    def test_gui_limits_use_current_profile_without_copying_derived_budget(self) -> None:
+         from msplatform.applications.ip_gui_replay import _gui_profile, _native_execution_profile
+         profile = json.loads((Path(__file__).resolve().parents[3] / "src/msplatform/components/ion_processor"/"config/runtime_profiles.json").read_text(encoding="utf-8"))
+-        profile["role"] = "ion_processor_execution_profiles"
+         profile["profiles"][0]["limits"]["transient_run_directory_sample_interval_seconds"] = 17
+-        profile_path = self.baseline/"inputs/execution_profiles.json"
++        profile_path = self.baseline/"inputs/runtime_profiles.json"
+         profile_path.write_text(json.dumps(profile), encoding="utf-8")
+         old_limits = dict(profile["profiles"][0]["limits"], transient_run_directory_bytes=123456789)
+         old_budget = self.baseline/"inputs/resource_budget.json"
+@@ -307,7 +306,7 @@
+         self.assertFalse((self.run/"inputs/resource_budget.json").exists())
+         inputs = json.loads((self.run/"run_config.json").read_text())["inputs"]
+         self.assertTrue(all(Path(path).name != "resource_budget.json" for path in inputs.values()))
+-        copied_profile = self.run/"inputs/execution_profiles.json"
++        copied_profile = self.run/"inputs/runtime_profiles.json"
+         self.assertIn(str(copied_profile), inputs.values())
+         self.assertEqual(copied_profile.read_bytes(), profile_path.read_bytes())
+         for path,record in source_records.items():
+@@ -319,6 +318,24 @@
+         self.assertEqual(execution["native_field_query_memory_bytes"],
+                          profile["profiles"][0]["native_field_query_memory_bytes"])
+ 
++    def test_gui_production_budget_rejects_legacy_and_mixed_profile_identities(self) -> None:
++        from msplatform.applications.ip_gui_replay import _gui_profile
++
++        self._install_store_profile()
++        current = self.baseline / "inputs/runtime_profiles.json"
++        legacy = self.baseline / "inputs/execution_profiles.json"
++        old = json.loads(current.read_bytes())
++        old["role"] = "ion_processor_execution_profiles"
++        legacy.write_text(json.dumps(old), encoding="utf-8")
++        original = legacy.read_bytes()
++        with self.assertRaisesRegex(ValueError, "ambiguous"):
++            _gui_profile(self.baseline)
++        current.unlink()
++        self.publish_manifest()
++        with self.assertRaisesRegex(ValueError, "retired IP execution profile"):
++            _gui_profile(self.baseline)
++        self.assertEqual(legacy.read_bytes(), original)
++
+     def test_prepare_never_clones_native_baseline_family(self) -> None:
+         plan = prepare_replay(self.run, self.baseline)
+         self.assertFalse(list((self.run / "simion").glob("processor.pa*")))
+@@ -792,12 +809,11 @@
+     def _install_store_profile(self) -> None:
+         project = Path(__file__).resolve().parents[3] / "src/msplatform/components/ion_processor"
+         registry = json.loads((project / "config/runtime_profiles.json").read_text(encoding="utf-8"))
+-        registry["role"] = "ion_processor_execution_profiles"
+         profile = registry["profiles"][0]
+         profile.update(committed_new_bytes=64 * 1024**2,
+                        gui_preparation_committed_new_bytes=64 * 1024**2)
+         profile["limits"]["transient_run_directory_bytes"] = 64 * 1024**2
+-        (self.baseline / "inputs/execution_profiles.json").write_text(
++        (self.baseline / "inputs/runtime_profiles.json").write_text(
+             json.dumps(registry), encoding="utf-8")
+         self.publish_manifest()
+ 
