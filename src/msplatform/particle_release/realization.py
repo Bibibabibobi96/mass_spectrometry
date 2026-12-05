@@ -3,6 +3,8 @@ from pathlib import Path
 
 from msplatform.io.manifest_records import file_record
 
+RECORDED_BIRTH_RESOURCE = "recorded_birth.parquet"
+
 
 def realize_particle_release(release, *, resource_root=None):
     from msplatform.particle_release import load_recorded_release, sample_release
@@ -13,7 +15,7 @@ def realize_particle_release(release, *, resource_root=None):
         if resource_root is None:
             raise ValueError("recorded birth requires the frozen resource directory")
         from msplatform.contracts.clock import ClockIdentity
-        source = Path(resource_root) / "recorded_birth.csv"
+        source = Path(resource_root) / RECORDED_BIRTH_RESOURCE
         record = file_record(source)
         expected = release["source_record"]
         if record["bytes"] != expected["bytes"] or record["sha256"].upper() != expected["sha256"].upper():

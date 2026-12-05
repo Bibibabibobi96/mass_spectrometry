@@ -1005,14 +1005,16 @@ class NormalOwnerTests(unittest.TestCase):
         from msplatform.execution import owner
         from msplatform.io.manifest_records import file_record
         from msplatform.particle_release import load_recorded_release
+        from msplatform.particle_release.state_table import write_release_state_table
 
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             context = self._context(root)
             def produce(session):
-                source = session.declare_file(session.result_dir/'source.csv', 'required_evidence')
-                source.write_text('particle_id,birth_time_s,x_mm,y_mm,z_mm,vx_m_s,vy_m_s,vz_m_s,mass_amu,charge_state\n'
-                                  '7,0,0,0,0,0,0,1000,100,1\n', encoding='utf-8')
+                source = session.declare_file(session.result_dir/'source.parquet', 'required_evidence')
+                write_release_state_table(source, [dict(particle_id=7, birth_time_s=0.,
+                    x_mm=0., y_mm=0., z_mm=0., vx_m_s=0., vy_m_s=0., vz_m_s=1000.,
+                    mass_amu=100., charge_state=1)])
                 return dict(status='success', summary={}, output_paths=[str(source)],
                     required_output_paths=[str(source)], retention_preserve_paths=[], manifest_extra_fields={})
             arguments = self._arguments(root, produce)
@@ -1020,7 +1022,7 @@ class NormalOwnerTests(unittest.TestCase):
             with patch('msplatform.execution.capacity_policy.load_capacity_policy', return_value=self._policy()):
                 producer = owner.run_managed_stage(context, **arguments)
                 producer_run = Path(producer['run_directory'])
-                source = file_record(producer_run/'results/source.csv', 'required_evidence')
+                source = file_record(producer_run/'results/source.parquet', 'required_evidence')
                 packet = load_recorded_release(source, clock=ClockIdentity('fixture', 'A'*64), frame_id='rf',
                     source_component_id='rf', species_id='fixture', species_kind='ion', relative_weights=None,
                     instrument_origin_us=0., expected_particle_ids=[7])

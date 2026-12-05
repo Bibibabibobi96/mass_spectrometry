@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import argparse
-import csv
 from pathlib import Path
 from typing import Any
 import base64
@@ -15,6 +14,7 @@ from msplatform.adapters.simion.tracing_execution import _birth_states
 from msplatform.components.orthogonal_accelerator.focus_result import analyze_focus_result,analyze_recorded_focus_events
 from msplatform.components.orthogonal_accelerator.focus_campaign import ComponentFocusError,_finite,validate_campaign,geometry_profile_identity
 from msplatform.particle_release.release import validate_materialized_release
+from msplatform.particle_release.state_table import read_release_state_table
 from msplatform.io.file_identity import file_sha256
 from msplatform.adapters.simion.oa_focus_events import _events, read_observation_wire
 from msplatform.execution.owner import store_growth_accountant
@@ -181,13 +181,11 @@ def _load_campaign(path: Path, *, geometry_profile: dict[str, Any]) -> dict[str,
 def _source_rows(receipt_path: Path, campaign: dict[str, Any]) -> tuple[dict[int, dict[str, float]], dict[str, Any]]:
     try:
         receipt = validate_materialized_release(receipt_path)
+        rows = read_release_state_table(Path(receipt["state_table"]["path"]))
     except ValueError as error:
         raise ComponentFocusError(f"common ion-release receipt validation failed: {error}") from error
     if receipt["release_spec"] != campaign["release_spec"]:
         raise ComponentFocusError("common ion-release specification differs from the component campaign")
-    table = Path(receipt["state_table"]["path"])
-    with table.open(encoding="utf-8", newline="") as handle:
-        rows = list(csv.DictReader(handle))
     state_fields = ("x_mm", "y_mm", "z_mm", "vx_m_s", "vy_m_s", "vz_m_s")
     result = {int(row["particle_id"]): {
         **{key: _finite(row[key], f"source.{key}") for key in state_fields},

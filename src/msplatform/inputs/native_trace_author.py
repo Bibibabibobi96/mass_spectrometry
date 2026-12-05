@@ -11,6 +11,7 @@ from msplatform.inputs.native_trace_contract import (
     build_native_inputs, physical_input_document, _json, _keys, _options,
     _relative_file_record, _snapshot, validate_scientific_inputs,
 )
+from msplatform.particle_release.realization import RECORDED_BIRTH_RESOURCE
 
 
 def _resource_snapshots(inputs: dict, author_path: Path) -> dict:
@@ -54,7 +55,7 @@ def _resource_snapshots(inputs: dict, author_path: Path) -> dict:
         payload = (author_path.parent / record["path"]).read_bytes()
         if len(payload) != record["bytes"] or hashlib.sha256(payload).hexdigest().upper() != record["sha256"].upper():
             raise ValueError("recorded birth source bytes differ from the declared identity")
-        snapshots["recorded_birth.csv"] = _snapshot(payload)
+        snapshots[RECORDED_BIRTH_RESOURCE] = _snapshot(payload)
     if gas.get("status") == "hs1":
         request_path = author_path.parent / gas["path"]
         payload = request_path.read_bytes()

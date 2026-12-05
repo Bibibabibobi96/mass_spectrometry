@@ -188,10 +188,9 @@ class ScalarWorkflowTests(unittest.TestCase):
             self.assertEqual(set(row['samples']),{'off','on'})
 
     def test_recorded_birth_is_reconstructed_before_scalar_owner(self):
-        import csv
         import tempfile
         from msplatform.particle_release import sample_release
-        from msplatform.particle_release.cylinder import CANONICAL_COLUMNS
+        from msplatform.particle_release.state_table import write_release_state_table
         from msplatform.particle_release.realization import realize_particle_release
         from msplatform.applications.scalar_world_tracing import run_scalar_stages
 
@@ -200,14 +199,11 @@ class ScalarWorkflowTests(unittest.TestCase):
         rows = sample_release(generated).to_dict()["realization"]["generator_rows"]
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            path = root / "recorded_birth.csv"
-            with path.open("w", encoding="utf8", newline="") as handle:
-                writer = csv.DictWriter(handle, fieldnames=CANONICAL_COLUMNS, extrasaction="ignore", lineterminator="\n")
-                writer.writeheader()
-                writer.writerows(rows)
+            path = root / "recorded_birth.parquet"
+            write_release_state_table(path, rows)
             payload = path.read_bytes()
             release = {"schema_version": 1, "role": "canonical_recorded_birth_request",
-                "source_record": {"path": "birth.csv", "bytes": len(payload), "sha256": hashlib.sha256(payload).hexdigest().upper()},
+                "source_record": {"path": "birth.parquet", "bytes": len(payload), "sha256": hashlib.sha256(payload).hexdigest().upper()},
                 "clock": generated["clock"], "instrument_origin_us": generated["instrument_origin_us"],
                 "species_id": generated["species_id"], "species": generated["release_spec"]["species"],
                 "source_component_id": generated["source_component_id"], "frame_id": generated["release_spec"]["frame_id"],

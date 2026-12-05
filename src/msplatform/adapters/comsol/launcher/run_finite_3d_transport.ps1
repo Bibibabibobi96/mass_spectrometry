@@ -543,6 +543,26 @@ print(json.dumps(admit(Path(sys.argv[1]),sys.argv[2]=='1')))
   return ($text-join"`n")|ConvertFrom-Json -AsHashtable -Depth 100
 }
 
+function Get-FiniteComsolSourceWire {
+  param([string]$SourcePath,[string]$MetadataPath,[string]$WirePath,[string]$CodeRoot,[string]$Python)
+  $meta=Get-Content -LiteralPath $MetadataPath -Raw -Encoding UTF8|ConvertFrom-Json -AsHashtable
+  if($meta['source_storage_format']-ne'release_state_parquet_v1'){
+    $isArchivedCsv=$null-eq$meta['source_storage_format']-and$meta.role-eq'multipole_canonical_particle_source_metadata'-and$meta.schema_version-eq1
+    if([IO.Path]::GetExtension($SourcePath)-ine'.csv'-or
+      (-not$isArchivedCsv-and$meta['source_storage_format']-ne'csv')-or
+      (Get-FileHash -LiteralPath $SourcePath -Algorithm SHA256).Hash-ine[string]$meta.source_sha256){
+      throw 'COMSOL RF source differs from its admitted storage format or preflight hash.'
+    }
+    return $SourcePath
+  }
+  $scriptText='import sys;from pathlib import Path;from msplatform.adapters.comsol.rf_source_wire import materialize_rf_source_wire;materialize_rf_source_wire(Path(sys.argv[1]),sys.argv[2],Path(sys.argv[3]))'
+  Invoke-RunToolRootContext -RepoRoot $CodeRoot -Operation {
+    & $Python -B -c $scriptText $SourcePath ([string]$meta.source_sha256) $WirePath
+    if($LASTEXITCODE-ne0){throw 'COMSOL private RF source wire could not be prepared.'}
+  }
+  return $WirePath
+}
+
 function Invoke-FiniteComsolSavedExtraction {
   param([Collections.IDictionary]$Context,[Collections.IDictionary]$State,[Collections.IDictionary]$Source,
     [Collections.IDictionary]$Frozen,[string]$CodeRoot,[string]$Python,[string]$RunId,[pscustomobject]$Limits)
@@ -568,8 +588,11 @@ function Invoke-FiniteComsolSavedExtraction {
   $bootstrap=Join-Path $CodeRoot 'src/msplatform/adapters/comsol/matlab/comsolstartup.m'
   $stdout=Join-Path $Context.run_directory 'logs/saved_extraction.stdout.log'
   $stderr=Join-Path $Context.run_directory 'logs/saved_extraction.stderr.log'
+  $savedWirePath=Join-Path $Context.run_directory 'logs/saved_extraction_source_wire.csv'
+  $savedSourceWire=Get-FiniteComsolSourceWire -SourcePath $Source.inputs.particle_source.path -MetadataPath $Frozen.particle_source_metadata -WirePath $savedWirePath -CodeRoot $CodeRoot -Python $Python
   $nativePaths=@($launcher,$bootstrap,$task,$request,$nativeRequest,$binding,$report,$State.launcher_receipt,$budgetsPath,$CodeRoot,$stdout,$stderr,$usage,
     $Source.exports.model.path,$Source.exports.mapping.path,$Source.inputs.particle_source.path,$Frozen.particle_source_metadata)+@($outputs.Values)
+  if($savedSourceWire-ceq$savedWirePath){$nativePaths+=@($savedSourceWire)}
   $native=Get-RunNativeExecutionContext -Package $Context.package -Paths $nativePaths -Tool COMSOL
   $Context.run_directory=[string]$Context.package.run_dir
   $nativeMap=@{};for($index=0;$index-lt$nativePaths.Count;$index++){$nativeMap[$nativePaths[$index]]=$native.projected_paths[$index]}
@@ -637,6 +660,7 @@ end
   $persistentRequest=Get-Content -LiteralPath $request -Raw -Encoding UTF8|ConvertFrom-Json -AsHashtable
   $executionRequest=Get-Content -LiteralPath $request -Raw -Encoding UTF8|ConvertFrom-Json -AsHashtable
   foreach($key in @('model_path','source_path','source_metadata_path','mapping_path')){$executionRequest[$key]=$nativeMap[$executionRequest[$key]]}
+  $executionRequest.source_path=$nativeMap[$savedSourceWire]
   foreach($key in @($executionRequest.context.outputs.Keys)){$executionRequest.context.outputs[$key]=$nativeMap[$executionRequest.context.outputs[$key]]}
   Write-RunJson -Path $nativeRequest -Value $executionRequest -Depth 100
   foreach($key in @($persistentRequest.context.outputs.Keys)){$persistentRequest.context.outputs[$key]=$outputs[$key]}
@@ -687,7 +711,10 @@ end
   }finally{
     $Context.run_directory=$persistentRunDirectory
     $State.phase_timings.saved_extraction=$State.timer.Elapsed.TotalSeconds-$start
-    if($nativeStopped){Remove-Item -LiteralPath $nativeRequest -Force -ErrorAction SilentlyContinue}
+    if($nativeStopped){
+      Remove-Item -LiteralPath $nativeRequest -Force -ErrorAction SilentlyContinue
+      if($savedSourceWire-ceq$savedWirePath){Remove-Item -LiteralPath $savedWirePath -Force -ErrorAction SilentlyContinue}
+    }
   }
 }
 
@@ -1038,7 +1065,8 @@ $comsolRunFailure=$null
     throw "Compiled resolved design differs from the authorized run identity: expected=$expectedResolvedHash actual=$resolvedHash"
   }
   $axialTopology=[string]$design.axial_drive.topology
-  $particleSource=Join-Path $inputDir 'particle_source.csv'
+  $sourceExtension=if([IO.Path]::GetExtension($particleSourceInput)-ieq'.parquet'){'.parquet'}else{'.csv'}
+  $particleSource=Join-Path $inputDir ('particle_source'+$sourceExtension)
   $phaseInputs=$null
   if($null-ne$compiledRuntime-and$compiledRuntime.particle_source.PSObject.Properties.Name-contains'matched_source'){
     $phaseInputs=Copy-RfMatchedSourceInputs -Binding $compiledRuntime.particle_source.matched_source -InputDirectory $inputDir
@@ -1175,7 +1203,9 @@ $comsolRunFailure=$null
     $env:SIMULATION_PYTHON_EXE=$python
     $env:MULTIPOLE_FINITE_EXTRACTION_SCIENCE=$extractionScience
     $env:MULTIPOLE_RESOLVED_DESIGN=$resolved;$env:MULTIPOLE_SOLVER_NUMERICS=$numerics
-    $env:MULTIPOLE_L3_PARTICLE_SOURCE=$particleSource;$env:MULTIPOLE_L3_PARTICLE_SOURCE_METADATA=$sourceMetadata
+    $sourceWirePath=Join-Path $runtimeDir 'finite_source_wire.csv'
+    $solverSourceWire=Get-FiniteComsolSourceWire -SourcePath $particleSource -MetadataPath $sourceMetadata -WirePath $sourceWirePath -CodeRoot $codeRoot -Python $python
+    $env:MULTIPOLE_L3_PARTICLE_SOURCE=$solverSourceWire;$env:MULTIPOLE_L3_PARTICLE_SOURCE_METADATA=$sourceMetadata
     $env:MULTIPOLE_L3_RUNTIME_DIR=$runtimeDir;$env:MULTIPOLE_L3_EVENTS=$events
     $env:MULTIPOLE_L3_TRAJECTORIES=$trajectories;$env:MULTIPOLE_L3_METRICS=$metrics
     $env:MULTIPOLE_L3_PLOT=$plot;$env:MULTIPOLE_L3_MODEL=$model;$env:MULTIPOLE_L3_CANONICAL_STATE=$canonicalState
@@ -1227,6 +1257,7 @@ $comsolRunFailure=$null
       }
       throw
     }
+    if($solverSourceWire-ceq$sourceWirePath){Remove-Item -LiteralPath $sourceWirePath -Force -ErrorAction SilentlyContinue}
     if($null-eq$workerState.host_lease){$workerState.host_lease=Enter-HostExecutionLease -StatePath $workspacePaths.host_resource_state_path -Role COMSOL -Stage postprocess -RunId $RunId}
     if($solverProcess.resource_budget_exceeded){
       $resourceBudgetExceeded=$true

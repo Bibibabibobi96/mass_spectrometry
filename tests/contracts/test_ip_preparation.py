@@ -78,7 +78,21 @@ class IpPreparationTests(unittest.TestCase):
         run, result = invoke("actual-cli")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("DETACHED_PRIVATE_PREPARE=PASS NATIVE=0", result.stdout)
-        self.assertTrue((run/"inputs/release.csv").is_file())
+        from msplatform.particle_release.release import validate_materialized_release
+
+        release_table = run / "inputs/release.parquet"
+        release_receipt = run / "inputs/release_receipt.json"
+        self.assertTrue(release_table.is_file())
+        self.assertEqual(list((run / "inputs").glob("release.*")), [release_table])
+        frozen_inputs = json.loads((run / "run_config.json").read_text(encoding="utf-8"))["inputs"]
+        self.assertIn(release_table, {Path(path) for path in frozen_inputs.values()})
+        receipt = validate_materialized_release(release_receipt)
+        self.assertEqual(Path(receipt["state_table"]["path"]), release_table)
+        original = release_table.read_bytes()
+        release_table.write_bytes(original[:4] + bytes([original[4] ^ 1]) + original[5:])
+        with self.assertRaises((ValueError, AssertionError)):
+            validate_materialized_release(release_receipt)
+        release_table.write_bytes(original)
         self.assertFalse((run/"simion/processor.iob").exists())
         self.assertFalse(any((run/"simion").glob("*.pa*")))
         self.assertTrue((run/"inputs/code/src/msplatform/applications/ip_native_preparation.py").is_file())

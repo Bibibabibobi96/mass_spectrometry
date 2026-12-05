@@ -7,6 +7,9 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+from msplatform.io.file_identity import file_sha256
+from msplatform.particle_release.state_table import read_release_state_table
+from tests.particle_release.frozen_tables import frozen_csv
 from msplatform.particle_release.continuous_axial_volume import (
     CONTINUOUS_AXIAL_VOLUME_RELEASE_KEY,
     METHOD,
@@ -59,21 +62,21 @@ class ContinuousAxialVolumeReleaseTest(unittest.TestCase):
             current = root / "current.json"
             current.write_text(json.dumps(historical), encoding="utf-8")
             materialize_release_from_file(
-                current, root / "source.csv", root / "receipt.json"
+                current, root / "source.parquet", root / "receipt.json"
             )
-            self.assertEqual((root / "source.csv").read_bytes(), FROZEN_TABLE.read_bytes())
+            self.assertEqual(frozen_csv(read_release_state_table(root / "source.parquet")), FROZEN_TABLE.read_bytes())
 
     def test_registry_materialization_preserves_the_historical_sequence(self) -> None:
         self.assertIn(CONTINUOUS_AXIAL_VOLUME_RELEASE_KEY, RELEASE_HANDLER_REGISTRY)
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             spec_path = root / "source.json"
-            table_path = root / "source.csv"
+            table_path = root / "source.parquet"
             receipt_path = root / "receipt.json"
             spec_path.write_text(json.dumps(spec()), encoding="utf-8")
             receipt = materialize_release_from_file(spec_path, table_path, receipt_path)
             self.assertEqual(
-                hashlib.sha256(table_path.read_bytes()).hexdigest().upper(),
+                hashlib.sha256(frozen_csv(read_release_state_table(table_path))).hexdigest().upper(),
                 "0F861AAC39E17D3FA361568B40E0D3984CE6EA29D44AD34020B2DC77F583FCBA",
             )
             self.assertEqual(receipt["method"], METHOD)
@@ -90,7 +93,7 @@ class ContinuousAxialVolumeReleaseTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             current = spec(particle_count=3)
-            receipt = materialize_release(current, root / "source.csv", root / "current.json")
+            receipt = materialize_release(current, root / "source.parquet", root / "current.json")
             old = json.loads(json.dumps(current))
             old.update(schema_version=1, role="continuous_axial_volume_ion_beam_source",
                        method="independent_spatial_velocity_ion_source_snapshot_v1",
@@ -101,6 +104,9 @@ class ContinuousAxialVolumeReleaseTest(unittest.TestCase):
             receipt.update(schema_version=1, role=old["role"], method=old["method"],
                            source_region_model=old["source_region_model"], release_spec=old,
                            release_spec_sha256=old_hash)
+            old_table = root / "frozen-source.csv"
+            old_table.write_bytes(frozen_csv(read_release_state_table(root / "source.parquet")))
+            receipt["particle_source"] = dict(path=old_table.name, sha256=file_sha256(old_table))
             path = root / "old.json"
             path.write_text(json.dumps(receipt), encoding="utf-8")
             before = path.read_bytes()

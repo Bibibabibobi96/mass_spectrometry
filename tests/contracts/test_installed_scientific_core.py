@@ -621,23 +621,20 @@ with section_timing('b_native_preflight', sys.argv[2]):
             print('INSTALLED_B_MASS_SCAN=PASS source_batches=3,2 ids=1,2,3,4,5 charges=1,2 native_run=0', flush=True)
     # Explicit recorded-birth author, resolved and consumed through the current
     # public recipe. This software probe does not invoke a native tracer.
-    import base64 as recorded_base64, copy as recorded_copy, csv as recorded_csv
+    import base64 as recorded_base64, copy as recorded_copy
     from msplatform.particle_release import sample_release as recorded_sample_release
-    from msplatform.particle_release.cylinder import CANONICAL_COLUMNS as recorded_columns
-    from msplatform.particle_release.realization import realize_particle_release as recorded_realizations
+    from msplatform.particle_release.state_table import CANONICAL_COLUMNS as recorded_columns, write_release_state_table as recorded_write_table
+    from msplatform.particle_release.realization import RECORDED_BIRTH_RESOURCE, realize_particle_release as recorded_realizations
     recorded_root = root / ('public-recorded-birth-' + sys.argv[2]); recorded_root.mkdir()
     recorded_name = 'oa_split_tof_native_small_v1'
     recorded_study = json.loads(installed_package.joinpath(recorded_name + '.json').read_bytes())
     recorded_release = recorded_study['release']
     recorded_rows = recorded_sample_release(recorded_release).to_dict()['realization']['generator_rows']
-    recorded_source = recorded_root / 'birth.csv'
-    with recorded_source.open('w', encoding='utf-8', newline='') as recorded_stream:
-        recorded_writer = recorded_csv.DictWriter(recorded_stream, fieldnames=recorded_columns,
-                                                  extrasaction='ignore', lineterminator='\n')
-        recorded_writer.writeheader(); recorded_writer.writerows(recorded_rows)
+    recorded_source = recorded_root / 'birth.parquet'
+    recorded_write_table(recorded_source, [{key: row[key] for key in recorded_columns} for row in recorded_rows])
     recorded_payload = recorded_source.read_bytes()
     recorded_study['release'] = dict(schema_version=1, role='canonical_recorded_birth_request',
-        source_record=dict(path='birth.csv', bytes=len(recorded_payload),
+        source_record=dict(path=recorded_source.name, bytes=len(recorded_payload),
                            sha256=hashlib.sha256(recorded_payload).hexdigest().upper()),
         clock=recorded_release['clock'], instrument_origin_us=1.25, species_id=recorded_release['species_id'],
         species=recorded_release['release_spec']['species'], source_component_id=recorded_release['source_component_id'],
@@ -651,8 +648,8 @@ with section_timing('b_native_preflight', sys.argv[2]):
     recorded_cli = json.loads(reference_command([str(reference_console), 'validate', str(recorded_author)]))
     assert recorded_cli == {'resolved': recorded_recipe, 'capabilities': recorded_capability}
     recorded_frozen = recorded_root / 'frozen'; recorded_frozen.mkdir()
-    (recorded_frozen / 'recorded_birth.csv').write_bytes(recorded_base64.b64decode(
-        recorded_recipe['resource_snapshots']['recorded_birth.csv']['bytes_base64'], validate=True))
+    (recorded_frozen / RECORDED_BIRTH_RESOURCE).write_bytes(recorded_base64.b64decode(
+        recorded_recipe['resource_snapshots'][RECORDED_BIRTH_RESOURCE]['bytes_base64'], validate=True))
     recorded_packet = recorded_realizations(recorded_recipe['resolved_release'], resource_root=recorded_frozen)[0]
     assert recorded_packet['recorded_source']['species_kind'] == 'ion'
     assert [row['particle_id'] for row in recorded_packet['rows']] == [1, 2, 3]
@@ -3070,20 +3067,20 @@ spec = fixture['source']
 states = generate_release_states(spec)
 assert states == fixture['expected_states']
 assert [state['particle_id'] for state in states] == list(range(1, len(states) + 1))
-csv_bytes = []
+from msplatform.particle_release.state_table import CANONICAL_COLUMNS, read_release_state_table
+logical_identity = []
 for index in range(2):
-    table, receipt = root / f'states-{index}.csv', root / f'receipt-{index}.json'
+    table, receipt = root / f'states-{index}.parquet', root / f'receipt-{index}.json'
     written = materialize_release(spec, table, receipt)
     assert validate_materialized_release(receipt) == written
     assert pathlib.Path(written['state_table']['path']) == table.resolve()
     assert written['state_table']['sha256'] == hashlib.sha256(table.read_bytes()).hexdigest().upper()
-    rows = list(csv.DictReader(table.open(encoding='utf-8', newline='')))
-    assert list(rows[0]) == ['particle_id','birth_time_s','x_mm','y_mm','z_mm',
-                             'vx_m_s','vy_m_s','vz_m_s','mass_amu','charge_state']
-    for row, state in zip(rows, states, strict=True):
-        assert {key: float(value) for key, value in row.items()} == state
-    csv_bytes.append(table.read_bytes())
-assert csv_bytes[0] == csv_bytes[1]
+    rows = read_release_state_table(table)
+    assert tuple(rows[0]) == CANONICAL_COLUMNS
+    assert rows == states
+    assert all(type(row['particle_id']) is int for row in rows)
+    logical_identity.append(written['state_identity'])
+assert logical_identity[0] == logical_identity[1]
 for mutation in ('strategy', 'count'):
     invalid = copy.deepcopy(spec)
     if mutation == 'strategy': invalid['sampling']['strategy'] = 'unregistered_strategy'
@@ -8100,9 +8097,8 @@ print("HOSTED_STDLIB_ALLOWED_AUTHOR_DENIED")
 
     def single_reflection_workflow_probe_fixture(self, root: Path) -> list[dict]:
         import base64
-        import csv
         from msplatform.particle_release import sample_release
-        from msplatform.particle_release.cylinder import CANONICAL_COLUMNS
+        from msplatform.particle_release.state_table import CANONICAL_COLUMNS, write_release_state_table
         from msplatform.inputs.tracing_author import read_trace_author
         from msplatform.applications.native_tracing import compile_simion_model
         from msplatform.particle_release.realization import realize_particle_release
@@ -8118,13 +8114,11 @@ print("HOSTED_STDLIB_ALLOWED_AUTHOR_DENIED")
             if kind == 'recorded_birth':
                 release = study['release']
                 generated = sample_release(release).to_dict()['realization']['generator_rows']
-                birth = case_root/'birth.csv'
-                with birth.open('w',encoding='utf-8',newline='') as stream:
-                    writer = csv.DictWriter(stream,fieldnames=CANONICAL_COLUMNS,extrasaction='ignore',lineterminator='\n')
-                    writer.writeheader();writer.writerows(generated)
+                birth = case_root/'birth.parquet'
+                write_release_state_table(birth, [{key: row[key] for key in CANONICAL_COLUMNS} for row in generated])
                 payload = birth.read_bytes()
                 study['release'] = dict(schema_version=1,role='canonical_recorded_birth_request',
-                    source_record=dict(path='birth.csv',bytes=len(payload),sha256=hashlib.sha256(payload).hexdigest().upper()),
+                    source_record=dict(path=birth.name,bytes=len(payload),sha256=hashlib.sha256(payload).hexdigest().upper()),
                     clock=release['clock'],instrument_origin_us=release['instrument_origin_us'],
                     species_id=release['species_id'],species=release['release_spec']['species'],
                     source_component_id=release['source_component_id'],frame_id=release['release_spec']['frame_id'],

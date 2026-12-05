@@ -2,16 +2,16 @@
 from __future__ import annotations
 
 import math
-import csv
 import json
 from pathlib import Path
 from typing import Any, Mapping
 
 from msplatform.contracts.particle_physics import AMU_KG, ELEMENTARY_CHARGE_C
 from .dotnet_gaussian_box_ion11 import generate_particle_source
-from .cylinder import CANONICAL_COLUMNS, _serialized_rows, _state_identity, _sha256_text, _canonical_json
+from .cylinder import _sha256_text, _canonical_json
 from msplatform.io.file_identity import file_sha256
 from ._history import receipt_reader
+from .state_table import release_state_identity, verify_release_state_table, write_release_state_table
 from msplatform.contracts.species import validate_release_species
 
 STRATEGY = "dotnet_gaussian_box_ion11_v1"
@@ -70,17 +70,12 @@ def generate_dotnet_box_states(spec: Mapping[str, Any]) -> list[dict[str, Any]]:
 
 def materialize_dotnet_box(spec, state_table: Path, receipt: Path, spec_record=None):
     states = generate_dotnet_box_states(spec)
-    state_table.parent.mkdir(parents=True, exist_ok=True)
-    with state_table.open("w", encoding="utf-8", newline="") as handle:
-        writer = csv.DictWriter(handle, fieldnames=CANONICAL_COLUMNS, lineterminator="\n")
-        writer.writeheader()
-        writer.writerows(_serialized_rows(states))
+    table = write_release_state_table(state_table, states)
     result = {"schema_version": 2, "role": "repository_particle_release", "status": "materialized",
               "frame_id": spec["frame_id"], "particle_count": spec["particle_count"],
               "mother_particle_count": spec["mother_particle_count"], "release_spec": dict(spec),
-              "release_spec_sha256": _sha256_text(_canonical_json(spec)), "state_identity": _state_identity(states),
-              "state_table": {"path": str(state_table.resolve()), "bytes": state_table.stat().st_size,
-                              "sha256": file_sha256(state_table), "columns": list(CANONICAL_COLUMNS)},
+              "release_spec_sha256": _sha256_text(_canonical_json(spec)), "state_identity": release_state_identity(states),
+              "state_table": table,
               "source_spec": spec_record}
     receipt.parent.mkdir(parents=True, exist_ok=True)
     receipt.write_text(json.dumps(result, indent=2, sort_keys=True) + "\n", encoding="utf-8")
@@ -95,7 +90,7 @@ def validate_materialized_dotnet_box(receipt: Path):
         raise ValueError("invalid box receipt identity")
     spec = data["release_spec"]
     states = generate_dotnet_box_states(spec)
-    if data["release_spec_sha256"] != _sha256_text(_canonical_json(spec)) or data["state_identity"] != _state_identity(states):
+    if data["release_spec_sha256"] != _sha256_text(_canonical_json(spec)) or data["state_identity"] != release_state_identity(states):
         raise ValueError("box receipt identity differs")
     if data["frame_id"] != spec["frame_id"] or data["particle_count"] != spec["particle_count"] or data["mother_particle_count"] != spec["mother_particle_count"]:
         raise ValueError("box receipt metadata differs")
@@ -104,12 +99,5 @@ def validate_materialized_dotnet_box(receipt: Path):
         path = Path(source["path"])
         if not path.is_file() or path.stat().st_size != source["bytes"] or file_sha256(path) != source["sha256"]:
             raise ValueError("box source identity differs")
-    table = data["state_table"]
-    path = Path(table["path"])
-    if table["columns"] != list(CANONICAL_COLUMNS) or not path.is_file() or path.stat().st_size != table["bytes"] or file_sha256(path) != table["sha256"]:
-        raise ValueError("box table identity differs")
-    with path.open(encoding="utf-8", newline="") as handle:
-        reader = csv.DictReader(handle)
-        if reader.fieldnames != list(CANONICAL_COLUMNS) or list(reader) != _serialized_rows(states):
-            raise ValueError("box table differs from deterministic source")
+    verify_release_state_table(data.get("state_table"), states)
     return data

@@ -10,6 +10,8 @@ from pathlib import Path
 from unittest.mock import patch
 
 from msplatform.physics import ELECTRON_CONSTANTS
+from msplatform.io.file_identity import file_sha256
+from tests.particle_release.frozen_tables import frozen_csv
 from msplatform.particle_release import sample_release
 from msplatform.particle_release.release import generate_release_states, materialize_release, validate_materialized_release
 from tests.particle_release.test_cylinder import halton_spec
@@ -25,7 +27,7 @@ class ParticleReleaseSpeciesTests(unittest.TestCase):
                 states = generate_release_states(request)
                 self.assertTrue(all(row["mass_amu"] == mass and row["charge_state"] == charge for row in states))
                 root = Path(temporary)
-                receipt = materialize_release(request, root / "source.csv", root / "receipt.json")
+                receipt = materialize_release(request, root / "source.parquet", root / "receipt.json")
                 self.assertEqual(validate_materialized_release(root / "receipt.json"), receipt)
                 self.assertEqual(receipt["release_spec"]["species"], request["species"])
                 authored = sample_release({"schema_version": 1, "role": "canonical_birth_source_request",
@@ -70,12 +72,12 @@ class ParticleReleaseSpeciesTests(unittest.TestCase):
         request["species"] = {"species_kind": "electron", "mass_amu": ELECTRON_CONSTANTS["mass_u"], "charge_state": -1}
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
-            materialize_release(request, root / "source.csv", root / "receipt.json")
+            materialize_release(request, root / "source.parquet", root / "receipt.json")
             args = dict(clock=ClockIdentity("epoch", "a" * 64), frame_id=request["frame_id"],
                         source_component_id="source", species_id="electron", species_kind="electron",
                         relative_weights={1: 0.5, 2: 2., 3: 4.}, instrument_origin_us=12.5,
                         expected_particle_ids=[1, 2, 3])
-            source = file_record(root / "source.csv")
+            source = file_record(root / "source.parquet")
             packet = load_recorded_release(source, **args)
             self.assertEqual(packet["recorded_source"]["species_kind"], "electron")
             self.assertEqual([row["particle_weight"] for row in packet["rows"]], [0.5, 2., 4.])
@@ -89,13 +91,17 @@ class ParticleReleaseSpeciesTests(unittest.TestCase):
         request = halton_spec(3)
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
-            receipt = materialize_release(request, root / "source.csv", root / "receipt.json")
+            receipt = materialize_release(request, root / "source.parquet", root / "receipt.json")
             old = copy.deepcopy(request)
             old.update(schema_version=1, role="repository_ion_release")
             old["species"].pop("species_kind")
             receipt.update(schema_version=1, role="repository_ion_release", release_spec=old,
                            release_spec_sha256=hashlib.sha256(
                                json.dumps(old, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode()).hexdigest().upper())
+            archive = root / "source.csv"
+            archive.write_bytes(frozen_csv(generate_release_states(request)))
+            receipt["state_table"] = dict(path=str(archive), bytes=archive.stat().st_size,
+                                          sha256=file_sha256(archive))
             path = root / "legacy.json"
             path.write_text(json.dumps(receipt), encoding="utf-8")
             before = path.read_bytes()

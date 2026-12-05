@@ -14,25 +14,21 @@ from tests.particle_release.test_cylinder import halton_spec
 
 class ReleaseAuthoringTests(unittest.TestCase):
     def test_recorded_birth_sparse_weights_clock_and_rejections(self):
-        import csv
+        import pyarrow as pa
+        import pyarrow.parquet as pq
         from pathlib import Path
         import tempfile
         from msplatform.io.manifest_records import file_record
         from msplatform.particle_release.authoring import load_recorded_release
-        from msplatform.particle_release.cylinder import CANONICAL_COLUMNS
+        from msplatform.particle_release.state_table import write_release_state_table
 
         with tempfile.TemporaryDirectory() as directory:
-            source = Path(directory) / 'birth.csv'
+            source = Path(directory) / 'birth.parquet'
             raw = generate_release_states(_spec(3))
             ids = [11, 1009, 2**60 + 1]
             for row, pid in zip(raw, ids, strict=True):
                 row['particle_id'] = pid
-            def write(columns, rows):
-                with source.open('w', encoding='utf-8', newline='') as stream:
-                    writer = csv.DictWriter(stream, fieldnames=columns, extrasaction='ignore', lineterminator='\n')
-                    writer.writeheader()
-                    writer.writerows(rows)
-            write(CANONICAL_COLUMNS, raw)
+            write_release_state_table(source, raw)
             clock = ClockIdentity('explicit-clock', 'a' * 64)
             args = dict(clock=clock, frame_id=_spec(3)['frame_id'], source_component_id='rf',
                         species_id='declared', species_kind='ion', relative_weights={11: .5, 1009: 2., ids[2]: 3.},
@@ -45,20 +41,32 @@ class ReleaseAuthoringTests(unittest.TestCase):
             for row, before in zip(packet['rows'], raw, strict=True):
                 self.assertEqual(row['particle_birth_time_us'], 12.5 + before['birth_time_s'] * 1e6)
                 self.assertEqual(row['particle_weight'], args['relative_weights'][row['particle_id']])
+            table = pq.ParquetFile(source).read()
+            self.assertEqual(table.column('particle_id').to_pylist(), ids)
+            with self.assertRaisesRegex(ValueError, 'ordered mother IDs'):
+                load_recorded_release(file_record(source), **{**args, 'expected_particle_ids': ids[::-1]})
+
             duplicate = copy.deepcopy(raw)
             duplicate[1]['particle_id'] = duplicate[0]['particle_id']
-            write(CANONICAL_COLUMNS, duplicate)
-            with self.assertRaisesRegex(ValueError, 'ordered mother IDs'):
+            pq.write_table(pa.Table.from_pylist(duplicate, schema=table.schema), source)
+            with self.assertRaisesRegex(ValueError, 'invalid particle identity'):
                 load_recorded_release(file_record(source), **args)
-            write(CANONICAL_COLUMNS[:-1], raw)
-            with self.assertRaisesRegex(ValueError, 'columns'):
+
+            pq.write_table(table.drop(['charge_state']), source)
+            with self.assertRaisesRegex(ValueError, 'canonical schema'):
                 load_recorded_release(file_record(source), **args)
-            write(CANONICAL_COLUMNS, raw)
+
             invalid = copy.deepcopy(raw)
-            invalid[0]['birth_time_s'] = 'not-a-number'
-            write(CANONICAL_COLUMNS, invalid)
-            with self.assertRaisesRegex(ValueError, 'numeric'):
+            invalid[0]['birth_time_s'] = float('nan')
+            pq.write_table(pa.Table.from_pylist(invalid, schema=table.schema), source)
+            with self.assertRaisesRegex(ValueError, 'numeric types'):
                 load_recorded_release(file_record(source), **args)
+
+            csv_source = source.with_suffix('.csv')
+            csv_source.write_text('particle_id,birth_time_s,x_mm,y_mm,z_mm,vx_m_s,vy_m_s,vz_m_s,mass_amu,charge_state\n'
+                                  '11,0,0,0,0,0,0,1000,100,1\n', encoding='utf-8')
+            with self.assertRaisesRegex(ValueError, r'require a \.parquet file'):
+                load_recorded_release(file_record(csv_source), **args)
             missing = file_record(source)
             source.unlink()
             with self.assertRaises(AssertionError):

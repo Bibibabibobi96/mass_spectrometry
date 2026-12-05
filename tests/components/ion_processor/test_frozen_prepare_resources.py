@@ -192,7 +192,7 @@ class FrozenPrepareResourceTests(unittest.TestCase):
             result = self.invoke(frozen, second, vendor)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             for relative in (
-                "inputs/release.csv",
+                "inputs/release.parquet",
                 "inputs/source.json",
                 "inputs/native_timing.json",
                 "inputs/instrument_epoch.json",
@@ -246,5 +246,5 @@ class FrozenPrepareResourceTests(unittest.TestCase):
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn("IP prepare required resource is missing", result.stderr)
                 self.assertFalse((run / "simion").exists())
-                self.assertFalse((run / "inputs/release.csv").exists())
+                self.assertFalse((run / "inputs/release.parquet").exists())
                 self.assertFalse((run / "inputs/native_timing.json").exists())

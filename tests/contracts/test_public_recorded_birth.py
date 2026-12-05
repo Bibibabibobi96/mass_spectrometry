@@ -1,7 +1,6 @@
 """Recorded births pass through the public recipe without a native solver."""
 import base64
 import copy
-import csv
 import hashlib
 import json
 from pathlib import Path
@@ -9,7 +8,7 @@ import tempfile
 import unittest
 
 from msplatform.particle_release import sample_release
-from msplatform.particle_release.cylinder import CANONICAL_COLUMNS
+from msplatform.particle_release.state_table import write_release_state_table
 from msplatform.inputs.tracing_author import read_trace_author
 from msplatform.applications.native_tracing import preflight_native
 from msplatform.particle_release.realization import realize_particle_release
@@ -38,20 +37,18 @@ class PublicRecordedBirthTests(unittest.TestCase):
                 field_numerics=original['numerics']['fields'])
             study=json.loads((root/'author.json').read_bytes());release=original['resolved_release']
             generated=sample_release(release).to_dict()['realization']['generator_rows']
-            source=root/'birth.csv'
-            with source.open('w',encoding='utf8',newline='') as handle:
-                writer=csv.DictWriter(handle,fieldnames=CANONICAL_COLUMNS,extrasaction='ignore',lineterminator='\n')
-                writer.writeheader();writer.writerows(generated)
+            source=root/'birth.parquet'
+            write_release_state_table(source, generated)
             data=source.read_bytes()
             study['release']={'schema_version':1,'role':'canonical_recorded_birth_request',
-                'source_record':{'path':'birth.csv','bytes':len(data),'sha256':hashlib.sha256(data).hexdigest().upper()},
+                'source_record':{'path':'birth.parquet','bytes':len(data),'sha256':hashlib.sha256(data).hexdigest().upper()},
                 'clock':release['clock'],'instrument_origin_us':release['instrument_origin_us'],
                 'species_id':release['species_id'],'species':release['release_spec']['species'],
                 'source_component_id':release['source_component_id'],'frame_id':release['release_spec']['frame_id'],
                 'relative_weights':release['relative_weights'],'particle_ids':[row['particle_id'] for row in generated]}
             author=root/'author.json';author.write_text(json.dumps(study),encoding='utf8')
             loaded=read_trace_author(author);recipe=loaded.to_dict()
-            frozen=root/'inputs';frozen.mkdir();(frozen/'recorded_birth.csv').write_bytes(data)
+            frozen=root/'inputs';frozen.mkdir();(frozen/'recorded_birth.parquet').write_bytes(data)
             packet=realize_particle_release(recipe['resolved_release'],resource_root=frozen)[0]
             initial=[];terminal=[]
             for row in packet['rows']:
@@ -242,13 +239,11 @@ class PublicRecordedBirthTests(unittest.TestCase):
             study = json.loads((EXAMPLES / (name + '.json')).read_bytes())
             release = study['release']
             generated = sample_release(release).to_dict()['realization']['generator_rows']
-            csv_path = root/'birth.csv'
-            with csv_path.open('w', encoding='utf8', newline='') as handle:
-                writer = csv.DictWriter(handle, fieldnames=CANONICAL_COLUMNS, extrasaction='ignore', lineterminator='\n')
-                writer.writeheader();writer.writerows(generated)
-            payload=csv_path.read_bytes()
+            source_path = root/'birth.parquet'
+            write_release_state_table(source_path, generated)
+            payload=source_path.read_bytes()
             study['release'] = {'schema_version':1, 'role':'canonical_recorded_birth_request',
-                'source_record':{'path':'birth.csv','bytes':len(payload),'sha256':hashlib.sha256(payload).hexdigest().upper()},
+                'source_record':{'path':'birth.parquet','bytes':len(payload),'sha256':hashlib.sha256(payload).hexdigest().upper()},
                 'clock':release['clock'],'instrument_origin_us':release['instrument_origin_us'],
                 'species_id':release['species_id'],'species':release['release_spec']['species'],
                 'source_component_id':release['source_component_id'],'frame_id':release['release_spec']['frame_id'],
@@ -257,7 +252,7 @@ class PublicRecordedBirthTests(unittest.TestCase):
             recipe=read_trace_author(author).to_dict()
             self.assertTrue(preflight_native(recipe)['implemented'])
             self.assertFalse(preflight_native(recipe)['native_verified'])
-            frozen=root/'frozen';frozen.mkdir();(frozen/'recorded_birth.csv').write_bytes(base64.b64decode(recipe['resource_snapshots']['recorded_birth.csv']['bytes_base64']))
+            frozen=root/'frozen';frozen.mkdir();(frozen/'recorded_birth.parquet').write_bytes(base64.b64decode(recipe['resource_snapshots']['recorded_birth.parquet']['bytes_base64']))
             actual=realize_particle_release(recipe['resolved_release'],resource_root=frozen)[0]
             self.assertEqual(actual['recorded_source']['species_kind'],'ion')
             self.assertEqual([row['particle_id'] for row in actual['rows']], study['release']['particle_ids'])
@@ -266,12 +261,22 @@ class PublicRecordedBirthTests(unittest.TestCase):
                 realize_particle_release(bad,resource_root=frozen)
             bad=copy.deepcopy(recipe);del bad['resolved_release']['species']['species_kind']
             with self.assertRaises(ValueError): preflight_native(bad)
-            csv_path.write_bytes(payload+b'tamper')
+            source_path.write_bytes(payload+b'tamper')
             self.assertTrue(preflight_native(recipe)['implemented'])
             with self.assertRaisesRegex(ValueError,'source bytes differ'):
                 read_trace_author(author)
-            forged=copy.deepcopy(recipe);forged['resource_snapshots']['recorded_birth.csv']['bytes_base64']=base64.b64encode(b'bad').decode()
+            forged=copy.deepcopy(recipe);forged['resource_snapshots']['recorded_birth.parquet']['bytes_base64']=base64.b64encode(b'bad').decode()
             with self.assertRaises(ValueError): preflight_native(forged)
+            # The author cannot obtain an active CSV route by pinning its exact bytes.
+            retired = root / 'birth.csv'
+            retired.write_text('particle_id,birth_time_s,x_mm,y_mm,z_mm,vx_m_s,vy_m_s,vz_m_s,mass_amu,charge_state\n'
+                               '1,0,0,0,0,0,0,1000,100,1\n', encoding='utf-8')
+            retired_bytes = retired.read_bytes()
+            study['release']['source_record'] = dict(path=retired.name, bytes=len(retired_bytes),
+                sha256=hashlib.sha256(retired_bytes).hexdigest().upper())
+            author.write_text(json.dumps(study), encoding='utf-8')
+            with self.assertRaisesRegex(ValueError, r'requires a \.parquet file'):
+                read_trace_author(author)
 
 
 if __name__ == '__main__': unittest.main()

@@ -7,7 +7,6 @@ Historical receipt validation retains the original source identity.
 
 from __future__ import annotations
 
-import csv
 import hashlib
 import json
 import math
@@ -16,15 +15,13 @@ from pathlib import Path
 from typing import Any, Mapping
 
 from ._history import receipt_reader
+from .state_table import CANONICAL_COLUMNS as COLUMNS
+from .state_table import release_state_identity, verify_release_state_table, write_release_state_table
 from msplatform.contracts.species import validate_release_species
 from msplatform.io.file_identity import file_sha256
 from msplatform.contracts.particle_physics import AMU_KG, ELEMENTARY_CHARGE_C
 
 
-COLUMNS = (
-    "particle_id", "birth_time_s", "x_mm", "y_mm", "z_mm", "vx_m_s",
-    "vy_m_s", "vz_m_s", "mass_amu", "charge_state",
-)
 ROLE = "continuous_axial_volume_particle_beam_source"
 METHOD = "independent_spatial_velocity_particle_source_snapshot_v2"
 CONTINUOUS_AXIAL_VOLUME_RELEASE_KEY = (
@@ -145,31 +142,12 @@ def generate_continuous_axial_volume_states(spec: Mapping[str, Any]) -> list[dic
     return states
 
 
-def _serialized_rows(states: list[dict[str, Any]]) -> list[dict[str, str]]:
-    return [{
-        "particle_id": str(int(state["particle_id"])),
-        "birth_time_s": format(float(state["birth_time_s"]), ".17g"),
-        **{name: format(float(state[name]), ".17g") for name in COLUMNS[2:-1]},
-        "charge_state": str(int(state["charge_state"])),
-    } for state in states]
-
-
-def _state_identity(states: list[dict[str, Any]]) -> dict[str, str]:
-    return {
-        "ordered_particle_ids_sha256": _sha256_text(
-            _canonical_json([int(state["particle_id"]) for state in states])
-        ),
-        "canonical_states_sha256": _sha256_text(_canonical_json(states)),
-    }
-
-
 def materialize_continuous_axial_volume_release(
     spec: Mapping[str, Any], state_table_path: Path, receipt_path: Path,
     spec_record: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Generate states once and write their canonical table and identity receipt."""
     states = generate_continuous_axial_volume_states(spec)
-    materialized = _serialized_rows(states)
     energies = [
         0.5 * float(state["mass_amu"]) * AMU_KG * sum(
             float(state[f"v{axis}_m_s"]) ** 2 for axis in "xyz"
@@ -195,18 +173,14 @@ def materialize_continuous_axial_volume_release(
         },
         "integration_precondition": "particle_source_volume_model; downstream_fields_have_not_yet_acted",
     }
-    state_table_path.parent.mkdir(parents=True, exist_ok=True)
-    with state_table_path.open("w", encoding="utf-8", newline="") as handle:
-        writer = csv.DictWriter(handle, fieldnames=COLUMNS, lineterminator="\n")
-        writer.writeheader()
-        writer.writerows(materialized)
+    table = write_release_state_table(state_table_path, states)
     receipt["release_spec"] = dict(spec)
     receipt["release_spec_sha256"] = _sha256_text(_canonical_json(spec))
-    receipt["state_identity"] = _state_identity(states)
+    receipt["state_identity"] = release_state_identity(states)
     receipt["status"] = "materialized"
     receipt["source_spec"] = dict(spec_record) if spec_record is not None else None
     receipt["particle_source"] = {
-        "path": state_table_path.name, "sha256": file_sha256(state_table_path),
+        **table, "path": state_table_path.name,
         "particle_count": int(spec["particle_count"]),
         "sampling_mode": "continuous_injection_full_population",
     }
@@ -253,22 +227,9 @@ def validate_materialized_continuous_axial_volume_release(receipt_path: Path) ->
         source_path = Path(source_spec["path"])
         if not source_path.is_file() or source_path.stat().st_size != source_spec.get("bytes") or file_sha256(source_path) != source_spec.get("sha256"):
             raise ValueError("release source specification identity changed")
-    particle_source = receipt.get("particle_source")
-    if not isinstance(particle_source, dict):
-        raise ValueError("release receipt particle-source binding is incomplete")
-    table_path = receipt_path.parent / str(particle_source.get("path", ""))
-    if not table_path.is_file() or file_sha256(table_path) != particle_source.get("sha256"):
-        raise ValueError("release state-table identity changed")
-    with table_path.open(encoding="utf-8", newline="") as handle:
-        reader = csv.DictReader(handle)
-        if tuple(reader.fieldnames or ()) != COLUMNS:
-            raise ValueError("release state-table columns changed")
-        actual = list(reader)
     states = generate_continuous_axial_volume_states(spec)
-    expected = _serialized_rows(states)
-    if actual != expected:
-        raise ValueError("release state-table differs from deterministic specification")
-    if receipt.get("state_identity") != _state_identity(states):
+    verify_release_state_table(receipt.get("particle_source"), states, base_dir=receipt_path.parent)
+    if receipt.get("state_identity") != release_state_identity(states):
         raise ValueError("release state identity changed")
     return receipt
 

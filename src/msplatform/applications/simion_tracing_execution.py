@@ -890,7 +890,7 @@ def _execute_tracing_bound_source(session,*,source,model,document,compiled,geome
     if isinstance(particles, Mapping) and particles.get('role') == 'canonical_recorded_birth_realization':
         from msplatform.io.manifest_records import verify_record
         selected = particles['recorded_source']['record']
-        frozen_source = small('recorded_birth_source', session.input_dir/'recorded_birth_source.csv',
+        frozen_source = small('recorded_birth_source', session.input_dir/'recorded_birth_source.parquet',
                               source_path=selected['path'])
         verify_record('recorded birth source after freezing', selected)
         if (frozen_source['bytes'] != selected['bytes']

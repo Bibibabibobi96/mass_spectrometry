@@ -102,12 +102,11 @@ class PlatformApiTests(unittest.TestCase):
             self.assertEqual(available_simion_2020_executable(selected), selected)
 
     def test_recorded_sfi_births_reach_real_tracing_planner_without_sampling(self):
-        import csv
         from importlib.resources import files
         from msplatform.contracts.clock import ClockIdentity
         from msplatform.io.manifest_records import file_record
         from msplatform.particle_release.authoring import load_recorded_release
-        from msplatform.particle_release.cylinder import CANONICAL_COLUMNS
+        from msplatform.particle_release.state_table import write_release_state_table
         from msplatform.adapters.simion.tracing_execution import plan_tracing_execution
         from msplatform.inputs.tracing_author import read_trace_author
         from msplatform.applications.native_tracing import compile_simion_model
@@ -120,14 +119,10 @@ class PlatformApiTests(unittest.TestCase):
             row['particle_id'] = particle_id
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            source_path = root / 'recorded_birth.csv'
-            with source_path.open('w', encoding='utf-8', newline='') as stream:
-                writer = csv.DictWriter(stream, fieldnames=CANONICAL_COLUMNS, extrasaction='ignore', lineterminator='\n')
-                writer.writeheader()
-                writer.writerows(generated)
+            source_path = root / 'recorded_birth.parquet'
+            write_release_state_table(source_path, generated)
             source_record = file_record(source_path)
-            with source_path.open(encoding='utf-8-sig', newline='') as stream:
-                original = list(csv.DictReader(stream))
+            original = generated
             ids = request['particle_ids']
             self.assertEqual(ids, [1000003, 1000020, 1000037])
             clock = ClockIdentity(**request['clock'])

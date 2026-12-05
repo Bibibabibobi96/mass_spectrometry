@@ -143,7 +143,7 @@ if(-not[string]::IsNullOrWhiteSpace($ResolvedRuntimeProfilePath)){
     }
   }
 }
-if(-not$hasReleaseSpec-and$null-eq$particleSourceInput){throw 'Canonical CSV source path is required for this runtime profile.'}
+if(-not$hasReleaseSpec-and$null-eq$particleSourceInput){throw 'An explicit particle source path is required for this runtime profile.'}
 if($hasReleaseSpec-and($SourceFamilyPath-or$OperatingPointId-or
   ($resolvedRuntimeDocument.particle_source.PSObject.Properties.Name-contains'matched_source')-or
   ($resolvedRuntimeDocument.particle_source.PSObject.Properties.Name-contains'volume_snapshot_receipt'))){
@@ -417,7 +417,8 @@ try{
       [string]$resolvedRuntimeDocument.design_profile_resolution.applied_design_request_sha256
     ){throw 'Applied design request identity differs from the frozen resolved design.'}
   }
-  $particleSource=Join-Path $inputDir 'particle_source.csv'
+  $sourceExtension=if($hasReleaseSpec-or[IO.Path]::GetExtension($particleSourceInput)-ieq'.parquet'){'.parquet'}else{'.csv'}
+  $particleSource=Join-Path $inputDir ('particle_source'+$sourceExtension)
   $volumeSnapshotReceipt=$null
   $releaseSpec=$null;$releaseReceipt=$null
   if($hasReleaseSpec){

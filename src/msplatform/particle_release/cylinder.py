@@ -8,7 +8,6 @@ solver adapters.  No geometry, field, or solver assumption is accepted here.
 from __future__ import annotations
 
 import argparse
-import csv
 import hashlib
 import json
 import math
@@ -18,16 +17,13 @@ from pathlib import Path
 from typing import Any, Mapping, Sequence
 
 from ._history import receipt_reader
+from .state_table import release_state_identity, verify_release_state_table, write_release_state_table
 from msplatform.io.file_identity import file_sha256
 from msplatform.contracts.particle_physics import AMU_KG, BOLTZMANN_CONSTANT_J_K, speed_m_s_from_kinetic_energy_ev
 
 
 ROLE = "repository_particle_release"
 SCHEMA_VERSION = 2
-CANONICAL_COLUMNS = (
-    "particle_id", "birth_time_s", "x_mm", "y_mm", "z_mm", "vx_m_s",
-    "vy_m_s", "vz_m_s", "mass_amu", "charge_state",
-)
 HALTON_STRATEGY = "center_first_halton_cylinder_v1"
 THERMAL_TRANSVERSE_STRATEGY = "center_first_halton_cylinder_thermal_transverse_v1"
 GAUSSIAN_STRATEGY = "seeded_independent_gaussian_cylinder_v1"
@@ -588,36 +584,10 @@ def _state(particle_id: int, birth: float, position: Sequence[float], velocity: 
     }
 
 
-def _serialized_rows(states: Sequence[Mapping[str, Any]]) -> list[dict[str, str]]:
-    rows: list[dict[str, str]] = []
-    for state in states:
-        rows.append({
-            "particle_id": str(int(state["particle_id"])),
-            "birth_time_s": format(float(state["birth_time_s"]), ".17g"),
-            **{name: format(float(state[name]), ".17g") for name in ("x_mm", "y_mm", "z_mm", "vx_m_s", "vy_m_s", "vz_m_s", "mass_amu")},
-            "charge_state": str(int(state["charge_state"])),
-        })
-    return rows
-
-
-def _state_identity(states: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
-    canonical = _canonical_json(list(states))
-    ids = [int(state["particle_id"]) for state in states]
-    return {
-        "ordered_particle_ids_sha256": _sha256_text(_canonical_json(ids)),
-        "canonical_states_sha256": _sha256_text(canonical),
-    }
-
-
 def materialize_cylinder_release(spec: Mapping[str, Any], state_table_path: Path, receipt_path: Path, *, spec_record: Mapping[str, Any] | None = None) -> dict[str, Any]:
     """Write the canonical table and a receipt that binds its complete identity."""
     states = generate_cylinder_release_states(spec)
-    rows = _serialized_rows(states)
-    state_table_path.parent.mkdir(parents=True, exist_ok=True)
-    with state_table_path.open("w", encoding="utf-8", newline="") as handle:
-        writer = csv.DictWriter(handle, fieldnames=CANONICAL_COLUMNS, lineterminator="\n")
-        writer.writeheader()
-        writer.writerows(rows)
+    table = write_release_state_table(state_table_path, states)
     receipt = {
         "schema_version": SCHEMA_VERSION,
         "role": ROLE,
@@ -627,13 +597,8 @@ def materialize_cylinder_release(spec: Mapping[str, Any], state_table_path: Path
         "mother_particle_count": int(spec["mother_particle_count"]),
         "release_spec": dict(spec),
         "release_spec_sha256": _sha256_text(_canonical_json(spec)),
-        "state_identity": _state_identity(states),
-        "state_table": {
-            "path": str(state_table_path.resolve()),
-            "bytes": state_table_path.stat().st_size,
-            "sha256": file_sha256(state_table_path),
-            "columns": list(CANONICAL_COLUMNS),
-        },
+        "state_identity": release_state_identity(states),
+        "state_table": table,
         "source_spec": dict(spec_record) if spec_record is not None else None,
     }
     receipt_path.parent.mkdir(parents=True, exist_ok=True)
@@ -685,22 +650,9 @@ def validate_materialized_cylinder_release(receipt_path: Path) -> dict[str, Any]
             or file_sha256(source_path) != source_spec.get("sha256")
         ):
             raise ValueError("release source specification identity changed")
-    table = receipt.get("state_table")
-    if not isinstance(table, dict) or table.get("columns") != list(CANONICAL_COLUMNS):
-        raise ValueError("release receipt state-table binding is incomplete")
-    path = Path(str(table.get("path", "")))
-    if not path.is_file() or path.stat().st_size != table.get("bytes") or file_sha256(path) != table.get("sha256"):
-        raise ValueError("release state-table identity changed")
-    with path.open(encoding="utf-8", newline="") as handle:
-        reader = csv.DictReader(handle)
-        if tuple(reader.fieldnames or ()) != CANONICAL_COLUMNS:
-            raise ValueError("release state-table columns changed")
-        rows = list(reader)
     states = generate_cylinder_release_states(spec)
-    expected = _serialized_rows(states)
-    if rows != expected:
-        raise ValueError("release state-table differs from deterministic specification")
-    if receipt.get("state_identity") != _state_identity(states):
+    verify_release_state_table(receipt.get("state_table"), states)
+    if receipt.get("state_identity") != release_state_identity(states):
         raise ValueError("release state identity changed")
     return receipt
 

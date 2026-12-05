@@ -73,9 +73,9 @@ class SplitNativeExampleTests(unittest.TestCase):
             self.assertAlmostEqual(kinetic_energy_ev(state["mass_amu"], state["vx_m_s"], 0, 0), float(fields[8]))
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory)
-            materialize_release(spec, path / "states.csv", path / "receipt.json")
+            materialize_release(spec, path / "states.parquet", path / "receipt.json")
             self.assertEqual(validate_materialized_release(path / "receipt.json")["particle_count"], 3)
-            (path / "states.csv").write_text("tampered", encoding="utf-8")
+            (path / "states.parquet").write_text("tampered", encoding="utf-8")
             with self.assertRaises(ValueError):
                 validate_materialized_release(path / "receipt.json")
 

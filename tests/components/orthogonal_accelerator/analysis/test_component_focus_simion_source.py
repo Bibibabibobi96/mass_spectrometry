@@ -33,7 +33,7 @@ class SimionSourceTests(unittest.TestCase):
   self.assertTrue(any(state['vx_m_s'] and state['vy_m_s'] for state in states))
   with tempfile.TemporaryDirectory() as directory:
    root = Path(directory)
-   receipt, table, campaign_path, fly, lua = [root / name for name in ('release.json', 'release.csv', 'campaign.json', 'input.fly2', 'states.lua')]
+   receipt, table, campaign_path, fly, lua = [root / name for name in ('release.json', 'release.parquet', 'campaign.json', 'input.fly2', 'states.lua')]
    release = materialize_release(spec, table, receipt)
    campaign_path.write_text(json.dumps(campaign), encoding='utf-8')
    provider = write_provider_plan(root)
@@ -77,7 +77,7 @@ class SimionSourceTests(unittest.TestCase):
   spec={'schema_version':2,'role':'repository_particle_release','frame_id':'orthogonal_accelerator_exit_origin_v1','particle_count':1,'mother_particle_count':1,'common_time_of_birth_s':0.0,'geometry':{'shape':'cylinder','center_mm':[0,0,33.6],'axis':'z','radius_mm':1,'height_mm':1},'species':{'species_kind': 'ion', 'mass_amu':100.,'charge_state':1},'sampling':{'strategy':'center_first_halton_cylinder_v1','kinetic_energy':{'center_ev':.001,'full_width_ev':0},'nominal_direction':[0,0,-1],'angular_full_width_deg':0}}
   campaign={'release_spec':spec,'simion_projection':{'source_frame':'orthogonal_accelerator_exit_origin_v1','workbench_mapping':'identity_xyz_with_local_exit_z_translation_v1','local_pa_span_mm':[64,64,64],'iob_origin_rule':'x_mirror_plane__negative_half_y__local_z_zero_v1','local_exit_z_mm':6,'focus_plane_padding_mm':6,'positive_z_enclosure_padding_mm':6,'semantics':'test'}}
   with tempfile.TemporaryDirectory() as d:
-   root=Path(d);receipt=root/'r.json';state=root/'s.csv';materialize_release(spec,state,receipt);camp=root/'c.json';import json;camp.write_text(json.dumps(campaign));fly=root/'x.fly2';source_states=root/'component_focus.source_states.lua';out=materialize(receipt,camp,write_provider_plan(root),fly,source_states);self.assertEqual(out['particle_count'],1);self.assertIn('position = vector(0.0,0.0,39.6)',fly.read_text());self.assertIn('[1]={t=0,x=0,y=0,z=39.6',source_states.read_text());self.assertIn('source_states_sha256',out)
+   root=Path(d);receipt=root/'r.json';state=root/'s.parquet';materialize_release(spec,state,receipt);camp=root/'c.json';import json;camp.write_text(json.dumps(campaign));fly=root/'x.fly2';source_states=root/'component_focus.source_states.lua';out=materialize(receipt,camp,write_provider_plan(root),fly,source_states);self.assertEqual(out['particle_count'],1);self.assertIn('position = vector(0.0,0.0,39.6)',fly.read_text());self.assertIn('[1]={t=0,x=0,y=0,z=39.6',source_states.read_text());self.assertIn('source_states_sha256',out)
 
  def test_campaign_input_has_one_hundred_beams_and_cannot_be_the_iob_companion(self):
   project_root=(Path(__file__).resolve().parents[4] / "src/msplatform/components/orthogonal_accelerator")
@@ -90,7 +90,7 @@ class SimionSourceTests(unittest.TestCase):
    self.assertGreaterEqual(state['y_mm']-origin[1],0.0);self.assertLessEqual(state['y_mm']-origin[1],span[1])
    self.assertGreaterEqual(state['z_mm']+campaign['simion_projection']['local_exit_z_mm']-origin[2],0.0);self.assertLessEqual(state['z_mm']+campaign['simion_projection']['local_exit_z_mm']-origin[2],span[2])
   with tempfile.TemporaryDirectory() as d:
-   root=Path(d);receipt=root/'release_receipt.json';state=root/'release.csv';fly=root/'component_focus_input.fly2';source_states=root/'component_focus.source_states.lua';campaign_path=root/'campaign.json'
+   root=Path(d);receipt=root/'release_receipt.json';state=root/'release.parquet';fly=root/'component_focus_input.fly2';source_states=root/'component_focus.source_states.lua';campaign_path=root/'campaign.json'
    import subprocess, sys, shutil, copy
    if not shutil.which('pwsh'): self.skipTest('PowerShell 7 required')
    materialize_release(campaign['release_spec'],state,receipt)
@@ -165,7 +165,7 @@ Invoke-Expression $calls[0].Extent.Text
   spec=json.loads((repo/'src/msplatform/components/multi_reflection_tof/config/accelerator_component_release_n100.json').read_text(encoding='utf-8'))
   campaign={'release_spec':spec,'simion_projection':{'source_frame':'orthogonal_accelerator_exit_origin_v1','workbench_mapping':'identity_xyz_with_local_exit_z_translation_v1','local_pa_span_mm':[44.5,24.5,50.0],'iob_origin_rule':'x_mirror_plane__negative_half_y__local_z_zero_v1','local_exit_z_mm':6,'focus_plane_padding_mm':6,'positive_z_enclosure_padding_mm':6,'semantics':'test'}}
   with tempfile.TemporaryDirectory() as d:
-   root=Path(d);receipt=root/'r.json';state=root/'s.csv';campaign_path=root/'c.json';fly=root/'x.fly2';source_states=root/'states.lua'
+   root=Path(d);receipt=root/'r.json';state=root/'s.parquet';campaign_path=root/'c.json';fly=root/'x.fly2';source_states=root/'states.lua'
    materialize_release(spec,state,receipt);campaign_path.write_text(json.dumps(campaign),encoding='utf-8')
    materialize(receipt,campaign_path,write_provider_plan(root,6.0),fly,source_states)
    fly_text=fly.read_text(encoding='ascii')
@@ -176,7 +176,7 @@ Invoke-Expression $calls[0].Extent.Text
   spec={'schema_version':2,'role':'repository_particle_release','frame_id':'orthogonal_accelerator_exit_origin_v1','particle_count':1,'mother_particle_count':1,'common_time_of_birth_s':0.0,'geometry':{'shape':'cylinder','center_mm':[0,0,3],'axis':'z','radius_mm':1,'height_mm':1},'species':{'species_kind': 'ion', 'mass_amu':100.,'charge_state':1},'sampling':{'strategy':'center_first_halton_cylinder_v1','kinetic_energy':{'center_ev':.001,'full_width_ev':0},'nominal_direction':[0,0,-1],'angular_full_width_deg':0}}
   campaign={'release_spec':spec,'simion_projection':{'source_frame':'orthogonal_accelerator_exit_origin_v1','workbench_mapping':'identity_xyz_with_local_exit_z_translation_v1','local_pa_span_mm':[64,64,64],'iob_origin_rule':'x_mirror_plane__negative_half_y__local_z_zero_v1','local_exit_z_mm':6,'focus_plane_padding_mm':6,'positive_z_enclosure_padding_mm':6,'semantics':'test'}}
   with tempfile.TemporaryDirectory() as d:
-   root=Path(d);receipt=root/'r.json';state=root/'s.csv';campaign_path=root/'c.json';fly=root/'x.fly2';source_states=root/'states.lua';materialize_release(spec,state,receipt);campaign_path.write_text(json.dumps(campaign),encoding='utf-8')
+   root=Path(d);receipt=root/'r.json';state=root/'s.parquet';campaign_path=root/'c.json';fly=root/'x.fly2';source_states=root/'states.lua';materialize_release(spec,state,receipt);campaign_path.write_text(json.dumps(campaign),encoding='utf-8')
    with self.assertRaisesRegex(ValueError,'first acceleration gap'):
     materialize(receipt,campaign_path,write_provider_plan(root),fly,source_states)
 

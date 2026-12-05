@@ -16,6 +16,7 @@ from msplatform.contracts.machine_contracts import validate_schema
 from msplatform.contracts.species import validate_species
 from msplatform.io.file_identity import canonical_json_sha256
 from msplatform.io.strict_json import parse_json_object
+from msplatform.particle_release.realization import RECORDED_BIRTH_RESOURCE
 from msplatform.particle_release.release import validate_release_spec
 from msplatform.physics import CONSTANTS, GasEnvironment
 
@@ -244,6 +245,8 @@ def _validate_birth_request(release: dict) -> None:
             raise ValueError("unsupported recorded birth request version")
         record = release["source_record"]
         _relative_file_record(record, "recorded birth source record")
+        if Path(record["path"]).suffix != ".parquet":
+            raise ValueError("recorded birth source requires a .parquet file")
         _keys(release["species"], {"species_kind", "mass_amu", "charge_state"}, "recorded birth species")
         from msplatform.contracts.species import validate_release_species
         validate_release_species(release["species"])
@@ -289,8 +292,8 @@ def _validate_resources(inputs: dict, resources: dict, gas: dict) -> None:
     if 'physical_input' in inputs:
         required.add('physical_input.json')
     if inputs["release"].get("role") == "canonical_recorded_birth_request":
-        required.add("recorded_birth.csv")
-        payload = _decode(resources.get("recorded_birth.csv", {}))
+        required.add(RECORDED_BIRTH_RESOURCE)
+        payload = _decode(resources.get(RECORDED_BIRTH_RESOURCE, {}))
         record = inputs["release"]["source_record"]
         if len(payload) != record["bytes"] or hashlib.sha256(payload).hexdigest().upper() != record["sha256"].upper():
             raise ValueError("frozen recorded birth differs from source identity")

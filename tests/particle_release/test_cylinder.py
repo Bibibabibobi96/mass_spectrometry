@@ -150,7 +150,7 @@ class ThermalTransverseCylinderTests(unittest.TestCase):
             root = Path(temporary)
             request = root/"source.json"
             request.write_text(json.dumps(spec), encoding="utf-8")
-            receipt = materialize_release_from_file(request, root/"source.csv", root/"receipt.json")
+            receipt = materialize_release_from_file(request, root/"source.parquet", root/"receipt.json")
             self.assertEqual(validate_materialized_release(root/"receipt.json"), receipt)
             spec["sampling"]["transverse_temperature_k"] = 301.
             request.write_text(json.dumps(spec), encoding="utf-8")
@@ -215,7 +215,7 @@ class CylinderReleaseTests(unittest.TestCase):
             root = Path(temporary)
             request = root / "source.json"
             request.write_text(json.dumps(spec), encoding="utf-8")
-            receipt = materialize_release_from_file(request, root / "source.csv", root / "receipt.json")
+            receipt = materialize_release_from_file(request, root / "source.parquet", root / "receipt.json")
             self.assertEqual(validate_materialized_release(root / "receipt.json"), receipt)
             spec["sampling"]["kinetic_energy"]["sigma_ev"] = 2.0
             request.write_text(json.dumps(spec), encoding="utf-8")
@@ -403,10 +403,11 @@ class CylinderReleaseTests(unittest.TestCase):
             root = Path(temporary)
             spec_path = root / "source.json"
             spec_path.write_text(json.dumps(halton_spec(100)), encoding="utf-8")
-            receipt = materialize_release_from_file(spec_path, root / "source.csv", root / "receipt.json")
+            receipt = materialize_release_from_file(spec_path, root / "source.parquet", root / "receipt.json")
             self.assertEqual(validate_materialized_release(root / "receipt.json"), receipt)
-            table = root / "source.csv"
-            table.write_text(table.read_text(encoding="utf-8").replace(",1,", ",2,", 1), encoding="utf-8")
+            table = root / "source.parquet"
+            payload = table.read_bytes()
+            table.write_bytes(payload[:4] + bytes([payload[4] ^ 1]) + payload[5:])
             with self.assertRaisesRegex(ValueError, "identity changed"):
                 validate_materialized_release(root / "receipt.json")
 
@@ -415,7 +416,7 @@ class CylinderReleaseTests(unittest.TestCase):
             root = Path(temporary)
             spec_path = root / "source.json"
             spec_path.write_text(json.dumps(halton_spec(100)), encoding="utf-8")
-            materialize_release_from_file(spec_path, root / "source.csv", root / "receipt.json")
+            materialize_release_from_file(spec_path, root / "source.parquet", root / "receipt.json")
             spec_path.write_text(json.dumps(halton_spec(100), indent=2) + "\n", encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "source specification identity changed"):
                 validate_materialized_release(root / "receipt.json")

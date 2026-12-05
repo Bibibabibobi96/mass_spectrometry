@@ -33,7 +33,7 @@ class ComponentFocusAnalysisTests(unittest.TestCase):
         campaign["release_spec"]["mother_particle_count"] = 3
         self.campaign = self.root / "campaign.json"
         self.campaign.write_text(json.dumps(campaign), encoding="utf-8")
-        self.state = self.root / "release.csv"
+        self.state = self.root / "release.parquet"
         self.receipt = self.root / "release.json"
         materialize_release(campaign["release_spec"], self.state, self.receipt)
         self.states = {

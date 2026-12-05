@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import copy
-import csv
 import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -15,7 +14,6 @@ from msplatform.contracts.particle_physics import kinetic_energy_ev, mass_to_cha
 from msplatform.contracts.particle_state import validate_component_particle_state_rows
 from msplatform.particle_release.continuous_axial_volume import ROLE as SNAPSHOT_ROLE
 from msplatform.particle_release.release import generate_release_states
-from msplatform.particle_release.cylinder import CANONICAL_COLUMNS
 from msplatform.io.manifest_records import validate_file_record, verify_record
 
 
@@ -173,24 +171,10 @@ def load_recorded_release(record: Mapping[str, Any], *, clock: ClockIdentity, fr
             weights[key] = value
         if set(weights) != set(ids):
             raise ValueError("recorded birth weights must cover the complete expected mother")
+    from msplatform.particle_release.state_table import read_release_state_table
+
     verify_record("recorded birth source", selected)
-    with Path(selected["path"]).open(encoding="utf-8-sig", newline="") as stream:
-        reader = csv.DictReader(stream)
-        if tuple(reader.fieldnames or ()) != CANONICAL_COLUMNS:
-            raise ValueError("recorded birth CSV columns differ from canonical release")
-        generated = []
-        for row in reader:
-            if None in row or any(value is None for value in row.values()):
-                raise ValueError("recorded birth CSV row has missing or extra columns")
-            try:
-                pid, charge = int(row["particle_id"]), int(row["charge_state"])
-                if str(pid) != row["particle_id"] or str(charge) != row["charge_state"]:
-                    raise ValueError("noncanonical integer")
-                source = {key: float(row[key]) for key in CANONICAL_COLUMNS if key not in {"particle_id", "charge_state"}}
-                source.update(particle_id=pid, charge_state=charge)
-            except (ValueError, TypeError) as exc:
-                raise ValueError("recorded birth CSV has an invalid numeric value") from exc
-            generated.append(source)
+    generated = read_release_state_table(Path(selected["path"]))
     verify_record("recorded birth source", selected)
     if [row["particle_id"] for row in generated] != ids:
         raise ValueError("recorded birth rows differ from the explicit ordered mother IDs")

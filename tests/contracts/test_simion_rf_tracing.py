@@ -304,29 +304,24 @@ simion={wb={instances={item}},pas={open=function() return {close=function()end} 
                 removed_completion=json.loads((removed.manifest_location.parent/'results/execution_completion.json').read_text())
                 self.assertIn(str(removed.manifest_location.parent/'simion/geometry/iob_seed/iob_seed_placeholder_01.pa0'),removed_completion['file_roles'])
                 # One explicit recorded producer follows the same actual independent RF owner.
-                import csv
-                import io
                 from msplatform.particle_release import load_recorded_release
-                from msplatform.particle_release.cylinder import CANONICAL_COLUMNS
-                output = io.StringIO(newline='')
-                writer = csv.DictWriter(output, fieldnames=CANONICAL_COLUMNS, lineterminator='\n')
-                writer.writeheader()
-                for row in packet['rows']:
-                    writer.writerow(dict(particle_id=row['particle_id'], birth_time_s=row['particle_birth_time_us']/1e6,
-                        mass_amu=100., charge_state=1,
-                        **{axis+'_mm':row['position_'+axis+'_mm'] for axis in 'xyz'},
-                        **{'v'+axis+'_m_s':row['velocity_'+axis+'_m_s'] for axis in 'xyz'}))
-                raw = output.getvalue().encode('utf-8')
+                from msplatform.particle_release.state_table import write_release_state_table
+                rows = [dict(particle_id=row['particle_id'], birth_time_s=row['particle_birth_time_us']/1e6,
+                    mass_amu=100., charge_state=1,
+                    **{axis+'_mm':row['position_'+axis+'_mm'] for axis in 'xyz'},
+                    **{'v'+axis+'_m_s':row['velocity_'+axis+'_m_s'] for axis in 'xyz'})
+                    for row in packet['rows']]
                 def produce_birth(session):
-                    path = session.declare_file(session.result_dir/'recorded_birth.csv', 'required_evidence')
-                    path.write_bytes(raw)
+                    path = session.declare_file(session.result_dir/'recorded_birth.parquet', 'required_evidence')
+                    write_release_state_table(path, rows)
                     return dict(status='success',summary={},output_paths=[str(path)],required_output_paths=[str(path)],
                                 retention_preserve_paths=[],manifest_extra_fields={})
                 birth = owner.run_managed_stage(context,descriptor=dict(project='instrument_assembly',mode='inert_birth',software=[]),
                     run_id='20261109_000003__test__python__inert-birth',payload={},committed_new_bytes=16777216,
                     commitment_inputs=[file_record(budget,'required_evidence')],retention=retention,expected_operation_ids=(),
                     operation_dependencies={},action=produce_birth,action_record=file_record(Path(__file__),'required_evidence'),artifact_store=store)
-                birth_record = file_record(Path(birth['run_directory'])/'results/recorded_birth.csv', 'required_evidence')
+                birth_record = file_record(Path(birth['run_directory'])/'results/recorded_birth.parquet', 'required_evidence')
+                raw = Path(birth_record['path']).read_bytes()
                 authority = dict(manifest=birth['manifest'],records=dict(source=birth_record))
                 recorded = load_recorded_release(birth_record, clock=ClockIdentity(**packet['clock']),
                     frame_id=packet['rows'][0]['frame_id'],source_component_id=packet['rows'][0]['source_component_id'],

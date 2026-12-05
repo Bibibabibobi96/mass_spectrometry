@@ -27,7 +27,7 @@ $node=$support.Find({param($n)$n-is[Management.Automation.Language.FunctionDefin
 Invoke-Expression $node.Extent.Text
 $ast=[Management.Automation.Language.Parser]::ParseFile($Entry,[ref]$null,[ref]$null)
 $prepare=@($ast.FindAll({param($n)$n-is[Management.Automation.Language.CommandAst]-and$n.GetCommandName()-eq'Initialize-FocusFrozenPython'},$true))
-$native=@($ast.FindAll({param($n)$n-is[Management.Automation.Language.CommandAst]-and$n.CommandElements[0].Extent.Text-eq'$SimionExe'},$true))
+$native=@($ast.FindAll({param($n)$n-is[Management.Automation.Language.CommandAst]-and($n.CommandElements[0].Extent.Text-eq'$SimionExe'-or$n.GetCommandName()-eq'Invoke-OaFocusNativeFly')},$true))
 if($prepare.Count-ne1-or$native.Count-ne2-or$prepare[0].Extent.StartOffset-ge$native[0].Extent.StartOffset){throw 'Actual frozen preparation must precede either native command'}
 $helperAst=[Management.Automation.Language.Parser]::ParseFile((Join-Path (Split-Path $Entry) 'focus_python.ps1'),[ref]$null,[ref]$null)
 foreach($name in @('Invoke-FocusFrozenPython','Initialize-FocusFrozenPython')){
@@ -56,7 +56,7 @@ try{
  if(-not[object]::ReferenceEquals($OutputEncoding,$savedEncoding)){throw 'Package enumeration changed caller OutputEncoding'}
  if($Mode-eq'failure'){
   $cases=@()
-  foreach($relative in @('src/msplatform/components/orthogonal_accelerator/component_contract.json','src/msplatform/components/orthogonal_accelerator/accelerator_time_focus.py','src/msplatform/particle_release/cylinder.py','src/msplatform/components/orthogonal_accelerator/focus_source.py')){
+  foreach($relative in @('src/msplatform/components/orthogonal_accelerator/component_contract.json','src/msplatform/components/orthogonal_accelerator/accelerator_time_focus.py','src/msplatform/particle_release/cylinder.py','src/msplatform/particle_release/state_table.py','src/msplatform/components/orthogonal_accelerator/focus_source.py')){
    $path=Join-Path $context.code_root $relative;$bytes=[IO.File]::ReadAllBytes($path);Remove-Item -LiteralPath $path
    try{
     $vendorCalls=0
@@ -68,7 +68,7 @@ try{
   }
   $cases|ConvertTo-Json -Depth 10|Set-Content (Join-Path $Root 'results/failure_cases.json') -Encoding utf8
  }else{
-  $receipt=Join-Path $Root 'inputs/release_receipt.json';$release=Join-Path $Root 'inputs/release.csv'
+  $receipt=Join-Path $Root 'inputs/release_receipt.json';$release=Join-Path $Root 'inputs/release.parquet'
   Invoke-FocusFrozenPython -Python $Python -CodeRoot $context.code_root -OriginsPath $context.origins_path -Module msplatform.particle_release.cylinder -Arguments @('--materialize',(Join-Path $Root 'inputs/release_spec.json'),'--state-table',$release,'--receipt',$receipt)
   if($LASTEXITCODE-ne0){throw 'Frozen release failed'}
   Invoke-FocusFrozenPython -Python $Python -CodeRoot $context.code_root -OriginsPath $context.origins_path -Module msplatform.applications.oa_focus_flight -Arguments @('--release-receipt',$receipt,'--campaign',(Join-Path $Root 'inputs/campaign.json'),'--provider-plan',(Join-Path $Root 'inputs/component_focus_pa_plan.json'),'--resolved-projection',(Join-Path $Root 'inputs/resolved_projection.json'),'--fly2',(Join-Path $Root 'simion/source.fly2'),'--source-states',(Join-Path $Root 'simion/source.lua'),'--receipt',(Join-Path $Root 'results/source_projection.json'))
@@ -126,7 +126,7 @@ class FocusFrozenPythonTests(unittest.TestCase):
                 "campaign.json", "campaign_template.json", "release_spec.json",
                 "component_focus_pa_plan.json", "resolved_projection.json")}
             pairs["events.csv"] = str(parent / "simion/component_focus.events.csv")
-            outputs = {"inputs/release.csv": parent / "inputs/release.csv",
+            outputs = {"inputs/release.parquet": parent / "inputs/release.parquet",
                        "simion/source.fly2": parent / "simion/component_focus_input.fly2",
                        "simion/source.lua": parent / "simion/component_focus.source_states.lua"}
             return pairs, expected, outputs
@@ -148,7 +148,7 @@ class FocusFrozenPythonTests(unittest.TestCase):
         return {"campaign.json": str(fixture.campaign), "campaign_template.json": str(fixture.campaign),
                 "release_spec.json": str(spec), "component_focus_pa_plan.json": str(plan),
                 "resolved_projection.json": str(projection), "events.csv": str(events)}, expected, {
-                    "inputs/release.csv": fixture.state, "simion/source.fly2": fly, "simion/source.lua": source}
+                    "inputs/release.parquet": fixture.state, "simion/source.fly2": fly, "simion/source.lua": source}
 
     def invoke(self, base: Path, mode: str):
         sources, expected, outputs = self.data(base)
@@ -193,6 +193,8 @@ class FocusFrozenPythonTests(unittest.TestCase):
             self.assertEqual([row["module"] for row in origins], ["preflight", "msplatform.particle_release.cylinder",
                 "msplatform.applications.oa_focus_flight",
                 "msplatform.applications.oa_focus_results"])
+            for record in origins:
+                self.assertIn('msplatform.particle_release.state_table', record['module_paths'])
             self.assertTrue(all(Path(path).is_relative_to(code) for row in origins for path in row["module_paths"].values()))
             self.assertTrue(all(Path(row["geometry_contract_path"]).is_relative_to(code) for row in origins))
 
@@ -200,5 +202,5 @@ class FocusFrozenPythonTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             run, _, _ = self.invoke(Path(directory), "failure")
             cases = json.loads((run / "results/failure_cases.json").read_text(encoding="utf-8-sig"))
-            self.assertEqual(len(cases), 4)
+            self.assertEqual(len(cases), 5)
             self.assertTrue(all(row["exit_code"] != 0 and row["vendor_calls"] == 0 for row in cases))

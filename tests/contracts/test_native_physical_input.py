@@ -2,7 +2,6 @@
 
 import base64
 import copy
-import csv
 import hashlib
 import json
 from pathlib import Path
@@ -13,7 +12,7 @@ from unittest.mock import patch
 from msplatform.inputs.native_trace_contract import NATIVE_PHYSICAL_FIELDS, _snapshot
 from msplatform.inputs.tracing_author import read_trace_author, validate_trace_input
 from msplatform.particle_release import sample_release
-from msplatform.particle_release.cylinder import CANONICAL_COLUMNS
+from msplatform.particle_release.state_table import write_release_state_table
 
 EXAMPLES = Path(__file__).resolve().parents[2] / "src/msplatform/examples"
 
@@ -139,15 +138,12 @@ class NativePhysicalInputTests(unittest.TestCase):
             physical, source, _, _, technical, author = fixture(root)
             release = physical["release"]
             rows = sample_release(release).to_dict()["realization"]["generator_rows"]
-            birth = source.parent / "birth.csv"
-            with birth.open("w", newline="") as stream:
-                writer = csv.DictWriter(stream, fieldnames=CANONICAL_COLUMNS, extrasaction="ignore")
-                writer.writeheader()
-                writer.writerows(rows)
+            birth = source.parent / "birth.parquet"
+            write_release_state_table(birth, rows)
             physical["release"] = dict(
                 schema_version=1,
                 role="canonical_recorded_birth_request",
-                source_record=record(birth, "birth.csv"),
+                source_record=record(birth, "birth.parquet"),
                 clock=release["clock"],
                 instrument_origin_us=release["instrument_origin_us"],
                 species_id=release["species_id"],
@@ -161,13 +157,13 @@ class NativePhysicalInputTests(unittest.TestCase):
             technical["physical_input"] = record(source, "physical/source.json")
             author.write_text(json.dumps(technical))
             expected = birth.read_bytes()
-            (root / "birth.csv").write_text("wrong technical-base bytes")
+            (root / "birth.parquet").write_text("wrong technical-base bytes")
             resolved = read_trace_author(author).to_dict()
             self.assertEqual(
-                base64.b64decode(resolved["resource_snapshots"]["recorded_birth.csv"]["bytes_base64"]), expected
+                base64.b64decode(resolved["resource_snapshots"]["recorded_birth.parquet"]["bytes_base64"]), expected
             )
             birth.unlink()
-            (root / "birth.csv").write_bytes(expected)
+            (root / "birth.parquet").write_bytes(expected)
             with self.assertRaises(FileNotFoundError):
                 read_trace_author(author)
 

@@ -1,4 +1,4 @@
-"""Compose RF transport metrics from explicitly selected canonical CSV records.
+"""Compose RF transport metrics from explicitly selected canonical source and native records.
 
 The existing native/analysis worker owns immutable inputs and publication receipts;
 this CLI decodes those paths, calls RF domain policy and writes its small JSON view.
@@ -10,7 +10,7 @@ import json
 from pathlib import Path
 
 from msplatform.components.rf_multipole.transport_metrics import derive
-from msplatform.results.rf_transport import read_rf_transport_rows
+from msplatform.results.rf_transport import read_bound_rf_transport_source, read_rf_transport_rows
 
 
 def main() -> None:
@@ -24,12 +24,13 @@ def main() -> None:
     parser.add_argument("--numerics", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
+    metadata = json.loads(args.particle_source_metadata.read_text(encoding="utf-8-sig"))
     result = derive(
         read_rf_transport_rows(args.events), read_rf_transport_rows(args.primary_state), read_rf_transport_rows(args.control_state),
         json.loads(args.resolved_design.read_text(encoding="utf-8-sig")),
         json.loads(args.numerics.read_text(encoding="utf-8-sig")),
-        particle_source=read_rf_transport_rows(args.particle_source),
-        source_metadata=json.loads(args.particle_source_metadata.read_text(encoding="utf-8-sig")),
+        particle_source=read_bound_rf_transport_source(args.particle_source, metadata),
+        source_metadata=metadata,
     )
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")

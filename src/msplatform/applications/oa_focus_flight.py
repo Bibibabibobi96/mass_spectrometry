@@ -1,9 +1,9 @@
 """Admit and publish one exact OA response-bank focus flight through Store."""
 from __future__ import annotations
 import argparse
-import csv
 from typing import Any,Mapping
 from msplatform.particle_release.release import validate_materialized_release
+from msplatform.particle_release.state_table import read_release_state_table
 from msplatform.components.orthogonal_accelerator.focus_source import project_focus_source
 from msplatform.adapters.simion.oa_focus_source import write_focus_source
 
@@ -271,10 +271,9 @@ def flight_context_before_deadline(session, *, index, deadline):
     return replace(session.context,stage_policy_path=target)
 
 
-def _load_rows(receipt: Mapping[str, Any], particle_count: int) -> list[dict[str, str]]:
+def _load_rows(receipt: Mapping[str, Any], particle_count: int) -> list[dict[str, Any]]:
     table = Path(str(receipt["state_table"]["path"]))
-    with table.open(encoding="utf-8", newline="") as handle:
-        rows = list(csv.DictReader(handle))
+    rows = read_release_state_table(table)
     if len(rows) != particle_count:
         raise ValueError("release table count differs from campaign")
     for expected, row in enumerate(rows, 1):

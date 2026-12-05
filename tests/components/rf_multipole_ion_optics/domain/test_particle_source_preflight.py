@@ -106,7 +106,7 @@ class ParticleSourcePreflightTest(unittest.TestCase):
             root = Path(directory)
             frozen = root / "release_spec.json"
             shutil.copyfile(runtime["particle_source"]["release_spec"]["path"], frozen)
-            source, receipt = root / "source.csv", root / "receipt.json"
+            source, receipt = root / "source.parquet", root / "receipt.json"
             with patch.object(
                 release_sampler,
                 "generate_mt19937_disk_cone_rf_phase_states",
@@ -122,7 +122,7 @@ class ParticleSourcePreflightTest(unittest.TestCase):
             )
             self.assertEqual(len(states), len(original))
             speed_scale = math.sqrt(100.0 / 524.0)
-            # Binary64 roundoff from speed, unit-vector and CSV repr operations.
+            # Binary64 roundoff from the velocity scaling and normalized direction.
             roundoff = 8 * sys.float_info.epsilon
             for before, after in zip(original, states, strict=True):
                 for field in ("particle_id", "birth_time_s", "x_mm", "y_mm", "z_mm", "charge_state"):
@@ -183,7 +183,7 @@ class ParticleSourcePreflightTest(unittest.TestCase):
             directory = Path(temporary)
             spec = directory / "release.json"
             spec.write_text(json.dumps(planar_release_spec(self.resolved)), encoding="utf-8")
-            source, receipt = directory / "source.csv", directory / "receipt.json"
+            source, receipt = directory / "source.parquet", directory / "receipt.json"
             resolved_path = directory / "resolved.json"
             resolved_path.write_text(json.dumps(self.resolved), encoding="utf-8")
             with patch.object(
@@ -226,9 +226,24 @@ class ParticleSourcePreflightTest(unittest.TestCase):
                     with self.assertRaises(ValueError):
                         load_validated_source(source, self.resolved, **options)
                 spec.write_text(json.dumps(planar_release_spec(self.resolved)), encoding="utf-8")
-                source.write_bytes(original.replace(b"524.0", b"100.0", 1))
+                source.write_bytes(original[:4] + bytes([original[4] ^ 1]) + original[5:])
                 with self.assertRaisesRegex(ValueError, "receipt"):
                     load_validated_source(source, self.resolved, **options)
+                source.write_bytes(original)
+                self.assertEqual(load_validated_source(source, self.resolved, **options)[1], rows)
+                legacy = directory / "source.csv"
+                self.assertFalse(legacy.exists())
+                legacy.write_text(",".join(COLUMNS) + "\n" +
+                    "\n".join(",".join(str(row[name]) for name in COLUMNS) for row in rows) + "\n",
+                    encoding="utf-8")
+                wrong_receipt = json.loads(receipt.read_text(encoding="utf-8"))
+                wrong_receipt["state_table"].update(
+                    path=str(legacy), bytes=legacy.stat().st_size,
+                    sha256=hashlib.sha256(legacy.read_bytes()).hexdigest().upper(),
+                )
+                receipt.write_text(json.dumps(wrong_receipt), encoding="utf-8")
+                with self.assertRaises((ValueError, AssertionError)):
+                    load_validated_source(legacy, self.resolved, **options)
 
     def test_release_cli_and_projection_execute_from_detached_frozen_code(self) -> None:
         repo = Path(__file__).resolve().parents[4]
@@ -257,7 +272,7 @@ from msplatform.components.rf_multipole import source_validation as preflight
 from msplatform.applications.rf_simion_source import render_canonical_source
 from msplatform.particle_release import mt19937_disk_cone_rf_phase as sampler
 assert Path(preflight.__file__).resolve().is_relative_to(Path.cwd().resolve())
-source,receipt,spec,resolved=[Path('inputs')/n for n in ('source.csv','receipt.json','spec.json','resolved.json')]
+source,receipt,spec,resolved=[Path('inputs')/n for n in ('source.parquet','receipt.json','spec.json','resolved.json')]
 sys.argv=['preflight','--source',str(source),'--resolved-design',str(resolved),'--output','inputs/metadata.json',
           '--release-spec',str(spec),'--release-receipt',str(receipt),'--materialize-release']
 with patch.object(sampler,'generate_mt19937_disk_cone_rf_phase_states',wraps=sampler.generate_mt19937_disk_cone_rf_phase_states) as generate:
@@ -412,14 +427,20 @@ print('DETACHED_RELEASE=PASS SAMPLES=1')
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             spec_path = root / "spec.json"
-            source_path = root / "source.csv"
+            source_path = root / "source.parquet"
             receipt_path = root / "receipt.json"
             resolved_path = root / "resolved.json"
             spec_path.write_text(json.dumps(spec), encoding="utf-8")
             resolved_path.write_text(json.dumps(self.resolved), encoding="utf-8")
             materialize(spec_path, source_path, receipt_path)
-            with self.assertRaisesRegex(ValueError, "source plane"):
+            with self.assertRaisesRegex(ValueError, "requires an explicit current release or volume receipt"):
                 validate_source(source_path, self.resolved)
+            from msplatform.particle_release.state_table import read_release_state_table
+            from tests.particle_release.frozen_tables import frozen_csv
+            unbound = root / "unbound.csv"
+            unbound.write_bytes(frozen_csv(read_release_state_table(source_path)))
+            with self.assertRaisesRegex(ValueError, "source plane"):
+                validate_source(unbound, self.resolved)
             result = validate_source(
                 source_path,
                 self.resolved,

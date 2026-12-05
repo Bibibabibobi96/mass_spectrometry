@@ -1,6 +1,5 @@
 """Pure current dual-cone native author admission, without native execution."""
 import copy
-import csv
 import hashlib
 import json
 from pathlib import Path
@@ -80,9 +79,10 @@ class DualConeAuthorTests(unittest.TestCase):
         packet = sample_release(release).to_dict()
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory)
-            materialize_release(selected, path / "source.csv", path / "receipt.json")
-            with (path / "source.csv").open(encoding="utf-8", newline="") as stream:
-                rows = list(csv.DictReader(stream))
+            from msplatform.particle_release.state_table import read_release_state_table
+            table = path / "source.parquet"
+            materialize_release(selected, table, path / "receipt.json")
+            rows = read_release_state_table(table)
         for expected, actual in zip(packet["realization"]["generator_rows"], rows, strict=True):
             self.assertEqual(expected["particle_id"], int(actual["particle_id"]))
             for key in ("birth_time_s", "x_mm", "y_mm", "z_mm", "vx_m_s", "vy_m_s", "vz_m_s", "mass_amu"):

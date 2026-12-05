@@ -174,7 +174,7 @@ def materialize_inputs(run: Path, config: dict[str, Any], *, configuration_files
                 stream.write(frozen_author_bytes[name])
         else:
             freeze_file(source, destination)
-    materialize_release_from_file(inputs / "source.json", inputs / "release.csv", inputs / "release_receipt.json")
+    materialize_release_from_file(inputs / "source.json", inputs / "release.parquet", inputs / "release_receipt.json")
     for name, source in native.items():
         freeze_file(source, solver / name)
     collision_original = freeze_file(Path(hs1_source), inputs / "collision_hs1_original.lua")

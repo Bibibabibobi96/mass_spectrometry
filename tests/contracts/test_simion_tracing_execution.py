@@ -144,7 +144,6 @@ def tracing_action_fixture(self, root):
 class TracingExecutionPlanTests(unittest.TestCase):
     def test_public_trace_binds_recorded_birth_producer_and_rejects_tamper(self):
         self.assertFalse(hasattr(simion_api, 'track'))
-        import csv
         from pathlib import Path
         import tempfile
         from unittest.mock import patch
@@ -152,22 +151,19 @@ class TracingExecutionPlanTests(unittest.TestCase):
         from msplatform.results.artifacts import open_artifact as actual_open_artifact
         from msplatform.io.manifest_records import file_record
         from msplatform.particle_release.authoring import load_recorded_release
-        from msplatform.particle_release.cylinder import CANONICAL_COLUMNS
+        from msplatform.particle_release.state_table import write_release_state_table
 
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             fields, Session, _ = tracing_action_fixture(self, root)
             producer = root / 'birth-producer'
             producer.mkdir()
-            source, evidence = producer/'source.csv', producer/'request.json'
+            source, evidence = producer/'source.parquet', producer/'request.json'
             ids = [11, 1009, 2001]
             original = copy.deepcopy(self.packet['realization']['generator_rows'][:3])
             for row, pid in zip(original, ids, strict=True):
                 row['particle_id'] = pid
-            with source.open('w', encoding='utf-8', newline='') as stream:
-                writer = csv.DictWriter(stream, fieldnames=CANONICAL_COLUMNS, extrasaction='ignore', lineterminator='\n')
-                writer.writeheader()
-                writer.writerows(original)
+            write_release_state_table(source, original)
             evidence.write_text('{}', encoding='utf-8')
             records = {'source': file_record(source), 'request': file_record(evidence)}
             manifest = dict(schema_version=2, role='simulation_run_manifest', run_id='birth-fixture',
@@ -207,7 +203,6 @@ class TracingExecutionPlanTests(unittest.TestCase):
             owner.assert_not_called()
 
     def test_recorded_birth_owner_freezes_bytes_before_recovery_and_native(self):
-        import csv
         from pathlib import Path
         import tempfile
         from unittest.mock import patch
@@ -215,7 +210,7 @@ class TracingExecutionPlanTests(unittest.TestCase):
         from msplatform.io.manifest_records import file_record
         from msplatform.execution.terminal_publication import publish_terminal_state
         from msplatform.particle_release.authoring import load_recorded_release
-        from msplatform.particle_release.cylinder import CANONICAL_COLUMNS
+        from msplatform.particle_release.state_table import write_release_state_table
         from msplatform.applications.field_admission import require_downstream_reuse
         from msplatform.applications.native_tracing_admission import resolve_discovery_selection, validate_birth_authority
 
@@ -228,15 +223,12 @@ class TracingExecutionPlanTests(unittest.TestCase):
             artifact, Session, _ = tracing_action_fixture(self, root)
             producer = root / 'recorded-producer'
             producer.mkdir()
-            source = producer / 'recorded.csv'
+            source = producer / 'recorded.parquet'
             ids = [11, 1009, 2001]
             original = copy.deepcopy(self.packet['realization']['generator_rows'][:3])
             for row, pid in zip(original, ids, strict=True):
                 row['particle_id'] = pid
-            with source.open('w', encoding='utf-8', newline='') as stream:
-                writer = csv.DictWriter(stream, fieldnames=CANONICAL_COLUMNS, extrasaction='ignore', lineterminator='\n')
-                writer.writeheader()
-                writer.writerows(original)
+            write_release_state_table(source, original)
             selected = file_record(source)
             metadata = producer / 'source_metadata.json'
             metadata.write_text('{}', encoding='utf-8')
@@ -296,7 +288,9 @@ class TracingExecutionPlanTests(unittest.TestCase):
                     observations=self.observations, numerics=self.numerics, limits={},
                     birth_source_authority=authority, **admissions)
             data = result['manifest_extra_fields']['products']['trajectory']['data']
-            self.assertEqual(Path(data['recorded_birth_source']['path']).read_bytes(), source.read_bytes())
+            retained_source = Path(data['recorded_birth_source']['path'])
+            self.assertEqual(retained_source.suffix, '.parquet')
+            self.assertEqual(retained_source.read_bytes(), source.read_bytes())
             self.assertEqual(data['recorded_birth_source']['sha256'], selected['sha256'])
             self.assertEqual([row['id'] for row in successful.calls], list(successful.expected_operation_ids))
             source.write_bytes(b'changed before freeze')

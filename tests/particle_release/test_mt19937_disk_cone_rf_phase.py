@@ -5,10 +5,11 @@ import unittest
 from pathlib import Path
 
 from msplatform.io.file_identity import file_sha256
+from msplatform.particle_release.state_table import read_release_state_table
+from tests.particle_release.frozen_tables import frozen_csv
 from msplatform.particle_release.mt19937_disk_cone_rf_phase import (
     IDEAL_TRANSPORT_STRATEGY,
     STRATEGY,
-    _render,
     generate_mt19937_disk_cone_rf_phase_states,
     generate_mt19937_disk_sqrt_cone_rf_phase_states,
     validate_materialized_mt19937_disk_cone_rf_phase_release,
@@ -85,19 +86,20 @@ class Mt19937DiskConeRfPhaseTests(unittest.TestCase):
         )
         validate_mt19937_disk_sqrt_cone_rf_phase_release_spec(spec)
         with tempfile.TemporaryDirectory() as directory:
-            receipt = materialize_release(spec, Path(directory) / "source.csv", Path(directory) / "receipt.json")
+            receipt = materialize_release(spec, Path(directory) / "source.parquet", Path(directory) / "receipt.json")
             self.assertEqual(validate_materialized_release(Path(directory) / "receipt.json"), receipt)
 
     def test_existing_rf_multipole_family_csvs_are_byte_compatible(self) -> None:
-        self.assertEqual(_render(generate_mt19937_disk_cone_rf_phase_states(_spec(100))), FAMILY_N100.read_bytes())
-        self.assertEqual(_render(generate_mt19937_disk_cone_rf_phase_states(_spec(1000))), FAMILY_N1000.read_bytes())
+        self.assertEqual(frozen_csv(generate_mt19937_disk_cone_rf_phase_states(_spec(100)), use_repr=True), FAMILY_N100.read_bytes())
+        self.assertEqual(frozen_csv(generate_mt19937_disk_cone_rf_phase_states(_spec(1000)), use_repr=True), FAMILY_N1000.read_bytes())
 
     def test_materialized_release_rebuilds_and_binds_its_table(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
-            table = Path(directory) / "source.csv"
+            table = Path(directory) / "source.parquet"
             receipt = Path(directory) / "receipt.json"
             result = materialize_release(_spec(100), table, receipt)
-            self.assertEqual(result["state_table"]["sha256"], file_sha256(FAMILY_N100))
+            self.assertEqual(result["state_table"]["sha256"], file_sha256(table))
+            self.assertEqual(frozen_csv(read_release_state_table(table), use_repr=True), FAMILY_N100.read_bytes())
             self.assertEqual(validate_materialized_release(receipt), result)
             self.assertEqual(validate_materialized_mt19937_disk_cone_rf_phase_release(receipt), result)
 

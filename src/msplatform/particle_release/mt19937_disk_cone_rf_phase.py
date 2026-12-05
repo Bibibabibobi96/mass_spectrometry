@@ -1,15 +1,12 @@
 """Deterministic MT19937 disk, filled-cone, and RF-phase particle release.
 
 This is the repository implementation of the historical RF-multipole source
-sequence.  Its draw order and Python ``repr`` CSV serialization are explicit
-because frozen family CSVs bind those bytes.
+sequence. Its draw order and numeric state identity are preserved.
 """
 
 from __future__ import annotations
 
-import csv
 import hashlib
-import io
 import json
 import math
 import random
@@ -17,9 +14,10 @@ from pathlib import Path
 from typing import Any, Mapping, Sequence
 
 from ._history import receipt_reader
+from .state_table import release_state_identity, verify_release_state_table, write_release_state_table
 from msplatform.io.file_identity import file_sha256
 from msplatform.contracts.particle_physics import speed_m_s_from_kinetic_energy_ev
-from msplatform.particle_release.cylinder import CANONICAL_COLUMNS, ROLE, SCHEMA_VERSION
+from msplatform.particle_release.cylinder import ROLE, SCHEMA_VERSION
 
 
 STRATEGY = "mt19937_uniform_disk_filled_cone_rf_phase_v1"
@@ -184,44 +182,19 @@ def generate_mt19937_disk_sqrt_cone_rf_phase_states(spec: Mapping[str, Any]) -> 
     return states
 
 
-def _serialized_rows(states: Sequence[Mapping[str, object]]) -> list[dict[str, object]]:
-    """Use Python repr to reproduce the existing frozen source CSV bytes."""
-    fields = ("birth_time_s", "x_mm", "y_mm", "z_mm", "vx_m_s", "vy_m_s", "vz_m_s", "mass_amu")
-    return [
-        {"particle_id": int(state["particle_id"]), **{field: repr(state[field]) for field in fields}, "charge_state": int(state["charge_state"])}
-        for state in states
-    ]
-
-
-def _render(states: Sequence[Mapping[str, object]]) -> bytes:
-    with io.StringIO(newline="") as stream:
-        writer = csv.DictWriter(stream, fieldnames=CANONICAL_COLUMNS, lineterminator="\n")
-        writer.writeheader()
-        writer.writerows(_serialized_rows(states))
-        return stream.getvalue().encode("utf-8")
-
-
-def _state_identity(states: Sequence[Mapping[str, object]]) -> dict[str, str]:
-    return {
-        "ordered_particle_ids_sha256": _sha256_text(_canonical_json([int(state["particle_id"]) for state in states])),
-        "canonical_states_sha256": _sha256_text(_canonical_json(list(states))),
-    }
-
-
 def _materialize(
     spec: Mapping[str, Any], state_table_path: Path, receipt_path: Path,
     spec_record: Mapping[str, Any] | None, generator: Any,
 ) -> dict[str, Any]:
     """Write the canonical source table and its content-bound receipt."""
     states = generator(spec)
-    state_table_path.parent.mkdir(parents=True, exist_ok=True)
-    state_table_path.write_bytes(_render(states))
+    table = write_release_state_table(state_table_path, states)
     receipt = {
         "schema_version": SCHEMA_VERSION, "role": ROLE, "status": "materialized",
         "frame_id": spec["frame_id"], "particle_count": int(spec["particle_count"]),
         "mother_particle_count": int(spec["mother_particle_count"]), "release_spec": dict(spec),
-        "release_spec_sha256": _sha256_text(_canonical_json(spec)), "state_identity": _state_identity(states),
-        "state_table": {"path": str(state_table_path.resolve()), "bytes": state_table_path.stat().st_size, "sha256": file_sha256(state_table_path), "columns": list(CANONICAL_COLUMNS)},
+        "release_spec_sha256": _sha256_text(_canonical_json(spec)), "state_identity": release_state_identity(states),
+        "state_table": table,
         "source_spec": dict(spec_record) if spec_record is not None else None,
     }
     receipt_path.parent.mkdir(parents=True, exist_ok=True)
@@ -264,14 +237,9 @@ def _validate_materialized_release(receipt_path: Path, *, validator: Any, genera
             or file_sha256(source_path) != source_spec.get("sha256")
         ):
             raise ValueError("release source specification identity changed")
-    table = receipt.get("state_table")
-    if not isinstance(table, dict) or table.get("columns") != list(CANONICAL_COLUMNS):
-        raise ValueError("release receipt state-table binding is incomplete")
-    table_path = Path(str(table.get("path", "")))
-    if not table_path.is_file() or table_path.stat().st_size != table.get("bytes") or file_sha256(table_path) != table.get("sha256"):
-        raise ValueError("release state-table identity changed")
     states = generator(spec)
-    if table_path.read_bytes() != _render(states) or receipt.get("state_identity") != _state_identity(states):
+    verify_release_state_table(receipt.get("state_table"), states)
+    if receipt.get("state_identity") != release_state_identity(states):
         raise ValueError("release state-table differs from deterministic specification")
     return receipt
 

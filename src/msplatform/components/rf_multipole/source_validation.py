@@ -15,6 +15,8 @@ from msplatform.contracts.particle_physics import kinetic_energy_ev
 from msplatform.contracts.particle_count import validate_positive_particle_count
 from msplatform.contracts.transport_interface import transport_observations, transport_numerical_domain
 from msplatform.contracts.particle_state import CANONICAL_SOURCE_COLUMNS
+from msplatform.io.file_identity import file_sha256
+from msplatform.particle_release.state_table import RELEASE_STATE_TABLE_FORMAT, read_release_state_table
 
 COLUMNS = list(CANONICAL_SOURCE_COLUMNS)
 ENERGY_BOUND_TOLERANCE_EV = 2e-9
@@ -124,7 +126,7 @@ def _load_volume_snapshot_receipt(path: Path | None, source_sha256: str) -> dict
 
     The legacy source contract is intentionally plane/mono-energy only.  A
     volume source is accepted only when its generator receipt is explicitly
-    bound to the exact CSV; this prevents an arbitrary non-planar CSV from
+    bound to the exact source table; this prevents arbitrary non-planar data from
     weakening the normal entrance-plane gate.
     """
     if path is None:
@@ -159,7 +161,7 @@ def _load_volume_snapshot_receipt(path: Path | None, source_sha256: str) -> dict
         or receipt.get("primary_table_time_semantics") != "all_rows_are_states_at_snapshot_time_s"
         or velocity.get("components") != "independent_gaussian_with_positive_vz_truncation"
     ):
-        raise ValueError("volume-source receipt does not bind the source CSV")
+        raise ValueError("volume-source receipt does not bind the source table")
     required_geometry = {"center_x_mm", "center_y_mm", "center_z_mm", "radius_mm", "axial_length_mm"}
     if not required_geometry.issubset(geometry):
         raise ValueError("volume-source geometry is incomplete")
@@ -205,8 +207,8 @@ def load_validated_source(
     release_spec_path: Path | None = None,
     release_receipt_path: Path | None = None,
     solver: str | None = None,
-) -> tuple[dict[str, Any], list[dict[str, str]]]:
-    """Read one canonical source and return its validated metadata and CSV rows."""
+) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """Validate current release Parquet or a separately selected frozen source authority."""
     if solver not in (None, "comsol", "simion"):
         raise ValueError("particle-source solver is unsupported")
     if resolved.get("role") != "multipole_resolved_design_do_not_edit":
@@ -264,7 +266,7 @@ def load_validated_source(
             or table.get("columns") != COLUMNS
             or receipt.get("particle_count") != release["particle_count"]
         ):
-            raise ValueError("release receipt does not bind the frozen spec and actual source CSV")
+            raise ValueError("release receipt does not bind the frozen spec and actual source table")
     volume_receipt = _load_volume_snapshot_receipt(volume_snapshot_receipt_path, source_sha256)
     if volume_receipt is not None and (source_family_path is not None or expected_kinetic_energy_ev is not None):
         raise ValueError("volume-source receipt cannot be combined with an energy override")
@@ -300,11 +302,19 @@ def load_validated_source(
     )
     if operating_point is not None and int(operating_point["charge_state"]) != expected_charge:
         raise ValueError("source-family operating-point charge differs from resolved design")
-    with io.StringIO(source_bytes.decode("utf-8-sig"), newline="") as stream:
-        reader = csv.DictReader(stream)
-        if reader.fieldnames != COLUMNS:
-            raise ValueError(f"canonical particle source columns differ: {reader.fieldnames}")
-        rows = list(reader)
+    current_volume = volume_receipt is not None and volume_receipt["schema_version"] == 2
+    if release is not None or current_volume:
+        rows = read_release_state_table(path)
+        if file_sha256(path).upper() != source_sha256:
+            raise ValueError("release receipt state table changed during validation")
+    else:
+        if path.suffix == ".parquet":
+            raise ValueError("Parquet source requires an explicit current release or volume receipt")
+        with io.StringIO(source_bytes.decode("utf-8-sig"), newline="") as stream:
+            reader = csv.DictReader(stream)
+            if reader.fieldnames != COLUMNS:
+                raise ValueError(f"canonical particle source columns differ: {reader.fieldnames}")
+            rows = list(reader)
     if not rows:
         raise ValueError("canonical particle source is empty")
     # Sample size is a run-control choice.  The source boundary only needs a
@@ -387,6 +397,7 @@ def load_validated_source(
         "schema_version": 1,
         "role": "multipole_canonical_particle_source_metadata",
         "source_sha256": source_sha256,
+        "source_storage_format": RELEASE_STATE_TABLE_FORMAT if release is not None or current_volume else "csv",
         "parent_resolved_design_sha256": resolved["resolved_sha256"],
         "particle_count": len(rows),
         "mass_amu": masses.pop(),
