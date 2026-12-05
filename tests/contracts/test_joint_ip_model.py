@@ -178,7 +178,7 @@ class JointIpModelTests(unittest.TestCase):
                 (work/'inert-field-execution.json').write_text('{"inert":true}',encoding='utf-8')
 
     def test_actual_model_iob_wrapper_uses_frozen_ip_law_with_inert_workbench(self):
-        from tests.contracts.test_dual_cone_iob import HARNESS
+        from tests.contracts.test_support.dual_cone_transport import HARNESS
         from msplatform.adapters.simion.prepared_model import render_model_configuration
         from msplatform.adapters.simion.resources import native_resource_path
         from msplatform.adapters.simion.lua_serialization import lua_value

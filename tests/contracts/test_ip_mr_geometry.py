@@ -18,7 +18,7 @@ from msplatform.adapters.simion.resources import structural_seed_path
 from msplatform.io.manifest_records import file_record
 from msplatform.adapters.simion.resources import native_resource_path
 from msplatform.adapters.simion.lua_serialization import lua_value
-from tests.contracts.test_dual_cone_iob import HARNESS, LUA
+from tests.contracts.test_support.dual_cone_transport import HARNESS, LUA
 from msplatform.components.geometry_members import assembly_geometry_members
 from tests.contracts.test_ip_mr_model import current_fixture
 class IpMrGeometryTests(unittest.TestCase):

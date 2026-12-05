@@ -8,6 +8,76 @@ CONFIG = ROOT / "src/msplatform/components/dual_cone_tandem_quadrupole/config"
 LUA = Path(shutil.which("lua") or shutil.which("lua5.1") or "C:/Program Files/SIMION-2020/lua.exe")
 
 
+HARNESS = r"""local spec=dofile(arg[1])
+local mode=arg[2]
+local failure=arg[3]
+local function norm(path)return path:gsub('\\','/')end
+local function pa(path)
+ local result={nx=3,ny=3,nz=3,dx_mm=1,dy_mm=1,dz_mm=1,electrode_numbers=spec.instances[1].response_ids}
+ function result:size(x,y,z)assert(x==3 and y==3 and z==3)end
+ function result:close()end
+ function result:load()self.path=self.filename end
+ function result:save(path)local f=assert(io.open(path,'wb'));f:write('INERT_BOOTSTRAP_NOT_PA');f:close()end
+ function result:point(x,y,z)return 1,x==0 end
+ function result:surface_info()if failure=='surface' then return .5,nil,nil end;return .25,nil,nil end
+ setmetatable(result,{__index=function(t,k)if k=='path'then return rawget(t,'_path')end end,
+  __newindex=function(t,k,v)if k=='path'then rawset(t,'_path',norm(v))else rawset(t,k,v)end end})
+ if path then result.path=path end
+ if failure=='mapping'then result.electrode_numbers={1,2,3,11,12,21,99}end
+ return result
+end
+local slots={}
+local instances=newproxy(true)
+getmetatable(instances).__index=slots
+getmetatable(instances).__newindex=slots
+getmetatable(instances).__len=function()return 1 end
+simion={pas={open=function(_,path)return pa(path)end,close=function()end},wb={instances=instances}}
+function simion.wb:load_particles(path)
+ local f=assert(io.open(path,'rb'));local content=f:read('*a');f:close()
+ assert(content~='','particle source/control missing')
+end
+function simion.wb:save(path)
+ local f=assert(io.open(path,'wb'));f:write('INERT_IOB_NOT_NATIVE');f:close()
+ -- Actual canonical writer must restore source companions after save.
+ f=assert(io.open(path:gsub('%.iob$','.fly2'),'wb'));f:write('particles{coordinates=0,}');f:close()
+end
+function simion.command(command)
+ assert(not command:find('refine')and not command:find('fastadj')and not command:find(' fly'))
+ local row=spec.instances[1]
+ local path=mode:match('^verify')and row.path or spec.bootstrap_paths[1]
+ local item={pa=pa(path),x=0,y=0,z=0,az=0,el=0,rt=0,scale=1,ox=0,oy=0,oz=0}
+ function item:_debug_update_size()end
+ function item:pa_to_wb_coords(x,y,z)return x,y,z end
+ function item:pa_to_wb_orient(x,y,z)return x,y,z end
+ if failure=='placed'then
+  local p=row.placement
+  item.x,item.y,item.z,item.az,item.el,item.rt=p.x_mm,p.y_mm,p.z_mm,p.az_deg,p.el_deg,p.rt_deg
+  function item:pa_to_wb_orient(x,y,z)
+   local a,e,r=self.az*math.pi/180,self.el*math.pi/180,self.rt*math.pi/180
+   local ca,sa,ce,se,cr,sr=math.cos(a),math.sin(a),math.cos(e),math.sin(e),math.cos(r),math.sin(r)
+   -- Independent official Ry(az)Rz(el)Rx(rt) oracle, not production rotation rows.
+   return ca*ce*x+(-ca*se*cr+sa*sr)*y+(ca*se*sr+sa*cr)*z,
+          se*x+ce*cr*y-ce*sr*z,
+          -sa*ce*x+(sa*se*cr+ca*sr)*y+(-sa*se*sr+ca*cr)*z
+  end
+  function item:pa_to_wb_coords(x,y,z)
+   local dx,dy,dz=self:pa_to_wb_orient(x*row.grid.dx_mm,y*row.grid.dy_mm,z*row.grid.dz_mm)
+   return dx+self.x,dy+self.y,dz+self.z
+  end
+ end
+ slots[1]=item
+end
+arg={arg[1],mode,arg[5]}
+if mode=='build'or mode=='verify'then
+ assert(loadfile(arg[3]..'/build_tracing_iob.lua'))()
+elseif mode=='build_model'or mode=='verify_model'then
+ assert(loadfile(arg[3]..'/build_model_iob.lua'))()
+else
+ assert(loadfile(arg[3]..'/iob_core.lua'))()(spec,mode,function(path)return path end)
+end
+"""
+
+
 def request():
     names = dict(resolved="resolved_geometry", numerics="simion_solver_numerics", science="ion_transport_science",
                  environment="gas_environment", source_spec="cylindrical_particle_source")

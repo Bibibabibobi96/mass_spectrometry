@@ -3,7 +3,7 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
-from tests.contracts.test_dual_cone_iob import HARNESS, LUA
+from tests.contracts.test_support.dual_cone_transport import HARNESS, LUA
 from msplatform.adapters.simion.resources import native_resource_path, structural_seed_path
 from msplatform.adapters.simion.lua_serialization import lua_value
 

@@ -28,7 +28,7 @@ FROZEN_INPUT_CONTRACT_TESTS = {
         "test_immutable_input_process.py", "test_installed_scientific_core.py",
         "test_process_family_identity.py", "test_python_dependency_contract.py",
         "test_scientific_core_boundaries.py",
-        "test_execution_module_sources.py", "test_dual_cone_iob.py",
+        "test_execution_module_sources.py",
         "test_canonical_rf_free_assembly.py",
         "test_generic_dynamic_model.py", "test_generic_scalar_binding.py",
         "test_generic_scalar_derived_tracing_managed.py", "test_generic_scalar_managed.py",
@@ -37,7 +37,7 @@ FROZEN_INPUT_CONTRACT_TESTS = {
         "test_neutral_sampled_renamed_managed.py", "test_scalar_pa_reinit.py",
         "test_carrier_rf_pulse_scalar_binding.py", "test_simion_tracing_units.py", "test_static_world_model.py",
     )
-} - {"tests/contracts/test_dual_cone_iob.py"} | {
+} | {
     "tests/components/dual_cone_tandem_quadrupole/test_dual_cone_iob.py",
 }
 
@@ -925,6 +925,31 @@ ConvertTo-Json -Compress -InputObject $paths
                 self.assertTrue(any(row["name"].startswith("dual_cone_tandem_quadrupole_static")
                                     for row in request["stages"]))
                 self.assertFalse(any(row["resource_role"] in {"SIMION", "COMSOL"} for row in request["stages"]))
+
+    def test_shared_iob_harness_routes_to_every_live_consumer_once(self):
+        support = "tests/contracts/test_support/dual_cone_transport.py"
+        request, _ = self.plan("-ChangedPath", support)
+        modules = [contract_test_path(value) for row in request["stages"]
+                   if row["name"].startswith("machine_contracts")
+                   for value in row["command"]["arguments"][2:]]
+        consumers = {
+            "tests/components/dual_cone_tandem_quadrupole/test_dual_cone_iob.py",
+            "tests/contracts/test_ip_mr_collision_iob.py",
+            "tests/contracts/test_ip_mr_geometry.py",
+            "tests/contracts/test_ip_mr_native_model.py",
+            "tests/contracts/test_ip_mr_sampled_tracing_iob.py",
+            "tests/contracts/test_joint_geometry_iob.py",
+            "tests/contracts/test_joint_ip_model.py",
+            "tests/contracts/test_neutral_collision_iob.py",
+            "tests/contracts/test_neutral_sampled_iob.py",
+            "tests/contracts/test_oa_mr_model.py",
+            "tests/contracts/test_rf_ip_tracing_iob.py",
+            "tests/contracts/test_rf_oa_geometry_iob.py",
+            "tests/contracts/test_static_world_iob.py",
+        }
+        self.assertTrue(all(modules.count(path) == 1 for path in consumers))
+        self.assertNotIn("tests/contracts/test_dual_cone_iob.py", modules)
+        self.assertFalse(any(row["resource_role"] in {"SIMION", "COMSOL"} for row in request["stages"]))
 
     def test_recorded_gas_structure_policy_and_reader_select_actual_consumers(self):
         expected = {"tests/components/dual_cone_tandem_quadrupole/test_comsol_gas_flow.py",

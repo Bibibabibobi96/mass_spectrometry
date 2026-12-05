@@ -9,7 +9,7 @@ import tempfile
 import unittest
 from msplatform.adapters.simion.lua_serialization import lua_value
 from msplatform.adapters.simion.resources import native_resource_path
-from tests.contracts.test_dual_cone_iob import HARNESS
+from tests.contracts.test_support.dual_cone_transport import HARNESS
 
 class CollisionIobTests(unittest.TestCase):
  def test_saved_iob_inert_build_reopen_and_refusals(self):

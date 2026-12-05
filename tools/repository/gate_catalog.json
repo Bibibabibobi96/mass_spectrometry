@@ -1374,6 +1374,31 @@
           {
             "matches": [
               {
+                "exact": "tests/contracts/test_support/dual_cone_transport.py",
+                "reason": "shared_inert_iob_harness_changed"
+              }
+            ],
+            "modules": [
+              "tests/components/dual_cone_tandem_quadrupole/test_dual_cone_iob.py",
+              "tests/contracts/test_ip_mr_collision_iob.py",
+              "tests/contracts/test_ip_mr_geometry.py",
+              "tests/contracts/test_ip_mr_native_model.py",
+              "tests/contracts/test_ip_mr_sampled_tracing_iob.py",
+              "tests/contracts/test_joint_geometry_iob.py",
+              "tests/contracts/test_joint_ip_model.py",
+              "tests/contracts/test_neutral_collision_iob.py",
+              "tests/contracts/test_neutral_sampled_iob.py",
+              "tests/contracts/test_oa_mr_model.py",
+              "tests/contracts/test_rf_ip_tracing_iob.py",
+              "tests/contracts/test_rf_oa_geometry_iob.py",
+              "tests/contracts/test_static_world_iob.py"
+            ],
+            "additive": true,
+            "dependency_profile": "locked"
+          },
+          {
+            "matches": [
+              {
                 "exact": "tests/components/dual_cone_tandem_quadrupole/test_dual_cone_iob.py",
                 "reason": "joint_iob_harness_changed"
               }
@@ -3061,7 +3086,7 @@
                 "reason": "canonical_rf_assembly_request_changed"
               },
               {
-                "regex": "^tests/contracts/(?:test_(?:canonical_rf_free_assembly|simion_rf_tracing|generic_dynamic_model|generic_scalar_binding|generic_scalar_managed|generic_scalar_tracing_managed|generic_scalar_tracing_renamed|generic_scalar_tracing_recovery|generic_scalar_derived_tracing_managed|neutral_sampled_iob|neutral_sampled_renamed_managed|scalar_pa_reinit|carrier_rf_pulse_scalar_binding|static_world_model|dual_cone_iob)|test_support/(?:canonical_rf_fixture|generic_scalar_owner_harness|carrier_rf_pulse_scalar_owner_fixture|generic_other_provider|generic_scalar_renamed|grouped_tracing_fixture))\\.py$",
+                "regex": "^tests/contracts/(?:test_(?:canonical_rf_free_assembly|simion_rf_tracing|generic_dynamic_model|generic_scalar_binding|generic_scalar_managed|generic_scalar_tracing_managed|generic_scalar_tracing_renamed|generic_scalar_tracing_recovery|generic_scalar_derived_tracing_managed|neutral_sampled_iob|neutral_sampled_renamed_managed|scalar_pa_reinit|carrier_rf_pulse_scalar_binding|static_world_model)|test_support/(?:canonical_rf_fixture|generic_scalar_owner_harness|carrier_rf_pulse_scalar_owner_fixture|generic_other_provider|generic_scalar_renamed|grouped_tracing_fixture))\\.py$",
                 "reason": "generic_sampled_fixture_or_consumer_changed"
               }
             ],

@@ -139,7 +139,7 @@ class OaMrModelTests(unittest.TestCase):
         import os
         import shutil
         import subprocess
-        from tests.contracts.test_dual_cone_iob import HARNESS
+        from tests.contracts.test_support.dual_cone_transport import HARNESS
         from msplatform.adapters.simion.prepared_model import render_model_configuration
         from msplatform.adapters.simion.resources import native_resource_path
         from msplatform.adapters.simion.lua_serialization import lua_value

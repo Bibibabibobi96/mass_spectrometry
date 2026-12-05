@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from tests.contracts.test_dual_cone_iob import HARNESS
+from tests.contracts.test_support.dual_cone_transport import HARNESS
 from tests.contracts import test_ip_mr_model as fixture_models
 from tests.contracts.test_simion_rf_prepared_model import assets_at
 from msplatform.adapters.simion.prepared_model import RF_IP_PHYSICS, compile_prepared_model, render_model_configuration, require_prepared_model
