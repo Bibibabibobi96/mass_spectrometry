@@ -1,0 +1,38 @@
+diff --git a/tests/assembly/paired_accelerator/test_paired_pulse_observations.py b/tests/assembly/paired_accelerator/test_paired_pulse_observations.py
+index fe50abe..a9453d5 100644
+--- a/tests/assembly/paired_accelerator/test_paired_pulse_observations.py
++++ b/tests/assembly/paired_accelerator/test_paired_pulse_observations.py
+@@ -27,9 +27,11 @@ class PairedPulseObservationTests(unittest.TestCase):
+         self.assertTrue(callable(reports.open_observation_report_batches))
+ 
+     def test_typed_records_feed_actual_comparison_and_reject_tamper(self):
++        from msplatform.io.paired_pulse_comsol_table import FILENAME, write_from_wire
++
+         fixture=comparison_tests.PairedPulseComparisonTests()
+         with tempfile.TemporaryDirectory() as temp:
+-            root=Path(temp);plan,_,comsol,simion=fixture.fixture(root)
++            root=Path(temp);plan,plan_document,comsol,simion=fixture.fixture(root)
+             simion[-1]["requested_time_us"]=""
+             for row in simion:
+                 if row["event"]=="observation" and row["particle_id"]==9 and row["requested_time_us"]==52:row["x_mm"]="NaN"
+@@ -41,11 +43,16 @@ class PairedPulseObservationTests(unittest.TestCase):
+             self.assertTrue(any(math.isnan(row["x_mm"]) for row in rows))
+             self.assertTrue(any(row["event"]=="terminal" and row["requested_time_us"] is None for row in rows))
+             receipt=root/"baseline.json";receipt.write_text(json.dumps(dict(schema_version=2,role="paired_accelerator_pulse_simion_collection",phase="baseline",native_complete=True,samples=record)))
+-            fixture.write_csv(root/"comsol.csv",COMSOL_COLUMNS,comsol)
+-            before=(root/"comsol.csv").read_bytes(),source.read_bytes(),plan.read_bytes()
+-            result=compare_paired_accelerator_pulse(plan,root/"comsol.csv",receipt,root/"out")
++            wire=root/"comsol_native_wire.csv"
++            target=root/FILENAME
++            fixture.write_csv(wire,COMSOL_COLUMNS,comsol)
++            write_from_wire(wire,target,plan_document,base_dir=root)
++            wire.unlink()
++            inputs=(target,source,plan)
++            before=tuple(path.read_bytes() for path in inputs)
++            result=compare_paired_accelerator_pulse(plan,target,receipt,root/"out")
+             self.assertEqual(result["availability"]["simion"]["nonfinite_state"],1)
+-            self.assertEqual(before,((root/"comsol.csv").read_bytes(),source.read_bytes(),plan.read_bytes()))
++            self.assertEqual(before,tuple(path.read_bytes() for path in inputs))
+             source.write_bytes(source.read_bytes()+b"tampered")
+             with self.assertRaises((ValueError,AssertionError,OSError)):
+                 read_observations(record)
