@@ -1,0 +1,133 @@
+--- a/src/msplatform/analysis/flight_checkpoint_diagnostics.py
++++ b/src/msplatform/analysis/flight_checkpoint_diagnostics.py
+@@ -316,9 +316,15 @@
+     checkpoints_path: Path, figure_path: Path, metadata_path: Path, data_path: Path,
+     *, frame_id: str = "oatof_global_cartesian", checkpoint_axes: dict[str, str] | None = None,
+ ) -> None:
+-    """Write detector-blind diagnostics in the explicitly declared native frame."""
+-
+-    checkpoints = pd.read_csv(checkpoints_path)
++    """Read recorded checkpoints and publish the comparison table as Parquet."""
++    if Path(data_path).suffix.casefold() != ".parquet":
++        raise ValueError("checkpoint diagnostics require a .parquet table destination")
++    if Path(checkpoints_path).suffix.casefold() == ".parquet":
++        checkpoints = pd.read_parquet(checkpoints_path)
++    elif Path(checkpoints_path).suffix.casefold() == ".csv":
++        checkpoints = pd.read_csv(checkpoints_path)
++    else:
++        raise ValueError("recorded checkpoints must be Parquet or historical CSV")
+     summaries = []
+     for event in _CHECKPOINT_AXIAL_AXIS:
+         rows = checkpoints.loc[checkpoints["event"].eq(event)]
+@@ -432,7 +438,7 @@
+     figure_path.parent.mkdir(parents=True, exist_ok=True)
+     figure.savefig(figure_path, dpi=190)
+     plt.close(figure)
+-    table.to_csv(data_path, index=False, lineterminator="\n")
++    _write_checkpoint_table(table, data_path)
+     metadata_path.write_text(
+         json.dumps(
+             {
+@@ -455,3 +461,20 @@
+             }, indent=2,
+         ) + "\n", encoding="utf-8", newline="\n",
+     )
++
++def _write_checkpoint_table(table: pd.DataFrame, path: Path) -> None:
++    import pyarrow as pa
++
++    from msplatform.io.scientific_parquet import publish_rows
++
++    labels = {"event", "local_propagation_axis"}
++    fields = [
++        pa.field(name, pa.string(), nullable=False) if name in labels
++        else pa.field(name, pa.int64(), nullable=False) if name == "particle_count"
++        else pa.field(name, pa.float64())
++        for name in table.columns
++    ]
++    schema = pa.schema(fields, metadata={b"role": b"checkpoint_evolution_metrics", b"schema_version": b"1"})
++    rows = table.astype(object).where(table.notna(), None).to_dict(orient="records")
++    publish_rows(path, schema, rows)
++
+--- a/tests/assembly/single_reflection/test_single_reflection_checkpoint_diagnostics.py
++++ b/tests/assembly/single_reflection/test_single_reflection_checkpoint_diagnostics.py
+@@ -1,8 +1,14 @@
+ """Retained SFI checkpoint statistics independent of withdrawn local frontend."""
+ import importlib.util
++import json
++from pathlib import Path
++from tempfile import TemporaryDirectory
+ import unittest
+ import pandas as pd
+-from msplatform.analysis.flight_checkpoint_diagnostics import _checkpoint_distribution_summary
++import pyarrow.parquet as pq
++from msplatform.analysis.flight_checkpoint_diagnostics import (
++    _checkpoint_distribution_summary, write_checkpoint_evolution_outputs,
++)
+ 
+ 
+ class SingleReflectionCheckpointTests(unittest.TestCase):
+@@ -20,4 +26,49 @@
+         self.assertEqual(result['space_mm']['z']['mean'],8.)
+ 
+ 
++    def test_checkpoint_output_is_typed_and_does_not_replace_recorded_input(self):
++        points = pd.DataFrame([
++            dict(event="local_accelerator_exit", particle_id=7, x_mm=1., y_mm=2., z_mm=3.,
++                 vx_mm_per_us=1., vy_mm_per_us=2., vz_mm_per_us=3., instrument_time_us=1.),
++            dict(event="local_accelerator_exit", particle_id=3, x_mm=2., y_mm=4., z_mm=5.,
++                 vx_mm_per_us=1., vy_mm_per_us=2., vz_mm_per_us=4., instrument_time_us=1.5),
++            dict(event="detector_crossing", particle_id=7, x_mm=3., y_mm=6., z_mm=7.,
++                 instrument_time_us=2.),
++        ])
++        with TemporaryDirectory() as temporary:
++            root = Path(temporary)
++            original = root / "history.csv"
++            points.to_csv(original, index=False)
++            unchanged = original.read_bytes()
++            modern = root / "current.parquet"
++            points.to_parquet(modern, index=False)
++            with self.assertRaisesRegex(ValueError, "require a .parquet"):
++                write_checkpoint_evolution_outputs(original, root / "bad.png", root / "bad.json", root / "bad.csv")
++            self.assertFalse(any(root.glob("bad.*")))
++            observed = []
++            for name, source in (("historic", original), ("current", modern)):
++                out = root / name
++                table = out / "metrics.parquet"
++                metadata = out / "metrics.json"
++                figure = out / "metrics.png"
++                write_checkpoint_evolution_outputs(source, figure, metadata, table)
++                arrow = pq.read_table(table)
++                self.assertEqual(arrow.schema.metadata[b"role"], b"checkpoint_evolution_metrics")
++                self.assertEqual(str(arrow.schema.field("particle_count").type), "int64")
++                self.assertEqual(str(arrow.schema.field("angle_p95_deg").type), "double")
++                rows = arrow.to_pylist()
++                self.assertEqual([row["event"] for row in rows], ["local_accelerator_exit", "detector_crossing"])
++                self.assertEqual([row["particle_count"] for row in rows], [2, 1])
++                self.assertIsNone(rows[1]["angle_p95_deg"])
++                self.assertEqual(rows[1]["sigma_t_ns"], 0.0)
++                self.assertEqual(set(item.name for item in out.iterdir()), {"metrics.parquet", "metrics.json", "metrics.png"})
++                summary = json.loads(metadata.read_bytes())
++                self.assertEqual(summary["exit_phase_portrait"]["particle_ids"], [7, 3])
++                self.assertEqual(summary["data"], str(table))
++                self.assertFalse(summary["selection_uses_detector_outcome"])
++                observed.append((rows, figure.read_bytes()))
++            self.assertEqual(observed[0], observed[1])
++            self.assertEqual(original.read_bytes(), unchanged)
++
++
+ if __name__=='__main__':unittest.main()
+--- a/docs/INTEGRATION.md
++++ b/docs/INTEGRATION.md
+@@ -3052,8 +3052,9 @@
+ ### Retained recorded checkpoint analysis
+ 
+ The shared RF/OA/TOF checkpoint adapter belongs to
+-`msplatform.analysis.flight_checkpoint_diagnostics`. It reads recorded data without
+-launching a solver. The former workflow wrapper and unreferenced six-panel snapshot renderer
++`msplatform.analysis.flight_checkpoint_diagnostics`. It reads recorded Parquet or
++historical CSV without launching a solver, and writes one typed Parquet comparison
++table alongside the figure and metadata. The former workflow wrapper and unreferenced six-panel snapshot renderer
+ are retired. Existing plots and recorded checkpoints remain historical evidence, not native qualification.
+ 
+ The installed single-reflection recorded-birth consumer accepts an explicit, complete saved FieldBundle and its prepared original-source manifest. It verifies the selected geometry, timed pulse and clock against the compiled model before public tracing; it records and freezes the producer authority for recovery. This software binding does not establish native flight or field qualification. The retained SFI component-level research scope is distinct from the withdrawn local frontend product.
