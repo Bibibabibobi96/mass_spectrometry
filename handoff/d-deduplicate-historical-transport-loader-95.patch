@@ -1,0 +1,44 @@
+diff --git a/tests/assembly/single_reflection/test_support/legacy_transport.py b/tests/assembly/single_reflection/test_support/legacy_transport.py
+index 7412085..b78d145 100644
+--- a/tests/assembly/single_reflection/test_support/legacy_transport.py
++++ b/tests/assembly/single_reflection/test_support/legacy_transport.py
+@@ -5,13 +5,38 @@ import json
+ from pathlib import Path
+ 
+ 
++RECORD_SHA256 = '0fb1ca54cb955cf9758633a7619ebf052b8a2e3ea7fd38c8baf891e402ff5304'
+ PAYLOAD_SHA256 = 'ca8861f2f1ab29264b676bad1325357025810e98d08e96de3b5e038280dbc132'
+ 
+ 
++
++def _expand_subtrees(node, frozen_payload):
++    """Expand fixture-local references to complete, non-reference subtrees."""
++    if isinstance(node, dict):
++        if node.keys() == {'$subtree'}:
++            target = frozen_payload
++            for part in node['$subtree'].split('/'):
++                target = target[int(part) if isinstance(target, list) else part]
++            return copy.deepcopy(target)
++        return {key: _expand_subtrees(value, frozen_payload) for key, value in node.items()}
++    if isinstance(node, list):
++        return [_expand_subtrees(value, frozen_payload) for value in node]
++    return node
++
++
++def _decode_frozen_record(record):
++    payload = record['payload']
++    record = dict(record, payload=_expand_subtrees(payload, payload))
++    exact_bytes = (json.dumps(record, indent=2, sort_keys=True, allow_nan=False) + '\n').encode()
++    if hashlib.sha256(exact_bytes).hexdigest() != RECORD_SHA256:
++        raise ValueError('historical transport witness record identity differs')
++    return record
++
++
+ def load_transport_case(name):
+     """Decode one recorded case; callers receive independent mutable test inputs."""
+     path = Path(__file__).resolve().parents[4] / 'tests/fixtures/single_reflection_historical/legacy_transport.json'
+-    record = json.loads(path.read_text(encoding='utf-8'))
++    record = _decode_frozen_record(json.loads(path.read_text(encoding='utf-8')))
+     if record['schema_version'] != 1 or record['role'] != 'historical_single_reflection_transport_witness':
+         raise ValueError('unsupported historical transport witness')
+     payload = record['payload']
