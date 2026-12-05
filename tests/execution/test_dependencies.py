@@ -313,7 +313,7 @@ assert callable(oa_mr.execute)
 assert callable(oa_mr_trial.main)
 assert request_contract.OaMrContinuousFlightRequest.__module__ == request_contract.__name__
 assert callable(mr_batch_continuation.continuation_protection_projection)
-assert oa_mr._native._controller_path() == root / 'src/msplatform/applications/resources/oa_mr_continuous_stage.ps1'
+assert oa_mr._controller_path() == root / 'src/msplatform/applications/resources/oa_mr_continuous_stage.ps1'
 '''
             result = subprocess.run([sys.executable, "-B", "-s", "-c", code], cwd=snapshot,
                 env=snapshot_environment(snapshot),

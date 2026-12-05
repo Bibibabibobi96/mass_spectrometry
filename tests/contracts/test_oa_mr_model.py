@@ -25,7 +25,7 @@ class OaMrDriveTransportTests(unittest.TestCase):
         from msplatform.applications.oa_mr import _REQUIRED, _request
 
         base = dict.fromkeys(_REQUIRED, 'explicit')
-        base.update(prism1_voltage_v=190.0, prism2_voltage_v=-186.0)
+        base.update(prism1_voltage_v=190.0, prism2_voltage_v=-186.0, field_binding_path='explicit')
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / 'request.json'
             path.write_text(json.dumps(dict(base, stripe1_voltage_v=32.5, stripe2_voltage_v=-19.25)), encoding='utf-8')

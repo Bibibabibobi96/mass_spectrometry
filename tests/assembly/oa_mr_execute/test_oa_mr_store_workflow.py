@@ -147,7 +147,7 @@ if($env:INERT_FAILURE){exit 7}
             "MASS_SPECTROMETRY_HOST_EXECUTION_LEASE_OWNER_PID",
             "MASS_SPECTROMETRY_HOST_EXECUTION_LEASE_ROLE")}
         patches = [patch.dict(os.environ, clear_inherited_host),
-                   patch.object(transport, "_controller_path", return_value=self.script),
+                   patch.object(application, "_controller_path", return_value=self.script),
                    patch.object(RunSession, "run_process", new=inert_process)]
         @contextmanager
         def held_family(store, manifest, **expected):
@@ -483,7 +483,7 @@ if($env:INERT_FAILURE){exit 7}
         self.assertEqual(self.calls, 0)
 
     def test_native_binding_and_execution_alias_refuse_wrong_member_or_target(self):
-        source = transport._controller_path().read_text(encoding='utf-8-sig')
+        source = application._controller_path().read_text(encoding='utf-8-sig')
         admission = source[source.index('  if($nativeFamilyBinding.cache_key'):source.index('  # Resolve the manifest-only system bundle')]
         alias = source[source.index('    $nativeFamilyExecutionAlias=New-RunExecutionAlias'):source.index('    $nativeRuntimeReceiptPath=', source.index('    $nativeFamilyExecutionAlias=New-RunExecutionAlias'))]
         runner = self.root/'binding_check.ps1'

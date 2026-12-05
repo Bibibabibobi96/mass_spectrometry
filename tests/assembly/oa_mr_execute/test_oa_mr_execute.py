@@ -28,6 +28,7 @@ class TwoPrismTrialRunnerTest(unittest.TestCase):
     def test_only_current_application_and_transport_are_packaged_live_owners(self):
         import importlib.util
         from msplatform.adapters.simion import oa_mr_transport
+        from msplatform.applications import oa_mr
         from msplatform.compute.api import calculate
         from msplatform.inputs.oa_mr import OaMrContinuousFlightRequest
         from msplatform.execution.context import ExecutionContext
@@ -38,7 +39,10 @@ class TwoPrismTrialRunnerTest(unittest.TestCase):
             retired = None
         self.assertIsNone(retired)
         self.assertFalse((REPO / "src/msplatform/workflows/resources/oa_mr.ps1").exists())
-        self.assertEqual(oa_mr_transport._controller_path(), RUNNER.resolve())
+        package = Path(oa_mr.__file__).resolve().parents[1]
+        self.assertEqual(oa_mr._controller_path(), package / "applications/resources/oa_mr_continuous_stage.ps1")
+        self.assertFalse(hasattr(oa_mr_transport, "_controller_path"))
+        self.assertFalse(hasattr(oa_mr_transport, "_native_peak"))
         self.assertTrue(oa_mr_transport.transport_path().is_file())
         source = (REPO / "src/msplatform/applications/oa_mr.py").read_text(encoding="utf-8")
         self.assertIn('session.add_input("oa_mr_transport", frozen_transport)', source)
@@ -50,11 +54,82 @@ class TwoPrismTrialRunnerTest(unittest.TestCase):
             record = file_record(path)
             path.write_text('{"changed":true}', encoding="utf-8")
             context = ExecutionContext(workspace=Path(directory), python_executable=Path(sys.executable),
-                powershell_executable=Path(shutil.which("pwsh") or "pwsh"), tools={},
+                powershell_executable=Path(shutil.which("pwsh") or Path(directory) / "inert-powershell"), tools={},
                 host_state_path=Path(directory) / "host.sqlite3", policy_path=resource_path("host_resource_policy.json"))
             with self.assertRaises((ValueError, AssertionError)):
                 calculate(OaMrContinuousFlightRequest(record), context=context, artifact_store=object())
             self.assertFalse(context.host_state_path.exists())
+
+    def test_public_cli_admits_only_the_app_owned_installed_controller(self):
+        from contextlib import ExitStack, contextmanager, redirect_stdout
+        from io import StringIO
+        from unittest.mock import patch
+        from msplatform.adapters.simion import oa_mr_transport
+        from msplatform.applications import oa_mr
+        from msplatform.cli import main
+        from msplatform.execution.resources import resource_path
+        from msplatform.io.manifest_records import verify_record
+
+        with TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+
+            def write(relative, data):
+                path = root / relative
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(json.dumps(data), encoding="utf-8")
+                return str(path)
+
+            summaries = ("mirror", "stripe")
+            for owner in summaries:
+                write(owner + "/summary.json", {})
+                write(owner + "/run_manifest.json", {})
+            write("provider/run_manifest.json", {})
+            provider = write("provider/results/receipt.json", {
+                "provider_plan": {"path": write("provider/plan.json", {})},
+                "resolved_campaign": {"path": write("provider/campaign.json", {})},
+            })
+            request = write("request.json", {
+                "run_id": "20261128_120000__test__simion__oa-mr-entry-owner",
+                "repository_root": str(root),
+                "accelerator_component_contract_path": write("oa.json", {}),
+                "accelerator_geometry_profile_id": "fixture",
+                "mirror_run_path": str(root / "mirror"), "stripe_run_path": str(root / "stripe"),
+                "accelerator_provider_receipt_path": provider, "composition_plan_path": write("plan.json", {}),
+                "prism1_voltage_v": 190.0, "prism2_voltage_v": -186.0,
+                "field_binding_path": write("binding.json", {}),
+            })
+            context = write("context.json", {
+                "workspace": str(root), "python_executable": sys.executable,
+                "powershell_executable": str(root / "inert-powershell"),
+                "host_state_path": str(root / "host.sqlite3"), "policy_path": str(resource_path("host_resource_policy.json")),
+            })
+            command = ["oa-mr-continuous", "--request", request, "--host-context", context,
+                       "--artifact-root", str(root / "store")]
+
+            def admit(*_args, **kwargs):
+                records = {Path(record["path"]): record for record in kwargs["commitment_inputs"]}
+                for path in (oa_mr._controller_path(), oa_mr_transport.transport_path(),
+                             Path(oa_mr_transport.__file__).resolve(), Path(request)):
+                    verify_record("selected application source", records[path])
+                self.assertEqual(kwargs["action"].keywords["controller_record"], records[oa_mr._controller_path()])
+                return {"status": "failed"}  # Stop before real native execution or scientific publication.
+
+            @contextmanager
+            def fixture_source_guard(path, *, expected_bytes, expected_sha256):
+                record = file_record(path)
+                self.assertEqual((record["bytes"], record["sha256"]), (expected_bytes, expected_sha256))
+                yield
+
+            # This test checks resource selection and source identities, not native OS locking.
+            with ExitStack() as fixtures:
+                if os.name != "nt":
+                    fixtures.enter_context(patch.object(oa_mr, "guarded_file_identity", fixture_source_guard))
+                fixtures.enter_context(patch.object(oa_mr, "_guard_static_sources"))
+                boundary = fixtures.enter_context(patch.object(oa_mr, "run_managed_stage", side_effect=admit))
+                fixtures.enter_context(redirect_stdout(StringIO()))
+                self.assertEqual(main(command), 1)
+                boundary.assert_called_once()
+            self.assertFalse((root / "host.sqlite3").exists())
 
     def test_action_freezes_all_actual_transport_sources_before_native_boundary(self):
         from types import SimpleNamespace

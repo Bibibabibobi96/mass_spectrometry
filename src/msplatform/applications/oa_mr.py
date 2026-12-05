@@ -39,6 +39,48 @@ _REQUIRED = (
 _OPTIONAL = {*_native._PATH_OPTIONS, *_native._VALUE_OPTIONS, *_native._SWITCH_OPTIONS, "inherited_host_resource_lease", "native_family_manifest"}
 
 
+def _controller_path() -> Path:
+    return (Path(str(files(__package__))) / "resources/oa_mr_continuous_stage.ps1").resolve(strict=True)
+
+
+def _native_peak(request: Mapping[str, Any], contract: Mapping[str, Any], *, read_document) -> int:
+    required = 0
+    package = Path(str(files("msplatform"))).resolve(strict=True)
+    selected_contract = request.get("contract_path") or str(
+        package / "components/multi_reflection_tof/config/mr_physical_model_v2.json")
+    names = [
+        selected_contract, selected_contract, selected_contract, selected_contract,
+        request["mirror_run_path"] + "/summary.json",
+        request["stripe_run_path"] + "/summary.json",
+        request["accelerator_provider_receipt_path"],
+    ]
+    provider = read_document(Path(request["accelerator_provider_receipt_path"]).resolve(strict=True))
+    for key in ("provider_plan", "resolved_campaign"):
+        names.append(provider[key]["path"])
+    names.extend(str(package / relative) for relative in (
+        "components/multi_reflection_tof/fixed_mirror_stripe_operating_point.py",
+        "applications/oa_mr_trial.py", "applications/mr_batch_events.py",
+        "applications/mr_bunch_source.py", "results/mr_bunch_source.py",
+        "components/multi_reflection_tof/bunch_source.py",
+        "components/multi_reflection_tof/bunch_timing.py",
+        "contracts/source_phase_space.py", "adapters/simion/particle_source_wire.py",
+        "adapters/simion/resources/mr_transport.lua",
+        "adapters/simion/resources/voltage_waveforms.lua",
+        "adapters/simion/resources/mirror_cycle_counter.lua",
+        "adapters/simion/resources/mr_electrode_voltages.lua",
+        "adapters/simion/resources/run_iob_flight.lua",
+    ))
+    for name in ("mirror_voltage_variation_path", "bunch_source_receipt_path"):
+        if request.get(name):
+            names.append(request[name])
+    for name in names:
+        if name:
+            required += Path(name).resolve(strict=True).stat().st_size
+    peak = max(required, 25 * 1024**2)
+    peak += int(contract.get("output_budget_bytes", 0))
+    return peak
+
+
 def _completion_policy():
     from msplatform.adapters.simion import native_completion
     return native_completion
@@ -429,8 +471,8 @@ def _run_oa_mr(*, context: ExecutionContext, artifact_store: Any, request_path: 
             "retention_class": "compact", "reason": "", "output_budget_bytes": 0}
         retention = {"policy_version": 1, "class": recording["retention_class"],
                      "reason": recording.get("reason") or None}
-        committed = _native._native_peak(request, recording, read_document=_read)
-        controller = _native._controller_path()
+        committed = _native_peak(request, recording, read_document=_read)
+        controller = _controller_path()
         controller_record = file_record(controller, "required_evidence")
         transport_record = file_record(_native.transport_path(), "required_evidence")
         wire_record = file_record(Path(_native.__file__).resolve(), "required_evidence")
