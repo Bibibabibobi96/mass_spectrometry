@@ -1,0 +1,36 @@
+--- a/src/msplatform/analysis/mass_response.py
++++ b/src/msplatform/analysis/mass_response.py
+@@ -156,14 +156,6 @@
+     }
+ 
+ 
+-def write_response(path: Path, response: list[dict[str, Any]]) -> None:
+-    """Write the complete grouped response as CSV."""
+-    with path.open("w", newline="", encoding="utf-8") as stream:
+-        writer = csv.DictWriter(stream, fieldnames=list(response[0]))
+-        writer.writeheader()
+-        writer.writerows(response)
+-
+-
+ def export_response_figure(
+     path: Path,
+     response: list[dict[str, Any]],
+--- a/tests/contracts/test_installed_scientific_core.py
++++ b/tests/contracts/test_installed_scientific_core.py
+@@ -4380,8 +4380,14 @@
+ scan_analysis=response_analysis.prepare_response_analysis(scan_response)
+ assert scan_analysis['status']=='computed' and scan_analysis['observed_half_maximum_band_Th']==[100.,100.]
+ assert scan_analysis['interpolated_main_peak_fwhm_Th']==4. and scan_analysis['resolution_claim_allowed'] is False
+-response_analysis.write_response(mass_scan_root/'response.csv',scan_response)
+-assert len(list(csv.DictReader((mass_scan_root/'response.csv').open(encoding='utf-8'))))==3
++from msplatform.results import rf_mass_filter_response as response_product
++assert pathlib.Path(response_product.__file__).resolve().is_relative_to(pathlib.Path(sysconfig.get_path('purelib')).resolve())
++assert not hasattr(response_analysis, 'write_response')
++typed_samples=mass_scan_root/response_product.FILENAMES['SIMION']
++sample_reference=response_product.write_response_samples(typed_samples,scan_response,solver='SIMION')
++assert sample_reference['row_count']==3
++assert response_product.read_response_reference(mass_scan_root,sample_reference,solver='SIMION')==scan_response
++assert not (mass_scan_root/'response.csv').exists()
+ try:response_analysis.aggregate_response({1:100.},{2:'transmitted'})
+ except ValueError as error:assert 'IDs differ' in str(error)
+ else:raise AssertionError('mass response accepted mismatched particle identities')
