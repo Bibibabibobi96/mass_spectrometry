@@ -92,7 +92,15 @@ class LegacyCompositeRetirementTests(unittest.TestCase):
         import importlib.util
         for name in ("msplatform.backends.simion.mass_spectrum",
                      "msplatform.workflows.single_reflection_mass_spectrum_study"):
-            self.assertIsNone(importlib.util.find_spec(name))
+            with self.subTest(module=name):
+                try:
+                    spec = importlib.util.find_spec(name)
+                except ModuleNotFoundError as error:
+                    # An absent ancestor also proves the retired path is not importable.
+                    # Do not mistake unrelated import failures for successful retirement.
+                    self.assertTrue(error.name and name.startswith(error.name + "."))
+                else:
+                    self.assertIsNone(spec)
 
 
 if __name__ == '__main__': unittest.main()
