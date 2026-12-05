@@ -48,7 +48,7 @@ class CanonicalNeutralScheduleTests(unittest.TestCase):
         from msplatform.assembly.factory import assemble
         from msplatform.applications.capability_planning import compile_admitted_simion_geometry as compile_geometry
         example=json.loads(files('msplatform').joinpath('examples/rf_split_oatof_native_small_v1.json').read_text(encoding='utf8'));rf=resolve_component(example['component_requests']['multipole'])
-        recipe=copy.deepcopy(assembly.composition_plan['recipe']);recipe['instances'].insert(0,dict(instance_id='multipole',project_id='rf_multipole_ion_optics',transform=dict(schema_version=1,role='rigid_transform',from_frame_id=rf.assembly_interface['local_frame_id'],to_frame_id=recipe['assembly_frame_id'],rotation=[[0,-1,0],[0,0,1],[-1,0,0]],translation_mm=[0,-305.6,3])))
+        recipe=copy.deepcopy(assembly.composition_plan['composition']);recipe['instances'].insert(0,dict(instance_id='multipole',component_id='rf_multipole_ion_optics',transform=dict(schema_version=1,role='rigid_transform',from_frame_id=rf.assembly_interface['local_frame_id'],to_frame_id=recipe['assembly_frame_id'],rotation=[[0,-1,0],[0,0,1],[-1,0,0]],translation_mm=[0,-305.6,3])))
         recipe['connections']=[dict(connection_id='rf_to_ip',upstream=dict(instance_id='multipole',port_id='mechanical_exit'),downstream=dict(instance_id='ion_processor',port_id='guide_inlet'),gap_mm=1.,coupling_mode='monolithic_joint_solve')]
         joined=assemble(recipe,{'ion_processor':fixture.component,'multipole':rf});joined_geometry=fixture.compile_complete(joined)
         rename={'ion_processor':'z_ip','multipole':'a_rf'}

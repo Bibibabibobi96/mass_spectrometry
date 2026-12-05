@@ -361,7 +361,7 @@ class IndependentRFPlanTests(unittest.TestCase):
         instrument, numerics = independent_rf_inputs()
         compiled = compile_assembly_geometry(instrument, numerics=numerics)
         before = copy.deepcopy(compiled)
-        root = Path('C:/pure-rf-plan')
+        root = (Path(tempfile.gettempdir()).resolve()/'pure-rf-plan')
         plan = plan_geometry_build(compiled, run_directory=root,
             seed_record=file_record(structural_seed_path(2), 'required_evidence'),
             native_path_resource=NATIVE_PATH)
@@ -468,14 +468,14 @@ class IndependentRFPlanTests(unittest.TestCase):
         rotation=[[.8137976813493739,.09449287120628139,.5734147112880661],
                   [.34202014332566877,.7198463103929543,-.6040227735550536],
                   [-.4698463103929541,.6876717143411119,.5534907929724615]]
-        recipe=instrument.composition_plan['recipe']
+        recipe=instrument.composition_plan['composition']
         global_pose=RigidTransform('rf_test_global','rf_test_global',rotation,[11.,17.,23.])
         for row in recipe['instances']:
             row['transform']=RigidTransform.from_contract(row['transform']).then(global_pose).to_contract()
         instrument=assembly.assemble(recipe,instrument.components)
         numerics['component_domains']['second']['cell_mm_xyz']=dict(x=.25,y=.3,z=.15)
         compiled=compile_assembly_geometry(instrument,numerics=numerics)
-        root=Path('C:/pure-rf-plan')
+        root=(Path(tempfile.gettempdir()).resolve()/'pure-rf-plan')
         plan=plan_geometry_build(compiled,run_directory=root,seed_record=file_record(structural_seed_path(2),'required_evidence'),native_path_resource=NATIVE_PATH)
         with tempfile.TemporaryDirectory() as temporary:
             spec=Path(temporary)/'spec.lua';spec.write_text(plan.materializations[str(root/'inputs/geometry_iob.lua')],encoding='utf8')
@@ -498,7 +498,7 @@ class IndependentRFPlanTests(unittest.TestCase):
         instrument,numerics=independent_rf_inputs()
         compiled=compile_assembly_geometry(instrument,numerics=numerics)
         # The owner is inert; its tool-presence preflight needs no optional Lua.
-        context=SimpleNamespace(tools=dict(simion=Path(sys.executable)),execution_root=Path('C:/explicit-execution'))
+        context=SimpleNamespace(tools=dict(simion=Path(sys.executable)),execution_root=(Path(tempfile.gettempdir()).resolve()/'explicit-execution'))
         stage=dict(limits=dict(transient_run_directory_bytes=123456),artifact_retention=dict(policy_version=1,**{'class':'solver_review'},reason='test'))
         with patch('msplatform.execution.stage_policy.read_stage_policy',return_value=(stage,{})), \
              patch('msplatform.execution.owner.run_managed_stage',return_value=dict(manifest={'identity':'managed-owner'})) as owner, \
@@ -530,12 +530,12 @@ class IndependentRFPlanTests(unittest.TestCase):
                     ce=0.
                 rotation=[[ca*ce,-ca*se*ct+sa*st,ca*se*st+sa*ct],
                           [se,ce*ct,-ce*st],[-sa*ce,sa*se*ct+ca*st,-sa*se*st+ca*ct]]
-                recipe=instrument.composition_plan['recipe']
+                recipe=instrument.composition_plan['composition']
                 pose=RigidTransform('rf_test_global','rf_test_global',rotation,[11.,17.,23.])
                 for row in recipe['instances']:
                     row['transform']=RigidTransform.from_contract(row['transform']).then(pose).to_contract()
                 compiled=compile_assembly_geometry(assembly.assemble(recipe,instrument.components),numerics=numerics)
-                root=Path('C:/pure-rf-plan')
+                root=(Path(tempfile.gettempdir()).resolve()/'pure-rf-plan')
                 plan=plan_geometry_build(compiled,run_directory=root,seed_record=file_record(structural_seed_path(2),'required_evidence'),native_path_resource=NATIVE_PATH)
                 with tempfile.TemporaryDirectory() as temporary:
                     path=Path(temporary)/'spec.lua';path.write_text(plan.materializations[str(root/'inputs/geometry_iob.lua')],encoding='utf8')
@@ -552,13 +552,13 @@ class IndependentRFPlanTests(unittest.TestCase):
         from msplatform import assembly
         from msplatform.io.manifest_records import file_record
         instrument,numerics=independent_rf_inputs()
-        recipe=instrument.composition_plan['recipe']
+        recipe=instrument.composition_plan['composition']
         recipe['instances']=recipe['instances'][:1];recipe['connections']=[]
         single=assembly.assemble(recipe,{'first':instrument.components['first']})
         compiled=compile_assembly_geometry(single,numerics=dict(component_domains={'first':numerics['component_domains']['first']}))
         self.assertEqual(set(compiled.components_resolved),{'first'})
         self.assertEqual(compiled.frontend_geometry['composition_plan']['connection_checks'],[])
-        root=Path('C:/single-real-rf')
+        root=(Path(tempfile.gettempdir()).resolve()/'single-real-rf')
         plan=plan_geometry_build(compiled,run_directory=root,seed_record=file_record(structural_seed_path(1),'required_evidence'),native_path_resource=NATIVE_PATH)
         self.assertEqual([row['operation_id'] for row in plan.operations],['geometry_first','build_geometry','verify_geometry'])
         self.assertEqual(len(plan.input_copies),1)

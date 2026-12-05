@@ -76,7 +76,7 @@ class IpComsolProjectionTests(unittest.TestCase):
             'design': {'contract': contract, 'accelerator_requirements': authority['accelerator_requirements'],
                        'geometry_profile': authority['geometry_profile']},
             'geometry_profile_id': authority['geometry_profile_id']})
-        downstream = assemble(plan['recipe'], {name: (oa if row['project_id'] == 'orthogonal_accelerator' else mr)
+        downstream = assemble(plan['composition'], {name: (oa if row['component_id'] == 'orthogonal_accelerator' else mr)
                                               for name, row in plan['components'].items()})
         upstream_members = list(assembly_geometry_members(snapshot(self.assembly)))
         downstream_members = list(assembly_geometry_members(snapshot(downstream)))
@@ -93,7 +93,7 @@ class IpComsolProjectionTests(unittest.TestCase):
         self.assertEqual(actual, groups)
         self.assertEqual(sum(len(g['member_ids']) for g in result['electrode_groups']), len(before))
         mr_ids = {name for name, row in plan['components'].items()
-                  if row['project_id'] == 'multi_reflection_tof'}
+                  if row['component_id'] == 'multi_reflection_tof'}
         indices = [i for i, member in enumerate(before) if member['instance_id'] in mr_ids]
         self.assertTrue(indices)
         self.assertTrue(any('extruded_yz_polygon' in repr(before[i]['shape']) for i in indices))
@@ -121,7 +121,7 @@ class IpComsolProjectionTests(unittest.TestCase):
                 fixture.b['physical_design_selection'] = {'native_grid_mm':.1, 'native_aux_segments':60}
                 ip = resolve_component(dict(provider_id='ion_processor',
                                             design=dict(baseline=fixture.b)))
-                a = assemble(self.assembly.composition_plan['recipe'], dict(self.assembly.components, ion_processor=ip))
+                a = assemble(self.assembly.composition_plan['composition'], dict(self.assembly.components, ion_processor=ip))
                 with self.subTest(mode=mode, perturbed=variation):
                     value = self.check(a)
                     self.assertIn('ip_certified_prism', repr(value['native_shapes']))
@@ -131,16 +131,19 @@ class IpComsolProjectionTests(unittest.TestCase):
         baseline['geometry']['r0_mm'] += .2
         ip = resolve_component(dict(provider_id='ion_processor',
                                     design=dict(baseline=baseline)))
-        recipe = copy.deepcopy(self.assembly.composition_plan['recipe'])
+        recipe = copy.deepcopy(self.assembly.composition_plan['composition'])
         row = copy.deepcopy(next(r for r in recipe['instances'] if r['instance_id']=='ion_processor'))
         row['instance_id']='ion_processor_2'; row['transform']['translation_mm'][0] += 500
         row['transform']['rotation']=[[0,-1,0],[1,0,0],[0,0,1]]
         value = self.check(assemble(recipe, dict(self.assembly.components, ion_processor=ip)))
         disconnected = dict(recipe, instances=[*recipe['instances'], row])
-        with self.assertRaisesRegex(ValueError, 'connected by real mating or containment'):
-            assemble(disconnected, dict(self.assembly.components, ion_processor=ip, ion_processor_2=ip))
-        # A separate posed component is projected independently, with no invented
-        # mating relation to the connected RF-IP instrument.
+        placed = assemble(disconnected, dict(self.assembly.components, ion_processor=ip, ion_processor_2=ip))
+        placed_result = self.check(placed, ip_instance_id='ion_processor_2')
+        self.assertEqual({m['instance_id'] for m in placed_result['members']},
+                         {'multipole', 'ion_processor', 'ion_processor_2'})
+        self.assertFalse(any('ion_processor_2' in (edge['upstream']['instance_id'], edge['downstream']['instance_id'])
+                             for edge in placed.composition_plan['composition']['connections']))
+        # Project the separately posed component in isolation as well.
         separate_recipe = dict(recipe, instances=[row], connections=[], containments=[])
         separate = assemble(separate_recipe, {'ion_processor_2': ip})
         second_value = self.check(separate, ip_instance_id='ion_processor_2')

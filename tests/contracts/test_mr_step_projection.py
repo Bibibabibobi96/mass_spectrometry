@@ -4,7 +4,8 @@ import copy
 import unittest
 from msplatform.assembly.factory import assemble
 from msplatform.components.catalog import resolve_component
-from msplatform.adapters.cadquery import step
+from msplatform.applications.cad_projection import step_member_names
+from msplatform.components.cad_geometry import _validate_shape
 from tests.components.multi_reflection_tof.analysis import test_mr_provider_trial_transport as fixtures
 from tests.components.multi_reflection_tof.test_support.mr_geometry_inputs import geometry_authority
 
@@ -21,9 +22,9 @@ class MrStepProjectionTests(unittest.TestCase):
             design=dict(requirements=auth['accelerator_requirements'],geometry_profile=auth['geometry_profile'])))
         mr=resolve_component(dict(provider_id='multi_reflection_tof',geometry_profile_id=profile,
             design=dict(contract=contract,accelerator_requirements=auth['accelerator_requirements'],geometry_profile=auth['geometry_profile'])))
-        cls.oa=next(n for n,v in plan['components'].items() if v['project_id']=='orthogonal_accelerator')
-        cls.mr=next(n for n,v in plan['components'].items() if v['project_id']=='multi_reflection_tof')
-        cls.assembly=assemble(plan['recipe'],{cls.oa:oa,cls.mr:mr})
+        cls.oa=next(n for n,v in plan['components'].items() if v['component_id']=='orthogonal_accelerator')
+        cls.mr=next(n for n,v in plan['components'].items() if v['component_id']=='multi_reflection_tof')
+        cls.assembly=assemble(plan['composition'],{cls.oa:oa,cls.mr:mr})
 
     def test_actual_combined_complete_source_and_exactly_one_oa(self):
         data=snapshot(self.assembly);before=copy.deepcopy(data);members=assembly_geometry_members(data)
@@ -40,10 +41,10 @@ class MrStepProjectionTests(unittest.TestCase):
         self.assertEqual(stripe['base']['parts'][0]['polygon_yz_mm'],source['stripe_electrodes'][0]['polygon_yz_mm'])
         self.assertEqual(stripe['base']['parts'][1]['polygon_yz_mm'],source['stripe_electrodes'][0]['terminal_polygon_yz_mm'])
         self.assertEqual(stripe['tools'][0]['size_mm'],[source['stripe_slot'][i+3]-source['stripe_slot'][i] for i in range(3)])
-        self.assertEqual(len(step.step_member_names(data,members)),len(members));self.assertEqual(data,before)
+        self.assertEqual(len(step_member_names(data,members)),len(members));self.assertEqual(data,before)
 
     def test_analyzer_alone_remains_analyzer_only(self):
-        a=self.assembly;recipe=copy.deepcopy(a.composition_plan['recipe']);recipe['instances']=[r for r in recipe['instances'] if r['instance_id']==self.mr];recipe['connections']=[]
+        a=self.assembly;recipe=copy.deepcopy(a.composition_plan['composition']);recipe['instances']=[r for r in recipe['instances'] if r['instance_id']==self.mr];recipe['connections']=[]
         only=assemble(recipe,{self.mr:a.components[self.mr]});members=assembly_geometry_members(snapshot(only))
         self.assertTrue(members);self.assertEqual({m['instance_id'] for m in members},{self.mr})
         self.assertFalse(any('accelerator_component_geometry' in str(m['source_refs']) for m in members))
@@ -58,9 +59,9 @@ class MrStepProjectionTests(unittest.TestCase):
 
     def test_polygon_validation_rejects_unknown_and_zero_area(self):
         for shape in (dict(kind='unknown'),dict(kind='extruded_yz_polygon',x=[0,1],polygon_yz_mm=[[0,0],[1,1],[2,2]])):
-            with self.subTest(shape=shape),self.assertRaises(ValueError):step._validate_shape(shape)
+            with self.subTest(shape=shape),self.assertRaises(ValueError):_validate_shape(shape)
     def test_common_proper_pose_applies_once_without_rewriting_members(self):
-        a=self.assembly;recipe=copy.deepcopy(a.composition_plan['recipe'])
+        a=self.assembly;recipe=copy.deepcopy(a.composition_plan['composition'])
         rotation=[[0,-1,0],[1,0,0],[0,0,1]];offset=[50,-20,7]
         for row in recipe['instances']:
             pose=row['transform'];old=copy.deepcopy(pose)
@@ -76,7 +77,7 @@ class MrStepProjectionTests(unittest.TestCase):
         a=self.assembly;source=copy.deepcopy(a.components_source[self.mr]);source['contract']['detector']['active_width_x_mm']+=1
         profile=a.composition_plan['components'][self.mr]['geometry_profile_id']
         changed=resolve_component(dict(provider_id='multi_reflection_tof',geometry_profile_id=profile,design=source))
-        changed_assembly=assemble(a.composition_plan['recipe'],dict(a.components,**{self.mr:changed}))
+        changed_assembly=assemble(a.composition_plan['composition'],dict(a.components,**{self.mr:changed}))
         old=next(m for m in assembly_geometry_members(snapshot(a)) if m['instance_id']==self.mr and m['member_id']=='detector')
         new=next(m for m in assembly_geometry_members(snapshot(changed_assembly)) if m['instance_id']==self.mr and m['member_id']=='detector')
         self.assertEqual(new['shape']['size_mm'][0],old['shape']['size_mm'][0]+1)
@@ -84,17 +85,17 @@ class MrStepProjectionTests(unittest.TestCase):
         a=self.assembly;source=copy.deepcopy(a.components_source[self.oa]);source['geometry_profile']['ring_thickness_z_mm']*=.9
         profile=a.composition_plan['components'][self.oa]['geometry_profile_id']
         other=resolve_component(dict(provider_id='orthogonal_accelerator',geometry_profile_id=profile,design=source))
-        changed=assemble(a.composition_plan['recipe'],dict(a.components,**{self.oa:other}))
+        changed=assemble(a.composition_plan['composition'],dict(a.components,**{self.oa:other}))
         with self.assertRaisesRegex(ValueError,'OA mechanics differ'):assembly_geometry_members(snapshot(changed))
 
     def test_explicit_mr_oa_pose_must_match_recipe(self):
         from msplatform.contracts.rigid_transform import RigidTransform
-        a=self.assembly;poses={r['instance_id']:r['transform'] for r in a.composition_plan['recipe']['instances']}
+        a=self.assembly;poses={r['instance_id']:r['transform'] for r in a.composition_plan['composition']['instances']}
         relative=RigidTransform.from_contract(poses[self.oa]).then(RigidTransform.from_contract(poses[self.mr]).inverse()).to_contract()
         source=copy.deepcopy(a.components_source[self.mr]);relative['translation_mm'][0]+=.25;source['accelerator_to_mr']=relative
         profile=a.composition_plan['components'][self.mr]['geometry_profile_id']
         changed=resolve_component(dict(provider_id='multi_reflection_tof',geometry_profile_id=profile,design=source))
-        altered=assemble(a.composition_plan['recipe'],dict(a.components,**{self.mr:changed}))
+        altered=assemble(a.composition_plan['composition'],dict(a.components,**{self.mr:changed}))
         with self.assertRaisesRegex(ValueError,'relative pose differs'):assembly_geometry_members(snapshot(altered))
     def test_missing_intended_source_members_refuse(self):
         for family in ('mirror_electrodes','mirror_e_closures','mirror_ground_shields','stripe_electrodes','central_ground_electrodes','prism_electrodes','prism_ground_shields'):
