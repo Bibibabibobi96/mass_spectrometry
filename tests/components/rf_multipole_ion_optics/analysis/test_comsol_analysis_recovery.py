@@ -200,6 +200,69 @@ class ComsolFiniteWorkerOwnershipTests(unittest.TestCase):
                 self.assertNotEqual(rejected.returncode,0)
                 self.assertIn('parent small identity differs',rejected.stderr)
 
+    def test_typed_parent_requires_exact_complete_publication_without_csv_fallback(self):
+        from msplatform.io.comsol_finite_observations import FORMAT, RECEIPT, TABLES, publish_finite_tables
+        from tests.components.rf_multipole_ion_optics.analysis.test_comsol_finite_typed_wires import write_fixture_wires
+
+        text = WRAPPER.read_text(encoding='utf-8')
+        reader = text.split('function Get-FiniteComsolAnalysisSource {', 1)[1].split("$code=@'\n", 1)[1].split("\n'@", 1)[0]
+        with tempfile.TemporaryDirectory() as directory:
+            run, manifest = parent_fixture(Path(directory))
+            outputs = run / 'results'
+            legacy = {path: path.read_bytes() for path in outputs.glob('*.csv')}
+            for path in legacy:
+                path.unlink()
+            config_path = run / 'run_config.json'
+            config = json.loads(config_path.read_text(encoding='utf-8'))
+            config['parameters']['transport_table_format'] = FORMAT
+            write(config_path, config)
+            wires = write_fixture_wires(Path(config['paths']['artifact_root'])/'work'/('a'*32))
+            publish_finite_tables(wires, outputs)
+            for path in wires.values():
+                path.unlink()
+            document = json.loads(manifest.read_text(encoding='utf-8'))
+
+            def admit():
+                document['run_config'] = file_record(config_path)
+                document['outputs'] = [file_record(path) for path in outputs.iterdir()]
+                document['outputs'] += [file_record(path) for path in (run / 'logs').glob('*.txt')]
+                write(manifest, document)
+                return subprocess.run([sys.executable, '-c', reader, str(manifest), '0'], cwd=REPO,
+                                      capture_output=True, text=True, encoding='utf-8', timeout=30)
+
+            accepted = admit()
+            self.assertEqual(accepted.returncode, 0, accepted.stdout + accepted.stderr)
+            self.assertEqual(Path(json.loads(accepted.stdout)['exports']['primary_state']['path']).name,
+                             TABLES['primary_canonical'])
+            primary = outputs / TABLES['primary_canonical']
+            primary_bytes = primary.read_bytes()
+            primary.write_bytes(bytes([primary_bytes[0] ^ 1]) + primary_bytes[1:])
+            changed_payload = subprocess.run([sys.executable, '-c', reader, str(manifest), '0'], cwd=REPO,
+                                             capture_output=True, text=True, encoding='utf-8', timeout=30)
+            self.assertNotEqual(changed_payload.returncode, 0)
+            self.assertIn('parent small identity differs', changed_payload.stderr)
+            primary.write_bytes(primary_bytes)
+            receipt_path = outputs / RECEIPT
+            receipt = json.loads(receipt_path.read_text(encoding='utf-8'))
+            original_event_wire = receipt['wire_paths']['events']
+            receipt['wire_paths']['events'] = str(run/'logs'/'events.csv')
+            write(receipt_path, receipt)
+            refused = admit()
+            self.assertNotEqual(refused.returncode, 0)
+            self.assertIn('COMSOL finite private wire path differs', refused.stderr)
+            receipt['wire_paths']['events'] = original_event_wire
+            receipt['tables']['primary_canonical']['sha256'] = '0' * 64
+            write(receipt_path, receipt)
+            refused = admit()
+            self.assertNotEqual(refused.returncode, 0)
+            self.assertIn('COMSOL finite typed table identity differs: primary_canonical', refused.stderr)
+            receipt_path.unlink()
+            for path, content in legacy.items():
+                path.write_bytes(content)
+            refused = admit()
+            self.assertNotEqual(refused.returncode, 0)
+            self.assertIn('TYPED_EXPORTS_INCOMPLETE_REEXTRACTION_REQUIRED', refused.stderr)
+
     def test_current_entry_cannot_be_relabelled_as_an_old_managed_request(self):
         text=WRAPPER.read_text(encoding='utf-8')
         reader=text.split('function Get-FiniteComsolAnalysisSource {',1)[1].split("$code=@'\n",1)[1].split("\n'@",1)[0]
@@ -632,9 +695,9 @@ $ErrorActionPreference='Stop'
 [Console]::OutputEncoding=[Text.UTF8Encoding]::new($false)
 . (Join-Path $Repo 'src/msplatform/execution/resources/run_artifact_support.ps1')
 $ast=[Management.Automation.Language.Parser]::ParseFile((Join-Path $Repo 'src/msplatform/applications/resources/run_finite_3d_transport.ps1'),[ref]$null,[ref]$null)
-$function=@($ast.FindAll({param($node)$node-is[Management.Automation.Language.FunctionDefinitionAst]-and$node.Name-ceq'Invoke-FiniteComsolAnalysis'},$true))
-if($function.Count-ne1){throw 'Actual shared analysis function missing'}
-Invoke-Expression $function[0].Extent.Text
+$functions=@($ast.FindAll({param($node)$node-is[Management.Automation.Language.FunctionDefinitionAst]-and$node.Name-in@('Invoke-FiniteComsolAnalysis','Invoke-FiniteComsolAnalysisProcess')},$true))
+if($functions.Count-ne2){throw 'Actual shared analysis functions missing'}
+foreach($function in $functions){Invoke-Expression $function.Extent.Text}
 function Invoke-ResourceBudgetedProcess {
  param($Limits,$RunDir,$UsagePath,$FilePath,$ArgumentList,$WorkingDirectory,$Environment,$RedirectStandardOutput,$RedirectStandardError)
  $failure=[Exception]::new('ACTUAL_OBSERVER_EXIT_UNKNOWN')
@@ -643,7 +706,7 @@ function Invoke-ResourceBudgetedProcess {
  throw $failure
 }
 $workerPackage=@{run_directory=$Root;result_path=(Join-Path $Root 'stable-result.json')}
-$workerState=@{writer_unknown=$false;timer=[Diagnostics.Stopwatch]::StartNew()}
+$workerState=@{host_lease=@{token='observer-fixture'};writer_unknown=$false;timer=[Diagnostics.Stopwatch]::StartNew()}
 $codeRoot=$Repo;$python='not-started';$events='unused';$primaryState='unused';$controlState='unused';$resolved='unused';$numerics='unused'
 try{Invoke-FiniteComsolAnalysis -OwnerContext $workerPackage -OwnerState $workerState -CodeRoot $Repo -Python $python -ResultDir $Root -Summary unused -AnalysisLimits ([pscustomobject]@{wall_clock_seconds=60})}catch{$primary=$_.Exception.Message}
 if($primary-cne'ACTUAL_OBSERVER_EXIT_UNKNOWN'){throw "Original observer error masked: $primary"}
@@ -797,12 +860,21 @@ function Write-ColdFixtureEvent {
                 write(Path(frozen[name]), value)
             source = root/'source.csv'
             table(source, [dict(particle_id=17, birth_time_s=0)])
+            frozen_metadata = Path(frozen['particle_source_metadata'])
+            metadata.update(schema_version=1, source_storage_format='csv',
+                            source_sha256=file_record(source)['sha256'])
+            write(frozen_metadata, metadata)
+            from tests.components.rf_multipole_ion_optics.analysis.test_comsol_finite_typed_wires import ID, write_fixture_wires
+            wires = write_fixture_wires(root/'software-wire-fixture')
+            for wire in wires.values():
+                wire.write_text(wire.read_text(encoding='utf-8').replace(str(ID), '17'), encoding='utf-8')
             mapping = root/'mapping.json'
             write(mapping, dict(native_scope='complete_cohort', native_order=[1], source_ids=[17], source_birth_s=[0]))
             model = root/'original.mph'
             model.write_bytes(b'INERT_NATIVE_BOUNDARY_SENTINEL_NEVER_OPEN')
             before = model.read_bytes()
-            fixture = dict(frozen=frozen, source=dict(inputs=dict(particle_source=dict(path=str(source))),
+            fixture = dict(frozen=frozen, wires={key:str(path) for key,path in wires.items()},
+                           source=dict(inputs=dict(particle_source=dict(path=str(source))),
                            exports=dict(model=dict(path=str(model)), mapping=dict(path=str(mapping)))))
             write(root/'fixture.json', fixture)
             launcher = code/'src/msplatform/adapters/comsol/launcher/run_comsol_r2025b.ps1'
@@ -826,7 +898,10 @@ if($taskText-notmatch 'EXTRACTION_RECEIPT_JSON=%s\\n.*jsonencode\(receipt\)'){th
 if($TaskScript.Length-gt260-or$ReportPath.Length-gt260-or$env:RF_FINITE_REEXTRACTION_REQUEST.Length-gt260){throw 'NATIVE_PATH_NOT_PROJECTED'}
 foreach($path in $request.context.outputs.PSObject.Properties.Value){if($path.Length-gt260){throw 'OUTPUT_PATH_NOT_PROJECTED'}}
 $lease=Enter-HostResourceStage -Role COMSOL -Stage postprocess -RunId $RunId -Budget $ResourceBudgets.postprocess
-foreach($path in $request.context.outputs.PSObject.Properties.Value){Set-Content -LiteralPath $path -Value 'INERT_COMMERCIAL_BOUNDARY_OUTPUT'}
+$fixtureWires=ConvertFrom-Json -InputObject $env:RF_INERT_COLD_FIXTURE_WIRES -AsHashtable
+foreach($field in $request.context.outputs.PSObject.Properties){
+ Copy-Item -LiteralPath $fixtureWires[$field.Name] -Destination $field.Value
+}
 $extraction=@{primary=@{mphparticle_calls=14;windows=28;api_logical_windows=2};control=@{mphparticle_calls=14;windows=28;api_logical_windows=2};native_solves=0;parent_model_saved=$false}|ConvertTo-Json -Depth 6 -Compress
 Set-Content -LiteralPath $ReportPath -Value "TASK=MULTIPOLE_FINITE_SAVED_EXTRACTION`nCHECKPOINT=PARTICLE_EXPORT_COMPLETE`nNATIVE_SOLVES=0`nPARENT_MODEL_SAVED=false`nEXTRACTION_RECEIPT_JSON=$extraction`nSTATUS=PASS"
 $release=Exit-HostResourceStage -Lease $lease -PassThru
@@ -862,14 +937,18 @@ $env:MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH=Join-Path $Root 'host.sqlite3'
 $ast=[Management.Automation.Language.Parser]::ParseFile((Join-Path $Repo 'src/msplatform/applications/resources/run_finite_3d_transport.ps1'),[ref]$null,[ref]$null)
 $ast.FindAll({param($node)$node-is[Management.Automation.Language.FunctionDefinitionAst]},$true)|ForEach-Object{Invoke-Expression $_.Extent.Text}
 $fixture=Get-Content -LiteralPath (Join-Path $Root 'fixture.json') -Raw|ConvertFrom-Json -AsHashtable
+$env:RF_INERT_COLD_FIXTURE_WIRES=($fixture.wires|ConvertTo-Json -Compress)
 $state=@{native_attempted=$false;wrapper_observation=$null;host_lease=$null;writer_unknown=$false;phase_timings=@{};timer=[Diagnostics.Stopwatch]::StartNew()}
 $run=Get-ChildItem -LiteralPath $Root -Directory -Recurse|Where-Object{$_.Name-eq'run'}|Select-Object -ExpandProperty FullName
-$package=[pscustomobject]@{artifact_run_dir=$run;run_dir=$run;execution_alias=$null;execution_path_capacity=$null;python=$Python;path_context=@{execution_root=(Join-Path $Root 'e');artifact_root=$Root;host_resource_state_path=$env:MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH}}
+$scratch=Join-Path $Root ('work/'+('c'*32));New-Item -ItemType Directory -Path $scratch -Force|Out-Null
+$package=[pscustomobject]@{native_work=$scratch;artifact_run_dir=$run;run_dir=$run;execution_alias=$null;execution_path_capacity=$null;python=$Python;path_context=@{execution_root=(Join-Path $Root 'e');artifact_root=$Root;host_resource_state_path=$env:MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH}}
 $context=@{run_directory=$run;package=$package}
 $limits=[pscustomobject]@{wall_clock_seconds=60;process_tree_working_set_bytes=2147483648L;minimum_system_available_memory_bytes=1;transient_run_directory_bytes=33554432}
 $result=Invoke-FiniteComsolSavedExtraction -Context $context -State $state -Source $fixture.source -Frozen $fixture.frozen -CodeRoot (Join-Path $run 'inputs/code') -Python $Python -RunId 'inert-cold-wiring' -Limits $limits
 if(@($result.required).Count-eq0){throw 'SAVED_PARTICLE_REQUIRED_OUTPUT_BINDING_LOST'}
 $completion=Get-FiniteComsolWriterCompletion -State $state -RunId 'inert-cold-wiring'
+if($state.analysis_operations.Count-ne1-or$state.analysis_operations[0].operation_id-ne'python-analysis-transport_tables'){throw 'COLD_TYPED_CONVERTER_OBSERVATION_MISSING'}
+Close-FiniteComsolStage -State $state
 $alias=$package.execution_alias
 $env:RF_INERT_COLD_LAUNCHER_FAIL='1'
 $negativeState=@{native_attempted=$false;wrapper_observation=$null;host_lease=$null;writer_unknown=$false;phase_timings=@{};timer=[Diagnostics.Stopwatch]::StartNew()}
@@ -1062,7 +1141,7 @@ function Invoke-ResourceBudgetedProcess {
             for boundary in ('sample', 'liveness', 'update', 'wait', 'final_update'):
                 for side in ('begin', 'end'):
                     self.assertIn(boundary+'.'+side, {row['event'] for row in watchdog})
-            self.assertEqual(sum(row['event'] == 'wait.end' for row in watchdog), 2)
+            self.assertEqual(sum(row['event'] == 'wait.end' for row in watchdog), 3)
 
             if 'RF_COLD_DIAGNOSTIC_SECONDARY=' in outcome.stderr:
                 raise AssertionError(outcome.stderr)
@@ -1092,10 +1171,14 @@ function Invoke-ResourceBudgetedProcess {
             self.assertEqual(model.read_bytes(), before)
             self.assertFalse(result['alias_exists'])
             self.assertTrue(result['removed_alias'])
-            self.assertFalse((run/'inputs/saved_extraction_native_request.json').exists())
+            self.assertFalse((root/'work'/('c'*32)/'saved_extraction_native_request.json').exists())
             request = json.loads((run/'inputs/saved_extraction_request.json').read_text(encoding='utf-8-sig'))
             self.assertNotIn(result['removed_alias'], json.dumps(request))
-            self.assertEqual(request['context']['outputs']['events'], str(run/'results/particle_events.csv'))
+            self.assertEqual(request['context']['outputs']['events'], str(root/'work'/('c'*32)/'events.csv'))
+            self.assertFalse(list(run.rglob('events.csv')) + list((root/'work'/('c'*32)).glob('*.csv')))
+            self.assertFalse(list((run/'results').glob('*.csv')))
+            from msplatform.io.comsol_finite_observations import read_events
+            self.assertEqual([row['particle_id'] for row in read_events(run/'results/particle_events.parquet')], [17])
             self.assertEqual(request['context']['source_ids'], [17])
             self.assertEqual(request['context']['drive'], design['drive'])
             task = (run/'inputs/reextract_saved_finite_solution.m').read_text(encoding='utf-8-sig')
@@ -1116,8 +1199,11 @@ function Invoke-ResourceBudgetedProcess {
             self.assertFalse((child/'logs/comsol_launcher_completion.json').exists())
             self.assertEqual(manifest.read_bytes(), before)
 
-    def test_completed_cold_child_reanalysis_uses_csv_without_native_payload_and_rejects_incomplete_export(self):
-        for layout in ('adapters', 'backends'):
+    def test_completed_cold_child_reanalysis_needs_no_native_payload_and_rejects_incomplete_export(self):
+        from msplatform.io.comsol_finite_observations import FORMAT, TABLES, publish_finite_tables
+        from tests.components.rf_multipole_ion_optics.analysis.test_comsol_finite_typed_wires import write_fixture_wires
+
+        for layout, typed in (('adapters', False), ('backends', False), ('adapters', True)):
             with tempfile.TemporaryDirectory() as directory:
                 root = Path(directory)
                 parent, original_manifest = parent_fixture(root, fault='raw_saved')
@@ -1148,19 +1234,32 @@ function Invoke-ResourceBudgetedProcess {
                 task = inputs/'reextract_saved_finite_solution.m'
                 task.write_text('receipt=reextract_finite_3d_transport(request,fid);\nassert(receipt.native_solves==0 && ~receipt.parent_model_saved);\n', encoding='utf-8')
                 paths['saved_extraction_task'] = str(task)
-                destinations = dict(events=str(outputs/'particle_events.csv'), primary_canonical=str(outputs/'particle_state__primary.csv'), control_canonical=str(outputs/'particle_state__control.csv'))
-                write(inputs/'saved_extraction_request.json', dict(model_path=str(parent/'results/finite_3d_transport.mph'), mapping_path=str(parent/'results/release_source_mapping.json'), source_path=native_config['inputs']['particle_source'], context=dict(outputs=destinations)))
-                paths['saved_extraction_request'] = str(inputs/'saved_extraction_request.json')
-                for path in destinations.values():
-                    Path(path).write_text('SYNTHETIC_BOUND_EXPORT_STAGE_FIXTURE\n', encoding='utf-8')
+                request = inputs/'saved_extraction_request.json'
+                if typed:
+                    wires = write_fixture_wires(Path(native_config['paths']['artifact_root'])/'work'/('b'*32))
+                    destinations = {key:str(path) for key,path in wires.items()}
+                else:
+                    destinations = dict(events=str(outputs/'particle_events.csv'), primary_canonical=str(outputs/'particle_state__primary.csv'), control_canonical=str(outputs/'particle_state__control.csv'))
+                write(request, dict(model_path=str(parent/'results/finite_3d_transport.mph'), mapping_path=str(parent/'results/release_source_mapping.json'), source_path=native_config['inputs']['particle_source'], context=dict(outputs=destinations)))
+                paths['saved_extraction_request'] = str(request)
+                if typed:
+                    publish_finite_tables(wires, outputs, saved_request=request)
+                    for path in wires.values():
+                        path.unlink()
+                else:
+                    for path in destinations.values():
+                        Path(path).write_text('SYNTHETIC_BOUND_EXPORT_STAGE_FIXTURE\n', encoding='utf-8')
                 report = child/'logs/comsol_saved_extraction.txt'
-                report.parent.mkdir()
+                report.parent.mkdir(exist_ok=True)
                 report.write_text('TASK=MULTIPOLE_FINITE_SAVED_EXTRACTION\nCHECKPOINT=PARTICLE_EXPORT_COMPLETE\nNATIVE_SOLVES=0\nPARENT_MODEL_SAVED=false\nSTATUS=PASS\n', encoding='utf-8')
                 # Deliberately synthetic lifecycle fact; real observer identity is
                 # separately covered by the inert-launcher behavior method above.
                 write(outputs/'execution_completion.json', dict(project='rf_multipole_ion_optics', run_id=child.name, writer_completion=dict(operations=[dict(operation_id='comsol-wrapper', observation=dict(exit_confirmed=True, returncode=0, process_id=1, process_started_at_utc_ticks=1))])))
                 config = child/'run_config.json'
-                write(config, dict(project='rf_multipole_ion_optics', run_id=child.name, mode='finite_comsol_analysis', parameters=dict(reextract_from_model=True), inputs=paths, provenance=dict(parent_manifest_record=file_record(original_manifest))))
+                parameters = dict(reextract_from_model=True)
+                if typed:
+                    parameters['transport_table_format'] = FORMAT
+                write(config, dict(project='rf_multipole_ion_optics', run_id=child.name, mode='finite_comsol_analysis', parameters=parameters, inputs=paths, paths=native_config['paths'], provenance=dict(parent_manifest_record=file_record(original_manifest))))
                 manifest = child/'run_manifest.json'
                 document = dict(schema_version=1, role='simulation_run_manifest', status='failed', project='rf_multipole_ion_optics', run_id=child.name, run_config=file_record(config), inputs={name:file_record(Path(path)) for name,path in paths.items()}, outputs=[file_record(path) for path in outputs.iterdir()]+[file_record(report)])
                 write(manifest, document)
@@ -1185,6 +1284,19 @@ function Invoke-ResourceBudgetedProcess {
                 self.assertEqual(source['stage_evidence']['basis'], 'completed_saved_extraction_child_bound_task_report_and_original_native_owner')
                 self.assertEqual(source['inputs']['particle_source']['path'], native_config['inputs']['particle_source'])
                 self.assertEqual(source['ancestor_references'][0]['manifest_record']['path'], str(original_manifest))
+                if typed:
+                    self.assertEqual(Path(source['exports']['events']['path']).name, TABLES['events'])
+                    original_request = request.read_bytes()
+                    wrong_request = json.loads(original_request)
+                    wrong_request['context']['outputs']['events'] += '.different'
+                    write(request, wrong_request)
+                    document['inputs']['saved_extraction_request'] = file_record(request)
+                    write(manifest, document)
+                    inconsistent = subprocess.run(command, capture_output=True, text=True, encoding='utf-8', errors='replace', cwd=REPO, timeout=60, env=private_host_environment())
+                    self.assertNotEqual(inconsistent.returncode, 0)
+                    self.assertIn('COMSOL finite typed saved request identity differs', inconsistent.stdout+inconsistent.stderr)
+                    request.write_bytes(original_request)
+                    document['inputs']['saved_extraction_request'] = file_record(request)
                 report.write_text('TASK=MULTIPOLE_FINITE_SAVED_EXTRACTION\nSTATUS=FAIL\n', encoding='utf-8')
                 document['outputs'] = [file_record(path) for path in outputs.iterdir()]+[file_record(report)]
                 write(manifest, document)

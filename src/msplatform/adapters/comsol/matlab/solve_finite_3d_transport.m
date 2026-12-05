@@ -12,11 +12,8 @@ solverProgressDir = getenv('MULTIPOLE_L3_SOLVER_PROGRESS_DIR');
 eventsPath = getenv('MULTIPOLE_L3_EVENTS');
 trajectoryPath = getenv('MULTIPOLE_L3_TRAJECTORIES');
 modelPath = getenv('MULTIPOLE_L3_MODEL');
-canonicalStatePath = getenv('MULTIPOLE_L3_CANONICAL_STATE');
 primaryCanonicalStatePath = getenv('MULTIPOLE_L3_PRIMARY_CANONICAL_STATE');
 controlCanonicalStatePath = getenv('MULTIPOLE_L3_CONTROL_CANONICAL_STATE');
-primaryTrajectoryPath = getenv('MULTIPOLE_L3_PRIMARY_TRAJECTORIES');
-controlTrajectoryPath = getenv('MULTIPOLE_L3_CONTROL_TRAJECTORIES');
 stopStage = getenv('MULTIPOLE_L3_STOP_STAGE');
 assert(any(strcmp(stopStage, {'transport', 'mesh_build', 'field_solve'})), ...
     'Finite 3D multipole stop stage is unsupported.');
@@ -707,9 +704,7 @@ try
     extractionContext.native_order=nativeOrder;extractionContext.source_ids=source.particle_id;
     extractionContext.source_birth_s=source.birth_time_s;
     extractionContext.outputs=struct('events',eventsPath,'trajectories',trajectoryPath, ...
-        'canonical',canonicalStatePath,'primary_canonical',primaryCanonicalStatePath, ...
-        'control_canonical',controlCanonicalStatePath,'primary_trajectories',primaryTrajectoryPath, ...
-        'control_trajectories',controlTrajectoryPath);
+        'primary_canonical',primaryCanonicalStatePath,'control_canonical',controlCanonicalStatePath);
     contextFile=fopen(fullfile(outputDir,'finite_extraction_context.json'),'w');
     assert(contextFile>=0,'Cannot persist frozen extraction context.');
     fprintf(contextFile,'%s',jsonencode(extractionContext));fclose(contextFile);

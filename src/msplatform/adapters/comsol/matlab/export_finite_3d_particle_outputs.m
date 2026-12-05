@@ -1,14 +1,12 @@
 function receipt=export_finite_3d_particle_outputs(model,source,sourceMetadata,context,fid)
-%EXPORT_FINITE_3D_PARTICLE_OUTPUTS Extract existing solutions and publish CSV only.
+%EXPORT_FINITE_3D_PARTICLE_OUTPUTS Extract existing solutions to private wires.
 % No solve, parameter mutation, model save or release reconstruction occurs here.
 g=validate_finite_extraction_context(source,sourceMetadata,context);
 d=context.geometry;censusRadius=context.census_radius_mm;
 rf=context.drive;nativeOrder=context.native_order(:)';
 primaryCaseId=context.primary_case_id;controlCaseId=context.control_case_id;
 eventsPath=context.outputs.events;trajectoryPath=context.outputs.trajectories;
-canonicalStatePath=context.outputs.canonical;
 primaryCanonicalStatePath=context.outputs.primary_canonical;controlCanonicalStatePath=context.outputs.control_canonical;
-primaryTrajectoryPath=context.outputs.primary_trajectories;controlTrajectoryPath=context.outputs.control_trajectories;
     planes=[d.census_plane_z d.rod_z_max d.handoff_plane_z d.entrance_port_plane_z d.exit_port_plane_z];
     regions=zeros(2,2,height(source));
     for particle=1:height(source)
@@ -34,33 +32,10 @@ primaryTrajectoryPath=context.outputs.primary_trajectories;controlTrajectoryPath
     trajectories = [onTrajectories; zeroTrajectories];
     writetable(events, eventsPath);
     writetable(trajectories, trajectoryPath);
-    pairedTrajectories = ~isempty(primaryTrajectoryPath) || ~isempty(controlTrajectoryPath);
-    assert(~pairedTrajectories || ...
-        (~isempty(primaryTrajectoryPath) && ~isempty(controlTrajectoryPath)), ...
-        'Paired trajectory outputs must be configured together.');
-    if pairedTrajectories
-        writetable(onTrajectories, primaryTrajectoryPath);
-        writetable(zeroTrajectories, controlTrajectoryPath);
-    end
-    pairedCanonicalStates = ~isempty(primaryCanonicalStatePath) || ~isempty(controlCanonicalStatePath);
-    assert(~pairedCanonicalStates || ...
-        (~isempty(primaryCanonicalStatePath) && ~isempty(controlCanonicalStatePath)), ...
-        'Paired canonical particle-state outputs must be configured together.');
-    if pairedCanonicalStates
-        write_canonical_particle_state(pdOn,source,primaryCanonicalStatePath,d.rod_z_max, ...
-            d.handoff_plane_z,d.census_plane_z,g.working_region_radius,censusRadius, ...
-            massKg,rf.frequency_Hz,rf.phase_rad);
-        write_canonical_particle_state(pdZero,source,controlCanonicalStatePath,d.rod_z_max, ...
-            d.handoff_plane_z,d.census_plane_z,g.working_region_radius,censusRadius, ...
-            massKg,rf.frequency_Hz,rf.phase_rad);
-        if ~isempty(canonicalStatePath)
-            copyfile(primaryCanonicalStatePath,canonicalStatePath,'f');
-        end
-    elseif ~isempty(canonicalStatePath)
-        write_canonical_particle_state(pdOn,source,canonicalStatePath,d.rod_z_max, ...
-            d.handoff_plane_z,d.census_plane_z,g.working_region_radius,censusRadius, ...
-            massKg,rf.frequency_Hz,rf.phase_rad);
-    end
+    write_canonical_particle_state(pdOn,source,primaryCanonicalStatePath,d.rod_z_max, ...
+        d.handoff_plane_z,d.census_plane_z,g.working_region_radius,censusRadius,massKg,rf.frequency_Hz,rf.phase_rad);
+    write_canonical_particle_state(pdZero,source,controlCanonicalStatePath,d.rod_z_max, ...
+        d.handoff_plane_z,d.census_plane_z,g.working_region_radius,censusRadius,massKg,rf.frequency_Hz,rf.phase_rad);
 receipt=struct('primary',onExtraction,'control',zeroExtraction,'native_solves',0);
 end
 

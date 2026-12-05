@@ -101,6 +101,11 @@ function Write-FiniteComsolCompletion {
   try{
     if($State.writer_unknown){throw 'COMSOL host release is unconfirmed; preserve its original resources.'}
     $completion=Get-FiniteComsolWriterCompletion -State $State -RunId $RunId
+    # Private wires may remain on a fast failure. Their exact paths are
+    # disposable only after native completion was proved, never native evidence.
+    if($State.Contains('private_wire_paths')){
+      foreach($wire in $State.private_wire_paths){Remove-Item -LiteralPath $wire -Force -ErrorAction SilentlyContinue}
+    }
     Close-FiniteComsolStage -State $State
     if($State.Contains('analysis_operations')-and$State.analysis_operations.Count){
       $completion.operations=@($completion.operations)+@($State.analysis_operations.ToArray())
@@ -187,47 +192,13 @@ function Invoke-FiniteComsolAnalysis {
   $workerPackage=$OwnerContext;$workerState=$OwnerState
   $workerState.phase='analysis';$analysisStart=$workerState.timer.Elapsed.TotalSeconds;$workerState.analysis_started_at=$analysisStart
   Write-Output "MULTIPOLE_COMSOL_WORKFLOW_RESULT=$($workerPackage.result_path)"
-  if($null-ne$AnalysisLimits){
-    $workerState.analysis_operations=[Collections.Generic.List[object]]::new()
-    $workerState.analysis_usage_paths=[Collections.Generic.List[object]]::new()
-  }
   # This local binding invokes the existing public observer; it owns no loop,
   # scheduler or process registry. Normal transport preserves its original call.
   $invokePython={
     param([string]$Name,[string[]]$Arguments)
     if($null-eq$AnalysisLimits){& $python @Arguments;return [int]$LASTEXITCODE}
-    $usage=Join-Path $workerPackage.run_directory ('results/analysis_'+$Name+'_resource_usage.json')
-    $stdout=Join-Path $workerPackage.run_directory ('logs/analysis_'+$Name+'.stdout.log')
-    $stderr=Join-Path $workerPackage.run_directory ('logs/analysis_'+$Name+'.stderr.log')
-    $workerState.analysis_usage_paths.Add(@{case_name=('analysis_'+$Name);path=$usage})
-    # These closed analysis argv values contain files, normalized repo directory
-    # and diagnostic text; preserve spaces/quotes through Start-Process transport.
-    $nativeArguments=@($Arguments|ForEach-Object{'"'+([string]$_).Replace('"','\"')+'"'})
-    try{
-      $process=Invoke-ResourceBudgetedProcess -Limits $AnalysisLimits -RunDir $workerPackage.run_directory -UsagePath $usage `
-        -FilePath $python -ArgumentList $nativeArguments -WorkingDirectory $codeRoot `
-        -Environment @{PYTHONPATH=(@(Get-RunPythonImportRoots -RepoRoot $codeRoot)-join[IO.Path]::PathSeparator);PYTHONNOUSERSITE='1';PYTHONDONTWRITEBYTECODE='1';SIMULATION_PYTHON_EXE=$python} `
-        -RedirectStandardOutput $stdout -RedirectStandardError $stderr
-      $observation=@{exit_confirmed=$true;returncode=[int]$process.exit_code;process_id=[int]$process.root_process_id;process_started_at_utc_ticks=[long]$process.root_process_started_at_utc_ticks}
-    }catch{
-      $data=$_.Exception.Data
-      if($data.Contains('observed_process_exit_confirmed')){
-        if(-not[bool]$data['observed_process_exit_confirmed']-or-not$data.Contains('observed_process_id')-or
-           -not$data.Contains('observed_process_started_at_utc_ticks')-or-not$data.Contains('observed_process_returncode')-or
-           [long]$data['observed_process_id']-le0-or[long]$data['observed_process_started_at_utc_ticks']-le0-or$null-eq$data['observed_process_returncode']){$workerState.writer_unknown=$true}
-        else{
-          $observation=@{exit_confirmed=[bool]$data['observed_process_exit_confirmed'];returncode=[int]$data['observed_process_returncode'];
-            process_id=[int]$data['observed_process_id'];process_started_at_utc_ticks=[long]$data['observed_process_started_at_utc_ticks']}
-          $workerState.analysis_operations.Add(@{operation_id=('python-analysis-'+$Name);observation=$observation;resource_release_id='analysis-python'})
-        }
-      }
-      throw
-    }
-    $workerState.analysis_operations.Add(@{operation_id=('python-analysis-'+$Name);observation=$observation;resource_release_id='analysis-python'})
-    if(Test-Path -LiteralPath $stdout){Get-Content -LiteralPath $stdout|Write-Host}
-    if(Test-Path -LiteralPath $stderr){Get-Content -LiteralPath $stderr|Write-Host}
-    if($process.resource_budget_exceeded){throw 'Analysis process stopped by existing physical-danger policy; inspect its resource usage.'}
-    return [int]$process.exit_code
+    Invoke-FiniteComsolAnalysisProcess -Name $Name -Arguments $Arguments -RunDirectory $workerPackage.run_directory `
+      -CodeRoot $codeRoot -Python $python -AnalysisLimits $AnalysisLimits -State $workerState
   }
   $metrics=Join-Path $ResultDir 'finite_3d_transport_metrics.json'
   $pairedMetrics=Join-Path $ResultDir 'paired_axial_drive_metrics.json'
@@ -267,8 +238,12 @@ function Invoke-FiniteComsolAnalysis {
   Push-Location $codeRoot
     try{
       $env:PYTHONPATH=(@(Get-RunPythonImportRoots -RepoRoot $codeRoot)-join[IO.Path]::PathSeparator)
-      $exit=& $invokePython 'paired' @('-B','-m','msplatform.analysis.rf_axial_acceleration',
+      $pairedArgs=@('-B','-m','msplatform.analysis.rf_axial_acceleration',
         '--accelerated-state',$primaryState,'--control-state',$controlState,'--resolved-contract',$resolved,'--output',$pairedMetrics)
+      if([IO.Path]::GetExtension($primaryState)-ieq'.parquet'-and[IO.Path]::GetExtension($controlState)-ieq'.parquet'){
+        $pairedArgs+=@('--state-format','rf_transport_parquet_v1')
+      }
+      $exit=& $invokePython 'paired' $pairedArgs
       if($exit-ne 0){throw 'COMSOL paired axial-drive metrics analysis failed.'}
     }finally{Remove-Item Env:PYTHONPATH -ErrorAction SilentlyContinue;Pop-Location}
   }
@@ -382,6 +357,46 @@ def admit(path,reextract,allow_cold=True,require_native_payload=True):
             raise ValueError('parent scientific input is unbound: '+key)
         if not p.is_file() or p.stat().st_size!=values[0]['bytes']:raise ValueError('parent input stat differs: '+key)
         return values[0]
+    table_format=config.get('parameters',{}).get('transport_table_format')
+    if table_format not in (None,'rf_transport_parquet_v1'):
+        raise ValueError('COMSOL finite transport table format differs')
+    def typed_exports(saved_request=None):
+        receipt=json.loads(verify_small(bound_output('results/finite_transport_tables.json')).read_text(encoding='utf-8-sig'))
+        names={'events':'particle_events.parquet','trajectories':'trajectory_samples.parquet',
+               'primary_canonical':'particle_state__primary.parquet','control_canonical':'particle_state__control.parquet'}
+        if ((receipt.get('schema_version'),receipt.get('role'),receipt.get('format'))!=(1,'comsol_finite_transport_tables',table_format)
+                or set(receipt['tables'])!=set(names) or set(receipt['wire_paths'])!=set(names)
+                or any(Path(row.get('path','')).suffix.lower()=='.csv' for row in owner['outputs'])):
+            raise ValueError('COMSOL finite typed publication identity differs')
+        wires={'events':'events.csv','trajectories':'trajectories.csv','primary_canonical':'primary_state.csv','control_canonical':'control_state.csv'}
+        scratch=Path(receipt['wire_paths']['events']).resolve().parent
+        work=Path(config['paths']['artifact_root']).resolve()/'work'
+        if (scratch.parent!=work or len(scratch.name)!=32 or any(c not in '0123456789abcdef' for c in scratch.name)
+                or scratch.is_relative_to(root) or any(Path(receipt['wire_paths'][key]).resolve()!=scratch/name
+                                                       for key,name in wires.items())):
+            raise ValueError('COMSOL finite private wire path differs')
+        exports={}
+        for key,name in names.items():
+            manifest_record=bound_output('results/'+name)
+            declared=receipt['tables'][key]
+            if (Path(declared['path']).resolve(),declared['bytes'],declared['sha256'].upper())!=(
+                    Path(manifest_record['path']).resolve(),manifest_record['bytes'],manifest_record['sha256'].upper()):
+                raise ValueError('COMSOL finite typed table identity differs: '+key)
+            if key!='trajectories':
+                verify_small(manifest_record)
+            exports[key]=manifest_record
+        if saved_request is not None:
+            declared=receipt['saved_extraction_request']
+            if (Path(declared['path']).resolve(),declared['bytes'],declared['sha256'].upper())!=(
+                    Path(saved_request['path']).resolve(),saved_request['bytes'],saved_request['sha256'].upper()):
+                raise ValueError('COMSOL finite typed saved request identity differs')
+            request=json.loads(verify_small(saved_request).read_text(encoding='utf-8-sig'))
+            if {key:Path(value).resolve() for key,value in request['context']['outputs'].items()}!={
+                    key:Path(value).resolve() for key,value in receipt['wire_paths'].items()}:
+                raise ValueError('COMSOL finite saved request private outputs differ')
+        elif 'saved_extraction_request' in receipt:
+            raise ValueError('COMSOL finite transport cannot borrow a saved extraction receipt')
+        return dict(events=exports['events'],primary_state=exports['primary_canonical'],control_state=exports['control_canonical'])
     def frozen_entrypoint(inventory):
         request_document=json.loads(verify_small(bound_input('execution_request')).read_text(encoding='utf-8-sig'))
         _,prepared=request_stage_action(request_document)
@@ -447,9 +462,12 @@ def admit(path,reextract,allow_cold=True,require_native_payload=True):
         operations=completion.get('writer_completion',{}).get('operations',[])
         if not any(item.get('operation_id')=='comsol-wrapper' and item.get('observation',{}).get('exit_confirmed') is True and item['observation'].get('returncode')==0 for item in operations):
             raise ValueError('SAVED_EXTRACTION_STAGE_EVIDENCE_MISSING: real successful commercial wrapper completion required')
-        exports={name:bound_output('results/'+filename) for name,filename in (('events','particle_events.csv'),('primary_state','particle_state__primary.csv'),('control_state','particle_state__control.csv'))}
-        for name, output in (('events','events'),('primary_state','primary_canonical'),('control_state','control_canonical')):
-            if Path(request['context']['outputs'][output]).resolve()!=Path(exports[name]['path']).resolve():raise ValueError('Cold child exported path differs from frozen request')
+        if table_format:
+            exports=typed_exports(request_record)
+        else:
+            exports={name:bound_output('results/'+filename) for name,filename in (('events','particle_events.csv'),('primary_state','particle_state__primary.csv'),('control_state','particle_state__control.csv'))}
+            for name, output in (('events','events'),('primary_state','primary_canonical'),('control_state','control_canonical')):
+                if Path(request['context']['outputs'][output]).resolve()!=Path(exports[name]['path']).resolve():raise ValueError('Cold child exported path differs from frozen request')
         return dict(manifest_record=file_record(path),config_record=owner['run_config'],config=config,inputs=inputs,exports=exports,completion=completion,
             stage_evidence=dict(basis='completed_saved_extraction_child_bound_task_report_and_original_native_owner',native_report_record=report_record,task_record=task_record,original_native_stage=native['stage_evidence']),
             ancestor_references=[dict(manifest_record=native['manifest_record'],protected_paths=[record['path'] for record in native['inputs'].values()])],ancestor_completion=native['completion'])
@@ -527,10 +545,14 @@ def admit(path,reextract,allow_cold=True,require_native_payload=True):
             raise ValueError('TRANSPORT_STAGE_EVIDENCE_MISSING: neither native task PASS/MODEL_SAVED nor proven completed exports; validated saved-solution re-extraction is required, not implicit solve')
         stage_basis='frozen_producer_post_export_record_and_case_completions' if export_complete else 'frozen_producer_whole_native_PASS_MODEL_SAVED_and_bound_exports'
         try:
-            exports={name:bound_output('results/'+filename) for name,filename in (
-                ('events','particle_events.csv'),('primary_state','particle_state__primary.csv'),('control_state','particle_state__control.csv'))}
+            if table_format:
+                exports=typed_exports()
+            else:
+                exports={name:bound_output('results/'+filename) for name,filename in (
+                    ('events','particle_events.csv'),('primary_state','particle_state__primary.csv'),('control_state','particle_state__control.csv'))}
         except ValueError as error:
-            raise ValueError('CSV_EXPORTS_INCOMPLETE_REEXTRACTION_REQUIRED: AnalyzeOnly will not solve or load MPH; '+str(error)) from error
+            code='TYPED_EXPORTS_INCOMPLETE_REEXTRACTION_REQUIRED' if table_format else 'CSV_EXPORTS_INCOMPLETE_REEXTRACTION_REQUIRED'
+            raise ValueError(code+': AnalyzeOnly will not solve or load MPH; '+str(error)) from error
     stage_evidence=dict(native_report_record=report_record,comsol_task_record=task_record,code_inventory_record=inventory_record,basis=stage_basis)
     if helper_record is not None:stage_evidence['export_helper_record']=helper_record
     _entry_relative,entry_record=frozen_entrypoint(inventory)
@@ -546,6 +568,79 @@ print(json.dumps(admit(Path(sys.argv[1]),sys.argv[2]=='1')))
   return ($text-join"`n")|ConvertFrom-Json -AsHashtable -Depth 100
 }
 
+function Get-FiniteComsolPrivateWork {
+  param($Package)
+  $scratch=[string]$Package.native_work
+  if(-not$scratch-or-not[IO.Path]::IsPathFullyQualified($scratch)-or-not(Test-Path -LiteralPath $scratch -PathType Container)){
+    throw 'COMSOL finite transport requires ArtifactStore private native work.'
+  }
+  $null=Assert-ExecutionPathCapacity (Get-ExecutionPathCapacity -RunDirectory $scratch -ExpectedExecutionRelativePaths @(
+    'events.csv','trajectories.csv','primary_state.csv','control_state.csv','finite_source_wire.csv',
+    'saved_extraction_source_wire.csv','saved_extraction_native_request.json'))
+  return $scratch
+}
+function New-FiniteComsolWirePaths {
+  param([string]$Directory)
+  $null=New-Item -ItemType Directory -Path $Directory -Force
+  return @{events=(Join-Path $Directory 'events.csv');trajectories=(Join-Path $Directory 'trajectories.csv');
+    primary_canonical=(Join-Path $Directory 'primary_state.csv');control_canonical=(Join-Path $Directory 'control_state.csv')}
+}
+function Invoke-FiniteComsolAnalysisProcess {
+  param([string]$Name,[string[]]$Arguments,[string]$RunDirectory,[string]$CodeRoot,[string]$Python,$AnalysisLimits,$State)
+  if($null-eq$State['host_lease']-or$null-eq$AnalysisLimits){throw 'COMSOL analysis process requires an admitted budget and live lease.'}
+  if($null-eq$State['analysis_operations']){$State.analysis_operations=[Collections.Generic.List[object]]::new()}
+  if($null-eq$State['analysis_usage_paths']){$State.analysis_usage_paths=[Collections.Generic.List[object]]::new()}
+    $usage=Join-Path $RunDirectory ('results/analysis_'+$Name+'_resource_usage.json')
+    $stdout=Join-Path $RunDirectory ('logs/analysis_'+$Name+'.stdout.log')
+    $stderr=Join-Path $RunDirectory ('logs/analysis_'+$Name+'.stderr.log')
+    $State.analysis_usage_paths.Add(@{case_name=('analysis_'+$Name);path=$usage})
+    # These closed analysis argv values contain files, normalized repo directory
+    # and diagnostic text; preserve spaces/quotes through Start-Process transport.
+    $nativeArguments=@($Arguments|ForEach-Object{'"'+([string]$_).Replace('"','\"')+'"'})
+    try{
+      $meter=@{}
+      if($Name-ceq'transport_tables'){$meter=@{TrackedScratch=$State.native_work}}
+      $physicalRun=if($State.Contains('artifact_run_dir')){$State.artifact_run_dir}else{$RunDirectory}
+      $process=Invoke-ResourceBudgetedProcess -Limits $AnalysisLimits -RunDir $physicalRun -UsagePath $usage @meter `
+        -FilePath $python -ArgumentList $nativeArguments -WorkingDirectory $codeRoot `
+        -Environment @{PYTHONPATH=(@(Get-RunPythonImportRoots -RepoRoot $codeRoot)-join[IO.Path]::PathSeparator);PYTHONNOUSERSITE='1';PYTHONDONTWRITEBYTECODE='1';SIMULATION_PYTHON_EXE=$python} `
+        -RedirectStandardOutput $stdout -RedirectStandardError $stderr
+      $observation=@{exit_confirmed=$true;returncode=[int]$process.exit_code;process_id=[int]$process.root_process_id;process_started_at_utc_ticks=[long]$process.root_process_started_at_utc_ticks}
+    }catch{
+      $data=$_.Exception.Data
+      if($data.Contains('observed_process_exit_confirmed')){
+        if(-not[bool]$data['observed_process_exit_confirmed']-or-not$data.Contains('observed_process_id')-or
+           -not$data.Contains('observed_process_started_at_utc_ticks')-or-not$data.Contains('observed_process_returncode')-or
+           [long]$data['observed_process_id']-le0-or[long]$data['observed_process_started_at_utc_ticks']-le0-or$null-eq$data['observed_process_returncode']){$State.writer_unknown=$true}
+        else{
+          $observation=@{exit_confirmed=[bool]$data['observed_process_exit_confirmed'];returncode=[int]$data['observed_process_returncode'];
+            process_id=[int]$data['observed_process_id'];process_started_at_utc_ticks=[long]$data['observed_process_started_at_utc_ticks']}
+          $State.analysis_operations.Add(@{operation_id=('python-analysis-'+$Name);observation=$observation;resource_release_id='analysis-python'})
+        }
+      }else{$State.writer_unknown=$true}
+      throw
+    }
+    $State.analysis_operations.Add(@{operation_id=('python-analysis-'+$Name);observation=$observation;resource_release_id='analysis-python'})
+    if(Test-Path -LiteralPath $stdout){Get-Content -LiteralPath $stdout|Write-Host}
+    if(Test-Path -LiteralPath $stderr){Get-Content -LiteralPath $stderr|Write-Host}
+    if($process.resource_budget_exceeded){throw 'Analysis process stopped by existing physical-danger policy; inspect its resource usage.'}
+    return [int]$process.exit_code
+}
+function Publish-FiniteComsolTables {
+  param([Collections.IDictionary]$Wires,[string]$ResultDir,[string]$CodeRoot,[string]$Python,[string]$SavedRequest='',$AnalysisLimits,$State)
+  $arguments=@('-B','-m','msplatform.io.comsol_finite_observations','--output',$ResultDir,
+    '--events',$Wires.events,'--trajectories',$Wires.trajectories,
+    '--primary-canonical',$Wires.primary_canonical,'--control-canonical',$Wires.control_canonical)
+  if($SavedRequest){$arguments+=@('--saved-request',$SavedRequest)}
+  $exit=Invoke-FiniteComsolAnalysisProcess -Name 'transport_tables' -Arguments $arguments -RunDirectory (Split-Path -Parent $ResultDir) `
+    -CodeRoot $CodeRoot -Python $Python -AnalysisLimits $AnalysisLimits -State $State
+  if($exit-ne0){throw "COMSOL finite typed table publication failed (exit $exit)."}
+  $receipt=Join-Path $ResultDir 'finite_transport_tables.json'
+  $tables=(Get-Content -LiteralPath $receipt -Raw -Encoding UTF8|ConvertFrom-Json -AsHashtable).tables
+  return @{exports=@{events=$tables.events;primary_state=$tables.primary_canonical;control_state=$tables.control_canonical};
+    budget_usage=(Join-Path $ResultDir 'analysis_transport_tables_resource_usage.json');
+    outputs=@($receipt)+@($tables.Values|ForEach-Object path)}
+}
 function Get-FiniteComsolSourceWire {
   param([string]$SourcePath,[string]$MetadataPath,[string]$WirePath,[string]$CodeRoot,[string]$Python)
   $meta=Get-Content -LiteralPath $MetadataPath -Raw -Encoding UTF8|ConvertFrom-Json -AsHashtable
@@ -575,10 +670,9 @@ function Invoke-FiniteComsolSavedExtraction {
   $request=Join-Path $inputDir 'saved_extraction_request.json'
   $report=Join-Path $Context.run_directory 'logs/comsol_saved_extraction.txt'
   $usage=Join-Path $resultDir 'saved_extraction_resource_usage.json'
-  $destinations=@{events='particle_events.csv';trajectories='trajectory_samples.csv';canonical='particle_state.csv';
-    primary_canonical='particle_state__primary.csv';control_canonical='particle_state__control.csv';
-    primary_trajectories='trajectory_samples__primary.csv';control_trajectories='trajectory_samples__control.csv'}
-  $outputs=@{};foreach($key in $destinations.Keys){$outputs[$key]=Join-Path $resultDir $destinations[$key]}
+  $State.native_work=Get-FiniteComsolPrivateWork $Context.package
+  $State.artifact_run_dir=[string]$Context.package.artifact_run_dir
+  $outputs=New-FiniteComsolWirePaths -Directory $State.native_work
   $binding=Join-Path $inputDir 'saved_extraction_binding.json'
   Write-RunJson -Path $binding -Value @{outputs=$outputs;model_path=$Source.exports.model.path;
     mapping_path=$Source.exports.mapping.path;source_path=$Source.inputs.particle_source.path;
@@ -587,11 +681,11 @@ function Invoke-FiniteComsolSavedExtraction {
   $State.launcher_receipt=Join-Path $Context.run_directory 'logs/comsol_launcher_completion.json'
   $launcher=Join-Path $CodeRoot 'src/msplatform/adapters/comsol/launcher/run_comsol_r2025b.ps1'
   $budgetsPath=Join-Path $inputDir 'saved_extraction_host_budgets.json'
-  $nativeRequest=Join-Path $inputDir 'saved_extraction_native_request.json'
+  $nativeRequest=Join-Path $State.native_work 'saved_extraction_native_request.json'
   $bootstrap=Join-Path $CodeRoot 'src/msplatform/adapters/comsol/matlab/comsolstartup.m'
   $stdout=Join-Path $Context.run_directory 'logs/saved_extraction.stdout.log'
   $stderr=Join-Path $Context.run_directory 'logs/saved_extraction.stderr.log'
-  $savedWirePath=Join-Path $Context.run_directory 'logs/saved_extraction_source_wire.csv'
+  $savedWirePath=Join-Path $State.native_work 'saved_extraction_source_wire.csv'
   $savedSourceWire=Get-FiniteComsolSourceWire -SourcePath $Source.inputs.particle_source.path -MetadataPath $Frozen.particle_source_metadata -WirePath $savedWirePath -CodeRoot $CodeRoot -Python $Python
   $nativePaths=@($launcher,$bootstrap,$task,$request,$nativeRequest,$binding,$report,$State.launcher_receipt,$budgetsPath,$CodeRoot,$stdout,$stderr,$usage,
     $Source.exports.model.path,$Source.exports.mapping.path,$Source.inputs.particle_source.path,$Frozen.particle_source_metadata)+@($outputs.Values)
@@ -680,7 +774,7 @@ end
   try{
     try{
       $State.native_attempted=$true
-      $process=Invoke-ResourceBudgetedProcess -Limits $Limits -RunDir $Context.run_directory -UsagePath $usage `
+      $process=Invoke-ResourceBudgetedProcess -Limits $Limits -RunDir $State.artifact_run_dir -TrackedScratch $State.native_work -UsagePath $usage `
         -FilePath (Get-Process -Id $PID).Path -ArgumentList @('-NoProfile','-NonInteractive','-EncodedCommand',$encoded) -WorkingDirectory $nativeMap[$CodeRoot] -Environment $nativeEnvironment `
         -RedirectStandardOutput $nativeMap[$stdout] -RedirectStandardError $nativeMap[$stderr]
       $State.wrapper_observation=@{exit_confirmed=$true;returncode=[int]$process.exit_code;process_id=[int]$process.root_process_id;process_started_at_utc_ticks=[long]$process.root_process_started_at_utc_ticks}
@@ -707,14 +801,15 @@ end
       if($text-notmatch('(?m)^'+[regex]::Escape($token)+'\r?$')){throw "Saved-solution extraction report missing actual fact: $token"}
     }
     foreach($path in $outputs.Values){if(-not(Test-Path -LiteralPath $path -PathType Leaf)){throw "Saved-solution extraction output missing: $path"}}
-    $savedOutputs=@($outputs.Values)+@($report,$usage);$savedRequired=@($report,$outputs.events,$outputs.primary_canonical,$outputs.control_canonical)
+    $State.host_lease=Enter-HostResourceStage -StatePath $Context.package.path_context.host_resource_state_path -Role COMSOL -Stage postprocess -RunId $RunId -Budget $budgets.postprocess
+    $typed=Publish-FiniteComsolTables -Wires $outputs -ResultDir $resultDir -CodeRoot $nativeMap[$CodeRoot] -Python $Python -SavedRequest $request -AnalysisLimits $Limits -State $State
     $State.saved_extraction=@{completed=$true;commercial_model_load=$true;native_solves=0;parent_model_saved=$false;report_path=$report;source_model_record=$Source.exports.model}
-    return @{code_root=$nativeMap[$CodeRoot];exports=@{events=@{path=$outputs.events};primary_state=@{path=$outputs.primary_canonical};control_state=@{path=$outputs.control_canonical}};
-      outputs=$savedOutputs;required=$savedRequired}
+    return @{code_root=$nativeMap[$CodeRoot];exports=$typed.exports;outputs=@($typed.outputs)+@($report,$usage,$typed.budget_usage);required=@($report,$typed.budget_usage)+@($typed.outputs)}
   }finally{
     $Context.run_directory=$persistentRunDirectory
     $State.phase_timings.saved_extraction=$State.timer.Elapsed.TotalSeconds-$start
-    if($nativeStopped){
+    if(($nativeStopped-and-not$State.writer_unknown)-or-not$State.native_attempted){
+      foreach($wire in $outputs.Values){Remove-Item -LiteralPath $wire -Force -ErrorAction SilentlyContinue}
       Remove-Item -LiteralPath $nativeRequest -Force -ErrorAction SilentlyContinue
       if($savedSourceWire-ceq$savedWirePath){Remove-Item -LiteralPath $savedWirePath -Force -ErrorAction SilentlyContinue}
     }
@@ -806,6 +901,7 @@ function Invoke-FiniteComsolAnalysisChild {
     $child.inputs.parent_manifest=Convert-RfStoreWorkerPath $context $parentManifestCopy
     $child.inputs.analysis_engineering_budget=Convert-RfStoreWorkerPath $context $analysisBudgetFrozen
     $child.parameters=@{analysis_only=$true;reextract_from_model=[bool]$ReextractFromModel;runtime_profile_id=$config.parameters.runtime_profile_id;design_profile_id=$config.parameters.design_profile_id}
+    if($ReextractFromModel){$child.parameters.transport_table_format='rf_transport_parquet_v1';$child.paths=$package.path_context}
     $child.provenance=@{parent_resolved_design_sha256=(Get-Content -LiteralPath $frozen.multipole_resolved_design -Raw -Encoding UTF8|ConvertFrom-Json).resolved_sha256;parent_manifest_record=$source.manifest_record;referenced_exports=$source.exports;particle_source_record=$source.inputs.particle_source;native_transport_stage=$source.stage_evidence}
     Write-RunJson -Atomic -Path (Join-Path $context.run_directory 'run_config.json') -Value $child -Depth 100
     $state.phase_timings.prepare=$state.timer.Elapsed.TotalSeconds
@@ -818,7 +914,7 @@ function Invoke-FiniteComsolAnalysisChild {
     }
     $hostBudget=Get-HostResourceBudget -Role COMSOL -Stage postprocess
     $hostBudget.memory_bytes=[long]$analysisBudget.limits.process_tree_working_set_bytes
-    $state.host_lease=Enter-HostResourceStage -StatePath $paths.host_resource_state_path -Role COMSOL -Stage postprocess -RunId $RunId -Budget $hostBudget
+    if($null-eq$state.host_lease){$state.host_lease=Enter-HostResourceStage -StatePath $paths.host_resource_state_path -Role COMSOL -Stage postprocess -RunId $RunId -Budget $hostBudget}
     $design=Get-Content -LiteralPath $frozen.multipole_resolved_design -Raw -Encoding UTF8|ConvertFrom-Json
     $axial=[string]$design.axial_drive.topology
     $evidence=if($frozen.Contains('evidence_contract')){$frozen.evidence_contract}else{''}
@@ -964,7 +1060,7 @@ $workerState=@{native_attempted=$false;wrapper_observation=$null;launcher_receip
   writer_unknown=$false;finalization_started=$false;usage_path=$null;phase='prepare';phase_timings=@{};timer=[Diagnostics.Stopwatch]::StartNew()}
 $environmentNames=@('PYTHONPATH','SIMULATION_PYTHON_EXE','MULTIPOLE_RESOLVED_DESIGN','MULTIPOLE_SOLVER_NUMERICS','MULTIPOLE_L3_PARTICLE_SOURCE',
  'MULTIPOLE_L3_PARTICLE_SOURCE_METADATA','MULTIPOLE_L3_RUNTIME_DIR','MULTIPOLE_L3_EVENTS','MULTIPOLE_L3_TRAJECTORIES','MULTIPOLE_L3_METRICS','MULTIPOLE_L3_PLOT','MULTIPOLE_L3_MODEL',
- 'MULTIPOLE_L3_CANONICAL_STATE','MULTIPOLE_L3_PRIMARY_CANONICAL_STATE','MULTIPOLE_L3_CONTROL_CANONICAL_STATE','MULTIPOLE_L3_PRIMARY_TRAJECTORIES','MULTIPOLE_L3_CONTROL_TRAJECTORIES',
+ 'MULTIPOLE_L3_PRIMARY_CANONICAL_STATE','MULTIPOLE_L3_CONTROL_CANONICAL_STATE',
  'MULTIPOLE_L3_SOLVER_PROGRESS_DIR','MULTIPOLE_L3_STOP_STAGE','MULTIPOLE_L3_FIELD_SAMPLE_POINTS','MULTIPOLE_L3_FIELD_SAMPLES','MULTIPOLE_L3_MAXIMUM_MESH_CELLS','MULTIPOLE_FINITE_EXTRACTION_SCIENCE')
 $env:PYTHONPATH=$initialPythonPath
 $oldEnvironment=Save-RunEnvironment -Names $environmentNames
@@ -1143,16 +1239,14 @@ $comsolRunFailure=$null
     & $python -B -c $projectScience $resolved $numerics $sourceMetadata $extractionScience
     if($LASTEXITCODE-ne0){throw 'Frozen finite extraction science projection failed.'}
   }
-  $events=Join-Path $resultDir 'particle_events.csv';$trajectories=Join-Path $resultDir 'trajectory_samples.csv'
+  $workerState.native_work=Get-FiniteComsolPrivateWork $workerPackage
+  $workerState.artifact_run_dir=[string]$workerPackage.artifact_run_dir
+  $sourceWirePath=Join-Path $workerState.native_work 'finite_source_wire.csv'
+  $outputs=New-FiniteComsolWirePaths -Directory $workerState.native_work
+  $workerState.private_wire_paths=@($outputs.Values)+@($sourceWirePath)
   $metrics=Join-Path $resultDir 'finite_3d_transport_metrics.json'
-  $pairedMetrics=Join-Path $resultDir 'paired_axial_drive_metrics.json'
   $plot=Join-Path $resultDir 'finite_3d_transport.png'
-  $exitStatePlot=Join-Path $resultDir 'exit_state_diagnostics.png'
-  $exitStatePlotManifest=Join-Path $resultDir 'exit_state_diagnostics.json'
-  $model=Join-Path $resultDir 'finite_3d_transport.mph';$canonicalState=Join-Path $resultDir 'particle_state.csv'
-  $primaryState=Join-Path $resultDir 'particle_state__primary.csv';$controlState=Join-Path $resultDir 'particle_state__control.csv'
-  $primaryTrajectories=Join-Path $resultDir 'trajectory_samples__primary.csv'
-  $controlTrajectories=Join-Path $resultDir 'trajectory_samples__control.csv'
+  $model=Join-Path $resultDir 'finite_3d_transport.mph'
   $report=Join-Path $logDir 'comsol_finite_3d_transport.txt';$evaluation=Join-Path $resultDir 'evidence_evaluation.json'
   $task=Join-Path $codeRoot 'src\msplatform\adapters\comsol\matlab\solve_finite_3d_transport.m'
   $configDocument=[ordered]@{schema_version=2;role='multipole_resolved_comsol_run_config';run_id=$RunId;project=$ProjectId;
@@ -1174,6 +1268,7 @@ $comsolRunFailure=$null
       operating_mode_id=$modeId;
       operating_point_id=$(if($sourceFamily){$OperatingPointId}else{$null});mesh_convergence=$false;
       stop_stage=$StopStage}}
+  if($StopStage-eq'transport'){$configDocument.parameters.transport_table_format='rf_transport_parquet_v1'}
   if($phaseInputs){
     $proof=$sourceMeta.phase_matched_source
     $configDocument.provenance.particle_source_authority_sha256=[string]$proof.baseline_source_sha256
@@ -1206,16 +1301,13 @@ $comsolRunFailure=$null
     $env:SIMULATION_PYTHON_EXE=$python
     $env:MULTIPOLE_FINITE_EXTRACTION_SCIENCE=$extractionScience
     $env:MULTIPOLE_RESOLVED_DESIGN=$resolved;$env:MULTIPOLE_SOLVER_NUMERICS=$numerics
-    $sourceWirePath=Join-Path $runtimeDir 'finite_source_wire.csv'
     $solverSourceWire=Get-FiniteComsolSourceWire -SourcePath $particleSource -MetadataPath $sourceMetadata -WirePath $sourceWirePath -CodeRoot $codeRoot -Python $python
     $env:MULTIPOLE_L3_PARTICLE_SOURCE=$solverSourceWire;$env:MULTIPOLE_L3_PARTICLE_SOURCE_METADATA=$sourceMetadata
-    $env:MULTIPOLE_L3_RUNTIME_DIR=$runtimeDir;$env:MULTIPOLE_L3_EVENTS=$events
-    $env:MULTIPOLE_L3_TRAJECTORIES=$trajectories;$env:MULTIPOLE_L3_METRICS=$metrics
-    $env:MULTIPOLE_L3_PLOT=$plot;$env:MULTIPOLE_L3_MODEL=$model;$env:MULTIPOLE_L3_CANONICAL_STATE=$canonicalState
-    $env:MULTIPOLE_L3_PRIMARY_CANONICAL_STATE=$primaryState
-    $env:MULTIPOLE_L3_CONTROL_CANONICAL_STATE=$controlState
-    $env:MULTIPOLE_L3_PRIMARY_TRAJECTORIES=$primaryTrajectories
-    $env:MULTIPOLE_L3_CONTROL_TRAJECTORIES=$controlTrajectories
+    $env:MULTIPOLE_L3_RUNTIME_DIR=$runtimeDir;$env:MULTIPOLE_L3_EVENTS=$outputs.events
+    $env:MULTIPOLE_L3_TRAJECTORIES=$outputs.trajectories;$env:MULTIPOLE_L3_METRICS=$metrics
+    $env:MULTIPOLE_L3_PLOT=$plot;$env:MULTIPOLE_L3_MODEL=$model
+    $env:MULTIPOLE_L3_PRIMARY_CANONICAL_STATE=$outputs.primary_canonical
+    $env:MULTIPOLE_L3_CONTROL_CANONICAL_STATE=$outputs.control_canonical
     $env:MULTIPOLE_L3_SOLVER_PROGRESS_DIR=$solverProgressDir
     $env:MULTIPOLE_L3_STOP_STAGE=$StopStage
     $env:MULTIPOLE_L3_MAXIMUM_MESH_CELLS=if($null-ne$maximumMeshCells){[string]$maximumMeshCells}else{''}
@@ -1231,7 +1323,7 @@ $comsolRunFailure=$null
       . (Join-Path $codeRoot 'src/msplatform/adapters/comsol/launcher/resolve_comsol_64.ps1')
       $comsolLauncherParameters=Get-ComsolLauncherParameters -HostContext $script:HostResourceExecutionContext -WorkingDirectory $codeRoot
       $solverProcess=Invoke-ResourceBudgetedProcess -Limits $resolvedBudget.limits `
-        -RunDir $runDir -UsagePath $resourceUsage -FilePath $pwsh -ArgumentList @(
+        -RunDir $workerState.artifact_run_dir -TrackedScratch $workerState.native_work -UsagePath $resourceUsage -FilePath $pwsh -ArgumentList @(
           '-NoProfile','-NonInteractive','-File',(Join-Path $codeRoot 'src\msplatform\adapters\comsol\launcher\run_comsol_r2025b.ps1'),
           '-HostContextJson',$comsolLauncherParameters.HostContextJson,'-WorkingDirectory',$comsolLauncherParameters.WorkingDirectory,
           '-ComsolLauncherPath',$comsolLauncherParameters.ComsolLauncherPath,'-MatlabRootPath',$comsolLauncherParameters.MatlabRootPath,
@@ -1327,13 +1419,18 @@ $comsolRunFailure=$null
     Write-Output "MULTIPOLE_COMSOL_RESOLVED=PASS PROJECT=$ProjectId PROFILE=$DesignProfileId RUN_ID=$RunId STOP_STAGE=mesh_build QUALIFICATION=UNQUALIFIED"
     return
   }
-  $analysisNativeOutputs=@($events,$trajectories,$plot,$model,(Join-Path $resultDir 'release_source_mapping.json'),(Join-Path $resultDir 'finite_extraction_context.json'),
-    $canonicalState,$resourceUsage,$primaryState,$controlState,$primaryTrajectories,$controlTrajectories,$report)
+  try{
+    $typed=Publish-FiniteComsolTables -Wires $outputs -ResultDir $resultDir -CodeRoot $codeRoot -Python $python -AnalysisLimits $resolvedBudget.limits -State $workerState
+  }finally{
+    if(-not$workerState.writer_unknown){foreach($wire in $outputs.Values){Remove-Item -LiteralPath $wire -Force -ErrorAction SilentlyContinue}}
+  }
+  $analysisNativeOutputs=@($plot,$model,(Join-Path $resultDir 'release_source_mapping.json'),(Join-Path $resultDir 'finite_extraction_context.json'),
+    $resourceUsage,$report,$typed.budget_usage)+@($typed.outputs)
   $analysisNativeOutputs+=@(Get-ChildItem -LiteralPath $solverProgressDir -File|ForEach-Object FullName)
   Invoke-FiniteComsolAnalysis -OwnerContext $workerPackage -OwnerState $workerState -RunId $RunId -ProjectId $ProjectId `
     -DesignProfileId $DesignProfileId -Python $python -RepoRoot $repoRoot -CodeRoot $codeRoot -Resolved $resolved `
-    -Numerics $numerics -ParticleSource $particleSource -SourceMetadata $sourceMetadata -Events $events -PrimaryState $primaryState -ControlState $controlState -Evidence $evidence `
-    -AxialTopology $axialTopology -ResolvedHash $resolvedHash -ResultDir $resultDir -Summary $summary -NativeOutputs $analysisNativeOutputs -Required @($report)
+    -Numerics $numerics -ParticleSource $particleSource -SourceMetadata $sourceMetadata -Events $typed.exports.events.path -PrimaryState $typed.exports.primary_state.path -ControlState $typed.exports.control_state.path -Evidence $evidence `
+    -AxialTopology $axialTopology -ResolvedHash $resolvedHash -ResultDir $resultDir -Summary $summary -NativeOutputs $analysisNativeOutputs -Required (@($report,$typed.budget_usage)+@($typed.outputs))
   $hostExecutionOutcome='success'
 
 }catch{
@@ -1346,7 +1443,10 @@ $comsolRunFailure=$null
     $failedSummary=[ordered]@{schema_version=1;role='multipole_finite_3d_transport_summary';failure_stage=$workerState.phase;
       failure_reason=$comsolRunFailure.Exception.Message;recovery_action='inspect_failure'}
     $failureOutputs=@(foreach($directory in @($resultDir,$logDir)){
-      if(Test-Path -LiteralPath $directory){Get-ChildItem -LiteralPath $directory -Recurse -File|Select-Object -ExpandProperty FullName}
+      if(Test-Path -LiteralPath $directory){
+        Get-ChildItem -LiteralPath $directory -Recurse -File|
+          Select-Object -ExpandProperty FullName
+      }
     })
     try{$null=Write-FiniteComsolCompletion -Context $storeRequest -State $workerState -RunId $RunId -Status $hostExecutionOutcome -Summary $failedSummary -Outputs $failureOutputs -OriginalFailure $comsolRunFailure}
     catch{$comsolRunFailure.Exception.Data['failure_closure_error']=$_.Exception.Message;Write-Warning "COMSOL failure closure also failed: $($_.Exception.Message)"}
