@@ -969,6 +969,10 @@
           "reason": "dual_cone_transport_operation_changed"
         },
         {
+          "exact": "src/msplatform/assembly/dual_cone_source_placement.py",
+          "reason": "dual_cone_source_placement_changed"
+        },
+        {
           "exact": "src/msplatform/adapters/simion/dual_cone_grid.py",
           "reason": "dual_cone_grid_projection_changed"
         },
@@ -2667,6 +2671,10 @@
               {
                 "exact": "src/msplatform/adapters/simion/dual_cone_geometry.py",
                 "reason": "dual_cone_transport_operation_changed"
+              },
+              {
+                "exact": "src/msplatform/assembly/dual_cone_source_placement.py",
+                "reason": "dual_cone_source_placement_changed"
               },
               {
                 "exact": "src/msplatform/adapters/simion/dual_cone_grid.py",
@@ -8626,6 +8634,10 @@
         {
           "exact": "src/msplatform/adapters/simion/dual_cone_geometry.py",
           "reason": "dual_cone_transport_operation_changed"
+        },
+        {
+          "exact": "src/msplatform/assembly/dual_cone_source_placement.py",
+          "reason": "dual_cone_source_placement_changed"
         },
         {
           "exact": "src/msplatform/adapters/simion/dual_cone_grid.py",

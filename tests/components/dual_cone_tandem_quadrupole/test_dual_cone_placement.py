@@ -165,6 +165,25 @@ print('INSTALLS='..installs..' SEEDS='..#seeds)
             source_placement(values['source_spec'], device_placement(values['resolved'],values['numerics'],selected),
                 source_to_device=selected)
 
+    def test_resolved_source_transforms_must_be_supplied_together(self):
+        from unittest.mock import Mock
+
+        values = request()
+        device = device_placement(values['resolved'], values['numerics'], pose(values))
+        world, registered = source_placement(values['source_spec'], device,
+            source_to_device=registration(values, (.2, -.1, 0)))
+        gas_science = json.loads((CONFIG/'gas_flow_science.json').read_text())
+        frozen, solver = Mock(spec=Path), Mock(spec=Path)
+        for source_world, source_registration in ((world, None), (None, registered)):
+            with self.subTest(world_supplied=source_world is not None):
+                with self.assertRaisesRegex(ValueError, 'transforms must be supplied together'):
+                    _materialize_gas_source(frozen=frozen, solver=solver, resolved=values['resolved'],
+                        numerics=values['numerics'], gas_science=gas_science,
+                        source_spec_path=CONFIG/'cylindrical_particle_source.json',
+                        source_world=source_world, source_registration=source_registration)
+        self.assertEqual(frozen.mock_calls, [])
+        self.assertEqual(solver.mock_calls, [])
+
     @unittest.skipUnless(LUA.is_file(), 'plain Lua unavailable; no native fallback')
     def test_same_sample_source_rigid_projection_birth_and_pa_local_containment(self):
         from msplatform.assembly.dual_cone_source_placement import source_placement

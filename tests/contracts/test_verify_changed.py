@@ -911,6 +911,7 @@ ConvertTo-Json -Compress -InputObject $paths
             "dual_cone_transport_execution", "dual_cone_transport", "dual_cone_stages",
             "dual_cone_iob", "dual_cone_placement", "dual_cone_native_guards", "dual_cone_managed_stages")}
         paths = ("src/msplatform/components/dual_cone_tandem_quadrupole/gas_field.py",
+                 "src/msplatform/assembly/dual_cone_source_placement.py",
                  "src/msplatform/adapters/simion/resources/collision_sds_binding.lua",
                  "src/msplatform/adapters/simion/gas_runtime.py", "src/msplatform/contracts/gas.py",
                  "src/msplatform/gas/field.py")

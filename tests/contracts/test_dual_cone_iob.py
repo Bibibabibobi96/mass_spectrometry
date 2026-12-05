@@ -217,7 +217,7 @@ class DualConeIobTests(unittest.TestCase):
                         self.assertNotEqual(result.returncode, 0)
                         self.assertIn(reason, result.stderr)
                 if role.startswith("dual_cone"):
-                    from tests.contracts.test_dual_cone_placement import pose
+                    from tests.components.dual_cone_tandem_quadrupole.test_dual_cone_placement import pose
                     from tests.contracts.test_support.dual_cone_transport import request as actual_request
                     from msplatform.adapters.simion.dual_cone_geometry import native_instance_pose
 
