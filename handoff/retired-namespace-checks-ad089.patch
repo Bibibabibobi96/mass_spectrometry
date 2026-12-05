@@ -1,0 +1,546 @@
+diff --git a/tests/components/dual_cone_tandem_quadrupole/test_dual_cone_stages.py b/tests/components/dual_cone_tandem_quadrupole/test_dual_cone_stages.py
+index 9e0897f6f23d4d0579e0bd1438e71b106202e778..3218301fcf5629961bd269540a5646eee8f87a1d 100644
+--- a/tests/components/dual_cone_tandem_quadrupole/test_dual_cone_stages.py
++++ b/tests/components/dual_cone_tandem_quadrupole/test_dual_cone_stages.py
+@@ -199,7 +199,7 @@ class IndependentStageTests(unittest.TestCase):
+             projection.plan_model_stage(geometry(), electric_field=electric,
+                 clock=dict(CLOCK, phase_reference_instrument_time_us=1.), physics=RF_PHYSICS)
+         import importlib.util
+-        self.assertIsNone(importlib.util.find_spec('msplatform.backends.simion.dual_cone_stages'))
++        self.assertIsNone(importlib.util.find_spec('msplatform.backends'))
+ 
+     def test_geometry_and_model_need_no_gas_sds_source_or_trajectory(self):
+         values = request()
+diff --git a/tests/components/dual_cone_tandem_quadrupole/test_sds_preparation.py b/tests/components/dual_cone_tandem_quadrupole/test_sds_preparation.py
+index 328afe1d62aaa6be6a535ec4b6b10ef77cd9e3ba..cd1fa4e766de266c64eab5ef618bf92739c79e0a 100644
+--- a/tests/components/dual_cone_tandem_quadrupole/test_sds_preparation.py
++++ b/tests/components/dual_cone_tandem_quadrupole/test_sds_preparation.py
+@@ -154,7 +154,7 @@ class CurrentSDSPreparationTests(unittest.TestCase):
+     def test_retired_executable_and_ps_are_absent(self):
+         import importlib.util
+         from tests.contracts.test_support.dual_cone_transport import ROOT
+-        self.assertIsNone(importlib.util.find_spec("msplatform.backends.simion.dual_cone_transport"))
++        self.assertIsNone(importlib.util.find_spec("msplatform.backends"))
+         self.assertFalse((ROOT / "src/msplatform/workflows/resources/dual_cone_prepare.ps1").exists())
+ 
+     def test_explicit_requests_refuse_old_mode_raw_selector_and_unconsumed_registration(self):
+diff --git a/tests/components/ion_processor/test_gui_replay_plan.py b/tests/components/ion_processor/test_gui_replay_plan.py
+index 7913ff764505cda7bee23a2e67b0279afd544bfd..598151e5fe5349bbfb80189602e9a253583d2241 100644
+--- a/tests/components/ion_processor/test_gui_replay_plan.py
++++ b/tests/components/ion_processor/test_gui_replay_plan.py
+@@ -364,7 +364,7 @@ class GuiReplayPlanTests(unittest.TestCase):
+     def test_retired_gui_backend_is_absent_and_legacy_receipts_make_no_new_claim(self) -> None:
+         import importlib.util
+         from msplatform.applications.ip_gui_replay import _verify_active_gui_receipts
+-        self.assertIsNone(importlib.util.find_spec("msplatform.backends.simion.ip_gui_replay"))
++        self.assertIsNone(importlib.util.find_spec("msplatform.backends"))
+         # An exact old policy is read-only evidence, never upgraded by new receipts.
+         with patch("msplatform.applications.ip_gui_replay.read_gui_receipt_rows") as read:
+             self.assertEqual(_verify_active_gui_receipts(self.run, {"numerics": {}}),
+diff --git a/tests/components/multi_reflection_tof/analysis/test_downstream_fixed_grid_workpoint.py b/tests/components/multi_reflection_tof/analysis/test_downstream_fixed_grid_workpoint.py
+index 3d84d0ed99fd42eb325d3968b42911f31af86f84..bea2588222d9af3440456d87150ccb2ee9499445 100644
+--- a/tests/components/multi_reflection_tof/analysis/test_downstream_fixed_grid_workpoint.py
++++ b/tests/components/multi_reflection_tof/analysis/test_downstream_fixed_grid_workpoint.py
+@@ -33,7 +33,7 @@ class DownstreamFixedGridWorkpointTests(unittest.TestCase):
+     def test_workpoint_field_admission_has_one_current_owner(self):
+         from msplatform.applications import static_field_binding as current
+         import importlib.util
+-        self.assertIsNone(importlib.util.find_spec('msplatform.workflows.mr_design.fixed_grid_workpoint'))
++        self.assertIsNone(importlib.util.find_spec('msplatform.workflows'))
+         for name in ("workpoint_field_problem", "read_sealed_native_trial_binding", "original_native_consumer_layout",
+                      "native_workpoint_field_problem", "assert_native_provider_storage_resume"):
+             self.assertEqual(getattr(current, name).__module__, current.__name__)
+diff --git a/tests/components/multi_reflection_tof/analysis/test_ip_prism_focus_diagnostics.py b/tests/components/multi_reflection_tof/analysis/test_ip_prism_focus_diagnostics.py
+index 7b9141cf557ebcf20996ce5477d865eeee161337..6d2bbc685a4a45641e7b056ce5f266f5aee2bcda 100644
+--- a/tests/components/multi_reflection_tof/analysis/test_ip_prism_focus_diagnostics.py
++++ b/tests/components/multi_reflection_tof/analysis/test_ip_prism_focus_diagnostics.py
+@@ -199,7 +199,7 @@ class FocusDiagnosticsTests(unittest.TestCase):
+ 
+     def test_retired_focus_import_has_no_execution_alias(self):
+         import importlib.util
+-        self.assertIsNone(importlib.util.find_spec("msplatform.workflows.mr_design.ip_prism_focus_diagnostics"))
++        self.assertIsNone(importlib.util.find_spec("msplatform.workflows"))
+ 
+     def test_numerical_comparison_rows_preserve_frozen_vectors_order_and_missing_ids(self) -> None:
+         first = dict(case=dict(case_id="coarse", pitch_mm=[.1, .2, .1], maximum_step_us=.001),
+diff --git a/tests/components/multi_reflection_tof/analysis/test_measured_component_source.py b/tests/components/multi_reflection_tof/analysis/test_measured_component_source.py
+index 61792aef9f28fea7cb43fc34f6ccc48390d52cef..5c760afbb75ec70d59daf934f1aba622a672d37c 100644
+--- a/tests/components/multi_reflection_tof/analysis/test_measured_component_source.py
++++ b/tests/components/multi_reflection_tof/analysis/test_measured_component_source.py
+@@ -75,7 +75,7 @@ class MeasuredCentroidTargetTests(unittest.TestCase):
+ 
+     def test_old_author_module_is_absent_and_v2_is_not_guessed_as_historical_v1(self):
+         import importlib.util
+-        self.assertIsNone(importlib.util.find_spec('msplatform.workflows.mr_design.measured_component_source'))
++        self.assertIsNone(importlib.util.find_spec('msplatform.workflows'))
+         evidence=self.evidence();evidence['audit_request']['schema_version']=2
+         with self.assertRaises(ValueError):analyze_recorded_centroid_partition(**evidence)
+ 
+diff --git a/tests/components/multi_reflection_tof/analysis/test_mirror_exact_k_operating_point.py b/tests/components/multi_reflection_tof/analysis/test_mirror_exact_k_operating_point.py
+index 8000dc039583bdea876efec0b73d3d7df8539a06..63f7c6b1f65b8d07aae59dbbe27712e871c1bc17 100644
+--- a/tests/components/multi_reflection_tof/analysis/test_mirror_exact_k_operating_point.py
++++ b/tests/components/multi_reflection_tof/analysis/test_mirror_exact_k_operating_point.py
+@@ -148,7 +148,7 @@ print('MR_STRIPE_SCIENCE_COLD_IMPORT=PASS')
+         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+         self.assertIn('MR_STRIPE_SCIENCE_COLD_IMPORT=PASS', result.stdout)
+         import importlib.util
+-        self.assertIsNone(importlib.util.find_spec('msplatform.backends.simion.native_stripe_shape_adapter'))
++        self.assertIsNone(importlib.util.find_spec('msplatform.backends'))
+ 
+     def test_native_shape_authority_comes_from_manufactured_geometry(self) -> None:
+         root = self.shape.shape_root
+diff --git a/tests/components/multi_reflection_tof/analysis/test_mirror_geometry_action.py b/tests/components/multi_reflection_tof/analysis/test_mirror_geometry_action.py
+index 1fd8539dc9718248516ea2d163badb3efe39cfe8..d17627c82a9b13a99f3a884b757a4003b7d9e6c0 100644
+--- a/tests/components/multi_reflection_tof/analysis/test_mirror_geometry_action.py
++++ b/tests/components/multi_reflection_tof/analysis/test_mirror_geometry_action.py
+@@ -81,8 +81,7 @@ class MirrorGeometryActionTests(unittest.TestCase):
+                 search.assert_not_called()
+ 
+     def test_old_executable_modules_are_absent(self):
+-        for name in ("mirror_l0_hardware_candidate", "mirror_l0_l1_hardware_candidate", "mirror_l0_l1_run_summary"):
+-            self.assertIsNone(importlib.util.find_spec("msplatform.workflows.mr_design." + name))
++        self.assertIsNone(importlib.util.find_spec("msplatform.workflows"))
+ 
+ 
+ if __name__ == "__main__":
+diff --git a/tests/components/multi_reflection_tof/analysis/test_mirror_real_field_voltage_family.py b/tests/components/multi_reflection_tof/analysis/test_mirror_real_field_voltage_family.py
+index 648a0bc9eb5235388611a63d269ccb330a9c452d..fcceff699f9ef72f266ac754c04a5b56443aa813 100644
+--- a/tests/components/multi_reflection_tof/analysis/test_mirror_real_field_voltage_family.py
++++ b/tests/components/multi_reflection_tof/analysis/test_mirror_real_field_voltage_family.py
+@@ -93,7 +93,7 @@ class MirrorRealFieldVoltageFamilyTest(unittest.TestCase):
+ 
+     def test_retired_leaf_is_not_an_import_alias(self):
+         import importlib.util
+-        self.assertIsNone(importlib.util.find_spec('msplatform.workflows.mr_design.mirror_real_field_voltage_family'))
++        self.assertIsNone(importlib.util.find_spec('msplatform.workflows'))
+ 
+ 
+ if __name__ == "__main__":
+diff --git a/tests/components/multi_reflection_tof/analysis/test_mr_calculations.py b/tests/components/multi_reflection_tof/analysis/test_mr_calculations.py
+index 942c02d8999873faf07958190c743a9f80907ef5..b798cd69b1686688acdf6299db13c3cc9c70349d 100644
+--- a/tests/components/multi_reflection_tof/analysis/test_mr_calculations.py
++++ b/tests/components/multi_reflection_tof/analysis/test_mr_calculations.py
+@@ -35,7 +35,7 @@ RUN_ID = "20261128_120000__analysis__python__mirror-l0-l1-family"
+ 
+ class MrRequestAdmissionTests(unittest.TestCase):
+     def test_retired_entry_and_independent_recovery_have_no_module(self):
+-        self.assertIsNone(importlib.util.find_spec("msplatform.workflows.mr_study_store"))
++        self.assertIsNone(importlib.util.find_spec("msplatform.workflows"))
+         for name in ("recover_mr_study_stage", "recover_mr_study_publication", "run_mr_study"):
+             self.assertFalse(hasattr(mr_analysis, name))
+ 
+diff --git a/tests/components/multi_reflection_tof/analysis/test_mr_stripe_seed_worker.py b/tests/components/multi_reflection_tof/analysis/test_mr_stripe_seed_worker.py
+index ea3490f2b0f501ad1cebd0af62d1265075900fee..65230ee5232fc64e1a10d567e98fb12c14621dc2 100644
+--- a/tests/components/multi_reflection_tof/analysis/test_mr_stripe_seed_worker.py
++++ b/tests/components/multi_reflection_tof/analysis/test_mr_stripe_seed_worker.py
+@@ -77,7 +77,7 @@ class StripeWorkerTests(unittest.TestCase):
+                 read_seed_authority_records(manifest)
+ 
+     def test_old_executable_module_is_absent(self):
+-        self.assertIsNone(importlib.util.find_spec("msplatform.workflows.mr_design.dual_stripe_operating_seed"))
++        self.assertIsNone(importlib.util.find_spec("msplatform.workflows"))
+ 
+ if __name__ == "__main__":
+     unittest.main()
+diff --git a/tests/components/multi_reflection_tof/analysis/test_mr_transport_physics.py b/tests/components/multi_reflection_tof/analysis/test_mr_transport_physics.py
+index 91748f8ea1ac9386061403906964b039d31f986f..69f214268825acf3a433abf87e9cd89df2ea69da 100644
+--- a/tests/components/multi_reflection_tof/analysis/test_mr_transport_physics.py
++++ b/tests/components/multi_reflection_tof/analysis/test_mr_transport_physics.py
+@@ -848,7 +848,7 @@ class MRTransportPhysicsTests(unittest.TestCase):
+         from msplatform.components.multi_reflection_tof import mirror_l1
+         from msplatform.components.multi_reflection_tof import mirror_exact_k as exact_k
+         from msplatform.components.multi_reflection_tof import mirror_family_selection as hardware
+-        self.assertIsNone(importlib.util.find_spec("msplatform.workflows.mr_design.mirror_l1"))
++        self.assertIsNone(importlib.util.find_spec("msplatform.workflows"))
+         self.assertIs(exact_k.map_at_energy, mirror_l1.map_at_energy)
+         self.assertIs(exact_k.refine_l0_gamma_intersection, mirror_l1.refine_l0_gamma_intersection)
+         self.assertIs(hardware.continue_fixed_e_l0_family_to_gamma, mirror_l1.continue_fixed_e_l0_family_to_gamma)
+diff --git a/tests/components/multi_reflection_tof/analysis/test_native_corridor_response_bank.py b/tests/components/multi_reflection_tof/analysis/test_native_corridor_response_bank.py
+index 5bcfb8e298df7219979aed88e09b7d6c5d2f8a28..facc3112c42d0800eeaecadb72b6649bb1c3ad6c 100644
+--- a/tests/components/multi_reflection_tof/analysis/test_native_corridor_response_bank.py
++++ b/tests/components/multi_reflection_tof/analysis/test_native_corridor_response_bank.py
+@@ -168,7 +168,7 @@ Write-Output 'CONTINUATION_FIXTURE=PASS'
+ 
+     def test_bank_payload_is_exactly_raw_native_and_detached_response_set(self) -> None:
+         from importlib.util import find_spec
+-        self.assertIsNone(find_spec('msplatform.backends.simion.native_corridor_response_bank'))
++        self.assertIsNone(find_spec('msplatform.backends'))
+         names = response_bank_filenames()
+         self.assertEqual(len(names), 18)
+         self.assertEqual(names[0], RAW_NAME)
+@@ -442,7 +442,7 @@ function Write-RunJson {param($Path,$Depth,$Value) $Value|ConvertTo-Json -Depth
+     def test_coarse_identity_worker_outside_checkout_rejects_archive_foreign_and_alias(self):
+         from importlib.util import find_spec
+         from msplatform.contracts.mr_corridor_freeze import RECIPE_NAME,FROZEN_NAMES
+-        self.assertIsNone(find_spec('msplatform.backends.simion.native_corridor_coarse_basis_bank'))
++        self.assertIsNone(find_spec('msplatform.backends'))
+         with TemporaryDirectory() as temporary:
+             root = Path(temporary)
+             frozen,manifest,builder,executable,recipe,records = coarse_identity_inputs_at(root)
+diff --git a/tests/components/multi_reflection_tof/analysis/test_static_workpoint_iteration.py b/tests/components/multi_reflection_tof/analysis/test_static_workpoint_iteration.py
+index d2b78e01456496b23ae399127b17acab5e2f2493..3db3ce5efafdc42b6e4e818183f3d5e5bebc32f0 100644
+--- a/tests/components/multi_reflection_tof/analysis/test_static_workpoint_iteration.py
++++ b/tests/components/multi_reflection_tof/analysis/test_static_workpoint_iteration.py
+@@ -48,7 +48,7 @@ class NativeStaticIdentityTest(unittest.TestCase):
+ 
+     def test_retired_workpoint_import_is_absent(self):
+         import importlib.util
+-        self.assertIsNone(importlib.util.find_spec('msplatform.workflows.mr_design.fixed_grid_workpoint'))
++        self.assertIsNone(importlib.util.find_spec('msplatform.workflows'))
+ 
+     def test_changed_ps_voltages_preserve_scientific_problem_not_payload_paths(self):
+         binding, trial = self.fixture()
+diff --git a/tests/components/orthogonal_accelerator/analysis/test_focus_native_worker.py b/tests/components/orthogonal_accelerator/analysis/test_focus_native_worker.py
+index 1cff836db189b98cb929444dadb818d5ceb602a8..57e92dc30f5cf25503f41bd562eb238b8ad8d2ff 100644
+--- a/tests/components/orthogonal_accelerator/analysis/test_focus_native_worker.py
++++ b/tests/components/orthogonal_accelerator/analysis/test_focus_native_worker.py
+@@ -86,8 +86,7 @@ class FocusNativeWorkerTests(unittest.TestCase):
+         self.assertIsNone(importlib.util.find_spec("msplatform.adapters.simion.oa_focus_controller"))
+ 
+     def test_retired_backend_worker_and_identity_are_absent(self):
+-        self.assertIsNone(importlib.util.find_spec('msplatform.backends.simion.oa_focus_controller_store'))
+-        self.assertIsNone(importlib.util.find_spec('msplatform.backends.simion.oa_focus_identity'))
++        self.assertIsNone(importlib.util.find_spec('msplatform.backends'))
+ 
+ 
+ if __name__=='__main__':unittest.main()
+diff --git a/tests/components/rf_multipole_ion_optics/analysis/test_compare_particle_state_evidence.py b/tests/components/rf_multipole_ion_optics/analysis/test_compare_particle_state_evidence.py
+index 26a913aaa2fb08d72ce1a40398f5ec8cf04a3526..d125c67d1984f62a7a21a23a6f8f3cf8e2c994ca 100644
+--- a/tests/components/rf_multipole_ion_optics/analysis/test_compare_particle_state_evidence.py
++++ b/tests/components/rf_multipole_ion_optics/analysis/test_compare_particle_state_evidence.py
+@@ -379,7 +379,7 @@ class SplitParticleStateComparisonTests(unittest.TestCase):
+             self.assertEqual(arguments["action"].keywords["source_assets"], ("explicit-source-a", "explicit-source-b"))
+             self.assertEqual(arguments["descriptor"]["software"], ["Python 3.11"])
+             self.assertEqual(arguments["expected_operation_ids"], ())
+-        self.assertIsNone(find_spec("msplatform.workflows.rf_transport_comparison"))
++        self.assertIsNone(find_spec("msplatform.workflows"))
+         for name in ("compare_cross_solver.ps1", "cross_solver_analysis_lifecycle.ps1", "particle_table_identity.ps1"):
+             self.assertFalse((REPO_ROOT/"src/msplatform/workflows/resources"/name).exists())
+ 
+diff --git a/tests/components/rf_multipole_ion_optics/analysis/test_rf_ancestry.py b/tests/components/rf_multipole_ion_optics/analysis/test_rf_ancestry.py
+index 3a32c37d471a24f3f959456f1f2325abaf7d59fd..755aae23ccba1c5a13536399df75830f2ba0d8a7 100644
+--- a/tests/components/rf_multipole_ion_optics/analysis/test_rf_ancestry.py
++++ b/tests/components/rf_multipole_ion_optics/analysis/test_rf_ancestry.py
+@@ -111,7 +111,7 @@ class RfAncestryTests(unittest.TestCase):
+         except ModuleNotFoundError:
+             old_spec = None
+         self.assertIsNone(old_spec)
+-        self.assertIsNone(importlib.util.find_spec('msplatform.workflows.rf_batch_continuation'))
++        self.assertIsNone(importlib.util.find_spec('msplatform.workflows'))
+ 
+ 
+ if __name__ == '__main__':
+diff --git a/tests/components/rf_multipole_ion_optics/domain/test_budget_ownership.py b/tests/components/rf_multipole_ion_optics/domain/test_budget_ownership.py
+index 5228c4174346ce9801ed8aff052e08408aeadbc5..00200f742b67669f077742d187f6be120e1be29b 100644
+--- a/tests/components/rf_multipole_ion_optics/domain/test_budget_ownership.py
++++ b/tests/components/rf_multipole_ion_optics/domain/test_budget_ownership.py
+@@ -63,7 +63,7 @@ class BudgetOwnershipTests(unittest.TestCase):
+         self.assertIs(application._load,rf_runtime._load)
+         self.assertIs(application._particle_count,rf_runtime._particle_count)
+         self.assertEqual(contract.validate_analysis_budget.__module__,'msplatform.inputs.rf_budget')
+-        self.assertIsNone(importlib.util.find_spec('msplatform.workflows.rf_resource_budget'))
++        self.assertIsNone(importlib.util.find_spec('msplatform.workflows'))
+ 
+     def test_actual_cli_preserves_receipt_and_source_bytes(self):
+         with tempfile.TemporaryDirectory() as temporary:
+diff --git a/tests/components/rf_multipole_ion_optics/domain/test_evaluate_transport_evidence.py b/tests/components/rf_multipole_ion_optics/domain/test_evaluate_transport_evidence.py
+index 576f68580f6b0cc56b828666e0966aad0626a24e..fece43a0925691e7cc5195ee72ee63b2a0755cc5 100644
+--- a/tests/components/rf_multipole_ion_optics/domain/test_evaluate_transport_evidence.py
++++ b/tests/components/rf_multipole_ion_optics/domain/test_evaluate_transport_evidence.py
+@@ -32,7 +32,7 @@ class TransportEvidenceTest(unittest.TestCase):
+ 
+     def test_actual_cli_success_and_scientific_failure_preserve_decision(self):
+         self.assertIs(application.evaluate, evaluate)
+-        self.assertIsNone(importlib.util.find_spec('msplatform.workflows.rf_transport_evidence'))
++        self.assertIsNone(importlib.util.find_spec('msplatform.workflows'))
+         with tempfile.TemporaryDirectory() as temporary:
+             root = Path(temporary)
+             metrics, evidence, paths, arguments = self.cli_fixture(root)
+diff --git a/tests/components/rf_multipole_ion_optics/domain/test_failed_run_manifest.py b/tests/components/rf_multipole_ion_optics/domain/test_failed_run_manifest.py
+index 5ed923c5c768307900c0683d0a495ab06c416b3f..126570535aeeca407a967aede98e4e2be1b56156 100644
+--- a/tests/components/rf_multipole_ion_optics/domain/test_failed_run_manifest.py
++++ b/tests/components/rf_multipole_ion_optics/domain/test_failed_run_manifest.py
+@@ -145,9 +145,8 @@ assert Path(app.__file__).is_relative_to(package)
+ with patch.object(app,'_run',side_effect=lambda **kw: kw['selection']):
+     result=app.run_ideal_transport(design_profile_id='hexapole_no_acceleration_full_length',context=None,run_id='unused',committed_new_bytes=0)
+ assert result['resolved_design']['identity']['radial_order_n']==3
+-for name in ('rf_ideal_transport','rf_round_rod_transport','rf_transport_artifacts'):
+-    import importlib.util
+-    assert importlib.util.find_spec('msplatform.workflows.'+name) is None
++import importlib.util
++assert importlib.util.find_spec('msplatform.workflows') is None
+ '''
+             result = subprocess.run([sys.executable, '-I', '-B', '-c', child, str(package), str(repo / 'src')],
+                                     cwd=root, capture_output=True, text=True, timeout=30)
+diff --git a/tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_candidate_design.py b/tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_candidate_design.py
+index 7507891eae752790fc112315b32bced3f8ac36e3..6ddd6c95e52172609b30abc219aba63492b98d7f 100644
+--- a/tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_candidate_design.py
++++ b/tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_candidate_design.py
+@@ -415,7 +415,7 @@ class CandidateDesignTests(CandidateFixtures, unittest.TestCase):
+                 calculate(replace(request, overrides=[{"variable": "absent", "unit": "mm", "value": 1}]))
+         self.assertEqual((baseline, catalog, mode, numerics), original)
+         import importlib.util
+-        self.assertIsNone(importlib.util.find_spec("msplatform.workflows.oa_candidate.compile_candidate_design"))
++        self.assertIsNone(importlib.util.find_spec("msplatform.workflows"))
+ 
+     def test_explicit_solver_mesh_and_time_numbers_reject_before_native(self):
+         with tempfile.TemporaryDirectory() as directory:
+diff --git a/tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_geometry_derivation.py b/tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_geometry_derivation.py
+index 4b70c315d90f920086a61ba7550b3d2434ea4dd2..5aaa61ac9d4732713f7318b91d45056989a20ff7 100644
+--- a/tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_geometry_derivation.py
++++ b/tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_geometry_derivation.py
+@@ -38,7 +38,7 @@ class GeometryDerivationTests(unittest.TestCase):
+             verify_geometry_derivation(changed)
+ 
+     def test_retired_grade_package_is_absent(self):
+-        self.assertIsNone(importlib.util.find_spec("msplatform.workflows.oa_formal"))
++        self.assertIsNone(importlib.util.find_spec("msplatform.workflows"))
+ 
+ 
+ if __name__ == "__main__":
+diff --git a/tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_simion_input_preparation.py b/tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_simion_input_preparation.py
+index 1af895d5f239f2fc575cf48ddac4dbc520d4e7bc..8c891e255b777819bd4055d5a09bdcfaa60f776c 100644
+--- a/tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_simion_input_preparation.py
++++ b/tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_simion_input_preparation.py
+@@ -48,7 +48,7 @@ class SimionInputPreparationTests(unittest.TestCase):
+                 self.assertFalse(output.exists())
+ 
+     def test_retired_candidate_preparer_has_no_module_or_cli(self):
+-        self.assertIsNone(importlib.util.find_spec("msplatform.workflows.oa_candidate.prepare_candidate_consumers"))
++        self.assertIsNone(importlib.util.find_spec("msplatform.workflows"))
+ 
+ 
+ if __name__ == "__main__":
+diff --git a/tests/contracts/test_analytic_ground_tracing.py b/tests/contracts/test_analytic_ground_tracing.py
+index 9438f741bfa37b5158f943b1f8145433fd67eb3b..350c42bd254de15af798999f53a395146c1d887c 100644
+--- a/tests/contracts/test_analytic_ground_tracing.py
++++ b/tests/contracts/test_analytic_ground_tracing.py
+@@ -47,7 +47,7 @@ class AnalyticGroundTracingTests(unittest.TestCase):
+ 
+     def test_retired_grounded_runtime_has_no_live_entry(self):
+         from importlib.util import find_spec
+-        self.assertIsNone(find_spec('msplatform.backends.simion.grounded_runtime'))
++        self.assertIsNone(find_spec('msplatform.backends'))
+ 
+     def test_only_exact_frozen_and_installed_reviewed_builders_are_admitted(self):
+         from msplatform.adapters.simion import analytic_ground as transport
+diff --git a/tests/contracts/test_cross_solver_validation.py b/tests/contracts/test_cross_solver_validation.py
+index 196b31bf5c08647e613be569972e4fd6f3137f66..b1e507801f7babb1812495c36b0eb10831dcd83f 100644
+--- a/tests/contracts/test_cross_solver_validation.py
++++ b/tests/contracts/test_cross_solver_validation.py
+@@ -13,7 +13,7 @@ from msplatform.results.cross_solver_history import read_cross_solver_record
+ 
+ class CrossSolverValidationTests(unittest.TestCase):
+     def test_retired_formal_package_is_not_an_importable_wrapper(self):
+-        self.assertIsNone(importlib.util.find_spec("msplatform.workflows.oa_formal"))
++        self.assertIsNone(importlib.util.find_spec("msplatform.workflows"))
+ 
+     def test_historical_reader_rejects_unknown_version(self):
+         with tempfile.TemporaryDirectory() as directory:
+diff --git a/tests/contracts/test_historical_component_exit.py b/tests/contracts/test_historical_component_exit.py
+index b2c83cbb4d0bcd1fceff55a872f3f20e98f83017..78a85643c3d19e4f5ba333902836fd3d200ef223 100644
+--- a/tests/contracts/test_historical_component_exit.py
++++ b/tests/contracts/test_historical_component_exit.py
+@@ -19,7 +19,7 @@ class HistoricalComponentExitTests(unittest.TestCase):
+         from msplatform.analysis import recorded_joint_trial
+         self.assertFalse(hasattr(recorded_joint_trial, 'prepare_trial'))
+         self.assertFalse(hasattr(recorded_joint_trial, 'materialize_batch'))
+-        self.assertIsNone(importlib.util.find_spec('msplatform.workflows.prepared_joint'))
++        self.assertIsNone(importlib.util.find_spec('msplatform.workflows'))
+ 
+     def test_frozen_history_preserves_cohort_and_rejects_tamper(self):
+         witness = Path(__file__).resolve().parents[1]/'components/multi_reflection_tof/fixtures/mr_measured_source_old_witness.json'
+diff --git a/tests/contracts/test_ip_mr_collision_priority.py b/tests/contracts/test_ip_mr_collision_priority.py
+index b10c648158ecdcab26de31b3f91cd7d74d4e8287..03b1a021fd06fc64eacc049c9128a76efd2e587b 100644
+--- a/tests/contracts/test_ip_mr_collision_priority.py
++++ b/tests/contracts/test_ip_mr_collision_priority.py
+@@ -17,8 +17,7 @@ class CollisionPriorityTests(unittest.TestCase):
+ 
+     def test_retired_collision_owners_have_no_live_entry(self):
+         from importlib.util import find_spec
+-        for name in ('ip_mr_collision_priority','ip_mr_collision_lineage'):
+-            self.assertIsNone(find_spec('msplatform.backends.simion.'+name))
++        self.assertIsNone(find_spec('msplatform.backends'))
+ 
+     def make_args(self,root):
+         proof=fixture._priority_records(root,self.assembly,self.geometry)
+diff --git a/tests/contracts/test_neutral_source_guard.py b/tests/contracts/test_neutral_source_guard.py
+index 053133402eaba97670a2ea01bb4ad3d2509b2cad..7442373015159852b257e063d8d098877b401e11 100644
+--- a/tests/contracts/test_neutral_source_guard.py
++++ b/tests/contracts/test_neutral_source_guard.py
+@@ -15,8 +15,7 @@ from tests.contracts.test_support.carrier_rf_pulse_scalar_owner_fixture import m
+ class NeutralStoreSourceGuardTests(unittest.TestCase):
+     def test_retired_neutral_owner_has_no_live_entry(self):
+         from importlib.util import find_spec
+-        self.assertIsNone(find_spec('msplatform.backends.simion.neutral_sampled_field'))
+-        self.assertIsNone(find_spec('msplatform.backends.simion.rf_tracing_execution'))
++        self.assertIsNone(find_spec('msplatform.backends'))
+ 
+     def test_native_worker_requires_explicit_neutral_admission(self):
+         from msplatform.applications.tracing_field_binding import bind_neutral_tracing_fields
+diff --git a/tests/contracts/test_oa_design_change.py b/tests/contracts/test_oa_design_change.py
+index af1f79fd370c4620627486bb995ecf4a49c51600..c4e23802231c7e26cb9a0e6a1cd7e2f7e65777ad 100644
+--- a/tests/contracts/test_oa_design_change.py
++++ b/tests/contracts/test_oa_design_change.py
+@@ -92,4 +92,4 @@ class OaDesignChangeTests(unittest.TestCase):
+             with self.assertRaises(FileNotFoundError):select_oa_design_sources(root/'missing')
+             file=root/'file.json';file.write_text('{}',encoding='utf8')
+             with self.assertRaisesRegex(ValueError,'not a directory'):select_oa_design_sources(file)
+-            self.assertIsNone(importlib.util.find_spec('msplatform.workflows.oa_tof_design.science_paths'))
++            self.assertIsNone(importlib.util.find_spec('msplatform.workflows'))
+diff --git a/tests/contracts/test_oa_focus_store_analysis.py b/tests/contracts/test_oa_focus_store_analysis.py
+index 657078bc8e2ef0c6cb870538efb009a6b54457b8..b5813f5b546e95fc95ecfea1b665ad700feacf5b 100644
+--- a/tests/contracts/test_oa_focus_store_analysis.py
++++ b/tests/contracts/test_oa_focus_store_analysis.py
+@@ -125,7 +125,7 @@ def source(store, root, *, alter_birth=False, alter_packet=False, all_hits=False
+ 
+ class FocusStoreAnalysisTests(unittest.TestCase):
+     def test_retired_sequencing_and_recovery_entry_is_absent(self):
+-        self.assertIsNone(importlib.util.find_spec('msplatform.workflows.oa_focus_store_analysis'))
++        self.assertIsNone(importlib.util.find_spec('msplatform.workflows'))
+ 
+     def test_sealed_versions_and_digests_are_read_only(self):
+         with tempfile.TemporaryDirectory() as directory:
+diff --git a/tests/contracts/test_public_trace_entry.py b/tests/contracts/test_public_trace_entry.py
+index 7b68500256d1a5e7d16d05cbb5338301e30783b0..27ac125ef445052e15e89b68332be271dda9afb6 100644
+--- a/tests/contracts/test_public_trace_entry.py
++++ b/tests/contracts/test_public_trace_entry.py
+@@ -67,7 +67,7 @@ class PublicTraceEntryTests(unittest.TestCase):
+     def test_reference_implementation_does_not_export_generic_entry_points(self):
+         reference = importlib.import_module('msplatform.inputs.reference_trace_contract')
+         computation = importlib.import_module('msplatform.compute.reference_trace')
+-        self.assertIsNone(importlib.util.find_spec('msplatform.workflows.reference_tracing'))
++        self.assertIsNone(importlib.util.find_spec('msplatform.workflows'))
+         for name in ('TraceAuthorSnapshot', 'read_trace_author', 'validate_trace_input'):
+             self.assertFalse(hasattr(reference, name), name)
+         for name in ('run_recipe', 'inspect_results', 'validate_trace_input'):
+diff --git a/tests/contracts/test_reflectron_compensation_analysis.py b/tests/contracts/test_reflectron_compensation_analysis.py
+index 90c1e3e1e81ced26ba9bb7131673311715f539fd..4607ee73674b6a79c0b185979bfe82b4f7712c3a 100644
+--- a/tests/contracts/test_reflectron_compensation_analysis.py
++++ b/tests/contracts/test_reflectron_compensation_analysis.py
+@@ -24,8 +24,7 @@ class ReflectronCompensationAnalysisTests(unittest.TestCase):
+             self.assertTrue(retired.startswith(error.name + '.'))
+         else:
+             self.assertIsNone(spec)
+-        self.assertIsNone(importlib.util.find_spec('msplatform.backends.simion.optimize_reflectron_ring_voltages'))
+-        self.assertIsNone(importlib.util.find_spec('msplatform.backends.simion.reflectron_response_binding'))
++        self.assertIsNone(importlib.util.find_spec('msplatform.backends'))
+ 
+     def test_compensated_drive_changes_only_verified_ring_drives(self):
+         study = {"drive": {"groups": {"tof": {
+@@ -187,7 +186,7 @@ class ReflectronCompensationAnalysisTests(unittest.TestCase):
+     def test_compensation_author_has_no_aggregate_runner_or_recovery_alias(self):
+         import importlib.util
+         from msplatform.applications import reflectron_compensation as application
+-        self.assertIsNone(importlib.util.find_spec("msplatform.workflows.reflectron_compensation"))
++        self.assertIsNone(importlib.util.find_spec("msplatform.workflows"))
+         self.assertFalse(hasattr(application, "run_compensation_study"))
+         self.assertFalse(hasattr(application, "recover_compensation_stage"))
+         from msplatform.analysis import reflectron_compensation as science
+diff --git a/tests/contracts/test_retired_comsol_execution.py b/tests/contracts/test_retired_comsol_execution.py
+index 01261cff1cd336b29218eb19f5d9523bfcac6001..d56d70bcdcc1733f63fb6888db81139fda8f4b8e 100644
+--- a/tests/contracts/test_retired_comsol_execution.py
++++ b/tests/contracts/test_retired_comsol_execution.py
+@@ -32,4 +32,4 @@ class RetiredComsolExecutionTests(unittest.TestCase):
+                 _historical_comsol_completion(completion, run_id='old-run')
+ 
+     def test_old_execution_module_is_absent(self):
+-        self.assertIsNone(importlib.util.find_spec('msplatform.backends.comsol.oatof_retrace'))
++        self.assertIsNone(importlib.util.find_spec('msplatform.backends'))
+diff --git a/tests/contracts/test_simion_field_workbench.py b/tests/contracts/test_simion_field_workbench.py
+index ee6de610235c56a86dad56e892136d6eb6b169b6..c5fc7f6bb5fbdf6abbae051dffa7f5d74e259539 100644
+--- a/tests/contracts/test_simion_field_workbench.py
++++ b/tests/contracts/test_simion_field_workbench.py
+@@ -98,9 +98,8 @@ class FieldWorkbenchTests(unittest.TestCase):
+             self.assertEqual(function.__module__,'msplatform.adapters.simion.field_validation')
+             definitions=[n for n in tree.body if isinstance(n,ast.FunctionDef) and n.name==name]
+             self.assertEqual(len(definitions),1)
+-        self.assertIsNone(importlib.util.find_spec('msplatform.workflows.single_reflection_flight'))
+-        for name in ('field_closure', 'field_identity', 'field_audit', 'field_validation'):
+-            self.assertIsNone(importlib.util.find_spec('msplatform.backends.simion.' + name))
++        self.assertIsNone(importlib.util.find_spec('msplatform.workflows'))
++        self.assertIsNone(importlib.util.find_spec('msplatform.backends'))
+         from msplatform.assembly.models.oa_tof.split_fields import require_grounded_exit_tables
+         self.assertEqual(require_grounded_exit_tables.__module__, 'msplatform.assembly.models.oa_tof.split_fields')
+ 
+diff --git a/tests/contracts/test_simion_trajectory_analysis.py b/tests/contracts/test_simion_trajectory_analysis.py
+index 90d653aaaa25cfa76c04ee40553e376ea5294034..e41aa2b42ba82cd34ab739591752ba42cecd7686 100644
+--- a/tests/contracts/test_simion_trajectory_analysis.py
++++ b/tests/contracts/test_simion_trajectory_analysis.py
+@@ -81,8 +81,7 @@ class PublishedTrajectoryAnalysisTests(unittest.TestCase):
+     def test_real_request_cold_admission_is_shared_and_execution_options_are_rejected(self):
+         import importlib.util
+         from msplatform.results import simion_trajectory
+-        self.assertIsNone(importlib.util.find_spec('msplatform.backends.simion.trajectory_analysis'))
+-        self.assertIsNone(importlib.util.find_spec('msplatform.backends.simion.trajectory_comparison'))
++        self.assertIsNone(importlib.util.find_spec('msplatform.backends'))
+         source = self.opened()
+         original = simion_trajectory._read
+         with patch.object(simion_trajectory, '_read', wraps=original) as reads:
+diff --git a/tests/contracts/test_split_scalar_tracing.py b/tests/contracts/test_split_scalar_tracing.py
+index 5e27dfc1945b4eda50e599efcf1f1e0f58a7751a..cd3e5f1aac73962a1bd5e09e85320949bc2ea633 100644
+--- a/tests/contracts/test_split_scalar_tracing.py
++++ b/tests/contracts/test_split_scalar_tracing.py
+@@ -20,8 +20,7 @@ class SplitScalarTracingTests(unittest.TestCase):
+     def test_retired_scalar_modules_have_no_live_entry(self):
+         from importlib.util import find_spec
+         from msplatform.adapters.simion import tracing_execution
+-        for name in ('split_scalar_binding', 'split_scalar_workbench'):
+-            self.assertIsNone(find_spec('msplatform.backends.simion.' + name))
++        self.assertIsNone(find_spec('msplatform.backends'))
+         self.assertFalse(hasattr(tracing_execution, '_resolve_scalar_basis'))
+ 
+     def test_admission_fails_closed_without_real_world_background(self):
+diff --git a/tests/contracts/test_terminal_evidence.py b/tests/contracts/test_terminal_evidence.py
+index 9830702d9847fd5120dc1386cfa72dccb64a9fcc..a9f9f93e18cddb0f2a5f0aecaa69d028ee58784b 100644
+--- a/tests/contracts/test_terminal_evidence.py
++++ b/tests/contracts/test_terminal_evidence.py
+@@ -30,7 +30,7 @@ class TerminalEvidenceTests(unittest.TestCase):
+     def test_current_technical_and_fact_owners_retire_old_module(self):
+         import importlib.util
+         from msplatform.adapters.simion.terminal_recording import append_terminal_recorder
+-        self.assertIsNone(importlib.util.find_spec('msplatform.backends.simion.terminal_evidence'))
++        self.assertIsNone(importlib.util.find_spec('msplatform.backends'))
+         self.assertEqual(append_terminal_recorder.__module__, 'msplatform.adapters.simion.terminal_recording')
+         self.assertEqual(reconcile_terminal_evidence.__module__, 'msplatform.results.terminal_facts')
+ 
+diff --git a/tests/contracts/test_trace_author_entry.py b/tests/contracts/test_trace_author_entry.py
+index b4042dc06829c7ca986de4c2976b5de1d4e93859..1ab451b50150c9692e75c7633707f23f4eef881b 100644
+--- a/tests/contracts/test_trace_author_entry.py
++++ b/tests/contracts/test_trace_author_entry.py
+@@ -78,7 +78,7 @@ class TraceAuthorEntryTests(unittest.TestCase):
+         reference = importlib.import_module('msplatform.inputs.reference_trace_contract')
+         self.assertIsNone(importlib.util.find_spec('msplatform.recipes'))
+         computation = importlib.import_module('msplatform.compute.reference_trace')
+-        self.assertIsNone(importlib.util.find_spec('msplatform.workflows.reference_tracing'))
++        self.assertIsNone(importlib.util.find_spec('msplatform.workflows'))
+         for name in ('TraceAuthorSnapshot', 'read_trace_author', 'validate_trace_input'):
+             self.assertFalse(hasattr(reference, name), name)
+         for name in ('run_recipe', 'inspect_results', 'validate_trace_input'):
+diff --git a/tests/execution/test_dependencies.py b/tests/execution/test_dependencies.py
+index 8b71e34172e31aed0eddd9a86f1dec70c0528a4e..b2030685c50e9dced1816aa1500f813e04ad4666 100644
+--- a/tests/execution/test_dependencies.py
++++ b/tests/execution/test_dependencies.py
+@@ -715,8 +715,7 @@ from msplatform.applications import native_tracing
+ root=Path.cwd()
+ assert all(Path(module.__file__).resolve().is_relative_to(root) for module in (
+     field_worker,native_plans,tracing_collection,tracing_execution,native_tracing))
+-assert importlib.util.find_spec('msplatform.workflows.single_reflection_flight') is None
+-assert importlib.util.find_spec('msplatform.workflows.local_frontend') is None
++assert importlib.util.find_spec('msplatform.workflows') is None
+ print(json.dumps(dict(status='FROZEN_CURRENT_BACKENDS_PASS',native_executed=False)))
+ """
+             planned = subprocess.run([sys.executable, "-B", "-s", "-c", statement],
+diff --git a/tests/execution/test_tracing_collection.py b/tests/execution/test_tracing_collection.py
+index d8308fe76b0e4060db6f702427cfa7d1e3912286..dfab09766bd4cad4293463a74ba1135ac991e6ab 100644
+--- a/tests/execution/test_tracing_collection.py
++++ b/tests/execution/test_tracing_collection.py
+@@ -136,7 +136,7 @@ class TracingCollectionTests(unittest.TestCase):
+         self.assertIs(census, collection)
+         from importlib.util import find_spec
+         from msplatform.results import flight_census
+-        self.assertIsNone(find_spec('msplatform.backends.simion.tracing_collection'))
++        self.assertIsNone(find_spec('msplatform.backends'))
+         self.assertFalse(hasattr(collection, 'canonical_census'))
+         self.assertEqual(flight_census.canonical_census.__module__, 'msplatform.results.flight_census')
+         import importlib
