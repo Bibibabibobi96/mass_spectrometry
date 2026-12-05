@@ -36,11 +36,11 @@ class IpAssemblyBodyTests(unittest.TestCase):
         part = resolve_provider(dict(provider_id='ion_processor', design=dict(baseline=baseline)))
         supplied = ResolvedComponent(part.provider_id, selected, part.assembly_interface, source_design=part.source_design)
         frame = part.assembly_interface['local_frame_id']
-        composition = dict(schema_version=3, role='assembly_composition', integration_id='instrument_assembly',
+        composition = dict(schema_version=5, role='assembly_composition', assembly_definition_id='instrument_assembly',
             assembly_frame_id='world', position_tolerance_mm=1e-9, angular_tolerance_rad=1e-12,
-            instances=[dict(instance_id='ip', project_id='ion_processor', transform=dict(schema_version=1,
+            instances=[dict(instance_id='ip', component_id='ion_processor', transform=dict(schema_version=1,
                 role='rigid_transform', from_frame_id=frame, to_frame_id='world',
-                rotation=[[1,0,0],[0,1,0],[0,0,1]], translation_mm=[0,0,0]))], connections=[])
+                rotation=[[1,0,0],[0,1,0],[0,0,1]], translation_mm=[0,0,0]))], connections=[], containments=[])
         return assemble(composition, {'ip': supplied}).components['ip']
 
     def test_identity_preserves_complete_physical_body_and_selected_source(self):
