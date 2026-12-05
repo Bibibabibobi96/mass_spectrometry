@@ -1,0 +1,260 @@
+diff --git a/src/msplatform/execution/run_session.py b/src/msplatform/execution/run_session.py
+--- a/src/msplatform/execution/run_session.py
++++ b/src/msplatform/execution/run_session.py
+@@ -134,6 +134,33 @@
+             if self._native_work_path is None:
+                 self._native_work_path = store.new_work()
+             return self._native_work_path
++
++    def _native_process_directory(self, *, operation_id: str | None = None) -> Path:
++        """Admit only this session's existing scratch under its current Store reservation."""
++        from msplatform.execution.native_artifact_controls import current_native_artifact_scope
++
++        with self._lock:
++            scope = current_native_artifact_scope()
++            store = self._native_work_store
++            if (not getattr(self, "_store_managed", False) or store is None or scope is None
++                    or scope["store"] is not store or store.root.resolve() != self.artifact_root.resolve()
++                    or self.capacity_session.get("status") != "active"
++                    or self.capacity_session.get("lease_id") not in scope["reservation_ids"]):
++                raise ValueError("private native process work requires the same active Store reservation")
++            if self._native_work_path is None or self._native_work_discarded:
++                raise ValueError("private native process work requires this session's existing native work")
++            expected_active = set() if operation_id is None else {operation_id}
++            if self._native_work_writer_uncertain or self._active != expected_active:
++                raise ValueError("private native process work requires a single known writer")
++            scratch = store._work(self._native_work_path)
++            run = self.artifact_run_dir.resolve(strict=True)
++            parent = Path(scope["work_directory"]).resolve(strict=True)
++            if scratch.resolve(strict=True) != scratch or any(
++                    scratch.is_relative_to(path) or path.is_relative_to(scratch) for path in (run, parent)):
++                raise ValueError("private native process work must be canonical and disjoint from the run and its owner work")
++            if scratch.stat().st_dev != run.stat().st_dev:
++                raise ValueError("private native process work and run must be on the same volume")
++            return scratch
+ 
+     def mark_native_work_writer_uncertain(self, uncertain: bool) -> None:
+         """Internal owner marker; clear only after independently validating an external writer receipt."""
+@@ -320,8 +347,13 @@
+                     environment: Mapping[str, str] | None = None,
+                     stdout_role: str = "required_evidence",
+                     immutable_input_records: Sequence[Mapping[str, Any]] = (),
+-                    window_style: str = "Hidden") -> dict[str, Any]:
+-        """Run one declared operation once; always retain its actual transport receipt."""
++                    window_style: str = "Hidden",
++                    run_in_native_work: bool = False) -> dict[str, Any]:
++        """Run one declared operation, optionally metering its existing private scratch."""
++        if type(run_in_native_work) is not bool:
++            raise ValueError("run_in_native_work requires a boolean")
++        if run_in_native_work and limits is None:
++            raise ValueError("private native process work requires single-process limits")
+         if not isinstance(window_style, str) or window_style not in {"Hidden", "Normal"}:
+             raise ValueError("window_style requires exactly Hidden or Normal")
+         if not Path(executable).is_file():
+@@ -342,14 +374,16 @@
+                 raise ValueError("Operation is undeclared or has already been attempted")
+             if any(self._completed.get(parent) != 0 for parent in self.operation_dependencies.get(operation_id, ())):
+                 raise ValueError("Operation prerequisites have not completed successfully")
++            working_directory = self._native_process_directory() if run_in_native_work else self.run_dir
+             ordinal = self.expected_operation_ids.index(operation_id) + 1
+-            base = self.log_dir / f"operation_{ordinal:04d}"
++            logs = self.artifact_run_dir / "logs" if run_in_native_work else self.log_dir
++            base = logs / f"operation_{ordinal:04d}"
+             stdout = base.with_suffix(".stdout.log")
+             stderr = base.with_suffix(".stderr.log")
+             usage = self.canonical_path(base.with_suffix(".usage.json"))
+             record_path = self.canonical_path(base.with_suffix(".process.json"))
+             _prepare_process_request(self.context, executable=executable, arguments=arguments,
+-                working_directory=self.run_dir, run_directory=self.artifact_run_dir,
++                working_directory=working_directory, run_directory=self.artifact_run_dir,
+                 stdout_path=stdout, stderr_path=stderr, usage_path=usage,
+                 role=role, stage=stage, run_id=self.run_id, limits=limits,
+                 environment=actual_environment, window_style=window_style,
+@@ -368,9 +402,11 @@
+         receipt = None
+         primary = None
+         try:
+-            protected = immutable_session if immutable_input_records else {}
++            protected = dict(immutable_session) if immutable_input_records else {}
++            if run_in_native_work:
++                protected["_native_work_session"] = self
+             receipt = run_observed_process(self.context, executable=executable, arguments=arguments,
+-                working_directory=self.run_dir, run_directory=self.artifact_run_dir,
++                working_directory=working_directory, run_directory=self.artifact_run_dir,
+                 stdout_path=stdout, stderr_path=stderr, usage_path=usage,
+                 role=role, stage=stage, run_id=self.run_id, limits=limits,
+                 environment=actual_environment, window_style=window_style,
+diff --git a/src/msplatform/execution/processes.py b/src/msplatform/execution/processes.py
+--- a/src/msplatform/execution/processes.py
++++ b/src/msplatform/execution/processes.py
+@@ -146,6 +146,7 @@
+     immutable_input_records: Sequence[Mapping[str, Any]] = (),
+     window_style: str = "Hidden",
+     operation_id: str | None = None,
++    _native_work_session: Any = None,
+ ) -> dict[str, Any]:
+     """Execute one explicit process under the unchanged owner, without a timeout.
+ 
+@@ -164,6 +165,15 @@
+         if not operation_id:
+             raise ValueError("native artifact protection requires an explicit operation ID")
+         request["native_artifact_operation_id"] = operation_id
++    if _native_work_session is not None:
++        from msplatform.execution.run_session import RunSession
++
++        if (not isinstance(_native_work_session, RunSession) or scope is None or not operation_id
++                or limits is None or _native_work_session.context is not context
++                or _native_work_session.run_id != run_id or _native_work_session.artifact_run_dir != run_directory
++                or _native_work_session._native_process_directory(operation_id=operation_id) != working_directory):
++            raise ValueError("private native process work must be bound to the active RunSession operation")
++        request["run_in_native_work"] = True
+     return _invoke_process_owner(context, request, 'process_owner.ps1', _interpret_process_result)
+ 
+ 
+diff --git a/src/msplatform/execution/resources/process_owner.ps1 b/src/msplatform/execution/resources/process_owner.ps1
+--- a/src/msplatform/execution/resources/process_owner.ps1
++++ b/src/msplatform/execution/resources/process_owner.ps1
+@@ -6,6 +6,17 @@
+ $request=[Console]::In.ReadToEnd()|ConvertFrom-Json -AsHashtable
+ $windowStyle=if($request.ContainsKey('window_style')){$request.window_style}else{'Hidden'}
+ if($windowStyle-isnot[string]-or@('Hidden','Normal')-cnotcontains$windowStyle){throw 'window_style requires exactly Hidden or Normal'}
++$metering=@{}
++if($request.ContainsKey('run_in_native_work')){
++  if($request.run_in_native_work-isnot[bool]){throw 'run_in_native_work requires a boolean'}
++  if($request.run_in_native_work){
++    if(-not$request.ContainsKey('native_artifact')){throw 'Private native process work requires a protected Store owner.'}
++    if($request.working_directory-isnot[string]-or-not$request.working_directory){
++      throw 'Private native process work requires its exact working directory.'
++    }
++    $metering.TrackedScratch=$request.working_directory
++  }
++}
+ . (Join-Path $PSScriptRoot 'host_execution_lease.ps1') -HostContext $request.context
+ . (Join-Path $PSScriptRoot 'resource_process_support.ps1')
+ $lease=$null;$failure=$null;$observation=$null;$release=$null
+@@ -87,7 +98,7 @@
+     -UsagePath $request.usage_path -FilePath $request.executable -ArgumentList @($request.argument_line) `
+     -WorkingDirectory $request.working_directory -RedirectStandardOutput $request.stdout_path `
+     -RedirectStandardError $request.stderr_path -Environment $request.environment -WindowStyle $windowStyle -RequireImmutableInputDrain:($protected-or$null-ne$native) `
+-    -ProcessObservationMetadata @{run_id=$request.run_id;role=$request.role;stage=$request.stage} -OnStarted $onStarted -OnStartFailure $onStartFailure
++    -ProcessObservationMetadata @{run_id=$request.run_id;role=$request.role;stage=$request.stage} -OnStarted $onStarted -OnStartFailure $onStartFailure @metering
+ }catch{
+   $failure=@{type=$_.Exception.GetType().FullName;message=$_.Exception.Message;data=@{}}
+   foreach($key in $_.Exception.Data.Keys){$failure.data[[string]$key]=$_.Exception.Data[$key]}
+diff --git a/tests/contracts/test_execution_runtime.py b/tests/contracts/test_execution_runtime.py
+--- a/tests/contracts/test_execution_runtime.py
++++ b/tests/contracts/test_execution_runtime.py
+@@ -166,6 +166,113 @@
+             session.close_immutable_inputs()
+             self.assertEqual(closed, [wire["path"], source["path"]])
+ 
++    @contextmanager
++    def _private_meter_session(self, root):
++        from msplatform.execution.native_artifact_controls import protect_native_controls
++        from msplatform.execution.owner import store_growth_accountant
++        from msplatform.storage import ArtifactStore
++
++        store = ArtifactStore(root / "store")
++        run = store.root / "fixture-stage" / "run"
++        (run / "logs").mkdir(parents=True)
++        session = self._session(run)
++        session.artifact_root = store.root
++        session._native_work_store = store
++        session._store_managed = True
++        session._store_stage_directory = run
++        session.expected_operation_ids = ("plain", "scratch")
++        asset_source = store.new_work()
++        (asset_source / "fixture.txt").write_text("held", encoding="utf-8")
++        asset = store.put_asset("fixture", "private-meter", asset_source)
++        parent, parent_work = store.begin_run()
++        budget = 8 * 1024**2
++        with patch.dict(os.environ, {"MASS_SPECTROMETRY_HOST_RESOURCE_TOKEN": ""}), store.run_writer(parent):
++            store.mark_running(parent)
++            with store.reserve(budget) as reservation, store.claim_token(asset) as (claim, _):
++                session.capacity_session = {"status": "active", "lease_id": reservation}
++                session._store_account = store_growth_accountant(store, reservation, budget, run)
++                with protect_native_controls(store, run_id=parent, claim_ids=(claim,),
++                        reservation_ids=(reservation,), work_directory=parent_work):
++                    yield session, session.native_work_directory()
++
++    @staticmethod
++    def _private_meter_options():
++        return dict(executable=Path(sys.executable), arguments=["-V"], role="GATE", stage="private_meter",
++            limits=dict(wall_clock_seconds=120, process_tree_working_set_bytes=512*1024**2,
++                minimum_system_available_memory_bytes=1, transient_run_directory_bytes=8*1024**2))
++
++    def test_single_process_private_work_rejects_missing_foreign_or_overlapping_owner_before_launch(self):
++        from msplatform.storage import ArtifactStore
++
++        with tempfile.TemporaryDirectory() as directory:
++            root = Path(directory).resolve()
++            options = self._private_meter_options()
++            no_store = self._session(root)
++            no_store.expected_operation_ids = ("scratch",)
++            with patch("msplatform.execution.processes._invoke_process_owner") as owner:
++                with self.assertRaisesRegex(ValueError, "boolean"):
++                    no_store.run_process("scratch", run_in_native_work=1, **options)
++                with self.assertRaisesRegex(ValueError, "active Store reservation"):
++                    no_store.run_process("scratch", run_in_native_work=True, **options)
++                with self._private_meter_session(root) as (session, scratch):
++                    with self.assertRaisesRegex(ValueError, "single-process limits"):
++                        session.run_process("scratch", run_in_native_work=True, **dict(options, limits=None))
++                    with patch.object(session, "_native_work_path", ArtifactStore(root / "other-store").new_work()):
++                        with self.assertRaisesRegex(ValueError, "immediate private work"):
++                            session.run_process("scratch", run_in_native_work=True, **options)
++                    overlap = scratch / "run"
++                    overlap.mkdir()
++                    with patch.dict(session.package, {"artifact_run_dir": str(overlap)}):
++                        with self.assertRaisesRegex(ValueError, "disjoint"):
++                            session.run_process("scratch", run_in_native_work=True, **options)
++                    session.mark_native_work_writer_uncertain(True)
++                    with self.assertRaisesRegex(ValueError, "single known writer"):
++                        session.run_process("scratch", run_in_native_work=True, **options)
++                    self.assertFalse(session._attempted)
++                owner.assert_not_called()
++
++    def test_single_process_private_work_changes_only_opt_in_owner_request_and_keeps_canonical_logs(self):
++        with tempfile.TemporaryDirectory() as directory:
++            with self._private_meter_session(Path(directory).resolve()) as (session, scratch):
++                receipt = dict(observation=dict(exit_code=0, root_process_id=12, root_process_started_at_utc_ticks=1234))
++                with patch("msplatform.execution.processes._invoke_process_owner", return_value=receipt) as owner:
++                    session.run_process("plain", **self._private_meter_options())
++                    plain_request = owner.call_args.args[1]
++                    session.run_process("scratch", run_in_native_work=True, window_style="Normal",
++                                        **self._private_meter_options())
++                    scratch_request = owner.call_args.args[1]
++                self.assertNotIn("run_in_native_work", plain_request)
++                self.assertEqual(plain_request["working_directory"], str(session.run_dir))
++                self.assertIs(scratch_request["run_in_native_work"], True)
++                self.assertEqual(scratch_request["working_directory"], str(scratch))
++                self.assertEqual(scratch_request["window_style"], "Normal")
++                self.assertEqual(scratch_request["run_directory"], str(session.artifact_run_dir))
++                for key in ("stdout_path", "stderr_path", "usage_path"):
++                    self.assertEqual(Path(scratch_request[key]).parent, session.log_dir)
++                self.assertTrue(session.writers_stopped)
++
++    @unittest.skipUnless(os.name == "nt" and shutil.which("pwsh"), "Windows PowerShell execution required")
++    def test_single_process_private_work_normal_owner_measures_real_separate_trees(self):
++        with tempfile.TemporaryDirectory() as directory:
++            with self._private_meter_session(Path(directory).resolve()) as (session, scratch):
++                session.context = ExecutionContext(workspace=session.artifact_root,
++                    python_executable=Path(sys.executable), powershell_executable=Path(shutil.which("pwsh")),
++                    tools={}, host_state_path=session.artifact_root / "private-host.sqlite",
++                    policy_path=resource_path("host_resource_policy.json"))
++                (session.artifact_run_dir / "run-marker.bin").write_bytes(b"r" * 256 * 1024)
++                program = ("from pathlib import Path; import time; "
++                           "Path('relative.trj').write_bytes(b't' * 1024**2); print(Path.cwd()); time.sleep(1)")
++                options = dict(self._private_meter_options(), arguments=["-c", program])
++                receipt = session.run_process("scratch", run_in_native_work=True, window_style="Normal", **options)
++                self.assertEqual(receipt["observation"]["exit_code"], 0)
++                self.assertEqual((scratch / "relative.trj").stat().st_size, 1024**2)
++                self.assertFalse((session.artifact_run_dir / "relative.trj").exists())
++                usage = json.loads((session.log_dir / "operation_0002.usage.json").read_text(encoding="utf-8-sig"))
++                self.assertEqual(usage["peak_run_directory_measurement_scope"], "run_directory_and_tracked_scratch")
++                self.assertGreaterEqual(usage["peak_run_directory_bytes"], 1280 * 1024)
++                self.assertLess(usage["final_retained_bytes"], 1024**2)
++                self.assertTrue(session.writers_stopped)
++
+     def test_bulk_input_binding_commits_once_and_single_calls_keep_record_durability(self):
+         from msplatform.execution import run_session
+         with tempfile.TemporaryDirectory() as directory:
