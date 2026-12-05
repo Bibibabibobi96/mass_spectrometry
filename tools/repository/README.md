@@ -303,22 +303,8 @@ SHA 和保留角色；虚拟终态文档不进入磁盘身份复用。`file_reco
 生产者对自己已完成、最后save且writer确认停止的输出，可同时省略两个expected参数，在同一持续防写句柄内
 用原SHA算法一次建立身份；单独省略一个参数拒绝。外部来源仍须提供原绑定的期待bytes／SHA。
 活guard的只读`bytes_count`／`sha256`属性供记录绑定，退出后取值同样拒绝；它们不证明进程停止或科学适用性。
-`write_stage_receipt(..., identity_guards={canonical_path: guard})`用该同一活身份写实际输出及context记录，
-可贯穿native／完整阶段两份receipt和后续复用验证，不重复读取对应载荷。未提供guard仍按原路径读取；
-假对象、失效guard、错误路径或与原receipt期待身份不符仍拒绝，不把字典、stat或容量lease当作guard。
 非Windows明确失败，不把容量lease或mtime缓存冒充字节防写；调用方仍须验证原manifest/来源authority、
 writer和映射写入已停止，并负责科学资格。此API不刷新或写入源，不产生可持久化PASS或跨调用缓存。
-`validate_and_write_stage_reuse(..., identity_guards={canonical_path: guard})`可传同一活上下文的
-`FileIdentityGuard`；只对对应原receipt中的实际路径/bytes/SHA调用`assert_matches`，不重读该文件。
-父manifest、receipt、retention及其他未列路径仍沿原完整验证；伪字典/callable/失效guard拒绝。
-`provenance_input_name`缺省仍为`stage_reuse_provenance`，保持原`inputs/stage_reuse_provenance.json`。
-每个实际stage可选择不同的合法input名称；目的路径只从child配置已预声明的`inputs`条目读取，
-必须唯一且位于该child的`inputs/`内。各次调用仍独立核验真实父receipt/manifest，失败不创建proof目录，
-不能把命名参数用作外部写路径或覆盖另一stage的proof。项目预声明例如
-`stage_reuse_comsol_candidate_provenance -> inputs/stage_contexts/comsol_candidate/reuse_provenance.json`。
-`identity_guards`未给时保持原SHA行为，退出后不能把guard用于下一次消费。只公开guard类型供运输与严格类型检查，
-实例必须由`guarded_file_identity`取得；本API不产生跨调用缓存。
-当前仅公共小文件行为验证，Candidate等真实消费者迁移须另按实际调用范围完成。
 依据为下列Microsoft `CreateFileW`共享语义及[CloseHandle](https://learn.microsoft.com/en-us/windows/win32/api/handleapi/nf-handleapi-closehandle)
 生命周期；2026-10-31核对，retirement允许删除的私有guard不适用此防替换合同。
 
@@ -551,34 +537,11 @@ legacy initialization、compact stopped runtime和prepared GUI合同。它核对
 `scope=consumer_projection`，不证明未消费载荷完整。普通manifest verifier不能替代此历史语义：退役后的原manifest
 描述的是退役前库存，不再代表当前磁盘完整性。pending或损坏收据不能被当作完成，也不能触发任何自动恢复删除。
 
-## 阶段复用
+## 阶段恢复
 
-`stage_reuse.py`提供跨项目、单父run的阶段续跑合同。它不是缓存或DAG调度器，也不定义项目阶段顺序。
-未来原生runner只可用`write_stage_receipt`为summary中明确标为`success`的阶段写
-`stage_receipts/<stage_id>.json`，随后在父run最终manifest中冻结该receipt、summary、全部阶段输出及
-`inputs/source/solver`三类上下文文件。历史上没有原生receipt的run不得事后补写或通过共享层兼容；
-需要时重新完成一次全流程运行，建立首个可续跑父run。
-原生runner在运行期间仍须保留`status=interrupted`的 provisional manifest。项目只有在该manifest与
-同run的`interrupted/running` summary身份一致时，才可显式允许共享入口写receipt或provenance；每次
-写入后立即刷新provisional manifest。最终`success/failed/interrupted` manifest仍禁止任何续写。
-
-子run先在自己的run目录冻结三类上下文，并由`run_config.inputs`逐文件声明这些上下文以及将生成的
-`inputs/stage_reuse_provenance.json`，再调用唯一发布入口`validate_and_write_stage_reuse`。父子run
-目录和run ID必须不同，且已有最终manifest的子run不得续写。该入口
-复核父run config、父manifest、summary与manifest相同的`success/failed`终态、summary阶段状态、
-receipt和全部相关SHA-256，将当前上下文与父阶段逐键比较，并直接写
-`inputs/stage_reuse_provenance.json`。缺键、增键、内容变化、项目/run身份不一致及
-`interrupted/superseded`父run均失败关闭；父run整体可以是`failed`，但只能复用其独立成功阶段。
-provenance冻结单一`parent_run_id`及父manifest的bytes/SHA，不保存个人绝对路径，并须纳入子run
-manifest。旧manifest若记录绝对路径，只有仍位于原路径且全部哈希可复核时才可作为父run；工作区迁移
-后必须先按artifact迁移合同重建身份，不能靠路径猜测。
-
-已封存父 manifest 接受现有 v1 与 v2 格式；v2 必须与已绑定的 v2 run config 保留合同完全一致，
-未完成终态 journal 或 provisional 父记录仍被拒绝。正式 Candidate 公共 owner 的 v2 成功／失败父可复用
-其中独立成功的阶段；这不代替项目对旧生成实现、科学依赖和真实完成证据的证明。
-
-公共层不复制大文件、不解释器件参数或物理判据，也不允许不同父run拼接。项目层仍负责声明可复用阶段、
-把实际文件映射为三类上下文、执行未复用阶段并完成本项目最终验收。
+`msplatform recover-store-stage`恢复同一 Store 已登记的计算阶段和发布，不重新运行求解器。
+需要在新运行中复用完成结果时，由相应计算入口明确选择已发布的输入、阶段或完整批；
+以当前入口的合同和已绑定的证据为准，不为历史运行补造阶段证明。
 
 ## 粒子状态与坐标
 

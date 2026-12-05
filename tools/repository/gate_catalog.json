@@ -3472,7 +3472,6 @@
           "test_shared_artifact_contracts": 0.224465,
           "test_simion_refine_policy": 0.088739,
           "test_solver_review_retirement": 103.58533,
-          "test_stage_reuse": 1.345681,
           "test_strict_json": 0.021968,
           "test_terminal_publication_lock": 11.462797,
           "test_verify_artifact_layout": 8.758266,
