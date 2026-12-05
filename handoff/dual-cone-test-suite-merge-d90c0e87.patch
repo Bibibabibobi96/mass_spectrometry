@@ -1,0 +1,2091 @@
+diff --git a/tests/components/dual_cone_tandem_quadrupole/test_comsol_gas_flow.py b/tests/components/dual_cone_tandem_quadrupole/test_comsol_gas_flow.py
+index 976d2bf..5cc9657 100644
+--- a/tests/components/dual_cone_tandem_quadrupole/test_comsol_gas_flow.py
++++ b/tests/components/dual_cone_tandem_quadrupole/test_comsol_gas_flow.py
+@@ -26,6 +26,25 @@ def input_paths():
+     )
+ 
+ 
++def write_reader_sources(root):
++    request = gas_flow_request.resolve_gas_flow_request(*input_paths())
++    inputs = {}
++    for key, name in (
++        ("gas_flow_science", "gas_flow_science.json"),
++        ("comsol_solver_numerics", "comsol_solver_numerics.json"),
++        ("resolved_geometry", "resolved_geometry.json"),
++    ):
++        target = root / name
++        if key == "gas_flow_science":
++            target.write_text(json.dumps(request["projected_science"], ensure_ascii=False, indent=2, allow_nan=False) + "\n",
++                              encoding="utf-8", newline="\n")
++        else:
++            target.write_bytes((PROJECT_ROOT / "config" / name).read_bytes())
++        inputs[key] = file_record(target, "required_evidence")
++    csv_path, metadata_path = _write_fixture(root, science_path=root / "gas_flow_science.json")
++    return inputs, csv_path, metadata_path
++
++
+ class GasFlowTests(unittest.TestCase):
+     def test_request_uses_only_explicit_gas_contracts_and_original_freshness(self):
+         request = gas_flow_request.resolve_gas_flow_request(*input_paths())
+@@ -147,94 +166,169 @@ class GasFlowTests(unittest.TestCase):
+             self.assertEqual(other_session.calls, [])
+ 
+ 
+-class GasModelResumeTests(unittest.TestCase):
+-    def test_failed_export_model_requires_positive_writer_and_source_identity(self):
+-        from msplatform.adapters.comsol.gas_flow import read_gas_model
+-
++    def test_actual_action_uses_frozen_launcher_explicit_paths_and_gas_validation_current_contract(self):
+         request = gas_flow_request.resolve_gas_flow_request(*input_paths())
+-        for scenario in (
+-            "valid_failed_export",
+-            "missing_model_membership",
+-            "unknown_writer",
+-            "changed_contract",
+-            "incomplete_publication",
+-            "missing_identity",
+-        ):
+-            with self.subTest(scenario=scenario), tempfile.TemporaryDirectory() as directory:
+-                root = Path(directory)
+-                model = root / "retained.mph"
+-                model.write_bytes(b"INERT_RETAINED_MODEL_NO_CSV")
+-                model_record = file_record(model, "solver_native_binary")
+-                completion = dict(
+-                    schema_version=1,
+-                    role="run_artifact_workflow_completion",
+-                    project=gas_flow.PROJECT,
+-                    run_id="inert-failed-export",
+-                    mode="axisymmetric_gas_flow_screening",
+-                    status="failed",
+-                    writer_completion=dict(
+-                        operations=[
+-                            dict(
+-                                operation_id="solve_gas_flow",
+-                                resource_release_id="release1",
+-                                observation=dict(
+-                                    exit_confirmed=scenario != "unknown_writer",
+-                                    returncode=1,
+-                                    process_id=123,
+-                                    process_started_at_utc_ticks=12345,
+-                                ),
+-                            )
+-                        ],
+-                        resource_releases=[
+-                            dict(
+-                                release_id="release1",
+-                                completion_receipt=dict(
+-                                    host_release=dict(
+-                                        inherited=False,
+-                                        token="inert-token",
+-                                        error=None,
+-                                        result=dict(status="released", token="inert-token"),
++        with tempfile.TemporaryDirectory() as directory:
++            session = InertComsolSession(Path(directory), model_relative_paths=())
++            session.expected_operation_ids = ("solve_gas_flow",)
++            calls = []
++
++            def inert(operation, **kwargs):
++                calls.append((operation, kwargs))
++                args = kwargs["arguments"]
++
++                def value(name):
++                    return args[args.index(name) + 1]
++
++                output = session.run_dir / "comsol"
++                _write_fixture(output)
++                (output / request["artifact_names"]["model"]).write_bytes(b"INERT_NOT_A_COMSOL_MODEL")
++                (output / "comsol_run_report.txt").write_text("STATUS=PASS\n", encoding="utf-8")
++                Path(value("-ReportPath")).write_text("STATUS=PASS\n", encoding="utf-8")
++                Path(value("-CompletionPath")).write_text(
++                    json.dumps(
++                        dict(
++                            schema_version=1,
++                            role="comsol_launcher_completion",
++                            run_id=session.run_id,
++                            operations=[
++                                dict(
++                                    observation=dict(
++                                        exit_confirmed=True,
++                                        returncode=0,
++                                        process_id=123,
++                                        process_started_at_utc_ticks=12345,
+                                     )
+-                                ),
+-                            )
+-                        ],
++                                )
++                            ],
++                            host_release=dict(inherited=True, error=None),
++                        )
+                     ),
++                    encoding="utf-8",
+                 )
+-                completion_path = root / "completion.json"
+-                completion_path.write_text(json.dumps(completion), encoding="utf-8")
+-                completion_record = file_record(completion_path, "required_evidence")
+-                manifest = dict(
+-                    schema_version=2,
+-                    role="simulation_run_manifest",
+-                    project=gas_flow.PROJECT,
+-                    run_id="inert-failed-export",
+-                    mode="axisymmetric_gas_flow_screening",
+-                    status="failed",
+-                    inputs=request["inputs"],
+-                    outputs=[completion_record] + ([] if scenario == "missing_model_membership" else [model_record]),
+-                )
+-                manifest_path = root / "run_manifest.json"
+-                manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+-                reference = dict(
+-                    manifest=file_record(manifest_path, "required_evidence"),
+-                    model=model_record,
+-                    completion=completion_record,
+-                )
+-                expected = {key: dict(value) for key, value in request["inputs"].items()}
+-                if scenario == "changed_contract":
+-                    expected["science"]["sha256"] = "0" * 64
+-                if scenario == "incomplete_publication":
+-                    (root / ".run_terminal_publication.json").write_text("{}", encoding="utf-8")
+-                if scenario == "missing_identity":
+-                    del reference["completion"]
+-                if scenario == "valid_failed_export":
+-                    actual = read_gas_model(reference, expected)
+-                    self.assertEqual(actual["model"], model_record)
+-                    self.assertFalse(any(root.glob("*.csv")))
+-                    self.assertEqual(model.read_bytes(), b"INERT_RETAINED_MODEL_NO_CSV")
+-                else:
+-                    with self.assertRaises(ValueError):
+-                        read_gas_model(reference, expected)
++
++            session.run_process = inert
++            result = gas_application._execute(session, request=request, limits={"explicit": True}, parent=None)
++            self.assertEqual(len(calls), 1)
++            self.assertEqual(calls[0][0], "solve_gas_flow")
++            args = calls[0][1]["arguments"]
++            self.assertTrue(Path(args[args.index("-File") + 1]).is_relative_to(session.input_dir))
++            self.assertEqual(
++                json.loads(args[args.index("-HostContextJson") + 1])["workspace"], str(session.context.workspace)
++            )
++            self.assertEqual(args[args.index("-WorkingDirectory") + 1], str(session.run_dir))
++            task = Path(args[args.index("-TaskScript") + 1]).read_text(encoding="utf-8")
++            self.assertNotIn("getenv", task)
++            for name in ("science_resolved", "numerics", "geometry"):
++                self.assertIn(str(session.input_dir / (name + ".json")), task)
++            product = result["manifest_extra_fields"]["products"]["gas_field"]
++            self.assertEqual(product["kind"], "gas_field")
++            self.assertNotIn("model", product["data"])
++            self.assertIn(str(session.run_dir / "comsol" / request["artifact_names"]["model"]), result["output_paths"])
++            self.assertEqual(product["metadata"]["source_status"], "not_requested")
++            self.assertEqual(product["metadata"]["scientific_qualification"], "not_granted")
++
++
++
++class GasModelResumeTests(unittest.TestCase):
++    def test_failed_export_model_requires_positive_writer_and_source_identity(self):
++        from msplatform.adapters.comsol.gas_flow import read_gas_model
++
++        for version in (1, 2):
++            request = gas_flow_request.resolve_gas_flow_request(*input_paths())
++            for scenario in (
++                "valid_failed_export",
++                "missing_model_membership",
++                "wrong_model_role",
++                "unknown_writer",
++                "wrong_operation",
++                "unconfirmed_release",
++                "changed_contract",
++                "incomplete_publication",
++                "missing_identity",
++                "mixed_wire",
++            ):
++                with self.subTest(version=version, scenario=scenario), tempfile.TemporaryDirectory() as directory:
++                    root = Path(directory)
++                    model = root / "retained.mph"
++                    model.write_bytes(b"INERT_RETAINED_MODEL_NO_CSV")
++                    model_role = "required_evidence" if scenario == "wrong_model_role" else "solver_native_binary"
++                    model_record = file_record(model, model_role)
++                    completion = dict(
++                        schema_version=version,
++                        role="run_artifact_workflow_completion" if version == 1 else "managed_stage_completion",
++                        project=gas_flow.PROJECT,
++                        run_id="inert-failed-export",
++                        mode="axisymmetric_gas_flow_screening",
++                        status="failed",
++                        writer_completion=dict(
++                            operations=[
++                                dict(
++                                    operation_id="different_operation" if scenario == "wrong_operation" else "solve_gas_flow",
++                                    resource_release_id="release1",
++                                    observation=dict(
++                                        exit_confirmed=scenario != "unknown_writer",
++                                        returncode=1,
++                                        process_id=123,
++                                        process_started_at_utc_ticks=12345,
++                                    ),
++                                )
++                            ],
++                            resource_releases=[
++                                dict(
++                                    release_id="release1",
++                                    completion_receipt=dict(
++                                        host_release=dict(
++                                            inherited=False,
++                                            token="inert-token",
++                                            error=None,
++                                            result=dict(status="unknown" if scenario == "unconfirmed_release" else "released",
++                                                        token="inert-token"),
++                                        )
++                                    ),
++                                )
++                            ],
++                        ),
++                    )
++                    if version == 2:
++                        completion['runtime'] = {}
++                    if scenario == 'mixed_wire':
++                        completion['role'] = 'managed_stage_completion' if version == 1 else 'run_artifact_workflow_completion'
++                    completion_path = root / "completion.json"
++                    completion_path.write_text(json.dumps(completion), encoding="utf-8")
++                    completion_record = file_record(completion_path, "required_evidence")
++                    manifest = dict(
++                        schema_version=2,
++                        role="simulation_run_manifest",
++                        project=gas_flow.PROJECT,
++                        run_id="inert-failed-export",
++                        mode="axisymmetric_gas_flow_screening",
++                        status="failed",
++                        inputs=request["inputs"],
++                        outputs=[completion_record] + ([] if scenario == "missing_model_membership" else [model_record]),
++                    )
++                    manifest_path = root / "run_manifest.json"
++                    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
++                    reference = dict(
++                        manifest=file_record(manifest_path, "required_evidence"),
++                        model=model_record,
++                        completion=completion_record,
++                    )
++                    expected = {key: dict(value) for key, value in request["inputs"].items()}
++                    if scenario == "changed_contract":
++                        expected["science"]["sha256"] = "0" * 64
++                    if scenario == "incomplete_publication":
++                        (root / ".run_terminal_publication.json").write_text("{}", encoding="utf-8")
++                    if scenario == "missing_identity":
++                        del reference["completion"]
++                    if scenario == "valid_failed_export":
++                        actual = read_gas_model(reference, expected)
++                        self.assertEqual(actual["model"], model_record)
++                        self.assertFalse(any(root.glob("*.csv")))
++                        self.assertEqual(model.read_bytes(), b"INERT_RETAINED_MODEL_NO_CSV")
++                    else:
++                        with self.assertRaises(ValueError):
++                            read_gas_model(reference, expected)
+ 
+ 
+ class GasFieldReaderTests(unittest.TestCase):
+@@ -368,6 +462,195 @@ print('COLD_GAS_READER=PASS')
+                         read_gas_field(reference)
+ 
+ 
++    def test_inert_native_output_to_store_and_sds_without_csv_authority(self):
++        from types import SimpleNamespace
++        from msplatform.adapters.simion.gas_runtime import materialize_gas_runtime
++        from msplatform.adapters.simion.sds_runtime_source import validate_runtime_manifest
++        from msplatform.components.dual_cone_tandem_quadrupole.gas_field import prepare_cfd_gas_field
++        from msplatform.results.gas_field import read_gas_field
++        from msplatform.storage import ArtifactStore
++        from tests.contracts.test_support.dual_cone_transport import CONFIG, write_published_gas_fixture
++
++        with tempfile.TemporaryDirectory() as directory:
++            root = Path(directory)
++            store = ArtifactStore(root / "store")
++            with store.inplace_asset("native_stage", "inert-grid", run_id="inert-grid") as (_, asset, _, seal):
++                run = asset / "runs" / "inert-grid"
++                fixture = write_published_gas_fixture(run, cover_transport_domain=True)
++                location = Path(fixture["reference"]["manifest"]["path"])
++                frozen = json.loads(location.read_text(encoding="utf-8"))
++                product = read_gas_field(fixture["reference"]).artifact
++                grid = product.data_path("field_grid")
++                grid.unlink()  # Dispose only the synthetic fixture's prebuilt typed output.
++                report, model = run / "test-report.txt", run / "test-model.mph"
++                report.write_text("inert", encoding="utf-8")
++                model.write_bytes(b"INERT MODEL")
++                inputs = {name: record for name, record in product.data_records.items()
++                          if name not in {"field_grid", "field_metadata"}}
++                observed = dict(inputs=inputs, model=model, field_csv=fixture["csv_path"],
++                                field_metadata=product.data_path("field_metadata"), report=report)
++                fake_session = SimpleNamespace(declare_file=lambda path, role: path)
++                request = dict(model_id="inert", claim_scope="inert-software")
++                with patch.object(gas_flow, "_execute", return_value=observed):
++                    published = gas_application._execute(fake_session, request=request, limits={}, parent=None)
++                frozen.update(published["manifest_extra_fields"])
++                frozen["outputs"] = [file_record(Path(name), "required_evidence") for name in published["output_paths"]]
++                location.write_text(json.dumps(frozen), encoding="utf-8")
++                seal()
++            ref = {"manifest": file_record(location, "required_evidence"), "product_id": "gas_field"}
++            opened = read_gas_field(ref)
++            self.assertNotIn("field_csv", opened.artifact.data_records)
++            self.assertFalse(list(run.rglob("*.csv")))
++            self.assertEqual(opened.data.row_count, 100)
++            interface = json.loads((CONFIG / "gas_field_interface.json").read_text(encoding="utf-8"))
++            field, metadata = prepare_cfd_gas_field(
++                opened.data, interface=interface, source_records=opened.artifact.data_records, producer_reference=ref)
++            runtime, manifest = root / "gas.lua", root / "gas.json"
++            materialize_gas_runtime(field, runtime, manifest, manifest_metadata=metadata)
++            runtime_data, selected = validate_runtime_manifest(manifest, interface)
++            self.assertEqual(selected, runtime)
++            self.assertEqual(runtime_data["source"]["field_grid"], opened.artifact.data_records["field_grid"])
++
++
++    def test_current_grid_rejects_missing_tampered_or_csv_authority(self):
++        from msplatform.results.gas_field import read_gas_field
++        from tests.contracts.test_support.dual_cone_transport import write_published_gas_fixture
++
++        for scenario in ("missing", "tampered", "old_csv_role"):
++            with self.subTest(scenario=scenario), tempfile.TemporaryDirectory() as directory:
++                fixture = write_published_gas_fixture(Path(directory) / "run")
++                ref = fixture["reference"]
++                grid = read_gas_field(ref).artifact.data_path("field_grid")
++                if scenario == "missing":
++                    grid.unlink()
++                elif scenario == "tampered":
++                    grid.write_bytes(grid.read_bytes() + b"tampered")
++                else:
++                    path = Path(ref["manifest"]["path"])
++                    manifest = json.loads(path.read_text(encoding="utf-8"))
++                    data = manifest["products"]["gas_field"]["data"]
++                    data.pop("field_grid")
++                    old = file_record(fixture["csv_path"], "required_evidence")
++                    data["field_csv"] = old
++                    manifest["outputs"].append(old)
++                    path.write_text(json.dumps(manifest), encoding="utf-8")
++                    ref = dict(ref, manifest=file_record(path, "required_evidence"))
++                with self.assertRaisesRegex((ValueError, AssertionError), "field_grid"):
++                    read_gas_field(ref)
++
++
++    def test_readable_published_data_does_not_grant_project_quality_current_contract(self):
++        from msplatform.results.gas_field import read_gas_field
++        from msplatform.components.dual_cone_tandem_quadrupole.gas_field_validation import (
++            validate_gas_field_data,
++        )
++
++        with tempfile.TemporaryDirectory() as directory:
++            root = Path(directory)
++            inputs, csv_path, metadata_path = write_reader_sources(root)
++            metadata = json.loads(metadata_path.read_text(encoding='utf-8'))
++            metadata['solution_summary']['mass_balance_relative_error'] = 1.0
++            metadata_path.write_text(json.dumps(metadata), encoding='utf-8')
++            location = root / 'run_manifest.json'
++            location.write_text(json.dumps(dict(
++                schema_version=2, role='simulation_run_manifest', project=gas_flow.PROJECT,
++                run_id='historical-quality-limited', mode='axisymmetric_gas_flow_screening',
++                status='success', inputs=inputs,
++                outputs=[file_record(csv_path, 'required_evidence'), file_record(metadata_path, 'required_evidence')],
++            )), encoding='utf-8')
++            opened = read_gas_field(dict(manifest=file_record(location, 'required_evidence'), product_id='gas_field'))
++            self.assertEqual(opened.data.row_count, 100)
++            self.assertEqual(opened.artifact.data_path('field_csv'), csv_path)
++            with self.assertRaisesRegex(ValueError, 'mass-balance contract'):
++                validate_gas_field_data(opened.data)
++
++
++    def test_historical_data_requires_its_original_contracts_without_reading_model_current_contract(self):
++        from msplatform.results.gas_field import read_gas_field
++        from unittest.mock import patch
++
++        for scenario in ("valid", "missing_original", "tampered_csv", "unknown_version"):
++            with self.subTest(scenario=scenario), tempfile.TemporaryDirectory() as directory:
++                root = Path(directory)
++                inputs, csv_path, metadata_path = write_reader_sources(root)
++                absent = root / "retired_model.mph"
++                model_record = dict(
++                    path=str(absent),
++                    exists=True,
++                    bytes=100000000,
++                    sha256="0" * 64,
++                    retention_role="solver_native_binary",
++                )
++                manifest = dict(
++                    schema_version=3 if scenario == "unknown_version" else 2,
++                    role="simulation_run_manifest",
++                    project=gas_flow.PROJECT,
++                    run_id="historical-producer",
++                    mode="axisymmetric_gas_flow_screening",
++                    status="success",
++                    inputs=inputs,
++                    outputs=[
++                        file_record(csv_path, "required_evidence"),
++                        file_record(metadata_path, "required_evidence"),
++                        model_record,
++                    ],
++                )
++                location = root / "run_manifest.json"
++                location.write_text(json.dumps(manifest), encoding="utf-8")
++                reference = dict(manifest=file_record(location, "required_evidence"), product_id="gas_field")
++                if scenario == "missing_original":
++                    Path(inputs["gas_flow_science"]["path"]).unlink()
++                if scenario == "tampered_csv":
++                    csv_path.write_bytes(csv_path.read_bytes() + b" ")
++                if scenario == "valid":
++                    opened = []
++                    original = Path.open
++
++                    def tracked(path, *args, **kwargs):
++                        opened.append(path)
++                        return original(path, *args, **kwargs)
++
++                    with patch.object(Path, "open", tracked):
++                        field = read_gas_field(reference).artifact
++                    self.assertNotIn(absent, opened)
++                    self.assertNotIn("model", field.data_locations)
++                    self.assertEqual(field.data_locations["science"], root / "gas_flow_science.json")
++                    import shutil
++                    import subprocess
++                    import sys
++                    import sysconfig
++                    snapshot = root / "snapshot/src/msplatform"
++                    shutil.copytree(PROJECT_ROOT.parents[3]/"src/msplatform", snapshot,
++                                    ignore=shutil.ignore_patterns("__pycache__"))
++                    dependencies = list(dict.fromkeys(sysconfig.get_path(name) for name in ("purelib", "platlib")))
++                    code = """
++import sys,json,pathlib
++sys.path.extend(json.loads(sys.argv[2]))
++sys.path.insert(0,sys.argv[1])
++class NoExecution:
++ def find_spec(self,name,path=None,target=None):
++  if any(name==prefix or name.startswith(prefix+'.') for prefix in ('msplatform.execution','msplatform.components','msplatform.backends')):
++   raise AssertionError('READ_ONLY_IMPORTED_EXECUTION:'+name)
++sys.meta_path.insert(0,NoExecution())
++from msplatform.results.gas_field import read_gas_field
++result=read_gas_field(json.loads(sys.argv[3])).artifact
++assert 'model' not in result.data_locations
++assert all(pathlib.Path(module.__file__).resolve().is_relative_to(pathlib.Path(sys.argv[1]).resolve())
++           for name,module in sys.modules.items() if name=='msplatform' or name.startswith('msplatform.'))
++print('COLD_GAS_READER=PASS')
++"""
++                    child = subprocess.run([sys.executable,"-I","-S","-B","-c",code,str(snapshot.parent),
++                        json.dumps(dependencies),json.dumps(reference)],cwd=root,capture_output=True,
++                        text=True,encoding="utf-8",timeout=30)
++                    self.assertEqual(child.returncode,0,child.stdout+child.stderr)
++                    self.assertIn("COLD_GAS_READER=PASS",child.stdout)
++
++                else:
++                    with self.assertRaises((FileNotFoundError, AssertionError, ValueError)):
++                        read_gas_field(reference)
++
++
++
+ class GasFlowCapabilityTests(unittest.TestCase):
+     def test_query_reuses_actual_validator_without_creating_environment(self):
+         from msplatform.capabilities import capabilities
+@@ -452,8 +735,9 @@ class GasFlowOwnerTests(unittest.TestCase):
+         from contextlib import redirect_stdout
+         import io
+ 
+-        for failure, author_change in ((False, False), (True, False), (False, True)):
+-            with self.subTest(failure=failure, author_change=author_change), tempfile.TemporaryDirectory() as directory:
++        for entry, failure, author_change in ((entry, failure, changed) for entry in ("public", "application")
++                                              for failure, changed in ((False, False), (True, False), (False, True))):
++            with self.subTest(entry=entry, failure=failure, author_change=author_change), tempfile.TemporaryDirectory() as directory:
+                 root = Path(directory)
+                 author = root / "author inputs"
+                 author.mkdir()
+@@ -465,6 +749,10 @@ class GasFlowOwnerTests(unittest.TestCase):
+                 helper = runtime.NormalOwnerTests()
+                 capacity_policy = root / "fixture-capacity-policy.json"
+                 capacity_policy.write_text(json.dumps(helper._policy()), encoding="utf-8")
++                if entry == "application":
++                    matlab = root / "bin" / "matlab.exe"
++                    matlab.parent.mkdir()
++                    matlab.write_bytes(b"fixture path only; not executed")
+                 context = replace(
+                     helper._context(root), capacity_policy_path=capacity_policy,
+                     tools=dict(comsol_launcher=Path(sys.executable), matlab_root=root)
+@@ -593,9 +881,14 @@ class GasFlowOwnerTests(unittest.TestCase):
+                 ):
+                     if failure:
+                         with self.assertRaisesRegex(ProcessExecutionError, "inert export failed after MPH save"):
+-                            calculate(GasFlowRequest(*paths), context=context, artifact_store=store)
++                            if entry == "application":
++                                gas_application.solve_axisymmetric_gas_flow(*paths, context=context, artifact_store=store)
++                            else:
++                                calculate(GasFlowRequest(*paths), context=context, artifact_store=store)
+                     else:
+-                        if author_change:
++                        if entry == "application":
++                            product = gas_application.solve_axisymmetric_gas_flow(*paths, context=context, artifact_store=store)
++                        elif author_change:
+                             product = calculate(GasFlowRequest(*paths), context=context, artifact_store=store)
+                         else:
+                             arguments = ['gas-flow'] + [item
+@@ -615,6 +908,11 @@ class GasFlowOwnerTests(unittest.TestCase):
+                         from msplatform.components.dual_cone_tandem_quadrupole.gas_field import prepare_cfd_gas_field
+                         from msplatform.results.gas_field import read_gas_field
+                         opened = read_gas_field(product.reference)
++                        if entry == "application":
++                            self.assertEqual(product.data_path("field_grid").suffix, ".h5")
++                            self.assertNotIn("field_csv", product.data_records)
++                            self.assertFalse(list(product.manifest_location.parent.rglob("*.csv")))
++                            self.assertEqual(opened.data.row_count, 100)
+                         interface = json.loads((PROJECT_ROOT / "config/gas_field_interface.json").read_text(encoding="utf-8"))
+                         interface["runtime_artifact_contract"]["domain"] = dict(
+                             minimum_z_mm=0.0, maximum_z_mm=9.0, minimum_radius_mm=0.0, maximum_radius_mm=9.0)
+@@ -653,7 +951,10 @@ class GasFlowOwnerTests(unittest.TestCase):
+                     with (
+                         patch("msplatform.execution.run_session.run_observed_process", side_effect=store_observed),
+                     ):
+-                        reexported = calculate(GasFlowRequest(*paths), context=context, resume=reference, artifact_store=store)
++                        if entry == "application":
++                            reexported = gas_application.solve_axisymmetric_gas_flow(*paths, context=context, resume=reference, artifact_store=store)
++                        else:
++                            reexported = calculate(GasFlowRequest(*paths), context=context, resume=reference, artifact_store=store)
+                     self.assertEqual(reexported.kind, "gas_field")
+                     self.assertTrue(reexported.metadata["resumed"])
+                     self.assertEqual(Path(model["path"]).read_bytes(), original_model)
+@@ -667,3 +968,28 @@ class GasFlowOwnerTests(unittest.TestCase):
+                         str(Path(model["path"])),
+                         captured["capacity"]["source_references"][0]["protected_paths"],
+                     )
++
++
++    def test_selects_livelink_and_rejects_empty_matlab_root_before_run_policy(self):
++        import sys
++        from types import SimpleNamespace
++        from msplatform.applications.comsol_gas_flow import solve_axisymmetric_gas_flow
++
++        with tempfile.TemporaryDirectory() as directory:
++            root = Path(directory)
++            other = root / "not-selected" / "simion.exe"
++            context = SimpleNamespace(tools={
++                "comsol_launcher": Path(sys.executable), "matlab_root": root, "simion": other,
++            })
++            is_file = Path.is_file
++
++            def check(path, *args, **kwargs):
++                if path == other:
++                    raise AssertionError("gas flow checked an unselected solver")
++                return is_file(path, *args, **kwargs)
++
++            with patch.object(Path, "is_file", check), \
++                 patch("msplatform.applications.comsol_gas_flow.read_stage_policy",
++                       side_effect=AssertionError("missing tool reached runtime policy")), \
++                 self.assertRaisesRegex(ValueError, "requires explicit available tool: matlab$"):
++                solve_axisymmetric_gas_flow(*input_paths(), context=context)
+diff --git a/tests/components/dual_cone_tandem_quadrupole/test_dual_cone_stages.py b/tests/components/dual_cone_tandem_quadrupole/test_dual_cone_stages.py
+index 3218301..ce27b57 100644
+--- a/tests/components/dual_cone_tandem_quadrupole/test_dual_cone_stages.py
++++ b/tests/components/dual_cone_tandem_quadrupole/test_dual_cone_stages.py
+@@ -341,8 +341,7 @@ class IndependentStageTests(unittest.TestCase):
+                         validate_spatial_identity=projection.require_spatial_identity)
+ 
+     def test_saved_field_fly_requires_explicit_gas_source_sds_and_collision_inputs(self):
+-        from tests.components.dual_cone_tandem_quadrupole.test_gas_flow_contract import _write_fixture
+-        from tests.contracts.test_support.dual_cone_transport import CONFIG
++        from tests.contracts.test_support.dual_cone_transport import CONFIG, write_published_gas_fixture
+         from msplatform.adapters.simion.dual_cone_input_files import SDS_FILES
+ 
+         with tempfile.TemporaryDirectory() as directory:
+@@ -350,45 +349,11 @@ class IndependentStageTests(unittest.TestCase):
+             reference, _ = fields_fixture(root / "field")
+             gas = root / "gas"
+             gas.mkdir()
+-            from msplatform.components.dual_cone_tandem_quadrupole.gas_flow_request import resolve_gas_flow_request
+-            source_request = resolve_gas_flow_request(*(CONFIG / name for name in (
+-                "baseline.json", "resolved_geometry.json", "gas_flow_science.json", "comsol_solver_numerics.json", "gas_environment.json")))
+-            science = gas / "science_resolved.json"
+-            science.write_text(json.dumps(source_request["projected_science"], ensure_ascii=False, indent=2, allow_nan=False)+"\n", encoding="utf-8", newline="\n")
+-            csv_path, metadata = _write_fixture(gas, science_path=science,
+-                numerics_path=CONFIG/"comsol_solver_numerics.json", geometry_path=CONFIG/"resolved_geometry.json")
+-            from msplatform.contracts.gas_field import read_gas_field_data, write_gas_grid
+-            grid_path = csv_path.with_suffix(".h5")
+-            write_gas_grid(grid_path, read_gas_field_data(csv_path, metadata, science,
+-                CONFIG / "comsol_solver_numerics.json", CONFIG / "resolved_geometry.json"))
+-            inputs = dict(source_request["inputs"])
+-            records = dict(science=file_record(science, "required_evidence"),
+-                science_author=inputs["science"], numerics=inputs["numerics"], geometry=inputs["geometry"],
+-                environment=inputs["environment"], species_data=inputs["species_data"],
+-                constants_data=inputs["constants_data"], transport_data=inputs["transport_data"],
+-                field_grid=file_record(grid_path, "required_evidence"), field_metadata=file_record(metadata, "required_evidence"))
+-            inputs["science_resolved"] = records["science"]
+-            manifest = gas / "run_manifest.json"
+-            manifest.write_text(
+-                json.dumps(
+-                    dict(
+-                        schema_version=2,
+-                        role="simulation_run_manifest",
+-                        status="success",
+-                        project="dual_cone_tandem_quadrupole",
+-                        mode="axisymmetric_gas_flow_screening",
+-                        run_id="inert",
+-                        inputs=inputs,
+-                        outputs=[
+-                            file_record(grid_path, "required_evidence"),
+-                            file_record(metadata, "required_evidence"),
+-                        ],
+-                        products={"gas_field": dict(schema_version=1,kind="gas_field",status="complete",
+-                            metadata={"claim_scope":"inert_fixture_not_native", "backend":"comsol"},data=records)},
+-                    )
+-                )
+-            )
+-            gas_reference = dict(manifest=file_record(manifest, "required_evidence"), product_id="gas_field")
++            fixture = write_published_gas_fixture(gas)
++            metadata = fixture["metadata_path"]
++            gas_reference = fixture["reference"]
++            manifest = Path(gas_reference["manifest"]["path"])
++            source_request = fixture["source_request"]
+             values = request()
+             sds = {name: record(root, name) for name in SDS_FILES}
+             kwargs = dict(
+diff --git a/tests/contracts/test_comsol_gas_flow.py b/tests/contracts/test_comsol_gas_flow.py
+deleted file mode 100644
+index 07e2713..0000000
+--- a/tests/contracts/test_comsol_gas_flow.py
++++ /dev/null
+@@ -1,660 +0,0 @@
+-"""Gas-only request and inert native-wiring checks; no COMSOL execution."""
+-
+-from msplatform.components.dual_cone_tandem_quadrupole import gas_flow_request
+-import json
+-import os
+-from pathlib import Path
+-import tempfile
+-import unittest
+-from unittest.mock import patch
+-from msplatform.adapters.comsol import gas_flow
+-from msplatform.applications import comsol_gas_flow as gas_application
+-from msplatform.io.manifest_records import file_record
+-from tests.contracts.test_support.comsol_model import InertComsolSession
+-from tests.components.dual_cone_tandem_quadrupole.test_gas_flow_contract import (
+-    PROJECT_ROOT,
+-    _write_fixture,
+-)
+-
+-
+-def input_paths():
+-    return tuple(
+-        (PROJECT_ROOT / "config" / name).resolve()
+-        for name in ("baseline.json", "resolved_geometry.json", "gas_flow_science.json", "comsol_solver_numerics.json", "gas_environment.json")
+-    )
+-
+-
+-def write_reader_sources(root):
+-    request = gas_flow_request.resolve_gas_flow_request(*input_paths())
+-    inputs = {}
+-    for key, name in (
+-        ("gas_flow_science", "gas_flow_science.json"),
+-        ("comsol_solver_numerics", "comsol_solver_numerics.json"),
+-        ("resolved_geometry", "resolved_geometry.json"),
+-    ):
+-        target = root / name
+-        if key == "gas_flow_science":
+-            target.write_text(json.dumps(request["projected_science"], ensure_ascii=False, indent=2, allow_nan=False) + "\n",
+-                              encoding="utf-8", newline="\n")
+-        else:
+-            target.write_bytes((PROJECT_ROOT / "config" / name).read_bytes())
+-        inputs[key] = file_record(target, "required_evidence")
+-    csv_path, metadata_path = _write_fixture(root, science_path=root / "gas_flow_science.json")
+-    return inputs, csv_path, metadata_path
+-
+-
+-class GasFlowTests(unittest.TestCase):
+-    def test_request_uses_only_explicit_gas_contracts_and_original_freshness(self):
+-        request = gas_flow_request.resolve_gas_flow_request(*input_paths())
+-        self.assertEqual(request["claim_scope"], "prototype_axisymmetric_empty_enclosure_gas_flow")
+-        self.assertEqual(set(request["inputs"]), {"baseline", "geometry", "science", "numerics", "environment",
+-                                                  "species_data", "constants_data", "transport_data"})
+-        with tempfile.TemporaryDirectory() as directory:
+-            changed = Path(directory) / "geometry.json"
+-            changed.write_bytes(input_paths()[1].read_bytes() + b" ")
+-            with self.assertRaisesRegex(ValueError, "stale"):
+-                gas_flow_request.resolve_gas_flow_request(input_paths()[0], changed, *input_paths()[2:])
+-
+-    def test_actual_action_uses_frozen_launcher_explicit_paths_and_gas_validation(self):
+-        request = gas_flow_request.resolve_gas_flow_request(*input_paths())
+-        with tempfile.TemporaryDirectory() as directory:
+-            session = InertComsolSession(Path(directory), model_relative_paths=())
+-            session.expected_operation_ids = ("solve_gas_flow",)
+-            calls = []
+-
+-            def inert(operation, **kwargs):
+-                calls.append((operation, kwargs))
+-                args = kwargs["arguments"]
+-
+-                def value(name):
+-                    return args[args.index(name) + 1]
+-
+-                output = session.run_dir / "comsol"
+-                _write_fixture(output)
+-                (output / request["artifact_names"]["model"]).write_bytes(b"INERT_NOT_A_COMSOL_MODEL")
+-                (output / "comsol_run_report.txt").write_text("STATUS=PASS\n", encoding="utf-8")
+-                Path(value("-ReportPath")).write_text("STATUS=PASS\n", encoding="utf-8")
+-                Path(value("-CompletionPath")).write_text(
+-                    json.dumps(
+-                        dict(
+-                            schema_version=1,
+-                            role="comsol_launcher_completion",
+-                            run_id=session.run_id,
+-                            operations=[
+-                                dict(
+-                                    observation=dict(
+-                                        exit_confirmed=True,
+-                                        returncode=0,
+-                                        process_id=123,
+-                                        process_started_at_utc_ticks=12345,
+-                                    )
+-                                )
+-                            ],
+-                            host_release=dict(inherited=True, error=None),
+-                        )
+-                    ),
+-                    encoding="utf-8",
+-                )
+-
+-            session.run_process = inert
+-            result = gas_application._execute(session, request=request, limits={"explicit": True}, parent=None)
+-            self.assertEqual(len(calls), 1)
+-            self.assertEqual(calls[0][0], "solve_gas_flow")
+-            args = calls[0][1]["arguments"]
+-            self.assertTrue(Path(args[args.index("-File") + 1]).is_relative_to(session.input_dir))
+-            self.assertEqual(
+-                json.loads(args[args.index("-HostContextJson") + 1])["workspace"], str(session.context.workspace)
+-            )
+-            self.assertEqual(args[args.index("-WorkingDirectory") + 1], str(session.run_dir))
+-            task = Path(args[args.index("-TaskScript") + 1]).read_text(encoding="utf-8")
+-            self.assertNotIn("getenv", task)
+-            for name in ("science_resolved", "numerics", "geometry"):
+-                self.assertIn(str(session.input_dir / (name + ".json")), task)
+-            product = result["manifest_extra_fields"]["products"]["gas_field"]
+-            self.assertEqual(product["kind"], "gas_field")
+-            self.assertNotIn("model", product["data"])
+-            self.assertIn(str(session.run_dir / "comsol" / request["artifact_names"]["model"]), result["output_paths"])
+-            self.assertEqual(product["metadata"]["source_status"], "not_requested")
+-            self.assertEqual(product["metadata"]["scientific_qualification"], "not_granted")
+-
+-
+-class GasModelResumeTests(unittest.TestCase):
+-    def test_failed_export_model_requires_positive_writer_and_source_identity(self):
+-        from msplatform.adapters.comsol.gas_flow import read_gas_model
+-
+-        for version in (1, 2):
+-            request = gas_flow_request.resolve_gas_flow_request(*input_paths())
+-            for scenario in (
+-                "valid_failed_export",
+-                "missing_model_membership",
+-                "wrong_model_role",
+-                "unknown_writer",
+-                "wrong_operation",
+-                "unconfirmed_release",
+-                "changed_contract",
+-                "incomplete_publication",
+-                "missing_identity",
+-                "mixed_wire",
+-            ):
+-                with self.subTest(version=version, scenario=scenario), tempfile.TemporaryDirectory() as directory:
+-                    root = Path(directory)
+-                    model = root / "retained.mph"
+-                    model.write_bytes(b"INERT_RETAINED_MODEL_NO_CSV")
+-                    model_role = "required_evidence" if scenario == "wrong_model_role" else "solver_native_binary"
+-                    model_record = file_record(model, model_role)
+-                    completion = dict(
+-                        schema_version=version,
+-                        role="run_artifact_workflow_completion" if version == 1 else "managed_stage_completion",
+-                        project=gas_flow.PROJECT,
+-                        run_id="inert-failed-export",
+-                        mode="axisymmetric_gas_flow_screening",
+-                        status="failed",
+-                        writer_completion=dict(
+-                            operations=[
+-                                dict(
+-                                    operation_id="different_operation" if scenario == "wrong_operation" else "solve_gas_flow",
+-                                    resource_release_id="release1",
+-                                    observation=dict(
+-                                        exit_confirmed=scenario != "unknown_writer",
+-                                        returncode=1,
+-                                        process_id=123,
+-                                        process_started_at_utc_ticks=12345,
+-                                    ),
+-                                )
+-                            ],
+-                            resource_releases=[
+-                                dict(
+-                                    release_id="release1",
+-                                    completion_receipt=dict(
+-                                        host_release=dict(
+-                                            inherited=False,
+-                                            token="inert-token",
+-                                            error=None,
+-                                            result=dict(status="unknown" if scenario == "unconfirmed_release" else "released",
+-                                                        token="inert-token"),
+-                                        )
+-                                    ),
+-                                )
+-                            ],
+-                        ),
+-                    )
+-                    if version == 2:
+-                        completion['runtime'] = {}
+-                    if scenario == 'mixed_wire':
+-                        completion['role'] = 'managed_stage_completion' if version == 1 else 'run_artifact_workflow_completion'
+-                    completion_path = root / "completion.json"
+-                    completion_path.write_text(json.dumps(completion), encoding="utf-8")
+-                    completion_record = file_record(completion_path, "required_evidence")
+-                    manifest = dict(
+-                        schema_version=2,
+-                        role="simulation_run_manifest",
+-                        project=gas_flow.PROJECT,
+-                        run_id="inert-failed-export",
+-                        mode="axisymmetric_gas_flow_screening",
+-                        status="failed",
+-                        inputs=request["inputs"],
+-                        outputs=[completion_record] + ([] if scenario == "missing_model_membership" else [model_record]),
+-                    )
+-                    manifest_path = root / "run_manifest.json"
+-                    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+-                    reference = dict(
+-                        manifest=file_record(manifest_path, "required_evidence"),
+-                        model=model_record,
+-                        completion=completion_record,
+-                    )
+-                    expected = {key: dict(value) for key, value in request["inputs"].items()}
+-                    if scenario == "changed_contract":
+-                        expected["science"]["sha256"] = "0" * 64
+-                    if scenario == "incomplete_publication":
+-                        (root / ".run_terminal_publication.json").write_text("{}", encoding="utf-8")
+-                    if scenario == "missing_identity":
+-                        del reference["completion"]
+-                    if scenario == "valid_failed_export":
+-                        actual = read_gas_model(reference, expected)
+-                        self.assertEqual(actual["model"], model_record)
+-                        self.assertFalse(any(root.glob("*.csv")))
+-                        self.assertEqual(model.read_bytes(), b"INERT_RETAINED_MODEL_NO_CSV")
+-                    else:
+-                        with self.assertRaises(ValueError):
+-                            read_gas_model(reference, expected)
+-
+-
+-class GasFieldReaderTests(unittest.TestCase):
+-    def test_inert_native_output_to_store_and_sds_without_csv_authority(self):
+-        from types import SimpleNamespace
+-        from msplatform.adapters.simion.gas_runtime import materialize_gas_runtime
+-        from msplatform.adapters.simion.sds_runtime_source import validate_runtime_manifest
+-        from msplatform.components.dual_cone_tandem_quadrupole.gas_field import prepare_cfd_gas_field
+-        from msplatform.results.gas_field import read_gas_field
+-        from msplatform.storage import ArtifactStore
+-        from tests.contracts.test_support.dual_cone_transport import CONFIG, write_published_gas_fixture
+-
+-        with tempfile.TemporaryDirectory() as directory:
+-            root = Path(directory)
+-            store = ArtifactStore(root / "store")
+-            with store.inplace_asset("native_stage", "inert-grid", run_id="inert-grid") as (_, asset, _, seal):
+-                run = asset / "runs" / "inert-grid"
+-                fixture = write_published_gas_fixture(run, cover_transport_domain=True)
+-                location = Path(fixture["reference"]["manifest"]["path"])
+-                frozen = json.loads(location.read_text(encoding="utf-8"))
+-                product = read_gas_field(fixture["reference"]).artifact
+-                grid = product.data_path("field_grid")
+-                grid.unlink()  # Dispose only the synthetic fixture's prebuilt typed output.
+-                report, model = run / "test-report.txt", run / "test-model.mph"
+-                report.write_text("inert", encoding="utf-8")
+-                model.write_bytes(b"INERT MODEL")
+-                inputs = {name: record for name, record in product.data_records.items()
+-                          if name not in {"field_grid", "field_metadata"}}
+-                observed = dict(inputs=inputs, model=model, field_csv=fixture["csv_path"],
+-                                field_metadata=product.data_path("field_metadata"), report=report)
+-                fake_session = SimpleNamespace(declare_file=lambda path, role: path)
+-                request = dict(model_id="inert", claim_scope="inert-software")
+-                with patch.object(gas_flow, "_execute", return_value=observed):
+-                    published = gas_application._execute(fake_session, request=request, limits={}, parent=None)
+-                frozen.update(published["manifest_extra_fields"])
+-                frozen["outputs"] = [file_record(Path(name), "required_evidence") for name in published["output_paths"]]
+-                location.write_text(json.dumps(frozen), encoding="utf-8")
+-                seal()
+-            ref = {"manifest": file_record(location, "required_evidence"), "product_id": "gas_field"}
+-            opened = read_gas_field(ref)
+-            self.assertNotIn("field_csv", opened.artifact.data_records)
+-            self.assertFalse(list(run.rglob("*.csv")))
+-            self.assertEqual(opened.data.row_count, 100)
+-            interface = json.loads((CONFIG / "gas_field_interface.json").read_text(encoding="utf-8"))
+-            field, metadata = prepare_cfd_gas_field(
+-                opened.data, interface=interface, source_records=opened.artifact.data_records, producer_reference=ref)
+-            runtime, manifest = root / "gas.lua", root / "gas.json"
+-            materialize_gas_runtime(field, runtime, manifest, manifest_metadata=metadata)
+-            runtime_data, selected = validate_runtime_manifest(manifest, interface)
+-            self.assertEqual(selected, runtime)
+-            self.assertEqual(runtime_data["source"]["field_grid"], opened.artifact.data_records["field_grid"])
+-
+-    def test_current_grid_rejects_missing_tampered_or_csv_authority(self):
+-        from msplatform.results.gas_field import read_gas_field
+-        from tests.contracts.test_support.dual_cone_transport import write_published_gas_fixture
+-
+-        for scenario in ("missing", "tampered", "old_csv_role"):
+-            with self.subTest(scenario=scenario), tempfile.TemporaryDirectory() as directory:
+-                fixture = write_published_gas_fixture(Path(directory) / "run")
+-                ref = fixture["reference"]
+-                grid = read_gas_field(ref).artifact.data_path("field_grid")
+-                if scenario == "missing":
+-                    grid.unlink()
+-                elif scenario == "tampered":
+-                    grid.write_bytes(grid.read_bytes() + b"tampered")
+-                else:
+-                    path = Path(ref["manifest"]["path"])
+-                    manifest = json.loads(path.read_text(encoding="utf-8"))
+-                    data = manifest["products"]["gas_field"]["data"]
+-                    data.pop("field_grid")
+-                    old = file_record(fixture["csv_path"], "required_evidence")
+-                    data["field_csv"] = old
+-                    manifest["outputs"].append(old)
+-                    path.write_text(json.dumps(manifest), encoding="utf-8")
+-                    ref = dict(ref, manifest=file_record(path, "required_evidence"))
+-                with self.assertRaisesRegex((ValueError, AssertionError), "field_grid"):
+-                    read_gas_field(ref)
+-
+-    def test_readable_published_data_does_not_grant_project_quality(self):
+-        from msplatform.results.gas_field import read_gas_field
+-        from msplatform.components.dual_cone_tandem_quadrupole.gas_field_validation import (
+-            validate_gas_field_data,
+-        )
+-
+-        with tempfile.TemporaryDirectory() as directory:
+-            root = Path(directory)
+-            inputs, csv_path, metadata_path = write_reader_sources(root)
+-            metadata = json.loads(metadata_path.read_text(encoding='utf-8'))
+-            metadata['solution_summary']['mass_balance_relative_error'] = 1.0
+-            metadata_path.write_text(json.dumps(metadata), encoding='utf-8')
+-            location = root / 'run_manifest.json'
+-            location.write_text(json.dumps(dict(
+-                schema_version=2, role='simulation_run_manifest', project=gas_flow.PROJECT,
+-                run_id='historical-quality-limited', mode='axisymmetric_gas_flow_screening',
+-                status='success', inputs=inputs,
+-                outputs=[file_record(csv_path, 'required_evidence'), file_record(metadata_path, 'required_evidence')],
+-            )), encoding='utf-8')
+-            opened = read_gas_field(dict(manifest=file_record(location, 'required_evidence'), product_id='gas_field'))
+-            self.assertEqual(opened.data.row_count, 100)
+-            self.assertEqual(opened.artifact.data_path('field_csv'), csv_path)
+-            with self.assertRaisesRegex(ValueError, 'mass-balance contract'):
+-                validate_gas_field_data(opened.data)
+-
+-    def test_historical_data_requires_its_original_contracts_without_reading_model(self):
+-        from msplatform.results.gas_field import read_gas_field
+-        from unittest.mock import patch
+-
+-        for scenario in ("valid", "missing_original", "tampered_csv", "unknown_version"):
+-            with self.subTest(scenario=scenario), tempfile.TemporaryDirectory() as directory:
+-                root = Path(directory)
+-                inputs, csv_path, metadata_path = write_reader_sources(root)
+-                absent = root / "retired_model.mph"
+-                model_record = dict(
+-                    path=str(absent),
+-                    exists=True,
+-                    bytes=100000000,
+-                    sha256="0" * 64,
+-                    retention_role="solver_native_binary",
+-                )
+-                manifest = dict(
+-                    schema_version=3 if scenario == "unknown_version" else 2,
+-                    role="simulation_run_manifest",
+-                    project=gas_flow.PROJECT,
+-                    run_id="historical-producer",
+-                    mode="axisymmetric_gas_flow_screening",
+-                    status="success",
+-                    inputs=inputs,
+-                    outputs=[
+-                        file_record(csv_path, "required_evidence"),
+-                        file_record(metadata_path, "required_evidence"),
+-                        model_record,
+-                    ],
+-                )
+-                location = root / "run_manifest.json"
+-                location.write_text(json.dumps(manifest), encoding="utf-8")
+-                reference = dict(manifest=file_record(location, "required_evidence"), product_id="gas_field")
+-                if scenario == "missing_original":
+-                    Path(inputs["gas_flow_science"]["path"]).unlink()
+-                if scenario == "tampered_csv":
+-                    csv_path.write_bytes(csv_path.read_bytes() + b" ")
+-                if scenario == "valid":
+-                    opened = []
+-                    original = Path.open
+-
+-                    def tracked(path, *args, **kwargs):
+-                        opened.append(path)
+-                        return original(path, *args, **kwargs)
+-
+-                    with patch.object(Path, "open", tracked):
+-                        field = read_gas_field(reference).artifact
+-                    self.assertNotIn(absent, opened)
+-                    self.assertNotIn("model", field.data_locations)
+-                    self.assertEqual(field.data_locations["science"], root / "gas_flow_science.json")
+-                    import shutil
+-                    import subprocess
+-                    import sys
+-                    import sysconfig
+-                    snapshot = root / "snapshot/src/msplatform"
+-                    shutil.copytree(Path(__file__).resolve().parents[2]/"src/msplatform", snapshot,
+-                                    ignore=shutil.ignore_patterns("__pycache__"))
+-                    dependencies = list(dict.fromkeys(sysconfig.get_path(name) for name in ("purelib", "platlib")))
+-                    code = """
+-import sys,json,pathlib
+-sys.path.extend(json.loads(sys.argv[2]))
+-sys.path.insert(0,sys.argv[1])
+-class NoExecution:
+- def find_spec(self,name,path=None,target=None):
+-  if any(name==prefix or name.startswith(prefix+'.') for prefix in ('msplatform.execution','msplatform.components','msplatform.backends')):
+-   raise AssertionError('READ_ONLY_IMPORTED_EXECUTION:'+name)
+-sys.meta_path.insert(0,NoExecution())
+-from msplatform.results.gas_field import read_gas_field
+-result=read_gas_field(json.loads(sys.argv[3])).artifact
+-assert 'model' not in result.data_locations
+-assert all(pathlib.Path(module.__file__).resolve().is_relative_to(pathlib.Path(sys.argv[1]).resolve())
+-           for name,module in sys.modules.items() if name=='msplatform' or name.startswith('msplatform.'))
+-print('COLD_GAS_READER=PASS')
+-"""
+-                    child = subprocess.run([sys.executable,"-I","-S","-B","-c",code,str(snapshot.parent),
+-                        json.dumps(dependencies),json.dumps(reference)],cwd=root,capture_output=True,
+-                        text=True,encoding="utf-8",timeout=30)
+-                    self.assertEqual(child.returncode,0,child.stdout+child.stderr)
+-                    self.assertIn("COLD_GAS_READER=PASS",child.stdout)
+-
+-                else:
+-                    with self.assertRaises((FileNotFoundError, AssertionError, ValueError)):
+-                        read_gas_field(reference)
+-
+-
+-class GasFlowCapabilityTests(unittest.TestCase):
+-    def test_query_reuses_actual_validator_without_creating_environment(self):
+-        from msplatform.capabilities import capabilities
+-
+-        paths = input_paths()
+-        arguments = dict(zip(("baseline_path", "geometry_path", "science_path", "numerics_path", "environment_path"), paths))
+-        result = capabilities(dict(schema_version=1, operation="solve_axisymmetric_gas_flow", arguments=arguments))
+-        self.assertEqual(result["contract_status"], "accepted")
+-        self.assertEqual(result["validator"], "msplatform.components.dual_cone_tandem_quadrupole.gas_flow_request.resolve_gas_flow_request")
+-        self.assertEqual(result["native_qualification"], "not_granted")
+-        arguments["science_path"] = paths[0].parent / "does-not-exist.json"
+-        rejected = capabilities(dict(schema_version=1, operation="solve_axisymmetric_gas_flow", arguments=arguments))
+-        self.assertEqual(rejected["contract_status"], "rejected")
+-
+-
+-class GasFlowOwnerTests(unittest.TestCase):
+-    def test_selects_livelink_and_rejects_empty_matlab_root_before_run_policy(self):
+-        import sys
+-        from types import SimpleNamespace
+-        from msplatform.applications.comsol_gas_flow import solve_axisymmetric_gas_flow
+-
+-        with tempfile.TemporaryDirectory() as directory:
+-            root = Path(directory)
+-            other = root / "not-selected" / "simion.exe"
+-            context = SimpleNamespace(tools={
+-                "comsol_launcher": Path(sys.executable), "matlab_root": root, "simion": other,
+-            })
+-            is_file = Path.is_file
+-
+-            def check(path, *args, **kwargs):
+-                if path == other:
+-                    raise AssertionError("gas flow checked an unselected solver")
+-                return is_file(path, *args, **kwargs)
+-
+-            with patch.object(Path, "is_file", check), \
+-                 patch("msplatform.applications.comsol_gas_flow.read_stage_policy",
+-                       side_effect=AssertionError("missing tool reached runtime policy")), \
+-                 self.assertRaisesRegex(ValueError, "requires explicit available tool: matlab$"):
+-                solve_axisymmetric_gas_flow(*input_paths(), context=context)
+-
+-
+-    @patch.dict(os.environ, {"MASS_SPECTROMETRY_HOST_RESOURCE_TOKEN": ""})
+-    def test_public_operation_publishes_gas_data_and_failed_export_model_through_real_owner(self):
+-        import os
+-        import sys
+-        from dataclasses import replace
+-        from unittest.mock import patch
+-        from msplatform.execution.processes import ProcessExecutionError
+-        from msplatform.adapters.comsol.gas_flow import read_gas_model
+-        from tests.contracts import test_execution_runtime as runtime
+-
+-        for failure, author_change in ((False, False), (True, False), (False, True)):
+-            with self.subTest(failure=failure, author_change=author_change), tempfile.TemporaryDirectory() as directory:
+-                root = Path(directory)
+-                author = root / "author inputs"
+-                author.mkdir()
+-                paths = []
+-                for original in input_paths():
+-                    target = author / original.name
+-                    target.write_bytes(original.read_bytes())
+-                    paths.append(target)
+-                helper = runtime.NormalOwnerTests()
+-                capacity_policy = root / "fixture-capacity-policy.json"
+-                capacity_policy.write_text(json.dumps(helper._policy()), encoding="utf-8")
+-                matlab = root / "bin" / "matlab.exe"
+-                matlab.parent.mkdir()
+-                matlab.write_bytes(b"fixture path only; not executed")
+-                context = replace(
+-                    helper._context(root), capacity_policy_path=capacity_policy,
+-                    tools=dict(comsol_launcher=Path(sys.executable), matlab_root=root)
+-                )
+-                policy = root / "stages.json"
+-                policy.write_text(
+-                    json.dumps(
+-                        dict(
+-                            schema_version=1,
+-                            role="execution_stage_policy",
+-                            stages=dict(
+-                                solve_gas_flow=dict(
+-                                    limits=dict(
+-                                        wall_clock_seconds=120,
+-                                        transient_run_directory_bytes=64 * 1024**2,
+-                                        process_tree_working_set_bytes=1024**3,
+-                                        minimum_system_available_memory_bytes=1,
+-                                        compact_final_retained_bytes=64 * 1024**2,
+-                                        automatic_retry_count=0,
+-                                    ),
+-                                    artifact_retention=dict(
+-                                        policy_version=1,
+-                                        **{"class": "solver_review"},
+-                                        reason="explicit inert owner fixture",
+-                                    ),
+-                                )
+-                            ),
+-                        )
+-                    ),
+-                    encoding="utf-8",
+-                )
+-                context = replace(context, stage_policy_path=policy)
+-                from msplatform.storage import ArtifactStore
+-                store = ArtifactStore(root / "store")
+-                calls = []
+-
+-                def observed(_context, **kwargs):
+-                    calls.append(kwargs)
+-                    args = kwargs["arguments"]
+-
+-                    def value(name):
+-                        return args[args.index(name) + 1]
+-
+-                    task = Path(value("-TaskScript"))
+-                    run = task.parent.parent
+-                    native = run / "comsol"
+-                    request_json = json.loads((run / "inputs/execution_request.json").read_text(encoding="utf-8"))
+-                    is_resume = request_json["payload"]["resume"] is not None
+-                    if not is_resume:
+-                        (native / "axisymmetric_gas_flow.mph").write_bytes(b"INERT_NOT_A_COMSOL_MODEL")
+-                    (native / "comsol_run_report.txt").write_text(
+-                        "STATUS=FAIL" if failure else "STATUS=PASS", encoding="utf-8"
+-                    )
+-                    for name in ("stdout_path", "stderr_path", "usage_path"):
+-                        kwargs[name].write_text("{}", encoding="utf-8")
+-                    receipt = dict(
+-                        observation=dict(
+-                            exit_code=7 if failure else 0,
+-                            root_process_id=os.getpid(),
+-                            root_process_started_at_utc_ticks=12345,
+-                        ),
+-                        host_release=dict(
+-                            inherited=False,
+-                            token="inert-token",
+-                            error=None,
+-                            result=dict(status="released", token="inert-token"),
+-                        ),
+-                    )
+-                    if failure:
+-                        raise ProcessExecutionError("inert export failed after MPH save", receipt)
+-                    _write_fixture(native, science_path=run / "inputs/science_resolved.json",
+-                                   numerics_path=run / "inputs/numerics.json", geometry_path=run / "inputs/geometry.json")
+-                    if author_change:
+-                        paths[2].write_text("{}", encoding="utf-8")
+-                    Path(value("-ReportPath")).write_text("STATUS=PASS", encoding="utf-8")
+-                    Path(value("-CompletionPath")).write_text(
+-                        json.dumps(
+-                            dict(
+-                                schema_version=1,
+-                                role="comsol_launcher_completion",
+-                                run_id=value("-RunId"),
+-                                operations=[
+-                                    dict(
+-                                        observation=dict(
+-                                            exit_confirmed=True,
+-                                            returncode=0,
+-                                            process_id=123,
+-                                            process_started_at_utc_ticks=12345,
+-                                        )
+-                                    )
+-                                ],
+-                                host_release=dict(inherited=True, error=None),
+-                            )
+-                        ),
+-                        encoding="utf-8",
+-                    )
+-                    return receipt
+-
+-                from msplatform.execution.processes import run_observed_process as actual_observed
+-
+-                def store_observed(_context, **kwargs):
+-                    original_arguments = kwargs["arguments"]
+-                    child_error = None
+-                    try:
+-                        actual_receipt = actual_observed(
+-                            _context,
+-                            **dict(
+-                                kwargs,
+-                                executable=Path(sys.executable),
+-                                arguments=["-I", "-B", "-c", "import sys;sys.exit(" + str(7 if failure else 0) + ")"],
+-                            ),
+-                        )
+-                    except ProcessExecutionError as error:
+-                        child_error = error
+-                    try:
+-                        observed(_context, **dict(kwargs, arguments=original_arguments))
+-                    except ProcessExecutionError:
+-                        if child_error is None:
+-                            raise
+-                    if child_error is not None:
+-                        raise ProcessExecutionError("inert export failed after MPH save", child_error.receipt) from child_error
+-                    return actual_receipt
+-
+-                with (
+-                    patch("msplatform.execution.run_session.run_observed_process", side_effect=store_observed),
+-                ):
+-                    if failure:
+-                        with self.assertRaisesRegex(ProcessExecutionError, "inert export failed after MPH save"):
+-                            gas_application.solve_axisymmetric_gas_flow(*paths, context=context, artifact_store=store)
+-                    else:
+-                        product = gas_application.solve_axisymmetric_gas_flow(*paths, context=context, artifact_store=store)
+-                        self.assertEqual(product.kind, "gas_field")
+-                        self.assertEqual(product.data_path("field_grid").suffix, ".h5")
+-                        self.assertNotIn("field_csv", product.data_records)
+-                        self.assertFalse(list(product.manifest_location.parent.rglob("*.csv")))
+-                        from msplatform.results.gas_field import read_gas_field
+-                        opened = read_gas_field(product.reference)
+-                        self.assertEqual(opened.data.row_count, 100)
+-                        self.assertNotIn("model", product.data_locations)
+-                        self.assertEqual(product.metadata["scientific_qualification"], "not_granted")
+-                        if author_change:
+-                            self.assertEqual(paths[2].read_text(encoding="utf-8"), "{}")
+-                            self.assertEqual(
+-                                json.loads(product.data_locations["science"].read_text(encoding="utf-8"))["role"],
+-                                "dual_cone_axisymmetric_gas_flow_science_contract",
+-                            )
+-                self.assertEqual(len(calls), 1)
+-                locations = list(store.root.glob("assets/native_stage/*/*/runs/*/run_manifest.json"))
+-                self.assertEqual(len(locations), 1)
+-                location = locations[0]
+-                manifest = json.loads(location.read_text(encoding="utf-8"))
+-                self.assertEqual(manifest["status"], "failed" if failure else "success")
+-                if failure:
+-                    self.assertNotIn("products", manifest)
+-                    model = next(record for record in manifest["outputs"] if Path(record["path"]).suffix == ".mph")
+-                    completion = next(
+-                        record
+-                        for record in manifest["outputs"]
+-                        if Path(record["path"]).name == "execution_completion.json"
+-                    )
+-                    reference = dict(
+-                        manifest=file_record(location, "required_evidence"), model=model, completion=completion
+-                    )
+-                    request = gas_flow_request.resolve_gas_flow_request(*paths)
+-                    accepted = read_gas_model(reference, request["inputs"])
+-                    self.assertEqual(accepted["model"], model)
+-                    self.assertFalse(list(location.parent.glob("comsol/*.csv")))
+-                    original_model = Path(model["path"]).read_bytes()
+-                    failure = False
+-                    with (
+-                        patch("msplatform.execution.run_session.run_observed_process", side_effect=store_observed),
+-                    ):
+-                        reexported = gas_application.solve_axisymmetric_gas_flow(*paths, context=context, resume=reference, artifact_store=store)
+-                    self.assertEqual(reexported.kind, "gas_field")
+-                    self.assertTrue(reexported.metadata["resumed"])
+-                    self.assertEqual(Path(model["path"]).read_bytes(), original_model)
+-                    guards = calls[-1]["immutable_input_records"]
+-                    self.assertIn(model, guards)
+-                    self.assertEqual(len(calls), 2)
+-                    captured = json.loads(
+-                        (reexported.manifest_location.parent / "inputs/execution_request.json").read_text(encoding="utf-8")
+-                    )
+-                    self.assertIn(
+-                        str(Path(model["path"])),
+-                        captured["capacity"]["source_references"][0]["protected_paths"],
+-                    )
+diff --git a/tests/contracts/test_dual_cone_cad.py b/tests/contracts/test_dual_cone_cad.py
+deleted file mode 100644
+index e7d6373..0000000
+--- a/tests/contracts/test_dual_cone_cad.py
++++ /dev/null
+@@ -1,177 +0,0 @@
+-"""Declared dual-cone physical members, explicit Assembly and STEP projection."""
+-import copy
+-import json
+-import math
+-import hashlib
+-import importlib.util
+-from pathlib import Path
+-import tempfile
+-import unittest
+-
+-from msplatform import assembly, components
+-from msplatform.contracts.rigid_transform import RigidTransform, FramedPosition
+-from msplatform.components.geometry_members import assembly_geometry_members
+-from msplatform.applications.cad_projection import step_member_names
+-
+-
+-ROOT = Path(__file__).resolve().parents[2]
+-CONFIG = ROOT / 'src/msplatform/components/dual_cone_tandem_quadrupole/config'
+-
+-
+-def source():
+-    return json.loads((CONFIG / 'baseline.json').read_text(encoding='utf-8'))
+-
+-
+-def instrument():
+-    part = components.resolve_component(dict(provider_id='dual_cone_tandem_quadrupole', design=source()))
+-    pose = RigidTransform(part.assembly_interface['local_frame_id'], 'cad_lab',
+-                          ((0, 1, 0), (0, 0, -1), (-1, 0, 0)), (12, -7, 31))
+-    composition = dict(schema_version=5, role='assembly_composition', assembly_definition_id='declared_dual_cone_cad', assembly_frame_id='cad_lab',
+-        position_tolerance_mm=1e-9, angular_tolerance_rad=1e-12,
+-        instances=[dict(instance_id='interface', component_id=part.assembly_interface['component_id'],
+-                        transform=pose.to_contract())], connections=[], containments=[])
+-    result = assembly.assemble(composition, {'interface': part})
+-    return result
+-
+-
+-def snapshot():
+-    value = instrument()
+-    return dict(composition_plan=value.composition_plan, components_resolved=value.components_resolved,
+-                components_source=value.components_source)
+-
+-
+-class DualConeCadTests(unittest.TestCase):
+-    def test_component_shell_profile_preserves_original_flat_c0_gem_bytes(self):
+-        from msplatform.components.dual_cone_tandem_quadrupole.geometry import resolve_geometry
+-        from msplatform.adapters.simion.dual_cone_geometry import render_gem
+-
+-        numerics = json.loads((CONFIG/'simion_solver_numerics.json').read_text())
+-        goldens = [('default', '1fbcff566a2f2e0ca18fae896cc71a9836eea3b1a2ffdcc479aaf24faef49051'),
+-                   ('first_angle_130', '3fe65e54143d99c6d905c34e4171bcc2d480cc7db3e699ef6044f71ca3fc5b86'),
+-                   ('second_wall_0_7', '840c7d5d8d92c53b6a392ae2c6c799877a1bc3e8760a2e9dbb3e1b16a82e83f0')]
+-        for case, expected in goldens:
+-            baseline = source()
+-            if case == 'first_angle_130':
+-                baseline['geometry_mm']['first_cone']['included_angle_deg'] = 130
+-            if case == 'second_wall_0_7':
+-                baseline['geometry_mm']['second_cone']['wall_normal_thickness_mm'] = .7
+-            with self.subTest(case=case):
+-                self.assertEqual(hashlib.sha256(render_gem(resolve_geometry(baseline), numerics).encode()).hexdigest(), expected)
+-
+-    def test_eleven_physical_members_seven_groups_and_only_real_aperture_ports(self):
+-        original = source()
+-        part = components.resolve_component(dict(provider_id='dual_cone_tandem_quadrupole', design=original))
+-        self.assertEqual(original, source())
+-        self.assertEqual(part.source_design, original)
+-        interface = part.assembly_interface
+-        self.assertEqual(len(interface['component_electrodes']), 7)
+-        self.assertEqual(set(interface['ports']), {'axial_entry', 'axial_exit'})
+-        self.assertEqual(interface['ports']['axial_entry']['center_mm'], [0, 0, 0])
+-        self.assertEqual(interface['ports']['axial_entry']['cross_section']['radius_mm'], 1)
+-        self.assertIsNone(interface['ports']['axial_entry']['wall_thickness_mm'])
+-        self.assertEqual(interface['ports']['axial_exit']['center_mm'][2], 110.72)
+-        value = snapshot()
+-        before = copy.deepcopy(value)
+-        members = assembly_geometry_members(value)
+-        self.assertEqual(len(members), 11)
+-        self.assertEqual(len({row['electrode_group_id'] for row in members}), 7)
+-        self.assertTrue(all(row['representation_role'] == 'physical_solid' for row in members))
+-        self.assertFalse(any('enclosure' in row['member_id'] or 'pump' in row['member_id'] for row in members))
+-        self.assertEqual(value, before)
+-        names = step_member_names(value, members)
+-        self.assertEqual(len(set(names.values())), 11)
+-        self.assertEqual(names[('interface', 'first_cone')], 'interface.first_cone')
+-        self.assertEqual(names[('interface', 'stage_1/rod_0001')], 'interface.stage_1.rod_0001')
+-
+-    def test_cad_groups_match_existing_prepared_model_scientific_identity(self):
+-        from tests.contracts.test_dual_cone_stages import CLOCK
+-        from msplatform.adapters.simion.dual_cone_model_projection import plan_geometry_stage, plan_model_stage
+-        from msplatform.adapters.simion.prepared_model import RF_PHYSICS
+-
+-        part = instrument().components['interface']
+-        numerics = json.loads((CONFIG/'simion_solver_numerics.json').read_text())
+-        science = json.loads((CONFIG/'ion_transport_science.json').read_text())
+-        geometry = plan_geometry_stage(resolved=part.resolved_design, numerics=numerics)['projection']
+-        model = plan_model_stage(geometry, electric_field=science['electric_field'], clock=CLOCK, physics=RF_PHYSICS)['projection']
+-        expected = {row['electrode_group_id'] for row in model['native_drive_rows']}
+-        actual = {row['electrode_group_id'] for row in assembly_geometry_members(snapshot())}
+-        self.assertEqual(actual, expected)
+-        self.assertEqual({row['electrode_group_id'] for row in part.assembly_interface['component_electrodes']}, expected)
+-
+-    def test_shell_normal_thickness_and_declared_cone_following_cut_are_independent_of_pa(self):
+-        from msplatform.components.dual_cone_tandem_quadrupole.geometry_members import cone_shell_profile, stage_1_cut_profile
+-        value = instrument().components_resolved['interface']
+-        geometry = value['geometry_mm']
+-        for name in ('first_cone', 'second_cone'):
+-            cone = geometry[name]
+-            points = cone_shell_profile(cone, 23.5)
+-            angle = math.radians(cone['half_angle_deg'])
+-            self.assertAlmostEqual((points[0][1] - points[-1][1]) * math.cos(angle), cone['wall_normal_thickness_mm'])
+-            self.assertEqual(points[1][1], 23.5)
+-            self.assertEqual(points[2][1], 23.5)
+-            self.assertLess(points[1][0], points[2][0])
+-        triangle = stage_1_cut_profile(value)
+-        base = geometry['second_cone']['aperture_reference_z_mm'] + 1.6
+-        slope = math.tan(math.radians(geometry['second_cone']['half_angle_deg']))
+-        self.assertEqual(triangle[0], (base, 0))
+-        self.assertAlmostEqual(triangle[2][1], (triangle[2][0] - base) * slope)
+-        members = assembly_geometry_members(snapshot())
+-        first_rod = next(row for row in members if row['member_id'] == 'stage_1/rod_0001')
+-        self.assertEqual(first_rod['shape']['kind'], 'intersection')
+-        self.assertEqual(first_rod['shape']['parts'][1]['points_zr_mm'], triangle)
+-        self.assertTrue(all('numerics' not in pointer and 'workbench' not in pointer for row in members for pointer in row['source_refs']))
+-
+-    def test_single_proper_pose_is_retained_without_numerical_embedding(self):
+-        value = snapshot()
+-        for member in assembly_geometry_members(value):
+-            transform = RigidTransform.from_contract(member['transform'])
+-            point = transform.transform_position(FramedPosition(transform.from_frame_id, (1, 2, 3)))
+-            self.assertEqual(point.coordinates_mm, (14, -10, 30))
+-            self.assertEqual(transform.translation_mm, (12, -7, 31))
+-        before = copy.deepcopy(value)
+-        value['components_source']['interface']['geometry_mm']['first_cone']['aperture_diameter_mm'] += .1
+-        with self.assertRaisesRegex(ValueError, 'differs from explicit source'):
+-            assembly_geometry_members(value)
+-        self.assertEqual(before['components_resolved'], value['components_resolved'])
+-
+-    def test_unknown_profile_and_degenerate_revolved_shape_fail_without_engine(self):
+-        from msplatform.components.cad_geometry import _validate_shape
+-        with self.assertRaisesRegex(ValueError, 'unknown dual-cone'):
+-            components.resolve_component(dict(provider_id='dual_cone_tandem_quadrupole', design=source(), geometry_profile_id='invented'))
+-        for shape in (dict(kind='revolved_profile', points_zr_mm=[(0, 0), (1, 0), (2, 0)]),
+-                      dict(kind='revolved_profile', points_zr_mm=[(0, -1), (1, 0), (2, 1)])):
+-            with self.subTest(shape=shape), self.assertRaises(ValueError):
+-                _validate_shape(shape)
+-
+-    @unittest.skipUnless(importlib.util.find_spec('cadquery'), 'optional CadQuery engine unavailable')
+-    def test_actual_step_cold_eleven_bodies_labels_and_declared_cut_probe(self):
+-        from tests.contracts.test_step_export import StepExportTests
+-        from tests.contracts.test_support.cad_projection import export_assembly_step, inspect_assembly_step
+-
+-        value = snapshot()
+-        before = copy.deepcopy(value)
+-        transform = RigidTransform.from_contract(value['composition_plan']['composition']['instances'][0]['transform'])
+-        local_probes = [('first_aperture', (0, 0, 0), False),
+-                        ('second_aperture', (0, 0, 3), False),
+-                        ('plate_aperture', (0, 0, 110.47), False),
+-                        ('plate_metal', (10, 0, 110.47), True),
+-                        ('flat_c0_is_not_declared_cut', (5.62, 0, 4.7), False)]
+-        probes = [dict(probe_id=name, point_mm=list(transform.transform_position(
+-            FramedPosition(transform.from_frame_id, point)).coordinates_mm)) for name, point, _ in local_probes]
+-        with tempfile.TemporaryDirectory() as directory:
+-            path = Path(directory)/'declared dual cone.step'
+-            report = export_assembly_step(value, destination=path, representation='physical_solids',
+-                                         options=dict(write_pcurves=True, precision_mode=0))
+-            cold = StepExportTests()._cold_product_names(path)
+-            self.assertEqual(cold['solid_count'], 11)
+-            self.assertEqual(len(cold['members']), 11)
+-            self.assertTrue(all(row['valid'] and row['solids'] == 1 for row in cold['members']))
+-            self.assertEqual({row['name'] for row in cold['members']},
+-                             {row['step_name'] for row in report['exported_members']})
+-            inspection = inspect_assembly_step(path, assembly=value, export_report=dict(
+-                schema_version=1, role='owned_assembly_step_export', projection=report), probes=probes)
+-            self.assertEqual(inspection['status'], 'consistent', inspection)
+-            self.assertEqual([row['actual_step_inside'] for row in inspection['probes']],
+-                             [inside for _, _, inside in local_probes])
+-            self.assertLessEqual(abs(inspection['volume_residual_mm3']), inspection['volume_serialization_bound_mm3'])
+-            self.assertEqual(value, before)
+diff --git a/tests/contracts/test_dual_cone_stages.py b/tests/contracts/test_dual_cone_stages.py
+deleted file mode 100644
+index bb2f83e..0000000
+--- a/tests/contracts/test_dual_cone_stages.py
++++ /dev/null
+@@ -1,527 +0,0 @@
+-"""Independent stage plans and real manifest readers over explicitly inert files."""
+-
+-import copy
+-from functools import partial
+-import json
+-import os
+-from pathlib import Path
+-import tempfile
+-import unittest
+-from unittest.mock import patch
+-
+-from msplatform.adapters.simion import dual_cone_model_projection as projection
+-from msplatform.adapters.simion.dual_cone_geometry import ELECTRODE_IDS
+-from msplatform.results import dual_cone_stage_source as stage_source
+-from msplatform.adapters.simion.prepared_model import RF_PHYSICS
+-from msplatform.applications import dual_cone_native as native_operations
+-from msplatform.io.manifest_records import file_record
+-from tests.contracts.test_support.dual_cone_transport import request, ROOT
+-
+-
+-CLOCK = dict(
+-    clock_epoch_id="instrument_clock_epoch_v1",
+-    authority_sha256="6A035131B2BDBA6F7F20CBF6B6FD20EDAA5DCB3D7EC8EB7349F74F7AC35238A0",
+-    phase_reference_instrument_time_us=0,
+-)
+-
+-
+-def geometry():
+-    values = request()
+-    return projection.plan_geometry_stage(resolved=values["resolved"], numerics=values["numerics"])["projection"]
+-
+-
+-def model(*, amplitude=None, placement=None):
+-    electric = copy.deepcopy(request()["science"]["electric_field"])
+-    if amplitude is not None:
+-        electric["stage_1"]["rf_amplitude_v_zero_to_peak_per_group"] = amplitude
+-    return projection.plan_model_stage(geometry(), electric_field=electric, clock=CLOCK, physics=RF_PHYSICS,
+-                                   placement=placement)["projection"]
+-
+-
+-def record(root, name, text="INERT_NOT_NATIVE"):
+-    path = root / name
+-    path.parent.mkdir(parents=True, exist_ok=True)
+-    path.write_text(text)
+-    return file_record(path, "required_evidence")
+-
+-
+-def receipts(*names, unknown=False):
+-    return json.dumps(
+-        [
+-            dict(
+-                operation_id=name,
+-                observation=dict(
+-                    exit_confirmed=not unknown, returncode=0, process_id=123, process_started_at_utc_ticks=456
+-                ),
+-            )
+-            for name in names
+-        ]
+-    )
+-
+-
+-def clocks(root):
+-    result = {}
+-    for key, name in (
+-        ("clock_authority", "instrument_clock_authority_v1.json"),
+-        ("instrument_epoch", "instrument_epoch_v1.json"),
+-    ):
+-        path = root / name
+-        path.write_bytes((ROOT / "src/msplatform/examples" / name).read_bytes())
+-        result[key] = file_record(path, "required_evidence")
+-    return result
+-
+-
+-def publish(root, kind, data, metadata):
+-    manifest = root / "run_manifest.json"
+-    manifest.write_text(
+-        json.dumps(
+-            dict(
+-                schema_version=2,
+-                role="simulation_run_manifest",
+-                status="success",
+-                project="inert-dualcone",
+-                run_id=root.name,
+-                mode="explicit_inert_reader_fixture",
+-                inputs={},
+-                outputs=list(data.values()),
+-                products={
+-                    "product": dict(
+-                        schema_version=1,
+-                        kind=kind,
+-                        status="complete",
+-                        data=data,
+-                        metadata=dict(backend="simion", domain_id="dual_cone", **metadata),
+-                    )
+-                },
+-            )
+-        )
+-    )
+-    return dict(manifest=file_record(manifest, "required_evidence"), product_id="product")
+-
+-
+-def raw_data(root):
+-    return {
+-        name: record(root, filename)
+-        for name, filename in (
+-            ("raw_geometry", "dual_cone.pa#"),
+-            ("fractional_surface", "dual_cone.pa-surf"),
+-            ("surface_witnesses", "surface.csv"),
+-            ("workbench", "model.iob"),
+-            ("zero_particle_format_control", "model.fly2"),
+-        )
+-    }
+-
+-
+-def fields_fixture(root, *, unknown=False, missing=None, amplitude=None, placement=None):
+-    root.mkdir(parents=True, exist_ok=True)
+-    doc = model(amplitude=amplitude, placement=placement)
+-    raw = raw_data(root)
+-    implementation = {name: record(root, name + ".inert") for name in ("simion", "refiner", "auditor")}
+-    authority = {name: raw[name] for name in ("raw_geometry", "fractional_surface", "surface_witnesses")}
+-    identity = projection.plan_fields_stage(
+-        doc, numerics=request()["numerics"], raw_records=authority, implementation_records=implementation
+-    )["spatial_identity"]
+-    data = dict(
+-        compiled_model=record(root, "model.json", json.dumps(doc)),
+-        family_raw=raw["raw_geometry"],
+-        family_surface=raw["fractional_surface"],
+-        family_carrier=record(root, "dual_cone.pa0"),
+-        surface_witnesses=raw["surface_witnesses"],
+-        field_native_receipts=record(root, "refine.json", receipts("refine_fields", unknown=unknown)),
+-        field_audit_receipts=record(root, "audit-process.json", receipts("audit_fields")),
+-        field_audit=record(root, "audit.json", json.dumps(dict(status="success", checked_domains=["dual_cone"]))),
+-        **clocks(root),
+-    )
+-    for eid in ELECTRODE_IDS:
+-        data["response_" + str(eid)] = record(root, "dual_cone.pa" + str(eid))
+-    if missing is not None:
+-        data.pop(missing)
+-    metadata = dict(
+-        field_status="available",
+-        source_status="not_requested",
+-        field_representation="producer_owned_dual_cone_fractional_family",
+-        spatial_identity=identity,
+-    )
+-    return publish(root, "field_bundle", data, metadata), identity
+-
+-
+-class IndependentStageTests(unittest.TestCase):
+-    def test_geometry_and_model_need_no_gas_sds_source_or_trajectory(self):
+-        values = request()
+-        numerics = {name: values["numerics"][name] for name in ("schema_version", "role", "pa", "workbench")}
+-        numerics["pa"].pop("refine_policy")
+-        from unittest.mock import patch
+-
+-        with (
+-            patch.object(Path, "mkdir", side_effect=AssertionError("pure stage attempted directory creation")),
+-            patch("subprocess.Popen", side_effect=AssertionError("pure stage attempted process launch")),
+-            patch(
+-                "msplatform.particle_release.release.generate_release_states",
+-                side_effect=AssertionError("source-free stage sampled particles"),
+-            ),
+-        ):
+-            result = projection.plan_geometry_stage(resolved=values["resolved"], numerics=numerics)
+-            projection.plan_model_stage(
+-                result["projection"],
+-                electric_field=values["science"]["electric_field"],
+-                clock=CLOCK,
+-                physics=RF_PHYSICS,
+-            )
+-        self.assertEqual(result["sampled_particles"], 0)
+-        self.assertEqual(result["fly_calls"], 0)
+-        self.assertEqual(result["refine_calls"], 0)
+-        prepared = projection.plan_model_stage(
+-            result["projection"], electric_field=values["science"]["electric_field"], clock=CLOCK, physics=RF_PHYSICS
+-        )
+-        self.assertEqual(prepared["sampled_particles"], 0)
+-        self.assertEqual(prepared["canonical_iob_role"], "implemented_pending_native_validation")
+-        self.assertNotIn("gas", json.dumps(prepared["projection"]))
+-        self.assertNotIn("source_spec", json.dumps(prepared["projection"]))
+-
+-    def test_drive_changes_model_but_not_the_spatial_basis(self):
+-        with tempfile.TemporaryDirectory() as directory:
+-            root = Path(directory)
+-            raw = {name: record(root, name) for name in ("raw_geometry", "fractional_surface", "surface_witnesses")}
+-            resources = {name: record(root, name) for name in ("simion", "refiner", "auditor")}
+-            original = model()
+-            changed = model(amplitude=123)
+-            self.assertNotEqual(original["identity_sha256"], changed["identity_sha256"])
+-            first = projection.plan_fields_stage(
+-                original, numerics=request()["numerics"], raw_records=raw, implementation_records=resources
+-            )
+-            numerics = request()["numerics"]
+-            numerics["trajectory"]["sample_interval_us"] = 7
+-            second = projection.plan_fields_stage(
+-                changed, numerics=numerics, raw_records=raw, implementation_records=resources
+-            )
+-            self.assertEqual(first["spatial_identity"], second["spatial_identity"])
+-            numerics["pa"]["refine_policy"] = "explicit_convergence"
+-            numerics["pa"]["convergence_v"] = 0.0001
+-            refined = projection.plan_fields_stage(
+-                changed, numerics=numerics, raw_records=raw, implementation_records=resources
+-            )
+-            self.assertNotEqual(first["spatial_identity"], refined["spatial_identity"])
+-
+-    def test_source_free_products_require_actual_native_closure(self):
+-        for kind in ("geometry_artifact", "prepared_model"):
+-            for missing in (None, "fractional_surface", "zero_particle_format_control", "native_stage_receipts"):
+-                with self.subTest(kind=kind, missing=missing), tempfile.TemporaryDirectory() as directory:
+-                    root = Path(directory)
+-                    data = raw_data(root)
+-                    if kind == "geometry_artifact":
+-                        data["compiled_geometry"] = record(root, "geometry.json", json.dumps(geometry()))
+-                        data["native_stage_receipts"] = record(
+-                            root,
+-                            "native.json",
+-                            receipts("build_geometry", "build_geometry_model", "verify_geometry_model"),
+-                        )
+-                        validator = partial(stage_source.require_geometry_product, validate_projection=projection.require_geometry_projection)
+-                    else:
+-                        data["compiled_model"] = record(root, "model.json", json.dumps(model()))
+-                        data["native_stage_receipts"] = record(
+-                            root, "native.json", receipts("materialize_geometry", "build_model", "verify_model")
+-                        )
+-                        data.update(clocks(root))
+-                        for name in ("model_configuration", "model_readback"):
+-                            data[name] = record(root, name)
+-                        validator = partial(stage_source.require_model_product, validate_projection=projection.require_model_projection)
+-                    if missing is not None:
+-                        data.pop(missing)
+-                    reference = publish(
+-                        root,
+-                        kind,
+-                        data,
+-                        dict(sampled_particles=0, field_status="not_solved", source_status="not_requested"),
+-                    )
+-                    if missing is None:
+-                        self.assertEqual(validator(reference).kind, kind)
+-                    else:
+-                        with self.assertRaisesRegex(ValueError, "closure is missing|no declared data member"):
+-                            validator(reference)
+-
+-    def test_saved_basis_reuse_is_explicit_and_never_schedules_refine(self):
+-        with tempfile.TemporaryDirectory() as directory:
+-            root = Path(directory)
+-            reference, identity = fields_fixture(root / "producer")
+-            product, producer = stage_source.require_fields_product(reference, expected_spatial_identity=identity,
+-                        validate_projection=projection.require_model_projection,
+-                        validate_spatial_identity=projection.require_spatial_identity)
+-            self.assertEqual(product.reference, producer.reference)
+-            authority = {
+-                name: record(root, name) for name in ("raw_geometry", "fractional_surface", "surface_witnesses")
+-            }
+-            resources = {name: record(root, name) for name in ("simion", "refiner", "auditor")}
+-            graph = projection.plan_fields_stage(
+-                model(amplitude=123),
+-                numerics=request()["numerics"],
+-                raw_records=authority,
+-                implementation_records=resources,
+-                reused_spatial_identity=product.metadata["spatial_identity"],
+-            )
+-            self.assertEqual(graph["expected_operation_ids"], ["audit_fields"])
+-            self.assertNotIn("refine_fields", graph["expected_operation_ids"])
+-            self.assertEqual(graph["native_status"], "not_executed")
+-            with self.assertRaisesRegex(ValueError, "saved basis differs"):
+-                projection.plan_fields_stage(
+-                    model(amplitude=123),
+-                    numerics=request()["numerics"],
+-                    raw_records=authority,
+-                    implementation_records=resources,
+-                    reused_spatial_identity=dict(product.metadata["spatial_identity"], identity_sha256="0" * 64),
+-                )
+-
+-    def test_missing_response_unknown_writer_and_changed_operator_fail(self):
+-        for scenario in ("missing", "unknown_writer", "changed_operator"):
+-            with self.subTest(scenario=scenario), tempfile.TemporaryDirectory() as directory:
+-                reference, identity = fields_fixture(
+-                    Path(directory),
+-                    unknown=scenario == "unknown_writer",
+-                    missing="response_22" if scenario == "missing" else None,
+-                )
+-                if scenario == "changed_operator":
+-                    identity = dict(identity, identity_sha256="0" * 64)
+-                with self.assertRaises(ValueError):
+-                    stage_source.require_fields_product(reference, expected_spatial_identity=identity,
+-                        validate_projection=projection.require_model_projection,
+-                        validate_spatial_identity=projection.require_spatial_identity)
+-
+-    def test_saved_field_fly_requires_explicit_gas_source_sds_and_collision_inputs(self):
+-        from tests.contracts.test_support.dual_cone_transport import write_published_gas_fixture
+-        from msplatform.adapters.simion.dual_cone_input_files import SDS_FILES
+-
+-        with tempfile.TemporaryDirectory() as directory:
+-            root = Path(directory)
+-            reference, _ = fields_fixture(root / "field")
+-            gas = root / "gas"
+-            gas.mkdir()
+-            fixture = write_published_gas_fixture(gas)
+-            metadata = fixture["metadata_path"]
+-            manifest = gas / "run_manifest.json"
+-            gas_reference = fixture["reference"]
+-            values = request()
+-            sds = {name: record(root, name) for name in SDS_FILES}
+-            kwargs = dict(
+-                fields_reference=reference,
+-                gas_field_reference=gas_reference,
+-                source_spec=values["source_spec"],
+-                numerics=values["numerics"],
+-                collision_science=values["science"]["gas"],
+-                collision_sds_records=sds,
+-            )
+-            graph = native_operations.plan_saved_field_fly(**kwargs)
+-            self.assertEqual(graph["expected_operation_ids"], ["build_tracing_model", "verify_tracing_model", "fly"])
+-            self.assertEqual(graph["refine_calls"], 0)
+-            self.assertEqual(graph["geometry_build_calls"], 0)
+-            self.assertEqual(graph["collision"]["collision_gas_mass_amu"], 28.0134)
+-            self.assertEqual(graph["protection_status"], "owner_acquisition_required")
+-            self.assertEqual(graph["source_count"], 100)
+-            with self.assertRaisesRegex(ValueError, "five-file"):
+-                native_operations.plan_saved_field_fly(**dict(kwargs, collision_sds_records={}))
+-            with self.assertRaisesRegex(ValueError, "must not duplicate"):
+-                native_operations.plan_saved_field_fly(
+-                    **dict(kwargs, collision_science=dict(values["science"]["gas"], collision_gas_mass_amu=0))
+-                )
+-            recorded = json.loads(metadata.read_text())
+-            recorded["solution_summary"]["mass_balance_relative_error"] = 1.0
+-            metadata.write_text(json.dumps(recorded))
+-            producer = json.loads(manifest.read_text())
+-            producer["outputs"][1] = file_record(metadata, "required_evidence")
+-            producer["products"]["gas_field"]["data"]["field_metadata"] = producer["outputs"][1]
+-            manifest.write_text(json.dumps(producer))
+-            limited_reference = dict(manifest=file_record(manifest, "required_evidence"), product_id="gas_field")
+-            from msplatform.results.gas_field import read_gas_field
+-
+-            self.assertEqual(read_gas_field(limited_reference).data.row_count, 100)
+-            with self.assertRaisesRegex(ValueError, "mass-balance contract"):
+-                native_operations.plan_saved_field_fly(**dict(kwargs, gas_field_reference=limited_reference))
+-
+-
+-class StageOwnerGraphTests(unittest.TestCase):
+-    @patch.dict(os.environ, {"MASS_SPECTROMETRY_HOST_RESOURCE_TOKEN": ""})
+-    def test_actual_plans_use_real_owner_dependencies_and_reject_undeclared_fallback(self):
+-        import os
+-        import sys
+-        from dataclasses import replace
+-        from unittest.mock import patch
+-        from tests.contracts.test_execution_runtime import NormalOwnerTests
+-        from msplatform.execution.owner import run_managed_stage
+-        from msplatform.execution.completion import no_particle_batch_completion_api
+-
+-        for name in ("geometry", "model", "fields", "reuse"):
+-            with self.subTest(stage=name), tempfile.TemporaryDirectory() as directory:
+-                root = Path(directory)
+-                helper = NormalOwnerTests()
+-                policy = root / "capacity.json"
+-                policy.write_text(json.dumps(helper._policy()))
+-                context = replace(helper._context(root), capacity_policy_path=policy)
+-                if name == "geometry":
+-                    values = request()
+-                    graph = projection.plan_geometry_stage(resolved=values["resolved"], numerics=values["numerics"])
+-                elif name == "model":
+-                    graph = projection.plan_model_stage(
+-                        geometry(),
+-                        electric_field=request()["science"]["electric_field"],
+-                        clock=CLOCK,
+-                        physics=RF_PHYSICS,
+-                    )
+-                else:
+-                    _, spatial = fields_fixture(root / "producer")
+-                    raw = {
+-                        key: record(root, key) for key in ("raw_geometry", "fractional_surface", "surface_witnesses")
+-                    }
+-                    implementation = {key: record(root, key) for key in ("simion", "refiner", "auditor")}
+-                    graph = projection.plan_fields_stage(
+-                        model(),
+-                        numerics=request()["numerics"],
+-                        raw_records=raw,
+-                        implementation_records=implementation,
+-                        reused_spatial_identity=spatial if name == "reuse" else None,
+-                    )
+-                calls = []
+-
+-                def observed(_context, **kwargs):
+-                    calls.append(kwargs)
+-                    for key in ("stdout_path", "stderr_path", "usage_path"):
+-                        kwargs[key].write_text("INERT_OWNER_GRAPH_NO_NATIVE_RESULT")
+-                    return dict(
+-                        observation=dict(
+-                            exit_code=0, root_process_id=os.getpid(), root_process_started_at_utc_ticks=12345
+-                        ),
+-                        host_release=dict(
+-                            inherited=False, token="inert", error=None, result=dict(status="released", token="inert")
+-                        ),
+-                    )
+-
+-                def action(session):
+-                    # The owner itself rejects omitted dependencies and forbidden
+-                    # fallback names before the mocked process transport runs.
+-                    forbidden = "refine_fields" if name == "reuse" else "hidden_automatic_fly"
+-                    with self.assertRaisesRegex(ValueError, "undeclared"):
+-                        session.run_process(
+-                            forbidden,
+-                            executable=Path(sys.executable),
+-                            arguments=["-V"],
+-                            role="GATE",
+-                            stage="software_tests",
+-                            limits=None,
+-                        )
+-                    if len(graph["expected_operation_ids"]) > 1:
+-                        with self.assertRaisesRegex(ValueError, "prerequisites"):
+-                            session.run_process(
+-                                graph["expected_operation_ids"][-1],
+-                                executable=Path(sys.executable),
+-                                arguments=["-V"],
+-                                role="GATE",
+-                                stage="software_tests",
+-                                limits=None,
+-                            )
+-                    for operation in graph["expected_operation_ids"]:
+-                        session.run_process(
+-                            operation,
+-                            executable=Path(sys.executable),
+-                            arguments=["-V"],
+-                            role="GATE",
+-                            stage="software_tests",
+-                            limits=None,
+-                        )
+-                    output = session.declare_file(session.result_dir / "graph.json", "required_evidence")
+-                    output.write_text(json.dumps(graph))
+-                    return dict(
+-                        status="success",
+-                        summary={"native_status": "not_executed"},
+-                        output_paths=[output],
+-                        required_output_paths=[output],
+-                        retention_preserve_paths=[],
+-                        manifest_extra_fields={},
+-                    )
+-
+-                arguments = helper._arguments(root, action)
+-                arguments.update(
+-                    expected_operation_ids=graph["expected_operation_ids"],
+-                    operation_dependencies=graph["operation_dependencies"],
+-                    action_record=file_record(Path(__file__), "required_evidence"),
+-                    completion_api=no_particle_batch_completion_api,
+-                )
+-                with patch("msplatform.execution.run_session.run_observed_process", side_effect=observed):
+-                    result = run_managed_stage(context, **arguments)
+-                self.assertEqual(result["status"], "success")
+-                self.assertEqual(len(calls), len(graph["expected_operation_ids"]))
+-
+-
+-class ExistingModelConsumerTests(unittest.TestCase):
+-    def test_dual_cone_projection_uses_actual_existing_source_free_lua_consumer(self):
+-        import shutil
+-        import subprocess
+-        from msplatform.adapters.simion.resources import native_resource_path
+-
+-        lua = Path(shutil.which("lua") or shutil.which("lua5.1") or "C:/Program Files/SIMION-2020/lua.exe")
+-        if not lua.is_file():
+-            self.skipTest("plain Lua unavailable; no native fallback")
+-        with tempfile.TemporaryDirectory() as directory:
+-            root = Path(directory)
+-            projection = model()
+-            configuration = root / "drive.lua"
+-            configuration.write_text(projection.render_model_stage_configuration(projection))
+-            script = root / "consumer.lua"
+-            script.write_text(
+-                """local pure=setmetatable({},{__index=function(_,name)
+- assert(name~='simion' and name~='segment','source-free consumer used native state')
+- return _G[name]
+-end})
+-local function load_pure(path)
+- local chunk=assert(loadfile(path));setfenv(chunk,pure);return chunk()
+-end
+-local config=load_pure(%s)
+-local consumer=load_pure(%s).new(config,load_pure(%s),{}, {})
+-local zero=consumer.evaluate_at(0)
+-assert(#zero==7,'actual seven-electrode drive missing')
+-for i=1,7 do assert(zero[i].voltage_v==0) end
+-local quarter=consumer.evaluate_at(1e6/570000/4)
+-assert(quarter[4].native_targets[1].electrode_id==11 and quarter[4].voltage_v==300)
+-assert(quarter[5].native_targets[1].electrode_id==12 and quarter[5].voltage_v==-300)
+-assert(quarter[6].native_targets[1].electrode_id==21 and quarter[6].voltage_v==300)
+-assert(quarter[7].native_targets[1].electrode_id==22 and quarter[7].voltage_v==-300)
+-assert(consumer.describe().model_identity_sha256==%s)
+-print('DUAL_CONE_EXISTING_MODEL_CONSUMER=PASS SOURCE=False FIELD=False')
+-"""
+-                % (
+-                    json.dumps(str(configuration)),
+-                    json.dumps(str(native_resource_path("model_drive.lua"))),
+-                    json.dumps(str(native_resource_path("rf_drive.lua"))),
+-                    json.dumps(projection["identity_sha256"]),
+-                )
+-            )
+-            result = subprocess.run([str(lua), str(script)], cwd=root, capture_output=True, text=True, timeout=30)
+-            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+-            self.assertIn("SOURCE=False FIELD=False", result.stdout)
+-
+-
+-class SealedProductSelectionTests(unittest.TestCase):
+-    def test_explicit_missing_or_conflicting_product_is_never_repaired(self):
+-        with tempfile.TemporaryDirectory() as directory:
+-            root = Path(directory)
+-            fields, identity = fields_fixture(root / "fields")
+-            kwargs = dict(validate_projection=projection.require_model_projection,
+-                          validate_spatial_identity=projection.require_spatial_identity)
+-            self.assertEqual(stage_source.require_fields_product(fields, **kwargs)[0].reference, fields)
+-            changed = copy.deepcopy(identity)
+-            changed['geometry_identity_sha256'] = '0' * 64
+-            with self.assertRaisesRegex(ValueError, 'selected actual spatial operator'):
+-                stage_source.require_fields_product(fields, expected_spatial_identity=changed, **kwargs)
+-            missing = copy.deepcopy(fields)
+-            missing['manifest']['path'] = str(root / 'missing.json')
+-            with self.assertRaises((OSError, ValueError, AssertionError)):
+-                stage_source.require_fields_product(missing, **kwargs)
+-
+-    def test_complete_trajectory_selection_requires_actual_terminal_data_not_upstream_files(self):
+-        with tempfile.TemporaryDirectory() as directory:
+-            root = Path(directory)
+-            data = {name: record(root, name + ".txt")
+-                    for name in ("final_state", "metrics", "preparation_receipt", "source_csv")}
+-            metadata = dict(model="dual_cone_sds_gas_assisted_transport")
+-            reference = publish(root, "trajectory_result", data, metadata)
+-            self.assertEqual(stage_source.require_trajectory_product(reference).reference, reference)
+-            data.pop("final_state")
+-            reference = publish(root, "trajectory_result", data, metadata)
+-            with self.assertRaises((KeyError, ValueError)):
+-                stage_source.require_trajectory_product(reference)
+diff --git a/tests/contracts/test_verify_changed.py b/tests/contracts/test_verify_changed.py
+index 3c146c3..c00a675 100644
+--- a/tests/contracts/test_verify_changed.py
++++ b/tests/contracts/test_verify_changed.py
+@@ -934,6 +934,7 @@ ConvertTo-Json -Compress -InputObject $paths
+                    for value in row["command"]["arguments"][2:]]
+         consumers = {
+             "tests/components/dual_cone_tandem_quadrupole/test_dual_cone_iob.py",
++            "tests/components/dual_cone_tandem_quadrupole/test_dual_cone_stages.py",
+             "tests/contracts/test_ip_mr_collision_iob.py",
+             "tests/contracts/test_ip_mr_geometry.py",
+             "tests/contracts/test_ip_mr_native_model.py",
+@@ -951,6 +952,21 @@ ConvertTo-Json -Compress -InputObject $paths
+         self.assertNotIn("tests/contracts/test_dual_cone_iob.py", modules)
+         self.assertFalse(any(row["resource_role"] in {"SIMION", "COMSOL"} for row in request["stages"]))
+ 
++    def test_merged_dual_cone_gas_suite_preserves_its_distinct_owner_routes(self):
++        suite = "tests/components/dual_cone_tandem_quadrupole/test_comsol_gas_flow.py"
++        retired = "tests/contracts/test_comsol_gas_flow.py"
++        for path in ("src/msplatform/applications/comsol_gas_flow.py",
++                     "src/msplatform/adapters/comsol/gas_flow.py",
++                     "src/msplatform/adapters/comsol/tool_paths.py"):
++            with self.subTest(path=path):
++                request, _ = self.plan("-ChangedPath", path)
++                modules = [contract_test_path(value) for row in request["stages"]
++                           if row["name"].startswith("machine_contracts")
++                           for value in row["command"]["arguments"][2:]]
++                self.assertEqual(modules.count(suite), 1)
++                self.assertNotIn(retired, modules)
++                self.assertFalse(any(row["resource_role"] in {"SIMION", "COMSOL"} for row in request["stages"]))
++
+     def test_recorded_gas_structure_policy_and_reader_select_actual_consumers(self):
+         expected = {"tests/components/dual_cone_tandem_quadrupole/test_comsol_gas_flow.py",
+                     "tests/components/dual_cone_tandem_quadrupole/test_dual_cone_stages.py",
+diff --git a/tools/repository/gate_catalog.json b/tools/repository/gate_catalog.json
+index a4e6a0d..61c67d5 100644
+--- a/tools/repository/gate_catalog.json
++++ b/tools/repository/gate_catalog.json
+@@ -1149,13 +1149,13 @@
+             "matches": [{"regex": "^src/msplatform/(?:applications/comsol_gas_flow|compute/gas_flow)\\.py$", "reason": "gas_flow_public_store_owner_changed"}],
+             "modules": [
+               "tests/contracts/test_public_gas_flow_store.py",
+-              "tests/contracts/test_comsol_gas_flow.py"
++              "tests/components/dual_cone_tandem_quadrupole/test_comsol_gas_flow.py"
+             ],
+             "dependency_profile": "locked"
+           },
+           {
+             "matches": [{"exact": "src/msplatform/adapters/comsol/gas_flow.py", "reason": "comsol_gas_model_evidence_reader_changed"}],
+-            "modules": ["tests/contracts/test_comsol_gas_flow.py"],
++            "modules": ["tests/components/dual_cone_tandem_quadrupole/test_comsol_gas_flow.py"],
+             "dependency_profile": "locked"
+           },
+           {
+@@ -1380,6 +1380,7 @@
+             ],
+             "modules": [
+               "tests/components/dual_cone_tandem_quadrupole/test_dual_cone_iob.py",
++              "tests/components/dual_cone_tandem_quadrupole/test_dual_cone_stages.py",
+               "tests/contracts/test_ip_mr_collision_iob.py",
+               "tests/contracts/test_ip_mr_geometry.py",
+               "tests/contracts/test_ip_mr_native_model.py",
+@@ -2099,7 +2100,7 @@
+           },
+           {
+             "matches": [{"regex": "^src/msplatform/(?:io/executable_files|adapters/comsol/tool_paths)\\.py$", "reason": "comsol_selected_livelink_gas_changed"}],
+-            "modules": ["tests/contracts/test_comsol_gas_flow.py"],
++            "modules": ["tests/components/dual_cone_tandem_quadrupole/test_comsol_gas_flow.py"],
+             "dependency_profile": "locked"
+           },
+           {
