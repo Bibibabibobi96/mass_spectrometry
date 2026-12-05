@@ -1,0 +1,682 @@
+diff --git a/tests/components/dual_cone_tandem_quadrupole/test_dual_cone_cad.py b/tests/components/dual_cone_tandem_quadrupole/test_dual_cone_cad.py
+index abbd287..9d187cd 100644
+--- a/tests/components/dual_cone_tandem_quadrupole/test_dual_cone_cad.py
++++ b/tests/components/dual_cone_tandem_quadrupole/test_dual_cone_cad.py
+@@ -11,7 +11,7 @@ import unittest
+ from msplatform import assembly, components
+ from msplatform.contracts.rigid_transform import RigidTransform, FramedPosition
+ from msplatform.components.geometry_members import assembly_geometry_members
+-from msplatform.adapters.cadquery.step import step_member_names
++from msplatform.applications.cad_projection import step_member_names
+ 
+ 
+ ROOT = Path(__file__).resolve().parents[3]
+@@ -26,12 +26,11 @@ def instrument():
+     part = components.resolve_component(dict(provider_id='dual_cone_tandem_quadrupole', design=source()))
+     pose = RigidTransform(part.assembly_interface['local_frame_id'], 'cad_lab',
+                           ((0, 1, 0), (0, 0, -1), (-1, 0, 0)), (12, -7, 31))
+-    recipe = dict(schema_version=1, role='assembly_recipe', integration_id='instrument_assembly',
+-        recipe_id='declared_dual_cone_cad', assembly_frame_id='cad_lab',
++    composition = dict(schema_version=5, role='assembly_composition', assembly_definition_id='declared_dual_cone_cad', assembly_frame_id='cad_lab',
+         position_tolerance_mm=1e-9, angular_tolerance_rad=1e-12,
+-        instances=[dict(instance_id='interface', project_id=part.assembly_interface['project_id'],
+-                        transform=pose.to_contract())], connections=[])
+-    result = assembly.assemble(recipe, {'interface': part})
++        instances=[dict(instance_id='interface', component_id=part.assembly_interface['component_id'],
++                        transform=pose.to_contract())], connections=[], containments=[])
++    result = assembly.assemble(composition, {'interface': part})
+     return result
+ 
+ 
+@@ -147,11 +146,11 @@ class DualConeCadTests(unittest.TestCase):
+     @unittest.skipUnless(importlib.util.find_spec('cadquery'), 'optional CadQuery engine unavailable')
+     def test_actual_step_cold_eleven_bodies_labels_and_declared_cut_probe(self):
+         from tests.contracts.test_step_export import StepExportTests
+-        from msplatform.adapters.cadquery.step import export_assembly_step, inspect_assembly_step
++        from tests.contracts.test_support.cad_projection import export_assembly_step, inspect_assembly_step
+ 
+         value = snapshot()
+         before = copy.deepcopy(value)
+-        transform = RigidTransform.from_contract(value['composition_plan']['recipe']['instances'][0]['transform'])
++        transform = RigidTransform.from_contract(value['composition_plan']['composition']['instances'][0]['transform'])
+         local_probes = [('first_aperture', (0, 0, 0), False),
+                         ('second_aperture', (0, 0, 3), False),
+                         ('plate_aperture', (0, 0, 110.47), False),
+diff --git a/tests/contracts/test_assembly_geometry_current.py b/tests/contracts/test_assembly_geometry_current.py
+index 71c9601..69c1ad5 100644
+--- a/tests/contracts/test_assembly_geometry_current.py
++++ b/tests/contracts/test_assembly_geometry_current.py
+@@ -5,7 +5,7 @@ from pathlib import Path
+ import tempfile
+ import unittest
+ 
+-from msplatform.adapters.cadquery.step import resolve_step_projection
++from msplatform.applications.cad_projection import resolve_step_projection
+ from msplatform.adapters.comsol.assembly_geometry import project_assembly_geometry
+ from msplatform.components.geometry_members import assembly_geometry_members
+ from msplatform.inputs.assembly import capture_assembly_sources, capture_recorded_assembly_sources
+@@ -23,7 +23,7 @@ class AssemblyGeometryCurrentTests(unittest.TestCase):
+         snapshot = self.snapshot()
+         original = copy.deepcopy(snapshot)
+         plan = snapshot['composition_plan']
+-        self.assertEqual(plan['schema_version'], 8)
++        self.assertEqual(plan['schema_version'], 9)
+         self.assertEqual(read_current_assembly_plan(plan), plan)
+         members = assembly_geometry_members(snapshot)
+         self.assertEqual(len(members), 45)
+diff --git a/tests/contracts/test_cad_execution.py b/tests/contracts/test_cad_execution.py
+index 3ab60c9..e1ad332 100644
+--- a/tests/contracts/test_cad_execution.py
++++ b/tests/contracts/test_cad_execution.py
+@@ -68,17 +68,22 @@ class InertSession(RunSession):
+             path.write_text(json.dumps(report), encoding="utf-8")
+ 
+ 
+-def inert_export(snapshot, *, destination, representation, options):
++def inert_export(projection, *, destination):
+     """Explicit tiny fake STEP only; actual CAD engine is tested separately."""
+     destination.parent.mkdir(parents=True, exist_ok=True)
+     destination.write_bytes(b"INERT_TRANSPORT_NOT_STEP_OR_SCIENTIFIC_EVIDENCE")
+-    return dict(schema_version=1, role="assembly_step_projection", representation=representation,
+-                length_unit="mm", step_path=str(destination), options=options)
++    return dict(schema_version=1, role="assembly_step_projection", representation=projection["representation"],
++                length_unit="mm", step_path=str(destination), options=projection["step_options"])
++
++
++def inert_projection(snapshot, *, representation, options):
++    return dict(representation=representation, step_options=options)
+ 
+ 
+ class CadExecutionTests(unittest.TestCase):
+     def execute(self, session):
+-        with patch("msplatform.adapters.cadquery.step.export_assembly_step", side_effect=inert_export) as exporter:
++        with patch("msplatform.adapters.cadquery.step.export_assembly_step", side_effect=inert_export) as exporter, \
++             patch("msplatform.applications.cad_projection.resolve_step_projection", side_effect=inert_projection):
+             result = execute_cad_export(session, snapshot={"explicit_complete_test_snapshot": "transport_only"},
+                 representation="physical_solids", options={"write_pcurves": False, "precision_mode": 0},
+                 limits={"timeout_seconds": 20})
+@@ -115,7 +120,8 @@ class CadExecutionTests(unittest.TestCase):
+         options = dict(write_pcurves=False,precision_mode=0,name="O'Brien RF")
+         with tempfile.TemporaryDirectory() as directory:
+             session = InertSession(Path(directory))
+-            with patch('msplatform.adapters.cadquery.step.export_assembly_step', side_effect=inert_export):
++            with patch('msplatform.adapters.cadquery.step.export_assembly_step', side_effect=inert_export), \
++                 patch("msplatform.applications.cad_projection.resolve_step_projection", side_effect=inert_projection):
+                 result = execute_cad_export(session, snapshot={'transport':'inert'},representation='physical_solids',
+                     options=options,limits={'timeout_seconds':20})
+             step = session.result_dir/(options['name']+'.step')
+diff --git a/tests/contracts/test_cad_neutral_sources.py b/tests/contracts/test_cad_neutral_sources.py
+new file mode 100644
+index 0000000..61555ce
+--- /dev/null
++++ b/tests/contracts/test_cad_neutral_sources.py
+@@ -0,0 +1,186 @@
++"""Store-only CAD sources: sealed historical inputs and neutral BRep."""
++import importlib.util
++import json
++import os
++from pathlib import Path
++from tempfile import TemporaryDirectory
++from unittest import TestCase, skipUnless
++from zipfile import ZipFile
++
++from msplatform.applications.cad_neutral_sources import _claim_neutral_step_sources, _publish_neutral_step_sources
++from msplatform.io.manifest_records import file_record
++from msplatform.storage.store import ArtifactStore
++
++
++@skipUnless(importlib.util.find_spec('cadquery'), 'requires real neutral CAD')
++class CadNeutralSourceTests(TestCase):
++    def assert_changed_bytes_rejected(self):
++        if os.name == 'nt':
++            return self.assertRaisesRegex(ValueError, 'guarded file byte count does not match the file record')
++        return self.assertRaisesRegex(AssertionError, 'byte count changed')
++
++    def setUp(self):
++        import cadquery as cq
++        tmp = TemporaryDirectory()
++        self.addCleanup(tmp.cleanup)
++        self.root = Path(tmp.name).resolve()
++        self.run = self.root/'historic'
++        self.run.mkdir()
++        step = self.root/'solid.step'
++        cq.exporters.export(cq.Workplane('XY').box(2, 4, 6).translate((5, 7, 9)), str(step))
++        self.member = 'electrodes/part.step'
++        self.archive = self.run/'qualified.zip'
++        with ZipFile(self.archive, 'w') as zipped:
++            zipped.write(step, self.member)
++        geometry = self.run/'geometry.json'
++        geometry.write_text('{"frame_id":"instrument_world","pose":"world"}', encoding='utf-8')
++        self.path = self.run/'run_manifest.json'
++        self.path.write_text(json.dumps(dict(schema_version=2, role='simulation_run_manifest',
++            status='success', run_id=self.run.name, inputs={'geometry':file_record(geometry, 'required_evidence')},
++            outputs=[file_record(self.archive, 'solver_native_binary')])), encoding='utf-8')
++        self.store = ArtifactStore(self.root/'cad-store')
++        self.values = dict(source_manifest=file_record(self.path, 'required_evidence'),
++            archive=self.archive.name, binding_files=['geometry.json'], frame_id='instrument_world',
++            members={'body':dict(archive_member=self.member, world_bounds_mm=[4,5,6,6,9,12])},
++            budget_bytes=1_000_000)
++
++    def test_publish_claim_read_and_tamper_reject(self):
++        asset_id = _publish_neutral_step_sources(self.store, **self.values)
++        self.assertEqual(_publish_neutral_step_sources(self.store, **self.values), asset_id)
++        self.assertEqual(list((self.store.root/'work').iterdir()), [])
++        with _claim_neutral_step_sources(self.store, asset_id) as (descriptor, paths):
++            self.assertEqual(descriptor['frame_id'], 'instrument_world')
++            self.assertEqual(descriptor['placement'], 'as_recorded_world_mm')
++            self.assertEqual(descriptor['members']['body']['archive_member'], self.member)
++            self.assertEqual(descriptor['archive']['sha256'], file_record(self.archive)['sha256'])
++            body = paths['body']
++            frozen = descriptor['bindings']['geometry.json']['frozen']
++            self.assertEqual(frozen['path'], 'bindings/0000.json')
++            self.assertEqual(file_record(body.parent.parent/frozen['path'])['sha256'], frozen['sha256'])
++        body.write_bytes(b'changed')
++        with self.assert_changed_bytes_rejected():
++            with _claim_neutral_step_sources(self.store, asset_id):
++                pass
++
++    def test_archive_seal_missing_member_wrong_pose_and_legacy_suffix_reject(self):
++        for key, member, bounds, error in [
++            ('missing','electrodes/missing.step',[4,5,6,6,9,12],'missing'),
++            ('wrong_pose',self.member,[0,5,6,6,9,12],'declared world placement'),
++            ('legacy','electrodes/something.sldprt',[4,5,6,6,9,12],'Invalid relative'),
++            ('traversal','../part.step',[4,5,6,6,9,12],'Invalid relative'),
++        ]:
++            with self.subTest(key=key), self.assertRaisesRegex(ValueError,error):
++                _publish_neutral_step_sources(self.store, **dict(self.values,
++                    members={'body':dict(archive_member=member, world_bounds_mm=bounds)}))
++        self.archive.write_bytes(b'replaced')
++        with self.assert_changed_bytes_rejected():
++            _publish_neutral_step_sources(self.store, **self.values)
++        self.assertEqual(list((self.store.root/'work').iterdir()), [])
++        with self.assertRaisesRegex(ValueError, 'Store asset identity'):
++            with _claim_neutral_step_sources(self.store, str(self.archive)):
++                pass
++
++    def test_frozen_assembly_admission_checks_named_exact_closure(self):
++        from msplatform.applications.cad_engineering import claim_frozen_cad_assembly
++        from msplatform.compute.cad import FrozenCadAssembly
++
++        partial = _publish_neutral_step_sources(self.store, **self.values)
++        with self.assertRaisesRegex(ValueError, 'missing its exact neutral body closure'):
++            with claim_frozen_cad_assembly(self.store, FrozenCadAssembly(partial, 'multi_reflection_tof')):
++                pass
++
++        exact = ('s1_electrode_11', 's1_electrode_12', 's2_electrode_13', 's2_electrode_14',
++                 'central_ion_foil_ground')
++        step_bytes = (self.root/'solid.step').read_bytes()
++        self.archive.unlink()
++        rows = {}
++        with ZipFile(self.archive, 'w') as zipped:
++            for key in exact:
++                member = f'electrodes/{key}.step'
++                zipped.writestr(member, step_bytes)
++                rows[key] = dict(archive_member=member, world_bounds_mm=[4,5,6,6,9,12])
++        manifest = json.loads(self.path.read_text(encoding='utf-8'))
++        manifest['outputs'] = [file_record(self.archive, 'solver_native_binary')]
++        self.path.write_text(json.dumps(manifest), encoding='utf-8')
++        complete = _publish_neutral_step_sources(self.store, **dict(self.values, members=rows,
++            source_manifest=file_record(self.path, 'required_evidence')))
++        with self.assertRaisesRegex(ValueError, 'geometry evidences are incomplete'):
++            with claim_frozen_cad_assembly(self.store, FrozenCadAssembly(complete, 'multi_reflection_tof')):
++                pass
++
++    def test_frozen_historical_owner_is_not_a_public_execution_identity(self):
++        from msplatform.applications.cad_engineering import _owns_frozen_mr_geometry, claim_frozen_cad_assembly
++        from msplatform.compute.cad import FrozenCadAssembly
++
++        current = 'multi_reflection_tof'
++        historical = 'parallel_mirror_dual_stripe_mr_tof'
++        self.assertTrue(_owns_frozen_mr_geometry(current, current))
++        self.assertTrue(_owns_frozen_mr_geometry(historical, current))
++        self.assertFalse(_owns_frozen_mr_geometry('rf_multipole', current))
++        with self.assertRaisesRegex(ValueError, 'Unknown frozen engineering geometry kind'):
++            with claim_frozen_cad_assembly(self.store, FrozenCadAssembly('0'*32, historical)):
++                pass
++
++    def test_frozen_members_use_one_writer_and_fail_on_path_tamper_or_wrong_pose(self):
++        from tests.contracts.test_support.cad_projection import export_assembly_step, inspect_assembly_step
++        from msplatform.contracts.rigid_transform import RigidTransform
++        asset_id = _publish_neutral_step_sources(self.store, **self.values)
++        settings = dict(write_pcurves=True, precision_mode=0)
++        frame = self.values['frame_id']
++        identity = RigidTransform.identity(frame).to_contract()
++
++        def member(name, instance, shape, role):
++            return dict(instance_id=instance, member_id=name, electrode_group_id='test', shape=shape,
++                source_refs=['fixture/'+name], transform=identity, representation_role=role,
++                electrical_identity=dict(namespace=instance, electrode_id=1, voltage_v=0.))
++
++        with _claim_neutral_step_sources(self.store, asset_id) as (source, paths):
++            snapshot = dict(cad_target='frozen_engineering', neutral_source=dict(source,asset_id=asset_id),
++                composition_plan=dict(assembly_frame_id=frame, components={'mr':{'component_id':'multi_reflection_tof'},
++                                      'oa':{'component_id':'orthogonal_accelerator'}},
++                                      scope=dict(instance_ids=['mr','oa'])),
++                engineering_members=[
++                    member('body','mr',dict(kind='sealed_neutral_step', source_id='body'),'physical_solid'),
++                    member('grid','oa',dict(kind='box', center_mm=[5,7,9], size_mm=[4,6,0]),'ideal_surface'),
++                ])
++            step = self.root/'result.step'
++            with self.assertRaisesRegex(ValueError, 'input closure differs'):
++                export_assembly_step(snapshot, destination=step, representation='exchange_geometry', options=settings)
++            with self.assertRaisesRegex(AssertionError, 'byte count changed'):
++                export_assembly_step(snapshot, destination=step, representation='exchange_geometry', options=settings,
++                                     neutral_paths={'body':self.archive})
++            snapshot['engineering_members'][0]['transform'] = RigidTransform(
++                frame,frame,((1,0,0),(0,1,0),(0,0,1)),(1,0,0)).to_contract()
++            with self.assertRaisesRegex(ValueError, 'undeformed world placement'):
++                export_assembly_step(snapshot, destination=step, representation='exchange_geometry',
++                                     options=settings, neutral_paths=paths)
++            snapshot['engineering_members'][0]['transform'] = identity
++            proj = export_assembly_step(snapshot, destination=step, representation='exchange_geometry',
++                                        options=settings, neutral_paths=paths)
++            self.assertEqual([row['solid_count'] for row in proj['exported_members']], [1,0])
++            report = dict(schema_version=1, role='owned_assembly_step_export', projection=proj)
++            self.assertEqual(inspect_assembly_step(step, assembly=snapshot, export_report=report,
++                neutral_paths=paths)['status'], 'consistent')
++            self.assertEqual(list(self.root.glob('result*.step')), [step])
++
++            # Reuse the real managed CAD action and worker; only the transport
++            # process owner is inert in this portable test.
++            from msplatform.applications.cad_execution import execute_cad_export
++            from msplatform.io.manifest_records import verify_record
++            from tests.contracts.test_cad_execution import InertSession
++
++            run = self.root / 'owned_cad_run'
++            run.mkdir()
++            session = InertSession(run)
++            answer = execute_cad_export(session, snapshot=snapshot, representation='exchange_geometry',
++                                        options=settings, limits={'timeout_seconds': 20}, neutral_sources=paths)
++            product = answer['manifest_extra_fields']['products']['cad_geometry']
++            self.assertEqual(product['metadata']['engineering_source_asset_id'], asset_id)
++            self.assertEqual(list(session.result_dir.glob('*.step')), [session.result_dir / 'assembly.step'])
++            self.assertEqual(set(product['data']) & {'neutral_body'}, {'neutral_body'})
++            body = product['data']['neutral_body']
++            verify_record('copied body', body)
++            self.assertEqual(Path(body['path']).read_bytes(), paths['body'].read_bytes())
++            self.assertEqual(inspect_assembly_step(Path(product['data']['step']['path']), assembly=snapshot,
++                export_report=json.loads(Path(product['data']['report']['path']).read_text()),
++                neutral_paths={'body': Path(body['path'])})['status'], 'consistent')
+diff --git a/tests/contracts/test_cad_step_exchange_geometry.py b/tests/contracts/test_cad_step_exchange_geometry.py
+index 583a61f..3a0720a 100644
+--- a/tests/contracts/test_cad_step_exchange_geometry.py
++++ b/tests/contracts/test_cad_step_exchange_geometry.py
+@@ -9,7 +9,7 @@ from pathlib import Path
+ from types import SimpleNamespace
+ from unittest.mock import patch
+ 
+-from msplatform.adapters.cadquery.step import inspect_assembly_step
++from tests.contracts.test_support.cad_projection import inspect_assembly_step
+ from msplatform.applications.cad_execution import export_worker
+ from msplatform.compute.cad import CadInspectionRequest, inspect_cad, plan_step_export
+ from msplatform.contracts.machine_contracts import ContractError
+@@ -96,7 +96,7 @@ class CadStepExchangeGeometryTests(unittest.TestCase):
+         inconsistent = copy.deepcopy(plan['snapshot'])
+         instance = inconsistent['composition_plan']['scope']['instance_ids'][0]
+         inconsistent['composition_plan']['components'][instance]['local_frame_id'] = 'tampered_frame'
+-        from msplatform.adapters.cadquery.step import resolve_step_projection
++        from msplatform.applications.cad_projection import resolve_step_projection
+         with self.assertRaises(ValueError):
+             resolve_step_projection(inconsistent, representation='exchange_geometry', options=self.options)
+ 
+diff --git a/tests/contracts/test_dual_cone_cad.py b/tests/contracts/test_dual_cone_cad.py
+index e4074ba..e7d6373 100644
+--- a/tests/contracts/test_dual_cone_cad.py
++++ b/tests/contracts/test_dual_cone_cad.py
+@@ -11,7 +11,7 @@ import unittest
+ from msplatform import assembly, components
+ from msplatform.contracts.rigid_transform import RigidTransform, FramedPosition
+ from msplatform.components.geometry_members import assembly_geometry_members
+-from msplatform.adapters.cadquery.step import step_member_names
++from msplatform.applications.cad_projection import step_member_names
+ 
+ 
+ ROOT = Path(__file__).resolve().parents[2]
+@@ -26,11 +26,11 @@ def instrument():
+     part = components.resolve_component(dict(provider_id='dual_cone_tandem_quadrupole', design=source()))
+     pose = RigidTransform(part.assembly_interface['local_frame_id'], 'cad_lab',
+                           ((0, 1, 0), (0, 0, -1), (-1, 0, 0)), (12, -7, 31))
+-    recipe = dict(schema_version=3, role='assembly_composition', integration_id='instrument_assembly', assembly_frame_id='cad_lab',
++    composition = dict(schema_version=5, role='assembly_composition', assembly_definition_id='declared_dual_cone_cad', assembly_frame_id='cad_lab',
+         position_tolerance_mm=1e-9, angular_tolerance_rad=1e-12,
+-        instances=[dict(instance_id='interface', project_id=part.assembly_interface['project_id'],
+-                        transform=pose.to_contract())], connections=[])
+-    result = assembly.assemble(recipe, {'interface': part})
++        instances=[dict(instance_id='interface', component_id=part.assembly_interface['component_id'],
++                        transform=pose.to_contract())], connections=[], containments=[])
++    result = assembly.assemble(composition, {'interface': part})
+     return result
+ 
+ 
+@@ -146,7 +146,7 @@ class DualConeCadTests(unittest.TestCase):
+     @unittest.skipUnless(importlib.util.find_spec('cadquery'), 'optional CadQuery engine unavailable')
+     def test_actual_step_cold_eleven_bodies_labels_and_declared_cut_probe(self):
+         from tests.contracts.test_step_export import StepExportTests
+-        from msplatform.adapters.cadquery.step import export_assembly_step, inspect_assembly_step
++        from tests.contracts.test_support.cad_projection import export_assembly_step, inspect_assembly_step
+ 
+         value = snapshot()
+         before = copy.deepcopy(value)
+diff --git a/tests/contracts/test_ei_public_step_geometry.py b/tests/contracts/test_ei_public_step_geometry.py
+index a68bf20..ccc0834 100644
+--- a/tests/contracts/test_ei_public_step_geometry.py
++++ b/tests/contracts/test_ei_public_step_geometry.py
+@@ -7,7 +7,7 @@ from pathlib import Path
+ from tempfile import TemporaryDirectory
+ from unittest import TestCase, skipUnless
+ 
+-from msplatform.adapters.cadquery.step import export_assembly_step
++from tests.contracts.test_support.cad_projection import export_assembly_step
+ from msplatform.components.catalog import resolve_component
+ from msplatform.compute.cad import plan_step_export
+ 
+diff --git a/tests/contracts/test_installed_scientific_core.py b/tests/contracts/test_installed_scientific_core.py
+index 24f2cb8..a264e09 100644
+--- a/tests/contracts/test_installed_scientific_core.py
++++ b/tests/contracts/test_installed_scientific_core.py
+@@ -2221,10 +2221,11 @@ assert source_world.from_frame_id==cone['source_spec']['frame_id'] and source_wo
+ from msplatform import components as dual_components, assembly as dual_assembly
+ from msplatform.components.geometry_members import assembly_geometry_members as dual_cad_members
+ from msplatform.adapters.cadquery import geometry as dual_cad_geometry, step as dual_cad_step
+-from msplatform.adapters.cadquery.step import step_member_names as dual_cad_names
++from msplatform.applications import cad_projection as dual_cad_projection
++from msplatform.applications.cad_projection import step_member_names as dual_cad_names
+ assert installed_find_spec('msplatform.exporters') is None
+ assert all(pathlib.Path(module.__file__).resolve().is_relative_to(pathlib.Path(sysconfig.get_path('purelib')).resolve())
+-           for module in (dual_cad_geometry, dual_cad_step))
++           for module in (dual_cad_geometry, dual_cad_step, dual_cad_projection))
+ from msplatform.components.dual_cone_tandem_quadrupole import geometry_members as dual_member_owner, assembly_interface as dual_port_owner
+ for module in (dual_member_owner,dual_port_owner):
+     assert pathlib.Path(module.__file__).resolve().is_relative_to(pathlib.Path(sysconfig.get_path('purelib')))
+@@ -3764,6 +3765,7 @@ mr_cad_path=pathlib.Path(mr_cad_api.__file__).resolve()
+ assert mr_cad_path==pathlib.Path(sysconfig.get_path('purelib')).resolve()/'msplatform/components/multi_reflection_tof/cad_parts.py'
+ from msplatform.results import mr_cad_delivery as mr_cad_product
+ from msplatform.applications import cad_execution as cad_worker
++from msplatform.applications import cad_engineering as cad_engineering_owner, cad_neutral_sources as cad_neutral_owner
+ cad_pure = pathlib.Path(sysconfig.get_path('purelib')).resolve()
+ assert installed_find_spec('msplatform.applications.mr_cad_delivery') is None
+ assert installed_find_spec('msplatform.applications.mr_cad_worker') is None
+@@ -3781,6 +3783,8 @@ assert mr_cad_old_cli.returncode != 0 and b'No module named' in mr_cad_old_cli.s
+ assert pathlib.Path(mr_cad_product.__file__).resolve() == cad_pure/'msplatform/results/mr_cad_delivery.py'
+ assert pathlib.Path(cad_worker.__file__).resolve() == cad_pure/'msplatform/applications/cad_execution.py'
+ assert 'from msplatform.applications.cad_execution import export_worker' in cad_worker.WORKER_CODE
++assert pathlib.Path(cad_engineering_owner.__file__).resolve() == cad_pure/'msplatform/applications/cad_engineering.py'
++assert pathlib.Path(cad_neutral_owner.__file__).resolve() == cad_pure/'msplatform/applications/cad_neutral_sources.py'
+ assert installed_find_spec('msplatform.exporters') is None
+ for old_cad_module in ('msplatform.applications.solidworks', 'msplatform.applications.solidworks_worker'):
+     assert installed_find_spec(old_cad_module) is None, old_cad_module
+diff --git a/tests/contracts/test_mr_step_only.py b/tests/contracts/test_mr_step_only.py
+index fbb5658..f4b65c7 100644
+--- a/tests/contracts/test_mr_step_only.py
++++ b/tests/contracts/test_mr_step_only.py
+@@ -6,7 +6,7 @@ import unittest
+ from pathlib import Path
+ 
+ from msplatform import assembly as assembly_api, components as components_api
+-from msplatform.adapters.cadquery.step import inspect_assembly_step
++from tests.contracts.test_support.cad_projection import inspect_assembly_step
+ from msplatform.applications.cad_execution import export_worker
+ from msplatform.compute.cad import plan_step_export
+ from msplatform.contracts.rigid_transform import RigidTransform
+@@ -33,14 +33,14 @@ def real_mr_oa():
+     mr_pose = RigidTransform(frame, frame, _IDENTITY, (0, 0, 0))
+     oa_pose = assembly_api.mate_ports(mr.port('accelerator_entry'), oa.port('axial_exit'),
+         rotation=_IDENTITY, gap_mm=0)
+-    composition = dict(schema_version=3, role='assembly_composition', integration_id='instrument_assembly',
++    composition = dict(schema_version=5, role='assembly_composition', assembly_definition_id='mr_step_geometry',
+         assembly_frame_id=frame,
+         position_tolerance_mm=1e-8, angular_tolerance_rad=1e-8, instances=[
+-            dict(instance_id='mr', project_id='multi_reflection_tof', transform=mr_pose.to_contract()),
+-            dict(instance_id='oa', project_id='orthogonal_accelerator', transform=oa_pose.to_contract()),
++            dict(instance_id='mr', component_id='multi_reflection_tof', transform=mr_pose.to_contract()),
++            dict(instance_id='oa', component_id='orthogonal_accelerator', transform=oa_pose.to_contract()),
+         ], connections=[dict(connection_id='oa_mr', upstream=dict(instance_id='oa', port_id='axial_exit'),
+             downstream=dict(instance_id='mr', port_id='accelerator_entry'), gap_mm=0.0,
+-            coupling_mode='monolithic_joint_solve')])
++            coupling_mode='monolithic_joint_solve')], containments=[])
+     return assembly_api.assemble(composition, {'mr': mr, 'oa': oa}), mr, oa_pose
+ 
+ 
+diff --git a/tests/contracts/test_platform_capabilities.py b/tests/contracts/test_platform_capabilities.py
+index a016aa0..801f3ff 100644
+--- a/tests/contracts/test_platform_capabilities.py
++++ b/tests/contracts/test_platform_capabilities.py
+@@ -256,7 +256,7 @@ class PlatformCapabilitiesTests(unittest.TestCase):
+         bad[0]['representation_role'] = 'physical_solid'
+         arguments = dict(assembly=self.assembly, format='step', options=self.cad_options)
+         self.assertEqual(self.query('export_cad', arguments)['contract_status'], 'accepted')
+-        with patch('msplatform.adapters.cadquery.step._assembly_geometry_members', return_value=bad),\
++        with patch('msplatform.applications.cad_projection._assembly_geometry_members', return_value=bad),\
+              patch('msplatform.execution.owner.run_managed_stage') as owner:
+             result = self.query('export_cad', arguments)
+         self.assertEqual(result['contract_status'], 'rejected', result)
+@@ -283,7 +283,7 @@ class PlatformCapabilitiesTests(unittest.TestCase):
+                 self.assertEqual(result['contract_status'], 'rejected', result)
+                 with self.assertRaisesRegex(ValueError, 'root name matches'):
+                     calculate(CadExportRequest(**arguments), context=None)
+-        with patch('msplatform.adapters.cadquery.step._assembly_geometry_members', return_value=(members[0], members[0])), \
++        with patch('msplatform.applications.cad_projection._assembly_geometry_members', return_value=(members[0], members[0])), \
+              patch('msplatform.execution.stage_policy.read_stage_policy', side_effect=AssertionError('stage')):
+             arguments = dict(assembly=self.assembly, format='step', options=self.cad_options)
+             self.assertEqual(self.query('export_cad', arguments)['contract_status'], 'rejected')
+diff --git a/tests/contracts/test_step_export.py b/tests/contracts/test_step_export.py
+index 032a25a..b1882ba 100644
+--- a/tests/contracts/test_step_export.py
++++ b/tests/contracts/test_step_export.py
+@@ -11,7 +11,7 @@ import unittest
+ from unittest.mock import patch
+ 
+ from tests.contracts.test_geometry_members import real_snapshot, independent_oa_snapshot, independent_oa_objects
+-from msplatform.adapters.cadquery.step import export_assembly_step
++from tests.contracts.test_support.cad_projection import export_assembly_step
+ from msplatform.compute.api import calculate
+ from msplatform.compute.cad import CadInspectionRequest
+ from msplatform.results.artifacts import open_artifact
+@@ -36,6 +36,9 @@ assert not hasattr(cad_geometry, '_cad_precision_profile')
+ assert importlib.util.find_spec('msplatform.exporters') is None
+ assert not {'cadquery', 'OCP'} & set(sys.modules)
+ assert step.export_assembly_step.__module__ == 'msplatform.adapters.cadquery.step'
++assert not hasattr(step, 'resolve_step_projection')
++assert not hasattr(step, 'step_member_names')
++assert not hasattr(step, '_step_members')
+ assert geometry.placed_physical_solid.__module__ == 'msplatform.adapters.cadquery.geometry'
+ print('CAD_ADAPTER_IMPORT=PASS')
+ '''
+@@ -82,7 +85,7 @@ print('CAD_ADAPTER_IMPORT=PASS')
+         # is checked by the pure projection, not claimed by this cold read.
+         with tempfile.TemporaryDirectory() as directory:
+             path = Path(directory) / 'assembly.step'
+-            with patch('msplatform.adapters.cadquery.step._assembly_geometry_members', return_value=(detector,)):
++            with patch('msplatform.applications.cad_projection._assembly_geometry_members', return_value=(detector,)):
+                 report = export_assembly_step(projection['snapshot'], destination=path,
+                     representation='physical_solids', options=dict(write_pcurves=True, precision_mode=0))
+             cold = self._cold_product_names(path)
+@@ -94,7 +97,7 @@ print('CAD_ADAPTER_IMPORT=PASS')
+ 
+     def test_root_member_collision_rejects_before_engine_import_without_mutation(self):
+         from msplatform.components.geometry_members import assembly_geometry_members
+-        from msplatform.adapters.cadquery.step import step_member_names
++        from msplatform.applications.cad_projection import step_member_names
+         snapshot = real_snapshot()
+         before = copy.deepcopy(snapshot)
+         members = assembly_geometry_members(snapshot)
+@@ -138,31 +141,31 @@ print('CAD_ADAPTER_IMPORT=PASS')
+ 
+     def test_member_labels_use_physical_rod_segment_and_instance_not_iteration(self):
+         from msplatform.components.geometry_members import assembly_geometry_members
+-        from msplatform.adapters.cadquery.step import step_member_names, _label_token
++        from msplatform.applications.cad_projection import step_member_names, _label_token
+         from msplatform.assembly.resolve_assembly import compile_assembly_layout
+         snapshot = real_snapshot()
+-        recipe = copy.deepcopy(snapshot['composition_plan']['recipe'])
++        composition = copy.deepcopy(snapshot['composition_plan']['composition'])
+         interfaces = copy.deepcopy(snapshot['composition_plan']['components'])
+-        instance = copy.deepcopy(next(i for i in recipe['instances'] if i['instance_id'] == 'multipole'))
++        instance = copy.deepcopy(next(i for i in composition['instances'] if i['instance_id'] == 'multipole'))
+         instance['instance_id'] = 'second_rf'
+         ports = interfaces['multipole']['ports']
+         span = ports['mechanical_exit']['center_mm'][2] - ports['mechanical_entrance']['center_mm'][2]
+         instance['transform']['translation_mm'][0] -= span + 1.
+-        recipe['connections'].append(dict(connection_id='second_to_first',
++        composition['connections'].append(dict(connection_id='second_to_first',
+             upstream=dict(instance_id='second_rf', port_id='mechanical_exit'),
+             downstream=dict(instance_id='multipole', port_id='mechanical_entrance'),
+             gap_mm=1., coupling_mode='monolithic_joint_solve'))
+-        recipe['instances'].append(instance)
++        composition['instances'].append(instance)
+         interfaces['second_rf'] = copy.deepcopy(interfaces['multipole'])
+         snapshot['components_resolved']['second_rf'] = copy.deepcopy(snapshot['components_resolved']['multipole'])
+         snapshot['components_source']['second_rf'] = copy.deepcopy(snapshot['components_source']['multipole'])
+-        snapshot['composition_plan'] = compile_assembly_layout(recipe, interfaces)
++        snapshot['composition_plan'] = compile_assembly_layout(composition, interfaces)
+         before = copy.deepcopy(snapshot)
+         members = assembly_geometry_members(snapshot)
+         names = step_member_names(snapshot, members)
+         self.assertEqual(names, step_member_names(snapshot, reversed(members)))
+-        recipe['instances'].reverse()
+-        snapshot['composition_plan'] = compile_assembly_layout(recipe, interfaces)
++        composition['instances'].reverse()
++        snapshot['composition_plan'] = compile_assembly_layout(composition, interfaces)
+         self.assertEqual(names, step_member_names(snapshot, assembly_geometry_members(snapshot)))
+         self.assertEqual(snapshot['components_resolved'], before['components_resolved'])
+         self.assertEqual(len(names), len(set(names.values())))
+@@ -229,7 +232,7 @@ print(json.dumps(dict(root=model.name,members=rows,volume_mm3=compound.Volume(),
+             # not a second physical geometry or manufacturing qualification.
+             member = copy.deepcopy(next(m for m in assembly_geometry_members(snapshot) if m['member_id']=='detector'))
+             member['shape'] = dict(kind='union', parts=[dict(kind='box', center_mm=[x,0,0], size_mm=[1,1,1]) for x in (0,3)])
+-            with patch('msplatform.adapters.cadquery.step._assembly_geometry_members', return_value=(member,)):
++            with patch('msplatform.applications.cad_projection._assembly_geometry_members', return_value=(member,)):
+                 compound = export_assembly_step(snapshot, destination=root/'compound.step', representation='physical_solids',
+                     options=dict(write_pcurves=True,precision_mode=0))
+             self.assertEqual(compound['exported_members'][0]['solid_count'], 2)
+@@ -252,7 +255,7 @@ print(json.dumps(dict(root=model.name,members=rows,volume_mm3=compound.Volume(),
+             raise RuntimeError('ORIGINAL_CAF_WRITE_FAILURE')
+         with tempfile.TemporaryDirectory() as directory:
+             destination = Path(directory)/'partial.step'
+-            with patch('msplatform.adapters.cadquery.step._assembly_geometry_members',return_value=(detector,)), \
++            with patch('msplatform.applications.cad_projection._assembly_geometry_members',return_value=(detector,)), \
+                  patch('cadquery.Assembly.export',side_effect=failed_write):
+                 with self.assertRaisesRegex(RuntimeError,'ORIGINAL_CAF_WRITE_FAILURE'):
+                     export_assembly_step(snapshot,destination=destination,representation='physical_solids',
+@@ -324,7 +327,7 @@ print(json.dumps(dict(root=model.name,members=rows,volume_mm3=compound.Volume(),
+             self.assertEqual(report['cad_profile']['occt_approximation'],1e-6)
+             # Independent substitution of the real example's cyclic RF rotation.
+             rf=snapshot['components_resolved']['multipole']['segmentation']['segmented_rod_array']['electrodes'][0]
+-            pose=next(r['transform'] for r in snapshot['composition_plan']['recipe']['instances'] if r['instance_id']=='multipole')
++            pose=next(r['transform'] for r in snapshot['composition_plan']['composition']['instances'] if r['instance_id']=='multipole')
+             self.assertEqual(pose['rotation'],[[0,0,1],[1,0,0],[0,1,0]])
+             tx,ty,tz=pose['translation_mm']
+             expected_center=((rf['z_min_mm']+rf['z_max_mm'])/2+tx,rf['center_x_mm']+ty,rf['center_y_mm']+tz)
+@@ -438,7 +441,7 @@ print(json.dumps(dict(root=model.name,members=rows,volume_mm3=compound.Volume(),
+ 
+     @unittest.skipUnless(importlib.util.find_spec('cadquery'), 'optional CadQuery engine unavailable')
+     def test_independent_two_three_zone_oa_step_export_and_cold_semantic_read(self):
+-        from msplatform.adapters.cadquery.step import inspect_assembly_step
++        from tests.contracts.test_support.cad_projection import inspect_assembly_step
+         snapshot = independent_oa_snapshot()
+         before = copy.deepcopy(snapshot)
+         with tempfile.TemporaryDirectory() as folder:
+@@ -463,17 +466,17 @@ print(json.dumps(dict(root=model.name,members=rows,volume_mm3=compound.Volume(),
+     def test_cylindrical_oa_side_entry_cuts_past_curved_inner_wall_off_axis(self):
+         from msplatform import assembly as assembly_api, components as component_api
+         from msplatform.contracts.rigid_transform import FramedPosition, RigidTransform
+-        from msplatform.adapters.cadquery.step import inspect_assembly_step
++        from tests.contracts.test_support.cad_projection import inspect_assembly_step
+         parts, instrument, _ = independent_oa_objects()
+         source = parts['three'].source_design
+         source['requirements']['geometry']['cross_section'] = 'cylindrical'
+         parts['three'] = component_api.resolve_component(dict(provider_id='orthogonal_accelerator', design=source))
+-        instrument = assembly_api.assemble(instrument.composition_plan['recipe'], parts)
++        instrument = assembly_api.assemble(instrument.composition_plan['composition'], parts)
+         snapshot = dict(composition_plan=instrument.composition_plan,
+                         components_resolved=instrument.components_resolved,
+                         components_source=instrument.components_source)
+         local_probe = [-15.99, 1.0, 2.0]
+-        pose = next(row['transform'] for row in snapshot['composition_plan']['recipe']['instances']
++        pose = next(row['transform'] for row in snapshot['composition_plan']['composition']['instances']
+                     if row['instance_id'] == 'three')
+         transform = RigidTransform.from_contract(pose)
+         point = transform.transform_position(FramedPosition(transform.from_frame_id, local_probe)).coordinates_mm
+diff --git a/tests/contracts/test_support/cad_projection.py b/tests/contracts/test_support/cad_projection.py
+new file mode 100644
+index 0000000..2c46dde
+--- /dev/null
++++ b/tests/contracts/test_support/cad_projection.py
+@@ -0,0 +1,14 @@
++"""Exercise the application projection before a real technical STEP operation."""
++from msplatform.adapters.cadquery import step
++from msplatform.applications.cad_projection import resolve_step_projection
++
++
++def export_assembly_step(assembly, *, destination, representation, options, neutral_paths=None):
++    source = resolve_step_projection(assembly, representation=representation, options=options)
++    return step.export_assembly_step(source, destination=destination, neutral_paths=neutral_paths)
++
++
++def inspect_assembly_step(step_path, *, assembly, export_report, probes=(), neutral_paths=None):
++    report = export_report["projection"]
++    source = resolve_step_projection(assembly, representation=report["representation"], options=report["options"])
++    return step.inspect_assembly_step(step_path, source_projection=source, export_report=export_report, probes=probes, neutral_paths=neutral_paths)
+diff --git a/tests/contracts/test_wehnelt_cad_profiles.py b/tests/contracts/test_wehnelt_cad_profiles.py
+index 9e11262..b17c1a5 100644
+--- a/tests/contracts/test_wehnelt_cad_profiles.py
++++ b/tests/contracts/test_wehnelt_cad_profiles.py
+@@ -57,7 +57,7 @@ class WehneltCadProfileTests(TestCase):
+         import math
+         import cadquery as cq
+         from cadquery.occ_impl.importers.assembly import importStep
+-        from msplatform.adapters.cadquery.step import export_assembly_step, inspect_assembly_step
++        from tests.contracts.test_support.cad_projection import export_assembly_step, inspect_assembly_step
+         from msplatform.components.catalog import resolve_component
+         from msplatform.compute.cad import CadExportRequest, plan_step_export
+ 
+@@ -98,7 +98,7 @@ class WehneltCadProfileTests(TestCase):
+     def test_wehnelt_assembly_moves_filament_geometry_exactly_once(self):
+         import cadquery as cq
+         from cadquery.occ_impl.importers.assembly import importStep
+-        from msplatform.adapters.cadquery.step import export_assembly_step
++        from tests.contracts.test_support.cad_projection import export_assembly_step
+         from msplatform.assembly.factory import assemble
+         from msplatform.components.catalog import resolve_component
+         from msplatform.compute.cad import plan_step_export
+@@ -109,10 +109,10 @@ class WehneltCadProfileTests(TestCase):
+         world='whole_instrument'
+         transform = RigidTransform(component.assembly_interface['local_frame_id'], world,
+                                    ((0,-1,0),(1,0,0),(0,0,1)), (3.,4.,5.))
+-        composition = dict(schema_version=3, role='assembly_composition', integration_id='instrument_assembly',
++        composition = dict(schema_version=5, role='assembly_composition', assembly_definition_id='wehnelt_cad_geometry',
+             assembly_frame_id=world, position_tolerance_mm=1e-8,
+-            angular_tolerance_rad=1e-8, instances=[dict(instance_id='gun', project_id=project,
+-                                                       transform=transform.to_contract())], connections=[])
++            angular_tolerance_rad=1e-8, instances=[dict(instance_id='gun', component_id=project,
++                                                       transform=transform.to_contract())], connections=[], containments=[])
+         settings = dict(write_pcurves=True,precision_mode=0)
+         assembly = assemble(composition,{'gun':component})
+         planned = plan_step_export(assembly,format='step',options=dict(representation='physical_solids',**settings))
+diff --git a/tools/repository/gate_catalog.json b/tools/repository/gate_catalog.json
+index 4ea7c42..e4dadd0 100644
+--- a/tools/repository/gate_catalog.json
++++ b/tools/repository/gate_catalog.json
+@@ -2457,9 +2457,13 @@
+           {
+             "matches": [
+               {
+-                "regex": "^src/msplatform/(?:compute/cad\\.py$|applications/cad_execution\\.py$|adapters/cadquery/|components/(?:(?:[^/]+/)?geometry_members|cad_geometry)\\.py)",
++                "regex": "^src/msplatform/(?:compute/cad\\.py$|applications/cad_(?:execution|projection|engineering|neutral_sources)\\.py$|adapters/cadquery/|components/(?:(?:[^/]+/)?geometry_members|cad_geometry)\\.py)",
+                 "reason": "assembly_cad_projection_changed"
+               },
++              {
++                "exact": "tests/contracts/test_support/cad_projection.py",
++                "reason": "step_projection_contract_test_support_changed"
++              },
+               {
+                 "exact": "src/msplatform/components/orthogonal_accelerator/provider.py",
+                 "reason": "oa_roundtrip_geometry_consumer_changed"
+@@ -2482,6 +2486,7 @@
+               "tests/contracts/test_step_probe_culling.py",
+               "tests/contracts/test_step_probe_culling_kernel.py",
+               "tests/contracts/test_cad_execution.py",
++              "tests/contracts/test_cad_neutral_sources.py",
+               "tests/contracts/test_cad_step_exchange_geometry.py",
+               "tests/contracts/test_cad_geometry_only_dispatch.py",
+               "tests/contracts/test_ei_public_step_geometry.py",
