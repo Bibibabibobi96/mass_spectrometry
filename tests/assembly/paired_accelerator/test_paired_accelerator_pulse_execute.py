@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -75,10 +76,15 @@ class PairedPulseOwnerTests(unittest.TestCase):
                 profiles=dict(test=dict(stage_policy_path=str(stage_policy))))), encoding='utf8')
             store_root = store.root
             run_id = '20261026_060002__test__python__paired-pulse-cli'
+            # This child owns the fixture state DB, not the surrounding gate lease.
+            isolated_env = dict(os.environ)
+            for variable in ('MASS_SPECTROMETRY_HOST_RESOURCE_TOKEN',
+                             'MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH'):
+                isolated_env.pop(variable, None)
             process = subprocess.run([str(python), '-I', '-B', '-m', 'msplatform', 'paired-accelerator-pulse',
                 str(request), '--mode', 'prepare', '--execution-environment', str(environment), '--profile', 'test',
                 '--workspace', str(ROOT), '--artifact-root', str(store_root), '--run-id', run_id,
-                '--reserve-bytes', str(256 * 1024**2)], cwd=root, capture_output=True, text=True, timeout=180)
+                '--reserve-bytes', str(256 * 1024**2)], cwd=root, env=isolated_env, capture_output=True, text=True, timeout=180)
             self.assertEqual(process.returncode, 0, process.stdout + process.stderr)
             result = json.loads(process.stdout)
             self.assertEqual(result['status'], 'success')
