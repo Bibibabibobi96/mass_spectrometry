@@ -1,0 +1,107 @@
+--- a/src/msplatform/results/mr_batch_continuation.py
++++ b/src/msplatform/results/mr_batch_continuation.py
+@@ -89,29 +89,23 @@
+         processed.add(run)
+         next_lineage = lineage | {run}
+         parent = load_run(run)
++        inputs = parent["inputs"]
++        if "prepared_joint_trial" in inputs:
++            raise ContractError("retired prepared-joint inputs cannot protect a current continuation")
+         planner_roles = set(REQUIRED_INPUT_ROLES) | {
+-            "trial_materialization", "prepared_joint_trial", "simion_execution_batch_plan",
++            "trial_materialization", "trajectory_contract", "simion_execution_batch_plan",
+             "simion_dispatch_request", "simion_resource_profiles", "simion_repository_dispatch_plan",
+             "static_field_binding", "scalar_field_adapter", "observation_contract", "scientific_csv_writer", "scientific_event_locator",
+         }
+         for role in planner_roles:
+-            record = parent["inputs"].get(role)
++            record = inputs.get(role)
+             if isinstance(record, dict) and record.get("exists") and record.get("path"):
+                 path = record_path(record, base_dir=run)
+                 if not path.is_file():
+                     raise ContractError(f"continuation planner input is missing: {role}")
++                if role in {"trial_materialization", "trajectory_contract"}:
++                    verify_record("continuation " + role, record, base_dir=run)
+                 files.add(path)
+-        trial_record = parent["inputs"].get("prepared_joint_trial")
+-        if isinstance(trial_record, dict) and trial_record.get("exists"):
+-            verify_record("continuation prepared trial", trial_record, base_dir=run)
+-            trial = read_continuation_object(record_path(trial_record, base_dir=run), "continuation prepared trial")
+-            for role in ("voltage_waveforms", "trajectory_contract"):
+-                record = trial.get(role)
+-                if isinstance(record, dict) and record.get("path"):
+-                    path = record_path(record, base_dir=run)
+-                    if not path.is_file():
+-                        raise ContractError(f"continuation prepared trial input is missing: {role}")
+-                    files.add(path)
+         for role, record in parent["inputs"].items():
+             if not re.fullmatch(r"reused_batch_\d+_(?:log|receipt|fly2|owner_exit|owner_manifest|scientific_events|scientific_trajectory)", role):
+                 continue
+--- a/tests/components/multi_reflection_tof/analysis/test_mrtof_batch_continuation.py
++++ b/tests/components/multi_reflection_tof/analysis/test_mrtof_batch_continuation.py
+@@ -19,7 +19,7 @@
+ class MrtofBatchContinuationTests(unittest.TestCase):
+     def test_protection_projection_covers_multigeneration_and_rejects_unbound_source(self):
+         with tempfile.TemporaryDirectory() as directory:
+-            runs = Path(directory) / "artifacts/projects/instrument_assembly/runs"
++            runs = Path(directory) / "artifacts/assemblies/instrument_assembly/runs"
+             original, second, third = (runs / name for name in ("old", "middle", "new"))
+             for path in (original, second, third):
+                 path.mkdir(parents=True)
+@@ -30,12 +30,17 @@
+             def seal(run, inputs, outputs):
+                 config = run / "run_config.json"
+                 config.write_text(json.dumps({"run_id": run.name, "project": "instrument_assembly",
+-                    "mode": "prepared_joint", "inputs": {key: str(path) for key, path in inputs.items()}}))
++                    "mode": "oa_mr", "inputs": {key: str(path) for key, path in inputs.items()}}))
+                 (run / "run_manifest.json").write_text(json.dumps({"role": "simulation_run_manifest", "status": "failed",
+-                    "run_id": run.name, "project": "instrument_assembly", "mode": "prepared_joint",
++                    "run_id": run.name, "project": "instrument_assembly", "mode": "oa_mr",
+                     "run_config": file_record(config), "inputs": {key: file_record(path) for key, path in inputs.items()},
+                     "outputs": [file_record(path) for path in outputs]}))
+-            seal(original, {}, [log, exit_fact])
++            trial = original / "trial_materialization.json"
++            trajectory = original / "trajectory_contract.json"
++            trial.write_text('{"role":"mrtof_finite_3d_two_prism_voltage_trial"}')
++            trajectory.write_text('{"role":"mrtof_physical_model_input"}')
++            current_inputs = {"trial_materialization": trial, "trajectory_contract": trajectory}
++            seal(original, current_inputs, [log, exit_fact])
+             seal(second, {"reused_batch_001_log": log, "reused_batch_001_owner_exit": exit_fact,
+                           "continuation_parent_manifest": original / "run_manifest.json"}, [])
+             seal(third, {"reused_batch_001_log": log, "reused_batch_001_owner_exit": exit_fact,
+@@ -44,6 +49,8 @@
+             self.assertCountEqual(projection["run_directories"], [str(original), str(second), str(third)])
+             self.assertIn(str(log), projection["files"])
+             self.assertIn(str(exit_fact), projection["files"])
++            self.assertIn(str(trial), projection["files"])
++            self.assertIn(str(trajectory), projection["files"])
+             self.assertEqual(len(projection["manifests"]), 3)
+             cli = subprocess.run([sys.executable, "-m",
+                 "msplatform.results.mr_batch_continuation",
+@@ -53,6 +60,26 @@
+             self.assertEqual(cli.returncode, 0, cli.stdout + cli.stderr)
+             self.assertEqual(json.loads(cli.stdout), projection)
+             self.assertEqual(cli.stdout, json.dumps(projection) + "\n")
++            # Neither a renamed old root nor a mixed ancestry may resume.
++            for old_inputs in ({}, current_inputs):
++                with self.subTest(current_bound=bool(old_inputs)):
++                    seal(original, {**old_inputs, "prepared_joint_trial": trial}, [log, exit_fact])
++                    seal(second, {"reused_batch_001_log": log, "reused_batch_001_owner_exit": exit_fact,
++                                  "continuation_parent_manifest": original / "run_manifest.json"}, [])
++                    seal(third, {"reused_batch_001_log": log, "reused_batch_001_owner_exit": exit_fact,
++                                 "continuation_parent_manifest": second / "run_manifest.json"}, [])
++                    with self.assertRaisesRegex(ContractError, "retired prepared-joint"):
++                        continuation_protection_projection(third)
++            seal(original, current_inputs, [log, exit_fact])
++            seal(second, {"reused_batch_001_log": log, "reused_batch_001_owner_exit": exit_fact,
++                          "continuation_parent_manifest": original / "run_manifest.json"}, [])
++            seal(third, {"reused_batch_001_log": log, "reused_batch_001_owner_exit": exit_fact,
++                         "continuation_parent_manifest": second / "run_manifest.json"}, [])
++            before = trajectory.read_bytes()
++            trajectory.write_bytes(before.replace(b"physical", b"shysical"))
++            with self.assertRaisesRegex(AssertionError, "continuation trajectory_contract SHA-256 changed"):
++                continuation_protection_projection(third)
++            trajectory.write_bytes(before)
+             source_manifest_path = original / "run_manifest.json"
+             source = json.loads(source_manifest_path.read_text())
+             source["outputs"][0]["sha256"] = "0" * 64
