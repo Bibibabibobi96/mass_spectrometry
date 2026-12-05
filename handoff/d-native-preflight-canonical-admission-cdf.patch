@@ -1,0 +1,43 @@
+--- a/src/msplatform/applications/native_tracing.py
++++ b/src/msplatform/applications/native_tracing.py
+@@ -678,9 +678,7 @@
+     from msplatform.adapters.simion.assembly_fields import plan_fields_execution
+     model = compile_simion_model(inputs)
+     from msplatform.adapters.simion.tracing_execution import compile_focus_observation_planes, plan_tracing_execution
+-    from msplatform.applications.native_tracing_admission import resolve_discovery_selection
+-    from msplatform.applications.neutral_sampled_fields import admit_neutral_sampled_tracing_fields
+-    from msplatform.applications.ip_mr_tracing_admission import admit_ip_mr_tracing_fields
++    from msplatform.applications.capability_planning import validate_native_trace_plan
+     from msplatform.applications.oa_focus_model import validate_focus_authority
+     # Admission protects the selected field throughout planning; no native process is started.
+     with ExitStack() as stack:
+@@ -738,16 +736,19 @@
+                     raise ValueError('OA focus cohorts disagree on the scientific observation planes')
+                 focus_planes = planes
+                 continue
+-            plan_tracing_execution(model, particles=particle_document(particles), clock_records=clocks,
+-                propagation=propagation, observations=observations, numerics=inputs["numerics"]["tracing"]["simion"],
+-                **({'hs1_request': hs1, 'ip_mr_field_reference': selected_field.reference,
+-                    'ip_mr_field_admission': admit_ip_mr_tracing_fields} if ip_mr else
+-                   {'hs1_request': hs1} if rf_ip else {}),
+-                **({'neutral_sampled_field_reference': selected_field.reference,
+-                    'neutral_field_admission': admit_neutral_sampled_tracing_fields} if local_mr else {}),
+-                **({'focus_testplane_record': focus_testplane_record, 'focus_authority_validator': validate_focus_authority}
+-                   if focus_testplane_record is not None else {}),
+-                discovery_resolver=resolve_discovery_selection)
++            # Preflight uses the same canonical application bindings as trace planning.
++            # The adapter still validates inputs; no callback or solver is supplied by the author.
++            trace_arguments = dict(model=model, particles=particle_document(particles), clock_records=clocks,
++                propagation=propagation, observations=observations, numerics=inputs["numerics"]["tracing"]["simion"])
++            if ip_mr:
++                trace_arguments.update(hs1_request=hs1, ip_mr_field_reference=selected_field.reference)
++            elif rf_ip:
++                trace_arguments["hs1_request"] = hs1
++            if local_mr:
++                trace_arguments["neutral_sampled_field_reference"] = selected_field.reference
++            if focus_testplane_record is not None:
++                trace_arguments["focus_testplane_record"] = focus_testplane_record
++            validate_native_trace_plan(plan_tracing_execution, trace_arguments)
+     available = _native_host_available(context, check_host=check_host, simion=True)
+     return {"field_source": selected[0], "particle_tracer": selected[1], "field_assembly_strategy": selected[2],
+             "implemented": True, "host_available": available, "native_verified": False,
