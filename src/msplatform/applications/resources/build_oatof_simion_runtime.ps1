@@ -707,21 +707,11 @@ Write-RunJson -Path $runtimeReceipt -Depth 80 -Value @{
   source_ion=$sourceIonIdentity;source_ion_reused=[bool]$SourceIonPath;
   iob=@{path=$iobOutput;bytes=(Get-Item -LiteralPath $iobOutput).Length;sha256=(Get-FileHash -LiteralPath $iobOutput -Algorithm SHA256).Hash}
 }
-$shaPath = Join-Path $outputFull 'SHA256SUMS.csv'
-# The build manifest records the checksum file, so the checksum file cannot in
-# turn include the manifest without a circular hash dependency.  Write the
-# delivery checksum first, then the provenance manifest.
-$hashes = Get-ChildItem -LiteralPath $outputFull -File | Where-Object {
-  $_.Name -notin @('SHA256SUMS.csv','run_manifest.json') -and $_.Name -notlike 'trj*.tmp'
-} | Sort-Object Name | ForEach-Object {
-  [pscustomobject]@{file=$_.Name; bytes=$_.Length; sha256=(Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash}
-}
-$hashes | Export-Csv -LiteralPath $shaPath -NoTypeInformation -Encoding UTF8
 $summaryPath=Join-Path $outputFull 'stage_summary.json'
 Write-RunJson -Path $summaryPath -Depth 12 -Value @{schema_version=1;role='oa_tof_simion_delivery_summary';
   status='success';delivery_dir='simion';run_finalization_deferred=$true;
   runtime_receipt=$runtimeReceipt;components=$componentReceipts;particle_count=$ParticleCount}
-"STATUS=PASS OUTPUT_DIR=$outputFull FILES=$($hashes.Count)"
+"STATUS=PASS OUTPUT_DIR=$outputFull PA_FILES=$($runtimeFiles.Count)"
 
 } catch {
   $buildFailure=$_;throw

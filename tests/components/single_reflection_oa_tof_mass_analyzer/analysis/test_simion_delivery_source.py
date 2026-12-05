@@ -14,6 +14,18 @@ ROOT = Path(__file__).resolve().parents[4]
 PROJECT = ROOT / "src/msplatform/components/single_reflection_oa_tof"
 
 
+class CurrentDeliveryInventoryTests(unittest.TestCase):
+    def test_build_uses_native_receipt_without_unconsumed_csv_inventory(self):
+        builder = (PROJECT.parents[1] / "applications/resources/build_oatof_simion_runtime.ps1").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("components=$componentReceipts;files=$runtimeFiles", builder)
+        self.assertIn("iob=@{path=$iobOutput;bytes=", builder)
+        self.assertIn("runtime_receipt=$runtimeReceipt", builder)
+        self.assertNotIn("SHA256SUMS.csv", builder)
+        self.assertNotIn("Export-Csv", builder)
+
+
 @unittest.skipUnless(shutil.which("pwsh"), "PowerShell required")
 class FrozenIonDeliveryTests(unittest.TestCase):
     def test_long_frozen_lua_uses_public_code_alias_without_changing_canonical_inputs(self) -> None:
