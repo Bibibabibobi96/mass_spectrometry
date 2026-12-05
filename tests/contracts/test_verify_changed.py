@@ -934,6 +934,7 @@ ConvertTo-Json -Compress -InputObject $paths
                    for value in row["command"]["arguments"][2:]]
         consumers = {
             "tests/components/dual_cone_tandem_quadrupole/test_dual_cone_iob.py",
+            "tests/components/dual_cone_tandem_quadrupole/test_dual_cone_stages.py",
             "tests/contracts/test_ip_mr_collision_iob.py",
             "tests/contracts/test_ip_mr_geometry.py",
             "tests/contracts/test_ip_mr_native_model.py",
@@ -950,6 +951,21 @@ ConvertTo-Json -Compress -InputObject $paths
         self.assertTrue(all(modules.count(path) == 1 for path in consumers))
         self.assertNotIn("tests/contracts/test_dual_cone_iob.py", modules)
         self.assertFalse(any(row["resource_role"] in {"SIMION", "COMSOL"} for row in request["stages"]))
+
+    def test_merged_dual_cone_gas_suite_preserves_its_distinct_owner_routes(self):
+        suite = "tests/components/dual_cone_tandem_quadrupole/test_comsol_gas_flow.py"
+        retired = "tests/contracts/test_comsol_gas_flow.py"
+        for path in ("src/msplatform/applications/comsol_gas_flow.py",
+                     "src/msplatform/adapters/comsol/gas_flow.py",
+                     "src/msplatform/adapters/comsol/tool_paths.py"):
+            with self.subTest(path=path):
+                request, _ = self.plan("-ChangedPath", path)
+                modules = [contract_test_path(value) for row in request["stages"]
+                           if row["name"].startswith("machine_contracts")
+                           for value in row["command"]["arguments"][2:]]
+                self.assertEqual(modules.count(suite), 1)
+                self.assertNotIn(retired, modules)
+                self.assertFalse(any(row["resource_role"] in {"SIMION", "COMSOL"} for row in request["stages"]))
 
     def test_recorded_gas_structure_policy_and_reader_select_actual_consumers(self):
         expected = {"tests/components/dual_cone_tandem_quadrupole/test_comsol_gas_flow.py",

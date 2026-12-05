@@ -1149,13 +1149,13 @@
             "matches": [{"regex": "^src/msplatform/(?:applications/comsol_gas_flow|compute/gas_flow)\\.py$", "reason": "gas_flow_public_store_owner_changed"}],
             "modules": [
               "tests/contracts/test_public_gas_flow_store.py",
-              "tests/contracts/test_comsol_gas_flow.py"
+              "tests/components/dual_cone_tandem_quadrupole/test_comsol_gas_flow.py"
             ],
             "dependency_profile": "locked"
           },
           {
             "matches": [{"exact": "src/msplatform/adapters/comsol/gas_flow.py", "reason": "comsol_gas_model_evidence_reader_changed"}],
-            "modules": ["tests/contracts/test_comsol_gas_flow.py"],
+            "modules": ["tests/components/dual_cone_tandem_quadrupole/test_comsol_gas_flow.py"],
             "dependency_profile": "locked"
           },
           {
@@ -1380,6 +1380,7 @@
             ],
             "modules": [
               "tests/components/dual_cone_tandem_quadrupole/test_dual_cone_iob.py",
+              "tests/components/dual_cone_tandem_quadrupole/test_dual_cone_stages.py",
               "tests/contracts/test_ip_mr_collision_iob.py",
               "tests/contracts/test_ip_mr_geometry.py",
               "tests/contracts/test_ip_mr_native_model.py",
@@ -2099,7 +2100,7 @@
           },
           {
             "matches": [{"regex": "^src/msplatform/(?:io/executable_files|adapters/comsol/tool_paths)\\.py$", "reason": "comsol_selected_livelink_gas_changed"}],
-            "modules": ["tests/contracts/test_comsol_gas_flow.py"],
+            "modules": ["tests/components/dual_cone_tandem_quadrupole/test_comsol_gas_flow.py"],
             "dependency_profile": "locked"
           },
           {

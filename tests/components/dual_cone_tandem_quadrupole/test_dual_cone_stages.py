@@ -341,8 +341,7 @@ class IndependentStageTests(unittest.TestCase):
                         validate_spatial_identity=projection.require_spatial_identity)
 
     def test_saved_field_fly_requires_explicit_gas_source_sds_and_collision_inputs(self):
-        from tests.components.dual_cone_tandem_quadrupole.test_gas_flow_contract import _write_fixture
-        from tests.contracts.test_support.dual_cone_transport import CONFIG
+        from tests.contracts.test_support.dual_cone_transport import CONFIG, write_published_gas_fixture
         from msplatform.adapters.simion.dual_cone_input_files import SDS_FILES
 
         with tempfile.TemporaryDirectory() as directory:
@@ -350,45 +349,11 @@ class IndependentStageTests(unittest.TestCase):
             reference, _ = fields_fixture(root / "field")
             gas = root / "gas"
             gas.mkdir()
-            from msplatform.components.dual_cone_tandem_quadrupole.gas_flow_request import resolve_gas_flow_request
-            source_request = resolve_gas_flow_request(*(CONFIG / name for name in (
-                "baseline.json", "resolved_geometry.json", "gas_flow_science.json", "comsol_solver_numerics.json", "gas_environment.json")))
-            science = gas / "science_resolved.json"
-            science.write_text(json.dumps(source_request["projected_science"], ensure_ascii=False, indent=2, allow_nan=False)+"\n", encoding="utf-8", newline="\n")
-            csv_path, metadata = _write_fixture(gas, science_path=science,
-                numerics_path=CONFIG/"comsol_solver_numerics.json", geometry_path=CONFIG/"resolved_geometry.json")
-            from msplatform.contracts.gas_field import read_gas_field_data, write_gas_grid
-            grid_path = csv_path.with_suffix(".h5")
-            write_gas_grid(grid_path, read_gas_field_data(csv_path, metadata, science,
-                CONFIG / "comsol_solver_numerics.json", CONFIG / "resolved_geometry.json"))
-            inputs = dict(source_request["inputs"])
-            records = dict(science=file_record(science, "required_evidence"),
-                science_author=inputs["science"], numerics=inputs["numerics"], geometry=inputs["geometry"],
-                environment=inputs["environment"], species_data=inputs["species_data"],
-                constants_data=inputs["constants_data"], transport_data=inputs["transport_data"],
-                field_grid=file_record(grid_path, "required_evidence"), field_metadata=file_record(metadata, "required_evidence"))
-            inputs["science_resolved"] = records["science"]
-            manifest = gas / "run_manifest.json"
-            manifest.write_text(
-                json.dumps(
-                    dict(
-                        schema_version=2,
-                        role="simulation_run_manifest",
-                        status="success",
-                        project="dual_cone_tandem_quadrupole",
-                        mode="axisymmetric_gas_flow_screening",
-                        run_id="inert",
-                        inputs=inputs,
-                        outputs=[
-                            file_record(grid_path, "required_evidence"),
-                            file_record(metadata, "required_evidence"),
-                        ],
-                        products={"gas_field": dict(schema_version=1,kind="gas_field",status="complete",
-                            metadata={"claim_scope":"inert_fixture_not_native", "backend":"comsol"},data=records)},
-                    )
-                )
-            )
-            gas_reference = dict(manifest=file_record(manifest, "required_evidence"), product_id="gas_field")
+            fixture = write_published_gas_fixture(gas)
+            metadata = fixture["metadata_path"]
+            gas_reference = fixture["reference"]
+            manifest = Path(gas_reference["manifest"]["path"])
+            source_request = fixture["source_request"]
             values = request()
             sds = {name: record(root, name) for name in SDS_FILES}
             kwargs = dict(
