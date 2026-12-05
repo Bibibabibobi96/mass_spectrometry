@@ -1,0 +1,70 @@
+diff --git a/tools/repository/gate_catalog.json b/tools/repository/gate_catalog.json
+index c7754b9..eb3face 100644
+--- a/tools/repository/gate_catalog.json
++++ b/tools/repository/gate_catalog.json
+@@ -670,6 +670,8 @@
+       "dependency_profile": "locked",
+       "repository_gate_group": "regression",
+       "matches": [
++        {"exact": "tests/fixtures/single_reflection_historical/legacy_transport.json", "reason": "single_reflection_transport_witness_changed"},
++        {"exact": "tests/assembly/single_reflection/test_support/legacy_transport.py", "reason": "single_reflection_transport_witness_changed"},
+         {"regex": "^src/msplatform/execution/(?:native_source_guard|file_lock)\\.py$", "reason": "sealed_store_reader_lock_changed"},
+         {"exact": "src/msplatform/applications/operations.py", "reason": "explicit_model_viewer_selection_changed"},
+         {"regex": "^src/msplatform/(?:execution/context|io/executable_files)\\.py$", "reason": "selected_execution_tools_changed"},
+@@ -1071,6 +1073,16 @@
+           "tests/contracts/"
+         ],
+         "dependencies": [
++          {
++            "matches": [
++              {"exact": "tests/fixtures/single_reflection_historical/legacy_transport.json", "reason": "single_reflection_transport_witness_changed"},
++              {"exact": "tests/assembly/single_reflection/test_support/legacy_transport.py", "reason": "single_reflection_transport_witness_changed"}
++            ],
++            "modules": [
++              "tests/contracts/test_simion_frontend_projection.py"
++            ],
++            "dependency_profile": "locked"
++          },
+           {
+             "matches": [
+               {
+@@ -4455,6 +4467,9 @@
+       "dependency_profile": "locked",
+       "repository_gate_group": "regression",
+       "matches": [
++        {"exact": "tests/fixtures/single_reflection_historical/legacy_transport.json", "reason": "single_reflection_transport_witness_changed"},
++        {"exact": "tests/assembly/single_reflection/test_support/legacy_transport.py", "reason": "single_reflection_transport_witness_changed"},
++        {"exact": "tests/fixtures/single_reflection_historical/legacy_field_geometry.json", "reason": "legacy_field_witness_changed"},
+         {"regex": "^src/msplatform/(?:applications/(?:capability_planning|mr_geometry_admission)|adapters/simion/(?:geometry_compiler|ip_compiler|mr_compiler|rf_oa_compiler))\\.py$", "reason": "assembly_specific_simion_geometry_changed"},
+         {
+           "regex": "^src/msplatform/(?:applications/(?:assembly_fields|native_tracing|simion_operations|simion_tracing_execution)\\.py|inputs/native_trace_(?:assets|contract)\\.py|adapters/simion/(?:assembly_geometry|generic_geometry|field_worker|tracing_workbench|tracing_program|rf_tracing_(?:program|collection)|tracing_collection|terminal_recording)\\.py|adapters/simion/resources/(?:build_tracing_iob|iob_core|build_dirichlet_patch_operating_pa|export_detached_standalone_pa|scalar_field_adapter|split_scalar_field|native_terminal_recording)\\.lua)$",
+@@ -4725,6 +4740,19 @@
+         "scope": "tests/",
+         "module_parameter": "SelectedTestModules",
+         "dependencies": [
++          {
++            "matches": [
++              {"exact": "tests/fixtures/single_reflection_historical/legacy_transport.json", "reason": "single_reflection_transport_witness_changed"},
++              {"exact": "tests/assembly/single_reflection/test_support/legacy_transport.py", "reason": "single_reflection_transport_witness_changed"}
++            ],
++            "modules": [
++              "tests/assembly/single_reflection/test_single_reflection_geometry.py",
++              "tests/assembly/single_reflection/test_single_reflection_iob_verifier.py",
++              "tests/assembly/single_reflection/test_single_reflection_program.py",
++              "tests/assembly/single_reflection/test_single_reflection_pulse.py"
++            ],
++            "dependency_profile": "locked"
++          },
+           {
+             "matches": [
+               {
+@@ -4990,7 +5018,8 @@
+             ],
+             "modules": [
+               "tests/assembly/single_reflection/test_native_field_verifier.py",
+-              "tests/assembly/single_reflection/test_single_reflection_fields.py"
++              "tests/assembly/single_reflection/test_single_reflection_fields.py",
++              "tests/assembly/single_reflection/test_single_reflection_geometry.py"
+             ],
+             "dependency_profile": "locked"
+           },
