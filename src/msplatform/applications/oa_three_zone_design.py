@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 from typing import Any
 from msplatform.contracts.machine_contracts import load_json, validate_schema
+from msplatform.contracts.oa_three_zone_design import validate_resolved_design
 from msplatform.io.file_identity import guarded_file_identity
 from msplatform.io.manifest_records import file_record
 from msplatform.inputs.oa_ideal_selection import capture_ideal_selection
@@ -41,7 +42,7 @@ def _write_author_json(document,output_path):
 
 
 def _write_resolved_design(design,output_path):
-    validate_schema(design,'oa_three_zone_resolved_design.schema.json')
+    validate_resolved_design(design)
     return _write_author_json(design,output_path)
 
 

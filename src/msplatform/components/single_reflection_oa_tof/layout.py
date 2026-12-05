@@ -7,6 +7,7 @@ import copy
 import math
 from typing import Any
 from msplatform.contracts.machine_contracts import ContractError, validate_schema
+from msplatform.contracts.oa_three_zone_design import validate_resolved_design
 from .design_compilation import compile_design_overrides, derive_accelerator_outer_envelope_min_z, derive_shield_bounds
 from .finite_interval_design_compiler import compile_finite_interval_oatof_design
 
@@ -68,21 +69,9 @@ def _compile_three_zone_design(
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """Map one hash-bound three-zone design into the layout surface."""
 
-    if (
-        type(design.get("schema_version")) is not int or design["schema_version"] != 2
-        or design.get("role") != "oa_tof_three_zone_resolved_design"
-        or design.get("scientific_qualification") != "not_granted"
-        or design.get("derivation_method") not in {
-            "EXPLICIT_WORKING_POINT_V2",
-            "IDEAL_ACCEPTANCE_250MM_SELECTED_POINT_V2",
-            "IDEAL_ACCEPTANCE_250MM_GRID_REALIZED_V2",
-            "IDEAL_ACCEPTANCE_300MM_SELECTED_POINT_V2",
-            "IDEAL_ACCEPTANCE_300MM_GRID_REALIZED_V2",
-        }
-        or set(design_binding) != {"path", "sha256"}
-    ):
-        raise ContractError("three-zone design identity is invalid")
-    validate_schema(design, "oa_three_zone_resolved_design.schema.json")
+    validate_resolved_design(design)
+    if set(design_binding) != {"path", "sha256"}:
+        raise ContractError("three-zone design binding is invalid")
     identities = design.get("identities", {})
     expected_identities = {
         "topology_id": profile["topology_id"],

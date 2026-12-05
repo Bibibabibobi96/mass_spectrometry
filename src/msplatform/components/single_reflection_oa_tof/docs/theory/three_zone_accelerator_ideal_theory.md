@@ -116,7 +116,7 @@ $\ell_1,\ell_{23},\lambda$ 和第一段压降作为受控外层离散域；这�
 `accelerator_stage1/accelerator_stage2`、`repeller/grid1/grid2`及 `accel1/accel2`；其中现有
 `grid2` 是双区出口，不是三区新增中间边界。
 
-`msplatform oa-three-zone-design --working-point FILE --output FILE` 将显式已选工作点转换为 v2 resolved design。
+`msplatform oa-three-zone-design --working-point FILE --output FILE` 将显式已选工作点转换为 v3 resolved design，发布归属为 `instrument_assembly`。
 作者输入写明源、外层尺寸、选定内根和反射镜。参考[工作点输入](../../config/experiments/three_zone_working_point.json)。
 integration region-field schema v2只在显式
 `three_zone_accelerator_ideal_v1`拓扑下接受三区region/plane/field；电极拓扑注册表保持旧双区

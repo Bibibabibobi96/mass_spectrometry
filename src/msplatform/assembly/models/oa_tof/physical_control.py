@@ -12,13 +12,12 @@ from hashlib import sha256
 import json
 import math
 from typing import Any, Mapping, Sequence
-from msplatform.contracts.machine_contracts import validate_schema
+from msplatform.contracts.oa_three_zone_design import validate_resolved_design
 from msplatform.assembly.models.oa_tof.paired_control_derivative import C3_SCALES as CONTROL_SCALES
 
 ELECTRODES = ("repeller", "intermediate1", "intermediate2", "exit")
 MOVABLE_PLANES = ("intermediate2", "exit")
 REFLECTRON_CONTROLS = ("u_r1_v", "f_r2_v_per_mm")
-RESOLVED_DESIGN_SCHEMA = "oa_three_zone_resolved_design.schema.json"
 
 
 def _canonical_sha256(value: object) -> str:
@@ -91,14 +90,7 @@ class LinearControlRequest:
 
 
 def _base_values(base: Mapping[str, Any]) -> tuple[dict[str, float], dict[str, float], dict[str, float]]:
-    validate_schema(dict(base), RESOLVED_DESIGN_SCHEMA)
-    if (
-        type(base.get("schema_version")) is not int
-        or base["schema_version"] != 2
-        or base.get("role") != "oa_tof_three_zone_resolved_design"
-        or base.get("scientific_qualification") != "not_granted"
-    ):
-        raise ValueError("linear physical control local control requires a three-zone unqualified design input")
+    validate_resolved_design(base)
     topology = base.get("accelerator_topology")
     if not isinstance(topology, Mapping) or topology.get("topology_id") != "three_zone_accelerator_ideal_v1":
         raise ValueError("linear physical control local control resolved design topology differs")

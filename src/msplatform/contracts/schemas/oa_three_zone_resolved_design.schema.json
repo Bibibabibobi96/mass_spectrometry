@@ -7,7 +7,8 @@
   "required": [
     "schema_version",
     "role",
-    "project_id",
+    "owner_kind",
+    "owner_id",
     "scientific_qualification",
     "derivation_method",
     "source_identity",
@@ -19,13 +20,16 @@
   ],
   "properties": {
     "schema_version": {
-      "const": 2
+      "const": 3
     },
     "role": {
       "const": "oa_tof_three_zone_resolved_design"
     },
-    "project_id": {
-      "const": "single_reflection_oa_tof_mass_analyzer"
+    "owner_kind": {
+      "const": "assembly"
+    },
+    "owner_id": {
+      "const": "instrument_assembly"
     },
     "scientific_qualification": {
       "const": "not_granted"

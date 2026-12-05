@@ -102,11 +102,13 @@ class LinearPhysicalControlTests(unittest.TestCase):
             derive_linear_control_family(self.base_design, request)
 
     def test_retired_linear_module_cannot_execute(self):
-        import importlib.util, subprocess, sys, tempfile
+        import subprocess, sys, tempfile
         from pathlib import Path
 
+        from tests.test_support.retirement import module_is_retired
+
         name = "msplatform.workflows.oa_tof_design.paper1_candidate_control"
-        self.assertIsNone(importlib.util.find_spec(name))
+        self.assertTrue(module_is_retired(name))
         with tempfile.TemporaryDirectory() as external:
             result = subprocess.run(
                 [sys.executable, "-I", "-c",

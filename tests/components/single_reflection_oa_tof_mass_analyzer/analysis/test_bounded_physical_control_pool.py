@@ -151,8 +151,13 @@ class BoundedPhysicalControlPoolTests(unittest.TestCase):
             derive_bounded_control_pool(current_design(), request)
 
     def test_retired_active_design_is_refused_without_schema_alias(self):
+        old = _retired_design()
+        with self.assertRaisesRegex(ValueError, "integer schema_version 3"):
+            derive_bounded_control_pool(old, _request())
+        forged = {key: value for key, value in old.items() if key != "project_id"}
+        forged.update(schema_version=3, owner_kind="assembly", owner_id="instrument_assembly")
         with self.assertRaisesRegex(ValueError, "T5_FROZEN_PRIMARY_AND_BRANCH_V2|t5_evidence"):
-            derive_bounded_control_pool(_retired_design(), _request())
+            derive_bounded_control_pool(forged, _request())
 
     def test_order_and_source_are_preserved(self):
         base = current_design()
@@ -179,11 +184,13 @@ class BoundedPhysicalControlPoolTests(unittest.TestCase):
             derive_bounded_control_pool(base, request)
 
     def test_retired_pool_module_cannot_execute(self):
-        import importlib.util, subprocess, sys, tempfile
+        import subprocess, sys, tempfile
         from pathlib import Path
 
+        from tests.test_support.retirement import module_is_retired
+
         name = "msplatform.workflows.oa_tof_design.paper1_j2_candidate_pool"
-        self.assertIsNone(importlib.util.find_spec(name))
+        self.assertTrue(module_is_retired(name))
         with tempfile.TemporaryDirectory() as external:
             result = subprocess.run(
                 [sys.executable, "-I", "-c",

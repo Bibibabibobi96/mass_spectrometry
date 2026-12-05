@@ -61,7 +61,8 @@ separate evidence boundaries.
 科学条件、授权与各阶段原始历史资料见 [三区理论与结果边界](theory/three_zone_accelerator_ideal_theory.md#8-理想场计算与研究依据)。
 
 用 `msplatform oa-three-zone-design --working-point <point.json> --output <design.json>` 从明确的源、尺寸、
-内根和反射镜参数生成三区布局使用的 v2 设计文件。设计包含来源身份、三区各平面和反射器数据。
+内根和反射镜参数生成三区布局使用的 v3 设计文件，由 `instrument_assembly` 发布。
+文件保留来源身份、三区各平面和反射器数据；现行读入口拒绝旧 v2，也不会自动转换。
 后续场和粒子计算各自提交明确请求并由 Store 记录。
 
 跨项目finite-interval布局只能把四个物理相空间量、源宽和一级长度作为request传给项目公共

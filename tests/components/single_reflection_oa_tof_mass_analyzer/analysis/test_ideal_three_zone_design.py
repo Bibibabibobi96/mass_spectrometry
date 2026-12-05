@@ -219,6 +219,9 @@ class IdealThreeZoneDesignTests(unittest.TestCase):
                 _write_json(self.manifest_path,self.manifest)
                 before={p:p.read_bytes() for p in (self.configuration,self.reference,self.selected,self.manifest_path)}
                 value=compiler.compile_ideal_resolved_design(self.configuration,self.manifest_path,self.selected,total_length_mm=length)
+                self.assertEqual((value['schema_version'],value['owner_kind'],value['owner_id']),
+                                 (3,'assembly','instrument_assembly'))
+                self.assertNotIn('project_id',value)
                 self.assertEqual(sum(value['accelerator_physics']['lengths_mm'].values()),length)
                 self.assertEqual(value['accelerator_topology']['planes_global_z_mm']['exit'],-40.0)
                 self.assertEqual(value['ideal_acceptance_evidence']['selected_result']['sha256'],file_record(self.selected)['sha256'])

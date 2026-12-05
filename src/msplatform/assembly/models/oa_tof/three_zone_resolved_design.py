@@ -7,13 +7,12 @@ from scipy.optimize import root
 from msplatform.assembly.models.oa_tof.ideal_acceptance_theory import axial_time_coefficients
 from msplatform.assembly.models.oa_tof.ideal_source_comparison import IdealWorkingPoint, NumericalSourceSpec
 from typing import Any, Mapping
-from msplatform.contracts.machine_contracts import validate_schema
+from msplatform.contracts.oa_three_zone_design import resolved_design_identity, validate_resolved_design
 from msplatform.components.orthogonal_accelerator.three_zone_ideal_theory import (
     AffineSource, OuterGeometry, derive_three_zone_state,
 )
 from msplatform.assembly.models.oa_tof.ideal_time_of_flight import InnerSolution, ReflectronGeometry, compute_time_derivatives
 
-OUTPUT_SCHEMA = "oa_three_zone_resolved_design.schema.json"
 
 def _finite_float(value: Any, *, label: str) -> float:
     if isinstance(value, bool):
@@ -82,10 +81,7 @@ def derive_working_point_design(author, *, author_record):
     intermediate1_z = intermediate2_z - state.zone2_length_mm
     repeller_z = intermediate1_z - state.zone1_length_mm
     result = {
-        "schema_version": 2,
-        "role": "oa_tof_three_zone_resolved_design",
-        "project_id": "single_reflection_oa_tof_mass_analyzer",
-        "scientific_qualification": "not_granted",
+        **resolved_design_identity(),
         "derivation_method": "EXPLICIT_WORKING_POINT_V2",
         "working_point": author_record,
         "source_identity": {
@@ -135,7 +131,7 @@ def derive_working_point_design(author, *, author_record):
             "real-field scientific_qualification, manufacturing scientific_qualification, or Formal promotion."
         ),
     }
-    validate_schema(result, OUTPUT_SCHEMA)
+    validate_resolved_design(result)
     return result
 
 
@@ -195,10 +191,7 @@ def derive_selected_ideal_design(
     if source["center_x_mm"] >= d1:
         raise ValueError("selected source center is outside the first accelerator zone")
     result = {
-        "schema_version": 2,
-        "role": "oa_tof_three_zone_resolved_design",
-        "project_id": "single_reflection_oa_tof_mass_analyzer",
-        "scientific_qualification": "not_granted",
+        **resolved_design_identity(),
         "derivation_method": f"IDEAL_ACCEPTANCE_{int(total_length_mm)}MM_SELECTED_POINT_V2",
         "campaign": {"campaign_id": f"ideal_acceptance_{int(total_length_mm)}mm", "file": dict(configuration_record)},
         "ideal_acceptance_evidence": {
@@ -245,7 +238,7 @@ def derive_selected_ideal_design(
         },
         "claim_limit": f"Exploration-only {total_length_mm:g} mm ideal-field selected point. Square and cylindrical real fields, collection, numerical convergence, and Formal qualification remain unverified.",
     }
-    validate_schema(result, OUTPUT_SCHEMA)
+    validate_resolved_design(result)
     return result
 
 def _nearest_grid(value: float, grid: float) -> float:
@@ -372,7 +365,7 @@ def realize_ideal_design_grid(base, configuration, reference, *, axial_grid_z_mm
         f"{axial_grid_z_mm:g} mm axial grid. Square and cylindrical real fields, collection, "
         "numerical convergence, and Formal qualification remain unverified."
     )
-    validate_schema(result, OUTPUT_SCHEMA)
+    validate_resolved_design(result)
     return result
 
 def _topology(

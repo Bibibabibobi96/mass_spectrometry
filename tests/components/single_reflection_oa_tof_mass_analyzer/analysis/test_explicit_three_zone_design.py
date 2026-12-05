@@ -36,6 +36,9 @@ class WorkingPointTests(unittest.TestCase):
         for left,right,key in [('repeller','intermediate1','d1'),('intermediate1','intermediate2','d2'),('intermediate2','exit','d3')]:
             self.assertAlmostEqual(planes[right]-planes[left],lengths[key])
         self.assertEqual(out['scientific_qualification'],'not_granted')
+        self.assertEqual((type(out['schema_version']),out['schema_version'],out['owner_kind'],out['owner_id']),
+                         (int,3,'assembly','instrument_assembly'))
+        self.assertNotIn('project_id',out)
         self.assertNotIn('t5_evidence',out)
         validate_schema(out,'oa_three_zone_resolved_design.schema.json')
 
@@ -61,7 +64,11 @@ class WorkingPointTests(unittest.TestCase):
         command=[sys.executable,'-I','-m','msplatform','oa-three-zone-design','--working-point',str(self.path),'--output',str(output)]
         result=subprocess.run(command,cwd=self.tmp.name,capture_output=True,text=True,encoding='utf-8',timeout=30)
         self.assertEqual(result.returncode,0,result.stdout+result.stderr)
-        self.assertEqual(json.loads(output.read_text(encoding='utf-8'))['derivation_method'],'EXPLICIT_WORKING_POINT_V2')
+        document=json.loads(output.read_text(encoding='utf-8'))
+        self.assertEqual(document['derivation_method'],'EXPLICIT_WORKING_POINT_V2')
+        self.assertEqual((document['schema_version'],document['owner_kind'],document['owner_id']),
+                         (3,'assembly','instrument_assembly'))
+        self.assertNotIn('project_id',document)
         old=subprocess.run([sys.executable,'-I','-m','msplatform','oa-three-zone-design','--campaign',str(self.path),'--t5-receipt',str(self.path),'--output',str(output)],cwd=self.tmp.name,capture_output=True,text=True,encoding='utf-8',timeout=30)
         self.assertNotEqual(old.returncode,0)
 
@@ -81,3 +88,29 @@ class WorkingPointTests(unittest.TestCase):
         old=dict(design,derivation_method='T5_FROZEN_PRIMARY_AND_BRANCH_V2')
         with self.assertRaises(ValueError):
             _compile_three_zone_design(base,profile,old,binding,design_catalog=catalog)
+
+    def test_both_direct_current_readers_reject_old_v2_and_wrong_owner(self):
+        from msplatform.assembly.models.oa_tof.physical_control import _base_values
+        from msplatform.components.single_reflection_oa_tof.layout import _compile_three_zone_design
+        from msplatform.io.file_identity import file_sha256
+
+        cfg=ROOT/'src/msplatform/components/single_reflection_oa_tof/config'
+        base=json.loads((cfg/'resolved_geometry.json').read_bytes())
+        profile=json.loads((cfg/'single_flight_layout_profiles.json').read_bytes())['profiles'][0]
+        catalog=json.loads((cfg/'design_variables.json').read_bytes())
+        output=Path(self.tmp.name)/'bound-resolved.json'
+        design=app.write_working_point_design(self.path,output)
+        binding={'path':str(output),'sha256':file_sha256(output)}
+        def layout(record):
+            return _compile_three_zone_design(base,profile,record,binding,design_catalog=catalog)
+        _base_values(design)
+        layout(design)
+
+        v2={k:v for k,v in design.items() if k not in ('owner_kind','owner_id')}
+        v2.update(schema_version=2,project_id='single_reflection_oa_tof_mass_analyzer')
+        for reader in (_base_values,layout):
+            for bad in (v2,dict(design,schema_version=3.0),
+                        dict(design,owner_kind='component'),dict(design,owner_id='single_reflection_tof'),
+                        dict(design,project_id='single_reflection_oa_tof_mass_analyzer')):
+                with self.subTest(reader=reader.__name__,bad=bad), self.assertRaises(ValueError):
+                    reader(bad)
