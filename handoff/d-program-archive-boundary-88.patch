@@ -1,0 +1,42 @@
+--- a/tests/assembly/single_reflection/test_single_reflection_program.py
++++ b/tests/assembly/single_reflection/test_single_reflection_program.py
+@@ -342,6 +342,28 @@
+         del detector["physical_detector"]
+         with self.assertRaisesRegex(ValueError, "canonical physical detector body is required"):
+             self.build(frontend_geometry=geometry)
++    def test_current_renderer_rejects_archived_aggregate_geometry(self):
++        # The stored transport witness remains readable for history; it is not
++        # an executable current OA + TOF authoring input, even with a model.
++        _, _, _, _, model = self.bound_observation_inputs()
++        for prepared_model in (None, model):
++            with self.subTest(current_model_supplied=prepared_model is not None):
++                with self.assertRaisesRegex(ValueError, "requires an authenticated independent OA and TOF model"):
++                    build_successor_program(
++                        {"multipole": self.upstream},
++                        self.design,
++                        self.oatof,
++                        frontend_geometry=self.geometry,
++                        prepared_model=prepared_model,
++                        birth_times_us=[.25, 2.5],
++                        flight=self.flight,
++                        initial_velocities_mm_per_us=[[0., 0., 1.], [0., 0., 1.]],
++                        standalone_dynamic_field_bank=self.dynamic,
++                        standalone_dynamic_field_paths=response_paths(self.dynamic, self.root),
++                        downstream_static_fields=self.static,
++                        **self.sources,
++                    )
++
+     def test_prepared_model_real_public_example_is_the_only_tracing_drive(self):
+         from msplatform.adapters.simion.prepared_model import PHYSICS, compile_prepared_model, model_geometry
+         from msplatform.adapters.simion.native_plans import plan_solve_fields
+@@ -370,8 +392,8 @@
+         design = plan_solve_fields(model,numerics=dict(frontend_domains=domains,rf_reference_voltage_v=10000.), field_facts=admit_split_field_facts(model, rf_reference_voltage_v=(dict(frontend_domains=domains,rf_reference_voltage_v=10000.)).get("rf_reference_voltage_v")))['field_design']
+         rf_ids,oa,tof = split_frontend_instances(actual.frontend_geometry['composition_plan'])
+         providers = {key:components[key] for key in rf_ids}
+-        self.assertEqual(actual.frontend_geometry['composition_plan']['components'][oa]['project_id'], 'orthogonal_accelerator')
+-        self.assertEqual(actual.frontend_geometry['composition_plan']['components'][tof]['project_id'], 'single_reflection_tof')
++        self.assertEqual(actual.frontend_geometry['composition_plan']['components'][oa]['component_id'], 'orthogonal_accelerator')
++        self.assertEqual(actual.frontend_geometry['composition_plan']['components'][tof]['component_id'], 'single_reflection_tof')
+         metadata = {}
+         kwargs = dict(frontend_geometry=actual.frontend_geometry,flight=self.flight,
+             birth_times_us=[.25,2.5],particle_ids=[11,77],initial_velocities_mm_per_us=[[0.,0.,1.],[0.,0.,1.]],
