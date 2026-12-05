@@ -8,7 +8,7 @@
     },
     {
       "descriptor": "src/msplatform/components/dual_cone_tandem_quadrupole/config/project.json",
-      "sha256": "6F3C46929085A9BB1A96EF5ED6BE1FC9E30063529DCDE9DB33855AA206407EB5"
+      "sha256": "22BE302741E935E1D55BD66F95EBFCFABFFBCF306803567869480FFB9ECDF5EE"
     },
     {
       "descriptor": "src/msplatform/components/ion_processor/config/project.json",
@@ -118,7 +118,7 @@
         "resolved": "config/resolved_geometry.json",
         "analysis": null,
         "interface": "config/gas_field_interface.json",
-        "execution": "config/execution_profiles.json",
+        "execution": null,
         "design_variables": null,
         "optimization_envelope": null
       },
