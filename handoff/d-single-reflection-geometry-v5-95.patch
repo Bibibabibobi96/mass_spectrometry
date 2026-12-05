@@ -1,0 +1,72 @@
+--- a/tests/assembly/single_reflection/test_single_reflection_geometry.py
++++ b/tests/assembly/single_reflection/test_single_reflection_geometry.py
+@@ -1,8 +1,8 @@
+ """Current split/generic geometry and direct physical/GEM kernels.
+ 
+ The retired composite compiler's author/default/schema conveniences are not
+-current APIs. Recorded multi-RF/fine geometry still feeds executable field and
+-callback tests; this module exercises current compilers and physical kernels.
++current APIs. Historical geometry is read as evidence for direct physical/GEM
++kernels; current compiler tests author current compositions separately.
+ """
+ from __future__ import annotations
+ 
+@@ -20,6 +20,7 @@
+ from msplatform.adapters.simion.gem_domain import _numerical_box, render_frontend_domain
+ from msplatform.components.geometry_members import assembly_geometry_members
+ from msplatform.components.shape_query import query_members
++from msplatform.contracts.machine_contracts import ContractError
+ from msplatform.contracts.rigid_transform import RigidTransform, FramedPosition
+ from tests.assembly.single_reflection.test_support.legacy_fields import load_field_case
+ from tests.assembly.single_reflection.test_support.legacy_transport import load_transport_case
+@@ -27,7 +28,8 @@
+ 
+ def current_rf_chain(names=('q_z', 'q_a', 'q_m'), *, reverse=False):
+     """Author three real RF providers and explicit source-checked grid witnesses."""
+-    request = examples.load_example_document('rf_split_oatof_native_small_v1')['component_requests']['multipole']
++    example = examples.load_example_document('rf_split_oatof_native_small_v1')
++    request = example['component_requests']['multipole']
+     parts, rows = {}, []
+     for index, name in enumerate(names):
+         source = copy.deepcopy(request)
+@@ -35,12 +37,13 @@
+         source['design']['drive'].update(dc_amplitude_V_per_group=float(index + 1),
+             frequency_Hz=1000000. + index * 100000., phase_rad=.1 * (index + 1))
+         parts[name] = components.resolve_component(source)
+-        rows.append(dict(instance_id=name, project_id='rf_multipole_ion_optics', transform=dict(
++        rows.append(dict(instance_id=name, component_id=example['composition']['instances'][0]['component_id'], transform=dict(
+             schema_version=1, role='rigid_transform',
+             from_frame_id=parts[name].assembly_interface['local_frame_id'], to_frame_id='world',
+             rotation=[[1,0,0],[0,1,0],[0,0,1]], translation_mm=[0.,0.,80.6 * index])))
+-    recipe = dict(schema_version=3, role='assembly_composition', integration_id='geometry_kernel_test', assembly_frame_id='world', position_tolerance_mm=1e-6,
+-        angular_tolerance_rad=1e-6, instances=list(reversed(rows)) if reverse else rows,
++    recipe = dict(example['composition'], assembly_definition_id='geometry_kernel_test', assembly_frame_id='world',
++        position_tolerance_mm=1e-6, angular_tolerance_rad=1e-6, containments=[],
++        instances=list(reversed(rows)) if reverse else rows,
+         connections=[dict(connection_id='join_' + str(i),
+             upstream=dict(instance_id=names[i], port_id='mechanical_exit'),
+             downstream=dict(instance_id=names[i+1], port_id='mechanical_entrance'), gap_mm=1.,
+@@ -80,6 +83,23 @@
+         with self.assertRaises(ModuleNotFoundError):
+             importlib.import_module('msplatform.backends.simion.geometry')
+ 
++    def test_current_assembly_rejects_retired_author_documents(self):
++        _, product = current_split()
++        recorded = load_transport_case('program_octupole')['geometry']['composition_plan']['recipe']
++        self.assertEqual(recorded['schema_version'], 1)
++        self.assertEqual(recorded['role'], 'assembly_recipe')
++        with self.assertRaisesRegex(ContractError, 'is not valid under any of the given schemas'):
++            assembly.assemble(recorded, product.components)
++
++        rf_product, _, _ = current_rf_chain()
++        former = copy.deepcopy(rf_product.composition_plan['composition'])
++        former.update(schema_version=3, integration_id=former.pop('assembly_definition_id'))
++        former.pop('containments')
++        for instance in former['instances']:
++            instance['project_id'] = instance.pop('component_id')
++        with self.assertRaisesRegex(ContractError, 'is not valid under any of the given schemas'):
++            assembly.assemble(former, rf_product.components)
++
+     def test_three_rf_generic_geometry_and_distinct_physical_drives(self):
+         from msplatform.components.rf_multipole.drive import scientific_multipole_drive
+         from msplatform.adapters.simion.prepared_model import RF_PHYSICS
