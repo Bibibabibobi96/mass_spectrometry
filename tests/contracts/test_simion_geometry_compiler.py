@@ -55,17 +55,16 @@ def independent_rf_inputs(request=None):
 
 class SimionGeometryCompilerTests(unittest.TestCase):
     def test_retired_compound_identity_only_retains_refusal_protection(self):
-        from msplatform.adapters.simion.tracing_execution import _guard_complete_tof_flight
+        from msplatform.assembly.model import Assembly, require_current_composition
         for key in ('component_id', 'project_id'):
             geometry = dict(composition_plan=dict(components={'tof': {
                 key: 'single_reflection_oa_tof_mass_analyzer'}}, scope=dict(instance_ids=['tof'])))
-            with self.subTest(key=key), self.assertRaisesRegex(ValueError, 'original births'):
-                _guard_complete_tof_flight(geometry, {'scope': 'local_component'})
+            with self.subTest(key=key), self.assertRaisesRegex(ValueError, 'historical read-only'):
+                require_current_composition(geometry)
         current = dict(composition_plan=dict(components={'tof': {
             'component_id': 'single_reflection_tof'}}, scope=dict(instance_ids=['tof'])))
-        _guard_complete_tof_flight(current, {'scope': 'local_component'})
-        # Historical refusal is not an admission alias for current execution.
-        from msplatform.assembly.model import Assembly
+        require_current_composition(current)
+        # Historical refusal is a boundary, not a way to admit old input.
         instrument, numerics = independent_rf_inputs()
         plan = copy.deepcopy(instrument.composition_plan)
         plan['components']['first']['project_id'] = plan['components']['first'].pop('component_id')

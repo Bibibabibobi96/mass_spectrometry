@@ -8,7 +8,7 @@ import os
 from pathlib import Path
 from typing import Callable, Mapping
 
-from msplatform.assembly.handoff import validate_birth_source as _validate_birth_source
+from msplatform.particle_release.birth_admission import validate_birth_source as _validate_birth_source
 from msplatform.contracts.clock import ClockIdentity, require_same_clock
 from msplatform.contracts.particle_physics import kinetic_energy_ev
 from msplatform.contracts.particle_state import validate_component_particle_state_rows
@@ -149,14 +149,7 @@ def _validate_split_birth_instance(geometry, rows):
 
 def _guard_complete_tof_flight(geometry, propagation):
     """Keep complete TOF instruments on one original-birth continuous flight."""
-    plan = geometry.get('composition_plan', {})
-    components = plan.get('components', {})
-    scope = plan.get('scope', {}).get('instance_ids', ())
-    complete_tof = geometry.get('role') == 'simion_split_oa_tof_geometry' or any(
-        (components[instance].get('component_id') == 'single_reflection_oa_tof_mass_analyzer'
-         or components[instance].get('project_id') == 'single_reflection_oa_tof_mass_analyzer')
-        for instance in scope)
-    if complete_tof and (not isinstance(propagation, Mapping)
+    if geometry.get('role') == 'simion_split_oa_tof_geometry' and (not isinstance(propagation, Mapping)
                          or propagation.get('scope') != 'continuous_assembly'):
         raise ValueError('complete OA鈥揟OF requires original births and continuous assembly propagation')
 

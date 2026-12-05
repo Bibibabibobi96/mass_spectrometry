@@ -48,17 +48,15 @@ class SplitTofTracingTests(unittest.TestCase):
 
     def test_complete_tof_guard_is_limited_to_actual_instrument(self):
         from msplatform.adapters.simion.tracing_execution import _guard_complete_tof_flight
-        composite = dict(role='frontend_geometry', composition_plan=dict(scope=dict(instance_ids=['analyzer']),
-            components=dict(analyzer=dict(project_id='single_reflection_oa_tof_mass_analyzer'))))
         split = dict(role='simion_split_oa_tof_geometry')
-        for geometry in (composite, split):
-            _guard_complete_tof_flight(geometry, dict(scope='continuous_assembly'))
-            for scope in ('state_relaunch', 'segmented_upstream'):
-                with self.assertRaises(ValueError):
-                    _guard_complete_tof_flight(geometry, dict(scope=scope))
-        unrelated = dict(role='independent_rf', composition_plan=dict(scope=dict(instance_ids=['rf']),
-            components=dict(rf=dict(project_id='rf_multipole_ion_optics'))))
-        _guard_complete_tof_flight(unrelated, dict(scope='state_relaunch'))
+        _guard_complete_tof_flight(split, dict(scope='continuous_assembly'))
+        for scope in ('state_relaunch', 'segmented_upstream'):
+            with self.subTest(scope=scope), self.assertRaises(ValueError):
+                _guard_complete_tof_flight(split, dict(scope=scope))
+        unrelated = dict(role='simion_independent_rf_geometry',
+                         composition_plan=dict(scope=dict(instance_ids=['rf']),
+                                               components=dict(rf=dict(component_id='rf_multipole_ion_optics'))))
+        _guard_complete_tof_flight(unrelated, dict(scope='segmented_upstream'))
 
     def test_split_birth_source_and_real_pose(self):
         from msplatform.adapters.simion.tracing_execution import _birth_states, _validate_split_birth_instance

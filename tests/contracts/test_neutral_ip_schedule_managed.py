@@ -87,7 +87,7 @@ class CanonicalNeutralScheduleManagedTests(unittest.TestCase):
      field=operations.solve_fields(model,numerics={},context=context,scalar_field_basis=dict(geometry_artifact=geometry,operator=operator,samples=samples,refinement_windows=[dict(name='outside_base',active_box_mm=[[4.25,4.75],[-200,-150],[0,6]],samples=window_samples)]))
      from tests.contracts.test_simion_rf_tracing import rf_tracing_case
      from tests.contracts.test_component_particle_state import valid_row
-     from msplatform.assembly.handoff import HandoffMother
+     from msplatform.contracts.particle_mother import ParticleMother
      from msplatform.particle_release.source_rows import project_source_states
      from msplatform.contracts.clock import ClockIdentity
      from msplatform.contracts.particle_physics import kinetic_energy_ev, mass_to_charge_th
@@ -105,7 +105,7 @@ class CanonicalNeutralScheduleManagedTests(unittest.TestCase):
      fates=[dict(particle_id=pid,category='released') for pid in records]
      clock_records={name:file_record(ROOT/'src/msplatform/examples'/filename,'required_evidence') for name,filename in
       [('clock_authority','instrument_clock_authority_v1.json'),('instrument_epoch','instrument_epoch_v1.json')]}
-     project_source_states(rows,mother=HandoffMother(records,fates),clock=ClockIdentity(**identity),state_kind='source_birth',clock_records=clock_records)
+     project_source_states(rows,mother=ParticleMother(records,fates),clock=ClockIdentity(**identity),state_kind='source_birth',clock_records=clock_records)
      packet=dict(schema_version=1,role='canonical_release_realization',state_kind='source_birth',rows=rows,
       mother=dict(records=records,fates=fates),clock=identity,realization=dict(spec=dict(particle_count=2,species=dict(species_kind='ion',mass_amu=100.,charge_state=1))))
      wrong_clock=copy.deepcopy(packet);wrong_clock['clock']['authority_sha256']='0'*64

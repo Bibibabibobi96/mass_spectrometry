@@ -5,7 +5,7 @@ import math
 import unittest
 
 from msplatform.analysis.propagation_comparison import compare_propagations
-from msplatform.assembly.handoff import HandoffMother
+from msplatform.contracts.particle_mother import ParticleMother
 from msplatform.contracts.clock import ClockIdentity
 
 
@@ -35,7 +35,7 @@ class PropagationComparisonTests(unittest.TestCase):
         self.left = [state(), state(99)]
         self.right = [state(time=14., position=(4., 6., 3.), velocity=(0., 4000., 3000.), phase=2*math.pi-.2)]
         keys = ("parent_particle_id", "generation", "lineage_birth_time_us", "species_id", "mass_amu", "charge_state", "particle_weight", "particle_birth_time_us")
-        self.mother = HandoffMother({r["particle_id"]: {k: r[k] for k in keys} for r in self.left},
+        self.mother = ParticleMother({r["particle_id"]: {k: r[k] for k in keys} for r in self.left},
             ({"particle_id": 7, "terminal_reason": "unknown"}, {"particle_id": 99, "terminal_reason": "censored"}))
         self.clock = ClockIdentity("epoch", "A"*64)
 
@@ -72,7 +72,7 @@ class PropagationComparisonTests(unittest.TestCase):
         for row in self.left + self.right:
             row.update(parent_particle_id=1000, generation=1, lineage_birth_time_us=1.,
                        lineage_age_us=row["instrument_time_us"] - 1.)
-        self.mother = HandoffMother({row["particle_id"]: copy.deepcopy(row) for row in self.left}, self.mother.fates)
+        self.mother = ParticleMother({row["particle_id"]: copy.deepcopy(row) for row in self.left}, self.mother.fates)
         self.compare()
         for field, value in (("parent_particle_id", 2000), ("generation", 2), ("lineage_birth_time_us", 0.)):
             row = copy.deepcopy(self.right[0])
@@ -83,7 +83,7 @@ class PropagationComparisonTests(unittest.TestCase):
                 self.compare(right_states=[row], right_events=[event(row)])
 
     def test_nonzero_residual_and_changed_fate_do_not_create_failure_verdict(self):
-        result = self.compare(left_states=self.left[:1], mother=HandoffMother(
+        result = self.compare(left_states=self.left[:1], mother=ParticleMother(
             {7: self.mother.records[7]}, ({"particle_id": 7, "terminal_reason": "unknown"},)),
             left_events=[event(self.left[0])], left_fates={7: "unknown"}, right_fates={7: "censored"})
         self.assertEqual(result["status"], "comparison_completed")
@@ -157,9 +157,9 @@ class PropagationComparisonTests(unittest.TestCase):
         records[99]["mass_amu"] = float("nan")
         with self.assertRaisesRegex(ValueError, "mother metadata"):
             self.compare(left_states=[], right_states=[], left_events=[], right_events=[],
-                mother=HandoffMother(records, self.mother.fates))
+                mother=ParticleMother(records, self.mother.fates))
         with self.assertRaisesRegex(ValueError, "fate records"):
-            self.compare(mother=HandoffMother(self.mother.records, self.mother.fates[:1]))
+            self.compare(mother=ParticleMother(self.mother.records, self.mother.fates[:1]))
 
 
 if __name__ == "__main__":
@@ -174,7 +174,7 @@ class ObservedEventComparisonTests(unittest.TestCase):
         rows = [state(),state(99)]
         records = {row["particle_id"]:copy.deepcopy(row) for row in rows}
         records[99]["particle_weight"] = 3.
-        self.mother = HandoffMother(records,[dict(particle_id=7,status="unknown"),dict(particle_id=99,status="censored")])
+        self.mother = ParticleMother(records,[dict(particle_id=7,status="unknown"),dict(particle_id=99,status="censored")])
         self.clock = ClockIdentity("epoch","A"*64)
         self.left = [dict(particle_id=7,event="detector_crossing",instrument_time_us=10.,x_mm=1.,y_mm=2.,z_mm=3.),
                      dict(particle_id=99,event="detector_crossing",instrument_time_us=12.,x_mm=2.,y_mm=3.,z_mm=4.)]

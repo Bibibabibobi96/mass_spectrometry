@@ -35,14 +35,14 @@ def project_source_states(states, *, mother, clock, state_kind, clock_records, c
     The outer owner validates producer completion and actual referenced files.
     """
     from copy import deepcopy
-    from msplatform.assembly.handoff import HandoffMother, _validate_mother
+    from msplatform.contracts.particle_mother import ParticleMother, validate_mother
     from msplatform.contracts.clock import ClockIdentity
     from msplatform.contracts.particle_state import validate_component_particle_state_rows
-    if not isinstance(mother, HandoffMother) or not isinstance(clock, ClockIdentity):
+    if not isinstance(mother, ParticleMother) or not isinstance(clock, ClockIdentity):
         raise ValueError("SIMION source requires canonical mother and clock objects")
     if state_kind != "source_birth":
         raise ValueError("native source projection requires original source_birth states")
-    _validate_mother(mother)
+    validate_mother(mother)
     _validate_clock_records(clock_records, clock.authority_sha256)
     canonical = validate_component_particle_state_rows(states).rows if states else []
     ids = [row["particle_id"] for row in canonical]

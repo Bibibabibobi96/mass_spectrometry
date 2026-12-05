@@ -7,8 +7,8 @@ from unittest.mock import patch
 
 from tests.particle_release.test_mt19937_disk_cone_rf_phase import _spec
 from msplatform import examples, particle_release
-from msplatform.assembly.handoff import HandoffMother
-from msplatform.assembly.handoff import validate_birth_source
+from msplatform.contracts.particle_mother import ParticleMother
+from msplatform.particle_release.birth_admission import validate_birth_source
 from msplatform.contracts.clock import ClockIdentity
 from msplatform.io.manifest_records import file_record
 from msplatform.particle_release.authoring import load_recorded_release
@@ -25,11 +25,33 @@ class BirthAdmissionTests(unittest.TestCase):
         self.assertEqual(packet,before)
         self.assertEqual(rows,packet['rows'])
         self.assertEqual([r['particle_id'] for r in rows],list(mother.records))
-        self.assertIsInstance(mother,HandoffMother)
+        self.assertIsInstance(mother,ParticleMother)
         self.assertEqual(clock,ClockIdentity(**packet['clock']))
         self.assertEqual(mother.fates,packet['mother']['fates'])
         rows[0]['particle_id']=-1
         self.assertEqual(packet,before)
+
+    def test_generated_rejects_mislabeled_rows_and_mother_and_nonzero_age(self):
+        packet = particle_release.sample_release(
+            examples.load_example_document('rf_split_oatof_native_small_v1')['release']).to_dict()
+        for event in ('plane_crossing', 'snapshot'):
+            for target in ('rows', 'mother'):
+                with self.subTest(event=event, target=target):
+                    wrong = copy.deepcopy(packet)
+                    row = wrong['rows'][0]
+                    selected = row if target == 'rows' else wrong['mother']['records'][row['particle_id']]
+                    selected['state_event'] = event
+                    with self.assertRaisesRegex(ValueError, 'only source_birth events'):
+                        validate_birth_source(wrong)
+
+        later = copy.deepcopy(packet)
+        row = later['rows'][0]
+        row['instrument_time_us'] += 1.
+        row['lineage_age_us'] += 1.
+        row['particle_age_us'] += 1.
+        row['last_component_elapsed_time_us'] += 1.
+        with self.assertRaisesRegex(ValueError, 'at its original birth with zero age'):
+            validate_birth_source(later)
 
     def test_recorded_sparse_births_validate_source_identity_and_order(self):
         with tempfile.TemporaryDirectory() as directory:

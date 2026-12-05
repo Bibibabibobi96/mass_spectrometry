@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import copy
 import json
-from msplatform.assembly.handoff import HandoffMother, _validate_mother
+from msplatform.contracts.particle_mother import ParticleMother, validate_mother
 from msplatform.contracts.clock import ClockIdentity, require_same_clock
 from msplatform.contracts.particle_state import validate_component_particle_state_rows
 from msplatform.contracts.particle_source_provenance import execution_particle_ids
@@ -117,8 +117,8 @@ def load_simion_trajectory(source: OpenedArtifact) -> dict:
             raise ValueError("collection original mother/clock differs from source provenance")
     records = original["mother_records"]
     mother = original["mother_particle_ids"]
-    mother_contract = HandoffMother({row["particle_id"]: row for row in records}, original["mother_fates"])
-    _validate_mother(mother_contract)
+    mother_contract = ParticleMother({row["particle_id"]: row for row in records}, original["mother_fates"])
+    validate_mother(mother_contract)
     weights = {row["particle_id"]: row["particle_weight"] for row in records}
     clock = _clock(source, provenance, collection)
     return dict(collection=collection, provenance=provenance, states=states, executed=executed,

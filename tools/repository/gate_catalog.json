@@ -2610,7 +2610,7 @@
           {
             "matches": [
               {
-                "exact": "src/msplatform/assembly/handoff.py",
+                "regex": "^src/msplatform/(?:contracts/particle_mother|particle_release/(?:birth_admission|source_rows)|results/single_reflection_source)\\.py$",
                 "reason": "canonical_handoff_or_clock_changed"
               },
               {
@@ -2629,6 +2629,7 @@
             "modules": [
               "tests/contracts/test_canonical_clock_authority.py",
               "tests/contracts/test_component_particle_state.py",
+              "tests/contracts/test_simion_birth_admission.py",
               "tests/contracts/test_simion_trajectory_analysis.py",
               "tests/contracts/test_installed_scientific_core.py"
             ],
@@ -4573,7 +4574,7 @@
           "reason": "installed_provider_dependency_changed"
         },
         {
-          "exact": "src/msplatform/assembly/handoff.py",
+          "regex": "^src/msplatform/(?:contracts/particle_mother|particle_release/(?:birth_admission|source_rows)|results/single_reflection_source)\\.py$",
           "reason": "canonical_handoff_changed"
         },
         {

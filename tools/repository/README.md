@@ -575,11 +575,9 @@ clock epoch ID、species ID和phase reference ID是开放的受控标识，不�
 typed整数列`particle_id`／`parent_particle_id`／`generation`／`charge_state`只接受Python `int`，
 不接受`bool`、浮点`7.0`或数字字符串；仅`parent_particle_id`允许`None`。有效typed行写出再读回
 保持原整数值与类型，包含超出binary64精确范围的大整数；原生后端的ID表示上限仍须另行验证。
-`msplatform.assembly.handoff.prepare_handoff_states`接受明确的plane crossing或time snapshot选择、
-刚体变换、来源/接收方epoch与authority SHA，以及独立完整母群的原species/weight/birth记录和fates。
-它复制并验证状态、仅变换位置/速度、以唯一公式更新派生动能，保留原出生、谱系和上段elapsed；
-不传播、裁孔、重采样、重定位事件或把unknown判为loss。零交接保留完整母群/fates及显式空内存结果，
-不得写空canonical CSV或启动native空源。MP/IP实际准备入口已调用该纯边界；其epoch0限制仍属IP后端能力。
+当前 SIMION 出生校验由 `particle_release.birth_admission` 接受完整的原始出生母群，拒绝以已飞行状态重新发放。
+`contracts.particle_mother` 保存原粒子身份及命运；已记录的穿越或定时状态由结果读取端按明确粒子 ID 选择，
+不改写原出生时钟，不重新发放粒子，也不将未知终态算作损失。
 `msplatform.contracts.clock`只处理显式us anchors、原birth年龄及源seconds到us的已有转换，
 同epoch标签但authority SHA不同仍拒绝；来源文件/hash和producer终态校验继续由外层负责。
 需要消费状态的入口调用[`load_component_particle_state_csv`](../../src/msplatform/contracts/particle_state.py)，一次读取、解析和校验后

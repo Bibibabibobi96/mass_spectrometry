@@ -12,7 +12,7 @@ import math
 from typing import Any
 
 from msplatform.analysis.particle_census import partition_cohort, subset_efficiency
-from msplatform.assembly.handoff import HandoffMother, _validate_mother
+from msplatform.contracts.particle_mother import ParticleMother, validate_mother
 from msplatform.contracts.clock import ClockIdentity, require_same_clock
 from msplatform.contracts.particle_state import validate_component_particle_state_rows, _validate_lineage
 
@@ -100,7 +100,7 @@ def _differences(pid, left, right):
 
 
 def compare_propagations(left_states: Sequence[Mapping[str, Any]], right_states: Sequence[Mapping[str, Any]], *,
-                         mother: HandoffMother, left_clock: ClockIdentity, right_clock: ClockIdentity,
+                         mother: ParticleMother, left_clock: ClockIdentity, right_clock: ClockIdentity,
                          left_fates: Mapping[int, str], right_fates: Mapping[int, str],
                          observation_id: str, direction: str, occurrence: int,
                          left_events: Sequence[Mapping[str, Any]], right_events: Sequence[Mapping[str, Any]]) -> dict:
@@ -115,7 +115,7 @@ def compare_propagations(left_states: Sequence[Mapping[str, Any]], right_states:
     This does not apply a convergence criterion, threshold or scientific verdict.
     """
     require_same_clock(left_clock, right_clock)
-    _validate_mother(mother)
+    validate_mother(mother)
     _require_lineage_identity(mother)
     if (not isinstance(observation_id, str) or not observation_id or direction not in {"outward", "inward"}
             or type(occurrence) is not int or occurrence < 1 or not mother.records):
@@ -168,7 +168,7 @@ def _observed_event_rows(rows, mother, event):
     return selected
 
 
-def compare_observed_events(left_events, right_events, *, mother: HandoffMother,
+def compare_observed_events(left_events, right_events, *, mother: ParticleMother,
                             left_clock: ClockIdentity, right_clock: ClockIdentity,
                             left_fates, right_fates, selected_particle_ids, event: str,
                             left_frame_id: str | None, right_frame_id: str | None) -> dict:
@@ -178,7 +178,7 @@ def compare_observed_events(left_events, right_events, *, mother: HandoffMother,
     This method has no velocity, energy or phase observation. Completion means
     calculation only, never equality, accuracy, convergence or Formal status.
     """
-    _validate_mother(mother)
+    validate_mother(mother)
     _require_lineage_identity(mother)
     require_same_clock(left_clock, right_clock)
     if not isinstance(event, str) or not event:

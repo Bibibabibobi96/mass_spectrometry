@@ -1,9 +1,9 @@
 """Read recorded single-reflection source states and producer identities; no execution."""
 from __future__ import annotations
+import copy
 import math
 from pathlib import Path
-from typing import Any, Mapping
-from msplatform.assembly.handoff import select_state_rows
+from typing import Any, Mapping, Sequence
 from msplatform.contracts.particle_state import binary64_serialization_close
 
 _CANONICAL_PRE_PULSE_COLUMNS = {
@@ -18,6 +18,34 @@ _CANONICAL_PRE_PULSE_COLUMNS = {
     "vz_mm_per_us",
     "kinetic_energy_eV",
 }
+
+
+def _select_observed_rows(rows: Sequence[Mapping[str, Any]], *, particle_ids: Sequence[int],
+                      mother_particle_ids: Sequence[int]) -> list[dict[str, Any]]:
+    """Select already-observed rows by explicit IDs/order, without future-outcome filtering.
+
+    This helper validates identity. Observation readers verify event occurrence,
+    native completion and their recorded columns before selecting rows.
+    """
+    selected, mother = tuple(particle_ids), tuple(mother_particle_ids)
+    for ids in (selected, mother):
+        if any(type(pid) is not int or pid <= 0 for pid in ids) or len(set(ids)) != len(ids):
+            raise ValueError("observed particle IDs must be positive and unique")
+    if not mother or not set(selected) <= set(mother):
+        raise ValueError("observed selection is outside the original mother cohort")
+    by_id = {}
+    for row in rows:
+        pid = row["particle_id"]
+        if type(pid) is not int or pid <= 0:
+            raise ValueError("observed state particle ID is invalid")
+        if pid not in selected:
+            continue
+        if pid in by_id:
+            raise ValueError("observed repeats a selected particle state")
+        by_id[pid] = row
+    if set(by_id) != set(selected):
+        raise ValueError("observed lacks a selected particle state")
+    return [copy.deepcopy(dict(by_id[pid])) for pid in selected]
 
 
 def select_timed_pre_pulse_states(
@@ -106,11 +134,11 @@ def select_timed_pre_pulse_states(
     candidates = [dict(row, particle_id=int(row["particle_id"])) for row in rows
                   if row["event"] == "pre_pulse_state"]
     try:
-        selected_rows = select_state_rows(candidates, particle_ids=particle_ids, mother_particle_ids=mother_ids)
+        selected_rows = _select_observed_rows(candidates, particle_ids=particle_ids, mother_particle_ids=mother_ids)
     except ValueError as error:
         context = {
-            "handoff repeats a selected particle state": "canonical collection repeats a selected timed source particle",
-            "handoff lacks a selected particle state": "canonical collection lacks a selected timed source pre-pulse particle",
+            "observed repeats a selected particle state": "canonical collection repeats a selected timed source particle",
+            "observed lacks a selected particle state": "canonical collection lacks a selected timed source pre-pulse particle",
         }
         if str(error) not in context:
             raise

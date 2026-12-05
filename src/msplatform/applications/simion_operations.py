@@ -1260,12 +1260,7 @@ def _trace(fields: OpenedArtifact | Mapping[str, Any],
     if meta.get("model_identity_sha256") != document["model_identity_sha256"] or meta.get("clock") != document["drive"]["clock"]:
         raise ContractError("tracing field model/clock identity differs")
     tracing_geometry = document["geometry"]["frontend_geometry"]
-    tracing_plan = tracing_geometry.get("composition_plan", {})
-    selected = tracing_plan.get("scope", {}).get("instance_ids", [])
-    interfaces = tracing_plan.get("components", {})
-    legacy_oa_tof = any(interfaces.get(name, {}).get("project_id") == "single_reflection_oa_tof_mass_analyzer"
-                        for name in selected)
-    if (tracing_geometry.get("role") == "simion_split_oa_tof_geometry" or legacy_oa_tof) and (
+    if tracing_geometry.get("role") == "simion_split_oa_tof_geometry" and (
             isinstance(propagation, Mapping) and propagation.get("scope") == "segmented_upstream"):
         raise ContractError("OA鈥揟OF requires original births and continuous_assembly; cross-component relaunch is retired")
     sampled_neutral = meta.get('field_representation') in {'neutral_sampled_basis_with_collision_geometry','neutral_multi_sampled_basis_with_collision_geometry'}

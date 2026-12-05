@@ -3833,10 +3833,10 @@ comparison_write('clock_authority.json',comparison['authority'])
 clock_records = dict(clock_authority=file_record(comparison_root/'clock_authority.json'),
     instrument_epoch=file_record(comparison_root/'instrument_epoch_v1.json'))
 from msplatform.contracts.clock import ClockIdentity
-import msplatform.assembly.handoff as installed_historical_state_selection
 from inspect import signature as installed_signature
-assert not hasattr(installed_historical_state_selection, 'prepare_handoff_states')
-assert not hasattr(installed_historical_state_selection, 'HandoffResult')
+assert installed_find_spec('msplatform.assembly.handoff') is None
+assert installed_find_spec('msplatform.contracts.particle_mother') is not None
+assert installed_find_spec('msplatform.particle_release.birth_admission') is not None
 assert 'source_reference' not in installed_signature(simion_api.trace_particles).parameters
 assert installed_find_spec('msplatform.assembly.ip_mr_handoff') is None
 assert installed_find_spec('msplatform.adapters.simion.native_source_guard') is None

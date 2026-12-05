@@ -8,7 +8,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from msplatform.assembly.handoff import HandoffMother
+from msplatform.contracts.particle_mother import ParticleMother
 from msplatform.compute.api import calculate
 from msplatform.compute.trajectory_analysis import TrajectoryAnalysisRequest
 from msplatform.contracts.clock import ClockIdentity
@@ -33,7 +33,7 @@ class PublishedTrajectoryAnalysisTests(unittest.TestCase):
         # Exact pre-retirement synthetic state witness, never native flight evidence.
         evidence = json.loads((Path(__file__).parent / 'test_support/historical_snapshot_source.json').read_text())
         records = {row['particle_id']: row for row in evidence['mother_records']}
-        self.mother = HandoffMother(records, evidence['mother_fates'])
+        self.mother = ParticleMother(records, evidence['mother_fates'])
         self.states = evidence['states']
         self.provenance = dict(schema_version=2, role='single_reflection_canonical_source_provenance',
             state_kind='time_snapshot', consumed_plane_events=[], particle_count=len(self.states),
