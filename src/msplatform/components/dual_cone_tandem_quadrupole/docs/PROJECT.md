@@ -283,7 +283,8 @@ See [CAD usage](CAD.md) for the profile and normal installed entrypoints.
 ### Independent managed stages and saved-field consumption
 
 `msplatform.applications.dual_cone_native` exposes `build_geometry`, `prepare_model`,
-`solve_fields` and `trace_from_saved_fields`. Each calls the existing managed owner and
+and `solve_fields`. Tracing is requested through `msplatform run` with the explicit SDS
+inputs; its internal saved-field stage uses the same managed owner. Each operation calls the existing managed owner and
 RunSession with its actual operation graph; no second result/lease/cache owner is
 introduced. Geometry and model require zero gas, SDS or sampled-source inputs.
 They save/reopen the canonical source-free IOB with an empty native particle-format
@@ -306,7 +307,7 @@ PreparedModel; `solve_fields(..., reuse_fields_reference=...)` explicitly valida
 and audits a compatible original basis without copying its PA family or Refine.
 The new published field reference keeps the new model and the original producer.
 
-Saved-field `trace_from_saved_fields` protects both selected and original producer manifests
+The saved-field tracing stage protects both selected and original producer manifests
 and consumes all eleven original family/witness records directly. Its graph is
 only IOB build, closed reopen and Fly. Gas/SDS/source preparation has no GEM output,
 geometry build or Refine dependency. The Program consumes the selected model's

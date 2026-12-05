@@ -207,18 +207,19 @@ def adapt_dual_cone_results(source_rows, final_rows, sample_rows, evidence, *, s
 
 def _collect_transport_result(
     session, *, prepared, records, plan, values, iob, native_guards, solver, audit, limits, allow_asynchronous_io=None,
-    canonical_result=None,
+    canonical_result,
 ):
     """Read complete final states and publish their small existing analysis closure."""
     import json
     from msplatform.io.manifest_records import file_record
 
+    if not isinstance(canonical_result, dict) or set(canonical_result) != {"species", "frame_id", "clock"}:
+        raise ValueError("dual-cone publication requires explicit species, frame and clock")
     final_state = session.declare_file(prepared / "results/particle_final_state.csv", "required_evidence")
     trajectory_samples = session.declare_file(prepared / "results/trajectory_samples.csv", "dense_trajectory")
     canonical_names = ("initial_states.parquet", "terminal_states.parquet", "events.parquet", "trajectories.h5", "execution.json")
-    if canonical_result is not None:
-        for name in canonical_names:
-            session.declare_file(session.result_dir / "particle_data" / name, "required_evidence")
+    for name in canonical_names:
+        session.declare_file(session.result_dir / "particle_data" / name, "required_evidence")
     from msplatform.applications.sds_preparation import read_sds_source_states
 
     source_rows, source_receipt = read_sds_source_states(prepared / "input/cylindrical_particle_source.json")
@@ -250,45 +251,42 @@ def _collect_transport_result(
         preparation_receipt=records["preparation_receipt"],
         source_release_receipt=records["prepared_cylindrical_particle_source_receipt"],
     )
-    if canonical_result is not None:
-        from msplatform.contracts.rigid_transform import RigidTransform
-        from msplatform.particle_release.source_rows import transform_source_rows
-        from msplatform.execution.executable_identity import windows_binary_version
-        from msplatform.results.particle_data import read_particle_data, write_particle_data
+    from msplatform.contracts.rigid_transform import RigidTransform
+    from msplatform.particle_release.source_rows import transform_source_rows
+    from msplatform.execution.executable_identity import windows_binary_version
+    from msplatform.results.particle_data import read_particle_data, write_particle_data
 
-        import csv
+    import csv
 
-        if "source_world" not in plan:
-            raise ValueError("canonical result requires resolved source placement")
-        world = RigidTransform.from_contract(plan["source_world"])
-        if canonical_result["frame_id"] != world.to_frame_id:
-            raise ValueError("canonical result frame differs from actual source placement")
-        projected = transform_source_rows(source_rows, world)
-        for source, projected_row in zip(source_rows, projected, strict=True):
-            for axis in "xyz":
-                source[axis + "_mm"] = projected_row["position_" + axis + "_mm"]
-                source["v" + axis + "_mm_per_us"] = float(projected_row["velocity_" + axis + "_m_s"]) / 1000
-        with final_state.open(encoding="utf-8-sig", newline="") as stream:
-            finals = list(csv.DictReader(stream))
-        with trajectory_samples.open(encoding="utf-8-sig", newline="") as stream:
-            samples = list(csv.DictReader(stream))
-        result_si = adapt_dual_cone_results(source_rows, finals, samples, metrics["terminal_evidence"],
-            species=canonical_result["species"], backend_version=windows_binary_version(session.context.tools["simion"]))
-        particle_directory = session.result_dir / "particle_data"
-        particle_directory.mkdir(parents=True, exist_ok=True)
-        write_particle_data(particle_directory, result_si, metadata=dict(schema_version=2,
-            initial_state_basis="native_birth_verified", frame_id=canonical_result["frame_id"],
-            clock=canonical_result["clock"], species=[canonical_result["species"]]))
-        read_particle_data(particle_directory)
-        data.update({"particle_data_" + name.replace(".", "_"):
-                     file_record(session.canonical_path(particle_directory / name), "required_evidence")
-                     for name in canonical_names})
-        # The stopped native writer's CSV exchange is not a published result.
-        # Keep it available until reconciliation and typed readback both succeed.
-        final_state.unlink()
-        trajectory_samples.unlink()
-    else:
-        data["final_state"] = file_record(session.canonical_path(final_state), "required_evidence")
+    if "source_world" not in plan:
+        raise ValueError("canonical result requires resolved source placement")
+    world = RigidTransform.from_contract(plan["source_world"])
+    if canonical_result["frame_id"] != world.to_frame_id:
+        raise ValueError("canonical result frame differs from actual source placement")
+    projected = transform_source_rows(source_rows, world)
+    for source, projected_row in zip(source_rows, projected, strict=True):
+        for axis in "xyz":
+            source[axis + "_mm"] = projected_row["position_" + axis + "_mm"]
+            source["v" + axis + "_mm_per_us"] = float(projected_row["velocity_" + axis + "_m_s"]) / 1000
+    with final_state.open(encoding="utf-8-sig", newline="") as stream:
+        finals = list(csv.DictReader(stream))
+    with trajectory_samples.open(encoding="utf-8-sig", newline="") as stream:
+        samples = list(csv.DictReader(stream))
+    result_si = adapt_dual_cone_results(source_rows, finals, samples, metrics["terminal_evidence"],
+        species=canonical_result["species"], backend_version=windows_binary_version(session.context.tools["simion"]))
+    particle_directory = session.result_dir / "particle_data"
+    particle_directory.mkdir(parents=True, exist_ok=True)
+    write_particle_data(particle_directory, result_si, metadata=dict(schema_version=2,
+        initial_state_basis="native_birth_verified", frame_id=canonical_result["frame_id"],
+        clock=canonical_result["clock"], species=[canonical_result["species"]]))
+    read_particle_data(particle_directory)
+    data.update({"particle_data_" + name.replace(".", "_"):
+                 file_record(session.canonical_path(particle_directory / name), "required_evidence")
+                 for name in canonical_names})
+    # The stopped native writer's CSV exchange is not a published result.
+    # Keep it available until reconciliation and typed readback both succeed.
+    final_state.unlink()
+    trajectory_samples.unlink()
     if "placement" in plan:
         data["placement"] = records["prepared_placement"]
     if "source_to_device" in plan:
@@ -307,11 +305,7 @@ def _collect_transport_result(
     )
     if "terminal_evidence" in plan:
         metadata["terminal_evidence"] = plan["terminal_evidence"]
-    required_outputs = [metrics_path]
-    if canonical_result is not None:
-        required_outputs.extend(session.result_dir / "particle_data" / name for name in canonical_names)
-    else:
-        required_outputs.append(final_state)
+    required_outputs = [metrics_path, *(session.result_dir / "particle_data" / name for name in canonical_names)]
     outputs = [session.canonical_path(path) for path in (*required_outputs, audit)]
     outputs.extend(session.canonical_path(path) for path in prepared.rglob("*") if path.is_file())
     outputs = list(dict.fromkeys(outputs))
@@ -645,7 +639,7 @@ def solve_fields(model_reference, *, numerics, context, reuse_fields_reference=N
 
 
 
-def trace_from_saved_fields(
+def _trace_from_saved_fields(
     fields_reference,
     *,
     gas_field_reference,
@@ -657,10 +651,10 @@ def trace_from_saved_fields(
     context,
     placement=None,
     source_to_device=None,
-    canonical_result=None,
-    expected_gas_environment=None,
-    expected_sds_records=None,
-    frozen_environment_bytes=None,
+    canonical_result,
+    expected_gas_environment,
+    expected_sds_records,
+    frozen_environment_bytes,
     artifact_store=None,
 ):
     """Prepare the selected source/gas and Fly original published fields directly."""
@@ -679,14 +673,13 @@ def trace_from_saved_fields(
     if selected_geometry != model["geometry"]:
         raise ValueError("tracing numerics redefine the selected saved geometry")
     sds = {name: file_record(Path(collision_sds_dir) / name, "required_evidence") for name in SDS_FILES}
-    if canonical_result is not None:
-        if (expected_gas_environment is None or not isinstance(frozen_environment_bytes, bytes)
-                or not isinstance(expected_sds_records, Mapping) or set(expected_sds_records) != set(SDS_FILES)):
-            raise ValueError("canonical SDS tracing requires frozen gas and five SDS sources")
-        for name in SDS_FILES:
-            actual, expected = sds[name], expected_sds_records[name]
-            if actual["bytes"] != expected["bytes"] or actual["sha256"].upper() != expected["sha256"].upper():
-                raise ValueError("SDS file differs from the frozen recipe: " + name)
+    if (expected_gas_environment is None or not isinstance(frozen_environment_bytes, bytes)
+            or not isinstance(expected_sds_records, Mapping) or set(expected_sds_records) != set(SDS_FILES)):
+        raise ValueError("canonical SDS tracing requires frozen gas and five SDS sources")
+    for name in SDS_FILES:
+        actual, expected = sds[name], expected_sds_records[name]
+        if actual["bytes"] != expected["bytes"] or actual["sha256"].upper() != expected["sha256"].upper():
+            raise ValueError("SDS file differs from the frozen recipe: " + name)
     plan = plan_saved_field_fly(
         fields_reference=fields,
         gas_field_reference=gas_field_reference,
@@ -701,11 +694,9 @@ def trace_from_saved_fields(
     validate_gas_field_data(opened_gas.data)
     gas = opened_gas.artifact
     interface = json.loads(Path(interface_path).read_text(encoding="utf-8-sig"))
-    admission_bytes = (frozen_environment_bytes if canonical_result is not None
-                       else gas.data_path("environment").read_bytes())
     admitted_gas, gas_field, gas_metadata, actual = admit_sds_gas_field(gas_field_reference,
-        environment_bytes=admission_bytes, resolved=model["geometry"]["resolved"], interface=interface)
-    if canonical_result is not None and actual.to_dict() != expected_gas_environment:
+        environment_bytes=frozen_environment_bytes, resolved=model["geometry"]["resolved"], interface=interface)
+    if actual.to_dict() != expected_gas_environment:
         raise ValueError("published CFD field differs from admitted GasEnvironment")
     gas = admitted_gas.artifact
     from msplatform.assembly import dual_cone_source_placement
@@ -719,8 +710,8 @@ def trace_from_saved_fields(
         collision_science=collision_science,
         interface_path=Path(interface_path),
         collision_sds_dir=Path(collision_sds_dir),
-        **({"canonical_result": canonical_result, "expected_gas_environment": expected_gas_environment}
-           if canonical_result is not None else {}),
+        canonical_result=canonical_result,
+        expected_gas_environment=expected_gas_environment,
         **({"placement": plan["placement"]} if "placement" in plan else {}),
         **({"source_to_device": plan["source_to_device"]} if "source_to_device" in plan else {}),
     )

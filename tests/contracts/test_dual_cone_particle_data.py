@@ -135,6 +135,20 @@ class DualConeParticleDataTests(unittest.TestCase):
             self.assertEqual(cold["trajectories"]["particle_id"].tolist(), [7, 7])
             self.assertEqual(cold["trajectories"]["time_s"].tolist(), [birth_us * 1e-6, terminal_us * 1e-6])
 
+    def test_saved_field_stage_cannot_publish_legacy_csv_without_typed_contract(self):
+        from msplatform.adapters.simion.dual_cone_stage_operations import execute_saved_fly
+        from msplatform.applications import dual_cone_native
+
+        self.assertFalse(hasattr(dual_cone_native, "trace_from_saved_fields"))
+        with tempfile.TemporaryDirectory() as directory:
+            epoch = Path(directory) / "epoch.json"
+            epoch.write_text('{"instrument_time_us": 0}')
+            with self.assertRaisesRegex(ValueError, "canonical result requires explicit species, frame and clock"):
+                execute_saved_fly(None, fields=None, producer=None, plan={}, request={}, model=None,
+                    admitted_gas=None, gas_field=None, gas_metadata=None, prepare_inputs=None,
+                    prepare_seed=None, clocks={"instrument_epoch": epoch}, family_records=(),
+                    collect_result=None, limits={}, allow_asynchronous_io=False)
+
     def test_callback_si_coldread_and_missing_or_forged_rejection(self):
         species = validate_species(dict(species_id="ion", species_kind="ion", mass_kg=500 * CONSTANTS["atomic_mass_constant_kg"],
                        charge_state=1, charge_c=CONSTANTS["elementary_charge_c"]))

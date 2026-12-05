@@ -424,15 +424,14 @@ def execute_saved_fly(session, *, fields, producer, plan, request, model, admitt
     epoch = json.loads(clocks["instrument_epoch"].read_text(encoding="utf-8-sig"))["instrument_time_us"]
     if type(epoch) not in (int, float) or epoch != 0:
         raise ValueError("dual-cone saved-field tracing requires a zero instrument epoch")
-    if request.get("canonical_result") is not None:
-        if not isinstance(request["canonical_result"], dict) or set(request["canonical_result"]) != {"species", "frame_id", "clock"}:
-            raise ValueError("canonical result requires explicit species, frame and clock")
-        expected_clock = {"basis": "experiment_relative", "unit": "s",
-            **{key: model["clock"][key] for key in ("clock_epoch_id", "authority_sha256")}}
-        if request["canonical_result"].get("clock") != expected_clock:
-            raise ValueError("canonical result clock differs from the saved model clock")
-        if "expected_gas_environment" not in request or "sds_source_identities" not in plan:
-            raise ValueError("canonical SDS results require the admitted gas and SDS source closure")
+    if not isinstance(request.get("canonical_result"), dict) or set(request["canonical_result"]) != {"species", "frame_id", "clock"}:
+        raise ValueError("canonical result requires explicit species, frame and clock")
+    expected_clock = {"basis": "experiment_relative", "unit": "s",
+        **{key: model["clock"][key] for key in ("clock_epoch_id", "authority_sha256")}}
+    if request["canonical_result"].get("clock") != expected_clock:
+        raise ValueError("canonical result clock differs from the saved model clock")
+    if "expected_gas_environment" not in request or "sds_source_identities" not in plan:
+        raise ValueError("canonical SDS results require the admitted gas and SDS source closure")
     from msplatform.adapters.simion.dual_cone_transport_operations import (
         build_transport_tracing_model,
     )
@@ -500,7 +499,7 @@ def execute_saved_fly(session, *, fields, producer, plan, request, model, admitt
         audit=audit,
         limits=limits,
         allow_asynchronous_io=allow_asynchronous_io,
-        canonical_result=request.get("canonical_result"),
+        canonical_result=request["canonical_result"],
     )
     metadata = result["summary"]
     metadata.update(

@@ -2267,7 +2267,8 @@ from msplatform.applications import dual_cone_native as dual_managed_api
 from msplatform.adapters.simion import dual_cone_stage_operations as dual_managed_execution
 for module in (dual_managed_api,dual_managed_execution):
     assert pathlib.Path(module.__file__).resolve().is_relative_to(pathlib.Path(sysconfig.get_path('purelib')))
-for name in ('build_geometry','prepare_model','solve_fields','trace_from_saved_fields'):
+assert not hasattr(dual_managed_api, 'trace_from_saved_fields')
+for name in ('build_geometry','prepare_model','solve_fields','_trace_from_saved_fields'):
     assert callable(getattr(dual_managed_api,name))
 for old_cone_module in (
     'msplatform.workflows.dual_cone_stages', 'msplatform.workflows.dual_cone_transport',

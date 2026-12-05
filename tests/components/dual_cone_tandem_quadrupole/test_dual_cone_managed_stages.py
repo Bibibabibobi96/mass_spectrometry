@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 from pathlib import Path
 import tempfile
 import unittest
@@ -147,7 +148,57 @@ class TechnicalStageOperationTests(unittest.TestCase):
                 operations._closed_rows(model_session, model_session.expected_operation_ids)
 
 
+def _dual_cone_csv_wire_formats():
+    """Drive the inert writer using the installed Lua's exact header and formatting."""
+    from msplatform.adapters.simion.resources import native_resource_path
+    source = native_resource_path("dual_cone_gas_assisted_transport.lua").read_text(encoding="utf-8")
+    def wire(stream):
+        header, = re.findall(rf"{stream}:write\('([^']+)'\)", source)
+        pattern, = re.findall(rf"{stream}:write\(string\.format\('([^']+)'", source)
+        return header.replace(r"\n", "\n"), pattern.replace(r"\n", "\n")
+    return wire("trajectory_stream"), wire("final_stream")
+
+
+def _fixture_species(source_spec):
+    from msplatform.contracts.particle_physics import CONSTANTS
+    from msplatform.contracts.species import validate_species
+
+    species = source_spec["species"]
+    charge = species["charge_state"]
+    return validate_species(dict(species_id="ion", species_kind=species["species_kind"],
+        charge_state=charge, mass_kg=species["mass_amu"] * CONSTANTS["atomic_mass_constant_kg"],
+        charge_c=charge * CONSTANTS["elementary_charge_c"]))
+
+
 class ManagedIndependentStagesTests(unittest.TestCase):
+    def test_fly_fixture_uses_resolved_species_accepted_by_the_particle_writer(self):
+        from msplatform.results.particle_data import _data_version
+
+        registry = [_fixture_species(request()["source_spec"])]
+        self.assertEqual(registry[0]["mass_data_version"], "author_supplied")
+        self.assertEqual(_data_version(dict(schema_version=2, initial_state_basis="native_birth_verified",
+                                            species=registry)), 2)
+
+    def test_inert_fly_samples_have_no_extra_native_columns(self):
+        import csv
+        import io
+        from msplatform.applications.dual_cone_native import _analyze_original_particle_identities
+        samples, final = _dual_cone_csv_wire_formats()
+        values = (7, 10.0, 25.5, 25.5, 121.75, 0.0, 0.0, 1.0)
+        sample_text = samples[0] + samples[1] % values
+        final_text = final[0] + final[1] % (*values, 1)
+        for text, count in ((sample_text, 8), (final_text, 9)):
+            with self.subTest(count=count):
+                result, = csv.DictReader(io.StringIO(text))
+                self.assertEqual(len(result), count)
+                self.assertNotIn(None, result)
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "particle_final_state.csv"
+            path.write_text(final_text, encoding="utf-8")
+            _, transmitted = _analyze_original_particle_identities(path, source_count=1,
+                source_particle_ids=[7], axis_center_x_mm=25.5, axis_center_y_mm=25.5)
+            self.assertEqual([row["ion_number"] for row in transmitted], ["7"])
+
     def test_geometry_model_and_fields_are_actual_sourcefree_managed_publications(self):
         self._exercise_independent_stages()
 
@@ -155,10 +206,11 @@ class ManagedIndependentStagesTests(unittest.TestCase):
         self._exercise_independent_stages(placed=True)
 
 
+    @patch("msplatform.execution.executable_identity.windows_binary_version", new=lambda _: "inert")
     @patch.dict(os.environ, {"MASS_SPECTROMETRY_HOST_RESOURCE_TOKEN": ""})
     def _exercise_independent_stages(self, *, placed=False):
         from tests.contracts.test_execution_runtime import NormalOwnerTests
-        from msplatform.applications.dual_cone_native import build_geometry, prepare_model, solve_fields, trace_from_saved_fields
+        from msplatform.applications.dual_cone_native import build_geometry, prepare_model, solve_fields, _trace_from_saved_fields, admit_sds_gas_field
         from msplatform.execution.capacity_ledger import initialize_capacity_ledger
         from msplatform.execution.capacity_protection import load_capacity_protection_leases
 
@@ -260,15 +312,31 @@ class ManagedIndependentStagesTests(unittest.TestCase):
                         (tracing / "transport.iob").write_bytes(b"INERT_SAVED_FIELD_IOB")
                     stdout += "DUAL_CONE_TRACING_IOB=PASS\nDUAL_CONE_TRACING_IOB_REOPEN=PASS\n"
                 elif "fly" in args:
-                    from tests.simion.test_analyze_terminal_plane import HEADER
-                    from tests.contracts.test_support.dual_cone_transport import terminal_log
+                    from tests.contracts.test_terminal_evidence import row, wire
 
                     result = run / "transport/results"
-                    (result / "particle_final_state.csv").write_text(
-                        HEADER + "".join(f"{i},10,25.5,25.5,121.75,0,0,1,0\n" for i in range(1, 101))
-                    )
-                    (result / "trajectory_samples.csv").write_text("INERT_TRAJECTORY_NOT_NATIVE")
-                    stdout += "\n".join(terminal_log(range(1, 101), kwargs["run_id"] + ":dual-cone")) + "\nstatus,Fly completed. 100 splats, 0.1 seconds\n"
+                    source = (run / "transport/solver/simion/gas_source_states.lua").read_text()
+                    sample_format, final_format = _dual_cone_csv_wire_formats()
+                    finals, samples, wire_rows = [], [], []
+                    axes = ("x_mm", "y_mm", "z_mm", "vx_mm_per_us", "vy_mm_per_us", "vz_mm_per_us")
+                    for ion, (pid, fields) in enumerate(re.findall(r"^  \[(\d+)\]=\{([^}]*)\},$", source, re.M), 1):
+                        native = {k: float(v) for k, v in (pair.split("=") for pair in fields.split(","))}
+                        birth = native["t"]
+                        initial = {axis: native[key] for axis, key in zip(axes, ("x", "y", "z", "vx", "vy", "vz"), strict=True)}
+                        terminal = dict(zip(axes, (25.5, 25.5, 121.75, 0., 0., 1.), strict=True))
+                        common = dict(particle_id=int(pid), ion=ion, native_run=kwargs["run_id"] + ":dual-cone",
+                                      raw_birth_us=birth, source_origin_us=birth, raw_step_us=None)
+                        for event, time, coords in (("initialize", birth, initial), ("terminate", birth + 10., terminal)):
+                            wire_rows.append(wire(row(event, 1 if event == "initialize" else 2, **common, **coords,
+                                raw_tof_us=time, pipeline_clock_us=time, instrument_time_us=time)))
+                            values = (int(pid), time, *coords.values())
+                            samples.append(sample_format[1] % values)
+                            if event == "terminate":
+                                finals.append(final_format[1] % (*values, 1))
+                    self.assertEqual(len(finals), 100)
+                    (result / "particle_final_state.csv").write_text(final_format[0] + "".join(finals), encoding="utf-8")
+                    (result / "trajectory_samples.csv").write_text(sample_format[0] + "".join(samples), encoding="utf-8")
+                    stdout += "\n".join(wire_rows) + "\nstatus,Fly completed. 100 splats, 0.1 seconds\n"
                     actual = {Path(row["path"]) for row in kwargs["immutable_input_records"]}
                     self.assertTrue(original_family_paths.issubset(actual))
                     self.assertFalse(any(path.is_relative_to(run) for path in original_family_paths))
@@ -297,7 +365,7 @@ class ManagedIndependentStagesTests(unittest.TestCase):
             values = request()
             from tests.components.dual_cone_tandem_quadrupole.test_dual_cone_placement import pose, registration
             placement = pose(values).to_contract() if placed else None
-            source_registration = registration(values).to_contract() if placed else None
+            source_registration = registration(values).to_contract()
             numerics = {key: value for key, value in values["numerics"].items() if key != "trajectory"}
             clockroot = root / "clock"
             clockroot.mkdir()
@@ -371,6 +439,20 @@ class ManagedIndependentStagesTests(unittest.TestCase):
             sds.mkdir()
             for name in ("collision_sds.lua", "mbmr.dat", "textfilelib.lua", "arraylib.lua", "m_defs.dat"):
                 (sds / name).write_text("INERT_SDS_NOT_VENDOR")
+            from msplatform.adapters.simion.dual_cone_geometry import device_placement
+            from msplatform.results.gas_field import read_gas_field
+            interface = ROOT / "src/msplatform/components/dual_cone_tandem_quadrupole/config/gas_field_interface.json"
+            environment = read_gas_field(gas_reference).artifact.data_path("environment").read_bytes()
+            _, _, _, conditions = admit_sds_gas_field(gas_reference, environment_bytes=environment,
+                resolved=values["resolved"], interface=json.loads(interface.read_text()))
+            output_contract = dict(
+                canonical_result=dict(species=_fixture_species(values["source_spec"]),
+                    frame_id=device_placement(values["resolved"], numerics, tracing_placement).to_frame_id,
+                    clock={"basis": "experiment_relative", "unit": "s",
+                           **{key: CLOCK[key] for key in ("clock_epoch_id", "authority_sha256")}}),
+                expected_gas_environment=conditions.to_dict(), frozen_environment_bytes=environment,
+                expected_sds_records={path.name: file_record(path, "required_evidence") for path in sds.iterdir()},
+            )
             original_family_paths = {
                 fields.data_path(name)
                 for name in [
@@ -383,7 +465,7 @@ class ManagedIndependentStagesTests(unittest.TestCase):
             }
             original_records = {path: file_record(path, "required_evidence") for path in original_family_paths}
             with patch("msplatform.execution.run_session.run_observed_process", side_effect=observed):
-                trajectory = trace_from_saved_fields(
+                trajectory = _trace_from_saved_fields(
                     reused,
                     gas_field_reference=gas_reference,
                     source_spec_path=ROOT
@@ -395,6 +477,7 @@ class ManagedIndependentStagesTests(unittest.TestCase):
                     collision_science=values["science"]["gas"],
                     collision_sds_dir=sds,
                     source_to_device=source_registration,
+                    **output_contract,
                     context=context,
                     artifact_store=store,
                 )
@@ -402,6 +485,14 @@ class ManagedIndependentStagesTests(unittest.TestCase):
             self.assertEqual(sum("refine_rf_field_family.lua" in " ".join(args) for args in calls), 1)
             self.assertEqual(trajectory.metadata["refine_calls"], 0)
             self.assertEqual(trajectory.metadata["execution_count"], 100)
+            self.assertIn("particle_data_terminal_states_parquet", trajectory.data_records)
+            self.assertNotIn("final_state", trajectory.data_records)
+            from msplatform.results.particle_data import read_particle_data
+            typed = read_particle_data(trajectory.data_path("particle_data_execution_json").parent)
+            self.assertEqual([row["particle_id"] for row in typed["initial_states"]], list(range(1, 101)))
+            self.assertEqual([row["particle_id"] for row in typed["terminal_states"]], list(range(1, 101)))
+            self.assertEqual(typed["metadata"]["species"], [output_contract["canonical_result"]["species"]])
+            self.assertFalse(list((trajectory.manifest_location.parent / "transport").rglob("*.csv")))
             if placed:
                 self.assertEqual(geometry.metadata["placement"], placement)
                 self.assertEqual(trajectory.metadata["frame_id"], tracing_placement["to_frame_id"])
@@ -428,7 +519,7 @@ class ManagedIndependentStagesTests(unittest.TestCase):
             numerics_path = root / "changed_numerics.json"
             numerics_path.write_text(json.dumps(changed_numerics))
             with patch("msplatform.execution.run_session.run_observed_process", side_effect=observed):
-                changed_trajectory = trace_from_saved_fields(
+                changed_trajectory = _trace_from_saved_fields(
                     reused,
                     gas_field_reference=gas_reference,
                     source_spec_path=source_path,
@@ -438,6 +529,7 @@ class ManagedIndependentStagesTests(unittest.TestCase):
                     collision_science=values["science"]["gas"],
                     collision_sds_dir=sds,
                     source_to_device=source_registration,
+                    **output_contract,
                     context=context,
                     artifact_store=store,
                 )
@@ -474,7 +566,7 @@ class ManagedIndependentStagesTests(unittest.TestCase):
         return fixture["reference"]
 
     def test_public_saved_fly_rejects_missing_unknown_and_tampered_sources_before_owner(self):
-        from msplatform.applications.dual_cone_native import trace_from_saved_fields
+        from msplatform.applications.dual_cone_native import _trace_from_saved_fields
         from tests.components.dual_cone_tandem_quadrupole.test_dual_cone_stages import fields_fixture
 
         for scenario in ("missing", "unknown_writer", "tampered"):
@@ -490,9 +582,11 @@ class ManagedIndependentStagesTests(unittest.TestCase):
                 with patch("msplatform.execution.owner.run_managed_stage") as owner:
                     expected_error = AssertionError if scenario == "tampered" else ValueError
                     with self.assertRaises(expected_error):
-                        trace_from_saved_fields(
+                        _trace_from_saved_fields(
                             reference,
                             gas_field_reference=None,
+                            canonical_result={}, expected_gas_environment={},
+                            expected_sds_records={}, frozen_environment_bytes=b"",
                             source_spec_path=root / "absent-source.json",
                             numerics_path=root / "absent-numerics.json",
                             collision_science={},

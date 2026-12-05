@@ -52,7 +52,7 @@ class SdsOptionsTests(unittest.TestCase):
         from msplatform.inputs.tracing_author import read_trace_author
         from msplatform.io.file_identity import file_sha256
         from tests.contracts.test_support.dual_cone_native_author import write_dual_cone_author_fixture
-        for name in ('build_geometry', 'prepare_model', 'solve_fields', 'trace_from_saved_fields'):
+        for name in ('build_geometry', 'prepare_model', 'solve_fields', '_trace_from_saved_fields'):
             self.assertEqual(getattr(dual_cone_native, name).__module__, dual_cone_native.__name__)
         with self.assertRaises(ModuleNotFoundError):
             importlib.import_module('msplatform.workflows.dual_cone_stages')
@@ -289,7 +289,7 @@ class SdsOptionsTests(unittest.TestCase):
                     patch("msplatform.applications.dual_cone_native.build_geometry", return_value=values[0]), \
                     patch("msplatform.applications.dual_cone_native.prepare_model", return_value=values[1]), \
                     patch("msplatform.applications.dual_cone_native.solve_fields", return_value=values[2]), \
-                    patch("msplatform.applications.dual_cone_native.trace_from_saved_fields", return_value=values[3]) as track:
+                    patch("msplatform.applications.dual_cone_native._trace_from_saved_fields", return_value=values[3]) as track:
                 result, receipts = _run_sds_stages(recipe, _assembly(recipe), inputs, gas, store=None, stack=None,
                     context=context, claims=[], calls=[], account=lambda _: None, invoke=lambda action: action(),
                     implementation={"scope": "inert fixture"}, clock_authority_reference={})
