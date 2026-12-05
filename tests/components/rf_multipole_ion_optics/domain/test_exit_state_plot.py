@@ -113,7 +113,7 @@ class ExitStatePlotTests(unittest.TestCase):
     @unittest.skipUnless(shutil.which("pwsh"), "PowerShell7 required")
     def test_finite_plot_fragment_skips_zero_exit_and_propagates_bad_source(self):
         repo = Path(__file__).resolve().parents[4]
-        runner = (repo / "src/msplatform/adapters/comsol/launcher/run_finite_3d_transport.ps1").read_text(encoding="utf-8")
+        runner = (repo / "src/msplatform/applications/resources/run_finite_3d_transport.ps1").read_text(encoding="utf-8")
         start = runner.rfind("  Push-Location $codeRoot", 0, runner.index("    $exitStatePlotLabel="))
         end = runner.index("  if($axialTopology-ne'none'){", start)
         fragment = runner[start:end]

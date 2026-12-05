@@ -92,7 +92,7 @@ $freezeStart=$finiteText.IndexOf('  $solverNumericsDocument=[ordered]')
 $freezeEnd=$finiteText.IndexOf('  $evidence=$null',$freezeStart)
 $freezeText=$finiteText.Substring($freezeStart,$freezeEnd-$freezeStart)
 foreach($solver in @('comsol','simion')){
- $relative=if($solver-eq'comsol'){'src/msplatform/adapters/comsol/launcher/run_finite_3d_transport.ps1'}else{'src/msplatform/applications/resources/run_simion_finite_3d_transport.ps1'}
+ $relative=if($solver-eq'comsol'){'src/msplatform/applications/resources/run_finite_3d_transport.ps1'}else{'src/msplatform/applications/resources/run_simion_finite_3d_transport.ps1'}
  $file=Join-Path $source $relative
  $ast=[Management.Automation.Language.Parser]::ParseFile($file,[ref]$null,[ref]$null)
  $body=@'
@@ -134,7 +134,7 @@ Write-RfStoreWorkerCompletion -Request $storeRequest -Status success -Summary @{
         instrument = instrument.replace("@@EXECUTE@@", "\n".join(commands))
         replacements = {
             "@@MINIMUM_OVERRIDE@@": "" if minimum_override is None else f"$MinimumElementSizeMm={minimum_override}",
-            "@@FINITE_SOURCE@@": str(REPO / "src/msplatform/adapters/comsol/launcher/run_finite_3d_transport.ps1").replace("'", "''"),
+            "@@FINITE_SOURCE@@": str(REPO / "src/msplatform/applications/resources/run_finite_3d_transport.ps1").replace("'", "''"),
             "@@SOURCE@@": str(self.tree).replace("'", "''"),
             "@@EVENTS@@": str(self.root / "events.jsonl").replace("'", "''"),
             "@@PYTHON@@": sys.executable.replace("'", "''"),
@@ -168,7 +168,7 @@ Write-RfStoreWorkerCompletion -Request $storeRequest -Status success -Summary @{
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         diagnostics = "\n".join(path.read_text(encoding="utf-8-sig", errors="replace")
             for path in (self.root / "store").rglob("operation_*.stderr.log"))
-        worker = self.tree / "src/msplatform/adapters/comsol/launcher/run_finite_3d_transport.ps1"
+        worker = self.tree / "src/msplatform/applications/resources/run_finite_3d_transport.ps1"
         diagnostics += "\n" + worker.read_text(encoding="utf-8-sig")
         self.assertTrue((self.root / "events.jsonl").is_file(), result.stdout + result.stderr + diagnostics)
         records = [

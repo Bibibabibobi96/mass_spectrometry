@@ -50,7 +50,7 @@ class ComsolMeshReportTests(unittest.TestCase):
             input_path.write_text(json.dumps(inputs), encoding="utf-8", newline="\n")
             def quote(value):
                 return "'" + str(value).replace("'", "''") + "'"
-            source = (PROJECT.parents[3] / "src/msplatform/adapters/comsol/launcher/run_finite_3d_transport.ps1").read_text(encoding="utf-8")
+            source = (PROJECT.parents[3] / "src/msplatform/applications/resources/run_finite_3d_transport.ps1").read_text(encoding="utf-8")
             start = source.index("      $expectedMeshStrategy=")
             end = source.index("\n", source.index("$meshCells=Assert-MultipoleMeshBuildReport", start))
             call_path = folder / "actual_finite_call.ps1"
@@ -100,14 +100,14 @@ ConvertTo-Json -InputObject ($results.ToArray()) -Depth 10 -Compress
 
     def test_frozen_finite_consumer_loads_same_provider_and_refuses_missing_parser(self):
         parser = ROOT / "src/msplatform/adapters/comsol/launcher/rf_mesh_report.ps1"
-        finite = (ROOT / "src/msplatform/adapters/comsol/launcher/run_finite_3d_transport.ps1").read_text(encoding="utf-8")
+        finite = (ROOT / "src/msplatform/applications/resources/run_finite_3d_transport.ps1").read_text(encoding="utf-8")
         actual_import = next(line for line in finite.splitlines() if "rf_mesh_report.ps1" in line)
         with tempfile.TemporaryDirectory() as directory:
             frozen = Path(directory)
             target = frozen / parser.relative_to(ROOT)
             target.parent.mkdir(parents=True)
             target.write_bytes(parser.read_bytes())
-            child = frozen / "src/msplatform/adapters/comsol/launcher/selected_finite.ps1"
+            child = frozen / "src/msplatform/applications/resources/selected_finite.ps1"
             child.parent.mkdir(parents=True, exist_ok=True)
             child.write_text("$ErrorActionPreference='Stop';$AnalyzeOnly=$false;\n" + actual_import +
                 "\n(Get-Command Assert-MultipoleMeshBuildReport).ScriptBlock.File", encoding="utf-8")

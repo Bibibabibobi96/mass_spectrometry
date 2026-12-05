@@ -17,7 +17,7 @@ from msplatform.storage import ArtifactStore
 from msplatform.inputs import rf_transport as request_contract
 
 _NATIVE_WORKERS = {
-    'finite-comsol': {'script': 'adapters/comsol/launcher/run_finite_3d_transport.ps1',
+    'finite-comsol': {'script': 'applications/resources/run_finite_3d_transport.ps1',
         'dependencies': ('execution/resources/rf_store_worker.ps1',),
         'mode': 'resolved_design_transport', 'role': 'COMSOL', 'stage': 'solver',
         'software': ['COMSOL 6.4', 'MATLAB R2025b', 'Python 3.11']},

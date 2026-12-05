@@ -13,7 +13,7 @@ from msplatform.adapters.simion.rf_geometry import render_gem
 
 
 ROOT = Path(__file__).parents[4]
-FINITE_RUNNERS = {"run_finite_3d_transport.ps1": ROOT / "src/msplatform/adapters/comsol/launcher/run_finite_3d_transport.ps1",
+FINITE_RUNNERS = {"run_finite_3d_transport.ps1": ROOT / "src/msplatform/applications/resources/run_finite_3d_transport.ps1",
                   "run_simion_finite_3d_transport.ps1": ROOT / "src/msplatform/applications/resources/run_simion_finite_3d_transport.ps1"}
 
 

@@ -79,7 +79,7 @@ class InstalledWorkerResourceTests(unittest.TestCase):
         self.assertEqual([row["operation_id"] for row in completion["writer_completion"]["operations"]],
                          ["python-analysis-metrics", "python-analysis-exit_plot"])
         inventory = json.loads((run / "inputs/code_inventory.json").read_text(encoding="utf-8-sig"))
-        self.assertIn("src/msplatform/adapters/comsol/launcher/run_finite_3d_transport.ps1",
+        self.assertIn("src/msplatform/applications/resources/run_finite_3d_transport.ps1",
                       {row["path"] for row in inventory["files"]})
         self.assertTrue((run / "inputs/code/src/msplatform/execution/resources/frozen_python_package.ps1").is_file())
 

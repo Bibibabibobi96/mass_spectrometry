@@ -120,7 +120,7 @@ class ComsolNamedRequestTests(unittest.TestCase):
 
     def test_direct_finite_named_profile_requires_store_worker(self):
         target = self.root/'run_finite_3d_transport.ps1'
-        shutil.copyfile(REPO/'src/msplatform/adapters/comsol/launcher/run_finite_3d_transport.ps1', target)
+        shutil.copyfile(REPO/'src/msplatform/applications/resources/run_finite_3d_transport.ps1', target)
         result = subprocess.run(['pwsh','-NoProfile','-NonInteractive','-File',str(target),'-RuntimeProfileId','software_finite_comsol'],
             env=os.environ.copy(), cwd=self.root, capture_output=True, text=True, encoding='utf-8', timeout=30)
         self.assertNotEqual(result.returncode, 0)

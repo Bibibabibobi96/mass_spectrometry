@@ -257,7 +257,7 @@ class AxialAccelerationTest(unittest.TestCase):
     def test_all_solver_wrappers_expose_only_governed_design_profile_binding(self) -> None:
         root = Path(__file__).resolve().parents[4]
         for name in ("run_finite_3d_transport.ps1", "run_simion_finite_3d_transport.ps1"):
-            source = ({"run_finite_3d_transport.ps1": root / "src/msplatform/adapters/comsol/launcher/run_finite_3d_transport.ps1",
+            source = ({"run_finite_3d_transport.ps1": root / "src/msplatform/applications/resources/run_finite_3d_transport.ps1",
                        "run_simion_finite_3d_transport.ps1": root / "src/msplatform/applications/resources/run_simion_finite_3d_transport.ps1"}[name]).read_text(encoding="utf-8-sig")
             self.assertIn("rf_store_worker.ps1", source)
             self.assertIn("StoreWorkerRequest", source)

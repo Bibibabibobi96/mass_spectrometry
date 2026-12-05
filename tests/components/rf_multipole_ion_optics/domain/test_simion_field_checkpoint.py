@@ -109,7 +109,7 @@ if($config.inputs.simion_field_producer_manifest-cne'producer-manifest'){throw '
 
     def test_native_field_reuse_is_worker_scoped_without_changing_comsol_default(self):
         wrapper = (REPO / "src/msplatform/applications/resources/run_simion_finite_3d_transport.ps1").read_text(encoding="utf-8-sig")
-        comsol = (REPO / "src/msplatform/adapters/comsol/launcher/run_finite_3d_transport.ps1").read_text(encoding="utf-8-sig")
+        comsol = (REPO / "src/msplatform/applications/resources/run_finite_3d_transport.ps1").read_text(encoding="utf-8-sig")
         transport = (REPO / "src/msplatform/inputs/rf_transport.py").read_text(encoding="utf-8-sig")
         self.assertIn("[string]$NativeFieldRunPath=''", wrapper)
         self.assertIn("$fieldSource=if($NativeFieldRunPath){$NativeFieldRunPath}", wrapper)

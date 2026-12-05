@@ -79,7 +79,7 @@ Invoke-Expression $resolvedBlock.Extent.Text
 'COMSOL_RESOLVED_INPUTS=PASS'
 """, encoding="utf-8")
             completed = subprocess.run([shutil.which("pwsh"), "-NoProfile", "-File", str(script), str(REPO_ROOT),
-                str(REPO_ROOT/"src/msplatform/adapters/comsol/launcher/run_finite_3d_transport.ps1"), str(snapshot), str(root)],
+                str(REPO_ROOT/"src/msplatform/applications/resources/run_finite_3d_transport.ps1"), str(snapshot), str(root)],
                 cwd=REPO_ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30)
             self.assertEqual(completed.returncode, 0, completed.stdout+completed.stderr)
             self.assertEqual(json.loads((root/"resolved.json").read_text()), runtime["design_profile_resolution"]["resolved_design"])

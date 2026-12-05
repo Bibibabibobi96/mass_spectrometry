@@ -776,7 +776,7 @@ Assert-RepositoryDispatchLimits -Limits @{duration=7;bytes=[int64]3221225472} -P
         # process/transaction boundaries are inert instrumentation, not native facts.
         runner = (
             REPO_ROOT
-            / "src/msplatform/adapters/comsol/launcher/run_finite_3d_transport.ps1"
+            / "src/msplatform/applications/resources/run_finite_3d_transport.ps1"
         )
         script = r"""
 $ErrorActionPreference='Stop'
@@ -2149,7 +2149,7 @@ Write-Output 'TERMINATION_FAILURE=PASS'
     def test_preflight_temp_cleanup_runs_after_success_and_failure(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             for name in ("run_finite_3d_transport.ps1", "run_simion_finite_3d_transport.ps1"):
-                runner = {"run_finite_3d_transport.ps1": REPO_ROOT / "src/msplatform/adapters/comsol/launcher/run_finite_3d_transport.ps1",
+                runner = {"run_finite_3d_transport.ps1": REPO_ROOT / "src/msplatform/applications/resources/run_finite_3d_transport.ps1",
                           "run_simion_finite_3d_transport.ps1": REPO_ROOT / "src/msplatform/applications/resources/run_simion_finite_3d_transport.ps1"}[name]
                 command = (
                     f"$path='{runner}';$budgetPreflight='{Path(directory) / 'budget.json'}';"
@@ -2195,7 +2195,7 @@ foreach($fail in @($false,$true)){
                     _assert_empty_store(store_root)
 
     def test_comsol_runner_fails_closed_on_stop_stage_disagreement(self) -> None:
-        runner = (REPO_ROOT / "src/msplatform/adapters/comsol/launcher/run_finite_3d_transport.ps1").read_text(encoding="utf-8")
+        runner = (REPO_ROOT / "src/msplatform/applications/resources/run_finite_3d_transport.ps1").read_text(encoding="utf-8")
         start = runner.index("  if($resolvedBudget.PSObject.Properties.Name-notcontains'stop_stage')")
         end = runner.index("  $authorizedNumerics=$resolvedBudget.solver_numerics", start)
         stop_stage_gate = runner[start:end]

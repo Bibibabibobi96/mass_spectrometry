@@ -39,7 +39,7 @@ $repoRoot=Split-Path -Parent $packageRoot
 $executionResources=Join-Path $packageRoot 'execution/resources'
 . (Join-Path $executionResources 'workspace_paths.ps1')
 . (Join-Path $executionResources 'run_artifact_support.ps1')
-. (Join-Path $PSScriptRoot '../../../execution/resources/rf_store_worker.ps1')
+. (Join-Path $PSScriptRoot '../../execution/resources/rf_store_worker.ps1')
 $storeRequest=Read-RfStoreWorkerRequest -Path $StoreWorkerRequest
 $package=New-RfStoreWorkerPackage -Request $storeRequest
 $ResultPath=[string]$storeRequest.result_path
@@ -49,7 +49,7 @@ $workspaceRoot=[string]$pathContext.workspace
 $hostState=[string]$pathContext.host_resource_state_path
 $hostContext=@{workspace=$workspaceRoot;python_executable=$python;host_state_path=$hostState;policy_path=(Join-Path $executionResources 'host_resource_policy.json')}
 $projectArtifactRoot=$null
-if(-not$AnalyzeOnly){. (Join-Path $PSScriptRoot 'rf_mesh_report.ps1')}
+if(-not$AnalyzeOnly){. (Join-Path $PSScriptRoot '../../adapters/comsol/launcher/rf_mesh_report.ps1')}
 if(-not [double]::IsNaN($WorkingRegionMaximumElementSizeMm) -and $WorkingRegionMaximumElementSizeMm-le 0){
   throw 'WorkingRegionMaximumElementSizeMm must be positive when supplied.'
 }
@@ -390,10 +390,13 @@ def admit(path,reextract,allow_cold=True,require_native_payload=True):
             raise ValueError('parent lacks its original PowerShell entrypoint')
         source=verify_small(entry)
         relative=source.relative_to(root/'inputs/code').as_posix()
-        if relative not in ('src/msplatform/workflows/resources/run_finite_3d_transport.ps1',
-                            'src/msplatform/adapters/comsol/launcher/run_finite_3d_transport.ps1'):
+        # Compare bound frozen records only. Never invoke a worker in the parent archive.
+        historical_worker = 'src/msplatform/workflows/resources/run_finite_3d_transport.ps1'
+        managed_workers = ('src/msplatform/adapters/comsol/launcher/run_finite_3d_transport.ps1',
+                           'src/msplatform/applications/resources/run_finite_3d_transport.ps1')
+        if relative != historical_worker and relative not in managed_workers:
             raise ValueError('parent frozen PowerShell source identity is unsupported')
-        if relative=='src/msplatform/adapters/comsol/launcher/run_finite_3d_transport.ps1' and request_document['schema_version']!=2:
+        if relative in managed_workers and request_document['schema_version'] != 2:
             raise ValueError('current finite worker source requires current managed-stage wire')
         entries=[row for row in inventory['files'] if row['path']==relative]
         if len(entries)!=1 or entries[0]['sha256'].upper()!=entry['sha256'].upper():
@@ -987,8 +990,8 @@ $comsolRunFailure=$null
   $profileResolution=Join-Path $inputDir 'design_profile_resolution.json'
   $engineeringBudget=Join-Path $inputDir 'engineering_budget.json'
   Copy-Item -LiteralPath $engineeringBudgetInput -Destination $engineeringBudget
-  $ownerSource=Join-Path $codeRoot 'src/msplatform/adapters/comsol/launcher/run_finite_3d_transport.ps1'
-  $ownerEntry=@($inventory|Where-Object{$_.path-ceq'src/msplatform/adapters/comsol/launcher/run_finite_3d_transport.ps1'})
+  $ownerSource=Join-Path $codeRoot 'src/msplatform/applications/resources/run_finite_3d_transport.ps1'
+  $ownerEntry=@($inventory|Where-Object{$_.path-ceq'src/msplatform/applications/resources/run_finite_3d_transport.ps1'})
   if($ownerEntry.Count-ne1-or$ownerEntry[0].sha256-ine$entryScriptHash){throw 'Frozen COMSOL owner differs from the launched source.'}
 
   $compiledRuntime=$null

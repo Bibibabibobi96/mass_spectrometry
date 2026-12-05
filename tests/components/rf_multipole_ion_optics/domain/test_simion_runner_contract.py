@@ -19,7 +19,7 @@ from msplatform.execution.resource_profile import publish_resource_profile
 
 RUNNER = Path(__file__).resolve().parents[4] / "src/msplatform/applications/resources/run_simion_finite_3d_transport.ps1"
 REPO_ROOT = Path(__file__).parents[4]
-FINITE_RUNNERS = {"run_finite_3d_transport.ps1": REPO_ROOT / "src/msplatform/adapters/comsol/launcher/run_finite_3d_transport.ps1", RUNNER.name: RUNNER}
+FINITE_RUNNERS = {"run_finite_3d_transport.ps1": REPO_ROOT / "src/msplatform/applications/resources/run_finite_3d_transport.ps1", RUNNER.name: RUNNER}
 
 
 def _short_windows_path(path: Path) -> Path:
@@ -548,7 +548,7 @@ Invoke-IsolatedFrozenPythonModule -Python @@PYTHON@@ -Package $package -Module m
 
     @unittest.skipUnless(shutil.which("pwsh"), "PowerShell 7 required")
     def test_frozen_comsol_runner_receives_resolved_python_environment(self) -> None:
-        entry = REPO_ROOT / "src/msplatform/adapters/comsol/launcher/run_finite_3d_transport.ps1"
+        entry = REPO_ROOT / "src/msplatform/applications/resources/run_finite_3d_transport.ps1"
         with tempfile.TemporaryDirectory() as directory:
             fixture = Path(directory)
             launcher = fixture / "src/msplatform/adapters/comsol/launcher"
@@ -663,7 +663,7 @@ Invoke-IsolatedFrozenPythonModule -Python @@PYTHON@@ -Package $package -Module m
 
     @unittest.skipUnless(shutil.which("pwsh"), "PowerShell 7 required")
     def test_shared_host_lease_reports_one_manifest_bound_terminal_outcome(self) -> None:
-        entry = REPO_ROOT / "src/msplatform/adapters/comsol/launcher/run_finite_3d_transport.ps1"
+        entry = REPO_ROOT / "src/msplatform/applications/resources/run_finite_3d_transport.ps1"
         script = r"""$ErrorActionPreference='Stop'
 $ast=[Management.Automation.Language.Parser]::ParseFile('@@ENTRY@@',[ref]$null,[ref]$null)
 $ast.FindAll({param($n) $n-is[Management.Automation.Language.FunctionDefinitionAst]},$true)|ForEach-Object{Invoke-Expression $_.Extent.Text}

@@ -9,7 +9,7 @@ REPO_ROOT = Path(__file__).resolve().parents[4]
 PROJECT_ROOT = REPO_ROOT / "src/msplatform/components/rf_multipole"
 HISTORY_ROOT = REPO_ROOT / "docs/history/projects/rf_multipole_ion_optics"
 MATLAB_CORE = REPO_ROOT / "src/msplatform/adapters/comsol/matlab/solve_finite_3d_transport.m"
-RUNNER = REPO_ROOT / "src/msplatform/adapters/comsol/launcher/run_finite_3d_transport.ps1"
+RUNNER = REPO_ROOT / "src/msplatform/applications/resources/run_finite_3d_transport.ps1"
 RUNTIME_PROFILES = REPO_ROOT / "src/msplatform/components/rf_multipole/config/runtime_profiles.json"
 PREREGISTRATION = (
     HISTORY_ROOT

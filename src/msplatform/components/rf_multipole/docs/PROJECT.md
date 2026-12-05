@@ -383,7 +383,7 @@ RF 软件回归的恢复夹具在使用私有主机资源库时隔离调用者�
 RF SIMION 继承 host grant 时仍核验原 token，但 completion 记录实际子任务退出结果（继承许可没有独立 release transaction）；许可事实未知时拒绝发布，重复收尾不再次释放。该接线修复不授予物理资格。
 
 有限域 COMSOL 无碰撞传输使用 `msplatform rf-finite-transport`，请求的 `solver` 为 `comsol`。
-Python ArtifactStore 在原生前建立 package、request、容量承诺与输入保护，内部 PowerShell worker 继续提供 COMSOL wrapper
+Python ArtifactStore 在原生前建立 package、request、容量承诺与输入保护，应用层 PowerShell worker 负责 Store 编排，并调用公共 COMSOL launcher；LiveLink 仍由 COMSOL adapter 管理。该 worker 提供 COMSOL wrapper
 真实 PID／起时／退出和 host release receipt。Store 发布中断使用 `msplatform recover-store-stage` 和原阶段资产 ID，
 仅恢复 Store seal／publish，不重新解析科学输入或启动 worker；明确路径及限制见[COMSOL说明](COMSOL.md#finite-的-store-执行与已解数据分析)。
 源／求场／分析主错误与收尾错误分别保留；未知 writer／release 不释放保护。旧 run 若缺 Store 身份，

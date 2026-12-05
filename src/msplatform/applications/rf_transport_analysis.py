@@ -44,8 +44,7 @@ def _analyse(script_name, action, mode, options, *, context, artifact_store, run
     paths = _worker_paths(arguments)
     paths.append(Path(__file__).resolve())
     package = files("msplatform")
-    resources = "adapters/comsol/launcher" if action == "rf_recorded_finite_analysis" else "applications/resources"
-    script = Path(str(package.joinpath(resources, script_name))).resolve(strict=True)
+    script = Path(str(package.joinpath("applications/resources", script_name))).resolve(strict=True)
     if recorded_interface:
         for relative in ('adapters/comsol/launcher/rf_interface_task.ps1',
                          'applications/resources/rf_comsol_numerics.ps1'):

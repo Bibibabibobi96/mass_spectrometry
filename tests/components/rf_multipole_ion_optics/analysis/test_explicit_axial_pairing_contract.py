@@ -49,7 +49,7 @@ class ExplicitAxialPairingContractTests(unittest.TestCase):
 
     def test_no_collision_workflow_cannot_select_explicit_axial_profile(self) -> None:
         entry = (
-            REPO_ROOT / "src/msplatform/adapters/comsol/launcher/run_finite_3d_transport.ps1"
+            REPO_ROOT / "src/msplatform/applications/resources/run_finite_3d_transport.ps1"
         ).read_text(encoding="utf-8")
         self.assertNotIn("AxialAccelerationContractPath", entry)
         self.assertNotIn("explicit_axial_reference", entry)
