@@ -1,0 +1,16 @@
+diff --git a/tests/contracts/test_ip_mr_tracing_program.py b/tests/contracts/test_ip_mr_tracing_program.py
+--- a/tests/contracts/test_ip_mr_tracing_program.py
++++ b/tests/contracts/test_ip_mr_tracing_program.py
+@@ -372,10 +372,10 @@
+             # The same generated Program uses the canonical provider plane math.
+             from msplatform.contracts.rigid_transform import RigidTransform, PlaneSurface
+             composition=self.model.document['geometry']['frontend_geometry']['composition_plan']
+-            connection=next(item for item in composition['recipe']['connections'] if item['connection_id']=='ip_to_mr')
++            connection=next(item for item in composition['composition']['connections'] if item['connection_id']=='ip_to_mr')
+             provider=connection['upstream']['instance_id'];port_id=connection['upstream']['port_id']
+             component=composition['components'][provider]
+-            pose=next(item['transform'] for item in composition['recipe']['instances'] if item['instance_id']==provider)
++            pose=next(item['transform'] for item in composition['composition']['instances'] if item['instance_id']==provider)
+             port=component['ports'][port_id]
+             plane=RigidTransform.from_contract(pose).transform_plane(PlaneSurface(component['local_frame_id'],tuple(port['center_mm']),tuple(port['outward_normal'])))
+             center=list(plane.center_mm);normal=list(plane.normal)
