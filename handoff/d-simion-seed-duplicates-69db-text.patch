@@ -1,0 +1,164 @@
+diff --git a/docs/SIMION_ADAPTER.md b/docs/SIMION_ADAPTER.md
+index 00162d0..9d6b5ce 100644
+--- a/docs/SIMION_ADAPTER.md
++++ b/docs/SIMION_ADAPTER.md
+@@ -188,9 +188,9 @@ and sealed both 32-member domains with every provider/core origin in its target
+ site directory. These scoped checks do not establish field solve, Fly, full
+ wheel/sdist acceptance or overlapping-domain qualification.
+ 
+-所有新建SIMION Workbench必须从[`resources/iob_instance_seeds/`](../src/msplatform/adapters/simion/resources/iob_instance_seeds/README.md)
+-中与实际PA实例数一致的干净GUI种子派生。该公共目录提供1--10槽连续容器和唯一占位PA；派生器必须替换每一个槽，
+-不得创建空槽或保留占位实例。种子只用于生成运行目录或正式交付目录中的派生IOB，绝不原地修改。
++新建 SIMION Workbench 应选用与实际 PA 实例数一致的[公共 IOB 种子](../src/msplatform/adapters/simion/resources/iob_instance_seeds/README.md)。
++现行构建器在运行私有目录内生成每槽独立命名的中性占位 PA，派生时替换每个槽，不创建空槽或保留占位实例。
++安装包保留 1–10 槽 IOB 种子和已有单槽入口使用的一份 PA，不重复打包其他槽的旧占位副本；模板不原地修改。
+ 
+ ## HS1运行副本生命周期
+ 
+diff --git a/pyproject.toml b/pyproject.toml
+index db6adb3..ab9f99e 100644
+--- a/pyproject.toml
++++ b/pyproject.toml
+@@ -54,7 +54,7 @@ namespaces = false
+ "msplatform.components.transverse_helical_filament_wehnelt_electron_gun" = ["config/*.json", "config/modes/*.json"]
+ "msplatform.contracts" = ["schemas/*.schema.json", "particle_count_policy.json"]
+ "msplatform.examples" = ["*.json", "*.toml"]
+-"msplatform.adapters.simion" = ["resources/*.gem", "resources/*.lua", "resources/*.iob", "resources/*.pa0", "resources/*.fly2", "resources/*.ps1", "resources/*.md", "resources/*.schema.json", "resources/reflectron_voltage_fit_authoring.json", "resources/iob_instance_seeds/*.pa0", "resources/iob_instance_seeds/*.md"]
++"msplatform.adapters.simion" = ["resources/*.gem", "resources/*.lua", "resources/*.iob", "resources/*.pa0", "resources/*.fly2", "resources/*.ps1", "resources/*.md", "resources/*.schema.json", "resources/reflectron_voltage_fit_authoring.json", "resources/iob_instance_seeds/*.md"]
+ "msplatform.applications" = ["resources/*.ps1"]
+ "msplatform.adapters.comsol" = ["matlab/*.m", "matlab/private/*.m", "matlab/interface_readiness/*.m", "matlab/mass_filter_reference/*.m", "launcher/*.ps1"]
+ "msplatform.results" = ["historical_schemas/*.schema.json"]
+diff --git a/src/msplatform/adapters/simion/resources/iob_instance_seeds/README.md b/src/msplatform/adapters/simion/resources/iob_instance_seeds/README.md
+index 2de9aba..82e70d3 100644
+--- a/src/msplatform/adapters/simion/resources/iob_instance_seeds/README.md
++++ b/src/msplatform/adapters/simion/resources/iob_instance_seeds/README.md
+@@ -3,16 +3,9 @@
+ Workbench 的 1–10 槽 IOB 种子随 [SIMION 适配器资源](../../resources.py) 安装。
+ `structural_seed_path` 按实例数核对种子字节和哈希。种子只提供容器结构，器件、电极与资格由使用方的合同定义。
+ 
+-每个槽使用不同的本地 `iob_seed_placeholder_NN.pa0`。SIMION 会让引用同一文件名的实例共享 PA
+-对象，因此不同占位文件使构建器可以分别替换各槽的运行 PA 路径。
++现行构建器在运行的私有目录内生成最小中性 PA，每槽使用不同的本地
++`iob_seed_placeholder_NN.pa0`。引用同一文件名的实例会共享 PA 对象，因而不可把不同槽
++指向同一文件名。构建器替换所有连续槽，验证派生 IOB 指向预期运行 PA，不保留占位实例。
+ 
+-## 使用方法
+-
+-1. 根据实际实例数选择对应的编号种子，不依赖本页列举的某个项目当前拓扑。
+-2. 把种子与该实例数实际引用的占位 PA 复制到运行目录，再由消费者构建器替换所有连续槽。
+-3. 在 run artifact 路径保存派生 IOB，验证所有槽均指向预期运行 PA，没有残留占位实例。
+-
+-构建时不需要 GEM 或 Fly2 导出。运行不得原地修改本目录种子；具体实例位姿、PA 来源及验收由
+-消费者的冻结输入和验证合同负责。
+-
+-本目录的大型占位 PA 仍供原单槽工具与冻结记录使用。当前几何构建器在每次运行的私有目录内生成中性占位 PA。
++只有上层目录的 `iob_seed_placeholder_01.pa0` 随安装包发布，供已有单槽执行入口使用；
++不重复打包其他槽位的旧大型副本。历史执行快照及其已冻结输入不变。
+diff --git a/tests/contracts/test_development_standards.py b/tests/contracts/test_development_standards.py
+index 033c02e..42dc504 100644
+--- a/tests/contracts/test_development_standards.py
++++ b/tests/contracts/test_development_standards.py
+@@ -179,7 +179,7 @@ class LightweightGateIntegrationTests(unittest.TestCase):
+                                       capture_output=True, text=True, timeout=30)
+             accepted = verify()
+             self.assertEqual(accepted.returncode, 0, accepted.stdout + accepted.stderr)
+-            seed = checkout / "src/msplatform/adapters/simion/resources/iob_instance_seeds/iob_seed_placeholder_02.pa0"
++            seed = checkout / "src/msplatform/adapters/simion/resources/iob_seed_placeholder_01.pa0"
+             seed.parent.mkdir(parents=True)
+             shutil.copyfile(self.repo_root / seed.relative_to(checkout), seed)
+             subprocess.run(["git", "add", seed.relative_to(checkout).as_posix()], cwd=checkout,
+@@ -192,6 +192,16 @@ class LightweightGateIntegrationTests(unittest.TestCase):
+             self.assertNotEqual(rejected_seed.returncode, 0)
+             self.assertIn("registered structural template identity differs", rejected_seed.stderr)
+             seed.write_bytes(original_seed)
++            retired = seed.parent / "iob_instance_seeds/iob_seed_placeholder_02.pa0"
++            retired.parent.mkdir()
++            retired.write_bytes(original_seed)
++            subprocess.run(["git", "add", retired.relative_to(checkout).as_posix()], cwd=checkout,
++                           check=True, capture_output=True, timeout=10)
++            rejected_duplicate = verify()
++            self.assertNotEqual(rejected_duplicate.returncode, 0)
++            self.assertIn(retired.relative_to(checkout).as_posix(), rejected_duplicate.stderr)
++            subprocess.run(["git", "rm", "-f", retired.relative_to(checkout).as_posix()], cwd=checkout,
++                           check=True, capture_output=True, timeout=10)
+             payload = checkout / "field.pa0"
+             payload.write_bytes(b"small generated fixture")
+             subprocess.run(["git", "add", "field.pa0"], cwd=checkout, check=True,
+diff --git a/tests/contracts/test_installed_scientific_core.py b/tests/contracts/test_installed_scientific_core.py
+index 4be7d49..c74208c 100644
+--- a/tests/contracts/test_installed_scientific_core.py
++++ b/tests/contracts/test_installed_scientific_core.py
+@@ -8905,12 +8905,10 @@ print("HOSTED_STDLIB_ALLOWED_AUTHOR_DENIED")
+                 self.assertNotIn('/' + path, member)
+             else:
+                 self.assertFalse(member.endswith('/' + path), name)
+-        # Only the reviewed structural IOB templates and their required empty PA0
+-        # placeholders migrate into the wheel. Generated/native payloads remain forbidden.
++        # Only structural IOB templates and the single required legacy single-slot
++        # input ship. Current builders create private PA0 placeholders while running.
+         templates = [f'msplatform/adapters/simion/resources/{count}_instance_seed.iob' for count in range(1, 11)]
+         templates.append('msplatform/adapters/simion/resources/iob_seed_placeholder_01.pa0')
+-        templates.extend(f'msplatform/adapters/simion/resources/iob_instance_seeds/iob_seed_placeholder_{count:02d}.pa0'
+-                         for count in range(1, 11))
+         template = any(name == path or name.endswith('/' + path) for path in templates)
+         if not template:
+             self.assertNotRegex(name, r'\.(pa\d*|pa#|pa-surf|mph|iob|dll|exe|pyc)$')
+diff --git a/tools/repository/README.md b/tools/repository/README.md
+index bbddf09..72cb9d5 100644
+--- a/tools/repository/README.md
++++ b/tools/repository/README.md
+@@ -158,8 +158,8 @@ Assembly为`artifacts/assemblies/instrument_assembly/runs/`。`Resolve-RunArtifa
+ 旧`artifacts/projects/`及`artifacts/common/`不是新run的合法输出根。现有冻结run的manifest、config和路径记录保持原字节，
+ 只读消费使用其显式位置，不自动映射到新目录。无生产调用者的旧package、依赖复制和source-context包装均已删除。
+ writer与verifier共用保留策略入口，独立消费时仍重新验证完整内容，不维护两份同义导入逻辑。
+-冻结执行快照中的公共IOB占位模板属于必需输入，所有已引用槽位均须保留；该分类不适用于运行目录中
+-同名的普通求解PA。它们的来源与用途见[模板说明](../../src/msplatform/adapters/simion/resources/iob_instance_seeds/README.md)。
++已冻结执行快照中被引用的 IOB 占位模板仍按原记录保留；该分类不适用于同名普通求解 PA。
++现行安装包与私有运行目录的区别见[模板说明](../../src/msplatform/adapters/simion/resources/iob_instance_seeds/README.md)。
+ 
+ ### Python工作流的公共生命周期owner
+ 
+diff --git a/tools/repository/verify_repository_hygiene.ps1 b/tools/repository/verify_repository_hygiene.ps1
+index 87580f0..7a77292 100644
+--- a/tools/repository/verify_repository_hygiene.ps1
++++ b/tools/repository/verify_repository_hygiene.ps1
+@@ -15,29 +15,8 @@ $errors = [Collections.Generic.List[string]]::new()
+ 
+ $tracked = @(& git -C $repoRoot ls-files)
+ if ($LASTEXITCODE -ne 0) { throw 'git ls-files failed.' }
+-$sharedIobSeedPrefix = 'src/msplatform/adapters/simion/resources/iob_instance_seeds/'
+-$sharedIobSeedFiles = @(
+-
+-
+-
+-
+-  'iob_seed_placeholder_02.pa0',
+-  'iob_seed_placeholder_03.pa0','iob_seed_placeholder_04.pa0',
+-  'iob_seed_placeholder_05.pa0','iob_seed_placeholder_06.pa0',
+-  'iob_seed_placeholder_07.pa0','iob_seed_placeholder_08.pa0',
+-  'iob_seed_placeholder_09.pa0','iob_seed_placeholder_10.pa0'
+-) | ForEach-Object { "$sharedIobSeedPrefix$_" }
+-$sharedIobSeedFiles += 'src/msplatform/adapters/simion/resources/iob_seed_placeholder_01.pa0'
+ $installedStructuralSeeds = @{
+-  'src/msplatform/adapters/simion/resources/iob_instance_seeds/iob_seed_placeholder_02.pa0' = @{ Bytes = 16403404; Sha256 = '0632f72ad60e5f43cab2a51b518ac1f565be6d5aa617a8d8e84c4ff499ed4ea9' }
+-  'src/msplatform/adapters/simion/resources/iob_instance_seeds/iob_seed_placeholder_03.pa0' = @{ Bytes = 16403404; Sha256 = '0632f72ad60e5f43cab2a51b518ac1f565be6d5aa617a8d8e84c4ff499ed4ea9' }
+-  'src/msplatform/adapters/simion/resources/iob_instance_seeds/iob_seed_placeholder_04.pa0' = @{ Bytes = 16403404; Sha256 = '0632f72ad60e5f43cab2a51b518ac1f565be6d5aa617a8d8e84c4ff499ed4ea9' }
+-  'src/msplatform/adapters/simion/resources/iob_instance_seeds/iob_seed_placeholder_05.pa0' = @{ Bytes = 16403404; Sha256 = '0632f72ad60e5f43cab2a51b518ac1f565be6d5aa617a8d8e84c4ff499ed4ea9' }
+-  'src/msplatform/adapters/simion/resources/iob_instance_seeds/iob_seed_placeholder_06.pa0' = @{ Bytes = 16403404; Sha256 = '0632f72ad60e5f43cab2a51b518ac1f565be6d5aa617a8d8e84c4ff499ed4ea9' }
+-  'src/msplatform/adapters/simion/resources/iob_instance_seeds/iob_seed_placeholder_07.pa0' = @{ Bytes = 16403404; Sha256 = '0632f72ad60e5f43cab2a51b518ac1f565be6d5aa617a8d8e84c4ff499ed4ea9' }
+-  'src/msplatform/adapters/simion/resources/iob_instance_seeds/iob_seed_placeholder_08.pa0' = @{ Bytes = 16403404; Sha256 = '0632f72ad60e5f43cab2a51b518ac1f565be6d5aa617a8d8e84c4ff499ed4ea9' }
+-  'src/msplatform/adapters/simion/resources/iob_instance_seeds/iob_seed_placeholder_09.pa0' = @{ Bytes = 16403404; Sha256 = '0632f72ad60e5f43cab2a51b518ac1f565be6d5aa617a8d8e84c4ff499ed4ea9' }
+-  'src/msplatform/adapters/simion/resources/iob_instance_seeds/iob_seed_placeholder_10.pa0' = @{ Bytes = 16403404; Sha256 = '0632f72ad60e5f43cab2a51b518ac1f565be6d5aa617a8d8e84c4ff499ed4ea9' }
++  'src/msplatform/adapters/simion/resources/iob_seed_placeholder_01.pa0' = @{ Bytes = 16403404; Sha256 = '0632f72ad60e5f43cab2a51b518ac1f565be6d5aa617a8d8e84c4ff499ed4ea9' }
+   'src/msplatform/adapters/simion/resources/1_instance_seed.iob' = @{ Bytes = 20856; Sha256 = '0b34d1277d4c65f62972e01a82d03705d1691113cbe87c52082d17abdf577917' }
+   'src/msplatform/adapters/simion/resources/2_instance_seed.iob' = @{ Bytes = 20884; Sha256 = '5a2ef00fd0b490f072af42ca7a23a944115e0f9e700f4a4355489d2a7c9dedb1' }
+   'src/msplatform/adapters/simion/resources/3_instance_seed.iob' = @{ Bytes = 20912; Sha256 = '358e4f0c9d2a5bac62bd366c4d9bed84e0f015021b51792c8eba0e2a75ae3321' }
+@@ -51,7 +30,7 @@ $installedStructuralSeeds = @{
+ }
+ foreach ($path in $tracked) {
+   $normalized = $path.Replace('\','/')
+-  $isSharedIobSeed = $normalized -in $sharedIobSeedFiles
++  $isSharedIobSeed = $false
+   if ($installedStructuralSeeds.ContainsKey($normalized)) {
+     $expected = $installedStructuralSeeds[$normalized]
+     $actual = Get-Item -LiteralPath (Join-Path $repoRoot $normalized)
