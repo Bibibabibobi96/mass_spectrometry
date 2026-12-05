@@ -7063,12 +7063,15 @@ def main():
         artifact_retention=dict(policy_version=1,**{'class':'compact','reason':None}))
         for role in ('ideal_source_comparison','ideal_source_slope_scan','ideal_acceptance_theory')})),encoding='utf-8')
     workspace=case_root/'workspace'
+    execution_root=case_root/'exec'
     deployment=case_root/'environment.json'
     deployment.write_text(json.dumps(dict(schema_version=1,role='execution_environment',tools=dict(python=sys.executable,powershell=fixture['powershell']),
-        policy=dict(host_state_path=fixture['host_state_path'],policy_path=str(host_policy),capacity_policy_path=str(capacity_path)),
+        policy=dict(host_state_path=fixture['host_state_path'],policy_path=str(host_policy),
+                    execution_root=str(execution_root),capacity_policy_path=str(capacity_path)),
         profiles=dict(installed_tof_test=dict(stage_policy_path=str(stage_path))))),encoding='utf-8')
     context=load_environment(deployment,workspace=workspace,profile='installed_tof_test')
     assert context.capacity_policy_path==capacity_path and context.stage_policy_path==stage_path
+    assert context.execution_root==execution_root
     api=modules['msplatform.applications.oa_ideal_source'];store=ArtifactStore(case_root/'store')
     from unittest.mock import patch as _timing_patch
     timing_counts={}
@@ -7097,7 +7100,8 @@ def main():
     import msplatform.execution.inputs as _timing_inputs
     import msplatform.execution.run_session as _timing_session
     _timing_inputs.enumerate_python_sources=timed('enumerate_python_sources', _timing_inputs.enumerate_python_sources)
-    _timing_inputs.freeze_file=counted('freeze_file', _timing_inputs.freeze_file)
+    import msplatform.io.manifest_records as _timing_records
+    _timing_records.freeze_file=counted('freeze_file', _timing_records.freeze_file)
     _timing_inputs.verify_record=counted('inputs.verify_record', _timing_inputs.verify_record)
     _timing_inputs.freeze_python_package=timed('freeze_python_package', _timing_inputs.freeze_python_package)
     _timing_session.verify_record=counted('session.verify_record', _timing_session.verify_record)
@@ -7277,14 +7281,29 @@ def main():
                         verify_record('exported TOF table remains immutable',record)
                 assert case_rows>0
             else:
-                for path in (run/'results').glob('*.csv'):
-                    with path.open(encoding='utf-8-sig',newline='') as stream:
-                        rows=list(csv.DictReader(stream))
-                    if rows and 'particle_id' in rows[0]:
-                        ids=[int(row['particle_id']) for row in rows]
-                        assert sorted(ids)==list(range(1,101)),path.name
-                        case_rows+=1
-                assert case_rows>0
+                product_dir=run/'results'
+                source_manifest=json.loads((run/'run_manifest.json').read_bytes())
+                assert not list(product_dir.rglob('*.csv'))
+                from msplatform.results.oa_ideal_source import open_ideal_case_table
+                particle_tables=sorted(product_dir.glob('*__particles.parquet'))
+                expected_tables=(summary['completed_cases'] if name!='slope' else
+                                 sum(group['completed_replicates'] for group in summary['groups']))
+                assert len(particle_tables)==expected_tables>0,(name,particle_tables)
+                for path in particle_tables:
+                    report_path=path.with_name(path.name.removesuffix('__particles.parquet')+'.json')
+                    table_records=[row for row in source_manifest['outputs']
+                                   if pathlib.Path(row['path']).resolve()==path]
+                    report_records=[row for row in source_manifest['outputs']
+                                    if pathlib.Path(row['path']).resolve()==report_path]
+                    assert len(table_records)==len(report_records)==1,(path,report_path)
+                    with open_ideal_case_table(report_records[0],batch_size=31) as (_,batches):
+                        report=json.loads(report_path.read_bytes())
+                        table=report['particles']
+                        assert table['path']==path.name
+                        assert (table['bytes'],table['sha256'])==(table_records[0]['bytes'],table_records[0]['sha256'])
+                        ids=[row['particle_id'] for batch in batches for row in batch.to_pylist()]
+                    assert ids==list(range(1,101)),path
+                    case_rows+=1
             if name=='slope':
                 assert len(summary['groups'])==len(configs['slope']['source_slopes_m_per_s_per_mm'])
                 assert all(row['completed_replicates']==1 for row in summary['groups'])
@@ -7328,6 +7347,8 @@ def main():
         assert all(pathlib.Path(path).read_bytes()==body for path,body in input_before.items())
         assert capacity_resource.read_bytes()==capacity_original
         assert not (workspace/'artifacts').exists()
+        assert not execution_root.is_symlink()
+        assert not execution_root.exists() or (execution_root.is_dir() and not list(execution_root.iterdir()))
         print('TOF_WORKFLOW_REPORT='+json.dumps(dict(status='PASS',origins=origins,cases=records,native_executions=0)))
     finally:
         for key,value in inherited.items():
