@@ -601,19 +601,39 @@ Invoke-IsolatedFrozenPythonModule -Python @@PYTHON@@ -Package $package -Module m
                                     cwd=REPO_ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
-    def test_runner_freezes_resolved_campaign_selection_before_solver_launch(self) -> None:
-        source = RUNNER.read_text(encoding="utf-8-sig")
-        self.assertIn("[string]$ResolvedRuntimeProfilePath=''", source)
-        self.assertIn(
-            "Campaign transport requires the resolved runtime-profile snapshot.",
-            source,
-        )
-        self.assertIn("resolved_runtime_profile.json", source)
-        self.assertIn("campaign_sha256=[string]$campaignSelection.sha256", source)
-        self.assertLess(
-            source.index("Campaign authority changed before it was frozen."),
-            source.index("Invoke-SimionStep 'gem2pa'"),
-        )
+    @unittest.skipUnless(shutil.which("pwsh"), "PowerShell 7 required")
+    def test_resolved_runtime_identity_is_admitted_before_native_execution(self) -> None:
+        source = RUNNER.read_text(encoding="utf-8")
+        start = source.index("if(-not[string]::IsNullOrWhiteSpace($ResolvedRuntimeProfilePath)){")
+        end = source.index("if(-not$hasReleaseSpec-and$null-eq$particleSourceInput)", start)
+        block = source[start:end]
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            particle, budget = root / "particle.csv", root / "budget.json"
+            particle.write_text("inert", encoding="utf-8")
+            budget.write_text("{}", encoding="utf-8")
+            for label, project in (("valid", "rf"), ("wrong_project", "other")):
+                runtime = root / (label + ".json")
+                runtime.write_text(json.dumps(dict(schema_version=1, role="multipole_resolved_runtime_profile",
+                    project_id=project, runtime_profile_id="profile", design_profile_id="design",
+                    particle_source=dict(path=str(particle)), engineering_budget=dict(path=str(budget)))), encoding="utf-8")
+                def quote(value):
+                    return "'" + str(value).replace("'", "''") + "'"
+                script = root / (label + ".ps1")
+                script.write_text("$ErrorActionPreference='Stop';Set-StrictMode -Version Latest\n"
+                    + "$ResolvedRuntimeProfilePath=" + quote(runtime) + ";$ProjectId='rf';"
+                    + "$RuntimeProfileId='profile';$DesignProfileId='design';$particleSourceInput=" + quote(particle)
+                    + ";$engineeringBudgetInput=" + quote(budget) + ";$resolvedRuntimeInput=$null;"
+                    + "$resolvedRuntimeInputSha=$null;$resolvedRuntimeDocument=$null;$hasReleaseSpec=$false;"
+                    + "$automaticDispatch=[pscustomobject]@{kind='automatic';field_kind='rf';independent_particles=$true}\n"
+                    + block + "\n'RUNTIME_ACCEPTED'\n", encoding="utf-8")
+                result = subprocess.run([shutil.which("pwsh"), "-NoProfile", "-File", str(script)],
+                    cwd=root, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30)
+                valid = label == "valid"
+                self.assertEqual(result.returncode == 0, valid, result.stdout + result.stderr)
+                self.assertEqual("RUNTIME_ACCEPTED" in result.stdout, valid)
+                if not valid:
+                    self.assertIn("Resolved runtime-profile snapshot identity differs", result.stderr)
 
     def test_unsupported_fractional_cache_policy_fails_before_native_work(self) -> None:
         source = RUNNER.read_text(encoding="utf-8-sig")
@@ -1070,14 +1090,42 @@ $rectangular=$false;$segmentedRodGeometry=($null-ne$design.segmentation.segmente
             runner.index("Invoke-SimionStep 'build_runtime_iob'"),
         )
 
-    def test_volume_source_skips_planar_phase_reserialization(self) -> None:
-        runner = RUNNER.read_text(encoding="utf-8")
-        self.assertIn("$hasVolumeSnapshotReceipt=", runner)
-        self.assertEqual(
-            runner.count("-not$hasVolumeSnapshotReceipt-and$resolvedRuntimeDocument"),
-            2,
-        )
-        self.assertIn("Re-serializing it through the planar phase matcher", runner)
+    @unittest.skipUnless(shutil.which("pwsh"), "PowerShell 7 required")
+    def test_volume_source_freezes_receipt_and_preserves_particle_bytes(self) -> None:
+        source = RUNNER.read_text(encoding="utf-8")
+        block = source[source.index("  $phaseInputs=$null"):source.index("  $sourceFamily=$null")]
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            original = root / "source.csv"
+            original.write_bytes(b"particle_id,x_mm\n7,0.25\n41,-0.5\n")
+            receipt = root / "receipt.json"
+            receipt.write_bytes(b'{"fixture":"inert volume"}')
+            digest = hashlib.sha256(receipt.read_bytes()).hexdigest()
+            for label, expected in (("valid", True), ("tampered", False)):
+                output = root / label
+                output.mkdir()
+                bound = digest if expected else "0" * 64
+                runtime = root / (label + ".json")
+                runtime.write_text(json.dumps({"particle_source": {"volume_snapshot_receipt":
+                    {"path": str(receipt), "sha256": bound}}}), encoding="utf-8")
+                script = root / (label + ".ps1")
+                def quote(value):
+                    return "'" + str(value).replace("'", "''") + "'"
+                script.write_text("$ErrorActionPreference='Stop';Set-StrictMode -Version Latest\n"
+                    + "$inputDir=" + quote(output) + ";$particleSource=Join-Path $inputDir 'particle_source.csv';"
+                    + "$particleSourceInput=" + quote(original) + ";$hasReleaseSpec=$false;"
+                    + "$resolvedRuntimeDocument=Get-Content -Raw " + quote(runtime) + "|ConvertFrom-Json\n"
+                    + block + "\n'VOLUME_SOURCE_ACCEPTED'\n", encoding="utf-8")
+                result = subprocess.run([shutil.which("pwsh"), "-NoProfile", "-File", str(script)],
+                    cwd=root, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30)
+                self.assertEqual(result.returncode == 0, expected, result.stdout + result.stderr)
+                self.assertEqual("VOLUME_SOURCE_ACCEPTED" in result.stdout, expected)
+                if expected:
+                    self.assertEqual((output / "particle_source.csv").read_bytes(), original.read_bytes())
+                    self.assertEqual((output / "particle_source_volume_snapshot_receipt.json").read_bytes(), receipt.read_bytes())
+                else:
+                    self.assertIn("Resolved volume-source receipt differs from its frozen hash", result.stderr)
+                    self.assertFalse((output / "particle_source_volume_snapshot_receipt.json").exists())
 
     def test_build_and_fly_are_serialized_without_nested_reentry(self) -> None:
         source = RUNNER.read_text(encoding="utf-8")

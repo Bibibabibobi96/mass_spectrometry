@@ -178,7 +178,14 @@ class RfStoreWorkerLifecycleTests(RfStoreWorkerFixture):
 
     def test_old_executable_module_is_absent(self):
         from importlib.util import find_spec
-        self.assertIsNone(find_spec("msplatform.workflows.rf_native_transport"))
+        target = "msplatform.workflows.rf_native_transport"
+        try:
+            spec = find_spec(target)
+        except ModuleNotFoundError as error:
+            if not error.name or not (target == error.name or target.startswith(error.name + ".")):
+                raise
+            spec = None
+        self.assertIsNone(spec)
 
     def test_source_input_cannot_be_written_by_worker(self):
         source = self.root / "source.json"
