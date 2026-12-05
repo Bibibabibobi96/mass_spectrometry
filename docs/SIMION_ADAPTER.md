@@ -188,9 +188,9 @@ and sealed both 32-member domains with every provider/core origin in its target
 site directory. These scoped checks do not establish field solve, Fly, full
 wheel/sdist acceptance or overlapping-domain qualification.
 
-所有新建SIMION Workbench必须从[`resources/iob_instance_seeds/`](../src/msplatform/adapters/simion/resources/iob_instance_seeds/README.md)
-中与实际PA实例数一致的干净GUI种子派生。该公共目录提供1--10槽连续容器和唯一占位PA；派生器必须替换每一个槽，
-不得创建空槽或保留占位实例。种子只用于生成运行目录或正式交付目录中的派生IOB，绝不原地修改。
+新建 SIMION Workbench 应选用与实际 PA 实例数一致的[公共 IOB 种子](../src/msplatform/adapters/simion/resources/iob_instance_seeds/README.md)。
+现行构建器在运行私有目录内生成每槽独立命名的中性占位 PA，派生时替换每个槽，不创建空槽或保留占位实例。
+安装包保留 1–10 槽 IOB 种子和已有单槽入口使用的一份 PA，不重复打包其他槽的旧占位副本；模板不原地修改。
 
 ## HS1运行副本生命周期
 

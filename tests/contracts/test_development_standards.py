@@ -179,7 +179,7 @@ class LightweightGateIntegrationTests(unittest.TestCase):
                                       capture_output=True, text=True, timeout=30)
             accepted = verify()
             self.assertEqual(accepted.returncode, 0, accepted.stdout + accepted.stderr)
-            seed = checkout / "src/msplatform/adapters/simion/resources/iob_instance_seeds/iob_seed_placeholder_02.pa0"
+            seed = checkout / "src/msplatform/adapters/simion/resources/iob_seed_placeholder_01.pa0"
             seed.parent.mkdir(parents=True)
             shutil.copyfile(self.repo_root / seed.relative_to(checkout), seed)
             subprocess.run(["git", "add", seed.relative_to(checkout).as_posix()], cwd=checkout,
@@ -192,6 +192,16 @@ class LightweightGateIntegrationTests(unittest.TestCase):
             self.assertNotEqual(rejected_seed.returncode, 0)
             self.assertIn("registered structural template identity differs", rejected_seed.stderr)
             seed.write_bytes(original_seed)
+            retired = seed.parent / "iob_instance_seeds/iob_seed_placeholder_02.pa0"
+            retired.parent.mkdir()
+            retired.write_bytes(original_seed)
+            subprocess.run(["git", "add", retired.relative_to(checkout).as_posix()], cwd=checkout,
+                           check=True, capture_output=True, timeout=10)
+            rejected_duplicate = verify()
+            self.assertNotEqual(rejected_duplicate.returncode, 0)
+            self.assertIn(retired.relative_to(checkout).as_posix(), rejected_duplicate.stderr)
+            subprocess.run(["git", "rm", "-f", retired.relative_to(checkout).as_posix()], cwd=checkout,
+                           check=True, capture_output=True, timeout=10)
             payload = checkout / "field.pa0"
             payload.write_bytes(b"small generated fixture")
             subprocess.run(["git", "add", "field.pa0"], cwd=checkout, check=True,

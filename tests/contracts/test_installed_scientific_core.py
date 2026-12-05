@@ -8905,12 +8905,10 @@ print("HOSTED_STDLIB_ALLOWED_AUTHOR_DENIED")
                 self.assertNotIn('/' + path, member)
             else:
                 self.assertFalse(member.endswith('/' + path), name)
-        # Only the reviewed structural IOB templates and their required empty PA0
-        # placeholders migrate into the wheel. Generated/native payloads remain forbidden.
+        # Only structural IOB templates and the single required legacy single-slot
+        # input ship. Current builders create private PA0 placeholders while running.
         templates = [f'msplatform/adapters/simion/resources/{count}_instance_seed.iob' for count in range(1, 11)]
         templates.append('msplatform/adapters/simion/resources/iob_seed_placeholder_01.pa0')
-        templates.extend(f'msplatform/adapters/simion/resources/iob_instance_seeds/iob_seed_placeholder_{count:02d}.pa0'
-                         for count in range(1, 11))
         template = any(name == path or name.endswith('/' + path) for path in templates)
         if not template:
             self.assertNotRegex(name, r'\.(pa\d*|pa#|pa-surf|mph|iob|dll|exe|pyc)$')

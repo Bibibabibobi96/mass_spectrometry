@@ -158,8 +158,8 @@ Assembly为`artifacts/assemblies/instrument_assembly/runs/`。`Resolve-RunArtifa
 旧`artifacts/projects/`及`artifacts/common/`不是新run的合法输出根。现有冻结run的manifest、config和路径记录保持原字节，
 只读消费使用其显式位置，不自动映射到新目录。无生产调用者的旧package、依赖复制和source-context包装均已删除。
 writer与verifier共用保留策略入口，独立消费时仍重新验证完整内容，不维护两份同义导入逻辑。
-冻结执行快照中的公共IOB占位模板属于必需输入，所有已引用槽位均须保留；该分类不适用于运行目录中
-同名的普通求解PA。它们的来源与用途见[模板说明](../../src/msplatform/adapters/simion/resources/iob_instance_seeds/README.md)。
+已冻结执行快照中被引用的 IOB 占位模板仍按原记录保留；该分类不适用于同名普通求解 PA。
+现行安装包与私有运行目录的区别见[模板说明](../../src/msplatform/adapters/simion/resources/iob_instance_seeds/README.md)。
 
 ### Python工作流的公共生命周期owner
 
