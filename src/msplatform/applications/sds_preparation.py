@@ -294,6 +294,7 @@ def _materialize_preparation(
     simion_exe,
     physical_model=None,
     uniform_spec_path=None,
+    native_exchange_dir=None,
 ):
     """Write the finite declared wire/receipt closure from already admitted values."""
     program = native_resource_path("dual_cone_gas_assisted_transport.lua")
@@ -477,6 +478,7 @@ def _materialize_preparation(
             placement=placement,
             gas_runtime_metadata=manifest if mode == "gas_assisted_transport" else None,
             source_particle_ids=source_particle_ids,
+            native_exchange_dir=native_exchange_dir,
         ),
         encoding="utf-8",
     )
@@ -530,6 +532,7 @@ def prepare_saved_fly_files(
     output_dir: Path, *, resolved_path: Path, numerics_path: Path, science_path: Path,
     interface_path: Path, gas_science_path: Path, environment_path: Path, source_spec_path: Path,
     admitted_gas, gas_field, gas_metadata, collision_sds_dir: Path, model_projection,
+    native_exchange_dir: Path | None = None,
     placement=None, source_to_device=None,
     source_world=None, source_registration=None,
 ):
@@ -596,4 +599,4 @@ def prepare_saved_fly_files(
         validated_sds_root=validated_sds_root, producer=producer, gas_field=gas_field, gas_metadata=gas_metadata,
         materialize_geometry=False, model_projection=model_projection, placement=placement,
         source_to_device=source_to_device, source_world=source_world,
-        source_registration=source_registration, simion_exe=None)
+        source_registration=source_registration, simion_exe=None, native_exchange_dir=native_exchange_dir)

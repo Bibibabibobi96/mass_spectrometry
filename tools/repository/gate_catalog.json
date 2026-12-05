@@ -962,6 +962,10 @@
           "reason": "dual_cone_transport_operation_changed"
         },
         {
+          "regex": "^src/msplatform/(?:adapters/simion/dual_cone_surface_wire|io/(?:dual_cone_surface_samples|scientific_parquet))\\.py$",
+          "reason": "dual_cone_surface_samples_changed"
+        },
+        {
           "exact": "src/msplatform/adapters/simion/dual_cone_input_files.py",
           "reason": "dual_cone_transport_operation_changed"
         },
@@ -2691,6 +2695,10 @@
               {
                 "exact": "src/msplatform/adapters/simion/dual_cone_transport_operations.py",
                 "reason": "dual_cone_transport_operation_changed"
+              },
+              {
+                "regex": "^src/msplatform/(?:adapters/simion/dual_cone_surface_wire|io/(?:dual_cone_surface_samples|scientific_parquet))\\.py$",
+                "reason": "dual_cone_surface_samples_changed"
               },
               {
                 "exact": "src/msplatform/adapters/simion/dual_cone_input_files.py",
@@ -8668,6 +8676,10 @@
         {
           "exact": "src/msplatform/adapters/simion/dual_cone_transport_operations.py",
           "reason": "dual_cone_transport_operation_changed"
+        },
+        {
+          "regex": "^src/msplatform/(?:adapters/simion/dual_cone_surface_wire|io/(?:dual_cone_surface_samples|scientific_parquet))\\.py$",
+          "reason": "dual_cone_surface_samples_changed"
         },
         {
           "exact": "src/msplatform/adapters/simion/dual_cone_geometry.py",

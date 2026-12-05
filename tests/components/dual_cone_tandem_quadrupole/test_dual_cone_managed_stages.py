@@ -16,6 +16,133 @@ from tests.components.dual_cone_tandem_quadrupole.test_dual_cone_stages import C
 
 
 class TechnicalStageOperationTests(unittest.TestCase):
+    def test_fractional_surface_rows_keep_exact_values_nulls_and_producer_hash(self):
+        import math
+        from types import SimpleNamespace
+        from msplatform.adapters.simion.dual_cone_surface_wire import close_surface_capture, write_private_surface_wire
+        from msplatform.io.dual_cone_surface_samples import read_surface_samples
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            capture = root / "capture.csv"
+            table = root / "surface.parquet"
+            payload = b"1,0,9,nil,-0,0.25000000000000006\n1,0,9,0,1.25,nil\n"
+            capture.write_bytes(payload)
+            close_surface_capture(capture, table)
+            self.assertEqual(capture.read_bytes(), payload)
+            rows = read_surface_samples(table)
+            self.assertEqual(rows, [(1, 0, 9, None, -0.0, 0.25000000000000006),
+                                    (1, 0, 9, 0.0, 1.25, None)])
+            self.assertEqual(math.copysign(1, rows[0][4]), -1)
+            authority = file_record(table, "required_evidence")
+            session = SimpleNamespace(native_work_directory=lambda: root)
+            wire = write_private_surface_wire(session, authority)
+            self.assertEqual(wire.read_bytes(), payload)
+            self.assertEqual(file_record(table, "required_evidence"), authority)
+            with self.assertRaises(FileExistsError):
+                write_private_surface_wire(session, authority)
+            wire.unlink()
+            capture.write_bytes(payload)
+            with self.assertRaises(FileExistsError):
+                close_surface_capture(capture, table)
+            self.assertEqual(file_record(table, "required_evidence"), authority)
+            self.assertEqual(capture.read_bytes(), payload)
+            self.assertFalse(list(root.glob("*.partial")))
+            table.write_bytes(b"tampered")
+            with self.assertRaises((ValueError, AssertionError)):
+                write_private_surface_wire(session, authority)
+            self.assertFalse(wire.exists())
+            for index, value in enumerate((b"", b"0,0,0,nan,nil,0\n", b"-1,0,0,0,nil,0\n")):
+                capture.write_bytes(value)
+                invalid = root / f"invalid-{index}.parquet"
+                with self.assertRaises(ValueError):
+                    close_surface_capture(capture, invalid)
+                self.assertEqual(capture.read_bytes(), value)
+                self.assertFalse(invalid.exists())
+
+    def test_field_audit_uses_private_wire_but_publishes_only_typed_witness(self):
+        from types import SimpleNamespace
+        from msplatform.adapters.simion import dual_cone_stage_operations as operations
+        from msplatform.adapters.simion.dual_cone_geometry import ELECTRODE_IDS
+        from msplatform.adapters.simion.resources import native_resource_path
+        from msplatform.io.dual_cone_surface_samples import write_surface_samples
+        from tests.components.dual_cone_tandem_quadrupole.test_dual_cone_stages import model
+
+        with tempfile.TemporaryDirectory() as directory:
+            scratch = Path(directory)
+            private = scratch / "store" / "work" / "private"
+            private.mkdir(parents=True)
+            root = scratch / "run"
+            root.mkdir()
+            tool = root / "inert-simion.exe"
+            tool.write_bytes(b"INERT_TOOL")
+            raw = root / "local.pa#"
+            raw.write_bytes(b"INERT_RAW")
+            surface = raw.with_suffix(".pa-surf")
+            surface.write_bytes(b"INERT_SURFACE")
+            table = root / "surface.parquet"
+            write_surface_samples(table, [(2, 0, 0, None, 0.25, 0.0)])
+            records = {name: file_record(path, "required_evidence") for name, path in (
+                ("raw_geometry", raw), ("fractional_surface", surface), ("surface_witnesses", table))}
+            session = SimpleNamespace(
+                input_dir=root / "inputs", result_dir=root / "results", artifact_run_dir=root,
+                context=SimpleNamespace(tools={"simion": tool}), operations=[],
+                canonical_path=lambda p: p, declare_file=lambda p, role: p, add_input=lambda *args: None,
+                native_work_directory=lambda: private,
+            )
+            spec_values = {}
+            def spec(_session, _name, value):
+                spec_values.update(value)
+                return root / "inert-request.lua"
+            def receipt(name):
+                session.operations.append(dict(operation_id=name, observation=dict(
+                    exit_confirmed=True, returncode=0, process_id=123, process_started_at_utc_ticks=456)))
+            def refine(*_args, **_kwargs):
+                paths = [raw.with_suffix(f".pa{eid}") for eid in (0, *ELECTRODE_IDS)]
+                for path in paths:
+                    path.write_bytes(b"INERT_RESPONSE")
+                receipt("refine_fields")
+                return paths
+            def audit(_session, operation, *, immutable_input_records, **_kwargs):
+                witness = Path(spec_values["assets"][0]["surface_witnesses"])
+                self.assertEqual(witness.read_bytes(), b"2,0,0,nil,0.25,0\n")
+                bound = {path["path"] for path in immutable_input_records}
+                self.assertTrue({str(table), str(witness)} <= bound)
+                Path(spec_values["output"]).write_text('{"status":"success","checked_domains":["dual_cone"]}')
+                receipt(operation)
+            sources = {name: native_resource_path(name) for name in
+                       ("refine_rf_field_family.lua", "audit_rf_field_family.lua")}
+            with patch.object(operations, "_write_spec", side_effect=spec), \
+                    patch.object(operations, "refine_transport_fields", side_effect=refine), \
+                    patch.object(operations, "_native_operation", side_effect=audit):
+                result = operations.execute_fields(session, raw_records=records, model=model(),
+                    numerics=request()["numerics"], sources=sources, clocks={}, limits={}, allow_asynchronous_io=False)
+            witness = result["manifest_extra_fields"]["products"]["stage"]["data"]["surface_witnesses"]
+            self.assertEqual(witness, records["surface_witnesses"])
+            self.assertFalse(list(root.rglob("*.csv")))
+            self.assertEqual([path.name for path in private.iterdir()], ["dual_cone_surface_native.csv"])
+
+    def test_geometry_write_only_allows_the_exact_private_witness_outside_run(self):
+        from types import SimpleNamespace
+        from msplatform.adapters.simion import dual_cone_transport_operations as operations
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            run = root / "assets" / "stage"
+            private = root / "work" / "owned"
+            session = SimpleNamespace(artifact_run_dir=run, canonical_path=lambda path: path.resolve(),
+                native_work_directory=lambda: private, declare_file=lambda path, role: path)
+            specification = dict(output=str(run / "geo.pa#"), fractional_surface=str(run / "geo.pa-surf"),
+                                 surface_witnesses=str(private / "dual_cone_surface_capture.csv"))
+            for override in (dict(output=str(private / "geo.pa#")),
+                             dict(surface_witnesses=str(run / "surface.csv")),
+                             dict(surface_witnesses=str(private / "different.csv"))):
+                with self.subTest(override=override), patch.object(operations, "_native_operation") as native:
+                    with self.assertRaises(ValueError):
+                        operations.build_transport_geometry(session, builder=root / "builder.lua",
+                            specification={**specification, **override}, limits={})
+                    native.assert_not_called()
+
     def test_native_source_admission_refuses_unknown_resource_without_native_dispatch(self):
         from types import SimpleNamespace
         from msplatform.applications.dual_cone_native import _prepare_native_sources
@@ -82,6 +209,10 @@ class TechnicalStageOperationTests(unittest.TestCase):
             def declare_file(self, path, role):
                 self.declared.add(Path(path)); return Path(path)
             def add_input(self, name, record): self.inputs[name] = record
+            def native_work_directory(self):
+                private = self.run_dir.parent / "store" / "work" / self.run_dir.name
+                private.mkdir(parents=True, exist_ok=True)
+                return private
             def canonical_path(self, path): return Path(path)
         tasks = {}
         write_spec = operations._write_spec
@@ -95,10 +226,12 @@ class TechnicalStageOperationTests(unittest.TestCase):
         def inert_geometry(session, *, specification, **_kwargs):
             for key in ('output', 'fractional_surface', 'surface_witnesses'):
                 path = Path(specification[key]); path.parent.mkdir(parents=True, exist_ok=True)
-                path.write_bytes(b'INERT_NOT_NATIVE')
+                path.write_bytes(b'0,0,0,0.25000000000000006,nil,-0\n' if key == 'surface_witnesses' else b'INERT_NOT_NATIVE')
             closed(session, 'build_geometry')
         def inert_native(session, name, *, arguments, **_kwargs):
             task = tasks[arguments[4]]
+            native_witness = Path(task['instances'][0]['surface_witnesses'])
+            self.assertEqual(native_witness.read_bytes(), b'0,0,0,0.25000000000000006,nil,-0\n')
             for value in (task['output_iob'], *task['bootstrap_paths']):
                 path = Path(value); path.parent.mkdir(parents=True, exist_ok=True); path.write_bytes(b'INERT_NOT_NATIVE')
             Path(task['output_iob']).with_suffix('.fly2').write_text('particles{coordinates=0,}')
@@ -123,6 +256,8 @@ class TechnicalStageOperationTests(unittest.TestCase):
             self.assertEqual(geometry_result['output_paths'], geometry_result['required_output_paths'])
             for row in product['data'].values(): self.assertTrue(Path(row['path']).is_file())
             self.assertEqual(Path(product['data']['raw_geometry']['path']).suffix, '.pa#')
+            self.assertEqual(Path(product['data']['surface_witnesses']['path']).suffix, '.parquet')
+            self.assertFalse(list(geometry_session.run_dir.rglob('*.csv')))
             self.assertEqual(json.loads(Path(product['data']['native_stage_receipts']['path']).read_text()), geometry_session.operations)
             for name in ('build_frontend_geometry.lua', 'gem2pa_geometry.lua', 'build_geometry_iob.lua', 'iob_core.lua'):
                 self.assertEqual(Path(geometry_session.inputs['native_' + name]['path']).read_bytes(), native_resource_path(name).read_bytes())
@@ -134,6 +269,7 @@ class TechnicalStageOperationTests(unittest.TestCase):
                  patch.object(operations, '_write_spec', side_effect=capture_spec):
                 result = operations.execute_model(model_session, raw_records=application._copy_raw(model_session, source, limits={}), model=model(), clocks=_prepare_clock(model_session, model(), clock), prepare_seed=_prepare_structural_seed, sources=_prepare_native_sources(model_session, MODEL_RESOURCES),
                     limits={}, allow_asynchronous_io=False)
+            self.assertFalse(list(model_session.run_dir.rglob('*.csv')))
             protected.assert_called_once()
             model_product = result['manifest_extra_fields']['products']['stage']
             self.assertEqual(model_product['kind'], 'prepared_model')
@@ -295,7 +431,11 @@ class ManagedIndependentStagesTests(unittest.TestCase):
                 elif "build_frontend_geometry.lua" in " ".join(args):
                     (solver / "dual_cone_tandem.pa#").write_bytes(b"INERT_RAW_NOT_PA")
                     (solver / "dual_cone_tandem.pa-surf").write_bytes(b"INERT_SURFACE")
-                    (solver / "dual_cone_surface.csv").write_text("0,0,0,0.25,nil,nil\n")
+                    spec = Path(args[args.index(next(arg for arg in args if "build_frontend_geometry.lua" in str(arg)))+1])
+                    wire_path, = re.findall(r'surface_witnesses=("(?:[^"\\]|\\.)*")', spec.read_text())
+                    wire = Path(json.loads(wire_path))
+                    self.assertTrue(wire.is_relative_to(store.root / "work"))
+                    wire.write_text("0,0,0,0.25,nil,nil\n")
                     stdout += "BUILD_GEOMETRY=PASS\n"
                 elif "refine_rf_field_family.lua" in " ".join(args):
                     for eid in (0, 1, 2, 3, 11, 12, 21, 22):
@@ -314,8 +454,14 @@ class ManagedIndependentStagesTests(unittest.TestCase):
                 elif "fly" in args:
                     from tests.contracts.test_terminal_evidence import row, wire
 
-                    result = run / "transport/results"
-                    source = (run / "transport/solver/simion/gas_source_states.lua").read_text()
+                    solver = run / "transport/solver/simion"
+                    config = (solver / "run_config.lua").read_text()
+                    final_path, = re.findall(r"final_state_csv=\[\[([^\]]+)\]\]", config)
+                    samples_path, = re.findall(r"trajectory_csv=\[\[([^\]]+)\]\]", config)
+                    final_path, samples_path = Path(final_path), Path(samples_path)
+                    self.assertTrue(final_path.is_relative_to(store.root / "work"))
+                    self.assertEqual(samples_path.parent, final_path.parent)
+                    source = (solver / "gas_source_states.lua").read_text()
                     sample_format, final_format = _dual_cone_csv_wire_formats()
                     finals, samples, wire_rows = [], [], []
                     axes = ("x_mm", "y_mm", "z_mm", "vx_mm_per_us", "vy_mm_per_us", "vz_mm_per_us")
@@ -334,8 +480,8 @@ class ManagedIndependentStagesTests(unittest.TestCase):
                             if event == "terminate":
                                 finals.append(final_format[1] % (*values, 1))
                     self.assertEqual(len(finals), 100)
-                    (result / "particle_final_state.csv").write_text(final_format[0] + "".join(finals), encoding="utf-8")
-                    (result / "trajectory_samples.csv").write_text(sample_format[0] + "".join(samples), encoding="utf-8")
+                    final_path.write_text(final_format[0] + "".join(finals), encoding="utf-8")
+                    samples_path.write_text(sample_format[0] + "".join(samples), encoding="utf-8")
                     stdout += "\n".join(wire_rows) + "\nstatus,Fly completed. 100 splats, 0.1 seconds\n"
                     actual = {Path(row["path"]) for row in kwargs["immutable_input_records"]}
                     self.assertTrue(original_family_paths.issubset(actual))

@@ -67,9 +67,14 @@ def build_transport_geometry(session, *, builder, specification, limits, allow_a
         path = Path(specification[name])
         if path.exists():
             raise FileExistsError("fresh geometry refuses an existing output: " + str(path))
-        if not session.canonical_path(path).is_relative_to(session.artifact_run_dir):
-            raise ValueError("fresh geometry output escapes its admitted run")
-        session.declare_file(path, "required_evidence" if name == "surface_witnesses" else "solver_native_binary")
+        if name == "surface_witnesses":
+            expected = session.native_work_directory() / "dual_cone_surface_capture.csv"
+            if session.canonical_path(path) != expected:
+                raise ValueError("fractional-surface capture must use the private native work path")
+        else:
+            if not session.canonical_path(path).is_relative_to(session.artifact_run_dir):
+                raise ValueError("fresh geometry output escapes its admitted run")
+            session.declare_file(path, "solver_native_binary")
         path.parent.mkdir(parents=True, exist_ok=True)
     spec = _write_spec(session, "geometry", specification)
     _native_operation(

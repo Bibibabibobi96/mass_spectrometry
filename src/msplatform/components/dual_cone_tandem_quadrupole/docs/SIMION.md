@@ -10,6 +10,7 @@
 ## 当前能力与验证边界
 
 当前数值合同和 GEM 使用 fractional 表面增强，`.pa-surf` 与原始场族保护继续保持。
+表面采样见证发布为 Parquet；Lua 写入或复读所需的原生 CSV 和 Fly 原生终态、轨迹交换文件在同一 Store 的私有工作区暂存，不进入成功或失败产物。确认进程已退出后由执行层清理暂存。
 `msplatform run` 读取显式原生追踪输入，调用 `applications.dual_cone_native` 的
 `build_geometry`、`prepare_model`、`solve_fields` 和内部的已存场追踪阶段。追踪只通过 `msplatform run` 发起。
 各阶段绑定实际场族、表面输入和相同释放源，经现有 Store 保持引用与恢复证据。

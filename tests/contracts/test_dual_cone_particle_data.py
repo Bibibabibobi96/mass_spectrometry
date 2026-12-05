@@ -78,7 +78,8 @@ class DualConeParticleDataTests(unittest.TestCase):
             root = Path(directory)
             prepared = root / "prepared"
             (prepared / "input").mkdir(parents=True)
-            (prepared / "results").mkdir()
+            private = root / "store" / "work" / "private"
+            private.mkdir(parents=True)
             source_receipt = dict(role="sds_source_release_receipt", particle_count=1)
             receipt_path = prepared / "input/cylindrical_particle_source_receipt.json"
             receipt_path.write_text(json.dumps(source_receipt), encoding="utf-8")
@@ -90,6 +91,8 @@ class DualConeParticleDataTests(unittest.TestCase):
                     return path
                 def canonical_path(self, path):
                     return Path(path)
+                def native_work_directory(self):
+                    return private
             session = Session()
             from msplatform.io.manifest_records import file_record
             source_records = {"preparation_receipt": {},
@@ -104,7 +107,7 @@ class DualConeParticleDataTests(unittest.TestCase):
                 columns = "ion_number,time_us," + ",".join(coords)
                 kwargs["final_state"].write_text(columns + ",splat\n" +
                     wire_line("final_stream", terminal_us, 2), encoding="utf-8")
-                (prepared / "results/trajectory_samples.csv").write_text(columns + "\n" +
+                (private / "trajectory_samples.csv").write_text(columns + "\n" +
                     wire_line("trajectory_stream", sample_us) +
                     wire_line("trajectory_stream", terminal_us), encoding="utf-8")
                 return {"terminal_evidence": facts}, []
@@ -128,6 +131,9 @@ class DualConeParticleDataTests(unittest.TestCase):
             self.assertEqual(product["metadata"]["particle_tracer"], "simion")
             self.assertNotIn("backend", product["metadata"])
             self.assertIn("particle_data_execution_json", result["manifest_extra_fields"]["products"]["trajectory"]["data"])
+            self.assertTrue((private / "particle_final_state.csv").is_file())
+            self.assertTrue((private / "trajectory_samples.csv").is_file())
+            self.assertFalse(list(prepared.rglob("*.csv")))
             cold = read_particle_data(session.result_dir / "particle_data")
             self.assertEqual(cold["initial_states"][0]["particle_id"], 7)
             self.assertEqual(cold["initial_states"][0]["time_s"], birth_us * 1e-6)

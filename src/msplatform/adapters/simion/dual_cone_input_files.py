@@ -26,6 +26,7 @@ def _render_run_config(
     placement=None,
     gas_runtime_metadata=None,
     source_particle_ids=None,
+    native_exchange_dir: Path | None = None,
 ) -> str:
     def stage_record(name: str) -> str:
         stage = science["electric_field"][name]
@@ -44,7 +45,7 @@ def _render_run_config(
     gas = science["gas"]
     collision_lua = solver / "collision_sds" / "collision_sds.lua"
     gas_lua = solver / "gas_field_runtime.lua"
-    results = solver.parents[1] / "results"
+    results = solver.parents[1] / "results" if native_exchange_dir is None else native_exchange_dir
     plate = resolved["geometry_mm"]["downstream_aperture_plate"]
     pa_cell_z = float(numerics["pa"]["cell_mm_xyz"]["z"])
     terminal_device_z = float(plate["downstream_observation_end_z_mm"]) - 0.5 * pa_cell_z

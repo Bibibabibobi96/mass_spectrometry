@@ -34,6 +34,8 @@ def _raw_closure(product):
     raw = locations["raw_geometry"]
     if not str(raw).endswith(".pa#") or locations["fractional_surface"] != raw.with_suffix(".pa-surf"):
         raise ValueError("raw geometry has no actual same-stem fractional surface")
+    if locations["surface_witnesses"].suffix != ".parquet":
+        raise ValueError("dual-cone execution requires the published fractional-surface Parquet table")
     # open_artifact already verified these exact native records. Shape checks
     # use its verified snapshot rather than hashing a large PA repeatedly.
     return {
@@ -158,6 +160,8 @@ def require_fields_product(reference, *, validate_projection, validate_spatial_i
         locations = selected.data_locations
         if any(name not in locations for name in names):
             raise ValueError("saved basis member is missing")
+        if locations["surface_witnesses"].suffix != ".parquet":
+            raise ValueError("dual-cone field reuse requires the published fractional-surface Parquet table")
         records = {name: dict(selected.data_records[name], path=str(locations[name])) for name in names}
         carrier = Path(records["family_carrier"]["path"])
         paths = [Path(row["path"]) for name, row in records.items() if name != "surface_witnesses"]

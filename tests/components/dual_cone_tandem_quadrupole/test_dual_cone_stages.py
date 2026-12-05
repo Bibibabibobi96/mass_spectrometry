@@ -39,8 +39,12 @@ def model(*, amplitude=None, placement=None):
 
 
 def record(root, name, text="INERT_NOT_NATIVE"):
-    path = root / name
+    path = root / ("surface.parquet" if name == "surface_witnesses" else name)
     path.parent.mkdir(parents=True, exist_ok=True)
+    if path.name == "surface.parquet":
+        from msplatform.io.dual_cone_surface_samples import write_surface_samples
+        write_surface_samples(path, [(0, 0, 0, 0.25, None, None)])
+        return file_record(path, "required_evidence")
     path.write_text(text)
     return file_record(path, "required_evidence")
 
@@ -105,7 +109,7 @@ def raw_data(root):
         for name, filename in (
             ("raw_geometry", "dual_cone.pa#"),
             ("fractional_surface", "dual_cone.pa-surf"),
-            ("surface_witnesses", "surface.csv"),
+            ("surface_witnesses", "surface.parquet"),
             ("workbench", "model.iob"),
             ("zero_particle_format_control", "model.fly2"),
         )

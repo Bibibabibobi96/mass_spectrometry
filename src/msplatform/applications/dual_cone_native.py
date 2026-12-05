@@ -215,8 +215,9 @@ def _collect_transport_result(
 
     if not isinstance(canonical_result, dict) or set(canonical_result) != {"species", "frame_id", "clock"}:
         raise ValueError("dual-cone publication requires explicit species, frame and clock")
-    final_state = session.declare_file(prepared / "results/particle_final_state.csv", "required_evidence")
-    trajectory_samples = session.declare_file(prepared / "results/trajectory_samples.csv", "dense_trajectory")
+    exchange = session.native_work_directory()
+    final_state = exchange / "particle_final_state.csv"
+    trajectory_samples = exchange / "trajectory_samples.csv"
     canonical_names = ("initial_states.parquet", "terminal_states.parquet", "events.parquet", "trajectories.h5", "execution.json")
     for name in canonical_names:
         session.declare_file(session.result_dir / "particle_data" / name, "required_evidence")
@@ -283,10 +284,6 @@ def _collect_transport_result(
     data.update({"particle_data_" + name.replace(".", "_"):
                  file_record(session.canonical_path(particle_directory / name), "required_evidence")
                  for name in canonical_names})
-    # The stopped native writer's CSV exchange is not a published result.
-    # Keep it available until reconciliation and typed readback both succeed.
-    final_state.unlink()
-    trajectory_samples.unlink()
     if "placement" in plan:
         data["placement"] = records["prepared_placement"]
     if "source_to_device" in plan:
@@ -943,6 +940,7 @@ def _prepare_execution_inputs(session, *, request, selected_plan, model_projecti
         gas_field=gas_field,
         gas_metadata=gas_metadata,
         model_projection=model_projection,
+        native_exchange_dir=session.native_work_directory(),
     )
     # These are known outputs of the installed pure preparer. No native process
     # has started and no unknown writer/output is adopted by this registration.

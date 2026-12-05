@@ -3,6 +3,7 @@
 from pathlib import Path
 import json
 
+from msplatform.adapters.simion.dual_cone_surface_wire import close_surface_capture, write_private_surface_wire
 from msplatform.io.manifest_records import freeze_file
 from msplatform.io.manifest_records import file_record, verify_record
 from msplatform.adapters.simion.dual_cone_geometry import ELECTRODE_IDS, native_geometry_specification
@@ -73,13 +74,14 @@ def _sourcefree_model(session, *, geometry, raw_records, sources, model, prepare
     session.declare_file(iob.with_suffix(".fly2"), "required_evidence")
     spec = native_geometry_specification(geometry["resolved"], geometry["numerics"], solver)
     pose, native_placement = native_instance_pose(geometry["resolved"], geometry["numerics"], placement)
+    native_witnesses = write_private_surface_wire(session, raw_records["surface_witnesses"])
     row = dict(
         role="dual_cone",
         instance_index=1,
         priority_number=1,
         path=raw_records["raw_geometry"]["path"],
         fractional_surface=raw_records["fractional_surface"]["path"],
-        surface_witnesses=raw_records["surface_witnesses"]["path"],
+        surface_witnesses=str(native_witnesses),
         response_ids=list(ELECTRODE_IDS),
         grid=geometry["grid"],
         physical_samples=spec["physical_samples"],
@@ -115,6 +117,7 @@ def _sourcefree_model(session, *, geometry, raw_records, sources, model, prepare
     path = _write_spec(session, "sourcefree_model", request)
     guards = [
         *raw_records.values(),
+        _record(session, native_witnesses),
         _record(session, empty),
         seed_record,
         _record(session, path),
@@ -164,6 +167,7 @@ def execute_geometry(session, *, plan, sources, prepare_seed, limits, allow_asyn
     gem = _write(session, solver / "dual_cone_tandem.gem", geometry["gem"])
     session.add_input("geometry_gem", _record(session, gem))
     spec = native_geometry_specification(geometry["resolved"], geometry["numerics"], solver)
+    spec["surface_witnesses"] = str(session.native_work_directory() / "dual_cone_surface_capture.csv")
     raw = Path(spec["output"])
     for suffix in (".source.gem", ".source.processed.gem"):
         session.declare_file(raw.with_suffix(suffix), "required_evidence")
@@ -174,12 +178,15 @@ def execute_geometry(session, *, plan, sources, prepare_seed, limits, allow_asyn
         limits=limits,
         allow_asynchronous_io=allow_asynchronous_io,
     )
+    _closed_rows(session, ("build_geometry",))
+    witness_table = session.declare_file(solver / "dual_cone_surface.parquet", "required_evidence")
+    close_surface_capture(spec["surface_witnesses"], witness_table)
     records = {
         name: _record(session, path, role)
         for name, path, role in (
             ("raw_geometry", raw, "solver_native_binary"),
             ("fractional_surface", Path(spec["fractional_surface"]), "solver_native_binary"),
-            ("surface_witnesses", Path(spec["surface_witnesses"]), "required_evidence"),
+            ("surface_witnesses", witness_table, "required_evidence"),
         )
     }
     companions = _sourcefree_model(
@@ -325,6 +332,7 @@ def execute_fields(
         family = [Path(row["path"]) for name, row in external.items() if name != "surface_witnesses"]
         guards = list(external.values())
     spec = native_geometry_specification(model["geometry"]["resolved"], model["geometry"]["numerics"], solver)
+    native_witnesses = write_private_surface_wire(session, records["surface_witnesses"])
     audit = session.declare_file(session.result_dir / "field_audit.json", "required_evidence")
     audit.parent.mkdir(exist_ok=True)
     request = _write_spec(
@@ -339,7 +347,7 @@ def execute_fields(
                     response_ids=list(ELECTRODE_IDS),
                     grid=model["geometry"]["grid"],
                     physical_samples=spec["physical_samples"],
-                    surface_witnesses=records["surface_witnesses"]["path"],
+                    surface_witnesses=str(native_witnesses),
                 )
             ],
             output=str(audit),
@@ -351,7 +359,7 @@ def execute_fields(
         arguments=["--nogui", "--noprompt", "lua", str(sources["audit_rf_field_family.lua"]), str(request)],
         limits=limits,
         marker="INDEPENDENT_RF_FIELDS_READBACK=PASS",
-        immutable_input_records=guards,
+        immutable_input_records=[*guards, _record(session, native_witnesses)],
         allow_asynchronous_io=allow_asynchronous_io,
     )
     actual = json.loads(audit.read_text())
@@ -464,6 +472,9 @@ def execute_saved_fly(session, *, fields, producer, plan, request, model, admitt
     raw = producer.data_path("family_raw")
     solver = prepared / "solver/simion"
     spec = native_geometry_specification(model["geometry"]["resolved"], model["geometry"]["numerics"], solver)
+    witness = producer.data_path("surface_witnesses")
+    native_witnesses = write_private_surface_wire(
+        session, dict(producer.data_records["surface_witnesses"], path=str(witness)))
     iob, native_guards = build_transport_tracing_model(
         session,
         solver=solver,
@@ -471,8 +482,8 @@ def execute_saved_fly(session, *, fields, producer, plan, request, model, admitt
         raw=raw,
         grid=model["geometry"]["grid"],
         samples=spec["physical_samples"],
-        witnesses=producer.data_path("surface_witnesses"),
-        guards=guards,
+        witnesses=native_witnesses,
+        guards=[*guards, _record(session, native_witnesses)],
         prepared_records=records,
         sources=sources,
         path_helper=path_helper,
