@@ -628,7 +628,7 @@ class RecordedJointDiagnosticsTests(unittest.TestCase):
 
     def _structured_trajectory_receipt(self, *, typed):
         """Construct sealed measured-source inputs, not a new legacy batch run."""
-        from msplatform.analysis.mr_observations import parse_events
+        from msplatform.io.mr_event_wire import parse_events
         from msplatform.io.mr_batch_trajectory import COLUMNS, write_trajectory
 
         pairs = self._prepare_completed_source_batches()
@@ -753,7 +753,7 @@ class RecordedJointDiagnosticsTests(unittest.TestCase):
                      for line in self.original_lines if f"ion={particle} " in line]
             log.write_text("\n".join(lines)+"\nstatus,Fly completed. 1 splats\n")
             if structured:
-                from msplatform.analysis.mr_observations import parse_events
+                from msplatform.io.mr_event_wire import parse_events
                 events = parse_events(log.read_text())
                 event_path, trajectory_path = directory / "events.csv", directory / "trajectory.csv"
                 columns = list(dict.fromkeys(key for event in events for key in event))

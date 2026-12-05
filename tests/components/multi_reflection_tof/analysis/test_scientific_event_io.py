@@ -1,6 +1,6 @@
 """Structured scientific output and explicit legacy adapters; no solver required."""
 import msplatform.applications.oa_mr_timing as _oa_owner_applications_oa_mr_timing
-from msplatform.analysis import mr_observations as _mrtof_observations
+from msplatform.io.mr_event_wire import parse_events
 from msplatform.adapters.simion import mr_observations as _native_observations
 from msplatform.adapters.simion.mr_observations import read_scientific_events
 import csv
@@ -215,6 +215,40 @@ assert(#events==2 and events[2].kind=='terminal' and events[2].t_us==0.018 and e
             self.assertFalse((root/"rejected/receipt.json").exists())
             self.assertEqual(before, {path: path.read_bytes() for path in parent.iterdir()})
 
+    def test_typed_batch_reads_exact_large_id_and_rejects_bad_wire_fields(self):
+        from msplatform.io.mr_batch_events import FORMAT, ID_SPACE, write_batch_events
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            log = root / 'native.log'
+            raw = b'status,Fly completed. 1 splats\r\n'
+            log.write_bytes(raw)
+            offset = 2 ** 53
+            event = dict(kind='turn', ion=1, n=1, t_us=2.5, z_mm=-3.0)
+
+            def read(name, rows):
+                path = root / f'{name}.parquet'
+                record = write_batch_events(path, rows, offset=offset, count=1)
+                return read_scientific_events(log, scientific_event_output={
+                    'format': 'mr_batch_event_view_v1',
+                    'batches': [{
+                        'path': str(log), 'sha256': hashlib.sha256(raw).hexdigest(),
+                        'source_id_space': 'typed_local_offset', 'offset': offset, 'count': 1,
+                        'scientific_event_output': {
+                            'format': FORMAT, 'id_space': ID_SPACE, 'events_path': str(path),
+                            'events_record': record,
+                        },
+                    }],
+                })
+
+            events, finished, identity = read('valid', [event])
+            self.assertEqual(events, [dict(event, ion=offset + 1)])
+            self.assertIs(type(events[0]['ion']), int)
+            self.assertEqual(finished[0].splats, 1)
+            self.assertEqual(identity, hashlib.sha256(raw).hexdigest())
+            with self.assertRaisesRegex(ValueError, 'invalid_event_counter'):
+                read('invalid', [dict(event, n=-1)])
+
     def test_structured_merger_preserves_sparse_ids(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -254,7 +288,7 @@ assert(#events==2 and events[2].kind=='terminal' and events[2].t_us==0.018 and e
             trial_path = arguments['pilot_trial_receipt_path']
             trial = json.loads(trial_path.read_text())
             log = arguments['pilot_log_path']
-            rows = _mrtof_observations.parse_events(log.read_text())
+            rows = parse_events(log.read_text())
             events = log.with_suffix('.csv')
             with events.open('w', newline='') as stream:
                 writer = csv.DictWriter(stream, fieldnames=list(rows[0]))
@@ -290,7 +324,7 @@ assert(#events==2 and events[2].kind=='terminal' and events[2].t_us==0.018 and e
             text = 'MRTOF_EVENT terminal ion=1 splat=0 instance=1 volts=0 t_us=7 x_mm=0 y_mm=0 z_mm=0 vx_mm_us=0 vy_mm_us=0 vz_mm_us=1 turns=0 central_crossings=0\nMRTOF_TRAJECTORY ion=1 phase=terminal t_us=7 x_mm=0 y_mm=0 z_mm=0 vx_mm_us=0 vy_mm_us=0 vz_mm_us=1\nstatus,Fly completed. 1 splats\n'
             legacy.write_text(text)
             log.write_text('status,Fly completed. 1 splats\n')
-            rows = _mrtof_observations.parse_events(text)
+            rows = parse_events(text)
             with events.open('w', newline='') as stream:
                 writer = csv.DictWriter(stream, fieldnames=list(rows[0]))
                 writer.writeheader()
@@ -436,7 +470,7 @@ assert(#events==2 and events[2].kind=='terminal' and events[2].t_us==0.018 and e
         with tempfile.TemporaryDirectory() as directory:
             log = Path(directory) / 'native.log'
             log.write_text(text)
-            original = _mrtof_observations.parse_events(text)
+            original = parse_events(text)
             eventfile = Path(directory) / 'events.csv'
             with eventfile.open('w', newline='') as handle:
                 writer = csv.DictWriter(handle, fieldnames=list(original[0]))
@@ -511,9 +545,10 @@ scientific_events:close();scientific_trajectory:close()
                 snapshot = output / 'runtime_snapshot'
                 for relative in ('src/msplatform/adapters/simion/resources/scientific_event_csv.lua',
                                  'src/msplatform/adapters/simion/resources/scientific_event_reconciliation.lua',
-                                 'src/msplatform/io/scientific_csv.py'):
+                                 'src/msplatform/io/scientific_csv.py',
+                                 'src/msplatform/io/mr_event_wire.py'):
                     self.assertEqual((snapshot / relative).read_bytes(), (ROOT / relative).read_bytes())
-                check = "import sys;from pathlib import Path;sys.path.insert(0,str(Path(sys.argv[1])/'src'));from msplatform.io import scientific_csv;assert Path(scientific_csv.__file__).is_relative_to(Path(sys.argv[1]));print('FROZEN_EVENT_READER=PASS')"
+                check = "import sys;from pathlib import Path;sys.path.insert(0,str(Path(sys.argv[1])/'src'));from msplatform.io import scientific_csv,mr_event_wire;from msplatform.adapters.simion import mr_observations;assert all(Path(module.__file__).is_relative_to(Path(sys.argv[1])) for module in (scientific_csv,mr_event_wire,mr_observations));assert mr_observations.parse_event_lines is mr_event_wire.parse_event_lines;assert 'msplatform.analysis.mr_observations' not in sys.modules;print('FROZEN_EVENT_READER=PASS')"
                 imported = subprocess.run([sys.executable, '-I', '-B', '-c', check, str(snapshot)],
                     cwd=output, capture_output=True, text=True, encoding='utf-8', timeout=30)
                 self.assertEqual(imported.returncode, 0, imported.stdout+imported.stderr)

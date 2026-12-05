@@ -7,7 +7,7 @@ import re
 from pathlib import Path
 from typing import Any
 
-from msplatform.analysis.mr_observations import LOG_REQUIRED_FIELDS, _event_error, parse_event_lines, parse_events
+from msplatform.io.mr_event_wire import log_event_error, parse_event_lines, parse_events
 from msplatform.adapters.simion.native_completion import parse_fly_completed_line
 from msplatform.io.scientific_csv import iter_csv_rows, parse_positive_int64
 from msplatform.io.mr_batch_events import FORMAT as BATCH_FORMAT, ID_SPACE, read_batch_events
@@ -98,9 +98,7 @@ def read_scientific_events(log_path: Path, *, scientific_event_output: dict[str,
                     event[key] = float(value) if key != "kind" else value
                 except ValueError:
                     event[key] = value
-            error = _event_error(event)
-            if not error and not LOG_REQUIRED_FIELDS[event["kind"]] <= event.keys():
-                error = "incomplete_log_event"
+            error = log_event_error(event)
             if error:
                 raise ValueError(f"{error} at CSV row {number}")
             events.append(event)

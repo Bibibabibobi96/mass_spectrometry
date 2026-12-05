@@ -822,6 +822,37 @@ foreach($scope in @('Owner','Repository')){
             self.assertEqual(len(selected), len(cases))
             return selected
 
+    def test_mr_event_wire_selects_only_declared_mr_consumer_groups(self) -> None:
+        source = "src/msplatform/io/mr_event_wire.py"
+        sibling = "src/msplatform/io/mr_event_wire_extra.py"
+        expected = {
+            "machine_contracts": {
+                "tests/contracts/test_installed_scientific_core.py",
+                "tests/contracts/test_scientific_core_boundaries.py",
+            },
+            "instrument_assembly": {
+                "tests/assembly/oa_mr_execute/test_completed_batch_events.py",
+                "tests/assembly/oa_mr_execute/test_oa_mr_execute.py",
+                "tests/execution/test_dependencies.py",
+            },
+            "multi_reflection_tof_static": {
+                f"{MR}/analysis/test_mrtof_batch_continuation.py",
+                f"{MR}/analysis/test_mr_transport_physics.py",
+                f"{MR}/analysis/test_scientific_event_io.py",
+                f"{MR}/analysis/test_simion_event_analysis.py",
+            },
+        }
+        cases = [dict(stage=stage, paths=[path]) for stage in expected for path in (source, sibling)]
+        results = self.selections(REPO_ROOT, cases, owner_filter=True)
+        for index, (stage, modules) in enumerate(expected.items()):
+            with self.subTest(stage=stage):
+                selected, unmatched = results[2 * index:2 * index + 2]
+                self.assertIsNotNone(selected)
+                self.assertTrue(modules <= set(selected["Modules"]), selected)
+                self.assertEqual(len(selected["Modules"]), len(set(selected["Modules"])))
+                self.assertFalse(selected["CompleteOwner"])
+                self.assertIsNone(unmatched)
+
     def test_reference_chain_and_research_requests_select_contracts(self) -> None:
         paths = ["research/reference_trace/inputs/uniform_e.toml",
                  "research/reference_field_response/requests.toml",

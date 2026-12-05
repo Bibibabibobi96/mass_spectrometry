@@ -22,7 +22,7 @@ from msplatform.results.mr_bunch_source import source_cohort_identity
 from msplatform.inputs.mr_physical_model import read_current_physical_model
 from msplatform.contracts.machine_contracts import ModelContractError
 from msplatform.components.multi_reflection_tof.physical_model import derive_two_zone_placement
-from msplatform.analysis.mr_observations import parse_events
+from msplatform.io.mr_event_wire import parse_events
 
 
 def _states(count: int, mother: int = 1000):

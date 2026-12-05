@@ -48,7 +48,7 @@ import msplatform.applications.oa_mr_trial as two_prism_simion_trial
 from msplatform.applications.mr_bunch_source import (
     materialize_bunch_source,
 )
-from msplatform.analysis.mr_observations import parse_events
+from msplatform.io.mr_event_wire import parse_events
 from msplatform.assembly.models.oa_mr_flight import _accelerator_energy_binding, _accelerator_ring_voltages, _apply_trajectory_step_scale, _mirror_regions, _seed_theory_provenance, _single_center_source_state, _p2_handoff_targets, _provider_exit_energy_contract
 from msplatform.applications.oa_mr_trial import _accelerator_geometric_exit_reference, _accelerator_safe_exit_observation, _load_frozen_accelerator_pulse_schedule, _resolve_trial_geometry, _schema5_native_source_state, _source_transverse_reference, analyze_trial
 from msplatform.applications.oa_mr_trial import _accelerator_geometric_exit_validation

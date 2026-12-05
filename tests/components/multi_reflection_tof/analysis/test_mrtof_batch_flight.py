@@ -15,7 +15,7 @@ from msplatform.applications.mr_bunch_source import materialize_batch_fly2
 from msplatform.applications.mr_batch_events import (
     merge_rebased_event_logs,
 )
-from msplatform.analysis.mr_observations import parse_events
+from msplatform.io.mr_event_wire import parse_events
 from msplatform.execution.simion_dispatch import plan_adaptive_followup, plan_simion_dispatch
 
 

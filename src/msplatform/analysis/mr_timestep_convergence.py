@@ -5,7 +5,7 @@ import json
 import math
 from typing import Any
 from msplatform.contracts.machine_contracts import ModelContractError
-from msplatform.analysis.mr_observations import parse_events
+from msplatform.io.mr_event_wire import parse_events
 
 _EVENTS = ("drift_phase_return", "return_positive_mirror_turn", "detector")
 _STATE_FIELDS = ("t_us", "x_mm", "y_mm", "z_mm", "vx_mm_us", "vy_mm_us", "vz_mm_us")

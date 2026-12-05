@@ -488,7 +488,7 @@ class SourceZEnergyTimingDiagnosticTests(unittest.TestCase):
             self.assertEqual(before, {path: path.read_bytes() for path in root.rglob("*") if path.is_file()})
 
     def test_multiple_slow_energy_responses_reuse_triplets_without_legacy_changes(self) -> None:
-        from msplatform.analysis.mr_observations import parse_events
+        from msplatform.io.mr_event_wire import parse_events
 
         with tempfile.TemporaryDirectory() as directory:
             run = _fixture(Path(directory), detector_hit_ids={1, 2, 3, 4})

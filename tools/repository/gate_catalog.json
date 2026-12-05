@@ -4595,7 +4595,7 @@
           "reason": "installed_particle_batching_dependency_changed"
         },
         {
-          "regex": "^src/msplatform/(?:analysis|adapters/simion)/mr_observations\\.py$",
+          "regex": "^src/msplatform/(?:analysis/mr_observations|adapters/simion/mr_observations|io/mr_event_wire)\\.py$",
           "reason": "installed_mr_recorded_observations_changed"
         },
         {
@@ -4635,7 +4635,7 @@
           "reason": "ip_preparation_actual_consumers_changed"
         },
         {
-          "regex": "^src/msplatform/(?:applications/mr_batch_continuation\\.py|results/mr_batch_continuation\\.py|adapters/simion/mr_observations\\.py|applications/resources/oa_mr_continuous_stage\\.ps1)$",
+          "regex": "^src/msplatform/(?:applications/mr_batch_continuation\\.py|results/mr_batch_continuation\\.py|adapters/simion/mr_observations\\.py|io/mr_event_wire\\.py|applications/resources/oa_mr_continuous_stage\\.ps1)$",
           "reason": "oa_mr_batch_continuation_changed"
         },
         {
@@ -4878,11 +4878,11 @@
           {
             "matches": [
               {
-                "regex": "^src/msplatform/(?:applications/mr_batch_continuation\\.py|results/mr_batch_continuation\\.py|adapters/simion/mr_observations\\.py|applications/resources/oa_mr_continuous_stage\\.ps1)$",
+                "regex": "^src/msplatform/(?:applications/mr_batch_continuation\\.py|results/mr_batch_continuation\\.py|adapters/simion/mr_observations\\.py|io/mr_event_wire\\.py|applications/resources/oa_mr_continuous_stage\\.ps1)$",
                 "reason": "oa_mr_batch_continuation_changed"
               },
               {
-                "regex": "^src/msplatform/(?:(?:io|applications)/mr_batch_(?:events|trajectory)|analysis/mr_observations|applications/oa_mr_trial)\\.py$",
+                "regex": "^src/msplatform/(?:(?:io|applications)/mr_batch_(?:events|trajectory)|analysis/mr_observations|io/mr_event_wire|applications/oa_mr_trial)\\.py$",
                 "reason": "oa_mr_typed_science_authority_changed"
               }
             ],
@@ -5486,7 +5486,7 @@
           "reason": "installed_mr_bunch_source_changed"
         },
         {
-          "regex": "^src/msplatform/(?:analysis/mr_event_analysis|applications/mr_event_report|results/mr_event_source)\\.py$",
+          "regex": "^src/msplatform/(?:analysis/mr_event_analysis|applications/mr_event_report|results/mr_event_source|io/mr_event_wire)\\.py$",
           "reason": "installed_mr_event_analysis_changed"
         },
         {
@@ -5534,7 +5534,7 @@
           "reason": "recorded_joint_analysis_changed"
         },
         {
-          "regex": "^src/msplatform/(?:analysis|adapters/simion)/mr_observations\\.py$",
+          "regex": "^src/msplatform/(?:analysis/mr_observations|adapters/simion/mr_observations|io/mr_event_wire)\\.py$",
           "reason": "installed_mr_recorded_observations_changed"
         },
         {
@@ -5610,7 +5610,7 @@
           "reason": "mr_provider_and_gem_consumer_changed"
         },
         {
-          "regex": "^src/msplatform/(?:applications/mr_batch_continuation\\.py|results/mr_batch_continuation\\.py|adapters/simion/mr_observations\\.py|applications/resources/oa_mr_continuous_stage\\.ps1)$",
+          "regex": "^src/msplatform/(?:applications/mr_batch_continuation\\.py|results/mr_batch_continuation\\.py|adapters/simion/mr_observations\\.py|io/mr_event_wire\\.py|applications/resources/oa_mr_continuous_stage\\.ps1)$",
           "reason": "oa_mr_batch_continuation_changed"
         },
         {
@@ -5814,7 +5814,7 @@
           {
             "matches": [
               {
-                "regex": "^src/msplatform/(?:applications/mr_batch_continuation\\.py|results/mr_batch_continuation\\.py|adapters/simion/mr_observations\\.py|applications/resources/oa_mr_continuous_stage\\.ps1)$",
+                "regex": "^src/msplatform/(?:applications/mr_batch_continuation\\.py|results/mr_batch_continuation\\.py|adapters/simion/mr_observations\\.py|io/mr_event_wire\\.py|applications/resources/oa_mr_continuous_stage\\.ps1)$",
                 "reason": "oa_mr_batch_continuation_changed"
               }
             ],
@@ -6471,7 +6471,7 @@
           {
             "matches": [
               {
-                "regex": "^src/msplatform/(?:analysis/mr_event_analysis|applications/mr_event_report|results/mr_event_source)\\.py$",
+                "regex": "^src/msplatform/(?:analysis/mr_event_analysis|applications/mr_event_report|results/mr_event_source|io/mr_event_wire)\\.py$",
                 "reason": "mr_prism_phase_actual_consumer_changed"
               }
             ],

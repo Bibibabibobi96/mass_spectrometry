@@ -9,6 +9,7 @@ from typing import Any
 
 
 from msplatform.analysis.peak_metrics import histogram_half_height_bin_span, peak_time_metrics
+from msplatform.io.mr_event_wire import event_error, is_half_integer, is_integer
 
 
 
@@ -24,7 +25,7 @@ STATIC_RETURN_KINDS = (
 
 
 def _odd_half_integer(value: object, *, minimum: float | None = None) -> bool:
-    return (_mrtof_observations._half_integer(value, minimum=minimum)
+    return (is_half_integer(value, minimum=minimum)
             and int(round(2.0 * float(value))) % 2 == 1)
 
 
@@ -310,10 +311,10 @@ def summarize_events(
     ):
         raise ValueError("volume_particle_id_min must be a positive integer")
     errors: list[str] = []
-    if any(_mrtof_observations._event_error(event) for event in events):
+    if any(event_error(event) for event in events):
         raise ValueError("invalid event payload; refusing to infer missing event fields")
     completed = completion_count if completion_count is not None else int(reported_splat_count is not None)
-    if completed != 1 or not _mrtof_observations._integer(reported_splat_count, minimum=0):
+    if completed != 1 or not is_integer(reported_splat_count, minimum=0):
         errors.append("missing_or_multiple_fly_completion")
     if expected_particle_ids is None:
         errors.append("missing_frozen_particle_source")
@@ -349,7 +350,7 @@ def summarize_events(
     ]
     lifecycle = terminal + fallback_splats
     lifecycle_ids = {int(event["ion"]) for event in lifecycle}
-    if _mrtof_observations._integer(reported_splat_count, minimum=0) and len(lifecycle_ids) != reported_splat_count:
+    if is_integer(reported_splat_count, minimum=0) and len(lifecycle_ids) != reported_splat_count:
         errors.append("lifecycle_count_differs_from_fly_splats")
     missing = sorted(expected - lifecycle_ids)
     if missing:
@@ -532,7 +533,7 @@ def summarize_events(
         "flight_reported_splat_count": reported_splat_count,
         "unrecorded_splat_count": (len(missing) if population_count is not None
                                    else max(0, reported_splat_count - len(lifecycle_ids))
-                                   if _mrtof_observations._integer(reported_splat_count, minimum=0) else None),
+                                   if is_integer(reported_splat_count, minimum=0) else None),
         "splat_code_histogram": {
             str(value): splat_codes.count(value) for value in sorted(set(splat_codes))
         },

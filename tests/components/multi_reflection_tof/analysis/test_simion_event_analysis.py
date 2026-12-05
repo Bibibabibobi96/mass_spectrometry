@@ -19,7 +19,8 @@ from msplatform.analysis.peak_metrics import histogram_half_height_bin_span, pea
 from msplatform.analysis.mr_event_analysis import _mirrored_branch_turn_diagnostics, summarize_events
 from msplatform.applications.mr_event_report import write_recorded_event_report
 from msplatform.results.mr_event_source import SOURCE_COUNT_KEYS, load_particle_source
-from msplatform.analysis.mr_observations import collision_diagnostics, parse_events
+from msplatform.analysis.mr_observations import collision_diagnostics
+from msplatform.io.mr_event_wire import parse_events
 from msplatform.adapters.simion.resources import native_resource_path
 
 
@@ -1166,13 +1167,11 @@ scientific_events:close()
             self.assertFalse(summary["event_integrity_passed"])
             self.assertEqual(summary["fly_completion_count"], 2)
             original = output.read_bytes()
-            retired = subprocess.run(
-                [sys.executable, "-m", "msplatform.backends.simion.mr_event_analysis",
-                 str(log), str(output), "--input-manifest", str(manifest), "--source-key", "center_fly2"],
-                cwd=root, capture_output=True, text=True, timeout=30, check=False,
-            )
-            self.assertNotEqual(retired.returncode, 0)
-            self.assertIn("No module named msplatform.backends.simion.mr_event_analysis", retired.stderr)
+            import importlib.util
+            self.assertIsNone(importlib.util.find_spec("msplatform.backends"))
+            with self.assertRaises(ModuleNotFoundError) as caught:
+                importlib.import_module("msplatform.backends.simion.mr_event_analysis")
+            self.assertEqual(caught.exception.name, "msplatform.backends")
             self.assertEqual(output.read_bytes(), original)
 
     def test_recorded_report_cli_rejects_input_aliases_and_preserves_original_bytes(self):
