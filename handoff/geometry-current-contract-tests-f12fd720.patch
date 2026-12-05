@@ -1,0 +1,300 @@
+diff --git a/tests/contracts/test_ip_comsol_projection.py b/tests/contracts/test_ip_comsol_projection.py
+index 4b7d697..65991c0 100644
+--- a/tests/contracts/test_ip_comsol_projection.py
++++ b/tests/contracts/test_ip_comsol_projection.py
+@@ -76,7 +76,7 @@ class IpComsolProjectionTests(unittest.TestCase):
+             'design': {'contract': contract, 'accelerator_requirements': authority['accelerator_requirements'],
+                        'geometry_profile': authority['geometry_profile']},
+             'geometry_profile_id': authority['geometry_profile_id']})
+-        downstream = assemble(plan['recipe'], {name: (oa if row['project_id'] == 'orthogonal_accelerator' else mr)
++        downstream = assemble(plan['composition'], {name: (oa if row['component_id'] == 'orthogonal_accelerator' else mr)
+                                               for name, row in plan['components'].items()})
+         upstream_members = list(assembly_geometry_members(snapshot(self.assembly)))
+         downstream_members = list(assembly_geometry_members(snapshot(downstream)))
+@@ -93,7 +93,7 @@ class IpComsolProjectionTests(unittest.TestCase):
+         self.assertEqual(actual, groups)
+         self.assertEqual(sum(len(g['member_ids']) for g in result['electrode_groups']), len(before))
+         mr_ids = {name for name, row in plan['components'].items()
+-                  if row['project_id'] == 'multi_reflection_tof'}
++                  if row['component_id'] == 'multi_reflection_tof'}
+         indices = [i for i, member in enumerate(before) if member['instance_id'] in mr_ids]
+         self.assertTrue(indices)
+         self.assertTrue(any('extruded_yz_polygon' in repr(before[i]['shape']) for i in indices))
+@@ -121,7 +121,7 @@ class IpComsolProjectionTests(unittest.TestCase):
+                 fixture.b['physical_design_selection'] = {'native_grid_mm':.1, 'native_aux_segments':60}
+                 ip = resolve_component(dict(provider_id='ion_processor',
+                                             design=dict(baseline=fixture.b)))
+-                a = assemble(self.assembly.composition_plan['recipe'], dict(self.assembly.components, ion_processor=ip))
++                a = assemble(self.assembly.composition_plan['composition'], dict(self.assembly.components, ion_processor=ip))
+                 with self.subTest(mode=mode, perturbed=variation):
+                     value = self.check(a)
+                     self.assertIn('ip_certified_prism', repr(value['native_shapes']))
+@@ -131,16 +131,19 @@ class IpComsolProjectionTests(unittest.TestCase):
+         baseline['geometry']['r0_mm'] += .2
+         ip = resolve_component(dict(provider_id='ion_processor',
+                                     design=dict(baseline=baseline)))
+-        recipe = copy.deepcopy(self.assembly.composition_plan['recipe'])
++        recipe = copy.deepcopy(self.assembly.composition_plan['composition'])
+         row = copy.deepcopy(next(r for r in recipe['instances'] if r['instance_id']=='ion_processor'))
+         row['instance_id']='ion_processor_2'; row['transform']['translation_mm'][0] += 500
+         row['transform']['rotation']=[[0,-1,0],[1,0,0],[0,0,1]]
+         value = self.check(assemble(recipe, dict(self.assembly.components, ion_processor=ip)))
+         disconnected = dict(recipe, instances=[*recipe['instances'], row])
+-        with self.assertRaisesRegex(ValueError, 'connected by real mating or containment'):
+-            assemble(disconnected, dict(self.assembly.components, ion_processor=ip, ion_processor_2=ip))
+-        # A separate posed component is projected independently, with no invented
+-        # mating relation to the connected RF-IP instrument.
++        placed = assemble(disconnected, dict(self.assembly.components, ion_processor=ip, ion_processor_2=ip))
++        placed_result = self.check(placed, ip_instance_id='ion_processor_2')
++        self.assertEqual({m['instance_id'] for m in placed_result['members']},
++                         {'multipole', 'ion_processor', 'ion_processor_2'})
++        self.assertFalse(any('ion_processor_2' in (edge['upstream']['instance_id'], edge['downstream']['instance_id'])
++                             for edge in placed.composition_plan['composition']['connections']))
++        # Project the separately posed component in isolation as well.
+         separate_recipe = dict(recipe, instances=[row], connections=[], containments=[])
+         separate = assemble(separate_recipe, {'ion_processor_2': ip})
+         second_value = self.check(separate, ip_instance_id='ion_processor_2')
+diff --git a/tests/contracts/test_ip_step_projection.py b/tests/contracts/test_ip_step_projection.py
+index 423bfba..c334428 100644
+--- a/tests/contracts/test_ip_step_projection.py
++++ b/tests/contracts/test_ip_step_projection.py
+@@ -6,7 +6,8 @@ from tests.assembly.rf_ip import test_ip_compiler as fixtures
+ from tests.components.ion_processor import test_electrode_contours as contours
+ from msplatform.assembly.factory import assemble
+ from msplatform.components.catalog import resolve_component
+-from msplatform.adapters.cadquery import step
++from msplatform.applications.cad_projection import step_member_names
++from msplatform.components.cad_geometry import _validate_shape
+ 
+ 
+ def snapshot(assembly):
+@@ -29,7 +30,7 @@ class IpStepProjectionTests(unittest.TestCase):
+         electrodes=data['components_resolved'][instance]['projection']['electrodes']
+         self.assertEqual(len(selected),15)
+         self.assertEqual([m['electrode_group_id'] for m in selected],[e['name'] for e in electrodes])
+-        pose=next(r['transform'] for r in data['composition_plan']['recipe']['instances'] if r['instance_id']==instance)
++        pose=next(r['transform'] for r in data['composition_plan']['composition']['instances'] if r['instance_id']==instance)
+         for index,(member,electrode) in enumerate(zip(selected,electrodes,strict=True)):
+             self.assertEqual(member['transform'],pose)
+             self.assertEqual(member['source_refs'],[f'/projection/electrodes/{index}'])
+@@ -37,20 +38,23 @@ class IpStepProjectionTests(unittest.TestCase):
+             parts=base['parts'] if len(electrode['solids'])>1 else [base]
+             self.assertEqual([original(p) for p in parts],electrode['solids'])
+             if electrode['cutouts']: self.assertEqual([original(p) for p in shape['tools']],electrode['cutouts'])
+-        self.assertEqual(len(step.step_member_names(data,members)),len(members))
++        self.assertEqual(len(step_member_names(data,members)),len(members))
+         self.assertEqual(data,before)
+         return selected
+ 
+     def test_real_selected_ip_all_solids_tools_and_two_assembly_poses(self):
+         assembly = self.assembly
+-        recipe = copy.deepcopy(assembly.composition_plan['recipe'])
++        recipe = copy.deepcopy(assembly.composition_plan['composition'])
+         extra = copy.deepcopy(next(instance for instance in recipe['instances']
+                                    if instance['instance_id'] == 'ion_processor'))
+         extra['instance_id'] = 'ion_processor_2'
+         extra['transform']['translation_mm'][0] += 500
+         disconnected = dict(recipe, instances=[*recipe['instances'], extra])
+-        with self.assertRaisesRegex(ValueError, 'connected by real mating or containment'):
+-            assemble(disconnected, dict(assembly.components, ion_processor_2=assembly.components['ion_processor']))
++        placed = assemble(disconnected, dict(assembly.components, ion_processor_2=assembly.components['ion_processor']))
++        placed_names = step_member_names(snapshot(placed), assembly_geometry_members(snapshot(placed)))
++        self.assertEqual(len([key for key in placed_names if key[0] == 'ion_processor_2']), 15)
++        self.assertFalse(any('ion_processor_2' in (edge['upstream']['instance_id'], edge['downstream']['instance_id'])
++                             for edge in placed.composition_plan['composition']['connections']))
+ 
+         # Move the complete, physically connected instrument as a rigid whole.
+         for instance in recipe['instances']:
+@@ -66,18 +70,18 @@ class IpStepProjectionTests(unittest.TestCase):
+         fixture=contours.ElectrodeContourTests(); fixture.setUp()
+         fixture.b['physical_design_selection']={'native_grid_mm':.1,'native_aux_segments':60}
+         ip=resolve_component(dict(provider_id='ion_processor',design=dict(baseline=fixture.b)))
+-        a=self.assembly; joined=assemble(a.composition_plan['recipe'],dict(a.components,ion_processor=ip))
++        a=self.assembly; joined=assemble(a.composition_plan['composition'],dict(a.components,ion_processor=ip))
+         rows=self.check_source(joined,'ion_processor')
+         self.assertIn('ip_convex_polyhedron',repr([r['shape'] for r in rows]))
+ 
+     def test_unknown_and_degenerate_shape_refuse(self):
+         for value in [dict(kind='ip_unknown'),dict(kind='ip_convex_polyhedron',vertices_mm=[[0,0,0]]*4)]:
+-            with self.subTest(value=value),self.assertRaises(ValueError): step._validate_shape(value)
++            with self.subTest(value=value),self.assertRaises(ValueError): _validate_shape(value)
+     def test_parameter_change_reaches_real_step_members(self):
+         a=self.assembly; baseline=copy.deepcopy(a.components_source['ion_processor']['baseline'])
+         baseline['geometry']['r0_mm']+=.2
+         ip=resolve_component(dict(provider_id='ion_processor',design=dict(baseline=baseline)))
+-        changed=assemble(a.composition_plan['recipe'],dict(a.components,ion_processor=ip))
++        changed=assemble(a.composition_plan['composition'],dict(a.components,ion_processor=ip))
+         old=self.check_source(a,'ion_processor'); new=self.check_source(changed,'ion_processor')
+         self.assertNotEqual([r['shape'] for r in old],[r['shape'] for r in new])
+ 
+@@ -113,4 +117,4 @@ class IpStepProjectionTests(unittest.TestCase):
+                 dict(kind='ip_cylinder_x',x_min_mm=0,x_max_mm=0,center_y_mm=0,center_z_mm=0,radius_mm=1)]
+         for value in shapes:
+             with self.subTest(value=value),self.assertRaisesRegex(ValueError,'strictly positive extents'):
+-                step._validate_shape(value)
++                _validate_shape(value)
+diff --git a/tests/contracts/test_mr_step_projection.py b/tests/contracts/test_mr_step_projection.py
+index 0ab5c48..0f40a19 100644
+--- a/tests/contracts/test_mr_step_projection.py
++++ b/tests/contracts/test_mr_step_projection.py
+@@ -4,7 +4,8 @@ import copy
+ import unittest
+ from msplatform.assembly.factory import assemble
+ from msplatform.components.catalog import resolve_component
+-from msplatform.adapters.cadquery import step
++from msplatform.applications.cad_projection import step_member_names
++from msplatform.components.cad_geometry import _validate_shape
+ from tests.components.multi_reflection_tof.analysis import test_mr_provider_trial_transport as fixtures
+ from tests.components.multi_reflection_tof.test_support.mr_geometry_inputs import geometry_authority
+ 
+@@ -21,9 +22,9 @@ class MrStepProjectionTests(unittest.TestCase):
+             design=dict(requirements=auth['accelerator_requirements'],geometry_profile=auth['geometry_profile'])))
+         mr=resolve_component(dict(provider_id='multi_reflection_tof',geometry_profile_id=profile,
+             design=dict(contract=contract,accelerator_requirements=auth['accelerator_requirements'],geometry_profile=auth['geometry_profile'])))
+-        cls.oa=next(n for n,v in plan['components'].items() if v['project_id']=='orthogonal_accelerator')
+-        cls.mr=next(n for n,v in plan['components'].items() if v['project_id']=='multi_reflection_tof')
+-        cls.assembly=assemble(plan['recipe'],{cls.oa:oa,cls.mr:mr})
++        cls.oa=next(n for n,v in plan['components'].items() if v['component_id']=='orthogonal_accelerator')
++        cls.mr=next(n for n,v in plan['components'].items() if v['component_id']=='multi_reflection_tof')
++        cls.assembly=assemble(plan['composition'],{cls.oa:oa,cls.mr:mr})
+ 
+     def test_actual_combined_complete_source_and_exactly_one_oa(self):
+         data=snapshot(self.assembly);before=copy.deepcopy(data);members=assembly_geometry_members(data)
+@@ -40,10 +41,10 @@ class MrStepProjectionTests(unittest.TestCase):
+         self.assertEqual(stripe['base']['parts'][0]['polygon_yz_mm'],source['stripe_electrodes'][0]['polygon_yz_mm'])
+         self.assertEqual(stripe['base']['parts'][1]['polygon_yz_mm'],source['stripe_electrodes'][0]['terminal_polygon_yz_mm'])
+         self.assertEqual(stripe['tools'][0]['size_mm'],[source['stripe_slot'][i+3]-source['stripe_slot'][i] for i in range(3)])
+-        self.assertEqual(len(step.step_member_names(data,members)),len(members));self.assertEqual(data,before)
++        self.assertEqual(len(step_member_names(data,members)),len(members));self.assertEqual(data,before)
+ 
+     def test_analyzer_alone_remains_analyzer_only(self):
+-        a=self.assembly;recipe=copy.deepcopy(a.composition_plan['recipe']);recipe['instances']=[r for r in recipe['instances'] if r['instance_id']==self.mr];recipe['connections']=[]
++        a=self.assembly;recipe=copy.deepcopy(a.composition_plan['composition']);recipe['instances']=[r for r in recipe['instances'] if r['instance_id']==self.mr];recipe['connections']=[]
+         only=assemble(recipe,{self.mr:a.components[self.mr]});members=assembly_geometry_members(snapshot(only))
+         self.assertTrue(members);self.assertEqual({m['instance_id'] for m in members},{self.mr})
+         self.assertFalse(any('accelerator_component_geometry' in str(m['source_refs']) for m in members))
+@@ -58,9 +59,9 @@ class MrStepProjectionTests(unittest.TestCase):
+ 
+     def test_polygon_validation_rejects_unknown_and_zero_area(self):
+         for shape in (dict(kind='unknown'),dict(kind='extruded_yz_polygon',x=[0,1],polygon_yz_mm=[[0,0],[1,1],[2,2]])):
+-            with self.subTest(shape=shape),self.assertRaises(ValueError):step._validate_shape(shape)
++            with self.subTest(shape=shape),self.assertRaises(ValueError):_validate_shape(shape)
+     def test_common_proper_pose_applies_once_without_rewriting_members(self):
+-        a=self.assembly;recipe=copy.deepcopy(a.composition_plan['recipe'])
++        a=self.assembly;recipe=copy.deepcopy(a.composition_plan['composition'])
+         rotation=[[0,-1,0],[1,0,0],[0,0,1]];offset=[50,-20,7]
+         for row in recipe['instances']:
+             pose=row['transform'];old=copy.deepcopy(pose)
+@@ -76,7 +77,7 @@ class MrStepProjectionTests(unittest.TestCase):
+         a=self.assembly;source=copy.deepcopy(a.components_source[self.mr]);source['contract']['detector']['active_width_x_mm']+=1
+         profile=a.composition_plan['components'][self.mr]['geometry_profile_id']
+         changed=resolve_component(dict(provider_id='multi_reflection_tof',geometry_profile_id=profile,design=source))
+-        changed_assembly=assemble(a.composition_plan['recipe'],dict(a.components,**{self.mr:changed}))
++        changed_assembly=assemble(a.composition_plan['composition'],dict(a.components,**{self.mr:changed}))
+         old=next(m for m in assembly_geometry_members(snapshot(a)) if m['instance_id']==self.mr and m['member_id']=='detector')
+         new=next(m for m in assembly_geometry_members(snapshot(changed_assembly)) if m['instance_id']==self.mr and m['member_id']=='detector')
+         self.assertEqual(new['shape']['size_mm'][0],old['shape']['size_mm'][0]+1)
+@@ -84,17 +85,17 @@ class MrStepProjectionTests(unittest.TestCase):
+         a=self.assembly;source=copy.deepcopy(a.components_source[self.oa]);source['geometry_profile']['ring_thickness_z_mm']*=.9
+         profile=a.composition_plan['components'][self.oa]['geometry_profile_id']
+         other=resolve_component(dict(provider_id='orthogonal_accelerator',geometry_profile_id=profile,design=source))
+-        changed=assemble(a.composition_plan['recipe'],dict(a.components,**{self.oa:other}))
++        changed=assemble(a.composition_plan['composition'],dict(a.components,**{self.oa:other}))
+         with self.assertRaisesRegex(ValueError,'OA mechanics differ'):assembly_geometry_members(snapshot(changed))
+ 
+     def test_explicit_mr_oa_pose_must_match_recipe(self):
+         from msplatform.contracts.rigid_transform import RigidTransform
+-        a=self.assembly;poses={r['instance_id']:r['transform'] for r in a.composition_plan['recipe']['instances']}
++        a=self.assembly;poses={r['instance_id']:r['transform'] for r in a.composition_plan['composition']['instances']}
+         relative=RigidTransform.from_contract(poses[self.oa]).then(RigidTransform.from_contract(poses[self.mr]).inverse()).to_contract()
+         source=copy.deepcopy(a.components_source[self.mr]);relative['translation_mm'][0]+=.25;source['accelerator_to_mr']=relative
+         profile=a.composition_plan['components'][self.mr]['geometry_profile_id']
+         changed=resolve_component(dict(provider_id='multi_reflection_tof',geometry_profile_id=profile,design=source))
+-        altered=assemble(a.composition_plan['recipe'],dict(a.components,**{self.mr:changed}))
++        altered=assemble(a.composition_plan['composition'],dict(a.components,**{self.mr:changed}))
+         with self.assertRaisesRegex(ValueError,'relative pose differs'):assembly_geometry_members(snapshot(altered))
+     def test_missing_intended_source_members_refuse(self):
+         for family in ('mirror_electrodes','mirror_e_closures','mirror_ground_shields','stripe_electrodes','central_ground_electrodes','prism_electrodes','prism_ground_shields'):
+diff --git a/tests/contracts/test_neutral_ip_schedule.py b/tests/contracts/test_neutral_ip_schedule.py
+index 9307d25..6f8d19c 100644
+--- a/tests/contracts/test_neutral_ip_schedule.py
++++ b/tests/contracts/test_neutral_ip_schedule.py
+@@ -48,7 +48,7 @@ class CanonicalNeutralScheduleTests(unittest.TestCase):
+         from msplatform.assembly.factory import assemble
+         from msplatform.applications.capability_planning import compile_admitted_simion_geometry as compile_geometry
+         example=json.loads(files('msplatform').joinpath('examples/rf_split_oatof_native_small_v1.json').read_text(encoding='utf8'));rf=resolve_component(example['component_requests']['multipole'])
+-        recipe=copy.deepcopy(assembly.composition_plan['recipe']);recipe['instances'].insert(0,dict(instance_id='multipole',project_id='rf_multipole_ion_optics',transform=dict(schema_version=1,role='rigid_transform',from_frame_id=rf.assembly_interface['local_frame_id'],to_frame_id=recipe['assembly_frame_id'],rotation=[[0,-1,0],[0,0,1],[-1,0,0]],translation_mm=[0,-305.6,3])))
++        recipe=copy.deepcopy(assembly.composition_plan['composition']);recipe['instances'].insert(0,dict(instance_id='multipole',component_id='rf_multipole_ion_optics',transform=dict(schema_version=1,role='rigid_transform',from_frame_id=rf.assembly_interface['local_frame_id'],to_frame_id=recipe['assembly_frame_id'],rotation=[[0,-1,0],[0,0,1],[-1,0,0]],translation_mm=[0,-305.6,3])))
+         recipe['connections']=[dict(connection_id='rf_to_ip',upstream=dict(instance_id='multipole',port_id='mechanical_exit'),downstream=dict(instance_id='ion_processor',port_id='guide_inlet'),gap_mm=1.,coupling_mode='monolithic_joint_solve')]
+         joined=assemble(recipe,{'ion_processor':fixture.component,'multipole':rf});joined_geometry=fixture.compile_complete(joined)
+         rename={'ion_processor':'z_ip','multipole':'a_rf'}
+diff --git a/tests/contracts/test_simion_native_plans.py b/tests/contracts/test_simion_native_plans.py
+index 5e0750f..8987ceb 100644
+--- a/tests/contracts/test_simion_native_plans.py
++++ b/tests/contracts/test_simion_native_plans.py
+@@ -361,7 +361,7 @@ class IndependentRFPlanTests(unittest.TestCase):
+         instrument, numerics = independent_rf_inputs()
+         compiled = compile_assembly_geometry(instrument, numerics=numerics)
+         before = copy.deepcopy(compiled)
+-        root = Path('C:/pure-rf-plan')
++        root = (Path(tempfile.gettempdir()).resolve()/'pure-rf-plan')
+         plan = plan_geometry_build(compiled, run_directory=root,
+             seed_record=file_record(structural_seed_path(2), 'required_evidence'),
+             native_path_resource=NATIVE_PATH)
+@@ -468,14 +468,14 @@ class IndependentRFPlanTests(unittest.TestCase):
+         rotation=[[.8137976813493739,.09449287120628139,.5734147112880661],
+                   [.34202014332566877,.7198463103929543,-.6040227735550536],
+                   [-.4698463103929541,.6876717143411119,.5534907929724615]]
+-        recipe=instrument.composition_plan['recipe']
++        recipe=instrument.composition_plan['composition']
+         global_pose=RigidTransform('rf_test_global','rf_test_global',rotation,[11.,17.,23.])
+         for row in recipe['instances']:
+             row['transform']=RigidTransform.from_contract(row['transform']).then(global_pose).to_contract()
+         instrument=assembly.assemble(recipe,instrument.components)
+         numerics['component_domains']['second']['cell_mm_xyz']=dict(x=.25,y=.3,z=.15)
+         compiled=compile_assembly_geometry(instrument,numerics=numerics)
+-        root=Path('C:/pure-rf-plan')
++        root=(Path(tempfile.gettempdir()).resolve()/'pure-rf-plan')
+         plan=plan_geometry_build(compiled,run_directory=root,seed_record=file_record(structural_seed_path(2),'required_evidence'),native_path_resource=NATIVE_PATH)
+         with tempfile.TemporaryDirectory() as temporary:
+             spec=Path(temporary)/'spec.lua';spec.write_text(plan.materializations[str(root/'inputs/geometry_iob.lua')],encoding='utf8')
+@@ -498,7 +498,7 @@ class IndependentRFPlanTests(unittest.TestCase):
+         instrument,numerics=independent_rf_inputs()
+         compiled=compile_assembly_geometry(instrument,numerics=numerics)
+         # The owner is inert; its tool-presence preflight needs no optional Lua.
+-        context=SimpleNamespace(tools=dict(simion=Path(sys.executable)),execution_root=Path('C:/explicit-execution'))
++        context=SimpleNamespace(tools=dict(simion=Path(sys.executable)),execution_root=(Path(tempfile.gettempdir()).resolve()/'explicit-execution'))
+         stage=dict(limits=dict(transient_run_directory_bytes=123456),artifact_retention=dict(policy_version=1,**{'class':'solver_review'},reason='test'))
+         with patch('msplatform.execution.stage_policy.read_stage_policy',return_value=(stage,{})), \
+              patch('msplatform.execution.owner.run_managed_stage',return_value=dict(manifest={'identity':'managed-owner'})) as owner, \
+@@ -530,12 +530,12 @@ class IndependentRFPlanTests(unittest.TestCase):
+                     ce=0.
+                 rotation=[[ca*ce,-ca*se*ct+sa*st,ca*se*st+sa*ct],
+                           [se,ce*ct,-ce*st],[-sa*ce,sa*se*ct+ca*st,-sa*se*st+ca*ct]]
+-                recipe=instrument.composition_plan['recipe']
++                recipe=instrument.composition_plan['composition']
+                 pose=RigidTransform('rf_test_global','rf_test_global',rotation,[11.,17.,23.])
+                 for row in recipe['instances']:
+                     row['transform']=RigidTransform.from_contract(row['transform']).then(pose).to_contract()
+                 compiled=compile_assembly_geometry(assembly.assemble(recipe,instrument.components),numerics=numerics)
+-                root=Path('C:/pure-rf-plan')
++                root=(Path(tempfile.gettempdir()).resolve()/'pure-rf-plan')
+                 plan=plan_geometry_build(compiled,run_directory=root,seed_record=file_record(structural_seed_path(2),'required_evidence'),native_path_resource=NATIVE_PATH)
+                 with tempfile.TemporaryDirectory() as temporary:
+                     path=Path(temporary)/'spec.lua';path.write_text(plan.materializations[str(root/'inputs/geometry_iob.lua')],encoding='utf8')
+@@ -552,13 +552,13 @@ class IndependentRFPlanTests(unittest.TestCase):
+         from msplatform import assembly
+         from msplatform.io.manifest_records import file_record
+         instrument,numerics=independent_rf_inputs()
+-        recipe=instrument.composition_plan['recipe']
++        recipe=instrument.composition_plan['composition']
+         recipe['instances']=recipe['instances'][:1];recipe['connections']=[]
+         single=assembly.assemble(recipe,{'first':instrument.components['first']})
+         compiled=compile_assembly_geometry(single,numerics=dict(component_domains={'first':numerics['component_domains']['first']}))
+         self.assertEqual(set(compiled.components_resolved),{'first'})
+         self.assertEqual(compiled.frontend_geometry['composition_plan']['connection_checks'],[])
+-        root=Path('C:/single-real-rf')
++        root=(Path(tempfile.gettempdir()).resolve()/'single-real-rf')
+         plan=plan_geometry_build(compiled,run_directory=root,seed_record=file_record(structural_seed_path(1),'required_evidence'),native_path_resource=NATIVE_PATH)
+         self.assertEqual([row['operation_id'] for row in plan.operations],['geometry_first','build_geometry','verify_geometry'])
+         self.assertEqual(len(plan.input_copies),1)
