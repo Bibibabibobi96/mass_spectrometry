@@ -3072,6 +3072,7 @@ ConvertTo-Json -InputObject @($results) -Depth 8|Set-Content -LiteralPath $Repor
         paths = ["src/msplatform/components/geometry_members.py",
                  "src/msplatform/adapters/comsol/assembly_geometry.py",
                  "src/msplatform/adapters/comsol/geometry_execution.py",
+                 "src/msplatform/applications/comsol_tracing.py",
                  "src/msplatform/adapters/comsol/ip_prism.py",
                  "src/msplatform/components/ion_processor/convex_geometry.py",
                  "src/msplatform/adapters/comsol/matlab/assembly_geometry_stage.m"]

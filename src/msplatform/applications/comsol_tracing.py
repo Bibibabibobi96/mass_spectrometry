@@ -1,9 +1,64 @@
 """Orchestrate COMSOL trace stages through existing source claims and cache callbacks."""
 from __future__ import annotations
 
+from collections.abc import Mapping, Sequence
+from datetime import datetime
+from functools import partial
+from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
+from msplatform.adapters.comsol import geometry_execution
 from msplatform.adapters.comsol.assembly_trace_inputs import compile_comsol_inputs
+from msplatform.assembly.model import Assembly
+from msplatform.contracts.machine_contracts import ContractError
+from msplatform.execution.completion import no_particle_batch_completion_api
+from msplatform.execution.context import ExecutionContext
+from msplatform.execution.owner import run_managed_stage
+from msplatform.execution.stage_policy import read_stage_policy
+from msplatform.io.manifest_records import file_record
+from msplatform.results.artifacts import OpenedArtifact, open_artifact
+
+
+def build_geometry(assembly: Assembly, *, outer_box_mm: Mapping[str, Sequence[float]],
+                   geometry_validation: Mapping[str, float], context: ExecutionContext,
+                   artifact_store=None) -> OpenedArtifact:
+    """Build and cold-reopen native geometry without physics or mesh.
+
+    Outer-box coordinates and position sanity are in mm; normal sanity is
+    dimensionless. Sanity samples do not establish whole-face accuracy.
+    """
+    from msplatform.adapters.comsol.assembly_native_scope import require_supported_assembly
+    require_supported_assembly(assembly)
+    request = geometry_execution.resolve_geometry_request(assembly, outer_box_mm=outer_box_mm, geometry_validation=geometry_validation)
+    snapshot, projection, validation = request['assembly'], request['projection'], request['validation']
+    from msplatform.adapters.comsol.tool_paths import comsol_tool_paths
+    from msplatform.io.executable_files import missing_executable_files
+
+    missing = missing_executable_files(comsol_tool_paths(context.tools))
+    if missing:
+        raise ContractError('COMSOL geometry requires explicit available tool: ' + ', '.join(missing))
+    stage, authority = read_stage_policy(context, 'build_comsol_geometry', required_roles=('solver_native_binary',))
+    if stage.get('runtime'):
+        raise ContractError('COMSOL geometry has no additional runtime overrides')
+    if artifact_store is None:
+        from msplatform.execution.owner import current_managed_native_store
+        if current_managed_native_store() is None:
+            raise ContractError('COMSOL geometry requires an explicit ArtifactStore or protected parent scope')
+    result = run_managed_stage(context,
+        descriptor=dict(project='instrument_assembly', mode='geometry_only', software=['COMSOL', 'MATLAB']),
+        run_id=datetime.now().strftime('%Y%m%d_%H%M%S') + '__build__comsol__geometry-' + uuid4().hex[:12],
+        payload=dict(action='build_comsol_geometry', assembly=snapshot, projection=projection,
+                     geometry_validation=validation, stage_policy=stage),
+        committed_new_bytes=stage['limits']['transient_run_directory_bytes'], commitment_inputs=[
+            authority, file_record(Path(geometry_execution.__file__).resolve(), 'required_evidence')
+        ],
+        retention=stage['artifact_retention'], expected_operation_ids=('build_geometry', 'reopen_geometry'),
+        operation_dependencies={'reopen_geometry': ['build_geometry']},
+        action=partial(geometry_execution.execute_geometry, projection=projection, validation=validation, limits=stage['limits']),
+        action_record=file_record(Path(__file__).resolve(), 'required_evidence'), use_short_execution_path=True,
+        completion_api=no_particle_batch_completion_api, **({'artifact_store': artifact_store} if artifact_store is not None else {}))
+    return open_artifact({'manifest': result['manifest'], 'product_id': 'geometry'}, expected_kind='geometry_artifact')
 
 
 def compile_trace_requirements(inputs, instrument, particles):
@@ -23,9 +78,7 @@ def run_comsol_stages(inputs: dict, instrument: Any, particles: Any, *, context:
     """
     from msplatform.adapters.comsol.assembly_electrostatic_model import prepare_model
     from msplatform.adapters.comsol.assembly_particle_tracing import prepare_assembly_pulse, prepare_basis_model, trace_assembly_pulse
-    from msplatform.adapters.comsol.geometry_execution import build_geometry
     from msplatform.io.file_identity import canonical_json_sha256
-    from msplatform.results.artifacts import open_artifact
 
     prepared = compile_trace_requirements(inputs, instrument, particles)
     receipts = {}

@@ -25,13 +25,13 @@ providers retain physical geometry; the traversal retains source references,
 scientific groups and explicit instance poses. STEP applies its own representation
 checks before resource admission, including in capability queries.
 
-The public `msplatform.adapters.comsol.geometry_execution.build_geometry`
+The public `msplatform.applications.comsol_tracing.build_geometry`
 accepts an existing complete `Assembly`, an explicit numerical outer box and
 explicit geometry-validation values. With `instrument` already assembled and
 `context` loaded from the machine deployment:
 
 ```python
-from msplatform.adapters.comsol.geometry_execution import build_geometry
+from msplatform.applications.comsol_tracing import build_geometry
 
 geometry = build_geometry(
     instrument,

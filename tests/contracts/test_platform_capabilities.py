@@ -121,7 +121,7 @@ class ComsolGeometryCapabilitiesTests(unittest.TestCase):
              patch("shutil.which", side_effect=AssertionError("discovery")),\
              patch.object(Path, "mkdir", side_effect=AssertionError("write")),\
              patch.object(Path, "write_text", side_effect=AssertionError("write")),\
-             patch("msplatform.adapters.comsol.geometry_execution.run_managed_stage", side_effect=AssertionError("owner")):
+             patch("msplatform.applications.comsol_tracing.run_managed_stage", side_effect=AssertionError("owner")):
             result = self.query(self.arguments)
             resolved = resolve_geometry_request(**self.arguments)
         self.assertTrue(callable(run_managed_stage))
@@ -134,7 +134,7 @@ class ComsolGeometryCapabilitiesTests(unittest.TestCase):
         self.assertEqual(before, self.assembly.composition_plan)
 
     def test_missing_invalid_and_explicit_unavailable(self):
-        from msplatform.adapters.comsol.geometry_execution import build_geometry
+        from msplatform.applications.comsol_tracing import build_geometry
         missing = dict(self.arguments)
         missing.pop("geometry_validation")
         self.assertEqual(self.query(missing)["missing_arguments"], ["geometry_validation"])
@@ -146,8 +146,8 @@ class ComsolGeometryCapabilitiesTests(unittest.TestCase):
                         dict(self.arguments, geometry_validation={"position_mm": -1, "normal_abs": 0}),
                         dict(self.arguments, assembly=None)):
             with self.subTest(changed=changed),\
-                 patch("msplatform.adapters.comsol.geometry_execution.read_stage_policy", side_effect=AssertionError("stage")),\
-                 patch("msplatform.adapters.comsol.geometry_execution.run_managed_stage", side_effect=AssertionError("owner")):
+                 patch("msplatform.applications.comsol_tracing.read_stage_policy", side_effect=AssertionError("stage")),\
+                 patch("msplatform.applications.comsol_tracing.run_managed_stage", side_effect=AssertionError("owner")):
                 self.assertEqual(self.query(changed)["contract_status"], "rejected")
                 with self.assertRaises((ValueError, TypeError)):
                     build_geometry(**changed, context=None)

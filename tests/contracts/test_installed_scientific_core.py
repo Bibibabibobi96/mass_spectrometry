@@ -3285,7 +3285,9 @@ with patch('subprocess.Popen', side_effect=AssertionError('hidden native action'
     assert sum(member['representation_role']=='physical_solid' for member in oa_members) == 25
     from msplatform.adapters.comsol import assembly_geometry as installed_comsol_geometry
     from msplatform.adapters.comsol import geometry_execution as installed_comsol_stage
-    for module in (installed_comsol_geometry, installed_comsol_stage):
+    from msplatform.applications import comsol_tracing as installed_comsol_application
+    assert not hasattr(installed_comsol_stage, 'build_geometry')
+    for module in (installed_comsol_geometry, installed_comsol_stage, installed_comsol_application):
         assert pathlib.Path(module.__file__).resolve().is_relative_to(pathlib.Path(sysconfig.get_path('purelib')))
     installed_comsol_snapshot = dict(composition_plan=actual_assembly.composition_plan,
         components_resolved=actual_assembly.components_resolved, components_source=actual_assembly.components_source)
@@ -3295,7 +3297,7 @@ with patch('subprocess.Popen', side_effect=AssertionError('hidden native action'
     assert len(installed_comsol_projection['electrode_groups']) == 51
     assert actual_assembly.composition_plan == installed_comsol_snapshot['composition_plan']
     try:
-        installed_comsol_stage.build_geometry(split_assembly,
+        installed_comsol_application.build_geometry(split_assembly,
             outer_box_mm={'min': [0]*3, 'max': [1]*3},
             geometry_validation={'position_mm': 0, 'normal_abs': 0}, context=None)
     except ValueError as error:

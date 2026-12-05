@@ -1,15 +1,12 @@
-"""Managed geometry-only COMSOL build of a complete Assembly."""
+"""COMSOL geometry projection and build/reopen native operation transport."""
 from __future__ import annotations
 
 import copy
 from collections.abc import Mapping, Sequence
-from datetime import datetime
-from functools import partial
 import json
 import math
 from pathlib import Path
 from typing import Any
-from uuid import uuid4
 
 from msplatform.assembly.model import Assembly
 from msplatform.adapters.comsol.assembly_geometry import project_assembly_geometry
@@ -17,14 +14,9 @@ from msplatform.adapters.comsol.native_execution import (
     declare_runtime_files, freeze_native_sources, matlab_text, require_launcher_completion,
 )
 from msplatform.contracts.machine_contracts import ContractError
-from msplatform.execution.completion import no_particle_batch_completion_api
-from msplatform.execution.context import ExecutionContext
 from msplatform.execution.run_session import RunSession
-from msplatform.execution.owner import run_managed_stage
 from msplatform.execution.recorded_file_removal import write_json_atomic
-from msplatform.execution.stage_policy import read_stage_policy
 from msplatform.io.manifest_records import file_record, verify_record
-from msplatform.results.artifacts import OpenedArtifact, open_artifact
 
 _NATIVE_SOURCES = (
     'comsolstartup.m', 'assembly_geometry_stage.m', 'build_assembly_reference_geometry.m',
@@ -55,45 +47,6 @@ def resolve_geometry_request(assembly: Assembly, *, outer_box_mm: Mapping[str, S
     projection = project_assembly_geometry(snapshot, outer_box_mm=copy.deepcopy(outer_box_mm))
     validation = _validation(geometry_validation, projection['outer_box_mm'])
     return dict(assembly=snapshot, projection=projection, validation=validation)
-
-
-def build_geometry(assembly: Assembly, *, outer_box_mm: Mapping[str, Sequence[float]],
-                   geometry_validation: Mapping[str, float], context: ExecutionContext,
-                   artifact_store=None) -> OpenedArtifact:
-    """Build and cold-reopen native geometry without physics or mesh.
-
-    Outer-box coordinates and position sanity are in mm; normal sanity is
-    dimensionless. Sanity samples do not establish whole-face accuracy.
-    """
-    from msplatform.adapters.comsol.assembly_native_scope import require_supported_assembly
-    require_supported_assembly(assembly)
-    request = resolve_geometry_request(assembly, outer_box_mm=outer_box_mm, geometry_validation=geometry_validation)
-    snapshot, projection, validation = request['assembly'], request['projection'], request['validation']
-    from msplatform.adapters.comsol.tool_paths import comsol_tool_paths
-    from msplatform.io.executable_files import missing_executable_files
-
-    missing = missing_executable_files(comsol_tool_paths(context.tools))
-    if missing:
-        raise ContractError('COMSOL geometry requires explicit available tool: ' + ', '.join(missing))
-    stage, authority = read_stage_policy(context, 'build_comsol_geometry', required_roles=('solver_native_binary',))
-    if stage.get('runtime'):
-        raise ContractError('COMSOL geometry has no additional runtime overrides')
-    if artifact_store is None:
-        from msplatform.execution.owner import current_managed_native_store
-        if current_managed_native_store() is None:
-            raise ContractError('COMSOL geometry requires an explicit ArtifactStore or protected parent scope')
-    result = run_managed_stage(context,
-        descriptor=dict(project='instrument_assembly', mode='geometry_only', software=['COMSOL', 'MATLAB']),
-        run_id=datetime.now().strftime('%Y%m%d_%H%M%S') + '__build__comsol__geometry-' + uuid4().hex[:12],
-        payload=dict(action='build_comsol_geometry', assembly=snapshot, projection=projection,
-                     geometry_validation=validation, stage_policy=stage),
-        committed_new_bytes=stage['limits']['transient_run_directory_bytes'], commitment_inputs=[authority],
-        retention=stage['artifact_retention'], expected_operation_ids=('build_geometry', 'reopen_geometry'),
-        operation_dependencies={'reopen_geometry': ['build_geometry']},
-        action=partial(execute_geometry, projection=projection, validation=validation, limits=stage['limits']),
-        action_record=file_record(Path(__file__).resolve(), 'required_evidence'), use_short_execution_path=True,
-        completion_api=no_particle_batch_completion_api, **({'artifact_store': artifact_store} if artifact_store is not None else {}))
-    return open_artifact({'manifest': result['manifest'], 'product_id': 'geometry'}, expected_kind='geometry_artifact')
 
 
 def _check_report(row: Mapping[str, Any], operation: str, projection: Mapping[str, Any], model: Path) -> None:

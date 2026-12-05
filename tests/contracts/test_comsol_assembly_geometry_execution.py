@@ -8,6 +8,7 @@ from unittest.mock import patch
 
 from msplatform import assembly, components, examples
 from msplatform.adapters.comsol import geometry_execution as subject
+from msplatform.applications import comsol_tracing as application
 
 
 def real_assembly():
@@ -38,7 +39,7 @@ class ComsolResourceOwnershipTests(unittest.TestCase):
             'assembly_electrostatic_model', 'assembly_field_solution', 'assembly_field_export',
             'assembly_particle_tracing', 'particle_data', 'detector_facts', 'ip_prism',
             'gas_flow', 'historical_detector_extraction', 'paired_static_model',
-            'paired_static_model_source', 'prepulse_replay', 'rf_stationary_field', 'corridor_field',
+            'paired_static_model_source', 'rf_stationary_field', 'corridor_field',
         )
         for name in modules:
             with self.subTest(module=name):
@@ -46,6 +47,13 @@ class ComsolResourceOwnershipTests(unittest.TestCase):
                 self.assertEqual(Path(actual.__file__).parent, Path(adapter.__file__).parent)
                 with self.assertRaises(ModuleNotFoundError):
                     importlib.import_module('msplatform.backends.comsol.' + name)
+        # Pre-pulse observation selection remains read-only; the export
+        # operation and its adapter module are retired, not relocated.
+        from msplatform.results.single_reflection_source import select_timed_pre_pulse_states
+        self.assertEqual(select_timed_pre_pulse_states.__module__, 'msplatform.results.single_reflection_source')
+        for namespace in ('adapters', 'backends'):
+            with self.assertRaises(ModuleNotFoundError):
+                importlib.import_module(f'msplatform.{namespace}.comsol.prepulse_replay')
         for name in adapter.__all__:
             with self.subTest(operation=name):
                 self.assertTrue(getattr(adapter, name).__module__.startswith('msplatform.adapters.comsol.'))
@@ -103,24 +111,31 @@ class ComsolAssemblyGeometryExecutionTests(unittest.TestCase):
             root = Path(folder)
             launcher = root / 'comsol.exe'
             launcher.write_bytes(b'fixture executable')
-            context = SimpleNamespace(tools={'comsol_launcher': launcher, 'matlab_root': root})
+            context = SimpleNamespace(tools={
+                'comsol_launcher': launcher, 'matlab_root': root,
+                'simion': root / 'not-installed-simion.exe', 'solidworks': root / 'not-installed-solidworks.exe',
+            })
             policy = {'limits': {'transient_run_directory_bytes': 1}, 'artifact_retention': {}}
             store = object()
-            with patch.object(subject, 'read_stage_policy', return_value=(policy, {'identity': 'policy'})), \
-                 patch.object(subject, 'run_managed_stage', return_value={'manifest': {'identity': 'manifest'}}) as owner, \
-                 patch.object(subject, 'open_artifact', return_value='opened') as reader:
+            with patch.object(application, 'read_stage_policy', return_value=(policy, {'identity': 'policy'})), \
+                 patch.object(application, 'run_managed_stage', return_value={'manifest': {'identity': 'manifest'}}) as owner, \
+                 patch.object(application, 'open_artifact', return_value='opened') as reader:
                 with self.assertRaisesRegex(ValueError, 'COMSOL geometry requires explicit available tool: matlab$'):
-                    subject.build_geometry(instrument, outer_box_mm={'min': [-1000]*3, 'max': [1000]*3},
+                    application.build_geometry(instrument, outer_box_mm={'min': [-1000]*3, 'max': [1000]*3},
                         geometry_validation={'position_mm': 1e-6, 'normal_abs': 1e-9}, context=context, artifact_store=store)
                 owner.assert_not_called()
                 (root / 'bin').mkdir()
                 (root / 'bin' / 'matlab.exe').write_bytes(b'inert MATLAB fixture')
-                output = subject.build_geometry(instrument, outer_box_mm={'min': [-1000]*3, 'max': [1000]*3},
+                output = application.build_geometry(instrument, outer_box_mm={'min': [-1000]*3, 'max': [1000]*3},
                     geometry_validation={'position_mm': 1e-6, 'normal_abs': 1e-9}, context=context, artifact_store=store)
             self.assertEqual(output, 'opened')
             self.assertEqual(instrument.composition_plan, before)
             call = owner.call_args.kwargs
             self.assertIs(call['artifact_store'], store)
+            self.assertFalse(hasattr(subject, 'build_geometry'))
+            self.assertIs(call['action'].func, subject.execute_geometry)
+            self.assertEqual(call['action_record']['path'], str(Path(application.__file__).resolve()))
+            self.assertEqual(call['commitment_inputs'][1]['path'], str(Path(subject.__file__).resolve()))
             self.assertEqual(call['expected_operation_ids'], ('build_geometry', 'reopen_geometry'))
             self.assertEqual(call['operation_dependencies'], {'reopen_geometry': ['build_geometry']})
             self.assertEqual(call['payload']['geometry_validation'], {'position_mm': 1e-6, 'normal_abs': 1e-9})
@@ -135,12 +150,12 @@ class ComsolAssemblyGeometryExecutionTests(unittest.TestCase):
 
     def test_box_and_sanity_errors_precede_owner(self):
         instrument = real_assembly()
-        with patch.object(subject, 'run_managed_stage') as owner:
+        with patch.object(application, 'run_managed_stage') as owner:
             with self.assertRaises(ValueError):
-                subject.build_geometry(instrument, outer_box_mm={'min': [0]*3, 'max': [1]*3},
+                application.build_geometry(instrument, outer_box_mm={'min': [0]*3, 'max': [1]*3},
                     geometry_validation={'position_mm': 0, 'normal_abs': 0}, context=None)
             with self.assertRaises(ValueError):
-                subject.build_geometry(instrument, outer_box_mm={'min': [-1000]*3, 'max': [1000]*3},
+                application.build_geometry(instrument, outer_box_mm={'min': [-1000]*3, 'max': [1000]*3},
                     geometry_validation={'position_mm': float('nan'), 'normal_abs': 0}, context=None)
             owner.assert_not_called()
 

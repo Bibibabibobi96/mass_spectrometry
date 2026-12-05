@@ -44,18 +44,23 @@ class ComsolWorkflowTests(unittest.TestCase):
         called = []
         def cache(name, key, kind, produce):
             called.append(name)
-            return artifact_by_stage[name], {'asset_id': name}
+            # Exercise the live geometry miss dispatch; subsequent stages are cached fixtures.
+            selected = produce() if name == 'geometry' else artifact_by_stage[name]
+            return selected, {'asset_id': name}
         compiled = compile_trace_requirements(self.recipe(), self.instrument, self.particles)
         plan = {'background': {'projection': compiled['projection'], 'request': compiled['requests']['off']},
                 'on': {'projection': compiled['projection'], 'request': compiled['requests']['on']}}
-        with patch('msplatform.adapters.comsol.assembly_particle_tracing.prepare_basis_model') as solve, \
+        context = object()
+        with patch('msplatform.applications.comsol_tracing.build_geometry', return_value=geometry) as build, \
+             patch('msplatform.adapters.comsol.assembly_particle_tracing.prepare_basis_model') as solve, \
              patch('msplatform.adapters.comsol.assembly_particle_tracing.prepare_assembly_pulse', return_value=plan):
             trajectory, receipts = run_comsol_stages(self.recipe(), self.instrument, self.particles,
-                context=object(), invoke=lambda f: f(), stage_cache=cache,
+                context=context, invoke=lambda f: f(), stage_cache=cache,
                 implementation={'version': 'test'}, epoch_record={'sha256': 'epoch'})
         self.assertIs(trajectory, expected)
         self.assertEqual(called, ['geometry', 'model', 'basis', 'basis_on', 'trace'])
         self.assertEqual(receipts['basis_on']['asset_id'], 'basis_on')
+        build.assert_called_once_with(self.instrument, context=context, **compiled['geometry'])
         solve.assert_not_called()
 
     def test_explicit_basis_reference_skips_solve_and_rejects_wrong_science(self):

@@ -2086,7 +2086,7 @@
             "dependency_profile": "locked"
           },
           {
-            "matches": [{"regex": "^src/msplatform/(?:io/executable_files|adapters/comsol/(?:tool_paths|geometry_execution))\\.py$", "reason": "comsol_selected_livelink_geometry_changed"}],
+            "matches": [{"regex": "^src/msplatform/(?:io/executable_files|applications/comsol_tracing|adapters/comsol/(?:tool_paths|geometry_execution))\\.py$", "reason": "comsol_selected_livelink_geometry_changed"}],
             "modules": ["tests/contracts/test_comsol_assembly_geometry_execution.py"],
             "dependency_profile": "locked"
           },
@@ -2531,7 +2531,7 @@
                 "reason": "shared_comsol_geometry_consumer_changed"
               },
               {
-                "regex": "^(?:src/msplatform/adapters/comsol/(?:assembly_geometry\\.py|geometry_execution\\.py|ip_prism\\.py)|src/msplatform/adapters/comsol/(?:matlab/(?:assembly_geometry_stage|build_assembly_reference_geometry|validate_assembly_reference_selections|classify_assembly_reference_faces)\\.m))$",
+                "regex": "^(?:src/msplatform/applications/comsol_tracing\\.py|src/msplatform/adapters/comsol/(?:assembly_geometry\\.py|geometry_execution\\.py|ip_prism\\.py)|src/msplatform/adapters/comsol/(?:matlab/(?:assembly_geometry_stage|build_assembly_reference_geometry|validate_assembly_reference_selections|classify_assembly_reference_faces)\\.m))$",
                 "reason": "comsol_geometry_stage_changed"
               },
               {
