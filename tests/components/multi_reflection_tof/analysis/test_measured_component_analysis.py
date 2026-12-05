@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import csv
 import json
+import os
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -371,7 +372,7 @@ class MeasuredComponentAnalysisTests(unittest.TestCase):
         self.assertEqual([r["particle_id"] for r in rows], [particle, 1, 7])
         self.assertEqual(result["inputs"]["source_census"], original)
         self.assertEqual(result["tables"]["particle_census"]["rows"], 3)
-        self.assertEqual({r.name for r in self.output.iterdir()}, {"analysis_receipt.json", "particle_census.parquet", "parsed_events.json"})
+        self.assertEqual({r.name for r in self.output.iterdir()}, {"analysis_receipt.json", "particle_census.parquet"})
         meta = json.loads(schema.metadata[b"msplatform"])
         self.assertEqual(meta["frame_id"], result["frame_id"])
         self.assertEqual(meta["clock_epoch_id"], result["clock_epoch_id"])
@@ -400,8 +401,14 @@ class MeasuredComponentAnalysisTests(unittest.TestCase):
         path = self.output / "particle_census.parquet"
         protected = path.read_bytes()
         path.write_bytes(bytes([protected[0] ^ 1]) + protected[1:])
-        with self.assertRaisesRegex(ValueError, "SHA-256"):
-            _census(self.output)
+        # On Windows the deny-write identity guard rejects before the
+        # portable manifest verifier reaches the same digest mismatch.
+        if os.name == "nt":
+            with self.assertRaisesRegex(ValueError, "^guarded file SHA-256 does not match the file record$"):
+                _census(self.output)
+        else:
+            with self.assertRaisesRegex(AssertionError, "^manifest guarded input SHA-256 changed: "):
+                _census(self.output)
 
     def test_complete_mother_weights_produce_weighted_full_chain_efficiency(self) -> None:
         path = self.source / "source_census.csv"
@@ -448,9 +455,16 @@ class MeasuredComponentAnalysisTests(unittest.TestCase):
         self.assertEqual([row["downstream_status"] for row in rows],
                          ["unknown", "timeout", "not_transferred"])
         self.assertEqual(rows[0]["terminal_position_z_mm"], 3.0)
-        parsed = json.loads((self.output / "parsed_events.json").read_text(encoding="utf-8"))
+        from msplatform.adapters.simion.mr_observations import read_scientific_events
+
+        event_source = report["inputs"]["log"]
+        parsed, completions, digest = read_scientific_events(Path(event_source["path"]))
+        self.assertEqual(digest.upper(), event_source["sha256"])
+        self.assertEqual(str(self.log.resolve()), event_source["path"])
+        self.assertEqual(len(completions), 1)
         self.assertEqual(parsed[0]["kind"], "observation_candidate")
         self.assertEqual(parsed[0]["status"], "rejected")
+        self.assertFalse((self.output / "parsed_events.json").exists())
 
     def test_all_one_hundred_mother_ids_are_denominator(self) -> None:
         ids = [1, 7, *range(1000, 1095)]

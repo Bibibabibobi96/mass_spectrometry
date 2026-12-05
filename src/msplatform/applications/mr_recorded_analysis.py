@@ -67,6 +67,17 @@ def analyze_measured_component(log_path: Path, source_receipt_path: Path, output
     mother census. Invalid/duplicate/unknown/missing lifecycles fail before any
     output. No solver, GUI, propagation or undeclared peak fitting is performed.
     """
+    report, _ = _analyze_measured_component(log_path, source_receipt_path, output_directory,
+        peak_analysis_contract=peak_analysis_contract, contract_base_directory=contract_base_directory,
+        scientific_event_output=scientific_event_output)
+    return report
+
+
+def _analyze_measured_component(log_path: Path, source_receipt_path: Path, output_directory: Path, *,
+                                peak_analysis_contract: dict[str, Any] | None = None,
+                                contract_base_directory: Path | None = None,
+                                scientific_event_output: dict[str, Any] | None = None,
+                                merge_receipt: Path | None = None) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     if output_directory.exists():
         raise FileExistsError(f"Refusing to overwrite measured analysis: {output_directory}")
     _check_recorded_output(output_directory, log_path, source_receipt_path,
@@ -100,12 +111,15 @@ def analyze_measured_component(log_path: Path, source_receipt_path: Path, output
     output_directory.mkdir(parents=True)
     tables = {"particle_census": write_joint_diagnostic_table(output_directory, "particle_census", rows,
               frame_id=receipt["frame_id"], clock_epoch_id=receipt["clock_epoch_id"])}
-    _write(output_directory / "parsed_events.json", events)
     if peak_analysis_contract is not None:
         write_detector_peak(output_directory, peak, spectra, states, detectors,
                             dict(counts=counts, clock_epoch_id=receipt["clock_epoch_id"],
                                  inputs={"log": dict(path=str(log_path.resolve()), bytes=log_path.stat().st_size, sha256=log_identity.upper()), "source_receipt": record_analysis_file(source_receipt_path)},
                                  producer=record_analysis_file(Path(__file__))))
+    inputs = {"log": dict(path=str(log_path.resolve()), bytes=log_path.stat().st_size, sha256=log_identity.upper()),
+              "source_receipt": record_analysis_file(source_receipt_path), "source_census": source_census}
+    if merge_receipt is not None:
+        inputs["batch_log_merge_receipt"] = record_analysis_file(merge_receipt)
     report = {"schema_version": 2, "role": "mrtof_measured_component_analysis", "status": "population_closed",
               "qualification": "recorded_lifecycle_and_timing_only", "physical_performance_pass": None,
               "counts": counts, "clock_epoch_id": receipt["clock_epoch_id"], "frame_id": receipt["frame_id"],
@@ -119,13 +133,12 @@ def analyze_measured_component(log_path: Path, source_receipt_path: Path, output
               "elapsed_since_handoff": time_statistics(elapsed, "per_particle_elapsed_since_measured_handoff_diagnostic_only"),
               "detector_peak": peak,
               "peak_time_policy": "Use common absolute arrival axis for packet width; never subtract individual handoff times for peak analysis.",
-              "plot_consumer": "The typed particle census and parsed events retain original IDs and absolute times; no OA ideal-source receipt is fabricated.",
-              "inputs": {"log": dict(path=str(log_path.resolve()), bytes=log_path.stat().st_size, sha256=log_identity.upper()),
-                         "source_receipt": record_analysis_file(source_receipt_path), "source_census": source_census},
+              "plot_consumer": "The typed census and bound event source retain original IDs and absolute times; no OA ideal-source receipt is fabricated.",
+              "inputs": inputs,
               "tables": tables,
               "outputs": {path.stem: record_analysis_file(path) for path in sorted(output_directory.iterdir())}}
     _write(output_directory / "analysis_receipt.json", report)
-    return report
+    return report, events
 
 
 def analyze_recorded_joint_flight(preparation_receipt: Path, merged_log: Path, output_directory: Path,
@@ -197,10 +210,9 @@ def analyze_recorded_joint_flight(preparation_receipt: Path, merged_log: Path, o
     if scientific_event_output is None:
         event_log = output_directory / "events.log"
         project_recorded_events(merged_log, event_log)
-    population = analyze_measured_component(event_log, source_path, output_directory / "population",
-        peak_analysis_contract=contract.get("peak_analysis"),
-        contract_base_directory=contract_base, scientific_event_output=scientific_event_output)
-    events = read_joint_json(output_directory / "population/parsed_events.json")
+    population, events = _analyze_measured_component(event_log, source_path, output_directory / "population",
+        peak_analysis_contract=contract.get("peak_analysis"), contract_base_directory=contract_base,
+        scientific_event_output=scientific_event_output, merge_receipt=merge_receipt)
     census_receipt = file_record(output_directory / "population/analysis_receipt.json", "required_evidence")
     with open_joint_diagnostic_table(census_receipt, "particle_census") as (_, batches):
         census = [row for batch in batches for row in batch.to_pylist()]

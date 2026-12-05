@@ -446,8 +446,15 @@ class RecordedJointDiagnosticsTests(unittest.TestCase):
             path = self.output / (name + ".parquet")
             original = path.read_bytes()
             path.write_bytes(bytes([original[0] ^ 1]) + original[1:])
-            with self.assertRaisesRegex(AssertionError, "SHA-256"):
-                _typed_joint_rows(self.output, name, authority)
+            try:
+                if os.name == "nt":
+                    with self.assertRaisesRegex(ValueError, "^guarded file SHA-256 does not match the file record$"):
+                        _typed_joint_rows(self.output, name, authority)
+                else:
+                    with self.assertRaisesRegex(AssertionError, "^manifest guarded input SHA-256 changed: "):
+                        _typed_joint_rows(self.output, name, authority)
+            finally:
+                path.write_bytes(original)
 
     def test_typed_joint_views_keep_empty_prism_and_int64_mother_ids(self):
         coordinates = dict.fromkeys(("x_mm", "y_mm", "z_mm", "vx_mm_us", "vy_mm_us", "vz_mm_us"), "")
