@@ -485,14 +485,11 @@ current GUI 收据的显式来源保护，但该投影不授权删除，也不�
 maintenance，也不降低水位。旧 capacity session 字段只用于冻结收据；新运行不创建这套
 session/ledger writer，失败与释放事实由 Store reservation/claim 记录。
 
-旧根 startup／maintenance 入口已删除。`legacy_capacity_calibration.py` 仅是明确指定旧台账的一次性历史维护工具，
-不是现行运行或Store入口；只有有界历史维护任务才可显式使用 `--workspace-root <simulation_repo>`，
-不得接回新运行、准入或回收。`historical_capacity_audit.py`
+旧根启动、维护和台账迁移入口均已退出；不接回新运行、准入或回收。`historical_capacity_audit.py`
 只提供`--snapshot-published-pa-cache-keys`与`--audit-checkpoint-terminalization`两项只读操作，
 不接受plan/apply、pending resume、cache/run删除或租约mutation，也不能作为新Store的准入或回收入口。
 
-历史 owner disposition 只由显式校准器读取：复核授权身份、精确路径、字节数及代际/manifest绑定，
-不激活 disposition、不删除授权文档、不续做处置。历史 source `scratch/` 的收据同样只读；
+历史 owner disposition 与 source `scratch/` 收据仅供只读复核，不激活旧授权、不续做处置。
 当前不再接受 retirement target，Store 不扫描或清理这些旧范围。
 
 已发布代际禁止原位修改；Refine、Fast Adjust和其他写操作只能使用独立工作副本。

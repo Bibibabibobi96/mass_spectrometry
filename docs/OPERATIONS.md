@@ -219,9 +219,7 @@ Get-HostResourceStatus
 
 清理时核对生成资产未误入Git，再按[生命周期](LIFECYCLE.md#保留与清理策略)盘点产物、
 新参考链的预留、保留和回收只使用 `msplatform gc`／`ArtifactStore.reserve/collect`，不调用旧容量
-maintenance 或第二 GC。既有旧根不被 Store 接管；其历史发现仍由显式
-`legacy_capacity_calibration.py --workspace-root <simulation_repo>` 处理，历史处置收据只读复核，
-不再提供日常 maintenance、owner-disposition 激活或 source-scratch 删除入口。
+maintenance 或第二 GC。现行 Store 不接管旧根，不迁移旧台账。历史处置收据独立保留，只读复核。
 未核对候选不得追加`--apply`。清理收据统一放在
 `artifacts/platform/capacity_disposal_receipts/`，不留在工作区顶层。主机资源许可不替代容量保护租约，
 调用与保护参数见[公共容量合同](../tools/repository/README.md#运行身份与生命周期)。

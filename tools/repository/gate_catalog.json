@@ -3462,7 +3462,6 @@
           "test_formal_asset_manifest": 0.02494,
           "test_frozen_inputs": 2.684207,
           "test_gate_unittest": 1.514529,
-          "test_legacy_capacity_calibration": 1.105498,
           "test_machine_contracts_paths": 0.065246,
           "test_multipole_project_variants": 11.067008,
           "test_native_execution_paths": 8.57097,
