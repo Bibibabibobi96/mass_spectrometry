@@ -1,0 +1,146 @@
+diff --git a/src/msplatform/assembly/models/oa_mr_flight.py b/src/msplatform/assembly/models/oa_mr_flight.py
+index 575a61b..64904b1 100644
+--- a/src/msplatform/assembly/models/oa_mr_flight.py
++++ b/src/msplatform/assembly/models/oa_mr_flight.py
+@@ -9,9 +9,9 @@ from msplatform.contracts.particle_physics import (
+     kinetic_energy_ev,
+ )
+ from msplatform.contracts.machine_contracts import ModelContractError
+-from msplatform.components.multi_reflection_tof.operating_authority import (
+-    finite as _finite,
+-    vector as _vector,
++from msplatform.contracts.source_phase_space import (
++    finite_source_value as _finite,
++    finite_source_vector as _vector,
+ )
+ from msplatform.components.multi_reflection_tof.prism_handoff import (
+     ProjectPhaseSpaceState,
+diff --git a/src/msplatform/assembly/models/oa_mr_observations.py b/src/msplatform/assembly/models/oa_mr_observations.py
+index 1967109..1b3462f 100644
+--- a/src/msplatform/assembly/models/oa_mr_observations.py
++++ b/src/msplatform/assembly/models/oa_mr_observations.py
+@@ -10,7 +10,7 @@ from msplatform.components.multi_reflection_tof.dual_stripe_l0 import (
+ )
+ from msplatform.contracts.machine_contracts import ModelContractError
+ from msplatform.contracts.source_phase_space import finite_source_value as _finite
+-from msplatform.components.multi_reflection_tof.operating_authority import vector as _vector
++from msplatform.contracts.source_phase_space import finite_source_vector as _vector
+ from msplatform.components.multi_reflection_tof.prism_handoff import (
+     ProjectPhaseSpaceState,
+     prism_handoff_event_prefix,
+diff --git a/src/msplatform/components/multi_reflection_tof/operating_authority.py b/src/msplatform/components/multi_reflection_tof/operating_authority.py
+index e3fde0c..47f0442 100644
+--- a/src/msplatform/components/multi_reflection_tof/operating_authority.py
++++ b/src/msplatform/components/multi_reflection_tof/operating_authority.py
+@@ -7,6 +7,7 @@ from pathlib import Path
+ from typing import Any
+ 
+ from msplatform.contracts.machine_contracts import ModelContractError
++from msplatform.contracts.source_phase_space import finite_source_value as finite, finite_source_vector as vector
+ from msplatform.components.multi_reflection_tof.physical_model import derive_mirror_voltage_bounds
+ 
+ 
+@@ -18,21 +19,6 @@ def load_object(path: Path) -> dict[str, Any]:
+     return value
+ 
+ 
+-def finite(value: Any, label: str) -> float:
+-    """Return one finite non-Boolean real or raise the MR contract error."""
+-    if type(value) not in (int, float) or not math.isfinite(float(value)):
+-        raise ModelContractError(f"{label} must be finite")
+-    return float(value)
+-
+-
+-def vector(value: Any, count: int | None, label: str) -> list[float]:
+-    """Return a nonempty finite vector with an optional exact length."""
+-    if not isinstance(value, list) or not value or (count is not None and len(value) != count):
+-        expected = f"{count} values" if count is not None else "at least one value"
+-        raise ModelContractError(f"{label} must contain {expected}")
+-    return [finite(item, label) for item in value]
+-
+-
+ def fixed_mirror_stripe_source_state(
+     authority: dict[str, Any],
+     mirror_summary: dict[str, Any],
+diff --git a/src/msplatform/contracts/source_phase_space.py b/src/msplatform/contracts/source_phase_space.py
+index 1083ec2..980468a 100644
+--- a/src/msplatform/contracts/source_phase_space.py
++++ b/src/msplatform/contracts/source_phase_space.py
+@@ -12,6 +12,14 @@ def finite_source_value(value: Any, label: str) -> float:
+     return float(value)
+ 
+ 
++def finite_source_vector(value: Any, count: int | None, label: str) -> list[float]:
++    """Validate a nonempty finite JSON list, optionally with an exact length."""
++    if not isinstance(value, list) or not value or (count is not None and len(value) != count):
++        expected = f"{count} values" if count is not None else "at least one value"
++        raise ModelContractError(f"{label} must contain {expected}")
++    return [finite_source_value(item, label) for item in value]
++
++
+ def source_vector3(values: Sequence[float], label: str) -> tuple[float, float, float]:
+     if not isinstance(values, (list, tuple)) or len(values) != 3:
+         raise ModelContractError(f"{label} must contain three values")
+diff --git a/tests/components/multi_reflection_tof/analysis/test_oa_mr_numeric_boundary.py b/tests/components/multi_reflection_tof/analysis/test_oa_mr_numeric_boundary.py
+index 83016c1..571587f 100644
+--- a/tests/components/multi_reflection_tof/analysis/test_oa_mr_numeric_boundary.py
++++ b/tests/components/multi_reflection_tof/analysis/test_oa_mr_numeric_boundary.py
+@@ -3,18 +3,20 @@ from __future__ import annotations
+ 
+ import unittest
+ 
+-from msplatform.analysis import oa_mr_trial
+-from msplatform.components.multi_reflection_tof.operating_authority import finite
++from msplatform.assembly.models import oa_mr_flight, oa_mr_observations
++from msplatform.components.multi_reflection_tof.operating_authority import finite, vector
+ from msplatform.contracts.machine_contracts import ModelContractError
+-from msplatform.contracts.source_phase_space import finite_source_value
++from msplatform.contracts.source_phase_space import finite_source_value, finite_source_vector
+ 
+ 
+ class OaMrNumericBoundaryTests(unittest.TestCase):
+-    def test_analysis_uses_the_unique_neutral_scalar_and_preserves_values(self):
+-        self.assertIs(oa_mr_trial._finite, finite_source_value)
++    def test_assembly_analysis_uses_the_unique_neutral_scalar_and_preserves_values(self):
++        self.assertIs(oa_mr_observations._finite, finite_source_value)
++        self.assertIs(oa_mr_flight._finite, finite_source_value)
++        self.assertIs(finite, finite_source_value)
+         for value in (0, -3, 5, 0., -3.25, 1e100):
+             with self.subTest(value=value):
+-                actual = oa_mr_trial._finite(value, "recorded source time")
++                actual = oa_mr_observations._finite(value, "recorded source time")
+                 self.assertEqual(actual, finite(value, "recorded source time"))
+                 self.assertIs(type(actual), float)
+ 
+@@ -24,11 +26,29 @@ class OaMrNumericBoundaryTests(unittest.TestCase):
+         for value in (True, False, None, "1", [], {}, OtherInt(1), float("nan"),
+                       float("inf"), -float("inf")):
+             with self.subTest(value=value):
+-                for function in (finite, oa_mr_trial._finite):
++                for function in (finite, oa_mr_observations._finite):
+                     with self.assertRaises(ModelContractError) as caught:
+                         function(value, "recorded source time")
+                     self.assertIs(type(caught.exception), ModelContractError)
+                     self.assertEqual(str(caught.exception), "recorded source time must be finite")
+-        for function in (finite, oa_mr_trial._finite):
++        for function in (finite, oa_mr_observations._finite):
+             with self.assertRaises(OverflowError):
+                 function(10**400, "recorded source time")
++
++    def test_numeric_vector_keeps_list_shape_and_error_contract(self):
++        for function in (oa_mr_flight._vector, oa_mr_observations._vector, vector):
++            self.assertIs(function, finite_source_vector)
++            result = function([2, -3.25, 0], 3, "recorded position")
++            self.assertEqual(result, [2.0, -3.25, 0.0])
++            self.assertTrue(all(type(value) is float for value in result))
++            self.assertEqual(function([1], None, "voltages"), [1.0])
++            for value, count, reason in (
++                ((1, 2, 3), 3, "must contain 3 values"),
++                ([], None, "must contain at least one value"),
++                ([1, 2], 3, "must contain 3 values"),
++                ([1, True, 3], 3, "must be finite"),
++                ([1, float("nan"), 3], 3, "must be finite"),
++            ):
++                with self.subTest(value=value, count=count), self.assertRaises(ModelContractError) as caught:
++                    function(value, count, "recorded position")
++                self.assertEqual(str(caught.exception), f"recorded position {reason}")
