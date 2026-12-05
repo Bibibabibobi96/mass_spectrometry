@@ -193,13 +193,13 @@ $run=Join-Path $Root ('canonical_'+('deep_'*40));New-Item -ItemType Directory -P
 $package=[pscustomobject]@{artifact_run_dir=$run;run_dir=$run;execution_alias=$null;execution_path_capacity=$null;python=$Python;log_dir=(Join-Path $run 'logs');
  path_context=[pscustomobject]@{source_root=$Repo;artifact_root=(Join-Path $Root 'artifacts');execution_root=(Join-Path $Root 'x');host_resource_state_path=(Join-Path $Root 'host.sqlite3')}}
 $tokens=$null;$errors=$null;$ast=[Management.Automation.Language.Parser]::ParseFile($Ip,[ref]$tokens,[ref]$errors)
-$node=@($ast.FindAll({param($n)$n-is[Management.Automation.Language.FunctionDefinitionAst]-and$n.Name-eq'New-IonProcessorProcessSpecification'},$true))
+$node=@($ast.FindAll({param($n)$n-is[Management.Automation.Language.FunctionDefinitionAst]-and$n.Name-eq'New-SimionIonProcessorProcessSpecification'},$true))
 if($node.Count-ne1){throw 'actual consumer boundary missing'}
-Set-Item -Path 'Function:script:New-IonProcessorProcessSpecification' -Value ([scriptblock]::Create($node[0].Body.Extent.Text.TrimStart('{').TrimEnd('}')))
+Set-Item -Path 'Function:script:New-SimionIonProcessorProcessSpecification' -Value ([scriptblock]::Create($node[0].Body.Extent.Text.TrimStart('{').TrimEnd('}')))
 try{
  $SimionExe='NOT_STARTED';$numerics=@{trajectory_quality=8};$retainBatchTrajectories='0'
  $batch=[pscustomobject]@{index=1;count=1;particle_id_min=1;particle_id_max=1;simion_particle_id_offset=0}
- $ipSpec=New-IonProcessorProcessSpecification $batch
+ $ipSpec=New-SimionIonProcessorProcessSpecification -Batch $batch -Run $run -Package $package -SimionExe $SimionExe -TrajectoryQuality $numerics.trajectory_quality -RetainBatchTrajectories $retainBatchTrajectories
  if($ipSpec.working_directory-eq(Join-Path $run 'simion_batch_0001')-or$ipSpec.stdout-ne(Join-Path $package.log_dir 'flight_batch_0001.log')){throw 'IP mixed native/persistent paths'}
  if($ipSpec.environment.MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH-ne$package.path_context.host_resource_state_path){throw 'IP host identity drifted'}
  'IP_NATIVE_CONSUMER=PASS'
@@ -210,7 +210,7 @@ try{
             path = root/"fixture.ps1"
             path.write_text(code, encoding="utf-8", newline="\n")
             result = subprocess.run(["pwsh", "-NoProfile", "-File", str(path),
-                str(CONSUMER_ROOT/"src/msplatform/adapters/simion/resources/evaluate_ion_processor.ps1"),
+                str(CONSUMER_ROOT/"src/msplatform/adapters/simion/resources/ip_native_process_support.ps1"),
                 str(REPO), sys.executable, str(root)], cwd=REPO,
                 capture_output=True, text=True, encoding="utf-8", timeout=60, check=False)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)

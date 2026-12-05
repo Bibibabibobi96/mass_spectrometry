@@ -10,6 +10,7 @@ from msplatform.components.ion_processor import observation_contracts
 from tests.components.ion_processor.test_support.manifest_fixture import publish_fixture_manifest
 from msplatform.components.ion_processor.native_geometry import native_projection
 from msplatform.adapters.simion.resources import native_resource_path
+from msplatform.applications.ion_processor import _native_stage_resource
 from msplatform.applications import ip_population_analysis as ip_analysis
 from msplatform.results.ip_particle_state import particle_state_path, read_particle_state
 from msplatform.inputs.ip_native_inputs import validate_native_config
@@ -476,7 +477,7 @@ print('IP_ZERO_HS1_SOFTWARE_WITNESS=PASS')
             functional.main(["--run", str(self.run), "--simion-dir", str(vendor),
                              "--project-root", str(project), "--source-profile", "exploration"])
             prepare.assert_called_once_with(self.run, project, vendor, None, "exploration", None)
-        resource = native_resource_path("evaluate_ion_processor.ps1").read_text(encoding="utf-8")
+        resource = _native_stage_resource().read_text(encoding="utf-8")
         self.assertIn("@('-m','msplatform.applications.ip_native_preparation','--run'", resource)
         self.assertNotIn("'msplatform.workflows.ion_processor.functional','prepare'", resource)
 
@@ -1115,7 +1116,7 @@ Invoke-RunToolRootContext -RepoRoot $Closure -Operation {
             cwd=PROJECT.parents[3], capture_output=True, text=True, timeout=30)
         self.assertNotEqual(refused.returncode, 0)
         self.assertIn("ModuleNotFoundError", refused.stderr)
-        resource = native_resource_path("evaluate_ion_processor.ps1").read_text(encoding="utf-8")
+        resource = _native_stage_resource().read_text(encoding="utf-8")
         self.assertIn("-m msplatform.applications.ip_population_analysis --run $run", resource)
         self.assertNotIn("-m msplatform.workflows.ion_processor.functional analyze", resource)
 

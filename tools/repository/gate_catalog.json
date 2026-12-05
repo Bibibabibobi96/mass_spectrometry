@@ -8319,7 +8319,7 @@
           "reason": "ion_processor_gui_replay_changed"
         },
         {
-          "regex": "^src/msplatform/(?:applications/ip_(?:batch_(?:continuation|dispatch|materialization|merge|restore)|native_preparation)\\.py|analysis/ip_batch_observations\\.py|adapters/simion/ip_evaluation\\.py|adapters/simion/resources/evaluate_ion_processor\\.ps1)$",
+          "regex": "^src/msplatform/(?:applications/ip_(?:batch_(?:continuation|dispatch|materialization|merge|restore)|native_preparation)\\.py|analysis/ip_batch_observations\\.py|adapters/simion/ip_evaluation\\.py|(?:applications/resources/ion_processor_native_stage|adapters/simion/resources/ip_native_process_support)\\.ps1)$",
           "reason": "ion_processor_batch_execution_changed"
         },
         {

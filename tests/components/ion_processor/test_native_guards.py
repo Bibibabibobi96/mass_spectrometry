@@ -168,7 +168,7 @@ foreach($kind in @('prepare','template')){foreach($script:mode in @('success','n
 }}
 ''', encoding="utf-8")
             result = subprocess.run([pwsh, "-NoProfile", "-File", str(script), str(REPO),
-                                     str(REPO/"src/msplatform/adapters/simion/resources/evaluate_ion_processor.ps1"), directory, sys.executable],
+                                     str(REPO/"src/msplatform/applications/resources/ion_processor_native_stage.ps1"), directory, sys.executable],
                                     cwd=REPO, timeout=30, capture_output=True, text=True,
                                     encoding="utf-8", errors="replace")
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
@@ -236,7 +236,7 @@ foreach($case in @(@{partial=$false;explicit=$true;missing=0},@{partial=$true;ex
 }
 ''', encoding="utf-8")
             result = subprocess.run([pwsh, "-NoProfile", "-File", str(script), str(REPO),
-                                     str(REPO/"src/msplatform/adapters/simion/resources/evaluate_ion_processor.ps1"), directory],
+                                     str(REPO/"src/msplatform/applications/resources/ion_processor_native_stage.ps1"), directory],
                                     cwd=REPO, timeout=30, capture_output=True, text=True,
                                     encoding="utf-8", errors="replace")
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
@@ -274,7 +274,7 @@ foreach($case in @(@{native='';templates=$false},@{native='explicit-parent';temp
 }
 ''', encoding="utf-8")
             result = subprocess.run([pwsh, "-NoProfile", "-File", str(script),
-                                     str(REPO/"src/msplatform/adapters/simion/resources/evaluate_ion_processor.ps1"), directory],
+                                     str(REPO/"src/msplatform/applications/resources/ion_processor_native_stage.ps1"), directory],
                                     cwd=REPO, timeout=30, capture_output=True, text=True,
                                     encoding="utf-8", errors="replace")
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
@@ -297,13 +297,13 @@ $context=@{timer=[Diagnostics.Stopwatch]::StartNew();stage='prepare';stage_start
 Set-IonProcessorRunStage -Context $context -Stage flight
 $summary=@{execution_status='failed';data_validity='unknown';science_status='unknown'}
 Set-IonProcessorRunObservation -Summary $summary -Context $context -Run $Root -NativeCompleted $false -WritersStopped $true -FailureStage flight -FailureReason 'worker sentinel'
-if($summary.failure_stage-ne'flight'-or$summary.failure_reason-ne'worker sentinel'-or$summary.recovery_action-notmatch'ContinuationPredecessorManifestPath'-or$summary.result_path-ne(Join-Path $Root 'run_manifest.json')-or$summary.phase_durations_seconds.Count-ne2-or$summary.total_elapsed_seconds-lt0){throw 'failure observation incomplete'}
+if($summary.failure_stage-ne'flight'-or$summary.failure_reason-ne'worker sentinel'-or$summary.recovery_action-notmatch'explicit whole-unit replay from the sealed current producer'-or$summary.result_path-ne(Join-Path $Root 'run_manifest.json')-or$summary.phase_durations_seconds.Count-ne2-or$summary.total_elapsed_seconds-lt0){throw 'failure observation incomplete'}
 Set-IonProcessorRunObservation -Summary $summary -Context $context -Run $Root -NativeCompleted $false -WritersStopped $false -FailureStage flight
 if($summary.recovery_action-notmatch'confirm native writer completion'){throw 'unknown writer authorized recovery'}
 Set-IonProcessorRunObservation -Summary $summary -Context $context -Run $Root -NativeCompleted $true -WritersStopped $true
 if($null-ne$summary.failure_stage-or$summary.recovery_action-ne'none'){throw 'success observation retained failure'}
 ''', encoding="utf-8")
-            result = subprocess.run([pwsh, "-NoProfile", "-File", str(script), str(REPO / "src/msplatform/adapters/simion/resources/evaluate_ion_processor.ps1"), temporary],
+            result = subprocess.run([pwsh, "-NoProfile", "-File", str(script), str(REPO / "src/msplatform/applications/resources/ion_processor_native_stage.ps1"), temporary],
                 cwd=REPO, timeout=30, capture_output=True, text=True, encoding="utf-8", errors="replace")
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
@@ -339,7 +339,7 @@ try {
 if($caught.Exception.Message-ne'original science sentinel'){throw 'primary error was replaced'}
 if($caught.Exception.Data['ion_processor_observation_error']-notmatch'finalization sentinel'){throw 'secondary error was not retained'}
 ''', encoding="utf-8")
-            result = subprocess.run([pwsh, "-NoProfile", "-File", str(script), str(REPO/"src/msplatform/adapters/simion/resources/evaluate_ion_processor.ps1"), directory, str(REPO)],
+            result = subprocess.run([pwsh, "-NoProfile", "-File", str(script), str(REPO/"src/msplatform/applications/resources/ion_processor_native_stage.ps1"), directory, str(REPO)],
                                     cwd=REPO, timeout=30, capture_output=True, text=True, encoding="utf-8", errors="replace")
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
@@ -371,7 +371,7 @@ foreach($path in @($csv,$archive,$sample,$gas,$binding,(Join-Path $Root 'run_man
 foreach($stream in $context.streams){$stream.Dispose()}
 foreach($path in @($gas,$binding)){$w=[IO.File]::Open($path,'Open','Write','ReadWrite');$w.Dispose()}
 ''', encoding="utf-8")
-            result = subprocess.run([pwsh, "-NoProfile", "-File", str(script), str(REPO/"src/msplatform/adapters/simion/resources/evaluate_ion_processor.ps1"), directory],
+            result = subprocess.run([pwsh, "-NoProfile", "-File", str(script), str(REPO/"src/msplatform/applications/resources/ion_processor_native_stage.ps1"), directory],
                                     cwd=REPO, timeout=30, capture_output=True, text=True, encoding="utf-8", errors="replace")
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
@@ -389,13 +389,13 @@ $node=$ast.Find({param($a)$a-is[Management.Automation.Language.AssignmentStateme
 if($null-eq$node-or$ast.Extent.Text-notmatch'Invoke-SimionBatchPhase.*-PrepareRemaining \$prepareRemaining'){throw 'public phase not wired'}
 $batchPlanPath=Join-Path $Root 'batches.json'
 @{batches=@(@{index=1;count=2},@{index=2;count=2},@{index=3;count=2})}|ConvertTo-Json -Depth 5|Set-Content $batchPlanPath
-$observedIndex=$null;$partialContinuation=$true;$replayKeys=@('batch_0002')
+$observedIndex=$null;$wholeUnitReplay=$true;$replayKeys=@('batch_0002')
 function New-IonProcessorProcessSpecification {param($Batch) return @{name=('batch_'+$Batch.index);scheduler_batch=$Batch}}
 Invoke-Expression $node.Extent.Text
 $result=& $prepareRemaining $null
 if(@($result.pending).Count-ne1-or$result.pending[0].scheduler_batch.index-ne2-or$result.pending[0].scheduler_batch.count-ne2){throw 'missing batch selection differs'}
 ''', encoding="utf-8")
-            result = subprocess.run([pwsh, "-NoProfile", "-File", str(script), str(REPO/"src/msplatform/adapters/simion/resources/evaluate_ion_processor.ps1"), directory],
+            result = subprocess.run([pwsh, "-NoProfile", "-File", str(script), str(REPO/"src/msplatform/applications/resources/ion_processor_native_stage.ps1"), directory],
                                     cwd=REPO, timeout=30, capture_output=True, text=True, encoding="utf-8", errors="replace")
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
@@ -483,7 +483,7 @@ $ErrorActionPreference='Stop';Set-StrictMode -Version Latest
 $errors=$null;$ast=[Management.Automation.Language.Parser]::ParseFile($Runner,[ref]$null,[ref]$errors)
 if($errors.Count){throw ($errors|Out-String)}
 $run=$Root;$dispatchPath=Join-Path $Root 'results/dispatch.json';$batchPlanPath=Join-Path $Root 'results/batches.json';$profilesPath=Join-Path $Root 'results/profiles.json'
-$partialContinuation=$true;$partialPlan=@{units=@(1..8|ForEach-Object{
+$wholeUnitReplay=$true;$partialPlan=@{units=@(1..8|ForEach-Object{
  @{key=('batch_{0:D4}'-f$_);action=$(if($_-in@(2,4,8)){'replay'}else{'reuse'})}
 })}
 $python=$Python
@@ -528,7 +528,7 @@ function Start-InitialObservationProcess {param($DispatchPlanPath,$ProcessSpecif
   observed_peak_process_tree_working_set_bytes=[long]1GB;observed_process_cpu_percent=$scenarioCpu;
   observed_background_cpu_percent=0;available_memory_bytes=[long]10GB;total_physical_memory_bytes=[long]20GB;process_record=$record}
 }
-$setup=$ast.Find({param($a)$a-is[Management.Automation.Language.IfStatementAst]-and$a.Clauses[0].Item1.Extent.Text-eq'$partialContinuation'-and$a.Extent.Text.Contains('$fixedArguments=')},$true)
+$setup=$ast.Find({param($a)$a-is[Management.Automation.Language.IfStatementAst]-and$a.Clauses[0].Item1.Extent.Text-eq'$wholeUnitReplay'-and$a.Extent.Text.Contains('$fixedArguments=')},$true)
 $emptyProfilesPath=$profilesPath;$profilesPath=Join-Path $Root 'results/covering_profiles.json'
 Invoke-Expression $setup.Extent.Text
 $covered=Get-Content $dispatchPath -Raw|ConvertFrom-Json
@@ -572,7 +572,7 @@ Write-Output "IP_FIXED_RECOVERY=PASS SCENARIO=$scenario PEAK_CONCURRENCY=$peak R
 exit 0
 ''', encoding='utf-8')
             result = subprocess.run(['pwsh', '-NoProfile', '-File', str(script),
-                str(REPO/'src/msplatform/adapters/simion/resources/evaluate_ion_processor.ps1'), str(REPO), directory, sys.executable],
+                str(REPO/'src/msplatform/applications/resources/ion_processor_native_stage.ps1'), str(REPO), directory, sys.executable],
                 cwd=REPO, capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=60)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertIn('SCENARIO=ample', result.stdout)
@@ -611,7 +611,7 @@ if(-not$nativeCompleted-or$lease.stage-ne'postprocess'-or$script:called-notconta
 $usage=Get-Content (Join-Path $package.result_dir 'simion_batch_resource_usage.json') -Raw|ConvertFrom-Json
 if($usage.execution_wave.process_count-ne0-or$usage.execution_wave.reused_batch_count-ne2){throw 'reuse accounting differs'}
 ''', encoding="utf-8")
-            result = subprocess.run([pwsh, "-NoProfile", "-File", str(script), str(REPO/"src/msplatform/adapters/simion/resources/evaluate_ion_processor.ps1"), directory,str(REPO),sys.executable],
+            result = subprocess.run([pwsh, "-NoProfile", "-File", str(script), str(REPO/"src/msplatform/applications/resources/ion_processor_native_stage.ps1"), directory,str(REPO),sys.executable],
                                     cwd=REPO, timeout=30, capture_output=True, text=True, encoding="utf-8", errors="replace")
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
@@ -666,7 +666,7 @@ Set-Content (Join-Path $Root '.run_terminal_publication.json') '{}'
 $caught=$false;try{Protect-IonProcessorPreviousField -FieldRun $Root -ResolvedModel $model -Context $context}catch{$caught=$true}
 if(-not$caught){throw 'pending source journal accepted'}
 ''', encoding="utf-8")
-            result = subprocess.run([pwsh, "-NoProfile", "-File", str(script), str(REPO), str(REPO/"src/msplatform/adapters/simion/resources/evaluate_ion_processor.ps1"), directory],
+            result = subprocess.run([pwsh, "-NoProfile", "-File", str(script), str(REPO), str(REPO/"src/msplatform/applications/resources/ion_processor_native_stage.ps1"), directory],
                                     cwd=REPO, timeout=30, capture_output=True, text=True, encoding="utf-8", errors="replace")
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
@@ -694,12 +694,12 @@ try {Write-IonProcessorBatchCompletion -Record $record -ResultDirectory $Directo
 if(-not$caught){throw 'uncompleted owner accepted'}
 if($ast.Extent.Text-notmatch '-OnProcessCompleted \$checkpoint'){throw 'checkpoint not wired to public wave'}
 ''', encoding="utf-8")
-            result = subprocess.run([pwsh, "-NoProfile", "-File", str(script), str(REPO / "src/msplatform/adapters/simion/resources/evaluate_ion_processor.ps1"), directory],
+            result = subprocess.run([pwsh, "-NoProfile", "-File", str(script), str(REPO / "src/msplatform/applications/resources/ion_processor_native_stage.ps1"), directory],
                                     cwd=REPO, timeout=30, capture_output=True, text=True, encoding="utf-8", errors="replace")
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_whole_unit_replay_projects_ancestry_before_stage_and_rechecks_after(self) -> None:
-        script = (REPO / "src/msplatform/adapters/simion/resources/evaluate_ion_processor.ps1").read_text(encoding="utf-8")
+        script = (REPO / "src/msplatform/applications/resources/ion_processor_native_stage.ps1").read_text(encoding="utf-8")
         first = script.index("continuation_protection_paths;print")
         stage = script.index("$package=[pscustomobject]")
         second = script.index("continuation_protection_paths;print", first + 1)
@@ -711,7 +711,7 @@ if($ast.Extent.Text-notmatch '-OnProcessCompleted \$checkpoint'){throw 'checkpoi
 
     def test_completed_populations_have_no_new_native_continuation_entry(self) -> None:
         from msplatform.applications import ip_batch_continuation as continuation
-        source=(REPO / "src/msplatform/adapters/simion/resources/evaluate_ion_processor.ps1").read_text(encoding="utf-8")
+        source=(REPO / "src/msplatform/applications/resources/ion_processor_native_stage.ps1").read_text(encoding="utf-8")
         self.assertNotIn("Invoke-IonProcessorCompletedContinuation",source)
         self.assertNotIn("prepare-continuation",source)
         self.assertFalse(hasattr(continuation,"prepare_completed_reanalysis"))
@@ -735,7 +735,7 @@ foreach($case in @(@{code=0;execution='completed';science='passed';data='valid';
  if($summary.execution_status-ne$case.execution-or$summary.science_status-ne$case.science-or$summary.data_validity-ne$case.data-or$summary.diagnostics_complete-ne$case.diagnostics-or-not$summary.native_completed-or$summary.analysis_exit_code-ne$case.code){throw 'analysis conclusion differs'}
 }
 ''', encoding="utf-8")
-            result = subprocess.run([pwsh, "-NoProfile", "-File", str(script), str(REPO / "src/msplatform/adapters/simion/resources/evaluate_ion_processor.ps1")],
+            result = subprocess.run([pwsh, "-NoProfile", "-File", str(script), str(REPO / "src/msplatform/applications/resources/ion_processor_native_stage.ps1")],
                                     cwd=REPO, timeout=30, capture_output=True, text=True, encoding="utf-8", errors="replace")
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
@@ -769,7 +769,7 @@ try {Invoke-Expression $text.Substring($start,$end-$start);throw 'negative exit 
 }
 if(-not$finished){throw 'negative completion state differs'}
 ''', encoding="utf-8")
-            result = subprocess.run([pwsh, "-NoProfile", "-File", str(script), str(REPO / "src/msplatform/adapters/simion/resources/evaluate_ion_processor.ps1"), str(summary)],
+            result = subprocess.run([pwsh, "-NoProfile", "-File", str(script), str(REPO / "src/msplatform/applications/resources/ion_processor_native_stage.ps1"), str(summary)],
                                     cwd=REPO, timeout=30, capture_output=True, text=True, encoding="utf-8", errors="replace")
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             script.unlink()
@@ -804,7 +804,7 @@ $writersStopped=$false;$lease=@{};$capacity=@{};$package=@{artifact_run_dir=$PSS
 Push-Location .
 Invoke-Expression ('try {} finally '+$node.Finally.Extent.Text)
 ''', encoding="utf-8")
-            result = subprocess.run([pwsh, "-NoProfile", "-File", str(script), str(REPO / "src/msplatform/adapters/simion/resources/evaluate_ion_processor.ps1"),str(REPO)],
+            result = subprocess.run([pwsh, "-NoProfile", "-File", str(script), str(REPO / "src/msplatform/applications/resources/ion_processor_native_stage.ps1"),str(REPO)],
                                     cwd=REPO, timeout=30, capture_output=True, text=True, encoding="utf-8", errors="replace")
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
@@ -818,7 +818,7 @@ Invoke-Expression ('try {} finally '+$node.Finally.Extent.Text)
 $ErrorActionPreference='Stop';Set-StrictMode -Version Latest
 $source=Get-Content -LiteralPath $Runner -Raw
 $repoRoot=$Repo;$ConfigurationDirectory=''
-$packageRoot=Split-Path -Parent (Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $Runner)))
+$packageRoot=Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $Runner))
 $env:MASS_SPECTROMETRY_RUN_DIRECTORY=Join-Path $PSScriptRoot 'admitted-run'
 $inputs=Join-Path $env:MASS_SPECTROMETRY_RUN_DIRECTORY 'inputs'
 New-Item -ItemType Directory -Path $inputs -Force|Out-Null
@@ -834,7 +834,7 @@ if($runtimeRegistry.project_id-ne'ion_processor'){throw 'project input identity 
 'IP_LAUNCHER_INPUTS=PASS'
 ''', encoding="utf-8")
             result = subprocess.run([pwsh, "-NoProfile", "-File", str(script), str(REPO),
-                str(REPO / "src/msplatform/adapters/simion/resources/evaluate_ion_processor.ps1"), sys.executable],
+                str(REPO / "src/msplatform/applications/resources/ion_processor_native_stage.ps1"), sys.executable],
                 cwd=directory, timeout=30, capture_output=True, text=True,
                 encoding="utf-8", errors="replace")
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
@@ -853,7 +853,7 @@ if($runtimeRegistry.project_id-ne'ion_processor'){throw 'project input identity 
             script = directory / "fixture.ps1"
             script.write_text(HARNESS, encoding="utf-8")
             result = subprocess.run([pwsh, "-NoLogo", "-NoProfile", "-File", str(script), str(REPO),
-                                     str(REPO / "src/msplatform/adapters/simion/resources/evaluate_ion_processor.ps1"), str(directory), mode],
+                                     str(REPO / "src/msplatform/applications/resources/ion_processor_native_stage.ps1"), str(directory), mode],
                                     cwd=REPO, timeout=30, capture_output=True, text=True,
                                     encoding="utf-8", errors="replace", check=False)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
@@ -890,7 +890,7 @@ if($runtimeRegistry.project_id-ne'ion_processor'){throw 'project input identity 
             script.write_text(HEALTHY_FORMAL_FAILURE_HARNESS, encoding="utf-8")
             result = subprocess.run(
                 [pwsh, "-NoLogo", "-NoProfile", "-File", str(script),
-                 str(REPO / "src/msplatform/adapters/simion/resources/evaluate_ion_processor.ps1"), str(directory)],
+                 str(REPO / "src/msplatform/applications/resources/ion_processor_native_stage.ps1"), str(directory)],
                 cwd=REPO, timeout=30, capture_output=True, text=True,
                 encoding="utf-8", errors="replace", check=False,
             )

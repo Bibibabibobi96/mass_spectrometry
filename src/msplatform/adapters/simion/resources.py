@@ -40,7 +40,7 @@ NATIVE_RESOURCES = frozenset({
     "inspect_simion_layout_template.lua", "multipole_layout_placeholder.gem", "quad_include.gem", "quad_monolithic.gem",
     "verify_iob_runtime_contract.lua", "verify_iob_runtime_contract.ps1", "verify_oatof_runtime.lua",
     "verify_oa_diagnostic_runtime.ps1", "build_oa_layout_placeholders.lua", "oa_layout_placeholder.gem",
-    "evaluate_ion_processor.ps1", "component_focus_flight_action.ps1",
+    "ip_native_process_support.ps1", "component_focus_flight_action.ps1",
     "verify_native_corridor_family.lua", "verify_native_corridor_response_bank.lua", "verify_coarse_basis_bank.lua",
     "verify_native_analyzer_coarse_raw.lua", "run_ip_prism_local_case.lua", "ip_prism_local.lua",
     "build_component_focus_pa.lua", "verify_component_focus_pa.lua",

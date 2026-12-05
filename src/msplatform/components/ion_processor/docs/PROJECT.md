@@ -7,7 +7,7 @@
 `native_functional`现编译到既有`python -m msplatform.cli ion-processor-native`，显式消费
 execution environment、profile、workspace和ArtifactStore。`applications.ion_processor`组合公共
 `standalone_native_store`与`run_managed_stage`；独立IP的prepare、正式首批观测、分批、原始ID、时钟、
-recovery planning及analyze仍由原科学实现执行。`adapters/simion/resources/evaluate_ion_processor.ps1`保留这些原生科学步骤和源guard，
+recovery planning及analyze仍由原科学实现执行。`applications/resources/ion_processor_native_stage.ps1`保留这些原生科学步骤和源guard，
 不再建立容量会话、`New-RunPackage`、PowerShell owner、旧Result或独立收尾。
 
 Store父run与native stage分别保留其实际身份；科学run ID仍绑定原生stage。恢复只调用
@@ -568,10 +568,10 @@ The sole IP source/profile/scientific-input and observation-boundary checks now 
 `msplatform.applications.ip_native_preparation`, together with the existing diagnostic
 control validators. Their original bodies and rejection semantics are preserved. The
 `applications.ion_processor` admission calls that preparation owner and the
-`adapters.simion.ip_evaluation` native launcher. IP batch applications own recorded
+`applications.ion_processor` managed launcher. IP batch applications own recorded
 unit composition; `applications.ip_gui_replay` and `adapters.simion.ip_gui_replay`
 own replay admission and native projection respectively. The installed
-`evaluate_ion_processor.ps1` resource performs the native scientific steps under
+`ion_processor_native_stage.ps1` resource performs the native scientific steps under
 public execution and Store ownership. This owner migration does not itself qualify a native operation.
 
 `compile_source(config)` accepts an explicit in-memory IP release request and preserves

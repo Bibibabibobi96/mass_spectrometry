@@ -13,6 +13,7 @@ from unittest.mock import patch
 
 from msplatform.applications import ion_processor as application
 from msplatform.adapters.simion import ip_evaluation
+from msplatform.adapters.simion.resources import native_resource_path
 from msplatform.compute.ion_processor import (
     IonProcessorNativeRequest,
     IonProcessorWholeUnitReplayRequest,
@@ -25,7 +26,14 @@ from msplatform.storage import ArtifactStore
 
 class NativeCalculationTests(unittest.TestCase):
     def test_retired_owner_and_forbidden_source_options_are_absent(self):
-        self.assertIsNone(importlib.util.find_spec("msplatform.workflows.ion_processor.native_functional"))
+        target = "msplatform.workflows.ion_processor.native_functional"
+        try:
+            spec = importlib.util.find_spec(target)
+        except ModuleNotFoundError as error:
+            if not error.name or not (target == error.name or target.startswith(error.name + ".")):
+                raise
+            spec = None
+        self.assertIsNone(spec)
         for name in ("recover_native_stage", "recover_native_publication"):
             self.assertFalse(hasattr(application, name))
         self.assertFalse((Path(__file__).resolve().parents[3]/"src/msplatform/backends/simion/ip_batching.py").exists())
@@ -58,10 +66,24 @@ class NativeCalculationTests(unittest.TestCase):
             self.assertNotIn("continuation_manifest", inputs)
             self.assertEqual(submitted["retention"]["class"], "solver_review")
             self.assertTrue(
-                any(Path(item["path"]) == ip_evaluation.native_resource() for item in submitted["commitment_inputs"])
+                any(Path(item["path"]) == application._native_stage_resource() for item in submitted["commitment_inputs"])
             )
+            self.assertIn(application._native_process_resource(),
+                          [Path(item["path"]) for item in submitted["commitment_inputs"]])
 
-    def test_adapter_freezes_actual_invoked_source_and_passes_store_discovery(self):
+    def test_single_application_stage_and_simion_leaf(self):
+        leaf = application._native_process_resource()
+        stage = application._native_stage_resource()
+        self.assertIn("applications", stage.parts)
+        self.assertNotIn("msplatform.applications", leaf.read_text(encoding="utf-8"))
+        self.assertNotIn("Invoke-ResourceBudgetedProcess", leaf.read_text(encoding="utf-8"))
+        self.assertIn(leaf.name, stage.read_text(encoding="utf-8"))
+        self.assertFalse(leaf.with_name("evaluate_ion_processor.ps1").exists())
+        with self.assertRaisesRegex(ValueError, "unsupported SIMION native resource"):
+            native_resource_path("evaluate_ion_processor.ps1")
+        self.assertFalse(hasattr(ip_evaluation, "launch_native_evaluation"))
+
+    def test_stage_freezes_actual_invoked_sources_and_passes_store_discovery(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             inputs = root / "inputs"
@@ -94,9 +116,10 @@ class NativeCalculationTests(unittest.TestCase):
                 replay_manifest=None,
                 resource_profile_store_root=str(root / "chosen-store"),
             )
-            admitted = file_record(ip_evaluation.native_resource(), "required_evidence")
-            ip_evaluation.launch_native_evaluation(
-                session, inputs=values, profile={"limits": {}}, launcher_record=admitted
+            admitted = file_record(application._native_stage_resource(), "required_evidence")
+            adapter = file_record(application._native_process_resource(), "required_evidence")
+            application._launch_native_evaluation(
+                session, inputs=values, profile={"limits": {}}, launcher_record=admitted, adapter_record=adapter
             )
             operation, call = captured[0]
             argv = call["arguments"]
@@ -106,14 +129,26 @@ class NativeCalculationTests(unittest.TestCase):
             self.assertEqual(argv[argv.index("-ResourceProfileStoreRoot") + 1], str(root / "chosen-store"))
             self.assertNotIn("-ResourceProfileRunsRoot", argv)
             self.assertEqual(
-                (inputs / "evaluate_ion_processor.ps1").read_bytes(), ip_evaluation.native_resource().read_bytes()
+                (inputs / "ion_processor_native_stage.ps1").read_bytes(), application._native_stage_resource().read_bytes()
             )
             self.assertIn(records["native_launcher"], call["immutable_input_records"])
+            self.assertIn(records["native_process_support"], call["immutable_input_records"])
+            self.assertIn(adapter, call["immutable_input_records"])
+            self.assertEqual((inputs / "ip_native_process_support.ps1").read_bytes(),
+                             application._native_process_resource().read_bytes())
             negative = SimpleNamespace(**dict(vars(session), input_dir=root / "bad-inputs"))
             negative.input_dir.mkdir()
             with self.assertRaisesRegex(ValueError, "differs"):
-                ip_evaluation.launch_native_evaluation(
-                    negative, inputs=values, profile={"limits": {}}, launcher_record=dict(admitted, sha256="0" * 64)
+                application._launch_native_evaluation(
+                    negative, inputs=values, profile={"limits": {}}, launcher_record=dict(admitted, sha256="0" * 64),
+                    adapter_record=adapter,
+                )
+            adapter_negative = SimpleNamespace(**dict(vars(session), input_dir=root / "bad-adapter-inputs"))
+            adapter_negative.input_dir.mkdir()
+            with self.assertRaisesRegex(ValueError, "process support differs"):
+                application._launch_native_evaluation(
+                    adapter_negative, inputs=values, profile={"limits": {}}, launcher_record=admitted,
+                    adapter_record=dict(adapter, sha256="0" * 64),
                 )
             self.assertEqual(len(captured), 1)
 
@@ -276,9 +311,9 @@ class NativeCalculationTests(unittest.TestCase):
                         self.assertIn(asset,current_managed_native_store()['required_source_assets'])
                         (work/'summary.json').write_text(json.dumps(dict(role='ion_processor_functional_summary',
                             status='success',native_completed=False,fixture='INERT_DEPENDENCY_ONLY_NO_SOLVER')))
-                    with patch.object(application,'launch_native_evaluation',side_effect=inert_leaf):
+                    with patch.object(application,'_launch_native_evaluation',side_effect=inert_leaf):
                         result=application._execute(session,inputs=dict(configuration_directory='explicit-inert-authority'),
-                            profile=dict(source_path=str(profile)),launcher_record={},replay_source=replay_source)
+                            profile=dict(source_path=str(profile)),launcher_record={},adapter_record={},replay_source=replay_source)
                     self.assertEqual(result['summary']['fixture'],'INERT_DEPENDENCY_ONLY_NO_SOLVER')
                 publication.update(run_id=scope['parent_run_id'],path=scope['published_path'])
                 return {'status':'INERT_DEPENDENCY_PUBLICATION'}

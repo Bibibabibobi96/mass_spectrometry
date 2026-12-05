@@ -111,7 +111,7 @@ Pull与LP shield的狭缝是实体cutout，狭缝几何本身不是独立单位�
 ## 执行与验收边界
 
 生产入口为 `msplatform ion-processor-native`。`applications.ion_processor` 接收公共计算请求，准备输入与读取结果分别调用其专用模块。
-`adapters/simion/resources/evaluate_ion_processor.ps1` 是 Store stage 调用的原生资源。仓库工具 [`ip_verify.ps1`](../../../../../tools/repository/ip_verify.ps1) 执行轻量测试。
+`applications/resources/ion_processor_native_stage.ps1` 是 Store stage 调用的原生资源。仓库工具 [`ip_verify.ps1`](../../../../../tools/repository/ip_verify.ps1) 执行轻量测试。
 注册profile先验证输入、显式deployment和ArtifactStore，再启动真实SIMION。
 不得通过旧oaTOF或多极杆入口偷偷覆盖科学参数。终态发布run_config、summary和manifest，
 保留canonical粒子事件、必要日志与轻量图。
@@ -427,7 +427,7 @@ for region/unit/callback guarantees and software-only acceptance limits. This do
 add a new native launcher, implicit Refine/Fly, or boundary-resolved integration policy.
 
 The installed `msplatform.cli` composition root resolves the explicit research project
-and Store deployment before its `adapters/simion/resources/evaluate_ion_processor.ps1` science resource reads `runtime_profiles.json`
+and Store deployment before its `applications/resources/ion_processor_native_stage.ps1` science resource reads `runtime_profiles.json`
 and the selected configuration directory. Its production-source regression and the two affected modules
 passed 67 tests with one existing environment skip; this verifies configuration
 resolution before native admission, not an actual SIMION launcher or flight.

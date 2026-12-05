@@ -236,7 +236,7 @@ try{
  'CONTROLLED_COMPLETE_REUSE=PASS'
 }finally{foreach($stream in $guards.streams){$stream.Dispose()}}
 ''', encoding="utf-8")
-        runner = repo/"src/msplatform/adapters/simion/resources/evaluate_ion_processor.ps1"
+        runner = repo/"src/msplatform/applications/resources/ion_processor_native_stage.ps1"
         support = repo/"src/msplatform/execution/resources/run_artifact_support.ps1"
         complete = subprocess.run([powershell, "-NoProfile", "-File", str(driver), str(support),
             str(runner), str(code), sys.executable, str(self.run), str(parent)], cwd=self.run.parent,
@@ -655,7 +655,7 @@ try{
         suffixes = ["#", "0", "-surf", *map(str, self.config["native_projection"]["electrode_ids"])]
         for suffix in suffixes:
             (self.run/"simion"/("processor.pa"+suffix)).write_bytes(("stopped "+suffix).encode())
-        runner = PROJECT.parents[3]/"src/msplatform/adapters/simion/resources/evaluate_ion_processor.ps1"
+        runner = PROJECT.parents[3]/"src/msplatform/applications/resources/ion_processor_native_stage.ps1"
         source = runner.read_text(encoding="utf-8")
         start = source.index("  $resolvedModel=Get-Content (Join-Path $run 'inputs/resolved_model.json')")
         block = source[start:source.index("  $iobPreparation=", start)]

@@ -1,4 +1,4 @@
-"""Launch the existing IP native field and whole-unit Fly implementation."""
+"""Lower admitted IP inputs to SIMION-native assets."""
 
 from __future__ import annotations
 
@@ -7,72 +7,9 @@ import json
 from pathlib import Path
 from typing import Any, Mapping
 
-from msplatform.adapters.simion.resources import native_resource_path
 from msplatform.adapters.simion.lua_serialization import lua_literal
-from msplatform.io.manifest_records import freeze_file
-from msplatform.io.manifest_records import file_record
 from msplatform.io.file_identity import file_sha256
 from msplatform.adapters.simion.particle_source_wire import project_direct_velocity, render_standard_beams, render_source_states
-
-OPERATION_ID = "evaluate_ion_processor"
-
-
-def native_resource() -> Path:
-    return native_resource_path("evaluate_ion_processor.ps1").resolve(strict=True)
-
-
-def launch_native_evaluation(
-    session, *, inputs: Mapping[str, Any], profile: Mapping[str, Any], launcher_record: Mapping[str, Any]
-):
-    frozen = freeze_file(
-        Path(launcher_record["path"]),
-        session.input_dir / "evaluate_ion_processor.ps1",
-        retention_role="required_evidence",
-    )
-    if any(frozen[name] != launcher_record[name] for name in ("bytes", "sha256")):
-        raise ValueError("Frozen IP native launcher differs from its admitted source")
-    session.add_input("native_launcher", frozen)
-    arguments = [
-        "-NoLogo",
-        "-NoProfile",
-        "-NonInteractive",
-        "-File",
-        str(launcher_record["path"]),
-        "-RunId",
-        session.run_id,
-        "-PythonExe",
-        str(session.context.python_executable),
-        "-SimionExe",
-        str(session.context.tools["simion"]),
-        "-SourceProfile",
-        inputs["source_profile"],
-        "-ResourceProfileStoreRoot",
-        inputs["resource_profile_store_root"],
-    ]
-    for name, option in (
-        ("configuration_directory", "-ConfigurationDirectory"),
-        ("native_field_run", "-NativeFieldRun"),
-        ("replay_manifest", "-WholeUnitReplayManifest"),
-    ):
-        if inputs.get(name) is not None:
-            arguments.extend((option, str(inputs[name])))
-    receipt = session.run_process(
-        OPERATION_ID,
-        executable=session.context.powershell_executable,
-        arguments=arguments,
-        role="SIMION",
-        stage=OPERATION_ID,
-        limits=profile["limits"],
-        immutable_input_records=(
-            file_record(session.input_dir / "runtime_profiles.json", "required_evidence"),
-            file_record(session.input_dir / "ion_processor_native_inputs.json", "required_evidence"),
-            launcher_record,
-            frozen,
-        ),
-    )
-    if receipt["observation"]["exit_code"] != 0:
-        raise RuntimeError("IP native calculation failed; see its frozen summary and logs")
-    return receipt
 
 
 def native_preparation_resources(provider: Path) -> dict[str, Any]:

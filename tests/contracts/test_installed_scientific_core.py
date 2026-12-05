@@ -3023,10 +3023,11 @@ with section_timing('current_layout_and_migrated_entries', sys.argv[2]):
             pass
         else:
             raise AssertionError('unbound layout id was accepted')
-    for file in ('run_oa_flight.ps1', 'evaluate_ion_processor.ps1', 'oa_mr_transport.ps1', 'build_oa_layout_placeholders.lua'):
+    for file in ('run_oa_flight.ps1', 'ip_native_process_support.ps1', 'oa_mr_transport.ps1', 'build_oa_layout_placeholders.lua'):
         assert files('msplatform.adapters.simion').joinpath('resources', file).is_file()
+    assert files('msplatform.applications').joinpath('resources', 'ion_processor_native_stage.ps1').is_file()
     assert files('msplatform.applications').joinpath('resources', 'oa_mr_continuous_stage.ps1').is_file()
-    for file in ('run_candidate_flight.ps1', 'register_candidate_layout_template.ps1', 'build_candidate_layout_placeholders.ps1'):
+    for file in ('evaluate_ion_processor.ps1', 'run_candidate_flight.ps1', 'register_candidate_layout_template.ps1', 'build_candidate_layout_placeholders.ps1'):
         assert not files('msplatform.adapters.simion').joinpath('resources', file).is_file()
     for file in ('oa_mr.ps1', 'ip_functional.ps1', 'register_simion_layout_template.ps1',
                  'paired_accelerator_pulse_controller.ps1'):

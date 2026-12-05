@@ -9,7 +9,7 @@ from importlib.resources import files
 from pathlib import Path
 from typing import Any, Mapping
 
-from msplatform.adapters.simion.ip_evaluation import OPERATION_ID, native_resource, launch_native_evaluation
+from msplatform.adapters.simion.resources import native_resource_path
 from msplatform.adapters.simion.tool_paths import available_simion_2020_executable
 from msplatform.results.ip_continuation import (
     require_bound_input as _bound_input, read_ip_json_object as _read,
@@ -31,6 +31,83 @@ from msplatform.io.manifest_records import (
 )
 
 MODE = "native_electrode_functional"
+OPERATION_ID = "evaluate_ion_processor"
+
+
+def _native_stage_resource() -> Path:
+    resource = files("msplatform.applications").joinpath("resources", "ion_processor_native_stage.ps1")
+    if not resource.is_file():
+        raise FileNotFoundError("installed IP native stage is missing")
+    return Path(str(resource)).resolve(strict=True)
+
+
+def _native_process_resource() -> Path:
+    return native_resource_path("ip_native_process_support.ps1").resolve(strict=True)
+
+
+def _launch_native_evaluation(
+    session, *, inputs: Mapping[str, Any], profile: Mapping[str, Any],
+    launcher_record: Mapping[str, Any], adapter_record: Mapping[str, Any],
+):
+    frozen = freeze_file(
+        Path(launcher_record["path"]),
+        session.input_dir / "ion_processor_native_stage.ps1",
+        retention_role="required_evidence",
+    )
+    if any(frozen[name] != launcher_record[name] for name in ("bytes", "sha256")):
+        raise ValueError("Frozen IP native launcher differs from its admitted source")
+    frozen_adapter = freeze_file(
+        Path(adapter_record["path"]),
+        session.input_dir / "ip_native_process_support.ps1",
+        retention_role="required_evidence",
+    )
+    if any(frozen_adapter[name] != adapter_record[name] for name in ("bytes", "sha256")):
+        raise ValueError("Frozen IP SIMION process support differs from its admitted source")
+    session.add_input("native_launcher", frozen)
+    session.add_input("native_process_support", frozen_adapter)
+    arguments = [
+        "-NoLogo",
+        "-NoProfile",
+        "-NonInteractive",
+        "-File",
+        str(launcher_record["path"]),
+        "-RunId",
+        session.run_id,
+        "-PythonExe",
+        str(session.context.python_executable),
+        "-SimionExe",
+        str(session.context.tools["simion"]),
+        "-SourceProfile",
+        inputs["source_profile"],
+        "-ResourceProfileStoreRoot",
+        inputs["resource_profile_store_root"],
+    ]
+    for name, option in (
+        ("configuration_directory", "-ConfigurationDirectory"),
+        ("native_field_run", "-NativeFieldRun"),
+        ("replay_manifest", "-WholeUnitReplayManifest"),
+    ):
+        if inputs.get(name) is not None:
+            arguments.extend((option, str(inputs[name])))
+    receipt = session.run_process(
+        OPERATION_ID,
+        executable=session.context.powershell_executable,
+        arguments=arguments,
+        role="SIMION",
+        stage=OPERATION_ID,
+        limits=profile["limits"],
+        immutable_input_records=(
+            file_record(session.input_dir / "runtime_profiles.json", "required_evidence"),
+            file_record(session.input_dir / "ion_processor_native_inputs.json", "required_evidence"),
+            launcher_record,
+            frozen,
+            adapter_record,
+            frozen_adapter,
+        ),
+    )
+    if receipt["observation"]["exit_code"] != 0:
+        raise RuntimeError("IP native calculation failed; see its frozen summary and logs")
+    return receipt
 
 
 def _completion_policy():
@@ -202,7 +279,9 @@ def _declare_payload(session: RunSession) -> list[Path]:
     ]
 
 
-def _execute(session: RunSession, *, inputs, profile, launcher_record, replay_source=None, field_source_asset=None):
+def _execute(
+    session: RunSession, *, inputs, profile, launcher_record, adapter_record, replay_source=None, field_source_asset=None
+):
     try:
         if replay_source is not None and replay_source.get('required_source_assets'):
             scope = current_managed_native_store()
@@ -271,7 +350,9 @@ def _execute(session: RunSession, *, inputs, profile, launcher_record, replay_so
         )
         session.add_input("ion_processor_native_inputs", file_record(snapshot, "required_evidence"))
         try:
-            launch_native_evaluation(session, inputs=resolved, profile=profile, launcher_record=launcher_record)
+            _launch_native_evaluation(
+                session, inputs=resolved, profile=profile, launcher_record=launcher_record, adapter_record=adapter_record
+            )
         finally:
             if field_source_asset and (session.input_dir/"native_field_consumption.json").is_file():
                 scope = current_managed_native_store()
@@ -335,7 +416,8 @@ def _evaluate(
         replay_manifest=str(replay_manifest) if replay_manifest else None,
         resource_profile_store_root=str(artifact_store.root),
     )
-    launcher_record = file_record(native_resource(), "required_evidence")
+    launcher_record = file_record(_native_stage_resource(), "required_evidence")
+    adapter_record = file_record(_native_process_resource(), "required_evidence")
     with ExitStack() as guards:
         sources = []
         field_manifest = (Path(native_field_run).resolve(strict=True)/"run_manifest.json"
@@ -350,13 +432,13 @@ def _evaluate(
             else:
                 sources.append(guard_native_field_source(guards, artifact_store, field_manifest))
                 field_source_asset = store_manifest_asset(artifact_store, field_manifest)
-        for path in (
-            budget_path,
-            Path(__file__),
-            Path(launch_native_evaluation.__code__.co_filename),
-            Path(launcher_record["path"]),
+        for record in (
+            file_record(budget_path, "required_evidence"),
+            file_record(Path(__file__), "required_evidence"),
+            launcher_record,
+            adapter_record,
         ):
-            record = file_record(path, "required_evidence")
+            path = Path(record["path"])
             guards.enter_context(
                 guarded_file_identity(path, expected_bytes=record["bytes"], expected_sha256=record["sha256"])
             )
@@ -381,6 +463,7 @@ def _evaluate(
                 inputs=inputs,
                 profile=dict(profile, source_path=str(budget_path)),
                 launcher_record=launcher_record,
+                adapter_record=adapter_record,
                 replay_source=replay_source,
                 field_source_asset=field_source_asset,
             ),

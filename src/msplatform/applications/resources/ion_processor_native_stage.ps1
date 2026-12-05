@@ -170,21 +170,22 @@ function Write-IonProcessorBatchCompletion {
  $path=Join-Path $ResultDirectory ('native_batch_completion_{0:D4}.json'-f[int]$batch.index)
  Write-RunJson -Path $path -Value @{schema_version=1;role='ion_processor_native_batch_completion';batch=$batch;process_name=[string]$Record.name;exit_code=[int]$Record.exit_code;completed=$true}
 }
-$packageRoot=Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $PSScriptRoot))
+$packageRoot=Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $repoRoot=Split-Path -Parent $packageRoot
 $projectRoot=Join-Path $packageRoot 'components/ion_processor'
-. (Join-Path $PSScriptRoot '../../../execution/resources/require_powershell7.ps1')
-. (Join-Path $PSScriptRoot '../../../execution/resources/run_artifact_support.ps1')
-. (Join-Path $PSScriptRoot 'short_pa_path_support.ps1')
+. (Join-Path $packageRoot 'execution/resources/require_powershell7.ps1')
+. (Join-Path $packageRoot 'execution/resources/run_artifact_support.ps1')
+. (Join-Path $packageRoot 'adapters/simion/resources/short_pa_path_support.ps1')
+. (Join-Path $PSScriptRoot 'ip_native_process_support.ps1')
 $python=$PythonExe
 $selectedPackageText=& $python -I -B -c 'from pathlib import Path;import msplatform;print(Path(msplatform.__file__).resolve().parent)'
 if($LASTEXITCODE-ne0){throw 'Installed msplatform package is unavailable.'}
 $selectedPackage=(Resolve-Path -LiteralPath ([string]$selectedPackageText).Trim()).Path
 if(-not[string]::Equals($selectedPackage,[IO.Path]::GetFullPath($packageRoot),[StringComparison]::OrdinalIgnoreCase)){throw 'Selected Python msplatform package differs from the entry package.'}
 $hostContext=$env:MASS_SPECTROMETRY_HOST_CONTEXT_JSON|ConvertFrom-Json -AsHashtable
-. (Join-Path $PSScriptRoot '../../../execution/resources/host_execution_lease.ps1') -HostContext $hostContext
-. (Join-Path $PSScriptRoot '../../../execution/resources/resource_process_support.ps1')
-. (Join-Path $PSScriptRoot '../../../execution/resources/simion_dispatch_support.ps1')
+. (Join-Path $packageRoot 'execution/resources/host_execution_lease.ps1') -HostContext $hostContext
+. (Join-Path $packageRoot 'execution/resources/resource_process_support.ps1')
+. (Join-Path $packageRoot 'execution/resources/simion_dispatch_support.ps1')
 $pathContext=@{source_root=$repoRoot;artifact_root=$env:MASS_SPECTROMETRY_ARTIFACT_ROOT;execution_root=$env:MASS_SPECTROMETRY_EXECUTION_ROOT;host_resource_state_path=$env:MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH}
 foreach($name in @('artifact_root','execution_root','host_resource_state_path')){if(-not[IO.Path]::IsPathFullyQualified([string]$pathContext[$name])){throw "Store execution requires an absolute $name"}}
 if(-not(Test-Path -LiteralPath $SimionExe)){throw 'SIMION 2020 executable missing'}
@@ -300,13 +301,7 @@ try {
  Set-IonProcessorRunStage -Context $runObservation -Stage native_preparation
  $lease=Enter-HostExecutionLease -StatePath $pathContext.host_resource_state_path -Role SIMION -Stage prepare
  $numerics=Get-Content (Join-Path $package.input_dir 'numerics.json') -Raw|ConvertFrom-Json
- $commands=@(
-  @{name='gem';stage='prepare';arguments=@('--nogui','--noprompt','gem2pa','processor.gem','processor.pa#')},
-  @{name='refine';stage='pa_refine';arguments=@('--nogui','--noprompt','refine',"--convergence=$($numerics.refine_convergence_v)",'processor.pa#')},
-  @{name='workbench';stage='prepare';arguments=@('--nogui','--noprompt','lua',(Join-Path $solver 'build_workbench.lua'))},
-  @{name='potential_audit';stage='prepare';arguments=@('--nogui','--noprompt','lua',(Join-Path $solver 'probe_native_field.lua'))}
- )
- if($NativeFieldRun){$commands=@($commands|Where-Object{$_.name-notin@('gem','refine')})}
+ $commands=@(Get-IonProcessorPreparationCommands -SolverDirectory $solver -RefineConvergence $numerics.refine_convergence_v -ReuseField:([bool]$NativeFieldRun))
  Copy-VerifiedRunInput (Join-Path $solver 'runtime.lua') (Join-Path $solver 'processor.lua')|Out-Null
  $nativeModel=Get-Content (Join-Path $package.input_dir 'resolved_model.json') -Raw|ConvertFrom-Json
  $nativePaths=@($solver,(Join-Path $solver 'processor.gem'),(Join-Path $solver 'processor.pa#'),
@@ -391,16 +386,7 @@ try {
   Invoke-PreparedPython -Arguments @('-m','msplatform.applications.ip_batch_materialization','--run',$run,'--batch-plan',$batchPlanPath)
   function New-IonProcessorProcessSpecification {
    param($Batch)
-   $folder=Join-Path $run ('simion_batch_{0:D4}'-f[int]$Batch.index)
-   $paths=@($folder,(Join-Path $folder 'processor.iob'),(Join-Path $folder 'processor.lua'),(Join-Path $folder 'processor.fly2'))
-   $batchExecution=Get-RunNativeExecutionContext -Package $package -Paths $paths
-   return [pscustomobject]@{
-    name=('ion_processor_batch_{0:D4}'-f[int]$Batch.index);scheduler_batch=$Batch
-    file_path=$SimionExe;working_directory=$batchExecution.projected_paths[0];environment=$batchExecution.environment
-    stdout=(Join-Path $package.log_dir ('flight_batch_{0:D4}.log'-f[int]$Batch.index))
-    stderr=(Join-Path $package.log_dir ('flight_batch_{0:D4}.stderr.log'-f[int]$Batch.index))
-    argument_list=[string[]]@('--nogui','--noprompt','fly','--trajectory-quality',"$($numerics.trajectory_quality)",'--particles','processor.fly2','--programs','1','--retain-trajectories',"$retainBatchTrajectories",'processor.iob')
-   }
+   New-SimionIonProcessorProcessSpecification -Batch $Batch -Run $run -Package $package -SimionExe $SimionExe -TrajectoryQuality $numerics.trajectory_quality -RetainBatchTrajectories $retainBatchTrajectories
   }
   $dispatch=Get-Content $dispatchPath -Raw|ConvertFrom-Json
   $initial=Get-Content $batchPlanPath -Raw|ConvertFrom-Json
