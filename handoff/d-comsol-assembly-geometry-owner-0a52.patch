@@ -1,0 +1,334 @@
+diff --git a/docs/COMSOL_BACKEND.md b/docs/COMSOL_BACKEND.md
+index 016e185..c182358 100644
+--- a/docs/COMSOL_BACKEND.md
++++ b/docs/COMSOL_BACKEND.md
+@@ -25,13 +25,13 @@ providers retain physical geometry; the traversal retains source references,
+ scientific groups and explicit instance poses. STEP applies its own representation
+ checks before resource admission, including in capability queries.
+ 
+-The public `msplatform.adapters.comsol.geometry_execution.build_geometry`
++The public `msplatform.applications.comsol_tracing.build_geometry`
+ accepts an existing complete `Assembly`, an explicit numerical outer box and
+ explicit geometry-validation values. With `instrument` already assembled and
+ `context` loaded from the machine deployment:
+ 
+ ```python
+-from msplatform.adapters.comsol.geometry_execution import build_geometry
++from msplatform.applications.comsol_tracing import build_geometry
+ 
+ geometry = build_geometry(
+     instrument,
+diff --git a/src/msplatform/adapters/comsol/geometry_execution.py b/src/msplatform/adapters/comsol/geometry_execution.py
+index 139d183..110b843 100644
+--- a/src/msplatform/adapters/comsol/geometry_execution.py
++++ b/src/msplatform/adapters/comsol/geometry_execution.py
+@@ -1,15 +1,12 @@
+-"""Managed geometry-only COMSOL build of a complete Assembly."""
++"""COMSOL geometry projection and build/reopen native operation transport."""
+ from __future__ import annotations
+ 
+ import copy
+ from collections.abc import Mapping, Sequence
+-from datetime import datetime
+-from functools import partial
+ import json
+ import math
+ from pathlib import Path
+ from typing import Any
+-from uuid import uuid4
+ 
+ from msplatform.assembly.model import Assembly
+ from msplatform.adapters.comsol.assembly_geometry import project_assembly_geometry
+@@ -17,14 +14,9 @@ from msplatform.adapters.comsol.native_execution import (
+     declare_runtime_files, freeze_native_sources, matlab_text, require_launcher_completion,
+ )
+ from msplatform.contracts.machine_contracts import ContractError
+-from msplatform.execution.completion import no_particle_batch_completion_api
+-from msplatform.execution.context import ExecutionContext
+ from msplatform.execution.run_session import RunSession
+-from msplatform.execution.owner import run_managed_stage
+ from msplatform.execution.recorded_file_removal import write_json_atomic
+-from msplatform.execution.stage_policy import read_stage_policy
+ from msplatform.io.manifest_records import file_record, verify_record
+-from msplatform.results.artifacts import OpenedArtifact, open_artifact
+ 
+ _NATIVE_SOURCES = (
+     'comsolstartup.m', 'assembly_geometry_stage.m', 'build_assembly_reference_geometry.m',
+@@ -57,45 +49,6 @@ def resolve_geometry_request(assembly: Assembly, *, outer_box_mm: Mapping[str, S
+     return dict(assembly=snapshot, projection=projection, validation=validation)
+ 
+ 
+-def build_geometry(assembly: Assembly, *, outer_box_mm: Mapping[str, Sequence[float]],
+-                   geometry_validation: Mapping[str, float], context: ExecutionContext,
+-                   artifact_store=None) -> OpenedArtifact:
+-    """Build and cold-reopen native geometry without physics or mesh.
+-
+-    Outer-box coordinates and position sanity are in mm; normal sanity is
+-    dimensionless. Sanity samples do not establish whole-face accuracy.
+-    """
+-    from msplatform.adapters.comsol.assembly_native_scope import require_supported_assembly
+-    require_supported_assembly(assembly)
+-    request = resolve_geometry_request(assembly, outer_box_mm=outer_box_mm, geometry_validation=geometry_validation)
+-    snapshot, projection, validation = request['assembly'], request['projection'], request['validation']
+-    from msplatform.adapters.comsol.tool_paths import comsol_tool_paths
+-    from msplatform.io.executable_files import missing_executable_files
+-
+-    missing = missing_executable_files(comsol_tool_paths(context.tools))
+-    if missing:
+-        raise ContractError('COMSOL geometry requires explicit available tool: ' + ', '.join(missing))
+-    stage, authority = read_stage_policy(context, 'build_comsol_geometry', required_roles=('solver_native_binary',))
+-    if stage.get('runtime'):
+-        raise ContractError('COMSOL geometry has no additional runtime overrides')
+-    if artifact_store is None:
+-        from msplatform.execution.owner import current_managed_native_store
+-        if current_managed_native_store() is None:
+-            raise ContractError('COMSOL geometry requires an explicit ArtifactStore or protected parent scope')
+-    result = run_managed_stage(context,
+-        descriptor=dict(project='instrument_assembly', mode='geometry_only', software=['COMSOL', 'MATLAB']),
+-        run_id=datetime.now().strftime('%Y%m%d_%H%M%S') + '__build__comsol__geometry-' + uuid4().hex[:12],
+-        payload=dict(action='build_comsol_geometry', assembly=snapshot, projection=projection,
+-                     geometry_validation=validation, stage_policy=stage),
+-        committed_new_bytes=stage['limits']['transient_run_directory_bytes'], commitment_inputs=[authority],
+-        retention=stage['artifact_retention'], expected_operation_ids=('build_geometry', 'reopen_geometry'),
+-        operation_dependencies={'reopen_geometry': ['build_geometry']},
+-        action=partial(execute_geometry, projection=projection, validation=validation, limits=stage['limits']),
+-        action_record=file_record(Path(__file__).resolve(), 'required_evidence'), use_short_execution_path=True,
+-        completion_api=no_particle_batch_completion_api, **({'artifact_store': artifact_store} if artifact_store is not None else {}))
+-    return open_artifact({'manifest': result['manifest'], 'product_id': 'geometry'}, expected_kind='geometry_artifact')
+-
+-
+ def _check_report(row: Mapping[str, Any], operation: str, projection: Mapping[str, Any], model: Path) -> None:
+     keys = [group['instance_id'] + '/' + group['electrode_group_id'] for group in projection['electrode_groups']]
+     if (not isinstance(row, dict) or row.get('scope') != 'geometry_only' or row.get('operation') != operation
+diff --git a/src/msplatform/applications/comsol_tracing.py b/src/msplatform/applications/comsol_tracing.py
+index 163b8c1..707e7f8 100644
+--- a/src/msplatform/applications/comsol_tracing.py
++++ b/src/msplatform/applications/comsol_tracing.py
+@@ -1,9 +1,64 @@
+ """Orchestrate COMSOL trace stages through existing source claims and cache callbacks."""
+ from __future__ import annotations
+ 
++from collections.abc import Mapping, Sequence
++from datetime import datetime
++from functools import partial
++from pathlib import Path
+ from typing import Any
++from uuid import uuid4
+ 
++from msplatform.adapters.comsol import geometry_execution
+ from msplatform.adapters.comsol.assembly_trace_inputs import compile_comsol_inputs
++from msplatform.assembly.model import Assembly
++from msplatform.contracts.machine_contracts import ContractError
++from msplatform.execution.completion import no_particle_batch_completion_api
++from msplatform.execution.context import ExecutionContext
++from msplatform.execution.owner import run_managed_stage
++from msplatform.execution.stage_policy import read_stage_policy
++from msplatform.io.manifest_records import file_record
++from msplatform.results.artifacts import OpenedArtifact, open_artifact
++
++
++def build_geometry(assembly: Assembly, *, outer_box_mm: Mapping[str, Sequence[float]],
++                   geometry_validation: Mapping[str, float], context: ExecutionContext,
++                   artifact_store=None) -> OpenedArtifact:
++    """Build and cold-reopen native geometry without physics or mesh.
++
++    Outer-box coordinates and position sanity are in mm; normal sanity is
++    dimensionless. Sanity samples do not establish whole-face accuracy.
++    """
++    from msplatform.adapters.comsol.assembly_native_scope import require_supported_assembly
++    require_supported_assembly(assembly)
++    request = geometry_execution.resolve_geometry_request(assembly, outer_box_mm=outer_box_mm, geometry_validation=geometry_validation)
++    snapshot, projection, validation = request['assembly'], request['projection'], request['validation']
++    from msplatform.adapters.comsol.tool_paths import comsol_tool_paths
++    from msplatform.io.executable_files import missing_executable_files
++
++    missing = missing_executable_files(comsol_tool_paths(context.tools))
++    if missing:
++        raise ContractError('COMSOL geometry requires explicit available tool: ' + ', '.join(missing))
++    stage, authority = read_stage_policy(context, 'build_comsol_geometry', required_roles=('solver_native_binary',))
++    if stage.get('runtime'):
++        raise ContractError('COMSOL geometry has no additional runtime overrides')
++    if artifact_store is None:
++        from msplatform.execution.owner import current_managed_native_store
++        if current_managed_native_store() is None:
++            raise ContractError('COMSOL geometry requires an explicit ArtifactStore or protected parent scope')
++    result = run_managed_stage(context,
++        descriptor=dict(project='instrument_assembly', mode='geometry_only', software=['COMSOL', 'MATLAB']),
++        run_id=datetime.now().strftime('%Y%m%d_%H%M%S') + '__build__comsol__geometry-' + uuid4().hex[:12],
++        payload=dict(action='build_comsol_geometry', assembly=snapshot, projection=projection,
++                     geometry_validation=validation, stage_policy=stage),
++        committed_new_bytes=stage['limits']['transient_run_directory_bytes'], commitment_inputs=[
++            authority, file_record(Path(geometry_execution.__file__).resolve(), 'required_evidence')
++        ],
++        retention=stage['artifact_retention'], expected_operation_ids=('build_geometry', 'reopen_geometry'),
++        operation_dependencies={'reopen_geometry': ['build_geometry']},
++        action=partial(geometry_execution.execute_geometry, projection=projection, validation=validation, limits=stage['limits']),
++        action_record=file_record(Path(__file__).resolve(), 'required_evidence'), use_short_execution_path=True,
++        completion_api=no_particle_batch_completion_api, **({'artifact_store': artifact_store} if artifact_store is not None else {}))
++    return open_artifact({'manifest': result['manifest'], 'product_id': 'geometry'}, expected_kind='geometry_artifact')
+ 
+ 
+ def compile_trace_requirements(inputs, instrument, particles):
+@@ -23,9 +78,7 @@ def run_comsol_stages(inputs: dict, instrument: Any, particles: Any, *, context:
+     """
+     from msplatform.adapters.comsol.assembly_electrostatic_model import prepare_model
+     from msplatform.adapters.comsol.assembly_particle_tracing import prepare_assembly_pulse, prepare_basis_model, trace_assembly_pulse
+-    from msplatform.adapters.comsol.geometry_execution import build_geometry
+     from msplatform.io.file_identity import canonical_json_sha256
+-    from msplatform.results.artifacts import open_artifact
+ 
+     prepared = compile_trace_requirements(inputs, instrument, particles)
+     receipts = {}
+diff --git a/tests/contracts/test_comsol_assembly_geometry_execution.py b/tests/contracts/test_comsol_assembly_geometry_execution.py
+index f83a446..420fd8c 100644
+--- a/tests/contracts/test_comsol_assembly_geometry_execution.py
++++ b/tests/contracts/test_comsol_assembly_geometry_execution.py
+@@ -8,6 +8,7 @@ from unittest.mock import patch
+ 
+ from msplatform import assembly, components, examples
+ from msplatform.adapters.comsol import geometry_execution as subject
++from msplatform.applications import comsol_tracing as application
+ 
+ 
+ def real_assembly():
+@@ -38,7 +39,7 @@ class ComsolResourceOwnershipTests(unittest.TestCase):
+             'assembly_electrostatic_model', 'assembly_field_solution', 'assembly_field_export',
+             'assembly_particle_tracing', 'particle_data', 'detector_facts', 'ip_prism',
+             'gas_flow', 'historical_detector_extraction', 'paired_static_model',
+-            'paired_static_model_source', 'prepulse_replay', 'rf_stationary_field', 'corridor_field',
++            'paired_static_model_source', 'rf_stationary_field', 'corridor_field',
+         )
+         for name in modules:
+             with self.subTest(module=name):
+@@ -46,6 +47,13 @@ class ComsolResourceOwnershipTests(unittest.TestCase):
+                 self.assertEqual(Path(actual.__file__).parent, Path(adapter.__file__).parent)
+                 with self.assertRaises(ModuleNotFoundError):
+                     importlib.import_module('msplatform.backends.comsol.' + name)
++        # Pre-pulse observation selection remains read-only; the export
++        # operation and its adapter module are retired, not relocated.
++        from msplatform.results.single_reflection_source import select_timed_pre_pulse_states
++        self.assertEqual(select_timed_pre_pulse_states.__module__, 'msplatform.results.single_reflection_source')
++        for namespace in ('adapters', 'backends'):
++            with self.assertRaises(ModuleNotFoundError):
++                importlib.import_module(f'msplatform.{namespace}.comsol.prepulse_replay')
+         for name in adapter.__all__:
+             with self.subTest(operation=name):
+                 self.assertTrue(getattr(adapter, name).__module__.startswith('msplatform.adapters.comsol.'))
+@@ -103,24 +111,31 @@ class ComsolAssemblyGeometryExecutionTests(unittest.TestCase):
+             root = Path(folder)
+             launcher = root / 'comsol.exe'
+             launcher.write_bytes(b'fixture executable')
+-            context = SimpleNamespace(tools={'comsol_launcher': launcher, 'matlab_root': root})
++            context = SimpleNamespace(tools={
++                'comsol_launcher': launcher, 'matlab_root': root,
++                'simion': root / 'not-installed-simion.exe', 'solidworks': root / 'not-installed-solidworks.exe',
++            })
+             policy = {'limits': {'transient_run_directory_bytes': 1}, 'artifact_retention': {}}
+             store = object()
+-            with patch.object(subject, 'read_stage_policy', return_value=(policy, {'identity': 'policy'})), \
+-                 patch.object(subject, 'run_managed_stage', return_value={'manifest': {'identity': 'manifest'}}) as owner, \
+-                 patch.object(subject, 'open_artifact', return_value='opened') as reader:
++            with patch.object(application, 'read_stage_policy', return_value=(policy, {'identity': 'policy'})), \
++                 patch.object(application, 'run_managed_stage', return_value={'manifest': {'identity': 'manifest'}}) as owner, \
++                 patch.object(application, 'open_artifact', return_value='opened') as reader:
+                 with self.assertRaisesRegex(ValueError, 'COMSOL geometry requires explicit available tool: matlab$'):
+-                    subject.build_geometry(instrument, outer_box_mm={'min': [-1000]*3, 'max': [1000]*3},
++                    application.build_geometry(instrument, outer_box_mm={'min': [-1000]*3, 'max': [1000]*3},
+                         geometry_validation={'position_mm': 1e-6, 'normal_abs': 1e-9}, context=context, artifact_store=store)
+                 owner.assert_not_called()
+                 (root / 'bin').mkdir()
+                 (root / 'bin' / 'matlab.exe').write_bytes(b'inert MATLAB fixture')
+-                output = subject.build_geometry(instrument, outer_box_mm={'min': [-1000]*3, 'max': [1000]*3},
++                output = application.build_geometry(instrument, outer_box_mm={'min': [-1000]*3, 'max': [1000]*3},
+                     geometry_validation={'position_mm': 1e-6, 'normal_abs': 1e-9}, context=context, artifact_store=store)
+             self.assertEqual(output, 'opened')
+             self.assertEqual(instrument.composition_plan, before)
+             call = owner.call_args.kwargs
+             self.assertIs(call['artifact_store'], store)
++            self.assertFalse(hasattr(subject, 'build_geometry'))
++            self.assertIs(call['action'].func, subject.execute_geometry)
++            self.assertEqual(call['action_record']['path'], str(Path(application.__file__).resolve()))
++            self.assertEqual(call['commitment_inputs'][1]['path'], str(Path(subject.__file__).resolve()))
+             self.assertEqual(call['expected_operation_ids'], ('build_geometry', 'reopen_geometry'))
+             self.assertEqual(call['operation_dependencies'], {'reopen_geometry': ['build_geometry']})
+             self.assertEqual(call['payload']['geometry_validation'], {'position_mm': 1e-6, 'normal_abs': 1e-9})
+@@ -135,12 +150,12 @@ class ComsolAssemblyGeometryExecutionTests(unittest.TestCase):
+ 
+     def test_box_and_sanity_errors_precede_owner(self):
+         instrument = real_assembly()
+-        with patch.object(subject, 'run_managed_stage') as owner:
++        with patch.object(application, 'run_managed_stage') as owner:
+             with self.assertRaises(ValueError):
+-                subject.build_geometry(instrument, outer_box_mm={'min': [0]*3, 'max': [1]*3},
++                application.build_geometry(instrument, outer_box_mm={'min': [0]*3, 'max': [1]*3},
+                     geometry_validation={'position_mm': 0, 'normal_abs': 0}, context=None)
+             with self.assertRaises(ValueError):
+-                subject.build_geometry(instrument, outer_box_mm={'min': [-1000]*3, 'max': [1000]*3},
++                application.build_geometry(instrument, outer_box_mm={'min': [-1000]*3, 'max': [1000]*3},
+                     geometry_validation={'position_mm': float('nan'), 'normal_abs': 0}, context=None)
+             owner.assert_not_called()
+ 
+diff --git a/tests/contracts/test_comsol_workflow.py b/tests/contracts/test_comsol_workflow.py
+index 19ba5e7..beae0a9 100644
+--- a/tests/contracts/test_comsol_workflow.py
++++ b/tests/contracts/test_comsol_workflow.py
+@@ -44,18 +44,23 @@ class ComsolWorkflowTests(unittest.TestCase):
+         called = []
+         def cache(name, key, kind, produce):
+             called.append(name)
+-            return artifact_by_stage[name], {'asset_id': name}
++            # Exercise the live geometry miss dispatch; subsequent stages are cached fixtures.
++            selected = produce() if name == 'geometry' else artifact_by_stage[name]
++            return selected, {'asset_id': name}
+         compiled = compile_trace_requirements(self.recipe(), self.instrument, self.particles)
+         plan = {'background': {'projection': compiled['projection'], 'request': compiled['requests']['off']},
+                 'on': {'projection': compiled['projection'], 'request': compiled['requests']['on']}}
+-        with patch('msplatform.adapters.comsol.assembly_particle_tracing.prepare_basis_model') as solve, \
++        context = object()
++        with patch('msplatform.applications.comsol_tracing.build_geometry', return_value=geometry) as build, \
++             patch('msplatform.adapters.comsol.assembly_particle_tracing.prepare_basis_model') as solve, \
+              patch('msplatform.adapters.comsol.assembly_particle_tracing.prepare_assembly_pulse', return_value=plan):
+             trajectory, receipts = run_comsol_stages(self.recipe(), self.instrument, self.particles,
+-                context=object(), invoke=lambda f: f(), stage_cache=cache,
++                context=context, invoke=lambda f: f(), stage_cache=cache,
+                 implementation={'version': 'test'}, epoch_record={'sha256': 'epoch'})
+         self.assertIs(trajectory, expected)
+         self.assertEqual(called, ['geometry', 'model', 'basis', 'basis_on', 'trace'])
+         self.assertEqual(receipts['basis_on']['asset_id'], 'basis_on')
++        build.assert_called_once_with(self.instrument, context=context, **compiled['geometry'])
+         solve.assert_not_called()
+ 
+     def test_explicit_basis_reference_skips_solve_and_rejects_wrong_science(self):
+diff --git a/tests/contracts/test_platform_capabilities.py b/tests/contracts/test_platform_capabilities.py
+index 801f3ff..0c180e1 100644
+--- a/tests/contracts/test_platform_capabilities.py
++++ b/tests/contracts/test_platform_capabilities.py
+@@ -121,7 +121,7 @@ class ComsolGeometryCapabilitiesTests(unittest.TestCase):
+              patch("shutil.which", side_effect=AssertionError("discovery")),\
+              patch.object(Path, "mkdir", side_effect=AssertionError("write")),\
+              patch.object(Path, "write_text", side_effect=AssertionError("write")),\
+-             patch("msplatform.adapters.comsol.geometry_execution.run_managed_stage", side_effect=AssertionError("owner")):
++             patch("msplatform.applications.comsol_tracing.run_managed_stage", side_effect=AssertionError("owner")):
+             result = self.query(self.arguments)
+             resolved = resolve_geometry_request(**self.arguments)
+         self.assertTrue(callable(run_managed_stage))
+@@ -134,7 +134,7 @@ class ComsolGeometryCapabilitiesTests(unittest.TestCase):
+         self.assertEqual(before, self.assembly.composition_plan)
+ 
+     def test_missing_invalid_and_explicit_unavailable(self):
+-        from msplatform.adapters.comsol.geometry_execution import build_geometry
++        from msplatform.applications.comsol_tracing import build_geometry
+         missing = dict(self.arguments)
+         missing.pop("geometry_validation")
+         self.assertEqual(self.query(missing)["missing_arguments"], ["geometry_validation"])
+@@ -146,8 +146,8 @@ class ComsolGeometryCapabilitiesTests(unittest.TestCase):
+                         dict(self.arguments, geometry_validation={"position_mm": -1, "normal_abs": 0}),
+                         dict(self.arguments, assembly=None)):
+             with self.subTest(changed=changed),\
+-                 patch("msplatform.adapters.comsol.geometry_execution.read_stage_policy", side_effect=AssertionError("stage")),\
+-                 patch("msplatform.adapters.comsol.geometry_execution.run_managed_stage", side_effect=AssertionError("owner")):
++                 patch("msplatform.applications.comsol_tracing.read_stage_policy", side_effect=AssertionError("stage")),\
++                 patch("msplatform.applications.comsol_tracing.run_managed_stage", side_effect=AssertionError("owner")):
+                 self.assertEqual(self.query(changed)["contract_status"], "rejected")
+                 with self.assertRaises((ValueError, TypeError)):
+                     build_geometry(**changed, context=None)
