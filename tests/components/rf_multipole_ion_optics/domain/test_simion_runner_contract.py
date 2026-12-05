@@ -17,7 +17,7 @@ from msplatform.applications.rf_simion_source import render_canonical_source
 from msplatform.execution.resource_profile import publish_resource_profile
 
 
-RUNNER = Path(__file__).resolve().parents[4] / "src/msplatform/adapters/simion/resources/run_simion_finite_3d_transport.ps1"
+RUNNER = Path(__file__).resolve().parents[4] / "src/msplatform/applications/resources/run_simion_finite_3d_transport.ps1"
 REPO_ROOT = Path(__file__).parents[4]
 FINITE_RUNNERS = {"run_finite_3d_transport.ps1": REPO_ROOT / "src/msplatform/adapters/comsol/launcher/run_finite_3d_transport.ps1", RUNNER.name: RUNNER}
 
@@ -231,7 +231,7 @@ $codeRoot='{escaped_repo}';$python='{escaped_python}';$manifestRepoRoot=$codeRoo
 . (Join-Path $codeRoot 'src/msplatform/execution/resources/run_artifact_support.ps1')
 $tokens=$null;$parseErrors=$null
 $runnerAst=[Management.Automation.Language.Parser]::ParseFile(
- (Join-Path $codeRoot 'src/msplatform/adapters/simion/resources/run_simion_finite_3d_transport.ps1'),[ref]$tokens,[ref]$parseErrors)
+ (Join-Path $codeRoot 'src/msplatform/applications/resources/run_simion_finite_3d_transport.ps1'),[ref]$tokens,[ref]$parseErrors)
 if($parseErrors.Count){{throw 'Production runner does not parse'}}
 $scientificTry=@($runnerAst.EndBlock.Statements|Where-Object {{
  $_-is[Management.Automation.Language.TryStatementAst]-and$_.Body.Extent.Text.Contains("`$scientificStatus='success'")
@@ -1473,7 +1473,7 @@ exit 0
         )
 
     def test_project_wrappers_are_thin_profile_consumers(self) -> None:
-        wrapper_path = REPO_ROOT / "src/msplatform/adapters/simion/resources/run_simion_finite_3d_transport.ps1"
+        wrapper_path = REPO_ROOT / "src/msplatform/applications/resources/run_simion_finite_3d_transport.ps1"
         wrapper = wrapper_path.read_text(encoding="utf-8-sig")
         self.assertIn("RuntimeProfileId", wrapper)
         self.assertIn("ParameterSetName='Profile'", wrapper)

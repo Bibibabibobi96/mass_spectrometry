@@ -11,7 +11,7 @@ GEM = REPO / "src/msplatform/adapters/simion/resources/multipole_layout_placehol
 BUILDER = REPO / "src/msplatform/adapters/simion/resources/build_simion_layout_placeholder.ps1"
 REGISTER = REPO / "src/msplatform/applications/simion_layout_registration.py"
 INSPECTOR = REPO / "src/msplatform/adapters/simion/resources/inspect_simion_layout_template.lua"
-RUNNER = REPO / "src/msplatform/adapters/simion/resources/run_simion_finite_3d_transport.ps1"
+RUNNER = REPO / "src/msplatform/applications/resources/run_simion_finite_3d_transport.ps1"
 RUNTIME_BUILDER = REPO / "src/msplatform/adapters/simion/resources/build_simion_runtime_iob.lua"
 TEMPLATE_SUPPORT = REPO / "src/msplatform/adapters/simion/resources/simion_layout_template_support.ps1"
 

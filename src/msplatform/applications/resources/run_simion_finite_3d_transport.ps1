@@ -90,7 +90,7 @@ $packageRootText=& $python -I -B -c 'from importlib.resources import files;print
 if($LASTEXITCODE-ne0){throw 'Installed msplatform package is unavailable.'}
 $packageRoot=(Resolve-Path -LiteralPath $packageRootText).Path
 $repoRoot=Split-Path -Parent $packageRoot
-. (Join-Path $PSScriptRoot '../../../execution/resources/rf_store_worker.ps1')
+. (Join-Path $packageRoot 'execution/resources/rf_store_worker.ps1')
 $storeRequest=Read-RfStoreWorkerRequest -Path $StoreWorkerRequest
 $package=New-RfStoreWorkerPackage -Request $storeRequest
 $workspacePaths=$storeRequest.package.path_context
@@ -100,8 +100,9 @@ $executionResources=Join-Path $packageRoot 'execution/resources'
 . (Join-Path $executionResources 'run_artifact_support.ps1')
 $hostState=[string]$workspacePaths.host_resource_state_path
 $hostContext=@{workspace=$workspaceRoot;python_executable=$python;host_state_path=$hostState;policy_path=(Join-Path $executionResources 'host_resource_policy.json')}
-. (Join-Path $PSScriptRoot 'simion_execution.ps1')
-. (Join-Path $PSScriptRoot 'simion_field_checkpoint_support.ps1')
+$simionResources=Join-Path $packageRoot 'adapters/simion/resources'
+. (Join-Path $simionResources 'simion_execution.ps1')
+. (Join-Path $simionResources 'simion_field_checkpoint_support.ps1')
 $particleSourceInput=if($ParticleSourcePath){(Resolve-Path -LiteralPath $ParticleSourcePath).Path}else{$null}
 $engineeringBudgetInput=(Resolve-Path -LiteralPath $EngineeringBudgetPath).Path
 $engineeringBudgetAuthority=Get-Content -LiteralPath $engineeringBudgetInput -Raw -Encoding UTF8|ConvertFrom-Json
@@ -299,9 +300,9 @@ try{
       -Arguments @('--help') -RequiredModuleNames @($coreModules[$moduleOffset..$moduleEnd]) -ForbiddenRoots @($repoRoot) -ProbeOnly|Out-Null
   }
 
-  $ownerSource=Join-Path $physicalRunDir 'inputs/code/src/msplatform/adapters/simion/resources/run_simion_finite_3d_transport.ps1'
+  $ownerSource=Join-Path $physicalRunDir 'inputs/code/src/msplatform/applications/resources/run_simion_finite_3d_transport.ps1'
   $ownerRecord=Get-Item -LiteralPath $ownerSource
-  $ownerInventory=@($inventory|Where-Object{$_.path-ceq'src/msplatform/adapters/simion/resources/run_simion_finite_3d_transport.ps1'})
+  $ownerInventory=@($inventory|Where-Object{$_.path-ceq'src/msplatform/applications/resources/run_simion_finite_3d_transport.ps1'})
   if($ownerInventory.Count-ne1-or$ownerInventory[0].sha256-ine$entryScriptHash){throw 'Frozen PowerShell owner differs from the launched source.'}
   $executionCapacityPaths=@($inventory|ForEach-Object{'inputs/code/'+$_.path})
   $workflowRequestPath=$workerPackage.request_path

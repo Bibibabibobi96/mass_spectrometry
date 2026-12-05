@@ -85,7 +85,7 @@ exit 0
 $ErrorActionPreference='Stop';Set-StrictMode -Version Latest
 [Console]::OutputEncoding=[Text.UTF8Encoding]::new($false)
 . (Join-Path $Repo 'src/msplatform/execution/resources/run_artifact_support.ps1')
-$errors=$null;$ast=[Management.Automation.Language.Parser]::ParseFile((Join-Path $Repo 'src/msplatform/adapters/simion/resources/run_simion_finite_3d_transport.ps1'),[ref]$null,[ref]$errors)
+$errors=$null;$ast=[Management.Automation.Language.Parser]::ParseFile((Join-Path $Repo 'src/msplatform/applications/resources/run_simion_finite_3d_transport.ps1'),[ref]$null,[ref]$errors)
 if($errors.Count){throw ($errors|Out-String)}
 $fixed=$ast.Find({param($n)$n-is[Management.Automation.Language.IfStatementAst]-and$n.Clauses[0].Item1.Extent.Text-eq'$continuationPredecessor-and$pendingRuns.Count-gt0'},$true)
 $observe=$ast.Find({param($n)$n-is[Management.Automation.Language.IfStatementAst]-and$n.Clauses[0].Item1.Extent.Text-eq'$script:resourceCalibrationRequired-and$pendingRuns.Count-gt0'},$true)

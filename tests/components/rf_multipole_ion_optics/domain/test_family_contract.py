@@ -25,7 +25,7 @@ from msplatform.particle_release.paired_mass_scan import build_paired_particle_r
 
 
 REPO_ROOT = Path(__file__).parents[4]
-SIMION_RUNNER = REPO_ROOT / "src/msplatform/adapters/simion/resources/run_simion_finite_3d_transport.ps1"
+SIMION_RUNNER = REPO_ROOT / "src/msplatform/applications/resources/run_simion_finite_3d_transport.ps1"
 SIMION_PROGRAM = REPO_ROOT / "src/msplatform/adapters/simion/resources/simion_transport.lua"
 PROJECTS = tuple(
     ("rf_multipole_ion_optics", "workflows/no_collision_transport", f"{variant}_{profile}")

@@ -14,7 +14,7 @@ from msplatform.adapters.simion.rf_geometry import render_gem
 
 ROOT = Path(__file__).parents[4]
 FINITE_RUNNERS = {"run_finite_3d_transport.ps1": ROOT / "src/msplatform/adapters/comsol/launcher/run_finite_3d_transport.ps1",
-                  "run_simion_finite_3d_transport.ps1": ROOT / "src/msplatform/adapters/simion/resources/run_simion_finite_3d_transport.ps1"}
+                  "run_simion_finite_3d_transport.ps1": ROOT / "src/msplatform/applications/resources/run_simion_finite_3d_transport.ps1"}
 
 
 class ResolvedDesignConsumerContractTest(unittest.TestCase):
@@ -65,7 +65,7 @@ class ResolvedDesignConsumerContractTest(unittest.TestCase):
 
     def test_comsol_and_simion_consume_all_canonical_drive_fields(self) -> None:
         comsol = (ROOT / "src/msplatform/adapters/comsol/matlab/solve_finite_3d_transport.m").read_text(encoding="utf-8")
-        simion = (ROOT / "src/msplatform/adapters/simion/resources/run_simion_finite_3d_transport.ps1").read_text(
+        simion = (ROOT / "src/msplatform/applications/resources/run_simion_finite_3d_transport.ps1").read_text(
             encoding="utf-8"
         )
         for field in (
@@ -100,7 +100,7 @@ class ResolvedDesignConsumerContractTest(unittest.TestCase):
             },
         )
         comsol = (ROOT / "src/msplatform/adapters/comsol/matlab/solve_finite_3d_transport.m").read_text(encoding="utf-8")
-        simion = (ROOT / "src/msplatform/adapters/simion/resources/run_simion_finite_3d_transport.ps1").read_text(
+        simion = (ROOT / "src/msplatform/applications/resources/run_simion_finite_3d_transport.ps1").read_text(
             encoding="utf-8"
         )
         for field in (

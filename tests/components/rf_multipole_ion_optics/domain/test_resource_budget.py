@@ -2150,7 +2150,7 @@ Write-Output 'TERMINATION_FAILURE=PASS'
         with tempfile.TemporaryDirectory() as directory:
             for name in ("run_finite_3d_transport.ps1", "run_simion_finite_3d_transport.ps1"):
                 runner = {"run_finite_3d_transport.ps1": REPO_ROOT / "src/msplatform/adapters/comsol/launcher/run_finite_3d_transport.ps1",
-                          "run_simion_finite_3d_transport.ps1": REPO_ROOT / "src/msplatform/adapters/simion/resources/run_simion_finite_3d_transport.ps1"}[name]
+                          "run_simion_finite_3d_transport.ps1": REPO_ROOT / "src/msplatform/applications/resources/run_simion_finite_3d_transport.ps1"}[name]
                 command = (
                     f"$path='{runner}';$budgetPreflight='{Path(directory) / 'budget.json'}';"
                     + r"""

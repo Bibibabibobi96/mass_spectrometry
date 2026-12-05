@@ -103,7 +103,7 @@ class SimionTransportRunnerSourceTests(unittest.TestCase):
 $ErrorActionPreference='Stop';Set-StrictMode -Version Latest
 [Console]::OutputEncoding=[Text.UTF8Encoding]::new($false)
 . (Join-Path $Repo 'src/msplatform/execution/resources/run_artifact_support.ps1')
-$errors=$null;$entry=Join-Path $Repo 'src/msplatform/adapters/simion/resources/run_simion_finite_3d_transport.ps1'
+$errors=$null;$entry=Join-Path $Repo 'src/msplatform/applications/resources/run_simion_finite_3d_transport.ps1'
 $ast=[Management.Automation.Language.Parser]::ParseFile($entry,[ref]$null,[ref]$errors)
 if($errors.Count){throw ($errors|Out-String)}
 $pending=$ast.Find({param($n)$n-is[Management.Automation.Language.AssignmentStatementAst]-and$n.Left.Extent.Text-eq'$pendingRuns'},$true)
@@ -1193,14 +1193,33 @@ exit 0
             run_id = "20260725_120000__test__simion__source-preflight"
             venv = root / "venv"
             subprocess.run(
-                [sys.executable, "-m", "venv", "--system-site-packages", str(venv)],
+                [sys.executable, "-m", "venv", str(venv)],
                 check=True, capture_output=True, text=True, cwd=root, timeout=60,
             )
             selected_python = venv / "Scripts/python.exe"
+            wheelhouse = Path(os.environ["MASS_SPECTROMETRY_WHEELHOUSE"])
+            subprocess.run(
+                [str(selected_python), "-m", "pip", "install", "--no-index", "--find-links", str(wheelhouse),
+                 "setuptools==65.5.0", "wheel==0.38.4"],
+                check=True, capture_output=True, text=True, cwd=root, timeout=60,
+            )
+            subprocess.run(
+                [str(selected_python), "-m", "pip", "install", "--no-index", "--find-links", str(wheelhouse),
+                 "-c", str(REPO_ROOT / "requirements-lock.txt"), os.environ["MASS_SPECTROMETRY_RF_CANDIDATE_WHEEL"]],
+                check=True, capture_output=True, text=True, cwd=root, timeout=120,
+            )
+            subprocess.run([str(selected_python), "-m", "pip", "check"],
+                check=True, capture_output=True, text=True, cwd=root, timeout=30)
             shutil.copytree(
                 fixture_source / "src/msplatform",
-                venv / "Lib/site-packages/msplatform",
+                venv / "Lib/site-packages/msplatform", dirs_exist_ok=True,
             )
+            origin = subprocess.run(
+                [str(selected_python), "-I", "-c", "import msplatform; print(msplatform.__file__)"],
+                check=True, capture_output=True, text=True, cwd=root, timeout=30,
+            )
+            self.assertEqual(Path(origin.stdout.strip()).resolve(),
+                (venv / "Lib/site-packages/msplatform/__init__.py").resolve())
             store_root = root / "store"
             from tests.contracts.test_simion_layout_registration import registered_layout_fixture
             from msplatform.storage import ArtifactStore
@@ -1228,7 +1247,7 @@ exit 0
                 solver_numerics_contract=str(PROJECT_ROOT/"variants/quadrupole/config/simion_solver_numerics.json"),
                 operating_point="official_100amu_2eV")))
             result = subprocess.run(
-                [str(selected_python), "-m", "msplatform.cli", "rf-interface-transport",
+                [str(selected_python), "-I", "-m", "msplatform.cli", "rf-interface-transport",
                  "--request", str(request), "--run-id", run_id,
                  "--workspace", str(root/"workspace"), "--execution-environment", str(deployment),
                  "--environment-profile", "test", "--artifact-root", str(store_root)],

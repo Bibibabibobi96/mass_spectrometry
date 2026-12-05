@@ -92,7 +92,7 @@ $freezeStart=$finiteText.IndexOf('  $solverNumericsDocument=[ordered]')
 $freezeEnd=$finiteText.IndexOf('  $evidence=$null',$freezeStart)
 $freezeText=$finiteText.Substring($freezeStart,$freezeEnd-$freezeStart)
 foreach($solver in @('comsol','simion')){
- $relative=if($solver-eq'comsol'){'src/msplatform/adapters/comsol/launcher/run_finite_3d_transport.ps1'}else{'src/msplatform/adapters/simion/resources/run_simion_finite_3d_transport.ps1'}
+ $relative=if($solver-eq'comsol'){'src/msplatform/adapters/comsol/launcher/run_finite_3d_transport.ps1'}else{'src/msplatform/applications/resources/run_simion_finite_3d_transport.ps1'}
  $file=Join-Path $source $relative
  $ast=[Management.Automation.Language.Parser]::ParseFile($file,[ref]$null,[ref]$null)
  $body=@'
@@ -118,7 +118,7 @@ if('@@SOLVER@@'-eq'comsol'){
  if($frozen.mesh.PSObject.Properties.Name-contains'minimum_element_size_mm'){$frozenMinimum=$frozen.mesh.minimum_element_size_mm}
 }
 @{minimum_parameter=$(if('@@SOLVER@@'-eq'comsol'-and-not[double]::IsNaN($MinimumElementSizeMm)){$MinimumElementSizeMm}else{$null});frozen_minimum=$frozenMinimum;solver='@@SOLVER@@';run_id=$RunId;runtime_id=$RuntimeProfileId;domain=$resolved.design_profile_resolution.resolved_design.geometry_mm.numerical_domain;budget=$budget;stop_stage=$resolved.stop_stage;consumer_stop_stage=$(if('@@SOLVER@@'-eq'comsol'){$StopStage}else{'transport'});budget_stop_stage=(Get-Content -LiteralPath $budget -Raw|ConvertFrom-Json).stop_stage;retention_class=$RetentionClass;retention_reason=$RetentionReason;inert=$true;simion_exe_forwarded=$PSBoundParameters.ContainsKey('SimionExe')}|ConvertTo-Json -Compress|Add-Content -LiteralPath '@@EVENTS@@' -Encoding utf8
-$workerRoot=(Resolve-Path (Join-Path $PSScriptRoot '../../../../..')).Path
+$workerRoot='@@SOURCE@@'
 . (Join-Path $workerRoot 'src/msplatform/execution/resources/run_artifact_support.ps1')
 . (Join-Path $workerRoot 'src/msplatform/execution/resources/rf_store_worker.ps1')
 $storeRequest=Read-RfStoreWorkerRequest -Path $StoreWorkerRequest

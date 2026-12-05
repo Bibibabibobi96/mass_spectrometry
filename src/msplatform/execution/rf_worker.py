@@ -123,7 +123,7 @@ def _execute_worker(session: RunSession, *, script: Path, arguments: Sequence[st
         log_dir=str(session.log_dir), run_config=str(session.run_config),
         summary=str(session.artifact_run_dir / "summary.json"), result_path=str(session.result_path),
         request_path=str(session.execution_request), execution_request=str(session.execution_request),
-        path_context=dict(source_root=str(script.resolve().parents[2].parent), workspace=str(session.context.workspace),
+        path_context=dict(source_root=str(Path(__file__).resolve().parents[1]), workspace=str(session.context.workspace),
             python_executable=str(session.context.python_executable),
             artifact_root=str(session.artifact_root), execution_root=str(session.context.execution_root),
             host_resource_state_path=str(session.context.host_state_path)))

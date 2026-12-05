@@ -258,7 +258,7 @@ class AxialAccelerationTest(unittest.TestCase):
         root = Path(__file__).resolve().parents[4]
         for name in ("run_finite_3d_transport.ps1", "run_simion_finite_3d_transport.ps1"):
             source = ({"run_finite_3d_transport.ps1": root / "src/msplatform/adapters/comsol/launcher/run_finite_3d_transport.ps1",
-                       "run_simion_finite_3d_transport.ps1": root / "src/msplatform/adapters/simion/resources/run_simion_finite_3d_transport.ps1"}[name]).read_text(encoding="utf-8-sig")
+                       "run_simion_finite_3d_transport.ps1": root / "src/msplatform/applications/resources/run_simion_finite_3d_transport.ps1"}[name]).read_text(encoding="utf-8-sig")
             self.assertIn("rf_store_worker.ps1", source)
             self.assertIn("StoreWorkerRequest", source)
             self.assertNotIn("project_transport_launcher_support.ps1", source)

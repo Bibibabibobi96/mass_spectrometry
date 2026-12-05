@@ -50,7 +50,7 @@ class SimionBatchCompletionTests(unittest.TestCase):
     @unittest.skipUnless(shutil.which("pwsh"), "PowerShell 7 required")
     def test_runner_receipts_only_stopped_complete_workers(self):
         repo = Path(__file__).resolve().parents[4]
-        runner = repo / "src/msplatform/adapters/simion/resources/run_simion_finite_3d_transport.ps1"
+        runner = repo / "src/msplatform/applications/resources/run_simion_finite_3d_transport.ps1"
         source = runner.read_text(encoding="utf-8-sig")
         action = source[source.index("      $checkpointAction={"):
                         source.index("      $wave=Invoke-SimionBatchPhase", source.index("      $checkpointAction={"))]

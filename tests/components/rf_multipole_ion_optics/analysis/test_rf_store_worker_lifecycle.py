@@ -33,11 +33,6 @@ class RfStoreWorkerFixture(unittest.TestCase):
             role="execution_stage_policy", stages={})), encoding="utf-8")
         self.context = load_environment(self.environment, workspace=self.root / "workspace", profile="test")
         self.runtime = self.root / "runtime.json"
-        self.runtime.write_text(json.dumps(dict(engineering_budget=dict(inline_contract=dict(
-            pilot_authorization=dict(limits=dict(
-            wall_clock_seconds_by_solver=dict(comsol=120, simion=120), transient_run_directory_bytes=268435456,
-            process_tree_working_set_bytes=2147483648, minimum_system_available_memory_bytes=1048576,
-            compact_final_retained_bytes=67108864, automatic_retry_count=0)))))), encoding="utf-8")
         self.worker = self.root / "worker.ps1"
         self.worker.write_text(r'''
 param([string]$StoreWorkerRequest,[string]$ProjectId='',[string]$EvidenceContractPath='',[switch]$Fail,[switch]$NoReceipt)
@@ -77,6 +72,14 @@ if($Fail){exit 1}
         return ["-ProjectId", "rf_multipole_ion_optics", "-ResolvedRuntimeProfilePath", str(self.runtime), *extra]
 
     def run_worker(self, run_id, *extra):
+        if not self.runtime.exists():
+            from tests.components.rf_multipole_ion_optics.analysis.test_comsol_finite_request import (
+                author, copy_rf_tree, named_authors,
+            )
+            source = self.root / "rf-author-source"
+            copy_rf_tree(source)
+            _, _, resolved = named_authors(source, [dict(author(), run_id=run_id)])[0]
+            self.runtime.write_text(json.dumps(resolved), encoding="utf-8")
         return transport._run_native("finite-comsol", self.arguments("-RunId", run_id, *extra),
             context=self.context, artifact_store=self.store, script_path=self.worker)
 
@@ -227,7 +230,7 @@ class RfStoreWorkerLifecycleTests(RfStoreWorkerFixture):
     def test_simion_workers_require_current_layout_product_reference(self):
         resources = Path(transport.__file__).resolve().parents[1] / "workflows/resources"
         for name in ("applications/resources/rf_interface_simion_stage.ps1",
-                     "adapters/simion/resources/run_simion_finite_3d_transport.ps1",
+                     "applications/resources/run_simion_finite_3d_transport.ps1",
                      "applications/resources/rf_mass_filter_simion_stage.ps1"):
             with self.subTest(worker=name):
                 path = resources.parent.parent / name

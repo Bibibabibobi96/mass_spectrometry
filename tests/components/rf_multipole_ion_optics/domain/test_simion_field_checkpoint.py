@@ -97,7 +97,7 @@ function Read-RfSimionFieldCheckpoint {$script:reads++;return @{protected_paths=
 function Protect-RfSimionFieldCheckpoint {$script:protects++;return @{guard='held'}}
 function Invoke-SimionStep {throw 'valid field unexpectedly recomputed or rebound'}
 function Write-RfSimionFieldCheckpoint {throw 'child overwrote original checkpoint'}
-$runner=Join-Path $codeRoot 'src/msplatform/adapters/simion/resources/run_simion_finite_3d_transport.ps1'
+$runner=Join-Path $codeRoot 'src/msplatform/applications/resources/run_simion_finite_3d_transport.ps1'
 $text=Get-Content $runner -Raw
 $start=$text.IndexOf('  if(-not$continuationAllReuse){', $text.IndexOf("Set-RfRunPhase 'field_and_layout'"))
 $end=$text.IndexOf('  # All cases share one heavy flight stage',$start)
@@ -108,7 +108,7 @@ if($config.inputs.simion_field_producer_manifest-cne'producer-manifest'){throw '
 ''', Path(temporary))
 
     def test_native_field_reuse_is_worker_scoped_without_changing_comsol_default(self):
-        wrapper = (REPO / "src/msplatform/adapters/simion/resources/run_simion_finite_3d_transport.ps1").read_text(encoding="utf-8-sig")
+        wrapper = (REPO / "src/msplatform/applications/resources/run_simion_finite_3d_transport.ps1").read_text(encoding="utf-8-sig")
         comsol = (REPO / "src/msplatform/adapters/comsol/launcher/run_finite_3d_transport.ps1").read_text(encoding="utf-8-sig")
         transport = (REPO / "src/msplatform/inputs/rf_transport.py").read_text(encoding="utf-8-sig")
         self.assertIn("[string]$NativeFieldRunPath=''", wrapper)
@@ -121,7 +121,7 @@ if($config.inputs.simion_field_producer_manifest-cne'producer-manifest'){throw '
         self.assertFalse((REPO/"src/msplatform/workflows/rf_native_transport.py").exists())
 
     def test_finite_inspects_permanent_layout_with_actual_case_before_ready_receipt(self):
-        finite = (REPO / "src/msplatform/adapters/simion/resources/run_simion_finite_3d_transport.ps1").read_text(encoding="utf-8-sig")
+        finite = (REPO / "src/msplatform/applications/resources/run_simion_finite_3d_transport.ps1").read_text(encoding="utf-8-sig")
         self.assertIn("$iobBuildArguments[4]=$flightIobPath", finite)
         layout = finite[finite.index("  $iobBuildArguments=@($flyPhysics.iob_args)"):]
         self.assertLess(layout.index("New-RfSimionLayoutSeedCompanion"), layout.index("Invoke-SimionStep 'build_runtime_iob'"))

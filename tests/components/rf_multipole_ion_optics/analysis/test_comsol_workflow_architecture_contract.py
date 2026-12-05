@@ -574,7 +574,7 @@ if(-not$nativeOperations[0].observation.exit_confirmed){throw 'A stopped native 
         with tempfile.TemporaryDirectory(prefix="rf-host-unknown-") as directory:
             environment = os.environ.copy()
             environment.update(RF_CLOSURE_ROOT=directory, RF_TRANSPORT_RUNNER=str(
-                PROJECT_ROOT.parents[3] / "src/msplatform/adapters/simion/resources/run_simion_finite_3d_transport.ps1"))
+                PROJECT_ROOT.parents[3] / "src/msplatform/applications/resources/run_simion_finite_3d_transport.ps1"))
             result = _run_pwsh(command, environment)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             transport = json.loads((Path(directory) / "summary.json").read_text(encoding="utf-8-sig"))
@@ -628,7 +628,7 @@ ConvertTo-Json -InputObject @($results|Where-Object{$_-is[Collections.IDictionar
         with tempfile.TemporaryDirectory(prefix="rf-closure-") as directory:
             environment = os.environ.copy()
             environment["RF_TRANSPORT_RUNNER"] = str(PROJECT_ROOT.parents[3] /
-                "src/msplatform/adapters/simion/resources/run_simion_finite_3d_transport.ps1")
+                "src/msplatform/applications/resources/run_simion_finite_3d_transport.ps1")
             environment["RF_CLOSURE_ROOT"] = directory
             result = _run_pwsh(command, environment)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)

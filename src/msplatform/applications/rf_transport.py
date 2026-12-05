@@ -21,7 +21,7 @@ _NATIVE_WORKERS = {
         'dependencies': ('execution/resources/rf_store_worker.ps1',),
         'mode': 'resolved_design_transport', 'role': 'COMSOL', 'stage': 'solver',
         'software': ['COMSOL 6.4', 'MATLAB R2025b', 'Python 3.11']},
-    'finite-simion': {'script': 'adapters/simion/resources/run_simion_finite_3d_transport.ps1',
+    'finite-simion': {'script': 'applications/resources/run_simion_finite_3d_transport.ps1',
         'dependencies': ('execution/resources/rf_store_worker.ps1',),
         'mode': 'resolved_design_transport', 'role': 'SIMION', 'stage': 'prepare',
         'software': ['SIMION 2020', 'Python 3.11']},
