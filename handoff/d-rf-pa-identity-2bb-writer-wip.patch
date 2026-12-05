@@ -1,0 +1,515 @@
+diff --git a/src/msplatform/adapters/simion/rf_field_checkpoint.py b/src/msplatform/adapters/simion/rf_field_checkpoint.py
+index 6108d47..f9244c5 100644
+--- a/src/msplatform/adapters/simion/rf_field_checkpoint.py
++++ b/src/msplatform/adapters/simion/rf_field_checkpoint.py
+@@ -4,7 +4,9 @@ No manifest admission, ancestry traversal, publication or command execution live
+ """
+ from __future__ import annotations
+ 
++from collections.abc import Iterable
+ from pathlib import Path
++import re
+ from typing import Any
+ 
+ from msplatform.io.strict_json import require_exact_keys, require_number
+@@ -56,12 +58,35 @@ def validate_identity(value: dict[str, Any]) -> dict[str, Any]:
+     return value
+ 
+ 
++def _field_member_paths(stem: Path, response_ids: list[int]) -> list[Path]:
++    return [Path(str(stem) + suffix) for suffix in
++        (".pa#", ".pa0", *(f".pa{n}" for n in response_ids), ".pa-surf")]
++
++
++def pa_core_from_records(
++    controller: Path, response_ids: list[int], records: Iterable[dict[str, Any]],
++) -> dict[str, dict[str, Any]]:
++    """Project exact admitted producer records, without hashing or copying PA payloads."""
++    expected = set(_field_member_paths(controller.with_suffix(""), response_ids))
++    members = {}
++    for record in records:
++        path = Path(record["path"])
++        if path not in expected:
++            continue
++        length, digest = record.get("bytes"), record.get("sha256")
++        if (path.name in members or type(length) is not int or length <= 0
++                or not isinstance(digest, str) or re.fullmatch(r"[a-fA-F0-9]{64}", digest) is None):
++            raise ValueError(f"Invalid or duplicate RF PA member identity: {path.name}")
++        members[path.name] = {"bytes": length, "sha256": digest.upper()}
++    if set(members) != {path.name for path in expected}:
++        raise ValueError("Incomplete RF PA core identity")
++    return dict(sorted(members.items()))
++
++
+ def prepared_family(iob: Path, identity: dict[str, Any], facts: dict[str, Any]) -> tuple[list[Path], bool]:
+     """Check the actual fractional PA and optional native layout member inventory."""
+     stem = iob.with_suffix("")
+-    family = [Path(str(stem) + ".pa#"), Path(str(stem) + ".pa0"),
+-        *(Path(str(stem) + f".pa{n}") for n in identity["response_ids"]),
+-        Path(str(stem) + ".pa-surf")]
++    family = _field_member_paths(stem, identity["response_ids"])
+     layout_ready = (confirmed_native(facts.get("build_runtime_iob", {}))
+         and confirmed_native(facts.get("inspect_runtime_iob", {})))
+     members = family + ([iob, stem.with_suffix(".lua"), stem.with_suffix(".fly2"), stem.with_suffix(".con")] if layout_ready else [])
+@@ -77,8 +102,7 @@ def validate_prepared_family(checkpoint: dict[str, Any], expected: dict[str, Any
+         raise ValueError("RF field checkpoint lacks confirmed native refine")
+     controller = Path(checkpoint["controller_path"])
+     stem = controller.with_suffix("")
+-    inventory = [str(Path(str(stem) + suffix)) for suffix in
+-        (".pa#", ".pa0", *(f".pa{n}" for n in expected["response_ids"]), ".pa-surf")]
++    inventory = [str(path) for path in _field_member_paths(stem, expected["response_ids"])]
+     if checkpoint["iob_path"] is not None:
+         if not confirmed_native(facts.get("build_runtime_iob", {})) or checkpoint["iob_path"] != str(stem.with_suffix(".iob")):
+             raise ValueError("RF field checkpoint lacks confirmed native layout")
+diff --git a/src/msplatform/applications/resources/rf_interface_simion_stage.ps1 b/src/msplatform/applications/resources/rf_interface_simion_stage.ps1
+index a82048b..b366dad 100644
+--- a/src/msplatform/applications/resources/rf_interface_simion_stage.ps1
++++ b/src/msplatform/applications/resources/rf_interface_simion_stage.ps1
+@@ -644,16 +644,13 @@ try { & $python -m msplatform.applications.rf_event_validation `
+     --phase-rad ([double]$coreConfig.phase_rad) `
+     --solver SIMION --output $stateContractReport } finally { Pop-Location }
+ if ($LASTEXITCODE -ne 0) { throw 'Particle-state contract gate failed.' }
+-$shaPath = Join-Path $RunDirectory 'SHA256SUMS.csv'
+-Write-RunDirectoryChecksumInventory -Directory $RunDirectory -OutputPath $shaPath `
+-    -ExcludedPatterns @('trj*.tmp')
+ Set-RfSimionExecutionPhase -Context $execution -Name finalize
+ $executionStatus='completed';$dataValidity='valid';$scienceStatus=if($physicalDecision-eq'PASS'){'functional_pass'}else{'functional_fail'}
+ $rootSummary = [ordered]@{
+     execution_status=$executionStatus;data_validity=$dataValidity;science_status=$scienceStatus
+     failure_stage=$null;reason=$null;recovery_action=$null;result_path=$ResultPath
+     phase_seconds=$execution.phase_seconds;elapsed_seconds=$execution.elapsed_seconds;timing_scope='through_terminal_publication_preparation'
+-    schema_version=1;role='rf_quadrupole_transport_summary';status='success';mode=$mode
++    schema_version=2;role='rf_quadrupole_transport_summary';status='success';mode=$mode
+     physical_decision=$physicalDecision
+     numerics_qualification = Get-RfSimionNumericsQualification `
+         -SolverNumerics $numericalContract `
+@@ -666,6 +663,7 @@ $rootSummary = [ordered]@{
+     field_producer_manifest=$(if($null-ne$fieldContext-and$fieldContext.source_reused){$fieldContext.producer_manifest}elseif($null-ne$fieldContext){Join-Path $package.artifact_run_dir 'run_manifest.json'}else{$null})
+     field_reused=$(if($null-ne$fieldContext){[bool]$fieldContext.source_reused}else{$null})
+     field_grid=$fieldIdentity.grid;field_cell_mm=$fieldIdentity.cell_mm;particle_source=$particlePath
++    field_pa_core_inventory=$(if($null-ne$fieldContext-and($null-eq$continuation-or$continuation.units.Count-eq0)){$fieldContext.pa_core_inventory}else{$null})
+     flight_scope='explicit frozen particle-table source; finite fractional monolithic field; reused batches retain original provenance'
+ }
+ $rootSummary | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $runSummary -Encoding UTF8
+@@ -675,7 +673,7 @@ $manifestOutputs = @(
+     (Join-Path $logDir 'simion_iob_exit_code.txt'),
+     (Join-Path $RunDirectory 'quad_monolithic.iob'),(Join-Path $RunDirectory 'quad_monolithic.con'),
+     (Join-Path $RunDirectory 'quad_monolithic.pa0'),
+-    $flyPath,$iobReport,$shaPath,$runSummary
++    $flyPath,$iobReport,$runSummary
+ )
+ foreach ($batchRun in $batchRuns) {
+     $manifestOutputs += @(
+diff --git a/src/msplatform/applications/resources/rf_mass_filter_simion_stage.ps1 b/src/msplatform/applications/resources/rf_mass_filter_simion_stage.ps1
+index 0d74ba8..1030cb4 100644
+--- a/src/msplatform/applications/resources/rf_mass_filter_simion_stage.ps1
++++ b/src/msplatform/applications/resources/rf_mass_filter_simion_stage.ps1
+@@ -574,17 +574,13 @@ Set-RfSimionExecutionPhase -Context $execution -Name analysis
+     }
+     $physicalDecision = [string]$massMetrics.status
+ 
+-    $shaPath = Join-Path $RunDirectory 'SHA256SUMS.csv'
+-    Write-RunDirectoryChecksumInventory -Directory $RunDirectory -OutputPath $shaPath `
+-        -ExcludedPatterns @('trj*.tmp')
+-
+     Set-RfSimionExecutionPhase -Context $execution -Name finalize
+ $executionStatus='completed';$dataValidity='valid';$scienceStatus=if($physicalDecision-eq'PASS'){'functional_pass'}else{'functional_fail'}
+ $rootSummary = [ordered]@{
+     execution_status=$executionStatus;data_validity=$dataValidity;science_status=$scienceStatus
+     failure_stage=$null;reason=$null;recovery_action=$null;result_path=$ResultPath
+     phase_seconds=$execution.phase_seconds;elapsed_seconds=$execution.elapsed_seconds;timing_scope='through_terminal_publication_preparation'
+-        schema_version = 1
++        schema_version = 2
+         role = 'rf_quadrupole_mass_filter_summary'
+         status = 'success'
+         mode = $modeName
+@@ -606,6 +602,7 @@ $rootSummary = [ordered]@{
+     field_producer_manifest=$(if($null-ne$fieldContext-and$fieldContext.source_reused){$fieldContext.producer_manifest}elseif($null-ne$fieldContext){Join-Path $package.artifact_run_dir 'run_manifest.json'}else{$null})
+     field_reused=$(if($null-ne$fieldContext){[bool]$fieldContext.source_reused}else{$null})
+     field_grid=$fieldIdentity.grid;field_cell_mm=$fieldIdentity.cell_mm;particle_source=$particlePath
++    field_pa_core_inventory=$(if($null-ne$fieldContext-and($null-eq$continuation-or$continuation.units.Count-eq0)){$fieldContext.pa_core_inventory}else{$null})
+     flight_scope='explicit frozen particle-table source; finite fractional monolithic field; reused batches retain original provenance'
+     }
+     $rootSummary | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $runSummary -Encoding UTF8
+@@ -615,7 +612,7 @@ $rootSummary = [ordered]@{
+         (Join-Path $logDir 'simion_iob_exit_code.txt'),
+         (Join-Path $RunDirectory 'quad_monolithic.iob'),(Join-Path $RunDirectory 'quad_monolithic.con'),
+         (Join-Path $RunDirectory 'quad_monolithic.pa0'),
+-        $flyPath,$iobReport,$shaPath,$massResponseTable,$massMetricsJson,$massResponseFigure,$runSummary
++        $flyPath,$iobReport,$massResponseTable,$massMetricsJson,$massResponseFigure,$runSummary
+     )
+     foreach ($batchRun in $batchRuns) {
+         $manifestOutputs += @(
+diff --git a/src/msplatform/applications/rf_field_reuse.py b/src/msplatform/applications/rf_field_reuse.py
+index 2f9e943..8a4b36c 100644
+--- a/src/msplatform/applications/rf_field_reuse.py
++++ b/src/msplatform/applications/rf_field_reuse.py
+@@ -9,7 +9,7 @@ import sys
+ from typing import Any
+ 
+ from msplatform.adapters.simion.rf_field_checkpoint import (
+-    CHECKPOINT_NAME, PROJECT, ROLE, confirmed_native, prepared_family,
++    CHECKPOINT_NAME, PROJECT, ROLE, confirmed_native, pa_core_from_records, prepared_family,
+     validate_identity, validate_prepared_family,
+ )
+ from msplatform.execution.retention import verify_record
+@@ -138,6 +138,8 @@ def read_checkpoint(source: Path, identity_path: Path, program: Path, *, templat
+         "iob_path": str(iob) if iob is not None else None, "controller_path": checkpoint["controller_path"],
+         "requires_iob_rebind": layout_differs,
+         "payload_records": payload_records,
++        "pa_core_inventory": pa_core_from_records(controller=Path(checkpoint["controller_path"]),
++            response_ids=expected["response_ids"], records=payload_records),
+         "small_records": [origin_record, identity_record],
+         "protected_paths": [str(path) for path in dict.fromkeys([*candidates, producer])]}
+ 
+diff --git a/src/msplatform/applications/rf_numerical_convergence.py b/src/msplatform/applications/rf_numerical_convergence.py
+index 7392113..dda5ba1 100644
+--- a/src/msplatform/applications/rf_numerical_convergence.py
++++ b/src/msplatform/applications/rf_numerical_convergence.py
+@@ -118,7 +118,7 @@ def _portable_inputs(session, solver, records, package, limits):
+     required += runtime_roles["baseline"]
+     outputs = dict(particle_state="particle_state.csv", solver_summary="solver_summary.json")
+     if solver == "SIMION":
+-        outputs["pa_core_inventory"] = "SHA256SUMS.csv"
++        outputs["transport_summary"] = "summary.json"
+     specs = [dict(name=name, manifest=record, required_inputs=required, required_outputs=outputs,
+                   bundle_metadata_input_role="particle_bundle_metadata")
+              for name, record in zip(("baseline", "refined"), records, strict=True)]
+diff --git a/src/msplatform/execution/resources/rf_store_worker.ps1 b/src/msplatform/execution/resources/rf_store_worker.ps1
+index 7356f99..9bbf9dc 100644
+--- a/src/msplatform/execution/resources/rf_store_worker.ps1
++++ b/src/msplatform/execution/resources/rf_store_worker.ps1
+@@ -205,7 +205,7 @@ function Initialize-RfStoreSimionPreparedField {
+     $physicalIob = Join-Path $Package.artifact_run_dir (
+         [IO.Path]::GetRelativePath($Package.run_dir,$Preparation.IobPath))
+     $context = [pscustomobject]@{iob_path=$physicalIob;checkpoint_path=$null;producer_manifest=$null;
+-        guard=$null;output_paths=@();source_reused=$false}
++        guard=$null;output_paths=@();source_reused=$false;pa_core_inventory=$null}
+     $layoutArguments = $Preparation.Clone()
+     $layoutArguments.IobPath = $physicalIob
+     $layoutArguments.NativeOperations = $NativeOperations
+@@ -220,6 +220,7 @@ function Initialize-RfStoreSimionPreparedField {
+             $context.checkpoint_path = $source.checkpoint_path
+             $context.producer_manifest = $source.producer_manifest
+             $context.source_reused = $true
++            $context.pa_core_inventory = $source.pa_core_inventory
+             $layoutArguments.ControllerPath = [string]$source.controller_path
+             $needsLayout = [bool]$source.requires_iob_rebind
+             if (-not $needsLayout) { $context.iob_path = [string]$source.iob_path }
+@@ -240,6 +241,18 @@ function Initialize-RfStoreSimionPreparedField {
+                 $checkpoint = Write-RfSimionFieldCheckpoint -RunDirectory $Package.artifact_run_dir -IdentityPath $IdentityPath `
+                     -IobPath $physicalIob -NativeOperations $NativeOperations -Python $PythonExe -RepoRoot $RepositoryRoot
+                 $context.output_paths = @($context.output_paths) + @($checkpoint.output_paths) | Select-Object -Unique
++                # Only the already-admitted native field members, never unrelated
++                # files in the working directory or the layout payloads.
++                $context.pa_core_inventory = [ordered]@{}
++                foreach ($path in $checkpoint.output_paths) {
++                    $name = [IO.Path]::GetFileName($path)
++                    if ($name -cmatch '^quad_monolithic\.pa(?:#|0|[1-9][0-9]*|-surf)$') {
++                        $context.pa_core_inventory.Add($name, @{
++                            bytes=(Get-Item -LiteralPath $path).Length
++                            sha256=(Get-RunFileSha256 -Path $path)
++                        })
++                    }
++                }
+             }
+         }
+         return $context
+diff --git a/src/msplatform/execution/resources/run_artifact_support.ps1 b/src/msplatform/execution/resources/run_artifact_support.ps1
+index 8249c56..040b577 100644
+--- a/src/msplatform/execution/resources/run_artifact_support.ps1
++++ b/src/msplatform/execution/resources/run_artifact_support.ps1
+@@ -451,25 +451,6 @@ function Copy-VerifiedRunInput {
+   throw $failure
+ }
+ 
+-function Write-RunDirectoryChecksumInventory {
+-  [CmdletBinding()]
+-  param(
+-    [Parameter(Mandatory)][string]$Directory,
+-    [Parameter(Mandatory)][string]$OutputPath,
+-    [string[]]$ExcludedPatterns=@()
+-  )
+-  $outputName=[IO.Path]::GetFileName($OutputPath)
+-  $records=Get-ChildItem -LiteralPath $Directory -File|Where-Object{
+-    $name=$_.Name
+-    if($name-eq$outputName){return $false}
+-    foreach($pattern in $ExcludedPatterns){if($name-like$pattern){return $false}}
+-    return $true
+-  }|Sort-Object Name|ForEach-Object{
+-    [pscustomobject]@{file=$_.Name;bytes=$_.Length;sha256=(Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash}
+-  }
+-  $records|Export-Csv -LiteralPath $OutputPath -NoTypeInformation -Encoding UTF8
+-}
+-
+ function Get-RunFileSha256 {
+   [CmdletBinding()]
+   param([Parameter(Mandatory)][string]$Path)
+diff --git a/src/msplatform/results/rf_numerical_convergence.py b/src/msplatform/results/rf_numerical_convergence.py
+index 110eb93..3d70872 100644
+--- a/src/msplatform/results/rf_numerical_convergence.py
++++ b/src/msplatform/results/rf_numerical_convergence.py
+@@ -2,14 +2,15 @@
+ from __future__ import annotations
+ 
+ import copy
+-import csv
+ import json
+ import math
+ from pathlib import Path
++import re
+ from types import SimpleNamespace
+ from typing import Any, Callable
+ from msplatform.io.file_identity import file_sha256 as sha256
+ from msplatform.io.manifest_records import validate_source_run_identity
++from msplatform.io.strict_json import load_json_object
+ from msplatform.analysis.particle_state_comparison import load_event_table
+ 
+ 
+@@ -363,33 +364,25 @@ def numerical_pair(
+ 
+ 
+ def load_pa_core_inventory(manifest: dict[str, Any]) -> dict[str, dict[str, Any]]:
+-    inventory_path, _ = find_record(manifest.get("outputs", []), "SHA256SUMS.csv")
+-    with inventory_path.open(encoding="utf-8-sig", newline="") as handle:
+-        rows = list(csv.DictReader(handle))
+-    inventory: dict[str, dict[str, Any]] = {}
+-    for row in rows:
+-        filename = row["file"]
+-        if not filename.lower().startswith("quad_monolithic.pa"):
+-            continue
+-        if Path(filename).name != filename or filename in inventory:
+-            raise ValueError("SIMION PA core inventory filename is invalid or duplicated")
+-        byte_count = int(row["bytes"])
+-        digest = row["sha256"].upper()
+-        if byte_count <= 0 or len(digest) != 64:
++    path, _ = find_record(manifest.get("outputs", []), "summary.json")
++    summary = load_json_object(path)
++    if (type(summary.get("schema_version")) is not int or summary["schema_version"] != 2
++            or summary.get("role") != "rf_quadrupole_transport_summary"
++            or summary.get("status") != "success"
++            or summary.get("mode") != manifest.get("mode")):
++        raise ValueError("SIMION PA core inventory requires the current transport summary")
++    records = summary.get("field_pa_core_inventory")
++    mandatory = {"quad_monolithic.pa#", "quad_monolithic.pa0", "quad_monolithic.pa-surf"}
++    if not isinstance(records, dict) or not mandatory < records.keys():
++        raise ValueError("SIMION PA core inventory is incomplete")
++    for filename, identity in records.items():
++        if ((filename not in mandatory and re.fullmatch(r"quad_monolithic\.pa[1-9][0-9]*", filename) is None)
++                or not isinstance(identity, dict) or set(identity) != {"bytes", "sha256"}
++                or type(identity["bytes"]) is not int or identity["bytes"] <= 0
++                or not isinstance(identity["sha256"], str)
++                or re.fullmatch(r"[A-F0-9]{64}", identity["sha256"]) is None):
+             raise ValueError("SIMION PA core inventory identity is invalid")
+-        try:
+-            int(digest, 16)
+-        except ValueError as error:
+-            raise ValueError(
+-                "SIMION PA core inventory SHA-256 is invalid"
+-            ) from error
+-        inventory[filename] = {
+-            "bytes": byte_count,
+-            "sha256": digest,
+-        }
+-    if not inventory:
+-        raise ValueError("SIMION PA core inventory is empty")
+-    return inventory
++    return records
+ 
+ 
+ def read_comparison_inputs(baseline_manifest: Path, refined_manifest: Path, contract: Path,
+diff --git a/tests/components/rf_multipole_ion_optics/analysis/test_same_solver_numerical_convergence.py b/tests/components/rf_multipole_ion_optics/analysis/test_same_solver_numerical_convergence.py
+index 3577964..6cc3ced 100644
+--- a/tests/components/rf_multipole_ion_optics/analysis/test_same_solver_numerical_convergence.py
++++ b/tests/components/rf_multipole_ion_optics/analysis/test_same_solver_numerical_convergence.py
+@@ -34,7 +34,7 @@ from msplatform.components.rf_multipole.particle_source_binding import (
+     resolve_binding,
+ )
+ from msplatform.results.rf_numerical_convergence import (
+-    normalized_frozen_python_identity,
++    load_pa_core_inventory, normalized_frozen_python_identity,
+ )
+ 
+ 
+@@ -83,7 +83,7 @@ PORTABLE_INPUT_ROLES = [
+ PORTABLE_SIMION_OUTPUT_ROLES = {
+     "particle_state": "particle_state.csv",
+     "solver_summary": "solver_summary.json",
+-    "pa_core_inventory": "SHA256SUMS.csv",
++    "transport_summary": "summary.json",
+ }
+ STATE_FIELDS = [
+     "particle_id",
+@@ -675,32 +675,16 @@ class SameSolverNumericalConvergenceTests(unittest.TestCase):
+                 PROJECT_ROOT / "config" / "modes" / "quadrupole_transport_interface_readiness.json"
+             )
+             inputs["numerical_contract"] = record(frozen_numerics)
+-            inventory = simion / "SHA256SUMS.csv"
+-            pa0 = simion / "quad_monolithic.pa0"
+-            pa1 = simion / "quad_monolithic.pa1"
+-            pa0.write_bytes(pa_hash_suffix.encode("ascii") * 10)
+-            pa1.write_bytes(pa_hash_suffix.encode("ascii") * 11)
+-            with inventory.open("w", encoding="utf-8", newline="") as handle:
+-                writer = csv.DictWriter(
+-                    handle,
+-                    fieldnames=("file", "bytes", "sha256"),
+-                )
+-                writer.writeheader()
+-                writer.writerow(
+-                    {
+-                        "file": "quad_monolithic.pa0",
+-                        "bytes": pa0.stat().st_size,
+-                        "sha256": sha256(pa0),
+-                    }
+-                )
+-                writer.writerow(
+-                    {
+-                        "file": "quad_monolithic.pa1",
+-                        "bytes": pa1.stat().st_size,
+-                        "sha256": sha256(pa1),
+-                    }
+-                )
+-            outputs.append(record(inventory))
++            inventory = {}
++            for length, suffix in enumerate((".pa#", ".pa0", ".pa1", ".pa-surf"), start=10):
++                member = simion / ("quad_monolithic" + suffix)
++                member.write_bytes(pa_hash_suffix.encode("ascii") * length)
++                inventory[member.name] = {"bytes": member.stat().st_size, "sha256": sha256(member)}
++            summary = run / "summary.json"
++            summary.write_text(json.dumps({"schema_version": 2, "role": "rf_quadrupole_transport_summary",
++                "status": "success", "mode": "transport_interface_readiness",
++                "field_pa_core_inventory": inventory}), encoding="utf-8")
++            outputs.append(record(summary))
+         varied = (
+             "rf_steps_per_period"
+             if solver == "SIMION"
+@@ -923,6 +907,21 @@ class SameSolverNumericalConvergenceTests(unittest.TestCase):
+         )
+         return result, output, census
+ 
++    def test_current_pa_proof_does_not_fall_back_to_csv_or_accept_an_unknown_field(self):
++        with tempfile.TemporaryDirectory() as temporary:
++            run = Path(temporary)
++            legacy = run / "SHA256SUMS.csv"
++            legacy.write_text("file,bytes,sha256\nquad_monolithic.pa0,4," + "A" * 64, encoding="utf-8")
++            manifest = {"mode": "transport_interface_readiness", "outputs": [record(legacy)]}
++            with self.assertRaisesRegex(ValueError, "exactly one summary.json"):
++                load_pa_core_inventory(manifest)
++            summary = run / "summary.json"
++            summary.write_text(json.dumps({"schema_version": 2, "role": "rf_quadrupole_transport_summary",
++                "status": "success", "mode": manifest["mode"], "field_pa_core_inventory": None}), encoding="utf-8")
++            manifest["outputs"].append(record(summary))
++            with self.assertRaisesRegex(ValueError, "inventory is incomplete"):
++                load_pa_core_inventory(manifest)
++
+     def test_registered_simion_40_to_80_passes(self) -> None:
+         result, output, census = self.run_case(
+             solver="SIMION",
+@@ -1312,7 +1311,7 @@ class SameSolverNumericalConvergenceTests(unittest.TestCase):
+                 {
+                     "particle_state.csv",
+                     "solver_summary.json",
+-                    "SHA256SUMS.csv",
++                    "summary.json",
+                 },
+             )
+             paths = [
+diff --git a/tests/components/rf_multipole_ion_optics/analysis/test_simion_transport_runner_source.py b/tests/components/rf_multipole_ion_optics/analysis/test_simion_transport_runner_source.py
+index afd5cca..4a34bc9 100644
+--- a/tests/components/rf_multipole_ion_optics/analysis/test_simion_transport_runner_source.py
++++ b/tests/components/rf_multipole_ion_optics/analysis/test_simion_transport_runner_source.py
+@@ -703,7 +703,7 @@ exit 0
+                 "ConvertTo-RfSimionLuaConfig",
+                 "Invoke-RfSimionAdaptiveBatchWave",
+                 "Copy-VerifiedRunInput",
+-                "Write-RunDirectoryChecksumInventory",
++                "field_pa_core_inventory",
+                 "parent_resolved_design_sha256 = $coreConfig.parent_resolved_design_sha256",
+                 "waveform = $coreConfig.waveform",
+             ):
+diff --git a/tests/components/rf_multipole_ion_optics/analysis/test_workflow_architecture_contract.py b/tests/components/rf_multipole_ion_optics/analysis/test_workflow_architecture_contract.py
+index b09723a..1c6dda1 100644
+--- a/tests/components/rf_multipole_ion_optics/analysis/test_workflow_architecture_contract.py
++++ b/tests/components/rf_multipole_ion_optics/analysis/test_workflow_architecture_contract.py
+@@ -470,7 +470,6 @@ Get-Content $specification.stdout|Write-Output
+         self.assertTrue(
+             {
+                 "Copy-VerifiedRunInput",
+-                "Write-RunDirectoryChecksumInventory",
+                 "Get-RunFileSha256",
+             }.issubset(artifact_functions)
+         )
+@@ -504,7 +503,7 @@ Get-Content $specification.stdout|Write-Output
+                 "Invoke-RfSimionAdaptiveBatchWave",
+                 "Copy-RegisteredMultipoleSimionLayout",
+                 "Copy-VerifiedRunInput",
+-                "Write-RunDirectoryChecksumInventory",
++                "field_pa_core_inventory",
+             ):
+                 self.assertIn(function, source)
+             for direct_primitive in (
+@@ -544,15 +543,12 @@ Get-Content $specification.stdout|Write-Output
+             execution_support,
+             r"(?im)^\s*function\s+Invoke-RfSimionParticleBatchWave\b",
+         )
+-        self.assertRegex(
+-            artifact_support,
+-            r"(?im)^\s*function\s+Write-RunDirectoryChecksumInventory\b",
+-        )
++        self.assertNotIn("Write-RunDirectoryChecksumInventory", artifact_support)
+         for runner_path in DEDICATED_RUNNERS:
+             runner = _read(runner_path)
+             for function in (
+                 "Invoke-RfSimionAdaptiveBatchWave",
+-                "Write-RunDirectoryChecksumInventory",
++                "field_pa_core_inventory",
+             ):
+                 self.assertRegex(runner, rf"\b{function}\b")
+             self.assertIn("initial_observation", execution_support)
+diff --git a/tests/components/rf_multipole_ion_optics/domain/test_simion_field_checkpoint.py b/tests/components/rf_multipole_ion_optics/domain/test_simion_field_checkpoint.py
+index 165528a..487d474 100644
+--- a/tests/components/rf_multipole_ion_optics/domain/test_simion_field_checkpoint.py
++++ b/tests/components/rf_multipole_ion_optics/domain/test_simion_field_checkpoint.py
+@@ -206,10 +206,33 @@ foreach($path in $second.output_paths|Where-Object{$_-ne$second.checkpoint_path}
+             self.assertFalse(plan["requires_iob_rebind"])
+             self.assertEqual(plan["controller_path"], str(iob.with_suffix(".pa0")))
+             self.assertTrue(any(r["path"].endswith(".pa-surf") for r in plan["payload_records"]))
++            inventory = plan["pa_core_inventory"]
++            expected = {"quad_monolithic." + member for member in ("pa#", "pa0", "pa1", "pa2", "pa-surf")}
++            self.assertEqual(set(inventory), expected)
++            for record in plan["payload_records"]:
++                name = Path(record["path"]).name
++                if name in expected:
++                    self.assertEqual(inventory[name], {"bytes": record["bytes"], "sha256": record["sha256"].upper()})
+             changed_program = Path(temporary) / "new_program.lua"
+             changed_program.write_text("new program", encoding="utf-8")
+             self.assertTrue(read_checkpoint(run, identity, changed_program)["requires_iob_rebind"])
+ 
++    def test_pa_core_projection_rejects_missing_duplicate_or_malformed_member(self):
++        from msplatform.adapters.simion.rf_field_checkpoint import pa_core_from_records
++
++        stem = Path("producer/simion/quad_monolithic")
++        controller = stem.with_suffix(".pa0")
++        records = [{"path": str(stem) + suffix, "bytes": 4, "sha256": "a" * 64}
++                   for suffix in (".pa#", ".pa0", ".pa1", ".pa-surf")]
++        self.assertEqual(len(pa_core_from_records(controller, [1], records)), 4)
++        with self.assertRaisesRegex(ValueError, "Incomplete"):
++            pa_core_from_records(controller, [1], records[:-1] + [
++                {**records[-1], "path": str(Path("decoy") / Path(records[-1]["path"]).name)}])
++        with self.assertRaisesRegex(ValueError, "duplicate"):
++            pa_core_from_records(controller, [1], records + records[:1])
++        with self.assertRaisesRegex(ValueError, "Invalid"):
++            pa_core_from_records(controller, [1], [{**records[0], "sha256": "Q" * 64}] + records[1:])
++
+     def test_completed_refine_survives_missing_layout_and_field_mismatch_rejects(self):
+         with tempfile.TemporaryDirectory() as temporary:
+             run, identity, iob = self.fixture(Path(temporary), layout=False)
+@@ -256,6 +279,8 @@ foreach($path in $second.output_paths|Where-Object{$_-ne$second.checkpoint_path}
+             plan = read_checkpoint(child, identity, root / "unused.lua")
+             self.assertEqual(plan["producer_manifest"], str(producer / "run_manifest.json"))
+             self.assertIn(str(producer), plan["protected_paths"])
++            self.assertEqual(plan["pa_core_inventory"], read_checkpoint(producer, identity, root / "unused.lua")["pa_core_inventory"])
++            self.assertFalse(any(child.rglob("*.pa*")))
+             del config["inputs"]["simion_field_producer_manifest"]
+             (child / "run_config.json").write_text(json.dumps(config))
+             (child / "run_manifest.json").write_text(json.dumps(build_run_manifest(child / "run_config.json", "success", retention_api=_manifest_retention_api)))
