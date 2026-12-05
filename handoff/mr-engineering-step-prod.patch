@@ -1,0 +1,999 @@
+diff --git a/docs/development/mr-step-equivalence.md b/docs/development/mr-step-equivalence.md
+new file mode 100644
+index 0000000..bc1ddd8
+--- /dev/null
++++ b/docs/development/mr-step-equivalence.md
+@@ -0,0 +1,46 @@
++# MR STEP: simulation geometry is not the frozen engineering delivery
++
++At STEP-only reference a9e3521 the same CadQuery worker cold-reopens both projections of the source-resolved MR + matched OA case. That validates a current public geometry projection, not reproduction of the archived delivery.
++
++| Scope | Source-resolved export test | Archived MR delivery |
++|---|---|---|
++| Product unit | 24 MR members under 22 declared electrode groups; 19 OA physical products plus 2 OA sheets in explicit exchange. The 24 are 10 mirror electrodes, 2 E closures, 2 mirror ground shields, 4 stripe pieces, 1 central ground, 2 prism groups (compound physical parts), 2 prism shields and 1 detector. Both representations preserve named product identity and sidecar references; the groups are not native STEP voltage properties. | A packaged set of 40 individually named electrode STEP files, 6 separate C0 reference STEP files, and an assembly overview. Frozen source revisions and delivery semantics distinguish group/whole overview, partitions and connected repair. Product/file count is not a model equivalence test. |
++| Poses | The test mates canonical MR input to canonical OA exit, translation [0,-55,-30] mm. It uses no mirror convergence transform. | The archive describes resolved OA net translation [0,-55,-6] mm for its referenced C0/full-voltage setup and grid project z=30/0 mm; final 013 delivery has its own frozen convergence geometry and pose, not the unmodified base MR. The reported single mirror-contact check had 0.025688744787259285 degrees tilt. Do not use a documented position as replacement for a freeze. |
++| Cuts and topology | Canonical beam slots, stripe and central cuts, prism clearance and declared rectangular slots survive CSG. Stripe simulations are sampled-polygon solids. | The no-hole variant preserves exact native B-spline knot/control geometry, beam slots and ends for four named stripes plus central foil, and omits specifically audited mounting holes. The legacy individual/connected path additionally checks permitted same-potential body contact/union and sheet supports. It must not be recreated by fitting sampled polygons, omitting uninspected holes, or joining every equal-voltage group. |
++| C0 | No public assembly boundary reference selected in the source export test; no default C0. | Six zero-thickness faces of the signed full reflection domain, not physical conductors or a CAD enclosure. Use the signed box mapping in the existing pure planner from the original freeze, never a present CAD bounding box. |
++
++## Evidence to acquire before changing projection
++
++The historical MR project record identifies source run `155743__build__cad__mrtof-tilted-connected-step-delivery` and separately published ZIP run `163154__build__cad__mrtof-tilted-step-publication-recovery`. The initially attempted source had retained detailed CAD evidence but a publication/retention failure; the recovery was a separate noncommercial publication. Preserve their status and original bytes. In the same archived record, `[native-parent]` points to `20261010_155000__build__simion__mrtof-c0-native-static-coarse-pilot`; that is a historical comparison/physical convention, not proof that this is the 013 field source.
++
++For the actual migration retrieve through existing source guards and hash-verified manifests:
++
++1. Final delivery's field `inputs/resolved_geometry.json` and `inputs/frozen_input.json`, matched to assembly `results/two_prism_trial_materialization.json`. Compare full20 voltages, detector box and collision geometry via `assembly/models/mr_cad.py::require_mr_cad_physical_inputs`. On the same freeze, optional C0 comes from `frozen_input.json:boundary_contract.box_mm`: the pure `components/multi_reflection_tof/cad_parts.py::compile_parts` reflects x to the negative side. Never code a historical constant.
++2. Electrical/individual publication manifest, delivery ZIP, `cad_parts_plan.json`, `cad_validation.json`, and sealed trimmed-curve evidence. The latter establishes projected names, source membership, geometry variant and exact STEP curve/placement. If those isolated STEP parts are present, they can be independently cold-read without commercial software, and compared to authoritative frozen geometry and product identities. Do not use historical ZIP byte equality as a general fresh-reexport criterion.
++3. For the five stripes/foil, the original successful geometry and pose authorities: `inputs/curve_contract.json`, both `results/native_geometry.json`, `inputs/child_pose.json`, and `inputs/current_frame.json`, plus machining-hole inventory when evaluating that variant. Use existing STEP BReps if sealed; use original native sources only as read-only identity provenance. Do not call SolidWorks in the STEP lane.
++
++Then migrate in two scopes: (A) plain source-derived geometry, named STEP and explicit project pose; keep ordinary simulation separate; (B) exact historical-compatible engineering option only when matching materialization and neutral, no-hole bodies are available. Add C0 only from an explicit admitted boundary to the existing projection and writer, with independent cold name/shape/pose and signed-face checks. Keep electrical namespace/electrode ID and solved volts in the frozen sidecar, confirm source partitions before any contacts. No new writer or fallback; do not retire the old exact-file capability based on the simulation projection.
++
++## OA saved model classification
++
++The old STEP is not written by SolidWorks. `adapters/solidworks/resources/export_oatof_cad_step.m` uses COMSOL LiveLink MATLAB `mphload`, resolves feature/object tags in `comp1/geom1`, sets STEP millimetres and calls `geom.export` for the full selection plus individual parts. It also collects COMSOL per-feature centers for later placement. `ms_export_oatof_to_solidworks.m` performs that first, then separately uses `import_step_to_solidworks` for SLDPRT/SLDASM; its current final PASS requires the native path. No raw saved-MPH-only guarantee can be inferred from the standalone canonical CAD worker.
++
++For source-driven OA the public CadQuery path can already export a geometry authority without reading MPH. Replacing the saved-model archival output is a separate boundary: require the exact released input, matching feature IDs and validity, the same world transforms, and matching named bodies; otherwise keep sealed STEP historical/read-only and do not pretend a new canonical run reproduces arbitrary loaded model edits. The MATLAB bridge was not edited or executed.
++
++## Limits
++
++Cloud repository stores the design and historical record, not the delivery run payloads. No raw frozen field/assembly/materialization, original native edge/pose manifests or exact sealed delivery was found in the available cloud files. This audit changes no production path and calls no external solver or CAD application.
++
++## Windows independent source closure
++
++CadQuery 2.8.0 cold-read all 47 STEP members in the byte-identical source and recovered 51-member ZIP. Manifest hashes and the field/assembly admission matched. The actual connected-delivery half-domain was [0,-242,-425]..[162.5,558,425] mm. All six separately reconstructed C0 faces had zero solid volume, equal world bounds and area error below 1.17e-10 mm². This measured y-min supersedes the earlier narrative for these specific frozen bytes.
++
++The existing CSG engine rebuilt 29 independent conductors and four declared mirror contacts. The recorded voltage matched all 29 single parts; the largest checked world bounds and volume differences across the independent/contact comparisons were 2.28e-13 mm and 6.06e-9 mm³ respectively. Independently rebuilt OA at world z=0 / 30 mm kept two valid solids and two separate planar sheets. In contrast, the source mixed OA files each presented a closed shell and an open shell but no OCCT solid; do not reproduce that mixed shell encoding.
++
++The five precise STEP conductors cold-read as 40 B-spline edges. 80,040 published, hash-verified world-space samples projected to corresponding trimmed curves at maximum 0.000994 mm, within the historical 0.005 mm exchange scope. Exact pole/knot identity is not established: STEP reparameterizes the curves. Re-exporting the five sealed BReps with independent OA sheets through the same CadQuery engine settings preserved their names, face/solid/B-spline counts and world extrema to 1e-11 mm. This was an engine-level verification of one combined STEP, not an installed public product release.
++
++## Remaining artifact boundary
++
++The current typed CAD input is a source-backed Component or Assembly, not a free path, ZIP, neutral body or user-edited snapshot. The historical release ZIP has a manifest but no current typed Store product binding carrying the five individual body identities and the exact same resolved engineering authority. Do not construct OpenedArtifact manually or teach simulation geometry to read neutral CAD.
++
++A managed neutral source publication must archive the required subset through the existing Store, then emit one admitted engineering projection bound to the frozen field/assembly geometry, proper coordinate frame, and named neutral part records (designation, byte count, SHA-256, local or world representation, transform, topology, namespace and source witness). The exporter may select these members only from an authenticated current Store product, freeze verified copies into owned CAD inputs and reject mismatched pose/frame, materialization or content. Already-world-positioned bodies must never be transformed twice. The worker must reject missing/changed bytes, unavailable members and native non-STEP files. These facts belong in the CAD report, not in solver input. Publish one STEP only, with the internal component tree, not a one-file-per-member historical packaging scheme. The present Component/Assembly CSG path does not satisfy this engineering-artifact admission yet.
+diff --git a/src/msplatform/adapters/cadquery/step.py b/src/msplatform/adapters/cadquery/step.py
+index beae472..731833c 100644
+--- a/src/msplatform/adapters/cadquery/step.py
++++ b/src/msplatform/adapters/cadquery/step.py
+@@ -1,4 +1,4 @@
+-"""Optional STEP projection of a complete explicit Assembly snapshot."""
++"""Optional CadQuery STEP writer and cold reader for admitted projections."""
+ from __future__ import annotations
+ import math
+ import re
+@@ -6,16 +6,7 @@ from importlib.metadata import version
+ from pathlib import Path, PureWindowsPath
+ from collections.abc import Mapping
+ 
+-from msplatform.components.geometry_members import assembly_geometry_members as _assembly_geometry_members
+-
+-
+-
+-
+-
+-
+-
+-
+-from msplatform.components.cad_geometry import _finite, _validate_shape
++from msplatform.components.cad_geometry import _finite
+ from msplatform.adapters.cadquery.geometry import _shape, _cad_precision_profile, _member_location
+ 
+ 
+@@ -53,7 +44,16 @@ def _exchange_face(cq, spec):
+     return cq.Face.makeFromWires(outer, holes)
+ 
+ 
+-def _exchange_shape(cq, member):
++def _exchange_shape(cq, member, neutral_paths=None):
++    if member['shape']['kind'] == 'sealed_neutral_step':
++        key = member['shape']['source_id']
++        if neutral_paths is None or key not in neutral_paths:
++            raise ValueError('Exact CAD body has no admitted neutral STEP input')
++        shape = cq.importers.importStep(str(neutral_paths[key])).val()
++        solids = shape.Solids()
++        if len(solids) != 1 or len(shape.Faces()) != len(solids[0].Faces()):
++            raise ValueError('Admitted neutral CAD body must contain one independent solid')
++        return shape
+     if member['representation_role'] == 'physical_solid':
+         return _shape(cq, member['shape'])
+     return _exchange_face(cq, member['shape'])
+@@ -89,100 +89,17 @@ def step_export_filename(options: Mapping) -> str:
+     return name + '.step'
+ 
+ 
+-def _label_token(value: str) -> str:
+-    """Injectively encode a source token; dot separates tokens, not identity."""
+-    if not isinstance(value, str) or not value:
+-        raise ValueError('STEP label requires a nonempty source identity token')
+-    return ''.join(chr(byte) if (48 <= byte <= 57 or 65 <= byte <= 90
+-                    or 97 <= byte <= 122 or byte in (45, 95)) else f'%{byte:02X}'
+-                   for byte in value.encode('utf-8'))
+-
++def _verify_neutral_inputs(projection, paths):
++    records = projection['neutral_members']
++    if set(paths or ()) != set(records):
++        raise ValueError('Frozen engineering neutral STEP input closure differs')
++    if records:
++        from msplatform.io.manifest_records import verify_record
++        for key, path in paths.items():
++            verify_record('frozen engineering STEP body', dict(records[key]['content'], path=str(path)))
+ 
+-def step_member_names(assembly: Mapping, members) -> dict[tuple[str, str], str]:
+-    """Name actual instance/member products, independently of iteration order.
+ 
+-    RF references supply physical rod/segment identity; electrical groups only
+-    qualify that label. TOF and OA source member roles carry their actual bodies.
+-    A compound stays one named product and retains all its physical solids.
+-    """
+-    names, used = {}, set()
+-    for member in members:
+-        instance, identity = member['instance_id'], member['member_id']
+-        key = (instance, identity)
+-        component_id = assembly['composition_plan']['components'][instance]['component_id']
+-        if component_id == 'rf_multipole_ion_optics':
+-            row = assembly['components_resolved'][instance]
+-            for part in identity.split('/')[1:]:
+-                row = row[int(part)] if isinstance(row, list) else row[part]
+-            if 'rod_id' in row or 'parent_rod_id' in row:
+-                tokens = ([f"segment_{row['segment_id']:04d}"] if 'segment_id' in row else [])
+-                rod = row['parent_rod_id'] if 'parent_rod_id' in row else row['rod_id']
+-                tokens += [f'rod_{rod:04d}', f"rf_group_{row['electrode_group']}"]
+-            else:
+-                tokens = [row['role']]
+-        else:
+-            # Canonical provider member IDs already carry the physical role.
+-            # Naming adds instance scope, not a second provider support catalog.
+-            tokens = identity.split('/')
+-        label = '.'.join(_label_token(value) for value in [instance, *tokens])
+-        if key in names or label.casefold() in used:
+-            raise ValueError('duplicate STEP physical member display name')
+-        names[key] = label
+-        used.add(label.casefold())
+-    return names
+-
+-
+-def _step_members(snapshot):
+-    if 'cad_target' not in snapshot:
+-        return _assembly_geometry_members(snapshot)
+-    if snapshot['cad_target'] != 'component':
+-        raise ValueError('unsupported explicit CAD target')
+-    from msplatform.components.model import ResolvedComponent
+-    from msplatform.components.geometry_members import component_geometry_members
+-    if set(snapshot) != {'cad_target', 'provider_id', 'composition_plan', 'components_resolved', 'components_source'}:
+-        raise ValueError('invalid Component STEP snapshot')
+-    plan = snapshot['composition_plan']
+-    ids = plan['scope']['instance_ids']
+-    if len(ids) != 1 or set(plan) != {'components', 'scope'} or set(plan['components']) != set(ids):
+-        raise ValueError('invalid Component STEP identity')
+-    instance = ids[0]
+-    if set(snapshot['components_resolved']) != set(ids) or set(snapshot['components_source']) != set(ids):
+-        raise ValueError('invalid Component STEP authority')
+-    component = ResolvedComponent(snapshot['provider_id'], snapshot['components_resolved'][instance],
+-        plan['components'][instance], source_design=snapshot['components_source'][instance])
+-    return component_geometry_members(component)
+-
+-
+-def resolve_step_projection(assembly: Mapping, *, representation: str, options: Mapping) -> dict:
+-    """Pure STEP member/name preflight; no engine import, owner or filesystem I/O.
+-
+-    Physical bodies keep source semantic IDs and one local-to-Assembly transform.
+-    Mechanical projection excludes ideal surfaces. Explicit exchange geometry
+-    preserves only declared reference faces, never inferred boundaries.
+-    """
+-    if not isinstance(representation, str) or representation not in STEP_REPRESENTATIONS:
+-        raise ValueError('unsupported STEP representation')
+-    filename = step_export_filename(options)
+-    members=_step_members(assembly)
+-    for member in members:
+-        is_surface = member['representation_role'] == 'ideal_surface'
+-        _validate_shape(member['shape'], surface=is_surface)
+-        if is_surface and representation == 'exchange_geometry':
+-            _require_exchange_face(member['shape'])
+-    names=step_member_names(assembly,members)
+-    root_name = options.get('name', 'mass_spectrometry')
+-    if any(root_name == names[(member['instance_id'], member['member_id'])]
+-           for member in members if representation == 'exchange_geometry' or member['representation_role'] == 'physical_solid'):
+-        raise ValueError('STEP root name matches an exported physical member; choose another export name')
+-    if 'cad_target' not in assembly and any(root_name.casefold() == ('component.' + _label_token(member['instance_id'])).casefold()
+-           for member in members):
+-        raise ValueError('STEP root name matches a component node; choose another export name')
+-    if not any(member['representation_role'] == 'physical_solid' for member in members):
+-        raise ValueError('no actual physical solids selected')
+-    return dict(filename=filename, members=members, names=names, root_name=root_name)
+-
+-
+-def export_assembly_step(assembly: Mapping, *, destination: Path, representation: str, options: Mapping) -> dict:
++def export_assembly_step(projection: Mapping, *, destination: Path, neutral_paths=None) -> dict:
+     """Write an explicit STEP representation; never open GUI or launch a solver.
+ 
+     Requires the optional CadQuery installation. Caller owns workspace/capacity/
+@@ -190,7 +107,8 @@ def export_assembly_step(assembly: Mapping, *, destination: Path, representation
+     Assembly locations apply proper R+t once, in mm; no manufacturing thickness
+     is invented for ideal sheets. Export tolerance settings must be explicit.
+     """
+-    projection = resolve_step_projection(assembly, representation=representation, options=options)
++    _verify_neutral_inputs(projection, neutral_paths)
++    representation, options = projection['representation'], projection['step_options']
+     filename, members = projection['filename'], projection['members']
+     names, root_name = projection['names'], projection['root_name']
+     destination=Path(destination)
+@@ -203,13 +121,13 @@ def export_assembly_step(assembly: Mapping, *, destination: Path, representation
+     model=cq.Assembly(name=root_name)
+     exported,excluded=[],[]
+     groups = {}
+-    local_component = assembly.get("cad_target") == "component"
++    local_component = projection['local_component']
+     for member in members:
+         is_surface = member['representation_role'] == 'ideal_surface'
+         if is_surface and representation == 'physical_solids':
+             excluded.append(dict(instance_id=member['instance_id'],member_id=member['member_id'],source_refs=member['source_refs'],reason='ideal_zero_thickness_surface_not_mechanical_solid'))
+             continue
+-        shape = _exchange_shape(cq, member)
++        shape = _exchange_shape(cq, member, neutral_paths)
+         if not shape.isValid() or (is_surface and (shape.Solids() or len(shape.Faces()) != 1 or shape.Area() <= 0)):
+             raise ValueError('invalid STEP member: ' + member['member_id'])
+         if not is_surface and (not shape.Solids() or shape.Volume() <= 0):
+@@ -220,7 +138,7 @@ def export_assembly_step(assembly: Mapping, *, destination: Path, representation
+             model.add(shape, name=name)
+         else:
+             if instance not in groups:
+-                node = cq.Assembly(name='component.' + _label_token(instance))
++                node = cq.Assembly(name=projection['node_names'][instance])
+                 groups[instance] = (node, _member_location(cq, member['transform']))
+             groups[instance][0].add(shape,name=name)
+         exported.append(dict(instance_id=member['instance_id'],member_id=member['member_id'],step_name=name,
+@@ -238,8 +156,8 @@ def export_assembly_step(assembly: Mapping, *, destination: Path, representation
+         if destination.exists(): destination.unlink()
+         raise
+     return dict(schema_version=1,role='assembly_step_projection',representation=representation,length_unit='mm',
+-        parent_instance_ids=list(assembly['composition_plan']['components']),
+-        selected_instance_ids=list(assembly['composition_plan']['scope']['instance_ids']),
++        parent_instance_ids=projection['parent_instance_ids'],
++        selected_instance_ids=projection['selected_instance_ids'],
+         source_member_count=len(members),boolean_tool_policy='nested_CSG_tools_not_exported_as_separate_members',
+         transform_policy='component_standard_local_frame' if local_component else 'local_bodies_plus_single_component_location',
+         structure='component_member' if local_component else 'assembly_component_member',
+@@ -286,8 +204,8 @@ def _probe_inside(cached, point, tolerance):
+     return False
+ 
+ 
+-def inspect_assembly_step(step_path: Path, *, assembly: Mapping, export_report: Mapping,
+-                          probes=()) -> dict:
++def inspect_assembly_step(step_path: Path, *, source_projection: Mapping, export_report: Mapping,
++                          probes=(), neutral_paths=None) -> dict:
+     """Cold-read an existing STEP; compare only named source/serialization checks.
+ 
+     No export, file write, GUI or solver runs. Explicit probes compare the
+@@ -300,9 +218,11 @@ def inspect_assembly_step(step_path: Path, *, assembly: Mapping, export_report:
+             or projection.get("representation") not in STEP_REPRESENTATIONS or projection.get("length_unit") != "mm"):
+         raise ValueError("current STEP report required")
+     points = _inspection_probes(probes)
+-    members = _step_members(assembly)
+-    for member in members:
+-        _validate_shape(member['shape'],surface=member['representation_role']=='ideal_surface')
++    if (source_projection['representation'] != projection['representation']
++            or source_projection['step_options'] != projection['options']):
++        raise ValueError('STEP report options differ from its frozen input')
++    _verify_neutral_inputs(source_projection, neutral_paths)
++    members = source_projection['members']
+     try: import cadquery as cq
+     except ImportError as error: raise RuntimeError("STEP inspection requires the optional cad-step CadQuery dependency") from error
+     profile = _cad_precision_profile()
+@@ -314,7 +234,7 @@ def inspect_assembly_step(step_path: Path, *, assembly: Mapping, export_report:
+     expected_keys = [(member['instance_id'],member['member_id']) for member in emitted]
+     if [(member['instance_id'],member['member_id']) for member in projection['exported_members']] != expected_keys:
+         raise ValueError("STEP report member coverage differs from the authoritative source")
+-    shapes = [_exchange_shape(cq,member).moved(_member_location(cq,member['transform'])) for member in physical]
++    shapes = [_exchange_shape(cq,member,neutral_paths).moved(_member_location(cq,member['transform'])) for member in physical]
+     expected_volume = sum(shape.Volume() for shape in shapes)
+     expected_area = sum(shape.Area() for shape in shapes)
+     expected_solids = sum(len(shape.Solids()) for shape in shapes)
+@@ -341,17 +261,17 @@ def inspect_assembly_step(step_path: Path, *, assembly: Mapping, export_report:
+             raise
+         importer_diagnostic = str(error)
+         failed.append('step_missing_assembly_structure')
+-    names = step_member_names(assembly, emitted)
++    names = {key: source_projection['names'][key] for key in expected_keys}
+     hierarchy = projection.get('structure')
+     policies = {'assembly_component_member': 'local_bodies_plus_single_component_location',
+                 'component_member': 'component_standard_local_frame',
+                 None: 'local_bodies_plus_single_assembly_location'}
+     if hierarchy not in policies or projection.get('transform_policy') != policies[hierarchy]:
+         raise ValueError('STEP structure does not match its serialized placement policy')
+-    if (assembly.get('cad_target') == 'component') != (hierarchy == 'component_member'):
++    if source_projection['local_component'] != (hierarchy == 'component_member'):
+         raise ValueError('STEP report structure differs from its source target')
+     if hierarchy == 'assembly_component_member':
+-        expected_nodes = {'component.' + _label_token(member['instance_id']) for member in emitted}
++        expected_nodes = {source_projection['node_names'][member['instance_id']] for member in emitted}
+         actual_nodes = {node.name for node in model.children}
+         if actual_nodes != expected_nodes or len(model.children) != len(actual_nodes):
+             failed.append('step_component_nodes_differ')
+@@ -385,7 +305,7 @@ def inspect_assembly_step(step_path: Path, *, assembly: Mapping, export_report:
+             continue
+         if row.get('electrical_identity') != member.get('electrical_identity'):
+             failed.append('step_electrical_identity:' + name)
+-        expected = (_exchange_shape(cq, member).moved(_member_location(cq, member['transform']))
++        expected = (_exchange_shape(cq, member, neutral_paths).moved(_member_location(cq, member['transform']))
+                     if mixed else shapes[index])
+         child, world_pose = by_name[name]
+         if hierarchy:
+diff --git a/src/msplatform/applications/cad_engineering.py b/src/msplatform/applications/cad_engineering.py
+new file mode 100644
+index 0000000..dec1655
+--- /dev/null
++++ b/src/msplatform/applications/cad_engineering.py
+@@ -0,0 +1,99 @@
++"""Project admitted frozen engineering geometry onto the public STEP members."""
++from __future__ import annotations
++
++from contextlib import contextmanager
++from importlib.resources import files
++
++from msplatform.applications.cad_neutral_sources import _claim_neutral_step_sources
++from msplatform.contracts.rigid_transform import RigidTransform
++from msplatform.io.strict_json import load_json_object
++
++
++# These five curved bodies require the sealed engineering STEP rather than the
++# sampled polygon approximation in the frozen parametric plan.
++_MR_EXACT_BODIES = frozenset({
++    's1_electrode_11',
++    's1_electrode_12',
++    's2_electrode_13',
++    's2_electrode_14',
++    'central_ion_foil_ground',
++})
++
++
++def _owns_frozen_mr_geometry(recorded_id: str, current_id: str) -> bool:
++    """Resolve historical ownership for CAD cold reading, never execution."""
++    if recorded_id == current_id:
++        return True
++    contract = load_json_object(files('msplatform.components.multi_reflection_tof') / 'config/project.json')
++    return contract['project_id'] == current_id and any(
++        record['project_id'] == recorded_id
++        and record['artifact_access'] == 'read_only'
++        and record['new_runs_allowed'] is False
++        and record['verification_identity'] == 'recorded_project_id'
++        and record['claim_policy'] == 'preserve_original_status_and_claim_limits_no_promotion'
++        for record in contract['retired_project_descriptors']
++    )
++
++
++def _mr_members(geometry, authority, materialization, exact):
++    """Consume one already matched frozen physical MR/OA run in world mm."""
++    from msplatform.assembly.models.mr_cad import require_mr_cad_physical_inputs
++    from msplatform.components.multi_reflection_tof.cad_parts import compile_parts
++
++    require_mr_cad_physical_inputs(geometry, authority, materialization)
++    frame = geometry['frame_id']
++    pose = RigidTransform.identity(frame).to_contract()
++    result = []
++    def profile(item):
++        return dict(kind='extruded_yz_polygon', x=item['x'], polygon_yz_mm=item['polygon_yz_mm'])
++    for row in compile_parts(geometry, authority):
++        key = row['name']
++        surface = row['geometry_kind'] == 'reference_sheet'
++        if key in exact:
++            shape = dict(kind='sealed_neutral_step', source_id=key)
++        elif surface:
++            box = row['solids'][0]['box_mm']
++            axes = tuple(zip(box[:3],box[3:],strict=True))
++            shape = dict(kind='box', center_mm=[(lo+hi)/2 for lo,hi in axes],
++                         size_mm=[hi-lo for lo,hi in axes])
++        else:
++            parts = [profile(item) for item in row['solids']]
++            shape = parts[0] if len(parts)==1 else dict(kind='union', parts=parts)
++            if row['cuts']:
++                shape = dict(kind='difference', base=shape, tools=[profile(item) for item in row['cuts']])
++        namespace = row['electrode_namespace']
++        instance = {'accelerator':'oa','boundary':'c0'}.get(namespace,'mr')
++        result.append(dict(instance_id=instance, member_id=key,
++            electrode_group_id=f"{namespace}:{row['electrode_id']}", shape=shape,
++            source_refs=[f"frozen_engineering_parts/{key}"], transform=pose,
++            representation_role='ideal_surface' if surface else 'physical_solid',
++            electrical_identity=dict(namespace=namespace, electrode_id=row['electrode_id'], voltage_v=row['voltage_v'])))
++    return result
++
++
++@contextmanager
++def claim_frozen_cad_assembly(store, target):
++    """Read the owned neutral source and its frozen geometry, not legacy paths."""
++    if target.geometry_kind != 'multi_reflection_tof':
++        raise ValueError('Unknown frozen engineering geometry kind')
++    with _claim_neutral_step_sources(store, target.asset_id) as (descriptor, paths):
++        if set(paths) != _MR_EXACT_BODIES:
++            raise ValueError('Frozen MR engineering geometry is missing its exact neutral body closure')
++        root = next(iter(paths.values())).parent.parent
++        binding_names = ('resolved_geometry.json','frozen_input.json','assembly_materialization.json')
++        if set(descriptor['bindings']) != {'inputs/'+name for name in binding_names}:
++            raise ValueError('Frozen MR geometry evidences are incomplete')
++        sources = tuple(load_json_object(root/descriptor['bindings']['inputs/'+name]['frozen']['path'])
++                        for name in binding_names)
++        if sources[0].get('frame_id') != descriptor['frame_id'] or not _owns_frozen_mr_geometry(
++            sources[0].get('project_id'), target.geometry_kind
++        ):
++            raise ValueError('Frozen CAD geometry frame or component authority differs')
++        members = _mr_members(*sources, paths)
++        ids = list(dict.fromkeys(member['instance_id'] for member in members))
++        snapshot = dict(cad_target='frozen_engineering', engineering_members=members,
++            composition_plan=dict(components={i:dict(component_id=target.geometry_kind) for i in ids},
++                                  scope=dict(instance_ids=ids), assembly_frame_id=descriptor['frame_id']),
++            neutral_source=dict(asset_id=target.asset_id, source_manifest=descriptor['source_manifest'],
++                bindings=descriptor['bindings'], members=descriptor['members']))
++        yield snapshot, paths
+diff --git a/src/msplatform/applications/cad_execution.py b/src/msplatform/applications/cad_execution.py
+index d41fefb..d410895 100644
+--- a/src/msplatform/applications/cad_execution.py
++++ b/src/msplatform/applications/cad_execution.py
+@@ -34,6 +34,7 @@ def _read(path: Path):
+ def export_worker(path: str | Path) -> None:
+     """Consume the frozen request using installed imports; no solver/GUI/source."""
+     from msplatform.adapters.cadquery.step import export_assembly_step
++    from msplatform.applications.cad_projection import resolve_step_projection
+ 
+     path = Path(path).resolve()
+     request = _read(path)
+@@ -62,8 +63,10 @@ def export_worker(path: str | Path) -> None:
+     snapshot, options = map(_read, inputs)
+     if step != root / 'results' / step_export_filename(options) or report != root / 'results/cad_export_report.json':
+         raise ValueError('CAD output differs from its owned destination')
+-    projection = export_assembly_step(snapshot, destination=step,
+-        representation=request["representation"], options=options)
++    source_projection = resolve_step_projection(snapshot, representation=request["representation"], options=options)
++    neutral = _owned_neutral_paths(root, snapshot)
++    extra = {'neutral_paths': neutral} if neutral else {}
++    projection = export_assembly_step(source_projection, destination=step, **extra)
+     if not step.is_file() or step.stat().st_size == 0:
+         raise FileNotFoundError("CAD exporter produced no STEP")
+     _write_new(report, dict(schema_version=1, role="owned_assembly_step_export",
+@@ -72,8 +75,23 @@ def export_worker(path: str | Path) -> None:
+     print("ASSEMBLY_STEP_EXPORT=PASS", flush=True)
+ 
+ 
++def _owned_neutral_paths(root: Path, snapshot: Mapping) -> dict:
++    if snapshot.get('cad_target') != 'frozen_engineering':
++        return {}
++    import re
++    inputs = {}
++    for key in snapshot['neutral_source']['members']:
++        if not isinstance(key, str) or re.fullmatch(r'[a-z][a-z0-9_]{0,95}', key) is None:
++            raise ValueError('Invalid exact STEP body identity')
++        path = root / 'inputs' / 'neutral' / (key + '.step')
++        if path.is_symlink() or path.resolve() != path:
++            raise ValueError('Exact neutral STEP must be owned, not a link')
++        inputs[key] = _inside(path, root)
++    return inputs
++
++
+ def execute_cad_export(session, *, snapshot: Mapping, representation: str,
+-                       options: Mapping, limits: Mapping) -> dict:
++                       options: Mapping, limits: Mapping, neutral_sources=None) -> dict:
+     """Freeze one complete snapshot and delegate transport to the real RunSession."""
+     if session.expected_operation_ids != ("export_step",):
+         raise ValueError("CAD action requires exactly its admitted export_step operation")
+@@ -97,14 +115,29 @@ def execute_cad_export(session, *, snapshot: Mapping, representation: str,
+     _write_new(option_path, options)
+     records = {"assembly_snapshot": file_record(assembly, "required_evidence"),
+                "export_options": file_record(option_path, "required_evidence")}
++    neutral = _owned_neutral_paths(root, snapshot)
++    if set(neutral) != set(neutral_sources or ()):
++        raise ValueError('Owned exact STEP source copy closure differs')
++    if neutral:
++        from msplatform.io.manifest_records import freeze_file
++        for key, path in neutral.items():
++            declared = snapshot['neutral_source']['members'][key]['content']
++            source = neutral_sources[key]
++            verify_record('claimed exact STEP body', dict(declared, path=str(source)))
++            target = owned(path, 'solver_native_binary')
++            target.parent.mkdir(parents=True, exist_ok=True)
++            freeze_file(source, target, retention_role='solver_native_binary')
++            verify_record('copied exact STEP body', dict(declared, path=str(target)))
++            records['neutral_' + key] = file_record(target, 'solver_native_binary')
+     _write_new(request_path, dict(schema_version=1, role="assembly_step_export_request",
+         snapshot_record=records["assembly_snapshot"], options_record=records["export_options"],
+         representation=representation, run_directory=str(root), step_path=str(step), report_path=str(report)))
+     records["export_request"] = file_record(request_path, "required_evidence")
+     for name, record in records.items():
+         session.add_input("cad_" + name, record)
++    process_inputs = dict(immutable_input_records=list(records.values())) if neutral else {}
+     session.run_process("export_step", executable=session.context.python_executable,
+-        arguments=["-c", WORKER_CODE, str(request_path)], role="GATE", stage="cad_export", limits=limits)
++        arguments=["-c", WORKER_CODE, str(request_path)], role="GATE", stage="cad_export", limits=limits, **process_inputs)
+     for name, record in records.items():
+         verify_record(name, record)
+     stdout = session.log_dir / "operation_0001.stdout.log"
+@@ -133,6 +166,8 @@ def execute_cad_export(session, *, snapshot: Mapping, representation: str,
+     metadata = dict(representation=representation, length_unit="mm", source_status="not_requested",
+         field_status="not_solved", refine_calls=0, fly_calls=0, gui_calls=0,
+         scientific_qualification="not_granted")
++    if neutral:
++        metadata["engineering_source_asset_id"] = snapshot["neutral_source"]["asset_id"]
+     return dict(status="success", summary=metadata, output_paths=[str(step), str(report)],
+         required_output_paths=[str(step), str(report)], retention_preserve_paths=[],
+         manifest_extra_fields={"products": {"cad_geometry": dict(schema_version=1,
+diff --git a/src/msplatform/applications/cad_neutral_sources.py b/src/msplatform/applications/cad_neutral_sources.py
+new file mode 100644
+index 0000000..2392017
+--- /dev/null
++++ b/src/msplatform/applications/cad_neutral_sources.py
+@@ -0,0 +1,236 @@
++"""Admit sealed neutral STEP bodies as immutable CAD-only Store assets."""
++from __future__ import annotations
++
++from contextlib import contextmanager
++import math
++from pathlib import Path, PurePosixPath, PureWindowsPath
++import shutil
++import re
++from zipfile import ZipFile
++
++from msplatform.execution.recorded_file_removal import write_json_atomic
++from msplatform.io.file_identity import canonical_json_sha256
++from msplatform.io.manifest_records import (
++    file_record, guarded_input_records, record_path, require_completed_terminal_publication,
++    validate_file_record,
++)
++from msplatform.io.strict_json import load_json_object, require_exact_keys
++
++_KIND = 'neutral_cad_step'
++_DESCRIPTOR = 'neutral_step_members.json'
++
++
++def _relative(value, suffix: tuple[str, ...]) -> PurePosixPath:
++    if not isinstance(value, str) or not value:
++        raise ValueError('Explicit relative neutral source name required')
++    path = PurePosixPath(value)
++    if (path.is_absolute() or PureWindowsPath(value).drive or ':' in value or '\\' in value
++            or path.as_posix() != value or any(part in {'.','..'} for part in path.parts)
++            or path.suffix.lower() not in suffix):
++        raise ValueError('Invalid relative neutral source name')
++    return path
++
++
++def _source_member(root: Path, manifest, name: str, *, output_only: bool):
++    target = root.joinpath(*PurePosixPath(name).parts)
++    if target.is_symlink() or not target.resolve(strict=True).is_relative_to(root):
++        raise ValueError('Neutral source does not belong to its sealed run')
++    available = list(manifest['outputs'])
++    if not output_only:
++        available += list(manifest['inputs'].values())
++    found = [row for row in available if isinstance(row, dict)
++             and record_path(row, base_dir=root) == target]
++    if len(found) != 1:
++        raise ValueError('Neutral source is not uniquely recorded in its run manifest')
++    record = validate_file_record(found[0], 'neutral run member')
++    return dict(record, path=str(target))
++
++
++def _entries(members):
++    result = {}
++    for identity, row in members.items():
++        if not isinstance(identity, str) or re.fullmatch(r'[a-z][a-z0-9_]{0,95}', identity) is None:
++            raise ValueError('Neutral STEP member requires a stable ASCII identity')
++        require_exact_keys(row, {'archive_member','world_bounds_mm'}, 'neutral STEP member')
++        member = _relative(row['archive_member'], ('.step','.stp')).as_posix()
++        bounds = row['world_bounds_mm']
++        if (not isinstance(bounds, (list, tuple)) or len(bounds) != 6
++                or not all(type(v) in (int,float) and math.isfinite(v) for v in bounds)
++                or any(a >= b for a,b in zip(bounds[:3],bounds[3:],strict=True))):
++            raise ValueError('Neutral STEP solid requires finite world bounds')
++        result[identity] = dict(archive_member=member, world_bounds_mm=list(bounds))
++    paths = [row['archive_member'] for row in result.values()]
++    if not paths or len(paths) != len(set(paths)):
++        raise ValueError('Neutral STEP selection must be complete and contain unique archive members')
++    return result
++
++
++def _verify_physical_body(path: Path, bounds) -> None:
++    import cadquery as cq
++    from msplatform.adapters.cadquery.geometry import _cad_precision_profile
++    shape = cq.importers.importStep(str(path)).val()
++    solids = shape.Solids()
++    if (not shape.isValid() or len(solids) != 1 or not math.isfinite(solids[0].Volume())
++            or solids[0].Volume() <= 0 or len(shape.Faces()) != len(solids[0].Faces())):
++        raise ValueError('Neutral STEP source requires exactly one valid solid and no independent faces')
++    box = shape.BoundingBox()
++    tolerance = _cad_precision_profile()['length_error_bound_mm']
++    if any(abs(getattr(box, key)-value) > tolerance for key, value in zip(
++            ('xmin','ymin','zmin','xmax','ymax','zmax'), bounds, strict=True)):
++        raise ValueError('Neutral STEP source bounds differ from its declared world placement')
++
++
++def _publish_neutral_step_sources(store, *, source_manifest, archive: str, binding_files,
++                                  frame_id: str, members, budget_bytes: int) -> str:
++    """One-time historical ingestion, never the public STEP exporter.
++
++    Import only explicit existing terminal manifest outputs. The asset
++    records world placement without applying a new transform. A consumer
++    must still match its engineering geometry, frame, and selected IDs.
++    """
++    selected = _entries(members)
++    archive = _relative(archive, ('.zip',)).as_posix()
++    bindings = [_relative(path, ('.json',)).as_posix() for path in binding_files]
++    if not bindings or len(bindings) != len(set(bindings)) or not isinstance(frame_id, str) or not frame_id.strip():
++        raise ValueError('Neutral STEP publication requires explicit geometry bindings and frame')
++    if type(budget_bytes) is not int or budget_bytes <= 0:
++        raise ValueError('Neutral STEP publication requires a positive byte budget')
++    manifest_record = validate_file_record(dict(source_manifest), 'neutral source manifest')
++    manifest_path = record_path(manifest_record)
++    if manifest_path.name != 'run_manifest.json' or manifest_path.is_symlink():
++        raise ValueError('Neutral STEP import requires a historical run_manifest')
++    root = manifest_path.parent.resolve(strict=True)
++    if not manifest_path.is_absolute() or manifest_path.parent != root:
++        raise ValueError('Neutral STEP source run must have an explicit canonical location')
++    with guarded_input_records([manifest_record]):
++        require_completed_terminal_publication(manifest_path)
++        manifest = load_json_object(manifest_path)
++        if (manifest.get('role') != 'simulation_run_manifest' or type(manifest.get('schema_version')) is not int
++                or manifest['schema_version'] not in (1, 2) or manifest.get('status') != 'success'
++                or manifest.get('run_id') != root.name):
++            raise ValueError('Neutral STEP requires a sealed successful run')
++        archive_record = _source_member(root, manifest, archive, output_only=True)
++        binding_records = {relative: _source_member(root, manifest, relative, output_only=False) for relative in bindings}
++        with guarded_input_records([archive_record, *binding_records.values()]) as verify, store.reserve(budget_bytes):
++            if not any(load_json_object(Path(record['path'])).get('frame_id') == frame_id
++                       for record in binding_records.values()):
++                raise ValueError('Neutral STEP frame is not declared by its sealed geometry evidence')
++            work = store.new_work()
++            published = False
++            try:
++                data = {}
++                with ZipFile(archive_record['path']) as zipped:
++                    entries = zipped.infolist()
++                    names = {item.filename for item in entries}
++                    if len(names) != len(entries):
++                        raise ValueError('Neutral archive contains duplicate members')
++                    total = 0
++                    folder = work/'bodies'
++                    folder.mkdir()
++                    for identity, row in selected.items():
++                        name = row['archive_member']
++                        if name not in names:
++                            raise ValueError('Requested neutral STEP member is missing')
++                        info = zipped.getinfo(name)
++                        if info.is_dir() or info.flag_bits & 1 or info.file_size <= 0 or total + info.file_size > budget_bytes:
++                            raise ValueError('Neutral STEP member is unavailable or over its budget')
++                        target = folder/(identity+'.step')
++                        with zipped.open(info) as stream, target.open('xb') as output:
++                            remaining = info.file_size
++                            while remaining:
++                                payload = stream.read(min(remaining, 1024*1024))
++                                if not payload:
++                                    raise ValueError('Neutral STEP archive member ended early')
++                                output.write(payload)
++                                remaining -= len(payload)
++                            if stream.read(1):
++                                raise ValueError('Neutral STEP archive member exceeds its declared size')
++                        total += info.file_size
++                        _verify_physical_body(target, row['world_bounds_mm'])
++                        data[identity] = dict(row, content=dict(file_record(target,'solver_native_binary'),
++                                                               path=target.relative_to(work).as_posix()))
++                (work/'bindings').mkdir()
++                frozen_bindings = {}
++                for index,(name,source) in enumerate(binding_records.items()):
++                    total += source['bytes']
++                    if total > budget_bytes:
++                        raise ValueError('Neutral STEP source closure exceeds its budget')
++                    target = work/'bindings'/f'{index:04d}.json'
++                    with Path(source['path']).open('rb') as incoming, target.open('xb') as outgoing:
++                        shutil.copyfileobj(incoming, outgoing, length=1024*1024)
++                    copy = file_record(target, 'required_evidence')
++                    if any(copy[key] != source[key] for key in ('bytes','sha256')):
++                        raise ValueError('Frozen neutral geometry evidence differs from its source')
++                    frozen_bindings[name] = dict(source=source, frozen=dict(copy,path=target.relative_to(work).as_posix()))
++                descriptor = dict(schema_version=1, role=_KIND, frame_id=frame_id,
++                    placement='as_recorded_world_mm', source_manifest=manifest_record, archive=archive_record,
++                    bindings=frozen_bindings, members=data)
++                write_json_atomic(work/_DESCRIPTOR, descriptor)
++                if total + (work/_DESCRIPTOR).stat().st_size > budget_bytes:
++                    raise ValueError('Neutral STEP publication exceeds its reserved size')
++                verify()
++                key = _KIND + ':' + canonical_json_sha256(descriptor)
++                # Sequential replay can reuse the identical authenticated
++                # payload. Store still owns publication; no independent index.
++                with store.claim_key(key) as prior:
++                    if prior is not None:
++                        identity, existing = prior
++                        if (existing.is_relative_to(store.root/'assets'/_KIND)
++                                and load_json_object(existing/_DESCRIPTOR) == descriptor):
++                            return identity
++                    result = store.put_asset(_KIND, key, work, retention='preserve')
++                    published = True
++                    return result
++            finally:
++                if not published and work.is_dir():
++                    store.discard_work(work)
++
++
++@contextmanager
++def _claim_neutral_step_sources(store, asset_id: str):
++    """Authenticate this specific ready Store asset, never an arbitrary path."""
++    if not isinstance(asset_id, str) or re.fullmatch(r'[a-f0-9]{32}', asset_id) is None:
++        raise ValueError('Neutral STEP requires a Store asset identity')
++    with store.claim_with_records(asset_id) as (path, inventory):
++        if not path.is_relative_to(store.root/'assets'/_KIND):
++            raise ValueError('Store asset is not a neutral CAD STEP source')
++        physical = re.compile(r'bodies/[a-z][a-z0-9_]{0,95}[.]step')
++        binding = re.compile(r'bindings/[0-9]{4}[.]json')
++        members = sorted(name for name in inventory if physical.fullmatch(name))
++        documents = {name for name in inventory if binding.fullmatch(name)}
++        if not members or not documents or set(inventory) != {_DESCRIPTOR,*members,*documents}:
++            raise ValueError('Neutral STEP asset inventory differs')
++        guarded = [dict(row, path=str(path/name), exists=True, retention_role='required_evidence')
++                   for name,row in inventory.items()]
++        with guarded_input_records(guarded):
++            descriptor = load_json_object(path/_DESCRIPTOR)
++            require_exact_keys(descriptor, {'schema_version','role','frame_id','placement','source_manifest',
++                                            'archive','bindings','members'}, 'neutral STEP asset')
++            if (descriptor['role'] != _KIND or type(descriptor['schema_version']) is not int
++                    or descriptor['schema_version'] != 1 or descriptor['placement'] != 'as_recorded_world_mm'):
++                raise ValueError('Neutral STEP asset contract differs')
++            _entries({name: {key: value for key, value in row.items() if key != 'content'}
++                      for name, row in descriptor['members'].items()})
++            declared_documents = set()
++            for row in descriptor['bindings'].values():
++                relative = row['frozen']['path']
++                if (relative not in documents or relative in declared_documents
++                        or any(str(row['frozen'][key]).lower() != str(inventory[relative][key]).lower()
++                               or str(row['source'][key]).lower() != str(inventory[relative][key]).lower()
++                               for key in ('bytes','sha256'))):
++                    raise ValueError('Neutral STEP geometry binding differs from sealed bytes')
++                declared_documents.add(relative)
++            if declared_documents != documents:
++                raise ValueError('Neutral STEP claimed geometry binding set differs')
++            result = {}
++            for name, row in descriptor['members'].items():
++                relative = 'bodies/'+name+'.step'
++                record = row['content']
++                if (relative not in inventory or record['path'] != relative or
++                        any(str(record[key]).lower() != str(inventory[relative][key]).lower()
++                            for key in ('bytes','sha256'))):
++                    raise ValueError('Neutral STEP asset member differs from sealed bytes')
++                result[name] = path/relative
++            if sorted(item.relative_to(path).as_posix() for item in result.values()) != members:
++                raise ValueError('Neutral STEP claimed member set differs')
++            yield descriptor, result
+diff --git a/src/msplatform/applications/cad_projection.py b/src/msplatform/applications/cad_projection.py
+new file mode 100644
+index 0000000..ed1cf85
+--- /dev/null
++++ b/src/msplatform/applications/cad_projection.py
+@@ -0,0 +1,125 @@
++"""Resolve canonical CAD geometry, placement and display identity before writing or cold reading."""
++from __future__ import annotations
++
++from collections.abc import Mapping
++
++from msplatform.adapters.cadquery.step import STEP_REPRESENTATIONS, _require_exchange_face, step_export_filename
++from msplatform.components.cad_geometry import _validate_shape
++from msplatform.components.geometry_members import assembly_geometry_members as _assembly_geometry_members
++
++
++def _label_token(value: str) -> str:
++    """Injectively encode a source token; dot separates tokens, not identity."""
++    if not isinstance(value, str) or not value:
++        raise ValueError('STEP label requires a nonempty source identity token')
++    return ''.join(chr(byte) if (48 <= byte <= 57 or 65 <= byte <= 90
++                    or 97 <= byte <= 122 or byte in (45, 95)) else f'%{byte:02X}'
++                   for byte in value.encode('utf-8'))
++
++
++def step_member_names(assembly: Mapping, members) -> dict[tuple[str, str], str]:
++    """Name actual instance/member products, independently of iteration order.
++
++    RF references supply physical rod/segment identity; electrical groups only
++    qualify that label. TOF and OA source member roles carry their actual bodies.
++    A compound stays one named product and retains all its physical solids.
++    """
++    names, used = {}, set()
++    for member in members:
++        instance, identity = member['instance_id'], member['member_id']
++        key = (instance, identity)
++        component_id = assembly['composition_plan']['components'][instance]['component_id']
++        if component_id == 'rf_multipole_ion_optics':
++            row = assembly['components_resolved'][instance]
++            for part in identity.split('/')[1:]:
++                row = row[int(part)] if isinstance(row, list) else row[part]
++            if 'rod_id' in row or 'parent_rod_id' in row:
++                tokens = ([f"segment_{row['segment_id']:04d}"] if 'segment_id' in row else [])
++                rod = row['parent_rod_id'] if 'parent_rod_id' in row else row['rod_id']
++                tokens += [f'rod_{rod:04d}', f"rf_group_{row['electrode_group']}"]
++            else:
++                tokens = [row['role']]
++        else:
++            # Canonical provider member IDs already carry the physical role.
++            # Naming adds instance scope, not a second provider support catalog.
++            tokens = identity.split('/')
++        label = '.'.join(_label_token(value) for value in [instance, *tokens])
++        if key in names or label.casefold() in used:
++            raise ValueError('duplicate STEP physical member display name')
++        names[key] = label
++        used.add(label.casefold())
++    return names
++
++
++def _step_members(snapshot):
++    if 'cad_target' not in snapshot:
++        return _assembly_geometry_members(snapshot)
++    if snapshot['cad_target'] == 'frozen_engineering':
++        from msplatform.contracts.rigid_transform import RigidTransform
++
++        rows = snapshot['engineering_members']
++        parts = snapshot['neutral_source']['members']
++        exact = [row for row in rows if row['shape']['kind'] == 'sealed_neutral_step']
++        identity = RigidTransform.identity(snapshot['composition_plan']['assembly_frame_id']).to_contract()
++        if (set(parts) != {row['member_id'] for row in exact} or len(exact) != len(parts)
++                or any(row['shape'] != {'kind': 'sealed_neutral_step', 'source_id': row['member_id']}
++                       or row['representation_role'] != 'physical_solid' for row in exact)
++                or any(row['transform'] != identity for row in rows)):
++            raise ValueError('Frozen engineering STEP requires exact body identity and undeformed world placement')
++        return tuple(rows)
++    if snapshot['cad_target'] != 'component':
++        raise ValueError('unsupported explicit CAD target')
++    from msplatform.components.model import ResolvedComponent
++    from msplatform.components.geometry_members import component_geometry_members
++    if set(snapshot) != {'cad_target', 'provider_id', 'composition_plan', 'components_resolved', 'components_source'}:
++        raise ValueError('invalid Component STEP snapshot')
++    plan = snapshot['composition_plan']
++    ids = plan['scope']['instance_ids']
++    if len(ids) != 1 or set(plan) != {'components', 'scope'} or set(plan['components']) != set(ids):
++        raise ValueError('invalid Component STEP identity')
++    instance = ids[0]
++    if set(snapshot['components_resolved']) != set(ids) or set(snapshot['components_source']) != set(ids):
++        raise ValueError('invalid Component STEP authority')
++    component = ResolvedComponent(snapshot['provider_id'], snapshot['components_resolved'][instance],
++        plan['components'][instance], source_design=snapshot['components_source'][instance])
++    return component_geometry_members(component)
++
++
++def resolve_step_projection(assembly: Mapping, *, representation: str, options: Mapping) -> dict:
++    """Pure STEP member/name preflight; no engine import, owner or filesystem I/O.
++
++    Physical bodies keep source semantic IDs and one local-to-Assembly transform.
++    Mechanical projection excludes ideal surfaces. Explicit exchange geometry
++    preserves only declared reference faces, never inferred boundaries.
++    """
++    if not isinstance(representation, str) or representation not in STEP_REPRESENTATIONS:
++        raise ValueError('unsupported STEP representation')
++    filename = step_export_filename(options)
++    members=_step_members(assembly)
++    for member in members:
++        is_surface = member['representation_role'] == 'ideal_surface'
++        if member['shape']['kind'] != 'sealed_neutral_step':
++            _validate_shape(member['shape'], surface=is_surface)
++        elif assembly.get('cad_target') != 'frozen_engineering':
++            raise ValueError('Exact neutral bodies require a frozen engineering source')
++        if is_surface and representation == 'exchange_geometry':
++            _require_exchange_face(member['shape'])
++    names=step_member_names(assembly,members)
++    root_name = options.get('name', 'mass_spectrometry')
++    if any(root_name == names[(member['instance_id'], member['member_id'])]
++           for member in members if representation == 'exchange_geometry' or member['representation_role'] == 'physical_solid'):
++        raise ValueError('STEP root name matches an exported physical member; choose another export name')
++    if assembly.get('cad_target') != 'component' and any(root_name.casefold() == ('component.' + _label_token(member['instance_id'])).casefold()
++           for member in members):
++        raise ValueError('STEP root name matches a component node; choose another export name')
++    if not any(member['representation_role'] == 'physical_solid' for member in members):
++        raise ValueError('no actual physical solids selected')
++    return dict(filename=filename, members=members, names=names, root_name=root_name,
++                local_component=assembly.get('cad_target') == 'component',
++                parent_instance_ids=list(assembly['composition_plan']['components']),
++                selected_instance_ids=list(assembly['composition_plan']['scope']['instance_ids']),
++                node_names={member['instance_id']: 'component.' + _label_token(member['instance_id'])
++                            for member in members},
++                representation=representation, step_options=dict(options),
++                neutral_members=assembly['neutral_source']['members']
++                if assembly.get('cad_target') == 'frozen_engineering' else {})
+diff --git a/src/msplatform/compute/cad.py b/src/msplatform/compute/cad.py
+index 84f26b6..48f8037 100644
+--- a/src/msplatform/compute/cad.py
++++ b/src/msplatform/compute/cad.py
+@@ -17,11 +17,19 @@ if TYPE_CHECKING:
+     from msplatform.execution.context import ExecutionContext
+ 
+ 
++@dataclass(frozen=True)
++class FrozenCadAssembly:
++    """Explicit CAD-only target backed by an admitted neutral Store asset."""
++
++    asset_id: str
++    geometry_kind: str
++
++
+ @dataclass(frozen=True)
+ class CadExportRequest:
+     """Select existing resolved geometry and the explicit STEP options."""
+ 
+-    assembly: Assembly | ResolvedComponent
++    assembly: Assembly | ResolvedComponent | FrozenCadAssembly
+     format: str
+     options: Mapping[str, Any]
+ 
+@@ -39,6 +47,7 @@ def inspect_cad(request: CadInspectionRequest) -> dict[str, Any]:
+     import json
+     from msplatform.results.artifacts import OpenedArtifact
+     from msplatform.adapters.cadquery.step import inspect_assembly_step
++    from msplatform.applications.cad_projection import resolve_step_projection
+     result, checks = request.result, request.checks
+     source = result if isinstance(result, OpenedArtifact) else artifact_reader.open_artifact(result, expected_kind="cad_geometry")
+     if source.kind != "cad_geometry" or not isinstance(checks, Mapping) or set(checks) != {"schema_version", "kind", "probes"}:
+@@ -58,7 +67,11 @@ def inspect_cad(request: CadInspectionRequest) -> dict[str, Any]:
+     options = json.loads(source.data_path('export_options').read_text(encoding='utf-8-sig'))
+     if report['projection']['options'] != options:
+         raise ContractError("STEP report options differ from its frozen input")
+-    inspection = inspect_assembly_step(source.data_path('step'), assembly=snapshot, export_report=report,
++    source_projection = resolve_step_projection(snapshot, representation=representation, options=options)
++    neutral = ({key: source.data_path('neutral_' + key) for key in source_projection['neutral_members']}
++               if source_projection['neutral_members'] else None)
++    inspection = inspect_assembly_step(source.data_path('step'), source_projection=source_projection, export_report=report,
++                                       neutral_paths=neutral,
+                                        probes=copy.deepcopy(checks['probes']))
+     inspection.update(cad_reference=source.reference, producer=source.producer, checks=copy.deepcopy(dict(checks)))
+     return inspection
+@@ -84,7 +97,7 @@ def _validate_step_export_options(target: Assembly | ResolvedComponent, format:
+ 
+ def plan_step_export(assembly: Assembly | ResolvedComponent, *, format: str, options: Mapping[str, Any]) -> dict[str, Any]:
+     """Validate complete STEP projection before admission without CAD or I/O."""
+-    from msplatform.adapters.cadquery.step import resolve_step_projection
++    from msplatform.applications.cad_projection import resolve_step_projection
+     options = _validate_step_export_options(assembly, format, options)
+     if isinstance(assembly, ResolvedComponent):
+         interface = assembly.assembly_interface
+@@ -100,11 +113,24 @@ def plan_step_export(assembly: Assembly | ResolvedComponent, *, format: str, opt
+                         components_source=assembly.components_source)
+     projection = resolve_step_projection(snapshot, representation=options['representation'],
+         options={key: value for key, value in options.items() if key != 'representation'})
+-    return dict(snapshot=snapshot, options=options, **projection)
++    return dict(snapshot=snapshot, options=options, **{key: projection[key]
++        for key in ('filename', 'members', 'names', 'root_name')})
+ 
+ 
+ def run_cad_export(request: CadExportRequest, *, context: ExecutionContext,
+                    artifact_store=None) -> OpenedArtifact:
++    if not isinstance(request.assembly, FrozenCadAssembly):
++        return _run_cad_export(request, context=context, artifact_store=artifact_store)
++    if artifact_store is None:
++        raise ContractError('Frozen engineering CAD export requires its explicit ArtifactStore')
++    from msplatform.applications.cad_engineering import claim_frozen_cad_assembly
++    with claim_frozen_cad_assembly(artifact_store, request.assembly) as (snapshot, paths):
++        return _run_cad_export(request, context=context, artifact_store=artifact_store,
++                               frozen_snapshot=snapshot, neutral_sources=paths)
++
++
++def _run_cad_export(request: CadExportRequest, *, context: ExecutionContext,
++                    artifact_store=None, frozen_snapshot=None, neutral_sources=None) -> OpenedArtifact:
+     """Publish an independent STEP without solver, source, field or GUI actions.
+ 
+     The selected context Python must have this distribution and cad-step extra
+@@ -124,9 +150,17 @@ def run_cad_export(request: CadExportRequest, *, context: ExecutionContext,
+     options = request.options
+     if isinstance(options, Mapping):
+         options = copy.deepcopy(dict(options))
+-    projection = plan_step_export(request.assembly, format=request.format, options=options)
+-    options = projection['options']
+-    filename, snapshot = projection['filename'], projection['snapshot']
++    if frozen_snapshot is None:
++        projection = plan_step_export(request.assembly, format=request.format, options=options)
++        options = projection['options']
++        filename, snapshot = projection['filename'], projection['snapshot']
++    else:
++        from msplatform.applications.cad_projection import resolve_step_projection
++        if request.format != 'step' or not isinstance(options, dict):
++            raise ContractError('Frozen engineering CAD requires explicit STEP options')
++        planned = resolve_step_projection(frozen_snapshot, representation=options.get('representation'),
++            options={key: value for key, value in options.items() if key != 'representation'})
++        filename, snapshot = planned['filename'], frozen_snapshot
+     stage, authority = read_stage_policy(context, "export_cad", required_roles=("solver_native_binary",))
+     if stage.get("runtime"):
+         raise ContractError("The STEP exporter has no additional runtime mode")
+@@ -143,7 +177,8 @@ def run_cad_export(request: CadExportRequest, *, context: ExecutionContext,
+         retention=stage["artifact_retention"], expected_operation_ids=("export_step",),
+         operation_dependencies={"export_step": ()},
+         action=partial(execute_cad_export, snapshot=snapshot, representation=options["representation"],
+-            options={name: options[name] for name in ("write_pcurves", "precision_mode", "name") if name in options}, limits=stage["limits"]),
++            options={name: options[name] for name in ("write_pcurves", "precision_mode", "name") if name in options}, limits=stage["limits"],
++            **({'neutral_sources': neutral_sources} if neutral_sources else {})),
+         action_record=source, completion_api=no_particle_batch_completion_api,
+         expected_relative_paths=("results/" + filename, "results/cad_export_report.json"),
+         **({'artifact_store': artifact_store} if artifact_store is not None else {}))
