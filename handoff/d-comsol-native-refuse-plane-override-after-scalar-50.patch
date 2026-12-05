@@ -1,0 +1,63 @@
+diff --git a/docs/TRACING.md b/docs/TRACING.md
+index 19e8ee4..463893d 100644
+--- a/docs/TRACING.md
++++ b/docs/TRACING.md
+@@ -101,6 +101,8 @@ native_verified=false不代表原生求解已验证。实际逐组合证据查[
+ 当前 SIMION 和 COMSOL 原生追踪预检拒绝 electron；正、负 ion 的真空预检并不赋予碰撞模型或仪器性能资格。
+ 
+ 软件路径包括SIMION→SIMION、COMSOL→COMSOL，以及显式COMSOL OFF/ON资产采样到SIMION。
++COMSOL 原生追踪支持显式采样时刻，探测面来自所选装配。不要声明 `plane_observations`（包括空列表）；
++该入口不会用默认探测面悄悄替换显式设置。
+ COMSOL OFF/ON 转 SIMION 的分体追踪仅支持所选 TOF 的一个实际探测面。未声明时按粒子批建立默认观测；
+ 显式声明时保留观测标识和记录上限，不支持的面在读取场资产或调用求解器前拒绝。
+ 桥接必须声明原SIMION source-free FieldBundle作为碰撞载体及world/windows采样，
+diff --git a/src/msplatform/adapters/comsol/assembly_trace_inputs.py b/src/msplatform/adapters/comsol/assembly_trace_inputs.py
+index 18aab0d..9e455b4 100644
+--- a/src/msplatform/adapters/comsol/assembly_trace_inputs.py
++++ b/src/msplatform/adapters/comsol/assembly_trace_inputs.py
+@@ -19,6 +19,9 @@ def compile_comsol_inputs(instrument: Any, particles: Any, *, composition: dict,
+     This validates compilation only; geometry, mesh, field and CPT execution and
+     scientific accuracy remain distinct native evidence requirements.
+     """
++    if 'plane_observations' in recording:
++        raise ValueError('COMSOL native tracing does not accept explicit plane_observations; '
++                         'the detector face comes from the selected Assembly')
+     if physics['field_model'] != 'external_electrostatic_linear':
+         raise ValueError('COMSOL requires the linear external electrostatic field model')
+     if 'field_domain' in physics:
+diff --git a/tests/contracts/test_comsol_workflow.py b/tests/contracts/test_comsol_workflow.py
+index beae0a9..5a56e9c 100644
+--- a/tests/contracts/test_comsol_workflow.py
++++ b/tests/contracts/test_comsol_workflow.py
+@@ -34,6 +34,31 @@ class ComsolWorkflowTests(unittest.TestCase):
+         self.assertEqual(result['source']['rows'][0]['frame_id'], 'oatof_global')
+         self.assertEqual(result['source']['rows'][0]['position_x_mm'], self.particles.rows[0]['position_x_mm'])
+ 
++    def test_native_author_rejects_plane_overrides_before_geometry_or_solver(self):
++        import json
++        from tempfile import TemporaryDirectory
++        from msplatform import examples
++        from msplatform.applications.native_tracing import preflight_native
++
++        author = examples.load_example_document('oa_split_tof_comsol_small_v1')
++        with TemporaryDirectory() as directory:
++            path = Path(directory) / 'author.json'
++            path.write_text(json.dumps(author), encoding='utf-8')
++            current = preflight_native(read_trace_author(path).to_dict(), check_host=False)
++            self.assertTrue(current['implemented'])
++            self.assertFalse(current['native_verified'])
++            requested = dict(schema_version=2, observation_id='requested_detector', source_instance_id='tof',
++                             surface_id='detector_active_face', max_records=17)
++            for selection in ([], [requested], [dict(requested, surface_id='wrong_face')]):
++                author['recording']['plane_observations'] = selection
++                path.write_text(json.dumps(author), encoding='utf-8')
++                resolved = read_trace_author(path).to_dict()
++                with self.subTest(selection=selection), patch(
++                        'msplatform.adapters.comsol.assembly_trace_inputs.resolve_geometry_request') as geometry:
++                    with self.assertRaisesRegex(ValueError, 'does not accept explicit plane_observations'):
++                        preflight_native(resolved, check_host=False)
++                    geometry.assert_not_called()
++
+     def test_workflow_claims_both_basis_products_without_second_solve(self):
+         manifest = {'sha256': 'shared'}
+         background = SimpleNamespace(reference={'manifest': manifest, 'product_id': 'background'})
