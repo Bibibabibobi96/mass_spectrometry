@@ -1,0 +1,78 @@
+diff --git a/tests/components/multi_reflection_tof/analysis/test_recorded_joint_trial.py b/tests/components/multi_reflection_tof/analysis/test_recorded_joint_trial.py
+index ce2c72a..b0f45d9 100644
+--- a/tests/components/multi_reflection_tof/analysis/test_recorded_joint_trial.py
++++ b/tests/components/multi_reflection_tof/analysis/test_recorded_joint_trial.py
+@@ -10,6 +10,7 @@ import unittest
+ from unittest.mock import patch
+ 
+ from msplatform.analysis.recorded_joint_trial import compare_trajectory_representation
++from tests.components.multi_reflection_tof.test_support.prepared_field_witness import decode_prepared_field_witness
+ 
+ 
+ class RecordedJointBatchTests(unittest.TestCase):
+@@ -22,7 +23,7 @@ class RecordedJointBatchTests(unittest.TestCase):
+         from msplatform.adapters.simion.static_field_codec import collision_workbench_layout, native_projection
+         path = Path(__file__).parents[1] / "fixtures/mr_prepared_field_old_witness.json"
+         frozen = path.read_bytes()
+-        cases = json.loads(frozen)["cases"]
++        cases = decode_prepared_field_witness(frozen)["cases"]
+         self.assertEqual(compile_memory_consumer_crops(*cases["crop_valid"]["inputs"]),
+                          cases["crop_valid"]["old"]["return"])
+         with self.assertRaises(ValueError) as refused:
+diff --git a/tests/components/multi_reflection_tof/test_support/prepared_field_witness.py b/tests/components/multi_reflection_tof/test_support/prepared_field_witness.py
+new file mode 100644
+index 0000000..c4950fd
+--- /dev/null
++++ b/tests/components/multi_reflection_tof/test_support/prepared_field_witness.py
+@@ -0,0 +1,30 @@
++"""Lossless fixture-local subtree reuse for the frozen MR prepared field."""
++from copy import deepcopy
++from hashlib import sha256
++import json
++
++
++FROZEN_SHA256 = 'd65cd0b4f1983c6ed0a251baa99f13a273a93c7c71fa34bca241e19a78c5dce2'
++
++
++def decode_prepared_field_witness(raw: bytes) -> dict:
++    """Return original witnessed data after reconstructing and checking exact bytes."""
++    source = json.loads(raw)
++
++    def decode(node):
++        if isinstance(node, dict):
++            if node.keys() == {'$subtree'}:
++                target = source
++                for part in node['$subtree'].split('/'):
++                    target = target[int(part) if isinstance(target, list) else part]
++                return deepcopy(target)
++            return {key: decode(value) for key, value in node.items()}
++        if isinstance(node, list):
++            return [decode(value) for value in node]
++        return node
++
++    record = decode(source)
++    frozen = (json.dumps(record, indent=2, allow_nan=False) + '\n').encode()
++    if sha256(frozen).hexdigest() != FROZEN_SHA256:
++        raise ValueError('MR prepared field witness bytes differ')
++    return record
+diff --git a/tests/contracts/test_installed_scientific_core.py b/tests/contracts/test_installed_scientific_core.py
+index c9108de..f7b5fd8 100644
+--- a/tests/contracts/test_installed_scientific_core.py
++++ b/tests/contracts/test_installed_scientific_core.py
+@@ -22,6 +22,7 @@ import zipfile
+ from tests.assembly.test_assembly_identity_v5 import current_fixture
+ from tests.particle_release.test_cylinder import halton_spec
+ from tests.components.ion_processor.test_support.exporters_witness import decode_ip_exporters_witness
++from tests.components.multi_reflection_tof.test_support.prepared_field_witness import decode_prepared_field_witness
+ 
+ 
+ REPO_ROOT = Path(__file__).resolve().parents[2]
+@@ -9453,7 +9454,7 @@ print("HOSTED_STDLIB_ALLOWED_AUTHOR_DENIED")
+                                               ip_exporters_old_witness=decode_ip_exporters_witness((REPO_ROOT / 'tests/components/ion_processor/fixtures/ip_exporters_old_witness.json').read_bytes()),
+                                               mr_measured_source_old_witness=json.loads((REPO_ROOT / 'tests/components/multi_reflection_tof/fixtures/mr_measured_source_old_witness.json').read_text(encoding='utf-8')),
+                                               strict_json_old_witness=json.loads((REPO_ROOT / 'tests/contracts/fixtures/strict_json_old_witness.json').read_text(encoding='utf-8')),
+-                                              mr_prepared_field_old_witness=json.loads((REPO_ROOT / 'tests/components/multi_reflection_tof/fixtures/mr_prepared_field_old_witness.json').read_text(encoding='utf-8')),
++                                              mr_prepared_field_old_witness=decode_prepared_field_witness((REPO_ROOT / 'tests/components/multi_reflection_tof/fixtures/mr_prepared_field_old_witness.json').read_bytes()),
+                                               ion_reader_old_witness=json.loads((REPO_ROOT / 'tests/components/single_reflection_oa_tof_mass_analyzer/fixtures/ion_reader_old_witness.json').read_text(encoding='utf-8')),
+                                               mr_interface_coverage_vectors=json.loads((REPO_ROOT / 'tests/components/multi_reflection_tof/fixtures/mr_interface_coverage_vectors.json').read_text(encoding='utf-8')),
+                                               mr_prepared_field_operator_binding=str(mr_operator_binding_path),
