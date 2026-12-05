@@ -1,0 +1,698 @@
+diff --git a/src/msplatform/adapters/comsol/rf_source_wire.py b/src/msplatform/adapters/comsol/rf_source_wire.py
+index 79160b6..12e5e40 100644
+--- a/src/msplatform/adapters/comsol/rf_source_wire.py
++++ b/src/msplatform/adapters/comsol/rf_source_wire.py
+@@ -8,7 +8,7 @@ import re
+ from tempfile import NamedTemporaryFile
+ 
+ from msplatform.io.file_identity import file_sha256
+-from msplatform.particle_release.state_table import CANONICAL_COLUMNS, read_release_state_table
++from msplatform.io.release_state_table import CANONICAL_COLUMNS, read_release_state_table
+ 
+ 
+ def materialize_rf_source_wire(
+diff --git a/src/msplatform/applications/oa_focus_flight.py b/src/msplatform/applications/oa_focus_flight.py
+index 146a25c..3ac49a9 100644
+--- a/src/msplatform/applications/oa_focus_flight.py
++++ b/src/msplatform/applications/oa_focus_flight.py
+@@ -3,7 +3,7 @@ from __future__ import annotations
+ import argparse
+ from typing import Any,Mapping
+ from msplatform.particle_release.release import validate_materialized_release
+-from msplatform.particle_release.state_table import read_release_state_table
++from msplatform.io.release_state_table import read_release_state_table
+ from msplatform.components.orthogonal_accelerator.focus_source import project_focus_source
+ from msplatform.adapters.simion.oa_focus_source import write_focus_source
+ 
+diff --git a/src/msplatform/applications/oa_focus_results.py b/src/msplatform/applications/oa_focus_results.py
+index d2aca64..5738f95 100644
+--- a/src/msplatform/applications/oa_focus_results.py
++++ b/src/msplatform/applications/oa_focus_results.py
+@@ -14,7 +14,7 @@ from msplatform.adapters.simion.tracing_execution import _birth_states
+ from msplatform.components.orthogonal_accelerator.focus_result import analyze_focus_result,analyze_recorded_focus_events
+ from msplatform.components.orthogonal_accelerator.focus_campaign import ComponentFocusError,_finite,validate_campaign,geometry_profile_identity
+ from msplatform.particle_release.release import validate_materialized_release
+-from msplatform.particle_release.state_table import read_release_state_table
++from msplatform.io.release_state_table import read_release_state_table
+ from msplatform.io.file_identity import file_sha256
+ from msplatform.adapters.simion.oa_focus_events import _events, read_observation_wire
+ from msplatform.execution.owner import store_growth_accountant
+diff --git a/src/msplatform/components/rf_multipole/source_validation.py b/src/msplatform/components/rf_multipole/source_validation.py
+index 7084991..e26ebbf 100644
+--- a/src/msplatform/components/rf_multipole/source_validation.py
++++ b/src/msplatform/components/rf_multipole/source_validation.py
+@@ -16,7 +16,7 @@ from msplatform.contracts.particle_count import validate_positive_particle_count
+ from msplatform.contracts.transport_interface import transport_observations, transport_numerical_domain
+ from msplatform.contracts.particle_state import CANONICAL_SOURCE_COLUMNS
+ from msplatform.io.file_identity import file_sha256
+-from msplatform.particle_release.state_table import RELEASE_STATE_TABLE_FORMAT, read_release_state_table
++from msplatform.io.release_state_table import RELEASE_STATE_TABLE_FORMAT, read_release_state_table
+ 
+ COLUMNS = list(CANONICAL_SOURCE_COLUMNS)
+ ENERGY_BOUND_TOLERANCE_EV = 2e-9
+diff --git a/src/msplatform/particle_release/state_table.py b/src/msplatform/io/release_state_table.py
+similarity index 100%
+rename from src/msplatform/particle_release/state_table.py
+rename to src/msplatform/io/release_state_table.py
+diff --git a/src/msplatform/particle_release/authoring.py b/src/msplatform/particle_release/authoring.py
+index 22153eb..08fc3f7 100644
+--- a/src/msplatform/particle_release/authoring.py
++++ b/src/msplatform/particle_release/authoring.py
+@@ -171,7 +171,7 @@ def load_recorded_release(record: Mapping[str, Any], *, clock: ClockIdentity, fr
+             weights[key] = value
+         if set(weights) != set(ids):
+             raise ValueError("recorded birth weights must cover the complete expected mother")
+-    from msplatform.particle_release.state_table import read_release_state_table
++    from msplatform.io.release_state_table import read_release_state_table
+ 
+     verify_record("recorded birth source", selected)
+     generated = read_release_state_table(Path(selected["path"]))
+diff --git a/src/msplatform/particle_release/continuous_axial_volume.py b/src/msplatform/particle_release/continuous_axial_volume.py
+index 07c8561..dff6923 100644
+--- a/src/msplatform/particle_release/continuous_axial_volume.py
++++ b/src/msplatform/particle_release/continuous_axial_volume.py
+@@ -15,8 +15,8 @@ from pathlib import Path
+ from typing import Any, Mapping
+ 
+ from ._history import receipt_reader
+-from .state_table import CANONICAL_COLUMNS as COLUMNS
+-from .state_table import release_state_identity, verify_release_state_table, write_release_state_table
++from msplatform.io.release_state_table import CANONICAL_COLUMNS as COLUMNS
++from msplatform.io.release_state_table import release_state_identity, verify_release_state_table, write_release_state_table
+ from msplatform.contracts.species import validate_release_species
+ from msplatform.io.file_identity import file_sha256
+ from msplatform.contracts.particle_physics import AMU_KG, ELEMENTARY_CHARGE_C
+diff --git a/src/msplatform/particle_release/cylinder.py b/src/msplatform/particle_release/cylinder.py
+index 4dfbea3..d744860 100644
+--- a/src/msplatform/particle_release/cylinder.py
++++ b/src/msplatform/particle_release/cylinder.py
+@@ -17,7 +17,7 @@ from pathlib import Path
+ from typing import Any, Mapping, Sequence
+ 
+ from ._history import receipt_reader
+-from .state_table import release_state_identity, verify_release_state_table, write_release_state_table
++from msplatform.io.release_state_table import release_state_identity, verify_release_state_table, write_release_state_table
+ from msplatform.io.file_identity import file_sha256
+ from msplatform.contracts.particle_physics import AMU_KG, BOLTZMANN_CONSTANT_J_K, speed_m_s_from_kinetic_energy_ev
+ 
+diff --git a/src/msplatform/particle_release/dotnet_box.py b/src/msplatform/particle_release/dotnet_box.py
+index e322754..d8e08ff 100644
+--- a/src/msplatform/particle_release/dotnet_box.py
++++ b/src/msplatform/particle_release/dotnet_box.py
+@@ -11,7 +11,7 @@ from .dotnet_gaussian_box_ion11 import generate_particle_source
+ from .cylinder import _sha256_text, _canonical_json
+ from msplatform.io.file_identity import file_sha256
+ from ._history import receipt_reader
+-from .state_table import release_state_identity, verify_release_state_table, write_release_state_table
++from msplatform.io.release_state_table import release_state_identity, verify_release_state_table, write_release_state_table
+ from msplatform.contracts.species import validate_release_species
+ 
+ STRATEGY = "dotnet_gaussian_box_ion11_v1"
+diff --git a/src/msplatform/particle_release/mt19937_disk_cone_rf_phase.py b/src/msplatform/particle_release/mt19937_disk_cone_rf_phase.py
+index 06df86a..8b5ce82 100644
+--- a/src/msplatform/particle_release/mt19937_disk_cone_rf_phase.py
++++ b/src/msplatform/particle_release/mt19937_disk_cone_rf_phase.py
+@@ -11,10 +11,10 @@ import json
+ import math
+ import random
+ from pathlib import Path
+-from typing import Any, Mapping, Sequence
++from typing import Any, Mapping
+ 
+ from ._history import receipt_reader
+-from .state_table import release_state_identity, verify_release_state_table, write_release_state_table
++from msplatform.io.release_state_table import release_state_identity, verify_release_state_table, write_release_state_table
+ from msplatform.io.file_identity import file_sha256
+ from msplatform.contracts.particle_physics import speed_m_s_from_kinetic_energy_ev
+ from msplatform.particle_release.cylinder import ROLE, SCHEMA_VERSION
+diff --git a/src/msplatform/particle_release/rf_transport_source.py b/src/msplatform/particle_release/rf_transport_source.py
+index 85fa416..3e7301d 100644
+--- a/src/msplatform/particle_release/rf_transport_source.py
++++ b/src/msplatform/particle_release/rf_transport_source.py
+@@ -6,7 +6,7 @@ from typing import Any, Mapping
+ 
+ from msplatform.io.file_identity import file_sha256
+ from msplatform.io.scientific_csv import iter_csv_rows
+-from msplatform.particle_release.state_table import RELEASE_STATE_TABLE_FORMAT, read_release_state_table
++from msplatform.io.release_state_table import RELEASE_STATE_TABLE_FORMAT, read_release_state_table
+ 
+ 
+ def read_bound_rf_transport_source(path: Path, metadata: Mapping[str, Any]) -> list[dict[str, Any]]:
+diff --git a/tests/components/orthogonal_accelerator/analysis/test_component_focus_frozen_python.py b/tests/components/orthogonal_accelerator/analysis/test_component_focus_frozen_python.py
+index 848d4b6..0cef1e4 100644
+--- a/tests/components/orthogonal_accelerator/analysis/test_component_focus_frozen_python.py
++++ b/tests/components/orthogonal_accelerator/analysis/test_component_focus_frozen_python.py
+@@ -56,7 +56,7 @@ try{
+  if(-not[object]::ReferenceEquals($OutputEncoding,$savedEncoding)){throw 'Package enumeration changed caller OutputEncoding'}
+  if($Mode-eq'failure'){
+   $cases=@()
+-  foreach($relative in @('src/msplatform/components/orthogonal_accelerator/component_contract.json','src/msplatform/components/orthogonal_accelerator/accelerator_time_focus.py','src/msplatform/particle_release/cylinder.py','src/msplatform/particle_release/state_table.py','src/msplatform/components/orthogonal_accelerator/focus_source.py')){
++  foreach($relative in @('src/msplatform/components/orthogonal_accelerator/component_contract.json','src/msplatform/components/orthogonal_accelerator/accelerator_time_focus.py','src/msplatform/particle_release/cylinder.py','src/msplatform/io/release_state_table.py','src/msplatform/components/orthogonal_accelerator/focus_source.py')){
+    $path=Join-Path $context.code_root $relative;$bytes=[IO.File]::ReadAllBytes($path);Remove-Item -LiteralPath $path
+    try{
+     $vendorCalls=0
+@@ -194,7 +194,7 @@ class FocusFrozenPythonTests(unittest.TestCase):
+                 "msplatform.applications.oa_focus_flight",
+                 "msplatform.applications.oa_focus_results"])
+             for record in origins:
+-                self.assertIn('msplatform.particle_release.state_table', record['module_paths'])
++                self.assertIn('msplatform.io.release_state_table', record['module_paths'])
+             self.assertTrue(all(Path(path).is_relative_to(code) for row in origins for path in row["module_paths"].values()))
+             self.assertTrue(all(Path(row["geometry_contract_path"]).is_relative_to(code) for row in origins))
+ 
+diff --git a/tests/components/rf_multipole_ion_optics/analysis/test_comsol_rf_source_wire.py b/tests/components/rf_multipole_ion_optics/analysis/test_comsol_rf_source_wire.py
+index 3bb4fac..40b758f 100644
+--- a/tests/components/rf_multipole_ion_optics/analysis/test_comsol_rf_source_wire.py
++++ b/tests/components/rf_multipole_ion_optics/analysis/test_comsol_rf_source_wire.py
+@@ -11,7 +11,7 @@ from unittest.mock import patch
+ 
+ from msplatform.adapters.comsol import rf_source_wire as wire
+ from msplatform.io.file_identity import file_sha256
+-from msplatform.particle_release.state_table import write_release_state_table
++from msplatform.io.release_state_table import write_release_state_table
+ 
+ 
+ def make_source(tmp_path):
+diff --git a/tests/components/rf_multipole_ion_optics/domain/test_numerical_qualification.py b/tests/components/rf_multipole_ion_optics/domain/test_numerical_qualification.py
+index 0bd7c69..a70e4d9 100644
+--- a/tests/components/rf_multipole_ion_optics/domain/test_numerical_qualification.py
++++ b/tests/components/rf_multipole_ion_optics/domain/test_numerical_qualification.py
+@@ -352,7 +352,7 @@ class NumericalQualificationTests(unittest.TestCase):
+                     }
+                 )
+             from msplatform.io.file_identity import file_sha256
+-            from msplatform.particle_release.state_table import RELEASE_STATE_TABLE_FORMAT, write_release_state_table
++            from msplatform.io.release_state_table import RELEASE_STATE_TABLE_FORMAT, write_release_state_table
+ 
+             recorded = {"schema_version": 1, "role": "multipole_canonical_particle_source_metadata",
+                         "source_sha256": file_sha256(source)}
+diff --git a/tests/components/rf_multipole_ion_optics/domain/test_particle_source_preflight.py b/tests/components/rf_multipole_ion_optics/domain/test_particle_source_preflight.py
+index 3e959c3..fe926dd 100644
+--- a/tests/components/rf_multipole_ion_optics/domain/test_particle_source_preflight.py
++++ b/tests/components/rf_multipole_ion_optics/domain/test_particle_source_preflight.py
+@@ -435,7 +435,7 @@ print('DETACHED_RELEASE=PASS SAMPLES=1')
+             materialize(spec_path, source_path, receipt_path)
+             with self.assertRaisesRegex(ValueError, "requires an explicit current release or volume receipt"):
+                 validate_source(source_path, self.resolved)
+-            from msplatform.particle_release.state_table import read_release_state_table
++            from msplatform.io.release_state_table import read_release_state_table
+             from tests.particle_release.frozen_tables import frozen_csv
+             unbound = root / "unbound.csv"
+             unbound.write_bytes(frozen_csv(read_release_state_table(source_path)))
+diff --git a/tests/contracts/test_dual_cone_author.py b/tests/contracts/test_dual_cone_author.py
+index 41ae397..fc39594 100644
+--- a/tests/contracts/test_dual_cone_author.py
++++ b/tests/contracts/test_dual_cone_author.py
+@@ -79,7 +79,7 @@ class DualConeAuthorTests(unittest.TestCase):
+         packet = sample_release(release).to_dict()
+         with tempfile.TemporaryDirectory() as directory:
+             path = Path(directory)
+-            from msplatform.particle_release.state_table import read_release_state_table
++            from msplatform.io.release_state_table import read_release_state_table
+             table = path / "source.parquet"
+             materialize_release(selected, table, path / "receipt.json")
+             rows = read_release_state_table(table)
+diff --git a/tests/contracts/test_execution_runtime.py b/tests/contracts/test_execution_runtime.py
+index 6f985ea..9e15400 100644
+--- a/tests/contracts/test_execution_runtime.py
++++ b/tests/contracts/test_execution_runtime.py
+@@ -1071,7 +1071,7 @@ class NormalOwnerTests(unittest.TestCase):
+         from msplatform.execution import owner
+         from msplatform.io.manifest_records import file_record
+         from msplatform.particle_release import load_recorded_release
+-        from msplatform.particle_release.state_table import write_release_state_table
++        from msplatform.io.release_state_table import write_release_state_table
+ 
+         with tempfile.TemporaryDirectory() as directory:
+             root = Path(directory)
+diff --git a/tests/contracts/test_installed_scientific_core.py b/tests/contracts/test_installed_scientific_core.py
+index aaa16fe..0bf0aec 100644
+--- a/tests/contracts/test_installed_scientific_core.py
++++ b/tests/contracts/test_installed_scientific_core.py
+@@ -624,7 +624,7 @@ with section_timing('b_native_preflight', sys.argv[2]):
+     # public recipe. This software probe does not invoke a native tracer.
+     import base64 as recorded_base64, copy as recorded_copy
+     from msplatform.particle_release import sample_release as recorded_sample_release
+-    from msplatform.particle_release.state_table import CANONICAL_COLUMNS as recorded_columns, write_release_state_table as recorded_write_table
++    from msplatform.io.release_state_table import CANONICAL_COLUMNS as recorded_columns, write_release_state_table as recorded_write_table
+     from msplatform.particle_release.realization import RECORDED_BIRTH_RESOURCE, realize_particle_release as recorded_realizations
+     recorded_root = root / ('public-recorded-birth-' + sys.argv[2]); recorded_root.mkdir()
+     recorded_name = 'oa_split_tof_native_small_v1'
+@@ -3069,7 +3069,7 @@ spec = fixture['source']
+ states = generate_release_states(spec)
+ assert states == fixture['expected_states']
+ assert [state['particle_id'] for state in states] == list(range(1, len(states) + 1))
+-from msplatform.particle_release.state_table import CANONICAL_COLUMNS, read_release_state_table
++from msplatform.io.release_state_table import CANONICAL_COLUMNS, read_release_state_table
+ logical_identity = []
+ for index in range(2):
+     table, receipt = root / f'states-{index}.parquet', root / f'receipt-{index}.json'
+@@ -8175,7 +8175,7 @@ print("HOSTED_STDLIB_ALLOWED_AUTHOR_DENIED")
+     def single_reflection_workflow_probe_fixture(self, root: Path) -> list[dict]:
+         import base64
+         from msplatform.particle_release import sample_release
+-        from msplatform.particle_release.state_table import CANONICAL_COLUMNS, write_release_state_table
++        from msplatform.io.release_state_table import CANONICAL_COLUMNS, write_release_state_table
+         from msplatform.inputs.tracing_author import read_trace_author
+         from msplatform.applications.native_tracing import compile_simion_model
+         from msplatform.particle_release.realization import realize_particle_release
+diff --git a/tests/contracts/test_native_physical_input.py b/tests/contracts/test_native_physical_input.py
+index ad7a482..81703cd 100644
+--- a/tests/contracts/test_native_physical_input.py
++++ b/tests/contracts/test_native_physical_input.py
+@@ -12,7 +12,7 @@ from unittest.mock import patch
+ from msplatform.inputs.native_trace_contract import NATIVE_PHYSICAL_FIELDS, _snapshot
+ from msplatform.inputs.tracing_author import read_trace_author, validate_trace_input
+ from msplatform.particle_release import sample_release
+-from msplatform.particle_release.state_table import write_release_state_table
++from msplatform.io.release_state_table import write_release_state_table
+ 
+ EXAMPLES = Path(__file__).resolve().parents[2] / "src/msplatform/examples"
+ 
+diff --git a/tests/contracts/test_platform_api.py b/tests/contracts/test_platform_api.py
+index 039ffb4..14df477 100644
+--- a/tests/contracts/test_platform_api.py
++++ b/tests/contracts/test_platform_api.py
+@@ -106,7 +106,7 @@ class PlatformApiTests(unittest.TestCase):
+         from msplatform.contracts.clock import ClockIdentity
+         from msplatform.io.manifest_records import file_record
+         from msplatform.particle_release.authoring import load_recorded_release
+-        from msplatform.particle_release.state_table import write_release_state_table
++        from msplatform.io.release_state_table import write_release_state_table
+         from msplatform.adapters.simion.tracing_execution import plan_tracing_execution
+         from msplatform.inputs.tracing_author import read_trace_author
+         from msplatform.applications.native_tracing import compile_simion_model
+diff --git a/tests/contracts/test_public_recorded_birth.py b/tests/contracts/test_public_recorded_birth.py
+index 1ed189c..6a5d58f 100644
+--- a/tests/contracts/test_public_recorded_birth.py
++++ b/tests/contracts/test_public_recorded_birth.py
+@@ -8,7 +8,7 @@ import tempfile
+ import unittest
+ 
+ from msplatform.particle_release import sample_release
+-from msplatform.particle_release.state_table import write_release_state_table
++from msplatform.io.release_state_table import write_release_state_table
+ from msplatform.inputs.tracing_author import read_trace_author
+ from msplatform.applications.native_tracing import preflight_native
+ from msplatform.particle_release.realization import realize_particle_release
+diff --git a/tests/contracts/test_release_authoring.py b/tests/contracts/test_release_authoring.py
+index b466ef3..2a69078 100644
+--- a/tests/contracts/test_release_authoring.py
++++ b/tests/contracts/test_release_authoring.py
+@@ -20,7 +20,7 @@ class ReleaseAuthoringTests(unittest.TestCase):
+         import tempfile
+         from msplatform.io.manifest_records import file_record
+         from msplatform.particle_release.authoring import load_recorded_release
+-        from msplatform.particle_release.state_table import write_release_state_table
++        from msplatform.io.release_state_table import write_release_state_table
+ 
+         with tempfile.TemporaryDirectory() as directory:
+             source = Path(directory) / 'birth.parquet'
+diff --git a/tests/contracts/test_rf_transport_metrics.py b/tests/contracts/test_rf_transport_metrics.py
+index cae8356..961e347 100644
+--- a/tests/contracts/test_rf_transport_metrics.py
++++ b/tests/contracts/test_rf_transport_metrics.py
+@@ -10,7 +10,7 @@ import unittest
+ 
+ from msplatform.components.rf_multipole.transport_metrics import derive
+ from msplatform.io.file_identity import file_sha256
+-from msplatform.particle_release.state_table import RELEASE_STATE_TABLE_FORMAT, write_release_state_table
++from msplatform.io.release_state_table import RELEASE_STATE_TABLE_FORMAT, write_release_state_table
+ from msplatform.particle_release.rf_transport_source import read_bound_rf_transport_source
+ from msplatform.results.rf_transport import read_rf_transport_rows
+ from tests.components.rf_multipole_ion_optics.domain.test_analyze_comsol_transport_metrics import scenario
+diff --git a/tests/contracts/test_scalar_workflow.py b/tests/contracts/test_scalar_workflow.py
+index 772aa5a..86367c8 100644
+--- a/tests/contracts/test_scalar_workflow.py
++++ b/tests/contracts/test_scalar_workflow.py
+@@ -190,7 +190,7 @@ class ScalarWorkflowTests(unittest.TestCase):
+     def test_recorded_birth_is_reconstructed_before_scalar_owner(self):
+         import tempfile
+         from msplatform.particle_release import sample_release
+-        from msplatform.particle_release.state_table import write_release_state_table
++        from msplatform.io.release_state_table import write_release_state_table
+         from msplatform.particle_release.realization import realize_particle_release
+         from msplatform.applications.scalar_world_tracing import run_scalar_stages
+ 
+diff --git a/tests/contracts/test_simion_birth_admission.py b/tests/contracts/test_simion_birth_admission.py
+index 888be55..b51cf65 100644
+--- a/tests/contracts/test_simion_birth_admission.py
++++ b/tests/contracts/test_simion_birth_admission.py
+@@ -12,7 +12,7 @@ from msplatform.particle_release.birth_admission import validate_birth_source
+ from msplatform.contracts.clock import ClockIdentity
+ from msplatform.io.manifest_records import file_record
+ from msplatform.particle_release.authoring import load_recorded_release
+-from msplatform.particle_release.state_table import write_release_state_table
++from msplatform.io.release_state_table import write_release_state_table
+ from msplatform.particle_release.release import generate_release_states
+ 
+ 
+diff --git a/tests/contracts/test_simion_rf_tracing.py b/tests/contracts/test_simion_rf_tracing.py
+index b0adf19..baca65a 100644
+--- a/tests/contracts/test_simion_rf_tracing.py
++++ b/tests/contracts/test_simion_rf_tracing.py
+@@ -305,7 +305,7 @@ simion={wb={instances={item}},pas={open=function() return {close=function()end}
+                 self.assertIn(str(removed.manifest_location.parent/'simion/geometry/iob_seed/iob_seed_placeholder_01.pa0'),removed_completion['file_roles'])
+                 # One explicit recorded producer follows the same actual independent RF owner.
+                 from msplatform.particle_release import load_recorded_release
+-                from msplatform.particle_release.state_table import write_release_state_table
++                from msplatform.io.release_state_table import write_release_state_table
+                 rows = [dict(particle_id=row['particle_id'], birth_time_s=row['particle_birth_time_us']/1e6,
+                     mass_amu=100., charge_state=1,
+                     **{axis+'_mm':row['position_'+axis+'_mm'] for axis in 'xyz'},
+diff --git a/tests/contracts/test_simion_tracing_execution.py b/tests/contracts/test_simion_tracing_execution.py
+index 224c6e9..017fe94 100644
+--- a/tests/contracts/test_simion_tracing_execution.py
++++ b/tests/contracts/test_simion_tracing_execution.py
+@@ -151,7 +151,7 @@ class TracingExecutionPlanTests(unittest.TestCase):
+         from msplatform.results.artifacts import open_artifact as actual_open_artifact
+         from msplatform.io.manifest_records import file_record
+         from msplatform.particle_release.authoring import load_recorded_release
+-        from msplatform.particle_release.state_table import write_release_state_table
++        from msplatform.io.release_state_table import write_release_state_table
+ 
+         with tempfile.TemporaryDirectory() as directory:
+             root = Path(directory)
+@@ -210,7 +210,7 @@ class TracingExecutionPlanTests(unittest.TestCase):
+         from msplatform.io.manifest_records import file_record
+         from msplatform.execution.terminal_publication import publish_terminal_state
+         from msplatform.particle_release.authoring import load_recorded_release
+-        from msplatform.particle_release.state_table import write_release_state_table
++        from msplatform.io.release_state_table import write_release_state_table
+         from msplatform.applications.field_admission import require_downstream_reuse
+         from msplatform.applications.native_tracing_admission import resolve_discovery_selection, validate_birth_authority
+ 
+diff --git a/tests/particle_release/frozen_tables.py b/tests/particle_release/frozen_tables.py
+index e0cf0fd..5c30af2 100644
+--- a/tests/particle_release/frozen_tables.py
++++ b/tests/particle_release/frozen_tables.py
+@@ -2,7 +2,7 @@
+ import csv
+ import io
+ 
+-from msplatform.particle_release.state_table import CANONICAL_COLUMNS
++from msplatform.io.release_state_table import CANONICAL_COLUMNS
+ 
+ 
+ def frozen_csv(states, *, use_repr=False):
+diff --git a/tests/particle_release/test_continuous_axial_volume.py b/tests/particle_release/test_continuous_axial_volume.py
+index 08d5845..ea4408a 100644
+--- a/tests/particle_release/test_continuous_axial_volume.py
++++ b/tests/particle_release/test_continuous_axial_volume.py
+@@ -8,7 +8,7 @@ from pathlib import Path
+ from unittest.mock import patch
+ 
+ from msplatform.io.file_identity import file_sha256
+-from msplatform.particle_release.state_table import read_release_state_table
++from msplatform.io.release_state_table import read_release_state_table
+ from tests.particle_release.frozen_tables import frozen_csv
+ from msplatform.particle_release.continuous_axial_volume import (
+     CONTINUOUS_AXIAL_VOLUME_RELEASE_KEY,
+diff --git a/tests/particle_release/test_mt19937_disk_cone_rf_phase.py b/tests/particle_release/test_mt19937_disk_cone_rf_phase.py
+index 03a0a67..9c84655 100644
+--- a/tests/particle_release/test_mt19937_disk_cone_rf_phase.py
++++ b/tests/particle_release/test_mt19937_disk_cone_rf_phase.py
+@@ -5,7 +5,7 @@ import unittest
+ from pathlib import Path
+ 
+ from msplatform.io.file_identity import file_sha256
+-from msplatform.particle_release.state_table import read_release_state_table
++from msplatform.io.release_state_table import read_release_state_table
+ from tests.particle_release.frozen_tables import frozen_csv
+ from msplatform.particle_release.mt19937_disk_cone_rf_phase import (
+     IDEAL_TRANSPORT_STRATEGY,
+diff --git a/tests/particle_release/test_state_table.py b/tests/particle_release/test_state_table.py
+index e293430..9c93827 100644
+--- a/tests/particle_release/test_state_table.py
++++ b/tests/particle_release/test_state_table.py
+@@ -11,7 +11,7 @@ import pyarrow.parquet as pq
+ from msplatform.particle_release.release import (
+     generate_release_states, materialize_release, validate_materialized_release,
+ )
+-from msplatform.particle_release.state_table import (
++from msplatform.io.release_state_table import (
+     CANONICAL_COLUMNS, read_release_state_table, release_state_identity,
+     verify_release_state_table, write_release_state_table,
+ )
+diff --git a/src/msplatform/adapters/simion/particle_data.py b/src/msplatform/adapters/simion/particle_data.py
+index a571e13..b06ee43 100644
+--- a/src/msplatform/adapters/simion/particle_data.py
++++ b/src/msplatform/adapters/simion/particle_data.py
+@@ -6,8 +6,7 @@ from collections.abc import Mapping, Sequence
+ from typing import Any
+ 
+ from msplatform.contracts.particle_state import binary64_serialization_close
+-from msplatform.physics import CONSTANTS
+-from msplatform.results.model import TraceResult, _trace_result_from_recorded_si
++from msplatform.contracts.particle_physics import CONSTANTS
+ 
+ 
+ def _unique(rows: Sequence[Mapping[str, Any]], label: str) -> dict[int, Mapping[str, Any]]:
+@@ -47,14 +46,14 @@ def _state_row(pid: int, species: str, state: Mapping[str, Any], *, backend_vers
+                 backend_version=backend_version, native_termination_code=None, native_entity_id=None, detail=None)
+ 
+ 
+-def adapt_native_results(source_rows: Mapping[int, Mapping[str, Any]], collection: Mapping[str, Any], *,
+-                         backend_version: str, observation_bindings: Mapping[str, Mapping[str, Any]],
+-                         observation_times_us: Sequence[float], constants: Mapping[str, Any],
+-                         detector_instance: int | None) -> TraceResult:
+-    """Adapt collector-verified primary births and actual native 6D records.
++def native_result_rows(source_rows: Mapping[int, Mapping[str, Any]], collection: Mapping[str, Any], *,
++                       backend_version: str, observation_bindings: Mapping[str, Mapping[str, Any]],
++                       observation_times_us: Sequence[float], constants: Mapping[str, Any],
++                       detector_instance: int | None) -> dict[str, Any]:
++    """Project verified SIMION births and native 6D observations into SI rows.
+ 
+-    Each plane ID is explicitly bound to component/surface/electrode and kind;
+-    missing or contradictory native evidence raises instead of inventing outcomes.
++    Each plane ID requires an explicit physical binding. This projection does
++    not materialize a public result or grant qualification.
+     """
+     if not isinstance(backend_version, str) or not backend_version:
+         raise ValueError('native backend version is required')
+@@ -176,6 +175,6 @@ def adapt_native_results(source_rows: Mapping[int, Mapping[str, Any]], collectio
+                 if key not in samples:
+                     raise ValueError('selected native trajectory observation is missing')
+                 sample_rows.append((pid, *_coordinates(samples[key])))
+-    return _trace_result_from_recorded_si(initial_rows, terminal_rows, event_rows, sample_rows,
+-        ids=ids, detector_requested=detector_requested, missing_detector=missing_detector,
+-        detector_records_present=detector_records_present)
++    return dict(initial_rows=initial_rows, terminal_rows=terminal_rows, event_rows=event_rows,
++        sample_rows=sample_rows, ids=ids, detector_requested=detector_requested,
++        missing_detector=missing_detector, detector_records_present=detector_records_present)
+diff --git a/src/msplatform/applications/simion_tracing_execution.py b/src/msplatform/applications/simion_tracing_execution.py
+index 10ab76b..de4d542 100644
+--- a/src/msplatform/applications/simion_tracing_execution.py
++++ b/src/msplatform/applications/simion_tracing_execution.py
+@@ -340,11 +340,22 @@ def execute_tracing(session, *, fields_reference, particles, propagation, observ
+         tracing_identity=tracing_identity, recovery_preparer=recovery_preparer, scalar_field_basis=scalar_field_basis,expected_scalar_basis=expected_scalar_basis, scalar_basis_admission=scalar_basis_admission, neutral_source_resolver=neutral_source_resolver, neutral_field_admission=neutral_field_admission, source_records_protector=source_records_protector, birth_authority_validator=birth_authority_validator, discovery_resolver=discovery_resolver, ip_mr_field_admission=ip_mr_field_admission, ip_mr_field_protection=ip_mr_field_protection)
+ 
+ 
++def build_simion_trace_result(source_rows, collection, *, backend_version, observation_bindings,
++                              observation_times_us, constants, detector_instance):
++    """Materialize the neutral result from explicitly verified SIMION rows."""
++    from msplatform.adapters.simion.particle_data import native_result_rows
++    from msplatform.results.model import _trace_result_from_recorded_si
++
++    rows = native_result_rows(source_rows, collection, backend_version=backend_version,
++        observation_bindings=observation_bindings, observation_times_us=observation_times_us,
++        constants=constants, detector_instance=detector_instance)
++    return _trace_result_from_recorded_si(**rows)
++
++
+ def _publish_split_particle_data(session, plan, collection, geometry, document, executable_identity, records, *, recovery=None):
+     from msplatform.io.manifest_records import file_record
+-    from msplatform.physics import CONSTANTS
++    from msplatform.contracts.particle_physics import CONSTANTS
+     from msplatform.results.particle_data import read_particle_data, write_particle_data
+-    from msplatform.adapters.simion.particle_data import adapt_native_results
+     if plan['expected_operation_ids']:
+         version = windows_binary_version(session.context.tools.get('simion'))
+         binary = file_record(Path(session.context.tools['simion']), 'solver_native_binary')
+@@ -365,7 +376,7 @@ def _publish_split_particle_data(session, plan, collection, geometry, document,
+     bindings = {row['observation_id']: dict(component_id=row['source_instance_id'],
+                 surface_id=row['observation_id'] if focus else row['surface_id'], electrode_id=None,
+                 kind='observation' if focus else 'detector') for row in definitions}
+-    result = adapt_native_results({row['particle_id']: row for row in plan['rows']}, collection,
++    result = build_simion_trace_result({row['particle_id']: row for row in plan['rows']}, collection,
+         backend_version=version, observation_bindings=bindings,
+         observation_times_us=plan['observations'].get('observation_times_us', []), constants=CONSTANTS,
+         detector_instance=plan['flight'].get('detector_instance'))
+diff --git a/tests/contracts/test_mass_scan.py b/tests/contracts/test_mass_scan.py
+index 9ff0701..da8da49 100644
+--- a/tests/contracts/test_mass_scan.py
++++ b/tests/contracts/test_mass_scan.py
+@@ -7,7 +7,7 @@ import numpy as np
+ 
+ from tests.particle_release.test_mt19937_disk_cone_rf_phase import _spec
+ from tests.contracts import test_simion_particle_data as particle_fixture
+-from msplatform.adapters.simion.particle_data import adapt_native_results
++from msplatform.applications.simion_tracing_execution import build_simion_trace_result
+ from msplatform.physics import CONSTANTS
+ from tests.contracts.test_support.species import fixture_ion_species
+ from msplatform.results.particle_data import read_particle_data, write_particle_data
+@@ -32,7 +32,7 @@ def scan(*rows):
+ class MassScanTests(unittest.TestCase):
+     def test_one_hit_and_zero_hit_remain_publishable(self):
+         source, collection, bindings = particle_fixture.SimionParticleDataTests.collected_fixture()
+-        batch = adapt_native_results(source, collection, backend_version='fixture', observation_bindings=bindings,
++        batch = build_simion_trace_result(source, collection, backend_version='fixture', observation_bindings=bindings,
+             observation_times_us=[1.5], constants=CONSTANTS, detector_instance=4)
+         merged = merge_complete_trace_batches([batch])
+         with TemporaryDirectory() as folder:
+@@ -48,7 +48,7 @@ class MassScanTests(unittest.TestCase):
+     def test_mixed_detector_capabilities_are_per_species_and_survive_roundtrip(self):
+         from msplatform.results.detector_observation import detector_observation
+         source, collection, bindings = particle_fixture.SimionParticleDataTests.collected_fixture()
+-        batch = adapt_native_results(source, collection, backend_version='fixture', observation_bindings=bindings,
++        batch = build_simion_trace_result(source, collection, backend_version='fixture', observation_bindings=bindings,
+             observation_times_us=[1.5], constants=CONSTANTS, detector_instance=4)
+         results = []
+         for index, row in enumerate(batch.initial_states):
+@@ -80,7 +80,7 @@ class MassScanTests(unittest.TestCase):
+     def test_unknown_terminals_without_detector_capability_are_not_zero_hits(self):
+         from msplatform.results.detector_observation import detector_observation
+         source, collection, bindings = particle_fixture.SimionParticleDataTests.collected_fixture()
+-        batch = adapt_native_results(source, collection, backend_version='fixture', observation_bindings=bindings,
++        batch = build_simion_trace_result(source, collection, backend_version='fixture', observation_bindings=bindings,
+             observation_times_us=[1.5], constants=CONSTANTS, detector_instance=4)
+         for row in batch.terminal_states:
+             row['physical_outcome'] = 'unknown'
+@@ -142,7 +142,7 @@ class MassScanTests(unittest.TestCase):
+     def test_missing_requested_detector_records_are_incomplete(self):
+         source, collection, bindings = particle_fixture.SimionParticleDataTests.collected_fixture()
+         del collection['plane_observations']
+-        batch = adapt_native_results(source, collection, backend_version='fixture', observation_bindings=bindings,
++        batch = build_simion_trace_result(source, collection, backend_version='fixture', observation_bindings=bindings,
+             observation_times_us=[1.5], constants=CONSTANTS, detector_instance=4)
+         self.assertEqual(batch.data_integrity['status'], 'incomplete')
+         self.assertEqual(batch.data_integrity['detector_observation']['status'], 'incomplete')
+@@ -193,7 +193,7 @@ class MassScanTests(unittest.TestCase):
+         collection['census']['terminal_taxonomy']['particle_outcomes'][0]['category'] = 'programmatic_age_stop'
+         collection['plane_observations']['rows'] = []
+         collection['canonical_events'] = []
+-        batch = adapt_native_results(source, collection, backend_version='fixture', observation_bindings=bindings,
++        batch = build_simion_trace_result(source, collection, backend_version='fixture', observation_bindings=bindings,
+             observation_times_us=[1.5], constants=CONSTANTS, detector_instance=4)
+         result = merge_complete_trace_batches([batch])
+         data = dict(initial_states=result.initial_states, terminal_states=result.terminal_states, events=result.events,
+diff --git a/tests/contracts/test_oa_focus_callback.py b/tests/contracts/test_oa_focus_callback.py
+index 1d455d4..de33c1a 100644
+--- a/tests/contracts/test_oa_focus_callback.py
++++ b/tests/contracts/test_oa_focus_callback.py
+@@ -288,10 +288,10 @@ obs.initialize();obs.tstep_adjust();assert(ion_time_step>0 and ion_time_step<10)
+                         source_row_range=[1,1],expected_particle_ids=[state['particle_id']],build_metadata=controls['build_metadata'])])
+             from msplatform.adapters.simion.terminal_recording import attach_terminal_evidence
+             attach_terminal_evidence(collected, [log], [dict(expected_particle_ids=[state['particle_id']],build_metadata=controls['build_metadata'])])
+-            from msplatform.adapters.simion.particle_data import adapt_native_results
++            from msplatform.applications.simion_tracing_execution import build_simion_trace_result
+             from msplatform.physics import CONSTANTS
+             bindings={name:dict(component_id='two',surface_id=name,electrode_id=None,kind='observation') for name in ('oa_focus_exit','oa_focus_plane')}
+-            result_si=adapt_native_results({state['particle_id']:state},collected,backend_version='inert_fixture',
++            result_si=build_simion_trace_result({state['particle_id']:state},collected,backend_version='inert_fixture',
+                 observation_bindings=bindings,observation_times_us=[],constants=CONSTANTS,detector_instance=None)
+             self.assertEqual([event['surface_id'] for event in result_si.events],['oa_focus_exit','oa_focus_plane'])
+             self.assertEqual(result_si.events[0]['position_m'],result_si.events[1]['position_m'])
+diff --git a/tests/contracts/test_simion_particle_data.py b/tests/contracts/test_simion_particle_data.py
+index f737f0b..3a0d6a5 100644
+--- a/tests/contracts/test_simion_particle_data.py
++++ b/tests/contracts/test_simion_particle_data.py
+@@ -7,7 +7,7 @@ from types import SimpleNamespace
+ from unittest.mock import patch
+ 
+ from msplatform.adapters.simion.tracing_collection import read_native_events
+-from msplatform.adapters.simion.particle_data import adapt_native_results
++from msplatform.applications.simion_tracing_execution import build_simion_trace_result
+ from tests.contracts.test_support.species import fixture_ion_species, fixture_ion_species_from_amu
+ from msplatform.results.particle_data import read_particle_data, write_particle_data, summarize_particle_data
+ from msplatform.physics import CONSTANTS
+@@ -92,7 +92,7 @@ class SimionParticleDataTests(unittest.TestCase):
+         collection.pop('plane_observations')
+         for outcome in collection['census']['terminal_taxonomy']['particle_outcomes']:
+             outcome['category'] = 'unknown_native_terminal'
+-        result = adapt_native_results(source, collection, backend_version='fixture-version',
++        result = build_simion_trace_result(source, collection, backend_version='fixture-version',
+             observation_bindings={}, observation_times_us=[1.5], constants=CONSTANTS,
+             detector_instance=None)
+         self.assertEqual(len(result.initial_states), 3)
+@@ -120,19 +120,19 @@ class SimionParticleDataTests(unittest.TestCase):
+         broken = copy.deepcopy(collection)
+         broken['terminal_evidence']['particle_evidence'].pop()
+         with self.assertRaisesRegex(ValueError, 'identities must close'):
+-            adapt_native_results(source, broken, backend_version='fixture-version',
++            build_simion_trace_result(source, broken, backend_version='fixture-version',
+                 observation_bindings={}, observation_times_us=[1.5], constants=CONSTANTS,
+                 detector_instance=None)
+         broken = copy.deepcopy(collection)
+         broken['native_shared_states'].pop()
+         with self.assertRaisesRegex(ValueError, 'missing'):
+-            adapt_native_results(source, broken, backend_version='fixture-version',
++            build_simion_trace_result(source, broken, backend_version='fixture-version',
+                 observation_bindings={}, observation_times_us=[1.5], constants=CONSTANTS,
+                 detector_instance=None)
+ 
+     def test_actual_primary_birth_terminal_and_plane_cold_read(self):
+         source, collection, bindings = self.collected_fixture()
+-        result = adapt_native_results(source, collection, backend_version='SIMION 8.2',
++        result = build_simion_trace_result(source, collection, backend_version='SIMION 8.2',
+                                       observation_bindings=bindings, observation_times_us=[1.5], constants=CONSTANTS, detector_instance=4)
+         self.assertEqual([row['particle_id'] for row in result.initial_states], [91, 7, 103])
+         self.assertEqual([row['charge_state'] for row in result.initial_states], [1, 2, 1])
+@@ -151,7 +151,7 @@ class SimionParticleDataTests(unittest.TestCase):
+         signed_source = copy.deepcopy(source)
+         signed_source[91]['charge_state'] = -1
+         signed_source[7]['charge_state'] = -2
+-        signed = adapt_native_results(signed_source, collection, backend_version='SIMION 8.2',
++        signed = build_simion_trace_result(signed_source, collection, backend_version='SIMION 8.2',
+             observation_bindings=bindings, observation_times_us=[1.5], constants=CONSTANTS, detector_instance=4)
+         self.assertEqual([row['particle_id'] for row in signed.initial_states], [91, 7, 103])
+         self.assertEqual([row['species_id'] for row in signed.initial_states], ['s91', 's7', 's103'])
+@@ -173,7 +173,7 @@ class SimionParticleDataTests(unittest.TestCase):
+         child = copy.deepcopy(signed_source)
+         child[91]['parent_particle_id'] = 7
+         with self.assertRaisesRegex(ValueError, 'primary births'):
+-            adapt_native_results(child, collection, backend_version='SIMION 8.2', observation_bindings=bindings,
++            build_simion_trace_result(child, collection, backend_version='SIMION 8.2', observation_bindings=bindings,
+                 observation_times_us=[1.5], constants=CONSTANTS, detector_instance=4)
+ 
+     def test_zero_hit_and_incomplete_or_contradictory_evidence(self):
+@@ -181,7 +181,7 @@ class SimionParticleDataTests(unittest.TestCase):
+         collection['census']['terminal_taxonomy']['particle_outcomes'][0]['category'] = 'programmatic_age_stop'
+         collection['plane_observations']['rows'] = []
+         collection['canonical_events'] = []
+-        result = adapt_native_results(source, collection, backend_version='SIMION 8.2',
++        result = build_simion_trace_result(source, collection, backend_version='SIMION 8.2',
+                                       observation_bindings=bindings, observation_times_us=[1.5], constants=CONSTANTS, detector_instance=4)
+         self.assertTrue(all(row['physical_outcome'] == 'unknown' for row in result.terminal_states))
+         self.assertEqual(result.events, [])
+@@ -189,7 +189,7 @@ class SimionParticleDataTests(unittest.TestCase):
+         unobserved['census']['terminal_taxonomy']['particle_outcomes'][0]['category'] = 'detector_crossing'
+         unobserved['canonical_events'] = [dict(particle_id=91, event='detector_crossing', instrument_time_us=1.8,
+                                               x_mm=.8, y_mm=0., z_mm=0.)]
+-        incomplete = adapt_native_results(source, unobserved, backend_version='SIMION 8.2',
++        incomplete = build_simion_trace_result(source, unobserved, backend_version='SIMION 8.2',
+             observation_bindings=bindings, observation_times_us=[1.5], constants=CONSTANTS, detector_instance=4)
+         self.assertEqual(incomplete.data_integrity['missing_detector_observation_particle_ids'], [91])
+         self.assertEqual(incomplete.data_integrity['status'], 'incomplete')
+@@ -201,7 +201,7 @@ class SimionParticleDataTests(unittest.TestCase):
+             invalid = copy.deepcopy(collection)
+             mutate(invalid)
+             with self.assertRaises(ValueError):
+-                adapt_native_results(source, invalid, backend_version='SIMION 8.2',
++                build_simion_trace_result(source, invalid, backend_version='SIMION 8.2',
+                                      observation_bindings=bindings, observation_times_us=[1.5], constants=CONSTANTS, detector_instance=4)
+ 
+     def test_event_energy_uses_mass_of_each_original_particle_across_batches(self):
+diff --git a/tests/contracts/test_simion_tracing_units.py b/tests/contracts/test_simion_tracing_units.py
+index 516c3f1..87b1de2 100644
+--- a/tests/contracts/test_simion_tracing_units.py
++++ b/tests/contracts/test_simion_tracing_units.py
+@@ -231,7 +231,7 @@ class TracingUnitPlanTests(unittest.TestCase):
+                 recovery={'manifest':{'products':{'trajectory':{'status':status,'metadata':{'backend_version':parent_version}}}},
+                           'index':{'native_executable_identity':previous}}
+                 with patch('msplatform.applications.simion_tracing_execution.windows_binary_version') as lookup,\
+-                     patch('msplatform.adapters.simion.particle_data.adapt_native_results',return_value='inert'),\
++                     patch('msplatform.applications.simion_tracing_execution.build_simion_trace_result',return_value='inert'),\
+                      patch('msplatform.results.particle_data.write_particle_data',side_effect=write_fixture),\
+                      patch('msplatform.results.particle_data.read_particle_data'):
+                     if expected is None:
