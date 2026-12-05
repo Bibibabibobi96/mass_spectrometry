@@ -170,6 +170,22 @@ def section_timing(section, case):
         except BaseException:
             pass  # Timing output must never mask the observed operation.
 
+def installed_author_guard(*, legacy_path_message=False):
+    """Build the same checkout guard for an isolated child's argv[1] roots."""
+    return r"""blocked=[pathlib.Path(p).resolve() for p in json.loads(sys.argv[1])]
+def deny(event,args):
+ if event=='open' and args and isinstance(args[0],(str,bytes)):
+  p=pathlib.Path(os.fsdecode(args[0])).resolve()
+  if any(p.is_relative_to(b) for b in blocked): raise AssertionError(PATH_MESSAGE)
+sys.addaudithook(deny)
+class Deny(importlib.abc.MetaPathFinder):
+ def find_spec(self,fullname,path=None,target=None):
+  if fullname.split('.')[0] in {'common','projects','integrations'}: raise AssertionError(IMPORT_MESSAGE)
+sys.meta_path.insert(0,Deny())
+""".replace('PATH_MESSAGE', "'author path accessed'" if legacy_path_message else "'author access: '+str(p)").replace(
+        'IMPORT_MESSAGE', "'author import '+fullname" if legacy_path_message else "'author import: '+fullname")
+
+
 import numpy as np
 from urllib.parse import urljoin
 from msplatform.particle_release.release import generate_release_states, materialize_release, validate_materialized_release
@@ -922,17 +938,7 @@ with section_timing('rf_event_protocol', sys.argv[2]):
                 else: assert str(exc) == record['exception_message'], name
             else: raise AssertionError('RF case unexpectedly passed: '+name)
     rfe_child = r"""import importlib,importlib.abc,importlib.util,json,os,pathlib,runpy,sys,sysconfig
-blocked=[pathlib.Path(p).resolve() for p in json.loads(sys.argv[1])]
-def deny(event,args):
- if event=='open' and args and isinstance(args[0],(str,bytes)):
-  p=pathlib.Path(os.fsdecode(args[0])).resolve()
-  if any(p.is_relative_to(b) for b in blocked): raise AssertionError('author access: '+str(p))
-sys.addaudithook(deny)
-class Deny(importlib.abc.MetaPathFinder):
- def find_spec(self,fullname,path=None,target=None):
-  if fullname.split('.')[0] in {'common','projects','integrations'}: raise AssertionError('author import: '+fullname)
-sys.meta_path.insert(0,Deny())
-name=sys.argv[2]
+""" + installed_author_guard() + r"""name=sys.argv[2]
 if name=='cli':
  pure=pathlib.Path(sysconfig.get_path('purelib')).resolve()
  for module in ('msplatform.components.rf_multipole.event_table','msplatform.adapters.simion.rf_ion11_source'):
@@ -997,17 +1003,7 @@ else: importlib.import_module(name)
     rfe_export_bytes = rfe_export.read_bytes()
     assert hashlib.sha256(rfe_export_bytes).hexdigest() == '6c4fa7de876a847fb2bd5b9a7f3a9d30559dcd6772765fed54a9fa0c738e4df4'
     rfe_resource_child = r"""import importlib.abc,json,os,pathlib,sys
-blocked=[pathlib.Path(p).resolve() for p in json.loads(sys.argv[1])]
-def deny(event,args):
- if event=='open' and args and isinstance(args[0],(str,bytes)):
-  p=pathlib.Path(os.fsdecode(args[0])).resolve()
-  if any(p.is_relative_to(b) for b in blocked): raise AssertionError('author access: '+str(p))
-sys.addaudithook(deny)
-class Deny(importlib.abc.MetaPathFinder):
- def find_spec(self,fullname,path=None,target=None):
-  if fullname.split('.')[0] in {'common','projects','integrations'}: raise AssertionError('author import: '+fullname)
-sys.meta_path.insert(0,Deny())
-from msplatform.adapters.simion.resources import native_resource_path
+""" + installed_author_guard() + r"""from msplatform.adapters.simion.resources import native_resource_path
 native_resource_path('export_axis_basis.lua')
 """
     rfe_held=rfe_export.with_suffix('.lua.rf-export-held');assert not rfe_held.exists();rfe_export.rename(rfe_held)
@@ -1642,17 +1638,7 @@ with section_timing('tof_mass_spectrum', sys.argv[2]):
         assert not (tms_case/'output').exists()
     assert all(path.read_bytes() == data for path,data in tms_before.items())
     tms_child = r"""import importlib,importlib.abc,json,os,pathlib,sys
-blocked=[pathlib.Path(p).resolve() for p in json.loads(sys.argv[1])]
-def deny(event,args):
- if event=='open' and args and isinstance(args[0],(str,bytes)):
-  path=pathlib.Path(os.fsdecode(args[0])).resolve()
-  if any(path.is_relative_to(b) for b in blocked): raise AssertionError('author access: '+str(path))
-sys.addaudithook(deny)
-class Deny(importlib.abc.MetaPathFinder):
- def find_spec(self,fullname,path=None,target=None):
-  if fullname.split('.')[0] in {'common','projects','integrations'}: raise AssertionError('author import: '+fullname)
-sys.meta_path.insert(0,Deny())
-importlib.import_module(sys.argv[2])
+""" + installed_author_guard() + r"""importlib.import_module(sys.argv[2])
 """
     for name,path in zip(tms_names,tms_files,strict=True):
         original=path.read_bytes();held=path.with_suffix(path.suffix+'.tof-spectrum-held');assert not held.exists();path.rename(held)
@@ -2581,17 +2567,7 @@ cmesh_records = (
 )
 assert {name for name, _, _ in cmesh_records} <= NATIVE_RESOURCES
 cmesh_child = r"""import importlib.abc,json,os,pathlib,sys,sysconfig
-blocked=[pathlib.Path(value).resolve() for value in json.loads(sys.argv[1])]
-def deny(event,args):
- if event=='open' and args and isinstance(args[0],(str,bytes)):
-  path=pathlib.Path(os.fsdecode(args[0])).resolve()
-  if any(path.is_relative_to(source) for source in blocked): raise AssertionError('author access: '+str(path))
-sys.addaudithook(deny)
-class Deny(importlib.abc.MetaPathFinder):
- def find_spec(self,fullname,path=None,target=None):
-  if fullname.split('.')[0] in {'common','projects','integrations'}: raise AssertionError('author import: '+fullname)
-sys.meta_path.insert(0,Deny())
-import msplatform.adapters.comsol.resources as resources
+""" + installed_author_guard() + r"""import msplatform.adapters.comsol.resources as resources
 pure=pathlib.Path(sysconfig.get_path('purelib')).resolve()
 assert pathlib.Path(resources.__file__).resolve()==pure/'msplatform/adapters/comsol/resources.py'
 resources.native_resource_path(sys.argv[2])
@@ -3507,17 +3483,7 @@ ip_prism_bytes = ip_prism_path.read_bytes(); ip_prism_held = ip_prism_path.with_
 assert not ip_prism_held.exists(); ip_prism_path.rename(ip_prism_held)
 try:
     ip_prism_child = r"""import importlib.abc,json,os,pathlib,sys
-blocked=[pathlib.Path(value).resolve() for value in json.loads(sys.argv[1])]
-def deny(event,args):
- if event=='open' and args and isinstance(args[0],(str,bytes)):
-  p=pathlib.Path(os.fsdecode(args[0])).resolve()
-  if any(p.is_relative_to(b) for b in blocked): raise AssertionError('author path accessed')
-sys.addaudithook(deny)
-class Deny(importlib.abc.MetaPathFinder):
- def find_spec(self,fullname,path=None,target=None):
-  if fullname.split('.')[0] in {'common','projects','integrations'}: raise AssertionError('author import '+fullname)
-sys.meta_path.insert(0,Deny())
-import msplatform.adapters.comsol.ip_prism
+""" + installed_author_guard(legacy_path_message=True) + r"""import msplatform.adapters.comsol.ip_prism
 """
     ip_prism_missing=subprocess.run([sys.executable,'-I','-B','-X','utf8','-c',ip_prism_child,
         json.dumps([str(p) for p in blocked_source_roots])],cwd=root,capture_output=True,text=True,encoding='utf-8',timeout=30,check=False)
@@ -3565,18 +3531,8 @@ assert struct.unpack_from('<d',scalar_out,56+13*8)[0]==17. and struct.unpack_fro
 assert struct.unpack_from('<d',scalar_mask_out,56+16*8)[0]==0.
 assert scalar_out[56:72]==scalar_before[0][56:72] and scalar_out[56:64]==struct.pack('<d',-0.)
 assert (scalar_input.read_bytes(),scalar_mask.read_bytes())==scalar_before
-scalar_missing_child=r"""import importlib.abc,json,os,pathlib,sys,sysconfig
-blocked=[pathlib.Path(value).resolve() for value in json.loads(sys.argv[1])]
-def deny(event,args):
- if event=='open' and args and isinstance(args[0],(str,bytes)):
-  p=pathlib.Path(os.fsdecode(args[0])).resolve()
-  if any(p.is_relative_to(b) for b in blocked): raise AssertionError('author path accessed')
-sys.addaudithook(deny)
-class Deny(importlib.abc.MetaPathFinder):
- def find_spec(self,fullname,path=None,target=None):
-  if fullname.split('.')[0] in {'common','projects','integrations'}: raise AssertionError('author import '+fullname)
-sys.meta_path.insert(0,Deny())
-module=importlib.import_module('msplatform.adapters.simion.scalar_fill')
+scalar_missing_child = r"""import importlib.abc,json,os,pathlib,sys,sysconfig
+""" + installed_author_guard(legacy_path_message=True) + r"""module=importlib.import_module('msplatform.adapters.simion.scalar_fill')
 assert pathlib.Path(module.__file__).resolve().is_relative_to(pathlib.Path(sysconfig.get_path('purelib')).resolve())
 if sys.argv[2]=='missing_classifier':
  print('SCALAR_ADAPTER_IMPORTED=PASS',flush=True)
