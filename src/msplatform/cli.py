@@ -932,15 +932,6 @@ def _run_oa_longitudinal_closure(args) -> int:
     return 0
 
 
-def _run_oa_longitudinal_prediction(args) -> int:
-    from msplatform.applications.oa_longitudinal_theory import validate_longitudinal_prediction
-
-    report = validate_longitudinal_prediction(args.baseline, args.comsol_csv, args.simion_csv,
-        mass_to_charge_th=args.mass_to_charge_th, output=args.output)
-    print(json.dumps(report, ensure_ascii=False, indent=2, allow_nan=False))
-    return 0
-
-
 def _run_oa_axial_ideal_closure(args) -> int:
     from msplatform.applications.oa_longitudinal_theory import analyze_axial_ideal_closure
 
@@ -1219,13 +1210,6 @@ def _add_oa_diagnostics_and_recovery_parsers(commands):
         closure.add_argument("--" + field, type=Path, required=True)
     closure.add_argument("--reserve-bytes", type=int, required=True)
     closure.set_defaults(handler=_run_oa_longitudinal_closure)
-
-    prediction = commands.add_parser("oa-longitudinal-prediction", help="compare OA longitudinal predictions with recorded arrivals")
-    for field in ("baseline", "comsol-csv", "simion-csv"):
-        prediction.add_argument("--" + field, type=Path, required=True)
-    prediction.add_argument("--mass-to-charge-th", type=float, default=524.0)
-    prediction.add_argument("--output", type=Path)
-    prediction.set_defaults(handler=_run_oa_longitudinal_prediction)
 
     axial = commands.add_parser("oa-axial-ideal-closure", help="evaluate the OA axial ideal analytic closure")
     axial.add_argument("contract", type=Path)

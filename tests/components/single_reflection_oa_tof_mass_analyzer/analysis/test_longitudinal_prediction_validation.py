@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import json
-import importlib.util
 import subprocess
 import sys
 import tempfile
@@ -10,66 +9,65 @@ import unittest
 
 import numpy as np
 
+from tests.test_support.retirement import module_is_retired
+
 from msplatform.assembly.models.oa_tof.axial_ideal import predict_times_us
 from msplatform.analysis.oa_cross_solver import comparison_metrics
-from msplatform.applications.oa_longitudinal_theory import validate_longitudinal_prediction
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[4] / "src/msplatform/components/single_reflection_oa_tof"
 
 
 class LongitudinalPredictionValidationTests(unittest.TestCase):
-    def test_public_file_report_and_cli_preserve_sources_and_both_theory_methods(self):
-        # Analytic arrays author this software fixture; no native results are claimed.
+    def test_independent_theories_against_particlewise_observations(self):
+        center = self.baseline["particle_source"]["center_z_mm"]
+        positions = center + np.asarray([-.4, 0., .4])
+        _, old, coupled = predict_times_us(self.baseline, 524., positions)
+        # Compare the same synthetic recorded observations against both theories.
+        observations = coupled + .001
+        coupled_metrics = comparison_metrics(observations, coupled)
+        local_metrics = comparison_metrics(observations, old)
+        self.assertAlmostEqual(coupled_metrics["bias_actual_minus_prediction_ns"], 1., places=6)
+        self.assertAlmostEqual(coupled_metrics["absolute_rmse_ns"], 1., places=6)
+        self.assertAlmostEqual(coupled_metrics["centered_rmse_ns"], 0., places=6)
+        self.assertGreater(local_metrics["centered_rmse_ns"], 0.1)
+
+    def test_old_csv_command_is_rejected_without_writing(self):
+        from msplatform.applications import oa_longitudinal_theory
+
+        self.assertFalse(hasattr(oa_longitudinal_theory, "validate_longitudinal_prediction"))
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            baseline = root/'baseline.json'; baseline.write_text(json.dumps(self.baseline), encoding='utf8')
-            center = self.baseline['particle_source']['center_z_mm']
-            positions = center + np.asarray([-.4, 0., .4])
-            _, _, times = predict_times_us(self.baseline, 524., positions)
-            left, right = root/'comsol.csv', root/'simion.csv'
-            payload = 'Z0Mm,TofUs\n' + ''.join(f'{z:.17g},{t:.17g}\n' for z, t in zip(positions, times+.001))
-            left.write_text(payload, encoding='utf8'); right.write_text(payload, encoding='utf8')
-            before = {path: path.read_bytes() for path in (baseline, left, right)}
-            report = validate_longitudinal_prediction(baseline, left, right, output=root/'library.json')
-            self.assertEqual(report['schema_version'], 1)
-            self.assertEqual(report['datasets']['comsol']['particle_count'], 3)
-            self.assertAlmostEqual(report['datasets']['comsol']['new_coupled_release_to_detector_theory']
-                                   ['bias_actual_minus_prediction_ns'], 1., places=6)
-            command = [sys.executable, '-I', '-B', '-m', 'msplatform.cli', 'oa-longitudinal-prediction',
-                '--baseline', str(baseline), '--comsol-csv', str(left), '--simion-csv', str(right)]
-            result = subprocess.run(command+['--output', str(root/'cli.json')], cwd=root,
-                capture_output=True, timeout=30, check=False)
-            self.assertEqual(result.returncode, 0, result.stdout+result.stderr)
-            self.assertEqual(json.loads(result.stdout), report)
-            self.assertEqual((root/'cli.json').read_bytes(), (root/'library.json').read_bytes())
-            existing = root/'cli.json'
-            original_receipt = existing.read_bytes()
-            old_outputs = set(root.iterdir())
-            rerun = subprocess.run(command+['--output', str(existing)], cwd=root,
-                capture_output=True, timeout=30, check=False)
-            self.assertEqual(rerun.returncode, 2, rerun.stdout+rerun.stderr)
-            self.assertEqual(existing.read_bytes(), original_receipt)
-            self.assertEqual(set(root.iterdir()), old_outputs)
-            for source in (baseline, left, right):
-                alias = root/('alias-'+source.name); alias.hardlink_to(source)
-                with self.assertRaisesRegex(ValueError, 'aliases an original input'):
-                    validate_longitudinal_prediction(baseline, left, right, output=alias)
-            self.assertEqual(before, {path: path.read_bytes() for path in before})
-            left.write_text('Z0Mm,TofUs\n', encoding='utf8')
-            with self.assertRaisesRegex(ValueError, 'empty'):
-                validate_longitudinal_prediction(baseline, left, right, output=root/'refused.json')
-            self.assertFalse((root/'refused.json').exists())
+            baseline = root / "baseline.json"
+            baseline.write_text(json.dumps(self.baseline), encoding="utf-8")
+            left, right = root / "comsol.csv", root / "simion.csv"
+            payload = "Z0Mm,TofUs\n1,2\n"
+            left.write_text(payload, encoding="utf-8")
+            right.write_text(payload, encoding="utf-8")
+            before = {path.name: path.read_bytes() for path in root.iterdir()}
+            cmd = [sys.executable, "-I", "-B", "-m", "msplatform.cli"]
+            result = subprocess.run(cmd + ["oa-longitudinal-prediction",
+                "--baseline", str(baseline), "--comsol-csv", str(left),
+                "--simion-csv", str(right), "--output", str(root / "retired.json")],
+                cwd=root, capture_output=True, timeout=30, check=False)
+            self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+            self.assertIn(b"invalid choice: 'oa-longitudinal-prediction'", result.stderr)
+            for active in ("oa-longitudinal-closure", "oa-axial-ideal-closure"):
+                result = subprocess.run(cmd + [active, "--help"], cwd=root,
+                    capture_output=True, timeout=30, check=False)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertEqual({path.name: path.read_bytes() for path in root.iterdir()}, before)
 
     def test_old_prediction_module_has_no_import_or_executable_entry(self):
         retired = 'msplatform.workflows.oa_tof_design.validate_longitudinal_prediction'
-        self.assertIsNone(importlib.util.find_spec(retired))
+        self.assertTrue(module_is_retired(retired))
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             result = subprocess.run([sys.executable, '-I', '-B', '-m', retired],
                 cwd=root, capture_output=True, timeout=20, check=False)
             self.assertNotEqual(result.returncode, 0)
-            self.assertIn(b'No module named '+retired.encode(), result.stderr)
+            self.assertIn(b'No module named', result.stderr)
+            self.assertIn(b'msplatform.workflows', result.stderr)
             self.assertEqual(list(root.iterdir()), [])
 
     def setUp(self) -> None:
