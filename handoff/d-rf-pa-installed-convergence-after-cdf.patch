@@ -1,0 +1,110 @@
+--- a/tests/components/rf_multipole_ion_optics/analysis/test_same_solver_numerical_convergence.py
++++ b/tests/components/rf_multipole_ion_optics/analysis/test_same_solver_numerical_convergence.py
+@@ -85,6 +85,7 @@
+     "solver_summary": "solver_summary.json",
+     "transport_summary": "summary.json",
+ }
++SIMION_PA_TEST_FILE_BYTES = {".pa0": 10, ".pa1": 11, ".pa#": 12, ".pa-surf": 13}
+ STATE_FIELDS = [
+     "particle_id",
+     "event",
+@@ -308,15 +309,25 @@
+         self,
+         manifest: Path,
+         destination: Path,
++        *,
++        solver: str = "SIMION",
+     ) -> subprocess.CompletedProcess[str]:
++        inputs = list(PORTABLE_INPUT_ROLES)
++        outputs = dict(PORTABLE_SIMION_OUTPUT_ROLES)
++        if solver == "COMSOL":
++            inputs = [role for role in inputs if role not in ("mode", "numerical_contract")]
++            inputs.extend(("scientific_mode", "comsol_solver_numerics"))
++            del outputs["transport_summary"]
++        elif solver != "SIMION":
++            raise ValueError(f"unsupported convergence fixture solver: {solver}")
+         environment = {
+             **os.environ,
+             "RF_REPO": str(REPO_ROOT),
+             "RF_PROJECT": str(PROJECT_ROOT),
+             "RF_MANIFEST": str(manifest),
+             "RF_DESTINATION": str(destination),
+-            "RF_INPUT_ROLES": json.dumps(PORTABLE_INPUT_ROLES),
+-            "RF_OUTPUT_ROLES": json.dumps(PORTABLE_SIMION_OUTPUT_ROLES),
++            "RF_INPUT_ROLES": json.dumps(inputs),
++            "RF_OUTPUT_ROLES": json.dumps(outputs),
+         }
+         command = (
+             ". (Join-Path $env:RF_REPO "
+@@ -676,7 +687,7 @@
+             )
+             inputs["numerical_contract"] = record(frozen_numerics)
+             inventory = {}
+-            for length, suffix in enumerate((".pa#", ".pa0", ".pa1", ".pa-surf"), start=10):
++            for suffix, length in SIMION_PA_TEST_FILE_BYTES.items():
+                 member = simion / ("quad_monolithic" + suffix)
+                 member.write_bytes(pa_hash_suffix.encode("ascii") * length)
+                 inventory[member.name] = {"bytes": member.stat().st_size, "sha256": sha256(member)}
+--- a/tests/contracts/test_installed_scientific_core.py
++++ b/tests/contracts/test_installed_scientific_core.py
+@@ -5757,6 +5757,12 @@
+         assert rfconv_actual['inputs'][rfconv_key]==rfconv_hash
+         rfconv_expected['inputs'][rfconv_key]=rfconv_hash
+     rfconv_expected['source_identity']['bundle_metadata_sha256']=rfconv_actual['source_identity']['bundle_metadata_sha256']
++    if rfconv_solver=='SIMION':
++        rfconv_old_pa=rfconv_expected['asset_identity']['pa_core_inventory']
++        rfconv_extra=rfconv_probe['supplemental_pa']
++        assert set(rfconv_extra)=={'quad_monolithic.pa#','quad_monolithic.pa-surf'}
++        assert not rfconv_old_pa.keys() & rfconv_extra.keys()
++        rfconv_old_pa.update(rfconv_extra)
+     assert rfconv_actual==rfconv_expected
+     assert rfconv_census.read_bytes()==bytes.fromhex(rfconv_probe['oracle']['results'][rfconv_solver]['census_hex'])
+ rfconv_manifest=json.loads(pathlib.Path(rfconv_manifests[0]).read_text(encoding='utf-8-sig'))
+@@ -9289,7 +9295,7 @@
+                     prepared_model_path=paired_model, prepared_model_reference=paired_reference))
+             # Construct real synthetic cases before author trees are taken offline.
+             from tests.components.rf_multipole_ion_optics.analysis.test_same_solver_numerical_convergence import (
+-                SameSolverNumericalConvergenceTests, PORTABLE_INPUT_ROLES, PORTABLE_SIMION_OUTPUT_ROLES,
++                SameSolverNumericalConvergenceTests, SIMION_PA_TEST_FILE_BYTES,
+             )
+             rfconv_oracle = json.loads((REPO_ROOT / 'tests/components/rf_multipole_ion_optics/fixtures/rf_convergence_old_witness.json').read_text(encoding='utf-8'))
+             ipread_oracle = json.loads((REPO_ROOT / 'tests/components/ion_processor/fixtures/ip_reader_old_witness.json').read_text(encoding='utf-8'))
+@@ -9313,21 +9319,8 @@
+                         rfconv_source = rfconv_builder.make_run(rfconv_fixture_root / ('raw-'+rfconv_solver), rfconv_id,
+                             solver=rfconv_solver, steps=rfconv_step, handoff_ids=set(range(1,101)), bundle_root=rfconv_class.primary_bundle)
+                         rfconv_target = rfconv_fixture_root / ('portable-'+rfconv_solver) / rfconv_id
+-                        rfconv_inputs = list(PORTABLE_INPUT_ROLES)
+-                        rfconv_outputs = dict(PORTABLE_SIMION_OUTPUT_ROLES)
+-                        if rfconv_solver == 'COMSOL':
+-                            rfconv_inputs = [v for v in rfconv_inputs if v not in ('mode','numerical_contract')] + ['scientific_mode','comsol_solver_numerics']
+-                            rfconv_outputs.pop('pa_core_inventory')
+-                        rfconv_env = dict(os.environ, RF_REPO=str(REPO_ROOT), RF_PROJECT=str(rfconv_project),
+-                            RF_MANIFEST=str(rfconv_source), RF_DESTINATION=str(rfconv_target),
+-                            RF_INPUT_ROLES=json.dumps(rfconv_inputs), RF_OUTPUT_ROLES=json.dumps(rfconv_outputs))
+-                        rfconv_command = (". (Join-Path $env:RF_REPO 'src/msplatform/execution/resources/run_artifact_support.ps1');"
+-                            ". (Join-Path $env:RF_REPO 'src/msplatform/execution/resources/analysis_run_lifecycle.ps1');"
+-                            "$i=ConvertFrom-Json $env:RF_INPUT_ROLES;$o=ConvertFrom-Json $env:RF_OUTPUT_ROLES -AsHashtable;"
+-                            "$c=Copy-PortableRunManifestClosure -SourceManifest $env:RF_MANIFEST -Destination $env:RF_DESTINATION "
+-                            "-RequiredInputRoles $i -RequiredOutputRoles $o -BundleMetadataInputRole 'particle_bundle_metadata';$c.manifest")
+-                        rfconv_copy = subprocess.run(['pwsh','-NoProfile','-NonInteractive','-Command',rfconv_command],
+-                            cwd=REPO_ROOT,env=rfconv_env,capture_output=True,text=True,encoding='utf-8',errors='replace',timeout=60,check=False)
++                        rfconv_copy = rfconv_builder.copy_portable_closure(
++                            rfconv_source, rfconv_target, solver=rfconv_solver)
+                         self.assertEqual(rfconv_copy.returncode,0,rfconv_copy.stdout+rfconv_copy.stderr)
+                         rfconv_manifests[rfconv_solver].append(str((rfconv_target / 'run_manifest.json').resolve()))
+             finally:
+@@ -9340,7 +9333,13 @@
+                 rfconv_copy_path = rfconv_fixture_root / (rfconv_key+'.json')
+                 shutil.copyfile(rfconv_path,rfconv_copy_path)
+                 rfconv_data[rfconv_key] = str(rfconv_copy_path)
+-            rfconv_fixture = dict(manifests=rfconv_manifests,data=rfconv_data,oracle=rfconv_oracle)
++            # Extend only the synthetic PA proof; the two historical rows are never overwritten.
++            supplemental_pa = {
++                "quad_monolithic" + suffix: {"bytes": length, "sha256": hashlib.sha256(b"A" * length).hexdigest().upper()}
++                for suffix, length in SIMION_PA_TEST_FILE_BYTES.items() if suffix in (".pa#", ".pa-surf")
++            }
++            rfconv_fixture = dict(manifests=rfconv_manifests,data=rfconv_data,oracle=rfconv_oracle,
++                                  supplemental_pa=supplemental_pa)
+             from tests.components.multi_reflection_tof.analysis.test_static_field_binding import IonProcessorNativeBindingTest
+             mr_operator_root = root / 'mr-prepared-field-operator'
+             mr_operator_root.mkdir()
