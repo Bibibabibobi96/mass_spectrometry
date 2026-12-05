@@ -1,0 +1,16 @@
+diff --git a/tools/repository/gate_catalog.json b/tools/repository/gate_catalog.json
+--- a/tools/repository/gate_catalog.json
++++ b/tools/repository/gate_catalog.json
+@@ -3341,7 +3341,11 @@
+             "dependency_profile": "locked"
+           },
+           {
+-            "matches": [{"regex": "^src/msplatform/(?:results/historical_comsol_source|execution/completion|adapters/simion/native_completion)\\.py$", "reason": "historical_comsol_native_completion_changed"}],
++            "matches": [
++              {"regex": "^src/msplatform/(?:results/(?:historical_comsol_source|oa_saved_detector_cohort)|execution/completion|adapters/simion/native_completion)\\.py$", "reason": "historical_comsol_native_completion_changed"},
++              {"regex": "^src/msplatform/(?:applications/oa_historical_detector|adapters/comsol/historical_detector_extraction)\\.py$", "reason": "oa_cold_detector_application_changed"},
++              {"regex": "^src/msplatform/adapters/comsol/matlab/(?:oatof_postprocess_saved_solution|reextract_oatof_saved_solution)\\.m$", "reason": "oa_cold_detector_vendor_exchange_changed"}
++            ],
+             "modules": [
+               "tests/contracts/test_historical_comsol_cold_action.py",
+               "tests/contracts/test_historical_comsol_managed.py",
