@@ -1,0 +1,552 @@
+diff --git a/src/msplatform/assembly/models/oa_tof/axial_ideal.py b/src/msplatform/assembly/models/oa_tof/axial_ideal.py
+--- a/src/msplatform/assembly/models/oa_tof/axial_ideal.py
++++ b/src/msplatform/assembly/models/oa_tof/axial_ideal.py
+@@ -8,152 +8,12 @@
+ from typing import Any, Mapping
+ import numpy as np
+ from msplatform.contracts.particle_physics import AMU_KG as ATOMIC_MASS_CONSTANT_KG, ELEMENTARY_CHARGE_C
+-from msplatform.components.orthogonal_accelerator.accelerator_time_focus import AcceleratorState, PhysicsContractError, accelerator_state
+-from msplatform.assembly.models.oa_tof.accelerator_reflectron import (CoupledReflectronSolution, accelerator_normalized_time_to_focus, coupled_flight_time_s, solve_coupled_reflectron_fields)
+-from msplatform.components.single_reflection_tof.reflectron_theory import normalized_flight_time_mm_sqrt_v
++from msplatform.assembly.models.oa_tof.accelerator_reflectron import (
++    coupled_flight_time_s, resolve_axial_closure_reference, sample_axial_closure_source, segment_times_s,
++)
+ from msplatform.analysis.peak_metrics import compute_peak_metrics
+ 
+ 
+-def predict_times_us(
+-    baseline: dict[str, Any], mass_to_charge_th: float, source_z_mm: np.ndarray
+-) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+-    """Return energy, old-theory TOF and coupled-theory TOF arrays."""
+-
+-    geometry = baseline["geometry_mm"]
+-    derivation = baseline["geometry_derivation"]
+-    voltage = baseline["electrodes_V"]
+-    accelerator_design = derivation["accelerator"]
+-    accelerator = accelerator_state(
+-        float(voltage["repeller"]),
+-        float(voltage["grid1"]),
+-        float(accelerator_design["d1_mm"]),
+-        float(accelerator_design["d2_mm"]),
+-    )
+-    local_release_mm = source_z_mm - float(geometry["accelerator_repeller_z"])
+-    energy_v = (
+-        accelerator.repeller_relative_v
+-        - accelerator.field1_v_per_mm * local_release_mm
+-    )
+-    stage1_length = float(geometry["L_stage1"])
+-    stage2_length = float(geometry["L_stage2"])
+-    stage1_drop = float(voltage["midgrid"] - voltage["entgrid"])
+-    stage1_field = stage1_drop / stage1_length
+-    stage2_field = float(voltage["backplate"] - voltage["midgrid"]) / stage2_length
+-    upstream = float(geometry["L_flight"] - geometry["accelerator_focus_z"])
+-    downstream = float(geometry["L_flight"] - geometry["detector_z"])
+-
+-    coupled_us = np.asarray(
+-        [
+-            1.0e6
+-            * coupled_flight_time_s(
+-                energy,
+-                mass_to_charge_th,
+-                accelerator,
+-                upstream,
+-                downstream,
+-                stage1_drop,
+-                stage1_field,
+-                stage2_field,
+-            )
+-            for energy in energy_v
+-        ],
+-        dtype=float,
+-    )
+-
+-    nominal_energy = accelerator.nominal_energy_per_charge_v
+-    nominal_accelerator_time = accelerator_normalized_time_to_focus(
+-        nominal_energy, accelerator
+-    )
+-    scale = 1.0e3 * math.sqrt(
+-        (mass_to_charge_th * ATOMIC_MASS_CONSTANT_KG / ELEMENTARY_CHARGE_C) / 2.0
+-    )
+-    old_us = np.asarray(
+-        [
+-            scale
+-            * (
+-                nominal_accelerator_time
+-                + normalized_flight_time_mm_sqrt_v(
+-                    energy,
+-                    upstream + downstream,
+-                    stage1_drop,
+-                    stage1_field,
+-                    stage2_field,
+-                )
+-            )
+-            for energy in energy_v
+-        ],
+-        dtype=float,
+-    )
+-    return energy_v, old_us, coupled_us
+-
+-
+-def _physical_factor_s_per_mm_sqrt_v(mass_to_charge_th: float) -> float:
+-    mass_over_charge = (
+-        mass_to_charge_th * ATOMIC_MASS_CONSTANT_KG / ELEMENTARY_CHARGE_C
+-    )
+-    return 1.0e-3 * math.sqrt(mass_over_charge / 2.0)
+-
+-
+-def segment_times_s(
+-    release_position_mm: float,
+-    accelerator: AcceleratorState,
+-    reflectron: CoupledReflectronSolution,
+-    mass_to_charge_th: float,
+-) -> dict[str, float]:
+-    """Return exact constant-acceleration and constant-velocity segment times."""
+-
+-    energy = (
+-        accelerator.repeller_relative_v
+-        - accelerator.field1_v_per_mm * release_position_mm
+-    )
+-    stage1_exit_energy = energy - accelerator.intermediate_relative_v
+-    reflectron_stage2_entry_energy = energy - reflectron.stage1_voltage_drop_v
+-    if min(stage1_exit_energy, reflectron_stage2_entry_energy) <= 0.0:
+-        raise PhysicsContractError("analytic path turns before a required interface")
+-
+-    factor = _physical_factor_s_per_mm_sqrt_v(mass_to_charge_th)
+-    root_energy = math.sqrt(energy)
+-    root_accel_stage1_exit = math.sqrt(stage1_exit_energy)
+-    root_reflectron_stage2_entry = math.sqrt(reflectron_stage2_entry_energy)
+-    times = {
+-        "accelerator_stage1_s": factor
+-        * 2.0
+-        * root_accel_stage1_exit
+-        / accelerator.field1_v_per_mm,
+-        "accelerator_stage2_s": factor
+-        * 2.0
+-        * (root_energy - root_accel_stage1_exit)
+-        / accelerator.field2_v_per_mm,
+-        "accelerator_exit_to_focus_s": factor
+-        * accelerator.first_order_focus_drift_mm
+-        / root_energy,
+-        "focus_to_reflectron_entrance_s": factor
+-        * reflectron.upstream_from_accelerator_focus_mm
+-        / root_energy,
+-        "reflectron_stage1_outbound_s": factor
+-        * 2.0
+-        * (root_energy - root_reflectron_stage2_entry)
+-        / reflectron.stage1_field_v_per_mm,
+-        "reflectron_stage2_outbound_to_turn_s": factor
+-        * 2.0
+-        * root_reflectron_stage2_entry
+-        / reflectron.stage2_field_v_per_mm,
+-        "reflectron_stage2_return_s": factor
+-        * 2.0
+-        * root_reflectron_stage2_entry
+-        / reflectron.stage2_field_v_per_mm,
+-        "reflectron_stage1_return_s": factor
+-        * 2.0
+-        * (root_energy - root_reflectron_stage2_entry)
+-        / reflectron.stage1_field_v_per_mm,
+-        "reflectron_exit_to_return_focus_s": factor
+-        * reflectron.downstream_to_detector_mm
+-        / root_energy,
+-    }
+-    times["total_s"] = sum(times.values())
+-    return times
+-
+-
+ def _check(
+     assertions: list[dict[str, Any]],
+     assertion_id: str,
+@@ -193,22 +53,13 @@
+     repeller_v = float(electrodes["repeller"])
+     grid1_v = float(electrodes["grid1"])
+     grid2_v = float(electrodes["grid2"])
+-    accelerator = accelerator_state(
+-        repeller_v,
+-        grid1_v,
+-        gap1,
+-        gap2,
+-        exit_v=grid2_v,
+-    )
+-    reflectron = solve_coupled_reflectron_fields(
+-        accelerator,
+-        float(geometry["L_stage1"]),
+-        float(geometry["L_flight"]),
+-        float(geometry["L_flight"]),
+-        energy_min_v=float(theory["energy_envelope_min_V"]),
+-        energy_max_v=float(theory["energy_envelope_max_V"]),
+-        stage2_margin_fraction=float(theory["reflectron_stage2_margin_fraction"]),
+-        stage2_margin_mm=float(theory["reflectron_stage2_margin_mm"]),
++    accelerator, reflectron = resolve_axial_closure_reference(
++        repeller_v=repeller_v, grid1_v=grid1_v, grid2_v=grid2_v, gap1=gap1, gap2=gap2,
++        stage1_length_mm=float(geometry["L_stage1"]), flight_length_mm=float(geometry["L_flight"]),
++        energy_envelope_min_V=float(theory["energy_envelope_min_V"]),
++        energy_envelope_max_V=float(theory["energy_envelope_max_V"]),
++        reflectron_stage2_margin_fraction=float(theory["reflectron_stage2_margin_fraction"]),
++        reflectron_stage2_margin_mm=float(theory["reflectron_stage2_margin_mm"]),
+     )
+ 
+     stage2_length = reflectron.required_stage2_depth_mm
+@@ -230,19 +81,7 @@
+         - backplate_v,
+     }
+ 
+-    width = float(source["release_full_width_mm"])
+-    count = int(source["sample_count"])
+-    if count < 3 or count != float(source["sample_count"]):
+-        raise PhysicsContractError("source.sample_count must be an integer >= 3")
+-    if float(source["initial_axial_velocity_m_per_s"]) != 0.0:
+-        raise PhysicsContractError("Arm 8 reference requires zero initial axial velocity")
+-    release_positions = np.linspace(
+-        accelerator.release_position_mm - width / 2.0,
+-        accelerator.release_position_mm + width / 2.0,
+-        count,
+-    )
+-    if release_positions[0] <= 0.0 or release_positions[-1] >= gap1:
+-        raise PhysicsContractError("predeclared source grid must remain inside stage 1")
++    count, release_positions = sample_axial_closure_source(source, accelerator, gap1)
+ 
+     mass_to_charge = float(source["mass_to_charge_Th"])
+     pulse_effective_time_us = float(source["pulse_effective_time_us"])
+@@ -261,7 +100,7 @@
+         if item.get("layout_profile_id") == contract["layout_profile_id"]
+     ]
+     if len(profiles) != 1:
+-        raise PhysicsContractError("Arm 8 layout profile identity must be unique")
++        raise ValueError("Arm 8 layout profile identity must be unique")
+     profile = profiles[0]
+     layout_scale = math.sqrt(
+         float(profile["target_injection_energy_eV"])
+diff --git a/src/msplatform/assembly/models/oa_tof/accelerator_reflectron.py b/src/msplatform/assembly/models/oa_tof/accelerator_reflectron.py
+--- a/src/msplatform/assembly/models/oa_tof/accelerator_reflectron.py
++++ b/src/msplatform/assembly/models/oa_tof/accelerator_reflectron.py
+@@ -9,6 +9,8 @@
+ import math
+ from dataclasses import asdict, dataclass
+ from typing import Any, Mapping, Sequence
++
++import numpy as np
+ from msplatform.contracts.particle_physics import AMU_KG as ATOMIC_MASS_CONSTANT_KG, ELEMENTARY_CHARGE_C
+ from msplatform.components.orthogonal_accelerator.accelerator_time_focus import AcceleratorState, PhysicsContractError, accelerator_state, normalized_time_to_plane_mm_sqrt_v
+ from msplatform.components.single_reflection_tof.reflectron_theory import normalized_derivatives as reflectron_normalized_derivatives, normalized_flight_time_mm_sqrt_v as reflectron_normalized_time, normalized_third_derivative as reflectron_normalized_third_derivative
+@@ -177,6 +179,193 @@
+     return 1.0e-3 * math.sqrt(mass_over_charge_si / 2.0) * tau
+ 
+ 
++def predict_times_us(
++    baseline: dict[str, Any], mass_to_charge_th: float, source_z_mm: np.ndarray
++) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
++    """Return energy, old-theory TOF and coupled-theory TOF arrays."""
++
++    geometry = baseline["geometry_mm"]
++    derivation = baseline["geometry_derivation"]
++    voltage = baseline["electrodes_V"]
++    accelerator_design = derivation["accelerator"]
++    accelerator = accelerator_state(
++        float(voltage["repeller"]),
++        float(voltage["grid1"]),
++        float(accelerator_design["d1_mm"]),
++        float(accelerator_design["d2_mm"]),
++    )
++    local_release_mm = source_z_mm - float(geometry["accelerator_repeller_z"])
++    energy_v = (
++        accelerator.repeller_relative_v
++        - accelerator.field1_v_per_mm * local_release_mm
++    )
++    stage1_length = float(geometry["L_stage1"])
++    stage2_length = float(geometry["L_stage2"])
++    stage1_drop = float(voltage["midgrid"] - voltage["entgrid"])
++    stage1_field = stage1_drop / stage1_length
++    stage2_field = float(voltage["backplate"] - voltage["midgrid"]) / stage2_length
++    upstream = float(geometry["L_flight"] - geometry["accelerator_focus_z"])
++    downstream = float(geometry["L_flight"] - geometry["detector_z"])
++
++    coupled_us = np.asarray(
++        [
++            1.0e6
++            * coupled_flight_time_s(
++                energy,
++                mass_to_charge_th,
++                accelerator,
++                upstream,
++                downstream,
++                stage1_drop,
++                stage1_field,
++                stage2_field,
++            )
++            for energy in energy_v
++        ],
++        dtype=float,
++    )
++
++    nominal_energy = accelerator.nominal_energy_per_charge_v
++    nominal_accelerator_time = accelerator_normalized_time_to_focus(
++        nominal_energy, accelerator
++    )
++    scale = 1.0e3 * math.sqrt(
++        (mass_to_charge_th * ATOMIC_MASS_CONSTANT_KG / ELEMENTARY_CHARGE_C) / 2.0
++    )
++    old_us = np.asarray(
++        [
++            scale
++            * (
++                nominal_accelerator_time
++                + reflectron_normalized_time(
++                    energy,
++                    upstream + downstream,
++                    stage1_drop,
++                    stage1_field,
++                    stage2_field,
++                )
++            )
++            for energy in energy_v
++        ],
++        dtype=float,
++    )
++    return energy_v, old_us, coupled_us
++
++
++def _physical_factor_s_per_mm_sqrt_v(mass_to_charge_th: float) -> float:
++    mass_over_charge = (
++        mass_to_charge_th * ATOMIC_MASS_CONSTANT_KG / ELEMENTARY_CHARGE_C
++    )
++    return 1.0e-3 * math.sqrt(mass_over_charge / 2.0)
++
++
++def segment_times_s(
++    release_position_mm: float,
++    accelerator: AcceleratorState,
++    reflectron: CoupledReflectronSolution,
++    mass_to_charge_th: float,
++) -> dict[str, float]:
++    """Return exact constant-acceleration and constant-velocity segment times."""
++
++    energy = (
++        accelerator.repeller_relative_v
++        - accelerator.field1_v_per_mm * release_position_mm
++    )
++    stage1_exit_energy = energy - accelerator.intermediate_relative_v
++    reflectron_stage2_entry_energy = energy - reflectron.stage1_voltage_drop_v
++    if min(stage1_exit_energy, reflectron_stage2_entry_energy) <= 0.0:
++        raise PhysicsContractError("analytic path turns before a required interface")
++
++    factor = _physical_factor_s_per_mm_sqrt_v(mass_to_charge_th)
++    root_energy = math.sqrt(energy)
++    root_accel_stage1_exit = math.sqrt(stage1_exit_energy)
++    root_reflectron_stage2_entry = math.sqrt(reflectron_stage2_entry_energy)
++    times = {
++        "accelerator_stage1_s": factor
++        * 2.0
++        * root_accel_stage1_exit
++        / accelerator.field1_v_per_mm,
++        "accelerator_stage2_s": factor
++        * 2.0
++        * (root_energy - root_accel_stage1_exit)
++        / accelerator.field2_v_per_mm,
++        "accelerator_exit_to_focus_s": factor
++        * accelerator.first_order_focus_drift_mm
++        / root_energy,
++        "focus_to_reflectron_entrance_s": factor
++        * reflectron.upstream_from_accelerator_focus_mm
++        / root_energy,
++        "reflectron_stage1_outbound_s": factor
++        * 2.0
++        * (root_energy - root_reflectron_stage2_entry)
++        / reflectron.stage1_field_v_per_mm,
++        "reflectron_stage2_outbound_to_turn_s": factor
++        * 2.0
++        * root_reflectron_stage2_entry
++        / reflectron.stage2_field_v_per_mm,
++        "reflectron_stage2_return_s": factor
++        * 2.0
++        * root_reflectron_stage2_entry
++        / reflectron.stage2_field_v_per_mm,
++        "reflectron_stage1_return_s": factor
++        * 2.0
++        * (root_energy - root_reflectron_stage2_entry)
++        / reflectron.stage1_field_v_per_mm,
++        "reflectron_exit_to_return_focus_s": factor
++        * reflectron.downstream_to_detector_mm
++        / root_energy,
++    }
++    times["total_s"] = sum(times.values())
++    return times
++
++
++def resolve_axial_closure_reference(*, repeller_v: float, grid1_v: float, grid2_v: float,
++                                    gap1: float, gap2: float, stage1_length_mm: float,
++                                    flight_length_mm: float, energy_envelope_min_V: float,
++                                    energy_envelope_max_V: float, reflectron_stage2_margin_fraction: float,
++                                    reflectron_stage2_margin_mm: float) -> tuple[AcceleratorState, CoupledReflectronSolution]:
++    """Resolve the same two-zone accelerator and reflectron for the axial receipt."""
++    accelerator = accelerator_state(
++        repeller_v,
++        grid1_v,
++        gap1,
++        gap2,
++        exit_v=grid2_v,
++    )
++    reflectron = solve_coupled_reflectron_fields(
++        accelerator,
++        stage1_length_mm,
++        flight_length_mm,
++        flight_length_mm,
++        energy_min_v=energy_envelope_min_V,
++        energy_max_v=energy_envelope_max_V,
++        stage2_margin_fraction=reflectron_stage2_margin_fraction,
++        stage2_margin_mm=reflectron_stage2_margin_mm,
++    )
++
++    return accelerator, reflectron
++
++
++def sample_axial_closure_source(source: Mapping[str, Any], accelerator: AcceleratorState,
++                                gap1: float) -> tuple[int, np.ndarray]:
++    """Check the declared Arm 8 source and sample it without changing its grid."""
++    width = float(source["release_full_width_mm"])
++    count = int(source["sample_count"])
++    if count < 3 or count != float(source["sample_count"]):
++        raise PhysicsContractError("source.sample_count must be an integer >= 3")
++    if float(source["initial_axial_velocity_m_per_s"]) != 0.0:
++        raise PhysicsContractError("Arm 8 reference requires zero initial axial velocity")
++    release_positions = np.linspace(
++        accelerator.release_position_mm - width / 2.0,
++        accelerator.release_position_mm + width / 2.0,
++        count,
++    )
++    if release_positions[0] <= 0.0 or release_positions[-1] >= gap1:
++        raise PhysicsContractError("predeclared source grid must remain inside stage 1")
++
++    return count, release_positions
++
++
+ def _candidate_from_stage1_drop(
+     stage1_drop_v: float,
+     nominal_energy_v: float,
+diff --git a/src/msplatform/cli.py b/src/msplatform/cli.py
+--- a/src/msplatform/cli.py
++++ b/src/msplatform/cli.py
+@@ -933,9 +933,10 @@
+ 
+ 
+ def _run_oa_axial_ideal_closure(args) -> int:
+-    from msplatform.applications.oa_longitudinal_theory import analyze_axial_ideal_closure
++    from msplatform.compute.api import calculate
++    from msplatform.inputs.oa_longitudinal_closure import OaAxialIdealClosureRequest
+ 
+-    receipt = analyze_axial_ideal_closure(args.contract, output=args.output)
++    receipt = calculate(OaAxialIdealClosureRequest(args.contract, args.output))
+     print(f"AXIAL_IDEAL_ARM8_ANALYTIC_CLOSURE={receipt['status'].upper()}")
+     print(f"RECEIPT={args.output.resolve()}")
+     return 0 if receipt["all_assertions_passed"] else 1
+diff --git a/src/msplatform/compute/api.py b/src/msplatform/compute/api.py
+--- a/src/msplatform/compute/api.py
++++ b/src/msplatform/compute/api.py
+@@ -27,7 +27,7 @@
+     from msplatform.inputs.oa_focus_request import FocusFlightRequest
+     from msplatform.inputs.oa_ideal_design import OaThreeZoneSearchRequest, OaThreeZoneRobustnessRequest
+     from msplatform.inputs.oa_ideal_source import OaIdealSourceRequest
+-    from msplatform.inputs.oa_longitudinal_closure import OaLongitudinalClosureRequest
++    from msplatform.inputs.oa_longitudinal_closure import OaAxialIdealClosureRequest, OaLongitudinalClosureRequest
+     from msplatform.inputs.oa_mr import OaMrContinuousFlightRequest
+     from msplatform.inputs.oa_peak_comparison import OaPeakComparisonRequest
+     from msplatform.inputs.oa_peak_single import OaPeakSingleRequest, OaPeakSimionRecordingRequest
+@@ -102,7 +102,7 @@
+                        | OaThreeZoneResponseRequest | OaThreeZoneSearchRequest | OaThreeZoneRobustnessRequest
+                        | OaAxisFieldComparisonRequest | OaTrajectoryComparisonRequest | OaPeakComparisonRequest
+                        | OaGridPhaseRequest | TransverseFieldRequest
+-                       | OaLongitudinalClosureRequest
++                       | OaLongitudinalClosureRequest | OaAxialIdealClosureRequest
+                        | OaPeakSingleRequest | OaPeakSimionRecordingRequest
+                        | OaTruncationRequest
+                        | OaAxialFocusabilityRequest | OaRealFieldSelectionRequest | OaSourceAssessmentRequest | OaSourceConditionComparisonRequest
+@@ -425,7 +425,13 @@
+     if isinstance(request, OaTrajectoryComparisonRequest):
+         from msplatform.applications.oa_cross_solver_reanalysis import compare_particle_trajectories
+         return compare_particle_trajectories(request, **execution_options)
+-    from msplatform.inputs.oa_longitudinal_closure import OaLongitudinalClosureRequest
++    from msplatform.inputs.oa_longitudinal_closure import OaAxialIdealClosureRequest, OaLongitudinalClosureRequest
++    if isinstance(request, OaAxialIdealClosureRequest):
++        if execution_options:
++            raise TypeError("OA axial ideal closure takes no execution options")
++        from msplatform.applications.oa_longitudinal_theory import analyze_axial_ideal_closure
++
++        return analyze_axial_ideal_closure(request.contract, output=request.output)
+     if isinstance(request, OaLongitudinalClosureRequest):
+         from msplatform.applications.oa_longitudinal_closure import calculate_longitudinal_closure
+         return calculate_longitudinal_closure(request, **execution_options)
+diff --git a/src/msplatform/inputs/oa_longitudinal_closure.py b/src/msplatform/inputs/oa_longitudinal_closure.py
+--- a/src/msplatform/inputs/oa_longitudinal_closure.py
++++ b/src/msplatform/inputs/oa_longitudinal_closure.py
+@@ -12,3 +12,13 @@
+     def __post_init__(self):
+         if any(not isinstance(path, Path) for path in (self.comsol_axis, self.simion_axis, self.comparison)):
+             raise TypeError('OA longitudinal closure requires explicit input paths')
++
++
++@dataclass(frozen=True)
++class OaAxialIdealClosureRequest:
++    contract: Path
++    output: Path | None = None
++
++    def __post_init__(self):
++        if not isinstance(self.contract, Path) or (self.output is not None and not isinstance(self.output, Path)):
++            raise TypeError("OA axial ideal closure requires explicit paths")
+diff --git a/tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_longitudinal_prediction_validation.py b/tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_longitudinal_prediction_validation.py
+--- a/tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_longitudinal_prediction_validation.py
++++ b/tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_longitudinal_prediction_validation.py
+@@ -11,7 +11,7 @@
+ 
+ from tests.test_support.retirement import module_is_retired
+ 
+-from msplatform.assembly.models.oa_tof.axial_ideal import predict_times_us
++from msplatform.assembly.models.oa_tof.accelerator_reflectron import predict_times_us
+ from msplatform.analysis.oa_cross_solver import comparison_metrics
+ 
+ 
+diff --git a/tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_axial_ideal_closure.py b/tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_axial_ideal_closure.py
+--- a/tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_axial_ideal_closure.py
++++ b/tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_axial_ideal_closure.py
+@@ -1,7 +1,6 @@
+ from __future__ import annotations
+ 
+ import json
+-import importlib.util
+ import subprocess
+ import sys
+ import tempfile
+@@ -10,6 +9,7 @@
+ from pathlib import Path
+ 
+ from msplatform.applications.oa_longitudinal_theory import analyze_axial_ideal_closure
++from tests.test_support.retirement import module_is_retired
+ 
+ 
+ REPOSITORY_ROOT = Path(__file__).resolve().parents[4]
+@@ -53,13 +53,24 @@
+ 
+     def test_old_axial_module_has_no_import_or_executable_entry(self):
+         retired = 'msplatform.workflows.oa_tof_design.verify_axial_ideal_closure'
+-        self.assertIsNone(importlib.util.find_spec(retired))
++        retired_prefixes = (
++            'msplatform.workflows',
++            'msplatform.workflows.oa_tof_design',
++            retired,
++        )
++        self.assertTrue(module_is_retired(retired))
+         with tempfile.TemporaryDirectory() as directory:
+             root = Path(directory)
+             result = subprocess.run([sys.executable, '-I', '-B', '-m', retired],
+                 cwd=root, capture_output=True, timeout=20, check=False)
+             self.assertNotEqual(result.returncode, 0)
+-            self.assertIn(b'No module named '+retired.encode(), result.stderr)
++            stderr = result.stderr.decode('utf-8').strip()
++            missing_errors = tuple(
++                f'Error while finding module specification for {retired!r} '
++                f'(ModuleNotFoundError: No module named {name!r})'
++                for name in retired_prefixes
++            )
++            self.assertTrue(stderr.endswith((*missing_errors, f': No module named {retired}')), stderr)
+             self.assertEqual(list(root.iterdir()), [])
+ 
+     def _receipt(self) -> dict:
