@@ -6,7 +6,7 @@
     "version": 3
   },
   "governance": {
-    "design_variables_sha256": "623063228F7EA3292E2E7620CF2C4320BD22539A91E4D8138D28E755CDF2E01D",
+    "design_variables_sha256": "9E0F65524DDF2B8DADD52ED8909915BA4B07C1F729A2EE2ADC61E28FA533502D",
     "optimization_envelope_sha256": "A1AE1187CACBCE8E0E4CC1DAC2F846B37503BD7E186C812E08F8927B853AE8AA",
     "design_request_file_sha256": "56B94C3946634B03C4761A9A2053F6EA7893EE5C864BEC4591909E9F3B61431B"
   },
@@ -23,7 +23,7 @@
     {
       "label": "design_variables",
       "path": "src/msplatform/components/rf_multipole/variants/quadrupole/config/design_variables_nonsegmented.json",
-      "sha256": "623063228F7EA3292E2E7620CF2C4320BD22539A91E4D8138D28E755CDF2E01D"
+      "sha256": "9E0F65524DDF2B8DADD52ED8909915BA4B07C1F729A2EE2ADC61E28FA533502D"
     },
     {
       "label": "optimization_envelope",
@@ -180,5 +180,5 @@
       "connector_shape": "rectangular_bore"
     }
   },
-  "resolved_sha256": "2C04E8C7B26C0FCA0A1794D99732CDF97C5D6C29CF39E3488468C6E3E9D069F2"
+  "resolved_sha256": "724091B043A2E929BFEE322389008A44CB999CA9943448CF6F3D627CD534645D"
 }
