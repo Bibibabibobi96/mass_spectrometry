@@ -1926,13 +1926,15 @@ $rows|ConvertTo-Json -Compress
 $ErrorActionPreference='Stop';Set-StrictMode -Version Latest
 . (Join-Path $PWD 'src/msplatform/adapters/simion/resources/native_corridor_runtime_support.ps1')
 $records=[Collections.Generic.List[object]]::new();$callback={throw 'must remain a callback'}
+$claim={throw 'claim must remain a callback'};$release={throw 'release must remain a callback'}
 function New-NativeFastAdjustRuntimeFamily {
- param($GenerationDirectory,$ExpectedResponseIds,$NativeOperationObservations,$InvokeNativeOperation)
+ param($GenerationDirectory,$ExpectedResponseIds,$NativeOperationObservations,$InvokeNativeOperation,$ClaimSource,$ReleaseSource)
  if($GenerationDirectory-cne'sealed-field'-or($ExpectedResponseIds-join',')-cne'1,2,3,4,5,6,7,8'){throw 'physical namespace changed'}
  if(-not[object]::ReferenceEquals($records,$NativeOperationObservations)-or-not[object]::ReferenceEquals($callback,$InvokeNativeOperation)){throw 'actual native observer not forwarded'}
+ if(-not[object]::ReferenceEquals($claim,$ClaimSource)-or-not[object]::ReferenceEquals($release,$ReleaseSource)){throw 'source ownership callbacks not forwarded'}
  @{marker='existing-common-owner'}
 }
-$result=New-NativeCorridorRuntimeFamily -BankGenerationDirectory sealed-field -StoreRoot explicit-store -CacheKey key -GenerationSha256 digest -DestinationDirectory unused -Python unused -RepoRoot $PWD -SimionExe unused -ResourceLease @{} -RunId fixture -NativeOperationObservations $records -InvokeNativeOperation $callback
+$result=New-NativeCorridorRuntimeFamily -BankGenerationDirectory sealed-field -StoreRoot explicit-store -CacheKey key -GenerationSha256 digest -DestinationDirectory unused -Python unused -RepoRoot $PWD -SimionExe unused -ResourceLease @{} -RunId fixture -ClaimSource $claim -ReleaseSource $release -NativeOperationObservations $records -InvokeNativeOperation $callback
 if($result.marker-cne'existing-common-owner'){throw 'private native path used'}
 '''
         process = subprocess.run(["pwsh", "-NoProfile", "-Command", script], cwd=REPO,
