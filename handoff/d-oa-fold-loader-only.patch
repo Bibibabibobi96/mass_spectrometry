@@ -1,0 +1,24 @@
+diff --git a/tests/assembly/single_reflection/test_support/legacy_fields.py b/tests/assembly/single_reflection/test_support/legacy_fields.py
+index 1759412..b2676db 100644
+--- a/tests/assembly/single_reflection/test_support/legacy_fields.py
++++ b/tests/assembly/single_reflection/test_support/legacy_fields.py
+@@ -12,9 +12,18 @@ def _payload():
+     """Verify the complete immutable witness before decoding any named input."""
+     path = Path(__file__).resolve().parents[4] / 'tests/fixtures/single_reflection_historical/legacy_field_geometry.json'
+     record = json.loads(path.read_text(encoding='utf-8'))
+-    if record['schema_version'] != 1 or record['role'] != 'historical_single_reflection_field_geometry_witness':
++    if record['schema_version'] != 2 or record['role'] != 'historical_single_reflection_field_geometry_witness':
+         raise ValueError('unsupported field geometry witness')
+     payload = record['payload']
++    # Restore the original captured values and key order before authenticating.
++    shared = record['shared_oatof_member']
++    objects = payload['objects']
++    for object_id in shared['object_ids']:
++        members = objects[object_id]['components']
++        if 'oatof' in members:
++            raise ValueError('duplicate OA member in field geometry witness')
++        members['oatof'] = copy.deepcopy(shared['value'])
++        objects[object_id]['components'] = dict(sorted(members.items()))
+     raw = json.dumps(payload, ensure_ascii=True, sort_keys=True, separators=(',', ':'), allow_nan=False).encode()
+     if record['payload_sha256'] != PAYLOAD_SHA256 or hashlib.sha256(raw).hexdigest() != PAYLOAD_SHA256:
+         raise ValueError('field geometry witness identity differs')
