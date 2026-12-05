@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import json
-import importlib.util
 import subprocess
 import sys
 import tempfile
@@ -10,6 +9,7 @@ from importlib.resources import files
 from pathlib import Path
 
 from msplatform.applications.oa_longitudinal_theory import analyze_axial_ideal_closure
+from tests.test_support.retirement import module_is_retired
 
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[4]
@@ -53,13 +53,24 @@ class AxialIdealClosureTest(unittest.TestCase):
 
     def test_old_axial_module_has_no_import_or_executable_entry(self):
         retired = 'msplatform.workflows.oa_tof_design.verify_axial_ideal_closure'
-        self.assertIsNone(importlib.util.find_spec(retired))
+        retired_prefixes = (
+            'msplatform.workflows',
+            'msplatform.workflows.oa_tof_design',
+            retired,
+        )
+        self.assertTrue(module_is_retired(retired))
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             result = subprocess.run([sys.executable, '-I', '-B', '-m', retired],
                 cwd=root, capture_output=True, timeout=20, check=False)
             self.assertNotEqual(result.returncode, 0)
-            self.assertIn(b'No module named '+retired.encode(), result.stderr)
+            stderr = result.stderr.decode('utf-8').strip()
+            missing_errors = tuple(
+                f'Error while finding module specification for {retired!r} '
+                f'(ModuleNotFoundError: No module named {name!r})'
+                for name in retired_prefixes
+            )
+            self.assertTrue(stderr.endswith((*missing_errors, f': No module named {retired}')), stderr)
             self.assertEqual(list(root.iterdir()), [])
 
     def _receipt(self) -> dict:

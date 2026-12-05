@@ -11,7 +11,7 @@ import numpy as np
 
 from tests.test_support.retirement import module_is_retired
 
-from msplatform.assembly.models.oa_tof.axial_ideal import predict_times_us
+from msplatform.assembly.models.oa_tof.accelerator_reflectron import predict_times_us
 from msplatform.analysis.oa_cross_solver import comparison_metrics
 
 

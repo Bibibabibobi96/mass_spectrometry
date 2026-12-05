@@ -8,150 +8,10 @@ import math
 from typing import Any, Mapping
 import numpy as np
 from msplatform.contracts.particle_physics import AMU_KG as ATOMIC_MASS_CONSTANT_KG, ELEMENTARY_CHARGE_C
-from msplatform.components.orthogonal_accelerator.accelerator_time_focus import AcceleratorState, PhysicsContractError, accelerator_state
-from msplatform.assembly.models.oa_tof.accelerator_reflectron import (CoupledReflectronSolution, accelerator_normalized_time_to_focus, coupled_flight_time_s, solve_coupled_reflectron_fields)
-from msplatform.components.single_reflection_tof.reflectron_theory import normalized_flight_time_mm_sqrt_v
+from msplatform.assembly.models.oa_tof.accelerator_reflectron import (
+    coupled_flight_time_s, resolve_axial_closure_reference, sample_axial_closure_source, segment_times_s,
+)
 from msplatform.analysis.peak_metrics import compute_peak_metrics
-
-
-def predict_times_us(
-    baseline: dict[str, Any], mass_to_charge_th: float, source_z_mm: np.ndarray
-) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """Return energy, old-theory TOF and coupled-theory TOF arrays."""
-
-    geometry = baseline["geometry_mm"]
-    derivation = baseline["geometry_derivation"]
-    voltage = baseline["electrodes_V"]
-    accelerator_design = derivation["accelerator"]
-    accelerator = accelerator_state(
-        float(voltage["repeller"]),
-        float(voltage["grid1"]),
-        float(accelerator_design["d1_mm"]),
-        float(accelerator_design["d2_mm"]),
-    )
-    local_release_mm = source_z_mm - float(geometry["accelerator_repeller_z"])
-    energy_v = (
-        accelerator.repeller_relative_v
-        - accelerator.field1_v_per_mm * local_release_mm
-    )
-    stage1_length = float(geometry["L_stage1"])
-    stage2_length = float(geometry["L_stage2"])
-    stage1_drop = float(voltage["midgrid"] - voltage["entgrid"])
-    stage1_field = stage1_drop / stage1_length
-    stage2_field = float(voltage["backplate"] - voltage["midgrid"]) / stage2_length
-    upstream = float(geometry["L_flight"] - geometry["accelerator_focus_z"])
-    downstream = float(geometry["L_flight"] - geometry["detector_z"])
-
-    coupled_us = np.asarray(
-        [
-            1.0e6
-            * coupled_flight_time_s(
-                energy,
-                mass_to_charge_th,
-                accelerator,
-                upstream,
-                downstream,
-                stage1_drop,
-                stage1_field,
-                stage2_field,
-            )
-            for energy in energy_v
-        ],
-        dtype=float,
-    )
-
-    nominal_energy = accelerator.nominal_energy_per_charge_v
-    nominal_accelerator_time = accelerator_normalized_time_to_focus(
-        nominal_energy, accelerator
-    )
-    scale = 1.0e3 * math.sqrt(
-        (mass_to_charge_th * ATOMIC_MASS_CONSTANT_KG / ELEMENTARY_CHARGE_C) / 2.0
-    )
-    old_us = np.asarray(
-        [
-            scale
-            * (
-                nominal_accelerator_time
-                + normalized_flight_time_mm_sqrt_v(
-                    energy,
-                    upstream + downstream,
-                    stage1_drop,
-                    stage1_field,
-                    stage2_field,
-                )
-            )
-            for energy in energy_v
-        ],
-        dtype=float,
-    )
-    return energy_v, old_us, coupled_us
-
-
-def _physical_factor_s_per_mm_sqrt_v(mass_to_charge_th: float) -> float:
-    mass_over_charge = (
-        mass_to_charge_th * ATOMIC_MASS_CONSTANT_KG / ELEMENTARY_CHARGE_C
-    )
-    return 1.0e-3 * math.sqrt(mass_over_charge / 2.0)
-
-
-def segment_times_s(
-    release_position_mm: float,
-    accelerator: AcceleratorState,
-    reflectron: CoupledReflectronSolution,
-    mass_to_charge_th: float,
-) -> dict[str, float]:
-    """Return exact constant-acceleration and constant-velocity segment times."""
-
-    energy = (
-        accelerator.repeller_relative_v
-        - accelerator.field1_v_per_mm * release_position_mm
-    )
-    stage1_exit_energy = energy - accelerator.intermediate_relative_v
-    reflectron_stage2_entry_energy = energy - reflectron.stage1_voltage_drop_v
-    if min(stage1_exit_energy, reflectron_stage2_entry_energy) <= 0.0:
-        raise PhysicsContractError("analytic path turns before a required interface")
-
-    factor = _physical_factor_s_per_mm_sqrt_v(mass_to_charge_th)
-    root_energy = math.sqrt(energy)
-    root_accel_stage1_exit = math.sqrt(stage1_exit_energy)
-    root_reflectron_stage2_entry = math.sqrt(reflectron_stage2_entry_energy)
-    times = {
-        "accelerator_stage1_s": factor
-        * 2.0
-        * root_accel_stage1_exit
-        / accelerator.field1_v_per_mm,
-        "accelerator_stage2_s": factor
-        * 2.0
-        * (root_energy - root_accel_stage1_exit)
-        / accelerator.field2_v_per_mm,
-        "accelerator_exit_to_focus_s": factor
-        * accelerator.first_order_focus_drift_mm
-        / root_energy,
-        "focus_to_reflectron_entrance_s": factor
-        * reflectron.upstream_from_accelerator_focus_mm
-        / root_energy,
-        "reflectron_stage1_outbound_s": factor
-        * 2.0
-        * (root_energy - root_reflectron_stage2_entry)
-        / reflectron.stage1_field_v_per_mm,
-        "reflectron_stage2_outbound_to_turn_s": factor
-        * 2.0
-        * root_reflectron_stage2_entry
-        / reflectron.stage2_field_v_per_mm,
-        "reflectron_stage2_return_s": factor
-        * 2.0
-        * root_reflectron_stage2_entry
-        / reflectron.stage2_field_v_per_mm,
-        "reflectron_stage1_return_s": factor
-        * 2.0
-        * (root_energy - root_reflectron_stage2_entry)
-        / reflectron.stage1_field_v_per_mm,
-        "reflectron_exit_to_return_focus_s": factor
-        * reflectron.downstream_to_detector_mm
-        / root_energy,
-    }
-    times["total_s"] = sum(times.values())
-    return times
 
 
 def _check(
@@ -193,22 +53,13 @@ def compute_axial_closure(
     repeller_v = float(electrodes["repeller"])
     grid1_v = float(electrodes["grid1"])
     grid2_v = float(electrodes["grid2"])
-    accelerator = accelerator_state(
-        repeller_v,
-        grid1_v,
-        gap1,
-        gap2,
-        exit_v=grid2_v,
-    )
-    reflectron = solve_coupled_reflectron_fields(
-        accelerator,
-        float(geometry["L_stage1"]),
-        float(geometry["L_flight"]),
-        float(geometry["L_flight"]),
-        energy_min_v=float(theory["energy_envelope_min_V"]),
-        energy_max_v=float(theory["energy_envelope_max_V"]),
-        stage2_margin_fraction=float(theory["reflectron_stage2_margin_fraction"]),
-        stage2_margin_mm=float(theory["reflectron_stage2_margin_mm"]),
+    accelerator, reflectron = resolve_axial_closure_reference(
+        repeller_v=repeller_v, grid1_v=grid1_v, grid2_v=grid2_v, gap1=gap1, gap2=gap2,
+        stage1_length_mm=float(geometry["L_stage1"]), flight_length_mm=float(geometry["L_flight"]),
+        energy_envelope_min_V=float(theory["energy_envelope_min_V"]),
+        energy_envelope_max_V=float(theory["energy_envelope_max_V"]),
+        reflectron_stage2_margin_fraction=float(theory["reflectron_stage2_margin_fraction"]),
+        reflectron_stage2_margin_mm=float(theory["reflectron_stage2_margin_mm"]),
     )
 
     stage2_length = reflectron.required_stage2_depth_mm
@@ -230,19 +81,7 @@ def compute_axial_closure(
         - backplate_v,
     }
 
-    width = float(source["release_full_width_mm"])
-    count = int(source["sample_count"])
-    if count < 3 or count != float(source["sample_count"]):
-        raise PhysicsContractError("source.sample_count must be an integer >= 3")
-    if float(source["initial_axial_velocity_m_per_s"]) != 0.0:
-        raise PhysicsContractError("Arm 8 reference requires zero initial axial velocity")
-    release_positions = np.linspace(
-        accelerator.release_position_mm - width / 2.0,
-        accelerator.release_position_mm + width / 2.0,
-        count,
-    )
-    if release_positions[0] <= 0.0 or release_positions[-1] >= gap1:
-        raise PhysicsContractError("predeclared source grid must remain inside stage 1")
+    count, release_positions = sample_axial_closure_source(source, accelerator, gap1)
 
     mass_to_charge = float(source["mass_to_charge_Th"])
     pulse_effective_time_us = float(source["pulse_effective_time_us"])
@@ -261,7 +100,7 @@ def compute_axial_closure(
         if item.get("layout_profile_id") == contract["layout_profile_id"]
     ]
     if len(profiles) != 1:
-        raise PhysicsContractError("Arm 8 layout profile identity must be unique")
+        raise ValueError("Arm 8 layout profile identity must be unique")
     profile = profiles[0]
     layout_scale = math.sqrt(
         float(profile["target_injection_energy_eV"])

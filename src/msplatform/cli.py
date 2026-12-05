@@ -933,9 +933,10 @@ def _run_oa_longitudinal_closure(args) -> int:
 
 
 def _run_oa_axial_ideal_closure(args) -> int:
-    from msplatform.applications.oa_longitudinal_theory import analyze_axial_ideal_closure
+    from msplatform.compute.api import calculate
+    from msplatform.inputs.oa_longitudinal_closure import OaAxialIdealClosureRequest
 
-    receipt = analyze_axial_ideal_closure(args.contract, output=args.output)
+    receipt = calculate(OaAxialIdealClosureRequest(args.contract, args.output))
     print(f"AXIAL_IDEAL_ARM8_ANALYTIC_CLOSURE={receipt['status'].upper()}")
     print(f"RECEIPT={args.output.resolve()}")
     return 0 if receipt["all_assertions_passed"] else 1

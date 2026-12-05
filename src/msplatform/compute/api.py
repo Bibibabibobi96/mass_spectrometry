@@ -27,7 +27,7 @@ if TYPE_CHECKING:
     from msplatform.inputs.oa_focus_request import FocusFlightRequest
     from msplatform.inputs.oa_ideal_design import OaThreeZoneSearchRequest, OaThreeZoneRobustnessRequest
     from msplatform.inputs.oa_ideal_source import OaIdealSourceRequest
-    from msplatform.inputs.oa_longitudinal_closure import OaLongitudinalClosureRequest
+    from msplatform.inputs.oa_longitudinal_closure import OaAxialIdealClosureRequest, OaLongitudinalClosureRequest
     from msplatform.inputs.oa_mr import OaMrContinuousFlightRequest
     from msplatform.inputs.oa_peak_comparison import OaPeakComparisonRequest
     from msplatform.inputs.oa_peak_single import OaPeakSingleRequest, OaPeakSimionRecordingRequest
@@ -102,7 +102,7 @@ def calculate(request: OaDesignRequest | ReferenceTraceRequest | ReferenceFieldR
                        | OaThreeZoneResponseRequest | OaThreeZoneSearchRequest | OaThreeZoneRobustnessRequest
                        | OaAxisFieldComparisonRequest | OaTrajectoryComparisonRequest | OaPeakComparisonRequest
                        | OaGridPhaseRequest | TransverseFieldRequest
-                       | OaLongitudinalClosureRequest
+                       | OaLongitudinalClosureRequest | OaAxialIdealClosureRequest
                        | OaPeakSingleRequest | OaPeakSimionRecordingRequest
                        | OaTruncationRequest
                        | OaAxialFocusabilityRequest | OaRealFieldSelectionRequest | OaSourceAssessmentRequest | OaSourceConditionComparisonRequest
@@ -425,7 +425,13 @@ def calculate(request: OaDesignRequest | ReferenceTraceRequest | ReferenceFieldR
     if isinstance(request, OaTrajectoryComparisonRequest):
         from msplatform.applications.oa_cross_solver_reanalysis import compare_particle_trajectories
         return compare_particle_trajectories(request, **execution_options)
-    from msplatform.inputs.oa_longitudinal_closure import OaLongitudinalClosureRequest
+    from msplatform.inputs.oa_longitudinal_closure import OaAxialIdealClosureRequest, OaLongitudinalClosureRequest
+    if isinstance(request, OaAxialIdealClosureRequest):
+        if execution_options:
+            raise TypeError("OA axial ideal closure takes no execution options")
+        from msplatform.applications.oa_longitudinal_theory import analyze_axial_ideal_closure
+
+        return analyze_axial_ideal_closure(request.contract, output=request.output)
     if isinstance(request, OaLongitudinalClosureRequest):
         from msplatform.applications.oa_longitudinal_closure import calculate_longitudinal_closure
         return calculate_longitudinal_closure(request, **execution_options)
