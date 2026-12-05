@@ -285,7 +285,7 @@ $repoRoot=REPO
 $simionResources=Join-Path $repoRoot 'src/msplatform/adapters/simion/resources'
 $solver=DESTINATION
 . (Join-Path $repoRoot 'src/msplatform/execution/resources/run_artifact_support.ps1')
-$source=Join-Path $repoRoot 'src/msplatform/adapters/simion/resources/component_focus_flight_action.ps1'
+$source=Join-Path $repoRoot 'src/msplatform/applications/resources/component_focus_flight_action.ps1'
 $tokens=$null;$errors=$null
 $tree=[System.Management.Automation.Language.Parser]::ParseFile($source,[ref]$tokens,[ref]$errors)
 if($errors.Count){throw 'Runner parse failed'}
@@ -336,7 +336,7 @@ Invoke-Expression $copies[0].Extent.Text | Out-Null
         harness = self.root / "summary_and_analysis.ps1"
         harness.write_text(r"""param($Repo,$Root,$Python,$Events,$Receipt,$Campaign)
 $ErrorActionPreference='Stop';Set-StrictMode -Version Latest
-$source=Join-Path $Repo 'src/msplatform/adapters/simion/resources/component_focus_flight_action.ps1'
+$source=Join-Path $Repo 'src/msplatform/applications/resources/component_focus_flight_action.ps1'
 $ast=[Management.Automation.Language.Parser]::ParseFile($source,[ref]$null,[ref]$null)
 $tables=@($ast.FindAll({param($n)$n-is[Management.Automation.Language.HashtableAst]-and
  @($n.KeyValuePairs|Where-Object{$_.Item1-is[Management.Automation.Language.StringConstantExpressionAst]-and$_.Item1.Value-eq'pa_build_run_manifest_sha256'}).Count},$true))

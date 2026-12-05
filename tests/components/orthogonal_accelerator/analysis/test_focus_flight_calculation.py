@@ -191,8 +191,8 @@ class FocusFlightCalculationTests(unittest.TestCase):
             self.assertEqual(fly.call_args.kwargs['arguments']['FieldMode'], 'native')
             self.assertEqual(fly.call_args.kwargs['arguments']['RunId'], 'exact-label')
             script_path = Path(args['action'].keywords['script']).resolve(strict=True)
-            self.assertEqual(script_path.parts[-4:],
-                ('adapters', 'simion', 'resources', 'component_focus_flight_action.ps1'))
+            self.assertEqual(script_path.parts[-3:],
+                ('applications', 'resources', 'component_focus_flight_action.ps1'))
             self.assertEqual([source_inputs[f'focus_runtime_source_pa{i}'] for i in range(len(members))], members)
             self.assertEqual(len(accounted), len(members))
             self.assertTrue(all(outputs[str(session.input_dir/'focus_flight_runtime'/Path(record['path']).name)]
@@ -218,7 +218,7 @@ class FocusFlightCalculationTests(unittest.TestCase):
         session.declare_file = lambda path, role: path
         calls = []
         session.run_process = lambda *args, **kwargs: calls.append((args, kwargs))
-        script = adapter.native_resource()
+        script = ROOT/'src/msplatform/applications/resources/component_focus_flight_action.ps1'
         record = file_record(script, 'required_evidence')
         adapter.fly(session, script=script, arguments=dict(RunId='exact', FieldMode='zone1_ideal'),
             limits={'wall_clock_seconds':10}, source_records=[], role='SIMION', launcher_record=record)

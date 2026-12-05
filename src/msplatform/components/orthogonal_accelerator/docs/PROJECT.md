@@ -72,7 +72,7 @@ The former unreachable projection mesh fallback has been removed. Explicit
 plan; other finite positive meshes remain subject to the existing grid/enclosure
 checks, including exact mirrored half-span alignment.
 
-The existing leaf Python freezer now lives once in `src/msplatform/adapters/simion/resources/focus_python.ps1` and
+The existing leaf Python freezer now lives once in `src/msplatform/applications/resources/focus_python.ps1` and
 serves flight and PA-plan preparation with explicit input-name lists. The PA planner
 runs through that frozen `-I` execution boundary; cache/native lifecycle remains
 with its existing runner. This migration and software regression do not establish

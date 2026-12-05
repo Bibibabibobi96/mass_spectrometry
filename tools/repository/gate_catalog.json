@@ -674,6 +674,7 @@
         {"exact": "src/msplatform/applications/operations.py", "reason": "explicit_model_viewer_selection_changed"},
         {"regex": "^src/msplatform/(?:execution/context|io/executable_files)\\.py$", "reason": "selected_execution_tools_changed"},
         {"regex": "^src/msplatform/applications/oa_focus_controller(?:_worker)?\\.py$", "reason": "oa_focus_controller_owner_changed"},
+        {"regex": "^src/msplatform/applications/resources/(?:component_focus_flight_action|focus_python)\\.ps1$", "reason": "oa_focus_frozen_stage_changed"},
         {"exact": "src/msplatform/adapters/comsol/gas_flow.py", "reason": "comsol_gas_model_evidence_reader_changed"},
         {
           "prefix": "research/reference_trace/inputs/",
@@ -3263,6 +3264,11 @@
             "dependency_profile": "locked"
           },
           {
+            "matches": [{"regex": "^src/msplatform/applications/resources/(?:component_focus_flight_action|focus_python)\\.ps1$", "reason": "oa_focus_frozen_stage_changed"}],
+            "modules": ["tests/components/orthogonal_accelerator/analysis/test_component_focus_frozen_python.py", "tests/components/orthogonal_accelerator/analysis/test_focus_flight_calculation.py", "tests/contracts/test_public_oa_focus_store.py"],
+            "dependency_profile": "locked"
+          },
+          {
             "matches": [{"regex": "^src/msplatform/(?:(?:compute|applications)/oa_two_zone_(?:comsol|simion)|results/oa_two_zone_products|adapters/simion/oa_two_zone_evaluation)\\.py$", "reason": "independent_oa_two_zone_calculation_changed"}],
             "modules": [
               "tests/contracts/test_oa_two_zone_cli.py",
@@ -5184,6 +5190,8 @@
       "repository_gate_group": "regression",
       "project_id": "orthogonal_accelerator",
       "matches": [
+        {"exact": "src/msplatform/applications/resources/component_focus_flight_action.ps1", "reason": "oa_focus_frozen_stage_changed"},
+        {"exact": "src/msplatform/applications/resources/focus_python.ps1", "reason": "oa_focus_frozen_stage_changed"},
         {
           "exact": "tools/repository/oa_verify.ps1",
           "reason": "oa_verify_dispatch_changed"

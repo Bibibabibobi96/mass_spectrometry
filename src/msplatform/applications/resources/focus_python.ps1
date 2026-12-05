@@ -76,7 +76,7 @@ print(json.dumps(paths))
   $files+='src/msplatform/components/orthogonal_accelerator/component_contract.json'
   $files+='src/msplatform/execution/resources/artifact_retention.json'
   $files+='src/msplatform/execution/resources/artifact_capacity_policy.json'
-  $files+='src/msplatform/adapters/simion/resources/focus_python.ps1'
+  $files+='src/msplatform/applications/resources/focus_python.ps1'
   foreach($relative in @($files|Sort-Object)){
     $destination=Join-Path $code $relative
     Copy-VerifiedRunInput (Join-Path $PackageRoot $relative.Substring('src/msplatform/'.Length)) $destination|Out-Null

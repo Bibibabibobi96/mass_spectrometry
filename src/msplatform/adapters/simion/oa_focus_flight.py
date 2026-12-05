@@ -4,14 +4,9 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any, Mapping
 
-from msplatform.adapters.simion.resources import native_resource_path
 from msplatform.io.manifest_records import freeze_file
 from msplatform.execution.recorded_file_removal import write_json_atomic
 from msplatform.io.manifest_records import file_record
-
-
-def native_resource() -> Path:
-    return native_resource_path('component_focus_flight_action.ps1').resolve(strict=True)
 
 
 def fly(session, *, script: Path, arguments: Mapping[str, Any],

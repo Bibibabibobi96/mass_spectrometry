@@ -115,9 +115,9 @@
     "src/msplatform/applications/oa_focus_controller_worker.py",
     "src/msplatform/adapters/simion/oa_focus_identity.py",
     "src/msplatform/adapters/simion/oa_focus_runtime.py",
-    "src/msplatform/adapters/simion/resources/component_focus_flight_action.ps1",
+    "src/msplatform/applications/resources/component_focus_flight_action.ps1",
     "src/msplatform/components/orthogonal_accelerator/config/component_focus_store_policy.json",
-    "src/msplatform/adapters/simion/resources/focus_python.ps1",
+    "src/msplatform/applications/resources/focus_python.ps1",
     "src/msplatform/assembly/models/oa_mr.py"
   ]
 }

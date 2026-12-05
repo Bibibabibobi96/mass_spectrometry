@@ -13,9 +13,10 @@ from dataclasses import replace
 import math
 import time
 import json
+from importlib.resources import files
 from pathlib import Path
 
-from msplatform.adapters.simion.oa_focus_flight import fly, native_resource
+from msplatform.adapters.simion.oa_focus_flight import fly
 from msplatform.applications.oa_focus_model import prepare_focus_plan
 from msplatform.particle_release.release import validate_release_spec
 from msplatform.adapters.simion.native_completion import retention_api
@@ -186,12 +187,14 @@ def fly_focus(request, *, context, artifact_store, run_id):
             generation_sha256=result['generation_sha256'], electrode_count=plan['electrode_count']))
         if controller != Path(runtime_records[0]['path']):
             raise ValueError('Focus flight controller differs from its sealed runtime')
-        script = native_resource()
+        script = Path(str(files('msplatform.applications').joinpath(
+            'resources/component_focus_flight_action.ps1'))).resolve(strict=True)
         launcher_record = file_record(script, 'required_evidence')
         _hold(stack, launcher_record)
         from msplatform.adapters.simion import oa_focus_flight as native_flight
         implementation_records = [file_record(path, 'required_evidence') for path in
-            (Path(__file__).resolve(), Path(native_flight.__file__).resolve())]
+            (Path(__file__).resolve(), Path(native_flight.__file__).resolve(),
+             script.with_name('focus_python.ps1').resolve(strict=True))]
         for record in implementation_records:
             _hold(stack, record)
         arguments = dict(RunId=run_id, PABuildRunPath=parent.parent,
