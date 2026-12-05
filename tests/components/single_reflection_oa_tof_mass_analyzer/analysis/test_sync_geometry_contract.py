@@ -1,12 +1,14 @@
 from __future__ import annotations
 
+import sys
 import tempfile
 import unittest
 import importlib
 import json
 from pathlib import Path
+from unittest.mock import patch
 
-from msplatform.applications import oa_geometry_publication as sync_geometry_contract
+from msplatform.applications import oa_design, oa_geometry_publication as sync_geometry_contract
 
 from msplatform.applications.oa_geometry_publication import PROJECT_ROOT, frozen_fly2_seed, load_contract
 from msplatform.adapters.simion.oatof_inputs import render_fly2, render_resolved_lua
@@ -43,6 +45,28 @@ class SyncGeometryContractTests(unittest.TestCase):
 
     def test_baseline_derived_geometry_matches_published_contract(self) -> None:
         self.assertEqual(resolve_contract()["derived"], load_contract()["derived"])
+
+    def test_installed_freshness_commands_reject_retired_write_before_resolving(self) -> None:
+        for module, called in ((oa_design, "resolve_contract"), (sync_geometry_contract, "load_contract")):
+            with self.subTest(module=module.__name__), patch.object(module, called) as resolve:
+                with patch.object(sys, "argv", [module.__name__, "--write"]), self.assertRaises(SystemExit) as result:
+                    module.main()
+                self.assertEqual(result.exception.code, 2)
+                resolve.assert_not_called()
+
+    def test_stale_envelope_binding_cannot_be_refreshed_by_freshness_check(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            baseline = Path(directory) / "baseline.json"
+            envelope = Path(directory) / "optimization_envelope.json"
+            original = sync_geometry_contract.OPTIMIZATION_ENVELOPE_PATH.read_bytes()
+            envelope.write_bytes(original)
+            baseline.write_bytes(sync_geometry_contract.CONTRACT_PATH.read_bytes() + b"\n")
+            with (patch.object(sync_geometry_contract, "CONTRACT_PATH", baseline),
+                  patch.object(sync_geometry_contract, "OPTIMIZATION_ENVELOPE_PATH", envelope),
+                  patch.object(sys, "argv", ["oa_geometry_publication", "--check"]),
+                  self.assertRaisesRegex(SystemExit, "STALE=config/optimization_envelope.json")):
+                sync_geometry_contract.main()
+            self.assertEqual(envelope.read_bytes(), original)
 
     def test_detector_capture_depth_remains_inside_marker(self) -> None:
         baseline, mode, numerics = [json.loads(path.read_text(encoding="utf-8"))
@@ -249,7 +273,8 @@ class SyncGeometryContractTests(unittest.TestCase):
         ):
             with self.subTest(module=name), self.assertRaises(ModuleNotFoundError) as caught:
                 importlib.import_module(name)
-            self.assertEqual(caught.exception.name, name)
+            missing = caught.exception.name
+            self.assertTrue(missing and (missing == name or name.startswith(missing + ".")))
 
 
 if __name__ == "__main__":

@@ -105,17 +105,12 @@ def resolve_contract(
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    mode = parser.add_mutually_exclusive_group(required=True)
-    mode.add_argument("--check", action="store_true")
-    mode.add_argument("--write", action="store_true")
-    args = parser.parse_args()
+    parser.add_argument("--check", action="store_true", required=True)
+    parser.parse_args()
     expected = serialized(resolve_contract())
     current = RESOLVED_PATH.read_text(encoding="utf-8") if RESOLVED_PATH.exists() else ""
     if current != expected:
-        if args.check:
-            raise SystemExit("STALE=config/resolved_geometry.json")
-        RESOLVED_PATH.write_text(expected, encoding="utf-8", newline="\n")
-        print("UPDATED=config/resolved_geometry.json")
+        raise SystemExit("STALE=config/resolved_geometry.json")
     print("RESOLVED_GEOMETRY=PASS")
 
 

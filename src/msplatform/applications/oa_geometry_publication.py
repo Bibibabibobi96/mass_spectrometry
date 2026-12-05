@@ -2,8 +2,8 @@
 
 MATLAB and PowerShell can read JSON directly. SIMION Workbench files must
 remain portable, so their GUI-visible numeric declarations are generated from
-the same contract and committed. ``--check`` is the stale-file gate and
-``--write`` refreshes the generated authorities and ``--check`` is used by Static Owner preflight.
+the same contract and committed. The installed ``--check`` only verifies
+those files and the existing, independently approved baseline binding.
 """
 
 from __future__ import annotations
@@ -61,35 +61,13 @@ def render_program(contract: dict) -> str:
     return oatof_inputs.render_program(contract, PROGRAM_PATH.read_text(encoding="utf-8"))
 
 
-def _replace_unique_sha(
-    source: str,
-    key: str,
-    old_sha: str,
-    new_sha: str,
-    label: str,
-    path: Path,
-) -> str:
-    marker = f'"{key}": "{old_sha}"'
-    if source.count(marker) != 1:
-        raise ValueError(f"{label} SHA marker is not unique in {path}")
-    return source.replace(marker, f'"{key}": "{new_sha}"', 1)
-
-
-def render_optimization_envelope() -> str:
-    source = OPTIMIZATION_ENVELOPE_PATH.read_text(encoding="utf-8")
-    document = json.loads(source)
+def _check_envelope_baseline() -> None:
+    document = json.loads(OPTIMIZATION_ENVELOPE_PATH.read_text(encoding="utf-8"))
     reference = document["reference"]
     if reference.get("baseline") != "config/baseline.json":
         raise ValueError("unexpected baseline reference in optimization envelope")
-    baseline_sha = file_sha256(CONTRACT_PATH)
-    return _replace_unique_sha(
-        source,
-        "baseline_sha256",
-        reference["baseline_sha256"],
-        baseline_sha,
-        "baseline reference",
-        OPTIMIZATION_ENVELOPE_PATH,
-    )
+    if reference.get("baseline_sha256") != file_sha256(CONTRACT_PATH):
+        raise SystemExit("STALE=config/optimization_envelope.json")
 
 
 def frozen_fly2_seed(path: Path = FLY2_PATH) -> int:
@@ -101,40 +79,28 @@ def frozen_fly2_seed(path: Path = FLY2_PATH) -> int:
     return int(matches[0])
 
 
-def update(path: Path, expected: str, write: bool) -> bool:
+def _check_text(path: Path, expected: str) -> None:
     current = path.read_text(encoding="utf-8") if path.exists() else ""
-    if current == expected:
-        return False
-    if write:
-        path.write_text(expected, encoding="utf-8", newline="\n")
-        return True
-    display = path.relative_to(REPO_ROOT) if path.is_relative_to(REPO_ROOT) else path.relative_to(path.parent.parent)
-    raise SystemExit(f"STALE={display}")
+    if current != expected:
+        display = path.relative_to(REPO_ROOT) if path.is_relative_to(REPO_ROOT) else path.relative_to(path.parent.parent)
+        raise SystemExit(f"STALE={display}")
 
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    mode = parser.add_mutually_exclusive_group(required=True)
-    mode.add_argument("--check", action="store_true")
-    mode.add_argument("--write", action="store_true")
-    args = parser.parse_args()
+    parser.add_argument("--check", action="store_true", required=True)
+    parser.parse_args()
+    _check_envelope_baseline()
     contract = load_contract()
     source_seed = frozen_fly2_seed()
-    optimization_envelope = render_optimization_envelope()
-    changed = [
-        path
-        for path, content in (
-            (RESOLVED_PATH, serialized(contract)),
-            (RESOLVED_LUA_PATH, oatof_inputs.render_resolved_lua(contract)),
-            (PROGRAM_PATH, render_program(contract)),
-            (FLY2_PATH, oatof_inputs.render_fly2(contract, particle_source_seed=source_seed)),
-            (OPTIMIZATION_ENVELOPE_PATH, optimization_envelope),
-        )
-        if update(path, content, args.write)
-    ]
+    for path, content in (
+        (RESOLVED_PATH, serialized(contract)),
+        (RESOLVED_LUA_PATH, oatof_inputs.render_resolved_lua(contract)),
+        (PROGRAM_PATH, render_program(contract)),
+        (FLY2_PATH, oatof_inputs.render_fly2(contract, particle_source_seed=source_seed)),
+    ):
+        _check_text(path, content)
     print("GEOMETRY_TEXT_SYNC=PASS")
-    for path in changed:
-        print(f"UPDATED={path.relative_to(REPO_ROOT) if path.is_relative_to(REPO_ROOT) else path}")
 
 
 if __name__ == "__main__":
