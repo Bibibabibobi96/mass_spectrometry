@@ -1,0 +1,166 @@
+diff --git a/src/msplatform/adapters/simion/field_intervention.py b/src/msplatform/adapters/simion/field_intervention.py
+index b5c20f8..ce7aa88 100644
+--- a/src/msplatform/adapters/simion/field_intervention.py
++++ b/src/msplatform/adapters/simion/field_intervention.py
+@@ -1,4 +1,4 @@
+-"""SIMION projection and result analysis for a single frozen field intervention.
++"""SIMION argument projection for a single frozen field intervention.
+ 
+ The caller owns the source, field, geometry, clock, process and result lifecycle.
+ This adapter neither selects scientific cases nor launches a solver.
+@@ -9,8 +9,6 @@ from collections.abc import Mapping
+ from pathlib import Path
+ from typing import Any
+ 
+-from msplatform.components.single_reflection_oa_tof.field_diagnostics import analyze_intervention_census
+-from msplatform.adapters.simion.detector_census import read_detector_census
+ from msplatform.contracts.field_intervention import _case
+ 
+ 
+@@ -37,15 +35,3 @@ def build_field_intervention_argv(*, case: Mapping[str, Any], particle_count: in
+         '--adjustable', f'ideal_refl_stage2_ez_enable={flags["S2"]}',
+         '--adjustable', 'trajectory_log_enable=1', str(iob),
+     ]
+-
+-
+-def analyze_field_intervention(*, case: Mapping[str, Any], log: Path, particle_table: Path,
+-                               particle_count: int, detector_radius_mm: float):
+-    """Read a complete detector census and preserve unavailable metrics as null."""
+-    _case(case)
+-    if type(particle_count) is not int or particle_count < 1:
+-        raise ValueError('particle_count must be a positive integer')
+-    log, particle_table = Path(log), Path(particle_table)
+-    initial, crossings = read_detector_census(log, particle_table, allow_incomplete_census=False)
+-    return analyze_intervention_census(initial,crossings,case=case,log_path=log,particle_table=particle_table,
+-        particle_count=particle_count,detector_radius_mm=detector_radius_mm)
+diff --git a/src/msplatform/applications/oa_field_diagnostics.py b/src/msplatform/applications/oa_field_diagnostics.py
+index 2eb60e4..e1d17b7 100644
+--- a/src/msplatform/applications/oa_field_diagnostics.py
++++ b/src/msplatform/applications/oa_field_diagnostics.py
+@@ -8,9 +8,10 @@ import json
+ from pathlib import Path
+ import time
+ 
+-from msplatform.adapters.simion.field_intervention import analyze_field_intervention, build_field_intervention_argv
++from msplatform.adapters.simion.field_intervention import build_field_intervention_argv
+ from msplatform.adapters.simion.oa_field_diagnostics import prepare_runtime, verify_runtime, resource_records, matrix_flight_arguments
+ from msplatform.adapters.simion.detector_census import read_detector_census
++from msplatform.components.single_reflection_oa_tof.field_diagnostics import analyze_intervention_census
+ from msplatform.applications.pa_family_store import validate_ready_pa_publication
+ from msplatform.analysis.detector_census import analyze_detector_census
+ from msplatform.contracts.field_intervention import IDEAL_MATRIX_CASES as CASES, IDEAL_MATRIX_DISTRIBUTIONS as DISTRIBUTIONS
+@@ -141,7 +142,8 @@ def _sweep_action(session, *, runtime: Path, simion_executable: Path, case_confi
+         ordinal = len(session.operations)
+         ordinals[name] = ordinal
+         stdout = session.log_dir / f"operation_{ordinal:04d}.stdout.log"
+-        frame, metrics = analyze_field_intervention(case=case, log=stdout, particle_table=ion,
++        initial, crossings = read_detector_census(stdout, ion, allow_incomplete_census=False)
++        frame, metrics = analyze_intervention_census(initial, crossings, case=case, log_path=stdout, particle_table=ion,
+             particle_count=particle_count, detector_radius_mm=detector_radius_mm)
+         particle_path = session.declare_file(session.result_dir / f"{name}_particles.parquet", "required_evidence")
+         tables['particles:'+name] = dict(write_particle_table(particle_path, frame),
+diff --git a/src/msplatform/applications/oa_field_reanalysis.py b/src/msplatform/applications/oa_field_reanalysis.py
+index 049afb9..d8284d8 100644
+--- a/src/msplatform/applications/oa_field_reanalysis.py
++++ b/src/msplatform/applications/oa_field_reanalysis.py
+@@ -6,7 +6,8 @@ import json
+ from pathlib import Path
+ import shutil
+ 
+-from msplatform.adapters.simion.field_intervention import analyze_field_intervention
++from msplatform.adapters.simion.detector_census import read_detector_census
++from msplatform.components.single_reflection_oa_tof.field_diagnostics import analyze_intervention_census
+ from msplatform.results.oa_field_history import select_sweep_history, select_matrix_history
+ from msplatform.execution.native_source_guard import guard_historical_run
+ from msplatform.execution.owner import store_growth_accountant
+@@ -65,8 +66,10 @@ def reanalyze_sweep(request, *, artifact_store, budget_bytes: int) -> dict:
+                     account(work)
+                     rows, tables = [], {}
+                     for case in cases:
+-                        frame, metrics = analyze_field_intervention(case=case,
+-                            log=frozen[f'logs/{case["id"]}.log'], particle_table=frozen['source.ion'],
++                        log, ion = frozen[f'logs/{case["id"]}.log'], frozen['source.ion']
++                        initial, crossings = read_detector_census(log, ion, allow_incomplete_census=False)
++                        frame, metrics = analyze_intervention_census(initial, crossings, case=case,
++                            log_path=log, particle_table=ion,
+                             particle_count=count, detector_radius_mm=detector_radius_mm)
+                         result_path = work/'results'/f'{case["id"]}_particles.parquet'
+                         result_path.parent.mkdir(parents=True, exist_ok=True)
+@@ -100,7 +103,6 @@ def reanalyze_sweep(request, *, artifact_store, budget_bytes: int) -> dict:
+ def reanalyze_matrix(request, *, artifact_store, budget_bytes: int) -> dict:
+     """Publish the original 24-case matrix from one sealed successful source."""
+     from msplatform.analysis.detector_census import analyze_detector_census
+-    from msplatform.adapters.simion.detector_census import read_detector_census
+     from msplatform.contracts.field_intervention import IDEAL_MATRIX_CASES
+     if type(budget_bytes) is not int or budget_bytes <= 0:
+         raise ValueError('budget_bytes must be a positive integer')
+diff --git a/src/msplatform/components/single_reflection_oa_tof/docs/PROJECT.md b/src/msplatform/components/single_reflection_oa_tof/docs/PROJECT.md
+index 69960c0..b8ca4a5 100644
+--- a/src/msplatform/components/single_reflection_oa_tof/docs/PROJECT.md
++++ b/src/msplatform/components/single_reflection_oa_tof/docs/PROJECT.md
+@@ -373,7 +373,8 @@ Paper 1 专用研究准备API的归属与退出条件见[分析说明](ANALYSIS.
+ ## 场理想化与已记录源分析
+ 
+ 区域 Ez 扫描与全理想矩阵的现行入口，以及成功封存后的重分析，见[自动理想场比较](ANALYSIS.md#自动理想场比较)。
+-两条链保留实际场选择器、原始 ION 和失败原因。规范重分析保留未观测状态与不可用时间。
++两条链保留实际场选择器、原始 ION 和失败原因。适配器只解析 SIMION 原始记录，应用层把解析结果交给同一部件
++统计实现；规范重分析保留未观测状态与不可用时间。
+ 网格相位新请求通过同一 Store 发布。历史路径与新记录的来源哈希保持各自版本语义。
+ 
+ ## 历史质谱分析及旧执行退役
+diff --git a/src/msplatform/components/single_reflection_oa_tof/field_diagnostics.py b/src/msplatform/components/single_reflection_oa_tof/field_diagnostics.py
+index 9771571..06507d3 100644
+--- a/src/msplatform/components/single_reflection_oa_tof/field_diagnostics.py
++++ b/src/msplatform/components/single_reflection_oa_tof/field_diagnostics.py
+@@ -63,6 +63,8 @@ def validate_sweep_cases(cases):
+ def analyze_intervention_census(initial,crossings,*,case,log_path,particle_table,particle_count,detector_radius_mm):
+     """Apply the existing neutral equal-ID census and preserve null/width policy."""
+     case_id,_=_case(case)
++    if type(particle_count) is not int or particle_count < 1:
++        raise ValueError('particle_count must be a positive integer')
+     frame,summary=analyze_detector_census(initial,crossings,log_path=log_path,ion_path=particle_table,
+         mode=case_id,distribution='shared',detector_radius_mm=detector_radius_mm,allow_incomplete_census=False)
+     if summary['Emitted']!=particle_count:
+diff --git a/tests/contracts/test_field_intervention.py b/tests/contracts/test_field_intervention.py
+index afa86e1..ec35f2c 100644
+--- a/tests/contracts/test_field_intervention.py
++++ b/tests/contracts/test_field_intervention.py
+@@ -4,10 +4,9 @@ from msplatform.contracts.field_intervention import resolve_field_selector
+ import tempfile
+ import unittest
+ 
+-from msplatform.adapters.simion.field_intervention import (
+-    analyze_field_intervention,
+-    build_field_intervention_argv,
+-)
++from msplatform.adapters.simion.detector_census import read_detector_census
++from msplatform.adapters.simion.field_intervention import build_field_intervention_argv
++from msplatform.components.single_reflection_oa_tof.field_diagnostics import analyze_intervention_census
+ 
+ 
+ class FieldInterventionTests(unittest.TestCase):
+@@ -39,19 +38,20 @@ class FieldInterventionTests(unittest.TestCase):
+             ion.write_text('0,524,1,0,0,0,0,0,5,1,0\n'*2, encoding='ascii')
+             log.write_text(''.join(f'TRACE: detector_crossing ion={i} t=10 x=41 y=0 z=0 r=41 zmax=4\n'
+                                    for i in (1, 2)), encoding='utf-8')
+-            args = dict(case={'id': 'zero_hit', 'selector': 'real'}, log=log,
++            initial, crossings = read_detector_census(log, ion, allow_incomplete_census=False)
++            args = dict(case={'id': 'zero_hit', 'selector': 'real'}, log_path=log,
+                         particle_table=ion, particle_count=2, detector_radius_mm=40.)
+-            frame, summary = analyze_field_intervention(**args)
++            frame, summary = analyze_intervention_census(initial, crossings, **args)
+             self.assertEqual(frame['Ion'].tolist(), [1, 2])
+             self.assertEqual((summary['Emitted'], summary['Hit']), (2, 0))
+             self.assertEqual(summary['PeakStatus'], 'no_hits')
+             self.assertIsNone(summary['MeanTofUs'])
+             self.assertIsNone(summary['MaxHitRadiusMm'])
+             with self.assertRaisesRegex(ValueError, 'particle count differs'):
+-                analyze_field_intervention(**{**args, 'particle_count': 3})
++                analyze_intervention_census(initial, crossings, **{**args, 'particle_count': 3})
+             log.write_text('TRACE: detector_crossing ion=1 t=10 x=41 y=0 z=0 r=41 zmax=4\n', encoding='utf-8')
+             with self.assertRaisesRegex(ValueError, 'Incomplete detector-plane census'):
+-                analyze_field_intervention(**args)
++                read_detector_census(log, ion, allow_incomplete_census=False)
+ 
+ 
+ if __name__ == '__main__':
