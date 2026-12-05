@@ -35,7 +35,7 @@ RUN_ID = "20261128_120000__analysis__python__mirror-l0-l1-family"
 
 class MrRequestAdmissionTests(unittest.TestCase):
     def test_retired_entry_and_independent_recovery_have_no_module(self):
-        self.assertIsNone(importlib.util.find_spec("msplatform.workflows.mr_study_store"))
+        self.assertIsNone(importlib.util.find_spec("msplatform.workflows"))
         for name in ("recover_mr_study_stage", "recover_mr_study_publication", "run_mr_study"):
             self.assertFalse(hasattr(mr_analysis, name))
 
