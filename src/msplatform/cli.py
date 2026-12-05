@@ -566,12 +566,19 @@ def _mr_request_types():
     }
 
 
-def _run_mr_request(args) -> int:
+def _calculate_reserved_native_request(args, request):
     from msplatform.compute.api import calculate
     from msplatform.execution.context import execution_context_from_record
+    from msplatform.storage import ArtifactStore
+
+    return calculate(request, context=execution_context_from_record(args.host_context),
+                     artifact_store=ArtifactStore(args.artifact_root.absolute()), run_id=args.run_id,
+                     committed_new_bytes=args.reserve_bytes)
+
+
+def _run_mr_request(args) -> int:
     from msplatform.execution.recorded_file_removal import write_json_atomic
     from msplatform.io.strict_json import load_json_object
-    from msplatform.storage import ArtifactStore
 
     request_type, path_fields = _mr_request_types()[args.command]
     inputs = load_json_object(args.request)
@@ -587,9 +594,7 @@ def _run_mr_request(args) -> int:
         request = request_type(**inputs)
     except TypeError as error:
         raise ValueError(f"invalid inputs for {args.command}: {error}") from error
-    result = calculate(request, context=execution_context_from_record(args.host_context),
-                       artifact_store=ArtifactStore(args.artifact_root.absolute()),
-                       run_id=args.run_id, committed_new_bytes=args.reserve_bytes)
+    result = _calculate_reserved_native_request(args, request)
     if args.output is not None:
         write_json_atomic(args.output, result)
     return _report_native_stage_result(result)
@@ -617,11 +622,8 @@ def _run_mr_event_report(args) -> int:
 
 
 def _run_mr_condition_grid(args) -> int:
-    from msplatform.compute.api import calculate
-    from msplatform.execution.context import execution_context_from_record
     from msplatform.inputs.mr_condition_grid import MrConditionGridRequest
     from msplatform.io.strict_json import load_json_object
-    from msplatform.storage import ArtifactStore
 
     request = MrConditionGridRequest(
         input_path=args.conditions, context_path=args.condition_context, composition_plan_path=args.composition_plan,
@@ -629,9 +631,7 @@ def _run_mr_condition_grid(args) -> int:
         condition_reuse_map_path=args.condition_reuse_map,
         prior_checkpoint_record=load_json_object(args.prior_checkpoint) if args.prior_checkpoint else None,
     )
-    result = calculate(request, context=execution_context_from_record(args.host_context),
-                       artifact_store=ArtifactStore(args.artifact_root.absolute()), run_id=args.run_id,
-                       committed_new_bytes=args.reserve_bytes)
+    result = _calculate_reserved_native_request(args, request)
     return _report_native_stage_result(result)
 
 
@@ -694,17 +694,12 @@ def _run_mr_target(args) -> int:
 
 
 def _run_simion_layout_registration(args) -> int:
-    from msplatform.compute.api import calculate
     from msplatform.compute.simion_layout_registration import SimionLayoutPlaceholderRequest, SimionLayoutRegistrationRequest
-    from msplatform.execution.context import execution_context_from_record
-    from msplatform.storage import ArtifactStore
 
     request = (SimionLayoutPlaceholderRequest(args.layout_kind) if args.command == "prepare-simion-layout-seed"
         else SimionLayoutRegistrationRequest(args.source_iob, args.source_con, args.source_artifact_project_root,
                                             args.confirm_gui_created_and_reopened, args.layout_kind))
-    result = calculate(request, context=execution_context_from_record(args.host_context),
-        artifact_store=ArtifactStore(args.artifact_root.absolute()),
-        run_id=args.run_id, committed_new_bytes=args.reserve_bytes)
+    result = _calculate_reserved_native_request(args, request)
     return _report_native_stage_result(result)
 
 
@@ -1463,19 +1458,15 @@ def _add_ion_processor_parsers(commands):
     focus = commands.add_parser('ip-prism-focus', help='analyse focus from one sealed IP-Prism observation run')
     focus.add_argument('--source-run', type=Path, required=True)
     focus.add_argument('--analysis-contract', type=Path)
-    focus.add_argument('--artifact-root', type=Path, required=True)
-    focus.add_argument('--reserve-bytes', type=int, required=True)
-    focus.set_defaults(handler=_run_ip_prism_focus)
     aperture = commands.add_parser('ip-prism-aperture', help='compare apertures using sealed IP-Prism observation runs')
     aperture.add_argument('--request', type=Path, required=True)
-    aperture.add_argument('--artifact-root', type=Path, required=True)
-    aperture.add_argument('--reserve-bytes', type=int, required=True)
-    aperture.set_defaults(handler=_run_ip_prism_aperture)
     distance = commands.add_parser('ip-prism-distance-observations', help='analyse sealed IP-Prism distance observations')
-    for field in ('source-run', 'artifact-root'):
-        distance.add_argument('--' + field, type=Path, required=True)
-    distance.add_argument('--reserve-bytes', type=int, required=True)
-    distance.set_defaults(handler=_run_ip_prism_distance_observations)
+    distance.add_argument('--source-run', type=Path, required=True)
+    for analysis, handler in ((focus, _run_ip_prism_focus), (aperture, _run_ip_prism_aperture),
+                              (distance, _run_ip_prism_distance_observations)):
+        analysis.add_argument('--artifact-root', type=Path, required=True)
+        analysis.add_argument('--reserve-bytes', type=int, required=True)
+        analysis.set_defaults(handler=handler)
     replay = commands.add_parser('ip-prism-assemble-replay', help='assemble a private workbench from recorded IP-Prism fields')
     for field in ('request', 'host-context', 'artifact-root'):
         replay.add_argument('--' + field, type=Path, required=True)
@@ -1494,40 +1485,32 @@ def _add_ion_processor_parsers(commands):
         action.set_defaults(handler=_run_ip_gui_replay)
 
 
-def _run_ip_prism_focus(args) -> int:
+def _publish_ip_prism_analysis(args, request) -> int:
     from msplatform.compute.api import calculate
-    from msplatform.inputs.ip_prism_recorded import RecordedPrismFocusRequest
     from msplatform.storage import ArtifactStore
 
-    request = RecordedPrismFocusRequest(args.source_run, analysis_contract=args.analysis_contract)
     root = request.validate_artifact_root(args.artifact_root)
     result = calculate(request, artifact_store=ArtifactStore(root), budget_bytes=args.reserve_bytes)
     print(json.dumps(result, indent=2, allow_nan=False))
     return 0
+
+
+def _run_ip_prism_focus(args) -> int:
+    from msplatform.inputs.ip_prism_recorded import RecordedPrismFocusRequest
+
+    return _publish_ip_prism_analysis(args, RecordedPrismFocusRequest(args.source_run, analysis_contract=args.analysis_contract))
 
 
 def _run_ip_prism_aperture(args) -> int:
-    from msplatform.compute.api import calculate
     from msplatform.inputs.ip_prism_aperture import RecordedPrismApertureRequest
-    from msplatform.storage import ArtifactStore
 
-    request = RecordedPrismApertureRequest(args.request)
-    root = request.validate_artifact_root(args.artifact_root)
-    result = calculate(request, artifact_store=ArtifactStore(root), budget_bytes=args.reserve_bytes)
-    print(json.dumps(result, indent=2, allow_nan=False))
-    return 0
+    return _publish_ip_prism_analysis(args, RecordedPrismApertureRequest(args.request))
 
 
 def _run_ip_prism_distance_observations(args) -> int:
-    from msplatform.compute.api import calculate
     from msplatform.inputs.ip_prism_distance_observations import RecordedPrismDistanceObservationsRequest
-    from msplatform.storage import ArtifactStore
 
-    request = RecordedPrismDistanceObservationsRequest(args.source_run)
-    root = request.validate_artifact_root(args.artifact_root)
-    result = calculate(request, artifact_store=ArtifactStore(root), budget_bytes=args.reserve_bytes)
-    print(json.dumps(result, indent=2, allow_nan=False))
-    return 0
+    return _publish_ip_prism_analysis(args, RecordedPrismDistanceObservationsRequest(args.source_run))
 
 
 def _run_ip_prism_replay_assembly(args) -> int:
