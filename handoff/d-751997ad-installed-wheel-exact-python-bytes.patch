@@ -1,0 +1,98 @@
+--- a/tests/contracts/test_installed_scientific_core.py
++++ b/tests/contracts/test_installed_scientific_core.py
+@@ -8990,13 +8990,13 @@
+         if not template:
+             self.assertNotRegex(name, r'\.(pa\d*|pa#|pa-surf|mph|iob|dll|exe|pyc)$')
+ 
+-    def inspect_wheel(self, wheel: Path) -> list[str]:
+-        config = tomllib.loads((REPO_ROOT/'pyproject.toml').read_text(encoding='utf-8'))
++    def inspect_wheel(self, wheel: Path, *, source: Path) -> list[str]:
++        config = tomllib.loads((source/'pyproject.toml').read_text(encoding='utf-8'))
+         expected_resources = {
+-            path.relative_to(REPO_ROOT/'src').as_posix()
++            path.relative_to(source/'src').as_posix()
+             for package,patterns in config['tool']['setuptools']['package-data'].items()
+             for pattern in patterns
+-            for path in (REPO_ROOT/'src'/Path(*package.split('.'))).glob(pattern)
++            for path in (source/'src'/Path(*package.split('.'))).glob(pattern)
+             if path.is_file()
+         }
+         expected_schemas = sorted(Path(name).name for name in expected_resources if name.endswith('.schema.json'))
+@@ -9005,15 +9005,15 @@
+             actual_schemas = sorted(Path(name).name for name in inventory if name.endswith('.schema.json'))
+             self.assertEqual(actual_schemas, expected_schemas)
+             excluded_sources = {
+-                path.relative_to(REPO_ROOT / 'src').as_posix()
++                path.relative_to(source / 'src').as_posix()
+                 for package, patterns in config['tool']['setuptools'].get('exclude-package-data', {}).items()
+                 for pattern in patterns
+-                for path in (REPO_ROOT / 'src' / Path(*package.split('.'))).glob(pattern)
++                for path in (source / 'src' / Path(*package.split('.'))).glob(pattern)
+                 if path.is_file()
+             }
+             expected_sources = {
+-                path.relative_to(REPO_ROOT / 'src').as_posix()
+-                for path in (REPO_ROOT / 'src/msplatform').rglob('*.py')
++                path.relative_to(source / 'src').as_posix()
++                for path in (source / 'src/msplatform').rglob('*.py')
+             } - excluded_sources
+             actual_sources = set()
+             actual_resources = set()
+@@ -9023,11 +9023,14 @@
+                     continue
+                 self.assertTrue(name.startswith('msplatform/'), name)
+                 if name.endswith('.py'):
++                    self.assertIn(name, expected_sources)
++                    self.assertTrue(archive.read(name) == (source / 'src' / name).read_bytes(),
++                                    f'wheel Python bytes differ from admitted source: {name}')
+                     actual_sources.add(name)
+                 else:
+                     self.assertIn(name, expected_resources)
+                     actual_resources.add(name)
+-                    self.assertEqual(archive.read(name), (REPO_ROOT / 'src' / name).read_bytes(), name)
++                    self.assertEqual(archive.read(name), (source / 'src' / name).read_bytes(), name)
+                     if name.endswith('_instance_seed.iob'):
+                         from msplatform.adapters.simion.resources import STRUCTURAL_SEEDS
+                         payload = archive.read(name)
+@@ -9037,6 +9040,32 @@
+             self.assertEqual(actual_resources, expected_resources)
+             print('INSTALLED_CORE_WHEEL_INVENTORY=' + json.dumps(inventory))
+         return expected_schemas
++
++    def test_wheel_inventory_rejects_python_byte_drift(self):
++        module = 'msplatform/example.py'
++        resource = 'msplatform/policy.schema.json'
++        excluded = 'msplatform/retired_example.py'
++        with tempfile.TemporaryDirectory() as work:
++            root = Path(work)
++            (root / 'src/msplatform').mkdir(parents=True)
++            (root / 'pyproject.toml').write_text(
++                '[tool.setuptools.package-data]\nmsplatform = ["*.schema.json"]\n'
++                '[tool.setuptools.exclude-package-data]\nmsplatform = ["retired_example.py"]\n',
++                encoding='utf-8')
++            files = {module: b'VALUE = 1\n', resource: b'{}', excluded: b'# not shipped\n'}
++            for name, payload in files.items():
++                (root / 'src' / name).write_bytes(payload)
++            for name, payload in (('matching', files[module]), ('different', b'VALUE = 2\n')):
++                wheel = root / (name + '.whl')
++                with zipfile.ZipFile(wheel, 'w') as archive:
++                    archive.writestr(zipfile.ZipInfo(module), payload)
++                    archive.writestr(zipfile.ZipInfo(resource), files[resource])
++                with self.subTest(wheel=name):
++                    if name == 'matching':
++                        self.assertEqual(self.inspect_wheel(wheel, source=root), ['policy.schema.json'])
++                    else:
++                        with self.assertRaisesRegex(AssertionError, 'wheel Python bytes differ from admitted source'):
++                            self.inspect_wheel(wheel, source=root)
+ 
+     def rebuild_sdist(self, sdist: Path, wheel: Path, root: Path, build_python: str,
+                       environment: dict[str, str]) -> Path:
+@@ -9193,7 +9222,7 @@
+             self.run_command([build_python, '-c', hook, str(output)], cwd=source, environment=environment)
+             wheel, = output.glob('*.whl')
+             sdist, = output.glob('*.tar.gz')
+-            expected_schemas = self.inspect_wheel(wheel)
++            expected_schemas = self.inspect_wheel(wheel, source=source)
+             rebuilt_wheel = self.rebuild_sdist(sdist, wheel, root, build_python, environment)
+             history_fixture_rel = 'tests/contracts/test_support/historical_mass_fixture.py'
+             history_fixture_bytes = (source / history_fixture_rel).read_bytes()
