@@ -1,0 +1,2393 @@
+diff --git a/src/msplatform/adapters/comsol/launcher/run_finite_3d_transport.ps1 b/src/msplatform/adapters/comsol/launcher/run_finite_3d_transport.ps1
+index 2c90fcc..2d09967 100644
+--- a/src/msplatform/adapters/comsol/launcher/run_finite_3d_transport.ps1
++++ b/src/msplatform/adapters/comsol/launcher/run_finite_3d_transport.ps1
+@@ -543,6 +543,26 @@ print(json.dumps(admit(Path(sys.argv[1]),sys.argv[2]=='1')))
+   return ($text-join"`n")|ConvertFrom-Json -AsHashtable -Depth 100
+ }
+ 
++function Get-FiniteComsolSourceWire {
++  param([string]$SourcePath,[string]$MetadataPath,[string]$WirePath,[string]$CodeRoot,[string]$Python)
++  $meta=Get-Content -LiteralPath $MetadataPath -Raw -Encoding UTF8|ConvertFrom-Json -AsHashtable
++  if($meta['source_storage_format']-ne'release_state_parquet_v1'){
++    $isArchivedCsv=$null-eq$meta['source_storage_format']-and$meta.role-eq'multipole_canonical_particle_source_metadata'-and$meta.schema_version-eq1
++    if([IO.Path]::GetExtension($SourcePath)-ine'.csv'-or
++      (-not$isArchivedCsv-and$meta['source_storage_format']-ne'csv')-or
++      (Get-FileHash -LiteralPath $SourcePath -Algorithm SHA256).Hash-ine[string]$meta.source_sha256){
++      throw 'COMSOL RF source differs from its admitted storage format or preflight hash.'
++    }
++    return $SourcePath
++  }
++  $scriptText='import sys;from pathlib import Path;from msplatform.adapters.comsol.rf_source_wire import materialize_rf_source_wire;materialize_rf_source_wire(Path(sys.argv[1]),sys.argv[2],Path(sys.argv[3]))'
++  Invoke-RunToolRootContext -RepoRoot $CodeRoot -Operation {
++    & $Python -B -c $scriptText $SourcePath ([string]$meta.source_sha256) $WirePath
++    if($LASTEXITCODE-ne0){throw 'COMSOL private RF source wire could not be prepared.'}
++  }
++  return $WirePath
++}
++
+ function Invoke-FiniteComsolSavedExtraction {
+   param([Collections.IDictionary]$Context,[Collections.IDictionary]$State,[Collections.IDictionary]$Source,
+     [Collections.IDictionary]$Frozen,[string]$CodeRoot,[string]$Python,[string]$RunId,[pscustomobject]$Limits)
+@@ -568,8 +588,11 @@ function Invoke-FiniteComsolSavedExtraction {
+   $bootstrap=Join-Path $CodeRoot 'src/msplatform/adapters/comsol/matlab/comsolstartup.m'
+   $stdout=Join-Path $Context.run_directory 'logs/saved_extraction.stdout.log'
+   $stderr=Join-Path $Context.run_directory 'logs/saved_extraction.stderr.log'
++  $savedWirePath=Join-Path $Context.run_directory 'logs/saved_extraction_source_wire.csv'
++  $savedSourceWire=Get-FiniteComsolSourceWire -SourcePath $Source.inputs.particle_source.path -MetadataPath $Frozen.particle_source_metadata -WirePath $savedWirePath -CodeRoot $CodeRoot -Python $Python
+   $nativePaths=@($launcher,$bootstrap,$task,$request,$nativeRequest,$binding,$report,$State.launcher_receipt,$budgetsPath,$CodeRoot,$stdout,$stderr,$usage,
+     $Source.exports.model.path,$Source.exports.mapping.path,$Source.inputs.particle_source.path,$Frozen.particle_source_metadata)+@($outputs.Values)
++  if($savedSourceWire-ceq$savedWirePath){$nativePaths+=@($savedSourceWire)}
+   $native=Get-RunNativeExecutionContext -Package $Context.package -Paths $nativePaths -Tool COMSOL
+   $Context.run_directory=[string]$Context.package.run_dir
+   $nativeMap=@{};for($index=0;$index-lt$nativePaths.Count;$index++){$nativeMap[$nativePaths[$index]]=$native.projected_paths[$index]}
+@@ -637,6 +660,7 @@ end
+   $persistentRequest=Get-Content -LiteralPath $request -Raw -Encoding UTF8|ConvertFrom-Json -AsHashtable
+   $executionRequest=Get-Content -LiteralPath $request -Raw -Encoding UTF8|ConvertFrom-Json -AsHashtable
+   foreach($key in @('model_path','source_path','source_metadata_path','mapping_path')){$executionRequest[$key]=$nativeMap[$executionRequest[$key]]}
++  $executionRequest.source_path=$nativeMap[$savedSourceWire]
+   foreach($key in @($executionRequest.context.outputs.Keys)){$executionRequest.context.outputs[$key]=$nativeMap[$executionRequest.context.outputs[$key]]}
+   Write-RunJson -Path $nativeRequest -Value $executionRequest -Depth 100
+   foreach($key in @($persistentRequest.context.outputs.Keys)){$persistentRequest.context.outputs[$key]=$outputs[$key]}
+@@ -687,7 +711,10 @@ end
+   }finally{
+     $Context.run_directory=$persistentRunDirectory
+     $State.phase_timings.saved_extraction=$State.timer.Elapsed.TotalSeconds-$start
+-    if($nativeStopped){Remove-Item -LiteralPath $nativeRequest -Force -ErrorAction SilentlyContinue}
++    if($nativeStopped){
++      Remove-Item -LiteralPath $nativeRequest -Force -ErrorAction SilentlyContinue
++      if($savedSourceWire-ceq$savedWirePath){Remove-Item -LiteralPath $savedWirePath -Force -ErrorAction SilentlyContinue}
++    }
+   }
+ }
+ 
+@@ -1038,7 +1065,8 @@ $comsolRunFailure=$null
+     throw "Compiled resolved design differs from the authorized run identity: expected=$expectedResolvedHash actual=$resolvedHash"
+   }
+   $axialTopology=[string]$design.axial_drive.topology
+-  $particleSource=Join-Path $inputDir 'particle_source.csv'
++  $sourceExtension=if([IO.Path]::GetExtension($particleSourceInput)-ieq'.parquet'){'.parquet'}else{'.csv'}
++  $particleSource=Join-Path $inputDir ('particle_source'+$sourceExtension)
+   $phaseInputs=$null
+   if($null-ne$compiledRuntime-and$compiledRuntime.particle_source.PSObject.Properties.Name-contains'matched_source'){
+     $phaseInputs=Copy-RfMatchedSourceInputs -Binding $compiledRuntime.particle_source.matched_source -InputDirectory $inputDir
+@@ -1175,7 +1203,9 @@ $comsolRunFailure=$null
+     $env:SIMULATION_PYTHON_EXE=$python
+     $env:MULTIPOLE_FINITE_EXTRACTION_SCIENCE=$extractionScience
+     $env:MULTIPOLE_RESOLVED_DESIGN=$resolved;$env:MULTIPOLE_SOLVER_NUMERICS=$numerics
+-    $env:MULTIPOLE_L3_PARTICLE_SOURCE=$particleSource;$env:MULTIPOLE_L3_PARTICLE_SOURCE_METADATA=$sourceMetadata
++    $sourceWirePath=Join-Path $runtimeDir 'finite_source_wire.csv'
++    $solverSourceWire=Get-FiniteComsolSourceWire -SourcePath $particleSource -MetadataPath $sourceMetadata -WirePath $sourceWirePath -CodeRoot $codeRoot -Python $python
++    $env:MULTIPOLE_L3_PARTICLE_SOURCE=$solverSourceWire;$env:MULTIPOLE_L3_PARTICLE_SOURCE_METADATA=$sourceMetadata
+     $env:MULTIPOLE_L3_RUNTIME_DIR=$runtimeDir;$env:MULTIPOLE_L3_EVENTS=$events
+     $env:MULTIPOLE_L3_TRAJECTORIES=$trajectories;$env:MULTIPOLE_L3_METRICS=$metrics
+     $env:MULTIPOLE_L3_PLOT=$plot;$env:MULTIPOLE_L3_MODEL=$model;$env:MULTIPOLE_L3_CANONICAL_STATE=$canonicalState
+@@ -1227,6 +1257,7 @@ $comsolRunFailure=$null
+       }
+       throw
+     }
++    if($solverSourceWire-ceq$sourceWirePath){Remove-Item -LiteralPath $sourceWirePath -Force -ErrorAction SilentlyContinue}
+     if($null-eq$workerState.host_lease){$workerState.host_lease=Enter-HostExecutionLease -StatePath $workspacePaths.host_resource_state_path -Role COMSOL -Stage postprocess -RunId $RunId}
+     if($solverProcess.resource_budget_exceeded){
+       $resourceBudgetExceeded=$true
+diff --git a/src/msplatform/adapters/comsol/rf_source_wire.py b/src/msplatform/adapters/comsol/rf_source_wire.py
+new file mode 100644
+index 0000000..79160b6
+--- /dev/null
++++ b/src/msplatform/adapters/comsol/rf_source_wire.py
+@@ -0,0 +1,50 @@
++"""Materialize MATLAB's private RF source transport from an admitted particle table."""
++
++from __future__ import annotations
++
++import csv
++from pathlib import Path
++import re
++from tempfile import NamedTemporaryFile
++
++from msplatform.io.file_identity import file_sha256
++from msplatform.particle_release.state_table import CANONICAL_COLUMNS, read_release_state_table
++
++
++def materialize_rf_source_wire(
++    canonical_source: Path, expected_source_sha256: str, destination: Path,
++) -> Path:
++    """Write a transient solver wire file, never a second scientific source.
++
++    Caller owns the private run directory and holds the authoritative source
++    guard through preflight and this conversion.
++    """
++    if re.fullmatch(r"[0-9A-Fa-f]{64}", expected_source_sha256) is None:
++        raise ValueError("COMSOL RF source requires its preflight SHA-256")
++    source = canonical_source.resolve(strict=True)
++    target = destination.parent.resolve(strict=True) / destination.name
++    if source.suffix != ".parquet" or target.suffix.lower() != ".csv":
++        raise ValueError("COMSOL RF wire requires Parquet source and private CSV destination")
++    if target.exists() or target.is_symlink():
++        raise FileExistsError(target)
++    expected = expected_source_sha256.upper()
++    if file_sha256(source) != expected:
++        raise ValueError("COMSOL RF source differs from preflight SHA-256")
++    rows = read_release_state_table(source)
++    scratch = None
++    try:
++        with NamedTemporaryFile(
++            mode="w", encoding="ascii", newline="", dir=target.parent,
++            prefix=f".{target.name}.", suffix=".tmp", delete=False,
++        ) as stream:
++            scratch = Path(stream.name)
++            writer = csv.DictWriter(stream, fieldnames=CANONICAL_COLUMNS, lineterminator="\n")
++            writer.writeheader()
++            writer.writerows(rows)
++        if file_sha256(source) != expected:
++            raise ValueError("COMSOL RF source changed while materializing its wire")
++        scratch.replace(target)
++    finally:
++        if scratch is not None:
++            scratch.unlink(missing_ok=True)
++    return target
+diff --git a/src/msplatform/applications/ip_native_preparation.py b/src/msplatform/applications/ip_native_preparation.py
+index eb0e70c..d4a26a7 100644
+--- a/src/msplatform/applications/ip_native_preparation.py
++++ b/src/msplatform/applications/ip_native_preparation.py
+@@ -174,7 +174,7 @@ def materialize_inputs(run: Path, config: dict[str, Any], *, configuration_files
+                 stream.write(frozen_author_bytes[name])
+         else:
+             freeze_file(source, destination)
+-    materialize_release_from_file(inputs / "source.json", inputs / "release.csv", inputs / "release_receipt.json")
++    materialize_release_from_file(inputs / "source.json", inputs / "release.parquet", inputs / "release_receipt.json")
+     for name, source in native.items():
+         freeze_file(source, solver / name)
+     collision_original = freeze_file(Path(hs1_source), inputs / "collision_hs1_original.lua")
+diff --git a/src/msplatform/applications/oa_focus_flight.py b/src/msplatform/applications/oa_focus_flight.py
+index b7e8b72..146a25c 100644
+--- a/src/msplatform/applications/oa_focus_flight.py
++++ b/src/msplatform/applications/oa_focus_flight.py
+@@ -1,9 +1,9 @@
+ """Admit and publish one exact OA response-bank focus flight through Store."""
+ from __future__ import annotations
+ import argparse
+-import csv
+ from typing import Any,Mapping
+ from msplatform.particle_release.release import validate_materialized_release
++from msplatform.particle_release.state_table import read_release_state_table
+ from msplatform.components.orthogonal_accelerator.focus_source import project_focus_source
+ from msplatform.adapters.simion.oa_focus_source import write_focus_source
+ 
+@@ -271,10 +271,9 @@ def flight_context_before_deadline(session, *, index, deadline):
+     return replace(session.context,stage_policy_path=target)
+ 
+ 
+-def _load_rows(receipt: Mapping[str, Any], particle_count: int) -> list[dict[str, str]]:
++def _load_rows(receipt: Mapping[str, Any], particle_count: int) -> list[dict[str, Any]]:
+     table = Path(str(receipt["state_table"]["path"]))
+-    with table.open(encoding="utf-8", newline="") as handle:
+-        rows = list(csv.DictReader(handle))
++    rows = read_release_state_table(table)
+     if len(rows) != particle_count:
+         raise ValueError("release table count differs from campaign")
+     for expected, row in enumerate(rows, 1):
+diff --git a/src/msplatform/applications/oa_focus_results.py b/src/msplatform/applications/oa_focus_results.py
+index 53b237b..d2aca64 100644
+--- a/src/msplatform/applications/oa_focus_results.py
++++ b/src/msplatform/applications/oa_focus_results.py
+@@ -2,7 +2,6 @@
+ from __future__ import annotations
+ 
+ import argparse
+-import csv
+ from pathlib import Path
+ from typing import Any
+ import base64
+@@ -15,6 +14,7 @@ from msplatform.adapters.simion.tracing_execution import _birth_states
+ from msplatform.components.orthogonal_accelerator.focus_result import analyze_focus_result,analyze_recorded_focus_events
+ from msplatform.components.orthogonal_accelerator.focus_campaign import ComponentFocusError,_finite,validate_campaign,geometry_profile_identity
+ from msplatform.particle_release.release import validate_materialized_release
++from msplatform.particle_release.state_table import read_release_state_table
+ from msplatform.io.file_identity import file_sha256
+ from msplatform.adapters.simion.oa_focus_events import _events, read_observation_wire
+ from msplatform.execution.owner import store_growth_accountant
+@@ -181,13 +181,11 @@ def _load_campaign(path: Path, *, geometry_profile: dict[str, Any]) -> dict[str,
+ def _source_rows(receipt_path: Path, campaign: dict[str, Any]) -> tuple[dict[int, dict[str, float]], dict[str, Any]]:
+     try:
+         receipt = validate_materialized_release(receipt_path)
++        rows = read_release_state_table(Path(receipt["state_table"]["path"]))
+     except ValueError as error:
+         raise ComponentFocusError(f"common ion-release receipt validation failed: {error}") from error
+     if receipt["release_spec"] != campaign["release_spec"]:
+         raise ComponentFocusError("common ion-release specification differs from the component campaign")
+-    table = Path(receipt["state_table"]["path"])
+-    with table.open(encoding="utf-8", newline="") as handle:
+-        rows = list(csv.DictReader(handle))
+     state_fields = ("x_mm", "y_mm", "z_mm", "vx_m_s", "vy_m_s", "vz_m_s")
+     result = {int(row["particle_id"]): {
+         **{key: _finite(row[key], f"source.{key}") for key in state_fields},
+diff --git a/src/msplatform/applications/resources/component_focus_flight_action.ps1 b/src/msplatform/applications/resources/component_focus_flight_action.ps1
+index da544c6..d3420d6 100644
+--- a/src/msplatform/applications/resources/component_focus_flight_action.ps1
++++ b/src/msplatform/applications/resources/component_focus_flight_action.ps1
+@@ -73,9 +73,9 @@ if(-not $wireDir.PSIsContainer -or ($wireDir.Attributes -band [IO.FileAttributes
+ try{$run=$package.run_dir;$inputs=$package.input_dir;$solver=Join-Path $run 'simion';$results=$package.result_dir;$logs=$package.log_dir
+  New-Item -ItemType Directory -Path $solver -Force|Out-Null
+  $campaignTemplate=Join-Path $inputs 'campaign_template.json';$runCampaign=Join-Path $inputs 'campaign.json';Copy-VerifiedRunInput $campaign $campaignTemplate|Out-Null;Copy-VerifiedRunInput $plan (Join-Path $inputs 'component_focus_pa_plan.json')|Out-Null;Copy-VerifiedRunInput (Join-Path $simionResources 'scientific_event_csv.lua') (Join-Path $solver 'component_focus.scientific_event_csv.lua')|Out-Null;Copy-VerifiedRunInput (Join-Path $simionResources 'component_focus.lua') (Join-Path $solver 'component_focus.lua')|Out-Null;Copy-VerifiedRunInput (Join-Path $simionResources 'build_component_focus_iob.lua') (Join-Path $solver 'build_component_focus_iob.lua')|Out-Null
+- $releaseSpec=Join-Path $inputs 'release_spec.json';$c=Get-Content -Raw $campaignTemplate|ConvertFrom-Json;Copy-VerifiedRunInput (Resolve-Path -LiteralPath $ReleaseSpecPath).Path $releaseSpec|Out-Null;$c.release_spec=(Get-Content -Raw $releaseSpec|ConvertFrom-Json);$c|ConvertTo-Json -Depth 12|Set-Content $runCampaign -Encoding utf8;$p=Get-Content -Raw (Join-Path $inputs 'component_focus_pa_plan.json')|ConvertFrom-Json;$paSpan=@($p.numerical_domain.span_mm);$storedSpan=@($p.numerical_domain.stored_span_mm);if($paSpan.Count-ne3-or$storedSpan.Count-ne3){throw 'Provider PA span metadata is invalid'};for($i=0;$i-lt3;$i++){if([double]$paSpan[$i]-ne[double]$manifest.identity.grid_phase.pa_span_mm[$i]-or[double]$storedSpan[$i]-ne[double]$manifest.identity.grid_phase.stored_span_mm[$i]){throw 'Published PA span differs from provider plan'}};$resolvedProjection=$c.simion_projection.PSObject.Copy();$resolvedProjection.local_pa_span_mm=@($paSpan);$resolvedProjection.local_exit_z_mm=[double]$p.numerical_domain.local_exit_z_mm;$projectionPath=Join-Path $inputs 'resolved_projection.json';$resolvedProjection|ConvertTo-Json -Depth 12|Set-Content $projectionPath -Encoding utf8;$originX=[double]$p.numerical_domain.iob_origin_mm[0];$originY=[double]$p.numerical_domain.iob_origin_mm[1]+[double]$c.operating_point.instance_center_y_mm;$originZ=[double]$p.numerical_domain.iob_origin_mm[2];$focusPython=Initialize-FocusFrozenPython -PackageRoot $packageRoot -RunConfig $package.run_config -Python $python -CampaignPath $runCampaign -InputNames @('campaign_template.json','campaign.json','component_focus_pa_plan.json','release_spec.json','resolved_projection.json');$release=Join-Path $inputs 'release.csv';$releaseReceipt=Join-Path $inputs 'release_receipt.json';Invoke-FocusFrozenPython -Python $python -CodeRoot $focusPython.code_root -OriginsPath $focusPython.origins_path -Module msplatform.particle_release.cylinder -Arguments @('--materialize',$releaseSpec,'--state-table',$release,'--receipt',$releaseReceipt);if($LASTEXITCODE-ne0){throw 'Common ion release failed'}
++ $releaseSpec=Join-Path $inputs 'release_spec.json';$c=Get-Content -Raw $campaignTemplate|ConvertFrom-Json;Copy-VerifiedRunInput (Resolve-Path -LiteralPath $ReleaseSpecPath).Path $releaseSpec|Out-Null;$c.release_spec=(Get-Content -Raw $releaseSpec|ConvertFrom-Json);$c|ConvertTo-Json -Depth 12|Set-Content $runCampaign -Encoding utf8;$p=Get-Content -Raw (Join-Path $inputs 'component_focus_pa_plan.json')|ConvertFrom-Json;$paSpan=@($p.numerical_domain.span_mm);$storedSpan=@($p.numerical_domain.stored_span_mm);if($paSpan.Count-ne3-or$storedSpan.Count-ne3){throw 'Provider PA span metadata is invalid'};for($i=0;$i-lt3;$i++){if([double]$paSpan[$i]-ne[double]$manifest.identity.grid_phase.pa_span_mm[$i]-or[double]$storedSpan[$i]-ne[double]$manifest.identity.grid_phase.stored_span_mm[$i]){throw 'Published PA span differs from provider plan'}};$resolvedProjection=$c.simion_projection.PSObject.Copy();$resolvedProjection.local_pa_span_mm=@($paSpan);$resolvedProjection.local_exit_z_mm=[double]$p.numerical_domain.local_exit_z_mm;$projectionPath=Join-Path $inputs 'resolved_projection.json';$resolvedProjection|ConvertTo-Json -Depth 12|Set-Content $projectionPath -Encoding utf8;$originX=[double]$p.numerical_domain.iob_origin_mm[0];$originY=[double]$p.numerical_domain.iob_origin_mm[1]+[double]$c.operating_point.instance_center_y_mm;$originZ=[double]$p.numerical_domain.iob_origin_mm[2];$focusPython=Initialize-FocusFrozenPython -PackageRoot $packageRoot -RunConfig $package.run_config -Python $python -CampaignPath $runCampaign -InputNames @('campaign_template.json','campaign.json','component_focus_pa_plan.json','release_spec.json','resolved_projection.json');$release=Join-Path $inputs 'release.parquet';$releaseReceipt=Join-Path $inputs 'release_receipt.json';Invoke-FocusFrozenPython -Python $python -CodeRoot $focusPython.code_root -OriginsPath $focusPython.origins_path -Module msplatform.particle_release.cylinder -Arguments @('--materialize',$releaseSpec,'--state-table',$release,'--receipt',$releaseReceipt);if($LASTEXITCODE-ne0){throw 'Common ion release failed'}
+  $fly=Join-Path $solver 'component_focus_input.fly2';$sourceStates=Join-Path $solver 'component_focus.source_states.lua';$sourceReceipt=Join-Path $results 'source_projection.json';Invoke-FocusFrozenPython -Python $python -CodeRoot $focusPython.code_root -OriginsPath $focusPython.origins_path -Module msplatform.applications.oa_focus_flight -Arguments @('--release-receipt',$releaseReceipt,'--campaign',$runCampaign,'--provider-plan',(Join-Path $inputs 'component_focus_pa_plan.json'),'--resolved-projection',$projectionPath,'--fly2',$fly,'--source-states',$sourceStates,'--receipt',$sourceReceipt);if($LASTEXITCODE-ne0){throw 'SIMION source projection failed'}
+- $frozenConfig=Get-Content -LiteralPath $package.run_config -Raw -Encoding utf8|ConvertFrom-Json -AsHashtable;$frozenConfig.inputs['release.csv']=Join-Path (Split-Path -Parent $package.run_config) 'inputs/release.csv';$frozenConfig|ConvertTo-Json -Depth 100|Set-Content -LiteralPath $package.run_config -Encoding utf8
++ $frozenConfig=Get-Content -LiteralPath $package.run_config -Raw -Encoding utf8|ConvertFrom-Json -AsHashtable;$frozenConfig.inputs['release.parquet']=Join-Path (Split-Path -Parent $package.run_config) 'inputs/release.parquet';$frozenConfig|ConvertTo-Json -Depth 100|Set-Content -LiteralPath $package.run_config -Encoding utf8
+  $testPlaneLibrary=Join-Path (Split-Path -Parent $SimionExe) 'examples\test_plane\testplanelib.lua';if(-not(Test-Path -LiteralPath $testPlaneLibrary -PathType Leaf)){throw 'SIMION official test_plane library is required'};Copy-VerifiedRunInput $testPlaneLibrary (Join-Path $solver 'testplanelib.lua')|Out-Null
+  $op=Join-Path $solver 'component_focus.operating_point.lua';$volts=($c.operating_point.electrode_voltages_v|ForEach-Object{[string]$_}) -join ',';@("return { voltages={ $volts }, field_mode='$FieldMode', trajectory_quality=$($c.numerics.trajectory_quality), maximum_step_us=$($c.numerics.maximum_step_us), particle_count=$($c.release_spec.particle_count), focus_plane_tolerance_mm=$($c.acceptance.focus_plane_tolerance_mm), local_exit_z_mm=$($p.numerical_domain.local_exit_z_mm), focus_plane_offset_from_exit_mm=$($c.operating_point.focus_plane_offset_from_exit_mm), focus_plane_local_z_mm=$($p.numerical_domain.focus_plane_local_z_mm), grid1_local_z_mm=$($p.layout.local_exit_z_mm + $p.layout.gap_2_mm), repeller_local_z_mm=$($p.layout.local_repeller_z_mm) }")|Set-Content $op -Encoding ascii
+  $seed=Join-Path $simionResources '1_instance_seed.iob';$iob=Join-Path $solver 'component_focus.iob';&$SimionExe --nogui --noprompt lua (Join-Path $solver 'build_component_focus_iob.lua') -- $seed $controller $iob (Join-Path $solver 'component_focus.lua') $fly $originX $originY $originZ 2>&1|Tee-Object (Join-Path $logs 'iob_build.log');if($LASTEXITCODE-ne0){throw 'IOB build failed'}
+diff --git a/src/msplatform/applications/resources/ion_processor_native_stage.ps1 b/src/msplatform/applications/resources/ion_processor_native_stage.ps1
+index 62cb16c..2d89da8 100644
+--- a/src/msplatform/applications/resources/ion_processor_native_stage.ps1
++++ b/src/msplatform/applications/resources/ion_processor_native_stage.ps1
+@@ -149,7 +149,7 @@ function Protect-IonProcessorContinuationInputs {
+   $value=[string]$record.path
+   $candidate=if([IO.Path]::IsPathRooted($value)){$value}else{Join-Path $Predecessor $value}
+   $full=[IO.Path]::GetFullPath($candidate)
+-  if((Test-Path -LiteralPath $full -PathType Leaf)-and$full-match'[\\/](inputs[\\/](resolved_model\.json|runtime_profiles\.json|execution_profiles\.json|release\.csv|release_receipt\.json|source\.json|injected_states\.csv)|simion_batch_\d+[\\/](.*\.csv|batch_input\.json)|simion[\\/](processor\.gem|runtime\.lua|collision_hs1\.lua|gas_field\.lua|collision_hs1_gas\.lua|native_drive\.lua|simion_rf_drive\.lua|voltage_waveforms\.lua|extraction_force_audit\.lua|processor\.fly2|source_states\.lua|(events|samples|collision_rng_seeds|hs1_bound_parameters|extraction_steps|extraction_impulses|native_field_samples)\.csv)|logs[\\/]flight.*\.log|results[\\/](merged_worker_csv_batch_\d+.*|native_batch_completion_\d+\.json|simion_execution_batch_plan\.json|batch_merge_receipt\.json|batch_input_validation_receipt\.json|simion_batch_resource_usage\.json))$'){$null=$paths.Add($full)}
++  if((Test-Path -LiteralPath $full -PathType Leaf)-and$full-match'[\\/](inputs[\\/](resolved_model\.json|runtime_profiles\.json|execution_profiles\.json|release\.parquet|release_receipt\.json|source\.json|injected_states\.csv)|simion_batch_\d+[\\/](.*\.csv|batch_input\.json)|simion[\\/](processor\.gem|runtime\.lua|collision_hs1\.lua|gas_field\.lua|collision_hs1_gas\.lua|native_drive\.lua|simion_rf_drive\.lua|voltage_waveforms\.lua|extraction_force_audit\.lua|processor\.fly2|source_states\.lua|(events|samples|collision_rng_seeds|hs1_bound_parameters|extraction_steps|extraction_impulses|native_field_samples)\.csv)|logs[\\/]flight.*\.log|results[\\/](merged_worker_csv_batch_\d+.*|native_batch_completion_\d+\.json|simion_execution_batch_plan\.json|batch_merge_receipt\.json|batch_input_validation_receipt\.json|simion_batch_resource_usage\.json))$'){$null=$paths.Add($full)}
+  }
+  try {
+   foreach($path in $paths){
+diff --git a/src/msplatform/applications/resources/run_simion_finite_3d_transport.ps1 b/src/msplatform/applications/resources/run_simion_finite_3d_transport.ps1
+index 1f6b409..583b555 100644
+--- a/src/msplatform/applications/resources/run_simion_finite_3d_transport.ps1
++++ b/src/msplatform/applications/resources/run_simion_finite_3d_transport.ps1
+@@ -143,7 +143,7 @@ if(-not[string]::IsNullOrWhiteSpace($ResolvedRuntimeProfilePath)){
+     }
+   }
+ }
+-if(-not$hasReleaseSpec-and$null-eq$particleSourceInput){throw 'Canonical CSV source path is required for this runtime profile.'}
++if(-not$hasReleaseSpec-and$null-eq$particleSourceInput){throw 'An explicit particle source path is required for this runtime profile.'}
+ if($hasReleaseSpec-and($SourceFamilyPath-or$OperatingPointId-or
+   ($resolvedRuntimeDocument.particle_source.PSObject.Properties.Name-contains'matched_source')-or
+   ($resolvedRuntimeDocument.particle_source.PSObject.Properties.Name-contains'volume_snapshot_receipt'))){
+@@ -417,7 +417,8 @@ try{
+       [string]$resolvedRuntimeDocument.design_profile_resolution.applied_design_request_sha256
+     ){throw 'Applied design request identity differs from the frozen resolved design.'}
+   }
+-  $particleSource=Join-Path $inputDir 'particle_source.csv'
++  $sourceExtension=if($hasReleaseSpec-or[IO.Path]::GetExtension($particleSourceInput)-ieq'.parquet'){'.parquet'}else{'.csv'}
++  $particleSource=Join-Path $inputDir ('particle_source'+$sourceExtension)
+   $volumeSnapshotReceipt=$null
+   $releaseSpec=$null;$releaseReceipt=$null
+   if($hasReleaseSpec){
+diff --git a/src/msplatform/applications/simion_tracing_execution.py b/src/msplatform/applications/simion_tracing_execution.py
+index bb55b47..10ab76b 100644
+--- a/src/msplatform/applications/simion_tracing_execution.py
++++ b/src/msplatform/applications/simion_tracing_execution.py
+@@ -890,7 +890,7 @@ def _execute_tracing_bound_source(session,*,source,model,document,compiled,geome
+     if isinstance(particles, Mapping) and particles.get('role') == 'canonical_recorded_birth_realization':
+         from msplatform.io.manifest_records import verify_record
+         selected = particles['recorded_source']['record']
+-        frozen_source = small('recorded_birth_source', session.input_dir/'recorded_birth_source.csv',
++        frozen_source = small('recorded_birth_source', session.input_dir/'recorded_birth_source.parquet',
+                               source_path=selected['path'])
+         verify_record('recorded birth source after freezing', selected)
+         if (frozen_source['bytes'] != selected['bytes']
+diff --git a/src/msplatform/components/rf_multipole/source_validation.py b/src/msplatform/components/rf_multipole/source_validation.py
+index f7b00c3..7084991 100644
+--- a/src/msplatform/components/rf_multipole/source_validation.py
++++ b/src/msplatform/components/rf_multipole/source_validation.py
+@@ -15,6 +15,8 @@ from msplatform.contracts.particle_physics import kinetic_energy_ev
+ from msplatform.contracts.particle_count import validate_positive_particle_count
+ from msplatform.contracts.transport_interface import transport_observations, transport_numerical_domain
+ from msplatform.contracts.particle_state import CANONICAL_SOURCE_COLUMNS
++from msplatform.io.file_identity import file_sha256
++from msplatform.particle_release.state_table import RELEASE_STATE_TABLE_FORMAT, read_release_state_table
+ 
+ COLUMNS = list(CANONICAL_SOURCE_COLUMNS)
+ ENERGY_BOUND_TOLERANCE_EV = 2e-9
+@@ -124,7 +126,7 @@ def _load_volume_snapshot_receipt(path: Path | None, source_sha256: str) -> dict
+ 
+     The legacy source contract is intentionally plane/mono-energy only.  A
+     volume source is accepted only when its generator receipt is explicitly
+-    bound to the exact CSV; this prevents an arbitrary non-planar CSV from
++    bound to the exact source table; this prevents arbitrary non-planar data from
+     weakening the normal entrance-plane gate.
+     """
+     if path is None:
+@@ -159,7 +161,7 @@ def _load_volume_snapshot_receipt(path: Path | None, source_sha256: str) -> dict
+         or receipt.get("primary_table_time_semantics") != "all_rows_are_states_at_snapshot_time_s"
+         or velocity.get("components") != "independent_gaussian_with_positive_vz_truncation"
+     ):
+-        raise ValueError("volume-source receipt does not bind the source CSV")
++        raise ValueError("volume-source receipt does not bind the source table")
+     required_geometry = {"center_x_mm", "center_y_mm", "center_z_mm", "radius_mm", "axial_length_mm"}
+     if not required_geometry.issubset(geometry):
+         raise ValueError("volume-source geometry is incomplete")
+@@ -205,8 +207,8 @@ def load_validated_source(
+     release_spec_path: Path | None = None,
+     release_receipt_path: Path | None = None,
+     solver: str | None = None,
+-) -> tuple[dict[str, Any], list[dict[str, str]]]:
+-    """Read one canonical source and return its validated metadata and CSV rows."""
++) -> tuple[dict[str, Any], list[dict[str, Any]]]:
++    """Validate current release Parquet or a separately selected frozen source authority."""
+     if solver not in (None, "comsol", "simion"):
+         raise ValueError("particle-source solver is unsupported")
+     if resolved.get("role") != "multipole_resolved_design_do_not_edit":
+@@ -264,7 +266,7 @@ def load_validated_source(
+             or table.get("columns") != COLUMNS
+             or receipt.get("particle_count") != release["particle_count"]
+         ):
+-            raise ValueError("release receipt does not bind the frozen spec and actual source CSV")
++            raise ValueError("release receipt does not bind the frozen spec and actual source table")
+     volume_receipt = _load_volume_snapshot_receipt(volume_snapshot_receipt_path, source_sha256)
+     if volume_receipt is not None and (source_family_path is not None or expected_kinetic_energy_ev is not None):
+         raise ValueError("volume-source receipt cannot be combined with an energy override")
+@@ -300,11 +302,19 @@ def load_validated_source(
+     )
+     if operating_point is not None and int(operating_point["charge_state"]) != expected_charge:
+         raise ValueError("source-family operating-point charge differs from resolved design")
+-    with io.StringIO(source_bytes.decode("utf-8-sig"), newline="") as stream:
+-        reader = csv.DictReader(stream)
+-        if reader.fieldnames != COLUMNS:
+-            raise ValueError(f"canonical particle source columns differ: {reader.fieldnames}")
+-        rows = list(reader)
++    current_volume = volume_receipt is not None and volume_receipt["schema_version"] == 2
++    if release is not None or current_volume:
++        rows = read_release_state_table(path)
++        if file_sha256(path).upper() != source_sha256:
++            raise ValueError("release receipt state table changed during validation")
++    else:
++        if path.suffix == ".parquet":
++            raise ValueError("Parquet source requires an explicit current release or volume receipt")
++        with io.StringIO(source_bytes.decode("utf-8-sig"), newline="") as stream:
++            reader = csv.DictReader(stream)
++            if reader.fieldnames != COLUMNS:
++                raise ValueError(f"canonical particle source columns differ: {reader.fieldnames}")
++            rows = list(reader)
+     if not rows:
+         raise ValueError("canonical particle source is empty")
+     # Sample size is a run-control choice.  The source boundary only needs a
+@@ -387,6 +397,7 @@ def load_validated_source(
+         "schema_version": 1,
+         "role": "multipole_canonical_particle_source_metadata",
+         "source_sha256": source_sha256,
++        "source_storage_format": RELEASE_STATE_TABLE_FORMAT if release is not None or current_volume else "csv",
+         "parent_resolved_design_sha256": resolved["resolved_sha256"],
+         "particle_count": len(rows),
+         "mass_amu": masses.pop(),
+diff --git a/src/msplatform/compute/rf_transport_metrics.py b/src/msplatform/compute/rf_transport_metrics.py
+index 5c6cb8e..bec1088 100644
+--- a/src/msplatform/compute/rf_transport_metrics.py
++++ b/src/msplatform/compute/rf_transport_metrics.py
+@@ -1,4 +1,4 @@
+-"""Compose RF transport metrics from explicitly selected canonical CSV records.
++"""Compose RF transport metrics from explicitly selected canonical source and native records.
+ 
+ The existing native/analysis worker owns immutable inputs and publication receipts;
+ this CLI decodes those paths, calls RF domain policy and writes its small JSON view.
+@@ -10,7 +10,7 @@ import json
+ from pathlib import Path
+ 
+ from msplatform.components.rf_multipole.transport_metrics import derive
+-from msplatform.results.rf_transport import read_rf_transport_rows
++from msplatform.results.rf_transport import read_bound_rf_transport_source, read_rf_transport_rows
+ 
+ 
+ def main() -> None:
+@@ -24,12 +24,13 @@ def main() -> None:
+     parser.add_argument("--numerics", type=Path, required=True)
+     parser.add_argument("--output", type=Path, required=True)
+     args = parser.parse_args()
++    metadata = json.loads(args.particle_source_metadata.read_text(encoding="utf-8-sig"))
+     result = derive(
+         read_rf_transport_rows(args.events), read_rf_transport_rows(args.primary_state), read_rf_transport_rows(args.control_state),
+         json.loads(args.resolved_design.read_text(encoding="utf-8-sig")),
+         json.loads(args.numerics.read_text(encoding="utf-8-sig")),
+-        particle_source=read_rf_transport_rows(args.particle_source),
+-        source_metadata=json.loads(args.particle_source_metadata.read_text(encoding="utf-8-sig")),
++        particle_source=read_bound_rf_transport_source(args.particle_source, metadata),
++        source_metadata=metadata,
+     )
+     args.output.parent.mkdir(parents=True, exist_ok=True)
+     args.output.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
+diff --git a/src/msplatform/inputs/native_trace_author.py b/src/msplatform/inputs/native_trace_author.py
+index 16a70e6..2a47732 100644
+--- a/src/msplatform/inputs/native_trace_author.py
++++ b/src/msplatform/inputs/native_trace_author.py
+@@ -11,6 +11,7 @@ from msplatform.inputs.native_trace_contract import (
+     build_native_inputs, physical_input_document, _json, _keys, _options,
+     _relative_file_record, _snapshot, validate_scientific_inputs,
+ )
++from msplatform.particle_release.realization import RECORDED_BIRTH_RESOURCE
+ 
+ 
+ def _resource_snapshots(inputs: dict, author_path: Path) -> dict:
+@@ -54,7 +55,7 @@ def _resource_snapshots(inputs: dict, author_path: Path) -> dict:
+         payload = (author_path.parent / record["path"]).read_bytes()
+         if len(payload) != record["bytes"] or hashlib.sha256(payload).hexdigest().upper() != record["sha256"].upper():
+             raise ValueError("recorded birth source bytes differ from the declared identity")
+-        snapshots["recorded_birth.csv"] = _snapshot(payload)
++        snapshots[RECORDED_BIRTH_RESOURCE] = _snapshot(payload)
+     if gas.get("status") == "hs1":
+         request_path = author_path.parent / gas["path"]
+         payload = request_path.read_bytes()
+diff --git a/src/msplatform/inputs/native_trace_contract.py b/src/msplatform/inputs/native_trace_contract.py
+index a255acc..54da139 100644
+--- a/src/msplatform/inputs/native_trace_contract.py
++++ b/src/msplatform/inputs/native_trace_contract.py
+@@ -16,6 +16,7 @@ from msplatform.contracts.machine_contracts import validate_schema
+ from msplatform.contracts.species import validate_species
+ from msplatform.io.file_identity import canonical_json_sha256
+ from msplatform.io.strict_json import parse_json_object
++from msplatform.particle_release.realization import RECORDED_BIRTH_RESOURCE
+ from msplatform.particle_release.release import validate_release_spec
+ from msplatform.physics import CONSTANTS, GasEnvironment
+ 
+@@ -244,6 +245,8 @@ def _validate_birth_request(release: dict) -> None:
+             raise ValueError("unsupported recorded birth request version")
+         record = release["source_record"]
+         _relative_file_record(record, "recorded birth source record")
++        if Path(record["path"]).suffix != ".parquet":
++            raise ValueError("recorded birth source requires a .parquet file")
+         _keys(release["species"], {"species_kind", "mass_amu", "charge_state"}, "recorded birth species")
+         from msplatform.contracts.species import validate_release_species
+         validate_release_species(release["species"])
+@@ -289,8 +292,8 @@ def _validate_resources(inputs: dict, resources: dict, gas: dict) -> None:
+     if 'physical_input' in inputs:
+         required.add('physical_input.json')
+     if inputs["release"].get("role") == "canonical_recorded_birth_request":
+-        required.add("recorded_birth.csv")
+-        payload = _decode(resources.get("recorded_birth.csv", {}))
++        required.add(RECORDED_BIRTH_RESOURCE)
++        payload = _decode(resources.get(RECORDED_BIRTH_RESOURCE, {}))
+         record = inputs["release"]["source_record"]
+         if len(payload) != record["bytes"] or hashlib.sha256(payload).hexdigest().upper() != record["sha256"].upper():
+             raise ValueError("frozen recorded birth differs from source identity")
+diff --git a/src/msplatform/particle_release/authoring.py b/src/msplatform/particle_release/authoring.py
+index 4820fca..22153eb 100644
+--- a/src/msplatform/particle_release/authoring.py
++++ b/src/msplatform/particle_release/authoring.py
+@@ -2,7 +2,6 @@
+ from __future__ import annotations
+ 
+ import copy
+-import csv
+ import math
+ from collections.abc import Mapping, Sequence
+ from dataclasses import dataclass
+@@ -15,7 +14,6 @@ from msplatform.contracts.particle_physics import kinetic_energy_ev, mass_to_cha
+ from msplatform.contracts.particle_state import validate_component_particle_state_rows
+ from msplatform.particle_release.continuous_axial_volume import ROLE as SNAPSHOT_ROLE
+ from msplatform.particle_release.release import generate_release_states
+-from msplatform.particle_release.cylinder import CANONICAL_COLUMNS
+ from msplatform.io.manifest_records import validate_file_record, verify_record
+ 
+ 
+@@ -173,24 +171,10 @@ def load_recorded_release(record: Mapping[str, Any], *, clock: ClockIdentity, fr
+             weights[key] = value
+         if set(weights) != set(ids):
+             raise ValueError("recorded birth weights must cover the complete expected mother")
++    from msplatform.particle_release.state_table import read_release_state_table
++
+     verify_record("recorded birth source", selected)
+-    with Path(selected["path"]).open(encoding="utf-8-sig", newline="") as stream:
+-        reader = csv.DictReader(stream)
+-        if tuple(reader.fieldnames or ()) != CANONICAL_COLUMNS:
+-            raise ValueError("recorded birth CSV columns differ from canonical release")
+-        generated = []
+-        for row in reader:
+-            if None in row or any(value is None for value in row.values()):
+-                raise ValueError("recorded birth CSV row has missing or extra columns")
+-            try:
+-                pid, charge = int(row["particle_id"]), int(row["charge_state"])
+-                if str(pid) != row["particle_id"] or str(charge) != row["charge_state"]:
+-                    raise ValueError("noncanonical integer")
+-                source = {key: float(row[key]) for key in CANONICAL_COLUMNS if key not in {"particle_id", "charge_state"}}
+-                source.update(particle_id=pid, charge_state=charge)
+-            except (ValueError, TypeError) as exc:
+-                raise ValueError("recorded birth CSV has an invalid numeric value") from exc
+-            generated.append(source)
++    generated = read_release_state_table(Path(selected["path"]))
+     verify_record("recorded birth source", selected)
+     if [row["particle_id"] for row in generated] != ids:
+         raise ValueError("recorded birth rows differ from the explicit ordered mother IDs")
+diff --git a/src/msplatform/particle_release/continuous_axial_volume.py b/src/msplatform/particle_release/continuous_axial_volume.py
+index 601d101..07c8561 100644
+--- a/src/msplatform/particle_release/continuous_axial_volume.py
++++ b/src/msplatform/particle_release/continuous_axial_volume.py
+@@ -7,7 +7,6 @@ Historical receipt validation retains the original source identity.
+ 
+ from __future__ import annotations
+ 
+-import csv
+ import hashlib
+ import json
+ import math
+@@ -16,15 +15,13 @@ from pathlib import Path
+ from typing import Any, Mapping
+ 
+ from ._history import receipt_reader
++from .state_table import CANONICAL_COLUMNS as COLUMNS
++from .state_table import release_state_identity, verify_release_state_table, write_release_state_table
+ from msplatform.contracts.species import validate_release_species
+ from msplatform.io.file_identity import file_sha256
+ from msplatform.contracts.particle_physics import AMU_KG, ELEMENTARY_CHARGE_C
+ 
+ 
+-COLUMNS = (
+-    "particle_id", "birth_time_s", "x_mm", "y_mm", "z_mm", "vx_m_s",
+-    "vy_m_s", "vz_m_s", "mass_amu", "charge_state",
+-)
+ ROLE = "continuous_axial_volume_particle_beam_source"
+ METHOD = "independent_spatial_velocity_particle_source_snapshot_v2"
+ CONTINUOUS_AXIAL_VOLUME_RELEASE_KEY = (
+@@ -145,31 +142,12 @@ def generate_continuous_axial_volume_states(spec: Mapping[str, Any]) -> list[dic
+     return states
+ 
+ 
+-def _serialized_rows(states: list[dict[str, Any]]) -> list[dict[str, str]]:
+-    return [{
+-        "particle_id": str(int(state["particle_id"])),
+-        "birth_time_s": format(float(state["birth_time_s"]), ".17g"),
+-        **{name: format(float(state[name]), ".17g") for name in COLUMNS[2:-1]},
+-        "charge_state": str(int(state["charge_state"])),
+-    } for state in states]
+-
+-
+-def _state_identity(states: list[dict[str, Any]]) -> dict[str, str]:
+-    return {
+-        "ordered_particle_ids_sha256": _sha256_text(
+-            _canonical_json([int(state["particle_id"]) for state in states])
+-        ),
+-        "canonical_states_sha256": _sha256_text(_canonical_json(states)),
+-    }
+-
+-
+ def materialize_continuous_axial_volume_release(
+     spec: Mapping[str, Any], state_table_path: Path, receipt_path: Path,
+     spec_record: Mapping[str, Any] | None = None,
+ ) -> dict[str, Any]:
+     """Generate states once and write their canonical table and identity receipt."""
+     states = generate_continuous_axial_volume_states(spec)
+-    materialized = _serialized_rows(states)
+     energies = [
+         0.5 * float(state["mass_amu"]) * AMU_KG * sum(
+             float(state[f"v{axis}_m_s"]) ** 2 for axis in "xyz"
+@@ -195,18 +173,14 @@ def materialize_continuous_axial_volume_release(
+         },
+         "integration_precondition": "particle_source_volume_model; downstream_fields_have_not_yet_acted",
+     }
+-    state_table_path.parent.mkdir(parents=True, exist_ok=True)
+-    with state_table_path.open("w", encoding="utf-8", newline="") as handle:
+-        writer = csv.DictWriter(handle, fieldnames=COLUMNS, lineterminator="\n")
+-        writer.writeheader()
+-        writer.writerows(materialized)
++    table = write_release_state_table(state_table_path, states)
+     receipt["release_spec"] = dict(spec)
+     receipt["release_spec_sha256"] = _sha256_text(_canonical_json(spec))
+-    receipt["state_identity"] = _state_identity(states)
++    receipt["state_identity"] = release_state_identity(states)
+     receipt["status"] = "materialized"
+     receipt["source_spec"] = dict(spec_record) if spec_record is not None else None
+     receipt["particle_source"] = {
+-        "path": state_table_path.name, "sha256": file_sha256(state_table_path),
++        **table, "path": state_table_path.name,
+         "particle_count": int(spec["particle_count"]),
+         "sampling_mode": "continuous_injection_full_population",
+     }
+@@ -253,22 +227,9 @@ def validate_materialized_continuous_axial_volume_release(receipt_path: Path) ->
+         source_path = Path(source_spec["path"])
+         if not source_path.is_file() or source_path.stat().st_size != source_spec.get("bytes") or file_sha256(source_path) != source_spec.get("sha256"):
+             raise ValueError("release source specification identity changed")
+-    particle_source = receipt.get("particle_source")
+-    if not isinstance(particle_source, dict):
+-        raise ValueError("release receipt particle-source binding is incomplete")
+-    table_path = receipt_path.parent / str(particle_source.get("path", ""))
+-    if not table_path.is_file() or file_sha256(table_path) != particle_source.get("sha256"):
+-        raise ValueError("release state-table identity changed")
+-    with table_path.open(encoding="utf-8", newline="") as handle:
+-        reader = csv.DictReader(handle)
+-        if tuple(reader.fieldnames or ()) != COLUMNS:
+-            raise ValueError("release state-table columns changed")
+-        actual = list(reader)
+     states = generate_continuous_axial_volume_states(spec)
+-    expected = _serialized_rows(states)
+-    if actual != expected:
+-        raise ValueError("release state-table differs from deterministic specification")
+-    if receipt.get("state_identity") != _state_identity(states):
++    verify_release_state_table(receipt.get("particle_source"), states, base_dir=receipt_path.parent)
++    if receipt.get("state_identity") != release_state_identity(states):
+         raise ValueError("release state identity changed")
+     return receipt
+ 
+diff --git a/src/msplatform/particle_release/cylinder.py b/src/msplatform/particle_release/cylinder.py
+index de38456..4dfbea3 100644
+--- a/src/msplatform/particle_release/cylinder.py
++++ b/src/msplatform/particle_release/cylinder.py
+@@ -8,7 +8,6 @@ solver adapters.  No geometry, field, or solver assumption is accepted here.
+ from __future__ import annotations
+ 
+ import argparse
+-import csv
+ import hashlib
+ import json
+ import math
+@@ -18,16 +17,13 @@ from pathlib import Path
+ from typing import Any, Mapping, Sequence
+ 
+ from ._history import receipt_reader
++from .state_table import release_state_identity, verify_release_state_table, write_release_state_table
+ from msplatform.io.file_identity import file_sha256
+ from msplatform.contracts.particle_physics import AMU_KG, BOLTZMANN_CONSTANT_J_K, speed_m_s_from_kinetic_energy_ev
+ 
+ 
+ ROLE = "repository_particle_release"
+ SCHEMA_VERSION = 2
+-CANONICAL_COLUMNS = (
+-    "particle_id", "birth_time_s", "x_mm", "y_mm", "z_mm", "vx_m_s",
+-    "vy_m_s", "vz_m_s", "mass_amu", "charge_state",
+-)
+ HALTON_STRATEGY = "center_first_halton_cylinder_v1"
+ THERMAL_TRANSVERSE_STRATEGY = "center_first_halton_cylinder_thermal_transverse_v1"
+ GAUSSIAN_STRATEGY = "seeded_independent_gaussian_cylinder_v1"
+@@ -588,36 +584,10 @@ def _state(particle_id: int, birth: float, position: Sequence[float], velocity:
+     }
+ 
+ 
+-def _serialized_rows(states: Sequence[Mapping[str, Any]]) -> list[dict[str, str]]:
+-    rows: list[dict[str, str]] = []
+-    for state in states:
+-        rows.append({
+-            "particle_id": str(int(state["particle_id"])),
+-            "birth_time_s": format(float(state["birth_time_s"]), ".17g"),
+-            **{name: format(float(state[name]), ".17g") for name in ("x_mm", "y_mm", "z_mm", "vx_m_s", "vy_m_s", "vz_m_s", "mass_amu")},
+-            "charge_state": str(int(state["charge_state"])),
+-        })
+-    return rows
+-
+-
+-def _state_identity(states: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
+-    canonical = _canonical_json(list(states))
+-    ids = [int(state["particle_id"]) for state in states]
+-    return {
+-        "ordered_particle_ids_sha256": _sha256_text(_canonical_json(ids)),
+-        "canonical_states_sha256": _sha256_text(canonical),
+-    }
+-
+-
+ def materialize_cylinder_release(spec: Mapping[str, Any], state_table_path: Path, receipt_path: Path, *, spec_record: Mapping[str, Any] | None = None) -> dict[str, Any]:
+     """Write the canonical table and a receipt that binds its complete identity."""
+     states = generate_cylinder_release_states(spec)
+-    rows = _serialized_rows(states)
+-    state_table_path.parent.mkdir(parents=True, exist_ok=True)
+-    with state_table_path.open("w", encoding="utf-8", newline="") as handle:
+-        writer = csv.DictWriter(handle, fieldnames=CANONICAL_COLUMNS, lineterminator="\n")
+-        writer.writeheader()
+-        writer.writerows(rows)
++    table = write_release_state_table(state_table_path, states)
+     receipt = {
+         "schema_version": SCHEMA_VERSION,
+         "role": ROLE,
+@@ -627,13 +597,8 @@ def materialize_cylinder_release(spec: Mapping[str, Any], state_table_path: Path
+         "mother_particle_count": int(spec["mother_particle_count"]),
+         "release_spec": dict(spec),
+         "release_spec_sha256": _sha256_text(_canonical_json(spec)),
+-        "state_identity": _state_identity(states),
+-        "state_table": {
+-            "path": str(state_table_path.resolve()),
+-            "bytes": state_table_path.stat().st_size,
+-            "sha256": file_sha256(state_table_path),
+-            "columns": list(CANONICAL_COLUMNS),
+-        },
++        "state_identity": release_state_identity(states),
++        "state_table": table,
+         "source_spec": dict(spec_record) if spec_record is not None else None,
+     }
+     receipt_path.parent.mkdir(parents=True, exist_ok=True)
+@@ -685,22 +650,9 @@ def validate_materialized_cylinder_release(receipt_path: Path) -> dict[str, Any]
+             or file_sha256(source_path) != source_spec.get("sha256")
+         ):
+             raise ValueError("release source specification identity changed")
+-    table = receipt.get("state_table")
+-    if not isinstance(table, dict) or table.get("columns") != list(CANONICAL_COLUMNS):
+-        raise ValueError("release receipt state-table binding is incomplete")
+-    path = Path(str(table.get("path", "")))
+-    if not path.is_file() or path.stat().st_size != table.get("bytes") or file_sha256(path) != table.get("sha256"):
+-        raise ValueError("release state-table identity changed")
+-    with path.open(encoding="utf-8", newline="") as handle:
+-        reader = csv.DictReader(handle)
+-        if tuple(reader.fieldnames or ()) != CANONICAL_COLUMNS:
+-            raise ValueError("release state-table columns changed")
+-        rows = list(reader)
+     states = generate_cylinder_release_states(spec)
+-    expected = _serialized_rows(states)
+-    if rows != expected:
+-        raise ValueError("release state-table differs from deterministic specification")
+-    if receipt.get("state_identity") != _state_identity(states):
++    verify_release_state_table(receipt.get("state_table"), states)
++    if receipt.get("state_identity") != release_state_identity(states):
+         raise ValueError("release state identity changed")
+     return receipt
+ 
+diff --git a/src/msplatform/particle_release/dotnet_box.py b/src/msplatform/particle_release/dotnet_box.py
+index fff0814..e322754 100644
+--- a/src/msplatform/particle_release/dotnet_box.py
++++ b/src/msplatform/particle_release/dotnet_box.py
+@@ -2,16 +2,16 @@
+ from __future__ import annotations
+ 
+ import math
+-import csv
+ import json
+ from pathlib import Path
+ from typing import Any, Mapping
+ 
+ from msplatform.contracts.particle_physics import AMU_KG, ELEMENTARY_CHARGE_C
+ from .dotnet_gaussian_box_ion11 import generate_particle_source
+-from .cylinder import CANONICAL_COLUMNS, _serialized_rows, _state_identity, _sha256_text, _canonical_json
++from .cylinder import _sha256_text, _canonical_json
+ from msplatform.io.file_identity import file_sha256
+ from ._history import receipt_reader
++from .state_table import release_state_identity, verify_release_state_table, write_release_state_table
+ from msplatform.contracts.species import validate_release_species
+ 
+ STRATEGY = "dotnet_gaussian_box_ion11_v1"
+@@ -70,17 +70,12 @@ def generate_dotnet_box_states(spec: Mapping[str, Any]) -> list[dict[str, Any]]:
+ 
+ def materialize_dotnet_box(spec, state_table: Path, receipt: Path, spec_record=None):
+     states = generate_dotnet_box_states(spec)
+-    state_table.parent.mkdir(parents=True, exist_ok=True)
+-    with state_table.open("w", encoding="utf-8", newline="") as handle:
+-        writer = csv.DictWriter(handle, fieldnames=CANONICAL_COLUMNS, lineterminator="\n")
+-        writer.writeheader()
+-        writer.writerows(_serialized_rows(states))
++    table = write_release_state_table(state_table, states)
+     result = {"schema_version": 2, "role": "repository_particle_release", "status": "materialized",
+               "frame_id": spec["frame_id"], "particle_count": spec["particle_count"],
+               "mother_particle_count": spec["mother_particle_count"], "release_spec": dict(spec),
+-              "release_spec_sha256": _sha256_text(_canonical_json(spec)), "state_identity": _state_identity(states),
+-              "state_table": {"path": str(state_table.resolve()), "bytes": state_table.stat().st_size,
+-                              "sha256": file_sha256(state_table), "columns": list(CANONICAL_COLUMNS)},
++              "release_spec_sha256": _sha256_text(_canonical_json(spec)), "state_identity": release_state_identity(states),
++              "state_table": table,
+               "source_spec": spec_record}
+     receipt.parent.mkdir(parents=True, exist_ok=True)
+     receipt.write_text(json.dumps(result, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+@@ -95,7 +90,7 @@ def validate_materialized_dotnet_box(receipt: Path):
+         raise ValueError("invalid box receipt identity")
+     spec = data["release_spec"]
+     states = generate_dotnet_box_states(spec)
+-    if data["release_spec_sha256"] != _sha256_text(_canonical_json(spec)) or data["state_identity"] != _state_identity(states):
++    if data["release_spec_sha256"] != _sha256_text(_canonical_json(spec)) or data["state_identity"] != release_state_identity(states):
+         raise ValueError("box receipt identity differs")
+     if data["frame_id"] != spec["frame_id"] or data["particle_count"] != spec["particle_count"] or data["mother_particle_count"] != spec["mother_particle_count"]:
+         raise ValueError("box receipt metadata differs")
+@@ -104,12 +99,5 @@ def validate_materialized_dotnet_box(receipt: Path):
+         path = Path(source["path"])
+         if not path.is_file() or path.stat().st_size != source["bytes"] or file_sha256(path) != source["sha256"]:
+             raise ValueError("box source identity differs")
+-    table = data["state_table"]
+-    path = Path(table["path"])
+-    if table["columns"] != list(CANONICAL_COLUMNS) or not path.is_file() or path.stat().st_size != table["bytes"] or file_sha256(path) != table["sha256"]:
+-        raise ValueError("box table identity differs")
+-    with path.open(encoding="utf-8", newline="") as handle:
+-        reader = csv.DictReader(handle)
+-        if reader.fieldnames != list(CANONICAL_COLUMNS) or list(reader) != _serialized_rows(states):
+-            raise ValueError("box table differs from deterministic source")
++    verify_release_state_table(data.get("state_table"), states)
+     return data
+diff --git a/src/msplatform/particle_release/mt19937_disk_cone_rf_phase.py b/src/msplatform/particle_release/mt19937_disk_cone_rf_phase.py
+index 44b6c55..06df86a 100644
+--- a/src/msplatform/particle_release/mt19937_disk_cone_rf_phase.py
++++ b/src/msplatform/particle_release/mt19937_disk_cone_rf_phase.py
+@@ -1,15 +1,12 @@
+ """Deterministic MT19937 disk, filled-cone, and RF-phase particle release.
+ 
+ This is the repository implementation of the historical RF-multipole source
+-sequence.  Its draw order and Python ``repr`` CSV serialization are explicit
+-because frozen family CSVs bind those bytes.
++sequence. Its draw order and numeric state identity are preserved.
+ """
+ 
+ from __future__ import annotations
+ 
+-import csv
+ import hashlib
+-import io
+ import json
+ import math
+ import random
+@@ -17,9 +14,10 @@ from pathlib import Path
+ from typing import Any, Mapping, Sequence
+ 
+ from ._history import receipt_reader
++from .state_table import release_state_identity, verify_release_state_table, write_release_state_table
+ from msplatform.io.file_identity import file_sha256
+ from msplatform.contracts.particle_physics import speed_m_s_from_kinetic_energy_ev
+-from msplatform.particle_release.cylinder import CANONICAL_COLUMNS, ROLE, SCHEMA_VERSION
++from msplatform.particle_release.cylinder import ROLE, SCHEMA_VERSION
+ 
+ 
+ STRATEGY = "mt19937_uniform_disk_filled_cone_rf_phase_v1"
+@@ -184,44 +182,19 @@ def generate_mt19937_disk_sqrt_cone_rf_phase_states(spec: Mapping[str, Any]) ->
+     return states
+ 
+ 
+-def _serialized_rows(states: Sequence[Mapping[str, object]]) -> list[dict[str, object]]:
+-    """Use Python repr to reproduce the existing frozen source CSV bytes."""
+-    fields = ("birth_time_s", "x_mm", "y_mm", "z_mm", "vx_m_s", "vy_m_s", "vz_m_s", "mass_amu")
+-    return [
+-        {"particle_id": int(state["particle_id"]), **{field: repr(state[field]) for field in fields}, "charge_state": int(state["charge_state"])}
+-        for state in states
+-    ]
+-
+-
+-def _render(states: Sequence[Mapping[str, object]]) -> bytes:
+-    with io.StringIO(newline="") as stream:
+-        writer = csv.DictWriter(stream, fieldnames=CANONICAL_COLUMNS, lineterminator="\n")
+-        writer.writeheader()
+-        writer.writerows(_serialized_rows(states))
+-        return stream.getvalue().encode("utf-8")
+-
+-
+-def _state_identity(states: Sequence[Mapping[str, object]]) -> dict[str, str]:
+-    return {
+-        "ordered_particle_ids_sha256": _sha256_text(_canonical_json([int(state["particle_id"]) for state in states])),
+-        "canonical_states_sha256": _sha256_text(_canonical_json(list(states))),
+-    }
+-
+-
+ def _materialize(
+     spec: Mapping[str, Any], state_table_path: Path, receipt_path: Path,
+     spec_record: Mapping[str, Any] | None, generator: Any,
+ ) -> dict[str, Any]:
+     """Write the canonical source table and its content-bound receipt."""
+     states = generator(spec)
+-    state_table_path.parent.mkdir(parents=True, exist_ok=True)
+-    state_table_path.write_bytes(_render(states))
++    table = write_release_state_table(state_table_path, states)
+     receipt = {
+         "schema_version": SCHEMA_VERSION, "role": ROLE, "status": "materialized",
+         "frame_id": spec["frame_id"], "particle_count": int(spec["particle_count"]),
+         "mother_particle_count": int(spec["mother_particle_count"]), "release_spec": dict(spec),
+-        "release_spec_sha256": _sha256_text(_canonical_json(spec)), "state_identity": _state_identity(states),
+-        "state_table": {"path": str(state_table_path.resolve()), "bytes": state_table_path.stat().st_size, "sha256": file_sha256(state_table_path), "columns": list(CANONICAL_COLUMNS)},
++        "release_spec_sha256": _sha256_text(_canonical_json(spec)), "state_identity": release_state_identity(states),
++        "state_table": table,
+         "source_spec": dict(spec_record) if spec_record is not None else None,
+     }
+     receipt_path.parent.mkdir(parents=True, exist_ok=True)
+@@ -264,14 +237,9 @@ def _validate_materialized_release(receipt_path: Path, *, validator: Any, genera
+             or file_sha256(source_path) != source_spec.get("sha256")
+         ):
+             raise ValueError("release source specification identity changed")
+-    table = receipt.get("state_table")
+-    if not isinstance(table, dict) or table.get("columns") != list(CANONICAL_COLUMNS):
+-        raise ValueError("release receipt state-table binding is incomplete")
+-    table_path = Path(str(table.get("path", "")))
+-    if not table_path.is_file() or table_path.stat().st_size != table.get("bytes") or file_sha256(table_path) != table.get("sha256"):
+-        raise ValueError("release state-table identity changed")
+     states = generator(spec)
+-    if table_path.read_bytes() != _render(states) or receipt.get("state_identity") != _state_identity(states):
++    verify_release_state_table(receipt.get("state_table"), states)
++    if receipt.get("state_identity") != release_state_identity(states):
+         raise ValueError("release state-table differs from deterministic specification")
+     return receipt
+ 
+diff --git a/src/msplatform/particle_release/realization.py b/src/msplatform/particle_release/realization.py
+index 74c7d05..e7739e7 100644
+--- a/src/msplatform/particle_release/realization.py
++++ b/src/msplatform/particle_release/realization.py
+@@ -3,6 +3,8 @@ from pathlib import Path
+ 
+ from msplatform.io.manifest_records import file_record
+ 
++RECORDED_BIRTH_RESOURCE = "recorded_birth.parquet"
++
+ 
+ def realize_particle_release(release, *, resource_root=None):
+     from msplatform.particle_release import load_recorded_release, sample_release
+@@ -13,7 +15,7 @@ def realize_particle_release(release, *, resource_root=None):
+         if resource_root is None:
+             raise ValueError("recorded birth requires the frozen resource directory")
+         from msplatform.contracts.clock import ClockIdentity
+-        source = Path(resource_root) / "recorded_birth.csv"
++        source = Path(resource_root) / RECORDED_BIRTH_RESOURCE
+         record = file_record(source)
+         expected = release["source_record"]
+         if record["bytes"] != expected["bytes"] or record["sha256"].upper() != expected["sha256"].upper():
+diff --git a/src/msplatform/particle_release/state_table.py b/src/msplatform/particle_release/state_table.py
+new file mode 100644
+index 0000000..c0fd3ef
+--- /dev/null
++++ b/src/msplatform/particle_release/state_table.py
+@@ -0,0 +1,91 @@
++"""One typed table and identity binding for newly materialized release states."""
++from __future__ import annotations
++
++import hashlib
++import json
++import math
++from pathlib import Path
++from typing import Any, Mapping, Sequence
++
++import pyarrow as pa
++import pyarrow.parquet as pq
++
++from msplatform.io.file_identity import file_sha256
++
++CANONICAL_COLUMNS = (
++    "particle_id", "birth_time_s", "x_mm", "y_mm", "z_mm", "vx_m_s",
++    "vy_m_s", "vz_m_s", "mass_amu", "charge_state",
++)
++_INTEGER_COLUMNS = {"particle_id", "charge_state"}
++RELEASE_STATE_TABLE_FORMAT = "release_state_parquet_v1"
++_SCHEMA = pa.schema(
++    [pa.field(name, pa.int64() if name in _INTEGER_COLUMNS else pa.float64(), nullable=False)
++     for name in CANONICAL_COLUMNS],
++    metadata={b"msplatform.table": RELEASE_STATE_TABLE_FORMAT.encode("ascii")},
++)
++
++
++def release_state_identity(states: Sequence[Mapping[str, Any]]) -> dict[str, str]:
++    def digest(value: Any) -> str:
++        data = json.dumps(value, sort_keys=True, separators=(",", ":"), allow_nan=False)
++        return hashlib.sha256(data.encode("utf-8")).hexdigest().upper()
++
++    return {"ordered_particle_ids_sha256": digest([int(row["particle_id"]) for row in states]),
++            "canonical_states_sha256": digest(list(states))}
++
++
++def _validate_rows(rows: Sequence[Mapping[str, Any]]) -> None:
++    seen: set[int] = set()
++    for row in rows:
++        if set(row) != set(CANONICAL_COLUMNS) or any(
++            type(row[name]) is not int or not -(2**63) <= row[name] < 2**63
++            if name in _INTEGER_COLUMNS else type(row[name]) is not float or not math.isfinite(row[name])
++            for name in CANONICAL_COLUMNS
++        ):
++            raise ValueError("release state-table row differs from canonical numeric types")
++        pid = row["particle_id"]
++        if pid <= 0 or pid in seen or row["charge_state"] == 0 or row["mass_amu"] <= 0:
++            raise ValueError("release state-table row has invalid particle identity or species")
++        seen.add(pid)
++
++
++def _require_path(path: Path) -> None:
++    if path.suffix != ".parquet":
++        raise ValueError("current release state tables require a .parquet file")
++
++
++def write_release_state_table(path: Path, states: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
++    _require_path(path)
++    _validate_rows(states)
++    path.parent.mkdir(parents=True, exist_ok=True)
++    pq.write_table(pa.Table.from_pylist(list(states), schema=_SCHEMA), path)
++    return dict(path=str(path.resolve()), bytes=path.stat().st_size, sha256=file_sha256(path),
++                columns=list(CANONICAL_COLUMNS), format=RELEASE_STATE_TABLE_FORMAT)
++
++
++def read_release_state_table(path: Path) -> list[dict[str, Any]]:
++    _require_path(path)
++    try:
++        table = pq.ParquetFile(path).read()
++    except (OSError, pa.ArrowInvalid) as error:
++        raise ValueError("release state-table is unreadable") from error
++    if not table.schema.equals(_SCHEMA, check_metadata=True):
++        raise ValueError("release state-table schema differs from its canonical schema")
++    rows = table.to_pylist()
++    _validate_rows(rows)
++    return rows
++
++
++def verify_release_state_table(
++    record: Any, states: Sequence[Mapping[str, Any]], *, base_dir: Path | None = None,
++) -> None:
++    if (not isinstance(record, dict) or record.get("format") != RELEASE_STATE_TABLE_FORMAT or
++            record.get("columns") != list(CANONICAL_COLUMNS) or not isinstance(record.get("path"), str)):
++        raise ValueError("release receipt state-table binding is incomplete")
++    path = Path(record["path"])
++    if base_dir is not None:
++        path = base_dir / path
++    if not path.is_file() or path.stat().st_size != record.get("bytes") or file_sha256(path) != record.get("sha256"):
++        raise ValueError("release state-table identity changed")
++    if release_state_identity(read_release_state_table(path)) != release_state_identity(states):
++        raise ValueError("release state-table differs from deterministic specification")
+diff --git a/src/msplatform/results/rf_transport.py b/src/msplatform/results/rf_transport.py
+index 5d485e5..8b2f83e 100644
+--- a/src/msplatform/results/rf_transport.py
++++ b/src/msplatform/results/rf_transport.py
+@@ -1,8 +1,12 @@
+-"""Canonical RF recorded-row CSV decoding; no solver execution or policy."""
++"""Decode authenticated RF source tables and native recorded rows."""
+ from __future__ import annotations
+ 
+ import csv
+ from pathlib import Path
++from typing import Any, Mapping
++
++from msplatform.io.file_identity import file_sha256
++from msplatform.particle_release.state_table import RELEASE_STATE_TABLE_FORMAT, read_release_state_table
+ 
+ 
+ def read_rf_transport_rows(path: Path) -> list[dict[str, str]]:
+@@ -16,3 +20,24 @@ def read_rf_transport_rows(path: Path) -> list[dict[str, str]]:
+     if not rows:
+         raise ValueError(f"CSV is empty: {path}")
+     return rows
++
++
++def read_bound_rf_transport_source(path: Path, metadata: Mapping[str, Any]) -> list[dict[str, Any]]:
++    """Read the exact preflight-authenticated source, not a solver's private wire."""
++    expected = metadata.get("source_sha256")
++    if not isinstance(expected, str) or file_sha256(path).upper() != expected.upper():
++        raise ValueError("RF transport source differs from the preflight identity")
++    fmt = metadata.get("source_storage_format")
++    if fmt == RELEASE_STATE_TABLE_FORMAT:
++        rows = read_release_state_table(path)
++    elif path.suffix == ".csv" and (
++        fmt == "csv" or (fmt is None and metadata.get("schema_version") == 1
++                         and metadata.get("role") == "multipole_canonical_particle_source_metadata")
++    ):
++        # Existing explicitly authored or already sealed CSV source, never a new release writer.
++        rows = read_rf_transport_rows(path)
++    else:
++        raise ValueError("RF transport source has no recognized storage format")
++    if file_sha256(path).upper() != expected.upper():
++        raise ValueError("RF transport source changed during metrics decoding")
++    return rows
+diff --git a/tests/components/ion_processor/test_frozen_prepare_resources.py b/tests/components/ion_processor/test_frozen_prepare_resources.py
+index d474579..2d47eac 100644
+--- a/tests/components/ion_processor/test_frozen_prepare_resources.py
++++ b/tests/components/ion_processor/test_frozen_prepare_resources.py
+@@ -192,7 +192,7 @@ class FrozenPrepareResourceTests(unittest.TestCase):
+             result = self.invoke(frozen, second, vendor)
+             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+             for relative in (
+-                "inputs/release.csv",
++                "inputs/release.parquet",
+                 "inputs/source.json",
+                 "inputs/native_timing.json",
+                 "inputs/instrument_epoch.json",
+@@ -246,5 +246,5 @@ class FrozenPrepareResourceTests(unittest.TestCase):
+                 self.assertNotEqual(result.returncode, 0)
+                 self.assertIn("IP prepare required resource is missing", result.stderr)
+                 self.assertFalse((run / "simion").exists())
+-                self.assertFalse((run / "inputs/release.csv").exists())
++                self.assertFalse((run / "inputs/release.parquet").exists())
+                 self.assertFalse((run / "inputs/native_timing.json").exists())
+diff --git a/tests/components/orthogonal_accelerator/analysis/test_component_focus_analysis.py b/tests/components/orthogonal_accelerator/analysis/test_component_focus_analysis.py
+index 3f46859..fb2e329 100644
+--- a/tests/components/orthogonal_accelerator/analysis/test_component_focus_analysis.py
++++ b/tests/components/orthogonal_accelerator/analysis/test_component_focus_analysis.py
+@@ -33,7 +33,7 @@ class ComponentFocusAnalysisTests(unittest.TestCase):
+         campaign["release_spec"]["mother_particle_count"] = 3
+         self.campaign = self.root / "campaign.json"
+         self.campaign.write_text(json.dumps(campaign), encoding="utf-8")
+-        self.state = self.root / "release.csv"
++        self.state = self.root / "release.parquet"
+         self.receipt = self.root / "release.json"
+         materialize_release(campaign["release_spec"], self.state, self.receipt)
+         self.states = {
+diff --git a/tests/components/orthogonal_accelerator/analysis/test_component_focus_frozen_python.py b/tests/components/orthogonal_accelerator/analysis/test_component_focus_frozen_python.py
+index 337131d..ab1549c 100644
+--- a/tests/components/orthogonal_accelerator/analysis/test_component_focus_frozen_python.py
++++ b/tests/components/orthogonal_accelerator/analysis/test_component_focus_frozen_python.py
+@@ -56,7 +56,7 @@ try{
+  if(-not[object]::ReferenceEquals($OutputEncoding,$savedEncoding)){throw 'Package enumeration changed caller OutputEncoding'}
+  if($Mode-eq'failure'){
+   $cases=@()
+-  foreach($relative in @('src/msplatform/components/orthogonal_accelerator/component_contract.json','src/msplatform/components/orthogonal_accelerator/accelerator_time_focus.py','src/msplatform/particle_release/cylinder.py','src/msplatform/components/orthogonal_accelerator/focus_source.py')){
++  foreach($relative in @('src/msplatform/components/orthogonal_accelerator/component_contract.json','src/msplatform/components/orthogonal_accelerator/accelerator_time_focus.py','src/msplatform/particle_release/cylinder.py','src/msplatform/particle_release/state_table.py','src/msplatform/components/orthogonal_accelerator/focus_source.py')){
+    $path=Join-Path $context.code_root $relative;$bytes=[IO.File]::ReadAllBytes($path);Remove-Item -LiteralPath $path
+    try{
+     $vendorCalls=0
+@@ -68,7 +68,7 @@ try{
+   }
+   $cases|ConvertTo-Json -Depth 10|Set-Content (Join-Path $Root 'results/failure_cases.json') -Encoding utf8
+  }else{
+-  $receipt=Join-Path $Root 'inputs/release_receipt.json';$release=Join-Path $Root 'inputs/release.csv'
++  $receipt=Join-Path $Root 'inputs/release_receipt.json';$release=Join-Path $Root 'inputs/release.parquet'
+   Invoke-FocusFrozenPython -Python $Python -CodeRoot $context.code_root -OriginsPath $context.origins_path -Module msplatform.particle_release.cylinder -Arguments @('--materialize',(Join-Path $Root 'inputs/release_spec.json'),'--state-table',$release,'--receipt',$receipt)
+   if($LASTEXITCODE-ne0){throw 'Frozen release failed'}
+   Invoke-FocusFrozenPython -Python $Python -CodeRoot $context.code_root -OriginsPath $context.origins_path -Module msplatform.applications.oa_focus_flight -Arguments @('--release-receipt',$receipt,'--campaign',(Join-Path $Root 'inputs/campaign.json'),'--provider-plan',(Join-Path $Root 'inputs/component_focus_pa_plan.json'),'--resolved-projection',(Join-Path $Root 'inputs/resolved_projection.json'),'--fly2',(Join-Path $Root 'simion/source.fly2'),'--source-states',(Join-Path $Root 'simion/source.lua'),'--receipt',(Join-Path $Root 'results/source_projection.json'))
+@@ -126,7 +126,7 @@ class FocusFrozenPythonTests(unittest.TestCase):
+                 "campaign.json", "campaign_template.json", "release_spec.json",
+                 "component_focus_pa_plan.json", "resolved_projection.json")}
+             pairs["events.csv"] = str(parent / "simion/component_focus.events.csv")
+-            outputs = {"inputs/release.csv": parent / "inputs/release.csv",
++            outputs = {"inputs/release.parquet": parent / "inputs/release.parquet",
+                        "simion/source.fly2": parent / "simion/component_focus_input.fly2",
+                        "simion/source.lua": parent / "simion/component_focus.source_states.lua"}
+             return pairs, expected, outputs
+@@ -148,7 +148,7 @@ class FocusFrozenPythonTests(unittest.TestCase):
+         return {"campaign.json": str(fixture.campaign), "campaign_template.json": str(fixture.campaign),
+                 "release_spec.json": str(spec), "component_focus_pa_plan.json": str(plan),
+                 "resolved_projection.json": str(projection), "events.csv": str(events)}, expected, {
+-                    "inputs/release.csv": fixture.state, "simion/source.fly2": fly, "simion/source.lua": source}
++                    "inputs/release.parquet": fixture.state, "simion/source.fly2": fly, "simion/source.lua": source}
+ 
+     def invoke(self, base: Path, mode: str):
+         sources, expected, outputs = self.data(base)
+@@ -193,6 +193,8 @@ class FocusFrozenPythonTests(unittest.TestCase):
+             self.assertEqual([row["module"] for row in origins], ["preflight", "msplatform.particle_release.cylinder",
+                 "msplatform.applications.oa_focus_flight",
+                 "msplatform.applications.oa_focus_results"])
++            for record in origins:
++                self.assertIn('msplatform.particle_release.state_table', record['module_paths'])
+             self.assertTrue(all(Path(path).is_relative_to(code) for row in origins for path in row["module_paths"].values()))
+             self.assertTrue(all(Path(row["geometry_contract_path"]).is_relative_to(code) for row in origins))
+ 
+@@ -200,5 +202,5 @@ class FocusFrozenPythonTests(unittest.TestCase):
+         with tempfile.TemporaryDirectory() as directory:
+             run, _, _ = self.invoke(Path(directory), "failure")
+             cases = json.loads((run / "results/failure_cases.json").read_text(encoding="utf-8-sig"))
+-            self.assertEqual(len(cases), 4)
++            self.assertEqual(len(cases), 5)
+             self.assertTrue(all(row["exit_code"] != 0 and row["vendor_calls"] == 0 for row in cases))
+diff --git a/tests/components/orthogonal_accelerator/analysis/test_component_focus_simion_source.py b/tests/components/orthogonal_accelerator/analysis/test_component_focus_simion_source.py
+index 5264321..e0ec399 100644
+--- a/tests/components/orthogonal_accelerator/analysis/test_component_focus_simion_source.py
++++ b/tests/components/orthogonal_accelerator/analysis/test_component_focus_simion_source.py
+@@ -33,7 +33,7 @@ class SimionSourceTests(unittest.TestCase):
+   self.assertTrue(any(state['vx_m_s'] and state['vy_m_s'] for state in states))
+   with tempfile.TemporaryDirectory() as directory:
+    root = Path(directory)
+-   receipt, table, campaign_path, fly, lua = [root / name for name in ('release.json', 'release.csv', 'campaign.json', 'input.fly2', 'states.lua')]
++   receipt, table, campaign_path, fly, lua = [root / name for name in ('release.json', 'release.parquet', 'campaign.json', 'input.fly2', 'states.lua')]
+    release = materialize_release(spec, table, receipt)
+    campaign_path.write_text(json.dumps(campaign), encoding='utf-8')
+    provider = write_provider_plan(root)
+@@ -77,7 +77,7 @@ class SimionSourceTests(unittest.TestCase):
+   spec={'schema_version':2,'role':'repository_particle_release','frame_id':'orthogonal_accelerator_exit_origin_v1','particle_count':1,'mother_particle_count':1,'common_time_of_birth_s':0.0,'geometry':{'shape':'cylinder','center_mm':[0,0,33.6],'axis':'z','radius_mm':1,'height_mm':1},'species':{'species_kind': 'ion', 'mass_amu':100.,'charge_state':1},'sampling':{'strategy':'center_first_halton_cylinder_v1','kinetic_energy':{'center_ev':.001,'full_width_ev':0},'nominal_direction':[0,0,-1],'angular_full_width_deg':0}}
+   campaign={'release_spec':spec,'simion_projection':{'source_frame':'orthogonal_accelerator_exit_origin_v1','workbench_mapping':'identity_xyz_with_local_exit_z_translation_v1','local_pa_span_mm':[64,64,64],'iob_origin_rule':'x_mirror_plane__negative_half_y__local_z_zero_v1','local_exit_z_mm':6,'focus_plane_padding_mm':6,'positive_z_enclosure_padding_mm':6,'semantics':'test'}}
+   with tempfile.TemporaryDirectory() as d:
+-   root=Path(d);receipt=root/'r.json';state=root/'s.csv';materialize_release(spec,state,receipt);camp=root/'c.json';import json;camp.write_text(json.dumps(campaign));fly=root/'x.fly2';source_states=root/'component_focus.source_states.lua';out=materialize(receipt,camp,write_provider_plan(root),fly,source_states);self.assertEqual(out['particle_count'],1);self.assertIn('position = vector(0.0,0.0,39.6)',fly.read_text());self.assertIn('[1]={t=0,x=0,y=0,z=39.6',source_states.read_text());self.assertIn('source_states_sha256',out)
++   root=Path(d);receipt=root/'r.json';state=root/'s.parquet';materialize_release(spec,state,receipt);camp=root/'c.json';import json;camp.write_text(json.dumps(campaign));fly=root/'x.fly2';source_states=root/'component_focus.source_states.lua';out=materialize(receipt,camp,write_provider_plan(root),fly,source_states);self.assertEqual(out['particle_count'],1);self.assertIn('position = vector(0.0,0.0,39.6)',fly.read_text());self.assertIn('[1]={t=0,x=0,y=0,z=39.6',source_states.read_text());self.assertIn('source_states_sha256',out)
+ 
+  def test_campaign_input_has_one_hundred_beams_and_cannot_be_the_iob_companion(self):
+   project_root=(Path(__file__).resolve().parents[4] / "src/msplatform/components/orthogonal_accelerator")
+@@ -90,7 +90,7 @@ class SimionSourceTests(unittest.TestCase):
+    self.assertGreaterEqual(state['y_mm']-origin[1],0.0);self.assertLessEqual(state['y_mm']-origin[1],span[1])
+    self.assertGreaterEqual(state['z_mm']+campaign['simion_projection']['local_exit_z_mm']-origin[2],0.0);self.assertLessEqual(state['z_mm']+campaign['simion_projection']['local_exit_z_mm']-origin[2],span[2])
+   with tempfile.TemporaryDirectory() as d:
+-   root=Path(d);receipt=root/'release_receipt.json';state=root/'release.csv';fly=root/'component_focus_input.fly2';source_states=root/'component_focus.source_states.lua';campaign_path=root/'campaign.json'
++   root=Path(d);receipt=root/'release_receipt.json';state=root/'release.parquet';fly=root/'component_focus_input.fly2';source_states=root/'component_focus.source_states.lua';campaign_path=root/'campaign.json'
+    import subprocess, sys, shutil, copy
+    if not shutil.which('pwsh'): self.skipTest('PowerShell 7 required')
+    materialize_release(campaign['release_spec'],state,receipt)
+@@ -165,7 +165,7 @@ Invoke-Expression $calls[0].Extent.Text
+   spec=json.loads((repo/'src/msplatform/components/multi_reflection_tof/config/accelerator_component_release_n100.json').read_text(encoding='utf-8'))
+   campaign={'release_spec':spec,'simion_projection':{'source_frame':'orthogonal_accelerator_exit_origin_v1','workbench_mapping':'identity_xyz_with_local_exit_z_translation_v1','local_pa_span_mm':[44.5,24.5,50.0],'iob_origin_rule':'x_mirror_plane__negative_half_y__local_z_zero_v1','local_exit_z_mm':6,'focus_plane_padding_mm':6,'positive_z_enclosure_padding_mm':6,'semantics':'test'}}
+   with tempfile.TemporaryDirectory() as d:
+-   root=Path(d);receipt=root/'r.json';state=root/'s.csv';campaign_path=root/'c.json';fly=root/'x.fly2';source_states=root/'states.lua'
++   root=Path(d);receipt=root/'r.json';state=root/'s.parquet';campaign_path=root/'c.json';fly=root/'x.fly2';source_states=root/'states.lua'
+    materialize_release(spec,state,receipt);campaign_path.write_text(json.dumps(campaign),encoding='utf-8')
+    materialize(receipt,campaign_path,write_provider_plan(root,6.0),fly,source_states)
+    fly_text=fly.read_text(encoding='ascii')
+@@ -176,7 +176,7 @@ Invoke-Expression $calls[0].Extent.Text
+   spec={'schema_version':2,'role':'repository_particle_release','frame_id':'orthogonal_accelerator_exit_origin_v1','particle_count':1,'mother_particle_count':1,'common_time_of_birth_s':0.0,'geometry':{'shape':'cylinder','center_mm':[0,0,3],'axis':'z','radius_mm':1,'height_mm':1},'species':{'species_kind': 'ion', 'mass_amu':100.,'charge_state':1},'sampling':{'strategy':'center_first_halton_cylinder_v1','kinetic_energy':{'center_ev':.001,'full_width_ev':0},'nominal_direction':[0,0,-1],'angular_full_width_deg':0}}
+   campaign={'release_spec':spec,'simion_projection':{'source_frame':'orthogonal_accelerator_exit_origin_v1','workbench_mapping':'identity_xyz_with_local_exit_z_translation_v1','local_pa_span_mm':[64,64,64],'iob_origin_rule':'x_mirror_plane__negative_half_y__local_z_zero_v1','local_exit_z_mm':6,'focus_plane_padding_mm':6,'positive_z_enclosure_padding_mm':6,'semantics':'test'}}
+   with tempfile.TemporaryDirectory() as d:
+-   root=Path(d);receipt=root/'r.json';state=root/'s.csv';campaign_path=root/'c.json';fly=root/'x.fly2';source_states=root/'states.lua';materialize_release(spec,state,receipt);campaign_path.write_text(json.dumps(campaign),encoding='utf-8')
++   root=Path(d);receipt=root/'r.json';state=root/'s.parquet';campaign_path=root/'c.json';fly=root/'x.fly2';source_states=root/'states.lua';materialize_release(spec,state,receipt);campaign_path.write_text(json.dumps(campaign),encoding='utf-8')
+    with self.assertRaisesRegex(ValueError,'first acceleration gap'):
+     materialize(receipt,campaign_path,write_provider_plan(root),fly,source_states)
+ 
+diff --git a/tests/components/rf_multipole_ion_optics/analysis/test_comsol_rf_source_wire.py b/tests/components/rf_multipole_ion_optics/analysis/test_comsol_rf_source_wire.py
+new file mode 100644
+index 0000000..3bb4fac
+--- /dev/null
++++ b/tests/components/rf_multipole_ion_optics/analysis/test_comsol_rf_source_wire.py
+@@ -0,0 +1,75 @@
++"""Software-only checks for the exact private COMSOL RF source wire."""
++
++from __future__ import annotations
++
++import csv
++
++import tempfile
++import unittest
++from pathlib import Path
++from unittest.mock import patch
++
++from msplatform.adapters.comsol import rf_source_wire as wire
++from msplatform.io.file_identity import file_sha256
++from msplatform.particle_release.state_table import write_release_state_table
++
++
++def make_source(tmp_path):
++    source = tmp_path / "source.parquet"
++    row = dict(particle_id=2**53 + 1, birth_time_s=0.125e-6, x_mm=1.5, y_mm=-2.5,
++               z_mm=0.0, vx_m_s=12.25, vy_m_s=-9.5, vz_m_s=1.0, mass_amu=100.25,
++               charge_state=-2)
++    return source, row, write_release_state_table(source, [row])["sha256"]
++
++
++class ComsolRfSourceWireTests(unittest.TestCase):
++    def setUp(self):
++        temporary = tempfile.TemporaryDirectory()
++        self.addCleanup(temporary.cleanup)
++        self.root = Path(temporary.name)
++
++    def test_private_wire_preserves_exact_heading_id_and_phase_space(self):
++        source, expected, digest = make_source(self.root)
++        target = self.root / "solver-source.csv"
++        assert wire.materialize_rf_source_wire(source, digest.lower(), target) == target
++        assert target.read_bytes().splitlines()[0] == (
++            b"particle_id,birth_time_s,x_mm,y_mm,z_mm,vx_m_s,vy_m_s,vz_m_s,mass_amu,charge_state"
++        )
++        with target.open(newline="") as stream:
++            row, = csv.DictReader(stream)
++        assert row["particle_id"] == str(2**53 + 1)
++        assert int(row["charge_state"]) == expected["charge_state"]
++        assert {key: float(row[key]) for key, value in expected.items() if isinstance(value, float)} == {
++            key: value for key, value in expected.items() if isinstance(value, float)
++        }
++        assert file_sha256(source) == digest
++        with self.assertRaises(FileExistsError):
++            wire.materialize_rf_source_wire(source, digest, target)
++        assert {item.name for item in self.root.iterdir()} == {source.name, target.name}
++
++
++    def test_wrong_hash_and_csv_authority_are_refused(self):
++        source, _, digest = make_source(self.root)
++        target = self.root / "solver-source.csv"
++        with self.assertRaisesRegex(ValueError, "differs from preflight"):
++            wire.materialize_rf_source_wire(source, "0" * 64, target)
++        source = source.rename(self.root / "retired.csv")
++        with self.assertRaisesRegex(ValueError, "requires Parquet"):
++            wire.materialize_rf_source_wire(source, digest, target)
++        assert not target.exists()
++
++
++    def test_source_changed_during_conversion_never_publishes_wire(self):
++        source, row, digest = make_source(self.root)
++        target = self.root / "solver-source.csv"
++        actual_read = wire.read_release_state_table
++
++        def moving_source(path):
++            result = actual_read(path)
++            write_release_state_table(path, [dict(row, z_mm=7.0)])
++            return result
++
++        with patch.object(wire, "read_release_state_table", moving_source), \
++                self.assertRaisesRegex(ValueError, "changed while materializing"):
++            wire.materialize_rf_source_wire(source, digest, target)
++        assert sorted(self.root.iterdir()) == [source]
+diff --git a/tests/components/rf_multipole_ion_optics/domain/test_particle_source_preflight.py b/tests/components/rf_multipole_ion_optics/domain/test_particle_source_preflight.py
+index 0dc6013..3e959c3 100644
+--- a/tests/components/rf_multipole_ion_optics/domain/test_particle_source_preflight.py
++++ b/tests/components/rf_multipole_ion_optics/domain/test_particle_source_preflight.py
+@@ -106,7 +106,7 @@ class ParticleSourcePreflightTest(unittest.TestCase):
+             root = Path(directory)
+             frozen = root / "release_spec.json"
+             shutil.copyfile(runtime["particle_source"]["release_spec"]["path"], frozen)
+-            source, receipt = root / "source.csv", root / "receipt.json"
++            source, receipt = root / "source.parquet", root / "receipt.json"
+             with patch.object(
+                 release_sampler,
+                 "generate_mt19937_disk_cone_rf_phase_states",
+@@ -122,7 +122,7 @@ class ParticleSourcePreflightTest(unittest.TestCase):
+             )
+             self.assertEqual(len(states), len(original))
+             speed_scale = math.sqrt(100.0 / 524.0)
+-            # Binary64 roundoff from speed, unit-vector and CSV repr operations.
++            # Binary64 roundoff from the velocity scaling and normalized direction.
+             roundoff = 8 * sys.float_info.epsilon
+             for before, after in zip(original, states, strict=True):
+                 for field in ("particle_id", "birth_time_s", "x_mm", "y_mm", "z_mm", "charge_state"):
+@@ -183,7 +183,7 @@ class ParticleSourcePreflightTest(unittest.TestCase):
+             directory = Path(temporary)
+             spec = directory / "release.json"
+             spec.write_text(json.dumps(planar_release_spec(self.resolved)), encoding="utf-8")
+-            source, receipt = directory / "source.csv", directory / "receipt.json"
++            source, receipt = directory / "source.parquet", directory / "receipt.json"
+             resolved_path = directory / "resolved.json"
+             resolved_path.write_text(json.dumps(self.resolved), encoding="utf-8")
+             with patch.object(
+@@ -226,9 +226,24 @@ class ParticleSourcePreflightTest(unittest.TestCase):
+                     with self.assertRaises(ValueError):
+                         load_validated_source(source, self.resolved, **options)
+                 spec.write_text(json.dumps(planar_release_spec(self.resolved)), encoding="utf-8")
+-                source.write_bytes(original.replace(b"524.0", b"100.0", 1))
++                source.write_bytes(original[:4] + bytes([original[4] ^ 1]) + original[5:])
+                 with self.assertRaisesRegex(ValueError, "receipt"):
+                     load_validated_source(source, self.resolved, **options)
++                source.write_bytes(original)
++                self.assertEqual(load_validated_source(source, self.resolved, **options)[1], rows)
++                legacy = directory / "source.csv"
++                self.assertFalse(legacy.exists())
++                legacy.write_text(",".join(COLUMNS) + "\n" +
++                    "\n".join(",".join(str(row[name]) for name in COLUMNS) for row in rows) + "\n",
++                    encoding="utf-8")
++                wrong_receipt = json.loads(receipt.read_text(encoding="utf-8"))
++                wrong_receipt["state_table"].update(
++                    path=str(legacy), bytes=legacy.stat().st_size,
++                    sha256=hashlib.sha256(legacy.read_bytes()).hexdigest().upper(),
++                )
++                receipt.write_text(json.dumps(wrong_receipt), encoding="utf-8")
++                with self.assertRaises((ValueError, AssertionError)):
++                    load_validated_source(legacy, self.resolved, **options)
+ 
+     def test_release_cli_and_projection_execute_from_detached_frozen_code(self) -> None:
+         repo = Path(__file__).resolve().parents[4]
+@@ -257,7 +272,7 @@ from msplatform.components.rf_multipole import source_validation as preflight
+ from msplatform.applications.rf_simion_source import render_canonical_source
+ from msplatform.particle_release import mt19937_disk_cone_rf_phase as sampler
+ assert Path(preflight.__file__).resolve().is_relative_to(Path.cwd().resolve())
+-source,receipt,spec,resolved=[Path('inputs')/n for n in ('source.csv','receipt.json','spec.json','resolved.json')]
++source,receipt,spec,resolved=[Path('inputs')/n for n in ('source.parquet','receipt.json','spec.json','resolved.json')]
+ sys.argv=['preflight','--source',str(source),'--resolved-design',str(resolved),'--output','inputs/metadata.json',
+           '--release-spec',str(spec),'--release-receipt',str(receipt),'--materialize-release']
+ with patch.object(sampler,'generate_mt19937_disk_cone_rf_phase_states',wraps=sampler.generate_mt19937_disk_cone_rf_phase_states) as generate:
+@@ -412,14 +427,20 @@ print('DETACHED_RELEASE=PASS SAMPLES=1')
+         with tempfile.TemporaryDirectory() as directory:
+             root = Path(directory)
+             spec_path = root / "spec.json"
+-            source_path = root / "source.csv"
++            source_path = root / "source.parquet"
+             receipt_path = root / "receipt.json"
+             resolved_path = root / "resolved.json"
+             spec_path.write_text(json.dumps(spec), encoding="utf-8")
+             resolved_path.write_text(json.dumps(self.resolved), encoding="utf-8")
+             materialize(spec_path, source_path, receipt_path)
+-            with self.assertRaisesRegex(ValueError, "source plane"):
++            with self.assertRaisesRegex(ValueError, "requires an explicit current release or volume receipt"):
+                 validate_source(source_path, self.resolved)
++            from msplatform.particle_release.state_table import read_release_state_table
++            from tests.particle_release.frozen_tables import frozen_csv
++            unbound = root / "unbound.csv"
++            unbound.write_bytes(frozen_csv(read_release_state_table(source_path)))
++            with self.assertRaisesRegex(ValueError, "source plane"):
++                validate_source(unbound, self.resolved)
+             result = validate_source(
+                 source_path,
+                 self.resolved,
+diff --git a/tests/contracts/test_dual_cone_author.py b/tests/contracts/test_dual_cone_author.py
+index 42851a3..41ae397 100644
+--- a/tests/contracts/test_dual_cone_author.py
++++ b/tests/contracts/test_dual_cone_author.py
+@@ -1,6 +1,5 @@
+ """Pure current dual-cone native author admission, without native execution."""
+ import copy
+-import csv
+ import hashlib
+ import json
+ from pathlib import Path
+@@ -80,9 +79,10 @@ class DualConeAuthorTests(unittest.TestCase):
+         packet = sample_release(release).to_dict()
+         with tempfile.TemporaryDirectory() as directory:
+             path = Path(directory)
+-            materialize_release(selected, path / "source.csv", path / "receipt.json")
+-            with (path / "source.csv").open(encoding="utf-8", newline="") as stream:
+-                rows = list(csv.DictReader(stream))
++            from msplatform.particle_release.state_table import read_release_state_table
++            table = path / "source.parquet"
++            materialize_release(selected, table, path / "receipt.json")
++            rows = read_release_state_table(table)
+         for expected, actual in zip(packet["realization"]["generator_rows"], rows, strict=True):
+             self.assertEqual(expected["particle_id"], int(actual["particle_id"]))
+             for key in ("birth_time_s", "x_mm", "y_mm", "z_mm", "vx_m_s", "vy_m_s", "vz_m_s", "mass_amu"):
+diff --git a/tests/contracts/test_execution_runtime.py b/tests/contracts/test_execution_runtime.py
+index 6d30fc8..079608a 100644
+--- a/tests/contracts/test_execution_runtime.py
++++ b/tests/contracts/test_execution_runtime.py
+@@ -1005,14 +1005,16 @@ class NormalOwnerTests(unittest.TestCase):
+         from msplatform.execution import owner
+         from msplatform.io.manifest_records import file_record
+         from msplatform.particle_release import load_recorded_release
++        from msplatform.particle_release.state_table import write_release_state_table
+ 
+         with tempfile.TemporaryDirectory() as directory:
+             root = Path(directory)
+             context = self._context(root)
+             def produce(session):
+-                source = session.declare_file(session.result_dir/'source.csv', 'required_evidence')
+-                source.write_text('particle_id,birth_time_s,x_mm,y_mm,z_mm,vx_m_s,vy_m_s,vz_m_s,mass_amu,charge_state\n'
+-                                  '7,0,0,0,0,0,0,1000,100,1\n', encoding='utf-8')
++                source = session.declare_file(session.result_dir/'source.parquet', 'required_evidence')
++                write_release_state_table(source, [dict(particle_id=7, birth_time_s=0.,
++                    x_mm=0., y_mm=0., z_mm=0., vx_m_s=0., vy_m_s=0., vz_m_s=1000.,
++                    mass_amu=100., charge_state=1)])
+                 return dict(status='success', summary={}, output_paths=[str(source)],
+                     required_output_paths=[str(source)], retention_preserve_paths=[], manifest_extra_fields={})
+             arguments = self._arguments(root, produce)
+@@ -1020,7 +1022,7 @@ class NormalOwnerTests(unittest.TestCase):
+             with patch('msplatform.execution.capacity_policy.load_capacity_policy', return_value=self._policy()):
+                 producer = owner.run_managed_stage(context, **arguments)
+                 producer_run = Path(producer['run_directory'])
+-                source = file_record(producer_run/'results/source.csv', 'required_evidence')
++                source = file_record(producer_run/'results/source.parquet', 'required_evidence')
+                 packet = load_recorded_release(source, clock=ClockIdentity('fixture', 'A'*64), frame_id='rf',
+                     source_component_id='rf', species_id='fixture', species_kind='ion', relative_weights=None,
+                     instrument_origin_us=0., expected_particle_ids=[7])
+diff --git a/tests/contracts/test_installed_scientific_core.py b/tests/contracts/test_installed_scientific_core.py
+index 9b8fd12..4be7d49 100644
+--- a/tests/contracts/test_installed_scientific_core.py
++++ b/tests/contracts/test_installed_scientific_core.py
+@@ -621,23 +621,20 @@ with section_timing('b_native_preflight', sys.argv[2]):
+             print('INSTALLED_B_MASS_SCAN=PASS source_batches=3,2 ids=1,2,3,4,5 charges=1,2 native_run=0', flush=True)
+     # Explicit recorded-birth author, resolved and consumed through the current
+     # public recipe. This software probe does not invoke a native tracer.
+-    import base64 as recorded_base64, copy as recorded_copy, csv as recorded_csv
++    import base64 as recorded_base64, copy as recorded_copy
+     from msplatform.particle_release import sample_release as recorded_sample_release
+-    from msplatform.particle_release.cylinder import CANONICAL_COLUMNS as recorded_columns
+-    from msplatform.particle_release.realization import realize_particle_release as recorded_realizations
++    from msplatform.particle_release.state_table import CANONICAL_COLUMNS as recorded_columns, write_release_state_table as recorded_write_table
++    from msplatform.particle_release.realization import RECORDED_BIRTH_RESOURCE, realize_particle_release as recorded_realizations
+     recorded_root = root / ('public-recorded-birth-' + sys.argv[2]); recorded_root.mkdir()
+     recorded_name = 'oa_split_tof_native_small_v1'
+     recorded_study = json.loads(installed_package.joinpath(recorded_name + '.json').read_bytes())
+     recorded_release = recorded_study['release']
+     recorded_rows = recorded_sample_release(recorded_release).to_dict()['realization']['generator_rows']
+-    recorded_source = recorded_root / 'birth.csv'
+-    with recorded_source.open('w', encoding='utf-8', newline='') as recorded_stream:
+-        recorded_writer = recorded_csv.DictWriter(recorded_stream, fieldnames=recorded_columns,
+-                                                  extrasaction='ignore', lineterminator='\n')
+-        recorded_writer.writeheader(); recorded_writer.writerows(recorded_rows)
++    recorded_source = recorded_root / 'birth.parquet'
++    recorded_write_table(recorded_source, [{key: row[key] for key in recorded_columns} for row in recorded_rows])
+     recorded_payload = recorded_source.read_bytes()
+     recorded_study['release'] = dict(schema_version=1, role='canonical_recorded_birth_request',
+-        source_record=dict(path='birth.csv', bytes=len(recorded_payload),
++        source_record=dict(path=recorded_source.name, bytes=len(recorded_payload),
+                            sha256=hashlib.sha256(recorded_payload).hexdigest().upper()),
+         clock=recorded_release['clock'], instrument_origin_us=1.25, species_id=recorded_release['species_id'],
+         species=recorded_release['release_spec']['species'], source_component_id=recorded_release['source_component_id'],
+@@ -651,8 +648,8 @@ with section_timing('b_native_preflight', sys.argv[2]):
+     recorded_cli = json.loads(reference_command([str(reference_console), 'validate', str(recorded_author)]))
+     assert recorded_cli == {'resolved': recorded_recipe, 'capabilities': recorded_capability}
+     recorded_frozen = recorded_root / 'frozen'; recorded_frozen.mkdir()
+-    (recorded_frozen / 'recorded_birth.csv').write_bytes(recorded_base64.b64decode(
+-        recorded_recipe['resource_snapshots']['recorded_birth.csv']['bytes_base64'], validate=True))
++    (recorded_frozen / RECORDED_BIRTH_RESOURCE).write_bytes(recorded_base64.b64decode(
++        recorded_recipe['resource_snapshots'][RECORDED_BIRTH_RESOURCE]['bytes_base64'], validate=True))
+     recorded_packet = recorded_realizations(recorded_recipe['resolved_release'], resource_root=recorded_frozen)[0]
+     assert recorded_packet['recorded_source']['species_kind'] == 'ion'
+     assert [row['particle_id'] for row in recorded_packet['rows']] == [1, 2, 3]
+@@ -3070,20 +3067,20 @@ spec = fixture['source']
+ states = generate_release_states(spec)
+ assert states == fixture['expected_states']
+ assert [state['particle_id'] for state in states] == list(range(1, len(states) + 1))
+-csv_bytes = []
++from msplatform.particle_release.state_table import CANONICAL_COLUMNS, read_release_state_table
++logical_identity = []
+ for index in range(2):
+-    table, receipt = root / f'states-{index}.csv', root / f'receipt-{index}.json'
++    table, receipt = root / f'states-{index}.parquet', root / f'receipt-{index}.json'
+     written = materialize_release(spec, table, receipt)
+     assert validate_materialized_release(receipt) == written
+     assert pathlib.Path(written['state_table']['path']) == table.resolve()
+     assert written['state_table']['sha256'] == hashlib.sha256(table.read_bytes()).hexdigest().upper()
+-    rows = list(csv.DictReader(table.open(encoding='utf-8', newline='')))
+-    assert list(rows[0]) == ['particle_id','birth_time_s','x_mm','y_mm','z_mm',
+-                             'vx_m_s','vy_m_s','vz_m_s','mass_amu','charge_state']
+-    for row, state in zip(rows, states, strict=True):
+-        assert {key: float(value) for key, value in row.items()} == state
+-    csv_bytes.append(table.read_bytes())
+-assert csv_bytes[0] == csv_bytes[1]
++    rows = read_release_state_table(table)
++    assert tuple(rows[0]) == CANONICAL_COLUMNS
++    assert rows == states
++    assert all(type(row['particle_id']) is int for row in rows)
++    logical_identity.append(written['state_identity'])
++assert logical_identity[0] == logical_identity[1]
+ for mutation in ('strategy', 'count'):
+     invalid = copy.deepcopy(spec)
+     if mutation == 'strategy': invalid['sampling']['strategy'] = 'unregistered_strategy'
+@@ -8100,9 +8097,8 @@ print("HOSTED_STDLIB_ALLOWED_AUTHOR_DENIED")
+ 
+     def single_reflection_workflow_probe_fixture(self, root: Path) -> list[dict]:
+         import base64
+-        import csv
+         from msplatform.particle_release import sample_release
+-        from msplatform.particle_release.cylinder import CANONICAL_COLUMNS
++        from msplatform.particle_release.state_table import CANONICAL_COLUMNS, write_release_state_table
+         from msplatform.inputs.tracing_author import read_trace_author
+         from msplatform.applications.native_tracing import compile_simion_model
+         from msplatform.particle_release.realization import realize_particle_release
+@@ -8118,13 +8114,11 @@ print("HOSTED_STDLIB_ALLOWED_AUTHOR_DENIED")
+             if kind == 'recorded_birth':
+                 release = study['release']
+                 generated = sample_release(release).to_dict()['realization']['generator_rows']
+-                birth = case_root/'birth.csv'
+-                with birth.open('w',encoding='utf-8',newline='') as stream:
+-                    writer = csv.DictWriter(stream,fieldnames=CANONICAL_COLUMNS,extrasaction='ignore',lineterminator='\n')
+-                    writer.writeheader();writer.writerows(generated)
++                birth = case_root/'birth.parquet'
++                write_release_state_table(birth, [{key: row[key] for key in CANONICAL_COLUMNS} for row in generated])
+                 payload = birth.read_bytes()
+                 study['release'] = dict(schema_version=1,role='canonical_recorded_birth_request',
+-                    source_record=dict(path='birth.csv',bytes=len(payload),sha256=hashlib.sha256(payload).hexdigest().upper()),
++                    source_record=dict(path=birth.name,bytes=len(payload),sha256=hashlib.sha256(payload).hexdigest().upper()),
+                     clock=release['clock'],instrument_origin_us=release['instrument_origin_us'],
+                     species_id=release['species_id'],species=release['release_spec']['species'],
+                     source_component_id=release['source_component_id'],frame_id=release['release_spec']['frame_id'],
+diff --git a/tests/contracts/test_ip_preparation.py b/tests/contracts/test_ip_preparation.py
+index ea900aa..33b2980 100644
+--- a/tests/contracts/test_ip_preparation.py
++++ b/tests/contracts/test_ip_preparation.py
+@@ -78,7 +78,21 @@ class IpPreparationTests(unittest.TestCase):
+         run, result = invoke("actual-cli")
+         self.assertEqual(result.returncode, 0, result.stderr)
+         self.assertIn("DETACHED_PRIVATE_PREPARE=PASS NATIVE=0", result.stdout)
+-        self.assertTrue((run/"inputs/release.csv").is_file())
++        from msplatform.particle_release.release import validate_materialized_release
++
++        release_table = run / "inputs/release.parquet"
++        release_receipt = run / "inputs/release_receipt.json"
++        self.assertTrue(release_table.is_file())
++        self.assertEqual(list((run / "inputs").glob("release.*")), [release_table])
++        frozen_inputs = json.loads((run / "run_config.json").read_text(encoding="utf-8"))["inputs"]
++        self.assertIn(release_table, {Path(path) for path in frozen_inputs.values()})
++        receipt = validate_materialized_release(release_receipt)
++        self.assertEqual(Path(receipt["state_table"]["path"]), release_table)
++        original = release_table.read_bytes()
++        release_table.write_bytes(original[:4] + bytes([original[4] ^ 1]) + original[5:])
++        with self.assertRaises((ValueError, AssertionError)):
++            validate_materialized_release(release_receipt)
++        release_table.write_bytes(original)
+         self.assertFalse((run/"simion/processor.iob").exists())
+         self.assertFalse(any((run/"simion").glob("*.pa*")))
+         self.assertTrue((run/"inputs/code/src/msplatform/applications/ip_native_preparation.py").is_file())
+diff --git a/tests/contracts/test_native_physical_input.py b/tests/contracts/test_native_physical_input.py
+index f10016d..ad7a482 100644
+--- a/tests/contracts/test_native_physical_input.py
++++ b/tests/contracts/test_native_physical_input.py
+@@ -2,7 +2,6 @@
+ 
+ import base64
+ import copy
+-import csv
+ import hashlib
+ import json
+ from pathlib import Path
+@@ -13,7 +12,7 @@ from unittest.mock import patch
+ from msplatform.inputs.native_trace_contract import NATIVE_PHYSICAL_FIELDS, _snapshot
+ from msplatform.inputs.tracing_author import read_trace_author, validate_trace_input
+ from msplatform.particle_release import sample_release
+-from msplatform.particle_release.cylinder import CANONICAL_COLUMNS
++from msplatform.particle_release.state_table import write_release_state_table
+ 
+ EXAMPLES = Path(__file__).resolve().parents[2] / "src/msplatform/examples"
+ 
+@@ -139,15 +138,12 @@ class NativePhysicalInputTests(unittest.TestCase):
+             physical, source, _, _, technical, author = fixture(root)
+             release = physical["release"]
+             rows = sample_release(release).to_dict()["realization"]["generator_rows"]
+-            birth = source.parent / "birth.csv"
+-            with birth.open("w", newline="") as stream:
+-                writer = csv.DictWriter(stream, fieldnames=CANONICAL_COLUMNS, extrasaction="ignore")
+-                writer.writeheader()
+-                writer.writerows(rows)
++            birth = source.parent / "birth.parquet"
++            write_release_state_table(birth, rows)
+             physical["release"] = dict(
+                 schema_version=1,
+                 role="canonical_recorded_birth_request",
+-                source_record=record(birth, "birth.csv"),
++                source_record=record(birth, "birth.parquet"),
+                 clock=release["clock"],
+                 instrument_origin_us=release["instrument_origin_us"],
+                 species_id=release["species_id"],
+@@ -161,13 +157,13 @@ class NativePhysicalInputTests(unittest.TestCase):
+             technical["physical_input"] = record(source, "physical/source.json")
+             author.write_text(json.dumps(technical))
+             expected = birth.read_bytes()
+-            (root / "birth.csv").write_text("wrong technical-base bytes")
++            (root / "birth.parquet").write_text("wrong technical-base bytes")
+             resolved = read_trace_author(author).to_dict()
+             self.assertEqual(
+-                base64.b64decode(resolved["resource_snapshots"]["recorded_birth.csv"]["bytes_base64"]), expected
++                base64.b64decode(resolved["resource_snapshots"]["recorded_birth.parquet"]["bytes_base64"]), expected
+             )
+             birth.unlink()
+-            (root / "birth.csv").write_bytes(expected)
++            (root / "birth.parquet").write_bytes(expected)
+             with self.assertRaises(FileNotFoundError):
+                 read_trace_author(author)
+ 
+diff --git a/tests/contracts/test_platform_api.py b/tests/contracts/test_platform_api.py
+index d94d828..039ffb4 100644
+--- a/tests/contracts/test_platform_api.py
++++ b/tests/contracts/test_platform_api.py
+@@ -102,12 +102,11 @@ class PlatformApiTests(unittest.TestCase):
+             self.assertEqual(available_simion_2020_executable(selected), selected)
+ 
+     def test_recorded_sfi_births_reach_real_tracing_planner_without_sampling(self):
+-        import csv
+         from importlib.resources import files
+         from msplatform.contracts.clock import ClockIdentity
+         from msplatform.io.manifest_records import file_record
+         from msplatform.particle_release.authoring import load_recorded_release
+-        from msplatform.particle_release.cylinder import CANONICAL_COLUMNS
++        from msplatform.particle_release.state_table import write_release_state_table
+         from msplatform.adapters.simion.tracing_execution import plan_tracing_execution
+         from msplatform.inputs.tracing_author import read_trace_author
+         from msplatform.applications.native_tracing import compile_simion_model
+@@ -120,14 +119,10 @@ class PlatformApiTests(unittest.TestCase):
+             row['particle_id'] = particle_id
+         with tempfile.TemporaryDirectory() as directory:
+             root = Path(directory)
+-            source_path = root / 'recorded_birth.csv'
+-            with source_path.open('w', encoding='utf-8', newline='') as stream:
+-                writer = csv.DictWriter(stream, fieldnames=CANONICAL_COLUMNS, extrasaction='ignore', lineterminator='\n')
+-                writer.writeheader()
+-                writer.writerows(generated)
++            source_path = root / 'recorded_birth.parquet'
++            write_release_state_table(source_path, generated)
+             source_record = file_record(source_path)
+-            with source_path.open(encoding='utf-8-sig', newline='') as stream:
+-                original = list(csv.DictReader(stream))
++            original = generated
+             ids = request['particle_ids']
+             self.assertEqual(ids, [1000003, 1000020, 1000037])
+             clock = ClockIdentity(**request['clock'])
+diff --git a/tests/contracts/test_public_recorded_birth.py b/tests/contracts/test_public_recorded_birth.py
+index e4983ea..1ed189c 100644
+--- a/tests/contracts/test_public_recorded_birth.py
++++ b/tests/contracts/test_public_recorded_birth.py
+@@ -1,7 +1,6 @@
+ """Recorded births pass through the public recipe without a native solver."""
+ import base64
+ import copy
+-import csv
+ import hashlib
+ import json
+ from pathlib import Path
+@@ -9,7 +8,7 @@ import tempfile
+ import unittest
+ 
+ from msplatform.particle_release import sample_release
+-from msplatform.particle_release.cylinder import CANONICAL_COLUMNS
++from msplatform.particle_release.state_table import write_release_state_table
+ from msplatform.inputs.tracing_author import read_trace_author
+ from msplatform.applications.native_tracing import preflight_native
+ from msplatform.particle_release.realization import realize_particle_release
+@@ -38,20 +37,18 @@ class PublicRecordedBirthTests(unittest.TestCase):
+                 field_numerics=original['numerics']['fields'])
+             study=json.loads((root/'author.json').read_bytes());release=original['resolved_release']
+             generated=sample_release(release).to_dict()['realization']['generator_rows']
+-            source=root/'birth.csv'
+-            with source.open('w',encoding='utf8',newline='') as handle:
+-                writer=csv.DictWriter(handle,fieldnames=CANONICAL_COLUMNS,extrasaction='ignore',lineterminator='\n')
+-                writer.writeheader();writer.writerows(generated)
++            source=root/'birth.parquet'
++            write_release_state_table(source, generated)
+             data=source.read_bytes()
+             study['release']={'schema_version':1,'role':'canonical_recorded_birth_request',
+-                'source_record':{'path':'birth.csv','bytes':len(data),'sha256':hashlib.sha256(data).hexdigest().upper()},
++                'source_record':{'path':'birth.parquet','bytes':len(data),'sha256':hashlib.sha256(data).hexdigest().upper()},
+                 'clock':release['clock'],'instrument_origin_us':release['instrument_origin_us'],
+                 'species_id':release['species_id'],'species':release['release_spec']['species'],
+                 'source_component_id':release['source_component_id'],'frame_id':release['release_spec']['frame_id'],
+                 'relative_weights':release['relative_weights'],'particle_ids':[row['particle_id'] for row in generated]}
+             author=root/'author.json';author.write_text(json.dumps(study),encoding='utf8')
+             loaded=read_trace_author(author);recipe=loaded.to_dict()
+-            frozen=root/'inputs';frozen.mkdir();(frozen/'recorded_birth.csv').write_bytes(data)
++            frozen=root/'inputs';frozen.mkdir();(frozen/'recorded_birth.parquet').write_bytes(data)
+             packet=realize_particle_release(recipe['resolved_release'],resource_root=frozen)[0]
+             initial=[];terminal=[]
+             for row in packet['rows']:
+@@ -242,13 +239,11 @@ class PublicRecordedBirthTests(unittest.TestCase):
+             study = json.loads((EXAMPLES / (name + '.json')).read_bytes())
+             release = study['release']
+             generated = sample_release(release).to_dict()['realization']['generator_rows']
+-            csv_path = root/'birth.csv'
+-            with csv_path.open('w', encoding='utf8', newline='') as handle:
+-                writer = csv.DictWriter(handle, fieldnames=CANONICAL_COLUMNS, extrasaction='ignore', lineterminator='\n')
+-                writer.writeheader();writer.writerows(generated)
+-            payload=csv_path.read_bytes()
++            source_path = root/'birth.parquet'
++            write_release_state_table(source_path, generated)
++            payload=source_path.read_bytes()
+             study['release'] = {'schema_version':1, 'role':'canonical_recorded_birth_request',
+-                'source_record':{'path':'birth.csv','bytes':len(payload),'sha256':hashlib.sha256(payload).hexdigest().upper()},
++                'source_record':{'path':'birth.parquet','bytes':len(payload),'sha256':hashlib.sha256(payload).hexdigest().upper()},
+                 'clock':release['clock'],'instrument_origin_us':release['instrument_origin_us'],
+                 'species_id':release['species_id'],'species':release['release_spec']['species'],
+                 'source_component_id':release['source_component_id'],'frame_id':release['release_spec']['frame_id'],
+@@ -257,7 +252,7 @@ class PublicRecordedBirthTests(unittest.TestCase):
+             recipe=read_trace_author(author).to_dict()
+             self.assertTrue(preflight_native(recipe)['implemented'])
+             self.assertFalse(preflight_native(recipe)['native_verified'])
+-            frozen=root/'frozen';frozen.mkdir();(frozen/'recorded_birth.csv').write_bytes(base64.b64decode(recipe['resource_snapshots']['recorded_birth.csv']['bytes_base64']))
++            frozen=root/'frozen';frozen.mkdir();(frozen/'recorded_birth.parquet').write_bytes(base64.b64decode(recipe['resource_snapshots']['recorded_birth.parquet']['bytes_base64']))
+             actual=realize_particle_release(recipe['resolved_release'],resource_root=frozen)[0]
+             self.assertEqual(actual['recorded_source']['species_kind'],'ion')
+             self.assertEqual([row['particle_id'] for row in actual['rows']], study['release']['particle_ids'])
+@@ -266,12 +261,22 @@ class PublicRecordedBirthTests(unittest.TestCase):
+                 realize_particle_release(bad,resource_root=frozen)
+             bad=copy.deepcopy(recipe);del bad['resolved_release']['species']['species_kind']
+             with self.assertRaises(ValueError): preflight_native(bad)
+-            csv_path.write_bytes(payload+b'tamper')
++            source_path.write_bytes(payload+b'tamper')
+             self.assertTrue(preflight_native(recipe)['implemented'])
+             with self.assertRaisesRegex(ValueError,'source bytes differ'):
+                 read_trace_author(author)
+-            forged=copy.deepcopy(recipe);forged['resource_snapshots']['recorded_birth.csv']['bytes_base64']=base64.b64encode(b'bad').decode()
++            forged=copy.deepcopy(recipe);forged['resource_snapshots']['recorded_birth.parquet']['bytes_base64']=base64.b64encode(b'bad').decode()
+             with self.assertRaises(ValueError): preflight_native(forged)
++            # The author cannot obtain an active CSV route by pinning its exact bytes.
++            retired = root / 'birth.csv'
++            retired.write_text('particle_id,birth_time_s,x_mm,y_mm,z_mm,vx_m_s,vy_m_s,vz_m_s,mass_amu,charge_state\n'
++                               '1,0,0,0,0,0,0,1000,100,1\n', encoding='utf-8')
++            retired_bytes = retired.read_bytes()
++            study['release']['source_record'] = dict(path=retired.name, bytes=len(retired_bytes),
++                sha256=hashlib.sha256(retired_bytes).hexdigest().upper())
++            author.write_text(json.dumps(study), encoding='utf-8')
++            with self.assertRaisesRegex(ValueError, r'requires a \.parquet file'):
++                read_trace_author(author)
+ 
+ 
+ if __name__ == '__main__': unittest.main()
+diff --git a/tests/contracts/test_release_authoring.py b/tests/contracts/test_release_authoring.py
+index 12fadf4..b466ef3 100644
+--- a/tests/contracts/test_release_authoring.py
++++ b/tests/contracts/test_release_authoring.py
+@@ -14,25 +14,21 @@ from tests.particle_release.test_cylinder import halton_spec
+ 
+ class ReleaseAuthoringTests(unittest.TestCase):
+     def test_recorded_birth_sparse_weights_clock_and_rejections(self):
+-        import csv
++        import pyarrow as pa
++        import pyarrow.parquet as pq
+         from pathlib import Path
+         import tempfile
+         from msplatform.io.manifest_records import file_record
+         from msplatform.particle_release.authoring import load_recorded_release
+-        from msplatform.particle_release.cylinder import CANONICAL_COLUMNS
++        from msplatform.particle_release.state_table import write_release_state_table
+ 
+         with tempfile.TemporaryDirectory() as directory:
+-            source = Path(directory) / 'birth.csv'
++            source = Path(directory) / 'birth.parquet'
+             raw = generate_release_states(_spec(3))
+             ids = [11, 1009, 2**60 + 1]
+             for row, pid in zip(raw, ids, strict=True):
+                 row['particle_id'] = pid
+-            def write(columns, rows):
+-                with source.open('w', encoding='utf-8', newline='') as stream:
+-                    writer = csv.DictWriter(stream, fieldnames=columns, extrasaction='ignore', lineterminator='\n')
+-                    writer.writeheader()
+-                    writer.writerows(rows)
+-            write(CANONICAL_COLUMNS, raw)
++            write_release_state_table(source, raw)
+             clock = ClockIdentity('explicit-clock', 'a' * 64)
+             args = dict(clock=clock, frame_id=_spec(3)['frame_id'], source_component_id='rf',
+                         species_id='declared', species_kind='ion', relative_weights={11: .5, 1009: 2., ids[2]: 3.},
+@@ -45,20 +41,32 @@ class ReleaseAuthoringTests(unittest.TestCase):
+             for row, before in zip(packet['rows'], raw, strict=True):
+                 self.assertEqual(row['particle_birth_time_us'], 12.5 + before['birth_time_s'] * 1e6)
+                 self.assertEqual(row['particle_weight'], args['relative_weights'][row['particle_id']])
++            table = pq.ParquetFile(source).read()
++            self.assertEqual(table.column('particle_id').to_pylist(), ids)
++            with self.assertRaisesRegex(ValueError, 'ordered mother IDs'):
++                load_recorded_release(file_record(source), **{**args, 'expected_particle_ids': ids[::-1]})
++
+             duplicate = copy.deepcopy(raw)
+             duplicate[1]['particle_id'] = duplicate[0]['particle_id']
+-            write(CANONICAL_COLUMNS, duplicate)
+-            with self.assertRaisesRegex(ValueError, 'ordered mother IDs'):
++            pq.write_table(pa.Table.from_pylist(duplicate, schema=table.schema), source)
++            with self.assertRaisesRegex(ValueError, 'invalid particle identity'):
+                 load_recorded_release(file_record(source), **args)
+-            write(CANONICAL_COLUMNS[:-1], raw)
+-            with self.assertRaisesRegex(ValueError, 'columns'):
++
++            pq.write_table(table.drop(['charge_state']), source)
++            with self.assertRaisesRegex(ValueError, 'canonical schema'):
+                 load_recorded_release(file_record(source), **args)
+-            write(CANONICAL_COLUMNS, raw)
++
+             invalid = copy.deepcopy(raw)
+-            invalid[0]['birth_time_s'] = 'not-a-number'
+-            write(CANONICAL_COLUMNS, invalid)
+-            with self.assertRaisesRegex(ValueError, 'numeric'):
++            invalid[0]['birth_time_s'] = float('nan')
++            pq.write_table(pa.Table.from_pylist(invalid, schema=table.schema), source)
++            with self.assertRaisesRegex(ValueError, 'numeric types'):
+                 load_recorded_release(file_record(source), **args)
++
++            csv_source = source.with_suffix('.csv')
++            csv_source.write_text('particle_id,birth_time_s,x_mm,y_mm,z_mm,vx_m_s,vy_m_s,vz_m_s,mass_amu,charge_state\n'
++                                  '11,0,0,0,0,0,0,1000,100,1\n', encoding='utf-8')
++            with self.assertRaisesRegex(ValueError, r'require a \.parquet file'):
++                load_recorded_release(file_record(csv_source), **args)
+             missing = file_record(source)
+             source.unlink()
+             with self.assertRaises(AssertionError):
+diff --git a/tests/contracts/test_rf_transport_metrics.py b/tests/contracts/test_rf_transport_metrics.py
+index 27dfba4..fb369dd 100644
+--- a/tests/contracts/test_rf_transport_metrics.py
++++ b/tests/contracts/test_rf_transport_metrics.py
+@@ -9,7 +9,9 @@ import tempfile
+ import unittest
+ 
+ from msplatform.components.rf_multipole.transport_metrics import derive
+-from msplatform.results.rf_transport import read_rf_transport_rows
++from msplatform.io.file_identity import file_sha256
++from msplatform.particle_release.state_table import RELEASE_STATE_TABLE_FORMAT, write_release_state_table
++from msplatform.results.rf_transport import read_bound_rf_transport_source, read_rf_transport_rows
+ from tests.components.rf_multipole_ion_optics.domain.test_analyze_comsol_transport_metrics import scenario
+ from tests.test_support.retirement import module_is_retired
+ 
+@@ -41,17 +43,24 @@ class RfTransportMetricsCliTests(unittest.TestCase):
+             (17, "unknown", "time_window_end", "rejected", "usable_radius_exceeded"),
+         ])
+         source = [dict(particle_id="9007199254740993"), dict(particle_id="17")]
+-        metadata = dict(particle_count=2)
++        metadata = dict(particle_count=2, schema_version=1, role="multipole_canonical_particle_source_metadata",
++                        source_storage_format=RELEASE_STATE_TABLE_FORMAT)
+         expected = derive(events, state, state, resolved, numerics,
+                           particle_source=source, source_metadata=metadata)
+         with tempfile.TemporaryDirectory() as temporary:
+             root = Path(temporary)
+             records = {}
+             for name, rows in (("events", events), ("primary-state", state),
+-                               ("control-state", state), ("particle-source", source)):
++                               ("control-state", state)):
+                 path = root / (name + ".csv")
+                 _write_rows(path, rows)
+                 records[name] = path
++            source_path = root / "particle-source.parquet"
++            typed = [dict(particle_id=int(row["particle_id"]), birth_time_s=0.0, x_mm=1.0,
++                          y_mm=0.0, z_mm=0.0, vx_m_s=0.0, vy_m_s=0.0, vz_m_s=1.0,
++                          mass_amu=100.0, charge_state=1) for row in source]
++            metadata["source_sha256"] = write_release_state_table(source_path, typed)["sha256"]
++            records["particle-source"] = source_path
+             for name, value in (("resolved-design", resolved), ("numerics", numerics),
+                                 ("particle-source-metadata", metadata)):
+                 path = root / (name + ".json")
+@@ -71,6 +80,20 @@ class RfTransportMetricsCliTests(unittest.TestCase):
+             self.assertEqual(output.read_text(encoding="utf-8"), json.dumps(expected, indent=2) + "\n")
+             self.assertEqual(before, {path: path.read_bytes() for path in records.values()})
+ 
++    def test_old_source_read_is_hash_bound_and_never_typed_fallback(self):
++        with tempfile.TemporaryDirectory() as temporary:
++            path = Path(temporary) / "recorded-source.csv"
++            path.write_bytes(b"particle_id\n9007199254740993\n")
++            metadata = dict(schema_version=1, role="multipole_canonical_particle_source_metadata",
++                            source_sha256=file_sha256(path))
++            self.assertEqual(read_bound_rf_transport_source(path, metadata),
++                             [dict(particle_id="9007199254740993")])
++            with self.assertRaisesRegex(ValueError, "require.*parquet"):
++                read_bound_rf_transport_source(path, dict(metadata, source_storage_format=RELEASE_STATE_TABLE_FORMAT))
++            path.write_bytes(b"particle_id\n9007199254740994\n")
++            with self.assertRaisesRegex(ValueError, "differs from the preflight identity"):
++                read_bound_rf_transport_source(path, metadata)
++
+     def test_reader_preserves_lexical_ids_and_refuses_empty_or_missing_csv(self):
+         with tempfile.TemporaryDirectory() as temporary:
+             path = Path(temporary) / "rows.csv"
+diff --git a/tests/contracts/test_scalar_workflow.py b/tests/contracts/test_scalar_workflow.py
+index 485b1b1..772aa5a 100644
+--- a/tests/contracts/test_scalar_workflow.py
++++ b/tests/contracts/test_scalar_workflow.py
+@@ -188,10 +188,9 @@ class ScalarWorkflowTests(unittest.TestCase):
+             self.assertEqual(set(row['samples']),{'off','on'})
+ 
+     def test_recorded_birth_is_reconstructed_before_scalar_owner(self):
+-        import csv
+         import tempfile
+         from msplatform.particle_release import sample_release
+-        from msplatform.particle_release.cylinder import CANONICAL_COLUMNS
++        from msplatform.particle_release.state_table import write_release_state_table
+         from msplatform.particle_release.realization import realize_particle_release
+         from msplatform.applications.scalar_world_tracing import run_scalar_stages
+ 
+@@ -200,14 +199,11 @@ class ScalarWorkflowTests(unittest.TestCase):
+         rows = sample_release(generated).to_dict()["realization"]["generator_rows"]
+         with tempfile.TemporaryDirectory() as directory:
+             root = Path(directory)
+-            path = root / "recorded_birth.csv"
+-            with path.open("w", encoding="utf8", newline="") as handle:
+-                writer = csv.DictWriter(handle, fieldnames=CANONICAL_COLUMNS, extrasaction="ignore", lineterminator="\n")
+-                writer.writeheader()
+-                writer.writerows(rows)
++            path = root / "recorded_birth.parquet"
++            write_release_state_table(path, rows)
+             payload = path.read_bytes()
+             release = {"schema_version": 1, "role": "canonical_recorded_birth_request",
+-                "source_record": {"path": "birth.csv", "bytes": len(payload), "sha256": hashlib.sha256(payload).hexdigest().upper()},
++                "source_record": {"path": "birth.parquet", "bytes": len(payload), "sha256": hashlib.sha256(payload).hexdigest().upper()},
+                 "clock": generated["clock"], "instrument_origin_us": generated["instrument_origin_us"],
+                 "species_id": generated["species_id"], "species": generated["release_spec"]["species"],
+                 "source_component_id": generated["source_component_id"], "frame_id": generated["release_spec"]["frame_id"],
+diff --git a/tests/contracts/test_simion_birth_admission.py b/tests/contracts/test_simion_birth_admission.py
+index 5b7be84..89b4d44 100644
+--- a/tests/contracts/test_simion_birth_admission.py
++++ b/tests/contracts/test_simion_birth_admission.py
+@@ -1,6 +1,5 @@
+ """Canonical birth admission before geometry or native work."""
+ import copy
+-import csv
+ from pathlib import Path
+ import tempfile
+ import unittest
+@@ -13,7 +12,7 @@ from msplatform.assembly.handoff import validate_birth_source
+ from msplatform.contracts.clock import ClockIdentity
+ from msplatform.io.manifest_records import file_record
+ from msplatform.particle_release.authoring import load_recorded_release
+-from msplatform.particle_release.cylinder import CANONICAL_COLUMNS
++from msplatform.particle_release.state_table import write_release_state_table
+ from msplatform.particle_release.release import generate_release_states
+ 
+ 
+@@ -34,10 +33,9 @@ class BirthAdmissionTests(unittest.TestCase):
+ 
+     def test_recorded_sparse_births_validate_source_identity_and_order(self):
+         with tempfile.TemporaryDirectory() as directory:
+-            path=Path(directory)/'birth.csv';generated=generate_release_states(_spec(3));ids=[11,1009,2**60+1]
++            path=Path(directory)/'birth.parquet';generated=generate_release_states(_spec(3));ids=[11,1009,2**60+1]
+             for row,pid in zip(generated,ids,strict=True):row['particle_id']=pid
+-            with path.open('w',encoding='utf-8',newline='') as stream:
+-                writer=csv.DictWriter(stream,fieldnames=CANONICAL_COLUMNS,extrasaction='ignore',lineterminator='\n');writer.writeheader();writer.writerows(generated)
++            write_release_state_table(path, generated)
+             packet=load_recorded_release(file_record(path),clock=ClockIdentity('explicit-clock','a'*64),frame_id=_spec(3)['frame_id'],source_component_id='rf',species_id='declared',species_kind='ion',relative_weights={11:.5,1009:2.,ids[2]:3.},instrument_origin_us=12.5,expected_particle_ids=ids)
+             before=copy.deepcopy(packet)
+             with patch('msplatform.particle_release.authoring.generate_release_states',side_effect=AssertionError('resampled')):
+diff --git a/tests/contracts/test_simion_rf_tracing.py b/tests/contracts/test_simion_rf_tracing.py
+index d0876fa..b0adf19 100644
+--- a/tests/contracts/test_simion_rf_tracing.py
++++ b/tests/contracts/test_simion_rf_tracing.py
+@@ -304,29 +304,24 @@ simion={wb={instances={item}},pas={open=function() return {close=function()end}
+                 removed_completion=json.loads((removed.manifest_location.parent/'results/execution_completion.json').read_text())
+                 self.assertIn(str(removed.manifest_location.parent/'simion/geometry/iob_seed/iob_seed_placeholder_01.pa0'),removed_completion['file_roles'])
+                 # One explicit recorded producer follows the same actual independent RF owner.
+-                import csv
+-                import io
+                 from msplatform.particle_release import load_recorded_release
+-                from msplatform.particle_release.cylinder import CANONICAL_COLUMNS
+-                output = io.StringIO(newline='')
+-                writer = csv.DictWriter(output, fieldnames=CANONICAL_COLUMNS, lineterminator='\n')
+-                writer.writeheader()
+-                for row in packet['rows']:
+-                    writer.writerow(dict(particle_id=row['particle_id'], birth_time_s=row['particle_birth_time_us']/1e6,
+-                        mass_amu=100., charge_state=1,
+-                        **{axis+'_mm':row['position_'+axis+'_mm'] for axis in 'xyz'},
+-                        **{'v'+axis+'_m_s':row['velocity_'+axis+'_m_s'] for axis in 'xyz'}))
+-                raw = output.getvalue().encode('utf-8')
++                from msplatform.particle_release.state_table import write_release_state_table
++                rows = [dict(particle_id=row['particle_id'], birth_time_s=row['particle_birth_time_us']/1e6,
++                    mass_amu=100., charge_state=1,
++                    **{axis+'_mm':row['position_'+axis+'_mm'] for axis in 'xyz'},
++                    **{'v'+axis+'_m_s':row['velocity_'+axis+'_m_s'] for axis in 'xyz'})
++                    for row in packet['rows']]
+                 def produce_birth(session):
+-                    path = session.declare_file(session.result_dir/'recorded_birth.csv', 'required_evidence')
+-                    path.write_bytes(raw)
++                    path = session.declare_file(session.result_dir/'recorded_birth.parquet', 'required_evidence')
++                    write_release_state_table(path, rows)
+                     return dict(status='success',summary={},output_paths=[str(path)],required_output_paths=[str(path)],
+                                 retention_preserve_paths=[],manifest_extra_fields={})
+                 birth = owner.run_managed_stage(context,descriptor=dict(project='instrument_assembly',mode='inert_birth',software=[]),
+                     run_id='20261109_000003__test__python__inert-birth',payload={},committed_new_bytes=16777216,
+                     commitment_inputs=[file_record(budget,'required_evidence')],retention=retention,expected_operation_ids=(),
+                     operation_dependencies={},action=produce_birth,action_record=file_record(Path(__file__),'required_evidence'),artifact_store=store)
+-                birth_record = file_record(Path(birth['run_directory'])/'results/recorded_birth.csv', 'required_evidence')
++                birth_record = file_record(Path(birth['run_directory'])/'results/recorded_birth.parquet', 'required_evidence')
++                raw = Path(birth_record['path']).read_bytes()
+                 authority = dict(manifest=birth['manifest'],records=dict(source=birth_record))
+                 recorded = load_recorded_release(birth_record, clock=ClockIdentity(**packet['clock']),
+                     frame_id=packet['rows'][0]['frame_id'],source_component_id=packet['rows'][0]['source_component_id'],
+diff --git a/tests/contracts/test_simion_tracing_execution.py b/tests/contracts/test_simion_tracing_execution.py
+index 4129e05..224c6e9 100644
+--- a/tests/contracts/test_simion_tracing_execution.py
++++ b/tests/contracts/test_simion_tracing_execution.py
+@@ -144,7 +144,6 @@ def tracing_action_fixture(self, root):
+ class TracingExecutionPlanTests(unittest.TestCase):
+     def test_public_trace_binds_recorded_birth_producer_and_rejects_tamper(self):
+         self.assertFalse(hasattr(simion_api, 'track'))
+-        import csv
+         from pathlib import Path
+         import tempfile
+         from unittest.mock import patch
+@@ -152,22 +151,19 @@ class TracingExecutionPlanTests(unittest.TestCase):
+         from msplatform.results.artifacts import open_artifact as actual_open_artifact
+         from msplatform.io.manifest_records import file_record
+         from msplatform.particle_release.authoring import load_recorded_release
+-        from msplatform.particle_release.cylinder import CANONICAL_COLUMNS
++        from msplatform.particle_release.state_table import write_release_state_table
+ 
+         with tempfile.TemporaryDirectory() as directory:
+             root = Path(directory)
+             fields, Session, _ = tracing_action_fixture(self, root)
+             producer = root / 'birth-producer'
+             producer.mkdir()
+-            source, evidence = producer/'source.csv', producer/'request.json'
++            source, evidence = producer/'source.parquet', producer/'request.json'
+             ids = [11, 1009, 2001]
+             original = copy.deepcopy(self.packet['realization']['generator_rows'][:3])
+             for row, pid in zip(original, ids, strict=True):
+                 row['particle_id'] = pid
+-            with source.open('w', encoding='utf-8', newline='') as stream:
+-                writer = csv.DictWriter(stream, fieldnames=CANONICAL_COLUMNS, extrasaction='ignore', lineterminator='\n')
+-                writer.writeheader()
+-                writer.writerows(original)
++            write_release_state_table(source, original)
+             evidence.write_text('{}', encoding='utf-8')
+             records = {'source': file_record(source), 'request': file_record(evidence)}
+             manifest = dict(schema_version=2, role='simulation_run_manifest', run_id='birth-fixture',
+@@ -207,7 +203,6 @@ class TracingExecutionPlanTests(unittest.TestCase):
+             owner.assert_not_called()
+ 
+     def test_recorded_birth_owner_freezes_bytes_before_recovery_and_native(self):
+-        import csv
+         from pathlib import Path
+         import tempfile
+         from unittest.mock import patch
+@@ -215,7 +210,7 @@ class TracingExecutionPlanTests(unittest.TestCase):
+         from msplatform.io.manifest_records import file_record
+         from msplatform.execution.terminal_publication import publish_terminal_state
+         from msplatform.particle_release.authoring import load_recorded_release
+-        from msplatform.particle_release.cylinder import CANONICAL_COLUMNS
++        from msplatform.particle_release.state_table import write_release_state_table
+         from msplatform.applications.field_admission import require_downstream_reuse
+         from msplatform.applications.native_tracing_admission import resolve_discovery_selection, validate_birth_authority
+ 
+@@ -228,15 +223,12 @@ class TracingExecutionPlanTests(unittest.TestCase):
+             artifact, Session, _ = tracing_action_fixture(self, root)
+             producer = root / 'recorded-producer'
+             producer.mkdir()
+-            source = producer / 'recorded.csv'
++            source = producer / 'recorded.parquet'
+             ids = [11, 1009, 2001]
+             original = copy.deepcopy(self.packet['realization']['generator_rows'][:3])
+             for row, pid in zip(original, ids, strict=True):
+                 row['particle_id'] = pid
+-            with source.open('w', encoding='utf-8', newline='') as stream:
+-                writer = csv.DictWriter(stream, fieldnames=CANONICAL_COLUMNS, extrasaction='ignore', lineterminator='\n')
+-                writer.writeheader()
+-                writer.writerows(original)
++            write_release_state_table(source, original)
+             selected = file_record(source)
+             metadata = producer / 'source_metadata.json'
+             metadata.write_text('{}', encoding='utf-8')
+@@ -296,7 +288,9 @@ class TracingExecutionPlanTests(unittest.TestCase):
+                     observations=self.observations, numerics=self.numerics, limits={},
+                     birth_source_authority=authority, **admissions)
+             data = result['manifest_extra_fields']['products']['trajectory']['data']
+-            self.assertEqual(Path(data['recorded_birth_source']['path']).read_bytes(), source.read_bytes())
++            retained_source = Path(data['recorded_birth_source']['path'])
++            self.assertEqual(retained_source.suffix, '.parquet')
++            self.assertEqual(retained_source.read_bytes(), source.read_bytes())
+             self.assertEqual(data['recorded_birth_source']['sha256'], selected['sha256'])
+             self.assertEqual([row['id'] for row in successful.calls], list(successful.expected_operation_ids))
+             source.write_bytes(b'changed before freeze')
+diff --git a/tests/contracts/test_split_native_example.py b/tests/contracts/test_split_native_example.py
+index 3a91f04..f480794 100644
+--- a/tests/contracts/test_split_native_example.py
++++ b/tests/contracts/test_split_native_example.py
+@@ -73,9 +73,9 @@ class SplitNativeExampleTests(unittest.TestCase):
+             self.assertAlmostEqual(kinetic_energy_ev(state["mass_amu"], state["vx_m_s"], 0, 0), float(fields[8]))
+         with tempfile.TemporaryDirectory() as directory:
+             path = Path(directory)
+-            materialize_release(spec, path / "states.csv", path / "receipt.json")
++            materialize_release(spec, path / "states.parquet", path / "receipt.json")
+             self.assertEqual(validate_materialized_release(path / "receipt.json")["particle_count"], 3)
+-            (path / "states.csv").write_text("tampered", encoding="utf-8")
++            (path / "states.parquet").write_text("tampered", encoding="utf-8")
+             with self.assertRaises(ValueError):
+                 validate_materialized_release(path / "receipt.json")
+ 
+diff --git a/tests/particle_release/frozen_tables.py b/tests/particle_release/frozen_tables.py
+new file mode 100644
+index 0000000..e0cf0fd
+--- /dev/null
++++ b/tests/particle_release/frozen_tables.py
+@@ -0,0 +1,18 @@
++"""Historical fixture serialization only; never used by a production owner."""
++import csv
++import io
++
++from msplatform.particle_release.state_table import CANONICAL_COLUMNS
++
++
++def frozen_csv(states, *, use_repr=False):
++    """Preserve the historical CSV byte comparisons after switching format."""
++    with io.StringIO(newline="") as stream:
++        writer = csv.DictWriter(stream, fieldnames=CANONICAL_COLUMNS, lineterminator="\n")
++        writer.writeheader()
++        writer.writerows({
++            name: value if name in {"particle_id", "charge_state"}
++            else repr(value) if use_repr else format(value, ".17g")
++            for name, value in row.items()
++        } for row in states)
++        return stream.getvalue().encode("utf-8")
+diff --git a/tests/particle_release/test_continuous_axial_volume.py b/tests/particle_release/test_continuous_axial_volume.py
+index e3b9669..08d5845 100644
+--- a/tests/particle_release/test_continuous_axial_volume.py
++++ b/tests/particle_release/test_continuous_axial_volume.py
+@@ -7,6 +7,9 @@ import unittest
+ from pathlib import Path
+ from unittest.mock import patch
+ 
++from msplatform.io.file_identity import file_sha256
++from msplatform.particle_release.state_table import read_release_state_table
++from tests.particle_release.frozen_tables import frozen_csv
+ from msplatform.particle_release.continuous_axial_volume import (
+     CONTINUOUS_AXIAL_VOLUME_RELEASE_KEY,
+     METHOD,
+@@ -59,21 +62,21 @@ class ContinuousAxialVolumeReleaseTest(unittest.TestCase):
+             current = root / "current.json"
+             current.write_text(json.dumps(historical), encoding="utf-8")
+             materialize_release_from_file(
+-                current, root / "source.csv", root / "receipt.json"
++                current, root / "source.parquet", root / "receipt.json"
+             )
+-            self.assertEqual((root / "source.csv").read_bytes(), FROZEN_TABLE.read_bytes())
++            self.assertEqual(frozen_csv(read_release_state_table(root / "source.parquet")), FROZEN_TABLE.read_bytes())
+ 
+     def test_registry_materialization_preserves_the_historical_sequence(self) -> None:
+         self.assertIn(CONTINUOUS_AXIAL_VOLUME_RELEASE_KEY, RELEASE_HANDLER_REGISTRY)
+         with tempfile.TemporaryDirectory() as temporary:
+             root = Path(temporary)
+             spec_path = root / "source.json"
+-            table_path = root / "source.csv"
++            table_path = root / "source.parquet"
+             receipt_path = root / "receipt.json"
+             spec_path.write_text(json.dumps(spec()), encoding="utf-8")
+             receipt = materialize_release_from_file(spec_path, table_path, receipt_path)
+             self.assertEqual(
+-                hashlib.sha256(table_path.read_bytes()).hexdigest().upper(),
++                hashlib.sha256(frozen_csv(read_release_state_table(table_path))).hexdigest().upper(),
+                 "0F861AAC39E17D3FA361568B40E0D3984CE6EA29D44AD34020B2DC77F583FCBA",
+             )
+             self.assertEqual(receipt["method"], METHOD)
+@@ -90,7 +93,7 @@ class ContinuousAxialVolumeReleaseTest(unittest.TestCase):
+         with tempfile.TemporaryDirectory() as temporary:
+             root = Path(temporary)
+             current = spec(particle_count=3)
+-            receipt = materialize_release(current, root / "source.csv", root / "current.json")
++            receipt = materialize_release(current, root / "source.parquet", root / "current.json")
+             old = json.loads(json.dumps(current))
+             old.update(schema_version=1, role="continuous_axial_volume_ion_beam_source",
+                        method="independent_spatial_velocity_ion_source_snapshot_v1",
+@@ -101,6 +104,9 @@ class ContinuousAxialVolumeReleaseTest(unittest.TestCase):
+             receipt.update(schema_version=1, role=old["role"], method=old["method"],
+                            source_region_model=old["source_region_model"], release_spec=old,
+                            release_spec_sha256=old_hash)
++            old_table = root / "frozen-source.csv"
++            old_table.write_bytes(frozen_csv(read_release_state_table(root / "source.parquet")))
++            receipt["particle_source"] = dict(path=old_table.name, sha256=file_sha256(old_table))
+             path = root / "old.json"
+             path.write_text(json.dumps(receipt), encoding="utf-8")
+             before = path.read_bytes()
+diff --git a/tests/particle_release/test_cylinder.py b/tests/particle_release/test_cylinder.py
+index f5a1848..dae8ac2 100644
+--- a/tests/particle_release/test_cylinder.py
++++ b/tests/particle_release/test_cylinder.py
+@@ -150,7 +150,7 @@ class ThermalTransverseCylinderTests(unittest.TestCase):
+             root = Path(temporary)
+             request = root/"source.json"
+             request.write_text(json.dumps(spec), encoding="utf-8")
+-            receipt = materialize_release_from_file(request, root/"source.csv", root/"receipt.json")
++            receipt = materialize_release_from_file(request, root/"source.parquet", root/"receipt.json")
+             self.assertEqual(validate_materialized_release(root/"receipt.json"), receipt)
+             spec["sampling"]["transverse_temperature_k"] = 301.
+             request.write_text(json.dumps(spec), encoding="utf-8")
+@@ -215,7 +215,7 @@ class CylinderReleaseTests(unittest.TestCase):
+             root = Path(temporary)
+             request = root / "source.json"
+             request.write_text(json.dumps(spec), encoding="utf-8")
+-            receipt = materialize_release_from_file(request, root / "source.csv", root / "receipt.json")
++            receipt = materialize_release_from_file(request, root / "source.parquet", root / "receipt.json")
+             self.assertEqual(validate_materialized_release(root / "receipt.json"), receipt)
+             spec["sampling"]["kinetic_energy"]["sigma_ev"] = 2.0
+             request.write_text(json.dumps(spec), encoding="utf-8")
+@@ -403,10 +403,11 @@ class CylinderReleaseTests(unittest.TestCase):
+             root = Path(temporary)
+             spec_path = root / "source.json"
+             spec_path.write_text(json.dumps(halton_spec(100)), encoding="utf-8")
+-            receipt = materialize_release_from_file(spec_path, root / "source.csv", root / "receipt.json")
++            receipt = materialize_release_from_file(spec_path, root / "source.parquet", root / "receipt.json")
+             self.assertEqual(validate_materialized_release(root / "receipt.json"), receipt)
+-            table = root / "source.csv"
+-            table.write_text(table.read_text(encoding="utf-8").replace(",1,", ",2,", 1), encoding="utf-8")
++            table = root / "source.parquet"
++            payload = table.read_bytes()
++            table.write_bytes(payload[:4] + bytes([payload[4] ^ 1]) + payload[5:])
+             with self.assertRaisesRegex(ValueError, "identity changed"):
+                 validate_materialized_release(root / "receipt.json")
+ 
+@@ -415,7 +416,7 @@ class CylinderReleaseTests(unittest.TestCase):
+             root = Path(temporary)
+             spec_path = root / "source.json"
+             spec_path.write_text(json.dumps(halton_spec(100)), encoding="utf-8")
+-            materialize_release_from_file(spec_path, root / "source.csv", root / "receipt.json")
++            materialize_release_from_file(spec_path, root / "source.parquet", root / "receipt.json")
+             spec_path.write_text(json.dumps(halton_spec(100), indent=2) + "\n", encoding="utf-8")
+             with self.assertRaisesRegex(ValueError, "source specification identity changed"):
+                 validate_materialized_release(root / "receipt.json")
+diff --git a/tests/particle_release/test_mt19937_disk_cone_rf_phase.py b/tests/particle_release/test_mt19937_disk_cone_rf_phase.py
+index a9bd85e..03a0a67 100644
+--- a/tests/particle_release/test_mt19937_disk_cone_rf_phase.py
++++ b/tests/particle_release/test_mt19937_disk_cone_rf_phase.py
+@@ -5,10 +5,11 @@ import unittest
+ from pathlib import Path
+ 
+ from msplatform.io.file_identity import file_sha256
++from msplatform.particle_release.state_table import read_release_state_table
++from tests.particle_release.frozen_tables import frozen_csv
+ from msplatform.particle_release.mt19937_disk_cone_rf_phase import (
+     IDEAL_TRANSPORT_STRATEGY,
+     STRATEGY,
+-    _render,
+     generate_mt19937_disk_cone_rf_phase_states,
+     generate_mt19937_disk_sqrt_cone_rf_phase_states,
+     validate_materialized_mt19937_disk_cone_rf_phase_release,
+@@ -85,19 +86,20 @@ class Mt19937DiskConeRfPhaseTests(unittest.TestCase):
+         )
+         validate_mt19937_disk_sqrt_cone_rf_phase_release_spec(spec)
+         with tempfile.TemporaryDirectory() as directory:
+-            receipt = materialize_release(spec, Path(directory) / "source.csv", Path(directory) / "receipt.json")
++            receipt = materialize_release(spec, Path(directory) / "source.parquet", Path(directory) / "receipt.json")
+             self.assertEqual(validate_materialized_release(Path(directory) / "receipt.json"), receipt)
+ 
+     def test_existing_rf_multipole_family_csvs_are_byte_compatible(self) -> None:
+-        self.assertEqual(_render(generate_mt19937_disk_cone_rf_phase_states(_spec(100))), FAMILY_N100.read_bytes())
+-        self.assertEqual(_render(generate_mt19937_disk_cone_rf_phase_states(_spec(1000))), FAMILY_N1000.read_bytes())
++        self.assertEqual(frozen_csv(generate_mt19937_disk_cone_rf_phase_states(_spec(100)), use_repr=True), FAMILY_N100.read_bytes())
++        self.assertEqual(frozen_csv(generate_mt19937_disk_cone_rf_phase_states(_spec(1000)), use_repr=True), FAMILY_N1000.read_bytes())
+ 
+     def test_materialized_release_rebuilds_and_binds_its_table(self) -> None:
+         with tempfile.TemporaryDirectory() as directory:
+-            table = Path(directory) / "source.csv"
++            table = Path(directory) / "source.parquet"
+             receipt = Path(directory) / "receipt.json"
+             result = materialize_release(_spec(100), table, receipt)
+-            self.assertEqual(result["state_table"]["sha256"], file_sha256(FAMILY_N100))
++            self.assertEqual(result["state_table"]["sha256"], file_sha256(table))
++            self.assertEqual(frozen_csv(read_release_state_table(table), use_repr=True), FAMILY_N100.read_bytes())
+             self.assertEqual(validate_materialized_release(receipt), result)
+             self.assertEqual(validate_materialized_mt19937_disk_cone_rf_phase_release(receipt), result)
+ 
+diff --git a/tests/particle_release/test_species.py b/tests/particle_release/test_species.py
+index 5963325..0cb4318 100644
+--- a/tests/particle_release/test_species.py
++++ b/tests/particle_release/test_species.py
+@@ -10,6 +10,8 @@ from pathlib import Path
+ from unittest.mock import patch
+ 
+ from msplatform.physics import ELECTRON_CONSTANTS
++from msplatform.io.file_identity import file_sha256
++from tests.particle_release.frozen_tables import frozen_csv
+ from msplatform.particle_release import sample_release
+ from msplatform.particle_release.release import generate_release_states, materialize_release, validate_materialized_release
+ from tests.particle_release.test_cylinder import halton_spec
+@@ -25,7 +27,7 @@ class ParticleReleaseSpeciesTests(unittest.TestCase):
+                 states = generate_release_states(request)
+                 self.assertTrue(all(row["mass_amu"] == mass and row["charge_state"] == charge for row in states))
+                 root = Path(temporary)
+-                receipt = materialize_release(request, root / "source.csv", root / "receipt.json")
++                receipt = materialize_release(request, root / "source.parquet", root / "receipt.json")
+                 self.assertEqual(validate_materialized_release(root / "receipt.json"), receipt)
+                 self.assertEqual(receipt["release_spec"]["species"], request["species"])
+                 authored = sample_release({"schema_version": 1, "role": "canonical_birth_source_request",
+@@ -70,12 +72,12 @@ class ParticleReleaseSpeciesTests(unittest.TestCase):
+         request["species"] = {"species_kind": "electron", "mass_amu": ELECTRON_CONSTANTS["mass_u"], "charge_state": -1}
+         with tempfile.TemporaryDirectory() as temporary:
+             root = Path(temporary)
+-            materialize_release(request, root / "source.csv", root / "receipt.json")
++            materialize_release(request, root / "source.parquet", root / "receipt.json")
+             args = dict(clock=ClockIdentity("epoch", "a" * 64), frame_id=request["frame_id"],
+                         source_component_id="source", species_id="electron", species_kind="electron",
+                         relative_weights={1: 0.5, 2: 2., 3: 4.}, instrument_origin_us=12.5,
+                         expected_particle_ids=[1, 2, 3])
+-            source = file_record(root / "source.csv")
++            source = file_record(root / "source.parquet")
+             packet = load_recorded_release(source, **args)
+             self.assertEqual(packet["recorded_source"]["species_kind"], "electron")
+             self.assertEqual([row["particle_weight"] for row in packet["rows"]], [0.5, 2., 4.])
+@@ -89,13 +91,17 @@ class ParticleReleaseSpeciesTests(unittest.TestCase):
+         request = halton_spec(3)
+         with tempfile.TemporaryDirectory() as temporary:
+             root = Path(temporary)
+-            receipt = materialize_release(request, root / "source.csv", root / "receipt.json")
++            receipt = materialize_release(request, root / "source.parquet", root / "receipt.json")
+             old = copy.deepcopy(request)
+             old.update(schema_version=1, role="repository_ion_release")
+             old["species"].pop("species_kind")
+             receipt.update(schema_version=1, role="repository_ion_release", release_spec=old,
+                            release_spec_sha256=hashlib.sha256(
+                                json.dumps(old, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode()).hexdigest().upper())
++            archive = root / "source.csv"
++            archive.write_bytes(frozen_csv(generate_release_states(request)))
++            receipt["state_table"] = dict(path=str(archive), bytes=archive.stat().st_size,
++                                          sha256=file_sha256(archive))
+             path = root / "legacy.json"
+             path.write_text(json.dumps(receipt), encoding="utf-8")
+             before = path.read_bytes()
+diff --git a/tests/particle_release/test_state_table.py b/tests/particle_release/test_state_table.py
+new file mode 100644
+index 0000000..e293430
+--- /dev/null
++++ b/tests/particle_release/test_state_table.py
+@@ -0,0 +1,68 @@
++"""The release table changes storage, not particle identity or physical values."""
++from __future__ import annotations
++
++import math
++import tempfile
++import unittest
++from pathlib import Path
++
++import pyarrow.parquet as pq
++
++from msplatform.particle_release.release import (
++    generate_release_states, materialize_release, validate_materialized_release,
++)
++from msplatform.particle_release.state_table import (
++    CANONICAL_COLUMNS, read_release_state_table, release_state_identity,
++    verify_release_state_table, write_release_state_table,
++)
++from tests.particle_release.test_continuous_axial_volume import spec as continuous_spec
++from tests.particle_release.test_cylinder import halton_spec
++from tests.particle_release.test_mt19937_disk_cone_rf_phase import _spec as disk_spec
++
++
++class ReleaseStateTableTests(unittest.TestCase):
++    def test_registered_shape_families_use_one_typed_table(self):
++        cylinder = halton_spec(3)
++        box = {**cylinder, "common_time_of_birth_s": 0.0,
++               "geometry": {"shape": "box", "center_mm": [0.0, 0.0, 0.0],
++                            "half_width_mm": [1.0, 1.0, 1.0]},
++               "sampling": {"strategy": "dotnet_gaussian_box_ion11_v1", "seed": 1,
++                            "energy_mean_ev": 1.0, "energy_std_ev": 0.0,
++                            "constants_id": "repository_particle_physics_v1"}}
++        for spec in (cylinder, box, continuous_spec(particle_count=3), disk_spec(3)):
++            with self.subTest(role=spec["role"], shape=spec.get("geometry")), tempfile.TemporaryDirectory() as tmp:
++                root = Path(tmp)
++                path, receipt_path = root / "release.parquet", root / "release.json"
++                expected = generate_release_states(spec)
++                receipt = materialize_release(spec, path, receipt_path)
++                self.assertEqual(read_release_state_table(path), expected)
++                self.assertEqual(receipt["state_identity"], release_state_identity(expected))
++                self.assertEqual(validate_materialized_release(receipt_path), receipt)
++                self.assertEqual({p.name for p in root.iterdir()}, {"release.parquet", "release.json"})
++
++    def test_order_and_signed_zero_bind_bytes_independently_of_logical_identity(self):
++        states = [
++            dict(particle_id=(2**53 + 7 if i == 0 else 31), birth_time_s=0.25e-9,
++                 x_mm=-0.0, y_mm=0.25, z_mm=33.0, vx_m_s=0.0, vy_m_s=-1.0,
++                 vz_m_s=3.0, mass_amu=100.0, charge_state=-1) for i in range(2)
++        ]
++        with tempfile.TemporaryDirectory() as tmp:
++            path = Path(tmp) / "states.parquet"
++            record = write_release_state_table(path, states)
++            raw = pq.ParquetFile(path).read()
++            self.assertEqual(raw.column_names, list(CANONICAL_COLUMNS))
++            self.assertEqual(str(raw.schema.field("particle_id").type), "int64")
++            self.assertEqual(str(raw.schema.field("birth_time_s").type), "double")
++            self.assertEqual(read_release_state_table(path), states)
++            self.assertEqual(math.copysign(1, read_release_state_table(path)[0]["x_mm"]), -1)
++            verify_release_state_table(record, states)
++            rebound = write_release_state_table(path, list(reversed(states)))
++            with self.assertRaisesRegex(ValueError, "identity changed"):
++                verify_release_state_table(record, states)
++            with self.assertRaisesRegex(ValueError, "differs from deterministic"):
++                verify_release_state_table(rebound, states)
++            with self.assertRaisesRegex(ValueError, "parquet"):
++                write_release_state_table(path.with_suffix(".csv"), states)
++            pq.write_table(raw.drop(["charge_state"]), path)
++            with self.assertRaisesRegex(ValueError, "schema differs"):
++                read_release_state_table(path)
