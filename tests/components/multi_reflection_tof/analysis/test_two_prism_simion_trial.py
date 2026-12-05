@@ -298,7 +298,6 @@ class TwoPrismSimionTrialTest(unittest.TestCase):
 
     def test_whole_parent_motion_preserves_materialized_local_controls(self):
         from tests.components.multi_reflection_tof.analysis.test_mr_transport_physics import reframe_oa_mr_plan
-        project = Path(__file__).resolve().parents[4] / "src/msplatform/components/multi_reflection_tof"
         from tests.components.multi_reflection_tof.analysis.test_mr_provider_trial_transport import _plans
         _, parent, _ = _plans()
         original = json.dumps(parent, sort_keys=True)
