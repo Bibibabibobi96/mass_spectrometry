@@ -1,0 +1,233 @@
+diff --git a/docs/ASSEMBLY.md b/docs/ASSEMBLY.md
+index ac3059a..1533ea8 100644
+--- a/docs/ASSEMBLY.md
++++ b/docs/ASSEMBLY.md
+@@ -167,6 +167,7 @@ OA→MR 的独立计算入口是 `msplatform oa-mr-continuous`。API 将 `OaMrCo
+ 历史平面成功借用链按冻结版本只读，核对消费者及原成功来源。有限脉冲诊断使用 `msplatform paired-accelerator-pulse` 或
+ `calculate(PairedAcceleratorPulseRequest(...), ...)`，消费同一 Store 的已求解配对静场与实际轨迹观测。
+ 发现模式还要核验轨迹绑定的 pilot 和冻结决策。可选前驱仅消费同 Store 的已完成阶段和完整批。
++基线飞行的接续、阶段准入和证据登记由应用层统一编排；SIMION 适配器负责原生飞行与技术验证。
+ `msplatform recover-store-stage` 接续已有阶段或 Run 发布，不重新准备、求解或飞行。
+ 软件测试覆盖准备与接续。商业原生求解、联合飞行和数值精度的验收见当前迁移记录。
+ 
+diff --git a/src/msplatform/adapters/simion/resources/run_paired_pulse_baseline.ps1 b/src/msplatform/adapters/simion/resources/run_paired_pulse_baseline.ps1
+deleted file mode 100644
+index 4e64e30..0000000
+--- a/src/msplatform/adapters/simion/resources/run_paired_pulse_baseline.ps1
++++ /dev/null
+@@ -1,49 +0,0 @@
+-function Invoke-PairedPulseBaseline {
+-Set-StrictMode -Version Latest
+-$ErrorActionPreference='Stop'
+-$started=(Get-Process -Id $PID).StartTime.ToUniversalTime().Ticks
+-& $Python -I -B -c 'import sys;from pathlib import Path;from msplatform.execution.paired_pulse_worker import authenticate_phase;s=authenticate_phase(Path(sys.argv[1]),int(sys.argv[2]),int(sys.argv[3]));assert s["phase"]==sys.argv[4] and not s["adopt"]' $PhaseSpec $PID $started 'baseline'
+-if($LASTEXITCODE-ne0){throw 'Native pulse leaf requires its exact active managed phase.'}
+-        $seed=Join-Path $frozen.execution_root 'src/msplatform/adapters/simion/resources/1_instance_seed.iob'
+-        $runtimeInputs=@('--plan',$planPath,'--code-root',$frozen.execution_root,'--field-pa',$fieldPa,'--seed-iob',$seed)
+-        $continuationArguments=@{}
+-        if($PredecessorManifest){
+-          Set-PairedStage 'simion_unit_continuation'
+-          $continuation=Invoke-PulsePython 'print(json.dumps(materialize_simion_continuation(Path(sys.argv[1]),Path(sys.argv[2]),json.loads(Path(sys.argv[3]).read_text(encoding="utf-8-sig")),code_root=Path(sys.argv[4]),field_pa=Path(sys.argv[5]),seed_iob=Path(sys.argv[6]))))' `
+-            @($planPath,$package.artifact_run_dir,$stagesPath,$frozen.execution_root,$fieldPa,$seed)
+-          if($null-ne$continuation){
+-            $null=Copy-VerifiedRunInput -Source $continuation.fixed_dispatch_plan_path -Destination $dispatchPath
+-            $continuationArguments=@{FixedDispatchPlanPath=$dispatchPath;ContinuationPlanPath=$continuation.continuation_plan_path;ContinuationWorkbench=$continuation.workbench}
+-            $config=Get-Content -LiteralPath $package.run_config -Raw|ConvertFrom-Json -AsHashtable -Depth 100
+-            $config.inputs.simion_whole_unit_continuation=$continuation.continuation_record.path
+-            $reuseIndex=0
+-            foreach($unit in $continuation.workbench.batches){
+-              # Bind the actual reused ancestor outputs through this direct parent.
+-              if(($unit-is[Collections.IDictionary]-and$unit.Contains('continuation_source'))-or
+-                 $unit.PSObject.Properties.Name-contains'continuation_source'){
+-                foreach($record in $unit.continuation_source.terminal_outputs){$config.inputs["reused_baseline_$reuseIndex"]=$record.path;$reuseIndex++}
+-              }
+-            }
+-            Write-RunJson -Path $package.run_config -Value $config -Depth 100
+-            if($continuation.field.path-ne$fieldPa){
+-              $oldField=$continuation.field
+-              $oldGuard=Protect-ImmutablePaSource -Source $oldField.path -ExpectedBytes $oldField.bytes -ExpectedSha256 $oldField.sha256
+-              $paGuards+=@([string]$oldGuard.path)
+-            }
+-          }
+-        }
+-        Set-PairedStage 'simion_flight'
+-        $workbench=Invoke-FrontendFlightPhase -Package $package -RunDirectory $package.artifact_run_dir -ProjectRunsRoot (Split-Path -Parent $package.artifact_run_dir) `
+-          -RepoRoot $frozen.execution_root -Python $Python -RuntimeModule msplatform.applications.paired_accelerator_pulse `
+-          -SimionExe $SimionExe -Limits ([pscustomobject]$budget.limits) -Phase pulse -RuntimeInputArguments $runtimeInputs -WorkbenchReceiptPath $workbenchPath `
+-          -IobVerification ${function:Confirm-PulseIobVerification} -NativeOperations $nativeOperations -NativeResourceReleaseId ([string]$lease.token) `
+-          -OnProcessCompleted {param($record) Write-FrontendBatchCheckpoint -Record $record -Phase 'pulse' -RunDirectory $package.artifact_run_dir `
+-            -RunConfig $package.run_config -WorkbenchReceiptPath $workbenchPath -DispatchPlanPath $dispatchPath -Python $Python -RepoRoot $RepoRoot} @continuationArguments
+-        if(@($workbench.native_process_records).Count){$nativeExecuted=$true}
+-        Write-RunJson -Path $workbenchPath -Depth 100 -Value $workbench
+-        $lease=Update-HostResourceStage -Lease $lease -Stage postprocess -Budget (Get-HostResourceBudget -Role SIMION -Stage postprocess) -RetainedMemoryBytes 0
+-        Set-PairedStage 'collect_baseline'
+-        $null=Invoke-PulsePython 'print(json.dumps(collect_simion_batches(Path(sys.argv[1]),Path(sys.argv[2]),Path(sys.argv[3]),phase="baseline")))' `
+-          @($planPath,$workbenchPath,$package.artifact_run_dir)
+-
+-}
+diff --git a/src/msplatform/applications/paired_accelerator_pulse.py b/src/msplatform/applications/paired_accelerator_pulse.py
+index 13aff20..b47f416 100644
+--- a/src/msplatform/applications/paired_accelerator_pulse.py
++++ b/src/msplatform/applications/paired_accelerator_pulse.py
+@@ -107,7 +107,6 @@ def _resource_records():
+     return [file_record(package/path,'required_evidence') for path in (
+         'applications/resources/paired_pulse_phase.ps1',
+         'adapters/simion/resources/paired_pulse_iob_verification.ps1',
+-        'adapters/simion/resources/run_paired_pulse_baseline.ps1',
+         'adapters/simion/resources/run_paired_pulse_replay.ps1',
+         'adapters/comsol/launcher/run_paired_pulse.ps1')]
+ 
+diff --git a/src/msplatform/applications/resources/paired_pulse_phase.ps1 b/src/msplatform/applications/resources/paired_pulse_phase.ps1
+index 6c6b75f..f4fb925 100644
+--- a/src/msplatform/applications/resources/paired_pulse_phase.ps1
++++ b/src/msplatform/applications/resources/paired_pulse_phase.ps1
+@@ -61,6 +61,50 @@ function Invoke-PulsePython {
+     return Get-Content -LiteralPath $stdout -Raw|ConvertFrom-Json -AsHashtable -Depth 100
+   }
+ }
++function Invoke-PairedPulseBaseline {
++  Assert-PairedPulseCapability -ExpectedPhase baseline
++  $seed=Join-Path $frozen.execution_root 'src/msplatform/adapters/simion/resources/1_instance_seed.iob'
++  $runtimeInputs=@('--plan',$planPath,'--code-root',$frozen.execution_root,'--field-pa',$fieldPa,'--seed-iob',$seed)
++  $continuationArguments=@{}
++  if($PredecessorManifest){
++    Set-PairedStage 'simion_unit_continuation'
++    $continuation=Invoke-PulsePython 'print(json.dumps(materialize_simion_continuation(Path(sys.argv[1]),Path(sys.argv[2]),json.loads(Path(sys.argv[3]).read_text(encoding="utf-8-sig")),code_root=Path(sys.argv[4]),field_pa=Path(sys.argv[5]),seed_iob=Path(sys.argv[6]))))' `
++      @($planPath,$package.artifact_run_dir,$stagesPath,$frozen.execution_root,$fieldPa,$seed)
++    if($null-ne$continuation){
++      $null=Copy-VerifiedRunInput -Source $continuation.fixed_dispatch_plan_path -Destination $dispatchPath
++      $continuationArguments=@{FixedDispatchPlanPath=$dispatchPath;ContinuationPlanPath=$continuation.continuation_plan_path;ContinuationWorkbench=$continuation.workbench}
++      $config=Get-Content -LiteralPath $package.run_config -Raw|ConvertFrom-Json -AsHashtable -Depth 100
++      $config.inputs.simion_whole_unit_continuation=$continuation.continuation_record.path
++      $reuseIndex=0
++      foreach($unit in $continuation.workbench.batches){
++        # Bind the actual reused ancestor outputs through this direct parent.
++        if(($unit-is[Collections.IDictionary]-and$unit.Contains('continuation_source'))-or
++           $unit.PSObject.Properties.Name-contains'continuation_source'){
++          foreach($record in $unit.continuation_source.terminal_outputs){$config.inputs["reused_baseline_$reuseIndex"]=$record.path;$reuseIndex++}
++        }
++      }
++      Write-RunJson -Path $package.run_config -Value $config -Depth 100
++      if($continuation.field.path-ne$fieldPa){
++        $oldField=$continuation.field
++        $oldGuard=Protect-ImmutablePaSource -Source $oldField.path -ExpectedBytes $oldField.bytes -ExpectedSha256 $oldField.sha256
++        $paGuards+=@([string]$oldGuard.path)
++      }
++    }
++  }
++  Set-PairedStage 'simion_flight'
++  $workbench=Invoke-FrontendFlightPhase -Package $package -RunDirectory $package.artifact_run_dir -ProjectRunsRoot (Split-Path -Parent $package.artifact_run_dir) `
++    -RepoRoot $frozen.execution_root -Python $Python -RuntimeModule msplatform.applications.paired_accelerator_pulse `
++    -SimionExe $SimionExe -Limits ([pscustomobject]$budget.limits) -Phase pulse -RuntimeInputArguments $runtimeInputs -WorkbenchReceiptPath $workbenchPath `
++    -IobVerification ${function:Confirm-PulseIobVerification} -NativeOperations $nativeOperations -NativeResourceReleaseId ([string]$lease.token) `
++    -OnProcessCompleted {param($record) Write-FrontendBatchCheckpoint -Record $record -Phase 'pulse' -RunDirectory $package.artifact_run_dir `
++      -RunConfig $package.run_config -WorkbenchReceiptPath $workbenchPath -DispatchPlanPath $dispatchPath -Python $Python -RepoRoot $RepoRoot} @continuationArguments
++  if(@($workbench.native_process_records).Count){$nativeExecuted=$true}
++  Write-RunJson -Path $workbenchPath -Depth 100 -Value $workbench
++  $lease=Update-HostResourceStage -Lease $lease -Stage postprocess -Budget (Get-HostResourceBudget -Role SIMION -Stage postprocess) -RetainedMemoryBytes 0
++  Set-PairedStage 'collect_baseline'
++  $null=Invoke-PulsePython 'print(json.dumps(collect_simion_batches(Path(sys.argv[1]),Path(sys.argv[2]),Path(sys.argv[3]),phase="baseline")))' `
++    @($planPath,$workbenchPath,$package.artifact_run_dir)
++}
+ function Register-PulseInputs {
+   $config=Get-Content -LiteralPath $package.run_config -Raw|ConvertFrom-Json -AsHashtable -Depth 100
+   foreach($file in Get-ChildItem -LiteralPath $package.input_dir -Recurse -File){
+@@ -111,9 +155,13 @@ try{
+       $field=$field.field_record;$fieldPa=[string]$field.path
+       $guard=Protect-ImmutablePaSource -Source $fieldPa -ExpectedBytes $field.bytes -ExpectedSha256 $field.sha256
+       $paGuards+=@([string]$guard.path)
+-      if($Phase-eq'replay'){$workbench=Get-Content -LiteralPath $workbenchPath -Raw|ConvertFrom-Json -Depth 100}
+-      . (Join-Path $packageRoot ("adapters/simion/resources/run_paired_pulse_$Phase.ps1"))
+-      . ("Invoke-PairedPulse"+(Get-Culture).TextInfo.ToTitleCase($Phase))
++      if($Phase-eq'baseline'){
++        . Invoke-PairedPulseBaseline
++      }else{
++        $workbench=Get-Content -LiteralPath $workbenchPath -Raw|ConvertFrom-Json -Depth 100
++        . (Join-Path $packageRoot 'adapters/simion/resources/run_paired_pulse_replay.ps1')
++        . Invoke-PairedPulseReplay
++      }
+     }elseif($Phase-eq'comsol'){
+       $tasks=Get-Content -LiteralPath (Join-Path $package.input_dir 'pulse_comsol_task.json') -Raw|ConvertFrom-Json -AsHashtable -Depth 100
+       $modelGuards=@{}
+diff --git a/src/msplatform/execution/resources/runtime_dependencies.json b/src/msplatform/execution/resources/runtime_dependencies.json
+index 7164f25..98223b1 100644
+--- a/src/msplatform/execution/resources/runtime_dependencies.json
++++ b/src/msplatform/execution/resources/runtime_dependencies.json
+@@ -51,13 +51,6 @@
+             "paired_accelerator_pulse"
+           ]
+         },
+-        {
+-          "id": "paired_pulse_simion_baseline",
+-          "source_repo_path": "src/msplatform/adapters/simion/resources/run_paired_pulse_baseline.ps1",
+-          "consumers": [
+-            "paired_accelerator_pulse"
+-          ]
+-        },
+         {
+           "id": "paired_pulse_simion_replay",
+           "source_repo_path": "src/msplatform/adapters/simion/resources/run_paired_pulse_replay.ps1",
+diff --git a/tests/assembly/paired_accelerator/test_paired_accelerator_pulse_execute.py b/tests/assembly/paired_accelerator/test_paired_accelerator_pulse_execute.py
+index b21acc0..2f0d67d 100644
+--- a/tests/assembly/paired_accelerator/test_paired_accelerator_pulse_execute.py
++++ b/tests/assembly/paired_accelerator/test_paired_accelerator_pulse_execute.py
+@@ -11,7 +11,7 @@ import unittest
+ 
+ ROOT = Path(__file__).resolve().parents[3]
+ OWNER = ROOT / 'src/msplatform/applications/resources/paired_pulse_phase.ps1'
+-BASELINE = ROOT / 'src/msplatform/adapters/simion/resources/run_paired_pulse_baseline.ps1'
++RETIRED_BASELINE = ROOT / 'src/msplatform/adapters/simion/resources/run_paired_pulse_baseline.ps1'
+ REPLAY = ROOT / 'src/msplatform/adapters/simion/resources/run_paired_pulse_replay.ps1'
+ IOB = ROOT / 'src/msplatform/adapters/simion/resources/paired_pulse_iob_verification.ps1'
+ 
+@@ -103,8 +103,24 @@ class PairedPulseOwnerTests(unittest.TestCase):
+                 (ROOT / 'src/msplatform/adapters/simion/resources/paired_accelerator_pulse.lua').read_bytes())
+             self.assertEqual((frozen / 'src/msplatform/applications/resources/paired_pulse_phase.ps1').read_bytes(), OWNER.read_bytes())
+             self.assertFalse((frozen / 'src/msplatform/workflows/resources/paired_accelerator_pulse.ps1').exists())
++            self.assertFalse((frozen / RETIRED_BASELINE.relative_to(ROOT)).exists())
+             self.assertFalse((frozen / 'projects/single_reflection_oa_tof_mass_analyzer/simion/paired_accelerator_pulse.lua').exists())
+ 
++    def test_baseline_has_one_authenticated_application_owner(self):
++        from msplatform.applications.paired_accelerator_pulse import _resource_records
++
++        self.assertFalse(RETIRED_BASELINE.exists())
++        source = OWNER.read_text(encoding="utf-8")
++        self.assertEqual(source.count("function Invoke-PairedPulseBaseline {"), 1)
++        self.assertIn(". Invoke-PairedPulseBaseline", source)
++        body = source.split("function Invoke-PairedPulseBaseline {", 1)[1].split("function Register-PulseInputs {", 1)[0]
++        self.assertTrue(body.strip().startswith("Assert-PairedPulseCapability -ExpectedPhase baseline"))
++        self.assertIn("Invoke-FrontendFlightPhase", body)
++        paths = {Path(row["path"]).resolve() for row in _resource_records()}
++        self.assertIn(OWNER, paths)
++        self.assertNotIn(RETIRED_BASELINE, paths)
++        self.assertTrue({REPLAY, IOB} <= paths)
++
+     def test_baseline_reuse_rebinds_ancestor_outputs_from_hashtable_cases(self):
+         script=r'''param($Owner)
+ $ErrorActionPreference='Stop';Set-StrictMode -Version Latest
+@@ -119,7 +135,7 @@ exit 0
+ '''
+         with tempfile.TemporaryDirectory() as directory:
+             wrapper=Path(directory)/'rebind.ps1';wrapper.write_text(script,encoding='utf-8')
+-            result=subprocess.run(['pwsh','-NoProfile','-File',str(wrapper),str(BASELINE)],cwd=ROOT,capture_output=True,text=True,encoding='utf-8',timeout=30)
++            result=subprocess.run(['pwsh','-NoProfile','-File',str(wrapper),str(OWNER)],cwd=ROOT,capture_output=True,text=True,encoding='utf-8',timeout=30)
+         self.assertEqual(result.returncode,0,result.stdout+result.stderr)
+ 
+ 
+diff --git a/tests/execution/test_dependencies.py b/tests/execution/test_dependencies.py
+index b203068..f22688a 100644
+--- a/tests/execution/test_dependencies.py
++++ b/tests/execution/test_dependencies.py
+@@ -359,11 +359,11 @@ assert oa_mr._native._controller_path() == root / 'src/msplatform/applications/r
+                     self.assertTrue({
+                         'src/msplatform/applications/resources/paired_pulse_phase.ps1',
+                         'src/msplatform/adapters/simion/resources/paired_pulse_iob_verification.ps1',
+-                        'src/msplatform/adapters/simion/resources/run_paired_pulse_baseline.ps1',
+                         'src/msplatform/adapters/simion/resources/run_paired_pulse_replay.ps1',
+                         'src/msplatform/adapters/comsol/launcher/run_paired_pulse.ps1',
+                     } <= paths)
+                     self.assertNotIn('src/msplatform/workflows/resources/paired_accelerator_pulse_controller.ps1', paths)
++                    self.assertNotIn('src/msplatform/adapters/simion/resources/run_paired_pulse_baseline.ps1', paths)
+ 
+     def test_joint_dependencies_do_not_restore_retired_public_adapters(self) -> None:
+         entries = {item["source_repo_path"]: set(item["consumers"])
