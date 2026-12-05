@@ -1022,10 +1022,6 @@
           "reason": "architecture_inventory_input_changed"
         },
         {
-          "exact": "docs/development/architecture-migration-d0-inventory.json",
-          "reason": "architecture_inventory_attachment_changed"
-        },
-        {
           "exact": "tests/contracts/test_architecture_inventory.py",
           "reason": "architecture_inventory_test_changed"
         },
@@ -3203,10 +3199,6 @@
               {
                 "regex": "^(?:(?:src/msplatform|tools/repository)/|(?:research|presets)/.*\\.(?:toml|json)$)",
                 "reason": "architecture_inventory_input_changed"
-              },
-              {
-                "exact": "docs/development/architecture-migration-d0-inventory.json",
-                "reason": "architecture_inventory_attachment_changed"
               },
               {
                 "exact": "tests/contracts/test_architecture_inventory.py",

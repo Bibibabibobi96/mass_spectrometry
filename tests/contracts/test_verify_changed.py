@@ -2504,7 +2504,7 @@ exit ([int]$env:CI_FIXTURE_EXIT)
         cases = {
             "tools/repository/report_cloc_delta.ps1": {inventory, "tests.contracts.test_report_cloc_delta"},
             "tools/repository/build_architecture_inventory.py": {inventory},
-            "docs/development/architecture-migration-d0-inventory.json": {inventory},
+            "tools/repository/gate_catalog.json": {inventory},
             "tests/contracts/test_architecture_inventory.py": {inventory},
             "pyproject.toml": {inventory},
             "src/msplatform/physics/data/reference.json": {inventory, *physics},
