@@ -1,0 +1,50 @@
+diff --git a/src/msplatform/applications/resources/build_oatof_simion_runtime.ps1 b/src/msplatform/applications/resources/build_oatof_simion_runtime.ps1
+index 2c23624..aac763d 100644
+--- a/src/msplatform/applications/resources/build_oatof_simion_runtime.ps1
++++ b/src/msplatform/applications/resources/build_oatof_simion_runtime.ps1
+@@ -707,21 +707,11 @@ Write-RunJson -Path $runtimeReceipt -Depth 80 -Value @{
+   source_ion=$sourceIonIdentity;source_ion_reused=[bool]$SourceIonPath;
+   iob=@{path=$iobOutput;bytes=(Get-Item -LiteralPath $iobOutput).Length;sha256=(Get-FileHash -LiteralPath $iobOutput -Algorithm SHA256).Hash}
+ }
+-$shaPath = Join-Path $outputFull 'SHA256SUMS.csv'
+-# The build manifest records the checksum file, so the checksum file cannot in
+-# turn include the manifest without a circular hash dependency.  Write the
+-# delivery checksum first, then the provenance manifest.
+-$hashes = Get-ChildItem -LiteralPath $outputFull -File | Where-Object {
+-  $_.Name -notin @('SHA256SUMS.csv','run_manifest.json') -and $_.Name -notlike 'trj*.tmp'
+-} | Sort-Object Name | ForEach-Object {
+-  [pscustomobject]@{file=$_.Name; bytes=$_.Length; sha256=(Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash}
+-}
+-$hashes | Export-Csv -LiteralPath $shaPath -NoTypeInformation -Encoding UTF8
+ $summaryPath=Join-Path $outputFull 'stage_summary.json'
+ Write-RunJson -Path $summaryPath -Depth 12 -Value @{schema_version=1;role='oa_tof_simion_delivery_summary';
+   status='success';delivery_dir='simion';run_finalization_deferred=$true;
+   runtime_receipt=$runtimeReceipt;components=$componentReceipts;particle_count=$ParticleCount}
+-"STATUS=PASS OUTPUT_DIR=$outputFull FILES=$($hashes.Count)"
++"STATUS=PASS OUTPUT_DIR=$outputFull PA_FILES=$($runtimeFiles.Count)"
+ 
+ } catch {
+   $buildFailure=$_;throw
+diff --git a/tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_simion_delivery_source.py b/tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_simion_delivery_source.py
+index 6949c57..8bbf6c2 100644
+--- a/tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_simion_delivery_source.py
++++ b/tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_simion_delivery_source.py
+@@ -14,6 +14,18 @@ ROOT = Path(__file__).resolve().parents[4]
+ PROJECT = ROOT / "src/msplatform/components/single_reflection_oa_tof"
+ 
+ 
++class CurrentDeliveryInventoryTests(unittest.TestCase):
++    def test_build_uses_native_receipt_without_unconsumed_csv_inventory(self):
++        builder = (PROJECT.parents[1] / "applications/resources/build_oatof_simion_runtime.ps1").read_text(
++            encoding="utf-8"
++        )
++        self.assertIn("components=$componentReceipts;files=$runtimeFiles", builder)
++        self.assertIn("iob=@{path=$iobOutput;bytes=", builder)
++        self.assertIn("runtime_receipt=$runtimeReceipt", builder)
++        self.assertNotIn("SHA256SUMS.csv", builder)
++        self.assertNotIn("Export-Csv", builder)
++
++
+ @unittest.skipUnless(shutil.which("pwsh"), "PowerShell required")
+ class FrozenIonDeliveryTests(unittest.TestCase):
+     def test_long_frozen_lua_uses_public_code_alias_without_changing_canonical_inputs(self) -> None:
