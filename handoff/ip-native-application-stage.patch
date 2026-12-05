@@ -1,0 +1,792 @@
+diff --git a/src/msplatform/adapters/simion/ip_evaluation.py b/src/msplatform/adapters/simion/ip_evaluation.py
+index 22998a09efe58c4db8d47d6d14a483cc283b3b2c..08f15fb9f401565499dad06ffef5868abf0bd4fa 100644
+--- a/src/msplatform/adapters/simion/ip_evaluation.py
++++ b/src/msplatform/adapters/simion/ip_evaluation.py
+@@ -1,4 +1,4 @@
+-"""Launch the existing IP native field and whole-unit Fly implementation."""
++"""Lower admitted IP inputs to SIMION-native assets."""
+ 
+ from __future__ import annotations
+ 
+@@ -7,73 +7,10 @@ import json
+ from pathlib import Path
+ from typing import Any, Mapping
+ 
+-from msplatform.adapters.simion.resources import native_resource_path
+ from msplatform.adapters.simion.lua_serialization import lua_literal
+-from msplatform.io.manifest_records import freeze_file
+-from msplatform.io.manifest_records import file_record
+ from msplatform.io.file_identity import file_sha256
+ from msplatform.adapters.simion.particle_source_wire import project_direct_velocity, render_standard_beams, render_source_states
+ 
+-OPERATION_ID = "evaluate_ion_processor"
+-
+-
+-def native_resource() -> Path:
+-    return native_resource_path("evaluate_ion_processor.ps1").resolve(strict=True)
+-
+-
+-def launch_native_evaluation(
+-    session, *, inputs: Mapping[str, Any], profile: Mapping[str, Any], launcher_record: Mapping[str, Any]
+-):
+-    frozen = freeze_file(
+-        Path(launcher_record["path"]),
+-        session.input_dir / "evaluate_ion_processor.ps1",
+-        retention_role="required_evidence",
+-    )
+-    if any(frozen[name] != launcher_record[name] for name in ("bytes", "sha256")):
+-        raise ValueError("Frozen IP native launcher differs from its admitted source")
+-    session.add_input("native_launcher", frozen)
+-    arguments = [
+-        "-NoLogo",
+-        "-NoProfile",
+-        "-NonInteractive",
+-        "-File",
+-        str(launcher_record["path"]),
+-        "-RunId",
+-        session.run_id,
+-        "-PythonExe",
+-        str(session.context.python_executable),
+-        "-SimionExe",
+-        str(session.context.tools["simion"]),
+-        "-SourceProfile",
+-        inputs["source_profile"],
+-        "-ResourceProfileStoreRoot",
+-        inputs["resource_profile_store_root"],
+-    ]
+-    for name, option in (
+-        ("configuration_directory", "-ConfigurationDirectory"),
+-        ("native_field_run", "-NativeFieldRun"),
+-        ("replay_manifest", "-WholeUnitReplayManifest"),
+-    ):
+-        if inputs.get(name) is not None:
+-            arguments.extend((option, str(inputs[name])))
+-    receipt = session.run_process(
+-        OPERATION_ID,
+-        executable=session.context.powershell_executable,
+-        arguments=arguments,
+-        role="SIMION",
+-        stage=OPERATION_ID,
+-        limits=profile["limits"],
+-        immutable_input_records=(
+-            file_record(session.input_dir / "runtime_profiles.json", "required_evidence"),
+-            file_record(session.input_dir / "ion_processor_native_inputs.json", "required_evidence"),
+-            launcher_record,
+-            frozen,
+-        ),
+-    )
+-    if receipt["observation"]["exit_code"] != 0:
+-        raise RuntimeError("IP native calculation failed; see its frozen summary and logs")
+-    return receipt
+-
+ 
+ def native_preparation_resources(provider: Path) -> dict[str, Any]:
+     """Select the exact native programs and opaque ABI resources from one provider."""
+diff --git a/src/msplatform/adapters/simion/resources.py b/src/msplatform/adapters/simion/resources.py
+index e6fb8bd4a529ea01e12b2abd1f0d68a886222040..d41e50ef21baf44c83bee2c6b9b15a53f41dfc67 100644
+--- a/src/msplatform/adapters/simion/resources.py
++++ b/src/msplatform/adapters/simion/resources.py
+@@ -40,7 +40,7 @@ NATIVE_RESOURCES = frozenset({
+     "inspect_simion_layout_template.lua", "multipole_layout_placeholder.gem", "quad_include.gem", "quad_monolithic.gem",
+     "verify_iob_runtime_contract.lua", "verify_iob_runtime_contract.ps1", "verify_oatof_runtime.lua",
+     "verify_oa_diagnostic_runtime.ps1", "build_oa_layout_placeholders.lua", "oa_layout_placeholder.gem",
+-    "evaluate_ion_processor.ps1", "component_focus_flight_action.ps1",
++    "ip_native_process_support.ps1", "component_focus_flight_action.ps1",
+     "verify_native_corridor_family.lua", "verify_native_corridor_response_bank.lua", "verify_coarse_basis_bank.lua",
+     "verify_native_analyzer_coarse_raw.lua", "run_ip_prism_local_case.lua", "ip_prism_local.lua",
+     "build_component_focus_pa.lua", "verify_component_focus_pa.lua",
+diff --git a/src/msplatform/adapters/simion/resources/ip_native_process_support.ps1 b/src/msplatform/adapters/simion/resources/ip_native_process_support.ps1
+new file mode 100644
+index 0000000000000000000000000000000000000000..9e187c55e42247a2b3f9808a12fe68d56a939879
+--- /dev/null
++++ b/src/msplatform/adapters/simion/resources/ip_native_process_support.ps1
+@@ -0,0 +1,26 @@
++# SIMION-only command and process specification. Dot-source from the managed application stage.
++function Get-IonProcessorPreparationCommands {
++ param([string]$SolverDirectory,$RefineConvergence,[switch]$ReuseField)
++ $commands=@(
++  @{name='gem';stage='prepare';arguments=@('--nogui','--noprompt','gem2pa','processor.gem','processor.pa#')},
++  @{name='refine';stage='pa_refine';arguments=@('--nogui','--noprompt','refine',"--convergence=$RefineConvergence",'processor.pa#')},
++  @{name='workbench';stage='prepare';arguments=@('--nogui','--noprompt','lua',(Join-Path $SolverDirectory 'build_workbench.lua'))},
++  @{name='potential_audit';stage='prepare';arguments=@('--nogui','--noprompt','lua',(Join-Path $SolverDirectory 'probe_native_field.lua'))}
++ )
++ if($ReuseField){$commands=@($commands|Where-Object{$_.name-notin@('gem','refine')})}
++ return $commands
++}
++
++function New-SimionIonProcessorProcessSpecification {
++ param($Batch,[string]$Run,$Package,[string]$SimionExe,$TrajectoryQuality,[int]$RetainBatchTrajectories)
++ $folder=Join-Path $run ('simion_batch_{0:D4}'-f[int]$Batch.index)
++ $paths=@($folder,(Join-Path $folder 'processor.iob'),(Join-Path $folder 'processor.lua'),(Join-Path $folder 'processor.fly2'))
++ $batchExecution=Get-RunNativeExecutionContext -Package $package -Paths $paths
++ return [pscustomobject]@{
++  name=('ion_processor_batch_{0:D4}'-f[int]$Batch.index);scheduler_batch=$Batch
++  file_path=$SimionExe;working_directory=$batchExecution.projected_paths[0];environment=$batchExecution.environment
++  stdout=(Join-Path $package.log_dir ('flight_batch_{0:D4}.log'-f[int]$Batch.index))
++  stderr=(Join-Path $package.log_dir ('flight_batch_{0:D4}.stderr.log'-f[int]$Batch.index))
++  argument_list=[string[]]@('--nogui','--noprompt','fly','--trajectory-quality',"$TrajectoryQuality",'--particles','processor.fly2','--programs','1','--retain-trajectories',"$RetainBatchTrajectories",'processor.iob')
++ }
++}
+diff --git a/src/msplatform/applications/ion_processor.py b/src/msplatform/applications/ion_processor.py
+index a75741fedbbefcebdaab355180b1b48f136d19ed..be927d8aeced9c3092fd5f2fac47bbd159f54e35 100644
+--- a/src/msplatform/applications/ion_processor.py
++++ b/src/msplatform/applications/ion_processor.py
+@@ -9,7 +9,7 @@ from importlib.resources import files
+ from pathlib import Path
+ from typing import Any, Mapping
+ 
+-from msplatform.adapters.simion.ip_evaluation import OPERATION_ID, native_resource, launch_native_evaluation
++from msplatform.adapters.simion.resources import native_resource_path
+ from msplatform.adapters.simion.tool_paths import available_simion_2020_executable
+ from msplatform.results.ip_continuation import (
+     require_bound_input as _bound_input, read_ip_json_object as _read,
+@@ -31,6 +31,83 @@ from msplatform.io.manifest_records import (
+ )
+ 
+ MODE = "native_electrode_functional"
++OPERATION_ID = "evaluate_ion_processor"
++
++
++def _native_stage_resource() -> Path:
++    resource = files("msplatform.applications").joinpath("resources", "ion_processor_native_stage.ps1")
++    if not resource.is_file():
++        raise FileNotFoundError("installed IP native stage is missing")
++    return Path(str(resource)).resolve(strict=True)
++
++
++def _native_process_resource() -> Path:
++    return native_resource_path("ip_native_process_support.ps1").resolve(strict=True)
++
++
++def _launch_native_evaluation(
++    session, *, inputs: Mapping[str, Any], profile: Mapping[str, Any],
++    launcher_record: Mapping[str, Any], adapter_record: Mapping[str, Any],
++):
++    frozen = freeze_file(
++        Path(launcher_record["path"]),
++        session.input_dir / "ion_processor_native_stage.ps1",
++        retention_role="required_evidence",
++    )
++    if any(frozen[name] != launcher_record[name] for name in ("bytes", "sha256")):
++        raise ValueError("Frozen IP native launcher differs from its admitted source")
++    frozen_adapter = freeze_file(
++        Path(adapter_record["path"]),
++        session.input_dir / "ip_native_process_support.ps1",
++        retention_role="required_evidence",
++    )
++    if any(frozen_adapter[name] != adapter_record[name] for name in ("bytes", "sha256")):
++        raise ValueError("Frozen IP SIMION process support differs from its admitted source")
++    session.add_input("native_launcher", frozen)
++    session.add_input("native_process_support", frozen_adapter)
++    arguments = [
++        "-NoLogo",
++        "-NoProfile",
++        "-NonInteractive",
++        "-File",
++        str(launcher_record["path"]),
++        "-RunId",
++        session.run_id,
++        "-PythonExe",
++        str(session.context.python_executable),
++        "-SimionExe",
++        str(session.context.tools["simion"]),
++        "-SourceProfile",
++        inputs["source_profile"],
++        "-ResourceProfileStoreRoot",
++        inputs["resource_profile_store_root"],
++    ]
++    for name, option in (
++        ("configuration_directory", "-ConfigurationDirectory"),
++        ("native_field_run", "-NativeFieldRun"),
++        ("replay_manifest", "-WholeUnitReplayManifest"),
++    ):
++        if inputs.get(name) is not None:
++            arguments.extend((option, str(inputs[name])))
++    receipt = session.run_process(
++        OPERATION_ID,
++        executable=session.context.powershell_executable,
++        arguments=arguments,
++        role="SIMION",
++        stage=OPERATION_ID,
++        limits=profile["limits"],
++        immutable_input_records=(
++            file_record(session.input_dir / "runtime_profiles.json", "required_evidence"),
++            file_record(session.input_dir / "ion_processor_native_inputs.json", "required_evidence"),
++            launcher_record,
++            frozen,
++            adapter_record,
++            frozen_adapter,
++        ),
++    )
++    if receipt["observation"]["exit_code"] != 0:
++        raise RuntimeError("IP native calculation failed; see its frozen summary and logs")
++    return receipt
+ 
+ 
+ def _completion_policy():
+@@ -202,7 +279,9 @@ def _declare_payload(session: RunSession) -> list[Path]:
+     ]
+ 
+ 
+-def _execute(session: RunSession, *, inputs, profile, launcher_record, replay_source=None, field_source_asset=None):
++def _execute(
++    session: RunSession, *, inputs, profile, launcher_record, adapter_record, replay_source=None, field_source_asset=None
++):
+     try:
+         if replay_source is not None and replay_source.get('required_source_assets'):
+             scope = current_managed_native_store()
+@@ -271,7 +350,9 @@ def _execute(session: RunSession, *, inputs, profile, launcher_record, replay_so
+         )
+         session.add_input("ion_processor_native_inputs", file_record(snapshot, "required_evidence"))
+         try:
+-            launch_native_evaluation(session, inputs=resolved, profile=profile, launcher_record=launcher_record)
++            _launch_native_evaluation(
++                session, inputs=resolved, profile=profile, launcher_record=launcher_record, adapter_record=adapter_record
++            )
+         finally:
+             if field_source_asset and (session.input_dir/"native_field_consumption.json").is_file():
+                 scope = current_managed_native_store()
+@@ -335,7 +416,8 @@ def _evaluate(
+         replay_manifest=str(replay_manifest) if replay_manifest else None,
+         resource_profile_store_root=str(artifact_store.root),
+     )
+-    launcher_record = file_record(native_resource(), "required_evidence")
++    launcher_record = file_record(_native_stage_resource(), "required_evidence")
++    adapter_record = file_record(_native_process_resource(), "required_evidence")
+     with ExitStack() as guards:
+         sources = []
+         field_manifest = (Path(native_field_run).resolve(strict=True)/"run_manifest.json"
+@@ -350,13 +432,13 @@ def _evaluate(
+             else:
+                 sources.append(guard_native_field_source(guards, artifact_store, field_manifest))
+                 field_source_asset = store_manifest_asset(artifact_store, field_manifest)
+-        for path in (
+-            budget_path,
+-            Path(__file__),
+-            Path(launch_native_evaluation.__code__.co_filename),
+-            Path(launcher_record["path"]),
++        for record in (
++            file_record(budget_path, "required_evidence"),
++            file_record(Path(__file__), "required_evidence"),
++            launcher_record,
++            adapter_record,
+         ):
+-            record = file_record(path, "required_evidence")
++            path = Path(record["path"])
+             guards.enter_context(
+                 guarded_file_identity(path, expected_bytes=record["bytes"], expected_sha256=record["sha256"])
+             )
+@@ -381,6 +463,7 @@ def _evaluate(
+                 inputs=inputs,
+                 profile=dict(profile, source_path=str(budget_path)),
+                 launcher_record=launcher_record,
++                adapter_record=adapter_record,
+                 replay_source=replay_source,
+                 field_source_asset=field_source_asset,
+             ),
+diff --git a/src/msplatform/adapters/simion/resources/evaluate_ion_processor.ps1 b/src/msplatform/applications/resources/ion_processor_native_stage.ps1
+similarity index 94%
+rename from src/msplatform/adapters/simion/resources/evaluate_ion_processor.ps1
+rename to src/msplatform/applications/resources/ion_processor_native_stage.ps1
+index 69ab5f7d752753deb01d294e4bcfbd9a3d72d832..d44c11a0c0c88bd70340bb4cf4025b43940f7d26 100644
+--- a/src/msplatform/adapters/simion/resources/evaluate_ion_processor.ps1
++++ b/src/msplatform/applications/resources/ion_processor_native_stage.ps1
+@@ -170,21 +170,22 @@ function Write-IonProcessorBatchCompletion {
+  $path=Join-Path $ResultDirectory ('native_batch_completion_{0:D4}.json'-f[int]$batch.index)
+  Write-RunJson -Path $path -Value @{schema_version=1;role='ion_processor_native_batch_completion';batch=$batch;process_name=[string]$Record.name;exit_code=[int]$Record.exit_code;completed=$true}
+ }
+-$packageRoot=Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $PSScriptRoot))
++$packageRoot=Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
+ $repoRoot=Split-Path -Parent $packageRoot
+ $projectRoot=Join-Path $packageRoot 'components/ion_processor'
+-. (Join-Path $PSScriptRoot '../../../execution/resources/require_powershell7.ps1')
+-. (Join-Path $PSScriptRoot '../../../execution/resources/run_artifact_support.ps1')
+-. (Join-Path $PSScriptRoot 'short_pa_path_support.ps1')
++. (Join-Path $packageRoot 'execution/resources/require_powershell7.ps1')
++. (Join-Path $packageRoot 'execution/resources/run_artifact_support.ps1')
++. (Join-Path $packageRoot 'adapters/simion/resources/short_pa_path_support.ps1')
++. (Join-Path $PSScriptRoot 'ip_native_process_support.ps1')
+ $python=$PythonExe
+ $selectedPackageText=& $python -I -B -c 'from pathlib import Path;import msplatform;print(Path(msplatform.__file__).resolve().parent)'
+ if($LASTEXITCODE-ne0){throw 'Installed msplatform package is unavailable.'}
+ $selectedPackage=(Resolve-Path -LiteralPath ([string]$selectedPackageText).Trim()).Path
+ if(-not[string]::Equals($selectedPackage,[IO.Path]::GetFullPath($packageRoot),[StringComparison]::OrdinalIgnoreCase)){throw 'Selected Python msplatform package differs from the entry package.'}
+ $hostContext=$env:MASS_SPECTROMETRY_HOST_CONTEXT_JSON|ConvertFrom-Json -AsHashtable
+-. (Join-Path $PSScriptRoot '../../../execution/resources/host_execution_lease.ps1') -HostContext $hostContext
+-. (Join-Path $PSScriptRoot '../../../execution/resources/resource_process_support.ps1')
+-. (Join-Path $PSScriptRoot '../../../execution/resources/simion_dispatch_support.ps1')
++. (Join-Path $packageRoot 'execution/resources/host_execution_lease.ps1') -HostContext $hostContext
++. (Join-Path $packageRoot 'execution/resources/resource_process_support.ps1')
++. (Join-Path $packageRoot 'execution/resources/simion_dispatch_support.ps1')
+ $pathContext=@{source_root=$repoRoot;artifact_root=$env:MASS_SPECTROMETRY_ARTIFACT_ROOT;execution_root=$env:MASS_SPECTROMETRY_EXECUTION_ROOT;host_resource_state_path=$env:MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH}
+ foreach($name in @('artifact_root','execution_root','host_resource_state_path')){if(-not[IO.Path]::IsPathFullyQualified([string]$pathContext[$name])){throw "Store execution requires an absolute $name"}}
+ if(-not(Test-Path -LiteralPath $SimionExe)){throw 'SIMION 2020 executable missing'}
+@@ -300,13 +301,7 @@ try {
+  Set-IonProcessorRunStage -Context $runObservation -Stage native_preparation
+  $lease=Enter-HostExecutionLease -StatePath $pathContext.host_resource_state_path -Role SIMION -Stage prepare
+  $numerics=Get-Content (Join-Path $package.input_dir 'numerics.json') -Raw|ConvertFrom-Json
+- $commands=@(
+-  @{name='gem';stage='prepare';arguments=@('--nogui','--noprompt','gem2pa','processor.gem','processor.pa#')},
+-  @{name='refine';stage='pa_refine';arguments=@('--nogui','--noprompt','refine',"--convergence=$($numerics.refine_convergence_v)",'processor.pa#')},
+-  @{name='workbench';stage='prepare';arguments=@('--nogui','--noprompt','lua',(Join-Path $solver 'build_workbench.lua'))},
+-  @{name='potential_audit';stage='prepare';arguments=@('--nogui','--noprompt','lua',(Join-Path $solver 'probe_native_field.lua'))}
+- )
+- if($NativeFieldRun){$commands=@($commands|Where-Object{$_.name-notin@('gem','refine')})}
++ $commands=@(Get-IonProcessorPreparationCommands -SolverDirectory $solver -RefineConvergence $numerics.refine_convergence_v -ReuseField:([bool]$NativeFieldRun))
+  Copy-VerifiedRunInput (Join-Path $solver 'runtime.lua') (Join-Path $solver 'processor.lua')|Out-Null
+  $nativeModel=Get-Content (Join-Path $package.input_dir 'resolved_model.json') -Raw|ConvertFrom-Json
+  $nativePaths=@($solver,(Join-Path $solver 'processor.gem'),(Join-Path $solver 'processor.pa#'),
+@@ -391,16 +386,7 @@ try {
+   Invoke-PreparedPython -Arguments @('-m','msplatform.applications.ip_batch_materialization','--run',$run,'--batch-plan',$batchPlanPath)
+   function New-IonProcessorProcessSpecification {
+    param($Batch)
+-   $folder=Join-Path $run ('simion_batch_{0:D4}'-f[int]$Batch.index)
+-   $paths=@($folder,(Join-Path $folder 'processor.iob'),(Join-Path $folder 'processor.lua'),(Join-Path $folder 'processor.fly2'))
+-   $batchExecution=Get-RunNativeExecutionContext -Package $package -Paths $paths
+-   return [pscustomobject]@{
+-    name=('ion_processor_batch_{0:D4}'-f[int]$Batch.index);scheduler_batch=$Batch
+-    file_path=$SimionExe;working_directory=$batchExecution.projected_paths[0];environment=$batchExecution.environment
+-    stdout=(Join-Path $package.log_dir ('flight_batch_{0:D4}.log'-f[int]$Batch.index))
+-    stderr=(Join-Path $package.log_dir ('flight_batch_{0:D4}.stderr.log'-f[int]$Batch.index))
+-    argument_list=[string[]]@('--nogui','--noprompt','fly','--trajectory-quality',"$($numerics.trajectory_quality)",'--particles','processor.fly2','--programs','1','--retain-trajectories',"$retainBatchTrajectories",'processor.iob')
+-   }
++   New-SimionIonProcessorProcessSpecification -Batch $Batch -Run $run -Package $package -SimionExe $SimionExe -TrajectoryQuality $numerics.trajectory_quality -RetainBatchTrajectories $retainBatchTrajectories
+   }
+   $dispatch=Get-Content $dispatchPath -Raw|ConvertFrom-Json
+   $initial=Get-Content $batchPlanPath -Raw|ConvertFrom-Json
+diff --git a/src/msplatform/components/ion_processor/README.md b/src/msplatform/components/ion_processor/README.md
+index da02970379c512b2b6f65683649c2da2786b6cf0..14c26911c9070f1a3b3fc50d534752bd3e7a6ed2 100644
+--- a/src/msplatform/components/ion_processor/README.md
++++ b/src/msplatform/components/ion_processor/README.md
+@@ -21,7 +21,7 @@
+ 该门禁通过公共计时runner即时报告失败及逐测试耗时，保持完整测试发现范围。
+ 
+ 公共规划的`native_functional`只支持固定524 Da／+1功能源及capture/extraction fraction指标，证据请求限`plan`。
+-普通研究通过同一`msplatform.cli ion-processor-native`消费实际输入、资源及显式Store；`adapters/simion/resources/evaluate_ion_processor.ps1`只是其受管原生科学资源，不再是独立owner或恢复入口。
++普通研究通过同一`msplatform.cli ion-processor-native`消费实际输入、资源及显式Store；`applications/resources/ion_processor_native_stage.ps1`只是其受管原生科学资源，不再是独立owner或恢复入口。
+ 源码修改另做相称软件验证，不接受设计变量、真实上游状态或私有预算的隐式绑定；
+ 完整配置边界见[公共执行登记](config/execution_profiles.json)，科学资格仍按PROJECT判断。
+ 
+diff --git a/src/msplatform/components/ion_processor/docs/PROJECT.md b/src/msplatform/components/ion_processor/docs/PROJECT.md
+index 584b4676d13fd2f6213d89e5cd908c77fe8f75e2..f49d1dec2981156508b1a75b5de813b5f596aa4e 100644
+--- a/src/msplatform/components/ion_processor/docs/PROJECT.md
++++ b/src/msplatform/components/ion_processor/docs/PROJECT.md
+@@ -7,7 +7,7 @@
+ `native_functional`现编译到既有`python -m msplatform.cli ion-processor-native`，显式消费
+ execution environment、profile、workspace和ArtifactStore。`applications.ion_processor`组合公共
+ `standalone_native_store`与`run_managed_stage`；独立IP的prepare、正式首批观测、分批、原始ID、时钟、
+-recovery planning及analyze仍由原科学实现执行。`adapters/simion/resources/evaluate_ion_processor.ps1`保留这些原生科学步骤和源guard，
++recovery planning及analyze仍由原科学实现执行。`applications/resources/ion_processor_native_stage.ps1`保留这些原生科学步骤和源guard，
+ 不再建立容量会话、`New-RunPackage`、PowerShell owner、旧Result或独立收尾。
+ 
+ Store父run与native stage分别保留其实际身份；科学run ID仍绑定原生stage。恢复只调用
+@@ -568,10 +568,10 @@ The sole IP source/profile/scientific-input and observation-boundary checks now
+ `msplatform.applications.ip_native_preparation`, together with the existing diagnostic
+ control validators. Their original bodies and rejection semantics are preserved. The
+ `applications.ion_processor` admission calls that preparation owner and the
+-`adapters.simion.ip_evaluation` native launcher. IP batch applications own recorded
++`applications.ion_processor` managed launcher. IP batch applications own recorded
+ unit composition; `applications.ip_gui_replay` and `adapters.simion.ip_gui_replay`
+ own replay admission and native projection respectively. The installed
+-`evaluate_ion_processor.ps1` resource performs the native scientific steps under
++`ion_processor_native_stage.ps1` resource performs the native scientific steps under
+ public execution and Store ownership. This owner migration does not itself qualify a native operation.
+ 
+ `compile_source(config)` accepts an explicit in-memory IP release request and preserves
+diff --git a/src/msplatform/components/ion_processor/docs/SIMION.md b/src/msplatform/components/ion_processor/docs/SIMION.md
+index 0866fe739f3c2b7abe07f8f0aa1bd2ad407e437f..870285627bc08a296841db7b63ff0e990e9cdb4a 100644
+--- a/src/msplatform/components/ion_processor/docs/SIMION.md
++++ b/src/msplatform/components/ion_processor/docs/SIMION.md
+@@ -111,7 +111,7 @@ Pull与LP shield的狭缝是实体cutout，狭缝几何本身不是独立单位
+ ## 执行与验收边界
+ 
+ 生产入口为 `msplatform ion-processor-native`。`applications.ion_processor` 接收公共计算请求，准备输入与读取结果分别调用其专用模块。
+-`adapters/simion/resources/evaluate_ion_processor.ps1` 是 Store stage 调用的原生资源。仓库工具 [`ip_verify.ps1`](../../../../../tools/repository/ip_verify.ps1) 执行轻量测试。
++`applications/resources/ion_processor_native_stage.ps1` 是 Store stage 调用的原生资源。仓库工具 [`ip_verify.ps1`](../../../../../tools/repository/ip_verify.ps1) 执行轻量测试。
+ 注册profile先验证输入、显式deployment和ArtifactStore，再启动真实SIMION。
+ 不得通过旧oaTOF或多极杆入口偷偷覆盖科学参数。终态发布run_config、summary和manifest，
+ 保留canonical粒子事件、必要日志与轻量图。
+@@ -427,7 +427,7 @@ for region/unit/callback guarantees and software-only acceptance limits. This do
+ add a new native launcher, implicit Refine/Fly, or boundary-resolved integration policy.
+ 
+ The installed `msplatform.cli` composition root resolves the explicit research project
+-and Store deployment before its `adapters/simion/resources/evaluate_ion_processor.ps1` science resource reads `runtime_profiles.json`
++and Store deployment before its `applications/resources/ion_processor_native_stage.ps1` science resource reads `runtime_profiles.json`
+ and the selected configuration directory. Its production-source regression and the two affected modules
+ passed 67 tests with one existing environment skip; this verifies configuration
+ resolution before native admission, not an actual SIMION launcher or flight.
+diff --git a/tests/components/ion_processor/test_batching.py b/tests/components/ion_processor/test_batching.py
+index f20627a91c650dc0fc6f01ba557a2da919c3cfe6..53bbe259f8d4f8e09cb330d4fc235965b627699d 100644
+--- a/tests/components/ion_processor/test_batching.py
++++ b/tests/components/ion_processor/test_batching.py
+@@ -236,7 +236,7 @@ try{
+  'CONTROLLED_COMPLETE_REUSE=PASS'
+ }finally{foreach($stream in $guards.streams){$stream.Dispose()}}
+ ''', encoding="utf-8")
+-        runner = repo/"src/msplatform/adapters/simion/resources/evaluate_ion_processor.ps1"
++        runner = repo/"src/msplatform/applications/resources/ion_processor_native_stage.ps1"
+         support = repo/"src/msplatform/execution/resources/run_artifact_support.ps1"
+         complete = subprocess.run([powershell, "-NoProfile", "-File", str(driver), str(support),
+             str(runner), str(code), sys.executable, str(self.run), str(parent)], cwd=self.run.parent,
+@@ -655,7 +655,7 @@ try{
+         suffixes = ["#", "0", "-surf", *map(str, self.config["native_projection"]["electrode_ids"])]
+         for suffix in suffixes:
+             (self.run/"simion"/("processor.pa"+suffix)).write_bytes(("stopped "+suffix).encode())
+-        runner = PROJECT.parents[3]/"src/msplatform/adapters/simion/resources/evaluate_ion_processor.ps1"
++        runner = PROJECT.parents[3]/"src/msplatform/applications/resources/ion_processor_native_stage.ps1"
+         source = runner.read_text(encoding="utf-8")
+         start = source.index("  $resolvedModel=Get-Content (Join-Path $run 'inputs/resolved_model.json')")
+         block = source[start:source.index("  $iobPreparation=", start)]
+diff --git a/tests/components/ion_processor/test_functional.py b/tests/components/ion_processor/test_functional.py
+index 46479a81515027797ca53c6006b540cd3bbb7ad8..9618b5df1340893b850e7326eb9e67358a99a48d 100644
+--- a/tests/components/ion_processor/test_functional.py
++++ b/tests/components/ion_processor/test_functional.py
+@@ -10,6 +10,7 @@ from msplatform.components.ion_processor import observation_contracts
+ from tests.components.ion_processor.test_support.manifest_fixture import publish_fixture_manifest
+ from msplatform.components.ion_processor.native_geometry import native_projection
+ from msplatform.adapters.simion.resources import native_resource_path
++from msplatform.applications.ion_processor import _native_stage_resource
+ from msplatform.applications import ip_population_analysis as ip_analysis
+ from msplatform.results.ip_particle_state import particle_state_path, read_particle_state
+ from msplatform.inputs.ip_native_inputs import validate_native_config
+@@ -476,7 +477,7 @@ print('IP_ZERO_HS1_SOFTWARE_WITNESS=PASS')
+             functional.main(["--run", str(self.run), "--simion-dir", str(vendor),
+                              "--project-root", str(project), "--source-profile", "exploration"])
+             prepare.assert_called_once_with(self.run, project, vendor, None, "exploration", None)
+-        resource = native_resource_path("evaluate_ion_processor.ps1").read_text(encoding="utf-8")
++        resource = _native_stage_resource().read_text(encoding="utf-8")
+         self.assertIn("@('-m','msplatform.applications.ip_native_preparation','--run'", resource)
+         self.assertNotIn("'msplatform.workflows.ion_processor.functional','prepare'", resource)
+ 
+@@ -1115,7 +1116,7 @@ Invoke-RunToolRootContext -RepoRoot $Closure -Operation {
+             cwd=PROJECT.parents[3], capture_output=True, text=True, timeout=30)
+         self.assertNotEqual(refused.returncode, 0)
+         self.assertIn("ModuleNotFoundError", refused.stderr)
+-        resource = native_resource_path("evaluate_ion_processor.ps1").read_text(encoding="utf-8")
++        resource = _native_stage_resource().read_text(encoding="utf-8")
+         self.assertIn("-m msplatform.applications.ip_population_analysis --run $run", resource)
+         self.assertNotIn("-m msplatform.workflows.ion_processor.functional analyze", resource)
+ 
+diff --git a/tests/components/ion_processor/test_native_calculation.py b/tests/components/ion_processor/test_native_calculation.py
+index 2c8572ef8ed8de5035674084f2dc81bef2e88eaa..ee3f4149374bca9678a80a35a529669d27c3358a 100644
+--- a/tests/components/ion_processor/test_native_calculation.py
++++ b/tests/components/ion_processor/test_native_calculation.py
+@@ -13,6 +13,7 @@ from unittest.mock import patch
+ 
+ from msplatform.applications import ion_processor as application
+ from msplatform.adapters.simion import ip_evaluation
++from msplatform.adapters.simion.resources import native_resource_path
+ from msplatform.compute.ion_processor import (
+     IonProcessorNativeRequest,
+     IonProcessorWholeUnitReplayRequest,
+@@ -58,10 +59,24 @@ class NativeCalculationTests(unittest.TestCase):
+             self.assertNotIn("continuation_manifest", inputs)
+             self.assertEqual(submitted["retention"]["class"], "solver_review")
+             self.assertTrue(
+-                any(Path(item["path"]) == ip_evaluation.native_resource() for item in submitted["commitment_inputs"])
++                any(Path(item["path"]) == application._native_stage_resource() for item in submitted["commitment_inputs"])
+             )
++            self.assertIn(application._native_process_resource(),
++                          [Path(item["path"]) for item in submitted["commitment_inputs"]])
+ 
+-    def test_adapter_freezes_actual_invoked_source_and_passes_store_discovery(self):
++    def test_single_application_stage_and_simion_leaf(self):
++        leaf = application._native_process_resource()
++        stage = application._native_stage_resource()
++        self.assertIn("applications", stage.parts)
++        self.assertNotIn("msplatform.applications", leaf.read_text(encoding="utf-8"))
++        self.assertNotIn("Invoke-ResourceBudgetedProcess", leaf.read_text(encoding="utf-8"))
++        self.assertIn(leaf.name, stage.read_text(encoding="utf-8"))
++        self.assertFalse(leaf.with_name("evaluate_ion_processor.ps1").exists())
++        with self.assertRaisesRegex(ValueError, "unsupported SIMION native resource"):
++            native_resource_path("evaluate_ion_processor.ps1")
++        self.assertFalse(hasattr(ip_evaluation, "launch_native_evaluation"))
++
++    def test_stage_freezes_actual_invoked_sources_and_passes_store_discovery(self):
+         with tempfile.TemporaryDirectory() as directory:
+             root = Path(directory)
+             inputs = root / "inputs"
+@@ -94,9 +109,10 @@ class NativeCalculationTests(unittest.TestCase):
+                 replay_manifest=None,
+                 resource_profile_store_root=str(root / "chosen-store"),
+             )
+-            admitted = file_record(ip_evaluation.native_resource(), "required_evidence")
+-            ip_evaluation.launch_native_evaluation(
+-                session, inputs=values, profile={"limits": {}}, launcher_record=admitted
++            admitted = file_record(application._native_stage_resource(), "required_evidence")
++            adapter = file_record(application._native_process_resource(), "required_evidence")
++            application._launch_native_evaluation(
++                session, inputs=values, profile={"limits": {}}, launcher_record=admitted, adapter_record=adapter
+             )
+             operation, call = captured[0]
+             argv = call["arguments"]
+@@ -106,14 +122,26 @@ class NativeCalculationTests(unittest.TestCase):
+             self.assertEqual(argv[argv.index("-ResourceProfileStoreRoot") + 1], str(root / "chosen-store"))
+             self.assertNotIn("-ResourceProfileRunsRoot", argv)
+             self.assertEqual(
+-                (inputs / "evaluate_ion_processor.ps1").read_bytes(), ip_evaluation.native_resource().read_bytes()
++                (inputs / "ion_processor_native_stage.ps1").read_bytes(), application._native_stage_resource().read_bytes()
+             )
+             self.assertIn(records["native_launcher"], call["immutable_input_records"])
++            self.assertIn(records["native_process_support"], call["immutable_input_records"])
++            self.assertIn(adapter, call["immutable_input_records"])
++            self.assertEqual((inputs / "ip_native_process_support.ps1").read_bytes(),
++                             application._native_process_resource().read_bytes())
+             negative = SimpleNamespace(**dict(vars(session), input_dir=root / "bad-inputs"))
+             negative.input_dir.mkdir()
+             with self.assertRaisesRegex(ValueError, "differs"):
+-                ip_evaluation.launch_native_evaluation(
+-                    negative, inputs=values, profile={"limits": {}}, launcher_record=dict(admitted, sha256="0" * 64)
++                application._launch_native_evaluation(
++                    negative, inputs=values, profile={"limits": {}}, launcher_record=dict(admitted, sha256="0" * 64),
++                    adapter_record=adapter,
++                )
++            adapter_negative = SimpleNamespace(**dict(vars(session), input_dir=root / "bad-adapter-inputs"))
++            adapter_negative.input_dir.mkdir()
++            with self.assertRaisesRegex(ValueError, "process support differs"):
++                application._launch_native_evaluation(
++                    adapter_negative, inputs=values, profile={"limits": {}}, launcher_record=admitted,
++                    adapter_record=dict(adapter, sha256="0" * 64),
+                 )
+             self.assertEqual(len(captured), 1)
+ 
+diff --git a/tests/components/ion_processor/test_native_guards.py b/tests/components/ion_processor/test_native_guards.py
+index b972d4c38ca7f4e44ce410e53c83a7f433b9a28c..64beca718a46d8e26d4d0bb4fa0e616f91995d5d 100644
+--- a/tests/components/ion_processor/test_native_guards.py
++++ b/tests/components/ion_processor/test_native_guards.py
+@@ -168,7 +168,7 @@ foreach($kind in @('prepare','template')){foreach($script:mode in @('success','n
+ }}
+ ''', encoding="utf-8")
+             result = subprocess.run([pwsh, "-NoProfile", "-File", str(script), str(REPO),
+-                                     str(REPO/"src/msplatform/adapters/simion/resources/evaluate_ion_processor.ps1"), directory, sys.executable],
++                                     str(REPO/"src/msplatform/applications/resources/ion_processor_native_stage.ps1"), directory, sys.executable],
+                                     cwd=REPO, timeout=30, capture_output=True, text=True,
+                                     encoding="utf-8", errors="replace")
+             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+@@ -236,7 +236,7 @@ foreach($case in @(@{partial=$false;explicit=$true;missing=0},@{partial=$true;ex
+ }
+ ''', encoding="utf-8")
+             result = subprocess.run([pwsh, "-NoProfile", "-File", str(script), str(REPO),
+-                                     str(REPO/"src/msplatform/adapters/simion/resources/evaluate_ion_processor.ps1"), directory],
++                                     str(REPO/"src/msplatform/applications/resources/ion_processor_native_stage.ps1"), directory],
+                                     cwd=REPO, timeout=30, capture_output=True, text=True,
+                                     encoding="utf-8", errors="replace")
+             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+@@ -274,7 +274,7 @@ foreach($case in @(@{native='';templates=$false},@{native='explicit-parent';temp
+ }
+ ''', encoding="utf-8")
+             result = subprocess.run([pwsh, "-NoProfile", "-File", str(script),
+-                                     str(REPO/"src/msplatform/adapters/simion/resources/evaluate_ion_processor.ps1"), directory],
++                                     str(REPO/"src/msplatform/applications/resources/ion_processor_native_stage.ps1"), directory],
+                                     cwd=REPO, timeout=30, capture_output=True, text=True,
+                                     encoding="utf-8", errors="replace")
+             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+@@ -303,7 +303,7 @@ if($summary.recovery_action-notmatch'confirm native writer completion'){throw 'u
+ Set-IonProcessorRunObservation -Summary $summary -Context $context -Run $Root -NativeCompleted $true -WritersStopped $true
+ if($null-ne$summary.failure_stage-or$summary.recovery_action-ne'none'){throw 'success observation retained failure'}
+ ''', encoding="utf-8")
+-            result = subprocess.run([pwsh, "-NoProfile", "-File", str(script), str(REPO / "src/msplatform/adapters/simion/resources/evaluate_ion_processor.ps1"), temporary],
++            result = subprocess.run([pwsh, "-NoProfile", "-File", str(script), str(REPO / "src/msplatform/applications/resources/ion_processor_native_stage.ps1"), temporary],
+                 cwd=REPO, timeout=30, capture_output=True, text=True, encoding="utf-8", errors="replace")
+             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+ 
+@@ -339,7 +339,7 @@ try {
+ if($caught.Exception.Message-ne'original science sentinel'){throw 'primary error was replaced'}
+ if($caught.Exception.Data['ion_processor_observation_error']-notmatch'finalization sentinel'){throw 'secondary error was not retained'}
+ ''', encoding="utf-8")
+-            result = subprocess.run([pwsh, "-NoProfile", "-File", str(script), str(REPO/"src/msplatform/adapters/simion/resources/evaluate_ion_processor.ps1"), directory, str(REPO)],
++            result = subprocess.run([pwsh, "-NoProfile", "-File", str(script), str(REPO/"src/msplatform/applications/resources/ion_processor_native_stage.ps1"), directory, str(REPO)],
+                                     cwd=REPO, timeout=30, capture_output=True, text=True, encoding="utf-8", errors="replace")
+             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+ 
+@@ -371,7 +371,7 @@ foreach($path in @($csv,$archive,$sample,$gas,$binding,(Join-Path $Root 'run_man
+ foreach($stream in $context.streams){$stream.Dispose()}
+ foreach($path in @($gas,$binding)){$w=[IO.File]::Open($path,'Open','Write','ReadWrite');$w.Dispose()}
+ ''', encoding="utf-8")
+-            result = subprocess.run([pwsh, "-NoProfile", "-File", str(script), str(REPO/"src/msplatform/adapters/simion/resources/evaluate_ion_processor.ps1"), directory],
++            result = subprocess.run([pwsh, "-NoProfile", "-File", str(script), str(REPO/"src/msplatform/applications/resources/ion_processor_native_stage.ps1"), directory],
+                                     cwd=REPO, timeout=30, capture_output=True, text=True, encoding="utf-8", errors="replace")
+             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+ 
+@@ -395,7 +395,7 @@ Invoke-Expression $node.Extent.Text
+ $result=& $prepareRemaining $null
+ if(@($result.pending).Count-ne1-or$result.pending[0].scheduler_batch.index-ne2-or$result.pending[0].scheduler_batch.count-ne2){throw 'missing batch selection differs'}
+ ''', encoding="utf-8")
+-            result = subprocess.run([pwsh, "-NoProfile", "-File", str(script), str(REPO/"src/msplatform/adapters/simion/resources/evaluate_ion_processor.ps1"), directory],
++            result = subprocess.run([pwsh, "-NoProfile", "-File", str(script), str(REPO/"src/msplatform/applications/resources/ion_processor_native_stage.ps1"), directory],
+                                     cwd=REPO, timeout=30, capture_output=True, text=True, encoding="utf-8", errors="replace")
+             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+ 
+@@ -572,7 +572,7 @@ Write-Output "IP_FIXED_RECOVERY=PASS SCENARIO=$scenario PEAK_CONCURRENCY=$peak R
+ exit 0
+ ''', encoding='utf-8')
+             result = subprocess.run(['pwsh', '-NoProfile', '-File', str(script),
+-                str(REPO/'src/msplatform/adapters/simion/resources/evaluate_ion_processor.ps1'), str(REPO), directory, sys.executable],
++                str(REPO/'src/msplatform/applications/resources/ion_processor_native_stage.ps1'), str(REPO), directory, sys.executable],
+                 cwd=REPO, capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=60)
+             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+             self.assertIn('SCENARIO=ample', result.stdout)
+@@ -611,7 +611,7 @@ if(-not$nativeCompleted-or$lease.stage-ne'postprocess'-or$script:called-notconta
+ $usage=Get-Content (Join-Path $package.result_dir 'simion_batch_resource_usage.json') -Raw|ConvertFrom-Json
+ if($usage.execution_wave.process_count-ne0-or$usage.execution_wave.reused_batch_count-ne2){throw 'reuse accounting differs'}
+ ''', encoding="utf-8")
+-            result = subprocess.run([pwsh, "-NoProfile", "-File", str(script), str(REPO/"src/msplatform/adapters/simion/resources/evaluate_ion_processor.ps1"), directory,str(REPO),sys.executable],
++            result = subprocess.run([pwsh, "-NoProfile", "-File", str(script), str(REPO/"src/msplatform/applications/resources/ion_processor_native_stage.ps1"), directory,str(REPO),sys.executable],
+                                     cwd=REPO, timeout=30, capture_output=True, text=True, encoding="utf-8", errors="replace")
+             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+ 
+@@ -666,7 +666,7 @@ Set-Content (Join-Path $Root '.run_terminal_publication.json') '{}'
+ $caught=$false;try{Protect-IonProcessorPreviousField -FieldRun $Root -ResolvedModel $model -Context $context}catch{$caught=$true}
+ if(-not$caught){throw 'pending source journal accepted'}
+ ''', encoding="utf-8")
+-            result = subprocess.run([pwsh, "-NoProfile", "-File", str(script), str(REPO), str(REPO/"src/msplatform/adapters/simion/resources/evaluate_ion_processor.ps1"), directory],
++            result = subprocess.run([pwsh, "-NoProfile", "-File", str(script), str(REPO), str(REPO/"src/msplatform/applications/resources/ion_processor_native_stage.ps1"), directory],
+                                     cwd=REPO, timeout=30, capture_output=True, text=True, encoding="utf-8", errors="replace")
+             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+ 
+@@ -694,12 +694,12 @@ try {Write-IonProcessorBatchCompletion -Record $record -ResultDirectory $Directo
+ if(-not$caught){throw 'uncompleted owner accepted'}
+ if($ast.Extent.Text-notmatch '-OnProcessCompleted \$checkpoint'){throw 'checkpoint not wired to public wave'}
+ ''', encoding="utf-8")
+-            result = subprocess.run([pwsh, "-NoProfile", "-File", str(script), str(REPO / "src/msplatform/adapters/simion/resources/evaluate_ion_processor.ps1"), directory],
++            result = subprocess.run([pwsh, "-NoProfile", "-File", str(script), str(REPO / "src/msplatform/applications/resources/ion_processor_native_stage.ps1"), directory],
+                                     cwd=REPO, timeout=30, capture_output=True, text=True, encoding="utf-8", errors="replace")
+             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+ 
+     def test_whole_unit_replay_projects_ancestry_before_stage_and_rechecks_after(self) -> None:
+-        script = (REPO / "src/msplatform/adapters/simion/resources/evaluate_ion_processor.ps1").read_text(encoding="utf-8")
++        script = (REPO / "src/msplatform/applications/resources/ion_processor_native_stage.ps1").read_text(encoding="utf-8")
+         first = script.index("continuation_protection_paths;print")
+         stage = script.index("$package=[pscustomobject]")
+         second = script.index("continuation_protection_paths;print", first + 1)
+@@ -711,7 +711,7 @@ if($ast.Extent.Text-notmatch '-OnProcessCompleted \$checkpoint'){throw 'checkpoi
+ 
+     def test_completed_populations_have_no_new_native_continuation_entry(self) -> None:
+         from msplatform.applications import ip_batch_continuation as continuation
+-        source=(REPO / "src/msplatform/adapters/simion/resources/evaluate_ion_processor.ps1").read_text(encoding="utf-8")
++        source=(REPO / "src/msplatform/applications/resources/ion_processor_native_stage.ps1").read_text(encoding="utf-8")
+         self.assertNotIn("Invoke-IonProcessorCompletedContinuation",source)
+         self.assertNotIn("prepare-continuation",source)
+         self.assertFalse(hasattr(continuation,"prepare_completed_reanalysis"))
+@@ -735,7 +735,7 @@ foreach($case in @(@{code=0;execution='completed';science='passed';data='valid';
+  if($summary.execution_status-ne$case.execution-or$summary.science_status-ne$case.science-or$summary.data_validity-ne$case.data-or$summary.diagnostics_complete-ne$case.diagnostics-or-not$summary.native_completed-or$summary.analysis_exit_code-ne$case.code){throw 'analysis conclusion differs'}
+ }
+ ''', encoding="utf-8")
+-            result = subprocess.run([pwsh, "-NoProfile", "-File", str(script), str(REPO / "src/msplatform/adapters/simion/resources/evaluate_ion_processor.ps1")],
++            result = subprocess.run([pwsh, "-NoProfile", "-File", str(script), str(REPO / "src/msplatform/applications/resources/ion_processor_native_stage.ps1")],
+                                     cwd=REPO, timeout=30, capture_output=True, text=True, encoding="utf-8", errors="replace")
+             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+ 
+@@ -769,7 +769,7 @@ try {Invoke-Expression $text.Substring($start,$end-$start);throw 'negative exit
+ }
+ if(-not$finished){throw 'negative completion state differs'}
+ ''', encoding="utf-8")
+-            result = subprocess.run([pwsh, "-NoProfile", "-File", str(script), str(REPO / "src/msplatform/adapters/simion/resources/evaluate_ion_processor.ps1"), str(summary)],
++            result = subprocess.run([pwsh, "-NoProfile", "-File", str(script), str(REPO / "src/msplatform/applications/resources/ion_processor_native_stage.ps1"), str(summary)],
+                                     cwd=REPO, timeout=30, capture_output=True, text=True, encoding="utf-8", errors="replace")
+             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+             script.unlink()
+@@ -804,7 +804,7 @@ $writersStopped=$false;$lease=@{};$capacity=@{};$package=@{artifact_run_dir=$PSS
+ Push-Location .
+ Invoke-Expression ('try {} finally '+$node.Finally.Extent.Text)
+ ''', encoding="utf-8")
+-            result = subprocess.run([pwsh, "-NoProfile", "-File", str(script), str(REPO / "src/msplatform/adapters/simion/resources/evaluate_ion_processor.ps1"),str(REPO)],
++            result = subprocess.run([pwsh, "-NoProfile", "-File", str(script), str(REPO / "src/msplatform/applications/resources/ion_processor_native_stage.ps1"),str(REPO)],
+                                     cwd=REPO, timeout=30, capture_output=True, text=True, encoding="utf-8", errors="replace")
+             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+ 
+@@ -818,7 +818,7 @@ Invoke-Expression ('try {} finally '+$node.Finally.Extent.Text)
+ $ErrorActionPreference='Stop';Set-StrictMode -Version Latest
+ $source=Get-Content -LiteralPath $Runner -Raw
+ $repoRoot=$Repo;$ConfigurationDirectory=''
+-$packageRoot=Split-Path -Parent (Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $Runner)))
++$packageRoot=Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $Runner))
+ $env:MASS_SPECTROMETRY_RUN_DIRECTORY=Join-Path $PSScriptRoot 'admitted-run'
+ $inputs=Join-Path $env:MASS_SPECTROMETRY_RUN_DIRECTORY 'inputs'
+ New-Item -ItemType Directory -Path $inputs -Force|Out-Null
+@@ -834,7 +834,7 @@ if($runtimeRegistry.project_id-ne'ion_processor'){throw 'project input identity
+ 'IP_LAUNCHER_INPUTS=PASS'
+ ''', encoding="utf-8")
+             result = subprocess.run([pwsh, "-NoProfile", "-File", str(script), str(REPO),
+-                str(REPO / "src/msplatform/adapters/simion/resources/evaluate_ion_processor.ps1"), sys.executable],
++                str(REPO / "src/msplatform/applications/resources/ion_processor_native_stage.ps1"), sys.executable],
+                 cwd=directory, timeout=30, capture_output=True, text=True,
+                 encoding="utf-8", errors="replace")
+             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+@@ -853,7 +853,7 @@ if($runtimeRegistry.project_id-ne'ion_processor'){throw 'project input identity
+             script = directory / "fixture.ps1"
+             script.write_text(HARNESS, encoding="utf-8")
+             result = subprocess.run([pwsh, "-NoLogo", "-NoProfile", "-File", str(script), str(REPO),
+-                                     str(REPO / "src/msplatform/adapters/simion/resources/evaluate_ion_processor.ps1"), str(directory), mode],
++                                     str(REPO / "src/msplatform/applications/resources/ion_processor_native_stage.ps1"), str(directory), mode],
+                                     cwd=REPO, timeout=30, capture_output=True, text=True,
+                                     encoding="utf-8", errors="replace", check=False)
+             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+@@ -890,7 +890,7 @@ if($runtimeRegistry.project_id-ne'ion_processor'){throw 'project input identity
+             script.write_text(HEALTHY_FORMAL_FAILURE_HARNESS, encoding="utf-8")
+             result = subprocess.run(
+                 [pwsh, "-NoLogo", "-NoProfile", "-File", str(script),
+-                 str(REPO / "src/msplatform/adapters/simion/resources/evaluate_ion_processor.ps1"), str(directory)],
++                 str(REPO / "src/msplatform/applications/resources/ion_processor_native_stage.ps1"), str(directory)],
+                 cwd=REPO, timeout=30, capture_output=True, text=True,
+                 encoding="utf-8", errors="replace", check=False,
+             )
+diff --git a/tests/execution/test_native_path_consumers.py b/tests/execution/test_native_path_consumers.py
+index 18ce9b990a43635a4987b5c6c1adc17f51613467..3b55fcf75fc9d828286a9df073ddabbc97e16796 100644
+--- a/tests/execution/test_native_path_consumers.py
++++ b/tests/execution/test_native_path_consumers.py
+@@ -193,13 +193,13 @@ $run=Join-Path $Root ('canonical_'+('deep_'*40));New-Item -ItemType Directory -P
+ $package=[pscustomobject]@{artifact_run_dir=$run;run_dir=$run;execution_alias=$null;execution_path_capacity=$null;python=$Python;log_dir=(Join-Path $run 'logs');
+  path_context=[pscustomobject]@{source_root=$Repo;artifact_root=(Join-Path $Root 'artifacts');execution_root=(Join-Path $Root 'x');host_resource_state_path=(Join-Path $Root 'host.sqlite3')}}
+ $tokens=$null;$errors=$null;$ast=[Management.Automation.Language.Parser]::ParseFile($Ip,[ref]$tokens,[ref]$errors)
+-$node=@($ast.FindAll({param($n)$n-is[Management.Automation.Language.FunctionDefinitionAst]-and$n.Name-eq'New-IonProcessorProcessSpecification'},$true))
++$node=@($ast.FindAll({param($n)$n-is[Management.Automation.Language.FunctionDefinitionAst]-and$n.Name-eq'New-SimionIonProcessorProcessSpecification'},$true))
+ if($node.Count-ne1){throw 'actual consumer boundary missing'}
+-Set-Item -Path 'Function:script:New-IonProcessorProcessSpecification' -Value ([scriptblock]::Create($node[0].Body.Extent.Text.TrimStart('{').TrimEnd('}')))
++Set-Item -Path 'Function:script:New-SimionIonProcessorProcessSpecification' -Value ([scriptblock]::Create($node[0].Body.Extent.Text.TrimStart('{').TrimEnd('}')))
+ try{
+  $SimionExe='NOT_STARTED';$numerics=@{trajectory_quality=8};$retainBatchTrajectories='0'
+  $batch=[pscustomobject]@{index=1;count=1;particle_id_min=1;particle_id_max=1;simion_particle_id_offset=0}
+- $ipSpec=New-IonProcessorProcessSpecification $batch
++ $ipSpec=New-SimionIonProcessorProcessSpecification -Batch $batch -Run $run -Package $package -SimionExe $SimionExe -TrajectoryQuality $numerics.trajectory_quality -RetainBatchTrajectories $retainBatchTrajectories
+  if($ipSpec.working_directory-eq(Join-Path $run 'simion_batch_0001')-or$ipSpec.stdout-ne(Join-Path $package.log_dir 'flight_batch_0001.log')){throw 'IP mixed native/persistent paths'}
+  if($ipSpec.environment.MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH-ne$package.path_context.host_resource_state_path){throw 'IP host identity drifted'}
+  'IP_NATIVE_CONSUMER=PASS'
+@@ -210,7 +210,7 @@ try{
+             path = root/"fixture.ps1"
+             path.write_text(code, encoding="utf-8", newline="\n")
+             result = subprocess.run(["pwsh", "-NoProfile", "-File", str(path),
+-                str(CONSUMER_ROOT/"src/msplatform/adapters/simion/resources/evaluate_ion_processor.ps1"),
++                str(CONSUMER_ROOT/"src/msplatform/adapters/simion/resources/ip_native_process_support.ps1"),
+                 str(REPO), sys.executable, str(root)], cwd=REPO,
+                 capture_output=True, text=True, encoding="utf-8", timeout=60, check=False)
+             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+diff --git a/tools/repository/gate_catalog.json b/tools/repository/gate_catalog.json
+index a142e68b6cfa9a3ec30a02f59b95ac0457283c9c..1690bfb12cd1008f5f5f66274fd381446784ba05 100644
+--- a/tools/repository/gate_catalog.json
++++ b/tools/repository/gate_catalog.json
+@@ -8318,7 +8318,7 @@
+           "reason": "ion_processor_gui_replay_changed"
+         },
+         {
+-          "regex": "^src/msplatform/(?:applications/ip_(?:batch_(?:continuation|dispatch|materialization|merge|restore)|native_preparation)\\.py|analysis/ip_batch_observations\\.py|adapters/simion/ip_evaluation\\.py|adapters/simion/resources/evaluate_ion_processor\\.ps1)$",
++          "regex": "^src/msplatform/(?:applications/ip_(?:batch_(?:continuation|dispatch|materialization|merge|restore)|native_preparation)\\.py|analysis/ip_batch_observations\\.py|adapters/simion/ip_evaluation\\.py|(?:applications/resources/ion_processor_native_stage|adapters/simion/resources/ip_native_process_support)\\.ps1)$",
+           "reason": "ion_processor_batch_execution_changed"
+         },
+         {
+
+diff --git a/tests/contracts/test_installed_scientific_core.py b/tests/contracts/test_installed_scientific_core.py
+--- a/tests/contracts/test_installed_scientific_core.py
++++ b/tests/contracts/test_installed_scientific_core.py
+@@ -3024,8 +3024,9 @@
+         else:
+             raise AssertionError('unbound layout id was accepted')
+-    for file in ('run_oa_flight.ps1', 'evaluate_ion_processor.ps1', 'oa_mr_transport.ps1', 'build_oa_layout_placeholders.lua'):
++    for file in ('run_oa_flight.ps1', 'ip_native_process_support.ps1', 'oa_mr_transport.ps1', 'build_oa_layout_placeholders.lua'):
+         assert files('msplatform.adapters.simion').joinpath('resources', file).is_file()
++    assert files('msplatform.applications').joinpath('resources', 'ion_processor_native_stage.ps1').is_file()
+     assert files('msplatform.applications').joinpath('resources', 'oa_mr_continuous_stage.ps1').is_file()
+-    for file in ('run_candidate_flight.ps1', 'register_candidate_layout_template.ps1', 'build_candidate_layout_placeholders.ps1'):
++    for file in ('evaluate_ion_processor.ps1', 'run_candidate_flight.ps1', 'register_candidate_layout_template.ps1', 'build_candidate_layout_placeholders.ps1'):
+         assert not files('msplatform.adapters.simion').joinpath('resources', file).is_file()
+     for file in ('oa_mr.ps1', 'ip_functional.ps1', 'register_simion_layout_template.ps1',
