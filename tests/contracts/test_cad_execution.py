@@ -66,6 +66,16 @@ class InertSession(RunSession):
             report = json.loads(path.read_text(encoding="utf-8"))
             report["schema_version"] = True
             path.write_text(json.dumps(report), encoding="utf-8")
+        if self.mode in {"missing_structure", "wrong_structure"}:
+            path = self.result_dir / "cad_export_report.json"
+            report = json.loads(path.read_text(encoding="utf-8"))
+            projection = report["projection"]
+            if self.mode == "missing_structure":
+                del projection["structure"]
+            else:
+                projection["structure"] = ("component_member" if projection["structure"] == "assembly_component_member"
+                                           else "assembly_component_member")
+            path.write_text(json.dumps(report), encoding="utf-8")
 
 
 def inert_export(projection, *, destination):
@@ -73,18 +83,20 @@ def inert_export(projection, *, destination):
     destination.parent.mkdir(parents=True, exist_ok=True)
     destination.write_bytes(b"INERT_TRANSPORT_NOT_STEP_OR_SCIENTIFIC_EVIDENCE")
     return dict(schema_version=1, role="assembly_step_projection", representation=projection["representation"],
-                length_unit="mm", step_path=str(destination), options=projection["step_options"])
+                length_unit="mm", step_path=str(destination), options=projection["step_options"],
+                structure="component_member" if projection["local_component"] else "assembly_component_member")
 
 
 def inert_projection(snapshot, *, representation, options):
-    return dict(representation=representation, step_options=options)
+    return dict(representation=representation, step_options=options,
+                local_component=snapshot.get("cad_target") == "component")
 
 
 class CadExecutionTests(unittest.TestCase):
-    def execute(self, session):
+    def execute(self, session, snapshot=None):
         with patch("msplatform.adapters.cadquery.step.export_assembly_step", side_effect=inert_export) as exporter, \
              patch("msplatform.applications.cad_projection.resolve_step_projection", side_effect=inert_projection):
-            result = execute_cad_export(session, snapshot={"explicit_complete_test_snapshot": "transport_only"},
+            result = execute_cad_export(session, snapshot=snapshot if snapshot is not None else {"explicit_complete_test_snapshot": "transport_only"},
                 representation="physical_solids", options={"write_pcurves": False, "precision_mode": 0},
                 limits={"timeout_seconds": 20})
         return result, exporter
@@ -151,6 +163,20 @@ class CadExecutionTests(unittest.TestCase):
                     options=dict(options,name='质谱'),limits={})
             self.assertFalse(session.input_dir.exists())
             self.assertEqual(session.calls,[])
+
+    def test_publication_requires_its_frozen_geometry_hierarchy(self):
+        for target in (None, "component"):
+            snapshot = {} if target is None else {"cad_target": target}
+            for mode in ("success", "missing_structure", "wrong_structure"):
+                with self.subTest(target=target, mode=mode), tempfile.TemporaryDirectory() as directory:
+                    session = InertSession(Path(directory), mode)
+                    if mode == "success":
+                        result, _ = self.execute(session, snapshot)
+                        self.assertEqual(result["status"], "success")
+                    else:
+                        with self.assertRaisesRegex(ValueError, "CAD report structure differs"):
+                            self.execute(session, snapshot)
+                    self.assertEqual(len(session.calls), 1)
 
     def test_partial_marker_missing_outputs_tampering_and_worker_boundary_fail_closed(self):
         for mode in ("missing_marker", "missing_step", "missing_report", "tampered_step", "tampered_input",

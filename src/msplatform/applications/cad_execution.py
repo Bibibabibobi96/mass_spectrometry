@@ -157,6 +157,10 @@ def execute_cad_export(session, *, snapshot: Mapping, representation: str,
         raise ValueError("CAD report STEP path differs from its owned destination")
     verify_record("CAD STEP", value["step_record"])
     projection = value["projection"]
+    expected_structure = ("component_member" if snapshot.get("cad_target") == "component"
+                          else "assembly_component_member")
+    if projection.get("structure") != expected_structure:
+        raise ValueError("CAD report structure differs from its owned geometry target")
     if (type(projection.get("schema_version")) is not int or projection["schema_version"] != 1
             or projection.get("role") != "assembly_step_projection"
             or projection.get("representation") != representation or projection.get("options") != dict(options)
