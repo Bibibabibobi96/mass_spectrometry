@@ -1,0 +1,75 @@
+diff --git a/tests/components/dual_cone_tandem_quadrupole/test_dual_cone_managed_stages.py b/tests/components/dual_cone_tandem_quadrupole/test_dual_cone_managed_stages.py
+--- a/tests/components/dual_cone_tandem_quadrupole/test_dual_cone_managed_stages.py
++++ b/tests/components/dual_cone_tandem_quadrupole/test_dual_cone_managed_stages.py
+@@ -253,7 +253,38 @@
+                 operations._closed_rows(model_session, model_session.expected_operation_ids)
+ 
+ 
++def _dual_cone_csv_wire_formats():
++    """Drive the inert writer using the installed Lua's exact header and formatting."""
++    from msplatform.adapters.simion.resources import native_resource_path
++    source = native_resource_path("dual_cone_gas_assisted_transport.lua").read_text(encoding="utf-8")
++    def wire(stream):
++        header, = re.findall(rf"{stream}:write\('([^']+)'\)", source)
++        pattern, = re.findall(rf"{stream}:write\(string\.format\('([^']+)'", source)
++        return header.replace(r"\n", "\n"), pattern.replace(r"\n", "\n")
++    return wire("trajectory_stream"), wire("final_stream")
++
++
+ class ManagedIndependentStagesTests(unittest.TestCase):
++    def test_inert_fly_samples_have_no_extra_native_columns(self):
++        import csv
++        import io
++        from msplatform.applications.dual_cone_native import _analyze_original_particle_identities
++        samples, final = _dual_cone_csv_wire_formats()
++        values = (7, 10.0, 25.5, 25.5, 121.75, 0.0, 0.0, 1.0)
++        sample_text = samples[0] + samples[1] % values
++        final_text = final[0] + final[1] % (*values, 1)
++        for text, count in ((sample_text, 8), (final_text, 9)):
++            with self.subTest(count=count):
++                result, = csv.DictReader(io.StringIO(text))
++                self.assertEqual(len(result), count)
++                self.assertNotIn(None, result)
++        with tempfile.TemporaryDirectory() as directory:
++            path = Path(directory) / "particle_final_state.csv"
++            path.write_text(final_text, encoding="utf-8")
++            _, transmitted = _analyze_original_particle_identities(path, source_count=1,
++                source_particle_ids=[7], axis_center_x_mm=25.5, axis_center_y_mm=25.5)
++            self.assertEqual([row["ion_number"] for row in transmitted], ["7"])
++
+     def test_geometry_model_and_fields_are_actual_sourcefree_managed_publications(self):
+         self._exercise_independent_stages()
+ 
+@@ -367,11 +398,11 @@
+                         (tracing / "transport.iob").write_bytes(b"INERT_SAVED_FIELD_IOB")
+                     stdout += "DUAL_CONE_TRACING_IOB=PASS\nDUAL_CONE_TRACING_IOB_REOPEN=PASS\n"
+                 elif "fly" in args:
+-                    from tests.simion.test_analyze_terminal_plane import HEADER
+                     from tests.contracts.test_terminal_evidence import row, wire
+ 
+                     result = run / "transport/results"
+                     source = (run / "transport/solver/simion/gas_source_states.lua").read_text()
++                    sample_format, final_format = _dual_cone_csv_wire_formats()
+                     finals, samples, wire_rows = [], [], []
+                     axes = ("x_mm", "y_mm", "z_mm", "vx_mm_per_us", "vy_mm_per_us", "vz_mm_per_us")
+                     for ion, (pid, fields) in enumerate(re.findall(r"^  \[(\d+)\]=\{([^}]*)\},$", source, re.M), 1):
+@@ -384,14 +415,13 @@
+                         for event, time, coords in (("initialize", birth, initial), ("terminate", birth + 10., terminal)):
+                             wire_rows.append(wire(row(event, 1 if event == "initialize" else 2, **common, **coords,
+                                 raw_tof_us=time, pipeline_clock_us=time, instrument_time_us=time)))
+-                            csv_row = pid + "," + ",".join(format(value, ".9g") for value in (time, *coords.values())) + "\n"
+-                            samples.append(csv_row)
++                            values = (int(pid), time, *coords.values())
++                            samples.append(sample_format[1] % values)
+                             if event == "terminate":
+-                                finals.append(csv_row.rstrip("\n") + ",1,0\n")
++                                finals.append(final_format[1] % (*values, 1))
+                     self.assertEqual(len(finals), 100)
+-                    (result / "particle_final_state.csv").write_text(HEADER + "".join(finals), encoding="utf-8")
+-                    (result / "trajectory_samples.csv").write_text(
+-                        "ion_number,time_us," + ",".join(axes) + "\n" + "".join(samples), encoding="utf-8")
++                    (result / "particle_final_state.csv").write_text(final_format[0] + "".join(finals), encoding="utf-8")
++                    (result / "trajectory_samples.csv").write_text(sample_format[0] + "".join(samples), encoding="utf-8")
+                     stdout += "\n".join(wire_rows) + "\nstatus,Fly completed. 100 splats, 0.1 seconds\n"
+                     actual = {Path(row["path"]) for row in kwargs["immutable_input_records"]}
+                     self.assertTrue(original_family_paths.issubset(actual))
