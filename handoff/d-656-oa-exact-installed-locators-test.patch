@@ -1,0 +1,27 @@
+diff --git a/tests/contracts/test_oa_design_change.py b/tests/contracts/test_oa_design_change.py
+--- a/tests/contracts/test_oa_design_change.py
++++ b/tests/contracts/test_oa_design_change.py
+@@ -95,7 +95,22 @@
+                 write_input(current)
+                 expected = oa_design.compile_approved_design(proposal, science_root=checkout)
+                 actual = oa_design.compile_approved_design(proposal, science_root=oa_design.PROJECT_ROOT)
+-                self.assertEqual(actual, expected)
++                # Each locator must identify its own selected file. For relocating
++                # an installed package, only these two absolute paths may differ.
++                checked_report = copy.deepcopy(actual[1])
++                checkout_data = checkout/'src/msplatform/components/single_reflection_oa_tof'
++                for role, relative in (
++                    ('design_variable_catalog', 'config/design_variables.json'),
++                    ('reference_solver_numerics', 'config/solver_numerics.json'),
++                ):
++                    installed_path = oa_design.PROJECT_ROOT/relative
++                    checkout_path = checkout_data/relative
++                    self.assertEqual(actual[1]['provenance'][role],
++                                     {'path': str(installed_path), 'sha256': sha256(installed_path)})
++                    self.assertEqual(expected[1]['provenance'][role],
++                                     {'path': str(checkout_path), 'sha256': sha256(checkout_path)})
++                    checked_report['provenance'][role]['path'] = str(checkout_path)
++                self.assertEqual((actual[0], checked_report, actual[2]), expected)
+                 self.assertEqual(actual[1]['changed_variables'][0]['after'], 1601.0)
+                 self.assertFalse(actual[1]['solver_or_cad_executed'])
+                 self.assertEqual(actual[1]['provenance']['request']['sha256'], sha256(request))
