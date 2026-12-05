@@ -1,0 +1,56 @@
+diff --git a/tests/contracts/test_verify_changed.py b/tests/contracts/test_verify_changed.py
+index 9c8908b..ef7b504 100644
+--- a/tests/contracts/test_verify_changed.py
++++ b/tests/contracts/test_verify_changed.py
+@@ -197,6 +197,7 @@ class ChangedGateContractTests(unittest.TestCase):
+         for path in ('applications/mr_corridor_preparation.py',
+                      'applications/resources/run_native_corridor_response_bank.ps1',
+                      'applications/resources/run_native_corridor_qualification.ps1',
++                     'applications/resources/run_native_analyzer_coarse_raw.ps1',
+                      'results/mr_corridor_inputs.py',
+                      'contracts/mr_corridor_freeze.py'):
+             with self.subTest(path=path):
+diff --git a/tools/repository/gate_catalog.json b/tools/repository/gate_catalog.json
+index b6473d0..c4e850e 100644
+--- a/tools/repository/gate_catalog.json
++++ b/tools/repository/gate_catalog.json
+@@ -5436,7 +5436,7 @@
+           "reason": "installed_mr_corridor_plan_changed"
+         },
+         {
+-          "regex": "^src/msplatform/(?:applications/(?:mr_corridor_preparation|mr_response_bank_worker|mr_coarse_basis_identity)\\.py|adapters/simion/(?:mr_corridor_(?:geometry|identity)|mr_response_bank)\\.py|applications/resources/run_native_corridor_(?:qualification|response_bank)\\.ps1|results/mr_corridor_inputs\\.py|contracts/mr_corridor_freeze\\.py)$",
++          "regex": "^src/msplatform/(?:applications/(?:mr_corridor_preparation|mr_response_bank_worker|mr_coarse_basis_identity)\\.py|adapters/simion/(?:mr_corridor_(?:geometry|identity)|mr_response_bank)\\.py|applications/resources/run_native_(?:corridor_(?:qualification|response_bank)|analyzer_coarse_raw)\\.ps1|results/mr_corridor_inputs\\.py|contracts/mr_corridor_freeze\\.py)$",
+           "reason": "installed_mr_corridor_preparation_changed"
+         },
+         {
+@@ -5568,7 +5568,7 @@
+           "reason": "mr_provider_and_gem_consumer_changed"
+         },
+         {
+-          "regex": "^src/msplatform/(?:applications/(?:mr_corridor_preparation|mr_response_bank_worker|mr_coarse_basis_identity)\\.py|adapters/simion/(?:mr_corridor_(?:geometry|identity)|mr_response_bank)\\.py|applications/resources/run_native_corridor_(?:qualification|response_bank)\\.ps1|results/mr_corridor_inputs\\.py|contracts/mr_corridor_freeze\\.py)$",
++          "regex": "^src/msplatform/(?:applications/(?:mr_corridor_preparation|mr_response_bank_worker|mr_coarse_basis_identity)\\.py|adapters/simion/(?:mr_corridor_(?:geometry|identity)|mr_response_bank)\\.py|applications/resources/run_native_(?:corridor_(?:qualification|response_bank)|analyzer_coarse_raw)\\.ps1|results/mr_corridor_inputs\\.py|contracts/mr_corridor_freeze\\.py)$",
+           "reason": "mr_corridor_preparation_consumers_changed"
+         },
+         {
+@@ -5765,7 +5765,7 @@
+           {
+             "matches": [
+               {
+-                "regex": "^src/msplatform/(?:applications/(?:mr_corridor_preparation|mr_response_bank_worker|mr_coarse_basis_identity)\\.py|adapters/simion/(?:mr_corridor_(?:geometry|identity)|mr_response_bank)\\.py|applications/resources/run_native_corridor_(?:qualification|response_bank)\\.ps1|results/mr_corridor_inputs\\.py|contracts/mr_corridor_freeze\\.py)$",
++                "regex": "^src/msplatform/(?:applications/(?:mr_corridor_preparation|mr_response_bank_worker|mr_coarse_basis_identity)\\.py|adapters/simion/(?:mr_corridor_(?:geometry|identity)|mr_response_bank)\\.py|applications/resources/run_native_(?:corridor_(?:qualification|response_bank)|analyzer_coarse_raw)\\.ps1|results/mr_corridor_inputs\\.py|contracts/mr_corridor_freeze\\.py)$",
+                 "reason": "mr_corridor_preparation_consumers_changed"
+               }
+             ],
+diff --git a/tools/repository/mr_verify.ps1 b/tools/repository/mr_verify.ps1
+index eea224e..c9d9087 100644
+--- a/tools/repository/mr_verify.ps1
++++ b/tools/repository/mr_verify.ps1
+@@ -107,7 +107,7 @@ try {
+     Get-Item -LiteralPath (Join-Path $repoRoot 'src/msplatform/applications/resources/mirror_exact_k_operating_point_action.ps1')
+     Get-Item -LiteralPath (Join-Path $repoRoot 'src/msplatform/applications/resources/single_center_timestep_convergence_action.ps1')
+     Get-Item -LiteralPath (Join-Path $repoRoot 'src/msplatform/applications/resources/freeze_bunch_pulse_schedule_action.ps1')
+-    Get-Item -LiteralPath (Join-Path $repoRoot 'src/msplatform/adapters/simion/resources/run_native_analyzer_coarse_raw.ps1')
++    Get-Item -LiteralPath (Join-Path $repoRoot 'src/msplatform/applications/resources/run_native_analyzer_coarse_raw.ps1')
+     Get-Item -LiteralPath (Join-Path $repoRoot 'src/msplatform/applications/resources/run_native_corridor_qualification.ps1')
+     Get-Item -LiteralPath (Join-Path $repoRoot 'src/msplatform/applications/resources/run_native_corridor_response_bank.ps1')
+     Get-Item -LiteralPath (Join-Path $repoRoot 'src/msplatform/applications/resources/run_corridor_field_provider.ps1')
