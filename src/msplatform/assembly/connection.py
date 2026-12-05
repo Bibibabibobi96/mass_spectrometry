@@ -46,15 +46,15 @@ def _validate_field_ownership(
     if abs(cursor - length_mm) > tolerance_mm:
         raise ContractError("field responsibility does not cover connector length")
     if mode in {"field_overlap", "monolithic_joint_solve"} and not any(
-        segment["owner"] == "integration" for segment in segments
+        segment["owner"] == "assembly" for segment in segments
     ):
-        raise ContractError(f"{mode} requires integration-owned field region")
+        raise ContractError(f"{mode} requires assembly-owned field region")
 
 def resolve_port_connection(profile,upstream_port,downstream_port,*,source_records):
     """Apply the original pair physical constraints to explicitly captured current sources."""
-    validate_schema(profile,'connection_profile_v2.schema.json')
-    validate_schema(upstream_port,'component_port_v3.schema.json')
-    validate_schema(downstream_port,'component_port_v3.schema.json')
+    validate_schema(profile,'connection_profile_v3.schema.json')
+    validate_schema(upstream_port,'component_port_v4.schema.json')
+    validate_schema(downstream_port,'component_port_v4.schema.json')
     upstream_ref = profile["upstream"]
     downstream_ref = profile["downstream"]
     for port, reference, direction, label in (
@@ -64,7 +64,7 @@ def resolve_port_connection(profile,upstream_port,downstream_port,*,source_recor
         if port["direction"] != direction:
             raise ContractError(f"{label} port direction must be {direction}")
         if (
-            port["project_id"] != reference["project_id"]
+            port["component_id"] != reference["component_id"]
             or port["port_id"] != reference["port_id"]
         ):
             raise ContractError(f"{label} port identity differs from explicit selection")
@@ -167,23 +167,23 @@ def resolve_port_connection(profile,upstream_port,downstream_port,*,source_recor
     if segments:
         if (
             upstream_port["field_boundary"]["field_reaches_surface"]
-            and segments[0]["owner"] not in {"upstream", "integration"}
+            and segments[0]["owner"] not in {"upstream", "assembly"}
         ):
             raise ContractError("upstream field responsibility is missing at its port")
         if (
             downstream_port["field_boundary"]["field_reaches_surface"]
-            and segments[-1]["owner"] not in {"downstream", "integration"}
+            and segments[-1]["owner"] not in {"downstream", "assembly"}
         ):
             raise ContractError("downstream field responsibility is missing at its port")
 
     resolved = {
-        "schema_version": 2,
+        "schema_version": 3,
         "role": "validated_port_connection",
-        "integration_id": profile["integration_id"],
+        "assembly_definition_id": profile["assembly_definition_id"],
         "selection": {
-            "upstream_project_id": upstream_ref["project_id"],
+            "upstream_component_id": upstream_ref["component_id"],
             "upstream_port_id": upstream_ref["port_id"],
-            "downstream_project_id": downstream_ref["project_id"],
+            "downstream_component_id": downstream_ref["component_id"],
             "downstream_port_id": downstream_ref["port_id"],
             "connection_profile_id": profile["connection_profile_id"],
         },

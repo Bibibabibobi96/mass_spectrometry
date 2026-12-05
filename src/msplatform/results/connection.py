@@ -7,8 +7,8 @@ from msplatform.io.strict_json import parse_json_object
 
 
 def read_port_connection_validation(report):
-    if type(report.get('schema_version')) is not int or report['schema_version']!=2:
-        raise ContractError('current port connection validation requires version 2')
+    if type(report.get('schema_version')) is not int or report['schema_version']!=3:
+        raise ContractError('current port connection validation requires version 3')
     validate_schema(report,'port_connection_validation.schema.json')
     return copy.deepcopy(report)
 

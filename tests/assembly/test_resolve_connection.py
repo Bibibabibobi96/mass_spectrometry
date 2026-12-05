@@ -166,16 +166,16 @@ class ResolveConnectionTests(unittest.TestCase):
                 self.downstream_source_relative, self.downstream_source_path
             )
             self.profile = {
-                "schema_version": 2,
-                "integration_id": "upstream_to_downstream",
+                "schema_version": 3,
+                "assembly_definition_id": "upstream_to_downstream",
                 "connection_profile_id": "grounded_tube",
                 "upstream": {
-                    "project_id": "upstream",
+                    "component_id": "upstream",
                     "port_id": "exit",
                     "port_contract": self.upstream_relative,
                 },
                 "downstream": {
-                    "project_id": "downstream",
+                    "component_id": "downstream",
                     "port_id": "entry",
                     "port_contract": self.downstream_relative,
                 },
@@ -207,7 +207,7 @@ class ResolveConnectionTests(unittest.TestCase):
                 "potential_alignment": {"mode": "continuous", "tolerance_V": 1e-9},
                 "clock_alignment": {"mode": "same_origin", "offset_s": 0.0},
                 "field_ownership_segments": [
-                    {"start_mm": 0.0, "end_mm": 1.0, "owner": "integration"}
+                    {"start_mm": 0.0, "end_mm": 1.0, "owner": "assembly"}
                 ],
             }
             self.registry_path = self.repo_root / "profiles.json"
@@ -218,16 +218,16 @@ class ResolveConnectionTests(unittest.TestCase):
 
     @staticmethod
     def _port(
-            project_id: str,
+            component_id: str,
             port_id: str,
             direction: str,
             center: list[float],
             normal: list[float],
         ) -> dict:
             return {
-                "schema_version": 3,
+                "schema_version": 4,
                 "role": "component_port",
-                "project_id": project_id,
+                "component_id": component_id,
                 "port_id": port_id,
                 "direction": direction,
                 "profile_scope": {
@@ -240,7 +240,7 @@ class ResolveConnectionTests(unittest.TestCase):
                     "schema_version": 1,
                 },
                 "coordinate_frame": {
-                    "frame_id": f"{project_id}_frame",
+                    "frame_id": f"{component_id}_frame",
                     "length_unit": "mm",
                     "handedness": "right_handed",
                 },
@@ -278,9 +278,9 @@ class ResolveConnectionTests(unittest.TestCase):
             self.assertEqual(
                 resolved["selection"],
                 {
-                    "upstream_project_id": "upstream",
+                    "upstream_component_id": "upstream",
                     "upstream_port_id": "exit",
-                    "downstream_project_id": "downstream",
+                    "downstream_component_id": "downstream",
                     "downstream_port_id": "entry",
                     "connection_profile_id": "grounded_tube",
                 },
@@ -325,12 +325,12 @@ class ResolveConnectionTests(unittest.TestCase):
             template["upstream"].pop("port_contract")
             template["upstream"]["port_binding"] = "source_run_resolved_design"
             registry = {
-                "schema_version": 2,
+                "schema_version": 3,
                 "role": "connection_profile_registry",
-                "integration_id": "upstream_to_downstream",
+                "assembly_definition_id": "upstream_to_downstream",
                 "profiles": [template],
             }
-            validate_schema(template, "connection_profile_v2.schema.json")
+            validate_schema(template, "connection_profile_v3.schema.json")
             with self.assertRaisesRegex(ContractError, "port binding is unresolved"):
                 validate_port_pair(
                     registry, "grounded_tube", source_root=self.repo_root, artifact_root=self.workspace_root / "artifacts/projects"
@@ -351,7 +351,7 @@ class ResolveConnectionTests(unittest.TestCase):
                 "source_run_resolved_design"
             )
             with self.assertRaises(ContractError):
-                validate_schema(invalid_upstream, "connection_profile_v2.schema.json")
+                validate_schema(invalid_upstream, "connection_profile_v3.schema.json")
 
             invalid_downstream = json.loads(json.dumps(self.profile))
             invalid_downstream["downstream"].pop("port_contract")
@@ -359,7 +359,7 @@ class ResolveConnectionTests(unittest.TestCase):
                 "source_run_resolved_design"
             )
             with self.assertRaises(ContractError):
-                validate_schema(invalid_downstream, "connection_profile_v2.schema.json")
+                validate_schema(invalid_downstream, "connection_profile_v3.schema.json")
 
     def test_rejects_stale_authority_and_binding_value_drift(self) -> None:
             self.upstream["authority"]["source"]["sha256"] = "A" * 64
@@ -493,14 +493,14 @@ class ResolveConnectionTests(unittest.TestCase):
             ]
             self.profile["coupling_mode"] = "field_overlap"
             self._write_inputs()
-            with self.assertRaisesRegex(ContractError, "integration-owned"):
+            with self.assertRaisesRegex(ContractError, "assembly-owned"):
                 self._resolve()
 
     def test_rejects_field_responsibility_missing_at_active_port(self) -> None:
             # A joint-field plan still requires the correct owner at each active port.
             self.profile['field_ownership_segments'] = [
                 dict(start_mm=0., end_mm=.25, owner='field_free'),
-                dict(start_mm=.25, end_mm=.75, owner='integration'),
+                dict(start_mm=.25, end_mm=.75, owner='assembly'),
                 dict(start_mm=.75, end_mm=1., owner='field_free')]
             self.upstream["field_boundary"]["field_reaches_surface"] = True
             self._write_inputs()
@@ -531,8 +531,8 @@ class ResolveConnectionTests(unittest.TestCase):
         self._write_json(self.upstream_path,self.upstream);self._write_json(self.downstream_path,self.downstream)
         self.profile['upstream']['port_contract']=file_record(self.upstream_path,recorded_path=Path(self.upstream_relative))
         self.profile['downstream']['port_contract']=file_record(self.downstream_path,recorded_path=Path(self.downstream_relative))
-        self._write_json(self.registry_path,dict(schema_version=2,role='connection_profile_registry',
-            integration_id='upstream_to_downstream',profiles=[self.profile]))
+        self._write_json(self.registry_path,dict(schema_version=3,role='connection_profile_registry',
+            assembly_definition_id='upstream_to_downstream',profiles=[self.profile]))
 
     def _resolve(self):
         return validate_port_pair(load_connection_profile_registry(self.registry_path),'grounded_tube',self.repo_root,
@@ -545,8 +545,8 @@ class ResolveConnectionTests(unittest.TestCase):
         port=copy.deepcopy(self.upstream);port['authority']=self._authority(str(source),source)
         port_path=base/'exit.json';self._write_json(port_path,port)
         profile=copy.deepcopy(self.profile);profile['upstream']['port_contract']=file_record(port_path)
-        registry=base/'profiles.json';self._write_json(registry,dict(schema_version=2,role='connection_profile_registry',
-            integration_id='upstream_to_downstream',profiles=[profile]))
+        registry=base/'profiles.json';self._write_json(registry,dict(schema_version=3,role='connection_profile_registry',
+            assembly_definition_id='upstream_to_downstream',profiles=[profile]))
         return registry
 
     def test_explicit_artifact_base_keeps_raw_records_and_never_guesses_a_sibling(self):
@@ -610,7 +610,7 @@ class ResolveConnectionTests(unittest.TestCase):
         write_port_connection_validation(self.registry_path,'grounded_tube',report,self.repo_root)
         verify_port_connection_file(report,source_root=self.repo_root)
         value=json.loads(report.read_bytes())
-        self.assertEqual((value['schema_version'],value['role']),(2,'validated_port_connection'))
+        self.assertEqual((value['schema_version'],value['role']),(3,'validated_port_connection'))
         self.assertNotIn('execution_steps',value);self.assertNotIn('composition',value)
         self.assertFalse((self.repo_root/'composition_plan.json').exists())
         value['effective_clear_radius_mm']=1.9;self._write_json(report,value)
@@ -636,6 +636,43 @@ class ResolveConnectionTests(unittest.TestCase):
         original=report.read_bytes();self.upstream_source_path.write_text('{}',encoding='utf8')
         actual=subprocess.run(command+arguments,cwd=self.workspace_root,env=environment,capture_output=True,text=True,timeout=30)
         self.assertNotEqual(actual.returncode,0);self.assertEqual(report.read_bytes(),original)
+
+    def test_current_connection_rejects_retired_id_and_owner_fields(self):
+        registry = load_connection_profile_registry(self.registry_path)
+        variants = []
+        old_version = copy.deepcopy(registry); old_version['schema_version'] = 2
+        variants.append(old_version)
+        old_registry = copy.deepcopy(registry)
+        old_registry['integration_id'] = old_registry.pop('assembly_definition_id')
+        variants.append(old_registry)
+        old_profile = copy.deepcopy(registry)
+        profile = old_profile['profiles'][0]
+        profile['integration_id'] = profile.pop('assembly_definition_id')
+        variants.append(old_profile)
+        old_endpoint = copy.deepcopy(registry)
+        endpoint = old_endpoint['profiles'][0]['upstream']
+        endpoint['project_id'] = endpoint.pop('component_id')
+        variants.append(old_endpoint)
+        old_owner = copy.deepcopy(registry)
+        old_owner['profiles'][0]['field_ownership_segments'][0]['owner'] = 'integration'
+        variants.append(old_owner)
+        for variant in variants:
+            with self.subTest(variant=variant), self.assertRaises(ContractError):
+                validate_port_pair(variant, 'grounded_tube', self.repo_root)
+        old_port = copy.deepcopy(self.upstream)
+        old_port['schema_version'] = 3
+        old_port['project_id'] = old_port.pop('component_id')
+        with self.assertRaises(ContractError):
+            validate_schema(old_port, 'component_port_v4.schema.json')
+        report = self._resolve()
+        self.assertEqual(report['assembly_definition_id'], 'upstream_to_downstream')
+        self.assertEqual(report['field_ownership_segments'][0]['owner'], 'assembly')
+        self.assertNotIn('integration_id', report)
+        self.assertNotIn('upstream_project_id', report['selection'])
+        legacy_report = copy.deepcopy(report)
+        legacy_report['schema_version'] = 2
+        with self.assertRaises(ContractError):
+            read_port_connection_validation(legacy_report)
 
     def test_retired_current_authors_and_old_executable_do_not_reenter(self):
         value=load_connection_profile_registry(self.registry_path);value['schema_version']=1

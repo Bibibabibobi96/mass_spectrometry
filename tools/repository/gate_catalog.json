@@ -4347,7 +4347,7 @@
           "reason": "installed_connection_source_or_verification_changed"
         },
         {
-          "regex": "^src/msplatform/contracts/schemas/(?:assembly_composition_(?:authoring|v3|v4)|composition_plan_v[78]|component_port_v3|connection_profile_v2|connection_profile_registry_v2|port_connection_validation)\\.schema\\.json$",
+          "regex": "^src/msplatform/contracts/schemas/(?:assembly_composition_(?:authoring|v3|v4)|composition_plan_v[78]|component_port_v4|connection_profile_v3|connection_profile_registry_v3|port_connection_validation)\\.schema\\.json$",
           "reason": "current_assembly_and_connection_contract_changed"
         },
         {

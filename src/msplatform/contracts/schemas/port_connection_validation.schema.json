@@ -7,7 +7,7 @@
   "required": [
     "schema_version",
     "role",
-    "integration_id",
+    "assembly_definition_id",
     "selection",
     "sources",
     "coupling_mode",
@@ -24,32 +24,32 @@
   "properties": {
     "schema_version": {
       "type": "integer",
-      "const": 2
+      "const": 3
     },
     "role": {
       "const": "validated_port_connection"
     },
-    "integration_id": {
+    "assembly_definition_id": {
       "$ref": "#/$defs/identifier"
     },
     "selection": {
       "type": "object",
       "additionalProperties": false,
       "required": [
-        "upstream_project_id",
+        "upstream_component_id",
         "upstream_port_id",
-        "downstream_project_id",
+        "downstream_component_id",
         "downstream_port_id",
         "connection_profile_id"
       ],
       "properties": {
-        "upstream_project_id": {
+        "upstream_component_id": {
           "$ref": "#/$defs/identifier"
         },
         "upstream_port_id": {
           "$ref": "#/$defs/identifier"
         },
-        "downstream_project_id": {
+        "downstream_component_id": {
           "$ref": "#/$defs/identifier"
         },
         "downstream_port_id": {
@@ -264,7 +264,7 @@
       }
     },
     "connector": {
-      "$ref": "https://mass-spectrometry.local/schemas/connection_profile.schema.json#/properties/connector"
+      "$ref": "https://mass-spectrometry.local/schemas/connection_profile_v3.schema.json#/properties/connector"
     },
     "port_geometry": {
       "type": "object",
@@ -379,10 +379,10 @@
       ]
     },
     "clock_alignment": {
-      "$ref": "https://mass-spectrometry.local/schemas/connection_profile.schema.json#/properties/clock_alignment"
+      "$ref": "https://mass-spectrometry.local/schemas/connection_profile_v3.schema.json#/properties/clock_alignment"
     },
     "field_ownership_segments": {
-      "$ref": "https://mass-spectrometry.local/schemas/connection_profile.schema.json#/properties/field_ownership_segments"
+      "$ref": "https://mass-spectrometry.local/schemas/connection_profile_v3.schema.json#/properties/field_ownership_segments"
     },
     "compatibility": {
       "type": "object",
@@ -450,13 +450,13 @@
       ],
       "properties": {
         "coordinate_frame": {
-          "$ref": "https://mass-spectrometry.local/schemas/component_port_v3.schema.json#/properties/coordinate_frame"
+          "$ref": "https://mass-spectrometry.local/schemas/component_port_v4.schema.json#/properties/coordinate_frame"
         },
         "mating_surface": {
-          "$ref": "https://mass-spectrometry.local/schemas/component_port_v3.schema.json#/properties/mating_surface"
+          "$ref": "https://mass-spectrometry.local/schemas/component_port_v4.schema.json#/properties/mating_surface"
         },
         "clock": {
-          "$ref": "https://mass-spectrometry.local/schemas/component_port_v3.schema.json#/properties/clock"
+          "$ref": "https://mass-spectrometry.local/schemas/component_port_v4.schema.json#/properties/clock"
         }
       }
     }

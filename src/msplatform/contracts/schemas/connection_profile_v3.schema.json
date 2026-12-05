@@ -1,12 +1,12 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://mass-spectrometry.local/schemas/connection_profile_v2.schema.json",
+  "$id": "https://mass-spectrometry.local/schemas/connection_profile_v3.schema.json",
   "title": "Current explicit pair physical profile",
   "type": "object",
   "additionalProperties": false,
   "required": [
     "schema_version",
-    "integration_id",
+    "assembly_definition_id",
     "connection_profile_id",
     "upstream",
     "downstream",
@@ -22,9 +22,9 @@
   "properties": {
     "schema_version": {
       "type": "integer",
-      "const": 2
+      "const": 3
     },
-    "integration_id": {
+    "assembly_definition_id": {
       "$ref": "#/$defs/identifier"
     },
     "connection_profile_id": {
@@ -241,7 +241,7 @@
             "enum": [
               "upstream",
               "downstream",
-              "integration",
+              "assembly",
               "field_free"
             ]
           }
@@ -293,11 +293,11 @@
       "type": "object",
       "additionalProperties": false,
       "required": [
-        "project_id",
+        "component_id",
         "port_id"
       ],
       "properties": {
-        "project_id": {
+        "component_id": {
           "$ref": "#/$defs/identifier"
         },
         "port_id": {
@@ -337,12 +337,12 @@
       "type": "object",
       "additionalProperties": false,
       "required": [
-        "project_id",
+        "component_id",
         "port_id",
         "port_contract"
       ],
       "properties": {
-        "project_id": {
+        "component_id": {
           "$ref": "#/$defs/identifier"
         },
         "port_id": {

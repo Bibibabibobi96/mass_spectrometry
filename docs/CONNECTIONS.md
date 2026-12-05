@@ -85,7 +85,7 @@ port 是项目物理合同的发布视图。每个当前端口通过 `authority.
 解析和执行复核时任何来源过期、pointer缺失或绑定值漂移都会失败关闭。
 
 零长度直连允许空场责任段；正长度连接必须由无重叠、无空洞的连续segments覆盖。`field_overlap`
-必须包含integration拥有的场区。所有数值均在profile读取前由JSON Schema限制，旋转正交性、法向
+必须包含 assembly 拥有的场区。所有数值均在profile读取前由JSON Schema限制，旋转正交性、法向
 相对关系和覆盖连续性由解析器进行语义校验。
 
 ## Installed explicit file inputs

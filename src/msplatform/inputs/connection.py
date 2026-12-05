@@ -23,19 +23,19 @@ def _pointer_value(document: Any, pointer: str) -> Any:
     return value
 
 def load_connection_profile_registry(path: str | Path) -> dict[str, Any]:
-    """Load and schema-validate one integration family's profile registry."""
+    """Load and schema-validate one assembly definition's profile registry."""
     registry = parse_json_object(Path(path).read_bytes(),source=str(path))
-    if type(registry.get('schema_version')) is not int or registry['schema_version']!=2:
-        raise ContractError('current pair profile registry requires version 2')
-    validate_schema(registry, "connection_profile_registry_v2.schema.json")
-    integration_id = registry["integration_id"]
+    if type(registry.get('schema_version')) is not int or registry['schema_version']!=3:
+        raise ContractError('current pair profile registry requires version 3')
+    validate_schema(registry, "connection_profile_registry_v3.schema.json")
+    assembly_definition_id = registry["assembly_definition_id"]
     seen: set[str] = set()
     for profile in registry["profiles"]:
-        if type(profile.get("schema_version")) is not int or profile["schema_version"]!=2:
-            raise ContractError("current pair profile requires version 2")
-        if profile["integration_id"] != integration_id:
+        if type(profile.get("schema_version")) is not int or profile["schema_version"]!=3:
+            raise ContractError("current pair profile requires version 3")
+        if profile["assembly_definition_id"] != assembly_definition_id:
             raise ContractError(
-                f"profile {profile['connection_profile_id']}: integration_id differs from registry"
+                f"profile {profile['connection_profile_id']}: assembly_definition_id differs from registry"
             )
         profile_id = profile["connection_profile_id"]
         if profile_id in seen:
@@ -57,17 +57,17 @@ def _hold_record(stack,record,*,source_root,artifact_root,label):
 
 @contextmanager
 def capture_port_connection(registry,profile_id,source_root,*,artifact_root=None,registry_path=None):
-    if type(registry.get('schema_version')) is not int or registry['schema_version']!=2:
-        raise ContractError('current pair profile registry requires version 2')
-    validate_schema(registry,'connection_profile_registry_v2.schema.json')
+    if type(registry.get('schema_version')) is not int or registry['schema_version']!=3:
+        raise ContractError('current pair profile registry requires version 3')
+    validate_schema(registry,'connection_profile_registry_v3.schema.json')
     matches=[p for p in registry['profiles'] if p['connection_profile_id']==profile_id]
     if len(matches)!=1:
         raise ContractError('connection_profile_id must resolve exactly once: '+profile_id)
     profile=copy.deepcopy(matches[0])
-    if type(profile.get('schema_version')) is not int or profile['schema_version']!=2:
-        raise ContractError('current pair profile requires version 2')
-    if profile['integration_id']!=registry['integration_id']:
-        raise ContractError('connection profile integration_id differs from registry')
+    if type(profile.get('schema_version')) is not int or profile['schema_version']!=3:
+        raise ContractError('current pair profile requires version 3')
+    if profile['assembly_definition_id']!=registry['assembly_definition_id']:
+        raise ContractError('connection profile assembly_definition_id differs from registry')
     if 'port_contract' not in profile['upstream']:
         raise ContractError('upstream port binding is unresolved: '+profile['upstream']['port_binding'])
     with ExitStack() as stack:
@@ -82,9 +82,9 @@ def capture_port_connection(registry,profile_id,source_root,*,artifact_root=None
         for label in ('upstream','downstream'):
             path,record=_hold_record(stack,profile[label]['port_contract'],source_root=source_root,artifact_root=artifact_root,label=label+' port')
             port=parse_json_object(path.read_bytes(),source=str(path))
-            if type(port.get('schema_version')) is not int or port['schema_version']!=3:
-                raise ContractError('current component port requires version 3')
-            validate_schema(port,'component_port_v3.schema.json')
+            if type(port.get('schema_version')) is not int or port['schema_version']!=4:
+                raise ContractError('current component port requires version 4')
+            validate_schema(port,'component_port_v4.schema.json')
             authority_path,authority=_hold_record(stack,port['authority']['source'],source_root=source_root,artifact_root=artifact_root,label=label+' authority')
             if authority_path==path:
                 raise ContractError('component port cannot cite itself as physical authority')

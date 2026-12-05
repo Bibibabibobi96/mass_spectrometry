@@ -1,13 +1,13 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://mass-spectrometry.local/schemas/component_port_v3.schema.json",
+  "$id": "https://mass-spectrometry.local/schemas/component_port_v4.schema.json",
   "title": "Current explicit mating port with raw source identity",
   "type": "object",
   "additionalProperties": false,
   "required": [
     "schema_version",
     "role",
-    "project_id",
+    "component_id",
     "port_id",
     "direction",
     "profile_scope",
@@ -21,12 +21,12 @@
   "properties": {
     "schema_version": {
       "type": "integer",
-      "const": 3
+      "const": 4
     },
     "role": {
       "const": "component_port"
     },
-    "project_id": {
+    "component_id": {
       "$ref": "#/$defs/identifier"
     },
     "port_id": {
