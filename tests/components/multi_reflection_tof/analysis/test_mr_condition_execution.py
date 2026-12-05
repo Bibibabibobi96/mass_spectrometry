@@ -84,7 +84,7 @@ class MrConditionExecutionTests(unittest.TestCase):
         from msplatform.io.manifest_records import file_record
         for kind, provider, mode, name, software in (
             ("field_comsol", mr_corridor_field, "same_mesh_ps_field_provider", "applications/resources/run_corridor_field_provider.ps1", ["COMSOL=6.4", "MATLAB=R2025b", "Python 3.11"]),
-            ("field_simion", mr_native_field, "native_static_field_provider", "adapters/simion/resources/run_native_static_field_provider.ps1", ["SIMION 2020", "Python 3.11"]),
+            ("field_simion", mr_native_field, "native_static_field_provider", "applications/resources/run_native_static_field_provider.ps1", ["SIMION 2020", "Python 3.11"]),
         ):
             with self.subTest(kind=kind), tempfile.TemporaryDirectory() as directory:
                 request = Path(directory) / "request.json"
@@ -154,7 +154,7 @@ class MrConditionExecutionTests(unittest.TestCase):
         from msplatform.applications import mr_field_execution as owner
         for kind, name in (
             ("field_comsol", "applications/resources/run_corridor_field_provider.ps1"),
-            ("field_simion", "adapters/simion/resources/run_native_static_field_provider.ps1"),
+            ("field_simion", "applications/resources/run_native_static_field_provider.ps1"),
         ):
             with self.subTest(kind=kind), tempfile.TemporaryDirectory() as directory:
                 root = Path(directory)
@@ -169,7 +169,7 @@ class MrConditionExecutionTests(unittest.TestCase):
                     with self.assertRaises(FileNotFoundError) as caught:
                         owner.run_provider(object(), artifact_store=store, kind=kind,
                             arguments=self._field_arguments(kind, request), policy={}, limits={})
-                self.assertIn("adapters", str(caught.exception))
+                self.assertEqual(Path(caught.exception.filename), root / name)
                 self.assertNotIn("workflows", str(caught.exception))
                 managed.assert_not_called()
 

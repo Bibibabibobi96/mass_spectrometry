@@ -2861,7 +2861,7 @@ ConvertTo-Json -InputObject @($results) -Depth 8|Set-Content -LiteralPath $Repor
         adapter = "src/msplatform/adapters/simion/resources/scalar_field_adapter.lua"
         lookup = "src/msplatform/adapters/simion/resources.py"
         prepared = "src/msplatform/analysis/recorded_joint_trial.py"
-        provider = "src/msplatform/adapters/simion/resources/run_native_static_field_provider.ps1"
+        provider = "src/msplatform/applications/resources/run_native_static_field_provider.ps1"
         consumers = [MR + "/analysis/" + name + ".py" for name in (
             "test_static_field_binding", "test_native_memory_consumer_crop",
             "test_recorded_joint_trial", "test_native_static_field_provider_runner")]

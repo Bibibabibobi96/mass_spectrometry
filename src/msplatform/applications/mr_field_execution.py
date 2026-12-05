@@ -30,7 +30,7 @@ def run_provider(context: ExecutionContext, *, artifact_store: ArtifactStore,
         required = {'WorkspaceRoot', 'ArtifactRoot'}
     elif kind == 'field_simion':
         from msplatform.applications import mr_native_field as provider
-        resource = 'adapters/simion/resources/run_native_static_field_provider.ps1'
+        resource = 'applications/resources/run_native_static_field_provider.ps1'
         mode, software = 'native_static_field_provider', ['SIMION 2020', 'Python 3.11']
         required = {'HostContextJson'}
     else:

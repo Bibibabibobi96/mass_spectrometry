@@ -5255,6 +5255,7 @@
       "repository_gate_group": "regression",
       "project_id": "multi_reflection_tof",
       "matches": [
+        {"exact": "src/msplatform/applications/resources/run_native_static_field_provider.ps1", "reason": "native_scalar_provider_freezer_changed"},
         {"regex": "^src/msplatform/(?:applications/mr_native_field|adapters/simion/(?:mr_static_field|static_field_codec))\\.py$", "reason": "mr_native_static_field_current_admission_changed"},
         {"exact": "src/msplatform/applications/oa_mr_trial.py", "reason": "mr_prism_trial_consumer_changed"},
         {
@@ -6137,7 +6138,7 @@
           {
             "matches": [
               {
-                "exact": "src/msplatform/adapters/simion/resources/run_native_static_field_provider.ps1",
+                "exact": "src/msplatform/applications/resources/run_native_static_field_provider.ps1",
                 "reason": "native_scalar_provider_freezer_changed"
               }
             ],

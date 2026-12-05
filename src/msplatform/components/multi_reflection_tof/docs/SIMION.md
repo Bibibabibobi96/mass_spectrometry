@@ -262,7 +262,7 @@ IP完整五层普通场、已物化场及纯响应的历史证明可以递归经
 ### 局部数值域、碰撞与消费表示
 
 以下是MR原生场提供者的请求合同，入口为
-[run_native_static_field_provider.ps1](../../../../../src/msplatform/adapters/simion/resources/run_native_static_field_provider.ps1)；
+[run_native_static_field_provider.ps1](../../../../../src/msplatform/applications/resources/run_native_static_field_provider.ps1)；
 该入口须用`-PythonExe <Python 3.11路径>`或`SIMULATION_PYTHON_EXE`显式消费调用者解释器。
 未Approved调用只编译并核验请求，不创建run或PA；正式Approved运行必须消费父Store提供的`PackagePath`，
 运行目录、保留策略、容量账和终态manifest均由该父作用域所有。accelerator_interface联合构场传递本次已解析解释器；

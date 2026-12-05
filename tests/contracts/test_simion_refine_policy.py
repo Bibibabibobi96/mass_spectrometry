@@ -23,7 +23,7 @@ class SimionRefinePolicyTests(unittest.TestCase):
         for name in ('resolve_native_refine_numerics', 'native_refine_options', 'native_refine_identity_matches'):
             self.assertFalse(hasattr(static_field_binding, name))
             self.assertEqual(getattr(subject, name).__module__, 'msplatform.adapters.simion.refine_numerics')
-        launcher = files('msplatform.adapters.simion').joinpath('resources/run_native_static_field_provider.ps1').read_text(encoding='utf-8-sig')
+        launcher = files('msplatform.applications').joinpath('resources/run_native_static_field_provider.ps1').read_text(encoding='utf-8-sig')
         self.assertIn("refine_numerics=(Join-Path $packageRoot 'adapters/simion/refine_numerics.py')", launcher)
         with patch.object(Path, 'read_text', side_effect=AssertionError('admitted numerics read a source')), \
              patch('subprocess.Popen', side_effect=AssertionError('admitted numerics launched process')):

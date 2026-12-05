@@ -50,7 +50,7 @@ class ScalarAdapterResourceTest(unittest.TestCase):
         for name in ('compile_sampling_request', 'compile_composition_plan', '_compile_composition_plan'):
             self.assertFalse(hasattr(reader, name))
             self.assertEqual(getattr(transport, name).__module__, 'msplatform.adapters.simion.scalar_binding_transport')
-        launcher = files('msplatform.adapters.simion').joinpath('resources/run_native_static_field_provider.ps1').read_text(encoding='utf-8-sig')
+        launcher = files('msplatform.applications').joinpath('resources/run_native_static_field_provider.ps1').read_text(encoding='utf-8-sig')
         self.assertIn("scalar_binding_transport=(Join-Path $packageRoot 'adapters/simion/scalar_binding_transport.py')", launcher)
         for name in ("pa_identity", "lua_serialization"):
             self.assertIn(f"{name}=(Join-Path $packageRoot 'adapters/simion/{name}.py')", launcher)
