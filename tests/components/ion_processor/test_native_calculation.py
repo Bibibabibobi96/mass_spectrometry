@@ -77,7 +77,13 @@ class NativeCalculationTests(unittest.TestCase):
         self.assertIn("applications", stage.parts)
         self.assertNotIn("msplatform.applications", leaf.read_text(encoding="utf-8"))
         self.assertNotIn("Invoke-ResourceBudgetedProcess", leaf.read_text(encoding="utf-8"))
-        self.assertIn(leaf.name, stage.read_text(encoding="utf-8"))
+        relative_leaf = leaf.relative_to(stage.parents[2]).as_posix()
+        source = stage.read_text(encoding="utf-8").splitlines()
+        self.assertEqual(
+            [line.strip() for line in source if line.lstrip().startswith(". ") and leaf.name in line],
+            [f". (Join-Path $packageRoot '{relative_leaf}')"],
+        )
+        self.assertFalse(stage.with_name(leaf.name).exists())
         self.assertFalse(leaf.with_name("evaluate_ion_processor.ps1").exists())
         with self.assertRaisesRegex(ValueError, "unsupported SIMION native resource"):
             native_resource_path("evaluate_ion_processor.ps1")

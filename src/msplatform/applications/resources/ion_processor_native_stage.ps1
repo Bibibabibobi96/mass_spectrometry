@@ -176,7 +176,7 @@ $projectRoot=Join-Path $packageRoot 'components/ion_processor'
 . (Join-Path $packageRoot 'execution/resources/require_powershell7.ps1')
 . (Join-Path $packageRoot 'execution/resources/run_artifact_support.ps1')
 . (Join-Path $packageRoot 'adapters/simion/resources/short_pa_path_support.ps1')
-. (Join-Path $PSScriptRoot 'ip_native_process_support.ps1')
+. (Join-Path $packageRoot 'adapters/simion/resources/ip_native_process_support.ps1')
 $python=$PythonExe
 $selectedPackageText=& $python -I -B -c 'from pathlib import Path;import msplatform;print(Path(msplatform.__file__).resolve().parent)'
 if($LASTEXITCODE-ne0){throw 'Installed msplatform package is unavailable.'}
