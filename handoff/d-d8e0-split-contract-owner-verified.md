@@ -1,0 +1,12 @@
+# D-r4 Changed split-TOF selection: correct existing owner without changing coverage
+
+Exact base d8e0f883aaa05115d5161292e0132ef3b07a0af1. Source-only payload:
+7ee606131b39b2f8c64fe2d9b804034983b82554:handoff/d-d8e0-split-contract-owner-verified.patch.gz.b64
+gzip SHA-256 37dc3d4341be7edbce03a813763c055088817e7eea5b32dc3e754cc3810f7d08
+raw SHA-256 2c9c2b212c21ad1010dba6fefda2aabcd7dddf0fc8600825d99be52b2aa80d12
+
+Apply strictly at isolated, clean, non-overlapping safe point. Only gate_catalog and two already-existing contract test files. Keep other queued changes (particularly the independent historical witness selector hunks). Test names/arguments remain authoritative in the catalog; not a new exclusion or temporary compatibility alias. No handoff branch merge/master/force/Repository/native simulation.
+
+The actual PowerShell changed selector formerly handed the three present tests/contracts modules to an old OA–TOF runner. The runner rejected each as foreign before Python or acquiring any lease. Move precisely the five-path named dependency to machine_contracts; suppress only that erroneous OA route, preserving all independent OA prerequisites and default runner. Fix one pre-existing stale test assertion: the source example's exact component ID is rf_multipole_ion_optics and Assembly identity joins its actual ordered Component IDs. The runtime file, schema, physics, IDs, numeric assertions and coverage are unchanged.
+
+Actual PowerShell 7.5.4 full Changed **PlanOnly** before/after, via one isolated Git change at a time: the five source cases retain 4→7, 4→7, 4→7, 9→11, 4→7 modules (the previously selected reflectron test stays once). All five plans select each formerly rejected test exactly once under the contract command; no unrelated stage drops/adds. All 35 route names, normal/default commands, Repository commands/partitions, owner IDs and prerequisites unchanged as source data. Windows explicit ChangedPath regression included and needed on host; unchanged upstream path normalization uses Windows separators, Linux proof uses actual Git-derived changed path instead. Two scoped scientific modules tests 10/10 after correcting test identity; on Linux three broader reflectron guard cases require the actual Windows write-exclusion primitive, do not claim passed. No commercial process or Repository executed. This does not retire the separate legacy 98-module OA gate suite.
