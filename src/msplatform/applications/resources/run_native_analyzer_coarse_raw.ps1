@@ -25,6 +25,7 @@ $simion=if($SimionExe){[IO.Path]::GetFullPath($SimionExe)}else{Join-Path $env:Pr
 $packageRootText=& $python -I -B -c 'from pathlib import Path;import msplatform;print(Path(msplatform.__file__).resolve().parent)'
 if($LASTEXITCODE-ne0){throw 'Installed msplatform package is unavailable.'}
 $packageRoot=(Resolve-Path -LiteralPath $packageRootText).Path
+$simionResources=Join-Path $packageRoot 'adapters/simion/resources'
 $repoRoot=$workspaceRoot
 $contract=if($ContractPath){[IO.Path]::GetFullPath($ContractPath)}else{Join-Path $packageRoot 'components\multi_reflection_tof\config\mr_physical_model_v2.json'}
 if(-not$RunId){$RunId=(Get-Date -Format 'yyyyMMdd_HHmmss')+'__build__simion__mrtof-symmetric-coarse-raw'}
@@ -40,7 +41,7 @@ if(-not$PackagePath){
     '--host-state-path',[string]$pathContext.host_resource_state_path,
     '--policy-path',(Join-Path $executionResources 'host_resource_policy.json'),
     '--execution-root',(Join-Path $workspaceRoot 'artifacts\platform\execution_aliases'),
-    '--entry-script',$PSCommandPath,'--accelerator-contract',$AcceleratorComponentContractPath,
+    '--accelerator-contract',$AcceleratorComponentContractPath,
     '--accelerator-profile-id',$AcceleratorGeometryProfileId,'--run-id',$RunId,
     '--simion-exe',$simion,'--contract',$contract)
   & $python @arguments
@@ -49,7 +50,7 @@ if(-not$PackagePath){
 }
 
 . (Join-Path $executionResources 'host_execution_lease.ps1') -HostContext $hostContext
-. (Join-Path $PSScriptRoot 'short_pa_path_support.ps1')
+. (Join-Path $simionResources 'short_pa_path_support.ps1')
 $package=Get-Content -LiteralPath $PackagePath -Raw -Encoding UTF8|ConvertFrom-Json
 $runConfig=[string]$package.run_config;$summary=[string]$package.summary;$resultDir=[string]$package.result_dir
 $identity=[IO.Path]::GetFullPath($PreparedIdentityPath);$gem=[IO.Path]::GetFullPath($PreparedGemPath)
@@ -94,7 +95,7 @@ try{
     basis_namespace=[ordered]@{artifact_role='low_priority_collision_geometry_only__native_corridor_is_field_authority'}
     mesh=[ordered]@{mm_per_gu=@($plan.mesh.mm_per_gu)};grid_phase=$plan.grid_phase;surface='none';simion_identity=$plan.simion_identity
     refine_policy=[ordered]@{operation='byte_identical_standalone_name_copy';refine_performed=$false}
-    builder_identity=[ordered]@{short_pa_path_support_sha256=(Get-FileHash -LiteralPath (Join-Path $PSScriptRoot 'short_pa_path_support.ps1') -Algorithm SHA256).Hash}
+    builder_identity=[ordered]@{short_pa_path_support_sha256=(Get-FileHash -LiteralPath (Join-Path $simionResources 'short_pa_path_support.ps1') -Algorithm SHA256).Hash}
   })
   $fallbackProbe=Invoke-StoreProbe $fallbackIdentity 'mrtof_analyzer_global_fallback.pa'
   $verifyLog=Join-Path $resultDir 'coarse_raw_verify.log';$evidence=Join-Path $resultDir 'coarse_raw_verification.json'
@@ -104,9 +105,9 @@ try{
     $rawBuild=Join-Path $resultDir 'coarse_raw_build';New-Item -ItemType Directory -Path $rawBuild|Out-Null
     $raw=Join-Path $rawBuild 'mrtof_analyzer.pa#'
     $lease=Enter-HostExecutionLease -Role SIMION -Stage prepare -RunId $RunId
-    & (Join-Path $PSScriptRoot 'run_gem2pa.ps1') -SimionExe $simion -GemPath $gem -OutputPaPath $raw
+    & (Join-Path $simionResources 'run_gem2pa.ps1') -SimionExe $simion -GemPath $gem -OutputPaPath $raw
     Exit-HostExecutionLease -Lease $lease -Outcome success -RunId $RunId;$lease=$null
-    $shape=@($plan.geometry.grid_shape);$verifier=Join-Path $PSScriptRoot 'verify_native_analyzer_coarse_raw.lua'
+    $shape=@($plan.geometry.grid_shape);$verifier=Join-Path $simionResources 'verify_native_analyzer_coarse_raw.lua'
     New-Item -ItemType File -Force -Path $verifyLog|Out-Null
     $lease=Enter-HostExecutionLease -Role SIMION -Stage prepare -RunId $RunId
     & $simion --nogui --noprompt lua $verifier $raw $shape[0] $shape[1] $shape[2] 2>&1|Tee-Object -LiteralPath $verifyLog|Out-Host
@@ -127,7 +128,7 @@ try{
     $fallbackPa=Join-Path $fallbackBuild 'mrtof_analyzer_global_fallback.pa'
     New-ShortPaCopy -Source $rawGeneration -Destination $fallbackPa -ExpectedBytes ([int64]$rawRecord[0].bytes) -ExpectedSha256 ([string]$rawRecord[0].sha256)|Out-Null
     Publish-ShortPaCopyDestination -Path $fallbackPa|Out-Null
-    $shape=@($plan.geometry.grid_shape);$verifier=Join-Path $PSScriptRoot 'verify_native_analyzer_coarse_raw.lua'
+    $shape=@($plan.geometry.grid_shape);$verifier=Join-Path $simionResources 'verify_native_analyzer_coarse_raw.lua'
     New-Item -ItemType File -Force -Path $fallbackVerifyLog|Out-Null
     $lease=Enter-HostExecutionLease -Role SIMION -Stage prepare -RunId $RunId
     & $simion --nogui --noprompt lua $verifier $fallbackPa $shape[0] $shape[1] $shape[2] 2>&1|Tee-Object -LiteralPath $fallbackVerifyLog|Out-Host

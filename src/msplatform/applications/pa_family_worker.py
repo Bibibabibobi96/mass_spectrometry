@@ -144,7 +144,6 @@ def main(arguments: Sequence[str] | None = None) -> int:
     parser.add_argument('--host-state-path', type=Path)
     parser.add_argument('--policy-path', type=Path)
     parser.add_argument('--execution-root', type=Path)
-    parser.add_argument('--entry-script', type=Path)
     parser.add_argument('--accelerator-contract', type=Path)
     parser.add_argument('--accelerator-profile-id')
     parser.add_argument('--run-id')
@@ -176,16 +175,14 @@ def main(arguments: Sequence[str] | None = None) -> int:
         parser.error('runtime-source arguments require runtime-source action')
     if args.private_builder_descriptor and args.action != 'store-advance':
         parser.error('private builder descriptor only applies to store-advance')
-    if args.action in {'run-corridor-qualification', 'run-response-bank'} and args.entry_script is not None:
-        parser.error('managed corridor actions use their installed application entry only')
     store = None if args.private_builder_descriptor else ArtifactStore(args.store_root)
     if args.action == 'run-coarse-raw':
         from msplatform.applications import native_pa_stages as _stages
-        required = {'workspace_root': args.workspace_root, 'artifact_root': args.artifact_root, 'python_exe': args.python_exe, 'powershell_exe': args.powershell_exe, 'host_state_path': args.host_state_path, 'policy_path': args.policy_path, 'execution_root': args.execution_root, 'entry_script': args.entry_script, 'accelerator_contract': args.accelerator_contract, 'accelerator_profile_id': args.accelerator_profile_id, 'run_id': args.run_id, 'simion_exe': args.simion_exe, 'contract': args.contract}
+        required = {'workspace_root': args.workspace_root, 'artifact_root': args.artifact_root, 'python_exe': args.python_exe, 'powershell_exe': args.powershell_exe, 'host_state_path': args.host_state_path, 'policy_path': args.policy_path, 'execution_root': args.execution_root, 'accelerator_contract': args.accelerator_contract, 'accelerator_profile_id': args.accelerator_profile_id, 'run_id': args.run_id, 'simion_exe': args.simion_exe, 'contract': args.contract}
         missing = [name for name, value in required.items() if value is None]
         if missing:
             parser.error('run-coarse-raw requires ' + ', '.join(missing))
-        document = _stages.run_store_coarse_raw(store=store, workspace=args.workspace_root, python_executable=args.python_exe, powershell_executable=args.powershell_exe, host_state_path=args.host_state_path, policy_path=args.policy_path, execution_root=args.execution_root, script=args.entry_script, accelerator_contract=args.accelerator_contract, accelerator_profile_id=args.accelerator_profile_id, run_id=args.run_id, simion=args.simion_exe, store_root=args.store_root, artifact_root=args.artifact_root, contract=args.contract)
+        document = _stages.run_store_coarse_raw(store=store, workspace=args.workspace_root, python_executable=args.python_exe, powershell_executable=args.powershell_exe, host_state_path=args.host_state_path, policy_path=args.policy_path, execution_root=args.execution_root, accelerator_contract=args.accelerator_contract, accelerator_profile_id=args.accelerator_profile_id, run_id=args.run_id, simion=args.simion_exe, store_root=args.store_root, artifact_root=args.artifact_root, contract=args.contract)
     elif args.action in {'run-corridor-qualification', 'run-response-bank'}:
         from msplatform.applications import native_pa_stages as _stages
         required = [args.workspace_root, args.python_exe, args.powershell_exe, args.host_state_path, args.policy_path, args.execution_root, args.action_request]

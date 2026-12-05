@@ -47,7 +47,7 @@ def _store_coarse_action(session, *, script: Path, action_arguments: Sequence[st
     summary = json.loads((session.artifact_run_dir / 'summary.json').read_text(encoding='utf-8-sig'))
     return {'status': 'success' if summary.get('status') == 'success' else 'failed', 'summary': summary, 'output_paths': outputs, 'required_output_paths': [session.artifact_run_dir / 'summary.json'], 'retention_preserve_paths': [], 'manifest_extra_fields': {}}
 
-def run_store_coarse_raw(*, store, workspace: Path, python_executable: Path, powershell_executable: Path, host_state_path: Path, policy_path: Path, execution_root: Path, script: Path, accelerator_contract: Path, accelerator_profile_id: str, run_id: str, simion: Path, store_root: Path, artifact_root: Path, contract: Path) -> dict[str, Any]:
+def run_store_coarse_raw(*, store, workspace: Path, python_executable: Path, powershell_executable: Path, host_state_path: Path, policy_path: Path, execution_root: Path, accelerator_contract: Path, accelerator_profile_id: str, run_id: str, simion: Path, store_root: Path, artifact_root: Path, contract: Path) -> dict[str, Any]:
     """Own the coarse-raw native vertical with the existing managed-stage protocol."""
     from msplatform.execution.completion import no_particle_batch_completion_api
     from msplatform.execution.context import ExecutionContext
@@ -71,8 +71,13 @@ def run_store_coarse_raw(*, store, workspace: Path, python_executable: Path, pow
             estimated *= int(dimension)
         context = ExecutionContext(workspace=workspace, python_executable=python_executable, powershell_executable=powershell_executable, tools={'simion': simion}, host_state_path=host_state_path, policy_path=policy_path, execution_root=execution_root)
         policy = load_policy()
+        package_root = Path(__file__).resolve().parents[1]
+        script = package_root / 'applications/resources/run_native_analyzer_coarse_raw.ps1'
+        native_resources = package_root / 'adapters/simion/resources'
         records = [file_record(path, 'required_evidence') for path in (
             accelerator_contract, contract, identity, gem, Path(_coarse_raw.__file__),
+            script, native_resources / 'run_gem2pa.ps1', native_resources / 'short_pa_path_support.ps1',
+            native_resources / 'verify_native_analyzer_coarse_raw.lua',
             Path(__file__), Path(__file__).resolve().parents[1]/'inputs/mr_physical_model.py',
             Path(__file__).resolve().parents[1]/'components/multi_reflection_tof/physical_model.py',
             Path(_coarse_raw.build_analyzer_gem.__code__.co_filename),

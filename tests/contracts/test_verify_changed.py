@@ -197,6 +197,7 @@ class ChangedGateContractTests(unittest.TestCase):
         for path in ('applications/mr_corridor_preparation.py',
                      'applications/resources/run_native_corridor_response_bank.ps1',
                      'applications/resources/run_native_corridor_qualification.ps1',
+                     'applications/resources/run_native_analyzer_coarse_raw.ps1',
                      'results/mr_corridor_inputs.py',
                      'contracts/mr_corridor_freeze.py'):
             with self.subTest(path=path):

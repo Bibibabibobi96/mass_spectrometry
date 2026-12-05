@@ -27,7 +27,7 @@ class NativeCorridorQualificationRunnerTest(unittest.TestCase):
             "run_native_corridor_qualification.ps1",
             "run_native_corridor_response_bank.ps1",
         )]
-        runners.append(CONTROLLER.with_name("run_native_analyzer_coarse_raw.ps1"))
+        runners.append(RUNNER.with_name("run_native_analyzer_coarse_raw.ps1"))
         for runner in runners:
             source = runner.read_text(encoding="utf-8-sig")
             for parameter in ("WorkspaceRoot", "ArtifactRoot", "PythonExe"):
@@ -45,7 +45,7 @@ class NativeCorridorQualificationRunnerTest(unittest.TestCase):
     def test_corridor_applications_do_not_register_as_native_resources(self) -> None:
         from msplatform.adapters.simion.resources import native_resource_path
 
-        for name in (RUNNER.name, "run_native_corridor_response_bank.ps1"):
+        for name in (RUNNER.name, "run_native_corridor_response_bank.ps1", "run_native_analyzer_coarse_raw.ps1"):
             with self.subTest(name=name):
                 self.assertFalse(CONTROLLER.with_name(name).exists())
                 with self.assertRaisesRegex(ValueError, "unsupported SIMION native resource"):
@@ -54,21 +54,23 @@ class NativeCorridorQualificationRunnerTest(unittest.TestCase):
                 self.assertIn("$simionResources=Join-Path $packageRoot 'adapters/simion/resources'", source)
                 self.assertIn("Join-Path $simionResources 'run_gem2pa.ps1'", source)
                 self.assertNotIn("Join-Path $PSScriptRoot 'run_gem2pa.ps1'", source)
+                self.assertNotIn("--entry-script", source)
 
-    def test_corridor_store_worker_rejects_an_explicit_script_before_creating_store(self) -> None:
+    def test_native_pa_store_worker_rejects_an_explicit_script_before_creating_store(self) -> None:
         from msplatform.applications import pa_family_worker
 
         with TemporaryDirectory() as temporary:
             root = Path(temporary)
             store = root / "store"
-            for action in ("run-corridor-qualification", "run-response-bank"):
-                with self.subTest(action=action), self.assertRaises(SystemExit) as failure:
-                    pa_family_worker.main([
-                        "--action", action, "--store-root", str(store),
-                        "--entry-script", str(root / "foreign.ps1"),
-                    ])
-                self.assertEqual(failure.exception.code, 2)
-                self.assertFalse(store.exists())
+            for action in ("run-coarse-raw", "run-corridor-qualification", "run-response-bank"):
+                with self.subTest(action=action):
+                    with self.assertRaises(SystemExit) as failure:
+                        pa_family_worker.main([
+                            "--action", action, "--store-root", str(store),
+                            "--entry-script", str(root / "foreign.ps1"),
+                        ])
+                    self.assertEqual(failure.exception.code, 2)
+                    self.assertFalse(store.exists())
 
     def test_one_owner_and_one_common_transaction(self) -> None:
         source = self.source
@@ -376,6 +378,40 @@ class NativeCorridorQualificationRunnerTest(unittest.TestCase):
 
 
 class CoarseRawPreparationTests(unittest.TestCase):
+    def test_coarse_stage_freezes_the_installed_action_and_its_native_resources(self):
+        from msplatform.applications import native_pa_stages
+        from msplatform.io.file_identity import file_sha256
+        from msplatform.storage import ArtifactStore
+
+        package = Path(native_pa_stages.__file__).resolve().parents[1]
+        installed = package / "applications/resources/run_native_analyzer_coarse_raw.ps1"
+        resources = package / "adapters/simion/resources"
+        expected = (installed, resources / "run_gem2pa.ps1", resources / "short_pa_path_support.ps1",
+                    resources / "verify_native_analyzer_coarse_raw.lua")
+
+        with TemporaryDirectory(prefix="coarse_raw_owner_") as temporary:
+            root = Path(temporary)
+            store = ArtifactStore(root / "store")
+            fake = root / "simion-identity.bin"
+            fake.write_bytes(b"fixture-only, never executed")
+            common = dict(
+                store=store, workspace=root, python_executable=Path(sys.executable),
+                powershell_executable=fake, accelerator_contract=package / "components/orthogonal_accelerator/component_contract.json",
+                accelerator_profile_id="closed_two_zone_compact_mr_axial_r3_gap1_4mm",
+                run_id="20261129_000000__build__simion__coarse-store-owner", simion=fake,
+                store_root=store.root, artifact_root=root / "payload",
+                contract=package / "components/multi_reflection_tof/config/mr_physical_model_v2.json",
+                host_state_path=root / "host.sqlite3",
+                policy_path=package / "execution/resources/host_resource_policy.json", execution_root=root / "aliases",
+            )
+            with patch("msplatform.execution.owner.run_managed_stage", return_value={"admitted": True}) as managed:
+                self.assertEqual(native_pa_stages.run_store_coarse_raw(**common), {"admitted": True})
+                self.assertEqual(managed.call_args.kwargs["action"].keywords["script"], installed)
+                records = {Path(row["path"]): row for row in managed.call_args.kwargs["commitment_inputs"]}
+                for path in expected:
+                    self.assertEqual(records[path]["sha256"], file_sha256(path))
+            self.assertFalse((root / "host.sqlite3").exists())
+
     def test_explicit_preparation_preserves_pinned_native_geometry_and_plan(self):
         import hashlib
         from contextlib import redirect_stdout
@@ -479,7 +515,6 @@ class CoarseRawStoreVerticalTests(unittest.TestCase):
                 host_state_path=root / "host.sqlite3",
                 policy_path=repository / "src/msplatform/execution/resources/host_resource_policy.json",
                 execution_root=root / "aliases",
-                script=repository / "src/msplatform/adapters/simion/resources/run_native_analyzer_coarse_raw.ps1",
                 accelerator_contract=accelerator, accelerator_profile_id="fixture", simion=simion,
                 store_root=root / "store", artifact_root=root / "payload", contract=contract,
             )
@@ -553,8 +588,7 @@ class NativeStartupBoundaryTests(unittest.TestCase):
                 environment["MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH"] = str(host_state)
                 result = subprocess.run(
                     [shutil.which("pwsh") or "pwsh", "-NoProfile", "-NonInteractive", "-File",
-                     str(self.package / ("adapters/simion/resources" if name == "run_native_analyzer_coarse_raw.ps1"
-                                         else "applications/resources") / name),
+                     str(self.package / "applications/resources" / name),
                      "-WorkspaceRoot", str(self.workspace), "-ArtifactRoot", str(self.root / f"{name}-payload"),
                      "-StoreRoot", str(self.root / f"{name}-store"),
                      "-PythonExe", str(self.python), "-SimionExe", str(missing_simion), *arguments],

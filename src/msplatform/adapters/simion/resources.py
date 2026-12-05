@@ -45,7 +45,7 @@ NATIVE_RESOURCES = frozenset({
     "verify_native_analyzer_coarse_raw.lua", "run_ip_prism_local_case.lua", "ip_prism_local.lua",
     "build_component_focus_pa.lua", "verify_component_focus_pa.lua",
     "compare_static_fields_at_samples.lua", "ip_prism_lens_contact.lua", "build_component_basis.lua",
-    "build_component_pa.lua", "remap_pa_electrode_ids.lua", "run_native_analyzer_coarse_raw.ps1",
+    "build_component_pa.lua", "remap_pa_electrode_ids.lua",
 })
 
 
