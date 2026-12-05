@@ -1,0 +1,26 @@
+diff --git a/tests/contracts/test_comsol_assembly_geometry.py b/tests/contracts/test_comsol_assembly_geometry.py
+index 980656a..26938cd 100644
+--- a/tests/contracts/test_comsol_assembly_geometry.py
++++ b/tests/contracts/test_comsol_assembly_geometry.py
+@@ -47,8 +47,10 @@ class ComsolOaMrPolygonTests(unittest.TestCase):
+             'design': {'contract': contract, 'accelerator_requirements': authority['accelerator_requirements'],
+                        'geometry_profile': authority['geometry_profile']},
+             'geometry_profile_id': authority['geometry_profile_id']})
+-        instrument = assemble(plan['recipe'], {name: (oa if row['project_id'] == 'orthogonal_accelerator' else mr)
+-                                              for name, row in plan['components'].items()})
++        providers = {'orthogonal_accelerator': oa, 'multi_reflection_tof': mr}
++        instrument = assemble(plan['composition'], {name: providers[row['component_id']]
++                                                    for name, row in plan['components'].items()})
++        self.assertEqual(instrument.composition_plan, plan)
+         before = copy.deepcopy(dict(composition_plan=instrument.composition_plan,
+             components_resolved=instrument.components_resolved, components_source=instrument.components_source))
+         expected_members = list(assembly_geometry_members(before))
+@@ -64,7 +66,7 @@ class ComsolOaMrPolygonTests(unittest.TestCase):
+         self.assertEqual(sum(len(row['member_ids']) for row in request['projection']['electrode_groups']), 45)
+         self.assertEqual(dict(composition_plan=instrument.composition_plan, components_resolved=instrument.components_resolved,
+                               components_source=instrument.components_source), before)
+-        poses = {row['instance_id']: row['transform'] for row in plan['recipe']['instances']}
++        poses = {row['instance_id']: row['transform'] for row in plan['composition']['instances']}
+         self.assertTrue(all(row['transform'] == poses[row['instance_id']] for row in expected_members))
+ 
+     def test_exact_polygon_degeneracy_and_closure(self):
