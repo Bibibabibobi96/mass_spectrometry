@@ -1,0 +1,21 @@
+diff --git a/tests/contracts/test_simion_tracing_execution.py b/tests/contracts/test_simion_tracing_execution.py
+--- a/tests/contracts/test_simion_tracing_execution.py
++++ b/tests/contracts/test_simion_tracing_execution.py
+@@ -516,6 +516,7 @@
+         from msplatform.execution.context import ExecutionContext
+         from msplatform.execution.resources import resource_path
+         from msplatform.execution.run_paths import create_execution_alias,remove_execution_alias
++        from msplatform.applications.field_admission import require_downstream_reuse
+         from msplatform.applications.simion_tracing_execution import execute_tracing
+         if os.name!='nt' or not shutil.which('pwsh'):
+             self.skipTest('public Windows execution alias requires PowerShell')
+@@ -553,7 +554,8 @@
+                     try:
+                         with patch('msplatform.applications.simion_model_execution._protected_source'):
+                             arguments=dict(fields_reference=artifact,particles=self.packet,propagation=self.policy,
+-                                observations=self.observations,numerics=self.numerics,limits={},allow_asynchronous_io=False)
++                                observations=self.observations,numerics=self.numerics,limits={},allow_asynchronous_io=False,
++                                downstream_reuse_validator=require_downstream_reuse)
+                             if fault:
+                                 with self.assertRaisesRegex(ValueError,'completion'):execute_tracing(session,tracing_identity=tracing_applicability,recovery_preparer=prepare_tracing_recovery_for_session,**arguments)
+                                 self.assertFalse((canonical/'results/collection.json').exists())
