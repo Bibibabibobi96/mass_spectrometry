@@ -145,12 +145,16 @@ try {
         -Arguments @('--help') -DistributionNames $analysisDistributions `
         -RequiredModuleNames $analysisRequiredModules `
         -ForbiddenRoots @($repoRoot,$projectRoot) -ProbeOnly
-    Push-Location $repoRoot
     try {
-        & $python -m msplatform.components.rf_multipole.design_validation $frozenResolved
-        if ($LASTEXITCODE -ne 0) { throw 'Frozen resolved-design identity verification failed.' }
-    } finally {
-        Pop-Location
+        $resolvedDesignVerification = Invoke-IsolatedFrozenPythonModule -Python $python `
+            -Package $publishedDesignFreshness.package -Module 'msplatform.components.rf_multipole.design_validation' `
+            -Arguments @([string]$frozenResolved) -DistributionNames @('numpy','jsonschema','referencing') `
+            -RequiredModuleNames @('msplatform.components.rf_multipole.design_validation',
+                'msplatform.components.rf_multipole.compile_design_request','msplatform.contracts.machine_contracts') `
+            -ForbiddenRoots @($repoRoot)
+        Write-Output $resolvedDesignVerification.module_stdout
+    } catch {
+        throw [InvalidOperationException]::new('Frozen resolved-design identity verification failed.', $_.Exception)
     }
 
     Push-Location $repoRoot

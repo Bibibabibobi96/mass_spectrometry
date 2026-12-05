@@ -78,6 +78,55 @@ class RoundRodGeometryTest(unittest.TestCase):
             json.dumps(legacy, separators=(",", ":")),
         )
 
+    def test_exact_directions_share_array_authority_without_snapping_near_angles(self):
+        diagonal = math.sqrt(0.5)
+        triangular = math.sqrt(3.0) / 2
+        expected = {
+            30: (triangular, 0.5), 45: (diagonal, diagonal), 60: (0.5, triangular),
+            120: (-0.5, triangular), 135: (-diagonal, diagonal), 150: (-triangular, 0.5),
+            210: (-triangular, -0.5), 225: (-diagonal, -diagonal), 240: (-0.5, -triangular),
+            300: (0.5, -triangular), 315: (diagonal, -diagonal), 330: (triangular, -0.5),
+        }
+        orientations = [(45, n) for n in (0, 1, -1, 9, -9, 17, -17)]
+        orientations += [(30, n) for n in (1, 2, -1, -2, 13, -13)]
+        for degrees_per_step, starting_step in orientations:
+            orientation = starting_step * (degrees_per_step * math.pi / 180)
+            for count in (4, 6, 8):
+                for kind in ("round", "ellipse"):
+                    options = {"rod_radius_mm": 2.0} if kind == "round" else {
+                        "cross_section": dict(shape="ellipse", semi_major_axis_mm=2.0,
+                            semi_minor_axis_mm=1.5, major_axis_orientation="tangential"),
+                    }
+                    with self.subTest(orientation=orientation, count=count, kind=kind):
+                        result = build_rod_array(radial_order_n=count // 2, electrode_count=count,
+                            inscribed_radius_r0_mm=4.0, rod_z_min_mm=0.0, rod_z_max_mm=20.0,
+                            orientation_rad=orientation, **options)
+                        radius = result["rod_center_radius"]
+                        for index, rod in enumerate(result["rods"]):
+                            degrees = (starting_step * degrees_per_step + 360 * index // count) % 360
+                            angle = orientation + 2 * math.pi * index / count
+                            self.assertEqual(rod["angle_rad"], angle)
+                            if kind == "ellipse":
+                                self.assertEqual(rod["major_axis_angle_rad"], angle + math.pi / 2)
+                            unit = expected.get(degrees, (math.cos(angle), math.sin(angle)))
+                            self.assertEqual((rod["center_x_mm"], rod["center_y_mm"]),
+                                             tuple(radius * value for value in unit))
+
+        for arbitrary in (math.nextafter(math.pi / 6, math.inf),
+                          math.nextafter(-math.pi / 6, -math.inf),
+                          math.nextafter(math.pi / 4, math.inf),
+                          math.nextafter(-5 * (math.pi / 4), -math.inf),
+                          math.nextafter(9 * (math.pi / 4), math.inf),
+                          -15 * (math.pi / 12), 1e99):
+            for count in (4, 6, 8):
+                array = build_round_rod_array(radial_order_n=count // 2, electrode_count=count,
+                    inscribed_radius_r0_mm=4.0, rod_radius_mm=2.0, rod_z_min_mm=0.0, rod_z_max_mm=20.0,
+                    orientation_rad=arbitrary)
+                for index, rod in enumerate(array["rods"]):
+                    angle = arbitrary + 2 * math.pi * index / count
+                    self.assertEqual((rod["angle_rad"], rod["center_x_mm"], rod["center_y_mm"]),
+                                     (angle, 6.0 * math.cos(angle), 6.0 * math.sin(angle)))
+
     def test_ellipse_centers_orientation_and_point_membership(self):
         array = build_rod_array(
             radial_order_n=2,
@@ -137,7 +186,7 @@ class RoundRodGeometryTest(unittest.TestCase):
         expected = {
             "quadrupole": (16, 4, "427647f0200eda36fad92c40a0c36739ca6d316bcbf7e7e8fc7d5f67dff960f7", "c811a0ff39044a3caee40dc3b058cfd7bc77c53edb1045340a304481e15a2b7d"),
             "hexapole": (24, 6, "be36a3afbd12358358050ec7f738be1b23b11680ad20e95414f398a8d117fb68", "ee39c8445a1c7a090130b37d43e9d71c54db74d30cc0518132386cc8601c3d36"),
-            "octupole": (32, 8, "934f81aff5ac381240a0c353ad0f701083afb9b02c3a13c18fbd39e64d65a087", "3e80b28238e8e0b39c43a78d829d6c64fb3842666b61ec4b7601ef8cc7a4be45"),
+            "octupole": (32, 8, "ad360170406c7d1c2e9718ced65709f221930380cdc5b6a861fd0d4918307d8c", "3e80b28238e8e0b39c43a78d829d6c64fb3842666b61ec4b7601ef8cc7a4be45"),
         }
         for family, (rod_count, center_count, canonical_sha256, mapped_sha256) in expected.items():
             with self.subTest(family=family):

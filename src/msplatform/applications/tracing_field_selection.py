@@ -62,7 +62,8 @@ def admit_simion_field_reference(inputs: Mapping[str, Any], *, reference: Mappin
     drive = field_reference_drive(inputs['drive'])
     drive.pop('clock_authority')
     drive['clock'].update(clock_epoch_id=clock_authority['clock_epoch_id'], authority_sha256=clock_authority['authority']['sha256'])
-    requested = compile_admitted_prepared_model(compiled, instrument.components_resolved, drive=drive, physics=inputs['physics'], split_facts=split_facts)
+    provider_designs = split_facts.document['components'] if split_facts is not None else instrument.components_resolved
+    requested = compile_admitted_prepared_model(compiled, provider_designs, drive=drive, physics=inputs['physics'], split_facts=split_facts)
     expected = require_prepared_model(expected_model)
     if _json(expected) != _json(require_prepared_model(requested)):
         raise ValueError('expected model differs from the frozen trace composition, drive, geometry or physics')

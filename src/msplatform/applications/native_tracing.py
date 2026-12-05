@@ -496,7 +496,8 @@ def compile_simion_model(inputs: dict):
     compiled, physics, split_facts = _compile_simion_geometry(instrument, inputs)
     from msplatform.contracts.pulse import field_reference_drive
     drive = field_reference_drive(drive_with_frozen_clock(inputs))
-    return compile_admitted_prepared_model(compiled, instrument.components_resolved, drive=drive, physics=physics, split_facts=split_facts)
+    provider_designs = split_facts.document['components'] if split_facts is not None else instrument.components_resolved
+    return compile_admitted_prepared_model(compiled, provider_designs, drive=drive, physics=physics, split_facts=split_facts)
 
 
 def _compile_simion_geometry(instrument, inputs):

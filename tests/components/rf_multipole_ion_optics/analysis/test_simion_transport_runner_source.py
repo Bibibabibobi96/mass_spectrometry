@@ -679,6 +679,47 @@ exit 0
             with self.assertRaisesRegex(ValueError, "recomputed logical design hash"):
                 verify_resolved_design(path)
 
+    def test_current_resolved_design_cli_requires_schema_after_digest(self) -> None:
+        from contextlib import redirect_stdout
+        from io import StringIO
+        from unittest.mock import patch
+
+        from msplatform.components.rf_multipole.design_validation import main as validate_current
+        from msplatform.components.rf_multipole.compile_design_request import (
+            compile_design_request, resolved_design_sha256,
+        )
+        from tests.components.rf_multipole_ion_optics.domain.test_capacity_contract_versions import request
+
+        octupole = PROJECT_ROOT / 'variants/octupole/config/resolved_design_no_acceleration_full_length.json'
+        author_v4 = request(count=2)
+        valid = [json.loads(source.read_text(encoding='utf-8')) for source in (RESOLVED, octupole)]
+        valid.append(compile_design_request(author_v4, expected_identity=author_v4['identity']))
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'resolved.json'
+            for document in valid:
+                digest = document['resolved_sha256']
+                with self.subTest(version=document['schema_version'], digest=digest), patch.object(
+                    sys, 'argv', ['design_validation', str(path)]
+                ):
+                    path.write_text(json.dumps(document), encoding='utf-8')
+                    with redirect_stdout(StringIO()) as output:
+                        validate_current()
+                    self.assertIn(f'RESOLVED_DESIGN_IDENTITY=PASS SHA256={digest}', output.getvalue())
+                    for key, value, message in (
+                        ('role', 'not_a_resolved_rf_design', 'role:'),
+                        ('schema_version', 99, 'unsupported multipole contract schema_version'),
+                    ):
+                        invalid = {**document, key: value}
+                        path.write_text(json.dumps(invalid), encoding='utf-8')
+                        with self.assertRaisesRegex(ValueError, 'recomputed logical design hash'):
+                            validate_current()
+                        invalid['resolved_sha256'] = resolved_design_sha256(invalid)
+                        path.write_text(json.dumps(invalid), encoding='utf-8')
+                        self.assertEqual(verify_resolved_design(path), invalid['resolved_sha256'])
+                        with redirect_stdout(StringIO()) as rejected, self.assertRaisesRegex(ValueError, message):
+                            validate_current()
+                        self.assertEqual(rejected.getvalue(), '')
+
     def test_dedicated_runners_cover_shared_lua_required_config_fields(self) -> None:
         lua = SHARED_LUA.read_text(encoding="utf-8")
         required_fields = set(

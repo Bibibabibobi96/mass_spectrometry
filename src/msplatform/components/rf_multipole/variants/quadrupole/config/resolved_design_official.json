@@ -2,7 +2,7 @@
   "schema_version": 3,
   "role": "multipole_resolved_design_do_not_edit",
   "compiler": {
-    "name": "common.multipole.compile_design_request",
+    "name": "rf_multipole_design",
     "version": 3
   },
   "governance": {
@@ -180,5 +180,5 @@
       "connector_shape": "rectangular_bore"
     }
   },
-  "resolved_sha256": "724091B043A2E929BFEE322389008A44CB999CA9943448CF6F3D627CD534645D"
+  "resolved_sha256": "7B2C6DF28BA9BF94D068119CEBFC79EBA1BD28A9371316FBFA988C74EEA2AB49"
 }

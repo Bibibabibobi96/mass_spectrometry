@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import copy
-from dataclasses import replace
 from typing import Any, Mapping
 
 
@@ -35,5 +34,4 @@ def compile_assembly_geometry(assembly: Any, *, numerics: Mapping[str, Any], spl
     facts = split_facts.document
     if facts['plan'] != plan or facts['components'] != {name:assembly.components_resolved[name] for name in selected}:
         raise ValueError("split admitted facts differ from the selected Assembly")
-    compiled = compile_geometry(split_facts, numerics=copy.deepcopy(dict(numerics)))
-    return replace(compiled, components_resolved=assembly.components_resolved)
+    return compile_geometry(split_facts, numerics=copy.deepcopy(dict(numerics)))

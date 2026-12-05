@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import math
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from typing import Any
 
 import numpy as np
@@ -67,6 +67,46 @@ def _ellipse_cross_section(cross_section: Mapping[str, Any]) -> dict[str, Any]:
     }
 
 
+# Index exact direction families in twenty-fourths of a turn, but classify the
+# authored float using its own eighth- or twelfth-turn representation. Replacing
+# those representations with pi/12 before comparison would snap nearby angles.
+_DIRECTION_STEPS = ((math.pi / 4, 3), (math.pi / 6, 2))
+_SQRT_HALF = math.sqrt(0.5)
+_SQRT_THREE_OVER_TWO = math.sqrt(3.0) / 2
+_EXACT_FIRST_QUADRANT = {
+    2: (_SQRT_THREE_OVER_TWO, 0.5),  # 30 degrees
+    3: (_SQRT_HALF, _SQRT_HALF),     # 45 degrees
+    4: (0.5, _SQRT_THREE_OVER_TWO),  # 60 degrees
+}
+
+
+def _exact_angle_index(orientation: float) -> int | None:
+    for step, units in _DIRECTION_STEPS:
+        # Distinguish adjacent authored angles even beyond a full turn.
+        if math.ulp(orientation) < step / 2:
+            index = round(orientation / step)
+            if orientation == index * step:
+                return index * units
+    return None
+
+
+def _rod_centers(count: int, orientation: float, radius: float) -> Iterator[tuple[float, float, float]]:
+    """Construct exact discrete directions without snapping general angles."""
+    start = _exact_angle_index(orientation)
+    for index in range(count):
+        angle = orientation + 2 * math.pi * index / count
+        advances, remainder = divmod(24 * index, count)
+        if start is not None and not remainder:
+            quadrant, offset = divmod((start + advances) % 24, 6)
+            direction = _EXACT_FIRST_QUADRANT.get(offset)
+            if direction is not None:
+                x, y = direction
+                x, y = ((x, y), (-y, x), (-x, -y), (y, -x))[quadrant]
+                yield angle, radius * x, radius * y
+                continue
+        yield angle, radius * math.cos(angle), radius * math.sin(angle)
+
+
 def build_rod_array(
     *,
     radial_order_n: int,
@@ -115,8 +155,9 @@ def build_rod_array(
     )
     center_radius = inscribed_radius_r0_mm + radial_extent
     rods = []
-    for index in range(electrode_count):
-        angle = orientation_rad + 2 * math.pi * index / electrode_count
+    for index, (angle, center_x, center_y) in enumerate(
+        _rod_centers(electrode_count, orientation_rad, center_radius)
+    ):
         major_axis_angle = angle + (
             0.0 if ellipse["major_axis_orientation"] == "radial" else math.pi / 2
         )
@@ -125,8 +166,8 @@ def build_rod_array(
                 "rod_id": index + 1,
                 "electrode_group": 1 if index % 2 == 0 else 2,
                 "angle_rad": angle,
-                "center_x_mm": center_radius * math.cos(angle),
-                "center_y_mm": center_radius * math.sin(angle),
+                "center_x_mm": center_x,
+                "center_y_mm": center_y,
                 "semi_major_axis_mm": ellipse["semi_major_axis_mm"],
                 "semi_minor_axis_mm": ellipse["semi_minor_axis_mm"],
                 "major_axis_angle_rad": major_axis_angle,
@@ -156,15 +197,16 @@ def _build_round_rod_array(
     """Build the legacy round-rod document without changing its serialized form."""
     center_radius = inscribed_radius_r0_mm + rod_radius_mm
     rods = []
-    for index in range(electrode_count):
-        angle = orientation_rad + 2 * math.pi * index / electrode_count
+    for index, (angle, center_x, center_y) in enumerate(
+        _rod_centers(electrode_count, orientation_rad, center_radius)
+    ):
         rods.append(
             {
                 "rod_id": index + 1,
                 "electrode_group": 1 if index % 2 == 0 else 2,
                 "angle_rad": angle,
-                "center_x_mm": center_radius * math.cos(angle),
-                "center_y_mm": center_radius * math.sin(angle),
+                "center_x_mm": center_x,
+                "center_y_mm": center_y,
                 "radius_mm": rod_radius_mm,
                 "z_min_mm": rod_z_min_mm,
                 "z_max_mm": rod_z_max_mm,

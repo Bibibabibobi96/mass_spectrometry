@@ -31,9 +31,6 @@ from msplatform.components.rf_multipole.compile_design_request import _nominal_s
 from msplatform.components.rf_multipole.compile_design_request import _resolve_axial_drive as _resolve_axial_drive
 from msplatform.components.rf_multipole.compile_design_request import compile_design_request as _compile_document
 
-# Stable v2 serialized contract identifier, not an importable module address.
-COMPILER_NAME = "common.multipole.compile_design_request"
-COMPILER_VERSION = 3
 REQUEST_SCHEMA = "multipole_design_request.schema.json"
 RESOLVED_SCHEMA = "multipole_resolved_design.schema.json"
 OPERATING_MODE_SCHEMA = "multipole_operating_modes.schema.json"

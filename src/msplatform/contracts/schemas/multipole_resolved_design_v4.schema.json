@@ -38,7 +38,7 @@
       ],
       "properties": {
         "name": {
-          "const": "common.multipole.compile_design_request",
+          "const": "rf_multipole_design",
           "description": "Stable compiler identity; version4 separates physical segmentation from native numbering and capacity."
         },
         "version": {

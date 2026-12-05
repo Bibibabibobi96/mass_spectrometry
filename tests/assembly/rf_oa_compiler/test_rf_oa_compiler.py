@@ -86,8 +86,8 @@ def check_variant(variant):
     from msplatform.io.file_identity import canonical_json_sha256
 
     expected = {
-        "three": "6D0839EBE87EAF775C22F3F0A693FEA9232CECFE1FF7107EC33E579D4FEA7620",
-        "two": "A0F84F4D88D9FC630F91B0A5F7C366C4042BFBA3F8A9B88B165110420F2A15BE",
+        "three": "7C6C24333A04C5A1F240113CE07986871BEB7649A81CAC79849C7C6B39192B22",
+        "two": "0A49E90D45A4839ADCAB95C55E8D101FF934E19D3249A653CED24F8A1DF5A278",
     }
     assert canonical_json_sha256(asdict(result)) == expected[variant]
     from msplatform.components.catalog import _from_provider

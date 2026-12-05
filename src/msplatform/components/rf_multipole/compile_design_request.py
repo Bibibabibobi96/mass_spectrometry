@@ -14,8 +14,8 @@ from msplatform.components.rf_multipole.connector_geometry import CONNECTOR_SHAP
 from msplatform.components.rf_multipole.interface_geometry import InterfaceGeometryError, build_axial_interface_layout, build_enclosure_layout
 from msplatform.components.rf_multipole.round_rod_geometry import RoundRodGeometryError, build_round_rod_array
 
-# Serialized compiler identity is preserved; it is not an import path.
-COMPILER_NAME = "common.multipole.compile_design_request"
+# Stable current provenance identifier, not an import or dispatch path.
+COMPILER_NAME = "rf_multipole_design"
 COMPILER_VERSION = 3
 REQUEST_SCHEMA = "multipole_design_request.schema.json"
 RESOLVED_SCHEMA = "multipole_resolved_design.schema.json"

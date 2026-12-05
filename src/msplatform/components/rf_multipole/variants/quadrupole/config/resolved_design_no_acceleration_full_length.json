@@ -2,7 +2,7 @@
   "schema_version": 3,
   "role": "multipole_resolved_design_do_not_edit",
   "compiler": {
-    "name": "common.multipole.compile_design_request",
+    "name": "rf_multipole_design",
     "version": 3
   },
   "governance": {
@@ -480,5 +480,5 @@
       ]
     }
   },
-  "resolved_sha256": "27E4599DF50EA2EDB3E68C47334091D133EF4ABA4C63A4C6B620402379DA2BD3"
+  "resolved_sha256": "8E8968DDC7459444ADCF3B380299E5FBB22697988BB64FC3BD58EEE59D7240BC"
 }

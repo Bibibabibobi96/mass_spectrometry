@@ -38,7 +38,7 @@
       ],
       "properties": {
         "name": {
-          "const": "common.multipole.compile_design_request",
+          "const": "rf_multipole_design",
           "description": "Stable compiler identity; version3 separates physical enclosure and observation/numerical domains."
         },
         "version": {

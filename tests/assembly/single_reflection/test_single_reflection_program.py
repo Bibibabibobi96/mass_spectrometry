@@ -25,13 +25,12 @@ from msplatform.adapters.simion.field_bank import (
     STANDALONE_DYNAMIC_FIELD_RUNTIME_REPRESENTATION,
 )
 from msplatform.adapters.simion.tracing_program import (
-    build_successor_program, _upstream_rod_drive, validate_native_flight,
+    build_successor_program, validate_native_flight,
     DOWNSTREAM_STATIC_ASSET_ROLE, DOWNSTREAM_STATIC_ASSET_REPRESENTATION,
 )
 from msplatform.adapters.simion.lua_serialization import lua_value as _lua_value
-from msplatform.adapters.simion.tof_geometry import derive_simion_geometry
 from msplatform.assembly.models.oa_tof.frontend import composite_frontend_instances
-from tests.assembly.single_reflection.test_support.legacy_transport import load_transport_case, rename_recipe_instances
+from tests.assembly.single_reflection.test_support.legacy_transport import load_transport_case
 
 ROOT = Path(__file__).resolve().parents[3]
 LUA = Path(shutil.which("lua") or shutil.which("lua5.1") or "C:/Program Files/SIMION-2020/lua.exe")
@@ -64,7 +63,8 @@ def instance_rows(geometry, metadata, carriers):
             row = downstream[role]
             grid = {key: row[key] for key in ("nx", "ny", "nz")}
             numerics = row["grid_numerics"]
-            pitches = ([numerics["cell_xy_mm"], numerics["cell_xy_mm"], numerics["cell_z_mm"]]
+            pitches = ([row["cell_mm"]] * 3 if role == "detector" and "cell_xy_mm" not in numerics
+                       else [numerics["cell_xy_mm"], numerics["cell_xy_mm"], numerics["cell_z_mm"]]
                        if role == "detector" else
                        [numerics["cell_axial_mm"], numerics["cell_radial_mm"], numerics["cell_radial_mm"]])
             grid.update(dict(zip(("dx_mm", "dy_mm", "dz_mm"), pitches, strict=True)))
@@ -121,7 +121,7 @@ class SingleReflectionProgramTests(unittest.TestCase):
         from msplatform.adapters.simion.tracing_observations import read_plane_observations
         geometry = dict(native_frame_id="world", composition_plan=dict(scope=dict(instance_ids=["rf"]),
             components=dict(rf=dict(local_frame_id="world", ports=dict(exit=dict(center_mm=[0,0,0], outward_normal=[1,0,0])))),
-            recipe=dict(instances=[dict(instance_id="rf", transform=dict(schema_version=1, role="rigid_transform", from_frame_id="world", to_frame_id="world", rotation=[[1,0,0],[0,1,0],[0,0,1]], translation_mm=[0,0,0]))])))
+            composition=dict(instances=[dict(instance_id="rf", transform=dict(schema_version=1, role="rigid_transform", from_frame_id="world", to_frame_id="world", rotation=[[1,0,0],[0,1,0],[0,0,1]], translation_mm=[0,0,0]))])))
         definition = dict(schema_version=1, observation_id="rf_exit", source_instance_id="rf", port_id="exit", max_records=4)
         skeleton = """segment={}
 local single_flight_reported={}
@@ -160,34 +160,109 @@ cross(7,-1);cross(9,1)
                 _instrument_plane_observations(skeleton, [bad], geometry)
     @unittest.skipUnless(LUA.is_file(), "plain Lua interpreter unavailable")
     def test_explicit_cut_stop_only_stops_unsplatted_current_ion_at_endpoint(self):
+        from msplatform.adapters.simion.rf_tracing_program import render_rf_controls
+        from msplatform.adapters.simion.tracing_execution import _split_tracing_contract, plan_tracing_execution
         from msplatform.adapters.simion.tracing_program import validate_propagation_stop
-        definition=dict(schema_version=1,observation_id="cut",source_instance_id="rf",port_id="exit",max_records=10)
-        policy=dict(schema_version=1,scope="segmented_upstream",observation_id="cut",direction="outward",occurrence=1)
-        for case in ('cut','cut_contact','cut_unknown'):
-            with self.subTest(case=case):
-                self.check_plain_lua_callbacks(False,case)
-        for change in (dict(scope='continuous_assembly'),dict(direction='inward'),dict(occurrence=2),dict(occurrence=True),dict(schema_version=True),dict(observation_id='missing')):
-            with self.subTest(change=change),self.assertRaises(ValueError): validate_propagation_stop(dict(policy,**change),[definition])
-        with self.assertRaises(ValueError): self.build(propagation_stop=policy)
-        plan=self.geometry['composition_plan']
-        instance=next(key for key,value in plan['components'].items() if value['project_id']=='rf_multipole_ion_optics')
-        declared=dict(definition,source_instance_id=instance,port_id='mechanical_exit')
-        metadata={}
-        actual=self.build(propagation_stop=policy,plane_observations=[declared],original_birth_times_us=[.25,2.5],absolute_deadlines_us=[200.25,202.5],build_metadata=metadata)
-        self.assertIn('HANDOFF_CUT_STOP_V2:',actual)
-        self.assertEqual(metadata['propagation_stop'],policy)
-    def test_explicit_plane_wire_uses_actual_provider_and_rejects_inexact_native_ids(self):
-        plan = self.geometry["composition_plan"]
-        instance = next(key for key, value in plan["components"].items() if value["project_id"] == "rf_multipole_ion_optics")
-        definition = dict(schema_version=1, observation_id="rf_exit", source_instance_id=instance, port_id="mechanical_exit", max_records=1000)
+        from msplatform.contracts.particle_physics import kinetic_energy_ev
+        from msplatform.contracts.rigid_transform import PlaneSurface, RigidTransform
+        from tests.contracts.test_simion_rf_tracing import rf_tracing_case
+
+        compiled, model, packet, clocks, propagation, numerics = rf_tracing_case()
+        plan = compiled.frontend_geometry['composition_plan']
+        interface = plan['components']['first']
+        pose = RigidTransform.from_contract(next(row['transform'] for row in plan['composition']['instances']
+                                                if row['instance_id'] == 'first'))
+        port = interface['ports']['mechanical_exit']
+        center, outward = port['center_mm'], port['outward_normal']
+        world = pose.transform_plane(PlaneSurface(interface['local_frame_id'], tuple(center), tuple(outward)))
+        definition = dict(schema_version=1, observation_id='cut', source_instance_id='first',
+                          port_id='mechanical_exit', max_records=10)
+        policy = dict(schema_version=1, scope='segmented_upstream', observation_id='cut', direction='outward', occurrence=1)
+        for change in (dict(scope='continuous_assembly'), dict(direction='inward'), dict(occurrence=2),
+                       dict(occurrence=True), dict(observation_id='missing')):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                validate_propagation_stop(dict(policy, **change), [definition])
+        for row in packet['rows']:
+            row.update(source_component_id='first', target_component_id='first', frame_id=interface['local_frame_id'])
+            for index, axis in enumerate('xyz'):
+                row['position_'+axis+'_mm'] = center[index] - outward[index]
+                row['velocity_'+axis+'_m_s'] = outward[index] * 1000
+            row['kinetic_energy_eV'] = kinetic_energy_ev(row['mass_amu'], *(row['velocity_'+a+'_m_s'] for a in 'xyz'))
+            packet['mother']['records'][row['particle_id']] = dict(row, source_component_entry_time_us=1.25)
+        segmented = dict(propagation, scope='segmented_upstream', stop=policy)
+        admitted = plan_tracing_execution(model, particles=packet, clock_records=clocks, propagation=segmented,
+            observations=dict(plane_observations=[definition]), numerics=numerics)
+        controls = render_rf_controls(model, admitted, assets={}, native_sources={})
+        self.assertEqual(controls['build_metadata']['propagation_stop'], policy)
+        target = self.root / 'rf-cut.lua'
+        initial = [world.center_mm[i] - world.normal[i] for i in range(3)]
+        actual = [world.center_mm[i] + world.normal[i] for i in range(3)]
+        setup = "simion={workbench_program=function() segment={} end};sim_grouped=1;adj_elect={};ion_instance=1;ion_time_step=.5;\n"
+        source = setup + controls['program'] + """
+local x0, x1, n = """ + ','.join(_lua_value(value) for value in (initial, actual, list(world.normal))) + """
+segment.initialize_run()
+ion_number=1;ion_time_of_flight=0;ion_splat=0;ion_mass=100;ion_charge=1
+ion_px_mm=x0[1];ion_py_mm=x0[2];ion_pz_mm=x0[3]
+ion_vx_mm=n[1];ion_vy_mm=n[2];ion_vz_mm=n[3]
+segment.initialize()
+local native=tonumber(arg[1])
+ion_time_of_flight=.5;ion_splat=native
+ion_px_mm=x1[1];ion_py_mm=x1[2];ion_pz_mm=x1[3]
+segment.other_actions()
+assert(ion_splat==(native==0 and 1 or native),'cut overwrote native termination')
+assert(ion_px_mm==x1[1] and ion_py_mm==x1[2] and ion_pz_mm==x1[3],'cut moved accepted endpoint')
+ion_time_of_flight=0
+ion_px_mm=x0[1];ion_py_mm=x0[2];ion_pz_mm=x0[3]
+segment.terminate()
+"""
+        target.write_text(source, encoding='utf-8')
+        for native in (0,-1,2):
+            with self.subTest(native_splat=native):
+                result = subprocess.run([str(LUA), str(target), str(native)], cwd=self.root, capture_output=True,
+                                        text=True, timeout=30, check=False)
+                self.assertEqual(result.returncode, 0, result.stdout+result.stderr)
+                if native == 0:
+                    self.assertIn('HANDOFF_ACCEPTED_ENDPOINT_V1:', result.stdout)
+                    self.assertIn('event_instrument_time_us=1.5 endpoint_instrument_time_us=1.75', result.stdout)
+                    self.assertIn('HANDOFF_CUT_STOP_V2:', result.stdout)
+                    self.assertIn('event_instrument_time_us=1.5 endpoint_instrument_time_us=1.25', result.stdout)
+                else:
+                    self.assertNotIn('HANDOFF_ACCEPTED_ENDPOINT_V1:', result.stdout)
+                    self.assertNotIn('HANDOFF_CUT_STOP_V2:', result.stdout)
+        self.use_current_program()
+        with self.assertRaisesRegex(ValueError, 'original-birth continuous flight'):
+            _split_tracing_contract(self.geometry, segmented, dict(plane_observations=[definition]))
+    def test_split_detector_wire_uses_actual_bound_face_and_rejects_inexact_native_ids(self):
+        from msplatform.adapters.simion.tracing_execution import _split_tracing_contract
+
+        self.use_current_program()
+        face = self.geometry["detector_active_face"]
+        definition = dict(schema_version=2, observation_id="detector_face",
+                          source_instance_id=face["instance_id"], surface_id=face["surface_id"], max_records=1000)
+        continuous = dict(scope="continuous_assembly", stop=None, consumed_plane_events=[])
+        expected_detector = self.geometry["downstream_pa_instances"][-1]
+        self.assertEqual(expected_detector["role"], "detector")
+        self.assertEqual(_split_tracing_contract(self.geometry, continuous, dict(plane_observations=[definition])),
+                         expected_detector["workbench_index"])
+        unsupported = dict(schema_version=1, observation_id="rf_exit", source_instance_id=self.rf_instance,
+                           port_id="mechanical_exit", max_records=1000)
+        for definitions in ([unsupported], [definition, unsupported]):
+            with self.subTest(definitions=definitions), self.assertRaisesRegex(ValueError, "exactly one observation"):
+                _split_tracing_contract(self.geometry, continuous, dict(plane_observations=definitions))
         metadata = {}
         program = self.build(plane_observations=[definition], build_metadata=metadata)
         self.assertIn("PLANE_OBSERVATION_V1:", program)
         self.assertEqual(metadata["plane_observations"], [definition])
-        with self.assertRaises(ValueError):
+        authority = metadata["plane_observation_authority"]["detector_face"]
+        self.assertEqual(authority["frame_id"], face["native_frame_id"])
+        self.assertEqual(authority["center_mm"], face["native"]["center_mm"])
+        self.assertEqual(authority["normal"], face["native"]["normal"])
+        self.assertEqual(authority["radius_mm"], face["native"]["radius_mm"])
+        with self.assertRaisesRegex(ValueError, "particle-ID ABI"):
             self.build(particle_ids=[11,2**53+1])
     @unittest.skipUnless(LUA.is_file(), "plain Lua interpreter unavailable")
     def test_absolute_deadline_uses_each_arrival_once_and_preserves_birth_authority(self):
+        self.use_current_program()
         from msplatform.adapters.simion.lua_serialization import lua_value
         from msplatform.adapters.simion.particle_source_wire import canonical_clock_lua
         metadata = {}
@@ -232,7 +307,7 @@ print('absolute_deadline_oracle_ok')
         from msplatform.adapters.simion.tracing_observations import read_plane_observations
         geometry = dict(native_frame_id="world",composition_plan=dict(scope=dict(instance_ids=["rf"]),
             components=dict(rf=dict(local_frame_id="world",ports=dict(exit=dict(center_mm=[10,0,0],outward_normal=[1,0,0])))),
-            recipe=dict(instances=[dict(instance_id="rf",transform=dict(schema_version=1,role="rigid_transform",from_frame_id="world",to_frame_id="world",rotation=[[1,0,0],[0,1,0],[0,0,1]],translation_mm=[0,0,0]))])))
+            composition=dict(instances=[dict(instance_id="rf",transform=dict(schema_version=1,role="rigid_transform",from_frame_id="world",to_frame_id="world",rotation=[[1,0,0],[0,1,0],[0,0,1]],translation_mm=[0,0,0]))])))
         definition=dict(schema_version=1,observation_id="exit",source_instance_id="rf",port_id="exit",max_records=10)
         skeleton="""segment={}
 local single_flight_reported={}
@@ -280,22 +355,23 @@ end
             with self.subTest(bad=bad),self.assertRaises(ValueError):
                 _instrument_plane_observations(skeleton,[definition],geometry,consumed_plane_events=[bad],particle_ids=[1009],start_times_us=[2.])
     def test_default_program_and_metadata_are_deterministic_and_keep_canonical_controls(self):
+        self.use_current_program()
         metadata = {}
         program = self.build(native_path_projection=False,build_metadata=metadata,
-            standalone_dynamic_field_paths={'accelerator_main':dict(rf_differential_pa_paths=['C:/inert/rf.pa'],
-                                                                   pulse_delta_pa_path='C:/inert/delta.pa')})
+            standalone_dynamic_field_paths={'accelerator_main':dict(rf_differential_pa_paths=[(self.root/'rf.pa').as_posix()],
+                                                                   pulse_delta_pa_path=(self.root/'delta.pa').as_posix())})
         # Terminal reconciliation intentionally changed the old Program bytes.
         # Identical scientific inputs must still render deterministically, and a
         # changed original identity must reach the actual generated Program.
         repeat_metadata = {}
         repeated = self.build(native_path_projection=False,build_metadata=repeat_metadata,
-            standalone_dynamic_field_paths={'accelerator_main':dict(rf_differential_pa_paths=['C:/inert/rf.pa'],
-                                                                   pulse_delta_pa_path='C:/inert/delta.pa')})
+            standalone_dynamic_field_paths={'accelerator_main':dict(rf_differential_pa_paths=[(self.root/'rf.pa').as_posix()],
+                                                                   pulse_delta_pa_path=(self.root/'delta.pa').as_posix())})
         self.assertEqual(program,repeated)
         self.assertEqual(metadata,repeat_metadata)
         changed = self.build(native_path_projection=False,particle_ids=[11,1009],
-            standalone_dynamic_field_paths={'accelerator_main':dict(rf_differential_pa_paths=['C:/inert/rf.pa'],
-                                                                   pulse_delta_pa_path='C:/inert/delta.pa')})
+            standalone_dynamic_field_paths={'accelerator_main':dict(rf_differential_pa_paths=[(self.root/'rf.pa').as_posix()],
+                                                                   pulse_delta_pa_path=(self.root/'delta.pa').as_posix())})
         self.assertNotEqual(program,changed)
         self.assertIn('single_flight_source_particle_id={[1]=11,[2]=1009}',changed)
         self.assertIn('single_flight_observation_pending',program)
@@ -307,7 +383,7 @@ end
         self.assertIn("pre_pulse_frontend_accelerator", program)
         self.assertIn("single_flight_continuous_rf_next_sample", program)
         self.assertEqual(hashlib.sha256((json.dumps(metadata,sort_keys=True,indent=2)+'\n').encode()).hexdigest(),
-                         '3d97ba859523ceaeb601e16a993838a25559acb2474804d134e13889529d7a9a')
+                         '6c9c05b14616d2ecf2493bf28377a1d94e5ce86c98b0ed4214aba451e38073c7')
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
@@ -336,12 +412,25 @@ end
             voltage_waveforms_source=native_resource_path("voltage_waveforms.lua").read_bytes().decode("utf-8-sig"),
             frontend_hook_source=native_resource_path("rf_oatof_frontend_hook.lua").read_bytes().decode("utf-8-sig"),
             rf_drive_kernel_source=native_resource_path("rf_drive.lua").read_bytes().decode("utf-8-sig"))
-    def test_current_model_less_program_rejects_missing_physical_detector(self):
-        geometry = copy.deepcopy(self.geometry)
-        detector = next(row for row in geometry["downstream_pa_instances"] if row["role"] == "detector")
-        del detector["physical_detector"]
-        with self.assertRaisesRegex(ValueError, "canonical physical detector body is required"):
-            self.build(frontend_geometry=geometry)
+    def test_current_program_rejects_missing_bound_detector_face(self):
+        self.use_current_program()
+        damaged = dict(self.geometry)
+        damaged.pop("detector_active_face")
+        with self.assertRaisesRegex(ValueError, "geometry differ"):
+            self.build(frontend_geometry=damaged)
+        with self.assertRaisesRegex(ValueError, "requires an authenticated independent OA and TOF model"):
+            self.build(prepared_model=None)
+
+    def test_frozen_aggregate_is_cold_read_only_even_with_current_model(self):
+        # Keep the exact historical fixture readable, never executable.
+        archived = self.geometry
+        self.use_current_program()
+        self.assertNotEqual(archived.get("role"), self.geometry["role"])
+        for model in (None, self.prepared_model):
+            with self.subTest(bound_model=model is not None):
+                with self.assertRaisesRegex(ValueError, "requires an authenticated independent OA and TOF model"):
+                    self.build(frontend_geometry=archived, prepared_model=model)
+
     def test_prepared_model_real_public_example_is_the_only_tracing_drive(self):
         from msplatform.adapters.simion.prepared_model import PHYSICS, compile_prepared_model, model_geometry
         from msplatform.adapters.simion.native_plans import plan_solve_fields
@@ -370,8 +459,8 @@ end
         design = plan_solve_fields(model,numerics=dict(frontend_domains=domains,rf_reference_voltage_v=10000.), field_facts=admit_split_field_facts(model, rf_reference_voltage_v=(dict(frontend_domains=domains,rf_reference_voltage_v=10000.)).get("rf_reference_voltage_v")))['field_design']
         rf_ids,oa,tof = split_frontend_instances(actual.frontend_geometry['composition_plan'])
         providers = {key:components[key] for key in rf_ids}
-        self.assertEqual(actual.frontend_geometry['composition_plan']['components'][oa]['project_id'], 'orthogonal_accelerator')
-        self.assertEqual(actual.frontend_geometry['composition_plan']['components'][tof]['project_id'], 'single_reflection_tof')
+        self.assertEqual(actual.frontend_geometry['composition_plan']['components'][oa]['component_id'], 'orthogonal_accelerator')
+        self.assertEqual(actual.frontend_geometry['composition_plan']['components'][tof]['component_id'], 'single_reflection_tof')
         metadata = {}
         kwargs = dict(frontend_geometry=actual.frontend_geometry,flight=self.flight,
             birth_times_us=[.25,2.5],particle_ids=[11,77],initial_velocities_mm_per_us=[[0.,0.,1.],[0.,0.,1.]],
@@ -447,11 +536,40 @@ end
             bank = kwargs['standalone_dynamic_field_bank']
             kwargs['standalone_dynamic_field_paths'] = response_paths(
                 bank if isinstance(bank, dict) else self.dynamic, self.root)
+        if hasattr(self, "prepared_model"):
+            kwargs.setdefault("prepared_model", self.prepared_model)
+            kwargs["split_facts"] = model_split_facts(self.prepared_model)
+            kwargs["field_facts"] = admit_split_field_facts(self.prepared_model,
+                rf_reference_voltage_v=self.field_reference_voltage_v)
+            return build_successor_program(
+                {self.rf_instance: self.upstream}, self.design, self.oatof, **kwargs,
+                native_path_source=resource_path('native_run_path.lua').read_text(encoding='utf-8-sig'))
         instances, _ = composite_frontend_instances(kwargs['frontend_geometry']['composition_plan'])
         providers = {instances[0]: self.upstream} if instances else {}
         return build_successor_program(providers,self.design,self.oatof,**kwargs, native_path_source=resource_path('native_run_path.lua').read_text(encoding='utf-8-sig'))
 
-    def bound_observation_inputs(self):
+    def use_current_program(self, *, pulse=None, change_author=None, fine=False, rf_reference_voltage_v=10000.):
+        """Prepare real current geometry, electrical drive and workpoints."""
+        if pulse is not None:
+            self.flight = {**self.flight, "pulse": pulse}
+        providers, self.design, self.oatof, self.geometry, self.prepared_model = self.bound_observation_inputs(change_author=change_author, fine=fine, rf_reference_voltage_v=rf_reference_voltage_v)
+        self.rf_instance, self.upstream = next(iter(providers.items()))
+        self.field_reference_voltage_v = self.design["rf_reference_voltage_v"]
+        row = self.dynamic['dynamic_roles'][0]
+        row['rf_reference_voltage_v'] = self.field_reference_voltage_v
+        if any(point["kind"] == "pulse_delta" for point in self.design["working_points"]):
+            row['pulse_delta_pa_basename'] = 'delta.pa'
+        else:
+            row.pop("pulse_delta_pa_basename", None)
+        if fine:
+            self.dynamic['dynamic_roles'].append(dict(row, role='entrance_refinement', instance_index=5,
+                carrier_pa_basename='frontend_entrance_refinement.carrier_off.pa',
+                rf_differential_pa_basenames=['frontend_entrance_refinement.rf_reference.pa'],
+                **({'pulse_delta_pa_basename': 'frontend_entrance_refinement.pulse_delta.pa'}
+                   if 'pulse_delta_pa_basename' in row else {})))
+
+
+    def bound_observation_inputs(self, *, change_author=None, fine=False, rf_count=1, rf_reference_voltage_v=10000.):
         from msplatform.adapters.simion.native_plans import plan_solve_fields
         from msplatform.adapters.simion.prepared_model import model_geometry
         from msplatform.assembly.models.oa_tof.frontend import split_frontend_instances
@@ -459,13 +577,55 @@ end
 
         clock = dict(clock_epoch_id='test-clock', authority_sha256='A' * 64, phase_reference_instrument_time_us=0.)
         case, _, compiled, model = split_case(clock, self.flight['pulse'])
+
+        geometry_numerics = case['numerics']['geometry']
+        if fine or rf_count != 1:
+            from msplatform.adapters.simion.geometry_compiler import compile_geometry
+            from msplatform.adapters.simion.prepared_model import PHYSICS, compile_prepared_model
+            from msplatform.assembly.models.oa_tof.split_geometry import admit_split_geometry_facts
+            from msplatform.components.rf_multipole.drive import scientific_multipole_drive
+            from tests.contracts.test_retained_split_geometry import retained_inputs
+
+            assembly, geometry_numerics = retained_inputs(self.root, count=rf_count, fine=fine)
+            facts = admit_split_geometry_facts(assembly)
+            compiled = compile_geometry(facts, numerics=geometry_numerics)
+            drive = model.document['drive']
+            drive['groups'].pop('multipole')
+            for index in range(1, rf_count+1):
+                instance = f'rf_{index}'
+                groups = scientific_multipole_drive(assembly['components_resolved'][instance])
+                if rf_count > 1:
+                    # Independent nonzero DC carrier per provider, never added by the callback.
+                    for row in groups.values():
+                        if row['kind'] == 'rf':
+                            row['dc_v'] = row['polarity']*index - row['common_mode_v']
+                drive['groups'][instance] = groups
+            model = compile_prepared_model(compiled, assembly['components_resolved'], drive=drive,
+                                           physics=PHYSICS, split_facts=facts)
+        if change_author is not None:
+            from msplatform import assembly, components
+            from msplatform.adapters.simion.prepared_model import PHYSICS, compile_prepared_model
+            from msplatform.applications.capability_planning import compile_admitted_simion_geometry
+            from msplatform.assembly.models.oa_tof.split_geometry import admit_split_geometry_facts
+
+            composition = case['composition']
+            parts = {key: components.resolve_component(request) for key, request in case['component_requests'].items()}
+            drive = copy.deepcopy(model.document['drive'])
+            local_scope = change_author(composition, parts, drive)
+            authored = assembly.assemble(composition, parts, local_scope=local_scope)
+            facts = admit_split_geometry_facts(authored)
+            compiled = compile_admitted_simion_geometry(authored, split_facts=facts,
+                                                         numerics=case['numerics']['geometry'])
+            selected = facts.document['plan']['scope']['instance_ids']
+            model = compile_prepared_model(compiled, {name: compiled.components_resolved[name] for name in selected},
+                                           drive=drive, physics=PHYSICS, split_facts=facts)
         geometry = model_geometry(model, downstream_drive=True).frontend_geometry
         rf_ids, _, tof_id = split_frontend_instances(geometry['composition_plan'])
         components = compiled.components_resolved
-        domains = copy.deepcopy(case['numerics']['geometry']['frontend_domains'])
+        domains = copy.deepcopy(geometry_numerics['frontend_domains'])
         for domain in domains.values():
             domain['refine_convergence_v'] = dict(carrier_off=.001, rf_reference=.001, pulse_delta=.001)
-        numerics = dict(frontend_domains=domains, rf_reference_voltage_v=10000.)
+        numerics = dict(frontend_domains=domains, rf_reference_voltage_v=rf_reference_voltage_v)
         design = plan_solve_fields(model, numerics=numerics, field_facts=admit_split_field_facts(model, rf_reference_voltage_v=(numerics).get("rf_reference_voltage_v")))['field_design']
         return ({name: components[name] for name in rf_ids}, design, components[tof_id], geometry, model)
 
@@ -492,6 +652,7 @@ end
         with patch.object(self,'multiple_provider_inputs',side_effect=current_inputs):
             self.test_two_and_three_independent_rf_programs_weight_real_ordered_responses()
     def test_numerical_controls_ignore_path_projection_but_keep_physical_changes(self):
+        self.use_current_program()
         numeric = self.build(native_path_projection=False)
         native = self.build()
         helper = resource_path('native_run_path.lua')
@@ -513,12 +674,14 @@ end
         changed = dict(self.sources, frontend_hook_source=self.sources['frontend_hook_source']+'\n-- changed callback implementation\n')
         self.assertNotEqual(self.build(native_path_projection=False, **changed), numeric)
     def test_native_requires_complete_finite_explicit_source_velocity(self):
+        self.use_current_program()
         for velocities in (None, [], [[1.,2.,3.]], [[1.,2.],[3.,4.,5.]],
                            [[float('nan'),0.,0.],[0.,0.,0.]], [[True,0.,0.],[0.,0.,0.]],
                            [[float('inf'),0.,0.],[0.,0.,0.]], [["1",0.,0.],[0.,0.,0.]]):
             with self.subTest(velocities=velocities),self.assertRaisesRegex(ValueError,"finite initial velocity vector"):
                 self.build(initial_velocities_mm_per_us=velocities)
     def test_public_voltage_math_source_is_required_and_validated(self):
+        self.use_current_program()
         for source in ('', 'simion.workbench_program()\nreturn {}'):
             with self.subTest(source=source), self.assertRaises(ValueError):
                 self.build(voltage_waveforms_source=source)
@@ -527,9 +690,8 @@ end
             standalone_dynamic_field_paths=response_paths(self.dynamic, self.root),
             downstream_static_fields=self.static,
             **{key: value for key, value in self.sources.items() if key!='voltage_waveforms_source'})
-        instances, _ = composite_frontend_instances(self.geometry['composition_plan'])
         with self.assertRaisesRegex(TypeError, 'voltage_waveforms_source'):
-            build_successor_program({instances[0]: self.upstream}, self.design, self.oatof, **kwargs, native_path_source=resource_path('native_run_path.lua').read_text(encoding='utf-8-sig'))
+            build_successor_program({self.rf_instance: self.upstream}, self.design, self.oatof, **kwargs, native_path_source=resource_path('native_run_path.lua').read_text(encoding='utf-8-sig'))
     @unittest.skipUnless(LUA.is_file(), 'plain Lua interpreter unavailable')
     def test_pulse_hook_delegates_edge_caps_to_injected_public_math(self):
         """Pure hooks and math only; no solver callbacks or native PA fields."""
@@ -581,6 +743,7 @@ print('INJECTED_PUBLIC_EDGE_CAP=PASS')
         self.assertEqual(result.returncode,0,result.stdout+result.stderr)
         self.assertIn('INJECTED_PUBLIC_EDGE_CAP=PASS',result.stdout)
     def test_independent_response_paths_preserve_scientific_bank_and_validation(self):
+        self.use_current_program()
         before = copy.deepcopy(self.dynamic)
         paths = response_paths(self.dynamic, self.root)
         paths['accelerator_main']['rf_differential_pa_paths'] = [(self.root/'rf_generation'/'rf.pa').as_posix()]
@@ -601,53 +764,75 @@ print('INJECTED_PUBLIC_EDGE_CAP=PASS')
         for mapping in invalid:
             with self.subTest(mapping=mapping), self.assertRaises(ValueError):
                 self.build(standalone_dynamic_field_paths=mapping)
-    def test_recipe_instance_rename_and_order_do_not_change_program(self):
-        original = self.build()
-        plan = self.geometry['composition_plan']
-        names = rename_recipe_instances(plan['recipe'])
-        plan['components'] = {names[key]:value for key,value in plan['components'].items()}
-        plan['scope']['instance_ids'] = ['tof_b','guide_a']
-        self.geometry['electrode_bindings'] = {names[key]: value
-            for key,value in self.geometry['electrode_bindings'].items()}
-        binding = self.geometry['backend_electrode_bindings']
-        binding['provider_inputs'] = {names[key]: value
-            for key,value in binding['provider_inputs'].items()}
-        binding['electrode_group_scope'] = {names[key]: value
-            for key,value in binding['electrode_group_scope'].items()}
-        for row in binding['bindings']:
-            row['instance_id'] = names[row['instance_id']]
-        # Compiler mechanical checks are unchanged physical values, not role names.
-        renamed = self.build()
-        self.assertEqual(renamed,original)
-    def test_unselected_parent_connection_before_native_edge_does_not_change_program(self):
-        from msplatform.assembly.resolve_assembly import compile_assembly_layout
+    def test_author_instance_rename_and_order_preserve_physics_and_change_identity(self):
+        self.use_current_program()
+        before = {}
+        original = self.build(build_metadata=before)
+        names = dict(multipole='guide_a', oa='accelerator_b', tof='reflector_c')
 
-        original_metadata = {}
-        original = self.build(build_metadata=original_metadata)
-        parent = self.geometry['composition_plan']
-        recipe, components = copy.deepcopy(parent['recipe']), copy.deepcopy(parent['components'])
-        selected = list(parent['scope']['instance_ids'])
-        names = {instance: 'spare_' + instance for instance in selected}
-        for instance in list(recipe['instances']):
-            extra = copy.deepcopy(instance)
-            extra['instance_id'] = names[instance['instance_id']]
-            extra['transform']['translation_mm'][0] += 500.
-            recipe['instances'].append(extra)
-            components[extra['instance_id']] = copy.deepcopy(components[instance['instance_id']])
-        extra_edge = copy.deepcopy(recipe['connections'][0])
-        extra_edge['connection_id'] = 'a_unselected_parent_connection'
-        for endpoint in ('upstream', 'downstream'):
-            extra_edge[endpoint]['instance_id'] = names[extra_edge[endpoint]['instance_id']]
-        recipe['connections'].append(extra_edge)
-        self.geometry['composition_plan'] = compile_assembly_layout(recipe, components, local_scope=dict(
-            instance_ids=selected, research_scope='original native frontend',
-            boundary_assumptions='translated spare pair is excluded'))
+        def rename(composition, parts, drive):
+            for row in composition['instances']:
+                row['instance_id'] = names[row['instance_id']]
+            composition['instances'].reverse()
+            for row in composition['connections']:
+                for endpoint in ('upstream', 'downstream'):
+                    row[endpoint]['instance_id'] = names[row[endpoint]['instance_id']]
+            for row in composition['containments']:
+                for key in ('container_instance_id', 'contained_instance_id'):
+                    row[key] = names[row[key]]
+            for original_id, renamed_id in names.items():
+                parts[renamed_id] = parts.pop(original_id)
+                drive['groups'][renamed_id] = drive['groups'].pop(original_id)
+
+        design = self.design
+        self.use_current_program(change_author=rename)
+        after = {}
+        renamed = self.build(build_metadata=after)
+        remapped = copy.deepcopy(self.design)
+        for domain in remapped['domains']:
+            for sample in domain['physical_samples']:
+                if sample['label'].startswith('guide_a:'):
+                    sample['label'] = 'multipole:' + sample['label'].split(':', 1)[1]
+        self.assertEqual(remapped, design)
+        self.assertEqual(after['rf_instance_order'], ['guide_a'])
+        self.assertNotEqual(after['prepared_model_identity_sha256'], before['prepared_model_identity_sha256'])
+        self.assertEqual(after['provider_placements'], before['provider_placements'])
+        self.assertEqual(renamed.replace('"guide_a"', '"multipole"'), original)
+
+    def test_unselected_parent_connection_before_native_edge_does_not_change_physics(self):
+        self.use_current_program()
+        before = {}
+        original = self.build(build_metadata=before)
+        design = self.design
+
+        def add_unselected_guide(composition, parts, drive):
+            del drive  # The explicitly unselected parts never receive an electrical drive.
+            selected = [row['instance_id'] for row in composition['instances']]
+            guide = next(row for row in composition['instances'] if row['instance_id'] == 'multipole')
+            ports = parts['multipole'].assembly_interface['ports']
+            guide_span = ports['mechanical_exit']['center_mm'][2] - ports['mechanical_entrance']['center_mm'][2]
+            extra = copy.deepcopy(guide)
+            extra['instance_id'] = 'spare_guide'
+            extra['transform']['translation_mm'][0] -= guide_span + 1.
+            composition['instances'].insert(0, extra)
+            parts['spare_guide'] = parts['multipole']
+            composition['connections'].insert(0, dict(connection_id='a_unselected_parent_connection',
+                upstream=dict(instance_id='spare_guide', port_id='mechanical_exit'),
+                downstream=dict(instance_id='multipole', port_id='mechanical_entrance'),
+                gap_mm=1., coupling_mode='monolithic_joint_solve'))
+            return dict(instance_ids=selected, research_scope='original native frontend',
+                        boundary_assumptions='physically connected spare guide is outside local model')
+
+        self.use_current_program(change_author=add_unselected_guide)
         self.assertEqual(self.geometry['composition_plan']['connection_checks'][0]['connection_id'],
-                         extra_edge['connection_id'])
-        actual_metadata = {}
-        self.assertEqual(self.build(build_metadata=actual_metadata), original)
-        self.assertEqual(actual_metadata, original_metadata)
+                         'a_unselected_parent_connection')
+        after = {}
+        self.assertEqual(self.build(build_metadata=after), original)
+        self.assertEqual(self.design, design)
+        self.assertNotEqual(after['prepared_model_identity_sha256'], before['prepared_model_identity_sha256'])
+        self.assertEqual(after['provider_placements'], before['provider_placements'])
     def test_actual_design_no_legacy_namespace_or_position_overwrite(self):
+        self.use_current_program()
         before = copy.deepcopy((self.upstream,self.design,self.geometry,self.oatof))
         metadata = {}
         program = self.build(build_metadata=metadata)
@@ -662,15 +847,18 @@ print('INJECTED_PUBLIC_EDGE_CAP=PASS')
         self.assertIn("single_flight_source_particle_id={[1]=11,[2]=77}",program)
         self.assertIn("single_flight_time_origin_us={[1]=0.25,[2]=2.5}",program)
         carrier = self.design['working_points'][0]['electrode_voltages_v']
-        instances, downstream = composite_frontend_instances(self.geometry['composition_plan'])
-        native_binding = self.geometry['electrode_bindings'][instances[0]]
-        self.assertEqual(set(native_binding.values()), {17 + 7 * index for index in range(8)})
-        shield = self.geometry['electrode_bindings'][downstream]['common_ground']
+        binding = self.geometry['electrode_bindings']
+        native_binding = binding[self.rf_instance]
+        self.assertEqual(native_binding, {f"segment_{segment:04d}_rf_group_{group}": 24 + 2 * segment + group - 1
+                                          for segment in range(1, 5) for group in (1, 2)})
+        shield = binding[self.geometry['oa_instance_id']]['grounded_shield']
         self.assertEqual(carrier[str(shield)],0.)
         self.assertNotIn('single_flight_rf.apply_static', program)
-        drive = _upstream_rod_drive(self.upstream)
-        self.assertEqual(len(drive["electrodes"]),8)
-        self.assertEqual([row["electrode_group"] for row in drive["electrodes"]],[1,2]*4)
+        drive = [row for row in self.prepared_model.document['native_drive_rows'] if row['instance_id'] == self.rf_instance]
+        self.assertEqual(len(drive), 8)
+        self.assertEqual([row['polarity'] for row in drive], [1, -1] * 4)
+        self.assertEqual([row['native_targets'] for row in drive],
+                         [[dict(domain='parent', electrode_id=native_binding[row['electrode_group_id']])] for row in drive])
         self.assertEqual(program.count("function segment.initialize_run()"),1)
         self.assertNotIn("single_flight_pa_plus_", program)
         self.assertIn("adjustable trajectory_quality=17", program)
@@ -684,14 +872,14 @@ print('INJECTED_PUBLIC_EDGE_CAP=PASS')
             self.assertNotIn(transport,program)
     def multiple_provider_inputs(self, count):
         """Read recorded multi-RF inputs for actual callback/render assertions."""
-        recorded = load_transport_case('program_quadrupole_' + str(count))
-        providers, design, oatof = recorded['providers'], recorded['design'], recorded['oatof']
-        geometry, names = recorded['geometry'], recorded['names']
+        providers, design, oatof, geometry, model = self.bound_observation_inputs(rf_count=count)
+        names = list(providers)
         dynamic = copy.deepcopy(self.dynamic)
         dynamic['dynamic_roles'][0]['rf_differential_pa_basenames'] = [
             'rf_z.pa', 'rf_a.pa', 'rf_m.pa'][:count]
         dynamic['dynamic_roles'][0]['rf_reference_voltage_v'] = design['rf_reference_voltage_v']
-        kwargs = dict(frontend_geometry=geometry, birth_times_us=[-8.125, 2.5],
+        kwargs = dict(frontend_geometry=geometry, prepared_model=model, split_facts=model_split_facts(model),
+            field_facts=admit_split_field_facts(model, rf_reference_voltage_v=design["rf_reference_voltage_v"]), birth_times_us=[-8.125, 2.5],
             particle_ids=[11, 77], initial_velocities_mm_per_us=[[1., 0., 0.]]*2,
             flight={**self.flight, 'maximum_step_us': .1},
             standalone_dynamic_field_bank=dynamic, downstream_static_fields=self.static, **self.sources)
@@ -817,6 +1005,9 @@ print('MULTIPLE_INDEPENDENT_RF_PROGRAM=PASS COUNT='..#drives)
                 self.assertIn(f'MULTIPLE_INDEPENDENT_RF_PROGRAM=PASS COUNT={count}', result.stdout)
     def test_multiple_rf_program_rejects_missing_extra_and_unreferenced_responses(self):
         providers, design, oatof, kwargs, _ = self.multiple_provider_inputs(3)
+        self.assertIn("function segment.initialize_run()", build_successor_program(
+            providers, design, oatof, **kwargs,
+            native_path_source=resource_path('native_run_path.lua').read_text(encoding='utf-8-sig')))
         for mutation in ('missing', 'extra', 'duplicate', 'missing_pulse', 'missing_reference'):
             with self.subTest(mutation=mutation):
                 actual = copy.deepcopy(kwargs)
@@ -829,6 +1020,7 @@ print('MULTIPLE_INDEPENDENT_RF_PROGRAM=PASS COUNT='..#drives)
                 with self.assertRaises(ValueError):
                     build_successor_program(providers, design, oatof, **actual, native_path_source=resource_path('native_run_path.lua').read_text(encoding='utf-8-sig'))
     def test_discovery_is_explicit_author_only_and_candidates_are_finite_increasing(self):
+        self.use_current_program()
         author = {**self.flight, "pulse":dict(mode="discover", width_us=.25, candidate_times_us=[-3.,-2.,2.5,3.])}
         self.assertEqual(validate_native_flight(author,allow_discovery=True),author)
         with self.assertRaises(ValueError): self.build(flight=author)
@@ -842,6 +1034,7 @@ print('MULTIPLE_INDEPENDENT_RF_PROGRAM=PASS COUNT='..#drives)
                 self.build(flight={**self.flight,'observation_times_us':times})
     @unittest.skipUnless(LUA.is_file(), "plain Lua interpreter unavailable")
     def test_documented_program_quality_range_load_readback(self):
+        self.use_current_program()
         for quality in (0,-500,-1,1,500):
             with self.subTest(quality=quality):
                 program=self.build(flight={**self.flight,"trajectory_quality":quality})
@@ -856,6 +1049,7 @@ print('MULTIPLE_INDEPENDENT_RF_PROGRAM=PASS COUNT='..#drives)
             with self.subTest(invalid=quality),self.assertRaises(ValueError):
                 self.build(flight={**self.flight,"trajectory_quality":quality})
     def test_native_flight_requires_each_explicit_value_without_rf_dual_authority(self):
+        self.use_current_program()
         with self.assertRaises(ValueError): self.build(flight=None)
         for key in self.flight:
             for value in (None, True, float("nan"), float("inf"), "1"):
@@ -870,11 +1064,12 @@ print('MULTIPLE_INDEPENDENT_RF_PROGRAM=PASS COUNT='..#drives)
         with self.assertRaises(ValueError): self.build(flight={**self.flight, "trajectory_quality":501})
         # Negative absolute clocks and births after the pulse are valid; age
         # remains solver elapsed time, with no additional epoch adjustment.
-        flight = {**self.flight, "pulse":dict(mode="timed", time_us=-3., width_us=3.)}
-        program = self.build(flight=flight, birth_times_us=[-5., 20.])
+        self.use_current_program(pulse=dict(mode="timed", time_us=-3., width_us=3.))
+        program = self.build(birth_times_us=[-5., 20.])
         self.assertIn("single_flight_time_origin_us={[1]=-5,[2]=20}", program)
         self.assertIn("adjustable handoff_pulse_time_us=-3", program)
     def test_native_pulse_object_rejects_stale_or_invalid_timing(self):
+        self.use_current_program()
         for pulse in ({"mode":"held_off", "time_us":0}, {"mode":"timed"},
                       {"mode":"other"}, {"mode":"timed","time_us":True,"width_us":1},
                       {"mode":"timed","time_us":0,"width_us":0},
@@ -883,7 +1078,10 @@ print('MULTIPLE_INDEPENDENT_RF_PROGRAM=PASS COUNT='..#drives)
                       {"mode":"timed","time_us":1e308,"width_us":1e308}):
             with self.subTest(pulse=pulse), self.assertRaises(ValueError):
                 self.build(flight={**self.flight,"pulse":pulse})
-        held = self.build(flight={**self.flight,"pulse":{"mode":"held_off"}})
+        with self.assertRaisesRegex(ValueError, "pulse differs from bound model"):
+            self.build(flight={**self.flight,"pulse":{"mode":"held_off"}})
+        self.use_current_program(pulse={"mode":"held_off"})
+        held = self.build()
         self.assertNotIn("handoff_pulse_time_us", held)
         self.assertNotIn("handoff_pulse_width_us", held)
         self.assertNotIn("instrument_time_us=%.12g tof_since_pulse_us=", held)
@@ -891,6 +1089,7 @@ print('MULTIPLE_INDEPENDENT_RF_PROGRAM=PASS COUNT='..#drives)
         self.assertNotIn("TRACE: pre_pulse_state ", held)
         self.assertIn("pulse_elapsed_us=false", held)
     def test_native_reference_and_working_voltage_contract_is_explicit(self):
+        self.use_current_program()
         original_design = copy.deepcopy(self.design)
         original_bank = copy.deepcopy(self.dynamic)
         for mutation in ("old_schema", "missing_reference", "zero_reference", "wrong_reference",
@@ -908,14 +1107,14 @@ print('MULTIPLE_INDEPENDENT_RF_PROGRAM=PASS COUNT='..#drives)
                 else:
                     index = {"missing_group": 1, "wrong_rf": 1, "wrong_carrier": 0, "wrong_delta": 2}[mutation]
                     voltages = self.design["working_points"][index]["electrode_voltages_v"]
-                    instances, _ = composite_frontend_instances(self.geometry['composition_plan'])
-                    native = str(next(iter(self.geometry['electrode_bindings'][instances[0]].values())))
+                    native = str(next(iter(self.geometry['electrode_bindings'][self.rf_instance].values())))
                     if mutation == "missing_group": voltages.pop(native)
                     else: voltages[native] += 1.
                 with self.assertRaises(ValueError):
                     self.build()
         self.design, self.dynamic = original_design, original_bank
     def test_native_scope_and_real_inputs_reject_incompatible_contracts(self):
+        self.use_current_program()
         with self.assertRaisesRegex(ValueError, "explicit frontend and downstream"):
             self.build(standalone_dynamic_field_bank=None)
         for label in ("rod", "unknown_native_electrode", "placement", "voltage"):
@@ -923,8 +1122,8 @@ print('MULTIPLE_INDEPENDENT_RF_PROGRAM=PASS COUNT='..#drives)
                 upstream,design,geometry=copy.deepcopy(self.upstream),copy.deepcopy(self.design),copy.deepcopy(self.geometry)
                 if label=="rod": self.upstream["segmentation"]["segmented_rod_array"]["electrodes"].pop()
                 elif label=="unknown_native_electrode":
-                    instance=self.geometry['composition_plan']['recipe']['connections'][0]['upstream']['instance_id']
-                    self.geometry['electrode_bindings'][instance]['10']=9
+                    bindings = self.geometry['electrode_bindings'][self.rf_instance]
+                    bindings[next(iter(bindings))] = 999
                 elif label=="placement": self.geometry["downstream_pa_instances"][0]["x_mm"]+=1
                 else:
                     native = next(iter(self.design["accelerator_voltage_states"]["operating_voltages_v"]))
@@ -932,6 +1131,7 @@ print('MULTIPLE_INDEPENDENT_RF_PROGRAM=PASS COUNT='..#drives)
                 with self.assertRaises(ValueError): self.build()
                 self.upstream,self.design,self.geometry=upstream,design,geometry
     def test_native_static_assets_require_receipt_and_complete_surface_families(self):
+        self.use_current_program()
         for mutation in ("receipt", "surface", "basis", "origin", "reflectron", "slot", "ordinary_role"):
             with self.subTest(mutation=mutation):
                 contract=copy.deepcopy(self.static)
@@ -949,99 +1149,326 @@ print('MULTIPLE_INDEPENDENT_RF_PROGRAM=PASS COUNT='..#drives)
         self.assertEqual(metadata["downstream_static_runtime_representation"],DOWNSTREAM_STATIC_ASSET_REPRESENTATION)
     @unittest.skipUnless(LUA.is_file(),"plain Lua interpreter unavailable")
     def test_plain_lua_callbacks_preserve_provider_pose_ids_birth_and_rf(self):
-        self.check_plain_lua_callbacks(False)
+        self.check_plain_lua_callbacks()
     @unittest.skipUnless(LUA.is_file(),"plain Lua interpreter unavailable")
     def test_fine_domain_callbacks_select_one_field_and_preserve_clock(self):
-        self.check_plain_lua_callbacks(True)
+        self.use_current_program(fine=True)
+        bounds = self.geometry['numerical_domains']['entrance_refinement']['active_bounds_mm']
+        metadata = {}
+        program = self.build(build_metadata=metadata) + """
+segment.inspect=function()
+ return single_flight_instrument_time_us(),single_flight_canonical_particle_id(),
+  single_flight_rf_drives[1].differential_at(single_flight_instrument_time_us())
+end
+"""
+        script = "local limits=" + _lua_value(bounds) + """
+local x=(limits.x_min+limits.x_max)/2
+local y=(limits.y_min+limits.y_max)/2
+local z=(limits.z_min+limits.z_max)/2
+ion_number=2;ion_instance=5;ion_time_of_flight=0;ion_splat=0;ion_mass=100;ion_ke=2
+ion_px_mm=x;ion_py_mm=y;ion_pz_mm=z
+segment.initialize()
+segment.instance_adjust()
+assert(ion_instance==5,'inside the active refined domain')
+ion_time_of_flight=.125
+local t,id,rf=segment.inspect()
+assert(t==2.625 and id==77,'wrong clock or canonical identity')
+ion_dvoltsx_gu=10;ion_dvoltsy_gu=20;ion_dvoltsz_gu=30
+segment.efield_adjust()
+assert(math.abs(ion_dvoltsx_gu-(10-rf))<1e-8,'fine selected a different RF drive')
+assert(query_counts[3]==nil and query_counts[5]==1,'parent and fine fields were both queried')
+ion_px_mm=limits.x_min;ion_instance=5;segment.instance_adjust()
+assert(ion_instance==0,'guard boundary did not yield to parent')
+ion_px_mm=x;ion_instance=5
+simion.wb.instances[4].inside_override=true
+segment.instance_adjust()
+assert(ion_instance==0,'fine PA hid the physical detector')
+simion.wb.instances[5].x=simion.wb.instances[5].x+1
+local ok,err=pcall(segment.initialize_run)
+assert(not ok and tostring(err):find('native refinement placement differs'),'wrong fine placement accepted')
+print('CURRENT_FINE_EXCLUSIVE_FIELD=PASS')
+"""
+        witness = self.run_compiled_lua(program, metadata, script)
+        self.assertIn('CURRENT_FINE_EXCLUSIVE_FIELD=PASS', witness.stdout)
     def test_terminal_reconciled_plane_observations(self):
         for case in ('before', 'straddle', 'deferred', 'age', 'contact', 'coincident', 'collision', 'unknown', 'cached_same', 'cached_different', 'duplicate', 'equal_conflict', 'rollback', 'unrecoverable', 'age_contact_conflict', 'terminal_nil', 'terminal_raises'):
             with self.subTest(case=case):
-                self.check_plain_lua_callbacks(False, case)
+                self.assert_reconciliation(case, self.run_current_detector_reconciliation(case), split_detector=True)
     def test_generated_full_program_installs_terminal_recorder(self):
-        self.check_plain_lua_callbacks(False, 'before', terminal_recorder=True)
-    def test_equal_time_diagnostic_observes_conflicting_pair(self):
-        self.check_plain_lua_callbacks(False, reconciliation='equal_conflict')
-    def use_entrance_refinement(self):
-        recorded = load_transport_case('program_octupole_fine')
-        self.geometry, self.design = recorded['geometry'], recorded['design']
-        self.dynamic["dynamic_roles"].append(dict(role="entrance_refinement",instance_index=5,
-            carrier_pa_basename="frontend_entrance_refinement.carrier_off.pa",
-            rf_differential_pa_basenames=["frontend_entrance_refinement.rf_reference.pa"],
-            pulse_delta_pa_basename="frontend_entrance_refinement.pulse_delta.pa",
-            rf_reference_voltage_v=self.design["rf_reference_voltage_v"]))
+        result = self.run_current_detector_reconciliation("before", record_terminal=True).stdout
+        from msplatform.adapters.simion.terminal_recording import parse_terminal_wire
+        evidence = parse_terminal_wire(result.splitlines(), native_run="split-detector-software-test", ion=2, particle_id=77)
+        self.assertEqual(evidence["status"], "recorded_v1")
+        self.assertTrue(evidence["callback_pair_complete"])
+        terminal = next(row for row in evidence["records"] if row["event"] == "terminate")
+        self.assertEqual((terminal["ion"], terminal["particle_id"], terminal["ion_run"]), (2, 77, 1))
+        self.assertEqual(terminal["instrument_time_us"], terminal["source_origin_us"] + terminal["raw_tof_us"])
+        self.assertTrue(all(terminal[k] is not None for k in ("x_mm", "y_mm", "z_mm", "vx_mm_per_us", "vy_mm_per_us", "vz_mm_per_us")))
+        self.assertIn("UNKNOWN_TERMINATION_V1:", result)
+        self.assertNotIn("PLANE_OBSERVATION_V1:", result)
+        self.assertNotIn("TRACE: single_flight_handoff ", result)
 
-    def check_plain_lua_callbacks(self, entrance_refinement, reconciliation=None, terminal_recorder=False):
-        if entrance_refinement:
-            self.use_entrance_refinement()
-
-        self.upstream["drive"]["phase_rad"] = .37
-        self.assertEqual(self.upstream["drive"]["rf_amplitude_V_zero_to_peak_per_group"], 139.81792)
-        self.oatof["coordinate_convention"]["reflectron_axis"]=[7.,-9.]
-        self.oatof["coordinate_convention"]["detector_x"]=81.
-        self.oatof["simion_detector_marker"]["active_plane_z_mm"]=12.5
-        from msplatform.adapters.simion.tof_geometry import resolve_physical_geometry
-        detector_body = resolve_physical_geometry(self.oatof)["simion"]["detector_body"]
-        next(row for row in self.geometry["downstream_pa_instances"] if row["role"] == "detector")["physical_detector"] = detector_body
-        provider=derive_simion_geometry(geometry=self.oatof["geometry_mm"],coordinate=self.oatof["coordinate_convention"],
-            build=self.oatof["simion_geometry_build"],marker=self.oatof["simion_detector_marker"],source=self.oatof["particle_source"],
-            physical_detector=next(row["physical_detector"] for row in self.geometry["downstream_pa_instances"] if row["role"] == "detector"))
-        for row in self.geometry["downstream_pa_instances"]:
-            row.update(next(p for p in provider["simion_instances"] if p["role"]==row["role"]))
+    def run_current_detector_reconciliation(self, scenario, *, record_terminal=False):
+        self.use_current_program()
+        terminal_age = {"age": 5.5, "contact": 5.5, "coincident": 5.5,
+                        "collision": 7.5, "age_contact_conflict": 5.5}
+        self.flight["maximum_flight_us"] = terminal_age.get(scenario, 200.)
+        face = self.geometry["detector_active_face"]
+        declaration = dict(schema_version=2, observation_id="replay_detector", source_instance_id=face["instance_id"],
+                           surface_id=face["surface_id"], max_records=10)
         metadata = {}
-        if reconciliation:
-            plan=self.geometry['composition_plan']
-            instance=next(k for k,v in plan['components'].items() if v['project_id']=='rf_multipole_ion_optics')
-            definition=dict(schema_version=1,observation_id='replay_port',source_instance_id=instance,port_id='mechanical_exit',max_records=10)
-            from msplatform.contracts.rigid_transform import RigidTransform, PlaneSurface
-            item=next(v for v in plan['recipe']['instances'] if v['instance_id']==instance)
-            port=plan['components'][instance]['ports']['mechanical_exit']
-            plane=RigidTransform.from_contract(item['transform']).transform_plane(PlaneSurface(plan['components'][instance]['local_frame_id'],tuple(port['center_mm']),tuple(port['outward_normal'])))
-            center=list(plane.center_mm); normal=list(plane.normal)
-            if reconciliation in ('age','contact','coincident','collision','age_contact_conflict'):
-                self.flight['maximum_flight_us']=7.5 if reconciliation=='collision' else 5.5
-            if reconciliation in ('cut','cut_contact','cut_unknown'):
-                policy=dict(schema_version=1,scope='segmented_upstream',observation_id='replay_port',direction='outward',occurrence=1)
-                program=self.build(build_metadata=metadata,plane_observations=[definition],propagation_stop=policy,
-                                   original_birth_times_us=[.25,2.5],absolute_deadlines_us=[200.25,202.5])
+        program = self.build(plane_observations=[declaration], build_metadata=metadata)
+        if record_terminal:
+            from msplatform.adapters.simion.terminal_recording import append_terminal_recorder
+            recorder = native_resource_path("native_terminal_recording.lua").read_text(encoding="utf-8")
+            program = append_terminal_recorder(program, recorder_source=recorder, native_run="split-detector-software-test")
+        return self.run_compiled_lua(program, metadata,
+            self.reconciliation_driver(face["native"]["center_mm"], face["native"]["normal"]),
+            "reconciled_" + scenario)
+
+    def run_compiled_lua(self, program, metadata, driver_script, *driver_args):
+        """Controlled callbacks using setup values from actual compiled geometry."""
+        target = self.root / "current-program.lua"
+        target.write_text(re.sub(r"\badjustable\s+", "", program), encoding="utf-8")
+        names = dict(flight_tube="flight_tube.pa0", reflectron="reflectron.pa", accelerator="front.pa", detector="detector.pa0")
+        if "entrance_refinement" in self.geometry["numerical_domains"]:
+            names["entrance_refinement"] = "frontend_entrance_refinement.carrier_off.pa"
+        rows = instance_rows(self.geometry, metadata, {role: dict(path=str(self.root / name)) for role, name in names.items()})
+        instances = []
+        for row in rows:
+            place = row["placement"]
+            instances.append(dict(filename=names[row["role"]], x=place["x_mm"], y=place["y_mm"], z=place["z_mm"],
+                az=place["az_deg"], el=place["el_deg"], rt=place["rt_deg"], scale=place["scale"],
+                pa=dict(row["grid"], path=row["path"], symmetry="test", potential_type="electrostatic")))
+        setup = """
+segment={}
+simion={workbench_program=function() end,early_access=function() end,pas={},wb={}}
+simion.wb.instances=""" + _lua_value(instances) + """
+for _,instance in ipairs(simion.wb.instances) do
+ function instance:wb_to_pa_coords(x,y,z) return x,y,z end
+ function instance:inside_wc() return self.inside_override==true end
+ function instance.pa:fast_adjust() error("static asset was Fast Adjusted") end
+end
+local query_counts={}
+function simion.pas:open(path)
+ local slot=path:find('frontend_entrance_refinement',1,true) and 5 or 3
+ local p={};for k,v in pairs(simion.wb.instances[slot].pa) do p[k]=v end
+ p.path=path
+ function p:field_vc()
+  query_counts[slot]=(query_counts[slot] or 0)+1
+  local reference=path:find('rf.pa',1,true) or path:find('rf_reference.pa',1,true)
+  local scale=reference and 10000 or 1
+  return scale,2*scale,3*scale
+ end
+ return p
+end
+ion_run=1;ion_time_of_birth=0
+assert(dofile(arg[1])==nil)
+segment.load();segment.initialize_run()
+"""
+        driver = self.root / "current-bindings.lua"
+        driver.write_text(setup + driver_script, encoding="utf-8")
+        result = subprocess.run([str(LUA), str(driver), str(target), *driver_args],
+                                cwd=self.root, capture_output=True, text=True, timeout=30, check=False)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        return result
+
+    def assert_reconciliation(self, reconciliation, replay, *, split_detector=False):
+        """Keep one chronology/cause oracle for each exercised native callback."""
+        if reconciliation in ('cut','cut_contact','cut_unknown'):
+            self.assertEqual(replay.returncode,0,replay.stdout+replay.stderr)
+            self.assertNotIn('PLANE_OBSERVATION_V1:',replay.stdout)
+            if reconciliation=='cut':
+                self.assertIn('PLANE_CUT_PROJECTION_V1:',replay.stdout)
+                self.assertIn('HANDOFF_ACCEPTED_ENDPOINT_V1:',replay.stdout)
+                self.assertIn('HANDOFF_CUT_STOP_V2:',replay.stdout)
+                self.assertIn('event_instrument_time_us=4.75 endpoint_instrument_time_us=4.5',replay.stdout)
             else:
-                program = self.build(build_metadata=metadata,plane_observations=[definition])
+                self.assertNotIn('HANDOFF_CUT_STOP_V2:',replay.stdout)
+                self.assertNotIn('PLANE_CUT_PROJECTION_V1:',replay.stdout)
+                if reconciliation=='cut_contact':
+                    self.assertIn('NATIVE_PREACTION_CONTACT_V1:',replay.stdout)
+                    self.assertIn('TRACE: non_detector_splat ',replay.stdout)
+                else:
+                    self.assertIn('UNKNOWN_TERMINATION_V1:',replay.stdout)
+            return
+        if reconciliation in ('terminal_nil','terminal_raises'):
+            self.assertEqual(replay.returncode,0,replay.stdout+replay.stderr)
+            self.assertIn('terminal_splat=unavailable',replay.stdout)
+            self.assertIn('NATIVE_PREACTION_CONTACT_V1:',replay.stdout)
+            self.assertIn('UNKNOWN_TERMINATION_V1:',replay.stdout)
+            self.assertNotIn('TRACE: non_detector_splat ',replay.stdout)
+            return
+        if reconciliation=='age_contact_conflict':
+            self.assertEqual(replay.returncode,0,replay.stdout+replay.stderr)
+            self.assertIn('TRACING_AGE_STOP_CONFLICT_V1:',replay.stdout)
+            self.assertIn('NATIVE_PREACTION_CONTACT_V1:',replay.stdout)
+            self.assertIn('UNKNOWN_TERMINATION_V1:',replay.stdout)
+            self.assertIn('request_kind=age_limit',replay.stdout)
+            self.assertNotIn('PROGRAMMATIC_AGE_STOP_V1:',replay.stdout)
+            self.assertNotIn('TRACE: non_detector_splat ',replay.stdout)
+            return
+        if reconciliation in ('cached_same','cached_different','duplicate','equal_conflict','rollback','unrecoverable'):
+            self.assertEqual(replay.returncode,0,replay.stdout+replay.stderr)
+            if reconciliation.startswith('cached_'):
+                self.assertIn('NATIVE_PREACTION_CONTACT_V1:',replay.stdout)
+                if reconciliation=='cached_same':
+                    self.assertIn('TRACE: non_detector_splat ',replay.stdout)
+                    self.assertNotIn('UNKNOWN_TERMINATION_V1:',replay.stdout)
+                else:
+                    self.assertIn('UNKNOWN_TERMINATION_V1:',replay.stdout)
+                    self.assertNotIn('TRACE: non_detector_splat ',replay.stdout)
+            if reconciliation=='duplicate':
+                self.assertNotIn('PLANE_OBSERVATION_V1:',replay.stdout)
+                self.assertNotIn('TRACING_OBSERVATION_INCOMPLETE_V1:',replay.stdout)
+            if reconciliation=='equal_conflict':
+                diagnostic=[line.split('TRACING_EQUAL_TIME_DIAGNOSTIC_V1:',1)[1].strip() for line in replay.stdout.splitlines() if 'TRACING_EQUAL_TIME_DIAGNOSTIC_V1:' in line]
+                self.assertEqual(len(diagnostic),2)
+                rows=[dict(field.split('=',1) for field in line.split()) for line in diagnostic]
+                self.assertEqual([row['phase'] for row in rows],['previous_observation_stage','current_other_actions_entry'])
+                self.assertEqual(rows[0]['ion'],rows[1]['ion'])
+                self.assertEqual(rows[0]['particle_id'],rows[1]['particle_id'])
+                self.assertEqual(rows[0]['particle_id'],'77')
+                for key in ('time_us','elapsed_us','y','z','vx','vy','vz','instance','splat'):
+                    self.assertEqual(rows[0][key],rows[1][key],key)
+                self.assertAlmostEqual(float(rows[1]['x'])-float(rows[0]['x']),.1,places=12)
+                self.assertEqual(replay.stdout.count('TRACING_OBSERVATION_INCOMPLETE_V1:'),1)
+                self.assertEqual(replay.stdout.count('UNKNOWN_TERMINATION_V1:'),1)
+                self.assertNotIn('PLANE_OBSERVATION_V1:',replay.stdout)
+            if reconciliation in ('equal_conflict','unrecoverable'):
+                self.assertIn('TRACING_OBSERVATION_INCOMPLETE_V1:',replay.stdout)
+                self.assertIn('UNKNOWN_TERMINATION_V1:',replay.stdout)
+            if reconciliation=='rollback':
+                self.assertNotIn('PLANE_OBSERVATION_V1:',replay.stdout)
+                self.assertIn('reason=frontend_control_history_unavailable',replay.stdout)
+            return
+        if reconciliation=='unknown':
+            self.assertEqual(replay.returncode,0,replay.stdout+replay.stderr)
+            self.assertIn('UNKNOWN_TERMINATION_V1:',replay.stdout)
+            self.assertNotIn('TRACE: non_detector_splat ',replay.stdout)
+            return
+        if reconciliation in ('age','contact','coincident','collision'):
+            self.assertEqual(replay.returncode,0,replay.stdout+replay.stderr)
+            if reconciliation=='age':
+                self.assertIn('PROGRAMMATIC_AGE_STOP_V1:',replay.stdout)
+                self.assertIn('preaction_splat=0',replay.stdout)
+                self.assertIn('callback_instrument_time_us=8',replay.stdout)
+                self.assertIn('deadline_instrument_time_us=8',replay.stdout)
+                self.assertIn('terminal_instrument_time_us=7.5',replay.stdout)
+            else:
+                self.assertIn('TRACE: non_detector_splat ',replay.stdout)
+                self.assertIn('NATIVE_PREACTION_CONTACT_V1:',replay.stdout)
+                self.assertIn('splat=-1',replay.stdout)
+                self.assertNotIn('PROGRAMMATIC_AGE_STOP_V1:',replay.stdout)
+            self.assertNotIn('TRACE: timeout_splat ',replay.stdout)
+            return
+        self.assertEqual(replay.returncode,0,replay.stdout+replay.stderr)
+        self.assertIn('UNKNOWN_TERMINATION_V1:',replay.stdout)
+        rows=[line for line in replay.stdout.splitlines() if line.startswith('PLANE_OBSERVATION_V1:')]
+        handoffs=[line for line in replay.stdout.splitlines() if line.startswith('TRACE: single_flight_handoff ')]
+        if reconciliation=='before':
+            self.assertEqual(rows,[])
+            self.assertEqual(handoffs,[])
         else:
-            center=[0,0,0]; normal=[1,0,0]
-            program = self.build(build_metadata=metadata)
-        self.assertEqual(metadata["provider_placements"]["reflectron"]["x_mm"],7.)
-        self.assertEqual(metadata["provider_placements"]["flight_tube"]["y_mm"],-9.)
-        self.assertEqual(metadata["provider_placements"]["detector"]["z_mm"],12.5 - 105 * .01)
+            self.assertEqual(len(rows),1)
+            self.assertEqual(len(handoffs),0 if split_detector else 1)
+            if split_detector:
+                self.assertIn('observation_id=replay_detector', rows[0])
+                self.assertIn('direction=outward occurrence=1', rows[0])
+            values=dict(re.findall(r"(\w+)=([-+0-9.eE]+)",rows[0]))
+            self.assertEqual(int(values['particle_id']),77)
+            self.assertAlmostEqual(float(values['instrument_time_us']),4.75)
+            self.assertAlmostEqual(float(values['step_end_instrument_time_us']),5.0 if reconciliation=='deferred' else 4.9)
+        return
+
+    @staticmethod
+    def reconciliation_driver(center, normal):
+        """Controlled callbacks using exact coordinates from the chosen physical surface."""
+        return """
+ local c,n=""" + _lua_value(center) + "," + _lua_value(normal) + """
+ ion_number=2;ion_instance=3;ion_time_of_flight=2;ion_splat=0;ion_mass=100;ion_ke=2;ion_time_step=.5
+ ion_px_mm=c[1]-.25*n[1];ion_py_mm=c[2]-.25*n[2];ion_pz_mm=c[3]-.25*n[3]
+ ion_vx_mm=n[1];ion_vy_mm=n[2];ion_vz_mm=n[3];segment.initialize()
+ if arg[2]=='reconciled_contact' or arg[2]=='reconciled_coincident' or arg[2]=='reconciled_collision' or arg[2]=='reconciled_cut_contact' or arg[2]=='reconciled_cached_same' or arg[2]=='reconciled_cached_different' or arg[2]=='reconciled_terminal_nil' or arg[2]=='reconciled_terminal_raises' then ion_splat=-1 elseif arg[2]=='reconciled_unknown' or arg[2]=='reconciled_cut_unknown' then ion_splat=2 end
+ ion_time_of_flight=((arg[2]=='reconciled_age' or arg[2]=='reconciled_coincident' or arg[2]=='reconciled_age_contact_conflict') and 5.5 or (arg[2]=='reconciled_collision' and 7.500000953674316 or (arg[2]=='reconciled_contact' and 5.6 or 2.5)));ion_px_mm=c[1]+.25*n[1];ion_py_mm=c[2]+.25*n[2];ion_pz_mm=c[3]+.25*n[3];ion_vx_mm=n[1];ion_vy_mm=n[2];ion_vz_mm=n[3];segment.other_actions()
+ if arg[2]=='reconciled_age_contact_conflict' then
+  assert(ion_splat==1,'age request absent');ion_splat=-1;ion_time_of_flight=5.6;ion_px_mm=c[1]+.5*n[1];ion_py_mm=c[2]+.5*n[2];ion_pz_mm=c[3]+.5*n[3];segment.other_actions()
+ end
+ if arg[2]=='reconciled_duplicate' then
+  segment.other_actions()
+ elseif arg[2]=='reconciled_equal_conflict' then
+  ion_px_mm=ion_px_mm+.1;segment.other_actions()
+ elseif arg[2]=='reconciled_rollback' then
+  ion_time_of_flight=2.25;ion_px_mm=c[1]-.1*n[1];ion_py_mm=c[2]-.1*n[2];ion_pz_mm=c[3]-.1*n[3];segment.other_actions()
+ elseif arg[2]=='reconciled_unrecoverable' then
+  ion_time_of_flight=3;ion_px_mm=c[1]+.5*n[1];ion_py_mm=c[2]+.5*n[2];ion_pz_mm=c[3]+.5*n[3];segment.other_actions()
+ end
+ if arg[2]=='reconciled_deferred' then
+  ion_time_of_flight=3;ion_px_mm=c[1]+.5*n[1];ion_py_mm=c[2]+.5*n[2];ion_pz_mm=c[3]+.5*n[3];segment.other_actions()
+ end
+ if arg[2]=='reconciled_cut' or arg[2]=='reconciled_cut_contact' or arg[2]=='reconciled_cut_unknown' then
+  if arg[2]=='reconciled_cut' then assert(ion_splat==1,'cut stop was delayed')
+  elseif arg[2]=='reconciled_cut_contact' then assert(ion_splat==-1,'contact overwritten')
+  else assert(ion_splat==2,'unknown pre-action overwritten') end
+  ion_time_of_flight=2;ion_px_mm=c[1]-.25*n[1];ion_py_mm=c[2]-.25*n[2];ion_pz_mm=c[3]-.25*n[3]
+  ion_vx_mm=0;ion_vy_mm=0;ion_vz_mm=1;segment.terminate();return
+ end
+ if arg[2]=='reconciled_age_contact_conflict' then
+  ion_time_of_flight=5;ion_px_mm=c[1]-.25*n[1];ion_py_mm=c[2]-.25*n[2];ion_pz_mm=c[3]-.25*n[3];ion_splat=1
+ elseif arg[2]=='reconciled_cached_same' then
+  assert(ion_splat==-1);ion_splat=1
+ elseif arg[2]=='reconciled_cached_different' or arg[2]=='reconciled_terminal_nil' or arg[2]=='reconciled_terminal_raises' then
+  assert(ion_splat==-1);ion_splat=1;ion_time_of_flight=2;ion_px_mm=c[1]-.25*n[1];ion_py_mm=c[2]-.25*n[2];ion_pz_mm=c[3]-.25*n[3]
+ elseif arg[2]=='reconciled_duplicate' or arg[2]=='reconciled_equal_conflict' or arg[2]=='reconciled_unrecoverable' then
+  ion_time_of_flight=2;ion_px_mm=c[1]-.25*n[1];ion_py_mm=c[2]-.25*n[2];ion_pz_mm=c[3]-.25*n[3]
+ elseif arg[2]=='reconciled_rollback' then
+  ion_time_of_flight=2.4;ion_px_mm=c[1]+.15*n[1];ion_py_mm=c[2]+.15*n[2];ion_pz_mm=c[3]+.15*n[3]
+ elseif arg[2]=='reconciled_before' then
+  ion_time_of_flight=2;ion_px_mm=c[1]-.25*n[1];ion_py_mm=c[2]-.25*n[2];ion_pz_mm=c[3]-.25*n[3]
+ elseif arg[2]=='reconciled_deferred' then
+  ion_time_of_flight=2.5;ion_px_mm=c[1]+.25*n[1];ion_py_mm=c[2]+.25*n[2];ion_pz_mm=c[3]+.25*n[3]
+ elseif arg[2]=='reconciled_straddle' then
+  ion_time_of_flight=2.4;ion_px_mm=c[1]+.15*n[1];ion_py_mm=c[2]+.15*n[2];ion_pz_mm=c[3]+.15*n[3]
+ elseif arg[2]=='reconciled_age' then
+  assert(ion_splat==1,'age stop was delayed');ion_time_of_flight=5;ion_px_mm=c[1]-.25*n[1];ion_py_mm=c[2]-.25*n[2];ion_pz_mm=c[3]-.25*n[3]
+ elseif arg[2]=='reconciled_unknown' then
+  assert(ion_splat==2,'unknown native state overwritten');ion_time_of_flight=2.4
+ else
+  assert(ion_splat==-1,'native contact overwritten');ion_time_of_flight=(arg[2]=='reconciled_contact' and 5.4 or (arg[2]=='reconciled_collision' and 7.5 or 5.5));ion_px_mm=c[1]-.25*n[1];ion_py_mm=c[2]-.25*n[2];ion_pz_mm=c[3]-.25*n[3]
+ end
+ if arg[2]~='reconciled_contact' and arg[2]~='reconciled_coincident' and arg[2]~='reconciled_collision' and arg[2]~='reconciled_unknown' then ion_splat=1 end
+ if arg[2]=='reconciled_terminal_nil' or arg[2]=='reconciled_terminal_raises' then
+  ion_splat=nil
+  if arg[2]=='reconciled_terminal_raises' then setmetatable(_G,{__index=function(_,key) if key=='ion_splat' then error('reserved unavailable') end end}) end
+ end
+ segment.terminate();return
+"""
+
+    def test_equal_time_diagnostic_observes_conflicting_pair(self):
+        self.assert_reconciliation("equal_conflict", self.run_current_detector_reconciliation("equal_conflict"))
+    def check_plain_lua_callbacks(self):
+        self.use_current_program()
+        self.assertEqual(self.upstream["drive"]["rf_amplitude_V_zero_to_peak_per_group"], 139.81792)
+        metadata = {}
+        program = self.build(build_metadata=metadata)
+        for provider in self.geometry['downstream_pa_instances']:
+            role = {'flight_tube_shield':'flight_tube'}.get(provider['role'], provider['role'])
+            for axis in 'xyz':
+                self.assertEqual(metadata["provider_placements"][role][axis+'_mm'], provider[axis+'_mm'])
         inspect = "\nsegment.inspect=function() return single_flight_instrument_time_us(),single_flight_canonical_particle_id(),single_flight_rf_drives[1].differential_at(single_flight_instrument_time_us()) end\n"
         inspect += "segment.inspect_lifecycle=function() return single_flight_particle_state,single_flight_analyzer_initialized,single_flight_previous,single_flight_reported,single_flight_standalone_dynamic_by_instance end\n"
         program += inspect
-        if terminal_recorder:
-            from msplatform.adapters.simion.terminal_recording import append_terminal_recorder
-            program=append_terminal_recorder(program,recorder_source=native_resource_path('native_terminal_recording.lua').read_text(encoding='utf8'),native_run='test-sfi')
         path = self.root/"program.lua"
         path.write_text(re.sub(r"\badjustable\s+","",program),encoding="utf-8")
-        g = self.geometry
-        rows = {"flight_tube":1,"reflectron":2,"accelerator":3,"detector":4}
-        filenames = {"flight_tube":"flight_tube.pa0","reflectron":"reflectron.pa","accelerator":"front.pa","detector":"detector.pa0"}
-        if entrance_refinement:
-            rows["entrance_refinement"] = 5
-            filenames["entrance_refinement"] = "frontend_entrance_refinement.carrier_off.pa"
+        filenames = dict(flight_tube="flight_tube.pa0", reflectron="reflectron.pa", accelerator="front.pa", detector="detector.pa0")
+        rows = instance_rows(self.geometry, metadata, {role: dict(path='/test/'+name) for role, name in filenames.items()})
         instances = []
-        downstream = {"flight_tube" if r["role"]=="flight_tube_shield" else r["role"]:r for r in g["downstream_pa_instances"]}
-        for role,index in rows.items():
-            if role in {"accelerator","entrance_refinement"}:
-                domain = g["numerical_domains"]["parent" if role=="accelerator" else role]
-                dims=domain["dimensions"];pitch=[domain["cell_mm_xyz"][a] for a in "xyz"]
-            else:
-                r=downstream[role];dims=r
-                b=r["grid_numerics"]
-                pitch=([b["cell_xy_mm"],b["cell_xy_mm"],b["cell_z_mm"]] if role=="detector"
-                       else [b["cell_axial_mm"],b["cell_radial_mm"],b["cell_radial_mm"]])
-            place=(dict(**{f"{a}_mm":domain["instance_origin_mm"][a] for a in "xyz"},az_deg=0.)
-                   if role=="entrance_refinement" else metadata["provider_placements"][role])
-            instances.append(dict(filename=filenames[role],x=place["x_mm"],y=place["y_mm"],z=place["z_mm"],
-                az=place["az_deg"],el=0.,rt=0.,scale=1.,pa=dict(nx=dims["nx"],ny=dims["ny"],nz=dims["nz"],
-                    dx_mm=pitch[0],dy_mm=pitch[1],dz_mm=pitch[2],symmetry="test",potential_type="electrostatic",
-                    path="/test/"+filenames[role])))
+        for row in rows:
+            place = row["placement"]
+            instances.append(dict(filename=filenames[row["role"]], x=place["x_mm"], y=place["y_mm"], z=place["z_mm"],
+                az=place["az_deg"], el=place["el_deg"], rt=place["rt_deg"], scale=place["scale"],
+                pa=dict(row["grid"], path=row["path"], symmetry="test", potential_type="electrostatic")))
+        detector_position = self.geometry['detector_active_face']['native']['center_mm']
         script = self.root/"test.lua"
         script.write_text("""segment={}
 simion={workbench_program=function() end,early_access=function() end,pas={},wb={}}
@@ -1085,14 +1512,6 @@ if arg[2]=='held' or arg[2]=='planes' or arg[2]=='precision' or arg[2]=='snapsho
  assert(handoff_pulse_time_us==nil and handoff_pulse_width_us==nil)
 elseif arg[2]=='precision_timed' then assert(handoff_pulse_time_us==42.48966792789)
 else assert(handoff_pulse_time_us==10 and handoff_pulse_width_us==3) end
-if arg[2]=='wrong_fine' then
- assert(#simion.wb.instances==5)
- simion.wb.instances[5].x=simion.wb.instances[5].x+1
- local ok,err=pcall(segment.initialize_run)
- assert(not ok and tostring(err):find('native refinement placement differs'),'fine placement was silently repaired: '..tostring(err))
- print('WRONG_FINE_PLACEMENT_REJECTED=PASS')
- return
-end
 if arg[2]=='wrong' then
  simion.wb.instances[2].x=simion.wb.instances[2].x+1
  local ok,err=pcall(segment.initialize_run)
@@ -1102,11 +1521,6 @@ if arg[2]=='wrong' then
 end
 -- SIMION can select the physical detector before the analyzer exists.
 ion_instance=4;segment.instance_adjust();assert(ion_instance==4,'physical detector suppressed before initialize_run')
-if #simion.wb.instances==5 then
- simion.wb.instances[4].inside_override=true
- ion_instance=5;segment.instance_adjust();assert(ion_instance==0,'fine PA hid detector before initialize_run')
- simion.wb.instances[4].inside_override=false
-end
 segment.initialize_run()
 assert(segment.fast_adjust==nil)
 if arg[2]=='velocity' then
@@ -1200,103 +1614,11 @@ if arg[2]=='snapshots' then
  print('NATIVE_ACTUAL_SNAPSHOTS=PASS')
  return
 end
-if arg[2]=='reconciled_before' or arg[2]=='reconciled_straddle' or arg[2]=='reconciled_age' or arg[2]=='reconciled_contact' or arg[2]=='reconciled_coincident' or arg[2]=='reconciled_deferred' or arg[2]=='reconciled_collision' or arg[2]=='reconciled_unknown' or arg[2]=='reconciled_cut' or arg[2]=='reconciled_cut_contact' or arg[2]=='reconciled_cut_unknown' or arg[2]=='reconciled_cached_same' or arg[2]=='reconciled_cached_different' or arg[2]=='reconciled_duplicate' or arg[2]=='reconciled_equal_conflict' or arg[2]=='reconciled_rollback' or arg[2]=='reconciled_unrecoverable' or arg[2]=='reconciled_age_contact_conflict' or arg[2]=='reconciled_terminal_nil' or arg[2]=='reconciled_terminal_raises' then
- local c,n="""+_lua_value(center)+","+_lua_value(normal)+"""
- ion_number=2;ion_instance=3;ion_time_of_flight=2;ion_splat=0;ion_mass=100;ion_ke=2;ion_time_step=.5
- ion_px_mm=c[1]-.25*n[1];ion_py_mm=c[2]-.25*n[2];ion_pz_mm=c[3]-.25*n[3]
- ion_vx_mm=n[1];ion_vy_mm=n[2];ion_vz_mm=n[3];segment.initialize()
- if arg[2]=='reconciled_contact' or arg[2]=='reconciled_coincident' or arg[2]=='reconciled_collision' or arg[2]=='reconciled_cut_contact' or arg[2]=='reconciled_cached_same' or arg[2]=='reconciled_cached_different' or arg[2]=='reconciled_terminal_nil' or arg[2]=='reconciled_terminal_raises' then ion_splat=-1 elseif arg[2]=='reconciled_unknown' or arg[2]=='reconciled_cut_unknown' then ion_splat=2 end
- ion_time_of_flight=((arg[2]=='reconciled_age' or arg[2]=='reconciled_coincident' or arg[2]=='reconciled_age_contact_conflict') and 5.5 or (arg[2]=='reconciled_collision' and 7.500000953674316 or (arg[2]=='reconciled_contact' and 5.6 or 2.5)));ion_px_mm=c[1]+.25*n[1];ion_py_mm=c[2]+.25*n[2];ion_pz_mm=c[3]+.25*n[3];ion_vx_mm=n[1];ion_vy_mm=n[2];ion_vz_mm=n[3];segment.other_actions()
- if arg[2]=='reconciled_age_contact_conflict' then
-  assert(ion_splat==1,'age request absent');ion_splat=-1;ion_time_of_flight=5.6;ion_px_mm=c[1]+.5*n[1];ion_py_mm=c[2]+.5*n[2];ion_pz_mm=c[3]+.5*n[3];segment.other_actions()
- end
- if arg[2]=='reconciled_duplicate' then
-  segment.other_actions()
- elseif arg[2]=='reconciled_equal_conflict' then
-  ion_px_mm=ion_px_mm+.1;segment.other_actions()
- elseif arg[2]=='reconciled_rollback' then
-  ion_time_of_flight=2.25;ion_px_mm=c[1]-.1*n[1];ion_py_mm=c[2]-.1*n[2];ion_pz_mm=c[3]-.1*n[3];segment.other_actions()
- elseif arg[2]=='reconciled_unrecoverable' then
-  ion_time_of_flight=3;ion_px_mm=c[1]+.5*n[1];ion_py_mm=c[2]+.5*n[2];ion_pz_mm=c[3]+.5*n[3];segment.other_actions()
- end
- if arg[2]=='reconciled_deferred' then
-  ion_time_of_flight=3;ion_px_mm=c[1]+.5*n[1];ion_py_mm=c[2]+.5*n[2];ion_pz_mm=c[3]+.5*n[3];segment.other_actions()
- end
- if arg[2]=='reconciled_cut' or arg[2]=='reconciled_cut_contact' or arg[2]=='reconciled_cut_unknown' then
-  if arg[2]=='reconciled_cut' then assert(ion_splat==1,'cut stop was delayed')
-  elseif arg[2]=='reconciled_cut_contact' then assert(ion_splat==-1,'contact overwritten')
-  else assert(ion_splat==2,'unknown pre-action overwritten') end
-  ion_time_of_flight=2;ion_px_mm=c[1]-.25*n[1];ion_py_mm=c[2]-.25*n[2];ion_pz_mm=c[3]-.25*n[3]
-  ion_vx_mm=0;ion_vy_mm=0;ion_vz_mm=1;segment.terminate();return
- end
- if arg[2]=='reconciled_age_contact_conflict' then
-  ion_time_of_flight=5;ion_px_mm=c[1]-.25*n[1];ion_py_mm=c[2]-.25*n[2];ion_pz_mm=c[3]-.25*n[3];ion_splat=1
- elseif arg[2]=='reconciled_cached_same' then
-  assert(ion_splat==-1);ion_splat=1
- elseif arg[2]=='reconciled_cached_different' or arg[2]=='reconciled_terminal_nil' or arg[2]=='reconciled_terminal_raises' then
-  assert(ion_splat==-1);ion_splat=1;ion_time_of_flight=2;ion_px_mm=c[1]-.25*n[1];ion_py_mm=c[2]-.25*n[2];ion_pz_mm=c[3]-.25*n[3]
- elseif arg[2]=='reconciled_duplicate' or arg[2]=='reconciled_equal_conflict' or arg[2]=='reconciled_unrecoverable' then
-  ion_time_of_flight=2;ion_px_mm=c[1]-.25*n[1];ion_py_mm=c[2]-.25*n[2];ion_pz_mm=c[3]-.25*n[3]
- elseif arg[2]=='reconciled_rollback' then
-  ion_time_of_flight=2.4;ion_px_mm=c[1]+.15*n[1];ion_py_mm=c[2]+.15*n[2];ion_pz_mm=c[3]+.15*n[3]
- elseif arg[2]=='reconciled_before' then
-  ion_time_of_flight=2;ion_px_mm=c[1]-.25*n[1];ion_py_mm=c[2]-.25*n[2];ion_pz_mm=c[3]-.25*n[3]
- elseif arg[2]=='reconciled_deferred' then
-  ion_time_of_flight=2.5;ion_px_mm=c[1]+.25*n[1];ion_py_mm=c[2]+.25*n[2];ion_pz_mm=c[3]+.25*n[3]
- elseif arg[2]=='reconciled_straddle' then
-  ion_time_of_flight=2.4;ion_px_mm=c[1]+.15*n[1];ion_py_mm=c[2]+.15*n[2];ion_pz_mm=c[3]+.15*n[3]
- elseif arg[2]=='reconciled_age' then
-  assert(ion_splat==1,'age stop was delayed');ion_time_of_flight=5;ion_px_mm=c[1]-.25*n[1];ion_py_mm=c[2]-.25*n[2];ion_pz_mm=c[3]-.25*n[3]
- elseif arg[2]=='reconciled_unknown' then
-  assert(ion_splat==2,'unknown native state overwritten');ion_time_of_flight=2.4
- else
-  assert(ion_splat==-1,'native contact overwritten');ion_time_of_flight=(arg[2]=='reconciled_contact' and 5.4 or (arg[2]=='reconciled_collision' and 7.5 or 5.5));ion_px_mm=c[1]-.25*n[1];ion_py_mm=c[2]-.25*n[2];ion_pz_mm=c[3]-.25*n[3]
- end
- if arg[2]~='reconciled_contact' and arg[2]~='reconciled_coincident' and arg[2]~='reconciled_collision' and arg[2]~='reconciled_unknown' then ion_splat=1 end
- if arg[2]=='reconciled_terminal_nil' or arg[2]=='reconciled_terminal_raises' then
-  ion_splat=nil
-  if arg[2]=='reconciled_terminal_raises' then setmetatable(_G,{__index=function(_,key) if key=='ion_splat' then error('reserved unavailable') end end}) end
- end
- segment.terminate();return
-end
+
 ion_number=2;ion_instance=3;ion_time_of_flight=.125
 ion_px_mm=0;ion_py_mm=0;ion_pz_mm=-340
 ion_vx_mm=0;ion_vy_mm=0;ion_vz_mm=1;ion_ke=2;ion_mass=100;ion_splat=0
 segment.initialize()
-if #simion.wb.instances==5 then
- local bounds="""+_lua_value(self.geometry["numerical_domains"].get("entrance_refinement",{}).get("active_bounds_mm",{}))+"""
- local x,y,z=ion_px_mm,ion_py_mm,ion_pz_mm
- ion_px_mm=(bounds.x_min+bounds.x_max)/2
- ion_py_mm=(bounds.y_min+bounds.y_max)/2
- ion_pz_mm=(bounds.z_min+bounds.z_max)/2
- ion_instance=5;segment.instance_adjust();assert(ion_instance==5,'active refinement was skipped')
- ion_px_mm=bounds.x_min;ion_instance=5;segment.instance_adjust()
- assert(ion_instance==0,'guard boundary did not fall back to parent selection')
- ion_px_mm=x;ion_py_mm=y;ion_pz_mm=z;ion_instance=5
- local _,id,rf=segment.inspect();assert(id==77)
- local parent_queries=query_counts[3] or 0
- ion_dvoltsx_gu=10;ion_dvoltsy_gu=20;ion_dvoltsz_gu=30
- segment.efield_adjust()
- assert(math.abs(ion_dvoltsx_gu-(10-rf))<1e-8,'fine field did not use the same actual drive')
- assert((query_counts[3] or 0)==parent_queries and (query_counts[5] or 0)>0,'parent and fine fields were added together')
- simion.wb.instances[4].inside_override=true
- ion_instance=5;segment.instance_adjust()
- assert(ion_instance==0,'fine domain shadowed an unarmed physical detector')
- simion.wb.instances[4].inside_override=false
- -- The same native observer arms the existing detector role; the numerical
- -- refinement must yield to that role even though slot 5 has higher priority.
- ion_number=1;ion_instance=3;ion_time_of_flight=0
- segment.initialize()
- ion_time_of_flight=.5;ion_pz_mm=700;segment.other_actions()
- ion_px_mm=(bounds.x_min+bounds.x_max)/2
- ion_py_mm=(bounds.y_min+bounds.y_max)/2
- ion_pz_mm=(bounds.z_min+bounds.z_max)/2
- simion.wb.instances[4].inside_override=true
- ion_instance=5;segment.instance_adjust()
- assert(ion_instance==0,'fine domain shadowed an armed detector')
- simion.wb.instances[4].inside_override=false
- ion_number=2;ion_px_mm=x;ion_py_mm=y;ion_pz_mm=z;ion_time_of_flight=.125;ion_instance=3
-end
 if arg[2]=='precision' or arg[2]=='precision_timed' then
  local terminal=42.48966792789
  assert(tonumber(string.format('%.12g',terminal))>terminal,'regression vector no longer exposes rounding')
@@ -1304,9 +1626,7 @@ if arg[2]=='precision' or arg[2]=='precision_timed' then
             dict(event=event,z=self.geometry['accelerator_projection'][key]) for event,key in (
                 ('accelerator_grid1_forward','grid1_z_mm'),
                 ('accelerator_intermediate2_forward','intermediate2_z_mm'),
-                ('local_accelerator_exit','grid2_z_mm'))]+[
-            dict(event='accelerator_focus_forward',z=self.geometry['accelerator_projection']['grid2_z_mm']
-                 +self.oatof['geometry_derivation']['accelerator']['focus_drift_after_grid2_mm'])])+"""
+                ('local_accelerator_exit','grid2_z_mm'))])+"""
  local captured={};local original_print=print
  print=function(line) captured[#captured+1]=tostring(line);original_print(line) end
  for _,plane in ipairs(planes) do
@@ -1332,7 +1652,7 @@ if arg[2]=='precision' or arg[2]=='precision_timed' then
  return
 end
 if arg[2]=='planes' then
- local outer,inner,axis="""+",".join(str(v) for v in (self.geometry["composition_plan"]["connection_checks"][0]["upstream_center_mm"][0],self.geometry["accelerator_projection"]["accelerator_port_aperture_discretization"]["flange_max_mm"],self.geometry["accelerator_projection"]["axis_x_mm"]))+"""
+ local outer,axis="""+",".join(str(v) for v in (self.geometry["composition_plan"]["connection_checks"][0]["upstream_center_mm"][0],self.geometry["accelerator_projection"]["axis_x_mm"]))+"""
  local start_x,end_x=outer-1,axis+1
  local captured={}
  local base_print=print
@@ -1352,7 +1672,7 @@ if arg[2]=='planes' then
  ion_number=1;ion_time_of_flight=0;ion_px_mm=end_x;ion_vx_mm=3;ion_splat=0
  segment.initialize()
  ion_time_of_flight=1;ion_px_mm=end_x+1;segment.other_actions()
- for _,event in ipairs({'single_flight_handoff','accelerator_sidewall_inner_forward','accelerator_axis_forward'}) do
+ for _,event in ipairs({'single_flight_handoff','accelerator_axis_forward'}) do
   local count=0
   for _,line in ipairs(captured) do if line:find('TRACE: '..event..' ',1,true) then
    count=count+1;assert(line:find('ion=2 particle_id=77 ',1,true),'invented downstream-birth crossing')
@@ -1370,12 +1690,6 @@ if arg[2]=='held' then
   ion_dvoltsx_gu=10;ion_dvoltsy_gu=20;ion_dvoltsz_gu=30
   segment.efield_adjust()
   assert(math.abs(ion_dvoltsx_gu-(10-rf))<1e-8,'held OFF applied pulse delta or changed RF')
-  if #simion.wb.instances==5 then
-   ion_instance=5;ion_dvoltsx_gu=10;ion_dvoltsy_gu=20;ion_dvoltsz_gu=30
-   segment.efield_adjust()
-   assert(math.abs(ion_dvoltsx_gu-(10-rf))<1e-8,'fine held OFF applied a pulse delta')
-   ion_instance=3
-  end
   ion_time_step=1;segment.tstep_adjust()
   assert(ion_time_step>0 and ion_time_step<=.001)
   segment.other_actions();assert(ion_splat==0)
@@ -1390,7 +1704,7 @@ if arg[2]=='held' then
  return
 end
 if arg[2]=='outbound_detector' then
- ion_instance=4;ion_time_of_flight=.5;ion_px_mm=81;ion_py_mm=0;ion_pz_mm=12.5;ion_vz_mm=1;ion_splat=-1
+ ion_instance=4;ion_time_of_flight=.5;ion_px_mm,ion_py_mm,ion_pz_mm=""" + ",".join(str(v) for v in detector_position) + """;ion_vz_mm=1;ion_splat=-1
  segment.instance_adjust();assert(ion_instance==4,'physical detector suppressed before mirror')
  segment.terminate()
  return
@@ -1398,7 +1712,7 @@ end
 if arg[2]=='detector' then
  ion_time_of_flight=1;ion_pz_mm=700
  segment.other_actions()
- ion_instance=4;ion_time_of_flight=200;ion_px_mm=81;ion_py_mm=0;ion_pz_mm=12.5;ion_vz_mm=-1;ion_splat=-1
+ ion_instance=4;ion_time_of_flight=200;ion_px_mm,ion_py_mm,ion_pz_mm=""" + ",".join(str(v) for v in detector_position) + """;ion_vz_mm=-1;ion_splat=-1
  segment.other_actions()
  segment.terminate()
  print('EXISTING_DETECTOR_TERMINAL=PASS')
@@ -1489,120 +1803,6 @@ if arg[2]=='repeat' then
 end
 print('NATIVE_FULL_PROGRAM=PASS')
 """,encoding="utf-8")
-        if reconciliation:
-            replay = subprocess.run([str(LUA),str(script),str(path),'reconciled_'+reconciliation,
-                                     str(self.design['rf_reference_voltage_v'])],
-                                    cwd=self.root,capture_output=True,text=True,timeout=30)
-            if terminal_recorder:
-                from msplatform.adapters.simion.terminal_recording import parse_terminal_wire
-                evidence=parse_terminal_wire(replay.stdout.splitlines(),native_run='test-sfi',ion=2,particle_id=77)
-                self.assertEqual(evidence['status'],'recorded_v1')
-                terminal=next(row for row in evidence['records'] if row['event']=='terminate')
-                self.assertEqual((terminal['ion'],terminal['particle_id'],terminal['ion_run']),(2,77,1))
-                self.assertEqual(terminal['instrument_time_us'],terminal['source_origin_us']+terminal['raw_tof_us'])
-                self.assertTrue(all(terminal[k] is not None for k in ('x_mm','y_mm','z_mm','vx_mm_per_us','vy_mm_per_us','vz_mm_per_us')))
-            if reconciliation in ('cut','cut_contact','cut_unknown'):
-                self.assertEqual(replay.returncode,0,replay.stdout+replay.stderr)
-                self.assertNotIn('PLANE_OBSERVATION_V1:',replay.stdout)
-                if reconciliation=='cut':
-                    self.assertIn('PLANE_CUT_PROJECTION_V1:',replay.stdout)
-                    self.assertIn('HANDOFF_ACCEPTED_ENDPOINT_V1:',replay.stdout)
-                    self.assertIn('HANDOFF_CUT_STOP_V2:',replay.stdout)
-                    self.assertIn('event_instrument_time_us=4.75 endpoint_instrument_time_us=4.5',replay.stdout)
-                else:
-                    self.assertNotIn('HANDOFF_CUT_STOP_V2:',replay.stdout)
-                    self.assertNotIn('PLANE_CUT_PROJECTION_V1:',replay.stdout)
-                    if reconciliation=='cut_contact':
-                        self.assertIn('NATIVE_PREACTION_CONTACT_V1:',replay.stdout)
-                        self.assertIn('TRACE: non_detector_splat ',replay.stdout)
-                    else:
-                        self.assertIn('UNKNOWN_TERMINATION_V1:',replay.stdout)
-                return
-            if reconciliation in ('terminal_nil','terminal_raises'):
-                self.assertEqual(replay.returncode,0,replay.stdout+replay.stderr)
-                self.assertIn('terminal_splat=unavailable',replay.stdout)
-                self.assertIn('NATIVE_PREACTION_CONTACT_V1:',replay.stdout)
-                self.assertIn('UNKNOWN_TERMINATION_V1:',replay.stdout)
-                self.assertNotIn('TRACE: non_detector_splat ',replay.stdout)
-                return
-            if reconciliation=='age_contact_conflict':
-                self.assertEqual(replay.returncode,0,replay.stdout+replay.stderr)
-                self.assertIn('TRACING_AGE_STOP_CONFLICT_V1:',replay.stdout)
-                self.assertIn('NATIVE_PREACTION_CONTACT_V1:',replay.stdout)
-                self.assertIn('UNKNOWN_TERMINATION_V1:',replay.stdout)
-                self.assertIn('request_kind=age_limit',replay.stdout)
-                self.assertNotIn('PROGRAMMATIC_AGE_STOP_V1:',replay.stdout)
-                self.assertNotIn('TRACE: non_detector_splat ',replay.stdout)
-                return
-            if reconciliation in ('cached_same','cached_different','duplicate','equal_conflict','rollback','unrecoverable'):
-                self.assertEqual(replay.returncode,0,replay.stdout+replay.stderr)
-                if reconciliation.startswith('cached_'):
-                    self.assertIn('NATIVE_PREACTION_CONTACT_V1:',replay.stdout)
-                    if reconciliation=='cached_same':
-                        self.assertIn('TRACE: non_detector_splat ',replay.stdout)
-                        self.assertNotIn('UNKNOWN_TERMINATION_V1:',replay.stdout)
-                    else:
-                        self.assertIn('UNKNOWN_TERMINATION_V1:',replay.stdout)
-                        self.assertNotIn('TRACE: non_detector_splat ',replay.stdout)
-                if reconciliation=='duplicate':
-                    self.assertNotIn('PLANE_OBSERVATION_V1:',replay.stdout)
-                    self.assertNotIn('TRACING_OBSERVATION_INCOMPLETE_V1:',replay.stdout)
-                if reconciliation=='equal_conflict':
-                    diagnostic=[line.split('TRACING_EQUAL_TIME_DIAGNOSTIC_V1:',1)[1].strip() for line in replay.stdout.splitlines() if 'TRACING_EQUAL_TIME_DIAGNOSTIC_V1:' in line]
-                    self.assertEqual(len(diagnostic),2)
-                    rows=[dict(field.split('=',1) for field in line.split()) for line in diagnostic]
-                    self.assertEqual([row['phase'] for row in rows],['previous_observation_stage','current_other_actions_entry'])
-                    self.assertEqual(rows[0]['ion'],rows[1]['ion'])
-                    self.assertEqual(rows[0]['particle_id'],rows[1]['particle_id'])
-                    self.assertEqual(rows[0]['particle_id'],'77')
-                    for key in ('time_us','elapsed_us','y','z','vx','vy','vz','instance','splat'):
-                        self.assertEqual(rows[0][key],rows[1][key],key)
-                    self.assertAlmostEqual(float(rows[1]['x'])-float(rows[0]['x']),.1,places=12)
-                    self.assertEqual(replay.stdout.count('TRACING_OBSERVATION_INCOMPLETE_V1:'),1)
-                    self.assertEqual(replay.stdout.count('UNKNOWN_TERMINATION_V1:'),1)
-                    self.assertNotIn('PLANE_OBSERVATION_V1:',replay.stdout)
-                if reconciliation in ('equal_conflict','unrecoverable'):
-                    self.assertIn('TRACING_OBSERVATION_INCOMPLETE_V1:',replay.stdout)
-                    self.assertIn('UNKNOWN_TERMINATION_V1:',replay.stdout)
-                if reconciliation=='rollback':
-                    self.assertNotIn('PLANE_OBSERVATION_V1:',replay.stdout)
-                    self.assertIn('reason=frontend_control_history_unavailable',replay.stdout)
-                return
-            if reconciliation=='unknown':
-                self.assertEqual(replay.returncode,0,replay.stdout+replay.stderr)
-                self.assertIn('UNKNOWN_TERMINATION_V1:',replay.stdout)
-                self.assertNotIn('TRACE: non_detector_splat ',replay.stdout)
-                return
-            if reconciliation in ('age','contact','coincident','collision'):
-                self.assertEqual(replay.returncode,0,replay.stdout+replay.stderr)
-                if reconciliation=='age':
-                    self.assertIn('PROGRAMMATIC_AGE_STOP_V1:',replay.stdout)
-                    self.assertIn('preaction_splat=0',replay.stdout)
-                    self.assertIn('callback_instrument_time_us=8',replay.stdout)
-                    self.assertIn('deadline_instrument_time_us=8',replay.stdout)
-                    self.assertIn('terminal_instrument_time_us=7.5',replay.stdout)
-                else:
-                    self.assertIn('TRACE: non_detector_splat ',replay.stdout)
-                    self.assertIn('NATIVE_PREACTION_CONTACT_V1:',replay.stdout)
-                    self.assertIn('splat=-1',replay.stdout)
-                    self.assertNotIn('PROGRAMMATIC_AGE_STOP_V1:',replay.stdout)
-                self.assertNotIn('TRACE: timeout_splat ',replay.stdout)
-                return
-            self.assertEqual(replay.returncode,0,replay.stdout+replay.stderr)
-            self.assertIn('UNKNOWN_TERMINATION_V1:',replay.stdout)
-            rows=[line for line in replay.stdout.splitlines() if line.startswith('PLANE_OBSERVATION_V1:')]
-            handoffs=[line for line in replay.stdout.splitlines() if line.startswith('TRACE: single_flight_handoff ')]
-            if reconciliation=='before':
-                self.assertEqual(rows,[])
-                self.assertEqual(handoffs,[])
-            else:
-                self.assertEqual(len(rows),1)
-                self.assertEqual(len(handoffs),1)
-                values=dict(re.findall(r"(\w+)=([-+0-9.eE]+)",rows[0]))
-                self.assertEqual(int(values['particle_id']),77)
-                self.assertAlmostEqual(float(values['instrument_time_us']),4.75)
-                self.assertAlmostEqual(float(values['step_end_instrument_time_us']),5.0 if reconciliation=='deferred' else 4.9)
-            return
         reference = self.design["rf_reference_voltage_v"]
         self.assertEqual(reference, 10000.)
         result=subprocess.run([str(LUA),str(script),str(path),"good",str(reference)],cwd=self.root,capture_output=True,text=True,timeout=30)
@@ -1620,12 +1820,6 @@ print('NATIVE_FULL_PROGRAM=PASS')
         refused=subprocess.run([str(LUA),str(script),str(path),"wrong",str(reference)],cwd=self.root,capture_output=True,text=True,timeout=30)
         self.assertEqual(refused.returncode,0,refused.stdout+refused.stderr)
         self.assertIn("WRONG_PLACEMENT_REJECTED=PASS",refused.stdout)
-        if entrance_refinement:
-            wrong_fine=subprocess.run([str(LUA),str(script),str(path),"wrong_fine",str(reference)],
-                                      cwd=self.root,capture_output=True,text=True,timeout=30)
-            self.assertEqual(wrong_fine.returncode,0,wrong_fine.stdout+wrong_fine.stderr)
-            self.assertIn("WRONG_FINE_PLACEMENT_REJECTED=PASS",wrong_fine.stdout)
-
         outbound = subprocess.run([str(LUA),str(script),str(path),"outbound_detector",str(reference)],
                                   cwd=self.root,capture_output=True,text=True,timeout=30)
         self.assertEqual(outbound.returncode,0,outbound.stdout+outbound.stderr)
@@ -1656,7 +1850,8 @@ print('NATIVE_FULL_PROGRAM=PASS')
         for row, time in re.findall(r"TRACE: \S+ ion=(\d+).*?instrument_time_us=([-+0-9.eE]+)", cohort.stdout):
             self.assertGreaterEqual(float(time), [9.,10.,11.,14.][int(row)-1])
         held_path = self.root / "held.lua"
-        held_program = self.build(flight={**self.flight,"pulse":{"mode":"held_off"}})+inspect
+        self.use_current_program(pulse={"mode":"held_off"})
+        held_program = self.build()+inspect
         held_path.write_text(re.sub(r"\badjustable\s+", "", held_program),encoding="utf-8",newline="\n")
         held = subprocess.run([str(LUA),str(script),str(held_path),"held",str(reference)],
                               cwd=self.root,capture_output=True,text=True,timeout=30)
@@ -1691,17 +1886,16 @@ print('NATIVE_FULL_PROGRAM=PASS')
         self.assertIn("NATIVE_X_PLANES=PASS",planes.stdout)
         self.assertNotIn("TRACE: timeout_splat ",planes.stdout)
         precise_timed_path = self.root / 'precise_timed.lua'
-        precise_timed = self.build(flight={**self.flight, 'pulse':dict(mode='timed',time_us=42.48966792789,width_us=3.)})+inspect
+        self.use_current_program(pulse=dict(mode='timed',time_us=42.48966792789,width_us=3.))
+        precise_timed = self.build()+inspect
         precise_timed_path.write_text(re.sub(r"\badjustable\s+", "", precise_timed),encoding='utf-8',newline='\n')
         for mode, program_path in [('precision',held_path),('precision_timed',precise_timed_path)]:
             precise = subprocess.run([str(LUA),str(script),str(program_path),mode,str(reference)],
                                      cwd=self.root,capture_output=True,text=True,timeout=30)
             self.assertEqual(precise.returncode,0,precise.stdout+precise.stderr)
             self.assertIn('NATIVE_TERMINAL_TIME_ROUNDTRIP=PASS',precise.stdout)
-        g = self.geometry["accelerator_projection"]
         expected_planes = dict(single_flight_handoff=self.geometry["composition_plan"]["connection_checks"][0]["upstream_center_mm"][0],
-            accelerator_sidewall_inner_forward=g["accelerator_port_aperture_discretization"]["flange_max_mm"],
-            accelerator_axis_forward=g["axis_x_mm"])
+            accelerator_axis_forward=self.geometry["accelerator_projection"]["axis_x_mm"])
         start, end = expected_planes["single_flight_handoff"]-1,expected_planes["accelerator_axis_forward"]+1
         times = []
         for line in planes.stdout.splitlines():
@@ -1718,15 +1912,12 @@ print('NATIVE_FULL_PROGRAM=PASS')
             expected_energy = .0051821348263402529*100*sum((v+10*f)**2 for v in (4,6,8))
             self.assertAlmostEqual(float(values["kinetic_energy_eV"]),expected_energy,places=9)
             times.append(float(values["instrument_time_us"]))
-        self.assertEqual(len(times),3)
+        self.assertEqual(len(times),2)
+        self.assertNotIn("TRACE: accelerator_sidewall_inner_forward ", planes.stdout)
         self.assertEqual(times,sorted(times))
         # The same actual callback must give the same RF, DC base and pulse
         # result for a 1-V response and a 10000-V reference response.
-        self.design["rf_reference_voltage_v"] = 1.
-        point = next(p for p in self.design["working_points"] if p["kind"] == "rf_reference")
-        point["electrode_voltages_v"] = {k:v/reference for k,v in point["electrode_voltages_v"].items()}
-        for row in self.dynamic["dynamic_roles"]:
-            row["rf_reference_voltage_v"] = 1.
+        self.use_current_program(pulse=dict(mode='timed', time_us=10., width_us=3.), rf_reference_voltage_v=1.)
         unit_path = self.root / "unit.lua"
         unit_path.write_text(re.sub(r"\badjustable\s+", "", self.build()+inspect), encoding="utf-8", newline="\n")
         unit = subprocess.run([str(LUA),str(script),str(unit_path),"good","1"],
@@ -1735,20 +1926,21 @@ print('NATIVE_FULL_PROGRAM=PASS')
         self.assertIn("NATIVE_FULL_PROGRAM=PASS",unit.stdout)
         self.assertEqual(unit.stdout.count("PROGRAMMATIC_AGE_STOP_V1:"), 1)
     def test_held_off_optional_pulse_bank_and_armed_missing_pulse_fails_closed(self):
-        original=copy.deepcopy(self.design)
-        self.design['working_points']=[p for p in self.design['working_points'] if p['kind']!='pulse_delta']
-        for domain in self.design['domains']:domain['refine_convergence_v'].pop('pulse_delta')
-        bank=copy.deepcopy(self.dynamic)
-        for row in bank['dynamic_roles']:row.pop('pulse_delta_pa_basename')
-        held=self.build(flight={**self.flight,'pulse':{'mode':'held_off'}},standalone_dynamic_field_bank=bank)
-        self.assertNotIn((self.root/'delta.pa').as_posix(),held)
+        timed = self.flight['pulse']
+        self.use_current_program(pulse={'mode':'held_off'})
+        self.assertFalse(any(point['kind'] == 'pulse_delta' for point in self.design['working_points']))
+        held = self.build()
+        self.assertNotIn((self.root/'delta.pa').as_posix(), held)
         self.assertIn('local handoff_pulse_mode=2',held)
         with self.assertRaisesRegex(ValueError,'armed native flight requires'):
-            self.build(standalone_dynamic_field_bank=bank)
-        # Discovery's temporary held-OFF phase still has a later timed pulse.
-        self.design=original
-        retained=self.build(flight={**self.flight,'pulse':{'mode':'held_off'}})
-        self.assertIn((self.root/'delta.pa').as_posix(),retained)
+            self.build(flight={**self.flight, 'pulse': timed})
+        # The discovery pilot is held off but derives from the first armed candidate.
+        self.use_current_program(pulse=timed)
+        discovery = dict(phase='discovery',
+                         author=dict(mode='discover', width_us=timed['width_us'],
+                                     candidate_times_us=[timed['time_us'], timed['time_us'] + 5.]))
+        retained = self.build(flight={**self.flight, 'pulse': {'mode': 'held_off'}}, pulse_discovery=discovery)
+        self.assertIn((self.root/'delta.pa').as_posix(), retained)
     @unittest.skipUnless(LUA.is_file(),'plain Lua interpreter unavailable')
     def test_actual_dynamic_glue_held_off_opens_only_rf_or_no_responses(self):
         # Synthetic PA vectors exercise emitted callbacks, not a numerical field.
@@ -1793,6 +1985,7 @@ print('HELD_OFF_RESPONSE_FIXTURE=PASS')
 
     @unittest.skipUnless(LUA.is_file(), 'plain Lua interpreter unavailable')
     def test_static_detector_observer_records_entry_without_extra_query(self):
+        self.use_current_program()
         spec = field_observation_spec()
         spec['domain_id'] = 'detector'
         observation = dict(specification=spec, evidence_context=dict(
@@ -1849,7 +2042,7 @@ print('RESULT '..body_calls..' '..carrier_reads..' '..ion_dvoltsx_gu..' '..ion_d
         self.assertNotIn('rf_members', row)
         self.assertNotIn('carrier_native_field_gu', row)
         from msplatform.adapters.simion.tracing_field_observation import _validate_field_observation_row
-        context = dict(eligible_batch_particle_ids=[11,77], instance_index=4, world_frame_id='oatof_global',
+        context = dict(eligible_batch_particle_ids=[11,77], instance_index=4, world_frame_id=self.geometry['native_frame_id'],
             observation_basis='native_entry_gradient_no_extra_query', static_carrier_record=observation['evidence_context']['static_carrier_record'])
         def validate(value, selected_context=context):
             _validate_field_observation_row(value, spec, selected_context,
@@ -1995,6 +2188,7 @@ print('OBSERVATION_READ_COUNTS '..carrier_reads..' '..rf_reads..' '..pulse_reads
 
     @unittest.skipUnless(LUA.is_file(), 'plain Lua interpreter unavailable')
     def test_instance_candidate_observer_preserves_callback_and_bounds_trace(self):
+        self.use_current_program()
         # Controlled Lua callbacks only: no native SIMION or field selection claim.
         observation = dict(specification=field_observation_spec(),evidence_context=dict(
             phase='full_instrument',clock_epoch_id='test-clock',mother_particle_ids=[11,77]))
@@ -2037,11 +2231,11 @@ for index=1,30 do ion_instance=index+5;segment.instance_adjust();assert(ion_inst
 
     @unittest.skipUnless(LUA.is_file(), 'plain Lua interpreter unavailable')
     def test_instance_candidate_observer_keeps_actual_fine_suppression(self):
-        self.use_entrance_refinement()
+        self.use_current_program(fine=True)
         fine=self.geometry['numerical_domains']['entrance_refinement']['active_bounds_mm']
         midpoint=[(fine[axis+'_min']+fine[axis+'_max'])/2 for axis in 'xyz']
         dynamic=copy.deepcopy(self.dynamic)
-        spec=field_observation_spec();spec['domain_id']='entrance_refinement'
+        spec=field_observation_spec(source_instance=self.rf_instance);spec['domain_id']='entrance_refinement'
         observation=dict(specification=spec,evidence_context=dict(
             phase='full_instrument',clock_epoch_id='test-clock',mother_particle_ids=[11,77]))
         program=self.build(native_path_projection=False,standalone_dynamic_field_bank=dynamic,field_observation=observation)
