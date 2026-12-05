@@ -1627,30 +1627,20 @@ N3薄片局部探针与carrier发布不构成完整场、工作台或Fly验收�
 
 ## 共同场与有限脉冲
 
-共同静态场由 `msplatform paired-static-field` 进入[应用实现](../src/msplatform/applications/paired_static_field.py)，按明确请求消费同一 OA-only 实体、ON 电压、边界、数值 box 和样点。命令需要显式执行环境和容量预算。
-`--comsol-source` 与 `--source-manifest` 选择已保存的 COMSOL 来源。`failed_prepared` 补求解，`saved_model` 从已解模型导出，`saved_samples` 直接执行样本准入。
-同BVP且原采样、CSV与native facts完整匹配时直接借用原导出，不读取／哈希MPH或启动COMSOL；
-采样改变或导出缺失才重开保存模型。已声明损坏的输出不静默回退，模型始终归原producer。
+共同静态场由 `msplatform paired-static-field` 进入[应用实现](../src/msplatform/applications/paired_static_field.py)，
+按显式请求计算同一 OA-only 几何、ON 电压、边界、数值域和样点。需要声明执行环境与容量预算。
+`failed_prepared` 补求解，`saved_model` 从已解模型导出，`saved_samples` 校验并消费封存样点。
+同一物理合同及样点、样点表与原生事实均匹配时复用已有结果，不打开 MPH 或启动 COMSOL。
+换样点或缺少必要导出时才重开保存模型；已声明损坏的来源不回退。
 
-[有限脉冲应用](../src/msplatform/applications/paired_accelerator_pulse.py)接受显式静态场来源、实录源、绝对观察时刻和数值控制。
-脉冲、物种、原母群和OFF电压从原权威派生。`predecessor_manifest`按完成事实复用阶段和完整批，
-已发布CSV直接分析，保存模型只补缺失导出。完整输出按原ID与时刻外配对，只发布`diagnostic_only`差异。
-应用用同一个 Store 管理准备、IOB 生成和重开、整批 Fly 与 replay、保存的 CPT 导出和比较。
-Current paired-pulse comparison is owned by installed
-`msplatform.analysis.paired_accelerator_pulse`; Cartesian pre-pulse replay export and its
-`python -m msplatform.adapters.comsol.prepulse_replay` CLI are owned by the COMSOL backend.
-The export uses the existing recorded-state selector in `results.single_reflection_source`;
-it preserves original IDs, mother, births, absolute clock, velocity conversion and original
-energy/serialization checks. Comparison retains its explicit time-grid outer pairing,
-missing/nonfinite/missed-time diagnostics and diagnostic-only status. These pure operations
-read declared records and write CSV/JSON; neither starts a solver or establishes equivalence.
-Old root implementations are retired; current frozen consumers select the canonical package.
-Software regression retains the original comparison, replay, pulse preparation/execution/recovery
-and freezing assertions; a missing canonical frozen replay module fails without author fallback.
-All six ordinary wheel/sdist installation tests passed, including actual installed comparison,
-Cartesian export and CLI calls on explicit inert records with checkout reads/imports denied.
-This migration did not launch a solver, change scientific thresholds or requalify historical results.
+[有限脉冲应用](../src/msplatform/applications/paired_accelerator_pulse.py)从明确的静态场和实录源出发，
+按绝对时刻观察。在核对完成事实后，`predecessor_manifest` 可复用阶段或完整粒子批。
+[配对分析](../src/msplatform/analysis/paired_accelerator_pulse.py)按原粒子 ID 与时刻外配对，
+用规范 Parquet 保存差异，并将结论标为 `diagnostic_only`，不宣称跨求解器等价。
 
+旧的脉冲前笛卡尔重释导出已退役，不提供可调用入口。
+[历史状态选择器](../src/msplatform/results/single_reflection_source.py)只读已记录的完整母群和脉冲前状态，
+保留原始粒子 ID、出生时刻与绝对时钟。不派生新的粒子源，不启动求解器或续飞。
 
 有限脉冲`prepare.py`已复用公共`strict_json`读取与数值表示检查，删除私有`_read`／`_number`；
 重复键、NaN／Infinity和浮点溢出失败关闭，BOM、有限有符号电压与时间、既有正值数值控制保持原合同。

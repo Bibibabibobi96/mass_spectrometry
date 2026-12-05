@@ -1,8 +1,10 @@
 """Frozen historical selection remains read-only; retired export cannot execute."""
+from importlib.util import find_spec
 import json
 from pathlib import Path
 import subprocess
 import sys
+from tempfile import TemporaryDirectory
 import unittest
 from msplatform.results.single_reflection_source import select_timed_pre_pulse_states
 
@@ -97,9 +99,13 @@ class HistoricalPrePulseReaderTests(unittest.TestCase):
                     select_timed_pre_pulse_states(collection, invalid)
 
     def test_retired_writer_and_module_command_cannot_start(self):
-        from msplatform.adapters.comsol import prepulse_replay
-        self.assertFalse(hasattr(prepulse_replay, 'build_comsol_prepulse_replay'))
-        result=subprocess.run([sys.executable,'-I','-B','-m','msplatform.adapters.comsol.prepulse_replay',
-            '--help'],cwd=REPO,capture_output=True,text=True,timeout=30)
-        self.assertNotEqual(result.returncode,0)
-        self.assertIn('historical pre-pulse export command is retired',result.stderr)
+        module = "msplatform.adapters.comsol.prepulse_replay"
+        self.assertIsNone(find_spec(module))
+        with TemporaryDirectory() as directory:
+            result = subprocess.run(
+                [sys.executable, "-I", "-B", "-m", module, "--help"], cwd=directory,
+                capture_output=True, text=True, timeout=30,
+            )
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn(f"No module named {module}", result.stderr)
+            self.assertEqual(list(Path(directory).iterdir()), [])

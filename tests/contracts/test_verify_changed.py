@@ -1753,11 +1753,16 @@ $result|ConvertTo-Json -Compress
 
 
     def test_installed_paired_pulse_analysis_routes_real_consumers(self) -> None:
-        for path in ("src/msplatform/analysis/paired_accelerator_pulse.py",
-                     "src/msplatform/adapters/comsol/prepulse_replay.py"):
+        candidates = {
+            "src/msplatform/analysis/paired_accelerator_pulse.py": "installed_paired_pulse_analysis_changed",
+            "src/msplatform/results/single_reflection_source.py": "single_reflection_result_adapter_changed",
+        }
+        for path, reason in candidates.items():
             with self.subTest(path=path):
-                self.assertEqual(set(self.routed_stages(path)),
-                                 {"machine_contracts", "instrument_assembly"})
+                self.assertTrue((REPO_ROOT / path).is_file())
+                stages = self.routed_stages(path)
+                self.assertEqual(set(stages), {"machine_contracts", "instrument_assembly"})
+                self.assertEqual(stages["instrument_assembly"], reason)
 
 
     def test_shared_field_admission_routes_actual_consumers(self) -> None:
