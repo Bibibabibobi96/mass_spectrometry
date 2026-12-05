@@ -1,0 +1,27 @@
+diff --git a/tests/assembly/oa_mr_execute/test_oa_mr_execute.py b/tests/assembly/oa_mr_execute/test_oa_mr_execute.py
+--- a/tests/assembly/oa_mr_execute/test_oa_mr_execute.py
++++ b/tests/assembly/oa_mr_execute/test_oa_mr_execute.py
+@@ -426,21 +426,16 @@
+                     wire = root / f"events_{index}.csv"
+                     wire.write_text("kind,ion,splat,t_us,turns,x_mm,y_mm,z_mm,vx_mm_us,vy_mm_us,vz_mm_us,central_crossings\n" +
+                         "".join(f"terminal,{ion},1,2,0,0,0,0,0,0,0,0\n" for ion in range(1, count+1)))
+-                    trajectory_wire = root / f"trajectory_{index}.csv"
+-                    trajectory_wire.write_text("ion,phase,t_us,x_mm,y_mm,z_mm,vx_mm_us,vy_mm_us,vz_mm_us\n" +
+-                        "".join(f"{ion},birth,0,0,0,0,0,0,0\n{ion},terminal,2,0,0,0,0,0,0\n" for ion in range(1, count+1)))
+                     events = batch / "events.parquet"
+-                    trajectory = batch / "trajectory.parquet"
+                     declaration = root / f"declaration_{index}.json"
+                     subprocess.run([sys.executable, '-m', 'msplatform.applications.mr_batch_events', 'publish',
+                         '--log', str(log), '--wire', str(wire), '--output', str(events),
+-                        '--declaration', str(declaration), '--offset', str(index-1), '--count', str(count),
++                        '--declaration', str(declaration), '--offset', str(index-1), '--count', str(count)],
+-                        '--trajectory-wire', str(trajectory_wire), '--trajectory-output', str(trajectory)],
+                         check=True, cwd=REPO, timeout=30)
+                     owner_exit = batch / 'owner_exit.json'
+                     record = json.loads(owner_exit.read_text())
+                     record['scientific_event_output'] = json.loads(declaration.read_text())
+                     owner_exit.write_text(json.dumps(record))
+-                    typed_outputs.extend((events, trajectory))
++                    typed_outputs.append(events)
+                 fixture._seal_oa_parent(parent)
+                 manifest_path = parent / 'run_manifest.json'
