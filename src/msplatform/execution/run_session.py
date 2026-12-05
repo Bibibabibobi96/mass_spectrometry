@@ -45,6 +45,10 @@ class RunSession:
     _immutable_guard_stacks: dict[str, ExitStack] = field(default_factory=dict, init=False, repr=False)
     _immutable_guards: dict[str, FileIdentityGuard] = field(default_factory=dict, init=False, repr=False)
     _unbuffered_identities: dict[str, tuple[int, str]] = field(default_factory=dict, init=False, repr=False)
+    _native_work_store: Any = field(default=None, init=False, repr=False)
+    _native_work_path: Path | None = field(default=None, init=False, repr=False)
+    _native_work_discarded: bool = field(default=False, init=False, repr=False)
+    _native_work_writer_uncertain: bool = field(default=False, init=False, repr=False)
     _holder_started_at_utc_ticks: int | None = field(default=None, init=False, repr=False)
 
     @property
@@ -74,7 +78,7 @@ class RunSession:
     @property
     def writers_stopped(self) -> bool:
         with self._lock:
-            return not self._active
+            return not self._active and not self._native_work_writer_uncertain
 
     @property
     def environment(self) -> dict[str, str]:
@@ -117,6 +121,47 @@ class RunSession:
                                                 run_id=self.run_id, file_roles=dict(self.file_roles)))
         return target
 
+    def native_work_directory(self) -> Path:
+        """Return one private scratch directory owned by this stage's actual Store."""
+        with self._lock:
+            store = self._native_work_store
+            if (not getattr(self, "_store_managed", False) or store is None
+                    or self.capacity_session.get("status") != "active"
+                    or store.root.resolve() != self.artifact_root.resolve()):
+                raise ValueError("private native work requires the same managed Store and an active reservation")
+            if self._native_work_discarded:
+                raise ValueError("private native work has already been retired")
+            if self._native_work_path is None:
+                self._native_work_path = store.new_work()
+            return self._native_work_path
+
+    def mark_native_work_writer_uncertain(self, uncertain: bool) -> None:
+        """Internal owner marker; clear only after independently validating an external writer receipt."""
+        with self._lock:
+            if (self._native_work_path is None or type(uncertain) is not bool
+                    or uncertain == self._native_work_writer_uncertain):
+                raise ValueError("private native external-writer transition is invalid")
+            self._native_work_writer_uncertain = uncertain
+
+    def discard_native_work(self) -> None:
+        """Owner-only cleanup after writer completion; release no science/PA source guard."""
+        with self._lock:
+            root = self._native_work_path
+            if root is None:
+                return
+            if not self.writers_stopped:
+                raise ValueError("private native work still has active or unconfirmed processes")
+            self._store_account(root)
+            for path, stack in reversed(list(self._immutable_guard_stacks.items())):
+                if Path(path).is_relative_to(root):
+                    stack.close()
+                    self._immutable_guard_stacks.pop(path)
+                    self._immutable_guards.pop(path, None)
+                    self._unbuffered_identities.pop(path, None)
+            self._native_work_store.discard_work(root)
+            self._native_work_path = None
+            self._native_work_discarded = True
+
     def add_input(self, name: str, record: Mapping[str, Any]) -> None:
         """Bind one actual record with its original per-record durability."""
         self.add_inputs(((name, record),))
@@ -144,6 +189,9 @@ class RunSession:
                         if not isinstance(name, str) or not name or name == "execution_request":
                             raise ValueError("Input name is missing or reserved")
                         verify_record(name, dict(record))
+                        if (self._native_work_path is not None
+                                and self.canonical_path(record["path"]).is_relative_to(self._native_work_path)):
+                            raise ValueError("private native work cannot be a published run input")
                         target = self.declare_file(Path(record["path"]), record["retention_role"])
                         if config is None:
                             config = json.loads(self.run_config.read_text(encoding="utf-8-sig"))
@@ -307,6 +355,8 @@ class RunSession:
                 environment=actual_environment, window_style=window_style,
                 immutable_input_records=immutable_input_records)
             self.renew_capacity()
+            if self._native_work_path is not None:
+                self._store_account(self._native_work_path)
             immutable_session = (self._immutable_input_credential(operation_id, immutable_input_records)
                                  if immutable_input_records else {})
             self.declare_file(stdout, stdout_role)
@@ -389,6 +439,8 @@ class RunSession:
                 working_directory=Path(spec.get('working_directory',self.run_dir)),stdout_path=stdout,stderr_path=stderr,
                 receipt_path=receipt_paths[spec['operation_id']]))
         self.renew_capacity()
+        if self._native_work_path is not None:
+            self._store_account(self._native_work_path)
         base = self.log_dir/('group_'+group_id)
         usage = self.declare_file(base.with_suffix('.usage.json'),'required_evidence')
         self.declare_file(usage.with_suffix('.dispatch.json'),'required_evidence')
@@ -448,6 +500,8 @@ class RunSession:
         if not getattr(self, '_store_managed', False):
             return
         try:
+            if self._native_work_path is not None:
+                self._store_account(self._native_work_path)
             self._store_account(self._store_stage_directory)
         except BaseException as failure:
             if primary is None:

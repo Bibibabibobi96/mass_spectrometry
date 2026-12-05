@@ -100,6 +100,72 @@ class RunSessionInputBindingTests(unittest.TestCase):
             session.close_immutable_inputs()
             Path(external["path"]).unlink()
 
+    def test_native_exchange_work_stays_outside_publication_and_keeps_source_guard(self):
+        from contextlib import ExitStack
+        from types import SimpleNamespace
+        from msplatform.execution.owner import store_growth_accountant
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            run = root / "assets" / "native_stage" / "run"
+            run.mkdir(parents=True)
+            session = self._session(run)
+            private = root / "work" / "private"
+            allocations, discarded, remaining, closed = [], [], [], []
+            def new_work():
+                allocations.append(private)
+                private.mkdir(parents=True)
+                return private
+            def discard_work(path):
+                discarded.append(path)
+                shutil.rmtree(path)
+            store = SimpleNamespace(root=root, new_work=new_work, discard_work=discard_work,
+                                    reservation_written=lambda _id, count: remaining.append(count))
+            with self.assertRaisesRegex(ValueError, "same managed Store"):
+                session.native_work_directory()
+            session._native_work_store = store
+            session._store_managed = True
+            session.artifact_root = root
+            session.capacity_session = {"status": "active"}
+            session._store_stage_directory = run
+            session._store_account = store_growth_accountant(store, "fixture", 100, run)
+            self.assertEqual(session.native_work_directory(), session.native_work_directory())
+            self.assertEqual(allocations, [private])
+            wire = self._record(private, "wire.csv", b"private")
+            self.assertFalse(Path(wire["path"]).is_relative_to(run))
+            with self.assertRaisesRegex(ValueError, "published run input"):
+                session.add_input("invalid", wire)
+            source = self._record(run, "retained.pa0")
+            for path in (wire["path"], source["path"]):
+                stack = ExitStack()
+                stack.callback(closed.append, path)
+                session._immutable_guard_stacks[path] = stack
+            session._account_store_growth(None)
+            session._account_store_growth(None)
+            self.assertEqual(remaining[-1], 100 - wire["bytes"] - source["bytes"])
+            session._active.add("native-writer")
+            with self.assertRaisesRegex(ValueError, "unconfirmed"):
+                session.discard_native_work()
+            self.assertTrue(private.is_dir())
+            self.assertEqual(closed, [])
+            session._active.clear()
+            session.mark_native_work_writer_uncertain(True)
+            self.assertFalse(session.writers_stopped)
+            with self.assertRaisesRegex(ValueError, "unconfirmed"):
+                session.discard_native_work()
+            self.assertTrue(private.is_dir())
+            session.mark_native_work_writer_uncertain(False)
+            self.assertTrue(session.writers_stopped)
+            session.discard_native_work()
+            session.discard_native_work()
+            self.assertEqual(discarded, [private])
+            self.assertEqual(closed, [wire["path"]])
+            self.assertTrue(Path(source["path"]).is_file())
+            with self.assertRaisesRegex(ValueError, "retired"):
+                session.native_work_directory()
+            session.close_immutable_inputs()
+            self.assertEqual(closed, [wire["path"], source["path"]])
+
     def test_bulk_input_binding_commits_once_and_single_calls_keep_record_durability(self):
         from msplatform.execution import run_session
         with tempfile.TemporaryDirectory() as directory:

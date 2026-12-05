@@ -42,6 +42,114 @@ function Get-RunDirectoryBytes {
   return $(if($null-eq$sum){[int64]0}else{[int64]$sum})
 }
 
+function Get-RepositoryDirectorySampleInterval {
+  param($Limits)
+  $property=$Limits.PSObject.Properties['transient_run_directory_sample_interval_seconds']
+  if($null-eq$property){return [double]30}
+  try{$seconds=[convert]::ToDouble($property.Value,[Globalization.CultureInfo]::InvariantCulture)}catch{
+    throw 'Transient run-directory sample interval must be one positive integer.'
+  }
+  if($property.Value-is[bool]-or$seconds-lt1-or$seconds-ne[math]::Floor($seconds)){
+    throw 'Transient run-directory sample interval must be one positive integer.'
+  }
+  return $seconds
+}
+
+function Assert-RepositoryMeterDirectory {
+  param([string]$Path)
+  # Audit every ancestor before enumerating the root. In particular, do not
+  # enter redirected Store paths, directory symlinks or volume mount points.
+  $ancestors=[Collections.Generic.Stack[string]]::new()
+  for($cursor=$Path;$cursor;$cursor=[IO.Path]::GetDirectoryName($cursor)){$ancestors.Push($cursor)}
+  foreach($ancestor in $ancestors){
+    $item=Get-Item -LiteralPath $ancestor -Force -ErrorAction Stop
+    if(-not$item.PSIsContainer-or($item.Attributes-band[IO.FileAttributes]::ReparsePoint)){
+      throw "Metering requires real directories, not links: $ancestor"
+    }
+  }
+}
+
+function Get-RepositoryMeterVolume {
+  param([string]$Path)
+  if($IsWindows){return [IO.Path]::GetPathRoot($Path)}
+  $volume=[IO.Path]::GetPathRoot($Path)
+  foreach($drive in [IO.DriveInfo]::GetDrives()){
+    $name=$drive.Name
+    if($name.Length-gt$volume.Length-and($Path.Equals($name,[StringComparison]::Ordinal)-or
+       $Path.StartsWith($name.TrimEnd('/')+'/',[StringComparison]::Ordinal))){
+      $volume=$name
+    }
+  }
+  return $volume
+}
+
+function New-RepositoryScratchMeter {
+  param([string]$RunDir,[string]$TrackedScratch)
+  if(-not$TrackedScratch){return $null}
+  # The caller provisions one private sibling tree in its managed Store
+  # volume. Metering neither allocates scratch nor grants cleanup authority.
+  $comparison=if($IsWindows){[StringComparison]::OrdinalIgnoreCase}else{[StringComparison]::Ordinal}
+  $separator=[IO.Path]::DirectorySeparatorChar
+  foreach($path in @($RunDir,$TrackedScratch)){
+    if(-not[IO.Path]::IsPathFullyQualified($path)-or
+       -not$path.Equals([IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath($path)),$comparison)-or
+       $path.Equals([IO.Path]::GetPathRoot($path),$comparison)){
+      throw 'Tracked scratch metering requires canonical absolute directories below the volume root.'
+    }
+    if($IsWindows-and($path-notmatch'^[a-zA-Z]:\\'-or($path.Substring(3)-split'\\'|Where-Object{$_-match'[. ]$|~[0-9]+(?:\.|$)|:'}))){
+      throw 'Tracked scratch metering requires canonical local Windows paths.'
+    }
+  }
+  if(-not(Get-RepositoryMeterVolume -Path $RunDir).Equals((Get-RepositoryMeterVolume -Path $TrackedScratch),$comparison)){
+    throw 'Tracked scratch and run must be on the same volume.'
+  }
+  if($RunDir.Equals($TrackedScratch,$comparison)-or$RunDir.StartsWith("$TrackedScratch$separator",$comparison)-or
+     $TrackedScratch.StartsWith("$RunDir$separator",$comparison)){
+    throw 'Tracked scratch and run must not overlap.'
+  }
+  Assert-RepositoryMeterDirectory -Path $RunDir
+  Assert-RepositoryMeterDirectory -Path $TrackedScratch
+  return @{run_dir=$RunDir;scratch_dir=$TrackedScratch;last_at=$null;peak_bytes=[int64]0;sampled=$false;warning_sent=$false}
+}
+
+function Get-RepositoryMeterTreeBytes {
+  param([string]$Path)
+  Assert-RepositoryMeterDirectory -Path $Path
+  $pending=[Collections.Generic.Stack[string]]::new()
+  $pending.Push($Path)
+  $bytes=[int64]0
+  while($pending.Count){
+    $directory=$pending.Pop()
+    # Do not delegate recursion to the provider. Skip links themselves as
+    # well as link targets on both sides of the combined measurement.
+    $current=Get-Item -LiteralPath $directory -Force -ErrorAction SilentlyContinue
+    if($null-eq$current-or-not$current.PSIsContainer-or($current.Attributes-band[IO.FileAttributes]::ReparsePoint)){continue}
+    foreach($entry in (Get-ChildItem -LiteralPath $directory -Force -ErrorAction SilentlyContinue)){
+      if($entry.Attributes-band[IO.FileAttributes]::ReparsePoint){continue}
+      if($entry.PSIsContainer){$pending.Push($entry.FullName)}else{$bytes+=[int64]$entry.Length}
+    }
+  }
+  return $bytes
+}
+
+function Measure-RepositoryScratchMeter {
+  param([hashtable]$Meter,[datetimeoffset]$Now,[double]$IntervalSeconds,[switch]$Force)
+  if($null-eq$Meter-or(-not$Force-and$null-ne$Meter.last_at-and($Now-$Meter.last_at).TotalSeconds-lt$IntervalSeconds)){return}
+  $Meter.last_at=$Now
+  try{
+    # Max of sampled totals, never sum of the independent maxima.
+    $total=(Get-RepositoryMeterTreeBytes -Path $Meter.run_dir)+(Get-RepositoryMeterTreeBytes -Path $Meter.scratch_dir)
+    $Meter.peak_bytes=[math]::Max([int64]$Meter.peak_bytes,[int64]$total)
+    $Meter.sampled=$true
+    return $total
+  }catch{
+    if(-not$Meter.warning_sent){
+      Write-Warning "RESOURCE_OBSERVATION_WARNING=directory_sample_failed ERROR=$($_.Exception.Message)" -WarningAction Continue
+      $Meter.warning_sent=$true
+    }
+  }
+}
+
 function Get-RepositoryUtcNow {
   <# Small seam for deterministic scheduler tests; production always uses UTC. #>
   return [datetimeoffset]::UtcNow
@@ -619,36 +727,24 @@ function Write-ResourceUsage {
 }
 
 function New-RepositoryProcessObservation {
-  param([pscustomobject]$Limits=$null,[string]$RunDir='',[string]$UsagePath='')
+  param([pscustomobject]$Limits=$null,[string]$RunDir='',[string]$UsagePath='',[string]$TrackedScratch='')
   $policy=Get-Content -LiteralPath $script:HostResourcePolicyPath -Raw|ConvertFrom-Json
   $observation=@{
     usage=$null;started=(Get-RepositoryUtcNow);run_dir=$RunDir;usage_path=$UsagePath
-    directory_interval_seconds=30;last_directory_sample_at=$null
+    directory_interval_seconds=30;last_directory_sample_at=$null;scratch_meter=$null
     critical_since=$null;critical_bytes=[int64]$policy.memory_critical_reserve_bytes
     critical_seconds=[int]$policy.memory_critical_seconds;observation_warning_sent=$false
     metrics_warning_sent=$false;physical_danger=$false
   }
-  if($null-eq$Limits){return $observation}
+  if($null-eq$Limits){
+    if($TrackedScratch){throw 'Tracked scratch metering requires single-process limits and a usage path.'}
+    return $observation
+  }
   if($null-ne$Limits-and(-not$RunDir-or-not$UsagePath)){throw 'Budget observation requires RunDir and UsagePath.'}
   if($Limits -is [Collections.IDictionary]){$Limits=[pscustomobject]$Limits}
-  $directorySampleProperty=$limits.PSObject.Properties[
-    'transient_run_directory_sample_interval_seconds'
-  ]
-  # Capacity accounting is not a safety signal.  Keep its full recursive scan
-  # off the 500 ms process/memory safety loop; a missing legacy field inherits
-  # the repository-wide 30 s cadence.
-  $directorySampleIntervalSeconds=[double]30
-  if($null-ne$directorySampleProperty){
-    try{$directorySampleIntervalSeconds=[convert]::ToDouble(
-      $directorySampleProperty.Value,[Globalization.CultureInfo]::InvariantCulture)}catch{
-      throw 'Transient run-directory sample interval must be one positive integer.'
-    }
-    if($directorySampleProperty.Value-is[bool]-or
-        $directorySampleIntervalSeconds-lt 1-or
-        $directorySampleIntervalSeconds-ne[math]::Floor($directorySampleIntervalSeconds)){
-      throw 'Transient run-directory sample interval must be one positive integer.'
-    }
-  }
+  # Capacity accounting stays off the 500 ms process/memory safety loop.
+  $directorySampleIntervalSeconds=Get-RepositoryDirectorySampleInterval -Limits $Limits
+  $observation.scratch_meter=New-RepositoryScratchMeter -RunDir $RunDir -TrackedScratch $TrackedScratch
   if($UsagePath-and(Test-Path -LiteralPath $UsagePath -PathType Leaf)){
     $usage=Get-Content -LiteralPath $UsagePath -Raw -Encoding UTF8|ConvertFrom-Json -AsHashtable
     $started=[datetimeoffset]::Parse([string]$usage.started_at_utc)
@@ -662,6 +758,9 @@ function New-RepositoryProcessObservation {
       final_retained_bytes=$null;limits=$limits
       final_retained_measurement_scope='run_directory_before_terminal_manifest'
     }
+  }
+  if($null-ne$observation.scratch_meter){
+    $usage.peak_run_directory_measurement_scope='run_directory_and_tracked_scratch'
   }
   $observation.usage=$usage;$observation.started=$started
   $observation.directory_interval_seconds=$directorySampleIntervalSeconds
@@ -697,7 +796,14 @@ function Update-RepositoryProcessObservation {
       $usage.minimum_system_available_memory_bytes=$(if($null-eq$usage.minimum_system_available_memory_bytes){$availableBytes}else{[math]::Min([int64]$usage.minimum_system_available_memory_bytes,$availableBytes)})
       $measurements.minimum_system_available_memory_bytes=$availableBytes
     }
-    if($Final-or$null-eq$Observation.last_directory_sample_at-or($now-$Observation.last_directory_sample_at).TotalSeconds-ge$Observation.directory_interval_seconds){
+    if($null-ne$Observation.scratch_meter){
+      $directoryBytes=Measure-RepositoryScratchMeter -Meter $Observation.scratch_meter -Now $now `
+        -IntervalSeconds $Observation.directory_interval_seconds -Force:$Final
+      if($null-ne$directoryBytes){
+        $usage.peak_run_directory_bytes=[math]::Max([int64]$usage.peak_run_directory_bytes,[int64]$directoryBytes)
+        $measurements.transient_run_directory_bytes=$directoryBytes
+      }
+    }elseif($Final-or$null-eq$Observation.last_directory_sample_at-or($now-$Observation.last_directory_sample_at).TotalSeconds-ge$Observation.directory_interval_seconds){
       $directoryBytes=Get-RunDirectoryBytes -RunDir $Observation.run_dir
       $Observation.last_directory_sample_at=$now
       $usage.peak_run_directory_bytes=[math]::Max([int64]$usage.peak_run_directory_bytes,$directoryBytes)
@@ -898,11 +1004,12 @@ function Invoke-ResourceBudgetedProcess {
     [string]$RedirectStandardOutput='',[string]$RedirectStandardError='',[hashtable]$Environment=@{},
     [switch]$RequireImmutableInputDrain,
     [string]$WindowStyle='Hidden',
-    $ProcessObservationMetadata=$null,[scriptblock]$OnStarted=$null,[scriptblock]$OnStartFailure=$null
+    $ProcessObservationMetadata=$null,[scriptblock]$OnStarted=$null,[scriptblock]$OnStartFailure=$null,
+    [string]$TrackedScratch=''
   )
   Assert-RepositoryProcessObservationMetadata -Metadata $ProcessObservationMetadata -UsagePath $UsagePath
   if(@('Hidden','Normal')-cnotcontains$WindowStyle){throw 'window_style requires exactly Hidden or Normal'}
-  $observation=New-RepositoryProcessObservation -Limits $Limits -RunDir $RunDir -UsagePath $UsagePath
+  $observation=New-RepositoryProcessObservation -Limits $Limits -RunDir $RunDir -UsagePath $UsagePath -TrackedScratch $TrackedScratch
   $startArguments=@{FilePath=$FilePath;PassThru=$true;WindowStyle=$WindowStyle}
   if(-not($ArgumentList.Count-eq 1-and$ArgumentList[0]-ceq'')){$startArguments.ArgumentList=$ArgumentList}
   if(-not[string]::IsNullOrWhiteSpace($WorkingDirectory)){$startArguments.WorkingDirectory=$WorkingDirectory}
@@ -1032,7 +1139,11 @@ function Complete-ResourceUsage {
     [Parameter(Mandatory)][string]$UsagePath
   )
   $usage=Get-Content -LiteralPath $UsagePath -Raw -Encoding UTF8|ConvertFrom-Json -AsHashtable
-  $finalBytes=Get-RunDirectoryBytes -RunDir $RunDir
+  $finalBytes=if($usage['peak_run_directory_measurement_scope']-eq'run_directory_and_tracked_scratch'){
+    Get-RepositoryMeterTreeBytes -Path $RunDir
+  }else{
+    Get-RunDirectoryBytes -RunDir $RunDir
+  }
   $usage.final_retained_bytes=$finalBytes
   $usage.peak_run_directory_bytes=[math]::Max([int64]$usage.peak_run_directory_bytes,$finalBytes)
   if($usage.status-eq'running'){$usage.status='completed'}

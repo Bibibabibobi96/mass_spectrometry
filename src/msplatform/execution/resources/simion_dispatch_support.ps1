@@ -137,13 +137,15 @@ function Start-InitialObservationProcess {
   param(
     [Parameter(Mandatory)][string]$DispatchPlanPath,
     [Parameter(Mandatory)]$ProcessSpecification,
-    [switch]$WaitForNaturalCompletionAfterObservation
+    [switch]$WaitForNaturalCompletionAfterObservation,
+    [hashtable]$ScratchMeter=$null
   )
   Assert-HostResourceHeavyStage
   $plan=Get-Content -LiteralPath $DispatchPlanPath -Raw -Encoding UTF8|ConvertFrom-Json
   if([int]$plan.schema_version-ne3-or[string]$plan.estimation.kind-ne'initial_observation'){
     throw 'Initial observation requires a current unknown-identity repository plan.'
   }
+  $directoryInterval=$(if($null-ne$ScratchMeter){Get-RepositoryDirectorySampleInterval -Limits $plan.limits})
   $seconds=[int]$plan.limits.initial_observation_seconds
   Assert-RepositoryDispatchLimits -Limits $plan.limits -PositiveIntegers @(
     'initial_observation_seconds','memory_critical_reserve_bytes','memory_critical_seconds')
@@ -174,6 +176,9 @@ function Start-InitialObservationProcess {
   # parallel run and would make the observation window meaningless.
   while($record.active){
     $now=Get-RepositoryUtcNow
+    if($null-ne$ScratchMeter){
+      $null=Measure-RepositoryScratchMeter -Meter $ScratchMeter -Now $now -IntervalSeconds $directoryInterval
+    }
     $sampleArgs=@{RootProcessIds=@($record.root_process_id);TrackedProcessIds=$record.tracked_process_ids}
     $recordRootStartedAtUtcTicks=[int64]0
     if($record.PSObject.Properties.Name -contains 'root_process_started_at_utc_ticks'){
@@ -356,11 +361,17 @@ function Invoke-SimionInitialObservation {
     [scriptblock]$OnStarted=$null,
     [scriptblock]$OnDrained=$null,
     [scriptblock]$AfterDrain=$null,
-    [scriptblock]$OnProcessCompleted=$null
+    [scriptblock]$OnProcessCompleted=$null,
+    [hashtable]$ScratchMeter=$null
   )
   $observed=$null
+  $meterArgs=@{}
+  if($null-ne$ScratchMeter){$meterArgs.ScratchMeter=$ScratchMeter}
   try {
-    $observed=Start-InitialObservationProcess -DispatchPlanPath $DispatchPlanPath -ProcessSpecification $ProcessSpecification
+    $observed=Start-InitialObservationProcess -DispatchPlanPath $DispatchPlanPath -ProcessSpecification $ProcessSpecification @meterArgs
+    if($null-ne$ScratchMeter-and($OnStarted-or$observed.process_record.completed)){
+      $null=Measure-RepositoryScratchMeter -Meter $ScratchMeter -Now (Get-RepositoryUtcNow) -Force
+    }
     if($OnStarted){$null=& $OnStarted $observed.process_record}
     if($observed.resource_budget_exceeded-or($observed.process_record.completed-and
         (-not$observed.completed_naturally-or[int]$observed.exit_code-ne0))){throw 'Initial observation batch did not continue or complete safely.'}
@@ -370,7 +381,7 @@ function Invoke-SimionInitialObservation {
     $processRecord=if($null-ne$observed){$observed.process_record}else{$failure.Exception.Data['simion_first_batch_process_record']}
     if($null-ne$processRecord){
       Invoke-ObservedPreparationFailureDrain -Failure $failure -DispatchPlanPath $DispatchPlanPath -RunDir $RunDir `
-        -UsagePath $UsagePath -ProcessRecords @($processRecord) -OnDrained $OnDrained -AfterDrain $AfterDrain -OnProcessCompleted $OnProcessCompleted
+        -UsagePath $UsagePath -ProcessRecords @($processRecord) -OnDrained $OnDrained -AfterDrain $AfterDrain -OnProcessCompleted $OnProcessCompleted @meterArgs
     }
     if($failure.Exception.Data['simion_first_batch_writer_unknown']){
       $failure.Exception.Data['simion_first_batch_drain_error']='First-batch process identity or completion is unconfirmed.'
@@ -392,7 +403,8 @@ function Invoke-ObservedPreparationFailureDrain {
     [Parameter(Mandatory)][object[]]$ProcessRecords,
     [scriptblock]$AfterDrain=$null,
     [scriptblock]$OnDrained=$null,
-    [scriptblock]$OnProcessCompleted=$null
+    [scriptblock]$OnProcessCompleted=$null,
+    [hashtable]$ScratchMeter=$null
   )
   # Draining these records proves only their writers stopped. A preparation
   # callback may have launched a different IOB writer whose observer failed.
@@ -405,6 +417,7 @@ function Invoke-ObservedPreparationFailureDrain {
     $drainArgs=@{DispatchPlanPath=$DispatchPlanPath;RunDir=$RunDir;UsagePath=$UsagePath;
       ProcessSpecifications=@();ExistingProcessRecords=$ProcessRecords}
     if($OnProcessCompleted){$drainArgs.OnProcessCompleted=$OnProcessCompleted}
+    if($null-ne$ScratchMeter){$drainArgs.ScratchMeter=$ScratchMeter}
     $drainResult=Invoke-ResourceBudgetedProcesses @drainArgs
     if($drainResult.resource_budget_exceeded){throw 'First-batch drain did not confirm writer completion.'}
     $Failure.Exception.Data['simion_first_batch_writer_unknown']=$false
@@ -448,14 +461,19 @@ function Invoke-SimionBatchPhase {
     [scriptblock]$OnStarted=$null,
     [scriptblock]$OnDrained=$null,
     [scriptblock]$AfterDrain=$null,
-    [scriptblock]$OnProcessCompleted=$null
+    [scriptblock]$OnProcessCompleted=$null,
+    [string]$TrackedScratch=''
   )
+  $meterArgs=@{}
+  if($TrackedScratch){
+    $meterArgs.ScratchMeter=New-RepositoryScratchMeter -RunDir $RunDir -TrackedScratch $TrackedScratch
+  }
   $observed=$null;$existing=@()
   if($null-ne$FirstSpecification){
     if($null-eq$Replan){throw 'Initial observation batch requires a replan callback.'}
     $observed=Invoke-SimionInitialObservation -DispatchPlanPath $DispatchPlanPath -RunDir $RunDir -UsagePath $UsagePath `
       -ProcessSpecification $FirstSpecification -Replan $Replan -OnStarted $OnStarted -OnDrained $OnDrained `
-      -AfterDrain $AfterDrain -OnProcessCompleted $OnProcessCompleted
+      -AfterDrain $AfterDrain -OnProcessCompleted $OnProcessCompleted @meterArgs
     $existing=@($observed.process_record)
   }
   try {
@@ -468,7 +486,7 @@ function Invoke-SimionBatchPhase {
     if($existing.Count){
       Invoke-ObservedPreparationFailureDrain -Failure $_ -DispatchPlanPath $DispatchPlanPath -RunDir $RunDir `
         -UsagePath $UsagePath -ProcessRecords $existing -OnDrained $OnDrained -AfterDrain $AfterDrain `
-        -OnProcessCompleted $OnProcessCompleted
+        -OnProcessCompleted $OnProcessCompleted @meterArgs
     }
     $_.Exception.Data['simion_wave_writer_completion_confirmed']=-not(
       ($_.Exception.Data.Contains('observed_process_exit_confirmed')-and-not[bool]$_.Exception.Data['observed_process_exit_confirmed'])-or
@@ -480,7 +498,7 @@ function Invoke-SimionBatchPhase {
   }
   try {
     $wave=Invoke-ResourceBudgetedProcesses -DispatchPlanPath $DispatchPlanPath -RunDir $RunDir -UsagePath $UsagePath `
-      -ProcessSpecifications $pending -ExistingProcessRecords $existing -OnProcessCompleted $OnProcessCompleted
+      -ProcessSpecifications $pending -ExistingProcessRecords $existing -OnProcessCompleted $OnProcessCompleted @meterArgs
   } catch {
     $failure=$_
     if($AfterDrain-and$failure.Exception.Data['simion_wave_writer_completion_confirmed']){
@@ -528,7 +546,9 @@ function Invoke-ResourceBudgetedProcesses {
     # only after a worker has exited naturally with a record available; the
     # callback must fail closed if its immutable receipt cannot be published.
     [scriptblock]$OnProcessCompleted=$null,
-    [switch]$NoFailureDrain
+    [switch]$NoFailureDrain,
+    [string]$TrackedScratch='',
+    [hashtable]$ScratchMeter=$null
   )
   # Keep admitted records visible to the error path even if plan validation or
   # a later batch's preparation fails after the observed worker has started.
@@ -546,6 +566,9 @@ function Invoke-ResourceBudgetedProcesses {
     throw 'Parallel execution requires a repository SIMION dispatch plan.'
   }
   $limits=$plan.limits;$maximumConcurrency=[int]$limits.maximum_concurrency
+  if($TrackedScratch){$ScratchMeter=New-RepositoryScratchMeter -RunDir $RunDir -TrackedScratch $TrackedScratch}
+  $directoryInterval=$(if($null-ne$ScratchMeter){Get-RepositoryDirectorySampleInterval -Limits $limits})
+  $sampledBeforeFirstCheckpoint=$false
   $memoryWarningOnly=($limits.PSObject.Properties.Name-contains'memory_policy'-and
     [string]$limits.memory_policy-eq'warn_single_worker')
   if($maximumConcurrency-lt 1){throw 'Repository maximum concurrency must be positive.'}
@@ -576,6 +599,10 @@ function Invoke-ResourceBudgetedProcesses {
       # writes a receipt object to the pipeline.  The scheduler's contract is
       # a single result object, so callback output must not leak into callers
       # such as $waveResult (where it would turn the result into an array).
+      if($null-ne$ScratchMeter-and-not$sampledBeforeFirstCheckpoint){
+        $null=Measure-RepositoryScratchMeter -Meter $ScratchMeter -Now (Get-RepositoryUtcNow) -Force
+        $sampledBeforeFirstCheckpoint=$true
+      }
       try{$null = & $OnProcessCompleted $record}
       catch{
         if(($_.Exception.Data.Contains('observed_process_exit_confirmed')-and-not[bool]$_.Exception.Data['observed_process_exit_confirmed'])-or
@@ -668,6 +695,9 @@ function Invoke-ResourceBudgetedProcesses {
   while($pending.Count-gt 0-or$running.Count-gt 0){
     $now=Get-RepositoryUtcNow;$nextRunning=[Collections.ArrayList]::new()
     $completedThisCycle=[Collections.ArrayList]::new()
+    if($null-ne$ScratchMeter){
+      $null=Measure-RepositoryScratchMeter -Meter $ScratchMeter -Now $now -IntervalSeconds $directoryInterval
+    }
     $aggregateWorkingSet=[int64]0;$aggregateManagedMemory=[int64]0
     $processSnapshot=$null
     if($running.Count-gt0){$processSnapshot=Get-RepositoryProcessSnapshot}
@@ -716,6 +746,10 @@ function Invoke-ResourceBudgetedProcesses {
         $null=$completed.Add($record)
         $null=$completedThisCycle.Add($record)
         if($null-ne$OnProcessCompleted){
+          if($null-ne$ScratchMeter-and-not$sampledBeforeFirstCheckpoint){
+            $null=Measure-RepositoryScratchMeter -Meter $ScratchMeter -Now (Get-RepositoryUtcNow) -Force
+            $sampledBeforeFirstCheckpoint=$true
+          }
           try{$null = & $OnProcessCompleted $record}
           catch{
             if(($_.Exception.Data.Contains('observed_process_exit_confirmed')-and-not[bool]$_.Exception.Data['observed_process_exit_confirmed'])-or
@@ -938,6 +972,12 @@ function Invoke-ResourceBudgetedProcesses {
   Write-RepositorySchedulerEvent -Event $(if($unschedulable){'BATCH_WAVE_TERMINATED'}else{'BATCH_WAVE_COMPLETED'}) `
     -ActiveCount $running.Count -PendingCount $pending.Count `
     -Details @{COMPLETED_BATCHES=$completed.Count;$completedLabel=$completedWorkUnits;$expectedLabel=$expectedWorkUnits;FAILED_BATCHES=$failed.Count;STATUS=$(if($unschedulable){'RESOURCE_PRESSURE_FAILED'}elseif($failed.Count-gt0){'PROCESS_FAILED'}else{'COMPLETED'});TOTAL_WALL_CLOCK_SECONDS=([math]::Round(((Get-RepositoryUtcNow)-$started).TotalSeconds,3))}
+  $peakDirectoryBytes=if($null-ne$ScratchMeter){
+    $null=Measure-RepositoryScratchMeter -Meter $ScratchMeter -Now (Get-RepositoryUtcNow) -Force
+    if($ScratchMeter.sampled){$ScratchMeter.peak_bytes}
+  }else{
+    Get-RunDirectoryBytes -RunDir $RunDir
+  }
   $usage=[ordered]@{
     schema_version=3;role='multipole_resource_usage'
     status=$(if($unschedulable){'resource_pressure_failed'}elseif($failed.Count-gt 0){'process_failed'}else{'running'})
@@ -947,7 +987,7 @@ function Invoke-ResourceBudgetedProcesses {
     peak_process_tree_working_set_bytes=$peakWorkingSetAggregate
     peak_process_tree_managed_memory_bytes=$peakManagedMemoryAggregate
     minimum_system_available_memory_bytes=$minimumAvailable
-    peak_run_directory_bytes=(Get-RunDirectoryBytes -RunDir $RunDir);final_retained_bytes=$null;limits=$plan.limits
+    peak_run_directory_bytes=$peakDirectoryBytes;final_retained_bytes=$null;limits=$plan.limits
     final_retained_measurement_scope='run_directory_before_terminal_manifest'
     execution_wave=[ordered]@{dispatch='repository_adaptive_staggered';process_count=$completed.Count;peak_concurrency=$peakConcurrency}
     scheduler_receipt=[ordered]@{
@@ -965,6 +1005,7 @@ function Invoke-ResourceBudgetedProcesses {
       batch_failure_cancellation_events=@($batchFailureEvents)
     }
   }
+  if($null-ne$ScratchMeter){$usage.peak_run_directory_measurement_scope='run_directory_and_tracked_scratch'}
   # Keep the measured worker identity and its own work count together. Wave
   # aggregate memory is not a per-worker observation when workers overlap.
   $memoryObservation=$null
@@ -1023,6 +1064,7 @@ function Invoke-ResourceBudgetedProcesses {
         $drainArgs=@{DispatchPlanPath=$DispatchPlanPath;RunDir=$RunDir;UsagePath=$UsagePath;
           ProcessSpecifications=@();ExistingProcessRecords=$active;NoFailureDrain=$true}
         if($null-ne$OnProcessCompleted){$drainArgs.OnProcessCompleted=$OnProcessCompleted}
+        if($null-ne$ScratchMeter){$drainArgs.ScratchMeter=$ScratchMeter}
         $drained=Invoke-ResourceBudgetedProcesses @drainArgs
         if(-not$drained.resource_budget_exceeded-and-not$launchInProgress){
           $failure.Exception.Data['simion_wave_writer_completion_confirmed']=-not($failureWriterUnknown-or$checkpointWriterUnknown)

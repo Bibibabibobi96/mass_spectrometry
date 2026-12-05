@@ -34,9 +34,9 @@ from msplatform.results.rf_cross_solver import (
 from msplatform.results.rf_cross_solver_census import write_cross_solver_census
 
 
-def _sources(records):
+def _sources(records, mode):
     verifier = partial(verify_run_manifest, retention_api=retention_api)
-    return {solver: read_comparison_source(Path(record['path']), verify_manifest=verifier)
+    return {solver: read_comparison_source(Path(record['path']), verify_manifest=verifier, solver=solver, mode=mode)
             for solver, record in zip(('COMSOL', 'SIMION'), records)}
 
 
@@ -60,7 +60,7 @@ def _cross_solver_action(session, *, mode, records, source_assets, mode_path, po
     # The existing Store parent retains these exact immutable source assets.
     current_managed_native_store()['required_source_assets'].update(source_assets)
     validate_recorded_writer_completions([Path(record['path']) for record in records])
-    sources = _sources(records)
+    sources = _sources(records, mode)
     configs = {solver: source['config'] for solver, source in sources.items()}
     selected = _selected_inputs(sources, mode)
     from msplatform.components.rf_multipole.particle_source_binding import resolve_binding
@@ -68,6 +68,11 @@ def _cross_solver_action(session, *, mode, records, source_assets, mode_path, po
     implementations = tuple(dict.fromkeys(Path(inspect.getsourcefile(function)).resolve() for function in (
         evaluate_cross_solver, load_event_table, read_comparison_source,
         validate_rf_event_rows, resolve_binding, validate_bundle, ion11_reader, write_cross_solver_census)))
+    readers = resolve_python_module_sources((
+        'msplatform.analysis.numerical_observables', 'msplatform.io.rf_transport_observations',
+        'msplatform.io.scientific_parquet', 'msplatform.io.manifest_records',
+    ))
+    implementations = tuple(dict.fromkeys((*implementations, *readers.values())))
     if mode == 'transport_interface_readiness':
         dependencies = resolve_python_module_sources((
             'msplatform.contracts.particle_physics', 'msplatform.contracts.particle_events',

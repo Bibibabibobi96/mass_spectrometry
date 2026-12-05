@@ -87,8 +87,10 @@ def _case_metrics(
     rows = [row for row in event_rows if row["case_id"] == case_id]
     if {row["particle_id"] for row in rows} != source:
         raise ValueError(f"event rows do not close source cohort for {case_id}")
-    entrance = [float(row["entrance_port_radius_mm"]) for row in rows]
-    exit_values = [float(row["exit_port_radius_mm"]) for row in rows]
+    entrance = [float(row["entrance_port_radius_mm"]) for row in rows
+                if row["entrance_port_radius_mm"] is not None]
+    exit_values = [float(row["exit_port_radius_mm"]) for row in rows
+                   if row["exit_port_radius_mm"] is not None]
     scalar_observations = summarize_transport_observations(
         accepted_radii_mm=radii, accepted_energies_eV=energies,
         maximum_path_radii_mm=max_rods, entrance_radii_mm=entrance,

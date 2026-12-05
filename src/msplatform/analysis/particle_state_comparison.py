@@ -10,14 +10,15 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
+from msplatform.io.rf_transport_observations import read_state_rows
+
 
 EventKey = tuple[int, str]
-EventTable = dict[EventKey, dict[str, str]]
+EventTable = dict[EventKey, dict[str, Any]]
 
 
 def load_event_table(path: Path) -> EventTable:
-    with path.open(encoding="utf-8-sig", newline="") as handle:
-        rows = list(csv.DictReader(handle))
+    rows = read_state_rows(path)
     result = {(int(row["particle_id"]), row["event"]): row for row in rows}
     if len(result) != len(rows):
         raise ValueError(f"duplicate particle event in {path}")
@@ -141,8 +142,8 @@ def aggregate_handoff(
 
 def residual_values(
     particle_id: int,
-    left: dict[str, str],
-    right: dict[str, str],
+    left: dict[str, Any],
+    right: dict[str, Any],
 ) -> dict[str, float | int]:
     dx = float(left["transverse_x_mm"]) - float(right["transverse_x_mm"])
     dy = float(left["transverse_y_mm"]) - float(right["transverse_y_mm"])

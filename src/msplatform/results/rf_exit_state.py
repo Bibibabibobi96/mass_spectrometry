@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-import csv
 from pathlib import Path
 
 import numpy as np
 
 from msplatform.analysis.particles.rf_exit_state import ExitState, NoExitState
 from msplatform.io.file_identity import file_sha256
+from msplatform.io.rf_transport_observations import read_state_rows
 
 
 NUMERIC_COLUMNS = (
@@ -29,8 +29,11 @@ EVENT_PREFERENCE = (
 
 def load_exit_state(path: Path, label: str, *, allow_no_exit: bool = False) -> ExitState | NoExitState:
     path = path.resolve()
-    with path.open("r", encoding="utf-8-sig", newline="") as stream:
-        rows = list(csv.DictReader(stream))
+    rows = read_state_rows(path)
+    # This diagnostic API has long represented IDs as strings. Convert only
+    # after exact int64 decode; never route through a float.
+    for row in rows:
+        row["particle_id"] = str(row["particle_id"])
     if not rows:
         raise ValueError(f"Canonical particle-state table is empty: {path}")
     required = {"particle_id", "event", "status", *NUMERIC_COLUMNS}

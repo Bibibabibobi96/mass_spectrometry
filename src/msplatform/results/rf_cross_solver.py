@@ -5,7 +5,9 @@ from collections.abc import Mapping
 import json
 from pathlib import Path
 
+from msplatform.analysis.numerical_observables import resolve_primary_state
 from msplatform.io.manifest_records import record_path
+from msplatform.io.rf_transport_observations import uses_canonical_transport_tables
 
 
 def load_json_object(path: Path) -> dict:
@@ -29,7 +31,7 @@ def config_input_path(config: dict, name: str, *, run: Path) -> Path:
     return path.resolve(strict=True)
 
 
-def read_comparison_source(path: Path, *, verify_manifest) -> dict:
+def read_comparison_source(path: Path, *, verify_manifest, solver: str | None = None, mode: str | None = None) -> dict:
     """The caller holds the Store claim/historical records through publication."""
     verify_manifest(path, require_status="success", require_project="rf_multipole_ion_optics")
     manifest = load_json_object(path)
@@ -39,6 +41,11 @@ def read_comparison_source(path: Path, *, verify_manifest) -> dict:
     for key in ("run_id", "project", "mode"):
         if config.get(key) != manifest.get(key):
             raise ValueError(f"Source manifest and run config {key} differ.")
+    if uses_canonical_transport_tables(config):
+        if solver not in {"SIMION", "COMSOL"} or mode != "transport_no_collision":
+            raise ValueError("typed finite RF source is not an interface readiness record")
+        state = resolve_primary_state(manifest, config, solver, run=run)
+        return dict(manifest=manifest, config=config, config_path=config_path, run=run, state=state)
     state = (run/"results/particle_state.csv").resolve(strict=True)
     matches = [record for record in manifest.get("outputs", [])
         if record_path(record, base_dir=run).resolve() == state]

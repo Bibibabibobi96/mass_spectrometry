@@ -580,7 +580,7 @@
           "reason": "installed_rf_configuration_or_analysis_changed"
         },
         {
-          "regex": "^src/msplatform/(?:compute/rf_transport_metrics|components/rf_multipole/transport_metrics|results/rf_transport|analysis/particles/transport)\\.py$",
+          "regex": "^src/msplatform/(?:compute/rf_transport_metrics|components/rf_multipole/transport_metrics|results/rf_transport|analysis/particles/transport|io/(?:rf_transport_observations|rf_simion_observations|comsol_finite_observations|scientific_parquet))\\.py$",
           "reason": "installed_rf_configuration_or_analysis_changed"
         },
         {
@@ -1938,12 +1938,16 @@
             "matches": [
               {"exact": "tests/test_support/retirement.py", "reason": "retired_module_assertion_changed"},
               {"exact": "src/msplatform/results/rf_transport.py", "reason": "rf_transport_records_changed"},
-              {"exact": "src/msplatform/particle_release/rf_transport_source.py", "reason": "rf_transport_records_changed"}
+              {"exact": "src/msplatform/particle_release/rf_transport_source.py", "reason": "rf_transport_records_changed"},
+              {"exact": "src/msplatform/execution/rf_worker.py", "reason": "rf_worker_private_work_changed"},
+              {"regex": "^src/msplatform/io/(?:rf_transport_observations|rf_simion_observations|comsol_finite_observations|scientific_parquet)\\.py$", "reason": "rf_typed_tables_changed"}
             ],
             "modules": [
               "tests/contracts/test_retirement_assertion.py",
               "tests/contracts/test_simion_field_bank.py",
-              "tests/contracts/test_rf_transport_metrics.py"
+              "tests/contracts/test_rf_transport_metrics.py",
+              "tests/contracts/test_rf_typed_state_consumers.py",
+              "tests/contracts/test_rf_worker_private_work.py"
             ],
             "dependency_profile": "locked"
           },
@@ -3998,7 +4002,7 @@
           "reason": "installed_rf_configuration_or_analysis_changed"
         },
         {
-          "regex": "^src/msplatform/(?:compute/rf_transport_metrics|components/rf_multipole/transport_metrics|results/rf_transport|analysis/particles/transport)\\.py$",
+          "regex": "^src/msplatform/(?:compute/rf_transport_metrics|components/rf_multipole/transport_metrics|results/rf_transport|analysis/particles/transport|io/(?:rf_transport_observations|rf_simion_observations|comsol_finite_observations|scientific_parquet))\\.py$",
           "reason": "installed_rf_configuration_or_analysis_changed"
         },
         {
@@ -4450,7 +4454,7 @@
           "reason": "installed_rf_configuration_or_analysis_changed"
         },
         {
-          "regex": "^src/msplatform/(?:compute/rf_transport_metrics|components/rf_multipole/transport_metrics|results/rf_transport|analysis/particles/transport)\\.py$",
+          "regex": "^src/msplatform/(?:compute/rf_transport_metrics|components/rf_multipole/transport_metrics|results/rf_transport|analysis/particles/transport|io/(?:rf_transport_observations|rf_simion_observations|comsol_finite_observations|scientific_parquet))\\.py$",
           "reason": "installed_rf_configuration_or_analysis_changed"
         },
         {
@@ -7364,7 +7368,7 @@
           "reason": "installed_rf_configuration_or_analysis_changed"
         },
         {
-          "regex": "^src/msplatform/(?:compute/rf_transport_metrics|components/rf_multipole/transport_metrics|results/rf_transport|analysis/particles/transport)\\.py$",
+          "regex": "^src/msplatform/(?:compute/rf_transport_metrics|components/rf_multipole/transport_metrics|results/rf_transport|analysis/particles/transport|io/(?:rf_transport_observations|rf_simion_observations|comsol_finite_observations|scientific_parquet))\\.py$",
           "reason": "installed_rf_configuration_or_analysis_changed"
         },
         {
@@ -8059,7 +8063,7 @@
           "reason": "installed_rf_configuration_or_analysis_changed"
         },
         {
-          "regex": "^src/msplatform/(?:compute/rf_transport_metrics|components/rf_multipole/transport_metrics|results/rf_transport|analysis/particles/transport)\\.py$",
+          "regex": "^src/msplatform/(?:compute/rf_transport_metrics|components/rf_multipole/transport_metrics|results/rf_transport|analysis/particles/transport|io/(?:rf_transport_observations|rf_simion_observations|comsol_finite_observations|scientific_parquet))\\.py$",
           "reason": "installed_rf_configuration_or_analysis_changed"
         },
         {
@@ -8209,7 +8213,7 @@
           "reason": "installed_rf_configuration_or_analysis_changed"
         },
         {
-          "regex": "^src/msplatform/(?:compute/rf_transport_metrics|components/rf_multipole/transport_metrics|results/rf_transport|analysis/particles/transport)\\.py$",
+          "regex": "^src/msplatform/(?:compute/rf_transport_metrics|components/rf_multipole/transport_metrics|results/rf_transport|analysis/particles/transport|io/(?:rf_transport_observations|rf_simion_observations|comsol_finite_observations|scientific_parquet))\\.py$",
           "reason": "installed_rf_configuration_or_analysis_changed"
         },
         {

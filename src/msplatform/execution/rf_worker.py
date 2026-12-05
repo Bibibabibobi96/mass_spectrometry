@@ -118,7 +118,8 @@ def _read_worker_completion(session: RunSession, receipt: Path, run_id: str) -> 
 
 def _execute_worker(session: RunSession, *, script: Path, arguments: Sequence[str], run_id: str,
                     input_paths: Sequence[Path], use_job: bool = False) -> dict[str, Any]:
-    package = dict(artifact_run_dir=str(session.artifact_run_dir), run_dir=str(session.run_dir),
+    native_work = session.native_work_directory()
+    package = dict(native_work=str(native_work), artifact_run_dir=str(session.artifact_run_dir), run_dir=str(session.run_dir),
         run_directory=str(session.run_dir), input_dir=str(session.input_dir), result_dir=str(session.result_dir),
         log_dir=str(session.log_dir), run_config=str(session.run_config),
         summary=str(session.artifact_run_dir / "summary.json"), result_path=str(session.result_path),
@@ -153,6 +154,9 @@ def _execute_worker(session: RunSession, *, script: Path, arguments: Sequence[st
                 command = [str(session.context.powershell_executable),
                     "-NoProfile", "-NonInteractive", "-File", str(script), *arguments,
                     "-StoreWorkerRequest", str(request)]
+                # Python owns the enclosing stage, but cannot infer that the
+                # native child stopped just because the external host exited.
+                session.mark_native_work_writer_uncertain(True)
                 if use_job:
                     from msplatform.execution.processes import run_job_bound_worker
                     run_job_bound_worker(session.context,executable=session.context.powershell_executable,
@@ -175,10 +179,12 @@ def _execute_worker(session: RunSession, *, script: Path, arguments: Sequence[st
                 raise RuntimeError(f"RF worker failed with exit {returncode}")
     except RuntimeError as error:
         failure = error
+    session._account_store_growth(failure)
     try:
         _restore_owner_bindings(session, original_config, request)
         _declare_current_files(session)
         completed = _read_worker_completion(session, receipt, run_id)
+        session.mark_native_work_writer_uncertain(False)
         if failure is not None and completed["status"] == "success":
             raise ValueError("RF worker failed after reporting success")
     except BaseException:
@@ -194,6 +200,8 @@ def _execute_worker(session: RunSession, *, script: Path, arguments: Sequence[st
         raise failure
     outputs = [session.canonical_path(path) for path in completed["output_paths"]]
     required = [session.canonical_path(path) for path in completed["required_output_paths"]]
+    if any(path.resolve().is_relative_to(native_work) for path in (*outputs, *required)):
+        raise ValueError("RF worker cannot publish private native work")
     return dict(status=completed["status"], summary=completed["summary"],
         output_paths=[*outputs, receipt], required_output_paths=[*required, receipt],
         retention_preserve_paths=[], manifest_extra_fields={})

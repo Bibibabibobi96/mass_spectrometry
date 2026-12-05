@@ -118,10 +118,7 @@ def execute_recorded_comparison(request, *, artifact_store, budget_bytes: int) -
                 source_sha256=manifest["inputs"]["particle_source"]["sha256"],
             )
             cohorts[label] = source_clock
-            state_path = observations.manifest_record(
-                manifest, observations.primary_state_filename(manifest, data["solver"])
-            )
-            states.append(exit_reader.load_exit_state(state_path, label))
+            states.append(exit_reader.load_exit_state(data["state_path"], label))
             entries.append((label, manifest_path))
             run_ids.append(run_id)
         baseline = cohorts[request.baseline_label]

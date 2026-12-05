@@ -17,25 +17,34 @@ OBSERVATION_EVENT = "handoff"
 
 
 def _event_transmission(
-    path: Path,
+    path: Path, *, state_format: str | None = None,
 ) -> tuple[dict[int, dict[str, float]], dict[int, dict[str, float]]]:
     sources: dict[int, dict[str, float]] = {}
     transmitted: dict[int, dict[str, float]] = {}
-    with path.open(encoding="utf-8-sig", newline="") as stream:
-        for row in csv.DictReader(stream):
-            particle_id = int(row["particle_id"])
-            if row["event"] == "source":
-                sources[particle_id] = {
-                    "kinetic_energy_eV": float(row["kinetic_energy_eV"]),
-                    "divergence_angle_deg": float(row["divergence_angle_deg"]),
-                    "radial_position_mm": float(row["radial_position_mm"]),
-                }
-            elif row["event"] == OBSERVATION_EVENT and row["status"] == "transmitted":
-                transmitted[particle_id] = {
-                    "kinetic_energy_eV": float(row["kinetic_energy_eV"]),
-                    "divergence_angle_deg": float(row["divergence_angle_deg"]),
-                    "radial_position_mm": float(row["radial_position_mm"]),
-                }
+    def read_rows():
+        if state_format is None and path.suffix == ".csv":
+            with path.open(encoding="utf-8-sig", newline="") as stream:
+                yield from csv.DictReader(stream)
+            return
+        from msplatform.io.rf_transport_observations import TRANSPORT_TABLE_FORMAT, read_states
+        if state_format != TRANSPORT_TABLE_FORMAT or path.suffix != ".parquet":
+            raise ValueError("paired axial state requires the explicit RF transport format")
+        yield from read_states(path)
+
+    for row in read_rows():
+        particle_id = int(row["particle_id"])
+        if row["event"] == "source":
+            sources[particle_id] = {
+                "kinetic_energy_eV": float(row["kinetic_energy_eV"]),
+                "divergence_angle_deg": float(row["divergence_angle_deg"]),
+                "radial_position_mm": float(row["radial_position_mm"]),
+            }
+        elif row["event"] == OBSERVATION_EVENT and row["status"] == "transmitted":
+            transmitted[particle_id] = {
+                "kinetic_energy_eV": float(row["kinetic_energy_eV"]),
+                "divergence_angle_deg": float(row["divergence_angle_deg"]),
+                "radial_position_mm": float(row["radial_position_mm"]),
+            }
     if not sources:
         raise ValueError(f"no source events in {path}")
     return sources, transmitted
@@ -45,6 +54,7 @@ def evaluate(
     accelerated_state: Path,
     control_state: Path,
     resolved_contract: dict[str, Any],
+    *, state_format: str | None = None,
 ) -> dict[str, Any]:
     if resolved_contract.get("role") != "multipole_resolved_design_do_not_edit":
         raise ValueError("paired axial evidence requires a governed resolved design")
@@ -74,8 +84,8 @@ def evaluate(
         if topology == "exit_aperture_plate_potential_step"
         else "Resolved-design axial-drive metrics only; no formal claim."
     )
-    accelerated_sources, accelerated = _event_transmission(accelerated_state)
-    control_sources, control = _event_transmission(control_state)
+    accelerated_sources, accelerated = _event_transmission(accelerated_state, state_format=state_format)
+    control_sources, control = _event_transmission(control_state, state_format=state_format)
     if accelerated_sources != control_sources:
         raise ValueError("paired runs do not contain the same particle IDs")
     paired_ids = sorted(set(accelerated) & set(control))
@@ -161,10 +171,11 @@ def main() -> int:
     parser.add_argument("--accelerated-state", required=True, type=Path)
     parser.add_argument("--control-state", required=True, type=Path)
     parser.add_argument("--resolved-contract", required=True, type=Path)
+    parser.add_argument("--state-format")
     parser.add_argument("--output", required=True, type=Path)
     args = parser.parse_args()
     resolved = json.loads(args.resolved_contract.read_text(encoding="utf-8-sig"))
-    result = evaluate(args.accelerated_state, args.control_state, resolved)
+    result = evaluate(args.accelerated_state, args.control_state, resolved, state_format=args.state_format)
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
     return 0

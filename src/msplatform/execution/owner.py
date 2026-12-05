@@ -672,6 +672,7 @@ def _publish(session: RunSession, request: Mapping[str, Any], completion: Mappin
 def _finalize(session: RunSession, request: dict[str, Any], completion: dict[str, Any], *,
               completion_api: Callable[[], Any] | None) -> dict[str, Any]:
     _writer_completion(session)
+    session.discard_native_work()
     session.close_immutable_inputs(run_owned_only=True)
     _publish(session, request, completion, completion_api)
     session._store_account(session._store_stage_directory)
@@ -779,6 +780,7 @@ def run_managed_stage(context: ExecutionContext, *, descriptor: Mapping[str, Any
         run_root / "inputs/execution_request.json", result_path, ids, dict(operation_dependencies))
     session._store_seal = stage_seal
     session._store_account = store_scope["account"]
+    session._native_work_store = store
     session._store_stage_directory = stage_directory
     session._store_managed = True
     primary = None

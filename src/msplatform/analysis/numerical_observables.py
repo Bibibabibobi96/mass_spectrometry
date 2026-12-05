@@ -6,7 +6,6 @@ from msplatform.contracts.transport_interface import transport_observations, tra
 
 
 import copy
-import csv
 import hashlib
 import json
 import math
@@ -15,6 +14,9 @@ from typing import Any
 
 from msplatform.contracts.particle_physics import kinetic_energy_ev
 from msplatform.io.manifest_records import record_path, verify_record
+from msplatform.io.rf_transport_observations import (
+    read_state_rows, uses_canonical_transport_tables, verified_state_product,
+)
 from msplatform.particle_release.rf_transport_source import read_bound_rf_transport_source
 COMSOL_PRIMARY_STATE_FILE = "particle_state__primary.csv"
 SUPPORTED_SOLVERS = ("COMSOL", "SIMION")
@@ -118,11 +120,11 @@ def manifest_record(manifest: dict[str, Any], filename: str) -> Path:
     return matches[0]
 
 
-def primary_case_id(manifest: dict[str, Any]) -> str:
+def primary_case_id(manifest: dict[str, Any], *, base_dir: Path | None = None) -> str:
     """Resolve the named primary case from retained machine-readable outputs."""
     case_ids: set[str] = set()
     for record in manifest.get("outputs", []):
-        path = Path(record["path"])
+        path = record_path(record, base_dir=base_dir)
         if path.suffix.lower() != ".json" or not path.is_file():
             continue
         try:
@@ -136,10 +138,23 @@ def primary_case_id(manifest: dict[str, Any]) -> str:
     return case_ids.pop()
 
 
-def primary_state_filename(manifest: dict[str, Any], solver: str) -> str:
+def primary_state_filename(
+    manifest: dict[str, Any], solver: str, *, typed: bool = False,
+    base_dir: Path | None = None,
+) -> str:
     if solver == "COMSOL":
-        return COMSOL_PRIMARY_STATE_FILE
-    return f"particle_states__{primary_case_id(manifest)}.csv"
+        return "particle_state__primary.parquet" if typed else COMSOL_PRIMARY_STATE_FILE
+    name = primary_case_id(manifest, base_dir=base_dir)
+    suffix = "parquet" if typed else "csv"
+    return f"particle_states__{name}.{suffix}"
+
+
+def resolve_primary_state(manifest, config, solver, *, run: Path) -> Path:
+    typed = uses_canonical_transport_tables(config)
+    filename = primary_state_filename(manifest, solver, typed=typed, base_dir=run)
+    if typed:
+        return verified_state_product(manifest, run, filename)
+    return manifest_record(manifest, filename)
 
 
 def mean_source_energy_from_particle_input(path: Path, metadata: dict[str, Any]) -> float:
@@ -284,14 +299,14 @@ def run_data(manifest_path: Path) -> dict[str, Any]:
     if manifest.get("status") != "success":
         raise ValueError(f"source run is not successful: {manifest_path}")
     solver = solver_name(manifest)
-    config = load_json(Path(manifest["run_config"]["path"]))
+    config_path = record_path(manifest["run_config"], base_dir=manifest_path.parent)
+    config = load_json(config_path)
     numerics = load_json(Path(manifest["inputs"]["solver_numerics"]["path"]))
     if solver == "SIMION":
         numerics = normalize_simion_solver_numerics(numerics)
     resolved = load_json(Path(manifest["inputs"]["multipole_resolved_design"]["path"]))
-    state_path = manifest_record(manifest, primary_state_filename(manifest, solver))
-    with state_path.open(encoding="utf-8-sig", newline="") as handle:
-        rows = list(csv.DictReader(handle))
+    state_path = resolve_primary_state(manifest, config, solver, run=config_path.parent)
+    rows = read_state_rows(state_path)
     handoff_rows = [
         row
         for row in rows
@@ -332,6 +347,7 @@ def run_data(manifest_path: Path) -> dict[str, Any]:
     margin_fraction = (working_radius - maximum_rod_radius) / working_radius
     return {
         "manifest": manifest,
+        "state_path": state_path,
         "config": config,
         "numerics": numerics,
         "solver": solver,

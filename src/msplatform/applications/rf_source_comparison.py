@@ -6,9 +6,10 @@ from typing import Any
 
 from msplatform.results.rf_source_comparison import (
     _verify_success_manifest, _terminal_fingerprint, _source_authority, _resource_metrics,
-    read_source_rows, read_state_rows,
+    read_source_rows,
 )
-from msplatform.analysis.numerical_observables import manifest_record, primary_state_filename, run_data
+from msplatform.analysis.numerical_observables import run_data
+from msplatform.io.rf_transport_observations import read_state_rows
 from msplatform.analysis.particles.rf_transport_comparison import summarize_run
 from msplatform.analysis.particles.rf_source_comparison import compare_source_models, loss_census, source_distribution
 
@@ -18,9 +19,7 @@ def _source_distribution(manifest: dict[str, Any], run_dir: Path) -> dict[str, A
 
 
 def _loss_census(data: dict[str, Any]) -> dict[str, Any]:
-    manifest = data["manifest"]
-    path = manifest_record(manifest, primary_state_filename(manifest, data["solver"]))
-    return loss_census(read_state_rows(path), data["lost_particle_ids"])
+    return loss_census(read_state_rows(data["state_path"]), data["lost_particle_ids"])
 
 
 def _arm(manifest_path: Path, label: str) -> dict[str, Any]:
