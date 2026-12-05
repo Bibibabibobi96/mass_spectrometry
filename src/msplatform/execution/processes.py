@@ -146,6 +146,7 @@ def run_observed_process(
     immutable_input_records: Sequence[Mapping[str, Any]] = (),
     window_style: str = "Hidden",
     operation_id: str | None = None,
+    _native_work_session: Any = None,
 ) -> dict[str, Any]:
     """Execute one explicit process under the unchanged owner, without a timeout.
 
@@ -164,6 +165,15 @@ def run_observed_process(
         if not operation_id:
             raise ValueError("native artifact protection requires an explicit operation ID")
         request["native_artifact_operation_id"] = operation_id
+    if _native_work_session is not None:
+        from msplatform.execution.run_session import RunSession
+
+        if (not isinstance(_native_work_session, RunSession) or scope is None or not operation_id
+                or limits is None or _native_work_session.context is not context
+                or _native_work_session.run_id != run_id or _native_work_session.artifact_run_dir != run_directory
+                or _native_work_session._native_process_directory(operation_id=operation_id) != working_directory):
+            raise ValueError("private native process work must be bound to the active RunSession operation")
+        request["run_in_native_work"] = True
     return _invoke_process_owner(context, request, 'process_owner.ps1', _interpret_process_result)
 
 

@@ -135,6 +135,33 @@ class RunSession:
                 self._native_work_path = store.new_work()
             return self._native_work_path
 
+    def _native_process_directory(self, *, operation_id: str | None = None) -> Path:
+        """Admit only this session's existing scratch under its current Store reservation."""
+        from msplatform.execution.native_artifact_controls import current_native_artifact_scope
+
+        with self._lock:
+            scope = current_native_artifact_scope()
+            store = self._native_work_store
+            if (not getattr(self, "_store_managed", False) or store is None or scope is None
+                    or scope["store"] is not store or store.root.resolve() != self.artifact_root.resolve()
+                    or self.capacity_session.get("status") != "active"
+                    or self.capacity_session.get("lease_id") not in scope["reservation_ids"]):
+                raise ValueError("private native process work requires the same active Store reservation")
+            if self._native_work_path is None or self._native_work_discarded:
+                raise ValueError("private native process work requires this session's existing native work")
+            expected_active = set() if operation_id is None else {operation_id}
+            if self._native_work_writer_uncertain or self._active != expected_active:
+                raise ValueError("private native process work requires a single known writer")
+            scratch = store._work(self._native_work_path)
+            run = self.artifact_run_dir.resolve(strict=True)
+            parent = Path(scope["work_directory"]).resolve(strict=True)
+            if scratch.resolve(strict=True) != scratch or any(
+                    scratch.is_relative_to(path) or path.is_relative_to(scratch) for path in (run, parent)):
+                raise ValueError("private native process work must be canonical and disjoint from the run and its owner work")
+            if scratch.stat().st_dev != run.stat().st_dev:
+                raise ValueError("private native process work and run must be on the same volume")
+            return scratch
+
     def mark_native_work_writer_uncertain(self, uncertain: bool) -> None:
         """Internal owner marker; clear only after independently validating an external writer receipt."""
         with self._lock:
@@ -320,8 +347,13 @@ class RunSession:
                     environment: Mapping[str, str] | None = None,
                     stdout_role: str = "required_evidence",
                     immutable_input_records: Sequence[Mapping[str, Any]] = (),
-                    window_style: str = "Hidden") -> dict[str, Any]:
-        """Run one declared operation once; always retain its actual transport receipt."""
+                    window_style: str = "Hidden",
+                    run_in_native_work: bool = False) -> dict[str, Any]:
+        """Run one declared operation, optionally metering its existing private scratch."""
+        if type(run_in_native_work) is not bool:
+            raise ValueError("run_in_native_work requires a boolean")
+        if run_in_native_work and limits is None:
+            raise ValueError("private native process work requires single-process limits")
         if not isinstance(window_style, str) or window_style not in {"Hidden", "Normal"}:
             raise ValueError("window_style requires exactly Hidden or Normal")
         if not Path(executable).is_file():
@@ -342,14 +374,16 @@ class RunSession:
                 raise ValueError("Operation is undeclared or has already been attempted")
             if any(self._completed.get(parent) != 0 for parent in self.operation_dependencies.get(operation_id, ())):
                 raise ValueError("Operation prerequisites have not completed successfully")
+            working_directory = self._native_process_directory() if run_in_native_work else self.run_dir
             ordinal = self.expected_operation_ids.index(operation_id) + 1
-            base = self.log_dir / f"operation_{ordinal:04d}"
+            logs = self.artifact_run_dir / "logs" if run_in_native_work else self.log_dir
+            base = logs / f"operation_{ordinal:04d}"
             stdout = base.with_suffix(".stdout.log")
             stderr = base.with_suffix(".stderr.log")
             usage = self.canonical_path(base.with_suffix(".usage.json"))
             record_path = self.canonical_path(base.with_suffix(".process.json"))
             _prepare_process_request(self.context, executable=executable, arguments=arguments,
-                working_directory=self.run_dir, run_directory=self.artifact_run_dir,
+                working_directory=working_directory, run_directory=self.artifact_run_dir,
                 stdout_path=stdout, stderr_path=stderr, usage_path=usage,
                 role=role, stage=stage, run_id=self.run_id, limits=limits,
                 environment=actual_environment, window_style=window_style,
@@ -368,9 +402,11 @@ class RunSession:
         receipt = None
         primary = None
         try:
-            protected = immutable_session if immutable_input_records else {}
+            protected = dict(immutable_session) if immutable_input_records else {}
+            if run_in_native_work:
+                protected["_native_work_session"] = self
             receipt = run_observed_process(self.context, executable=executable, arguments=arguments,
-                working_directory=self.run_dir, run_directory=self.artifact_run_dir,
+                working_directory=working_directory, run_directory=self.artifact_run_dir,
                 stdout_path=stdout, stderr_path=stderr, usage_path=usage,
                 role=role, stage=stage, run_id=self.run_id, limits=limits,
                 environment=actual_environment, window_style=window_style,

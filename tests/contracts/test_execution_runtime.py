@@ -166,6 +166,129 @@ class RunSessionInputBindingTests(unittest.TestCase):
             session.close_immutable_inputs()
             self.assertEqual(closed, [wire["path"], source["path"]])
 
+    @contextmanager
+    def _private_meter_session(self, root):
+        from msplatform.execution.native_artifact_controls import protect_native_controls
+        from msplatform.execution.owner import store_growth_accountant
+        from msplatform.storage import ArtifactStore
+
+        store = ArtifactStore(root / "store")
+        run = store.root / "fixture-stage" / "run"
+        (run / "logs").mkdir(parents=True)
+        session = self._session(run)
+        session.artifact_root = store.root
+        session._native_work_store = store
+        session._store_managed = True
+        session._store_stage_directory = run
+        session.expected_operation_ids = ("plain", "scratch")
+        asset_source = store.new_work()
+        (asset_source / "fixture.txt").write_text("held", encoding="utf-8")
+        asset = store.put_asset("fixture", "private-meter", asset_source)
+        parent, parent_work = store.begin_run()
+        budget = 8 * 1024**2
+        with patch.dict(os.environ, {"MASS_SPECTROMETRY_HOST_RESOURCE_TOKEN": ""}), store.run_writer(parent):
+            store.mark_running(parent)
+            with store.reserve(budget) as reservation, store.claim_token(asset) as (claim, _):
+                session.capacity_session = {"status": "active", "lease_id": reservation}
+                session._store_account = store_growth_accountant(store, reservation, budget, run)
+                with protect_native_controls(store, run_id=parent, claim_ids=(claim,),
+                        reservation_ids=(reservation,), work_directory=parent_work):
+                    yield session, session.native_work_directory()
+
+    @staticmethod
+    def _private_meter_options():
+        return dict(executable=Path(sys.executable), arguments=["-V"], role="GATE", stage="private_meter",
+            limits=dict(wall_clock_seconds=120, process_tree_working_set_bytes=512*1024**2,
+                minimum_system_available_memory_bytes=1, transient_run_directory_bytes=8*1024**2))
+
+    def test_single_process_private_work_rejects_missing_foreign_or_overlapping_owner_before_launch(self):
+        from msplatform.storage import ArtifactStore
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            options = self._private_meter_options()
+            no_store = self._session(root)
+            no_store.expected_operation_ids = ("scratch",)
+            with patch("msplatform.execution.processes._invoke_process_owner") as owner:
+                with self.assertRaisesRegex(ValueError, "boolean"):
+                    no_store.run_process("scratch", run_in_native_work=1, **options)
+                with self.assertRaisesRegex(ValueError, "active Store reservation"):
+                    no_store.run_process("scratch", run_in_native_work=True, **options)
+                with self._private_meter_session(root) as (session, scratch):
+                    with self.assertRaisesRegex(ValueError, "single-process limits"):
+                        session.run_process("scratch", run_in_native_work=True, **dict(options, limits=None))
+                    with patch.object(session, "_native_work_path", ArtifactStore(root / "other-store").new_work()):
+                        with self.assertRaisesRegex(ValueError, "immediate private work"):
+                            session.run_process("scratch", run_in_native_work=True, **options)
+                    overlap = scratch / "run"
+                    overlap.mkdir()
+                    with patch.dict(session.package, {"artifact_run_dir": str(overlap)}):
+                        with self.assertRaisesRegex(ValueError, "disjoint"):
+                            session.run_process("scratch", run_in_native_work=True, **options)
+                    session.mark_native_work_writer_uncertain(True)
+                    with self.assertRaisesRegex(ValueError, "single known writer"):
+                        session.run_process("scratch", run_in_native_work=True, **options)
+                    self.assertFalse(session._attempted)
+                owner.assert_not_called()
+
+    def test_single_process_private_work_changes_only_opt_in_owner_request_and_keeps_canonical_logs(self):
+        with tempfile.TemporaryDirectory() as directory:
+            with self._private_meter_session(Path(directory).resolve()) as (session, scratch):
+                receipt = dict(observation=dict(exit_code=0, root_process_id=12, root_process_started_at_utc_ticks=1234))
+                with patch("msplatform.execution.processes._invoke_process_owner", return_value=receipt) as owner:
+                    session.run_process("plain", **self._private_meter_options())
+                    plain_request = owner.call_args.args[1]
+                    session.run_process("scratch", run_in_native_work=True, window_style="Normal",
+                                        **self._private_meter_options())
+                    scratch_request = owner.call_args.args[1]
+                self.assertNotIn("run_in_native_work", plain_request)
+                self.assertEqual(plain_request["working_directory"], str(session.run_dir))
+                self.assertIs(scratch_request["run_in_native_work"], True)
+                self.assertEqual(scratch_request["working_directory"], str(scratch))
+                self.assertEqual(scratch_request["window_style"], "Normal")
+                self.assertEqual(scratch_request["run_directory"], str(session.artifact_run_dir))
+                for key in ("stdout_path", "stderr_path", "usage_path"):
+                    self.assertEqual(Path(scratch_request[key]).parent, session.log_dir)
+                self.assertTrue(session.writers_stopped)
+
+    @unittest.skipUnless(os.name == "nt" and shutil.which("pwsh"), "Windows PowerShell execution required")
+    def test_single_process_private_work_normal_owner_measures_real_separate_trees(self):
+        with tempfile.TemporaryDirectory() as directory:
+            with self._private_meter_session(Path(directory).resolve()) as (session, scratch):
+                session.context = ExecutionContext(workspace=session.artifact_root,
+                    python_executable=Path(sys.executable), powershell_executable=Path(shutil.which("pwsh")),
+                    tools={}, host_state_path=session.artifact_root / "private-host.sqlite",
+                    policy_path=resource_path("host_resource_policy.json"))
+                (session.artifact_run_dir / "run-marker.bin").write_bytes(b"r" * 256 * 1024)
+                program = ("from pathlib import Path; import time; "
+                           "Path('relative.trj').write_bytes(b't' * 1024**2); print(Path.cwd()); time.sleep(1)")
+                options = dict(self._private_meter_options(), arguments=["-c", program])
+                receipt = session.run_process("scratch", run_in_native_work=True, window_style="Normal", **options)
+                self.assertEqual(receipt["observation"]["exit_code"], 0)
+                self.assertEqual((scratch / "relative.trj").stat().st_size, 1024**2)
+                self.assertFalse((session.artifact_run_dir / "relative.trj").exists())
+                usage_path = session.log_dir / "operation_0002.usage.json"
+                usage = json.loads(usage_path.read_text(encoding="utf-8-sig"))
+                self.assertEqual(usage["peak_run_directory_measurement_scope"], "run_directory_and_tracked_scratch")
+                self.assertGreaterEqual(usage["peak_run_directory_bytes"], 1280 * 1024)
+                self.assertIsNone(usage["final_retained_bytes"])
+                self.assertTrue(session.writers_stopped)
+                retained = sum(path.stat().st_size for path in session.artifact_run_dir.rglob("*") if path.is_file())
+                completed = subprocess.run(
+                    [str(session.context.powershell_executable), "-NoProfile", "-NonInteractive", "-Command",
+                     ". $env:MS_TEST_METER_SUPPORT; "
+                     "$null = Complete-ResourceUsage -RunDir $env:MS_TEST_METER_RUN -UsagePath $env:MS_TEST_METER_USAGE"],
+                    cwd=session.artifact_run_dir, timeout=30, check=False, capture_output=True, text=True,
+                    env={**os.environ, "MS_TEST_METER_SUPPORT": str(resource_path("resource_process_support.ps1")),
+                         "MS_TEST_METER_RUN": str(session.artifact_run_dir), "MS_TEST_METER_USAGE": str(usage_path)},
+                )
+                self.assertEqual(completed.returncode, 0, completed.stdout + completed.stderr)
+                closed_usage = json.loads(usage_path.read_text(encoding="utf-8-sig"))
+                self.assertEqual(closed_usage["final_retained_bytes"], retained)
+                self.assertLess(retained, 1024**2)
+                self.assertEqual(closed_usage["peak_run_directory_bytes"], usage["peak_run_directory_bytes"])
+                self.assertEqual((scratch / "relative.trj").stat().st_size, 1024**2)
+
     def test_bulk_input_binding_commits_once_and_single_calls_keep_record_durability(self):
         from msplatform.execution import run_session
         with tempfile.TemporaryDirectory() as directory:

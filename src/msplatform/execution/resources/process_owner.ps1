@@ -6,6 +6,17 @@ $ErrorActionPreference='Stop'
 $request=[Console]::In.ReadToEnd()|ConvertFrom-Json -AsHashtable
 $windowStyle=if($request.ContainsKey('window_style')){$request.window_style}else{'Hidden'}
 if($windowStyle-isnot[string]-or@('Hidden','Normal')-cnotcontains$windowStyle){throw 'window_style requires exactly Hidden or Normal'}
+$metering=@{}
+if($request.ContainsKey('run_in_native_work')){
+  if($request.run_in_native_work-isnot[bool]){throw 'run_in_native_work requires a boolean'}
+  if($request.run_in_native_work){
+    if(-not$request.ContainsKey('native_artifact')){throw 'Private native process work requires a protected Store owner.'}
+    if($request.working_directory-isnot[string]-or-not$request.working_directory){
+      throw 'Private native process work requires its exact working directory.'
+    }
+    $metering.TrackedScratch=$request.working_directory
+  }
+}
 . (Join-Path $PSScriptRoot 'host_execution_lease.ps1') -HostContext $request.context
 . (Join-Path $PSScriptRoot 'resource_process_support.ps1')
 $lease=$null;$failure=$null;$observation=$null;$release=$null
@@ -87,7 +98,7 @@ try{
     -UsagePath $request.usage_path -FilePath $request.executable -ArgumentList @($request.argument_line) `
     -WorkingDirectory $request.working_directory -RedirectStandardOutput $request.stdout_path `
     -RedirectStandardError $request.stderr_path -Environment $request.environment -WindowStyle $windowStyle -RequireImmutableInputDrain:($protected-or$null-ne$native) `
-    -ProcessObservationMetadata @{run_id=$request.run_id;role=$request.role;stage=$request.stage} -OnStarted $onStarted -OnStartFailure $onStartFailure
+    -ProcessObservationMetadata @{run_id=$request.run_id;role=$request.role;stage=$request.stage} -OnStarted $onStarted -OnStartFailure $onStartFailure @metering
 }catch{
   $failure=@{type=$_.Exception.GetType().FullName;message=$_.Exception.Message;data=@{}}
   foreach($key in $_.Exception.Data.Keys){$failure.data[[string]$key]=$_.Exception.Data[$key]}
