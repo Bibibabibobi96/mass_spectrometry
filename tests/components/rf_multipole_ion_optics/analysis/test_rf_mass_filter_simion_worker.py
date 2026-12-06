@@ -8,10 +8,10 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from msplatform.applications import rf_transport as app
-from msplatform.inputs.rf_transport import RFMassFilterRequest
+from msplatform.inputs.rf_transport import RFInterfaceTransportRequest, RFMassFilterRequest
 from msplatform.io.manifest_records import file_record
 from tests.contracts import test_rf_transport_requests as routes
 from tests.components.rf_multipole_ion_optics.analysis import test_frozen_particle_policy_package as frozen
@@ -20,6 +20,43 @@ REPO = Path(__file__).resolve().parents[4]
 PACKAGE = REPO/'src/msplatform'
 WORKER = PACKAGE/'applications/resources/rf_mass_filter_simion_stage.ps1'
 ENGINE = PACKAGE/'adapters/simion/resources/simion_execution.ps1'
+
+
+INVALID_DEFAULTS = (
+    ('baseline_rf_steps_per_period', 40.6),
+    ('baseline_rf_steps_per_period', 2),
+    ('baseline_rf_steps_per_period', [40]),
+    ('trajectory_quality', True),
+    ('trajectory_quality', '10'),
+    ('trajectory_quality', 2**31),
+)
+VALID_DEFAULTS = dict(baseline_rf_steps_per_period=40, trajectory_quality=10)
+
+
+class QuadrupoleNumericsPreflightTests(unittest.TestCase):
+    def test_both_public_requests_refuse_invalid_defaults_before_launch(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'numerics.json'
+            interface = RFInterfaceTransportRequest(
+                solver='simion', scientific_mode=path, interface_contract=path, particle_table=path,
+                particle_bundle_metadata=path, source_family=path, particle_distribution=path,
+                solver_numerics_contract=path, operating_point='official_100amu_2eV',
+                layout_template_reference=path,
+            )
+            mass_filter = RFMassFilterRequest('simion', path, path, path)
+            for execute, request in ((app.execute_interface_transport, interface),
+                                     (app.execute_mass_filter, mass_filter)):
+                for name, value in INVALID_DEFAULTS:
+                    with self.subTest(entry=execute.__name__, field=name, value=value):
+                        path.write_text(json.dumps({**VALID_DEFAULTS, name: value}), encoding='utf-8')
+                        with (patch.object(app, '_stage_policy') as stage,
+                              patch.object(app, 'run_managed_stage') as owner,
+                              self.assertRaisesRegex(ValueError, name)):
+                            execute(request, context=Mock(spec=app.ExecutionContext),
+                                    artifact_store=Mock(spec=app.ArtifactStore),
+                                    run_id='20261203_120001__test__python__rf-numerics')
+                        stage.assert_not_called()
+                        owner.assert_not_called()
 
 
 def literal(value):
@@ -73,6 +110,39 @@ $runConfig|ConvertTo-Json -Depth 20 -Compress
                     cwd=root, capture_output=True,text=True,encoding='utf-8',errors='replace',timeout=30)
                 self.assertNotEqual(rejected.returncode,0)
                 self.assertIn('Unused retired directory metadata was emitted',rejected.stderr)
+
+    def test_shared_native_numerical_defaults_and_qualification(self):
+        command = """
+$ErrorActionPreference='Stop'
+. HELPER
+$cases=ConvertFrom-Json CASES
+foreach($case in $cases){
+  foreach($qualify in @($false,$true)){
+    $rejected=$false
+    try {
+      if($qualify){
+        $null=Get-RfSimionNumericsQualification -SolverNumerics $case.document -RfStepsPerPeriod 40 -TrajectoryQuality 10 -Exploration $true
+      } else {
+        $null=Get-RfSimionNumericalDefaults -SolverNumerics $case.document
+      }
+    } catch { if($_.Exception.Message -notlike ('*'+$case.field+'*')){throw};$rejected=$true }
+    if(-not $rejected){throw "Accepted invalid default: $($case.field)"}
+  }
+}
+$valid=ConvertFrom-Json VALID
+$defaults=Get-RfSimionNumericalDefaults -SolverNumerics $valid
+@{defaults=$defaults;registered=(Get-RfSimionNumericsQualification -SolverNumerics $valid -RfStepsPerPeriod 40 -TrajectoryQuality 10);
+  override=(Get-RfSimionNumericsQualification -SolverNumerics $valid -RfStepsPerPeriod 80 -TrajectoryQuality 4)} |
+  ConvertTo-Json -Compress
+""".replace('HELPER', literal(PACKAGE/'applications/resources/rf_simion_run_inputs.ps1')).replace(
+            'CASES', literal(json.dumps([dict(field=name, document={**VALID_DEFAULTS, name: value})
+                                         for name, value in INVALID_DEFAULTS]))).replace(
+            'VALID', literal(json.dumps(VALID_DEFAULTS)))
+        result = subprocess.run(['pwsh','-NoProfile','-NonInteractive','-Command', command],
+                                cwd=REPO, capture_output=True, text=True, encoding='utf-8', timeout=15)
+        self.assertEqual(result.returncode, 0, result.stdout+result.stderr)
+        self.assertEqual(json.loads(result.stdout), dict(defaults=dict(rf_steps_per_period=40, trajectory_quality=10),
+                          registered='registered', override='exploration_unqualified'))
 
     def test_actual_existing_fly_abi_and_invalid_numerics(self):
         command="""$ErrorActionPreference='Stop';Set-StrictMode -Version Latest

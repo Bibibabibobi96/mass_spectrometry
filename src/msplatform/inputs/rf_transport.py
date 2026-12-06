@@ -23,13 +23,24 @@ def _solver_layout(solver, layout):
     _paths(layout_template_reference=layout)
 
 
+def _validate_simion_numerical_values(steps, quality, *, defaults=False):
+    if (defaults or steps is not None) and (type(steps) is not int or not 4 <= steps <= _SIMION_NATIVE_INT_MAX):
+        label = "baseline_rf_steps_per_period" if defaults else "rf_steps_per_period"
+        raise ValueError(f"{label} must be an integer of at least four and at most {_SIMION_NATIVE_INT_MAX}")
+    if (defaults or quality is not None) and (type(quality) is not int or not 1 <= quality <= _SIMION_NATIVE_INT_MAX):
+        raise ValueError(f"trajectory_quality must be a positive integer at most {_SIMION_NATIVE_INT_MAX}")
+
+
+def validate_simion_numerical_defaults(document):
+    """Check exact quadrupole JSON defaults at public preflight."""
+    _validate_simion_numerical_values(document.get("baseline_rf_steps_per_period"),
+                                      document.get("trajectory_quality"), defaults=True)
+
+
 def _simion_options(solver, steps, quality, predecessor, field):
     if solver == "comsol" and any(value is not None for value in (steps, quality, predecessor, field)):
         raise ValueError("SIMION-only numerical/recovery inputs are not COMSOL inputs")
-    if steps is not None and (type(steps) is not int or not 4 <= steps <= _SIMION_NATIVE_INT_MAX):
-        raise ValueError(f"rf_steps_per_period must be an integer of at least four and at most {_SIMION_NATIVE_INT_MAX}")
-    if quality is not None and (type(quality) is not int or not 1 <= quality <= _SIMION_NATIVE_INT_MAX):
-        raise ValueError(f"trajectory_quality must be a positive integer at most {_SIMION_NATIVE_INT_MAX}")
+    _validate_simion_numerical_values(steps, quality)
     _paths(continuation_predecessor=predecessor, native_field_manifest=field)
     if any(path is not None and path.name != "run_manifest.json" for path in (predecessor, field)):
         raise ValueError("RF replay selections must name their explicit run_manifest.json")

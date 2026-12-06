@@ -37,6 +37,7 @@ $repoRoot=Split-Path -Parent $packageRoot
 $projectRoot = Join-Path $packageRoot 'components/rf_multipole'
 $mode = 'transport_interface_readiness'
 . (Join-Path $packageRoot 'execution/resources/rf_store_worker.ps1')
+. (Join-Path $packageRoot 'applications/resources/rf_simion_continuation_support.ps1')
 $storeRequest=Read-RfStoreWorkerRequest -Path $StoreWorkerRequest
 $package=New-RfStoreWorkerPackage -Request $storeRequest
 $artifactRoot=[string]$package.path_context.artifact_root
@@ -315,14 +316,15 @@ try {
 $resolved = Get-Content -LiteralPath $frozenResolved -Raw -Encoding UTF8 | ConvertFrom-Json
 $interface = Get-Content -LiteralPath $frozenInterface -Raw -Encoding UTF8 | ConvertFrom-Json
 $numericalContract = Get-Content -LiteralPath $frozenNumericalContract -Raw -Encoding UTF8 | ConvertFrom-Json
+$numericalDefaults = Get-RfSimionNumericalDefaults -SolverNumerics $numericalContract
 if (-not $PSBoundParameters.ContainsKey('RfStepsPerPeriod')) {
-    $RfStepsPerPeriod = [int]$numericalContract.baseline_rf_steps_per_period
+    $RfStepsPerPeriod = $numericalDefaults.rf_steps_per_period
 }
 if (-not $PSBoundParameters.ContainsKey('TrajectoryQuality')) {
-    $TrajectoryQuality = [int]$numericalContract.trajectory_quality
+    $TrajectoryQuality = $numericalDefaults.trajectory_quality
 }
-if ($RfStepsPerPeriod -lt 1 -or $TrajectoryQuality -lt 1) {
-    throw 'SIMION interface numerics must be positive.'
+if ($RfStepsPerPeriod -lt 4 -or $TrajectoryQuality -lt 1) {
+    throw 'SIMION interface numerics require at least four RF steps per period and positive trajectory quality.'
 }
 $particleStateTable = Join-Path $resultDir 'particle_state.parquet'
     $rootStateWire = Join-Path $nativeWork 'particle_state.csv'
@@ -441,7 +443,7 @@ $runConfig.provenance = [ordered]@{
         -Exploration ([bool]$Exploration)
     rf_steps_override = (
         [int]$coreConfig.rf_steps_per_period -ne
-        [int]$numericalContract.baseline_rf_steps_per_period
+        $numericalDefaults.rf_steps_per_period
     )
     minimum_diagnostic_particles = $minimumParticles
     minimum_transmission = $minimumTransmission

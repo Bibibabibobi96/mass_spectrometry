@@ -32,11 +32,13 @@ _NATIVE_WORKERS = {
         'software': ['COMSOL 6.4', 'MATLAB R2025b', 'Python 3.11']},
     'interface-simion': {'script': 'applications/resources/rf_interface_simion_stage.ps1',
         'dependencies': ('applications/resources/rf_simion_run_inputs.ps1', 'adapters/simion/resources/rf_run_config.ps1',
+            'applications/resources/rf_simion_continuation_support.ps1',
             'adapters/simion/resources/simion_field_checkpoint_support.ps1'),
         'mode': 'transport_interface_readiness', 'role': 'SIMION', 'stage': 'prepare',
         'software': ['SIMION 2020', 'Python 3.11']},
     'mass-filter-simion': {'script': 'applications/resources/rf_mass_filter_simion_stage.ps1',
         'dependencies': ('applications/resources/rf_simion_run_inputs.ps1', 'adapters/simion/resources/rf_run_config.ps1',
+            'applications/resources/rf_simion_continuation_support.ps1',
             'adapters/simion/resources/simion_execution.ps1',
             'adapters/simion/resources/simion_field_checkpoint_support.ps1'),
         'mode': 'mass_filter_reference', 'role': 'SIMION', 'stage': 'prepare',
@@ -237,6 +239,9 @@ def _run_native(workflow: str, arguments: _NativeArguments, *, context: Executio
         raise ValueError("Unknown RF Store workflow")
     if not isinstance(context, ExecutionContext) or not isinstance(artifact_store, ArtifactStore):
         raise TypeError("RF transport requires an explicit ExecutionContext and ArtifactStore")
+    if workflow in {"interface-simion", "mass-filter-simion"}:
+        numerical_contract = Path(_option(arguments, "-SolverNumericsContractPath") or "")
+        request_contract.validate_simion_numerical_defaults(_json(numerical_contract))
     selected = _NATIVE_WORKERS[workflow]
     if workflow.startswith("interface-"):
         arguments = dict(arguments, WorkspaceRoot=context.workspace,

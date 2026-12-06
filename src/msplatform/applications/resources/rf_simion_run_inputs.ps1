@@ -119,6 +119,20 @@ function Get-RfSimionRequiredFiniteNumber {
     return $value
 }
 
+function Get-RfSimionNumericalDefaults {
+    param([Parameter(Mandatory = $true)]$SolverNumerics)
+
+    $steps = $SolverNumerics.baseline_rf_steps_per_period
+    $quality = $SolverNumerics.trajectory_quality
+    if (($steps -isnot [int] -and $steps -isnot [long]) -or $steps -lt 4 -or $steps -gt [int]::MaxValue) {
+        throw 'solver numerics baseline_rf_steps_per_period must be an integer of at least four and at most 2147483647.'
+    }
+    if (($quality -isnot [int] -and $quality -isnot [long]) -or $quality -lt 1 -or $quality -gt [int]::MaxValue) {
+        throw 'solver numerics trajectory_quality must be a positive integer at most 2147483647.'
+    }
+    return @{rf_steps_per_period = [int]$steps; trajectory_quality = [int]$quality}
+}
+
 function Get-RfSimionNumericsQualification {
     [CmdletBinding()]
     param(
@@ -128,13 +142,10 @@ function Get-RfSimionNumericsQualification {
         [bool]$Exploration = $false
     )
 
+    $defaults = Get-RfSimionNumericalDefaults -SolverNumerics $SolverNumerics
     if ($Exploration -or
-        $RfStepsPerPeriod -ne [int](Get-RfSimionRequiredFiniteNumber `
-            -Object $SolverNumerics -Property 'baseline_rf_steps_per_period' `
-            -Name 'solver numerics baseline_rf_steps_per_period' -Positive) -or
-        $TrajectoryQuality -ne [int](Get-RfSimionRequiredFiniteNumber `
-            -Object $SolverNumerics -Property 'trajectory_quality' `
-            -Name 'solver numerics trajectory_quality' -Positive)) {
+        $RfStepsPerPeriod -ne $defaults.rf_steps_per_period -or
+        $TrajectoryQuality -ne $defaults.trajectory_quality) {
         return 'exploration_unqualified'
     }
     return 'registered'

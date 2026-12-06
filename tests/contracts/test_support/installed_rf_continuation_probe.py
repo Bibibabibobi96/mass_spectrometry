@@ -265,7 +265,7 @@ runpy.run_module('msplatform.applications.rf_continuation',run_name='__main__')
 $ErrorActionPreference='Stop';Set-StrictMode -Version Latest
 . (Join-Path $Package 'execution/resources/run_artifact_support.ps1')
 . (Join-Path $Package 'adapters/simion/resources/simion_execution.ps1')
-. (Join-Path $Package 'execution/resources/rf_store_worker.ps1')
+. (Join-Path $Package 'applications/resources/rf_simion_continuation_support.ps1')
 function Invoke-ResourceBudgetedProcess {throw 'NATIVE_MUST_NOT_START'}
 function Initialize-RfSimionPaBasis {throw 'REFINE_MUST_NOT_START'}
 function Invoke-RfSimionAdaptiveBatchWave {throw 'FLY_MUST_NOT_START'}

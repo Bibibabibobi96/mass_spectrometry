@@ -57,7 +57,9 @@ PA 验证及模板复制，但继续比较本次实际 Fly 布局与参数。原
 `layout_template_reference` 指向同一 Store 发布的布局引用 JSON。显式提供 `--run-id`、`--workspace`、
 `--execution-environment`、`--environment-profile`、`--artifact-root`。ArtifactStore 管理运行、输入保护与发布。
 发布中断由 `msplatform recover-store-stage` 按原项目、模式及阶段资产 ID 恢复，零科学 worker 重放。
-显式前驱仍用于以新 run 补缺批，二者不能混同。continuation 与 prepared-field 只由 `rf_store_worker.ps1` 的 Store 函数提供，
+显式前驱仍用于以新 run 补缺批，二者不能混同。接口与质量过滤的 continuation 由应用层
+`rf_simion_continuation_support.ps1` 负责，有限三维入口仍由其应用脚本处理。
+prepared-field 仍由 `rf_store_worker.ps1` 的受管函数提供，
 `simion_execution.ps1` 不再保留旧容量会话版本或转发入口。
 真实 SIMION 求解资格不因 Store 接线或恢复测试而改变；未知 writer/release 继续失败关闭，不能推定成功。
 

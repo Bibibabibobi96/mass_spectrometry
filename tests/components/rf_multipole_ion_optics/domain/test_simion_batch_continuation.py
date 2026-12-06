@@ -55,7 +55,7 @@ class RfContinuationTests(unittest.TestCase):
             script = root/'fixed_profile.ps1'
             script.write_text(r'''param($Repo,$Root,$Python)
 $ErrorActionPreference='Stop';Set-StrictMode -Version Latest
-$errors=$null;$ast=[Management.Automation.Language.Parser]::ParseFile((Join-Path $Repo 'src/msplatform/execution/resources/rf_store_worker.ps1'),[ref]$null,[ref]$errors)
+$errors=$null;$ast=[Management.Automation.Language.Parser]::ParseFile((Join-Path $Repo 'src/msplatform/applications/resources/rf_simion_continuation_support.ps1'),[ref]$null,[ref]$errors)
 if($errors.Count){throw ($errors|Out-String)}
 $helper=$ast.Find({param($n)$n-is[Management.Automation.Language.FunctionDefinitionAst]-and$n.Name-eq'Initialize-RfStoreSimionPreparedContinuation'},$true)
 $branch=$helper.Find({param($n)$n-is[Management.Automation.Language.IfStatementAst]-and$n.Clauses[0].Item1.Extent.Text.Replace(' ','')-eq'-not$context.all_reused'},$true)
@@ -334,7 +334,7 @@ exit 0
 $ErrorActionPreference='Stop'
 . (Join-Path $PWD 'src/msplatform/execution/resources/run_artifact_support.ps1')
 . (Join-Path $PWD 'src/msplatform/adapters/simion/resources/simion_execution.ps1')
-. (Join-Path $PWD 'src/msplatform/execution/resources/rf_store_worker.ps1')
+. (Join-Path $PWD 'src/msplatform/applications/resources/rf_simion_continuation_support.ps1')
 $child=$env:RF_TEST_CHILD;$parent=$env:RF_TEST_PARENT
 $config=Get-Content (Join-Path $child 'run_config.json') -Raw|ConvertFrom-Json -AsHashtable
 $context=Initialize-RfStoreSimionPreparedContinuation -ManifestPath (Join-Path $parent 'run_manifest.json') `

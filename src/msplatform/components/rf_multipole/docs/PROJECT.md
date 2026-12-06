@@ -95,7 +95,8 @@ installed-package 复核使用临时 venv 的真实 `Lib/site-packages/msplatfor
 C-r2 删除了 `simion_execution.ps1` 中无生产调用者的 `Initialize-RfSimionPreparedContinuation` 与
 `Initialize-RfSimionPreparedField`，以及 `run_artifact_support.ps1` 的旧 capacity session、run package、
 terminal/failure writer 和仅供其使用的 source-context/package helpers；不保留转发或第二入口。
-三条 SIMION worker 继续直接调用 `rf_store_worker.ps1` 的 Store continuation／prepared-field 实现，
+三条 SIMION worker 仍使用 `rf_store_worker.ps1` 的受管 prepared-field。接口与质量过滤的 continuation
+由应用层 `rf_simion_continuation_support.ps1` 执行，有限三维由其应用 worker 负责。
 `Copy-VerifiedRunInput`、terminal/source guards、manifest verification、通用 retention 与路径资源保持。
 continuation 身份、完整单元 replay、field checkpoint/reuse、IOB 重绑及来源防写测试均迁移到真实 Store 函数；
 只验证旧 PowerShell owner 的测试随实现删除。本项是软件退役，不运行商业 SIMION，也不改变科学资格。
