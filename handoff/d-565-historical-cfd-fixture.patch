@@ -1,0 +1,26 @@
+--- a/tests/components/dual_cone_tandem_quadrupole/test_simion_layer.py
++++ b/tests/components/dual_cone_tandem_quadrupole/test_simion_layer.py
+@@ -370,11 +370,15 @@
+         with tempfile.TemporaryDirectory() as directory:
+             root = Path(directory) / 'recorded-cfd'
+             fixture = write_published_gas_fixture(root)
++            current = read_gas_field(fixture['reference'])
+             manifest = root / 'run_manifest.json'
+             document = json.loads(manifest.read_text(encoding='utf8'))
+             # Exact historical gas-field protocol: original three scientific input names,
+             # two sealed field outputs, and no product declaration or execution code.
+             document.pop('products')
++            document['outputs'] = [file_record(fixture[name], 'required_evidence')
++                                   for name in ('csv_path', 'metadata_path')]
++            current.artifact.data_path('field_grid').unlink()
+             document['inputs'] = {name: document['inputs'][source] for name, source in (
+                 ('gas_flow_science', 'science_resolved'), ('comsol_solver_numerics', 'numerics'),
+                 ('resolved_geometry', 'geometry'))}
+@@ -395,6 +399,7 @@
+                 opened = read_gas_field(reference)
+                 self.assertTrue(opened.artifact.metadata['legacy_manifest'])
+                 self.assertEqual(opened.data.row_count, 100)
++                self.assertEqual(opened.data, current.data)
+             self.assertEqual({path: path.read_bytes() for path in before}, before)
+ 
+     def test_current_sds_conversion_rejects_wrong_store_missing_and_raw_source(self) -> None:
