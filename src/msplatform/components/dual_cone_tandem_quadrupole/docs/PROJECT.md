@@ -211,8 +211,10 @@ The Program uses official `instance:wb_to_pa_coords` for inverse point queries
 `instance:pa_to_wb_orient` for device gas velocity in m/s. It retains the existing
 Pa/Torr conversion and SDS physics. The terminal plane and transverse metrics
 are evaluated in device-local coordinates; raw world CSV remains unchanged.
-The active projection tool requires either `--placement` with the frozen pose or
-`--historical-translation-only`, so it never guesses an offset for posed data.
+The current projection reads one sealed HDF5/Parquet trajectory in its owning
+Store. The frozen pose is taken from that run, not the current default. Explicit
+historical raw reading requires the original `--placement` or
+`--historical-translation-only` for offset-only data.
 
 Official evidence: SIMION2020 installed `docs/simion.chm`, `lua_simion.wb` methods;
 [official instance API](https://simion.com/info/lua_simion.wb.html). Installed

@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import argparse
 import csv
 import json
 import os
@@ -22,7 +21,7 @@ from msplatform.inputs.sds_preparation import C0InputPreparationRequest, SDSUnif
 from msplatform.adapters.simion.resources import native_resource_path
 from msplatform.adapters.simion.sds_runtime_source import validate_runtime_manifest
 from msplatform.analysis.dual_cone_trajectory import axial_reach_profile
-from msplatform.applications.dual_cone_trajectory_projection import add_projection_arguments, run_projection
+from msplatform.cli import main
 
 
 PROJECT = Path(__file__).resolve().parents[3] / "src/msplatform/components/dual_cone_tandem_quadrupole"
@@ -207,9 +206,7 @@ class SimionGeometryTests(unittest.TestCase):
                 str(output),
             ]
             with mock.patch.object(sys, "argv", argv):
-                parser = argparse.ArgumentParser()
-                add_projection_arguments(parser)
-                self.assertEqual(run_projection(parser.parse_args(argv[1:])), 0)
+                self.assertEqual(main(["dual-cone-trajectory-projection", *argv[1:]]), 0)
             self.assertGreater(output.stat().st_size, 10_000)
 
     def test_gem_uses_shared_rod_renderer_and_distinct_namespaces(self) -> None:
@@ -370,11 +367,15 @@ print('COLD_DUAL_CONE_GEOMETRY=PASS')
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory) / 'recorded-cfd'
             fixture = write_published_gas_fixture(root)
+            current = read_gas_field(fixture['reference'])
             manifest = root / 'run_manifest.json'
             document = json.loads(manifest.read_text(encoding='utf8'))
             # Exact historical gas-field protocol: original three scientific input names,
             # two sealed field outputs, and no product declaration or execution code.
             document.pop('products')
+            document['outputs'] = [file_record(fixture[name], 'required_evidence')
+                                   for name in ('csv_path', 'metadata_path')]
+            current.artifact.data_path('field_grid').unlink()
             document['inputs'] = {name: document['inputs'][source] for name, source in (
                 ('gas_flow_science', 'science_resolved'), ('comsol_solver_numerics', 'numerics'),
                 ('resolved_geometry', 'geometry'))}
@@ -395,6 +396,7 @@ print('COLD_DUAL_CONE_GEOMETRY=PASS')
                 opened = read_gas_field(reference)
                 self.assertTrue(opened.artifact.metadata['legacy_manifest'])
                 self.assertEqual(opened.data.row_count, 100)
+                self.assertEqual(opened.data, current.data)
             self.assertEqual({path: path.read_bytes() for path in before}, before)
 
     def test_current_sds_conversion_rejects_wrong_store_missing_and_raw_source(self) -> None:

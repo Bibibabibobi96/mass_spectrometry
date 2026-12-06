@@ -8,6 +8,7 @@ from __future__ import annotations
 import copy
 from dataclasses import dataclass
 import math
+from pathlib import Path
 from collections.abc import Mapping
 from typing import Any
 
@@ -178,3 +179,23 @@ def calculate_trajectory_comparison(request: TrajectoryComparisonRequest) -> dic
         event=selector["event"], left_frame_id=frames[0], right_frame_id=frames[1])
     result.update(evidence)
     return result
+
+
+
+def project_dual_cone_trajectory(
+    *, output: Path, manifest_path: Path | None = None, artifact_root: Path | None = None,
+    trajectory: Path | None = None, final_state: Path | None = None, placement: Path | None = None,
+    geometry: Path | None = None, numerics: Path | None = None, historical_translation_only: bool = False,
+) -> Path:
+    """Select one current typed Store trajectory or explicit historical raw evidence."""
+    from msplatform.applications import dual_cone_trajectory_projection as projection
+
+    if manifest_path is not None:
+        if artifact_root is None or any(value is not None for value in (trajectory, final_state, placement, geometry, numerics)) or historical_translation_only:
+            raise ValueError("current projection requires --source-manifest and --artifact-root without historical inputs")
+        return projection.project_published_trajectory(manifest_path=manifest_path, artifact_root=artifact_root, output=output)
+    if (artifact_root is not None or trajectory is None or final_state is None
+            or (placement is None) == (not historical_translation_only)):
+        raise ValueError("historical projection requires --trajectory and --final-state with an explicit historical pose")
+    return projection.run_projection(trajectory=trajectory, final_state=final_state, output=output,
+        placement=placement, geometry=geometry, numerics=numerics)

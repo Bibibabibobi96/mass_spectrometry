@@ -1,8 +1,8 @@
 from __future__ import annotations
 
 import tempfile
-import importlib.util
 import json
+import os
 import subprocess
 import sys
 import unittest
@@ -15,6 +15,7 @@ from msplatform.particle_release.dotnet_gaussian_box_ion11 import (
     write_particle_source,
 )
 from msplatform.components.single_reflection_oa_tof.particle_source import validate_particle_source
+from tests.test_support.retirement import module_is_retired
 
 
 class GenerateIonSourceTest(unittest.TestCase):
@@ -77,8 +78,13 @@ class GenerateIonSourceTest(unittest.TestCase):
                 '6287A54475008111A7F8AF87329F8AD08911066A564C508CFD424577D693229E')
             result = subprocess.run(command + ['--validate-existing', '--validation-report', str(report)],
                 cwd=root, capture_output=True, timeout=30, check=False)
-            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            self.assertEqual(json.loads(report.read_text())['source_sha256'], validation['source_sha256'])
+            if os.name == "nt":
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertEqual(json.loads(report.read_text())['source_sha256'], validation['source_sha256'])
+            else:
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(b'guarded file identity requires Windows write exclusion', result.stderr)
+                self.assertFalse(report.exists())
             self.assertEqual(source.read_bytes(), original)
             overwrite = subprocess.run(command, cwd=root, capture_output=True, timeout=30, check=False)
             self.assertNotEqual(overwrite.returncode, 0)
@@ -107,13 +113,21 @@ class GenerateIonSourceTest(unittest.TestCase):
 
     def test_old_source_module_has_no_import_or_executable_entry(self):
         retired = 'msplatform.workflows.oa_tof_design.particle_source'
-        self.assertIsNone(importlib.util.find_spec(retired))
+        self.assertTrue(module_is_retired(retired))
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             result = subprocess.run([sys.executable, '-I', '-B', '-m', retired],
                 cwd=root, capture_output=True, timeout=20, check=False)
             self.assertNotEqual(result.returncode, 0)
-            self.assertIn(b'No module named ' + retired.encode(), result.stderr)
+            error = result.stderr.decode(errors='replace')
+            missing_parents = ('msplatform.workflows', 'msplatform.workflows.oa_tof_design')
+            self.assertTrue(
+                f'No module named {retired}' in error
+                or any(f'Error while finding module specification for {retired!r} '
+                       f"(ModuleNotFoundError: No module named '{parent}')" in error
+                       for parent in missing_parents),
+                error,
+            )
             self.assertEqual(list(root.iterdir()), [])
 
     def source_arguments(self) -> dict[str, object]:

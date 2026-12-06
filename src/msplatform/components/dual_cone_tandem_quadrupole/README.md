@@ -71,8 +71,8 @@ tests/components/dual_cone_tandem_quadrupole/
                             # 静态、合同、装配和失败/恢复回归
 ```
 
-`msplatform dual-cone-trajectory-projection --trajectory <csv> --final-state <csv> --output <png>` 读取原轨迹与终态。
-使用装配坐标的记录还应传明确的 `--placement`。未知终态保留为未知。
+现役轨迹用 `msplatform dual-cone-trajectory-projection --source-manifest <run_manifest.json> --artifact-root <store> --output <png>`，从同一个 Store 读取 HDF5 轨迹、Parquet 终态和被冻结的装配位姿。
+`--trajectory <csv> --final-state <csv>` 仅用于按 `--placement` 或 `--historical-translation-only` 显式读取历史资料。未知终态保留为未知。
 
 SIMION 电极及场族投影归 `adapters.simion`，具名阶段由 `applications.dual_cone_native`
 接入公共 Run 和 Store。组件配置提供双锥科学、几何及数值输入。

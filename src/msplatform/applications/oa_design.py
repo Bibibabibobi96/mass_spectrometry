@@ -30,6 +30,31 @@ NUMERICS_PATH = PROJECT_ROOT / "config/solver_numerics.json"
 RESOLVED_PATH = PROJECT_ROOT / "config/resolved_geometry.json"
 
 
+def _materialize_oa_ion11_source(parameters, *, validate_existing):
+    """Reuse the single deterministic OA ION11 writer and validator."""
+    if validate_existing:
+        return validate_particle_source(**parameters)
+    return write_particle_source(**parameters, validator=validate_particle_source)
+
+
+def publish_standalone_oa_ion11_source(parameters, *, validation_report: Path | None):
+    """Generate an exclusive source or verify it and atomically publish a report."""
+    if validation_report is None:
+        return _materialize_oa_ion11_source(parameters, validate_existing=False)
+
+    from msplatform.execution.recorded_file_removal import write_json_atomic
+    from msplatform.io.file_identity import guarded_file_identity
+
+    source = parameters["source_path"]
+    if validation_report.resolve() == source.resolve() or (validation_report.exists() and source.exists()
+            and validation_report.samefile(source)):
+        raise ValueError("validation report aliases the original ION11 source")
+    with guarded_file_identity(source):
+        result = _materialize_oa_ion11_source(parameters, validate_existing=True)
+        write_json_atomic(validation_report, dict(sorted(result.items())), allow_nan=False)
+    return result
+
+
 def resolve_oatof_contract_documents(baseline, mode, numerics, *, input_identity):
     """Apply the declared solver numerics to the resolved OA-TOF geometry."""
     from msplatform.components.single_reflection_oa_tof.geometry_contract import (
@@ -313,8 +338,7 @@ def prepare_design_materials(request_path: Path, run_id: str, *, particle_source
         energy_mean_ev=target["initial_energy_mean_ev"],energy_std_ev=target["initial_energy_sigma_ev"],
         half_width_xyz_mm=tuple(source[f"size_{axis}_mm"]/2 for axis in "xyz"),
         center_xyz_mm=tuple(source[f"center_{axis}_mm"] for axis in "xyz"),seed=particle_source_seed)
-    validation = (validate_particle_source(**parameters) if ion.exists() else
-                  write_particle_source(**parameters,validator=validate_particle_source))
+    validation = _materialize_oa_ion11_source(parameters, validate_existing=ion.exists())
     validation_path = directory/"source.validation.json"
     if validation_path.exists():
         stored = load_json(validation_path)

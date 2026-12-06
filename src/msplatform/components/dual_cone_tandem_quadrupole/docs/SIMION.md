@@ -58,10 +58,12 @@ Existing gas-assisted source files can be reused with a declared registration. A
 upstream plenum and PA extent. One PA, unit scale, seven native electrode IDs and
 all frozen-family safeguards remain in force.
 
-For stored trajectory plots, pass the frozen placement JSON with `--placement`,
-or explicitly select `--historical-translation-only` for original offset-only
-data. The plot and terminal distribution use device-local positions; raw stored
-workbench coordinates and time are retained. Current software/native evidence
+For current Store trajectory plots, select `--source-manifest` and its owning
+`--artifact-root`; the sealed HDF5 and Parquet data supply the original world
+coordinates, and the run supplies its frozen placement. Historical raw data
+require an explicit frozen `--placement` or `--historical-translation-only`
+for original offset-only data. The plot uses device-local positions without
+rewriting either source. Current software/native evidence
 and the separate CAD/provider gap are recorded only in [PROJECT](PROJECT.md#device-placement-and-source-frame-binding-p11).
 
 ## 几何范围

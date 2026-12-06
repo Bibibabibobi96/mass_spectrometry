@@ -1845,6 +1845,43 @@ def _run_oa_recorded_aperture(args) -> int:
     return 0
 
 
+def _add_layout_verification_arguments(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("root", type=Path, help="artifact total root, above owner collections")
+    parser.add_argument("--historical", action="store_true", help="inspect only read-only projects/common history")
+    parser.add_argument("--verify-hashes", action="store_true")
+    parser.add_argument("--archived-releases-only", action="store_true")
+    parser.add_argument("--project")
+    parser.add_argument("--repository-root", type=Path)
+    parser.add_argument("--cache-entry", type=Path)
+    parser.add_argument("--expected-cache-role")
+    parser.add_argument("--expected-cache-key")
+    parser.add_argument("--expected-cache-owner")
+    parser.add_argument("--expected-cache-owner-kind", choices=("component", "assembly"))
+    parser.add_argument("--allow-noncurrent-generation", action="store_true")
+
+
+def _run_layout_verification(args, parser: argparse.ArgumentParser) -> int:
+    from msplatform.applications.artifact_layout_verification import LayoutUsageError, run_layout_verification
+
+    try:
+        result = run_layout_verification(root=args.root, historical=args.historical, verify_hashes=args.verify_hashes,
+            archived_releases_only=args.archived_releases_only, project=args.project, repository_root=args.repository_root,
+            cache_entry=args.cache_entry, expected_cache_role=args.expected_cache_role,
+            expected_cache_key=args.expected_cache_key, expected_cache_owner=args.expected_cache_owner,
+            expected_cache_owner_kind=args.expected_cache_owner_kind,
+            allow_noncurrent_generation=args.allow_noncurrent_generation)
+    except LayoutUsageError as error:
+        parser.error(str(error))
+    if result["kind"] == "cache":
+        print(f"CACHE_ENTRY=PASS ROLE={result['role']} KEY={result['key']} HASHES={result['verify_hashes']}")
+    elif result["kind"] == "formal":
+        print(f"FORMAL_ASSET_LAYOUT=PASS PROJECTS={result['projects']} HASHES={result['verify_hashes']} SCOPE={result['scope']}")
+    else:
+        print(f"ARTIFACT_LAYOUT=PASS PROJECTS={result['projects']} RUNS={result['runs']} "
+              f"ARCHIVES={result['archives']} HASHES={result['verify_hashes']} SCOPE={result['scope']}")
+    return 0
+
+
 def _run_oa_recorded_locked_prediction(args) -> int:
     from msplatform.applications.oa_recorded_locked_prediction import compare_recorded_locked_prediction
     from msplatform.execution.recorded_file_removal import write_json_atomic
@@ -1868,15 +1905,38 @@ def _run_oa_recorded_locked_prediction(args) -> int:
     return 0
 
 
+def _add_dual_cone_projection_arguments(parser: argparse.ArgumentParser) -> None:
+    scope = parser.add_mutually_exclusive_group(required=True)
+    scope.add_argument("--source-manifest", type=Path, help="Current Store trajectory manifest (HDF5/Parquet)")
+    scope.add_argument("--placement", type=Path, help="Historical raw data: frozen device-to-workbench pose JSON")
+    scope.add_argument("--historical-translation-only", action="store_true",
+                       help="Explicitly read historical offset-only workbench data")
+    parser.add_argument("--artifact-root", type=Path, help="Owning ArtifactStore for a current trajectory")
+    parser.add_argument("--trajectory", type=Path, help="Historical raw trajectory CSV")
+    parser.add_argument("--final-state", type=Path, help="Historical raw terminal CSV")
+    parser.add_argument("--output", required=True, type=Path)
+    parser.add_argument("--geometry", type=Path)
+    parser.add_argument("--numerics", type=Path)
+
+
+def _run_dual_cone_projection(args) -> int:
+    from msplatform.compute.trajectory_analysis import project_dual_cone_trajectory
+
+    path = project_dual_cone_trajectory(output=args.output, manifest_path=args.source_manifest,
+        artifact_root=args.artifact_root, trajectory=args.trajectory, final_state=args.final_state,
+        placement=args.placement, geometry=args.geometry, numerics=args.numerics,
+        historical_translation_only=args.historical_translation_only)
+    print(f"SIMION_TRAJECTORY_PROJECTION=PASS PATH={path}")
+    return 0
+
+
 def _build_parser() -> argparse.ArgumentParser:
     """Build the single installed CLI and its actual capability subcommands."""
     parser = argparse.ArgumentParser(prog="msplatform")
     commands = parser.add_subparsers(dest="command", required=True)
-    from msplatform.applications.artifact_layout_verification import add_layout_verification_arguments, run_layout_verification
-
     layout_verification = commands.add_parser("verify-artifact-layout", help="verify current artifact inventory or explicit read-only history (not ArtifactStore)")
-    add_layout_verification_arguments(layout_verification)
-    layout_verification.set_defaults(handler=lambda args: run_layout_verification(args, layout_verification))
+    _add_layout_verification_arguments(layout_verification)
+    layout_verification.set_defaults(handler=lambda args: _run_layout_verification(args, layout_verification))
     truncation = commands.add_parser("oa-truncation", help="compare truncation in two recorded OA detector tables")
     for field in ("left", "right", "settings", "artifact-root"):
         truncation.add_argument("--" + field, type=Path, required=True)
@@ -1888,11 +1948,9 @@ def _build_parser() -> argparse.ArgumentParser:
     truncation.set_defaults(handler=_run_oa_truncation)
     _add_oa_ion11_source_parser(commands)
     _add_oa_peak_parsers(commands)
-    from msplatform.applications.dual_cone_trajectory_projection import add_projection_arguments, run_projection
-
     projection = commands.add_parser("dual-cone-trajectory-projection", help="plot a recorded dual-cone SIMION trajectory")
-    add_projection_arguments(projection)
-    projection.set_defaults(handler=run_projection)
+    _add_dual_cone_projection_arguments(projection)
+    projection.set_defaults(handler=_run_dual_cone_projection)
     _add_assembly_parsers(commands)
     _add_oa_three_zone_design_parsers(commands)
     _add_oa_source_diagnostic_parsers(commands)
@@ -2156,34 +2214,19 @@ def _add_oa_peak_parsers(commands) -> None:
 
 
 def _run_oa_ion11_source(args) -> int:
-    from msplatform.components.single_reflection_oa_tof.particle_source import validate_particle_source
-    from msplatform.execution.recorded_file_removal import write_json_atomic
-    from msplatform.io.file_identity import guarded_file_identity
-    from msplatform.particle_release.dotnet_gaussian_box_ion11 import write_particle_source
+    from msplatform.compute.oa_design import prepare_oa_ion11_source
 
-    if args.particle_count not in (100, 1000) and not args.allow_nonstandard_diagnostic_count:
-        raise ValueError("Standard particle count must be N=100 or N=1000; use the explicit diagnostic override otherwise")
     widths = tuple(args.half_width_mm if value is None else value for value in (
         args.half_width_x_mm, args.half_width_y_mm, args.half_width_z_mm))
-    source = dict(source_path=args.output, particle_count=args.particle_count, mass_amu=args.mass_amu,
+    result = prepare_oa_ion11_source(source_path=args.output, particle_count=args.particle_count, mass_amu=args.mass_amu,
         charge=args.charge, energy_mean_ev=args.energy_mean_ev, energy_std_ev=args.energy_std_ev,
-        half_width_xyz_mm=widths, center_xyz_mm=(args.center_x_mm, args.center_y_mm, args.center_z_mm), seed=args.seed)
-    report = args.validation_report
+        half_width_xyz_mm=widths, center_xyz_mm=(args.center_x_mm, args.center_y_mm, args.center_z_mm), seed=args.seed,
+        allow_nonstandard_diagnostic_count=args.allow_nonstandard_diagnostic_count, validate_existing=args.validate_existing,
+        validation_report=args.validation_report)
     if args.validate_existing:
-        if report is None:
-            raise ValueError("--validate-existing requires --validation-report")
-        if report.resolve() == args.output.resolve() or (report.exists() and args.output.exists()
-                and report.samefile(args.output)):
-            raise ValueError("validation report aliases the original ION11 source")
-        with guarded_file_identity(args.output):
-            result = validate_particle_source(**source)
-            write_json_atomic(report, dict(sorted(result.items())), allow_nan=False)
         print(f"validated={args.output.resolve()} N={args.particle_count} sha256={result['source_sha256']}")
-        return 0
-    if report is not None:
-        raise ValueError("--validation-report requires --validate-existing")
-    write_particle_source(**source, validator=validate_particle_source)
-    print(f"generated={args.output.resolve()} N={args.particle_count} mass_amu={args.mass_amu} charge={args.charge} seed={args.seed}")
+    else:
+        print(f"generated={args.output.resolve()} N={args.particle_count} mass_amu={args.mass_amu} charge={args.charge} seed={args.seed}")
     return 0
 
 

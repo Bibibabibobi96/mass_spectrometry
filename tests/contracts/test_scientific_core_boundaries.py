@@ -137,6 +137,9 @@ OA_CALCULATION_EDGES = {
 CLI_OPERATION_EDGES = {
     "applications": {"oa_midgrid_comparison", "rf_stationary", "rf_stationary_samples", "rf_transport_analysis"},
     "applications.assembly": {"verify_assembly_plan_file", "write_assembly_plan"},
+    # Read-only operator inventory (including explicitly selected history);
+    # the CLI keeps parsing/rendering, not native PA or Store internals.
+    "applications.artifact_layout_verification": {"run_layout_verification", "LayoutUsageError"},
     "applications.connection": {"verify_port_connection_file", "write_port_connection_validation"},
     "applications.mr_event_report": {"write_recorded_event_report"},
     "applications.oa_three_zone_design": {
@@ -844,6 +847,21 @@ lib.import_module('.helper', __package__)
                        "msplatform.workflows", "msplatform.workflows.mr_design"):
             with self.subTest(module=module):
                 self.assertTrue(core_boundary_errors("import math", module, dependencies=set()))
+
+    def test_cli_layout_uses_only_the_named_inventory_action(self):
+        module = "msplatform.applications.artifact_layout_verification"
+        allowed = f"from {module} import run_layout_verification, LayoutUsageError"
+        self.assertEqual(core_boundary_errors(allowed, "msplatform.cli", dependencies=set()), [])
+        for source, owner in (
+            (f"from {module} import verify_artifacts_root", "msplatform.cli"),
+            (f"from {module} import verify_formal", "msplatform.cli"),
+            (f"from {module} import add_layout_verification_arguments", "msplatform.cli"),
+            ("from msplatform.adapters.simion.recorded_pa_layout import verify_common_pa_family_cache",
+             "msplatform.cli"),
+            ("from msplatform.cli import main", module),
+        ):
+            with self.subTest(source=source, owner=owner):
+                self.assertTrue(core_boundary_errors(source, owner, dependencies=set()))
 
     def test_installed_outer_domains_follow_explicit_directions(self):
         allowed = (

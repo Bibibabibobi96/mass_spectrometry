@@ -483,7 +483,7 @@ def read_collection_gate(result: dict) -> dict:
 
 def read_center_workpoint_gate(request: dict) -> dict:
     """Bind recorded centre residuals, then use the component's single policy."""
-    from msplatform.analysis.oa_mr_timing import candidate_policy
+    from msplatform.applications.oa_mr_timing import candidate_policy
     manifest = Path(request['result']['cohort_run_manifest'])
     observation_path = _cohort_output(manifest, 'two_prism_trial_observation.json')
     observation = read(observation_path)

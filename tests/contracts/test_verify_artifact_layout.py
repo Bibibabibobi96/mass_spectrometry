@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import argparse
 import hashlib
 import io
 import json
@@ -24,9 +23,8 @@ from msplatform.execution.verify_artifact_layout import (
     verify_project,
     verify_verified_pulse_cache_entry,
 )
-from msplatform.applications.artifact_layout_verification import (
-    add_layout_verification_arguments, run_layout_verification, verify_artifacts_root,
-)
+from msplatform.applications.artifact_layout_verification import verify_artifacts_root
+from msplatform.cli import main as platform_main
 from tests.contracts.test_artifact_identity_archive import (
     CURRENT,
     LEGACY,
@@ -41,9 +39,7 @@ RUN_ID = "20260721_120000__sim__cross__formal-validation__n100"
 
 
 def main():
-    parser = argparse.ArgumentParser()
-    add_layout_verification_arguments(parser)
-    run_layout_verification(parser.parse_args(), parser)
+    return platform_main(["verify-artifact-layout", *sys.argv[1:]])
 
 
 def write_json(path: Path, document: dict) -> None:
