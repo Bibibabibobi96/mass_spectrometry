@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-from msplatform.io.dual_cone_surface_samples import read_surface_samples, write_surface_samples
+from msplatform.io.simion_surface_samples import read_surface_samples, write_surface_samples
 from msplatform.io.manifest_records import verify_record
 
 
@@ -22,12 +22,14 @@ def close_surface_capture(wire_path, canonical_path):
         raise ValueError("fractional-surface publication differs from its closed native wire")
 
 
-def write_private_surface_wire(session, record):
+def write_private_surface_wire(session, record, *, name="surface_native.csv"):
     """Produce the existing Lua wire from its verified Parquet product; never publish the wire."""
     verify_record("selected fractional-surface samples", record)
     rows = read_surface_samples(record["path"])
     verify_record("selected fractional-surface samples after decoding", record)
-    path = session.native_work_directory() / "dual_cone_surface_native.csv"
+    if Path(name).name != name or not name.endswith(".csv"):
+        raise ValueError("private SIMION surface wire requires a CSV filename")
+    path = session.native_work_directory() / name
     with path.open("x", encoding="ascii", newline="\n") as stream:
         for x, y, z, *offsets in rows:
             native = ",".join("nil" if item is None else format(item, ".17g") for item in offsets)

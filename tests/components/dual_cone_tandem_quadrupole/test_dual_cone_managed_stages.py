@@ -19,8 +19,8 @@ class TechnicalStageOperationTests(unittest.TestCase):
     def test_fractional_surface_rows_keep_exact_values_nulls_and_producer_hash(self):
         import math
         from types import SimpleNamespace
-        from msplatform.adapters.simion.dual_cone_surface_wire import close_surface_capture, write_private_surface_wire
-        from msplatform.io.dual_cone_surface_samples import read_surface_samples
+        from msplatform.adapters.simion.surface_wire import close_surface_capture, write_private_surface_wire
+        from msplatform.io.simion_surface_samples import read_surface_samples
 
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -65,7 +65,7 @@ class TechnicalStageOperationTests(unittest.TestCase):
         from msplatform.adapters.simion import dual_cone_stage_operations as operations
         from msplatform.adapters.simion.dual_cone_geometry import ELECTRODE_IDS
         from msplatform.adapters.simion.resources import native_resource_path
-        from msplatform.io.dual_cone_surface_samples import write_surface_samples
+        from msplatform.io.simion_surface_samples import write_surface_samples
         from tests.components.dual_cone_tandem_quadrupole.test_dual_cone_stages import model
 
         with tempfile.TemporaryDirectory() as directory:
@@ -120,7 +120,7 @@ class TechnicalStageOperationTests(unittest.TestCase):
             witness = result["manifest_extra_fields"]["products"]["stage"]["data"]["surface_witnesses"]
             self.assertEqual(witness, records["surface_witnesses"])
             self.assertFalse(list(root.rglob("*.csv")))
-            self.assertEqual([path.name for path in private.iterdir()], ["dual_cone_surface_native.csv"])
+            self.assertEqual([path.name for path in private.iterdir()], ["surface_native.csv"])
 
     def test_geometry_write_only_allows_the_exact_private_witness_outside_run(self):
         from types import SimpleNamespace

@@ -277,6 +277,10 @@ def execute_assembly_local_geometry(session: RunSession, *, compiled: Mapping[st
 def _execute_assembly_field_geometry(session, *, compiled, plan, name, limits, allow_asynchronous_io):
     if tuple(row['operation_id'] for row in plan.operations) != session.expected_operation_ids:
         raise ValueError('Background geometry plan differs from admitted operations')
+    from msplatform.adapters.simion.lua_serialization import bind_native_wire_paths
+    from msplatform.adapters.simion.surface_wire import close_surface_capture
+    from msplatform.io.simion_projected_nodes import publish_projected_nodes_wire
+
     sources = {name: native_resource_path(name) for name in
                ('gem2pa_geometry.lua', 'build_frontend_geometry.lua')}
     frozen_dir = session.input_dir / 'native_sources'
@@ -289,6 +293,13 @@ def _execute_assembly_field_geometry(session, *, compiled, plan, name, limits, a
     materializations = {owned(path, 'required_evidence'): text for path, text in plan.materializations.items()}
     outputs = [owned(path, 'solver_native_binary' if str(path).endswith('.pa#') else 'required_evidence')
                for path in plan.declared_outputs]
+    table = next(path for path in outputs if path.name.endswith('_surface.parquet'))
+    mask = next(path for path in outputs if path.name.endswith('_projected_nodes.parquet'))
+    private = session.native_work_directory()
+    wire = private / f'{name}_surface_capture.csv'
+    mask_wire = private / f'{name}_projected_nodes_capture.csv'
+    if wire.exists() or mask_wire.exists():
+        raise FileExistsError('Native field constraint wire already exists')
     surface = owned(plan.operations[0]['optional_surface'], 'solver_native_binary')
     compiled_path = owned(session.input_dir / f'compiled_{name}_geometry.json', 'required_evidence')
     frozen = {str(source): owned(frozen_dir / name, 'required_evidence') for name, source in sources.items()}
@@ -311,7 +322,7 @@ def _execute_assembly_field_geometry(session, *, compiled, plan, name, limits, a
     for ordinal, (path, text) in enumerate(materializations.items(), 1):
         path.parent.mkdir(parents=True, exist_ok=True)
         with path.open('x', encoding='utf8', newline='\n') as stream:
-            stream.write(text)
+            stream.write(bind_native_wire_paths(text, {table: wire, mask: mask_wire}) if path.suffix == '.lua' else text)
         session.add_input(name + '_geometry_spec_' + str(ordinal), file_record(session.canonical_path(path), 'required_evidence'))
     for path in outputs:
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -320,11 +331,15 @@ def _execute_assembly_field_geometry(session, *, compiled, plan, name, limits, a
             *(str(frozen.get(value, value)) for value in operation['arguments'])],
             allow_asynchronous_io=allow_asynchronous_io)[1:]
         session.run_process(operation['operation_id'], executable=session.context.tools['simion'],
-            arguments=arguments, role=operation['role'], stage=operation['stage'], limits=limits)
+            arguments=arguments, role=operation['role'], stage=operation['stage'], limits=limits, run_in_native_work=True)
         stdout = session.log_dir / f'operation_{ordinal:04d}.stdout.log'
         if (operation['success_marker'].encode('ascii') not in stdout.read_bytes()
                 or b'FIELD_CONSTRAINT_COLD_REOPEN=PASS' not in stdout.read_bytes()):
             raise ValueError('Native field constraint completion or cold reopen marker missing')
+        if not session.writers_stopped:
+            raise ValueError('Native field constraint writer has not stopped')
+        publish_projected_nodes_wire(mask_wire, mask)
+        close_surface_capture(wire, table)
         if any(not Path(path).is_file() for path in operation['outputs']):
             raise FileNotFoundError('Native field constraint output missing')
     from msplatform.adapters.simion.native_surface_state import validate_native_surface_state

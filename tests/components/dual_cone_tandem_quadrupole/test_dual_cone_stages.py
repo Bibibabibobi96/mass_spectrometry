@@ -42,7 +42,7 @@ def record(root, name, text="INERT_NOT_NATIVE"):
     path = root / ("surface.parquet" if name == "surface_witnesses" else name)
     path.parent.mkdir(parents=True, exist_ok=True)
     if path.name == "surface.parquet":
-        from msplatform.io.dual_cone_surface_samples import write_surface_samples
+        from msplatform.io.simion_surface_samples import write_surface_samples
         write_surface_samples(path, [(0, 0, 0, 0.25, None, None)])
         return file_record(path, "required_evidence")
     path.write_text(text)

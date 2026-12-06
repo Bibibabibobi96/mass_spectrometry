@@ -382,7 +382,7 @@ def plan_assembly_pulse_collision_carriers(*, background_geometry: Mapping[str, 
     source records protected. This planner reads only the sparse mask, never a
     PA, and neither materializes files nor launches native operations.
     """
-    import csv
+    from msplatform.io.simion_projected_nodes import read_projected_nodes
     from msplatform.adapters.simion.generic_geometry import validate_assembly_background_geometry
     from msplatform.io.manifest_records import validate_file_record, verify_record
     validate_assembly_background_geometry(background_geometry)
@@ -416,37 +416,32 @@ def plan_assembly_pulse_collision_carriers(*, background_geometry: Mapping[str, 
     seen = set()
     extra_count = 0
     verify_record('projection mask', mask)
-    header = ['x_gu','y_gu','z_gu','sheet_native_id','actual_native_id','is_extra_projected_node']
-    with Path(mask['path']).open(encoding='utf-8', newline='') as stream:
-        reader = csv.reader(stream)
-        if next(reader, None) != header:
-            raise ValueError('projection mask header differs')
-        for row in reader:
-            if (len(row) != 6 or any(not v.isascii() or not v.isdecimal() for v in row[:5])
-                    or row[5] not in ('true','false')):
-                raise ValueError('projection mask requires typed rows')
-            x, y, z, sheet_id, actual_id = map(int, row[:5])
-            point = (x, y, z)
-            if (point in seen or sheet_id not in sheets or actual_id not in ids
-                    or any(v >= n for v, n in zip(point, rendered['dimensions']))):
-                raise ValueError('projection mask has duplicate, unknown or out-of-domain nodes')
-            sheet = sheets[sheet_id]
-            if any(not lo <= v <= hi for v, lo, hi in zip(point, sheet['gu_start'], sheet['gu_end'])):
-                raise ValueError('projection mask node differs from compiled sheet bounds')
-            inclusion = sheet['inclusion']
-            pitch = rendered['pitch_mm']
-            pitch = pitch if isinstance(pitch, list) else [pitch]*3
-            if inclusion['kind'] == 'disk':
-                distance = sum((rendered['domain']['minimum_mm'][i]+point[i]*pitch[i]-inclusion['center_mm'][i])**2
-                               for i in range(3) if i != sheet['axis'])
-                if distance > inclusion['radius_mm']**2:
-                    raise ValueError('projection mask node outside compiled disk')
-            if row[5] == 'true':
-                if sheet_id != actual_id:
-                    raise ValueError('extra projection native IDs differ')
-                extra_count += 1
-            seen.add(point)
-            counts[sheet_id] += 1
+    first_extra = None
+    for row in read_projected_nodes(Path(mask['path'])):
+        x, y, z, sheet_id, actual_id = (row[key] for key in ('x_gu', 'y_gu', 'z_gu', 'sheet_native_id', 'actual_native_id'))
+        point = (x, y, z)
+        if (point in seen or sheet_id not in sheets or actual_id not in ids
+                or any(v >= n for v, n in zip(point, rendered['dimensions']))):
+            raise ValueError('projection mask has duplicate, unknown or out-of-domain nodes')
+        sheet = sheets[sheet_id]
+        if any(not lo <= v <= hi for v, lo, hi in zip(point, sheet['gu_start'], sheet['gu_end'])):
+            raise ValueError('projection mask node differs from compiled sheet bounds')
+        inclusion = sheet['inclusion']
+        pitch = rendered['pitch_mm']
+        pitch = pitch if isinstance(pitch, list) else [pitch]*3
+        if inclusion['kind'] == 'disk':
+            distance = sum((rendered['domain']['minimum_mm'][i]+point[i]*pitch[i]-inclusion['center_mm'][i])**2
+                           for i in range(3) if i != sheet['axis'])
+            if distance > inclusion['radius_mm']**2:
+                raise ValueError('projection mask node outside compiled disk')
+        if row['is_extra_projected_node']:
+            if sheet_id != actual_id:
+                raise ValueError('extra projection native IDs differ')
+            if first_extra is None:
+                first_extra = row
+            extra_count += 1
+        seen.add(point)
+        counts[sheet_id] += 1
     verify_record('projection mask', mask)
     if any(counts[key] != sheet['node_count'] for key, sheet in sheets.items()) or not extra_count:
         raise ValueError('projection mask counts differ from compiled sheets')
@@ -471,6 +466,9 @@ def plan_assembly_pulse_collision_carriers(*, background_geometry: Mapping[str, 
         operations.append(dict(operation_id='export_'+role+'_collision_carrier',role='SIMION',stage='prepare',
             arguments=arguments,outputs=[str(output)],success_marker='DETACHED_STANDALONE_PA_EXPORT=PASS',
             optional_surface=str(output.with_suffix('.pa-surf')),immutable_input_records=immutable))
+        if role == 'background':
+            operations[-1]['projection_mask_argument_index'] = len(arguments) - 2
+            operations[-1]['first_projected_extra'] = first_extra
         outputs.append(str(output))
     return NativeStagePlan({str(metadata_path):'return '+lua_value(metadata)+'\n'}, (),
                            tuple(operations), tuple(outputs))

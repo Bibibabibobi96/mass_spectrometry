@@ -10,7 +10,7 @@ COLUMNS = ("x_gu", "y_gu", "z_gu", "offset_x_gu", "offset_y_gu", "offset_z_gu")
 SCHEMA = pa.schema(
     [pa.field(name, pa.int64(), nullable=False) for name in COLUMNS[:3]]
     + [pa.field(name, pa.float64()) for name in COLUMNS[3:]],
-    metadata={b"msplatform": b"dual_cone_fractional_surface_samples_v1;units=gu;null=no_offset"},
+    metadata={b"msplatform": b"simion_fractional_surface_samples_v1;units=gu;null=no_offset"},
 )
 
 
@@ -24,7 +24,7 @@ def _require_samples(rows):
             raise ValueError("invalid fractional-surface offset")
         yield row
     if not observed:
-        raise ValueError("dual-cone fractional surface requires observed samples")
+        raise ValueError("SIMION fractional surface requires observed samples")
 
 
 def write_surface_samples(path, rows):
@@ -32,4 +32,4 @@ def write_surface_samples(path, rows):
 
 
 def read_surface_samples(path):
-    return list(_require_samples(tuple(row[column] for column in COLUMNS) for row in iter_rows(path, SCHEMA)))
+    return list(_require_samples((tuple(row[column] for column in COLUMNS) for row in iter_rows(path, SCHEMA))))

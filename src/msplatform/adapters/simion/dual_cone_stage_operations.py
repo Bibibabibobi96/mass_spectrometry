@@ -3,7 +3,7 @@
 from pathlib import Path
 import json
 
-from msplatform.adapters.simion.dual_cone_surface_wire import close_surface_capture, write_private_surface_wire
+from msplatform.adapters.simion.surface_wire import close_surface_capture, write_private_surface_wire
 from msplatform.io.manifest_records import freeze_file
 from msplatform.io.manifest_records import file_record, verify_record
 from msplatform.adapters.simion.dual_cone_geometry import ELECTRODE_IDS, native_geometry_specification

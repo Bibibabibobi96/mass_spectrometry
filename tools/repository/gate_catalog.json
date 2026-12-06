@@ -671,6 +671,7 @@
       "dependency_profile": "locked",
       "repository_gate_group": "regression",
       "matches": [
+        {"exact": "src/msplatform/io/simion_projected_nodes.py", "reason": "simion_assembly_projected_nodes_changed"},
         {"exact": "src/msplatform/io/cartesian_scalar_grid.py", "reason": "cartesian_scalar_grid_codec_changed"},
         {"regex": "^src/msplatform/(?:applications/dual_cone_trajectory_projection|compute/trajectory_analysis)\\.py$", "reason": "dual_cone_registered_plot_changed"},
         {"regex": "^src/msplatform/(?:compute|applications)/oa_design\\.py$", "reason": "oa_public_ion11_source_changed"},
@@ -967,8 +968,8 @@
           "reason": "dual_cone_transport_operation_changed"
         },
         {
-          "regex": "^src/msplatform/(?:adapters/simion/dual_cone_surface_wire|io/(?:dual_cone_surface_samples|scientific_parquet))\\.py$",
-          "reason": "dual_cone_surface_samples_changed"
+          "regex": "^src/msplatform/(?:adapters/simion/surface_wire|io/(?:simion_surface_samples|scientific_parquet))\\.py$",
+          "reason": "simion_surface_samples_changed"
         },
         {
           "exact": "src/msplatform/adapters/simion/dual_cone_input_files.py",
@@ -1094,6 +1095,20 @@
               "tests/contracts/test_rf_prepared_field_lineage.py"
             ],
             "additive": true,
+            "dependency_profile": "locked"
+          },
+          {
+            "matches": [
+              {"exact": "src/msplatform/io/simion_projected_nodes.py", "reason": "simion_assembly_projected_nodes_changed"},
+              {"exact": "tests/contracts/test_simion_projected_nodes_io.py", "reason": "simion_assembly_projected_nodes_changed"}
+            ],
+            "modules": [
+              "tests/contracts/test_simion_projected_nodes_io.py",
+              "tests/contracts/test_simion_assembly_background_workpoints.py",
+              "tests/contracts/test_simion_assembly_local_geometry.py",
+              "tests/contracts/test_simion_assembly_collision_carrier_plan.py",
+              "tests/simion/test_projection_collision_carrier.py"
+            ],
             "dependency_profile": "locked"
           },
           {
@@ -2826,8 +2841,8 @@
                 "reason": "dual_cone_transport_operation_changed"
               },
               {
-                "regex": "^src/msplatform/(?:adapters/simion/dual_cone_surface_wire|io/(?:dual_cone_surface_samples|scientific_parquet))\\.py$",
-                "reason": "dual_cone_surface_samples_changed"
+                "regex": "^src/msplatform/(?:adapters/simion/surface_wire|io/(?:simion_surface_samples|scientific_parquet))\\.py$",
+                "reason": "simion_surface_samples_changed"
               },
               {
                 "exact": "src/msplatform/adapters/simion/dual_cone_input_files.py",
@@ -4914,7 +4929,7 @@
             "dependency_profile": "locked"
           },
           {
-            "matches": [{"regex": "^src/msplatform/(?:applications/(?:assembly_fields|simion_operations)|adapters/simion/(?:assembly_geometry|generic_geometry|field_worker)|adapters/simion/resources/build_dirichlet_patch_operating_pa)\\.(?:py|lua)$", "reason": "native_assembly_geometry_or_workpoint_changed"}],
+            "matches": [{"regex": "^src/msplatform/(?:applications/(?:assembly_fields|simion_operations)|adapters/simion/(?:assembly_geometry|generic_geometry|field_worker|geometry_execution|native_plans|surface_wire)|io/(?:simion_surface_samples|scientific_parquet)|adapters/simion/resources/build_dirichlet_patch_operating_pa)\\.(?:py|lua)$", "reason": "native_assembly_geometry_or_workpoint_changed"}],
             "modules": ["tests/contracts/test_simion_assembly_background_workpoints.py", "tests/contracts/test_simion_assembly_local_geometry.py"],
             "dependency_profile": "locked"
           },
@@ -8980,8 +8995,8 @@
           "reason": "dual_cone_transport_operation_changed"
         },
         {
-          "regex": "^src/msplatform/(?:adapters/simion/dual_cone_surface_wire|io/(?:dual_cone_surface_samples|scientific_parquet))\\.py$",
-          "reason": "dual_cone_surface_samples_changed"
+          "regex": "^src/msplatform/(?:adapters/simion/surface_wire|io/(?:simion_surface_samples|scientific_parquet))\\.py$",
+          "reason": "simion_surface_samples_changed"
         },
         {
           "exact": "src/msplatform/adapters/simion/dual_cone_geometry.py",

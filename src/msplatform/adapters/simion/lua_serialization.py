@@ -88,3 +88,10 @@ def lua_value(value: object) -> str:
             items.append(f"{key}={lua_value(item)}")
         return "{" + ",".join(items) + "}"
     raise ValueError(f"unsupported Lua contract value: {type(value).__name__}")
+
+def bind_native_wire_paths(text, paths):
+    """Render native-only paths in an existing Lua projection of canonical records."""
+    # Process exact Lua string literals, not path fragments or bare basenames.
+    for canonical, private in paths.items():
+        text = text.replace(lua_value(str(canonical)), lua_value(str(private)))
+    return text

@@ -5,6 +5,8 @@ import unittest
 from unittest.mock import patch
 from msplatform.adapters.simion.tracing_workbench import plan_assembly_pulse_collision_carriers
 from msplatform.io.manifest_records import file_record
+from msplatform.io.scientific_parquet import publish_rows
+from msplatform.io.simion_projected_nodes import COLUMNS, SCHEMA
 
 
 class CarrierPlanTests(unittest.TestCase):
@@ -19,12 +21,17 @@ class CarrierPlanTests(unittest.TestCase):
             self.sources[role] = file_record(path,'solver_native_binary')
             report = self.root/(role+'.json'); report.write_text('{}')
             self.reports[role] = file_record(report,'required_evidence')
-        self.mask = self.root/'mask.csv'
-        self.mask.write_text('x_gu,y_gu,z_gu,sheet_native_id,actual_native_id,is_extra_projected_node\n1,0,0,2,2,true\n1,1,0,2,1,false\n')
+        self.mask = self.root/'mask.parquet'
+        self.mask_rows = ((1, 0, 0, 2, 2, True), (1, 1, 0, 2, 1, False))
+        self.write_mask(self.mask_rows)
         self.geometry = {'rendered':dict(electrode_mapping=[dict(native_id=1),dict(native_id=2)],
             dimensions=[3,3,3],pitch_mm=1,domain=dict(minimum_mm=[0,0,0]),
             ideal_surface_projection=[dict(native_id=2,node_count=2,gu_start=[1,0,0],
                 gu_end=[1,1,0],axis=0,inclusion=dict(kind='rectangle'))])}
+
+    def write_mask(self, rows):
+        self.mask.unlink(missing_ok=True)
+        publish_rows(self.mask, SCHEMA, [dict(zip(COLUMNS, row, strict=True)) for row in rows])
 
     def plan(self, **changes):
         args = dict(background_geometry=self.geometry,source_records=self.sources,
@@ -45,12 +52,22 @@ class CarrierPlanTests(unittest.TestCase):
         metadata = next(iter(plan.materializations.values()))
         self.assertIn('expected_rows',metadata)
         self.assertIn(self.sources['background']['sha256'],metadata)
+        self.assertIn(file_record(self.mask)['sha256'], metadata)
         self.assertEqual(len(plan.declared_outputs),3)
 
     def test_bad_mask_counts_ids_duplicates_and_hash_fail(self):
-        for row in ('1,0,0,99,99,true\n','1,0,0,2,2,true\n1,0,0,2,2,true\n','1,0,0,2,2,true\n'):
-            self.mask.write_text('x_gu,y_gu,z_gu,sheet_native_id,actual_native_id,is_extra_projected_node\n'+row)
-            with self.assertRaises(ValueError): self.plan()
+        extra, covered = self.mask_rows
+        for rows, reason in (
+            (((1, 0, 0, 99, 99, True), covered), 'unknown or out-of-domain nodes'),
+            ((extra, extra), 'duplicate projected-node coordinate'),
+            ((extra,), 'counts differ from compiled sheets'),
+            (((1, 0, 0, 2, 1, True), covered), 'extra projection native IDs differ'),
+        ):
+            with self.subTest(reason=reason):
+                self.write_mask(rows)
+                with self.assertRaisesRegex(ValueError, reason):
+                    self.plan()
+        self.write_mask(self.mask_rows)
         record = file_record(self.mask,'required_evidence')
         self.mask.write_text('tampered')
         with self.assertRaises(AssertionError): self.plan(projection_mask_record=record)

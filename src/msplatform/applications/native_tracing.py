@@ -87,7 +87,7 @@ def _native_owner_sources(inputs, *, geometry_role=None):
         stages["trace"].update({"assembly/dual_cone_source_placement.py"})
         for paths in stages.values():
             paths.update({"inputs/dual_cone_tracing.py", "applications/dual_cone_native.py",
-                          "io/dual_cone_surface_samples.py", "io/scientific_parquet.py"})
+                          "io/simion_surface_samples.py", "io/scientific_parquet.py"})
     elif inputs["field_source"]["kind"] == "comsol_native":
         bridge = ("applications/scalar_world_tracing.py" if inputs["particle_tracer"] == "simion"
                   else "applications/comsol_tracing.py")

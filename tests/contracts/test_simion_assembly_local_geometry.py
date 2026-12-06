@@ -195,6 +195,86 @@ class LocalGeometryTests(unittest.TestCase):
             self.assertIn('FIELD', rendered['scope'].upper())
             self.assertNotIn('refine', plan.operations[0]['arguments'])
 
+    def test_native_surface_transport_is_private_and_publication_keeps_typed_order(self):
+        for writer_stopped in (True, False):
+            with self.subTest(writer_stopped=writer_stopped):
+                self._private_geometry_capture(writer_stopped=writer_stopped)
+
+    def _private_geometry_capture(self, *, writer_stopped):
+        import json
+        import math
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+        from msplatform.adapters.simion.geometry_execution import execute_assembly_local_geometry
+        from msplatform.adapters.simion.lua_serialization import lua_value
+        from msplatform.io.simion_surface_samples import read_surface_samples
+        from msplatform.io.simion_projected_nodes import read_projected_nodes
+
+        compiled = dict(rendered=self.render())
+        with tempfile.TemporaryDirectory() as temporary:
+            base = Path(temporary)
+            run, private = base / 'published', base / 'private'
+            private.mkdir()
+            logs = run / 'logs'
+            logs.mkdir(parents=True)
+            inputs = run / 'inputs'
+            table = run / 'results/local_surface.parquet'
+            wire = private / 'local_surface_capture.csv'
+            mask = run / 'results/local_projected_nodes.parquet'
+            mask_wire = private / 'local_projected_nodes_capture.csv'
+            state = run / 'results/local_surface_state.json'
+            dimensions = compiled['rendered']['dimensions']
+            pitch = compiled['rendered']['pitch_mm']
+            pitch = pitch if isinstance(pitch, list) else [pitch] * 3
+
+            def native(operation, *, arguments, **options):
+                self.assertEqual(operation, 'geometry_local')
+                self.assertIs(options['run_in_native_work'], True)
+                control = Path(arguments[-1]).read_text(encoding='utf8')
+                self.assertIn('surface_witnesses=' + lua_value(str(wire)), control)
+                self.assertNotIn(lua_value(str(table)), control)
+                self.assertIn('projected_node_mask=' + lua_value(str(mask_wire)), control)
+                self.assertNotIn(lua_value(str(mask)), control)
+                self.assertFalse(table.exists())
+                wire.write_bytes(b'1,2,3,nil,-0,0.125\n1,2,3,0.5,nil,nil\n')
+                (run / 'simion/geometry/local_field.pa#').write_bytes(b'pa')
+                mask_wire.write_bytes(b'x_gu,y_gu,z_gu,sheet_native_id,actual_native_id,is_extra_projected_node\n'
+                                      b'2,3,4,1,1,true\n1,2,3,1,2,false\n')
+                state.write_text(json.dumps(dict(schema_version=1, mode='empty', grid=dimensions,
+                    pitch=pitch, scanned_nodes=math.prod(dimensions), offset_nodes=0)), encoding='utf8')
+                (logs / 'operation_0001.stdout.log').write_bytes(
+                    b'BUILD_GEOMETRY=PASS ROLE=local\nFIELD_CONSTRAINT_COLD_REOPEN=PASS\n')
+
+            session = SimpleNamespace(run_dir=run, artifact_run_dir=run, input_dir=inputs, log_dir=logs,
+                context=SimpleNamespace(tools={'simion': Path('/solver')}), canonical_path=Path,
+                expected_operation_ids=('geometry_local',), declare_file=Mock(), add_input=Mock(),
+                native_work_directory=lambda: private, run_process=native, writers_stopped=writer_stopped)
+            with patch('msplatform.adapters.simion.generic_geometry.validate_assembly_local_geometry'):
+                if not writer_stopped:
+                    with self.assertRaisesRegex(ValueError, 'writer has not stopped'):
+                        execute_assembly_local_geometry(session, compiled=compiled, limits={})
+                    self.assertTrue(wire.is_file())
+                    self.assertTrue(mask_wire.is_file())
+                    self.assertFalse(table.exists())
+                    self.assertFalse(mask.exists())
+                    return
+                result = execute_assembly_local_geometry(session, compiled=compiled, limits={})
+            self.assertEqual(list(read_projected_nodes(mask)), [
+                dict(x_gu=2,y_gu=3,z_gu=4,sheet_native_id=1,actual_native_id=1,is_extra_projected_node=True),
+                dict(x_gu=1,y_gu=2,z_gu=3,sheet_native_id=1,actual_native_id=2,is_extra_projected_node=False),
+            ])
+            rows = read_surface_samples(table)
+            self.assertEqual(rows, [(1, 2, 3, None, -0.0, 0.125), (1, 2, 3, 0.5, None, None)])
+            self.assertEqual(math.copysign(1, rows[0][4]), -1)
+            self.assertTrue(wire.is_file())  # the owner, not the action, retires native work
+            self.assertEqual(list(run.rglob('*.csv')), [])
+            data = result['manifest_extra_fields']['products']['geometry']['data']
+            self.assertIn('local_surface.parquet', data)
+            self.assertIn('local_surface_state.json', data)
+            self.assertNotIn('local_surface_capture.csv', data)
+            self.assertEqual([path for path in result['required_output_paths'] if path.endswith('_surface.parquet')],
+                             [str(table)])
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -632,9 +632,9 @@ def _plan_assembly_field_geometry(compiled, *, run_directory, name):
     raw = root / f'simion/geometry/{name}_field.pa#'
     gem = root / f'inputs/{name}_field.gem'
     spec = root / f'inputs/{name}_field_build.lua'
-    mask = root / f'results/{name}_projected_nodes.csv'
+    mask = root / f'results/{name}_projected_nodes.parquet'
     surface = raw.with_suffix('.pa-surf')
-    witnesses = root / f'results/{name}_surface.csv'
+    witnesses = root / f'results/{name}_surface.parquet'
     state = root / f'results/{name}_surface_state.json'
     voltages = {(row['instance_id'], row['electrode_group_id']): row['voltage_v']
                 for row in rendered['group_static_voltages']}

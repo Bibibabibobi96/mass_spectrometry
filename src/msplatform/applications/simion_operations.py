@@ -657,7 +657,7 @@ def _solve_assembly_workpoints(geometry, *, request, compiled, context, artifact
 
         surface = role + '_field.pa-surf'
         options = dict(raw_geometry_record=data(role + '_field.pa#'),
-            projection_mask_record=data(role + '_projected_nodes.csv'),
+            projection_mask_record=data(role + '_projected_nodes.parquet'),
             native_surface_record=data(surface) if surface in source.data_records else None,
             source_identity={'physical_sha256': physical['sha256'], 'compiled_geometry_sha256': identity,
                              'geometry_manifest_sha256': manifest['sha256']},
@@ -789,7 +789,7 @@ def trace_assembly_pulse(request: NativeTraceRequest, particles, *, geometry_sou
                     or identity['origin_mm'] != rendered['domain']['minimum_mm']
                     or identity['native_voltages_v'] != {name: list(vector.values()) for name, vector in expected_voltages.items()}
                     or identity['sources']['raw_geometry'] != artifact_record(geometry, technical_role + '_field.pa#')
-                    or identity['sources']['projection_mask'] != artifact_record(geometry, technical_role + '_projected_nodes.csv')):
+                    or identity['sources']['projection_mask'] != artifact_record(geometry, technical_role + '_projected_nodes.parquet')):
                 raise ContractError(f'{role} fields do not match the frozen Assembly geometry and workpoints')
             point_records = {name: {'record': artifact_record(field, name)} for name in ('off', 'on')}
             for name in ('off', 'on'):
@@ -808,9 +808,9 @@ def trace_assembly_pulse(request: NativeTraceRequest, particles, *, geometry_sou
                     or identity.get('parent_origin_mm') != compiled['background']['rendered']['domain']['minimum_mm']):
                 raise ContractError(f'{role} local solve is not bound to the selected background workpoints')
             workpoints[role] = dict(points=point_records, report=artifact_record(field, 'workpoints'),
-                witness=artifact_record(geometry, technical_role + '_surface.csv'),
+                witness=artifact_record(geometry, technical_role + '_surface.parquet'),
                 surface_state=artifact_record(geometry, technical_role + '_surface_state.json'),
-                projection_mask=artifact_record(geometry, technical_role + '_projected_nodes.csv'),
+                projection_mask=artifact_record(geometry, technical_role + '_projected_nodes.parquet'),
                 compiled_record=artifact_record(geometry, 'compiled_' + technical_role),
                 off_voltages=expected_voltages['off'])
 

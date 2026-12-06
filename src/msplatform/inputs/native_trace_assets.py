@@ -183,7 +183,7 @@ def _check_assembly_manifest(document: dict, *, role: str, member: str) -> None:
         if meta.get('raw_purpose') != purpose or meta.get('geometry_materialized') is not True:
             raise ValueError('Assembly geometry purpose differs from its selected role')
         required = {'compiled_' + technical_role, technical_role + '_field.pa#',
-                    technical_role + '_projected_nodes.csv', technical_role + '_surface.csv',
+                    technical_role + '_projected_nodes.parquet', technical_role + '_surface.parquet',
                     technical_role + '_surface_state.json'}
     else:
         if (meta.get('scope') != 'assembly_' + technical_role

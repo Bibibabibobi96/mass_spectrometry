@@ -19,7 +19,7 @@ def manifests(root):
         for member in ('geometry', 'fields'):
             if member == 'geometry':
                 keys = ['compiled_' + technical, technical + '_field.pa#',
-                        technical + '_projected_nodes.csv', technical + '_surface.csv', technical + '_surface_state.json']
+                        technical + '_projected_nodes.parquet', technical + '_surface.parquet', technical + '_surface_state.json']
                 metadata = dict(backend='simion', geometry_materialized=True,
                     raw_purpose='field_constraints_not_collision' if role == 'background' else 'exact_local_field_geometry')
             else:
@@ -77,6 +77,23 @@ class AssemblyWorkpointSnapshots(unittest.TestCase):
             refs = manifests(root); refs['oa']['geometry'] = refs['background']['geometry']
             with self.assertRaisesRegex(ValueError, 'purpose'):
                 freeze_field_source(dict(kind='simion_native', assembly_workpoints=refs), root/'author.json')
+
+    def test_retired_csv_product_keys_do_not_supply_typed_geometry(self):
+        for key in ('background_projected_nodes', 'background_surface'):
+            with self.subTest(key=key), tempfile.TemporaryDirectory() as folder:
+                root = Path(folder)
+                refs = manifests(root)
+                path = root / refs['background']['geometry']['path']
+                doc = json.loads(path.read_bytes())
+                records = doc['products']['geometry']['data']
+                record = records.pop(key + '.parquet')
+                record['path'] = 'unread/' + key + '.csv'
+                records[key + '.csv'] = record
+                payload = json.dumps(doc).encode()
+                path.write_bytes(payload)
+                refs['background']['geometry']['sha256'] = hashlib.sha256(payload).hexdigest()
+                with self.assertRaisesRegex(ValueError, 'missing required product entries'):
+                    freeze_field_source(dict(kind='simion_native', assembly_workpoints=refs), root/'author.json')
 
     def test_generated_source_unchanged(self):
         self.assertEqual(freeze_field_source({'kind': 'simion_native'}, Path('author.json')), {'kind': 'simion_native'})
