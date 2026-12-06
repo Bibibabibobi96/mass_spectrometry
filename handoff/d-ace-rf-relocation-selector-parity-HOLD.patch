@@ -1,0 +1,85 @@
+diff --git a/tools/repository/gate_catalog.json b/tools/repository/gate_catalog.json
+index 96606cf28b23bec29c806a1346b9c0076e027e4e..96804fd80b32f2e9d02f51229aa7a65a18f34b15 100644
+--- a/tools/repository/gate_catalog.json
++++ b/tools/repository/gate_catalog.json
+@@ -44,7 +44,7 @@
+           "reason": "observed_preparation_drain_tests_changed"
+         },
+         {
+-          "prefix": "src/msplatform/execution/",
++          "regex": "^src/msplatform/(?:execution/|applications/resources/rf_simion_continuation_support\\.ps1$)",
+           "reason": "installed_execution_dependency_changed"
+         },
+         {
+@@ -86,7 +86,7 @@
+           "reason": "host_adapter_tests_changed"
+         },
+         {
+-          "prefix": "src/msplatform/execution/",
++          "regex": "^src/msplatform/(?:execution/|applications/resources/rf_simion_continuation_support\\.ps1$)",
+           "reason": "installed_execution_dependency_changed"
+         }
+       ],
+@@ -553,7 +553,7 @@
+           "reason": "rf_comsol_test_support_changed"
+         },
+         {
+-          "regex": "^src/msplatform/(?:(?:applications/(?:rf_comparison_admission|rf_transport_analysis|rf_series_comparison|rf_source_comparison)|results/rf_source_comparison|analysis/particles/(?:rf_transport_comparison|rf_source_comparison))\\.py|execution/resources/rf_store_worker\\.ps1)$",
++          "regex": "^src/msplatform/(?:(?:applications/(?:rf_comparison_admission|rf_transport_analysis|rf_series_comparison|rf_source_comparison)|results/rf_source_comparison|analysis/particles/(?:rf_transport_comparison|rf_source_comparison))\\.py|execution/resources/rf_store_worker\\.ps1|applications/resources/rf_simion_continuation_support\\.ps1)$",
+           "reason": "rf_recorded_comparison_changed"
+         },
+         {
+@@ -2747,7 +2747,7 @@
+           {
+             "matches": [
+               {
+-                "prefix": "src/msplatform/execution/",
++                "regex": "^src/msplatform/(?:execution/|applications/resources/rf_simion_continuation_support\\.ps1$)",
+                 "reason": "installed_execution_changed"
+               }
+             ],
+@@ -4106,7 +4106,7 @@
+           "reason": "rf_comsol_test_support_changed"
+         },
+         {
+-          "regex": "^src/msplatform/(?:(?:applications/(?:rf_comparison_admission|rf_transport_analysis|rf_series_comparison|rf_source_comparison)|results/rf_source_comparison|analysis/particles/(?:rf_transport_comparison|rf_source_comparison))\\.py|execution/resources/rf_store_worker\\.ps1)$",
++          "regex": "^src/msplatform/(?:(?:applications/(?:rf_comparison_admission|rf_transport_analysis|rf_series_comparison|rf_source_comparison)|results/rf_source_comparison|analysis/particles/(?:rf_transport_comparison|rf_source_comparison))\\.py|execution/resources/rf_store_worker\\.ps1|applications/resources/rf_simion_continuation_support\\.ps1)$",
+           "reason": "rf_recorded_comparison_changed"
+         },
+         {
+@@ -4427,7 +4427,7 @@
+           {
+             "matches": [
+               {
+-                "regex": "^src/msplatform/(?:(?:applications|results)/rf_continuation\\.py|applications/resources/rf_simion_continuation_support\\.ps1)$",
++                "regex": "^src/msplatform/(?:applications|results)/rf_continuation\\.py$",
+                 "reason": "installed_rf_batch_continuation_changed"
+               }
+             ],
+@@ -7528,7 +7528,7 @@
+         {"regex": "^src/msplatform/(?:(?:applications|results)/rf_numerical_convergence\\.py|results/rf_particle_event_census\\.py|components/rf_multipole/numerical_convergence\\.py|execution/resources/analysis_run_lifecycle\\.ps1)$", "reason": "rf_numerical_convergence_actual_consumer_changed"},
+         {"regex": "^src/msplatform/(?:applications/rf_simion_source|adapters/simion/rf_(?:source_projection|ion11_source))\\.py$", "reason": "rf_simion_source_actual_consumer_changed"},
+         {
+-          "regex": "^src/msplatform/(?:(?:applications/(?:rf_comparison_admission|rf_transport_analysis|rf_series_comparison|rf_source_comparison)|results/rf_source_comparison|analysis/particles/(?:rf_transport_comparison|rf_source_comparison))\\.py|execution/resources/rf_store_worker\\.ps1)$",
++          "regex": "^src/msplatform/(?:(?:applications/(?:rf_comparison_admission|rf_transport_analysis|rf_series_comparison|rf_source_comparison)|results/rf_source_comparison|analysis/particles/(?:rf_transport_comparison|rf_source_comparison))\\.py|execution/resources/rf_store_worker\\.ps1|applications/resources/rf_simion_continuation_support\\.ps1)$",
+           "reason": "rf_recorded_comparison_changed"
+         },
+         {
+@@ -8261,7 +8261,7 @@
+       "repository_gate_group": "regression",
+       "matches": [
+         {
+-          "regex": "^src/msplatform/(?:(?:applications/(?:rf_comparison_admission|rf_transport_analysis|rf_series_comparison|rf_source_comparison)|results/rf_source_comparison|analysis/particles/(?:rf_transport_comparison|rf_source_comparison))\\.py|execution/resources/rf_store_worker\\.ps1)$",
++          "regex": "^src/msplatform/(?:(?:applications/(?:rf_comparison_admission|rf_transport_analysis|rf_series_comparison|rf_source_comparison)|results/rf_source_comparison|analysis/particles/(?:rf_transport_comparison|rf_source_comparison))\\.py|execution/resources/rf_store_worker\\.ps1|applications/resources/rf_simion_continuation_support\\.ps1)$",
+           "reason": "rf_recorded_comparison_changed"
+         },
+         {
+@@ -8407,7 +8407,7 @@
+       "repository_gate_group": "regression",
+       "matches": [
+         {
+-          "regex": "^src/msplatform/(?:(?:applications/(?:rf_comparison_admission|rf_transport_analysis|rf_series_comparison|rf_source_comparison)|results/rf_source_comparison|analysis/particles/(?:rf_transport_comparison|rf_source_comparison))\\.py|execution/resources/rf_store_worker\\.ps1)$",
++          "regex": "^src/msplatform/(?:(?:applications/(?:rf_comparison_admission|rf_transport_analysis|rf_series_comparison|rf_source_comparison)|results/rf_source_comparison|analysis/particles/(?:rf_transport_comparison|rf_source_comparison))\\.py|execution/resources/rf_store_worker\\.ps1|applications/resources/rf_simion_continuation_support\\.ps1)$",
+           "reason": "rf_recorded_comparison_changed"
+         },
+         {
