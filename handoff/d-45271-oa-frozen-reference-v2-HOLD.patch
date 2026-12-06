@@ -1,0 +1,175 @@
+diff --git a/tests/contracts/test_oa_two_zone_benchmark.py b/tests/contracts/test_oa_two_zone_benchmark.py
+--- a/tests/contracts/test_oa_two_zone_benchmark.py
++++ b/tests/contracts/test_oa_two_zone_benchmark.py
+@@ -1,5 +1,8 @@
+ """Bounded real two-zone math, immutable T1 admission and one Store product owner."""
++from hashlib import sha256
+ import json
++import math
++import os
+ from pathlib import Path
+ import shutil
+ import tempfile
+@@ -20,6 +23,75 @@
+ FIXTURES=Path(__file__).parents[1]/'components/single_reflection_oa_tof_mass_analyzer/analysis/test_support'
+ 
+ 
++def _frozen_numeric_cases():
++    from msplatform.assembly.models.oa_tof.three_zone_numerics import ThreeZoneNumerics,_evaluate_outer
++    from msplatform.components.orthogonal_accelerator.three_zone_ideal_theory import AffineSource
++    from msplatform.assembly.models.oa_tof.ideal_time_of_flight import ReflectronGeometry,InnerSolution,PhysicsGateLimits
++    frozen=json.loads((FIXTURES/'three_zone_numeric_parity_witness_v1.json').read_text())
++    encoded=json.dumps(frozen,sort_keys=True,separators=(',',':'),allow_nan=False).encode()
++    if sha256(encoded).hexdigest() != '689e790723287a7617c45aa08a88526a0864d86806a947d287b99d8063920e9c':
++        raise AssertionError('frozen pre-cut witness identity differs')
++    source={key:value for key,value in frozen['source'].items() if key!='charge_sign'}
++    context=ThreeZoneNumerics(source=AffineSource.from_velocity(**source),
++        reflectron=ReflectronGeometry(**frozen['reflectron']),mass_to_charge_th=source['mass_to_charge_th'],
++        nominal_energy_per_charge_v=frozen['nominal_energy_per_charge_v'],
++        physics_limits=PhysicsGateLimits(**frozen['physics_limits']),root_policy=frozen['root_policy'],
++        scientific_gates=frozen['scientific_gates'],sampling_policy=frozen['sampling_policy'],
++        theory_domain=frozen['theory_domain'],ranking_policy=frozen['ranking_policy'],
++        branch_reference_id=frozen['root_policy']['three_zone_branch_reference_fixture_id'],
++        branch_reference_inner=InnerSolution(**frozen['branch_reference_inner']))
++    for case in frozen['cases']:
++        expected=case['expected_record']
++        actual=_evaluate_outer(context,case['outer'],three_zone=case['three_zone'],row_id=expected['row_id'])
++        yield frozen, case['three_zone'], expected, actual
++
++
++def _reference_openblas_core(package):
++    """Observe the linked wheel library, never load a second OpenBLAS."""
++    import ctypes
++
++    libdir=Path(package.__file__).resolve().parent.with_name(package.__name__+'.libs')
++    cores=[]
++    for path in libdir.glob('*openblas*'):
++        try:
++            if sys.platform == 'win32':
++                handle=ctypes.windll.kernel32.GetModuleHandleW
++                handle.argtypes=[ctypes.c_wchar_p]
++                handle.restype=ctypes.c_void_p
++                if not (loaded := handle(str(path))):
++                    continue
++                lib=ctypes.CDLL(str(path),handle=loaded)
++            else:
++                lib=ctypes.CDLL(str(path),mode=os.RTLD_NOLOAD|os.RTLD_NOW)
++        except OSError:
++            continue
++        for symbol in ('scipy_openblas_get_corename64_', 'scipy_openblas_get_corename',
++                       'openblas_get_corename64_', 'openblas_get_corename'):
++            if (read_core := getattr(lib,symbol,None)) is not None:
++                read_core.restype=ctypes.c_char_p
++                cores.append(read_core().decode('ascii'))
++                break
++    return cores
++
++
++def _run_numeric_reference():
++    import numpy as np
++    import scipy
++    import scipy.linalg
++
++    np.linalg.solve([[2.]], [4.])
++    scipy.linalg.solve([[2.]], [4.])
++    if (np.__version__,scipy.__version__) != ('2.4.6','1.17.1'):
++        raise AssertionError('OA exact reference requires the locked NumPy/SciPy pair')
++    for package in (np,scipy):
++        if (cores := _reference_openblas_core(package)) != ['Haswell']:
++            raise AssertionError(f'{package.__name__} OA reference kernel not admitted: {cores}')
++    verifier=unittest.TestCase()
++    for _, three_zone, expected, actual in _frozen_numeric_cases():
++        verifier.assertEqual(actual.record,expected,f'three_zone={three_zone}')
++        verifier.assertTrue(actual.eligible)
++
++
+ class OaTwoZoneBenchmarkTests(unittest.TestCase):
+     def setUp(self):
+         blocked=patch('msplatform.execution.run_session.RunSession.run_process',side_effect=AssertionError('software math only'))
+@@ -139,25 +211,68 @@
+             with self.assertRaises((ValueError,AssertionError)):read_ideal_evaluation_products(root,references)
+ 
+     def test_shared_two_and_three_zone_math_matches_frozen_pre_cut_records(self):
+-        from msplatform.assembly.models.oa_tof.three_zone_numerics import ThreeZoneNumerics,_evaluate_outer
+-        from msplatform.components.orthogonal_accelerator.three_zone_ideal_theory import AffineSource
+-        from msplatform.assembly.models.oa_tof.ideal_time_of_flight import ReflectronGeometry,InnerSolution,PhysicsGateLimits
+-        frozen=json.loads((FIXTURES/'three_zone_numeric_parity_witness_v1.json').read_text())
+-        source={key:value for key,value in frozen['source'].items() if key!='charge_sign'}
+-        context=ThreeZoneNumerics(source=AffineSource.from_velocity(**source),
+-            reflectron=ReflectronGeometry(**frozen['reflectron']),mass_to_charge_th=source['mass_to_charge_th'],
+-            nominal_energy_per_charge_v=frozen['nominal_energy_per_charge_v'],
+-            physics_limits=PhysicsGateLimits(**frozen['physics_limits']),root_policy=frozen['root_policy'],
+-            scientific_gates=frozen['scientific_gates'],sampling_policy=frozen['sampling_policy'],
+-            theory_domain=frozen['theory_domain'],ranking_policy=frozen['ranking_policy'],
+-            branch_reference_id=frozen['root_policy']['three_zone_branch_reference_fixture_id'],
+-            branch_reference_inner=InnerSolution(**frozen['branch_reference_inner']))
+-        for case in frozen['cases']:
+-            with self.subTest(three_zone=case['three_zone']):
+-                actual=_evaluate_outer(context,case['outer'],three_zone=case['three_zone'],
+-                    row_id=case['expected_record']['row_id'])
+-                self.assertEqual(actual.record,case['expected_record'])
++        from numpy._core._multiarray_umath import __cpu_features__
++        from sysconfig import get_platform
++
++        if get_platform() not in ('win-amd64','linux-x86_64'):
++            self.skipTest('exact Haswell reference outside its governed x64 platforms; default math tested separately')
++        self.assertTrue(all(__cpu_features__.get(key,False) for key in
++            ('SSSE3','SSE41','SSE42','POPCNT','AVX','AVX2','FMA3','F16C','BMI','BMI2')),
++            'OA exact reference not admitted: required Haswell/OS feature support is absent')
++        root=Path(__file__).resolve().parents[2]
++        child=f"""
++from pathlib import Path
++import sys
++from unittest.mock import patch
++root=Path(sys.argv[1]).resolve()
++sys.path[:0]=[str(root/'src'),str(root)]
++import msplatform
++if Path(msplatform.__file__).resolve() != root/'src/msplatform/__init__.py':
++    raise AssertionError('OA exact reference loaded msplatform from outside the selected source checkout')
++from {__name__} import _run_numeric_reference
++with patch('msplatform.execution.run_session.RunSession.run_process',side_effect=AssertionError('software math only')):
++    _run_numeric_reference()
++"""
++        completed=subprocess.run([sys.executable,'-I','-B','-c',child,str(root)],cwd=root,
++            env=dict(os.environ,OPENBLAS_CORETYPE='Haswell'),capture_output=True,text=True,timeout=30)
++        self.assertEqual(completed.returncode,0,completed.stdout+completed.stderr)
++
++    def test_default_math_keeps_frozen_branches_and_existing_scientific_gates(self):
++        def discrete_shape(a,b):
++            self.assertIs(type(a),type(b))
++            if isinstance(b,dict):
++                self.assertEqual(a.keys(),b.keys())
++                for key in b: discrete_shape(a[key],b[key])
++            elif isinstance(b,list):
++                self.assertEqual(len(a),len(b))
++                for av,bv in zip(a,b,strict=True): discrete_shape(av,bv)
++            elif isinstance(b,float):
++                self.assertTrue(math.isfinite(a))
++            else:
++                self.assertEqual(a,b)
++
++        for frozen,three_zone,expected,actual in _frozen_numeric_cases():
++            with self.subTest(three_zone=three_zone):
++                record=actual.record
++                discrete_shape(record,expected)
+                 self.assertTrue(actual.eligible)
++                self.assertEqual(record['outer'],expected['outer'])
++                policy=frozen['root_policy']
++                limits=frozen['scientific_gates']
++                for a,b in zip(record['branch_selection_audit']['accepted_root_summaries'],
++                               expected['branch_selection_audit']['accepted_root_summaries'],strict=True):
++                    self.assertLessEqual(math.dist(a['coordinates'],b['coordinates']),policy['root_cluster_scaled_distance'])
++                    audit=a['post_root_audit']
++                    self.assertTrue(audit['physics_gates_passed'])
++                    self.assertTrue(audit['workflow_post_root_passed'])
++                    for step in ('audit_h_5e_5','audit_h_1e_4'):
++                        point=audit[step]
++                        self.assertLessEqual(point['root_residual_infinity_norm'],limits['maximum_scaled_derivative_residual'])
++                        self.assertLessEqual(point['condition_number'],limits['maximum_scaled_jacobian_condition'])
++                        self.assertGreaterEqual(point['reciprocal_condition'],policy['minimum_reciprocal_condition'])
++                    cap=policy['post_root_composite_audit']['maximum_cross_step_relative_change']
++                    self.assertLessEqual(audit['maximum_jacobian_relative_variation'],cap)
++                    self.assertLessEqual(audit['maximum_gamma3_relative_variation'],cap)
+ 
+     def test_public_calculate_and_cli_publish_evidence_with_retired_benchmark_absent(self):
+         from msplatform.compute.api import calculate
