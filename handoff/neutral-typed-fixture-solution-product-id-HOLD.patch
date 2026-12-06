@@ -1,0 +1,14 @@
+diff --git a/tests/contracts/test_generic_scalar_derived_tracing_managed.py b/tests/contracts/test_generic_scalar_derived_tracing_managed.py
+index 18c9692..f2e5069 100644
+--- a/tests/contracts/test_generic_scalar_derived_tracing_managed.py
++++ b/tests/contracts/test_generic_scalar_derived_tracing_managed.py
+@@ -279,7 +279,8 @@ class GenericScalarTracingManagedTests(unittest.TestCase):
+                         blocks=[(potential, mask)], block_points=len(potential))
+                     sample_data['scalar_grid'] = target.read_bytes()
+                     sample_meta.update(scalar_grid_format=CARTESIAN_SCALAR_GRID_FORMAT,
+-                                       scalar_grid_role='raw', mask_sha256=mask_sha)
++                                       scalar_grid_role='raw', mask_sha256=mask_sha,
++                                       field_solution_product_id=solution.product_id)
+                 sample=publish('scalar_field_samples',sample_data,sample_meta,payload={'action':'fixture_scalar'},
+                     linked={'field_solution_manifest':solution.reference['manifest'],'field_solution_model':solution.data_records['model']},
+                     sources=(solution.reference,), product_version=2 if typed_grid else 1)
