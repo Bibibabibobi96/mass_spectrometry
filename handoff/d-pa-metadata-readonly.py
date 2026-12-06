@@ -61,7 +61,11 @@ def inventory(m):
         if not isinstance(row, dict) or set(row) != {"name", "bytes", "sha256"}:
             raise ValueError("malformed inventory row")
         name, size, digest = row["name"], row["bytes"], row["sha256"]
-        if (not isinstance(name, str) or not name or not re.fullmatch(r"[A-Za-z0-9_.-]+",name)
+        # The exact MR controller filename is defined by the corridor owner;
+        # `#` is legal only for that already recorded native payload name.
+        if (not isinstance(name, str) or not name or not (
+                name.casefold() == "mrtof_analyzer_corridor.pa#"
+                or re.fullmatch(r"[A-Za-z0-9_.-]+", name))
                 or PureWindowsPath(name).is_reserved() or name in (".", "..") or name.endswith(".")
                 or name.casefold() in {"cache_manifest.json", "current_generation.json"} | rows.keys()
                 or type(size) is not int or size < 0 or not isinstance(digest, str) or not DIGEST.fullmatch(digest)):
