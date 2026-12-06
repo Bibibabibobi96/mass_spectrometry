@@ -1,0 +1,162 @@
+diff --git a/tests/contracts/test_historical_mass_analysis.py b/tests/contracts/test_historical_mass_analysis.py
+index 3f806bcecd67059eddb71fa155f0e44148da0850..8617c0d14469b611c05a6399b01d59d0429d02f0 100644
+--- a/tests/contracts/test_historical_mass_analysis.py
++++ b/tests/contracts/test_historical_mass_analysis.py
+@@ -1,11 +1,8 @@
+ """Actual Store/process-owner regression for sealed v1 mass analysis."""
+ import json
+-import importlib.util
+ import os
+ from pathlib import Path
+ import shutil
+-import subprocess
+-import sys
+ import tempfile
+ import unittest
+ from dataclasses import replace
+@@ -18,23 +15,41 @@ from msplatform.applications.historical_mass_analysis import analyze_recorded_ma
+ from tests.contracts import test_execution_runtime as runtime_fixture
+ from tests.contracts.test_support.historical_mass_fixture import sealed_mass_source
+ 
++from tests.test_support.retirement import module_is_retired, retired_module_execution_is_refused
+ 
+-@unittest.skipUnless(os.name == 'nt' and shutil.which('pwsh'), 'Windows OS source guard required')
+-class HistoricalMassAnalysisTests(unittest.TestCase):
++
++class RetiredHistoricalMassAnalysisTests(unittest.TestCase):
++
++    def test_retirement_probe_does_not_accept_unrelated_import_failure(self):
++        import sys
++
++        with tempfile.TemporaryDirectory() as directory:
++            root = Path(directory)
++            package = root / "retirement_probe_fixture"
++            package.mkdir()
++            (package / "__init__.py").write_text("", encoding="utf-8")
++            (package / "failing.py").write_text("import deliberately_missing_retirement_dependency\n", encoding="utf-8")
++            cwd = root / "isolated"
++            cwd.mkdir()
++            with patch.object(sys, "path", [str(root), *sys.path]):
++                self.assertTrue(retired_module_execution_is_refused("retirement_probe_fixture.old.tool", cwd=cwd))
++                self.assertFalse(retired_module_execution_is_refused("retirement_probe_fixture.failing", cwd=cwd))
++            self.assertEqual(list(cwd.iterdir()), [])
+     def test_retired_module_has_no_import_or_executable_entry(self):
+         retired = 'msplatform.workflows.historical_mass_analysis'
+-        self.assertIsNone(importlib.util.find_spec(retired))
++        self.assertTrue(module_is_retired(retired))
+         with tempfile.TemporaryDirectory() as directory:
+             root = Path(directory)
+-            result = subprocess.run([sys.executable, '-I', '-B', '-m', retired],
+-                cwd=root, capture_output=True, timeout=20, check=False)
+-            self.assertNotEqual(result.returncode, 0)
+-            self.assertIn(b'No module named ' + retired.encode(), result.stderr)
++            self.assertTrue(retired_module_execution_is_refused(retired, cwd=root), retired)
+             self.assertEqual(list(root.iterdir()), [])
++
+         for retired in ('msplatform.execution.historical_mass_spectrum_worker',
+                         'msplatform.compute.mass_spectrum'):
+-            self.assertIsNone(importlib.util.find_spec(retired))
++            self.assertTrue(module_is_retired(retired))
++
+ 
++@unittest.skipUnless(os.name == 'nt' and shutil.which('pwsh'), 'Windows OS source guard required')
++class HistoricalMassAnalysisTests(unittest.TestCase):
+     def test_recorded_calculation_publishes_neutral_schema_without_changing_source(self):
+         from msplatform.applications.mass_spectrum import analyze_mass_spectrum
+         from msplatform.results.historical_mass_spectrum import read_mass_spectrum_inputs
+diff --git a/tests/contracts/test_truncation_diagnostics.py b/tests/contracts/test_truncation_diagnostics.py
+index cdc75ba5c013d5018010db02115fe76c36d8d20a..788380b41bdaf89d6bb0ff10a3ddea868c0b6a1d 100644
+--- a/tests/contracts/test_truncation_diagnostics.py
++++ b/tests/contracts/test_truncation_diagnostics.py
+@@ -1,13 +1,11 @@
+ """Software-only direct paired truncation calculation and retired-entry checks."""
+ import csv
+ import copy
+-import importlib.util
+ import json
+ import os
+ from pathlib import Path
+ import shutil
+ import subprocess
+-import sys
+ import tempfile
+ import unittest
+ from unittest.mock import patch
+@@ -29,6 +27,8 @@ from msplatform.applications.results_export import export_csv
+ from msplatform.results.oa_truncation import (read_truncation_metrics,
+     write_truncation_metrics, metrics_schema, COLUMNS)
+ 
++from tests.test_support.retirement import module_is_retired, retired_module_execution_is_refused
++
+ 
+ class TruncationDiagnosticsTests(unittest.TestCase):
+     def test_explicit_geometry_preserves_science_hashes_and_distinct_outputs(self):
+@@ -107,22 +107,14 @@ class TruncationDiagnosticsTests(unittest.TestCase):
+ 
+     def test_old_module_cannot_import_or_execute(self):
+         retired = 'msplatform.workflows.oa_tof_design.truncation_diagnostics'
+-        try:
+-            self.assertIsNone(importlib.util.find_spec(retired))
+-        except ModuleNotFoundError as error:
+-            self.assertTrue(retired.startswith(error.name + '.'))
++        self.assertTrue(module_is_retired(retired))
+         with tempfile.TemporaryDirectory() as directory:
+             root = Path(directory)
+-            result = subprocess.run([sys.executable, '-I', '-B', '-m', retired],
+-                cwd=root, capture_output=True, timeout=20, check=False)
+-            self.assertNotEqual(result.returncode, 0)
+-            missing = (f"No module named {retired}".encode(),
+-                b"No module named 'msplatform.workflows'",
+-                b"No module named 'msplatform.workflows.oa_tof_design'")
+-            self.assertTrue(result.stderr.rstrip().endswith(missing), result.stderr)
++            self.assertTrue(retired_module_execution_is_refused(retired, cwd=root), retired)
+             self.assertEqual(list(root.iterdir()), [])
+ 
+ 
++
+ class TruncationProductReaderTests(unittest.TestCase):
+     def fixture(self, root, *, row_count=1):
+         # Typed representation fixture only; not a new physics calculation.
+diff --git a/tests/test_support/retirement.py b/tests/test_support/retirement.py
+index 6f609cca3c1aaeaf8e96ddbf73e5d45c9afd67bf..99b4e675cc575f756b64fa3f3785615bf294b55f 100644
+--- a/tests/test_support/retirement.py
++++ b/tests/test_support/retirement.py
+@@ -1,6 +1,9 @@
+ """Test-only checks for retiring a module and its former package tree."""
+ 
+ from importlib.util import find_spec
++from pathlib import Path
++import subprocess
++import sys
+ 
+ 
+ def module_is_retired(name: str) -> bool:
+@@ -15,4 +18,26 @@ def module_is_retired(name: str) -> bool:
+         missing = error.name
+         if missing and "." in missing and (missing == name or name.startswith(missing + ".")):
+             return True
+-        raise
+\ No newline at end of file
++        raise
++def retired_module_execution_is_refused(name: str, *, cwd: Path) -> bool:
++    """Probe the selected package, not an unrelated environment selected by -I."""
++    package = name.partition(".")[0]
++    spec = find_spec(package)
++    if spec is None or spec.origin is None:
++        raise ValueError(f"Package must be selected before testing retirement: {package}")
++    root = Path(spec.origin).resolve().parent.parent
++    bootstrap = (
++        "import runpy,sys;sys.path.insert(0,sys.argv[1]);"
++        "name=sys.argv[2];sys.argv=[name];runpy.run_module(name,run_name='__main__',alter_sys=True)"
++    )
++    result = subprocess.run([sys.executable, "-I", "-B", "-c", bootstrap, str(root), name],
++                            cwd=cwd, capture_output=True, timeout=20, check=False)
++    parts = name.split(".")
++    allowed = {f"No module named {name}".encode(), f"No module named {name!r}".encode()}
++    for depth in range(2, len(parts) + 1):
++        parent = ".".join(parts[:depth])
++        allowed.add(f"Error while finding module specification for {name!r} (ModuleNotFoundError: No module named {parent!r})".encode())
++    lines = result.stderr.rstrip().splitlines()
++    return result.returncode != 0 and bool(lines) and any(
++        lines[-1].endswith(b": " + message) for message in allowed
++    )
