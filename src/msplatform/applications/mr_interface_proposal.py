@@ -8,8 +8,6 @@ import json
 from pathlib import Path
 from typing import Any, Iterator, Mapping
 
-from msplatform.assembly.ip_mr_connection import validate_component_exit_binding
-from msplatform.contracts.particle_state import load_component_particle_state_csv
 from msplatform.assembly.accelerator_interface import (
     CONFIG, ION_PROCESSOR, MODE, PROJECT, build_interface_proposal, load_selection,
 )
@@ -58,33 +56,6 @@ verified_preparation_reference = partial(
     verified_successful_run_reference,
     project="instrument_assembly", mode=MODE,
 )
-
-
-def preflight_joint_analysis(design_run: Path, source_run: Path, contract_path: Path) -> None:
-    """Validate the selected analysis and measured source before a new field solve."""
-    from msplatform.results.historical_joint_source import validate_measured_peak_source_reference
-
-    design_run, source_run, contract_path = map(Path, (design_run, source_run, contract_path))
-    reference = verified_preparation_reference(design_run, "inputs/reference_trajectory.json")
-    receipt_path = verified_preparation_reference(design_run, "results/ion_processor_exit/component_exit_receipt.json")
-    state_path = verified_preparation_reference(design_run, "results/ion_processor_exit/component_particle_state.csv")
-    receipt = _read(receipt_path)
-    validate_component_exit_binding(receipt)
-    if Path(receipt["source_run"]).resolve() != source_run.resolve():
-        raise ValueError("Design measured source differs from the selected IP run")
-    verify_record("design measured states", receipt["outputs"]["component_states"], base_dir=receipt_path.parent)
-    from msplatform.io.manifest_records import record_path
-    if record_path(receipt["outputs"]["component_states"], base_dir=receipt_path.parent).resolve() != state_path.resolve():
-        raise ValueError("Design measured state identity differs")
-    table = load_component_particle_state_csv(state_path)
-    if table.report["clock_epoch_ids"] != [receipt["clock_epoch_id"]]:
-        raise ValueError("Design measured state clock differs")
-    contract = _read(contract_path)
-    validate_execution_contract(_read(reference), contract, allow_controller_budget=True)
-    peak = contract.get("peak_analysis")
-    if peak is not None:
-        validate_measured_peak_source_reference(peak, contract_path.parent, receipt,
-            {int(row["particle_id"]): row for row in table.rows})
 
 
 @contextmanager

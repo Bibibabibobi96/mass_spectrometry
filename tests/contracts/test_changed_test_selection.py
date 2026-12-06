@@ -1289,15 +1289,6 @@ ConvertTo-Json -InputObject $results -Depth 16 -Compress
         consumers = {
             'dual_stripe_l0': stripe_consumers,
             'dual_stripe_operating_seed': ['test_dual_stripe_l0_math', 'test_fixed_grid_mirror_stripe_handoff', 'test_mirror_l0_l1_runner'],
-            # The gate also keeps the existing shared reference/interface audit cohort.
-            'joint_flight_preparation': [
-                'test_ion_processor_energy_comparison',
-                'test_ip_prism_aperture_diagnostics',
-                'test_ip_prism_distance_study',
-                'test_joint_flight_preparation',
-                'test_prepare_accelerator_interface',
-                'test_recorded_joint_trial',
-            ],
             'mirror_exact_k_operating_point': ['test_mirror_exact_k_operating_point', 'test_mirror_l0_l1_runner', 'test_prism_runner_contract_matrix'],
             'simion_event_analysis': [
                 'test_scientific_event_io',
@@ -1314,8 +1305,7 @@ ConvertTo-Json -InputObject $results -Depth 16 -Compress
                 'test_two_prism_simion_trial',
             ],
         }
-        prepared = {"joint_flight_preparation": "src/msplatform/applications/mr_field_audit_preparation.py",
-                    "dual_stripe_operating_seed": "src/msplatform/applications/mr_stripe_seed.py",
+        prepared = {"dual_stripe_operating_seed": "src/msplatform/applications/mr_stripe_seed.py",
                     "mirror_exact_k_operating_point": "src/msplatform/applications/mr_exact_k.py",
                     "two_prism_segmented_transport": "src/msplatform/components/multi_reflection_tof/two_prism_transport.py",
                     "drift_phase_contract": "src/msplatform/contracts/drift_phase_contract.py",
@@ -2988,7 +2978,6 @@ ConvertTo-Json -InputObject @($results) -Depth 8|Set-Content -LiteralPath $Repor
             "test_mr_transport_physics")]
         paths = ["src/msplatform/results/mr_reference.py",
                  "src/msplatform/applications/mr_interface_proposal.py",
-                 "src/msplatform/applications/mr_field_audit_preparation.py",
                  "src/msplatform/analysis/mr_field_audit.py"]
         for path, selected in zip(paths, self.selections(REPO_ROOT,
                 [dict(stage="multi_reflection_tof_static", paths=[path]) for path in paths]), strict=True):

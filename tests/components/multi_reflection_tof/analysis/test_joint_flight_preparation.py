@@ -4,19 +4,13 @@ import shutil
 import subprocess
 import tempfile
 import unittest
-from unittest.mock import patch
 import json
 
 from msplatform.analysis.mr_field_audit import audit_field_coverage
 from msplatform.adapters.simion.resources import native_resource_path
 from msplatform.execution.retention import file_record
-from msplatform.io.file_identity import file_sha256
 
 from msplatform.adapters.simion.field_audit_queries import _lua
-from msplatform.applications.mr_field_audit_preparation import (
-    freeze_field_reference,
-    prepare_interface_field_audit,
-)
 from msplatform.analysis.mr_field_audit import (
     summarize_interface_field_audit, summarize_event_field_audit,
 )
@@ -80,68 +74,6 @@ class JointPreparationTests(unittest.TestCase):
     def test_accelerator_interface_has_no_private_powershell_run_id_owner(self):
         entry = PROJECT.parents[3] / 'src/msplatform/workflows/resources/accelerator_interface.ps1'
         self.assertFalse(entry.exists())
-
-    def test_reference_json_binds_real_compiler_and_derives_timeout_without_lua_numerics(self):
-        import copy
-        from msplatform.components.multi_reflection_tof.bunch_timing import _full_path_timeout_us
-        from msplatform.contracts.drift_phase_contract import OPPOSITE_MIRROR_TURN
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            reference = root / "reference"
-            (reference / "simion").mkdir(parents=True)
-            (reference / "results").mkdir()
-            contract = dict(simion=dict(full_path_timeout_axial_path_multiplier=2,
-                default_trajectory_profile_id="reference", trajectory_profiles=dict(reference=dict(
-                    trajectory_quality=3,maximum_step_us=.004,purpose="synthetic compiler profile"))),
-                nominal=dict(target_drift_period_ratio=2.5,fast_path_symmetry=OPPOSITE_MIRROR_TURN),
-                particle_source=dict(species=dict(mass_th=524,charge_e=1),
-                    mirror_internal_diagnostic=dict(axial_kinetic_energy_ev=1000)),
-                mirror=dict(inner_face_z_mm=10,grounded_inner_shield=dict(thickness_z_mm=2),
-                    electrode_thicknesses_mm=[2]*5,inter_electrode_gaps_mm=[1]*4))
-            compiler = root/"compiler_contract.json"
-            compiler.write_text(json.dumps(contract))
-            record = file_record(compiler)
-            original = dict(inputs=dict(contract_sha256=record["sha256"],trajectory_contract_sha256="B"*64),
-                trajectory_profile=dict(trajectory_quality=3,maximum_step_us=.004),target_drift_period_ratio=2.5,
-                field_binding=dict(refinement_windows=[]))
-            (reference/"simion/mrtof_three_component_candidate.operating_point.lua").write_text(
-                "return {static_field={analyzer_voltages_v={"+",".join(["0"]*20)+"}}}")
-            authority = reference/"authority.json"
-            authority.write_text("{}")
-            binding = dict(parent=dict(manifest=str(reference/"run_manifest.json"),
-                **{name+"_path":str(authority) for name in ("geometry_authority","voltage_authority","numerical_plan")}),
-                refinement_windows=[])
-            (reference/"simion/static_field_binding.json").write_text(json.dumps(binding))
-            for case in ("valid", "wrong_contract", "wrong_profile", "wrong_phase", "invalid_timeout"):
-                with self.subTest(case=case):
-                    materialization = copy.deepcopy(original)
-                    current = copy.deepcopy(contract)
-                    if case == "wrong_contract":
-                        materialization["inputs"]["contract_sha256"] = "C"*64
-                    elif case == "wrong_profile":
-                        materialization["trajectory_profile"]["maximum_step_us"] = .002
-                    elif case == "wrong_phase":
-                        materialization["target_drift_period_ratio"] = 3.5
-                    elif case == "invalid_timeout":
-                        current["simion"]["full_path_timeout_axial_path_multiplier"] = 1
-                    compiler.write_text(json.dumps(current))
-                    current_record = file_record(compiler)
-                    if case != "wrong_contract":
-                        materialization["inputs"]["contract_sha256"] = current_record["sha256"]
-                    (reference/"results/two_prism_trial_materialization.json").write_text(json.dumps(materialization))
-                    inputs = root/case
-                    inputs.mkdir()
-                    with patch("msplatform.applications.mr_field_audit_preparation.verified_reference",
-                               side_effect=lambda owner,relative:owner/relative):
-                        if case != "valid":
-                            with self.assertRaises(ValueError):
-                                freeze_field_reference(reference,inputs,compiler_contract=current_record)
-                            continue
-                        result = freeze_field_reference(reference,inputs,compiler_contract=current_record)
-                    self.assertEqual(result["numerics"],dict(trajectory_quality=3,maximum_step_us=.004,
-                        full_path_timeout_us=_full_path_timeout_us(contract,contract["particle_source"],2.5)))
-                    self.assertEqual(Path(result["reference_materialization"]["path"]).read_bytes(),
-                                     (reference/"results/two_prism_trial_materialization.json").read_bytes())
 
     def test_default_oa_builder_preserves_four_roles_and_voltage_guards(self):
         lua = shutil.which('lua') or shutil.which('lua5.1') or 'C:/Program Files/SIMION-2020/lua.exe'
@@ -222,178 +154,13 @@ print('OA_BUILDER_MOCK=PASS')
 
 
 
-    def test_interface_audit_consumes_sealed_inputs_and_outputs_and_rejects_conflicts(self):
-        """Manifest placement does not change control identity or PA size policy."""
-        from msplatform.contracts.rigid_transform import RigidTransform
-        cases = ('outputs_only', 'inputs_only', 'split', 'identical', 'relative', 'missing_control',
-                 'tampered_control', 'conflicting_control', 'conflicting_basis', 'missing_basis',
-                 'fresh_declared', 'reused', 'reused_missing_consumption', 'reused_declaration_conflict',
-                 'reused_manifest_drift', 'reused_basis_conflict', 'reused_missing_basis', 'reused_wrong_directory')
-        for case in cases:
-            with self.subTest(case=case), tempfile.TemporaryDirectory() as directory:
-                root = Path(directory)
-                source, output, runtime, states = [root / name for name in ('source', 'output', 'runtime', 'states')]
-                controls = source / 'simion'
-                for folder in (controls, source / 'inputs', output, runtime, states):
-                    folder.mkdir(parents=True)
-                transform = RigidTransform.identity('frame').to_contract()
-                (source / 'inputs/resolved_model.json').write_text(json.dumps(dict(coordinate_transform=transform)))
-                control_names = ('frozen_config.lua', 'native_drive.lua', 'simion_rf_drive.lua', 'voltage_waveforms.lua')
-                for name in (*control_names, *(f'processor.pa{i}' for i in range(16))):
-                    (controls / name).write_bytes(b'fixture')
-                records = [file_record(path) for path in controls.iterdir()]
-                input_records = {Path(record['path']).name: record for record in records
-                                 if case == 'inputs_only' or case == 'split' and Path(record['path']).name in control_names}
-                outputs = [record for record in records if Path(record['path']).name not in input_records]
-                if case in ('identical', 'conflicting_control', 'conflicting_basis', 'relative'):
-                    name = 'processor.pa0' if case == 'conflicting_basis' else 'frozen_config.lua'
-                    duplicate = dict(next(record for record in records if Path(record['path']).name == name))
-                    if case.startswith('conflicting'):
-                        duplicate['sha256'] = '0' * 64
-                    elif case == 'relative':
-                        duplicate['path'] = 'simion/frozen_config.lua'
-                    input_records['duplicate'] = duplicate
-                if case.startswith('missing'):
-                    name = 'frozen_config.lua' if case == 'missing_control' else 'processor.pa0'
-                    outputs = [record for record in outputs if Path(record['path']).name != name]
-                if case == 'fresh_declared':
-                    (source / 'inputs/resolved_model.json').write_text(json.dumps(dict(
-                        coordinate_transform=transform,
-                        native_field=dict(directory=str(controls), source_manifest=None))))
-                if case.startswith('reused'):
-                    producer = root / 'field_producer'
-                    (producer / 'simion').mkdir(parents=True)
-                    producer_records = []
-                    for index in range(16):
-                        path = controls / f'processor.pa{index}'
-                        target = producer / 'simion' / path.name
-                        path.rename(target)
-                        producer_records.append(file_record(target))
-                    # Deliberately different producer drive must never be selected.
-                    (producer / 'simion/native_drive.lua').write_text('old field producer drive')
-                    producer_manifest = producer / 'run_manifest.json'
-                    producer_manifest.write_text(json.dumps(dict(
-                        project='ion_processor', status='success',
-                        outputs=producer_records)))
-                    producer_identity = file_record(producer_manifest)
-                    declaration = dict(directory=str(producer / 'simion'), source_manifest=str(producer_manifest),
-                        source_manifest_sha256=producer_identity['sha256'],
-                        consumer_projection_id='ion_processor_native_field_v1')
-                    consumption = source / 'inputs/native_field_consumption.json'
-                    consumption.write_text(json.dumps(dict(declaration,
-                        verification='RUN_MANIFEST_VERIFY=PASS SCOPE=consumer_projection PROJECTION=ion_processor_native_field_v1')))
-                    input_records.update(field_manifest=producer_identity,
-                                         consumption=file_record(consumption))
-                    input_records.update({f'basis_{i}': dict(record) for i, record in enumerate(producer_records)})
-                    outputs = [record for record in outputs if Path(record['path']).name in control_names]
-                    if case == 'reused_missing_consumption':
-                        del input_records['consumption']
-                    elif case == 'reused_declaration_conflict':
-                        declaration['source_manifest_sha256'] = '0' * 64
-                    elif case == 'reused_manifest_drift':
-                        producer_manifest.write_text('{}')
-                    elif case == 'reused_basis_conflict':
-                        input_records['basis_0']['sha256'] = '0' * 64
-                    elif case == 'reused_missing_basis':
-                        (producer / 'simion/processor.pa0').unlink()
-                    elif case == 'reused_wrong_directory':
-                        declaration['directory'] = str(controls)
-                    (source / 'inputs/resolved_model.json').write_text(json.dumps(dict(
-                        coordinate_transform=transform, native_field=declaration)))
-                (source / 'run_manifest.json').write_text(json.dumps(dict(inputs=input_records, outputs=outputs)))
-                if case == 'tampered_control':
-                    (controls / 'frozen_config.lua').write_bytes(b'changed')
-                (output / 'static_field_binding.json').write_bytes(b'{}')
-                (runtime / 'mrtof_candidate.scalar_field_adapter.lua').write_bytes(b'fixture')
-                (states / 'component_particle_state.csv').write_text(
-                    'particle_id,mass_amu,charge_state,instrument_time_us,position_x_mm,position_y_mm,position_z_mm,velocity_x_m_s,velocity_y_m_s,velocity_z_m_s\n1,524,1,11,0,0,0,0,10,0\n')
-                grid = dict(origin_mm=[0,-2,-2], pitch_mm=[.1,.1,.1], dimensions=[21,41,41], symmetry='x')
-                arguments = dict(source_run=source, handoff=dict(rigid_transform=transform), source_directory=states,
-                    binding=dict(refinement_windows=[dict(name='ion_processor_local', grid=grid,
-                        active_box_mm=[[-1,1],[-1,1],[-1,1]])]),
-                    native=dict(refinement_windows=[dict(mode='native_static_pa', scalar_pa='fine.pa', **grid)]),
-                    runtime=runtime, output=output)
-                if case in ('outputs_only', 'inputs_only', 'split', 'identical', 'relative', 'fresh_declared', 'reused'):
-                    with patch('msplatform.io.manifest_records.file_sha256', wraps=file_sha256) as hash_file:
-                        result = prepare_interface_field_audit(**arguments)
-                    self.assertFalse(any(Path(call.args[0]).name.startswith('processor.pa')
-                                         for call in hash_file.call_args_list))
-                    request = json.loads(Path(result['request']['path']).read_text())
-                    # One original particle plus its centroid query; this is not population N.
-                    self.assertEqual(request['coverage']['sample_count'], 2)
-                    self.assertEqual(request['schema_version'], 2)
-                    self.assertEqual(set(request['implementations']), {'application', 'native_queries', 'analysis'})
-                    self.assertEqual(len(result['guard_paths']), 16)
-                    self.assertEqual(set(request['inputs']['source_controls']), set(control_names))
-                    self.assertEqual(Path(result['guard_paths'][0]).name, 'processor.pa0')
-                    if case == 'reused':
-                        self.assertEqual(Path(result['guard_paths'][0]).parent, producer / 'simion')
-                        self.assertFalse((controls / 'processor.pa0').exists())
-                        frozen_drive = Path(request['inputs']['source_controls']['native_drive.lua']['path'])
-                        self.assertEqual(frozen_drive.read_bytes(), b'fixture')
-                        self.assertEqual(request['inputs']['source_field_authority']['producer_manifest'], producer_identity)
-                else:
-                    with self.assertRaises((ValueError, AssertionError)):
-                        prepare_interface_field_audit(**arguments)
+    def test_retired_audit_preparation_cannot_be_loaded_as_an_application(self):
+        from importlib.util import find_spec
 
-    def test_interface_field_audit_uses_actual_clock_basis_route_and_centroid_ledger(self):
-        import csv
-        from msplatform.contracts.rigid_transform import RigidTransform
-        lua = shutil.which('lua') or shutil.which('lua5.1') or 'C:/Program Files/SIMION-2020/lua.exe'
-        if not Path(lua).is_file():
-            self.skipTest('plain Lua unavailable')
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            source, output, runtime = root / 'source', root / 'output', root / 'runtime'
-            controls, states = source / 'simion', output / 'measured_source'
-            for folder in (controls, source / 'inputs', runtime, states):
-                folder.mkdir(parents=True)
-            # Source local x maps to MR y; free vectors must rotate as well.
-            transform = RigidTransform('local', 'project', ((0,0,1),(1,0,0),(0,1,0)), (0,0,0))
-            handoff = dict(rigid_transform=RigidTransform.identity('project').to_contract())
-            (source / 'inputs/resolved_model.json').write_text(json.dumps(dict(coordinate_transform=transform.to_contract())))
-            (controls / 'frozen_config.lua').write_text('return {baseline={clock={epoch_us=10},electric={rf_frequency_hz=1,rf_peak_to_peak_v=2}},numerics={rf_steps_per_period=27},native_projection={origin_mm={-2,-2,-2},maximum_mm={2,2,2},grid_mm=.1}}')
-            (controls / 'native_drive.lua').write_text('local w=...;assert(w.producer_marker==731);return {voltages=function(c,t,rf) assert(rf==t+10);local v={t};for id=2,15 do v[id]=0 end;return v end}')
-            (controls / 'simion_rf_drive.lua').write_text('return {new=function() return {differential_at=function(t) return t end} end}')
-            (controls / 'voltage_waveforms.lua').write_text('return {producer_marker=731}')
-            for index in range(16):
-                (controls / f'processor.pa{index}').write_text('mock basis')
-            (source / 'run_manifest.json').write_text(json.dumps(dict(outputs=[file_record(p) for p in controls.iterdir()])))
-            (output / 'static_field_binding.json').write_text('{}')
-            (states / 'component_particle_state.csv').write_text('particle_id,mass_amu,charge_state,instrument_time_us,position_x_mm,position_y_mm,position_z_mm,velocity_x_m_s,velocity_y_m_s,velocity_z_m_s\n1,524,1,11,0,0,0,0,10,0\n7,524,1,13,0,0,0,0,20,0\n')
-            grid = dict(origin_mm=[0,-2,-2],pitch_mm=[.1,.1,.1],dimensions=[21,41,41],symmetry='x')
-            window = dict(name='ion_processor_local',grid=grid,active_box_mm=[[-1,1],[-1,1],[-1,1]])
-            native = dict(refinement_windows=[dict(mode='native_static_pa',scalar_pa='fine.pa',**grid)])
-            # Stub adapter proves the production query passes raw_sample and only
-            # one fine level, rather than loading a full routed five-level field.
-            (runtime / 'mrtof_candidate.scalar_field_adapter.lua').write_text("return function(level,mode) assert(mode=='raw_sample' and level.scalar_pa=='fine.pa' and level.refinement_windows==nil);return function() return 101,0,10,0 end end")
-            result = prepare_interface_field_audit(source_run=source, handoff=handoff, source_directory=states,
-                binding=dict(refinement_windows=[window]), native=native, runtime=runtime, output=output)
-            request = json.loads(Path(result['request']['path']).read_text())
-            self.assertEqual(len(result['guard_paths']),16)
-            self.assertEqual([p['instrument_time_us'] for p in request['points']], [11,13,12])
-            fixture = root / 'mock.lua'
-            fixture.write_text("simion={pas={open=function() return {nx=41,ny=41,nz=41,inside_vc=function()return true end,potential_vc=function(self,x,y,z,v)return v[1] end,field_vc=function(self,x,y,z,v)return 1,0,0 end} end}};local program,request=unpack(arg);arg={'--',request};dofile(program)")
-            completed = subprocess.run([lua,str(fixture),result['program'],result['lua_request']],cwd=root,timeout=30,capture_output=True,text=True,check=False)
-            self.assertEqual(completed.returncode,0,completed.stdout+completed.stderr)
-            raw = Path(result['raw_output']).read_bytes()
-            report = summarize_interface_field_audit(Path(result['raw_output']).parent)
-            self.assertEqual(request['schema_version'], 2)
-            self.assertEqual(set(request['implementations']), {'application', 'native_queries', 'analysis'})
-            from msplatform.applications import mr_field_audit_preparation
-            self.assertEqual((Path(result['raw_output']).parent / 'joint_flight_preparation.py').read_bytes(),
-                             Path(mr_field_audit_preparation.__file__).read_bytes())
-            self.assertEqual(report['particle_count'],2)
-            self.assertEqual(report['mean_delta_phi_constant_v'],99)
-            self.assertEqual(report['max_abs_delta_phi_without_constant_v'],1)
-            self.assertEqual(report['max_delta_field_norm_v_mm'],0)
-            self.assertEqual(report['samples'][0]['source_field_mr_v_mm'],[0,10,0])
-            self.assertLess(report['centroid']['kinetic_energy_of_mean_velocity_ev_per_q'], report['centroid']['mean_particle_kinetic_energy_ev_per_q'])
-            self.assertFalse(report['physical_matching_qualified'])
-            self.assertIsNone(report['tolerance'])
-            self.assertEqual(raw,Path(result['raw_output']).read_bytes())
-            with Path(result['raw_output']).open(newline='') as handle:
-                self.assertEqual([r['source_phi_v'] for r in csv.DictReader(handle)],['1','3','2'])
+        from msplatform.applications import mr_interface_proposal
+
+        self.assertIsNone(find_spec("msplatform.applications.mr_field_audit_preparation"))
+        self.assertFalse(hasattr(mr_interface_proposal, "preflight_joint_analysis"))
 
     def test_coverage_preserves_all_frozen_first_match_and_halo_vectors(self):
         path = Path(__file__).parents[1] / "fixtures/mr_interface_coverage_vectors.json"
@@ -414,10 +181,14 @@ print('OA_BUILDER_MOCK=PASS')
 
     def test_audit_cold_requests_require_current_sources_without_legacy_fallback(self):
         import copy
-        from msplatform.applications import mr_field_audit_preparation as app
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            sources = app._freeze_implementations(root)
+            # Cold audit requests bind the recorded implementations, not live entry points.
+            sources = {}
+            for name in ("application", "native_queries", "analysis"):
+                path = root / (name + ".py")
+                path.write_bytes(b"# Original frozen implementation\n")
+                sources[name] = file_record(path)
             for filename, role, reader in (
                 ("request.json", "mrtof_interface_field_audit_request", summarize_interface_field_audit),
                 ("event_audit_request.json", "mrtof_actual_probe_event_field_audit_request", summarize_event_field_audit),
@@ -447,6 +218,46 @@ print('OA_BUILDER_MOCK=PASS')
                 _verify_preparation_implementations(legacy, role)
                 self.assertEqual(json.dumps(legacy).encode(), before)
 
+    def test_recorded_interface_audit_preserves_gauge_vector_and_centroid_ledger(self):
+        import csv
+        from msplatform.contracts.rigid_transform import RigidTransform
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            implementations = {}
+            for name in ("application", "native_queries", "analysis"):
+                recorded = root / (name + ".py")
+                recorded.write_text("# recorded implementation", encoding="utf-8")
+                implementations[name] = file_record(recorded)
+            rotation = RigidTransform("local", "project", ((0, 0, 1), (1, 0, 0), (0, 1, 0)), (0, 0, 0))
+            samples = [("1", 11, 1, 2), ("7", 13, 3, 8), ("center", 12, 2, 4)]
+            points = [dict(sample_id=i, instrument_time_us=t, kinetic_energy_per_charge_ev=k)
+                      for i, t, _, k in samples]
+            (root / "request.json").write_text(json.dumps(dict(
+                role="mrtof_interface_field_audit_request", schema_version=2, implementations=implementations,
+                local_to_mr=rotation.to_contract(), points=points, coverage={}, centroid_definition="mean velocity"
+            )), encoding="utf-8")
+            raw = root / "raw_field_samples.csv"
+            rows = [dict(sample_id=i, source_phi_v=phi, joint_phi_v=101, source_elapsed_us=t-10,
+                         source_rf_differential_v=t, source_ex_local_v_mm=10, source_ey_local_v_mm=0,
+                         source_ez_local_v_mm=0, joint_ex_v_mm=0, joint_ey_v_mm=10, joint_ez_v_mm=0,
+                         **{f"source_electrode_{n}_v": 0 for n in range(1, 16)}) for i, t, phi, _ in samples]
+            with raw.open("w", encoding="utf-8", newline="") as stream:
+                writer = csv.DictWriter(stream, fieldnames=list(rows[0]))
+                writer.writeheader()
+                writer.writerows(rows)
+            original = raw.read_bytes()
+            result = summarize_interface_field_audit(root)
+            self.assertEqual((result["particle_count"], result["mean_delta_phi_constant_v"],
+                              result["max_abs_delta_phi_without_constant_v"], result["max_delta_field_norm_v_mm"]),
+                             (2, 99, 1, 0))
+            self.assertEqual(result["samples"][0]["source_field_mr_v_mm"], [0, 10, 0])
+            self.assertEqual([row["source_elapsed_us"] for row in result["samples"]], [1, 3])
+            self.assertEqual(result["centroid"]["velocity_spread_energy_ev_per_q"], 1)
+            self.assertFalse(result["physical_matching_qualified"])
+            self.assertIsNone(result["tolerance"])
+            self.assertEqual(raw.read_bytes(), original)
+
     def test_interface_audit_rejects_shadowed_route_or_missing_gradient_halo(self):
         grid = dict(origin_mm=[0,-2,-2],pitch_mm=[.1,.1,.1],dimensions=[21,41,41],symmetry='x')
         window = dict(name='ion_processor_local',grid=grid,active_box_mm=[[-1,1],[-1,1],[-1,1]])
@@ -462,8 +273,6 @@ print('OA_BUILDER_MOCK=PASS')
         from msplatform.analysis.mr_field_audit import event_audit_points
         from msplatform.adapters.simion.field_audit_queries import route_event_field_queries, write_event_field_queries
         from msplatform.analysis.event_energy import sampled_event_energy
-        from msplatform.applications import mr_field_audit_preparation
-        self.assertFalse(hasattr(mr_field_audit_preparation,"prepare_event_field_audit"))
         lua = shutil.which('lua') or shutil.which('lua5.1') or 'C:/Program Files/SIMION-2020/lua.exe'
         if not Path(lua).is_file():
             self.skipTest('plain Lua unavailable')
