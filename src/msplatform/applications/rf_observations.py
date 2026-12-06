@@ -47,8 +47,24 @@ def prepare_exit_observation_inputs(run: Path, resolved: Mapping[str, Any], *, d
     return dict(mechanical_exit_enabled=True, **plan)
 
 
-def validate_exit_observations(state_path: Path, source_path: Path, plan: Mapping[str, Any]) -> dict[str, Any]:
-    """Read exact source/state CSVs in original admission order and validate all mothers."""
+def validate_exit_observations(
+    state_path: Path, source_path: Path, plan: Mapping[str, Any], *,
+    state_format: str | None = None, source_metadata: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Validate all original mothers using the selected release and observation format."""
+    if state_format is not None:
+        from msplatform.io.rf_transport_observations import TRANSPORT_TABLE_FORMAT, read_states
+        from msplatform.particle_release.rf_transport_source import read_bound_rf_transport_source
+
+        if state_format != TRANSPORT_TABLE_FORMAT or state_path.suffix != ".parquet":
+            raise ContractError("mechanical exit state requires the explicit RF transport Parquet format")
+        if source_metadata is None:
+            raise ContractError("mechanical exit state requires the bound RF release metadata")
+        source = event_table.validate_mechanical_exit_sources(
+            read_bound_rf_transport_source(source_path, source_metadata))
+        return event_table.validate_mechanical_exit_rows(list(read_states(state_path)), source, plan)
+    if state_path.suffix != ".csv" or source_path.suffix != ".csv":
+        raise ContractError("recorded mechanical legacy state/source requires exact CSV assets")
     with source_path.open(encoding="utf-8-sig", newline="") as handle:
         source_rows = list(csv.DictReader(handle))
     source = event_table.validate_mechanical_exit_sources(source_rows)

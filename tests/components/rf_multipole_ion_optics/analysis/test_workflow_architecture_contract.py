@@ -473,7 +473,6 @@ Get-Content $specification.stdout|Write-Output
         self.assertTrue(
             {
                 "Copy-VerifiedRunInput",
-                "Write-RunDirectoryChecksumInventory",
                 "Get-RunFileSha256",
             }.issubset(artifact_functions)
         )
@@ -506,7 +505,7 @@ Get-Content $specification.stdout|Write-Output
                 "Invoke-RfSimionAdaptiveBatchWave",
                 "Copy-RegisteredMultipoleSimionLayout",
                 "Copy-VerifiedRunInput",
-                "Write-RunDirectoryChecksumInventory",
+                "field_pa_core_inventory",
             ):
                 self.assertIn(function, source)
             for direct_primitive in (
@@ -546,15 +545,12 @@ Get-Content $specification.stdout|Write-Output
             execution_support,
             r"(?im)^\s*function\s+Invoke-RfSimionParticleBatchWave\b",
         )
-        self.assertRegex(
-            artifact_support,
-            r"(?im)^\s*function\s+Write-RunDirectoryChecksumInventory\b",
-        )
+        self.assertNotIn("Write-RunDirectoryChecksumInventory", artifact_support)
         for runner_path in DEDICATED_RUNNERS:
             runner = _read(runner_path)
             for function in (
                 "Invoke-RfSimionAdaptiveBatchWave",
-                "Write-RunDirectoryChecksumInventory",
+                "field_pa_core_inventory",
             ):
                 self.assertRegex(runner, rf"\b{function}\b")
             self.assertIn("initial_observation", execution_support)

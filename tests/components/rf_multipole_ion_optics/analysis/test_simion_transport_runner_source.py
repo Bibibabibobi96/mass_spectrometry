@@ -186,12 +186,17 @@ foreach($scenario in @('success','nonzero','observation_failure','danger')){
 
     def test_prepared_identity_and_mass_analysis_consume_resolved_radian_phase(self) -> None:
         from msplatform.components.rf_multipole.design_request_files import resolved_design_sha256
+        from msplatform.io.rf_transport_observations import STATE_SCHEMA, publish_rows
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             resolved = json.loads((REPO_ROOT / "src/msplatform/components/rf_multipole/variants/quadrupole/config/resolved_design_mass_filter.json").read_text(encoding="utf-8"))
             resolved["drive"]["phase_rad"] = 0.37
             resolved["resolved_sha256"] = resolved_design_sha256(resolved)
             (root / "resolved.json").write_text(json.dumps(resolved), encoding="utf-8")
+            row = {field.name: 0. for field in STATE_SCHEMA}
+            row.update(particle_id=1, event="terminal", status="lost", terminal_reason="unknown",
+                       acceptance_status=None, acceptance_reason=None)
+            publish_rows(root / "state.parquet", STATE_SCHEMA, [row])
             script = r"""
 $ErrorActionPreference='Stop'
 . (Join-Path $PWD 'src/msplatform/execution/resources/run_artifact_support.ps1')
@@ -217,9 +222,19 @@ if(-not$lua.Contains('phase_rad=0.37,')){throw 'Lua converted radians a second t
 function Invoke-TestParticleState {
  $index=[array]::IndexOf($args,'--phase-rad')
  if($index-lt0-or[double]$args[$index+1]-ne0.37){throw 'Analysis did not receive the same radian phase'}
+ foreach($pair in @(@('--state',$particleStateTable),@('--state-format','rf_transport_parquet_v1'),
+                     @('--particles',$particlePath),@('--source-format','ion11'),@('--output',$stateContractReport))){
+  $index=[array]::IndexOf($args,$pair[0])
+  if($index-lt0-or$args[$index+1]-cne$pair[1]){throw "Analysis received the wrong $($pair[0])"}
+ }
+ if([Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($particleStateTable),0,4)-cne'PAR1'){
+  throw 'Analysis did not receive a real Parquet input'
+ }
  $global:LASTEXITCODE=0
 }
-$python='Invoke-TestParticleState';$particleStateCsv='state';$particlePath='particles';$frozenInterface='interface';$stateContractReport='report'
+$python='Invoke-TestParticleState';$particleStateTable=Join-Path $env:RF_TEST_TEMP 'state.parquet'
+$particlePath=Join-Path $env:RF_TEST_TEMP 'particles.ion'
+$stateContractReport=Join-Path $env:RF_TEST_TEMP 'report.json';$frozenInterface='interface'
 $ast=[Management.Automation.Language.Parser]::ParseFile((Join-Path $PWD 'src/msplatform/applications/resources/rf_mass_filter_simion_stage.ps1'),[ref]$null,[ref]$null)
 $command=@($ast.FindAll({param($node)$node-is[Management.Automation.Language.CommandAst]-and$node.Extent.Text.Contains('-m msplatform.applications.rf_event_validation')},$true))
 if($command.Count-ne1){throw 'Missing mass-analysis boundary'}
@@ -297,47 +312,63 @@ function Invoke-ResourceBudgetedProcesses {
  }
  [pscustomobject]@{resource_budget_exceeded=$false;processes=$records}
 }
-foreach($scenario in @('full','partial','prepared_partial','failed')){
- $full=$scenario-eq'full';$script:failNative=$scenario-eq'failed'
+foreach($scenario in @('one','fresh','full','partial','prepared_partial','failed')){
+ $single=$scenario-eq'one';$fresh=$scenario-in@('one','fresh');$full=$scenario-eq'full';$script:failNative=$scenario-eq'failed'
  $script:fieldReady=$scenario-eq'prepared_partial'
  $root=Join-Path $env:RF_TEST_TEMP $scenario
  $current=Join-Path $root 'child';$parent=Join-Path $root 'parent'
+ $private=Join-Path $root 'private';New-Item -ItemType Directory -Force -Path $private|Out-Null
  New-Item -ItemType Directory -Force -Path (Join-Path $current 'results'),(Join-Path $current 'logs'),(Join-Path $parent 'results')|Out-Null
  $batches=@();$units=@{};$script:pa=0;$script:iob=0;$script:launched=[Collections.Generic.List[string]]::new()
- foreach($index in @(1,2)){
-  $state=Join-Path $current ('results/particle_state__batch_{0:D2}.csv'-f$index)
+ $indices=if($single){@(1)}else{@(1,2)}
+ foreach($index in $indices){
+  $stem=if($single){'particle_state'}else{'particle_state__batch_{0:D2}'-f$index}
+  $state=Join-Path $current "results/$stem.parquet"
+  $wire=Join-Path $private "$stem.csv"
   $summary=Join-Path $current ('results/solver_summary__batch_{0:D2}.json'-f$index)
   $log=Join-Path $current ('logs/batch_{0:D2}'-f$index);New-Item -ItemType Directory -Force -Path $log|Out-Null
-  "particle_id,event`n1,terminal"|Set-Content $state
+  $header='particle_id,event,status,terminal_reason,time_us,elapsed_time_us,rf_phase_rad,axial_z_mm,transverse_x_mm,transverse_y_mm,velocity_axial_m_s,velocity_x_m_s,velocity_y_m_s,kinetic_energy_eV,radial_position_mm,divergence_angle_deg,max_rod_radius_mm'
+  @($header,'1,source,alive,none,0,0,0,0,0,0,0,0,0,0,0,0,0','1,terminal,lost,none,0,0,0,0,0,0,0,0,0,0,0,0,0')|Set-Content $wire
   @{solver='SIMION';particles=1;census_plane_crossings=1;hits=1;mode='fixture';operating_point='fixture';parent_resolved_design_sha256='same'}|ConvertTo-Json|Set-Content $summary
   'status,Fly completed. 1 splats, 0.1 seconds'|Set-Content (Join-Path $log 'simion_stdout.txt')
   $batch=[pscustomobject]@{index=$index;particle_id_min=$index;particle_id_max=$index;simion_particle_id_offset=$index-1;count=1}
   $batches += [pscustomobject]@{name="batch_$index";batch=$batch;config=@{iob='unused';fly2='unused';trajectory_quality=1;rf_steps_per_period=1};
-   state=$state;summary=$summary;trajectory='unused';lua='unused';log_dir=$log;
-   merged_state=(Join-Path $current 'results/particle_state.csv');merged_trajectory='unused';merged_summary=(Join-Path $current 'results/solver_summary.json')}
-  if($full-or$index-eq1){
-   $oldState=Join-Path $parent ('results/particle_state__batch_{0:D2}.csv'-f$index)
+   state=$state;state_wire=$wire;summary=$summary;trajectory='unused';lua='unused';log_dir=$log;
+   merged_state=(Join-Path $current 'results/particle_state.parquet');merged_trajectory='unused';merged_summary=(Join-Path $current 'results/solver_summary.json')}
+  if(-not$fresh-and($full-or$index-eq1)){
+   $oldState=Join-Path $parent ('results/particle_state__batch_{0:D2}.parquet'-f$index)
    $oldSummary=Join-Path $parent ('results/solver_summary__batch_{0:D2}.json'-f$index)
-   Copy-Item $state $oldState;Copy-Item $summary $oldSummary
+   & $env:RF_TEST_PYTHON -m msplatform.io.rf_simion_observations state --wire $wire --output $oldState|Out-Null
+   if($LASTEXITCODE-ne0){throw 'Could not produce typed predecessor fixture'}
+   Copy-Item $summary $oldSummary
    $units[('fixture.batch_{0:D2}'-f$index)]=@{terminal_outputs=@(@{path=$oldState},@{path=$oldSummary})}
   }
  }
  $plan=Join-Path $current 'plan.json'
- @{dispatch='single_wave_parallel';particle_count=2;batch_count=2;batches=@($batches|ForEach-Object{$_.batch})}|ConvertTo-Json -Depth 8|Set-Content $plan
+ @{dispatch='single_wave_parallel';particle_count=$batches.Count;batch_count=$batches.Count;batches=@($batches|ForEach-Object{$_.batch})}|ConvertTo-Json -Depth 8|Set-Content $plan
  $completed=[Collections.Generic.List[string]]::new()
  $caught=$false
  try{$result=Invoke-RfSimionParticleBatchWave -HostLease @{} -SimionExe 'never-launch' -RunDirectory $current `
   -IobPath unused -RootFly2Path unused -IobBuilderScript unused -ProgramSourcePath unused -RootRunConfigLua unused `
   -InspectScript unused -IobReport unused -LogDir (Join-Path $current 'logs') -TrajectoryQuality 1 -RfStepsPerPeriod 1 `
   -BatchRuns $batches -BatchPlanPath $plan -DispatchPlanPath 'unused' -RunDir $current -UsagePath unused `
+  -PhysicalRunDir $current -TrackedScratch $private `
   -PythonExe $env:RF_TEST_PYTHON -RepositoryRoot $PWD -CaseName fixture -ContinuationUnits $units -CompletionOutputs $completed -RfDriveKernelPath unused -Prepared:$script:fieldReady
  }catch{if(-not$script:failNative-or-not$_.Exception.Message.Contains('batch wave failed')){throw};$caught=$true}
  if($script:failNative){if(-not$caught-or$completed.Count){throw 'Failed native unit was accepted'};continue}
  if($full){if($script:pa-or$script:iob-or$script:launched.Count-or$completed.Count){throw 'Full reuse performed native work'}}
- else{$expectedBuilds=if($script:fieldReady){0}else{1};if($script:pa-ne$expectedBuilds-or$script:iob-ne$expectedBuilds-or($script:launched-join',')-cne'batch_2'){throw 'Partial recovery replayed a complete unit or rebuilt its field'}
-  if(-not(Test-Path (Join-Path $current 'results/simion_batch_completion__fixture__batch_02.json'))){throw 'Missing durable completion receipt'}}
- $ids=@(Import-Csv (Join-Path $current 'results/particle_state.csv')|ForEach-Object{[int]$_.particle_id})
- if(($ids-join',')-cne'1,2'){throw 'Original mother IDs lost'}
+ else{
+  $expectedBuilds=if($script:fieldReady){0}else{1}
+  $expected=if($single){'batch_1'}elseif($fresh){'batch_1,batch_2'}else{'batch_2'}
+  if($script:pa-ne$expectedBuilds-or$script:iob-ne$expectedBuilds-or($script:launched-join',')-cne$expected){throw 'Wrong native dispatch or field preparation'}
+  $recordIndex=if($single){1}else{2}
+  $receipt=Get-Content -Raw (Join-Path $current ('results/simion_batch_completion__fixture__batch_{0:D2}.json'-f$recordIndex))|ConvertFrom-Json
+  if($receipt.schema_version-ne2-or$receipt.state_format-ne'rf_transport_parquet_v1'-or@($receipt.outputs|Where-Object{$_-match'\.csv$'})){throw 'Invalid public checkpoint'}
+ }
+ $merged=Join-Path $current 'results/particle_state.parquet'
+ $states=& $env:RF_TEST_PYTHON -c 'from pathlib import Path; import sys; from msplatform.io.rf_transport_observations import read_states; print(",".join(str(r["particle_id"]) for r in read_states(Path(sys.argv[1])) if r["event"] == "terminal" and r["status"] == "lost" and r["time_us"] == 0))' $merged
+ if($LASTEXITCODE-ne0-or$states-cne($indices-join',')){throw 'Original mother IDs or terminal states lost'}
+ if(@(Get-ChildItem (Join-Path $current 'results') -Filter '*.csv').Count){throw 'Private wire leaked into results'}
 }
 'PREPARED_REUSE=PASS'
 """
@@ -367,7 +398,7 @@ function Invoke-SimionBatchPhase {
 function New-Batch($name,$offset) {
  [pscustomobject]@{name=$name;config=@{iob='iob';fly2='fly';trajectory_quality=1;rf_steps_per_period=1};
   lua='lua';log_dir='log';merged_state='merged-state';merged_trajectory='merged-trajectory';merged_summary='merged-summary';
-  state='state';trajectory='trajectory';summary='summary';batch=@{simion_particle_id_offset=$offset}}
+  state='state';trajectory='trajectory';summary='summary';batch=@{simion_particle_id_offset=$offset;particle_id_min=$offset+1;particle_id_max=$offset+1}}
 }
 $batches=@((New-Batch 'first' 0),(New-Batch 'second' 1))
 $arguments=@{HostLease=@{};SimionExe='simion';RunDirectory=$PWD;IobPath='iob';RootFly2Path='fly';
@@ -386,6 +417,105 @@ $null=Invoke-RfSimionParticleBatchWave @arguments
         )
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
+    def test_prepared_adaptive_fly_attests_only_its_stopped_bound_layout(self) -> None:
+        """Exercise actual typed completion with an inert scheduler boundary."""
+        support = REPO_ROOT / "src/msplatform/adapters/simion/resources/simion_execution.ps1"
+        script = r"""
+$ErrorActionPreference='Stop'
+. $env:RF_EXECUTION_SUPPORT
+. (Join-Path $PWD 'src/msplatform/execution/resources/run_artifact_support.ps1')
+function Get-HostResourceBudget {return @{}}
+function Update-HostResourceStage {return @{token='test'}}
+function Complete-ResourceUsage {}
+function Invoke-SimionBatchPhase {
+ param($DispatchPlanPath,$RunDir,$UsagePath,$PrepareRemaining,$TrackedScratch,$FirstSpecification,$Replan,$OnProcessCompleted)
+ $script:launches++
+ if($null-eq$FirstSpecification){throw 'Expected initial adaptive observation'}
+ $prepared=& $PrepareRemaining $null
+ if($case-eq'wrong-completed'){$FirstSpecification.argument_list[-1]=$unbound}
+ $code=if($case-eq'unknown'){$null}elseif($case-eq'failed'){1}else{0}
+ $observed=[pscustomobject]@{name=$FirstSpecification.name;specification=$FirstSpecification;exit_code=$code;
+     root_process_id=[int]($case-ne'unknown-identity')*101;root_process_started_at_utc_ticks=10001}
+ & $OnProcessCompleted $observed
+ [pscustomobject]@{resource_budget_exceeded=$false;processes=@($observed);prepared=$prepared}
+}
+foreach($case in @('valid','omitted','wrong-batch','wrong-completed','tampered','wrong-con','unknown','unknown-identity','failed')){
+ $root=Join-Path $env:RF_TEST_TEMP $case
+ $results=Join-Path $root 'results';$inputs=Join-Path $root 'inputs';$log=Join-Path $root 'log'
+ $private=Join-Path $root 'private';New-Item -ItemType Directory -Force $results,$inputs,$log,$private|Out-Null
+ $layout=Join-Path $root 'bound.iob';$unbound=Join-Path $root 'unbound.iob'
+ $con=[IO.Path]::ChangeExtension($layout,'.con')
+ 'laid out'|Set-Content $layout;'different'|Set-Content $unbound;'layout CON'|Set-Content $con
+ $binding=Join-Path $inputs 'simion_fly_pa_binding.json'
+ @{schema_version=1;role='rf_prepared_fly_pa_binding';run_id=$case;
+   layout_iob=@{path=$layout;bytes=(Get-Item $layout).Length;sha256=(Get-RunFileSha256 $layout)};
+   layout_con=@{path=$con;bytes=(Get-Item $con).Length;sha256=(Get-RunFileSha256 $con)}}|
+    ConvertTo-Json -Depth 8|Set-Content $binding
+ $ownerRecord=@{path=$binding;bytes=(Get-Item $binding).Length;sha256=(Get-RunFileSha256 $binding)}
+ if($case-eq'tampered'){Add-Content -LiteralPath $binding ' '}
+ if($case-eq'wrong-con'){Add-Content -LiteralPath $con ' '}
+ $summary=Join-Path $results 'solver_summary.json'
+ @{solver='SIMION';particles=1}|ConvertTo-Json|Set-Content $summary
+ $wire=Join-Path $private 'particle_state.csv'
+ $header='particle_id,event,status,terminal_reason,time_us,elapsed_time_us,rf_phase_rad,axial_z_mm,transverse_x_mm,transverse_y_mm,velocity_axial_m_s,velocity_x_m_s,velocity_y_m_s,kinetic_energy_eV,radial_position_mm,divergence_angle_deg,max_rod_radius_mm'
+ @($header,'1,terminal,lost,none,0,0,0,0,0,0,0,0,0,0,0,0,0')|Set-Content $wire
+ 'status,Fly completed. 1 splats, 0.1 seconds'|Set-Content (Join-Path $log 'simion_stdout.txt')
+ $state=Join-Path $results 'particle_state.parquet'
+ $selected=if($case-eq'wrong-batch'){$unbound}else{$layout}
+ $batches=@([pscustomobject]@{name='batch_1';config=@{iob=$selected;fly2='unused';trajectory_quality=1;rf_steps_per_period=1};
+   state=$state;state_wire=$wire;summary=$summary;lua='unused';log_dir=$log;merged_state=$state;merged_summary=$summary;
+   batch=[pscustomobject]@{index=1;particle_id_min=1;particle_id_max=1;simion_particle_id_offset=0;count=1}})
+ $outputs=[Collections.Generic.List[string]]::new()
+ $wave=@{Prepared=$true;PreparedFieldBinding=$ownerRecord;ContinuationRequested=$true;CaseName='fixture';CompletionOutputs=$outputs;
+   SimionExe='never-launch';RunDirectory=$root;RunDir=$root;PhysicalRunDir=$root;TrackedScratch=$private;HostLease=@{};RfDriveKernelPath='unused';
+   IobPath=$layout;RootFly2Path='unused';IobBuilderScript='unused';ProgramSourcePath='unused';RootRunConfigLua='unused';
+   InspectScript='unused';IobReport='unused';LogDir=$log;TrajectoryQuality=1;RfStepsPerPeriod=1;BatchRuns=$batches;
+   BatchPlanPath='unused';DispatchPlanPath='unused';UsagePath=(Join-Path $root 'usage.json');PythonExe=$env:RF_TEST_PYTHON;RepositoryRoot=$PWD}
+ if($case-eq'omitted'){$wave.Remove('PreparedFieldBinding')}
+ $config=@{run_id=$case;inputs=@{simion_fly_pa_binding=$binding}}
+ $script:launches=0;$failure=$null
+ $locks=@(@($layout,$con,$binding)|ForEach-Object{[IO.File]::Open($_,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read)})
+ try{
+   $null=Invoke-RfSimionAdaptiveBatchWave -WaveArguments $wave -BatchRuns ([ref]$batches) -RunConfig $config -RunConfigPath 'unused' -DispatchPlan @{estimation=@{kind='initial_observation'}} -DispatchRequestPath 'unused' -ResourceProfilesPath 'unused' -PrepareReplannedBatches {throw 'inert fixture must not replan'}
+ }catch{$failure=$_.Exception.Message}finally{foreach($lock in $locks){$lock.Dispose()}}
+ $receipt=Join-Path $results 'simion_batch_completion__fixture__batch_01.json'
+ if($case-eq'valid'){
+   if($failure){throw $failure}
+   $document=Get-Content -Raw -LiteralPath $receipt|ConvertFrom-Json
+   if($launches-ne1-or$document.schema_version-ne2-or$document.field_binding_sha256-cne$ownerRecord.sha256-or
+     $document.state_format-ne'rf_transport_parquet_v1'-or-not(Test-Path -LiteralPath $state)-or$document.outputs -match '\.csv$'){
+     throw 'Bound confirmed writer did not publish the exact typed receipt.'
+   }
+ }else{
+   $expected=switch($case){
+     'omitted'{'did not pass it to the wave'}
+     'wrong-batch'{'differs from its guarded layout binding'}
+     'wrong-completed'{'differs from its guarded layout binding'}
+     'tampered'{'differs from the frozen owner record'}
+     'wrong-con'{'CON differs from its guarded layout binding'}
+     'unknown'{'writer exit is unconfirmed'}
+     'unknown-identity'{'requires a confirmed process identity'}
+     'failed'{'batch wave failed'}
+   }
+   $expectedLaunches=[int]($case-in@('wrong-completed','unknown','unknown-identity','failed'))
+   if(-not$failure-or$failure-notlike"*$expected*"-or$launches-ne$expectedLaunches-or$outputs.Count-or
+     (Test-Path -LiteralPath $receipt)-or(Test-Path -LiteralPath $state)){
+     throw "Invalid prepared writer case $case : $failure launches=$launches"
+   }
+ }
+}
+'PREPARED_FLY_FIELD_RECEIPT=PASS'
+"""
+        with tempfile.TemporaryDirectory() as temporary:
+            result = subprocess.run(
+                ["pwsh", "-NoProfile", "-NonInteractive", "-Command", script], cwd=REPO_ROOT,
+                env={**os.environ, "RF_EXECUTION_SUPPORT": str(support),
+                     "RF_TEST_TEMP": temporary, "RF_TEST_PYTHON": sys.executable},
+                capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60,
+            )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("PREPARED_FLY_FIELD_RECEIPT=PASS", result.stdout)
+
     def test_adaptive_wave_retains_first_batch_and_failure_inventory(self) -> None:
         """Execute the shared lifecycle with native work replaced at its boundary."""
         support = PROJECT_ROOT.parents[3] / "src/msplatform/adapters/simion/resources/simion_execution.ps1"
@@ -393,10 +523,26 @@ $null=Invoke-RfSimionParticleBatchWave @arguments
 $ErrorActionPreference='Stop'
 . $env:RF_EXECUTION_SUPPORT
 . (Join-Path $PWD 'src/msplatform/execution/resources/resource_process_support.ps1')
+$physicalRun=Join-Path $env:RF_TEST_TEMP 'published-run'
+$privateScratch=Join-Path $env:RF_TEST_TEMP 'native-work'
+$solverRun=Join-Path $env:RF_TEST_TEMP 'solver-work'
+foreach($directory in @($physicalRun,$privateScratch,$solverRun)){
+ $null=New-Item -ItemType Directory -Path $directory
+}
+[IO.File]::WriteAllBytes((Join-Path $physicalRun 'receipt.json'),[byte[]]@(1,2))
+[IO.File]::WriteAllBytes((Join-Path $privateScratch 'native-state.csv'),[byte[]]@(3,4,5))
+[IO.File]::WriteAllBytes((Join-Path $solverRun 'not-chargeable.bin'),[byte[]]@(6,7,8,9,10))
+function Assert-FixtureScratchMeter($Meter){
+ if($Meter.run_dir-cne$physicalRun-or$Meter.scratch_dir-cne$privateScratch){throw 'Meter lost physical or scratch path'}
+ if((Measure-RepositoryScratchMeter -Meter $Meter -Now ([DateTimeOffset]::UtcNow) -Force)-ne5-or
+    $Meter.peak_bytes-ne5){throw 'Meter did not observe exactly 2 published and 3 private bytes'}
+}
 function Initialize-RfSimionPaBasis { if($prebuilt){throw 'Prepared PA rebuilt'}; "PA build diagnostics" }
 function Initialize-RfSimionPreparedBatch { if($prebuilt){throw 'Prepared IOB rebuilt'}; "IOB build diagnostics" }
 function New-RfSimionFlyProcessSpecification { return @{name='first'} }
 function Start-InitialObservationProcess {
+ param($ScratchMeter)
+ Assert-FixtureScratchMeter $ScratchMeter
  $script:events+='observe'; return @{process_record=[pscustomobject]@{name='first';completed=$false};resource_budget_exceeded=$false}
 }
 function Invoke-ObservedPreparationFailureDrain {param($Failure) $script:events+='drain'; throw $Failure}
@@ -406,16 +552,17 @@ function Update-RfSimionDispatchAfterInitialObservation {
  return @{batches=@{batch_count=2}}
 }
 function Invoke-RfSimionParticleBatchWave {
- param($BatchRuns,$FirstSpecification,$Replan,$PrepareAfterObservation,[switch]$Prepared,$DispatchPlanPath,$RunDir,$UsagePath)
+ param($BatchRuns,$FirstSpecification,$Replan,$PrepareAfterObservation,[switch]$Prepared,$DispatchPlanPath,$RunDir,$UsagePath,$PhysicalRunDir,$TrackedScratch)
  if($unknown-and(-not$Prepared-or$null-eq$FirstSpecification)){throw 'first batch lost'}
  if(-not$unknown-and($null-ne$FirstSpecification-or([bool]$Prepared-ne[bool]$prebuilt))){throw 'unexpected observed batch'}
  $prepare={param($observed) if($observed-and@(& $PrepareAfterObservation $observed).Count-ne2){throw 'replanned batch inventory lost'};[pscustomobject]@{pending=@('pending')}}
- $null=Invoke-SimionBatchPhase -DispatchPlanPath $DispatchPlanPath -RunDir $RunDir -UsagePath $UsagePath `
+ $null=Invoke-SimionBatchPhase -DispatchPlanPath $DispatchPlanPath -RunDir $PhysicalRunDir -TrackedScratch $TrackedScratch -UsagePath $UsagePath `
   -PrepareRemaining $prepare -FirstSpecification $FirstSpecification -Replan $Replan
  return @{ok=$true}
 }
 function Invoke-ResourceBudgetedProcesses {
- param($ExistingProcessRecords=@())
+ param($ExistingProcessRecords=@(),$ScratchMeter)
+ Assert-FixtureScratchMeter $ScratchMeter
  $script:events+='wave'
  if($unknown-and($ExistingProcessRecords.Count-ne1-or$ExistingProcessRecords[0].name-ne'first')){throw 'first batch lost'}
  if($fail-eq'wave'){throw 'wave-failed'}
@@ -423,7 +570,11 @@ function Invoke-ResourceBudgetedProcesses {
 }
 function Update-HostResourceStage { param($Stage) $script:events+=$Stage; return @{token='same'} }
 function Get-HostResourceBudget { return @{} }
-function Complete-ResourceUsage { $script:events+='usage' }
+function Complete-ResourceUsage {
+ param($RunDir)
+ if($RunDir-cne$physicalRun){throw 'Final meter used nonphysical directory'}
+ $script:events+='usage'
+}
 function Invoke-FixturePython { $script:events+='publish'; $global:LASTEXITCODE=0; 'profile publication diagnostics' }
 foreach($prebuilt in @($false,$true)){
 foreach($unknown in @($false,$true)){
@@ -432,7 +583,8 @@ foreach($unknown in @($false,$true)){
   $kind=if($unknown){'initial_observation'}else{'exact_resource_profile'}
   $run=@{run_id='fixture';execution_batch_count=1}
   $wave=@{BatchRuns=$batches;PythonExe='Invoke-FixturePython';RepositoryRoot=$PWD;
-   UsagePath=(Join-Path $env:RF_TEST_TEMP 'usage.json');RunDir=$env:RF_TEST_TEMP;
+   UsagePath=(Join-Path $env:RF_TEST_TEMP 'usage.json');RunDir=$solverRun;
+   PhysicalRunDir=$physicalRun;TrackedScratch=$privateScratch;
    DispatchPlanPath='dispatch';BatchPlanPath='batches';HostLease=@{token='same'};
    SimionExe='fixture';RunDirectory=$PWD;IobPath='iob';RootFly2Path='fly';IobBuilderScript='builder';
    ProgramSourcePath='program';RootRunConfigLua='lua';InspectScript='inspect';IobReport='report';LogDir='log';RfDriveKernelPath='kernel'}
@@ -744,7 +896,7 @@ exit 0
                 "ConvertTo-RfSimionLuaConfig",
                 "Invoke-RfSimionAdaptiveBatchWave",
                 "Copy-VerifiedRunInput",
-                "Write-RunDirectoryChecksumInventory",
+                "field_pa_core_inventory",
                 "parent_resolved_design_sha256 = $coreConfig.parent_resolved_design_sha256",
                 "waveform = $coreConfig.waveform",
             ):

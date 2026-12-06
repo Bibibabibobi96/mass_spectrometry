@@ -1,7 +1,6 @@
 """Read and authenticate recorded RF source-comparison arms."""
 from __future__ import annotations
 
-import csv
 import hashlib
 import json
 import math
@@ -74,20 +73,6 @@ def _source_authority(data: dict[str, Any]) -> str:
     if not isinstance(source_sha, str) or len(source_sha) != 64:
         raise ValueError("source-model arm lacks particle-source authority")
     return source_sha.upper()
-
-def read_source_rows(manifest: dict[str, Any], run_dir: Path) -> list[dict[str, str]]:
-    try:
-        source_path = record_path(manifest["inputs"]["particle_source"], base_dir=run_dir)
-        with source_path.open(encoding="utf-8-sig", newline="") as handle:
-            return list(csv.DictReader(handle))
-    except (KeyError, OSError, TypeError, ValueError) as error:
-        raise ValueError("source-model arm lacks a readable canonical particle source") from error
-
-
-def read_state_rows(state_path: Path) -> list[dict[str, str]]:
-    with state_path.open(encoding="utf-8-sig", newline="") as handle:
-        return list(csv.DictReader(handle))
-
 
 def _resource_metrics(manifest: dict[str, Any], run_dir: Path) -> dict[str, float] | None:
     records = [

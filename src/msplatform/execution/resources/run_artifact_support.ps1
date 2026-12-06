@@ -451,25 +451,6 @@ function Copy-VerifiedRunInput {
   throw $failure
 }
 
-function Write-RunDirectoryChecksumInventory {
-  [CmdletBinding()]
-  param(
-    [Parameter(Mandatory)][string]$Directory,
-    [Parameter(Mandatory)][string]$OutputPath,
-    [string[]]$ExcludedPatterns=@()
-  )
-  $outputName=[IO.Path]::GetFileName($OutputPath)
-  $records=Get-ChildItem -LiteralPath $Directory -File|Where-Object{
-    $name=$_.Name
-    if($name-eq$outputName){return $false}
-    foreach($pattern in $ExcludedPatterns){if($name-like$pattern){return $false}}
-    return $true
-  }|Sort-Object Name|ForEach-Object{
-    [pscustomobject]@{file=$_.Name;bytes=$_.Length;sha256=(Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash}
-  }
-  $records|Export-Csv -LiteralPath $OutputPath -NoTypeInformation -Encoding UTF8
-}
-
 function Get-RunFileSha256 {
   [CmdletBinding()]
   param([Parameter(Mandatory)][string]$Path)

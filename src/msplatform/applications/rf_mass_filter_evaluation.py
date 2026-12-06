@@ -39,9 +39,10 @@ def write_comsol_evaluation(scan_config: Path, mode_path: Path, response_path: P
 
 
 def write_simion_evaluation(state_path: Path, particle_path: Path, baseline_path: Path, mode_path: Path,
-                            response_path: Path, metrics_path: Path, figure_path: Path) -> dict[str, Any]:
+                            response_path: Path, metrics_path: Path, figure_path: Path,
+                            *, state_format: str = 'native_csv') -> dict[str, Any]:
     """Aggregate the same events and publish one typed response, scalar report and PNG."""
-    observed = read_simion_scan(state_path, particle_path, baseline_path, mode_path)
+    observed = read_simion_scan(state_path, particle_path, baseline_path, mode_path, state_format=state_format)
     response = observed['response']
     validate_simion_response_grid(response, observed['mode'])
     metrics = evaluate_simion_response(response, observed['baseline'], observed['mode'])

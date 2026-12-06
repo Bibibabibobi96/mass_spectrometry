@@ -60,30 +60,95 @@ function Protect-RfSimionContinuationEvidence {
     }
 }
 
+function Resolve-RfSimionPreparedFieldBinding {
+    param([Parameter(Mandatory)]$BindingRecord,[Parameter(Mandatory)]$RunConfig,
+          [Parameter(Mandatory)][string]$IobPath)
+    $bindingPath=[IO.Path]::GetFullPath([string]$BindingRecord.path)
+    $declared=$RunConfig['inputs']['simion_fly_pa_binding']
+    if(-not$declared-or[IO.Path]::GetFullPath([string]$declared)-ine$bindingPath){
+        throw 'RF Fly field binding is not declared by this wave owner.'
+    }
+    # The application holds the checkpoint, PA, IOB and binding guards for the
+    # actual writer lifetime. Verify their small launch identities once here.
+    $bindingBytes=Get-Content -LiteralPath $bindingPath -AsByteStream -Raw
+    $bindingSha=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bindingBytes))
+    if([long]$BindingRecord.bytes-ne$bindingBytes.Length-or$bindingSha-cne[string]$BindingRecord.sha256){
+        throw 'RF Fly field binding differs from the frozen owner record.'
+    }
+    $binding=[Text.Encoding]::UTF8.GetString($bindingBytes).TrimStart([char]0xFEFF)|ConvertFrom-Json
+    if(($binding.schema_version-isnot[int]-and$binding.schema_version-isnot[long])-or
+        $binding.schema_version-ne1-or$binding.role-cne'rf_prepared_fly_pa_binding'-or
+        [string]$binding.run_id-cne[string]$RunConfig.run_id-or$null-eq$binding.layout_iob){
+        throw 'RF Fly field binding owner or schema differs.'
+    }
+    $selected=[IO.Path]::GetFullPath($IobPath)
+    foreach($part in @(@{record=$binding.layout_iob;path=$selected},
+        @{record=$binding.layout_con;path=[IO.Path]::ChangeExtension($selected,'.con')})){
+        if($null-eq$part.record-or[IO.Path]::GetFullPath([string]$part.record.path)-ine$part.path-or
+          [long]$part.record.bytes-ne(Get-Item -LiteralPath $part.path).Length-or
+          [string]$part.record.sha256-cne(Get-RunFileSha256 -Path $part.path)){
+            throw 'RF Fly IOB or CON differs from its guarded layout binding.'
+        }
+    }
+    return [pscustomobject]@{iob_path=$selected;binding_sha256=$bindingSha}
+}
+
+function Assert-RfSimionPreparedFlySpecification {
+    param([Parameter(Mandatory)]$Specification,[Parameter(Mandatory)]$FieldEvidence)
+    $flyArgs=@($Specification.argument_list)
+    if($flyArgs.Count-lt4-or$flyArgs[2]-cne'fly'-or
+        -not$Specification.environment.RFQUAD_SIMION_REFERENCE_IOB-or
+        [IO.Path]::GetFullPath([string]$flyArgs[-1])-ine$FieldEvidence.iob_path-or
+        [IO.Path]::GetFullPath([string]$Specification.environment.RFQUAD_SIMION_REFERENCE_IOB)-ine$FieldEvidence.iob_path){
+        throw 'RF Fly launched workbench differs from its guarded layout binding.'
+    }
+}
+
 function Write-RfSimionPreparedBatchCompletion {
     param([Parameter(Mandatory)]$Record,[Parameter(Mandatory)]$BatchRun,
           [Parameter(Mandatory)][string]$CaseName,[Parameter(Mandatory)][string]$RunDir,
           [Parameter(Mandatory)][string]$PythonExe,[Parameter(Mandatory)][string]$RepositoryRoot,
-          [Parameter(Mandatory)][AllowEmptyCollection()][Collections.Generic.List[string]]$Outputs)
+          [Parameter(Mandatory)][AllowEmptyCollection()][Collections.Generic.List[string]]$Outputs,
+          [string]$TrajectoryRetentionClass='compact',$PreparedFieldEvidence=$null)
     if($null-eq$Record.exit_code){throw 'RF batch writer exit is unconfirmed.'}
     if([int]$Record.exit_code-ne0){return}
+    if($null-ne$PreparedFieldEvidence){
+        Assert-RfSimionPreparedFlySpecification -Specification $Record.specification -FieldEvidence $PreparedFieldEvidence
+        if([int]$Record.root_process_id-le0-or[long]$Record.root_process_started_at_utc_ticks-le0){
+            throw 'RF Fly field-attested receipt requires a confirmed process identity.'
+        }
+    }
     $count=[int]$BatchRun.batch.particle_id_max-[int]$BatchRun.batch.particle_id_min+1
     Push-Location $RepositoryRoot
     try{
-        & $PythonExe -m msplatform.adapters.simion.rf_batch_completion `
-            --stdout $Record.specification.stdout --state $BatchRun.state --summary $BatchRun.summary --particle-count $count | Out-Null
+        $completion=@('-m','msplatform.adapters.simion.rf_batch_completion',
+            '--stdout',$Record.specification.stdout,'--state',$BatchRun.state_wire,
+            '--summary',$BatchRun.summary,'--particle-count',[string]$count)
+        if($BatchRun.PSObject.Properties['mechanical']-and$BatchRun.mechanical){$completion+=@('--mechanical',$BatchRun.mechanical_wire)}
+        & $PythonExe @completion | Out-Null
         if($LASTEXITCODE-ne0){throw 'RF prepared batch completion is invalid.'}
+        $roles=@('state')
+        if($TrajectoryRetentionClass-ne'compact'){$roles+='trajectory'}
+        if($BatchRun.PSObject.Properties['mechanical']-and$BatchRun.mechanical){$roles+='mechanical'}
+        foreach($role in $roles){
+            $wire=$BatchRun.("${role}_wire")
+            & $PythonExe -m msplatform.io.rf_simion_observations $role --wire $wire --output $BatchRun.$role | Out-Null
+            if($LASTEXITCODE-ne0){throw "RF prepared typed $role publication failed."}
+        }
     }finally{Pop-Location}
     $paths=@([string]$Record.specification.stdout,[string]$BatchRun.state,[string]$BatchRun.summary)
+    foreach($role in ($roles|Where-Object{$_-ne'state'})){$paths+=[string]$BatchRun.$role}
     $relative=@($paths|ForEach-Object{
         $value=[IO.Path]::GetRelativePath($RunDir,$_).Replace('\','/')
         if($value-eq'..'-or$value.StartsWith('../')-or[IO.Path]::IsPathRooted($value)){throw 'RF completed output escapes its run.'}
         $value
     })
     $receipt=Join-Path $RunDir ('results/simion_batch_completion__{0}__batch_{1:D2}.json'-f$CaseName,[int]$BatchRun.batch.index)
-    Write-RunJson -Atomic -Path $receipt -Value @{schema_version=1;role='multipole_simion_completed_batch';case=$CaseName;
+    $document=@{schema_version=2;role='multipole_simion_completed_batch';case=$CaseName;state_format='rf_transport_parquet_v1';
         batch_index=[int]$BatchRun.batch.index;particle_id_min=[int]$BatchRun.batch.particle_id_min;
-        particle_id_max=[int]$BatchRun.batch.particle_id_max;particle_count=$count;retention_class='compact';outputs=$relative}
+        particle_id_max=[int]$BatchRun.batch.particle_id_max;particle_count=$count;retention_class=$TrajectoryRetentionClass;outputs=$relative}
+    if($null-ne$PreparedFieldEvidence){$document.field_binding_sha256=$PreparedFieldEvidence.binding_sha256}
+    Write-RunJson -Atomic -Path $receipt -Value $document
     foreach($path in @($paths)+@($receipt)){if(-not$Outputs.Contains($path)){$Outputs.Add($path)}}
 }
 
@@ -325,17 +390,32 @@ function Invoke-RfSimionParticleBatchWave {
         [hashtable]$ContinuationUnits=@{},
         [string]$CaseName='',
         [Collections.Generic.List[string]]$CompletionOutputs=$null,
+        [string]$TrajectoryRetentionClass='compact',
         [Collections.Generic.List[object]]$NativeOperations=$null,
-        [string]$RfDriveKernelPath=''
+        $PreparedFieldEvidence=$null,
+        [string]$RfDriveKernelPath='',
+        [string]$TrackedScratch='',
+        [string]$PhysicalRunDir=''
     )
 
     if ($BatchRuns.Count -eq 0) { throw 'SIMION particle batch wave requires at least one batch.' }
     $pendingRuns=@($BatchRuns|Where-Object{$ContinuationUnits.Count-eq0-or-not$ContinuationUnits.ContainsKey(('{0}.batch_{1:D2}'-f$CaseName,[int]$_.batch.index))})
+    if($null-ne$PreparedFieldEvidence){
+        if(-not$Prepared-or-not$CaseName-or-not$pendingRuns.Count){
+            throw 'RF Fly field attestation requires a prepared wave with live batches.'
+        }
+        if($null-ne$FirstSpecification){
+            Assert-RfSimionPreparedFlySpecification -Specification $FirstSpecification -FieldEvidence $PreparedFieldEvidence
+        }
+    }
     foreach($batchRun in $(if($ContinuationUnits.Count){$BatchRuns}else{@()})){
         $key=('{0}.batch_{1:D2}'-f$CaseName,[int]$batchRun.batch.index)
         if(-not$ContinuationUnits.ContainsKey($key)){continue}
         $paths=@($ContinuationUnits[$key].terminal_outputs|ForEach-Object{[string]$_.path})
-        foreach($kind in @('state','summary')){
+        $kinds=@('state','summary')
+        if($TrajectoryRetentionClass-ne'compact'){$kinds+='trajectory'}
+        if($batchRun.PSObject.Properties['mechanical']-and$batchRun.mechanical){$kinds+='mechanical'}
+        foreach($kind in $kinds){
             $leaf=[IO.Path]::GetFileName([string]$batchRun.$kind)
             $matches=@($paths|Where-Object{[IO.Path]::GetFileName($_)-ceq$leaf})
             if($matches.Count-ne1){throw "RF reused $kind output is ambiguous."}
@@ -365,6 +445,9 @@ function Invoke-RfSimionParticleBatchWave {
                 -Fly2Path ([string]$_.config.fly2) -RunConfigLua ([string]$_.lua) -IobReport $IobReport `
                 -LogDir ([string]$_.log_dir) -TrajectoryQuality ([int]$_.config.trajectory_quality) `
                 -RfStepsPerPeriod ([int]$_.config.rf_steps_per_period) -RfDriveKernelPath $RfDriveKernelPath
+            if($null-ne$PreparedFieldEvidence){
+                Assert-RfSimionPreparedFlySpecification -Specification $specification -FieldEvidence $PreparedFieldEvidence
+            }
             $specification|Add-Member -NotePropertyName scheduler_batch -NotePropertyValue $_.batch
             $specification
         })
@@ -383,10 +466,12 @@ function Invoke-RfSimionParticleBatchWave {
         $matches=@($batchState.runs|Where-Object{$_.name-ceq$record.specification.name})
         if($matches.Count-ne1){throw 'RF completed worker is outside its frozen batch plan.'}
         Write-RfSimionPreparedBatchCompletion -Record $record -BatchRun $matches[0] -CaseName $CaseName `
-            -RunDir $RunDir -PythonExe $PythonExe -RepositoryRoot $RepositoryRoot -Outputs $CompletionOutputs
+            -RunDir $RunDir -PythonExe $PythonExe -RepositoryRoot $RepositoryRoot -Outputs $CompletionOutputs `
+            -TrajectoryRetentionClass $TrajectoryRetentionClass -PreparedFieldEvidence $PreparedFieldEvidence
     }
+    $meterRunDir=if($PhysicalRunDir){$PhysicalRunDir}else{$RunDir}
     $receipt = Invoke-SimionBatchPhase -DispatchPlanPath $DispatchPlanPath `
-        -RunDir $RunDir -UsagePath $UsagePath -PrepareRemaining $prepare `
+        -RunDir $meterRunDir -UsagePath $UsagePath -PrepareRemaining $prepare -TrackedScratch $TrackedScratch `
         -FirstSpecification $FirstSpecification -Replan $Replan -OnProcessCompleted $complete
     $BatchRuns = @($receipt.prepared.batch_runs)
     if ($receipt.resource_budget_exceeded) {
@@ -396,15 +481,20 @@ function Invoke-RfSimionParticleBatchWave {
     if ($failed.Count -gt 0) { throw "SIMION particle batch wave failed: $($failed.name -join ', ')" }
     Push-Location $RepositoryRoot
     try {
-        foreach ($merge in @(@{output = $BatchRuns[0].merged_state; property = 'state'}, @{output = $BatchRuns[0].merged_trajectory; property = 'trajectory'})) {
-            if($merge.property-eq'trajectory'-and$ContinuationUnits.Count){continue}
-            if($BatchRuns.Count-eq1-and[IO.Path]::GetFullPath($BatchRuns[0].($merge.property))-ieq[IO.Path]::GetFullPath($merge.output)){continue}
-            $arguments = @('-m','msplatform.adapters.simion.particle_batch_io','--merge-rebase-csv','--output',$merge.output)
+        $mergeRoles=@('state')
+        if($TrajectoryRetentionClass-ne'compact'){$mergeRoles+='trajectory'}
+        if($BatchRuns[0].PSObject.Properties['mechanical']-and$BatchRuns[0].mechanical){$mergeRoles+='mechanical'}
+        foreach ($role in $mergeRoles) {
+            $output=$BatchRuns[0].("merged_$role")
+            if($BatchRuns.Count-eq1-and[IO.Path]::GetFullPath($BatchRuns[0].$role)-ieq[IO.Path]::GetFullPath($output)){continue}
+            $arguments=@('-m','msplatform.io.rf_simion_observations',$role,'--output',$output)
             foreach ($batchRun in $BatchRuns) {
-                $arguments += @('--batch-csv',$batchRun.($merge.property),[string]$batchRun.batch.simion_particle_id_offset)
+                $offset=[int]$batchRun.batch.simion_particle_id_offset
+                $count=[int]$batchRun.batch.particle_id_max-[int]$batchRun.batch.particle_id_min+1
+                $arguments+=@('--batch',[string]$batchRun.$role,[string]$offset,[string]$count)
             }
             & $PythonExe @arguments | Out-Null
-            if ($LASTEXITCODE -ne 0) { throw 'SIMION shared particle CSV merge failed.' }
+            if ($LASTEXITCODE -ne 0) { throw "SIMION prepared typed $role merge failed." }
         }
         $summaryArguments = @('-m','msplatform.adapters.simion.particle_batch_io','--merge-summaries',
             '--batch-plan',$BatchPlanPath,'--output',$BatchRuns[0].merged_summary)
@@ -475,6 +565,17 @@ function Invoke-RfSimionAdaptiveBatchWave {
     $arguments = $WaveArguments.Clone()
     $continuing=$arguments.ContainsKey('ContinuationRequested')-and[bool]$arguments.ContinuationRequested
     $arguments.Remove('ContinuationRequested')
+    $declaredBinding=$RunConfig['inputs'] -and $RunConfig['inputs']['simion_fly_pa_binding']
+    if($arguments.ContainsKey('PreparedFieldBinding')){
+        if(-not$arguments.ContainsKey('Prepared')-or-not[bool]$arguments.Prepared){
+            throw 'RF Fly field authority must already be prepared before the wave.'
+        }
+        $bindingArguments=@{BindingRecord=$arguments.PreparedFieldBinding;RunConfig=$RunConfig;IobPath=$arguments.IobPath}
+        $arguments.PreparedFieldEvidence=Resolve-RfSimionPreparedFieldBinding @bindingArguments
+        [void]$arguments.Remove('PreparedFieldBinding')
+    }elseif($declaredBinding){
+        throw 'RF Fly owner declared a field binding but did not pass it to the wave.'
+    }
     $batchRunsRef = $BatchRuns
     $missing=@($arguments.BatchRuns|Where-Object{-not$arguments.ContainsKey('ContinuationUnits')-or
         -not$arguments.ContinuationUnits.ContainsKey(('{0}.batch_{1:D2}'-f$arguments.CaseName,[int]$_.batch.index))})
@@ -494,6 +595,9 @@ function Invoke-RfSimionAdaptiveBatchWave {
             -SimionExe $arguments.SimionExe -RunDirectory $arguments.RunDirectory -IobPath $first.config.iob `
             -Fly2Path $first.config.fly2 -RunConfigLua $first.lua -IobReport $arguments.IobReport -LogDir $first.log_dir `
             -TrajectoryQuality $first.config.trajectory_quality -RfStepsPerPeriod $first.config.rf_steps_per_period -RfDriveKernelPath $arguments.RfDriveKernelPath
+        if($arguments.ContainsKey('PreparedFieldEvidence')){
+            Assert-RfSimionPreparedFlySpecification -Specification $spec -FieldEvidence $arguments.PreparedFieldEvidence
+        }
         if($first.PSObject.Properties.Name-contains'batch'-or($first-is[Collections.IDictionary]-and$first.Contains('batch'))){
             $spec|Add-Member -NotePropertyName scheduler_batch -NotePropertyValue $first.batch
         }
@@ -538,7 +642,10 @@ function Invoke-RfSimionAdaptiveBatchWave {
         $role=if($missing.Count){'SIMION'}else{'GATE'}
         $lease = Update-HostResourceStage -Lease $lease -Stage postprocess `
             -Budget (Get-HostResourceBudget -Role $role -Stage postprocess) -RetainedMemoryBytes 0
-        if($missing.Count){Complete-ResourceUsage -RunDir $arguments.RunDir -UsagePath $arguments.UsagePath | Out-Null}
+        if($missing.Count){
+            $meterRunDir=if($arguments.PhysicalRunDir){$arguments.PhysicalRunDir}else{$arguments.RunDir}
+            Complete-ResourceUsage -RunDir $meterRunDir -UsagePath $arguments.UsagePath | Out-Null
+        }
     }
     $profile = $null
     if ($observed -and -not$continuing) {

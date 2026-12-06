@@ -13,11 +13,11 @@ from pathlib import Path
 from typing import Any
 
 from msplatform.contracts.particle_physics import kinetic_energy_ev
-from msplatform.io.manifest_records import record_path, verify_record
+from msplatform.io.manifest_records import record_path
 from msplatform.io.rf_transport_observations import (
     read_state_rows, uses_canonical_transport_tables, verified_state_product,
 )
-from msplatform.io.rf_transport_source import read_bound_rf_transport_source
+from msplatform.io.rf_transport_source import read_bound_rf_transport_source, read_manifest_rf_transport_source
 COMSOL_PRIMARY_STATE_FILE = "particle_state__primary.csv"
 SUPPORTED_SOLVERS = ("COMSOL", "SIMION")
 CELL_AXES = ("x", "y", "z")
@@ -159,7 +159,10 @@ def resolve_primary_state(manifest, config, solver, *, run: Path) -> Path:
 
 def mean_source_energy_from_particle_input(path: Path, metadata: dict[str, Any]) -> float:
     """Calculate the normalization energy from the actual authenticated release."""
-    rows = read_bound_rf_transport_source(path, metadata)
+    return _mean_source_energy(read_bound_rf_transport_source(path, metadata))
+
+
+def _mean_source_energy(rows: list[dict[str, Any]]) -> float:
     if not rows:
         raise ValueError("particle source input is empty")
     particle_ids = [int(row["particle_id"]) for row in rows]
@@ -178,19 +181,7 @@ def mean_source_energy_from_particle_input(path: Path, metadata: dict[str, Any])
 
 
 def mean_source_energy_from_manifest(manifest: dict[str, Any], *, base_dir: Path) -> float:
-    references = manifest.get("inputs", {})
-    source = references.get("particle_source")
-    metadata_record = references.get("particle_source_metadata")
-    if not isinstance(source, dict) or not isinstance(metadata_record, dict):
-        raise ValueError("manifest lacks RF normalization source identity")
-    verify_record("RF normalization source metadata", metadata_record, base_dir=base_dir)
-    metadata = load_json(record_path(metadata_record, base_dir=base_dir))
-    source_path = record_path(source, base_dir=base_dir)
-    if (str(source.get("sha256", "")).upper() != str(metadata.get("source_sha256", "")).upper()
-            or not source_path.is_file() or source_path.stat().st_size != source.get("bytes")):
-        raise ValueError("RF normalization source manifest and metadata differ")
-    # The release reader checks the actual bytes against the agreed digest.
-    return mean_source_energy_from_particle_input(source_path, metadata)
+    return _mean_source_energy(read_manifest_rf_transport_source(manifest, base_dir=base_dir))
 
 
 def _finite_row_value(row: dict[str, Any], field: str) -> float:

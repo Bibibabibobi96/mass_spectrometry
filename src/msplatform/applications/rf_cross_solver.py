@@ -20,6 +20,7 @@ from msplatform.components.rf_multipole.transport_comparison import (
 from msplatform.execution.completion import no_particle_batch_completion_api
 from msplatform.execution.inputs import resolve_python_module_sources
 from msplatform.io.manifest_records import freeze_file
+from msplatform.io.rf_transport_observations import uses_canonical_transport_tables
 from msplatform.execution.manifest_verification import verify_run_manifest
 from msplatform.execution.native_source_guard import guard_store_manifests
 from msplatform.execution.owner import current_managed_native_store, run_managed_stage, validate_recorded_writer_completions
@@ -113,7 +114,8 @@ def _cross_solver_action(session, *, mode, records, source_assets, mode_path, po
                 expected = (ion11_reader(Path(binding['ion11_path']), 0.0) if solver == 'COMSOL' else
                     read_canonical_rf_source_expectations(Path(binding['canonical10_path'])))
                 try:
-                    validate_recorded_event_columns(tables[solver], contract['particle_state_columns'])
+                    validate_recorded_event_columns(tables[solver], contract['particle_state_columns'],
+                        typed=uses_canonical_transport_tables(configs[solver]))
                     validate_rf_event_rows(list(tables[solver].values()), expected, drive, phase_rad,
                         float(contract['planes']['rod_exit']['z_mm']), float(contract['planes']['handoff']['z_mm']),
                         contract['particle_state_columns'], contract['enums'])

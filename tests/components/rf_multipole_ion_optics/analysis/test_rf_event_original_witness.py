@@ -5,7 +5,7 @@ import csv
 import errno
 import hashlib
 import json
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 import subprocess
 import sys
 import tempfile
@@ -19,6 +19,53 @@ FIXTURE = Path(__file__).resolve().parents[1] / "fixtures/rf_event_old_capture.j
 
 
 class OriginalRFEventWitnessTests(unittest.TestCase):
+    def test_typed_current_observations_match_original_event_plane_checks(self):
+        from msplatform.applications.rf_event_validation import validate_rf_event_report
+        from msplatform.io.rf_transport_observations import (
+            TRANSPORT_TABLE_FORMAT, publish_state_wire,
+        )
+        from msplatform.results.rf_event_validation import read_rf_event_contract
+
+        capture = json.loads(FIXTURE.read_text(encoding="utf-8"))
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            for item in capture["inputs"]:
+                path = root / PureWindowsPath(item["path"]).name
+                path.write_bytes(bytes.fromhex(item["raw_hex"]))
+            wire = root / "state_planes.csv"
+            state = root / "particle_state.parquet"
+            sources = event_table.read_canonical_rf_source_expectations(root / "source.csv")
+            from msplatform.applications.rf_event_validation import _bound_source_expectations
+            from msplatform.io.file_identity import file_sha256
+            from msplatform.particle_release.state_table import write_release_state_table, RELEASE_STATE_TABLE_FORMAT
+
+            source = root / "release.parquet"
+            with (root / "source.csv").open(newline="", encoding="utf-8-sig") as stream:
+                birth = [
+                    {"charge_state": 1, **{k: (int(v) if k in ("particle_id", "charge_state") else float(v))
+                                           for k, v in row.items()}}
+                    for row in csv.DictReader(stream)
+                ]
+            write_release_state_table(source, birth)
+            metadata = root / "source_metadata.json"
+            record = dict(schema_version=1, role="multipole_canonical_particle_source_metadata",
+                          source_sha256=file_sha256(source), source_storage_format=RELEASE_STATE_TABLE_FORMAT,
+                          particle_count=len(birth))
+            metadata.write_text(json.dumps(record), encoding="utf-8")
+            self.assertEqual(_bound_source_expectations(source, None, metadata), sources)
+            record["source_sha256"] = "0" * 64
+            metadata.write_text(json.dumps(record), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "does not bind"):
+                _bound_source_expectations(source, None, metadata)
+            publish_state_wire(wire, state, solver="SIMION")
+            report_options = dict(solver="SIMION", contract=read_rf_event_contract(None, 9.0, 12.0))
+            expected = validate_rf_event_report(wire, sources, 1.1e6, 0., **report_options)
+            self.assertEqual(validate_rf_event_report(
+                state, sources, 1.1e6, 0., state_format=TRANSPORT_TABLE_FORMAT, **report_options), expected)
+            with self.assertRaises((ValueError, OSError)):
+                validate_rf_event_report(
+                    wire, sources, 1.1e6, 0., state_format=TRANSPORT_TABLE_FORMAT, **report_options)
+
     def test_full_old_api_and_cli_witness(self):
         self.assertIs(event_table.kinetic_energy_ev, particle_physics.kinetic_energy_ev)
         self.assertFalse(hasattr(source, "read_canonical_rf_source_expectations"))
@@ -30,7 +77,7 @@ class OriginalRFEventWitnessTests(unittest.TestCase):
             for item in capture["inputs"]:
                 data = bytes.fromhex(item["raw_hex"])
                 self.assertEqual(hashlib.sha256(data).hexdigest(), item["sha256"])
-                path = root / Path(item["path"]).name
+                path = root / PureWindowsPath(item["path"]).name
                 path.write_bytes(data)
             before = {p.name: p.read_bytes() for p in root.iterdir()}
             old_source = {int(key): value for key, value in expected["canonical_valid"]["value"].items()}
@@ -81,7 +128,12 @@ class OriginalRFEventWitnessTests(unittest.TestCase):
                 result = subprocess.run(command, cwd=Path(__file__).resolve().parents[4], capture_output=True, timeout=30, check=False)
                 for record in old:
                     self.assertEqual(result.returncode, record["returncode"])
-                    self.assertEqual(result.stdout.hex(), record["stdout_hex"])
+                    captured = bytes.fromhex(record["stdout_hex"])
+                    if sys.platform != "win32" and captured.endswith(b"\r\n"):
+                        # The original console record was produced on Windows;
+                        # only the final platform newline differs.
+                        captured = captured[:-2] + b"\n"
+                    self.assertEqual(result.stdout, captured)
                     # The migrated module has a new traceback location; preserve the final error exactly.
                     last = result.stderr.decode("utf-8").splitlines()[-1] if result.stderr else ""
                     self.assertEqual(last, record["stderr_last_line"])
@@ -96,7 +148,7 @@ class OriginalRFEventWitnessTests(unittest.TestCase):
         capture=json.loads(FIXTURE.read_text(encoding='utf-8'))
         with tempfile.TemporaryDirectory() as temporary:
             root=Path(temporary)
-            for item in capture['inputs']:(root/Path(item['path']).name).write_bytes(bytes.fromhex(item['raw_hex']))
+            for item in capture['inputs']:(root/PureWindowsPath(item['path']).name).write_bytes(bytes.fromhex(item['raw_hex']))
             contract_path=root/'contract.json'
             contract_path.write_text(json.dumps(dict(particle_state_columns=event_table.PARTICLE_STATE_COLUMNS,
                 enums=event_table.ENUMS,planes={'rod_exit':{'z_mm':9},'handoff':{'z_mm':12}})))
@@ -112,7 +164,7 @@ class OriginalRFEventWitnessTests(unittest.TestCase):
         import os
         from msplatform.applications.rf_event_validation import main
         capture=json.loads(FIXTURE.read_text(encoding='utf-8'))
-        raw={Path(item['path']).name:bytes.fromhex(item['raw_hex']) for item in capture['inputs']}
+        raw={PureWindowsPath(item['path']).name:bytes.fromhex(item['raw_hex']) for item in capture['inputs']}
         with tempfile.TemporaryDirectory() as temporary:
             root=Path(temporary);(root/'nested').mkdir()
             state=root/'state.csv';state.write_bytes(raw['state_valid.csv'])
@@ -141,7 +193,7 @@ class OriginalRFEventWitnessTests(unittest.TestCase):
 
     def test_canonical_nonfinite_expected_source_values_are_rejected(self):
         capture = json.loads(FIXTURE.read_text(encoding="utf-8"))
-        raw = {Path(item["path"]).name: bytes.fromhex(item["raw_hex"]) for item in capture["inputs"]}
+        raw = {PureWindowsPath(item["path"]).name: bytes.fromhex(item["raw_hex"]) for item in capture["inputs"]}
         with tempfile.TemporaryDirectory(prefix="rf_nonfinite_source_") as temporary:
             root = Path(temporary)
             state = root / "state.csv"
@@ -188,7 +240,7 @@ class OriginalRFEventWitnessTests(unittest.TestCase):
             for item in capture["inputs"]:
                 data = bytes.fromhex(item["raw_hex"])
                 self.assertEqual(hashlib.sha256(data).hexdigest(), item["sha256"])
-                (root/Path(item["path"]).name).write_bytes(data)
+                (root/PureWindowsPath(item["path"]).name).write_bytes(data)
             original = {path:path.read_bytes() for path in root.iterdir()}
             rows = load_event_table(root/"state_valid.csv")
             expected = event_table.read_canonical_rf_source_expectations(root/"source.csv")

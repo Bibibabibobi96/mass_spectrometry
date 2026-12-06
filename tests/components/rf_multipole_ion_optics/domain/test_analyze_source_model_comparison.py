@@ -74,7 +74,30 @@ class SourceModelComparisonTests(unittest.TestCase):
                 "2,0,0,0,1,0,0,300,100,1\n",
                 encoding="utf-8",
             )
-            distribution = _source_distribution({"inputs": {"particle_source": {"path": "source.csv"}}}, root)
+            historic_records = {"inputs": {"particle_source": file_record(source)}}
+            with self.assertRaisesRegex(ValueError, "source identity"):
+                _source_distribution(historic_records, root)
+            distribution = _source_distribution(historic_records, root, historical=True)
+
+            from msplatform.io.release_state_table import RELEASE_STATE_TABLE_FORMAT, write_release_state_table
+
+            parquet = root / "source.parquet"
+            source_record = write_release_state_table(parquet, [
+                dict(particle_id=pid, birth_time_s=0.0, x_mm=0.0, y_mm=0.0, z_mm=z,
+                     vx_m_s=0.0, vy_m_s=0.0, vz_m_s=vz, mass_amu=100.0, charge_state=1)
+                for pid, z, vz in ((1, -1.0, 100.0), (2, 1.0, 300.0))
+            ])
+            metadata = root / "source_metadata.json"
+            metadata.write_text(json.dumps(dict(source_sha256=source_record["sha256"],
+                source_storage_format=RELEASE_STATE_TABLE_FORMAT)), encoding="utf-8")
+            current = {"inputs": {"particle_source": file_record(parquet),
+                                  "particle_source_metadata": file_record(metadata)}}
+            self.assertEqual(_source_distribution(current, root), distribution)
+            with self.assertRaisesRegex(ValueError, "source identity"):
+                _source_distribution({"inputs": {"particle_source": file_record(parquet)}}, root, historical=True)
+            source.write_bytes(source.read_bytes().replace(b"300", b"299"))
+            with self.assertRaisesRegex(AssertionError, "SHA-256"):
+                _source_distribution(historic_records, root, historical=True)
         self.assertEqual(distribution["particle_count"], 2)
         self.assertEqual(distribution["birth_time_min_s"], distribution["birth_time_max_s"])
         self.assertAlmostEqual(distribution["z_vz_pearson_correlation"], 1.0)

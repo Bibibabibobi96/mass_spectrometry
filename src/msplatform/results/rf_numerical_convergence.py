@@ -2,15 +2,18 @@
 from __future__ import annotations
 
 import copy
-import csv
 import json
 import math
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, Callable
+from msplatform.contracts.rf_pa_identity import validate_pa_core_inventory
 from msplatform.io.file_identity import file_sha256 as sha256
-from msplatform.io.manifest_records import validate_source_run_identity
+from msplatform.io.manifest_records import file_record, validate_source_run_identity
+from msplatform.io.strict_json import load_json_object
 from msplatform.analysis.particle_state_comparison import load_event_table
+from msplatform.io.rf_transport_observations import prepared_state_name
+from msplatform.results.rf_prepared_field_lineage import attest_prepared_pa_family
 
 
 def verify_record(name: str, record: dict[str, Any]) -> Path:
@@ -362,33 +365,53 @@ def numerical_pair(
     return baseline, refined
 
 
-def load_pa_core_inventory(manifest: dict[str, Any]) -> dict[str, dict[str, Any]]:
-    inventory_path, _ = find_record(manifest.get("outputs", []), "SHA256SUMS.csv")
-    with inventory_path.open(encoding="utf-8-sig", newline="") as handle:
-        rows = list(csv.DictReader(handle))
-    inventory: dict[str, dict[str, Any]] = {}
-    for row in rows:
-        filename = row["file"]
-        if not filename.lower().startswith("quad_monolithic.pa"):
-            continue
-        if Path(filename).name != filename or filename in inventory:
-            raise ValueError("SIMION PA core inventory filename is invalid or duplicated")
-        byte_count = int(row["bytes"])
-        digest = row["sha256"].upper()
-        if byte_count <= 0 or len(digest) != 64:
-            raise ValueError("SIMION PA core inventory identity is invalid")
-        try:
-            int(digest, 16)
-        except ValueError as error:
-            raise ValueError(
-                "SIMION PA core inventory SHA-256 is invalid"
-            ) from error
-        inventory[filename] = {
-            "bytes": byte_count,
-            "sha256": digest,
-        }
-    if not inventory:
-        raise ValueError("SIMION PA core inventory is empty")
+def load_pa_core_inventory(
+    manifest: dict[str, Any], *, manifest_path: Path | None = None,
+    original_manifest: dict[str, Any] | None = None,
+) -> dict[str, dict[str, Any]]:
+    _, record = find_record(manifest.get("outputs", []), "summary.json")
+    summary = load_json_object(verify_record("RF transport summary", record))
+    if (type(summary.get("schema_version")) is not int or summary["schema_version"] != 2
+            or summary.get("role") != "rf_quadrupole_transport_summary"
+            or summary.get("status") != "success"
+            or summary.get("mode") != manifest.get("mode")):
+        raise ValueError("SIMION PA core inventory requires the current transport summary")
+    reused = summary.get("reused_fly_batches")
+    if type(reused) is not int or reused < 0:
+        raise ValueError("SIMION PA core inventory cannot attest inherited or unknown Fly batches")
+    inputs = manifest.get("inputs", {})
+    continuation = any(name in inputs for name in ("continuation_plan", "continuation_predecessor_manifest"))
+    declared = summary.get("field_pa_core_inventory")
+    if reused == 0 and not continuation:
+        return validate_pa_core_inventory(declared, stem="quad_monolithic")
+
+    if "portable_closure" in manifest:
+        if original_manifest is None:
+            raise ValueError("SIMION PA core inventory requires the original resumed manifest")
+        identity_record = manifest["portable_closure"]["source_run_identity"]
+        identity = load_json_object(verify_record("source-run identity", identity_record))["source_manifest"]
+        if any(identity.get(key) != original_manifest.get(key) for key in ("bytes", "sha256")):
+            raise ValueError("Original resumed manifest differs from the portable source-run identity")
+    elif original_manifest is None:
+        if manifest_path is None:
+            raise ValueError("SIMION PA core inventory cannot attest inherited or unknown Fly batches without its original manifest")
+        original_manifest = file_record(manifest_path, "required_evidence")
+    elif manifest_path is None or Path(original_manifest["path"]).resolve() != manifest_path.resolve():
+        raise ValueError("Original resumed manifest differs from the selected source")
+    if manifest.get("mode") != "transport_interface_readiness":
+        raise ValueError("SIMION PA core inventory requires the registered prepared interface mode")
+    proof = attest_prepared_pa_family(
+        original_manifest, project=manifest["project"], mode=manifest["mode"],
+        case="interface_readiness", transport_summary=record,
+    )
+    if proof["reused_fly_batches"] != reused:
+        raise ValueError("RF transport summary reused Fly count differs from the verified partition")
+    inventory = proof["inventory"]
+    if declared is not None:
+        if validate_pa_core_inventory(declared, stem="quad_monolithic") != inventory:
+            raise ValueError("RF transport summary PA identity differs from proved Fly batches")
+    elif reused == 0:
+        raise ValueError("SIMION PA core inventory is incomplete")
     return inventory
 
 
@@ -396,7 +419,8 @@ def read_comparison_inputs(baseline_manifest: Path, refined_manifest: Path, cont
                            particle_count_policy: Path, *,
                            admit_source_binding: Callable[[dict[str, Any], str, Path], dict[str, Any]],
                            comsol_numerics: Path | None = None,
-                           simion_numerics: Path | None = None) -> dict:
+                           simion_numerics: Path | None = None,
+                           original_manifests: dict[str, dict[str, Any]] | None = None) -> dict:
     args = SimpleNamespace(baseline_manifest=baseline_manifest,refined_manifest=refined_manifest,
         contract=contract,particle_count_policy=particle_count_policy,
         comsol_numerics=comsol_numerics,simion_numerics=simion_numerics)
@@ -516,10 +540,10 @@ def read_comparison_inputs(baseline_manifest: Path, refined_manifest: Path, cont
         )
 
     baseline_state_path, _ = find_record(
-        baseline_manifest.get("outputs", []), "particle_state.csv"
+        baseline_manifest.get("outputs", []), prepared_state_name(baseline_config)
     )
     refined_state_path, _ = find_record(
-        refined_manifest.get("outputs", []), "particle_state.csv"
+        refined_manifest.get("outputs", []), prepared_state_name(refined_config)
     )
     baseline_summary_path, _ = find_record(
         baseline_manifest.get("outputs", []), "solver_summary.json"
@@ -536,8 +560,17 @@ def read_comparison_inputs(baseline_manifest: Path, refined_manifest: Path, cont
     asset_identity: dict[str, Any]
     mesh_element_identity = True
     if solver == "SIMION":
-        baseline_pa = load_pa_core_inventory(baseline_manifest)
-        refined_pa = load_pa_core_inventory(refined_manifest)
+        originals = {} if original_manifests is None else original_manifests
+        if original_manifests is not None and set(originals) != {"baseline", "refined"}:
+            raise ValueError("Supply both original convergence manifest records")
+        baseline_pa = load_pa_core_inventory(
+            baseline_manifest, manifest_path=args.baseline_manifest,
+            original_manifest=originals.get("baseline"),
+        )
+        refined_pa = load_pa_core_inventory(
+            refined_manifest, manifest_path=args.refined_manifest,
+            original_manifest=originals.get("refined"),
+        )
         if baseline_pa != refined_pa:
             raise ValueError("SIMION PA core SHA-256 inventory differs")
         asset_identity = {"pa_core_inventory": baseline_pa}

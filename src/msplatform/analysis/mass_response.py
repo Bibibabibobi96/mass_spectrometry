@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import csv
+from collections.abc import Iterable, Mapping
 from pathlib import Path
 from typing import Any
 
@@ -92,7 +93,11 @@ def load_ion_masses(path: Path) -> dict[int, float]:
 def load_terminal_statuses(path: Path) -> dict[int, str]:
     """Return exactly one terminal status for every particle in a canonical state CSV."""
     with path.open(encoding="utf-8-sig", newline="") as stream:
-        rows = list(csv.DictReader(stream))
+        return terminal_statuses_from_rows(csv.DictReader(stream))
+
+
+def terminal_statuses_from_rows(rows: Iterable[Mapping[str, Any]]) -> dict[int, str]:
+    """Require one terminal outcome per observed particle, including time-zero loss."""
     terminal: dict[int, str] = {}
     all_ids: set[int] = set()
     for row in rows:

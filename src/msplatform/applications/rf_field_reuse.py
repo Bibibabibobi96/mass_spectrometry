@@ -9,7 +9,7 @@ import sys
 from typing import Any
 
 from msplatform.adapters.simion.rf_field_checkpoint import (
-    CHECKPOINT_NAME, PROJECT, ROLE, confirmed_native, prepared_family,
+    CHECKPOINT_NAME, PROJECT, ROLE, confirmed_native, pa_core_from_records, prepared_family,
     validate_identity, validate_prepared_family,
 )
 from msplatform.execution.retention import verify_record
@@ -138,6 +138,8 @@ def read_checkpoint(source: Path, identity_path: Path, program: Path, *, templat
         "iob_path": str(iob) if iob is not None else None, "controller_path": checkpoint["controller_path"],
         "requires_iob_rebind": layout_differs,
         "payload_records": payload_records,
+        "pa_core_inventory": pa_core_from_records(controller=Path(checkpoint["controller_path"]),
+            response_ids=expected["response_ids"], records=payload_records),
         "small_records": [origin_record, identity_record],
         "protected_paths": [str(path) for path in dict.fromkeys([*candidates, producer])]}
 

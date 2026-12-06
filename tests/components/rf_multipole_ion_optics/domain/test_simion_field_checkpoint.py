@@ -207,9 +207,32 @@ foreach($path in $second.output_paths|Where-Object{$_-ne$second.checkpoint_path}
             self.assertFalse(plan["requires_iob_rebind"])
             self.assertEqual(plan["controller_path"], str(iob.with_suffix(".pa0")))
             self.assertTrue(any(r["path"].endswith(".pa-surf") for r in plan["payload_records"]))
+            inventory = plan["pa_core_inventory"]
+            expected = {"quad_monolithic." + member for member in ("pa#", "pa0", "pa1", "pa2", "pa-surf")}
+            self.assertEqual(set(inventory), expected)
+            for record in plan["payload_records"]:
+                name = Path(record["path"]).name
+                if name in expected:
+                    self.assertEqual(inventory[name], {"bytes": record["bytes"], "sha256": record["sha256"].upper()})
             changed_program = Path(temporary) / "new_program.lua"
             changed_program.write_text("new program", encoding="utf-8")
             self.assertTrue(read_checkpoint(run, identity, changed_program)["requires_iob_rebind"])
+
+    def test_pa_core_projection_rejects_missing_duplicate_or_malformed_member(self):
+        from msplatform.adapters.simion.rf_field_checkpoint import pa_core_from_records
+
+        stem = Path("producer/simion/quad_monolithic")
+        controller = stem.with_suffix(".pa0")
+        records = [{"path": str(stem) + suffix, "bytes": 4, "sha256": "a" * 64}
+                   for suffix in (".pa#", ".pa0", ".pa1", ".pa-surf")]
+        self.assertEqual(len(pa_core_from_records(controller, [1], records)), 4)
+        with self.assertRaisesRegex(ValueError, "Incomplete"):
+            pa_core_from_records(controller, [1], records[:-1] + [
+                {**records[-1], "path": str(Path("decoy") / Path(records[-1]["path"]).name)}])
+        with self.assertRaisesRegex(ValueError, "duplicate"):
+            pa_core_from_records(controller, [1], records + records[:1])
+        with self.assertRaisesRegex(ValueError, "Invalid"):
+            pa_core_from_records(controller, [1], [{**records[0], "sha256": "Q" * 64}] + records[1:])
 
     def test_completed_refine_survives_missing_layout_and_field_mismatch_rejects(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -257,6 +280,8 @@ foreach($path in $second.output_paths|Where-Object{$_-ne$second.checkpoint_path}
             plan = read_checkpoint(child, identity, root / "unused.lua")
             self.assertEqual(plan["producer_manifest"], str(producer / "run_manifest.json"))
             self.assertIn(str(producer), plan["protected_paths"])
+            self.assertEqual(plan["pa_core_inventory"], read_checkpoint(producer, identity, root / "unused.lua")["pa_core_inventory"])
+            self.assertFalse(any(child.rglob("*.pa*")))
             del config["inputs"]["simion_field_producer_manifest"]
             (child / "run_config.json").write_text(json.dumps(config))
             (child / "run_manifest.json").write_text(json.dumps(build_run_manifest(child / "run_config.json", "success", retention_api=_manifest_retention_api)))

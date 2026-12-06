@@ -34,7 +34,7 @@ from msplatform.components.rf_multipole.particle_source_binding import (
     resolve_binding,
 )
 from msplatform.results.rf_numerical_convergence import (
-    normalized_frozen_python_identity,
+    load_pa_core_inventory, normalized_frozen_python_identity,
 )
 
 
@@ -83,7 +83,7 @@ PORTABLE_INPUT_ROLES = [
 PORTABLE_SIMION_OUTPUT_ROLES = {
     "particle_state": "particle_state.csv",
     "solver_summary": "solver_summary.json",
-    "pa_core_inventory": "SHA256SUMS.csv",
+    "transport_summary": "summary.json",
 }
 STATE_FIELDS = [
     "particle_id",
@@ -675,32 +675,16 @@ class SameSolverNumericalConvergenceTests(unittest.TestCase):
                 PROJECT_ROOT / "config" / "modes" / "quadrupole_transport_interface_readiness.json"
             )
             inputs["numerical_contract"] = record(frozen_numerics)
-            inventory = simion / "SHA256SUMS.csv"
-            pa0 = simion / "quad_monolithic.pa0"
-            pa1 = simion / "quad_monolithic.pa1"
-            pa0.write_bytes(pa_hash_suffix.encode("ascii") * 10)
-            pa1.write_bytes(pa_hash_suffix.encode("ascii") * 11)
-            with inventory.open("w", encoding="utf-8", newline="") as handle:
-                writer = csv.DictWriter(
-                    handle,
-                    fieldnames=("file", "bytes", "sha256"),
-                )
-                writer.writeheader()
-                writer.writerow(
-                    {
-                        "file": "quad_monolithic.pa0",
-                        "bytes": pa0.stat().st_size,
-                        "sha256": sha256(pa0),
-                    }
-                )
-                writer.writerow(
-                    {
-                        "file": "quad_monolithic.pa1",
-                        "bytes": pa1.stat().st_size,
-                        "sha256": sha256(pa1),
-                    }
-                )
-            outputs.append(record(inventory))
+            inventory = {}
+            for length, suffix in enumerate((".pa#", ".pa0", ".pa1", ".pa-surf"), start=10):
+                member = simion / ("quad_monolithic" + suffix)
+                member.write_bytes(pa_hash_suffix.encode("ascii") * length)
+                inventory[member.name] = {"bytes": member.stat().st_size, "sha256": sha256(member)}
+            summary = run / "summary.json"
+            summary.write_text(json.dumps({"schema_version": 2, "role": "rf_quadrupole_transport_summary",
+                "status": "success", "mode": "transport_interface_readiness",
+                "field_pa_core_inventory": inventory, "reused_fly_batches": 0}), encoding="utf-8")
+            outputs.append(record(summary))
         varied = (
             "rf_steps_per_period"
             if solver == "SIMION"
@@ -922,6 +906,56 @@ class SameSolverNumericalConvergenceTests(unittest.TestCase):
             encoding="utf-8",
         )
         return result, output, census
+
+    def test_current_pa_proof_does_not_fall_back_to_csv_or_accept_an_unknown_field(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            run = Path(temporary)
+            legacy = run / "SHA256SUMS.csv"
+            legacy.write_text("file,bytes,sha256\nquad_monolithic.pa0,4," + "A" * 64, encoding="utf-8")
+            manifest = {"mode": "transport_interface_readiness", "outputs": [record(legacy)]}
+            with self.assertRaisesRegex(ValueError, "exactly one summary.json"):
+                load_pa_core_inventory(manifest)
+            summary = run / "summary.json"
+            summary.write_text(json.dumps({"schema_version": 2, "role": "rf_quadrupole_transport_summary",
+                "status": "success", "mode": manifest["mode"], "reused_fly_batches": 0,
+                "field_pa_core_inventory": None}), encoding="utf-8")
+            manifest["outputs"].append(record(summary))
+            with self.assertRaisesRegex(ValueError, "inventory is incomplete"):
+                load_pa_core_inventory(manifest)
+
+    def test_reused_field_can_supply_proof_without_local_pa_or_csv(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            run = Path(temporary)
+            summary = run / "summary.json"
+            identities = {
+                "quad_monolithic" + suffix: {"bytes": i, "sha256": str(i) * 64}
+                for i, suffix in enumerate((".pa#", ".pa0", ".pa1", ".pa-surf"), start=1)
+            }
+            document = {"schema_version": 2, "role": "rf_quadrupole_transport_summary",
+                "status": "success", "mode": "transport_interface_readiness",
+                "field_reused": True, "field_pa_core_inventory": identities, "reused_fly_batches": 0}
+            summary.write_text(json.dumps(document), encoding="utf-8")
+            manifest = {"mode": document["mode"], "outputs": [record(summary)]}
+            self.assertEqual(list(run.iterdir()), [summary])
+            self.assertEqual(load_pa_core_inventory(manifest), identities)
+            identities["quad_monolithic.pa0"]["sha256"] = "F" * 64
+            summary.write_text(json.dumps(document), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "sha256|SHA-256"):
+                load_pa_core_inventory(manifest)
+
+    def test_transport_summary_inventory_cannot_attest_inherited_or_unknown_batches(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            summary = Path(temporary) / "summary.json"
+            mode = "transport_interface_readiness"
+            identities = {"quad_monolithic" + suffix: {"bytes": i, "sha256": str(i) * 64}
+                          for i, suffix in enumerate((".pa#", ".pa0", ".pa1", ".pa-surf"), start=1)}
+            for reused in (1, None, False):
+                with self.subTest(reused=reused):
+                    summary.write_text(json.dumps({"schema_version": 2, "role": "rf_quadrupole_transport_summary",
+                        "status": "success", "mode": mode, "reused_fly_batches": reused,
+                        "field_pa_core_inventory": identities}), encoding="utf-8")
+                    with self.assertRaisesRegex(ValueError, "inherited or unknown Fly batches"):
+                        load_pa_core_inventory({"mode": mode, "outputs": [record(summary)]})
 
     def test_registered_simion_40_to_80_passes(self) -> None:
         result, output, census = self.run_case(
@@ -1312,7 +1346,7 @@ class SameSolverNumericalConvergenceTests(unittest.TestCase):
                 {
                     "particle_state.csv",
                     "solver_summary.json",
-                    "SHA256SUMS.csv",
+                    "summary.json",
                 },
             )
             paths = [

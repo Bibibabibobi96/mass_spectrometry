@@ -13,6 +13,7 @@ from msplatform.components.rf_multipole.particle_source_binding import resolve_b
 from msplatform.execution.completion import no_particle_batch_completion_api
 from msplatform.execution.inputs import resolve_python_module_sources
 from msplatform.io.manifest_records import freeze_file
+from msplatform.io.rf_transport_observations import prepared_state_name
 from msplatform.execution.native_source_guard import guard_store_manifests
 from msplatform.execution.owner import current_managed_native_store, run_managed_stage
 from msplatform.execution.portable_run_inputs import copy_portable_run_inputs
@@ -94,12 +95,13 @@ def _recompute_source_binding(
 
 def compare_recorded_runs(baseline_manifest: Path, refined_manifest: Path, contract: Path,
                           particle_count_policy: Path, *, comsol_numerics: Path | None = None,
-                          simion_numerics: Path | None = None) -> dict:
+                          simion_numerics: Path | None = None,
+                          original_manifests: dict[str, dict[str, Any]] | None = None) -> dict:
     """Read exact records, then use the same scientific decision and independent census."""
     return evaluate_numerical_convergence(read_comparison_inputs(baseline_manifest,
         refined_manifest, contract, particle_count_policy, admit_source_binding=_recompute_source_binding,
         comsol_numerics=comsol_numerics,
-        simion_numerics=simion_numerics))
+        simion_numerics=simion_numerics, original_manifests=original_manifests))
 
 
 def _portable_inputs(session, solver, records, package, limits):
@@ -116,9 +118,14 @@ def _portable_inputs(session, solver, records, package, limits):
         "resolved_design", "interface_contract"]
     required += ["mode", "numerical_contract"] if solver == "SIMION" else ["scientific_mode", "comsol_solver_numerics"]
     required += runtime_roles["baseline"]
-    outputs = dict(particle_state="particle_state.csv", solver_summary="solver_summary.json")
+    configs = {name: json.loads(record_path(manifest["run_config"], base_dir=record_path(record).parent).read_text(encoding="utf-8-sig"))
+               for (name, manifest), record in zip(manifests.items(), records, strict=True)}
+    state_names = {prepared_state_name(config) for config in configs.values()}
+    if len(state_names) != 1:
+        raise ValueError("Same-solver source runs use different RF particle state formats")
+    outputs = dict(particle_state=state_names.pop(), solver_summary="solver_summary.json")
     if solver == "SIMION":
-        outputs["pa_core_inventory"] = "SHA256SUMS.csv"
+        outputs["transport_summary"] = "summary.json"
     specs = [dict(name=name, manifest=record, required_inputs=required, required_outputs=outputs,
                   bundle_metadata_input_role="particle_bundle_metadata")
              for name, record in zip(("baseline", "refined"), records, strict=True)]
@@ -129,7 +136,9 @@ def _action(session, *, solver, records, source_assets, contracts, package, limi
     current_managed_native_store()["required_source_assets"].update(source_assets)
     implementations = resolve_python_module_sources((
         "msplatform.applications.rf_numerical_convergence", "msplatform.results.rf_numerical_convergence",
-        "msplatform.results.rf_particle_event_census",
+        "msplatform.results.rf_particle_event_census", "msplatform.io.rf_transport_observations",
+        "msplatform.results.rf_prepared_field_lineage",
+        "msplatform.io.scientific_parquet", "msplatform.contracts.rf_pa_identity",
         "msplatform.execution.portable_run_inputs", "msplatform.io.manifest_records",
         "msplatform.components.rf_multipole.numerical_convergence", "msplatform.analysis.particle_state_comparison",
         "msplatform.components.rf_multipole.particle_source_binding",
@@ -153,7 +162,8 @@ def _action(session, *, solver, records, source_assets, contracts, package, limi
         closures = _portable_inputs(session, solver, records, package, limits)
         baseline, refined = (Path(closures[name]["manifest"]) for name in ("baseline", "refined"))
         compared = compare_recorded_runs(baseline, refined, selected["contract"], selected["particle_count_policy"],
-            comsol_numerics=selected["comsol_numerics"], simion_numerics=selected["simion_numerics"])
+            comsol_numerics=selected["comsol_numerics"], simion_numerics=selected["simion_numerics"],
+            original_manifests=dict(zip(("baseline", "refined"), records, strict=True)))
         report = compared["result"]
         if report["solver"] != solver:
             raise ValueError("Declared same-solver comparison differs from its source solver")

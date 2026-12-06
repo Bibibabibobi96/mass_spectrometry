@@ -40,7 +40,10 @@ class MultipoleComponentPortTests(unittest.TestCase):
                  dict(electrode_group_id="rod_group_2", role="rod")]
                 + ([dict(electrode_group_id="grounded_shell", role="shell")] if shell else []),
             )
-            self.assertEqual(port["schema_version"], 3)
+            from msplatform.contracts.machine_contracts import validate_schema
+
+            validate_schema(port, "component_geometry_interface_v5.schema.json")
+            self.assertEqual(port["schema_version"], 5)
             # Current interfaces keep scientific groups; native labels remain a
             # separate technical view rather than a new schema1/2 interface.
             native = physical_electrode_view(resolved)
@@ -215,6 +218,25 @@ print(json.dumps(report,allow_nan=False))
             write()
             plan = dict(mechanical_exit_z_mm=89.0, aperture_radius_mm=1.0)
             result = validate_exit_observations(state, source, plan)
+            from msplatform.io.rf_transport_observations import TRANSPORT_TABLE_FORMAT, publish_state_wire
+            from msplatform.particle_release.state_table import RELEASE_STATE_TABLE_FORMAT, write_release_state_table
+
+            typed_source, typed_state = root / "source.parquet", root / "states.parquet"
+            source_record = write_release_state_table(typed_source, [
+                dict(particle_id=particle, birth_time_s=particle*1e-6, x_mm=0., y_mm=0., z_mm=0.,
+                     vx_m_s=0., vy_m_s=0., vz_m_s=1000., mass_amu=100., charge_state=1)
+                for particle in (1, 2)
+            ])
+            metadata = dict(source_sha256=source_record["sha256"], source_storage_format=RELEASE_STATE_TABLE_FORMAT)
+            publish_state_wire(state, typed_state, solver="SIMION")
+            self.assertEqual(validate_exit_observations(typed_state, typed_source, plan,
+                state_format=TRANSPORT_TABLE_FORMAT, source_metadata=metadata), result)
+            with self.assertRaisesRegex(ValueError, "preflight identity"):
+                validate_exit_observations(typed_state, typed_source, plan, state_format=TRANSPORT_TABLE_FORMAT,
+                    source_metadata={**metadata, "source_sha256": "0"*64})
+            with self.assertRaisesRegex(ContractError, "explicit RF transport Parquet"):
+                validate_exit_observations(state, typed_source, plan,
+                    state_format=TRANSPORT_TABLE_FORMAT, source_metadata=metadata)
             original_source = source.read_text()
             source.write_text(original_source + "1,0.000001\n")
             with self.assertRaisesRegex(ContractError, "unique original mother"):

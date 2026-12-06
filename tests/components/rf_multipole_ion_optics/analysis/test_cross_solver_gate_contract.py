@@ -408,7 +408,7 @@ class CrossSolverLifecycleTests(unittest.TestCase):
             load_json_object(Path(temporary)/"missing.json")
 
 
-class CandidateGateParameterContractTests(unittest.TestCase):
+class CrossSolverGateParameterContractTests(unittest.TestCase):
     def test_comsol_runner_consumes_frozen_bundle_ion11_with_binding(self) -> None:
         runner = COMSOL_RUNNER.read_text(encoding="utf-8")
         self.assertIn("[string]$ParticleBundleMetadataPath", runner)
@@ -460,16 +460,37 @@ class CandidateGateParameterContractTests(unittest.TestCase):
         self.assertNotIn("rf_peak_v", source)
         self.assertIn("validate_rf_event_rows(list(tables[solver].values())", source)
 
-    def test_project_gate_does_not_select_or_forward_candidate_workflows(self):
+    def test_software_gate_only_declares_current_levels_and_does_not_forward_legacy_options(self):
         import inspect
         from msplatform.applications.rf_cross_solver import execute_cross_solver
         project_gate = PROJECT_GATE.read_text(encoding="utf-8")
-        self.assertIn("[ValidateSet('Freshness','Core','Static','Formal')]", project_gate)
-        for forbidden in ("'Candidate'", "CandidateMode", "ComsolRunLabel", "SimionRunLabel", "ComparisonLabel", "compare_cross_solver.ps1"):
+        self.assertIn("[ValidateSet('Freshness','Core','Static')]", project_gate)
+        for forbidden in ("'Candidate'", "'Formal'", "CandidateMode", "ComsolRunLabel", "SimionRunLabel", "ComparisonLabel", "compare_cross_solver.ps1"):
             self.assertNotIn(forbidden, project_gate)
         parameters = inspect.signature(execute_cross_solver).parameters
         self.assertTrue({"comsol_manifest", "simion_manifest", "run_id"} <= set(parameters))
         self.assertTrue({"ComsolRunLabel", "SimionRunLabel", "ComparisonLabel"}.isdisjoint(parameters))
+
+    @unittest.skipUnless(shutil.which("pwsh"), "PowerShell 7 is required")
+    def test_retired_gate_levels_are_rejected_by_powershell_parameter_binding(self):
+        gate = PROJECT_GATE.as_posix().replace("'", "''")
+        for level in ("Candidate", "Formal"):
+            with self.subTest(level=level):
+                # If an old level is ever reintroduced, fail before running the gate body.
+                command = (
+                    f"$gate = '{gate}'; "
+                    "$levels = (Get-Command $gate).Parameters['Level'].Attributes | "
+                    "Where-Object { $_ -is [System.Management.Automation.ValidateSetAttribute] }; "
+                    f"if (-not $levels -or '{level}' -in $levels.ValidValues) {{ exit 76 }}; "
+                    f"try {{ & $gate -Level '{level}'; exit 76 }} "
+                    "catch { $_.FullyQualifiedErrorId; exit 3 }"
+                )
+                result = subprocess.run(
+                    ["pwsh", "-NoProfile", "-NonInteractive", "-Command", command],
+                    cwd=REPO_ROOT, capture_output=True, text=True, timeout=30,
+                )
+                self.assertEqual(result.returncode, 3, result.stdout + result.stderr)
+                self.assertIn("ParameterArgumentValidationError,verify_rf_multipole.ps1", result.stdout)
 
     def invoke_project_gate_fixture(self, level: str, *, changed: bool = False,
                                     failure: str = "") -> dict:

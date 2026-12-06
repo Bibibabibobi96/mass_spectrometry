@@ -65,9 +65,13 @@ $writerCompletionUnknown = $false
 $massFilterFailure = $null
 $continuation=$null
 $hostReleaseState=@{released=$false;completion=$null}
-$fieldContext=$null;$nativePreparation=[Collections.Generic.List[object]]::new()
+$fieldContext=$null;$preparedFieldBinding=$null;$nativePreparation=[Collections.Generic.List[object]]::new()
 $completedBatchOutputs=[Collections.Generic.List[string]]::new()
 try {
+    $nativeWork=[string]$package.native_work
+    if(-not$nativeWork-or-not(Test-Path -LiteralPath $nativeWork -PathType Container)){
+        throw 'RF prepared transport requires its private Store native work directory.'
+    }
     $sourceIon = [IO.Path]::GetFullPath($SourceIonPath)
     if (-not (Test-Path -LiteralPath $sourceIon -PathType Leaf)) {
         throw "Mass-filter source ION11 table is missing: $sourceIon"
@@ -214,8 +218,10 @@ try {
     if ($RfStepsPerPeriod -lt 1 -or $TrajectoryQuality -lt 1) {
         throw 'SIMION mass-filter numerics must be positive.'
     }
-    $particleStateCsv = Join-Path $resultDir 'particle_state.csv'
-    $trajectoryCsv = Join-Path $resultDir 'trajectory_samples.csv'
+    $particleStateTable = Join-Path $resultDir 'particle_state.parquet'
+    $rootStateWire = Join-Path $nativeWork 'particle_state.csv'
+    $trajectoryTable = Join-Path $resultDir 'trajectory_samples.parquet'
+    $rootTrajectoryWire = Join-Path $nativeWork 'trajectory_samples.csv'
     $summaryJson = Join-Path $resultDir 'solver_summary.json'
     $runConfigLua = Join-Path $runDir 'run_config.lua'
     $iobReport = Join-Path $logDir 'simion_iob_contract.txt'
@@ -228,8 +234,8 @@ try {
         -RfStepsPerPeriod $RfStepsPerPeriod -TrajectoryQuality $TrajectoryQuality `
         -ModeName $modeName -OperatingPoint 'mass_filter_reference' `
         -IobPath (Join-Path $RunDirectory 'quad_monolithic.iob') -Fly2Path $flyPath `
-        -SourceStatesLua $sourceStatesLua -ParticleStateCsv $particleStateCsv `
-        -TrajectoryCsv $trajectoryCsv -SummaryJson $summaryJson
+        -SourceStatesLua $sourceStatesLua -ParticleStateCsv $rootStateWire `
+        -TrajectoryCsv $rootTrajectoryWire -SummaryJson $summaryJson
 
     # The repository scheduler owns process parallelism.  The scientific
     # workflow keeps ownership of its resolved numerics and particle table.
@@ -382,6 +388,9 @@ $runConfig.inputs.simion_fly_physics=Join-Path $inputDir 'simion_fly_physics.jso
             'src/msplatform/contracts/particle_physics.py','src/msplatform/contracts/particle_count_policy.py','src/msplatform/contracts/particle_count_policy.json')
     $lifecycle=Get-Content -LiteralPath $runConfigPath -Raw|ConvertFrom-Json -AsHashtable
     foreach($key in @('artifact_retention')){if($lifecycle.ContainsKey($key)){$runConfig[$key]=$lifecycle[$key]}}
+    if(-not$runConfig.Contains('parameters')){$runConfig.parameters=[ordered]@{}}
+    $runConfig.parameters.transport_table_format='rf_transport_parquet_v1'
+    $trajectoryRetention=if($runConfig.Contains('artifact_retention')){[string]$runConfig.artifact_retention.class}else{'compact'}
     $runConfig.schema_version=$lifecycle.schema_version
     $runConfig | ConvertTo-Json -Depth 12 | Set-Content -LiteralPath $runConfigPath -Encoding UTF8
     if($ContinuationPredecessorManifestPath){
@@ -421,7 +430,8 @@ if($null-eq$continuation-or-not$continuation.all_reused){
         -Preparation $preparation -HostLease $hostExecutionLease -TemplateIobPath $templateIob -TemplateConPath $templateCon `
         -PythonExe $python -RepositoryRoot $repoRoot `
         -NativeOperations $nativePreparation -SourceRunPath $fieldSource `
-        -ExistingProtectedRuns $existingRuns -TemplateSeedPaPath $template.placeholder_pa0
+        -ExistingProtectedRuns $existingRuns -TemplateSeedPaPath $template.placeholder_pa0 `
+        -ExpectedReusedPaInventory $(if($null-ne$continuation){$continuation.reused_pa_inventory}else{$null})
     $coreConfig.iob=[string]$fieldContext.iob_path
     (ConvertTo-RfSimionLuaConfig -CoreConfig $coreConfig -SharedProgramPath $programSource) |
         Set-Content -LiteralPath $runConfigLua -Encoding ASCII
@@ -429,6 +439,9 @@ if($null-eq$continuation-or-not$continuation.all_reused){
         $runConfig.inputs.simion_field_checkpoint=[string]$fieldContext.checkpoint_path
         $runConfig.inputs.simion_field_producer_manifest=[string]$fieldContext.producer_manifest
     }
+    $preparedFieldBinding=New-RfPreparedFlyFieldBinding -FieldContext $fieldContext -RunId $RunId `
+        -BindingPath (Join-Path $inputDir 'simion_fly_pa_binding.json')
+    $runConfig.inputs.simion_fly_pa_binding=$preparedFieldBinding.path
     Write-RunJson -Path $runConfigPath -Value $runConfig -Depth 20
 }
 
@@ -445,12 +458,14 @@ if($null-eq$continuation-or-not$continuation.all_reused){
         $batchStates = if ($singleComplete) { $sourceStatesLua } else {
             Join-Path $inputDir ("source_states__$batchSuffix.lua")
         }
-        $batchState = if ($singleComplete) { $particleStateCsv } else {
-            Join-Path $resultDir ("particle_state__$batchSuffix.csv")
+        $batchState = if ($singleComplete) { $particleStateTable } else {
+            Join-Path $resultDir ("particle_state__$batchSuffix.parquet")
         }
-        $batchTrajectory = if ($singleComplete) { $trajectoryCsv } else {
-            Join-Path $resultDir ("trajectory_samples__$batchSuffix.csv")
+        $batchTrajectory = if ($singleComplete) { $trajectoryTable } else {
+            Join-Path $resultDir ("trajectory_samples__$batchSuffix.parquet")
         }
+        $batchStateWire = if ($singleComplete) { $rootStateWire } else { Join-Path $nativeWork ("particle_state__$batchSuffix.csv") }
+        $batchTrajectoryWire = if ($singleComplete) { $rootTrajectoryWire } else { Join-Path $nativeWork ("trajectory_samples__$batchSuffix.csv") }
         $batchSummary = if ($singleComplete) { $summaryJson } else {
             Join-Path $resultDir ("solver_summary__$batchSuffix.json")
         }
@@ -478,7 +493,7 @@ if($null-eq$continuation-or-not$continuation.all_reused){
             -RfStepsPerPeriod $RfStepsPerPeriod -TrajectoryQuality $TrajectoryQuality `
             -ModeName $modeName -OperatingPoint 'mass_filter_reference' `
             -IobPath ([string]$coreConfig.iob) -Fly2Path $batchFly -SourceStatesLua $batchStates `
-            -ParticleStateCsv $batchState -TrajectoryCsv $batchTrajectory -SummaryJson $batchSummary
+            -ParticleStateCsv $batchStateWire -TrajectoryCsv $batchTrajectoryWire -SummaryJson $batchSummary
         if (-not $singleComplete -and -not ($ReuseFirst -and $batchIndex -eq 1)) {
             (ConvertTo-RfSimionLuaConfig -CoreConfig $batchConfig `
                 -SharedProgramPath $programSource) |
@@ -487,8 +502,9 @@ if($null-eq$continuation-or-not$continuation.all_reused){
         $runs += [pscustomobject]@{
             batch = $batch; config = $batchConfig; fly = $batchFly; states = $batchStates
             state = $batchState; trajectory = $batchTrajectory; summary = $batchSummary
+            state_wire = $batchStateWire; trajectory_wire = $batchTrajectoryWire
             lua = $batchLua; log_dir = $batchLogDir; name = ('mass_filter_' + $batchIndex)
-            merged_state = $particleStateCsv; merged_trajectory = $trajectoryCsv; merged_summary = $summaryJson
+            merged_state = $particleStateTable; merged_trajectory = $trajectoryTable; merged_summary = $summaryJson
         }
       }
       return @($runs)
@@ -506,10 +522,12 @@ $batchRuns=@(New-MassFilterBatchRuns -PlanDocument $batchPlanDocument)
         BatchRuns=$batchRuns; BatchPlanPath=$batchPlan; DispatchPlanPath=$dispatchPlan
         RunDir=$runDir; UsagePath=$resourceUsage; PythonExe=$python; RepositoryRoot=$repoRoot
         CaseName='mass_filter_reference';CompletionOutputs=$completedBatchOutputs
-    Prepared=$true;NativeOperations=$nativePreparation
+    Prepared=$true;NativeOperations=$nativePreparation;TrajectoryRetentionClass=$trajectoryRetention
+    PhysicalRunDir=[string]$package.artifact_run_dir;TrackedScratch=$nativeWork
         RfDriveKernelPath=$rfDriveKernel
     }
     if($null-ne$continuation){$waveArguments.ContinuationUnits=$continuation.units;$waveArguments.ContinuationRequested=$true}
+    if($null-ne$preparedFieldBinding){$waveArguments.PreparedFieldBinding=$preparedFieldBinding}
     $wave = Invoke-RfSimionAdaptiveBatchWave -WaveArguments $waveArguments -BatchRuns ([ref]$batchRuns) `
         -DispatchPlan $dispatchPlanDocument `
         -DispatchRequestPath $dispatchRequest -ResourceProfilesPath $resourceProfiles `
@@ -528,7 +546,7 @@ Set-RfSimionExecutionPhase -Context $execution -Name analysis
     Push-Location $repoRoot
     try {
         & $python -m msplatform.applications.rf_event_validation `
-            --state $particleStateCsv --particles $particlePath --source-format ion11 `
+            --state $particleStateTable --state-format rf_transport_parquet_v1 --particles $particlePath --source-format ion11 `
             --contract $frozenInterface --axial-offset-mm 0 `
             --frequency-hz ([double]$coreConfig.frequency_hz) `
             --phase-rad ([double]$coreConfig.phase_rad) `
@@ -545,7 +563,7 @@ Set-RfSimionExecutionPhase -Context $execution -Name analysis
         Invoke-IsolatedFrozenPythonModule `
             -Python $python -Package $frozenAnalysisPackage -Module $analysisModule `
             -Arguments @(
-                '--state',$particleStateCsv,'--particles',$particlePath,
+                '--state',$particleStateTable,'--state-format','rf_transport_parquet_v1','--particles',$particlePath,
                 '--baseline',$frozenBaseline,'--mode',$frozenMode,
                 '--response',$massResponseTable,'--metrics',$massMetricsJson,
                 '--figure',$massResponseFigure
@@ -576,17 +594,13 @@ Set-RfSimionExecutionPhase -Context $execution -Name analysis
     }
     $physicalDecision = [string]$massMetrics.status
 
-    $shaPath = Join-Path $RunDirectory 'SHA256SUMS.csv'
-    Write-RunDirectoryChecksumInventory -Directory $RunDirectory -OutputPath $shaPath `
-        -ExcludedPatterns @('trj*.tmp')
-
     Set-RfSimionExecutionPhase -Context $execution -Name finalize
 $executionStatus='completed';$dataValidity='valid';$scienceStatus=if($physicalDecision-eq'PASS'){'functional_pass'}else{'functional_fail'}
 $rootSummary = [ordered]@{
     execution_status=$executionStatus;data_validity=$dataValidity;science_status=$scienceStatus
     failure_stage=$null;reason=$null;recovery_action=$null;result_path=$ResultPath
     phase_seconds=$execution.phase_seconds;elapsed_seconds=$execution.elapsed_seconds;timing_scope='through_terminal_publication_preparation'
-        schema_version = 1
+        schema_version = 2
         role = 'rf_quadrupole_mass_filter_summary'
         status = 'success'
         mode = $modeName
@@ -608,16 +622,17 @@ $rootSummary = [ordered]@{
     field_producer_manifest=$(if($null-ne$fieldContext-and$fieldContext.source_reused){$fieldContext.producer_manifest}elseif($null-ne$fieldContext){Join-Path $package.artifact_run_dir 'run_manifest.json'}else{$null})
     field_reused=$(if($null-ne$fieldContext){[bool]$fieldContext.source_reused}else{$null})
     field_grid=$fieldIdentity.grid;field_cell_mm=$fieldIdentity.cell_mm;particle_source=$particlePath
+    field_pa_core_inventory=$(if($null-ne$fieldContext-and($null-eq$continuation-or$continuation.units.Count-eq0)){$fieldContext.pa_core_inventory}else{$null})
     flight_scope='explicit frozen particle-table source; finite fractional monolithic field; reused batches retain original provenance'
     }
     $rootSummary | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $runSummary -Encoding UTF8
     $manifestOutputs = @(
-        $trajectoryCsv,$summaryJson,$particleStateCsv,$stateContractReport,
+        $trajectoryTable,$summaryJson,$particleStateTable,$stateContractReport,
         (Join-Path $logDir 'simion_iob_stdout.txt'),(Join-Path $logDir 'simion_iob_stderr.txt'),
         (Join-Path $logDir 'simion_iob_exit_code.txt'),
         (Join-Path $RunDirectory 'quad_monolithic.iob'),(Join-Path $RunDirectory 'quad_monolithic.con'),
         (Join-Path $RunDirectory 'quad_monolithic.pa0'),
-        $flyPath,$iobReport,$shaPath,$massResponseTable,$massMetricsJson,$massResponseFigure,$runSummary
+        $flyPath,$iobReport,$massResponseTable,$massMetricsJson,$massResponseFigure,$runSummary
     )
     foreach ($batchRun in $batchRuns) {
         $manifestOutputs += @(
@@ -639,7 +654,7 @@ $manifestOutputs = @($manifestOutputs | Where-Object {
 $rootSummary.phase_timings_seconds=$execution.phase_seconds;$rootSummary.elapsed_before_finalization_seconds=$execution.elapsed_seconds
 $writers=Get-RfSimionStoppedWriterCompletion -HostLease $hostExecutionLease -NativeOperations $nativePreparation -State $hostReleaseState
 Write-RfStoreWorkerCompletion -Request $storeRequest -Status success -Summary $rootSummary -OutputPaths $manifestOutputs `
-    -RequiredOutputPaths @($runSummary,$massResponseTable,$massMetricsJson) `
+    -RequiredOutputPaths @($runSummary,$particleStateTable,$massResponseTable,$massMetricsJson) `
     -WriterCompletion $writers -WritersStopped $true
 $hostExecutionOutcome = 'success'
     "EXECUTION=PASS DECISION=$physicalDecision RUN_ID=$RunId HITS=$($summary.hits) " +

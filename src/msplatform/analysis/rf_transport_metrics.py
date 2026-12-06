@@ -16,9 +16,18 @@ def _load_summary(path: Path) -> dict[str, Any]:
     return document
 
 
-def _handoff_transmission(path: Path, particles: int) -> float:
+def _handoff_transmission(path: Path, particles: int, state_format: str | None) -> float:
     if particles < 1:
         raise ValueError("SIMION summary particles must be positive")
+    if state_format is not None:
+        from msplatform.io.rf_transport_observations import TRANSPORT_TABLE_FORMAT, read_states
+        if state_format != TRANSPORT_TABLE_FORMAT or path.suffix != ".parquet":
+            raise ValueError("transport metrics require the explicit RF transport Parquet format")
+        transmitted = sum(row["event"] == "handoff" and row["status"] == "transmitted"
+                          for row in read_states(path))
+        return transmitted / particles
+    if path.suffix != ".csv":
+        raise ValueError("legacy metrics input requires a recorded CSV table")
     with path.open(encoding="utf-8-sig", newline="") as stream:
         rows = csv.DictReader(stream)
         if not rows.fieldnames or not {"event", "status"}.issubset(rows.fieldnames):
@@ -48,6 +57,7 @@ def evaluate(
     control_case_id: str | None = None,
     control_summary: dict[str, Any] | None = None,
     control_state: Path | None = None,
+    state_format: str | None = None,
 ) -> dict[str, Any]:
     """Return the existing metric contract for a non-paired transport case."""
     primary_case = _metric_case(primary_summary)
@@ -87,10 +97,10 @@ def evaluate(
             "control_case_id": control_case_id,
             "cases": {"rf_on": primary_case, "rf_off": _metric_case(control_summary)},
             "primary_handoff_transmission": _handoff_transmission(
-                primary_state, int(primary_summary["particles"])
+                primary_state, int(primary_summary["particles"]), state_format
             ),
             "control_handoff_transmission": _handoff_transmission(
-                control_state, int(control_summary["particles"])
+                control_state, int(control_summary["particles"]), state_format
             ),
             "claim_limit": "RF-off energy-conservation diagnostic only; no evidence or qualification claim.",
         }
@@ -108,7 +118,7 @@ def evaluate(
             "primary_case_id": primary_case_id,
             "primary_case": primary_case,
             "primary_handoff_transmission": _handoff_transmission(
-                primary_state, int(primary_summary["particles"])
+                primary_state, int(primary_summary["particles"]), state_format
             ),
             "claim_limit": "Primary-case SIMION metrics only; no paired-control or evidence claim.",
         }
@@ -140,6 +150,7 @@ def main() -> int:
     parser.add_argument("--control-case-id")
     parser.add_argument("--control-summary", type=Path)
     parser.add_argument("--control-state", type=Path)
+    parser.add_argument("--state-format")
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     result = evaluate(
@@ -149,7 +160,7 @@ def main() -> int:
         primary_summary=_load_summary(args.primary_summary), primary_state=args.primary_state,
         control_case_id=args.control_case_id,
         control_summary=None if args.control_summary is None else _load_summary(args.control_summary),
-        control_state=args.control_state,
+        control_state=args.control_state, state_format=args.state_format,
     )
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")

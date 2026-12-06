@@ -7,7 +7,7 @@ from pathlib import Path
 
 from msplatform.analysis.numerical_observables import resolve_primary_state
 from msplatform.io.manifest_records import record_path
-from msplatform.io.rf_transport_observations import uses_canonical_transport_tables
+from msplatform.io.rf_transport_observations import prepared_state_name, uses_canonical_transport_tables, verified_state_product
 
 
 def load_json_object(path: Path) -> dict:
@@ -42,9 +42,14 @@ def read_comparison_source(path: Path, *, verify_manifest, solver: str | None = 
         if config.get(key) != manifest.get(key):
             raise ValueError(f"Source manifest and run config {key} differ.")
     if uses_canonical_transport_tables(config):
-        if solver not in {"SIMION", "COMSOL"} or mode != "transport_no_collision":
-            raise ValueError("typed finite RF source is not an interface readiness record")
-        state = resolve_primary_state(manifest, config, solver, run=run)
+        if solver not in {"SIMION", "COMSOL"}:
+            raise ValueError("typed RF comparison requires the selected solver identity")
+        if mode == "transport_no_collision" and config["mode"] == "resolved_design_transport":
+            state = resolve_primary_state(manifest, config, solver, run=run)
+        elif mode == "transport_interface_readiness" and config["mode"] == mode:
+            state = verified_state_product(manifest, run, prepared_state_name(config))
+        else:
+            raise ValueError("typed RF comparison source does not match the selected scientific mode")
         return dict(manifest=manifest, config=config, config_path=config_path, run=run, state=state)
     state = (run/"results/particle_state.csv").resolve(strict=True)
     matches = [record for record in manifest.get("outputs", [])
@@ -87,9 +92,11 @@ def validate_comparison_result(document: dict, role: str, mode: str) -> None:
 
 
 
-def validate_recorded_event_columns(table: Mapping, expected_columns: list[str]) -> None:
-    """Preserve CSV's exact declared column order after its single row decoding."""
+def validate_recorded_event_columns(table: Mapping, expected_columns: list[str], *, typed: bool = False) -> None:
+    """Check original comparison columns after exact Parquet schema or archived CSV decode."""
     if table:
         columns = list(next(iter(table.values())))
+        if typed:
+            expected_columns = [*expected_columns, "acceptance_status", "acceptance_reason"]
         if columns != expected_columns:
             raise ValueError(f"particle-state columns differ: {columns}")

@@ -151,7 +151,7 @@ function Initialize-RfStoreSimionPreparedContinuation {
         throw 'RF continuation requires a distinct run.'
     }
     $context = [pscustomobject]@{guards=[Collections.Generic.List[IDisposable]]::new();units=@{};
-        all_reused=$false;chain=@();predecessor=$parent}
+        all_reused=$false;chain=@();predecessor=$parent;reused_pa_inventory=$null}
     Push-Location $RepositoryRoot
     try {
         $chain = & $PythonExe -m msplatform.applications.rf_continuation ancestry `
@@ -165,12 +165,16 @@ function Initialize-RfStoreSimionPreparedContinuation {
         foreach ($name in $InputNames) { $arguments += @('--input',$name) }
         $planned = & $PythonExe @arguments
         if ($LASTEXITCODE -ne 0) { throw 'RF prepared continuation identity is invalid.' }
-        $plan = ($planned -join "`n") | ConvertFrom-Json
+        $plan = ($planned -join "`n") | ConvertFrom-Json -AsHashtable
         Write-RunJson -Path $BatchPlanPath -Value $plan.batch_plan -Depth 20
         foreach ($unit in $plan.replay.units) {
             if ($unit.action -eq 'reuse') { $context.units[[string]$unit.key] = $unit }
         }
         $context.all_reused = [int]$plan.replay.replay_unit_count -eq 0
+        $context.reused_pa_inventory = $plan['prepared_reused_pa_inventory']
+        if ($context.units.Count -and -not $context.reused_pa_inventory) {
+            throw 'RF reused terminal batches lack an authenticated original PA field.'
+        }
         if (-not $context.all_reused) {
             $fixed = @('-m','msplatform.execution.simion_dispatch','--prepare-fixed-recovery-plan',$DispatchPlanPath,
                 '--fixed-batch-plan',$BatchPlanPath,'--profiles',[string]$RunConfig.inputs.simion_resource_profiles,
@@ -201,16 +205,20 @@ function Initialize-RfStoreSimionPreparedField {
           [Parameter(Mandatory)][string]$TemplateIobPath,[Parameter(Mandatory)][string]$TemplateConPath,
           [Parameter(Mandatory)][string]$PythonExe,[Parameter(Mandatory)][string]$RepositoryRoot,
           [Parameter(Mandatory)][AllowEmptyCollection()][Collections.Generic.List[object]]$NativeOperations,
-          [string]$SourceRunPath = '',[string[]]$ExistingProtectedRuns = @(),[string]$TemplateSeedPaPath = '')
+          [string]$SourceRunPath = '',[string[]]$ExistingProtectedRuns = @(),[string]$TemplateSeedPaPath = '',
+          $ExpectedReusedPaInventory = $null)
     $physicalIob = Join-Path $Package.artifact_run_dir (
         [IO.Path]::GetRelativePath($Package.run_dir,$Preparation.IobPath))
     $context = [pscustomobject]@{iob_path=$physicalIob;checkpoint_path=$null;producer_manifest=$null;
-        guard=$null;output_paths=@();source_reused=$false}
+        guard=$null;output_paths=@();source_reused=$false;pa_core_inventory=$null}
     $layoutArguments = $Preparation.Clone()
     $layoutArguments.IobPath = $physicalIob
     $layoutArguments.NativeOperations = $NativeOperations
     if ($TemplateSeedPaPath) { $layoutArguments.TemplateSeedPaPath = $TemplateSeedPaPath }
     try {
+        if ($null -ne $ExpectedReusedPaInventory -and -not $SourceRunPath) {
+            throw 'RF reused terminal batches require an explicitly selected original PA field.'
+        }
         $needsLayout = $true
         if ($SourceRunPath) {
             $source = Read-RfSimionFieldCheckpoint -SourceRunPath $SourceRunPath -IdentityPath $IdentityPath `
@@ -220,6 +228,10 @@ function Initialize-RfStoreSimionPreparedField {
             $context.checkpoint_path = $source.checkpoint_path
             $context.producer_manifest = $source.producer_manifest
             $context.source_reused = $true
+            $context.pa_core_inventory = $source.pa_core_inventory
+            if ($null -ne $ExpectedReusedPaInventory) {
+                Assert-RfPreparedPaInventoryMatches -Expected $ExpectedReusedPaInventory -Actual $context.pa_core_inventory
+            }
             $layoutArguments.ControllerPath = [string]$source.controller_path
             $needsLayout = [bool]$source.requires_iob_rebind
             if (-not $needsLayout) { $context.iob_path = [string]$source.iob_path }
@@ -240,6 +252,25 @@ function Initialize-RfStoreSimionPreparedField {
                 $checkpoint = Write-RfSimionFieldCheckpoint -RunDirectory $Package.artifact_run_dir -IdentityPath $IdentityPath `
                     -IobPath $physicalIob -NativeOperations $NativeOperations -Python $PythonExe -RepoRoot $RepositoryRoot
                 $context.output_paths = @($context.output_paths) + @($checkpoint.output_paths) | Select-Object -Unique
+                # Only the already-admitted native field members, never unrelated
+                # files in the working directory or the layout payloads.
+                $context.guard = [pscustomobject]@{
+                    streams=[Collections.Generic.List[IDisposable]]::new()
+                    pa_records=[Collections.Generic.List[object]]::new()
+                }
+                $context.pa_core_inventory = [ordered]@{}
+                foreach ($path in $checkpoint.output_paths) {
+                    $name = [IO.Path]::GetFileName($path)
+                    if ($name -cmatch '^quad_monolithic\.pa(?:#|0|[1-9][0-9]*|-surf)$') {
+                        # Hash through the actual read-only handle retained for Fly;
+                        # do not hash a closed path and then reopen without protection.
+                        $member = Protect-ImmutablePaSource -Source $path
+                        $context.guard.pa_records.Add([pscustomobject]@{
+                            path=$member.path;owns_guard=(-not $member.already_protected)
+                        })
+                        $context.pa_core_inventory.Add($name, @{bytes=$member.bytes;sha256=$member.sha256})
+                    }
+                }
             }
         }
         return $context
@@ -247,4 +278,50 @@ function Initialize-RfStoreSimionPreparedField {
         $_.Exception.Data['rf_field_context'] = $context
         throw
     }
+}
+
+function Assert-RfPreparedPaInventoryMatches {
+    param([Parameter(Mandatory)]$Expected,[Parameter(Mandatory)]$Actual)
+    $keys=@($Expected.Keys)
+    if(-not$keys.Count-or$keys.Count-ne@($Actual.Keys).Count){
+        throw 'RF pending Fly PA field differs from inherited terminal batches.'
+    }
+    foreach($name in $keys){
+        if($name -cnotin @($Actual.Keys)-or
+            [long]$Actual[$name].bytes-ne[long]$Expected[$name].bytes-or
+            [string]$Actual[$name].sha256-cne[string]$Expected[$name].sha256){
+            throw 'RF pending Fly PA field differs from inherited terminal batches.'
+        }
+    }
+}
+
+function New-RfPreparedFlyFieldBinding {
+    param([Parameter(Mandatory)]$FieldContext,[Parameter(Mandatory)][string]$RunId,
+          [Parameter(Mandatory)][string]$BindingPath)
+    if($null-eq$FieldContext.guard -or -not $FieldContext.pa_core_inventory.Count){
+        throw 'Prepared RF Fly requires the protected PA family before launch.'
+    }
+    function Add-RfPreparedFlySmallRecord {
+        param([string]$Path)
+        $full=(Resolve-Path -LiteralPath $Path).Path
+        $hold=[IO.File]::Open($full,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read)
+        $FieldContext.guard.streams.Add($hold)
+        $hash=[Security.Cryptography.SHA256]::Create()
+        try {
+            return @{path=$full;bytes=$hold.Length;sha256=[Convert]::ToHexString($hash.ComputeHash($hold))}
+        } finally { $hash.Dispose() }
+    }
+    $checkpoint=Add-RfPreparedFlySmallRecord -Path $FieldContext.checkpoint_path
+    $iob=Add-RfPreparedFlySmallRecord -Path $FieldContext.iob_path
+    $con=Add-RfPreparedFlySmallRecord -Path ([IO.Path]::ChangeExtension($FieldContext.iob_path,'.con'))
+    $producer=if($FieldContext.source_reused){
+        Add-RfPreparedFlySmallRecord -Path $FieldContext.producer_manifest
+    }else{$null}
+    if(Test-Path -LiteralPath $BindingPath){throw 'RF Fly field binding path already exists.'}
+    Write-RunJson -Atomic -Path $BindingPath -Depth 20 -Value ([ordered]@{
+        schema_version=1;role='rf_prepared_fly_pa_binding';run_id=$RunId;
+        layout_iob=$iob;layout_con=$con;checkpoint=$checkpoint;source_manifest=$producer;
+        inventory=$FieldContext.pa_core_inventory
+    })
+    return Add-RfPreparedFlySmallRecord -Path $BindingPath
 }

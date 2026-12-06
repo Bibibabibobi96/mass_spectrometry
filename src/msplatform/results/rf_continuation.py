@@ -8,6 +8,7 @@ from msplatform.io.file_identity import file_sha256
 
 from msplatform.io.manifest_records import record_path, require_completed_terminal_publication, verify_record
 from msplatform.io.strict_json import load_json_object
+from msplatform.io.rf_transport_observations import TRANSPORT_TABLE_FORMAT, uses_canonical_transport_tables
 
 
 def read_rf_ancestry(predecessor: Path, project: str, mode: str = "resolved_design_transport", *,
@@ -118,14 +119,14 @@ def rf_source_inventory_projection(inventory: dict, *, archived: bool) -> dict[s
 
 def rf_terminal_names(case: str,index: int,batch_count: int,retention: str,
         mechanical: bool,output_layout: str) -> tuple[str,...]:
-    """The existing concrete finite/prepared terminal products for one source unit."""
+    """Resolve the writer's exact finite/prepared terminal products for one unit."""
     suffix='' if batch_count==1 else f'__batch_{index:02d}'
-    required=(["simion_stdout.txt",f"particle_state{suffix}.csv",f"solver_summary{suffix}.json"]
+    required=(["simion_stdout.txt",f"particle_state{suffix}.parquet",f"solver_summary{suffix}.json"]
         if output_layout=='prepared' else
-        [f"simion_stdout__fly__{case}__batch_{index}.txt",f"particle_states__{case}{suffix}.csv",f"simion_summary__{case}{suffix}.json"])
-    if mechanical:required.append(f'mechanical_exit_states__{case}{suffix}.csv')
+        [f"simion_stdout__fly__{case}__batch_{index}.txt",f"particle_states__{case}{suffix}.parquet",f"simion_summary__{case}{suffix}.json"])
+    if mechanical:required.append(f'mechanical_exit_states__{case}{suffix}.parquet')
     if retention!='compact':
-        required.append(f'trajectory_samples{suffix}.csv' if output_layout=='prepared' else f'trajectory_samples__{case}{suffix}.csv')
+        required.append(f'trajectory_samples{suffix}.parquet' if output_layout=='prepared' else f'trajectory_samples__{case}{suffix}.parquet')
     return tuple(required)
 
 
@@ -160,6 +161,8 @@ def read_rf_continuation_source(run: Path, predecessor: Path, cases: list[str], 
         raise ValueError('RF predecessor original configuration identity differs')
     if previous['schema_version'] != 2:
         raise ValueError('RF historical configuration is read-only and cannot supply new replay units')
+    if not uses_canonical_transport_tables(current) or not uses_canonical_transport_tables(previous):
+        raise ValueError("RF predecessor transport table format differs; retired tables cannot continue a current run")
     if previous.get("parameters", {}).get("case_set") != current.get("parameters", {}).get("case_set"):
         raise ValueError("RF predecessor case set differs")
     records, inputs = manifest.get("inputs", {}), current.get("inputs", {})
@@ -241,6 +244,9 @@ def read_rf_continuation_source(run: Path, predecessor: Path, cases: list[str], 
             complete = (predecessor / receipt).is_file()
             if complete:
                 fact = read(predecessor / receipt)
+                if (type(fact.get("schema_version")) is not int or fact.get("schema_version") != 2
+                              or fact.get("state_format") != TRANSPORT_TABLE_FORMAT):
+                    raise ValueError("RF typed batch receipt format differs")
                 if (any(type(fact.get(key)) is not int for key in ("batch_index","particle_id_min","particle_id_max","particle_count"))
                         or fact.get("role") != "multipole_simion_completed_batch" or fact.get("case") != case
                         or fact.get("batch_index") != index or fact.get("particle_id_min") != batch["particle_id_min"]

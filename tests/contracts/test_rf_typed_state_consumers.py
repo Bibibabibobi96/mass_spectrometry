@@ -102,3 +102,46 @@ class RfTypedStateConsumersTests(unittest.TestCase):
             self.assertEqual(json.dumps(derive(*old, resolved, numerics)), json.dumps(derive(*new, resolved, numerics)))
             with self.assertRaisesRegex(ValueError, "one consistent complete table format"):
                 read_recorded_tables(wires["events"], *(results / TABLES[key] for key in keys[1:]))
+
+
+    def test_prepared_cross_solver_selects_authenticated_typed_state_only(self):
+        import json
+        from msplatform.results.rf_cross_solver import read_comparison_source, validate_recorded_event_columns
+        from msplatform.execution.manifest_verification import verify_run_manifest
+
+        with tempfile.TemporaryDirectory() as temporary:
+            run = Path(temporary)
+            results = run / "results"
+            results.mkdir()
+            wire = run / "private.csv"
+            names = STATE_SCHEMA.names[:-2]
+            row = ["7", "terminal", "lost", "unknown"] + ["0"] * (len(names) - 4)
+            wire.write_text(",".join(names) + "\n" + ",".join(row) + "\n", encoding="utf-8")
+            table = results / "particle_state.parquet"
+            publish_state_wire(wire, table, solver="SIMION")
+            stale = results / "particle_state.csv"
+            stale.write_bytes(wire.read_bytes())
+            identity = dict(run_id="prepared", project="rf_multipole_ion_optics", mode="transport_interface_readiness")
+            config = run / "run_config.json"
+            retention = dict(policy_version=1, **{"class": "compact"}, reason=None)
+            config.write_text(json.dumps({**identity, "schema_version": 2, "artifact_retention": retention, "parameters": {"transport_table_format": TRANSPORT_TABLE_FORMAT}}),
+                              encoding="utf-8")
+            manifest = run / "run_manifest.json"
+            def write(outputs):
+                manifest.write_text(json.dumps({**identity, "schema_version": 2, "role": "simulation_run_manifest",
+                    "status": "success", "software": ["SIMION"], "run_config": file_record(config),
+                    "artifact_retention": retention, "inputs": {},
+                    "outputs": [file_record(path, "required_evidence") for path in outputs]}), encoding="utf-8")
+
+            write([table, stale])
+            actual = read_comparison_source(manifest, verify_manifest=verify_run_manifest,
+                solver="SIMION", mode="transport_interface_readiness")
+            self.assertEqual(actual["state"], table)
+            validate_recorded_event_columns(load_event_table(table), names, typed=True)
+            with self.assertRaisesRegex(ValueError, "scientific mode"):
+                read_comparison_source(manifest, verify_manifest=verify_run_manifest,
+                    solver="SIMION", mode="transport_no_collision")
+            write([stale])
+            with self.assertRaisesRegex(ValueError, "must declare exactly"):
+                read_comparison_source(manifest, verify_manifest=verify_run_manifest,
+                    solver="SIMION", mode="transport_interface_readiness")

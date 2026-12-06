@@ -4,9 +4,11 @@ No manifest admission, ancestry traversal, publication or command execution live
 """
 from __future__ import annotations
 
+from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 
+from msplatform.contracts.rf_pa_identity import validate_pa_core_inventory
 from msplatform.io.strict_json import require_exact_keys, require_number
 
 
@@ -56,12 +58,34 @@ def validate_identity(value: dict[str, Any]) -> dict[str, Any]:
     return value
 
 
+def _field_member_paths(stem: Path, response_ids: list[int]) -> list[Path]:
+    return [Path(str(stem) + suffix) for suffix in
+        (".pa#", ".pa0", *(f".pa{n}" for n in response_ids), ".pa-surf")]
+
+
+def pa_core_from_records(
+    controller: Path, response_ids: list[int], records: Iterable[dict[str, Any]],
+) -> dict[str, dict[str, Any]]:
+    """Project exact admitted producer records, without hashing or copying PA payloads."""
+    expected = set(_field_member_paths(controller.with_suffix(""), response_ids))
+    members = {}
+    for record in records:
+        path = Path(record["path"])
+        if path not in expected:
+            continue
+        digest = record.get("sha256")
+        if path.name in members or not isinstance(digest, str) or not digest.isascii():
+            raise ValueError(f"Invalid or duplicate RF PA member identity: {path.name}")
+        members[path.name] = {"bytes": record.get("bytes"), "sha256": digest.upper()}
+    if set(members) != {path.name for path in expected}:
+        raise ValueError("Incomplete RF PA core identity")
+    return validate_pa_core_inventory(members, stem=controller.stem, response_ids=response_ids)
+
+
 def prepared_family(iob: Path, identity: dict[str, Any], facts: dict[str, Any]) -> tuple[list[Path], bool]:
     """Check the actual fractional PA and optional native layout member inventory."""
     stem = iob.with_suffix("")
-    family = [Path(str(stem) + ".pa#"), Path(str(stem) + ".pa0"),
-        *(Path(str(stem) + f".pa{n}") for n in identity["response_ids"]),
-        Path(str(stem) + ".pa-surf")]
+    family = _field_member_paths(stem, identity["response_ids"])
     layout_ready = (confirmed_native(facts.get("build_runtime_iob", {}))
         and confirmed_native(facts.get("inspect_runtime_iob", {})))
     members = family + ([iob, stem.with_suffix(".lua"), stem.with_suffix(".fly2"), stem.with_suffix(".con")] if layout_ready else [])
@@ -77,8 +101,7 @@ def validate_prepared_family(checkpoint: dict[str, Any], expected: dict[str, Any
         raise ValueError("RF field checkpoint lacks confirmed native refine")
     controller = Path(checkpoint["controller_path"])
     stem = controller.with_suffix("")
-    inventory = [str(Path(str(stem) + suffix)) for suffix in
-        (".pa#", ".pa0", *(f".pa{n}" for n in expected["response_ids"]), ".pa-surf")]
+    inventory = [str(path) for path in _field_member_paths(stem, expected["response_ids"])]
     if checkpoint["iob_path"] is not None:
         if not confirmed_native(facts.get("build_runtime_iob", {})) or checkpoint["iob_path"] != str(stem.with_suffix(".iob")):
             raise ValueError("RF field checkpoint lacks confirmed native layout")

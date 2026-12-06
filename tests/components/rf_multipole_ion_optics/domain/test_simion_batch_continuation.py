@@ -19,6 +19,60 @@ from tests.test_support.historical_capacity_witness import record_historical_obj
 from tests.test_support.historical_capacity_witness import register_writing
 from msplatform.applications.rf_continuation import prepare_rf_continuation
 
+from msplatform.io.manifest_records import file_record
+from msplatform.io.rf_simion_observations import SCHEMA as TRAJECTORY_SCHEMA, read_trajectory
+from msplatform.io.rf_transport_observations import STATE_SCHEMA, TRANSPORT_TABLE_FORMAT, read_states
+from msplatform.io.scientific_parquet import publish_rows
+
+
+def _write_state(path):
+    row = {field.name: 0.0 for field in STATE_SCHEMA}
+    row.update(particle_id=1, event="terminal", status="lost", terminal_reason="unknown",
+               acceptance_status=None, acceptance_reason=None)
+    publish_rows(path, STATE_SCHEMA, [row])
+
+
+def _write_trajectory(path):
+    row = {field.name: 0.0 for field in TRAJECTORY_SCHEMA}
+    row["particle_id"] = 1
+    publish_rows(path, TRAJECTORY_SCHEMA, [row])
+
+
+def _prepared_field_binding(run):
+    """Seal the inert native family with the same compact records as the worker."""
+    native = run / "simion"
+    native.mkdir(exist_ok=True)
+    family = tuple(native / f"quad_monolithic.pa{suffix}" for suffix in ("#", "0", "1", "-surf"))
+    iob, con = (native / f"workbench.{suffix}" for suffix in ("iob", "con"))
+    for path in (*family, iob, con):
+        if not path.exists():
+            path.write_bytes(("inert prepared layout: " + path.name).encode("ascii"))
+
+    def compact(path):
+        record = file_record(path)
+        return {key: record[key] for key in ("path", "bytes", "sha256")}
+
+    checkpoint = run / "results/simion_field_checkpoint.json"
+    checkpoint.write_text(json.dumps({
+        "role": "multipole_simion_field_checkpoint", "status": "prepared",
+        "producer_run_directory": str(run), "controller_path": str(family[1]),
+        "payload_paths": [str(path) for path in family], "field_identity": {"response_ids": [1]},
+    }), encoding="utf-8")
+    family_records = [compact(path) for path in family]
+    binding = run / "inputs/simion_fly_pa_binding.json"
+    binding.write_text(json.dumps({
+        "schema_version": 1, "role": "rf_prepared_fly_pa_binding", "run_id": run.name,
+        "layout_iob": compact(iob), "layout_con": compact(con), "checkpoint": compact(checkpoint),
+        "source_manifest": None,
+        "inventory": {Path(record["path"]).name: {key: record[key] for key in ("bytes", "sha256")}
+                      for record in family_records},
+    }), encoding="utf-8")
+    config_path = run / "run_config.json"
+    config = json.loads(config_path.read_bytes())
+    config["inputs"]["simion_fly_pa_binding"] = str(binding)
+    config_path.write_text(json.dumps(config), encoding="utf-8")
+    return compact(binding)["sha256"], [*family, iob, con, checkpoint]
+
 
 class RfContinuationTests(unittest.TestCase):
     @unittest.skipUnless(shutil.which("pwsh"), "PowerShell 7 required")
@@ -153,20 +207,24 @@ if(-not$caught){throw 'Actual selector error was swallowed'}
                     inputs["simion_execution_batch_plan"] = str(partition)
                     (run / "run_config.json").write_text(json.dumps({"schema_version": 2, "run_id": run.name,
                         "project": "rf_multipole_ion_optics", "mode": mode, "inputs": inputs,
+                        "parameters": {"transport_table_format": TRANSPORT_TABLE_FORMAT},
                         "artifact_retention": {"policy_version": 1, "class": "solver_review", "reason": "fixture producer-owned field"},
                         "capacity_ledger_lifecycle": {"schema_version": 1, "enabled": True,
                             "artifact_root": str(artifact_root), "light_evidence_budget_bytes": 1048576}}), encoding="utf-8")
                 register_writing(artifact_root, parent / "run_config.json")
                 field = parent / "simion/quad_monolithic.pa0"
                 field.write_bytes(b"fixture-native-field-payload")
-                outputs = [Path("results/particle_state.csv"), Path("results/solver_summary.json"), Path("logs/simion_stdout.txt")]
-                (parent / outputs[0]).write_text("particle_id,event\n1,terminal\n", encoding="utf-8")
+                field_binding_sha256, _ = _prepared_field_binding(parent)
+                outputs = [Path("results/particle_state.parquet"), Path("results/solver_summary.json"), Path("logs/simion_stdout.txt")]
+                _write_state(parent / outputs[0])
                 (parent / outputs[1]).write_text('{"solver":"SIMION","particles":1}', encoding="utf-8")
                 (parent / outputs[2]).write_text("status,Fly completed. 1 splats, 0.1 seconds\n", encoding="utf-8")
                 receipt = parent / f"results/simion_batch_completion__{workflow}__batch_01.json"
-                receipt.write_text(json.dumps({"role": "multipole_simion_completed_batch", "case": workflow,
+                receipt.write_text(json.dumps({"schema_version": 2, "state_format": TRANSPORT_TABLE_FORMAT,
+                    "role": "multipole_simion_completed_batch", "case": workflow,
                     "batch_index": 1, "particle_id_min": 1, "particle_id_max": 1, "particle_count": 1,
-                    "outputs": [str(path) for path in outputs]}), encoding="utf-8")
+                    "outputs": [path.as_posix() for path in outputs],
+                    "field_binding_sha256": field_binding_sha256}), encoding="utf-8")
                 (parent / "summary.json").write_text(json.dumps({"schema_version": 1,
                     "run_id": parent.name, "status": "checkpoint"}), encoding="utf-8")
                 (parent / "run_manifest.json").write_text(json.dumps(build_run_manifest(
@@ -268,24 +326,39 @@ exit 0
                     inputs["analyzer"] = str(analyzer)
                     (run / "run_config.json").write_text(json.dumps({"schema_version": 2, "run_id": run.name,
                         "project": "rf_multipole_ion_optics", "mode": mode, "inputs": inputs,
+                        "parameters": {"transport_table_format": TRANSPORT_TABLE_FORMAT},
                         "artifact_retention": {"policy_version":1,"class":"solver_review","reason":"inert continuation fixture; no native execution"}}), encoding="utf-8")
-                outputs = []
+                field_binding_sha256, field_outputs = _prepared_field_binding(parent)
+                outputs = list(field_outputs)
                 def complete(index):
                     log = Path(f"logs/batch_{index:02d}/simion_stdout.txt")
-                    state = Path(f"results/particle_state__batch_{index:02d}.csv")
+                    state = Path(f"results/particle_state__batch_{index:02d}.parquet")
                     summary = Path(f"results/solver_summary__batch_{index:02d}.json")
-                    for path in (log, state, summary):
+                    for path in (log, summary):
                         (parent / path).parent.mkdir(parents=True, exist_ok=True)
                         (parent / path).write_text(path.name, encoding="utf-8")
+                    _write_state(parent / state)
                     receipt = Path(f"results/simion_batch_completion__{case}__batch_{index:02d}.json")
-                    (parent / receipt).write_text(json.dumps({"role": "multipole_simion_completed_batch", "case": case,
+                    (parent / receipt).write_text(json.dumps({"schema_version": 2, "state_format": TRANSPORT_TABLE_FORMAT,
+                    "role": "multipole_simion_completed_batch", "case": case,
                         "batch_index": index, "particle_id_min": index, "particle_id_max": index, "particle_count": 1,
-                        "outputs": [str(path) for path in (log, state, summary)]}), encoding="utf-8")
+                        "outputs": [path.as_posix() for path in (log, state, summary)],
+                        "field_binding_sha256": field_binding_sha256}), encoding="utf-8")
                     outputs.extend(parent / path for path in (log, state, summary, receipt))
                 def publish():
                     value = build_run_manifest(parent / "run_config.json", "failed", output_paths=outputs, retention_api=_manifest_retention_api)
                     (parent / "run_manifest.json").write_text(json.dumps(value), encoding="utf-8")
                 complete(2)
+                receipt = parent / f"results/simion_batch_completion__{case}__batch_02.json"
+                sealed = receipt.read_bytes()
+                unbound = json.loads(sealed)
+                del unbound["field_binding_sha256"]
+                receipt.write_text(json.dumps(unbound), encoding="utf-8")
+                publish()
+                with self.assertRaisesRegex(ValueError, "did not name its actual field binding"):
+                    prepare_rf_continuation(child, parent, [case], "compact", False, names, "prepared")
+                self.assertFalse((child / "inputs/simion_whole_unit_replay_plan.json").exists())
+                receipt.write_bytes(sealed)
                 publish()
                 partial = prepare_rf_continuation(child, parent, [case], "compact", False, names, "prepared")
                 self.assertEqual([unit["action"] for unit in partial["replay"]["units"]], ["replay", "reuse"])
@@ -341,7 +414,19 @@ try{
                 self.assertEqual((parent / "run_manifest.json").read_bytes(), original)
 
     def test_inherited_single_prepared_batch_keeps_noncompact_trajectory_without_relaunch(self):
-        case='interface_readiness';names=['resolved_design','particle_table']
+        for layout in ("prepared", "finite"):
+            with self.subTest(layout=layout):
+                self._inherited_single_keeps_noncompact_trajectory(layout)
+
+    def _inherited_single_keeps_noncompact_trajectory(self, layout):
+        prepared = layout == "prepared"
+        case = "interface_readiness" if prepared else "rf_on"
+        mode = "transport_interface_readiness" if prepared else "resolved_design_transport"
+        names = ["resolved_design", "particle_table"]
+        state_name = "particle_state.parquet" if prepared else "particle_states__rf_on.parquet"
+        trajectory_name = "trajectory_samples.parquet" if prepared else "trajectory_samples__rf_on.parquet"
+        summary_name = "solver_summary.json" if prepared else "simion_summary__rf_on.json"
+        log_name = "simion_stdout.txt" if prepared else "simion_stdout__fly__rf_on__batch_1.txt"
         with tempfile.TemporaryDirectory() as temporary:
             root=Path(temporary);parent,child,grand=[root/f'20261203_12000{i}__test__python__rf-continuation' for i in range(3)]
             for run in (parent,child,grand):
@@ -353,29 +438,63 @@ try{
                     ('simion_execution_batch_plan',dict(particle_count=1,batch_count=1,batches=[dict(index=1,particle_id_min=1,particle_id_max=1,simion_particle_id_offset=0)]))]:
                     path=run/'inputs'/(name+'.json');path.write_text(json.dumps(value));inputs[name]=str(path)
                 config=dict(schema_version=2,run_id=run.name,project='rf_multipole_ion_optics',
-                    mode='transport_interface_readiness',inputs=inputs,
+                    mode=mode,inputs=inputs,
+                    parameters=dict(transport_table_format=TRANSPORT_TABLE_FORMAT),
                     artifact_retention=dict(policy_version=1,**{'class':'solver_review'},reason='inert continuation fixture; no native execution'))
                 (run/'run_config.json').write_text(json.dumps(config))
             outputs=[]
-            for name in ('logs/simion_stdout.txt','results/particle_state.csv','results/solver_summary.json','results/trajectory_samples.csv'):
-                path=parent/name;path.write_text('INERT original '+name);outputs.append(path)
+            for name in (f"logs/{log_name}", f"results/{state_name}", f"results/{summary_name}", f"results/{trajectory_name}"):
+                path = parent / name
+                if path.name == state_name:
+                    _write_state(path)
+                elif path.name == trajectory_name:
+                    _write_trajectory(path)
+                else:
+                    path.write_text('INERT original '+name, encoding="utf-8")
+                outputs.append(path)
             receipt=parent/f'results/simion_batch_completion__{case}__batch_01.json'
-            receipt.write_text(json.dumps(dict(role='multipole_simion_completed_batch',case=case,batch_index=1,
-                particle_id_min=1,particle_id_max=1,particle_count=1,outputs=[str(path.relative_to(parent)) for path in outputs])))
-            outputs.append(receipt)
+            binding_fields, field_outputs = {}, []
+            if prepared:
+                binding_digest, field_outputs = _prepared_field_binding(parent)
+                binding_fields["field_binding_sha256"] = binding_digest
+            receipt.write_text(json.dumps(dict(schema_version=2,state_format=TRANSPORT_TABLE_FORMAT,
+                role='multipole_simion_completed_batch',case=case,batch_index=1,
+                particle_id_min=1,particle_id_max=1,particle_count=1,
+                outputs=[path.relative_to(parent).as_posix() for path in outputs], **binding_fields)))
+            outputs.extend([receipt, *field_outputs])
             (parent/'run_manifest.json').write_text(json.dumps(build_run_manifest(parent/'run_config.json','failed',output_paths=outputs,retention_api=_manifest_retention_api)))
             original={path:path.read_bytes() for path in parent.rglob('*') if path.is_file()}
-            first=prepare_rf_continuation(child,parent,[case],'solver_review',False,names,'prepared')
+            if not prepared:
+                canonical_log = parent / "logs" / log_name
+                legacy_log = canonical_log.with_name("simion_stdout__fly__rf_on.txt")
+                canonical_log.rename(legacy_log)
+                wrong_receipt = json.loads(original[receipt])
+                wrong_receipt["outputs"][0] = legacy_log.relative_to(parent).as_posix()
+                receipt.write_text(json.dumps(wrong_receipt), encoding="utf-8")
+                manifest = parent / "run_manifest.json"
+                manifest.write_text(json.dumps(build_run_manifest(parent / "run_config.json", "failed",
+                    output_paths=[legacy_log if path == canonical_log else path for path in outputs],
+                    retention_api=_manifest_retention_api)), encoding="utf-8")
+                negative = prepare_rf_continuation(child, parent, [case], "solver_review", False, names, layout)
+                self.assertEqual([unit["action"] for unit in negative["replay"]["units"]], ["replay"])
+                legacy_log.rename(canonical_log)
+                receipt.write_bytes(original[receipt])
+                manifest.write_bytes(original[manifest])
+            first=prepare_rf_continuation(child,parent,[case],'solver_review',False,names,layout)
             self.assertEqual(first['replay']['replay_unit_count'],0)
             config_path=child/'run_config.json';config=json.loads(config_path.read_text())
             config['inputs'].update(continuation_plan=str(child/'inputs/simion_whole_unit_replay_plan.json'),
                 continuation_predecessor_manifest=str(parent/'run_manifest.json'))
             config_path.write_text(json.dumps(config))
             (child/'run_manifest.json').write_text(json.dumps(build_run_manifest(config_path,'failed',output_paths=[],retention_api=_manifest_retention_api)))
-            result=prepare_rf_continuation(grand,child,[case],'solver_review',False,names,'prepared')
+            result=prepare_rf_continuation(grand,child,[case],'solver_review',False,names,layout)
             self.assertEqual(result['replay']['replay_unit_count'],0)
             self.assertEqual(result['replay']['reusable_unit_count'],1)
             self.assertEqual(result['replay']['units'][0]['terminal_outputs'],first['replay']['units'][0]['terminal_outputs'])
+            retained = {Path(item["path"]).name: Path(item["path"])
+                        for item in result["replay"]["units"][0]["terminal_outputs"]}
+            self.assertEqual([row["particle_id"] for row in read_states(retained[state_name])], [1])
+            self.assertEqual([row["particle_id"] for row in read_trajectory(retained[trajectory_name])], [1])
             self.assertEqual({path:path.read_bytes() for path in original},original)
 
     def test_archived_inventory_names_are_read_only_and_forbidden_in_current_scope(self):
@@ -494,18 +613,20 @@ try{
                 inputs["simion_execution_batch_plan"] = str(plan)
                 (run / "run_config.json").write_text(json.dumps({"schema_version": 2, "run_id": run.name,
                     "project": "rf_multipole_ion_optics", "mode": "resolved_design_transport", "inputs": inputs,
-                    "parameters": {"case_set": "primary_only"},
+                    "parameters": {"case_set": "primary_only", "transport_table_format": TRANSPORT_TABLE_FORMAT},
                     "artifact_retention": {"policy_version":1,"class":"solver_review","reason":"inert continuation fixture; no native execution"}}), encoding="utf-8")
             (parent / "results").mkdir()
             (parent / "logs").mkdir()
             def complete(index: int, owner: Path = parent) -> list[Path]:
-                state = Path(f"results/particle_states__rf_on__batch_{index:02d}.csv")
+                state = Path(f"results/particle_states__rf_on__batch_{index:02d}.parquet")
                 summary = Path(f"results/simion_summary__rf_on__batch_{index:02d}.json")
                 log = Path(f"logs/simion_stdout__fly__rf_on__batch_{index}.txt")
-                for path in (state, summary, log):
+                for path in (summary, log):
                     (owner / path).write_text(path.name, encoding="utf-8")
+                _write_state(owner / state)
                 receipt = Path(f"results/simion_batch_completion__rf_on__batch_{index:02d}.json")
-                (owner / receipt).write_text(json.dumps({"role": "multipole_simion_completed_batch", "case": "rf_on",
+                (owner / receipt).write_text(json.dumps({"schema_version": 2, "state_format": TRANSPORT_TABLE_FORMAT,
+                    "role": "multipole_simion_completed_batch", "case": "rf_on",
                     "batch_index": index, "particle_id_min": index, "particle_id_max": index,
                     "particle_count": 1, "outputs": [str(log), str(state), str(summary)]}), encoding="utf-8")
                 return [owner / path for path in (receipt, log, state, summary)]
@@ -547,8 +668,20 @@ try{
             self.assertEqual(prepare_rf_continuation(child, parent, ["rf_on"], "compact", False)["replay"]["reusable_unit_count"], 2)
             child_physics.write_text(json.dumps(physics_document), encoding="utf-8")
             parent_manifest = parent / "run_manifest.json"
-            parent_before = hashlib.sha256(parent_manifest.read_bytes()).digest()
-            state = parent / "results/particle_states__rf_on__batch_01.csv"
+            parent_manifest_bytes = parent_manifest.read_bytes()
+            parent_before = hashlib.sha256(parent_manifest_bytes).digest()
+            state = parent / "results/particle_states__rf_on__batch_01.parquet"
+            self.assertEqual([row["particle_id"] for row in read_states(state)], [1])
+            parent_config_path = parent / "run_config.json"
+            original_typed_config = parent_config_path.read_bytes()
+            legacy_config = json.loads(original_typed_config)
+            del legacy_config["parameters"]["transport_table_format"]
+            parent_config_path.write_text(json.dumps(legacy_config), encoding="utf-8")
+            publish()
+            with self.assertRaisesRegex(ValueError, "transport table format"):
+                prepare_rf_continuation(child, parent, ["rf_on"], "compact", False)
+            parent_config_path.write_bytes(original_typed_config)
+            parent_manifest.write_bytes(parent_manifest_bytes)
             original_state = state.read_bytes()
             state.write_bytes(b"corrupted")
             with self.assertRaisesRegex(ContractError, "hash differs"):

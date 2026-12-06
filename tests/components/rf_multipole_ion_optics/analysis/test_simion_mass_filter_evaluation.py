@@ -13,6 +13,8 @@ import unittest
 
 from msplatform.applications.rf_mass_filter_evaluation import write_simion_evaluation
 from msplatform.results.rf_mass_filter_scan import read_simion_scan
+from msplatform.contracts.particle_events import PARTICLE_STATE_COLUMNS
+from msplatform.io.rf_transport_observations import TRANSPORT_TABLE_FORMAT, publish_state_wire
 
 
 PROJECT = Path(__file__).resolve().parents[4]/'src/msplatform/components/rf_multipole'
@@ -44,6 +46,22 @@ def recorded_simion_scan(root: Path, *, passed: bool = True, count: int = 5) -> 
     return dict(state=state, particles=particles, baseline=baseline, mode=mode)
 
 
+def publish_fixture_state(wire: Path) -> Path:
+    """Supply complete native columns without changing fixture outcomes."""
+    with wire.open(newline="") as stream:
+        samples = list(csv.DictReader(stream))
+    full_wire = wire.with_name('full_native_wire.csv')
+    with full_wire.open('w', newline='') as stream:
+        writer = csv.DictWriter(stream, fieldnames=PARTICLE_STATE_COLUMNS)
+        writer.writeheader()
+        for row in samples:
+            writer.writerow({**dict.fromkeys(PARTICLE_STATE_COLUMNS, 0), **row,
+                             'terminal_reason': 'none'})
+    state = wire.with_suffix('.parquet')
+    publish_state_wire(full_wire, state, solver='SIMION')
+    return state
+
+
 class SimionMassFilterEvaluationTests(unittest.TestCase):
     def test_t_zero_loss_and_source_rows_keep_full_native_population(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -51,6 +69,10 @@ class SimionMassFilterEvaluationTests(unittest.TestCase):
             paths = recorded_simion_scan(root)
             before = {name: path.read_bytes() for name, path in paths.items()}
             observed = read_simion_scan(paths['state'], paths['particles'], paths['baseline'], paths['mode'])
+            typed = publish_fixture_state(paths['state'])
+            typed_response = read_simion_scan(typed, paths['particles'], paths['baseline'], paths['mode'],
+                                              state_format=TRANSPORT_TABLE_FORMAT)
+            self.assertEqual(typed_response['response'], observed['response'])
             self.assertEqual(len(observed['response']), 7)
             self.assertTrue(all(row['particles'] == 5 for row in observed['response']))
             self.assertEqual(observed['response'][0]['transmitted'], 0)
@@ -112,10 +134,12 @@ runpy.run_module(module,run_name='__main__')
             for passed in (True, False):
                 case_root = root/str(passed)
                 paths = recorded_simion_scan(case_root, passed=passed)
+                paths['state'] = publish_fixture_state(paths['state'])
                 paths.update(response=case_root/'response.parquet', metrics=case_root/'metrics.json', figure=case_root/'response.png')
                 flags = [value for name, path in paths.items() for value in ('--'+name, str(path))]
                 result = subprocess.run([sys.executable, '-I', '-B', '-c', code, str(package), str(repo/'src'),
-                    'msplatform.applications._rf_simion_mass_filter_evaluation_worker', *flags], cwd=root,
+                    'msplatform.applications._rf_simion_mass_filter_evaluation_worker',
+                    '--state-format', TRANSPORT_TABLE_FORMAT, *flags], cwd=root,
                     capture_output=True, text=True, timeout=30)
                 self.assertEqual(result.returncode, 0 if passed else 1, result.stderr)
                 self.assertIn('SIMION_MASS_FILTER_FUNCTIONAL='+('PASS' if passed else 'FAIL'),

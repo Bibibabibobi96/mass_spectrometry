@@ -504,6 +504,45 @@ class ChangedGateContractTests(unittest.TestCase):
         self.assertFalse(any(row["resource_role"] in {"SIMION", "COMSOL"}
                              for row in request["stages"]))
 
+    def test_rf_prepared_lineage_and_typed_observations_select_direct_consumers(self):
+        domain = 'tests.components.rf_multipole_ion_optics.domain.'
+        analysis = 'tests.components.rf_multipole_ion_optics.analysis.'
+        lineage = 'tests.contracts.test_rf_prepared_field_lineage'
+        batch = domain + 'test_simion_batch_continuation'
+        convergence = analysis + 'test_same_solver_numerical_convergence'
+        runner = analysis + 'test_simion_transport_runner_source'
+        cases = {
+            'src/msplatform/contracts/rf_pa_identity.py': (
+                lineage, batch, convergence, domain + 'test_simion_field_checkpoint',
+                domain + 'test_simion_field_checkpoint_store',
+            ),
+            'src/msplatform/results/rf_prepared_field_lineage.py': (lineage, batch, convergence),
+            'src/msplatform/io/rf_simion_observations.py': (runner,),
+            'src/msplatform/io/rf_transport_observations.py': (
+                lineage, runner, convergence, analysis + 'test_comsol_finite_typed_wires',
+            ),
+            'tests/contracts/test_rf_prepared_field_lineage.py': (lineage,),
+            'src/msplatform/io/rf_transport_source.py': (),
+        }
+        def test_arguments(command):
+            yield from command.get('arguments', [])
+            parameters = command.get('parameters', {})
+            for parameter in ('SelectedTestModules', 'ChangedTestModules'):
+                yield from parameters.get(parameter, [])
+        for path, required in cases.items():
+            with self.subTest(path=path):
+                plan, output = self.plan('-ChangedPath', path)
+                self.assertIn('DEPENDENCY_PROFILE=locked', output)
+                selected = [str(arg).removesuffix('.py').replace('/', '.')
+                            for row in plan['stages'] if row['selected']
+                            for arg in test_arguments(row['command'])]
+                for module in required:
+                    self.assertEqual(selected.count(module), 1, (module, selected))
+                if lineage not in required:
+                    self.assertNotIn(lineage, selected)
+                if convergence not in required:
+                    self.assertNotIn(convergence, selected)
+
     def test_installed_rf_transport_metrics_selects_original_domain_owner(self):
         for path in ("src/msplatform/components/rf_multipole/transport_metrics.py",
                      "src/msplatform/results/rf_transport.py", "src/msplatform/io/rf_transport_source.py",

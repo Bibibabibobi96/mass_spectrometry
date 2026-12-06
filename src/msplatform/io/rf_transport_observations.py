@@ -48,6 +48,12 @@ def uses_canonical_transport_tables(config: dict) -> bool:
     return True
 
 
+
+def prepared_state_name(config: dict) -> str:
+    """Prepared state moves only by its explicit versioned writer contract."""
+    return "particle_state.parquet" if uses_canonical_transport_tables(config) else "particle_state.csv"
+
+
 def verified_state_product(manifest: dict, run: Path, filename: str) -> Path:
     """Select one exact, authenticated current output within the result directory."""
     if Path(filename).name != filename or not filename.endswith(".parquet"):

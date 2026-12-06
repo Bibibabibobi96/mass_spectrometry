@@ -12,8 +12,9 @@ import tempfile
 
 from msplatform.contracts.machine_contracts import validate_schema
 from msplatform.execution.recovery import WholeUnitReplayUnit, build_whole_unit_replay_plan, SCHEMA_PATH
-from msplatform.io.manifest_records import verify_record
+from msplatform.io.manifest_records import file_record, verify_record
 from msplatform.results.rf_continuation import read, read_rf_ancestry, read_rf_continuation_source
+from msplatform.results.rf_prepared_field_lineage import attest_prelaunch_reused_pa_family
 
 
 def prepare_rf_continuation(run: Path, predecessor: Path, cases: list[str], retention: str,
@@ -48,9 +49,16 @@ def prepare_rf_continuation(run: Path, predecessor: Path, cases: list[str], rete
     # Current writes retain the sole common schema2 format; archived v1 inputs
     # were only decoded by the result reader and are never modified.
     validate_schema(replay,SCHEMA_PATH)
+    result = {"batch_plan": partition, "replay": replay}
+    if output_layout == "prepared" and replay["reusable_unit_count"]:
+        config = read(run / "run_config.json")
+        [case] = cases
+        proof = attest_prelaunch_reused_pa_family(file_record(predecessor / "run_manifest.json"), partition=partition,
+            replay=replay, project=config["project"], mode=config["mode"], case=case)
+        result["prepared_reused_pa_inventory"] = proof["inventory"]
     (run/'inputs').mkdir(parents=True,exist_ok=True)
     (run / "inputs/simion_whole_unit_replay_plan.json").write_text(json.dumps(replay, indent=2) + "\n", encoding="utf-8")
-    return {"batch_plan": partition, "replay": replay}
+    return result
 
 
 def main(argv=None) -> int:

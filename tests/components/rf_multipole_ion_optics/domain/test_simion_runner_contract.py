@@ -109,9 +109,11 @@ foreach($scenario in @('owned','inherited','mismatch','inherited_unknown')){
         source = RUNNER.read_text(encoding="utf-8-sig")
         block = source[source.index("  function Invoke-SimionStep("):source.index("  Set-RfRunPhase 'field_and_layout'", source.index("  function Invoke-SimionStep("))]
         script = r"""
-$ErrorActionPreference='Stop';$logDir='.';$runDir='.';$resourceUsage='unused';$simion='unused';$solverDir='.'
+$ErrorActionPreference='Stop';$logDir='.';$physicalRunDir='physical';$nativeWork='private';$resourceUsage='unused';$simion='unused';$solverDir='.'
 $resolvedBudgetPreflight=@{limits=@{}};$nativeOperations=[Collections.ArrayList]::new();$script:resourceBudgetExceeded=$false
 function Invoke-ResourceBudgetedProcess {
+ param($RunDir,$TrackedScratch)
+ if($RunDir-cne'physical'-or$TrackedScratch-cne'private'){throw 'Direct native scratch meter lost its owned paths'}
  if($scenario-eq'observation'){$error=[Exception]::new('observation-failure');$error.Data['observed_process_exit_confirmed']=$true;throw $error}
  return @{exit_code=0;resource_budget_exceeded=($scenario-eq'pressure');root_process_id=123;root_process_started_at_utc_ticks=456}
 }
@@ -146,8 +148,9 @@ $handoffPlaneMm=11;$censusPlaneMm=12;$censusRadius=4;$workingRadius=8;$zShift=5;
 $mechanicalExitEnabled=$true;$exitObservation=@{mechanical_exit_z_mm=10;numerical_guard_z_mm=11;aperture_radius_mm=3}
 """ + projection + r"""
 $name='rf_on';$rfScale=1;$axialScale=0;$resolvedHash='fixture';$casePhysics=$flyPhysics.cases[$name]
-$caseState=Join-Path $resultDir 'particle_states__rf_on.csv';$caseTrajectory=Join-Path $resultDir 'trajectory_samples__rf_on.csv'
-$caseMechanical=Join-Path $resultDir 'mechanical_exit_states__rf_on.csv';$caseSummary=Join-Path $resultDir 'simion_summary__rf_on.json'
+$nativeWork=Join-Path $inputDir 'private';New-Item -ItemType Directory -Path $nativeWork|Out-Null
+$caseState=Join-Path $resultDir 'particle_states__rf_on.parquet';$caseTrajectory=Join-Path $resultDir 'trajectory_samples__rf_on.parquet'
+$caseMechanical=Join-Path $resultDir 'mechanical_exit_states__rf_on.parquet';$caseSummary=Join-Path $resultDir 'simion_summary__rf_on.json'
 $simionBatches=@([pscustomobject]@{index=1;fly2='particles.fly2';states='states.lua'})
 $continuationUnits=@{}
 $tokens=$null;$errors=$null
@@ -157,10 +160,10 @@ if($function.Count-ne1){throw 'missing batch configuration builder'}
 . ([scriptblock]::Create($function[0].Extent.Text))
 $runs=@(New-TransportBatchRuns)
 $actual=Get-Content -LiteralPath $runs[0].lua_config -Raw -Encoding ASCII
-$mechanicalLua="mechanical_exit_csv=[[$caseMechanical]],mechanical_exit_plane_mm=10,mechanical_exit_aperture_radius_mm=3,mechanical_exit_guard_mm=11,"
+$mechanicalLua="mechanical_exit_csv=[[$(Join-Path $nativeWork "mechanical_exit_states__rf_on.csv")]],mechanical_exit_plane_mm=10,mechanical_exit_aperture_radius_mm=3,mechanical_exit_guard_mm=11,"
 $old=@"
 return {iob=[[$(Join-Path $solverDir 'quad_monolithic.iob')]], fly2=[[particles.fly2]], source_states=dofile([[states.lua]]),
-trajectory_csv=[[$caseTrajectory]], particle_state_csv=[[$caseState]], summary_json=[[$caseSummary]],
+trajectory_csv=[[$(Join-Path $nativeWork "trajectory_samples__rf_on.csv")]], particle_state_csv=[[$(Join-Path $nativeWork "particle_states__rf_on.csv")]], summary_json=[[$caseSummary]],
 $mechanicalLua
 mode="resolved_design_transport", operating_point="rf_on", parent_resolved_design_sha256="fixture",
 trajectory_quality=10, rf_steps_per_period=80, waveform="cosine",
@@ -186,8 +189,8 @@ foreach($entry in @('rf_on:1:0','zero_rf_control:0:0','axial_acceleration_rf_on:
  if([int]$case.rf-ne[int]$parts[1]-or[int]$case.axial-ne[int]$parts[2]){throw 'case drive scales changed'}
 }
 $parent=Join-Path $inputDir 'parent'
-$parentState=Join-Path $parent 'particle_states__rf_on.csv';$parentSummary=Join-Path $parent 'simion_summary__rf_on.json'
-$parentMechanical=Join-Path $parent 'mechanical_exit_states__rf_on.csv'
+$parentState=Join-Path $parent 'particle_states__rf_on.parquet';$parentSummary=Join-Path $parent 'simion_summary__rf_on.json'
+$parentMechanical=Join-Path $parent 'mechanical_exit_states__rf_on.parquet'
 $continuationUnits['rf_on.batch_01']=@{terminal_outputs=@(@{path=$parentState},@{path=$parentSummary},@{path=$parentMechanical})}
 $RetentionClass='compact'
 $runs=@(New-TransportBatchRuns)
@@ -250,7 +253,7 @@ $primaryName='primary';$controlName='control';$control=$null;$primaryState=Join-
 $exitStatePlot=Join-Path $resultDir 'exit.png';$exitStatePlotManifest=Join-Path $resultDir 'exit.json'
 $gem=Join-Path $resultDir 'quad.gem';$fly2=Join-Path $resultDir 'quad.fly2'
 $caseRunsNative=@{{}};$dispatchPlan=$null;$resourceIdentityWasUnknown=$false;$mechanicalExitEnabled=$false
-$checkpointOutputs=@();$fieldCheckpointOutputs=@();$batchCompletionReceipts=@();$retainedTrajectoryOutputs=@()
+$batchCompletionOutputs=@();$fieldCheckpointOutputs=@()
 $requiredPaths=@();$resourceItems=@();$profileRequest=$null;$nativeOperations=@();$hostExecutionLease=$null;$hostReleaseState=@{{released=$false;completion=$null}}
 $outputs=@($summary,$metrics,(Join-Path $resultDir 'mechanical.csv'),(Join-Path $resultDir 'evidence_evaluation.json'))
 function Convert-RfStoreWorkerPath($Package,$Path) {{ return $Path }}
@@ -1251,10 +1254,10 @@ exit 0
         for output in (
             'simion_summary__$primaryName.json',
             'simion_summary__$controlName.json',
-            'particle_states__$primaryName.csv',
-            'particle_states__$controlName.csv',
-            'trajectory_samples__$primaryName.csv',
-            'trajectory_samples__$controlName.csv',
+            'particle_states__$primaryName.parquet',
+            'particle_states__$controlName.parquet',
+            'trajectory_samples__$primaryName.parquet',
+            'trajectory_samples__$controlName.parquet',
         ):
             self.assertIn(output, source)
 
@@ -1677,7 +1680,8 @@ exit 0
         self.assertIn("Invoke-SimionBatchPhase", runner)
         self.assertIn("SIMION shared single-wave batch plan", runner)
         self.assertIn("SIMION $name particle-state contract failed.", runner)
-        self.assertIn("--merge-rebase-csv", runner)
+        self.assertNotIn("--merge-rebase-csv", runner)
+        self.assertIn("msplatform.io.rf_simion_observations", runner)
         self.assertIn("--merge-summaries", runner)
         self.assertIn(
             "'--observed-initial-peak-bytes',([string]$initialObservation.observed_peak_process_tree_working_set_bytes)",

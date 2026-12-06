@@ -93,6 +93,10 @@ $repoRoot=Split-Path -Parent $packageRoot
 . (Join-Path $packageRoot 'execution/resources/rf_store_worker.ps1')
 $storeRequest=Read-RfStoreWorkerRequest -Path $StoreWorkerRequest
 $package=New-RfStoreWorkerPackage -Request $storeRequest
+$nativeWork=[string]$package.native_work
+if(-not$nativeWork-or-not(Test-Path -LiteralPath $nativeWork -PathType Container)){
+  throw 'RF finite transport requires its private Store native work directory.'
+}
 $workspacePaths=$storeRequest.package.path_context
 $workspaceRoot=[string]$workspacePaths.workspace
 $ResultPath=[string]$storeRequest.result_path
@@ -835,7 +839,7 @@ print(json.dumps(prepare_exit_observation_inputs(run,json.loads(resolved.read_te
     artifact_retention=[ordered]@{policy_version=1;class=$RetentionClass;
       reason=$(if($RetentionClass-eq'compact'){$null}else{$RetentionReason})};
     provenance=$provenance;inputs=$runInputs;
-    parameters=[ordered]@{model_level='L3';runtime_profile_id=$RuntimeProfileId;design_profile_id=$DesignProfileId;
+    parameters=[ordered]@{model_level='L3';transport_table_format='rf_transport_parquet_v1';runtime_profile_id=$RuntimeProfileId;design_profile_id=$DesignProfileId;
       case_set=$CaseSet;stop_stage=$StopStage;
       operating_mode_id=$modeId;
       operating_point_id=$(if($sourceFamily){$OperatingPointId}else{$null})}}|ConvertTo-Json -Depth 8|Set-Content -LiteralPath $runConfig -Encoding UTF8
@@ -876,7 +880,7 @@ print(json.dumps(prepare_exit_observation_inputs(run,json.loads(resolved.read_te
     $stdout=Join-Path $logDir "simion_stdout__$name.txt";$stderr=Join-Path $logDir "simion_stderr__$name.txt"
     try{
       $step=Invoke-ResourceBudgetedProcess -Limits $resolvedBudgetPreflight.limits `
-        -RunDir $runDir -UsagePath $resourceUsage -FilePath $simion -WorkingDirectory $solverDir `
+        -RunDir $physicalRunDir -TrackedScratch $nativeWork -UsagePath $resourceUsage -FilePath $simion -WorkingDirectory $solverDir `
         -ArgumentList $arguments -RedirectStandardOutput $stdout -RedirectStandardError $stderr -Environment $Environment
     }catch{
       # The direct process helper only confirms its root after an observation
@@ -962,14 +966,13 @@ print(json.dumps(prepare_exit_observation_inputs(run,json.loads(resolved.read_te
   Start-Sleep -Milliseconds 500
   }
   }
-  $batchCompletionReceipts=[Collections.ArrayList]::new()
-  $retainedTrajectoryOutputs=[Collections.ArrayList]::new()
+  $batchCompletionOutputs=[Collections.Generic.List[string]]::new()
   $caseRunsNative=@{}
 
   function Invoke-TransportCase([string]$name,[int]$rfScale,[int]$axialScale){
-    $caseState=Join-Path $resultDir "particle_states__$name.csv"
-    $caseTrajectory=Join-Path $resultDir "trajectory_samples__$name.csv"
-    $caseMechanical=Join-Path $resultDir "mechanical_exit_states__$name.csv"
+    $caseState=Join-Path $resultDir "particle_states__$name.parquet"
+    $caseTrajectory=Join-Path $resultDir "trajectory_samples__$name.parquet"
+    $caseMechanical=Join-Path $resultDir "mechanical_exit_states__$name.parquet"
     $caseSummary=Join-Path $resultDir "simion_summary__$name.json"
     # The registered Workbench transform maps GEM +z to flight +x.  Axial
     # sampling and the census-marker threshold must therefore use GEM dz.
@@ -981,10 +984,13 @@ print(json.dumps(prepare_exit_observation_inputs(run,json.loads(resolved.read_te
     $runs=@()
     foreach($batch in $simionBatches){
       $suffix=("batch_{0:D2}" -f [int]$batch.index)
-      $batchState=if($simionBatches.Count-eq 1){$caseState}else{Join-Path $resultDir "particle_states__$name`__$suffix.csv"}
-      $batchMechanical=if($simionBatches.Count-eq 1){$caseMechanical}else{Join-Path $resultDir "mechanical_exit_states__$name`__$suffix.csv"}
-      $mechanicalLua=if($flyPhysics.mechanical_exit_enabled){"mechanical_exit_csv=[[$batchMechanical]],mechanical_exit_plane_mm=$($flyPhysics.mechanical_exit_plane_mm),mechanical_exit_aperture_radius_mm=$($flyPhysics.mechanical_exit_aperture_radius_lua),mechanical_exit_guard_mm=$($flyPhysics.mechanical_exit_guard_mm),"}else{''}
-      $batchTrajectory=if($simionBatches.Count-eq 1){$caseTrajectory}else{Join-Path $resultDir "trajectory_samples__$name`__$suffix.csv"}
+      $batchState=if($simionBatches.Count-eq 1){$caseState}else{Join-Path $resultDir "particle_states__$name`__$suffix.parquet"}
+      $batchStateWire=Join-Path $nativeWork $(if($simionBatches.Count-eq1){"particle_states__$name.csv"}else{"particle_states__$name`__$suffix.csv"})
+      $batchMechanical=if($simionBatches.Count-eq 1){$caseMechanical}else{Join-Path $resultDir "mechanical_exit_states__$name`__$suffix.parquet"}
+      $batchMechanicalWire=Join-Path $nativeWork $(if($simionBatches.Count-eq1){"mechanical_exit_states__$name.csv"}else{"mechanical_exit_states__$name`__$suffix.csv"})
+      $mechanicalLua=if($flyPhysics.mechanical_exit_enabled){"mechanical_exit_csv=[[$batchMechanicalWire]],mechanical_exit_plane_mm=$($flyPhysics.mechanical_exit_plane_mm),mechanical_exit_aperture_radius_mm=$($flyPhysics.mechanical_exit_aperture_radius_lua),mechanical_exit_guard_mm=$($flyPhysics.mechanical_exit_guard_mm),"}else{''}
+      $batchTrajectory=if($simionBatches.Count-eq 1){$caseTrajectory}else{Join-Path $resultDir "trajectory_samples__$name`__$suffix.parquet"}
+      $batchTrajectoryWire=Join-Path $nativeWork $(if($simionBatches.Count-eq1){"trajectory_samples__$name.csv"}else{"trajectory_samples__$name`__$suffix.csv"})
       $batchSummary=if($simionBatches.Count-eq 1){$caseSummary}else{Join-Path $resultDir "simion_summary__$name`__$suffix.json"}
       $unitKey="{0}.batch_{1:D2}"-f$name,[int]$batch.index
       if($continuationUnits.ContainsKey($unitKey)){
@@ -1005,7 +1011,7 @@ print(json.dumps(prepare_exit_observation_inputs(run,json.loads(resolved.read_te
       $luaConfig=if($simionBatches.Count-eq 1){Join-Path $inputDir "simion_config__$name.lua"}else{Join-Path $inputDir "simion_config__$name`__$suffix.lua"}
       @"
 return {iob=[[$flightIobPath]], fly2=[[$($batch.fly2)]], source_states=dofile([[$($batch.states)]]),
-trajectory_csv=[[$batchTrajectory]], particle_state_csv=[[$batchState]], summary_json=[[$batchSummary]],
+trajectory_csv=[[$batchTrajectoryWire]], particle_state_csv=[[$batchStateWire]], summary_json=[[$batchSummary]],
 $mechanicalLua
 mode="resolved_design_transport", operating_point="$name", parent_resolved_design_sha256="$resolvedHash",
 trajectory_quality=$($flyPhysics.trajectory_quality), rf_steps_per_period=$($flyPhysics.rf_steps_per_period), waveform="$($flyPhysics.waveform)",
@@ -1021,7 +1027,9 @@ axial_axis="$($flyPhysics.axial_axis)", origin_x_mm=$($flyPhysics.origin_x_mm), 
 origin_z_mm=$($flyPhysics.origin_z_mm), backward_escape_plane_mm=$($flyPhysics.backward_escape_plane_mm)}
 "@|Set-Content -LiteralPath $luaConfig -Encoding ASCII
       $runs+=[pscustomobject]@{batch=$batch;state=$batchState;trajectory=$batchTrajectory;
-        summary=$batchSummary;mechanical=$batchMechanical;lua_config=$luaConfig;fly2=[string]$batch.fly2}
+        summary=$batchSummary;mechanical=$(if($mechanicalExitEnabled){$batchMechanical}else{$null});
+        state_wire=$batchStateWire;trajectory_wire=$batchTrajectoryWire;mechanical_wire=$batchMechanicalWire;
+        lua_config=$luaConfig;fly2=[string]$batch.fly2}
     }
     return $runs
     }
@@ -1122,8 +1130,8 @@ return config
         # canonical batch_01 before merging.  The first worker is observed work,
         # not a disposable resource probe.
         if(-not$continuationPredecessor){$script:retainedInitialObservationOutputs[$name]=[pscustomobject]@{
-          state=$firstRun.state;trajectory=$firstRun.trajectory
-          summary=$firstRun.summary;mechanical=$firstRun.mechanical
+          state_wire=$firstRun.state_wire;trajectory_wire=$firstRun.trajectory_wire
+          summary=$firstRun.summary;mechanical_wire=$firstRun.mechanical_wire
         }}
       }finally{Remove-Item Env:PYTHONPATH -ErrorAction SilentlyContinue;Pop-Location}
       }
@@ -1135,12 +1143,16 @@ return config
       Join-Path $resultDir "resource_usage__$name.json"
     }
     if($null-ne$firstSpecification){$script:resourceObservationUsage=$resourceUsage}
-    if($null-eq$dispatchPlan-and$batchRuns.Count-eq 1-and$null-eq$firstSpecification){
-      $env:MULTIPOLE_SIMION_RUN_CONFIG_LUA=$batchRuns[0].lua_config
-      $env:MULTIPOLE_SIMION_RF_DRIVE_KERNEL_LUA=$rfDriveKernelLua
-      try{Invoke-SimionStep "fly__$name" ($flyArguments[0..5]+@('--particles',$batchRuns[0].fly2)+$flyArguments[6..($flyArguments.Count-1)])}
-      finally{Remove-Item Env:MULTIPOLE_SIMION_RUN_CONFIG_LUA -ErrorAction SilentlyContinue;Remove-Item Env:MULTIPOLE_SIMION_RF_DRIVE_KERNEL_LUA -ErrorAction SilentlyContinue}
-    }else{
+    function Publish-CompletedTransportBatch($record,$completedBatch){
+      Push-Location $codeRoot
+      try{
+        $env:PYTHONPATH=(@(Get-RunPythonImportRoots -RepoRoot $codeRoot)-join[IO.Path]::PathSeparator)
+        Write-RfSimionPreparedBatchCompletion -Record $record -BatchRun $completedBatch -CaseName $name `
+          -RunDir $runDir -PythonExe $python -RepositoryRoot $codeRoot -Outputs $batchCompletionOutputs `
+          -TrajectoryRetentionClass $RetentionClass
+      }finally{Remove-Item Env:PYTHONPATH -ErrorAction SilentlyContinue;Pop-Location}
+    }
+    if($pendingRuns.Count){
       $prepareRemaining={
       param($observed)
       if($null-ne$observed-and-not$continuationPredecessor){$batchState.runs=@(New-TransportBatchRuns)}
@@ -1167,51 +1179,21 @@ return config
           $matches=@($batchState.runs|Where-Object{[int]$_.batch.index-eq$index})
           if($matches.Count-ne1){throw "SIMION $name completed batch index is ambiguous: $index"}
           $completedBatch=$matches[0]
-          # The initially observed first batch initially used unqualified case
-          # paths. Replanning changes only filenames, not the first interval.
+          # A still-running observed first interval owns its original wire after replan.
           if($index-eq1-and$script:retainedInitialObservationOutputs.ContainsKey($name)){
             $retained=$script:retainedInitialObservationOutputs[$name]
-            foreach($kind in @('state','summary')+$(if($mechanicalExitEnabled){@('mechanical')}else{@()})+$(if($RetentionClass-ne'compact'){@('trajectory')}else{@()})){
-              if([string]$retained.$kind-cne[string]$completedBatch.$kind){
-                Copy-Item -LiteralPath ([string]$retained.$kind) -Destination ([string]$completedBatch.$kind)
-              }
+            $completedBatch.state_wire=$retained.state_wire
+            $completedBatch.trajectory_wire=$retained.trajectory_wire
+            $completedBatch.mechanical_wire=$retained.mechanical_wire
+            if([string]$retained.summary-cne[string]$completedBatch.summary){
+              Copy-Item -LiteralPath ([string]$retained.summary) -Destination ([string]$completedBatch.summary)
             }
+            $null=$script:retainedInitialObservationOutputs.Remove($name)
           }
-          $check=@('-m','msplatform.adapters.simion.rf_batch_completion',
-            '--stdout',[string]$completedRecord.specification.stdout,'--state',[string]$completedBatch.state,
-            '--summary',[string]$completedBatch.summary,'--particle-count',[string]$completedRecord.specification.scheduler_batch.count)
-          if($mechanicalExitEnabled){$check+=@('--mechanical',[string]$completedBatch.mechanical)}
-          if($RetentionClass-ne'compact'-and-not(Test-Path -LiteralPath $completedBatch.trajectory -PathType Leaf)){
-            throw "SIMION $name batch $index lacks the retained trajectory required by $RetentionClass."
-          }
-          Push-Location $codeRoot
-          try{$env:PYTHONPATH=(@(Get-RunPythonImportRoots -RepoRoot $codeRoot)-join[IO.Path]::PathSeparator);& $python @check | Out-Null;if($LASTEXITCODE-ne0){throw "SIMION $name batch $index completion is invalid."}}
-          finally{Remove-Item Env:PYTHONPATH -ErrorAction SilentlyContinue;Pop-Location}
-          if($RetentionClass-ne'compact'-and-not$retainedTrajectoryOutputs.Contains([string]$completedBatch.trajectory)){
-            [void]$retainedTrajectoryOutputs.Add([string]$completedBatch.trajectory)
-          }
-          foreach($path in @([string]$completedRecord.specification.stdout,[string]$completedBatch.state,[string]$completedBatch.summary)+$(if($mechanicalExitEnabled){@([string]$completedBatch.mechanical)}else{@()})){
-            if(-not$checkpointOutputs.Contains($path)){[void]$checkpointOutputs.Add($path)}
-          }
-          $receipt=Join-Path $resultDir ("simion_batch_completion__{0}__batch_{1:D2}.json"-f$name,$index)
-          $receiptOutputs=@(@([string]$completedRecord.specification.stdout,[string]$completedBatch.state,[string]$completedBatch.summary)+$(if($mechanicalExitEnabled){@([string]$completedBatch.mechanical)}else{@()})+$(if($RetentionClass-ne'compact'){@([string]$completedBatch.trajectory)}else{@()})|ForEach-Object{
-            $relative=[IO.Path]::GetRelativePath($runDir,$_).Replace('\','/')
-            if($relative-eq'..'-or$relative.StartsWith('../')-or[IO.Path]::IsPathRooted($relative)){
-              throw 'SIMION completed batch output escapes its owner run.'
-            }
-            $relative
-          })
-          Write-RunJson -Atomic -Path $receipt -Value ([ordered]@{
-            schema_version=1;role='multipole_simion_completed_batch';case=$name;batch_index=$index
-            particle_id_min=[int]$completedBatch.batch.particle_id_min
-            particle_id_max=[int]$completedBatch.batch.particle_id_max
-            particle_count=[int]$completedRecord.specification.scheduler_batch.count
-            retention_class=$RetentionClass;outputs=$receiptOutputs
-          })
-          if(-not$batchCompletionReceipts.Contains($receipt)){[void]$batchCompletionReceipts.Add($receipt)}
+          Publish-CompletedTransportBatch $completedRecord $completedBatch
       }
       $wave=Invoke-SimionBatchPhase -DispatchPlanPath $dispatchPlan `
-        -RunDir $runDir -UsagePath $resourceUsage -PrepareRemaining $prepareRemaining `
+        -RunDir $physicalRunDir -TrackedScratch $nativeWork -UsagePath $resourceUsage -PrepareRemaining $prepareRemaining `
         -FirstSpecification $firstSpecification -Replan $replanAction -OnProcessCompleted $checkpointAction
       $batchRuns=@($wave.prepared.batch_runs)
       $failed=@($wave.processes|Where-Object{$_.exit_code-ne 0})
@@ -1222,49 +1204,24 @@ return config
       }
     }
     if($batchRuns.Count-gt 1-or($continuationPredecessor-and-not$caseRunsNative[$name])){
-      if($script:retainedInitialObservationOutputs.ContainsKey($name)){
-        $retained=$script:retainedInitialObservationOutputs[$name]
-        $firstBatch=$batchRuns[0]
-        foreach($kind in @('state','summary')){
-          $source=[string]$retained.$kind
-          $destination=[string]$firstBatch.$kind
-          if(-not(Test-Path -LiteralPath $source)){throw "SIMION $name retained initial observation $kind output is missing."}
-          Move-Item -LiteralPath $source -Destination $destination -Force
-        }
-        if($mechanicalExitEnabled){
-          Move-Item -LiteralPath ([string]$retained.mechanical) -Destination ([string]$firstBatch.mechanical) -Force
-        }
-        $trajectorySource=[string]$retained.trajectory
-        if(Test-Path -LiteralPath $trajectorySource){
-          Move-Item -LiteralPath $trajectorySource -Destination ([string]$firstBatch.trajectory) -Force
-        }
-        $null=$script:retainedInitialObservationOutputs.Remove($name)
-      }
       Push-Location $codeRoot
       try{
         $env:PYTHONPATH=(@(Get-RunPythonImportRoots -RepoRoot $codeRoot)-join[IO.Path]::PathSeparator)
-        foreach($merge in @(
-          @{output=$caseState;property='state';required=$true},
-          @{output=$caseTrajectory;property='trajectory';required=$false},
-          @{output=$caseMechanical;property='mechanical';required=$mechanicalExitEnabled}
-        )){
-          if($continuationPredecessor-and$RetentionClass-eq'compact'-and$merge.property-eq'trajectory'){continue}
-          $existingBatchPaths=@($batchRuns|ForEach-Object{
-            $path=[string]$_.($merge.property)
-            if(Test-Path -LiteralPath $path){$path}
-          })
-          if ($existingBatchPaths.Count -eq 0 -and -not [bool]$merge.required) { continue }
-          if ($existingBatchPaths.Count -ne $batchRuns.Count) {
-            throw "SIMION $name shared $($merge.property) CSV is incomplete across batches."
-          }
-          $mergeArguments=@('-m','msplatform.adapters.simion.particle_batch_io','--merge-rebase-csv','--output',$merge.output)
+        $merges=@(@{output=$caseState;role='state'})
+        if($RetentionClass-ne'compact'){$merges+=@{output=$caseTrajectory;role='trajectory'}}
+        if($mechanicalExitEnabled){$merges+=@{output=$caseMechanical;role='mechanical'}}
+        foreach($merge in $merges){
+          $mergeArguments=@('-m','msplatform.io.rf_simion_observations',$merge.role,'--output',$merge.output)
           foreach($batchRun in $batchRuns){
-            $mergeArguments+=@('--batch-csv',[string]$batchRun.($merge.property),[string]$batchRun.batch.simion_particle_id_offset)
+            $batchPath=[string]$batchRun.($merge.role)
+            if(-not(Test-Path -LiteralPath $batchPath -PathType Leaf)){
+              throw "SIMION $name shared $($merge.role) Parquet is incomplete across batches."
+            }
+            $count=[int]$batchRun.batch.particle_id_max-[int]$batchRun.batch.particle_id_min+1
+            $mergeArguments+=@('--batch',$batchPath,[string]$batchRun.batch.simion_particle_id_offset,[string]$count)
           }
-          # Keep merger diagnostics from becoming extra function return
-          # values; only the parsed aggregate summary is returned below.
           & $python @mergeArguments | Out-Null
-          if($LASTEXITCODE-ne 0){throw "SIMION $name shared particle CSV merge failed."}
+          if($LASTEXITCODE-ne0){throw "SIMION $name shared typed $($merge.role) merge failed."}
         }
       }finally{Remove-Item Env:PYTHONPATH -ErrorAction SilentlyContinue;Pop-Location}
       Push-Location $codeRoot
@@ -1284,7 +1241,7 @@ return config
     Push-Location $codeRoot
     try{
       $env:PYTHONPATH=(@(Get-RunPythonImportRoots -RepoRoot $codeRoot)-join[IO.Path]::PathSeparator)
-      & $python -m msplatform.applications.rf_event_validation --state $caseState --particles $particleSource `
+      & $python -m msplatform.applications.rf_event_validation --state $caseState --state-format rf_transport_parquet_v1 --particles $particleSource --source-metadata $sourceMetadata `
         --source-format canonical --frequency-hz $drive.frequency_Hz --phase-rad $drive.phase_rad `
         --rod-exit-mm $geometry.rod_z_max --handoff-mm $handoffPlaneMm `
         --solver 'SIMION 2020' --output $stateReport|Out-Null
@@ -1295,15 +1252,17 @@ return config
 import json,sys
 from pathlib import Path
 from msplatform.applications.rf_observations import validate_exit_observations
-state,source,plan,output=map(Path,sys.argv[1:])
-report=validate_exit_observations(state,source,json.loads(plan.read_text(encoding='utf-8-sig')))
+state,source,plan,output,meta=map(Path,sys.argv[1:])
+report=validate_exit_observations(state,source,json.loads(plan.read_text(encoding='utf-8-sig')),
+                                  state_format='rf_transport_parquet_v1',
+                                  source_metadata=json.loads(meta.read_text(encoding='utf-8-sig')))
 output.write_text(json.dumps(report,indent=2,allow_nan=False)+'\n',encoding='utf-8',newline='\n')
 '@
       Push-Location $codeRoot
       try{
         $env:PYTHONPATH=(@(Get-RunPythonImportRoots -RepoRoot $codeRoot)-join[IO.Path]::PathSeparator)
         & $python -B -c $mechanicalValidation $caseMechanical $particleSource `
-          (Join-Path $inputDir 'mechanical_exit_observation.json') (Join-Path $resultDir "mechanical_exit_census__$name.json")
+          (Join-Path $inputDir 'mechanical_exit_observation.json') (Join-Path $resultDir "mechanical_exit_census__$name.json") $sourceMetadata
         if($LASTEXITCODE-ne0){throw "SIMION $name real mechanical exit/cohort validation failed."}
       }finally{Remove-Item Env:PYTHONPATH -ErrorAction SilentlyContinue;Pop-Location}
     }
@@ -1326,8 +1285,8 @@ output.write_text(json.dumps(report,indent=2,allow_nan=False)+'\n',encoding='utf
       try{
         $env:PYTHONPATH=(@(Get-RunPythonImportRoots -RepoRoot $codeRoot)-join[IO.Path]::PathSeparator)
         & $python -m msplatform.analysis.rf_axial_acceleration `
-          --accelerated-state (Join-Path $resultDir "particle_states__$primaryName.csv") `
-          --control-state (Join-Path $resultDir "particle_states__$controlName.csv") `
+          --state-format rf_transport_parquet_v1 --accelerated-state (Join-Path $resultDir "particle_states__$primaryName.parquet") `
+          --control-state (Join-Path $resultDir "particle_states__$controlName.parquet") `
           --resolved-contract $resolved --output $metrics
         if($LASTEXITCODE-ne 0){throw 'SIMION axial-drive metrics analysis failed.'}
       }finally{Remove-Item Env:PYTHONPATH -ErrorAction SilentlyContinue;Pop-Location}
@@ -1338,12 +1297,12 @@ output.write_text(json.dumps(report,indent=2,allow_nan=False)+'\n',encoding='utf
       Push-Location $codeRoot
       try{
         $env:PYTHONPATH=(@(Get-RunPythonImportRoots -RepoRoot $codeRoot)-join[IO.Path]::PathSeparator)
-        & $python -m msplatform.analysis.rf_transport_metrics --metric-kind rf_off_energy_control `
+        & $python -m msplatform.analysis.rf_transport_metrics --metric-kind rf_off_energy_control --state-format rf_transport_parquet_v1 `
           --project-id $ProjectId --parent-resolved-design-sha256 $resolvedHash --case-set $CaseSet `
           --primary-case-id $primaryName --primary-summary (Join-Path $resultDir "simion_summary__$primaryName.json") `
-          --primary-state (Join-Path $resultDir "particle_states__$primaryName.csv") `
+          --primary-state (Join-Path $resultDir "particle_states__$primaryName.parquet") `
           --control-case-id $controlName --control-summary (Join-Path $resultDir "simion_summary__$controlName.json") `
-          --control-state (Join-Path $resultDir "particle_states__$controlName.csv") --output $metrics
+          --control-state (Join-Path $resultDir "particle_states__$controlName.parquet") --output $metrics
         if($LASTEXITCODE-ne 0){throw 'SIMION RF-off transport metrics analysis failed.'}
       }finally{Remove-Item Env:PYTHONPATH -ErrorAction SilentlyContinue;Pop-Location}
     }else{
@@ -1351,10 +1310,10 @@ output.write_text(json.dumps(report,indent=2,allow_nan=False)+'\n',encoding='utf
       Push-Location $codeRoot
       try{
         $env:PYTHONPATH=(@(Get-RunPythonImportRoots -RepoRoot $codeRoot)-join[IO.Path]::PathSeparator)
-        & $python -m msplatform.analysis.rf_transport_metrics --metric-kind primary `
+        & $python -m msplatform.analysis.rf_transport_metrics --metric-kind primary --state-format rf_transport_parquet_v1 `
           --project-id $ProjectId --parent-resolved-design-sha256 $resolvedHash --case-set $CaseSet `
           --primary-case-id $primaryName --primary-summary (Join-Path $resultDir "simion_summary__$primaryName.json") `
-          --primary-state (Join-Path $resultDir "particle_states__$primaryName.csv") --output $metrics
+          --primary-state (Join-Path $resultDir "particle_states__$primaryName.parquet") --output $metrics
         if($LASTEXITCODE-ne 0){throw 'SIMION primary transport metrics analysis failed.'}
       }finally{Remove-Item Env:PYTHONPATH -ErrorAction SilentlyContinue;Pop-Location}
     }
@@ -1391,7 +1350,7 @@ output.write_text(json.dumps(report,indent=2,allow_nan=False)+'\n',encoding='utf
     -Budget (Get-HostResourceBudget -Role SIMION -Stage postprocess) -RetainedMemoryBytes 0
   $exitStatePlot=Join-Path $resultDir 'exit_state_diagnostics.png'
   $exitStatePlotManifest=Join-Path $resultDir 'exit_state_diagnostics.json'
-  $primaryState=Join-Path $resultDir "particle_states__$primaryName.csv"
+  $primaryState=Join-Path $resultDir "particle_states__$primaryName.parquet"
   Push-Location $codeRoot
   try{
     $env:PYTHONPATH=(@(Get-RunPythonImportRoots -RepoRoot $codeRoot)-join[IO.Path]::PathSeparator)
@@ -1489,19 +1448,17 @@ print(json.dumps(result,allow_nan=False))
     (Join-Path $solverDir 'quad_monolithic.iob'),
     (Join-Path $solverDir 'quad_monolithic.con'),$gem,$fly2,
     (Join-Path $resultDir "simion_summary__$primaryName.json"),
-    (Join-Path $resultDir "particle_states__$primaryName.csv"),
-    (Join-Path $resultDir "trajectory_samples__$primaryName.csv"),
+    (Join-Path $resultDir "particle_states__$primaryName.parquet"),
+    (Join-Path $resultDir "trajectory_samples__$primaryName.parquet"),
     (Join-Path $resultDir "particle_state_contract__$primaryName.json"))
   $outputs+=@($caseResourceUsage.Values|Where-Object{$_-ne$resourceUsage})
-  $outputs+=@($checkpointOutputs)
+  $outputs+=@($batchCompletionOutputs)
   $outputs+=@($fieldCheckpointOutputs|Select-Object -Unique)
-  $outputs+=@($batchCompletionReceipts)
-  $outputs+=@($retainedTrajectoryOutputs)
   if($null-ne$control){
     $outputs+=@(
       (Join-Path $resultDir "simion_summary__$controlName.json"),
-      (Join-Path $resultDir "particle_states__$controlName.csv"),
-      (Join-Path $resultDir "trajectory_samples__$controlName.csv"),
+      (Join-Path $resultDir "particle_states__$controlName.parquet"),
+      (Join-Path $resultDir "trajectory_samples__$controlName.parquet"),
       (Join-Path $resultDir "particle_state_contract__$controlName.json")
     )
   }
@@ -1511,7 +1468,7 @@ print(json.dumps(result,allow_nan=False))
   $outputs=@($outputs|Where-Object{Test-Path -LiteralPath $_ -PathType Leaf})
   if($resourceProfile){$outputs+=$resourceProfile}
   $requiredPaths=@($metrics,$primaryState,(Join-Path $resultDir "simion_summary__$primaryName.json"),$exitStatePlot,$exitStatePlotManifest)
-  if($null-ne$control){$requiredPaths+=@((Join-Path $resultDir "particle_states__$controlName.csv"),(Join-Path $resultDir "simion_summary__$controlName.json"))}
+  if($null-ne$control){$requiredPaths+=@((Join-Path $resultDir "particle_states__$controlName.parquet"),(Join-Path $resultDir "simion_summary__$controlName.json"))}
   if(Test-Path -LiteralPath $evaluation){$requiredPaths+=$evaluation}
   $writerCompletion=Get-RfSimionStoppedWriterCompletion -HostLease $hostExecutionLease -NativeOperations $nativeOperations -State $hostReleaseState
   $hostReleased=$hostReleaseState.released

@@ -6,16 +6,16 @@ from typing import Any
 
 from msplatform.results.rf_source_comparison import (
     _verify_success_manifest, _terminal_fingerprint, _source_authority, _resource_metrics,
-    read_source_rows,
 )
 from msplatform.analysis.numerical_observables import run_data
-from msplatform.io.rf_transport_observations import read_state_rows
+from msplatform.io.rf_transport_observations import read_state_rows, uses_canonical_transport_tables
+from msplatform.io.rf_transport_source import read_manifest_rf_transport_source
 from msplatform.analysis.particles.rf_transport_comparison import summarize_run
 from msplatform.analysis.particles.rf_source_comparison import compare_source_models, loss_census, source_distribution
 
 
-def _source_distribution(manifest: dict[str, Any], run_dir: Path) -> dict[str, Any]:
-    return source_distribution(read_source_rows(manifest, run_dir))
+def _source_distribution(manifest: dict[str, Any], run_dir: Path, *, historical: bool = False) -> dict[str, Any]:
+    return source_distribution(read_manifest_rf_transport_source(manifest, base_dir=run_dir, historical=historical))
 
 
 def _loss_census(data: dict[str, Any]) -> dict[str, Any]:
@@ -44,7 +44,9 @@ def _arm(manifest_path: Path, label: str) -> dict[str, Any]:
         },
         "loss_census": _loss_census(data),
         "resource_metrics": _resource_metrics(manifest, run_dir),
-        "source_distribution": _source_distribution(manifest, run_dir),
+        "source_distribution": _source_distribution(
+            manifest, run_dir, historical=not uses_canonical_transport_tables(data["config"]),
+        ),
     }
 
 
