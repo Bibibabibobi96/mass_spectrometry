@@ -3,8 +3,12 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
 function Invoke-InterfaceComsolTask {
-    param([string]$Task,[string]$Report,[string]$Stage,[Collections.IDictionary]$State)
+    param([string]$Task,[string]$Report,[string]$Stage,[Collections.IDictionary]$State,[string]$TrackedScratch='')
     $nativePaths=@($Task,$Report,$package.run_config)
+    if($TrackedScratch){
+        # Preserve physical private work all the way through path admission.
+        $nativePaths+=@(Join-Path $TrackedScratch 'particle_state_wire.csv';Join-Path $TrackedScratch 'trajectory_wire.csv')
+    }
     $guiEnvironment=@('RFQUAD_COMSOL_MODEL_PATH','RFQUAD_SOLVER_RAW_METADATA_PATH','RFQUAD_GUI_RUN_ROOT','RFQUAD_GUI_OBSERVATION_ROOT')
     if($Stage-eq'gui'){
         foreach($name in $guiEnvironment){
@@ -37,7 +41,7 @@ function Invoke-InterfaceComsolTask {
         $comsolLauncherParameters=Get-ComsolLauncherParameters -HostContext $script:HostResourceExecutionContext -WorkingDirectory $script:HostResourceExecutionContext.workspace
         & (Join-Path $packageRoot 'adapters/comsol/launcher/run_comsol_r2025b.ps1') @comsolLauncherParameters -TaskScript $Task -ReportPath $Report `
           -StartupAttempts $StartupAttempts -Limits $Limits -ResourceBudgets $ResourceBudgets `
-          -RunId $RunId -RunDir $package.artifact_run_dir -UsagePath $usage -CompletionPath $receipt
+          -RunId $RunId -RunDir $package.artifact_run_dir -UsagePath $usage -CompletionPath $receipt -TrackedScratch $TrackedScratch
         $call.wrapper_returned=$true
         if($LASTEXITCODE-ne0){throw "COMSOL $Stage launcher failed."}
     }catch{$call.wrapper_error=$_.Exception.Message;throw}

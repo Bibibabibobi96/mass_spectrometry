@@ -3,15 +3,16 @@
 from __future__ import annotations
 
 import argparse
-import csv
 import json
 import math
 from pathlib import Path
 from statistics import stdev
 from typing import Any
 
+from msplatform.io.rf_transport_observations import read_state_rows
 
-def _finite(value: str) -> float | None:
+
+def _finite(value: str | float) -> float | None:
     try:
         result = float(value)
     except (TypeError, ValueError):
@@ -19,9 +20,8 @@ def _finite(value: str) -> float | None:
     return result if math.isfinite(result) else None
 
 
-def _load_state(path: Path) -> list[dict[str, str]]:
-    with path.open(encoding="utf-8-sig", newline="") as stream:
-        rows = list(csv.DictReader(stream))
+def _load_state(path: Path) -> list[dict[str, Any]]:
+    rows = read_state_rows(path)
     required = {"particle_id", "event", "status", "radial_position_mm", "kinetic_energy_eV"}
     if not rows or not required.issubset(rows[0]):
         raise ValueError(f"canonical state has incomplete columns: {path}")
@@ -31,7 +31,7 @@ def _load_state(path: Path) -> list[dict[str, str]]:
     return rows
 
 
-def derive(raw_metadata: dict[str, Any], state_rows: list[dict[str, str]]) -> dict[str, Any]:
+def derive(raw_metadata: dict[str, Any], state_rows: list[dict[str, Any]]) -> dict[str, Any]:
     """Return the legacy solver-summary contract from raw COMSOL state only."""
     if raw_metadata.get("role") != "rf_quadrupole_comsol_raw_solver_metadata":
         raise ValueError("raw COMSOL metadata role differs")

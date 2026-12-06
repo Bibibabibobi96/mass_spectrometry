@@ -37,6 +37,7 @@ param(
     [string]$RunDir = '',
     [string]$UsagePath = '',
     [string]$CompletionPath = '',
+    [string]$TrackedScratch = '',
     [switch]$UseManagedJob
 )
 
@@ -247,7 +248,7 @@ try {
         )
         Update-HostResourceStage -Lease $resourceLease -Stage solver `
             -Budget $stageBudgets.solver -RetainedMemoryBytes 0 | Out-Null
-        $attemptObservation = New-RepositoryProcessObservation -Limits $Limits -RunDir $RunDir -UsagePath $UsagePath
+        $attemptObservation = New-RepositoryProcessObservation -Limits $Limits -RunDir $RunDir -UsagePath $UsagePath -TrackedScratch $TrackedScratch
         $launcherProcess = Start-ComsolLauncherProcess -FilePath $launcher `
             -Arguments $launcherArguments
         $launcherCompletion = @{operation_id="launcher-attempt-$attempt";observation=@{exit_confirmed=$false;returncode=$null;

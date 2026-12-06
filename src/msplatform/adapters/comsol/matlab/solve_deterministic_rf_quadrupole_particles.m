@@ -404,8 +404,15 @@ pg.set('title',sprintf('Reference quadrupole: no-collision transport at %.12g Th
 pg.create('traj1','ParticleTrajectories');
 if ~exist(comsolOutputDir,'dir'),mkdir(comsolOutputDir);end
 if ~exist(resultsOutputDir,'dir'),mkdir(resultsOutputDir);end
-particleStatePath=fullfile(resultsOutputDir,'particle_state.csv');
-rawPhaseSpacePath=fullfile(resultsOutputDir,'particle_raw.csv');
+publishedInterface=isfield(runConfig,'particle_state_wire') || isfield(runConfig,'trajectory_wire');
+if publishedInterface
+    particleStatePath=requireText(runConfig,'particle_state_wire');
+    trajectoryPath=requireText(runConfig,'trajectory_wire');
+else
+    particleStatePath=fullfile(resultsOutputDir,'particle_state.csv');
+    trajectoryPath=fullfile(resultsOutputDir,'trajectory_samples.csv');
+    rawPhaseSpacePath=fullfile(resultsOutputDir,'particle_raw.csv');
+end
 
 % Persist a GUI-visible raw export node.  The standardized crossing table
 % below is derived from this solved particle dataset by solver-independent
@@ -415,7 +422,7 @@ if writeDetailedOutputs
     rawExport.label('Raw particle phase space for interface reconstruction');
     rawExport.set('data','pdset1');
     rawExport.set('expr',{'x','y','z','cpt.vx','cpt.vy','cpt.vz'});
-    rawExport.set('filename',rawPhaseSpacePath);
+    if ~publishedInterface,rawExport.set('filename',rawPhaseSpacePath);end
 end
 
 % Preserve the existing unique raw model before extraction/plot/export can fail.
@@ -463,7 +470,7 @@ if collisionPresent
     error('COMSOL no-collision case contains a collision feature.');
 end
 
-if writeDetailedOutputs,rawExport.run;end
+if writeDetailedOutputs && ~publishedInterface,rawExport.run;end
 
 stateRows=cell(0,17);terminalOutcomes=cell(nP,1);
 for i=1:nP
@@ -509,7 +516,6 @@ writetable(cell2table(stateRows,'VariableNames',stateNames),particleStatePath);
 result.terminal_outcomes=terminalOutcomes;
 rawMetadataPath=fullfile(resultsOutputDir,'solver_raw_metadata.json'); fid=fopen(rawMetadataPath,'w'); fprintf(fid,'%s',jsonencode(result,'PrettyPrint',true)); fclose(fid);
 if writeDetailedOutputs
-    trajectoryPath=fullfile(resultsOutputDir,'trajectory_samples.csv');
     trajectoryFile=fopen(trajectoryPath,'w'); assert(trajectoryFile>=0,'Could not open trajectory CSV.');
     fprintf(trajectoryFile,'particle_id,time_us,axial_z_mm,transverse_x_mm,transverse_y_mm,r_mm\n');
     for i=1:nP

@@ -99,11 +99,18 @@ if(-not$failure-or$state.calls.Count-ne3-or$state.calls[2].wrapper_returned-or$s
                     row.update(time_us=1.25, elapsed_time_us=1.)
                 row["rf_phase_rad"] = (2 * math.pi * 1.1e6 * row["time_us"] * 1e-6) % (2 * math.pi)
                 rows.append(row)
-            state = root / "state.csv"
+            from msplatform.io.rf_transport_observations import publish_state_wire
+
+            scratch = root / "work"
+            scratch.mkdir()
+            state = scratch / "state.csv"
             with state.open("w", newline="", encoding="utf-8") as stream:
                 writer = csv.DictWriter(stream, fieldnames=PARTICLE_STATE_COLUMNS)
                 writer.writeheader()
                 writer.writerows(rows)
+            typed = root / "run/results/state.parquet"
+            typed.parent.mkdir(parents=True)
+            publish_state_wire(state, typed, solver="COMSOL", prepared_count=1)
             (root / "raw.json").write_text('{"role":"rf_quadrupole_comsol_raw_solver_metadata"}', encoding="utf-8")
             command = r"""
 $ErrorActionPreference='Stop';Set-StrictMode -Version Latest
@@ -114,14 +121,14 @@ $t=$null;$e=$null;$ast=[Management.Automation.Language.Parser]::ParseFile(ENTRY,
 $list=$ast.Find({param($n)$n-is[Management.Automation.Language.AssignmentStatementAst]-and$n.Left.Extent.Text-eq'$frozenPythonRelativePaths'},$true)
 Invoke-Expression $list.Extent.Text
 $frozenPythonPackage=New-FrozenPythonPackage -Python $python -SourceRoot $repoRoot -CodeRoot (Join-Path ROOT 'frozen') -RelativePaths $frozenPythonRelativePaths
-$rawMetadataPath=Join-Path ROOT 'raw.json';$particleStatePath=Join-Path ROOT 'state.csv';$summaryPath=Join-Path ROOT 'metrics.json'
+$rawMetadataPath=Join-Path ROOT 'raw.json';$particleStatePath=Join-Path ROOT 'run/results/state.parquet';$summaryPath=Join-Path ROOT 'metrics.json'
 $particleTable=Join-Path ROOT 'ions.ion';$stateContractReport=Join-Path ROOT 'contract.json';$frozenInterface=Join-Path $repoRoot 'src/msplatform/components/rf_multipole/variants/quadrupole/config/interface_contract.json'
 $resolved=@{drive=@{frequency_Hz=1100000.;phase_rad=0.}}
 foreach($name in @('metricsExecution','stateContractExecution')){
  $statement=$ast.Find({param($n)$n-is[Management.Automation.Language.AssignmentStatementAst]-and$n.Left.Extent.Text-eq('$'+$name)},$true)
  Invoke-Expression $statement.Extent.Text
  $execution=Get-Variable $name -ValueOnly
- if(-not$execution.module_invoked-or$execution.working_directory-ne$frozenPythonPackage.code_root-or$execution.third_party.Count-ne0){throw 'unexpected module environment'}
+ if(-not$execution.module_invoked-or$execution.working_directory-ne$frozenPythonPackage.code_root-or$execution.third_party.Count-ne1 -or $execution.third_party[0].name-cne'pyarrow'){throw 'unexpected module environment'}
  foreach($module in $execution.frozen_modules){if(-not$module.origin.StartsWith($frozenPythonPackage.code_root+[IO.Path]::DirectorySeparatorChar)){throw 'active module fallback'}}
  $execution|ConvertTo-Json -Depth 20|Set-Content (Join-Path ROOT ($name+'.json')) -Encoding utf8
 }
@@ -132,7 +139,7 @@ foreach($name in @('metricsExecution','stateContractExecution')){
             for name in ("metricsExecution", "stateContractExecution"):
                 execution = json.loads((root/(name+".json")).read_text(encoding="utf-8-sig"))
                 self.assertTrue(execution["module_invoked"])
-                self.assertEqual(execution["third_party"], [])
+                self.assertEqual([item["name"] for item in execution["third_party"]], ["pyarrow"])
                 print("FROZEN_EXECUTION_PROVENANCE=" + json.dumps({key: execution[key] for key in
                       ("module", "module_invoked", "working_directory", "frozen_modules", "third_party", "python_no_user_site")}))
 
@@ -170,6 +177,52 @@ foreach($unknown in @($false,$true)){
 }
 """.replace('REPO', literal(repo)).replace('ENTRY', literal(CLI)).replace('ROOT', literal(directory))
             self.run_ps(command)
+
+    def test_analyze_only_requires_bound_typed_state_and_stopped_original_writer(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            command = r"""
+$ErrorActionPreference='Stop';Set-StrictMode -Version Latest
+. STORE
+$t=$null;$e=$null;$ast=[Management.Automation.Language.Parser]::ParseFile(ENTRY,[ref]$t,[ref]$e)
+if($e.Count){throw ($e|Out-String)}
+foreach($name in @('Read-InterfaceStoppedNativeReceipt','Get-InterfaceBoundTypedState')){
+  $definition=$ast.Find({param($n)$n-is[Management.Automation.Language.FunctionDefinitionAst]-and$n.Name-eq$name},$true)
+  Invoke-Expression $definition.Extent.Text
+}
+function Reject([scriptblock]$Work,[string]$Reason){
+  try{& $Work;throw 'unexpected_acceptance'}catch{if($_.Exception.Message-notmatch$Reason){throw}}
+}
+$root=ROOT
+$null=New-Item -ItemType Directory (Join-Path $root 'results')
+$state=Join-Path $root 'results/particle_state.parquet';[IO.File]::WriteAllText($state,'typed')
+$manifest=Join-Path $root 'run_manifest.json'
+$receipt=Join-Path $root 'native_completion.json'
+$record=New-RfStoreFileRecord $state
+function SaveManifest($records){@{outputs=@($records)}|ConvertTo-Json -Depth 7|Set-Content $manifest}
+function SaveReceipt($operations,$errorValue=$null){
+  @{role='comsol_launcher_completion';run_id='original';operations=$operations;host_release=@{error=$errorValue}}|
+    ConvertTo-Json -Depth 7|Set-Content $receipt
+}
+$format=@{transport_table_format='rf_transport_parquet_v1'}
+SaveManifest @($record)
+if((Get-InterfaceBoundTypedState $manifest $root $format).sha256-cne$record.sha256){throw 'bound SHA changed'}
+Reject {Get-InterfaceBoundTypedState $manifest $root @{}} 'published typed COMSOL state'
+SaveManifest @($record,$record)
+Reject {Get-InterfaceBoundTypedState $manifest $root $format} 'not bound'
+SaveManifest @($record)
+[IO.File]::WriteAllText($state,'other')
+Reject {Get-InterfaceBoundTypedState $manifest $root $format} 'input identity differs'
+$obs=@{exit_confirmed=$true;returncode=0;process_id=17;process_started_at_utc_ticks=19}
+SaveReceipt @(@{observation=$obs})
+$null=Read-InterfaceStoppedNativeReceipt $receipt original
+Reject {Read-InterfaceStoppedNativeReceipt $receipt foreign} 'no stopped receipt'
+SaveReceipt @(@{observation=$obs}) 'unconfirmed release'
+Reject {Read-InterfaceStoppedNativeReceipt $receipt original} 'no stopped receipt'
+$obs.exit_confirmed=$false;SaveReceipt @(@{observation=$obs})
+Reject {Read-InterfaceStoppedNativeReceipt $receipt original} 'exit identity is unconfirmed'
+""".replace("STORE", literal(PROJECT.parents[3] / "src/msplatform/execution/resources/rf_store_worker.ps1"))
+            self.run_ps(command.replace("ENTRY", literal(CLI)).replace("ROOT", literal(root)))
 
     def test_completed_native_summary_uses_actual_stage_facts(self):
         # Pure project aggregation test: public writer/retention behavior has its

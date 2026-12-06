@@ -6,6 +6,9 @@ import csv
 from collections.abc import Iterator
 import math
 from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from msplatform.io.file_identity import publish_new_file
 
 import pyarrow as pa
 
@@ -82,30 +85,56 @@ def _require_state(row: dict) -> dict:
     return row
 
 
-def publish_state_wire(wire: Path, target: Path, *, solver: str) -> None:
+def publish_state_wire(wire: Path, target: Path, *, solver: str, prepared_count: int | None = None) -> None:
     """Convert closed private CSV; the only current persisted state is Parquet.
 
     SIMION does not record COMSOL's acceptance labels: both are null, not
     fake 'none' decisions. Non-finite SIMION scalars are rejected. COMSOL NaN
     observations remain NaN; physical qualification is the caller's duty.
     """
-    header = {"SIMION": _SIMION_WIRE, "COMSOL": _STATE_COLUMNS}[solver]
+    prepared = prepared_count is not None
+    if prepared and (solver != "COMSOL" or type(prepared_count) is not int or prepared_count <= 0):
+        raise ValueError("COMSOL prepared state requires its positive frozen cohort size")
+    header = {"SIMION": _SIMION_WIRE, "COMSOL": _SIMION_WIRE if prepared else _STATE_COLUMNS}[solver]
 
     def rows():
+        seen: dict[int, set[str]] = {}
         for raw in iter_csv_rows(wire, header, exact_header=header):
             values = {name: float(raw[name]) for name in _STATE_VALUES}
             if solver == "SIMION" and not all(math.isfinite(value) for value in values.values()):
                 raise ValueError("nonfinite SIMION state")
-            acceptance = ({name: raw[name] for name in _ACCEPTANCE} if solver == "COMSOL"
+            acceptance = ({name: raw[name] for name in _ACCEPTANCE} if solver == "COMSOL" and not prepared
                           else dict.fromkeys(_ACCEPTANCE))
+            identity = parse_positive_int64(raw["particle_id"], error_message="invalid RF particle ID")
+            if prepared:
+                event = raw["event"]
+                if identity > prepared_count or event not in {"source", "rod_exit", "handoff", "terminal"}:
+                    raise ValueError("COMSOL prepared state lies outside the declared cohort or event contract")
+                events = seen.setdefault(identity, set())
+                if event in events:
+                    raise ValueError("COMSOL prepared state repeats a particle event")
+                events.add(event)
             yield _require_state({
-                "particle_id": parse_positive_int64(raw["particle_id"], error_message="invalid RF particle ID"),
+                "particle_id": identity,
                 **{name: raw[name] for name in _STATE_LABELS},
                 **values,
                 **acceptance,
             })
 
-    publish_rows(target, STATE_SCHEMA, rows())
+        if prepared and (len(seen) != prepared_count or any(not {"source", "terminal"} <= events for events in seen.values())):
+            raise ValueError("COMSOL prepared state lacks a complete source/terminal cohort")
+
+    if prepared:
+        if wire.resolve().parent.is_relative_to(target.resolve().parent):
+            raise ValueError("COMSOL prepared wire must not be in the published result directory")
+        # A stopped vendor wire and the atomic publication stage share private
+        # invocation work; no partial Parquet may leak into a failed run.
+        with TemporaryDirectory(prefix=".prepared-state-", dir=wire.resolve().parent) as temporary:
+            stage = Path(temporary) / "state.parquet"
+            publish_rows(stage, STATE_SCHEMA, rows())
+            publish_new_file(stage, target)
+    else:
+        publish_rows(target, STATE_SCHEMA, rows())
 
 
 def read_states(path: Path) -> Iterator[dict]:
@@ -129,8 +158,9 @@ def main() -> None:
     parser.add_argument("--solver", required=True, choices=("SIMION", "COMSOL"))
     parser.add_argument("--wire", required=True, type=Path)
     parser.add_argument("--output", required=True, type=Path)
+    parser.add_argument("--prepared-count", type=int)
     args = parser.parse_args()
-    publish_state_wire(args.wire, args.output, solver=args.solver)
+    publish_state_wire(args.wire, args.output, solver=args.solver, prepared_count=args.prepared_count)
 
 
 if __name__ == "__main__":

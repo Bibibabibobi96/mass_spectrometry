@@ -20,6 +20,25 @@ def literal(value):
     return "'" + str(value).replace("'", "''") + "'"
 
 
+def isolated_analysis_python(root: Path) -> tuple[Path, Path]:
+    """Provision actual installed dependencies, without executing .pth under -S."""
+    import importlib.util
+
+    venv.EnvBuilder(with_pip=False).create(root)
+    windows = os.name == "nt"
+    interpreter = root / ("Scripts/python.exe" if windows else "bin/python")
+    site = root / ("Lib/site-packages" if windows else
+                   f"lib/python{sys.version_info.major}.{sys.version_info.minor}/site-packages")
+    for package in ("numpy", "pyarrow"):
+        spec = importlib.util.find_spec(package)
+        source = Path(spec.origin).parent
+        shutil.copytree(source, site / package)
+        native_libraries = source.parent / (package + ".libs")
+        if native_libraries.is_dir():
+            shutil.copytree(native_libraries, site / native_libraries.name)
+    return interpreter, site
+
+
 @unittest.skipUnless(shutil.which("pwsh"), "PowerShell7 required")
 class InterfacePostprocessChildTests(unittest.TestCase):
     def test_terminal_and_checkpoint_references_use_existing_public_admission(self):
@@ -62,6 +81,7 @@ foreach($script:expectStopped in @($false,$true)){
 
     def test_frozen_analysis_consumes_parent_offset_and_actual_module_origins(self):
         from msplatform.components.rf_multipole.event_table import PARTICLE_STATE_COLUMNS
+        from msplatform.io.rf_transport_observations import TRANSPORT_TABLE_FORMAT, publish_state_wire
         from msplatform.adapters.simion.rf_ion11_source import read_ion11_source_states as ion11_sources
 
         repo = PROJECT.parents[3]
@@ -124,11 +144,16 @@ sys.addaudithook(dependency_boundary)
                     row.update(time_us=1.25, elapsed_time_us=1.)
                 row["rf_phase_rad"] = (2 * math.pi * 1.1e6 * row["time_us"] * 1e-6) % (2 * math.pi)
                 rows.append(row)
-            state = root / "state.csv"
-            with state.open("w", newline="", encoding="utf-8") as stream:
+            wire = root / "state.csv"
+            state = root / "results/particle_state.parquet"
+            state.parent.mkdir()
+            with wire.open("w", newline="", encoding="utf-8") as stream:
                 writer = csv.DictWriter(stream, fieldnames=PARTICLE_STATE_COLUMNS)
                 writer.writeheader()
                 writer.writerows(rows)
+            publish_state_wire(wire, state, solver="COMSOL", prepared_count=1)
+            from msplatform.io.manifest_records import file_record
+
             metadata = root / "raw.json"
             metadata.write_text(json.dumps(dict(role="rf_quadrupole_comsol_raw_solver_metadata", source_ids=[1],
                                                 native_order=[1], source_birth_s=[.25e-6], source_weights=[1.],
@@ -139,9 +164,11 @@ sys.addaudithook(dependency_boundary)
             shutil.copyfile(PROJECT / "variants/quadrupole/config/interface_contract.json", contract)
             environment = os.environ.copy()
             environment.update(PYTHONPATH=execution["root"], PYTHONNOUSERSITE="1", PYTHONDONTWRITEBYTECODE="1")
-            result = subprocess.run([sys.executable, "-I", "-S", "-B", "-c", execution["code"], execution["root"],
+            interpreter, _ = isolated_analysis_python(root / "analysis_python")
+            result = subprocess.run([str(interpreter), "-I", "-S", "-B", "-c", execution["code"], execution["root"],
                                      str(metadata), str(state), str(root / "metrics.json"), str(ions), str(contract),
-                                     "1100000", "0", str(root / "report.json"), str(root / "origins.json")],
+                                     "1100000", "0", str(root / "report.json"), str(root / "origins.json"),
+                                     TRANSPORT_TABLE_FORMAT, json.dumps(file_record(state))],
                                     cwd=execution["root"], env=environment, capture_output=True, text=True,
                                     encoding="utf-8", errors="replace", timeout=20)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
@@ -177,6 +204,7 @@ if(-not$ownerState.writer_unknown){throw 'unknown writer failed to retain protec
     def test_actual_cli_reuses_checkpoint_exports_and_resumes_without_compute(self):
         from msplatform.execution.capacity_ledger import initialize_capacity_ledger
         from msplatform.components.rf_multipole.event_table import PARTICLE_STATE_COLUMNS
+        from msplatform.io.rf_transport_observations import TRANSPORT_TABLE_FORMAT, publish_state_wire
         from msplatform.adapters.simion.rf_ion11_source import read_ion11_source_states as ion11_sources
 
         repo = PROJECT.parents[3]
@@ -205,16 +233,8 @@ if(-not$ownerState.writer_unknown){throw 'unknown writer failed to retain protec
             shutil.copyfile(CLI, target)
             # The worker locates the package through its explicit interpreter under -I.
             # Bind that interpreter to this controlled copy, including during recovery.
-            deployment_python = root / "python"
-            venv.EnvBuilder(with_pip=False).create(deployment_python)
-            windows = os.name == 'nt'
-            interpreter = deployment_python / ('Scripts/python.exe' if windows else 'bin/python')
-            site = deployment_python / ('Lib/site-packages' if windows else
-                f'lib/python{sys.version_info.major}.{sys.version_info.minor}/site-packages')
-            dependencies = dict.fromkeys(str(Path(path).resolve()) for path in sys.path
-                if path and Path(path).name == 'site-packages' and Path(path).is_dir())
-            (site / 'fixture-provider.pth').write_text('\n'.join([str(facade/'src'), *dependencies])+'\n',
-                                                       encoding='utf-8')
+            interpreter, site = isolated_analysis_python(root / "python")
+            (site / 'fixture-provider.pth').write_text(str(facade / 'src') + '\n', encoding='utf-8')
             owner = repo / "src/msplatform/components/rf_multipole/config/project.json"
             for descriptor in json.loads(owner.read_text(encoding="utf-8"))["retired_project_descriptors"]:
                 destination = facade / descriptor["path"]
@@ -246,11 +266,14 @@ if(-not$ownerState.writer_unknown){throw 'unknown writer failed to retain protec
                     row.update(time_us=1.25, elapsed_time_us=1.)
                 row["rf_phase_rad"] = (2 * math.pi * 1.1e6 * row["time_us"] * 1e-6) % (2 * math.pi)
                 rows.append(row)
-            state = root / "fixture.csv"
-            with state.open("w", newline="", encoding="utf-8") as stream:
+            wire = root / "fixture.csv"
+            state = root / "results/particle_state.parquet"
+            state.parent.mkdir()
+            with wire.open("w", newline="", encoding="utf-8") as stream:
                 writer = csv.DictWriter(stream, fieldnames=PARTICLE_STATE_COLUMNS)
                 writer.writeheader()
                 writer.writerows(rows)
+            publish_state_wire(wire, state, solver="COMSOL", prepared_count=1)
             limits = root / "limits.json"
             limits.write_text(json.dumps(dict(wall_clock_seconds=90, transient_run_directory_bytes=16777216,
                                               process_tree_working_set_bytes=2147483648,
@@ -300,13 +323,13 @@ $register="import json,sys;from pathlib import Path;sys.path.insert(0,sys.argv[3
 Push-Location $repo;try{$json=& $python -B -c $register $artifact $parent.run_config $testRepo;if($LASTEXITCODE){throw 'fixture registration failed'}}finally{Pop-Location}
 Write-RunJson -Path $parent.summary -Value @{schema_version=1;role='fixture_parent_summary';status='checkpoint'}
 $config=Get-Content $parent.run_config -Raw|ConvertFrom-Json -AsHashtable
-$config.parameters=@{execution_stage='full_particle_transport'}
+$config.parameters=@{execution_stage='full_particle_transport';transport_table_format=FORMAT}
 $source=Join-Path $parent.input_dir 'source.ion';Copy-Item IONS $source
 $interface=Join-Path $parent.input_dir 'interface.json';Copy-Item (Join-Path $repo 'src/msplatform/components/rf_multipole/variants/quadrupole/config/interface_contract.json') $interface
 $design=Join-Path $parent.input_dir 'design.json';Write-RunJson -Path $design -Value @{drive=@{frequency_Hz=1100000.;phase_rad=0.}}
 $config.inputs.particle_table=$source;$config.inputs.interface_contract=$interface;$config.inputs.resolved_design=$design
 Write-RunJson -Path $parent.run_config -Value $config -Depth 64
-Copy-Item STATE (Join-Path $parent.result_dir 'particle_state.csv')
+Copy-Item STATE (Join-Path $parent.result_dir 'particle_state.parquet')
 $map=Get-Content SOURCE_MAP -Raw|ConvertFrom-Json -AsHashtable
 Write-RunJson -Path (Join-Path $parent.result_dir 'release_source_mapping.json') -Value $map -Depth 10
 $raw=$map.Clone();$raw.role='rf_quadrupole_comsol_raw_solver_metadata';$raw.raw_solution_persisted=$true;$raw.source_axial_offset_mm=0.
@@ -328,7 +351,7 @@ Write-VerifiedRunManifest -Python $python -RepoRoot $repo -RunConfig $parent.run
 $stopped=Join-Path ROOT 'stopped.json'
 $seal="import json,sys;from pathlib import Path;sys.path.insert(0,sys.argv[3]);from tests.test_support.historical_capacity_witness import seal_checkpoint;print(json.dumps(seal_checkpoint(Path(sys.argv[1]),Path(sys.argv[2]),owner='rf_multipole_ion_optics',writing_stopped=True,retain_payload=True,retention_reason='explicit synthetic fixture source')))"
 Push-Location $repo;try{$json=& $python -B -c $seal $artifact $parent.run_config $testRepo;if($LASTEXITCODE){throw 'fixture seal failed'};$json|Set-Content $stopped}finally{Pop-Location}
-$before=@{};foreach($file in @('run_config.json','run_manifest.json','summary.json','logs/native_completion.json','results/solver_raw_metadata.json','results/release_source_mapping.json','results/particle_state.csv','inputs/source.ion')){$before[$file]=[Convert]::ToBase64String([IO.File]::ReadAllBytes((Join-Path $parent.artifact_run_dir $file)))}
+$before=@{};foreach($file in @('run_config.json','run_manifest.json','summary.json','logs/native_completion.json','results/solver_raw_metadata.json','results/release_source_mapping.json','results/particle_state.parquet','inputs/source.ion')){$before[$file]=[Convert]::ToBase64String([IO.File]::ReadAllBytes((Join-Path $parent.artifact_run_dir $file)))}
 $badStopped=Join-Path ROOT 'bad_stopped.json';'{}'|Set-Content $badStopped
 $badId='20261031_230050__analysis__python__invalid-source';$caught=$false
 $leaseDirectory=Join-Path $artifact 'platform/capacity_protection_leases'
@@ -379,7 +402,8 @@ foreach($property in $origins.PSObject.Properties){if(-not$property.Value.Starts
 Write-Output ('ACTUAL_INTERFACE_CHILD='+$outRun)
 """
             bindings = {"REPO": facade, "TEST_REPO": Path(__file__).resolve().parents[4], "PYTHON": interpreter, "ARTIFACT": artifact,
-                        "IONS": ions, "SOURCE_MAP": source_map, "STATE": state, "LIMITS": limits, "ROOT": root, "ENTRY": target}
+                        "IONS": ions, "SOURCE_MAP": source_map, "STATE": state, "LIMITS": limits, "ROOT": root, "ENTRY": target,
+                        "FORMAT": TRANSPORT_TABLE_FORMAT}
             for key, value in bindings.items():
                 command = re.sub(r"\b" + key + r"\b", lambda _: literal(value), command)
             environment = os.environ.copy()
