@@ -154,6 +154,61 @@ class ChangedTestSelectionTests(unittest.TestCase):
             self.assertIn("INTEGRATION_OWNER_PROBE", output)
             self.assertIn("TEST_DURATION_SECONDS=", output)
 
+    def test_integration_selected_partition_admits_only_existing_owned_dependency_modules(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="integration_dependency_fixture_") as directory:
+            root = Path(directory)
+            common = root / "tools/repository"
+            for folder in (common, *(root / ("tests/" + name) for name in ("assembly", "execution", "contracts", "simion"))):
+                folder.mkdir(parents=True)
+            for name in ("verify_integration.ps1", "gate_catalog_support.ps1", "parallel_gate_support.ps1",
+                         "require_powershell7.ps1", "gate_unittest.py"):
+                copy_common_script(common, name)
+            (common / "host_execution_lease.ps1").write_text(
+                "function Enter-HostExecutionLease { param($Role) return @{} }\n"
+                "function Exit-HostExecutionLease { param($Lease) }\n", encoding="utf-8",
+            )
+            catalog = json.loads((REPO_ROOT / "tools/repository/gate_catalog.json").read_text(encoding="utf-8"))
+            route = next(route for route in catalog["routes"] if route["stage"] == "instrument_assembly")
+            route.pop("runtime_dependencies_path")
+            catalog["routes"] = [route]
+            (common / "gate_catalog.json").write_text(json.dumps(catalog), encoding="utf-8")
+            direct = "tests.execution.test_owner_probe"
+            shared = "tests.contracts.test_assembly_pulse_workbench"
+            native = "tests.simion.test_projection_collision_carrier"
+            foreign = "tests.contracts.test_foreign_probe"
+            for package in ("tests", "tests/assembly", "tests/execution", "tests/contracts", "tests/simion"):
+                (root / package / "__init__.py").write_text("", encoding="utf-8")
+            for name in (direct, shared, native, foreign):
+                (root / (name.replace(".", "/") + ".py")).write_text(
+                    "import unittest\nclass Probe(unittest.TestCase):\n"
+                    "    def test_probe(self): self.assertTrue(True)\n", encoding="utf-8",
+                )
+
+            environment = os.environ.copy()
+            environment.pop("PYTHONPATH", None)
+
+            def run(modules: list[str]) -> subprocess.CompletedProcess[str]:
+                arguments = ("& " + powershell_literal(common / "verify_integration.ps1") +
+                             " -PythonExe " + powershell_literal(sys.executable) +
+                             " -PreflightValidated -SelectedTestModules @(" +
+                             ",".join(map(powershell_literal, modules)) + ")")
+                return subprocess.run(["pwsh", "-NoProfile", "-Command", arguments], cwd=root, env=environment,
+                                      capture_output=True, text=True, timeout=60, encoding="utf-8", errors="replace")
+
+            result = run([direct, shared, native])
+            output = result.stdout + result.stderr
+            self.assertEqual(result.returncode, 0, output)
+            self.assertIn("Ran 3 tests", output)
+            self.assertIn("INTEGRATION_TEST_PARTITION=PASS", output)
+            (root / (shared.replace(".", "/") + ".py")).unlink()
+            for modules in ([direct, native, native], [direct, foreign], [direct, shared]):
+                with self.subTest(modules=modules):
+                    result = run(modules)
+                    output = result.stdout + result.stderr
+                    self.assertNotEqual(result.returncode, 0, output)
+                    self.assertIn("duplicate, missing or foreign modules", output)
+                    self.assertNotIn("TEST_DURATION_SECONDS=", output)
+
     def check_integration_partitions(self, gate_name: str) -> None:
         with tempfile.TemporaryDirectory(prefix="integration_partition_fixture_") as directory:
             root = Path(directory)

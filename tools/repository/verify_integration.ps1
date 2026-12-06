@@ -46,14 +46,33 @@ try {
             foreach ($root in @('tests/assembly', 'tests/execution')) {
                 Get-ChildItem -LiteralPath (Join-Path $repoRoot $root) -Filter 'test_*.py' -File -Recurse |
                     ForEach-Object {
-                        $_.FullName.Substring($repoRoot.Length + 1, $_.FullName.Length - $repoRoot.Length - 4).Replace('\', '.')
+                        $_.FullName.Substring($repoRoot.Length + 1, $_.FullName.Length - $repoRoot.Length - 4).Replace('\', '.').Replace('/', '.')
                     }
             }
         )
         if ($SelectedTestModules.Count) {
             $testModules = @($SelectedTestModules | Sort-Object -Unique)
+            $outsideDiscovery = @($testModules | Where-Object { $_ -notin $discovered })
+            $declared = @(
+                if ($outsideDiscovery.Count) {
+                    # Leaf selection may include shared-contract tests explicitly
+                    # assigned to this owner. Complete discovery is unchanged.
+                    . (Join-Path $PSScriptRoot 'gate_catalog_support.ps1')
+                    $route = Read-GateCatalog -RepoRoot $repoRoot | Where-Object stage -eq 'instrument_assembly'
+                    $selection = $route.test_selection
+                    $excluded = @(if ($selection.PSObject.Properties['exclude_modules']) { $selection.exclude_modules })
+                    foreach ($dependency in $selection.dependencies) {
+                        foreach ($path in $dependency.modules) {
+                            if ($path -cmatch '^tests/(?:[A-Za-z0-9_]+/)*test_[A-Za-z0-9_]+\.py$' -and
+                                $path -notin $excluded -and (Test-Path -LiteralPath (Join-Path $repoRoot $path) -PathType Leaf)) {
+                                $path.Substring(0, $path.Length - 3).Replace('/', '.')
+                            }
+                        }
+                    }
+                }
+            )
             if ($testModules.Count -ne $SelectedTestModules.Count -or
-                @($testModules | Where-Object { $_ -notin $discovered }).Count) {
+                @($outsideDiscovery | Where-Object { $_ -cnotin $declared }).Count) {
                 throw 'Integration test partition has duplicate, missing or foreign modules.'
             }
         } else {
