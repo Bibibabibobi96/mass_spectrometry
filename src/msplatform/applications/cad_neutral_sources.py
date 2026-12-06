@@ -65,21 +65,6 @@ def _entries(members):
     return result
 
 
-def _verify_physical_body(path: Path, bounds) -> None:
-    import cadquery as cq
-    from msplatform.adapters.cadquery.geometry import _cad_precision_profile
-    shape = cq.importers.importStep(str(path)).val()
-    solids = shape.Solids()
-    if (not shape.isValid() or len(solids) != 1 or not math.isfinite(solids[0].Volume())
-            or solids[0].Volume() <= 0 or len(shape.Faces()) != len(solids[0].Faces())):
-        raise ValueError('Neutral STEP source requires exactly one valid solid and no independent faces')
-    box = shape.BoundingBox()
-    tolerance = _cad_precision_profile()['length_error_bound_mm']
-    if any(abs(getattr(box, key)-value) > tolerance for key, value in zip(
-            ('xmin','ymin','zmin','xmax','ymax','zmax'), bounds, strict=True)):
-        raise ValueError('Neutral STEP source bounds differ from its declared world placement')
-
-
 def _publish_neutral_step_sources(store, *, source_manifest, archive: str, binding_files,
                                   frame_id: str, members, budget_bytes: int) -> str:
     """One-time historical ingestion, never the public STEP exporter.
@@ -88,6 +73,8 @@ def _publish_neutral_step_sources(store, *, source_manifest, archive: str, bindi
     records world placement without applying a new transform. A consumer
     must still match its engineering geometry, frame, and selected IDs.
     """
+    from msplatform.adapters.cadquery.step import verify_neutral_step_body
+
     selected = _entries(members)
     archive = _relative(archive, ('.zip',)).as_posix()
     bindings = [_relative(path, ('.json',)).as_posix() for path in binding_files]
@@ -146,7 +133,7 @@ def _publish_neutral_step_sources(store, *, source_manifest, archive: str, bindi
                             if stream.read(1):
                                 raise ValueError('Neutral STEP archive member exceeds its declared size')
                         total += info.file_size
-                        _verify_physical_body(target, row['world_bounds_mm'])
+                        verify_neutral_step_body(target, row['world_bounds_mm'])
                         data[identity] = dict(row, content=dict(file_record(target,'solver_native_binary'),
                                                                path=target.relative_to(work).as_posix()))
                 (work/'bindings').mkdir()

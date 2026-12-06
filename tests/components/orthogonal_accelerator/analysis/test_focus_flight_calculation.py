@@ -189,7 +189,7 @@ class FocusFlightCalculationTests(unittest.TestCase):
             patch.object(app, 'guard_store_manifests', return_value=nullcontext()),
             patch('msplatform.execution.native_source_guard.guard_ready_store_evidence', side_effect=prove_original),
             patch.object(app, 'run_managed_stage', side_effect=submit_action) as submit,
-            patch.object(app, 'fly', side_effect=inert_fly) as fly,
+            patch.object(app, '_run_native_flight', side_effect=inert_fly) as fly,
         ):
             result = calculate(request, context=context, artifact_store=self.store, run_id='exact-label')
             self.assertEqual(result['status'], 'success')
@@ -217,33 +217,6 @@ class FocusFlightCalculationTests(unittest.TestCase):
             calculate_focus_flight(replace(request, field_mode='three_zone'), context=context,
                                    artifact_store=self.store, run_id='bad')
 
-    def test_real_adapter_freezes_exact_launcher_and_keeps_native_argv(self):
-        from msplatform.adapters.simion import oa_focus_flight as adapter
-        session = SimpleNamespace(input_dir=self.root/'inputs', run_dir=self.root,
-            artifact_run_dir=self.root, result_dir=self.root/'results', log_dir=self.root/'logs',
-            run_config=self.root/'run_config.json', context=SimpleNamespace(powershell_executable=Path('pwsh')))
-        session.input_dir.mkdir()
-        session.add_input = lambda *args: None
-        session.declare_file = lambda path, role: path
-        calls = []
-        session.run_process = lambda *args, **kwargs: calls.append((args, kwargs))
-        script = ROOT/'src/msplatform/applications/resources/component_focus_flight_action.ps1'
-        record = file_record(script, 'required_evidence')
-        adapter.fly(session, script=script, arguments=dict(RunId='exact', FieldMode='zone1_ideal'),
-            limits={'wall_clock_seconds':10}, source_records=[], role='SIMION', launcher_record=record)
-        frozen = session.input_dir/script.name
-        self.assertEqual(frozen.read_bytes(), script.read_bytes())
-        self.assertEqual(calls[0][0], ('action',))
-        argv = calls[0][1]['arguments']
-        self.assertEqual(argv[argv.index('-File')+1], str(script))
-        self.assertEqual(argv[argv.index('-FieldMode')+1], 'zone1_ideal')
-        self.assertIn(record, calls[0][1]['immutable_input_records'])
-        frozen.unlink()
-        with self.assertRaisesRegex(ValueError, 'launcher differs'):
-            adapter.fly(session, script=script, arguments={}, limits={}, source_records=[], role='SIMION',
-                launcher_record=dict(record, sha256='0'*64))
-        self.assertEqual(len(calls), 1)
-
     def test_both_real_controllers_use_public_named_flight_without_old_dispatch(self):
         for name in ('oa_focus_adjustment.py','oa_focus_field_contrast.py'):
             source=(ROOT/'src/msplatform/applications'/name).read_text()
@@ -261,6 +234,67 @@ class FocusFlightCalculationTests(unittest.TestCase):
             retired_spec = None
         self.assertIsNone(retired_spec)
 
+
+class FocusFlightActionPublicationTests(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+
+    def test_flight_owner_freezes_launcher_and_atoms_transport_with_exact_native_argv(self):
+        session = SimpleNamespace(input_dir=self.root/'inputs', run_dir=self.root,
+            artifact_run_dir=self.root, result_dir=self.root/'results', log_dir=self.root/'logs',
+            run_config=self.root/'run_config.json', context=SimpleNamespace(powershell_executable=Path('pwsh')))
+        session.input_dir.mkdir()
+        inputs = {}
+        session.add_input = inputs.__setitem__
+        session.declare_file = lambda path, role: path
+        calls = []
+        session.run_process = lambda *args, **kwargs: calls.append((args, kwargs))
+        script = ROOT/'src/msplatform/applications/resources/component_focus_flight_action.ps1'
+        record = file_record(script, 'required_evidence')
+        app._run_native_flight(session, script=script, arguments=dict(RunId='exact', FieldMode='zone1_ideal'),
+            limits={'wall_clock_seconds':10}, source_records=[], role='SIMION', launcher_record=record)
+        frozen = session.input_dir/script.name
+        self.assertEqual(frozen.read_bytes(), script.read_bytes())
+        self.assertEqual(calls[0][0], ('action',))
+        argv = calls[0][1]['arguments']
+        self.assertEqual(argv[argv.index('-File')+1], str(script))
+        self.assertEqual(argv[argv.index('-FieldMode')+1], 'zone1_ideal')
+        self.assertIn(record, calls[0][1]['immutable_input_records'])
+        transport = session.input_dir/'action_transport.json'
+        self.assertEqual(argv[argv.index('-PackagePath')+1], str(transport))
+        expected = dict(schema_version=1, role='oa_focus_store_action_transport', package=dict(
+            run_dir=str(session.run_dir), artifact_run_dir=str(session.artifact_run_dir),
+            input_dir=str(session.input_dir), result_dir=str(session.result_dir), log_dir=str(session.log_dir),
+            run_config=str(session.run_config), summary=str(session.run_dir/'summary.json')))
+        expected_bytes = (json.dumps(expected, indent=2, ensure_ascii=False)+'\n').encode('utf-8')
+        self.assertEqual(transport.read_bytes(), expected_bytes)
+        self.assertEqual(inputs['action_transport'], file_record(transport, 'required_evidence'))
+        self.assertIn(inputs['action_transport'], calls[0][1]['immutable_input_records'])
+
+        frozen.unlink()
+        del inputs['action_transport']
+        from os import replace as real_replace
+        def fail_transport_replace(source, destination):
+            if destination == transport:
+                self.assertEqual(Path(source).parent, transport.parent)
+                self.assertEqual(Path(source).read_bytes(), expected_bytes)
+                raise OSError('injected transport publish error')
+            return real_replace(source, destination)
+        with patch('msplatform.execution.recorded_file_removal.os.replace', side_effect=fail_transport_replace):
+            with self.assertRaisesRegex(OSError, 'transport publish error'):
+                app._run_native_flight(session, script=script, arguments={}, limits={}, source_records=[],
+                                       role='SIMION', launcher_record=record)
+        self.assertEqual(transport.read_bytes(), expected_bytes)
+        self.assertNotIn('action_transport', inputs)
+        self.assertEqual(list(transport.parent.glob('.action_transport.json.*')), [])
+        self.assertEqual(len(calls), 1)
+        frozen.unlink()
+        with self.assertRaisesRegex(ValueError, 'launcher differs'):
+            app._run_native_flight(session, script=script, arguments={}, limits={}, source_records=[], role='SIMION',
+                launcher_record=dict(record, sha256='0'*64))
+        self.assertEqual(len(calls), 1)
 
 if __name__ == '__main__':
     unittest.main()

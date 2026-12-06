@@ -1906,7 +1906,7 @@
                 "reason": "birth_admission_changed"
               },
               {
-                "regex": "^src/msplatform/(?:applications/(?:native_tracing|simion_tracing_execution|ip_hs1_admission|tracing_field_binding)|inputs/native_trace_contract|inputs/tracing_author)\\.py$",
+                "regex": "^src/msplatform/(?:applications/(?:native_tracing|simion_tracing_execution|simion_tracing_plan|ip_hs1_admission|tracing_field_binding)|inputs/native_trace_contract|inputs/tracing_author)\\.py$",
                 "reason": "public_rf_ip_dispatch_changed"
               },
               {
@@ -3284,7 +3284,7 @@
           },
           {
             "matches": [
-              {"regex": "^src/msplatform/(?:execution/(?:windows_job(?:_worker)?\\.py|resources/(?:windows_job_support|rf_job_owner)\\.ps1)|adapters/comsol/launcher/(?:rf_mass_filter_scan|run_comsol_r2025b)\\.ps1)$", "reason": "windows_job_owner_changed"}
+              {"regex": "^src/msplatform/(?:execution/(?:windows_job\\.py|resources/(?:windows_job_support|rf_job_owner)\\.ps1)|adapters/comsol/launcher/(?:rf_mass_filter_scan|run_comsol_r2025b)\\.ps1)$", "reason": "windows_job_owner_changed"}
             ],
             "modules": [
               "tests/execution/test_windows_job.py",

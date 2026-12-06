@@ -9,7 +9,7 @@ from unittest.mock import patch
 from msplatform.applications.simion_tracing_execution import collect_tracing_observations
 from msplatform.adapters.simion.tracing_observations import read_plane_observations
 from msplatform.adapters.simion.tracing_program import _instrument_plane_observations
-from msplatform.adapters.simion.tracing_execution import _split_tracing_contract
+from msplatform.applications.simion_tracing_plan import _split_tracing_contract
 from msplatform.adapters.simion.tracing_program import _bound_tracing_model, _native_field_analyzer_config
 
 
@@ -30,10 +30,10 @@ def native_particle(index, pid):
 
 class SplitTofTracingTests(unittest.TestCase):
     def test_planner_rejects_id_above_lua_log_abi_before_field_work(self):
-        from msplatform.adapters.simion.tracing_execution import plan_tracing_execution
+        from msplatform.applications.simion_tracing_plan import plan_tracing_execution
         from types import SimpleNamespace
-        with patch('msplatform.adapters.simion.tracing_execution.require_prepared_model', return_value={}),\
-             patch('msplatform.adapters.simion.tracing_execution.model_geometry', return_value=SimpleNamespace(frontend_geometry={})):
+        with patch('msplatform.applications.simion_tracing_plan.require_prepared_model', return_value={}),\
+             patch('msplatform.applications.simion_tracing_plan.model_geometry', return_value=SimpleNamespace(frontend_geometry={})):
             with self.assertRaisesRegex(ValueError, '2147483647'):
                 plan_tracing_execution(None, particles={'rows':[{'particle_id':2**31}]}, clock_records={},
                     propagation={}, observations={}, numerics={})
@@ -47,7 +47,7 @@ class SplitTofTracingTests(unittest.TestCase):
         self.assertEqual(result.stdout.splitlines(), ['2147483647', '-2147483648'])
 
     def test_complete_tof_guard_is_limited_to_actual_instrument(self):
-        from msplatform.adapters.simion.tracing_execution import _guard_complete_tof_flight
+        from msplatform.applications.simion_tracing_plan import _guard_complete_tof_flight
         split = dict(role='simion_split_oa_tof_geometry')
         _guard_complete_tof_flight(split, dict(scope='continuous_assembly'))
         for scope in ('state_relaunch', 'segmented_upstream'):
@@ -59,7 +59,7 @@ class SplitTofTracingTests(unittest.TestCase):
         _guard_complete_tof_flight(unrelated, dict(scope='segmented_upstream'))
 
     def test_split_birth_source_and_real_pose(self):
-        from msplatform.adapters.simion.tracing_execution import _birth_states, _validate_split_birth_instance
+        from msplatform.applications.simion_tracing_plan import _birth_states, _validate_split_birth_instance
         components = {'rf': dict(project_id='rf_multipole_ion_optics', local_frame_id='rf_frame'),
                       'oa': dict(project_id='orthogonal_accelerator', local_frame_id='oa_frame'),
                       'tof': dict(project_id='single_reflection_tof', local_frame_id='tof_frame')}
@@ -75,8 +75,8 @@ class SplitTofTracingTests(unittest.TestCase):
         _validate_split_birth_instance(geometry, [row])
         with self.assertRaises(ValueError):
             _validate_split_birth_instance(geometry, [dict(row, source_component_id='oa')])
-        with patch('msplatform.adapters.simion.tracing_execution._validate_birth_source', return_value=([row], None, None)),\
-             patch('msplatform.adapters.simion.tracing_execution.validate_component_particle_state_rows'):
+        with patch('msplatform.applications.simion_tracing_plan._validate_birth_source', return_value=([row], None, None)),\
+             patch('msplatform.applications.simion_tracing_plan.validate_component_particle_state_rows'):
             projected, _, _ = _birth_states({}, geometry)
         self.assertEqual(projected[0]['position_x_mm'], 7.)
         self.assertEqual(projected[0]['frame_id'], 'world')
@@ -253,7 +253,7 @@ end
                     self.assertIn('SCALAR_INTERVENTION_CALLBACK=PASS', executed.stdout)
 
     def test_split_plan_requires_actual_detector_and_rejects_relaunch(self):
-        from msplatform.adapters.simion.tracing_execution import plan_tracing_execution
+        from msplatform.applications.simion_tracing_plan import plan_tracing_execution
         from types import SimpleNamespace
         geometry = dict(detector_active_face=dict(instance_id='tof', surface_id='detector_active_face'),
                         downstream_pa_instances=[dict(role='detector', workbench_index=9)])
@@ -270,8 +270,8 @@ end
         with self.assertRaises(ValueError):
             _split_tracing_contract(geometry, propagation, dict(plane_observations=[]))
         geometry['role'] = 'simion_split_oa_tof_geometry'
-        with patch('msplatform.adapters.simion.tracing_execution.require_prepared_model', return_value={}),\
-             patch('msplatform.adapters.simion.tracing_execution.model_geometry', return_value=SimpleNamespace(frontend_geometry=geometry)):
+        with patch('msplatform.applications.simion_tracing_plan.require_prepared_model', return_value={}),\
+             patch('msplatform.applications.simion_tracing_plan.model_geometry', return_value=SimpleNamespace(frontend_geometry=geometry)):
             with self.assertRaisesRegex(ValueError, 'original births'):
                 plan_tracing_execution(None, particles={'role':'retired_state_handoff','rows':[]}, clock_records={},
                     propagation=dict(propagation, scope='state_relaunch'), observations=observations, numerics={})

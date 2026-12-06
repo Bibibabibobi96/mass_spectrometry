@@ -107,6 +107,8 @@ class PairedPulseOwnerTests(unittest.TestCase):
             frozen = run / 'inputs/runtime_snapshot'
             self.assertEqual((frozen / 'src/msplatform/adapters/simion/resources/paired_accelerator_pulse.lua').read_bytes(),
                 (ROOT / 'src/msplatform/adapters/simion/resources/paired_accelerator_pulse.lua').read_bytes())
+            helper = 'src/msplatform/execution/resources/native_run_path.lua'
+            self.assertEqual((frozen / helper).read_bytes(), (ROOT / helper).read_bytes())
             self.assertEqual((frozen / 'src/msplatform/applications/resources/paired_pulse_phase.ps1').read_bytes(), OWNER.read_bytes())
             self.assertFalse((frozen / 'src/msplatform/workflows/resources/paired_accelerator_pulse.ps1').exists())
             self.assertFalse((frozen / RETIRED_BASELINE.relative_to(ROOT)).exists())

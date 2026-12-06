@@ -55,9 +55,9 @@ class PublicOaFocusAuthorityTests(unittest.TestCase):
             context = SimpleNamespace(tools={"simion": exe}, python_executable=exe, powershell_executable=exe,
                                       workspace=root)
             from unittest.mock import patch
-            from msplatform.adapters.simion import tracing_execution
+            from msplatform.applications import simion_tracing_plan
             captured_planes = []
-            plan_execution = tracing_execution.plan_tracing_execution
+            plan_execution = simion_tracing_plan.plan_tracing_execution
 
             def capture_plan(*args, **kwargs):
                 plan = plan_execution(*args, **kwargs)
@@ -65,7 +65,7 @@ class PublicOaFocusAuthorityTests(unittest.TestCase):
                 self.assertIn("sha256", plan["focus_testplane_identity"])
                 return plan
 
-            with patch.object(tracing_execution, "plan_tracing_execution", side_effect=capture_plan):
+            with patch.object(simion_tracing_plan, "plan_tracing_execution", side_effect=capture_plan):
                 report = preflight_native(native_input, context=context)
             self.assertFalse(report["native_verified"])
             self.assertEqual(report["verification_scope"], "scientific_compilation_only")

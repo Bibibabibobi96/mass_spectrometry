@@ -560,6 +560,19 @@ def _read_pulse_source(plan: dict) -> tuple[dict, dict]:
     return dict(selected_rows=[recorded[pid] for pid in selected_ids], original_birth_times_us=birth_times), source
 
 
+_NATIVE_RUN_PATH_LUA = "src/msplatform/execution/resources/native_run_path.lua"
+
+
+def _frozen_native_run_path(code_root: Path) -> Path:
+    """Read from the same authoritative tree as the other native program inputs."""
+    path = (code_root / _NATIVE_RUN_PATH_LUA).resolve()
+    if not path.is_relative_to(code_root):
+        raise ValueError("paired pulse native run path helper escapes the frozen code root")
+    if not path.is_file():
+        raise FileNotFoundError("paired pulse frozen native run path helper is missing")
+    return path
+
+
 def materialize_simion_batches(
     plan_path: Path, output_dir: Path, batches: list[list[int]], *,
     field_pa: Path, code_root: Path, seed_iob: Path, batch_indices: list[int] | None = None,
@@ -587,8 +600,10 @@ def materialize_simion_batches(
             or len(set(flattened)) != len(flattened) or not set(flattened) <= set(source)):
         raise ValueError("external batches must contain disjoint known particle IDs")
     from msplatform.adapters.simion.paired_pulse import render_simion_batches
+    native_path_source = _frozen_native_run_path(code_root).read_text(encoding="utf-8-sig")
     return render_simion_batches(plan, static, selection, source, output_dir, batches,
-        field_pa=baseline, code_root=code_root, seed_iob=seed_iob, batch_indices=batch_indices)
+        field_pa=baseline, code_root=code_root, seed_iob=seed_iob,
+        native_path_source=native_path_source, batch_indices=batch_indices)
 
 
 
@@ -622,6 +637,7 @@ def prepare_dispatch_request(run: Path,plan_path: Path,code_root: Path,field_pa:
         "src/msplatform/results/single_reflection_source.py",
         "src/msplatform/adapters/simion/resources/pulse_timing_hook.lua","src/msplatform/adapters/simion/resources/voltage_waveforms.lua",
         "src/msplatform/adapters/simion/resources/paired_accelerator_pulse.lua")}
+    code[_NATIVE_RUN_PATH_LUA] = record_fingerprint(file_record(_frozen_native_run_path(code_root)))
     request=dict(solver="SIMION",field_kind="electrostatic",independent_particles=True,
                  particle_count=plan["particle_count"],trajectory_quality=plan["numerics"]["simion_trajectory_quality"],
                  frontend_cell_mm_xyz=static["native_geometry_compilation"]["grid"]["cell_mm_xyz"],

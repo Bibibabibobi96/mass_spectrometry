@@ -21,15 +21,15 @@ from tests.particle_release.test_cylinder import halton_spec
 
 class NativeSpeciesTests(unittest.TestCase):
     def test_simion_public_planner_rejects_explicit_electron_before_native(self):
-        from msplatform.adapters.simion.tracing_execution import plan_tracing_execution
+        from msplatform.applications.simion_tracing_plan import plan_tracing_execution
         release = halton_spec(3)
         release["species"] = {"species_kind": "electron", "mass_amu": ELECTRON_CONSTANTS["mass_u"], "charge_state": -1}
         packet = sample_release({"schema_version": 1, "role": "canonical_birth_source_request",
             "release_spec": release, "clock": {"clock_epoch_id": "epoch", "authority_sha256": "a" * 64},
             "instrument_origin_us": 0., "species_id": "electron", "source_component_id": "source",
             "relative_weights": None}).to_dict()
-        with patch("msplatform.adapters.simion.tracing_execution.require_prepared_model", return_value={}),\
-             patch("msplatform.adapters.simion.tracing_execution.model_geometry", return_value=SimpleNamespace(frontend_geometry={})):
+        with patch("msplatform.applications.simion_tracing_plan.require_prepared_model", return_value={}),\
+             patch("msplatform.applications.simion_tracing_plan.model_geometry", return_value=SimpleNamespace(frontend_geometry={})):
             with self.assertRaisesRegex(ValueError, "SIMION native electron tracing is not yet validated"):
                 plan_tracing_execution(None, particles=packet, clock_records={}, propagation={}, observations={}, numerics={})
 

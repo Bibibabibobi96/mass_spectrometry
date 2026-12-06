@@ -13,6 +13,29 @@ from msplatform.storage.store import ArtifactStore
 
 
 @skipUnless(importlib.util.find_spec('cadquery'), 'requires real neutral CAD')
+class CadNeutralKernelTests(TestCase):
+    def test_existing_body_verifies_placement_and_rejects_multiple_solids(self):
+        import cadquery as cq
+        from msplatform.adapters.cadquery.step import _exchange_shape, verify_neutral_step_body
+        from tempfile import TemporaryDirectory
+
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / 'neutral.step'
+            body = cq.Workplane('XY').box(2, 4, 6).translate((5, 7, 9)).val()
+            cq.exporters.export(body, str(path))
+            verify_neutral_step_body(path, [4, 5, 6, 6, 9, 12])
+            with self.assertRaisesRegex(ValueError, 'declared world placement'):
+                verify_neutral_step_body(path, [0, 5, 6, 6, 9, 12])
+            multiple = cq.Compound.makeCompound([body, body.translate((11, 0, 0))])
+            cq.exporters.export(multiple, str(path))
+            with self.assertRaisesRegex(ValueError, 'exactly one valid solid'):
+                verify_neutral_step_body(path, [4, 5, 6, 17, 9, 12])
+            member = {'shape': {'kind': 'sealed_neutral_step', 'source_id': 'selected'}}
+            with self.assertRaisesRegex(ValueError, 'exactly one valid solid'):
+                _exchange_shape(cq, member, {'selected': path})
+
+
+@skipUnless(importlib.util.find_spec('cadquery'), 'requires real neutral CAD')
 class CadNeutralSourceTests(TestCase):
     def assert_changed_bytes_rejected(self):
         if os.name == 'nt':

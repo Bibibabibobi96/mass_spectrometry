@@ -12,7 +12,7 @@ import unittest
 
 import numpy as np
 
-from msplatform.adapters.simion.tracing_execution import _birth_states
+from msplatform.applications.simion_tracing_plan import _birth_states
 from msplatform.contracts.particle_physics import AMU_KG, ELEMENTARY_CHARGE_C
 from msplatform.particle_release.authoring import sample_release
 from msplatform.results.detector_observation import detector_observation

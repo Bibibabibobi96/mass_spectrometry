@@ -13,7 +13,9 @@ def run_dynamic(root, product, compiled, packet, clocks, propagation, lua_provid
     from msplatform.adapters.comsol import assembly_geometry, assembly_electrostatic_model
     from msplatform.adapters.simion import resources
     from msplatform.applications import linear_scalar_fields, prepared_model_admission
-    from msplatform.adapters.simion import (prepared_model as model, rf_tracing_program, tracing_execution)
+    from msplatform.adapters.simion import prepared_model as model, rf_tracing_program
+    from msplatform.applications import simion_tracing_plan
+    from msplatform.adapters.simion import tracing_execution
     from msplatform.applications import neutral_sampled_fields as neutral_sampled_field
     from msplatform.adapters.simion import tracing_units
     from msplatform.applications import tracing_recovery
@@ -28,7 +30,7 @@ def run_dynamic(root, product, compiled, packet, clocks, propagation, lua_provid
 
     purelib = Path(sysconfig.get_paths()['purelib']).resolve()
     for module in (assembly_geometry, assembly_electrostatic_model, model, linear_scalar_fields, prepared_model_admission,
-                   neutral_sampled_field, rf_tracing_program, tracing_execution, tracing_units, tracing_recovery, unit_records,
+                   neutral_sampled_field, rf_tracing_program, tracing_execution, simion_tracing_plan, tracing_units, tracing_recovery, unit_records,
                    tracing_collection, resources):
         assert Path(module.__file__).resolve().is_relative_to(purelib), module.__file__
     names = ('model_drive.lua', 'rf_drive.lua', 'rf_tracing.lua', 'pulse_timing_hook.lua',
@@ -80,7 +82,7 @@ def run_dynamic(root, product, compiled, packet, clocks, propagation, lua_provid
     admission = dict(role='generic_linear_scalar_admission', schema_version=1,
         model_identity_sha256=document['model_identity_sha256'], bases=bases, weights=weights)
     numerics = dict(maximum_step_us=.01, trajectory_quality=5, grouped=0, rf_steps_per_period=20)
-    plan = tracing_execution.plan_tracing_execution(dynamic, particles=packet, clock_records=clocks,
+    plan = simion_tracing_plan.plan_tracing_execution(dynamic, particles=packet, clock_records=clocks,
         propagation=propagation, observations=dict(plane_observations=[]), numerics=numerics)
     # The real public sampled FieldBundle admission is deliberately not fabricated here.
     plan['flight']['tracing_kind'] = 'neutral_sampled'
@@ -199,13 +201,15 @@ def run(root, lua_provider):
     # Exercise the installed static scientific and tracing planners; no solver or Fly.
     from msplatform import examples, particle_release
     from msplatform.adapters.simion import rf_tracing_program
-    from msplatform.adapters.simion import prepared_model as model, tracing_execution
+    from msplatform.adapters.simion import prepared_model as model
+    from msplatform.applications import simion_tracing_plan
+    from msplatform.adapters.simion import tracing_execution
     from msplatform.applications import prepared_model_admission
     from msplatform.adapters.simion import assembly_fields as field_execution
     from msplatform.adapters.simion.resources import native_resource_path
     from msplatform.io.manifest_records import file_record
     from importlib.resources import files
-    for selected_module in (model,prepared_model_admission,field_execution,tracing_execution,rf_tracing_program,examples,particle_release):
+    for selected_module in (model,prepared_model_admission,field_execution,tracing_execution,simion_tracing_plan,rf_tracing_program,examples,particle_release):
         assert Path(selected_module.__file__).resolve().is_relative_to(purelib), selected_module.__file__
     for name in ('model_drive.lua','rf_drive.lua','rf_tracing.lua','export_detached_standalone_pa.lua','audit_static_operating_pa.lua'):
         assert native_resource_path(name).resolve().is_relative_to(purelib), name
@@ -234,7 +238,7 @@ def run(root, lua_provider):
     tracing_numerics=dict(maximum_step_us=.01,trajectory_quality=5,grouped=0)
     options=dict(particles=packet,clock_records=clocks,propagation=propagation,
                  observations=dict(plane_observations=[]),numerics=tracing_numerics)
-    tracing=tracing_execution.plan_tracing_execution(prepared,**options)
+    tracing=simion_tracing_plan.plan_tracing_execution(prepared,**options)
     assert tracing['flight']['tracing_kind']=='static_world' and len(tracing['rows'])==2
     controls=rf_tracing_program.render_rf_controls(prepared,tracing,assets={},native_sources={})
     assert 'local rf_static_operating=true' in controls['program']
@@ -243,7 +247,7 @@ def run(root, lua_provider):
          for row in doc['native_drive_rows']],key=lambda row:row['electrode_id'])
     outside=copy.deepcopy(packet)
     outside['rows'][0]['position_x_mm']=1000.
-    try: tracing_execution.plan_tracing_execution(prepared,**dict(options,particles=outside))
+    try: simion_tracing_plan.plan_tracing_execution(prepared,**dict(options,particles=outside))
     except ValueError as exc: assert 'outside' in str(exc),exc
     else: raise AssertionError('outside-domain original birth was accepted')
     run_dynamic(root, product, compiled, packet, clocks, propagation, lua_provider)

@@ -67,7 +67,7 @@ def bind_ip_mr_tracing_fields(session: Any, *, source: Any, model: CompiledPrepa
                          document: Mapping[str, Any], ip_mr_field_admission=None) -> dict[str, Any]:
     """Bind a published sampled bundle for the existing tracing-unit owner."""
     from msplatform.applications.simion_tracing_execution import _artifact_record
-    from msplatform.adapters.simion.tracing_execution import _require_admission
+    from msplatform.applications.simion_tracing_plan import _require_admission
     admission = _require_admission(ip_mr_field_admission, 'IP-MR field')(source.reference)
     if admission['model'].document != model.document:
         raise ValueError('tracing model differs from admitted sampled field')

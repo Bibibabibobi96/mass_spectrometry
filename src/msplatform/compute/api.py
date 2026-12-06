@@ -501,6 +501,21 @@ def calculate(request: OaDesignRequest | ReferenceTraceRequest | ReferenceFieldR
     raise TypeError(f"unsupported calculation request: {type(request).__name__}")
 
 
+def preview_oa_ideal_source(request: OaIdealSourceRequest) -> dict | list[dict]:
+    """Admit and plan the selected ideal OA source calculation without execution."""
+    from msplatform.applications.oa_ideal_case import build_case_plan
+    from msplatform.applications.oa_ideal_source import resolve_author_inputs
+    from msplatform.inputs.oa_ideal_source import OaIdealSourceRequest
+
+    if not isinstance(request, OaIdealSourceRequest):
+        raise TypeError("expected OaIdealSourceRequest")
+    config, _ = resolve_author_inputs(request.config_path, input_root=request.input_root,
+                                     receipt_root=request.receipt_root)
+    if config["role"] == "ideal_source_comparison":
+        return build_case_plan(config, request.seed)
+    return config
+
+
 def calculate_many(requests: Iterable[ReferenceTraceRequest], **execution_options: Any) -> list[dict]:
     """Submit an already validated reference expansion through the same calculation."""
     frozen = tuple(requests)

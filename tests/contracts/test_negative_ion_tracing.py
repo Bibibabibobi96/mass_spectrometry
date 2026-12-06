@@ -7,7 +7,7 @@ import unittest
 
 from msplatform.adapters.simion.rf_tracing_program import render_rf_controls
 from msplatform.applications.simion_tracing_execution import collect_tracing_logs
-from msplatform.adapters.simion.tracing_execution import plan_tracing_execution
+from msplatform.applications.simion_tracing_plan import plan_tracing_execution
 from tests.contracts.test_simion_rf_tracing import rf_tracing_case
 from tests.contracts.test_support.terminal_evidence_fixture import terminal_wire_lines
 

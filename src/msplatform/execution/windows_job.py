@@ -5,7 +5,10 @@ Only ordinary CreateProcess descendants are covered, not external services/WMI.
 """
 import ctypes as C
 from ctypes import wintypes as W
+import json
 import os
+from pathlib import Path
+import shutil
 import msvcrt
 import subprocess
 import sys
@@ -297,3 +300,90 @@ class Suspended:
         for field in ('hThread','hProcess'):
             handle = getattr(self.pi,field)
             if handle: check(Close(handle)); setattr(self.pi,field,None)
+
+
+def _write_worker_receipt(path: Path, document: dict) -> None:
+    temporary = path.with_suffix(path.suffix + '.tmp')
+    with temporary.open('w', encoding='utf-8', newline='\n') as stream:
+        json.dump(document, stream, allow_nan=False)
+        stream.flush()
+        os.fsync(stream.fileno())
+    os.replace(temporary, path)
+
+
+def _run_frozen_worker(request: dict) -> int:
+    root = Path(request['directory']).resolve(strict=True)
+    parent = OpenProcess(0x00100000 | 0x1000, False, request['parent_pid'])
+    if not parent:
+        raise OSError('Job owner parent handle unavailable')
+    job = None
+    child = None
+    failure = None
+    proof = dict(schema_version=1, kind='windows_job_v1', nonce=request['nonce'],
+        binding_id=request['binding_id'], state='unknown', active_processes=None,
+        process_id=None, started_at_utc_ticks=None, root_exit_code=None)
+    try:
+        if birth_ticks(parent) != request['parent_started_at_utc_ticks']:
+            raise ValueError('Job owner parent creation identity differs')
+        job = Job()
+        with open(os.devnull, 'rb') as stdin, (root/'stdout.log').open('wb') as stdout, (root/'stderr.log').open('wb') as stderr:
+            try:
+                child = job.create_suspended(request['argv'], request['cwd'],
+                    stdin=stdin, stdout=stdout, stderr=stderr)
+                proof.update(process_id=child.pid, started_at_utc_ticks=child.birth)
+                _write_worker_receipt(root/'started.json', dict(nonce=request['nonce'], binding_id=request['binding_id'],
+                    process_id=child.pid, started_at_utc_ticks=child.birth))
+                def acknowledge(pid, started):
+                    while not (root/'ack.json').exists():
+                        if Wait(parent, 0) != 258:
+                            raise RuntimeError('Job owner exited before worker ACK')
+                        time.sleep(.02)
+                    ack = json.loads((root/'ack.json').read_text(encoding='utf-8'))
+                    expected = dict(nonce=request['nonce'], binding_id=request['binding_id'],
+                                    process_id=pid, started_at_utc_ticks=started)
+                    if ack != expected:
+                        raise ValueError('Job worker Store/Host ACK differs')
+                    return dict(pid=pid, started=started, registered=True)
+                child.register(acknowledge)
+                child.resume()
+                while job.active():
+                    if Wait(parent, 0) != 258:
+                        raise RuntimeError('Job owner exited during execution')
+                    time.sleep(.02)
+                proof.update(state='resumed_drained', active_processes=0,
+                             root_exit_code=child.wait_root())
+            except BaseException as error:
+                failure = error
+                if child is not None:
+                    try:
+                        child.terminate_and_drain()
+                        proof.update(state=child.outcome, active_processes=0,
+                                     root_exit_code=child.wait_root())
+                    except BaseException as cleanup:
+                        error.add_note('Job drain unconfirmed: '+repr(cleanup))
+                elif not job.process_created:
+                    proof.update(state='not_created', active_processes=0)
+                # Created but unidentifiable is unknown even if cleanup stopped it.
+        _write_worker_receipt(root/'stopped.json', dict(job=proof, error=None if failure is None else
+            dict(type=type(failure).__name__, message=str(failure), notes=getattr(failure,'__notes__',[]))))
+        for name, stream in [('stdout.log',sys.stdout.buffer), ('stderr.log',sys.stderr.buffer)]:
+            with (root/name).open('rb') as source:
+                shutil.copyfileobj(source,stream)
+            stream.flush()
+        return proof['root_exit_code'] if failure is None else 1
+    finally:
+        if child is not None:
+            child.close()
+        if job is not None:
+            job.close()
+        Close(parent)
+
+
+def _main_frozen_worker() -> int:
+    if len(sys.argv) != 2:
+        raise ValueError('Job worker requires one frozen request')
+    return _run_frozen_worker(json.loads(Path(sys.argv[1]).read_text(encoding='utf-8-sig')))
+
+
+if __name__ == '__main__':
+    raise SystemExit(_main_frozen_worker())

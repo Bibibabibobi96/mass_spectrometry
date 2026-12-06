@@ -8,7 +8,6 @@ from msplatform.io.manifest_records import file_record, record_path
 import csv
 import math
 from msplatform.adapters.simion import trajectory_quality
-from msplatform.execution.resources import resource_path
 from msplatform.adapters.simion.native_completion import require_one_fly_completion
 from msplatform.contracts.particle_state import binary64_serialization_close
 from msplatform.adapters.simion.lua_serialization import lua_value
@@ -120,6 +119,7 @@ segment.terminate_run=callbacks.terminate_run
 def render_simion_batches(
     plan: dict, static: dict, selection: dict, source: dict, output_dir: Path,
     batches: list[list[int]], *, field_pa: Path, code_root: Path, seed_iob: Path,
+    native_path_source: str,
     batch_indices: list[int] | None = None,
 ) -> list[dict]:
     """Render admitted explicit source slices into native Program/FLY2/IOB tasks."""
@@ -160,7 +160,6 @@ def render_simion_batches(
                     grid=shape,origin=grid["instance_origin_mm"],trajectory_quality=quality,seed_iob=seed_iob.resolve().as_posix(),
                     program=paths["paired_pulse.lua"].as_posix(),fly2=paths["paired_pulse.fly2"].as_posix(),iob=paths["paired_pulse.iob"].as_posix())
         _write(paths["build_spec.lua"],"return "+lua_value(spec)+"\n")
-        native_path_source = resource_path("native_run_path.lua").read_text(encoding="utf-8-sig")
         _write(paths["build_iob.lua"], "local native_path=(function()\n"+native_path_source+"\nend)()\n"+_IOB_TASK)
         tasks.append(dict(batch_index=index,particle_ids=ids,particle_count=len(ids),
                           paths={key:str(value) for key,value in paths.items()},

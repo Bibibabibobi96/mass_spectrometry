@@ -108,7 +108,7 @@ def select_native_capability_plan(operation: str, result: dict, *, compile_geome
         validator, scope = partial(plan_fields, _field_planners), "actual_field_operation_plan_not_solved"
         result["execution_prerequisites"] = ["published_prepared_model", "verified_payload_records", "execution_owner_and_stage_policy", "explicit_SIMION"]
     elif operation == "trace":
-        from msplatform.adapters.simion.tracing_execution import plan_tracing_execution
+        from msplatform.applications.simion_tracing_plan import plan_tracing_execution
         validator, scope = plan_tracing_execution, "whole_unit_tracing_plan_not_Fly"
         result["execution_prerequisites"] = ["published_FieldBundle", "verified_original_source_and_clock", "execution_owner_and_stage_policy", "explicit_SIMION"]
         result["limitations"] = ["incomplete_units_replay_whole_not_process_checkpoint_resume"]

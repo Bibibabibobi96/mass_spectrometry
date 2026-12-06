@@ -18,7 +18,7 @@ class FocusCallbackTests(unittest.TestCase):
     @unittest.skipUnless(TESTPLANE.is_file() and LUA.is_file(), 'SIMION TestPlane or Lua unavailable')
     def test_real_renderer_preserves_four_oa_field_modes_and_boundaries(self):
         from msplatform.adapters.simion.rf_tracing_program import render_rf_controls
-        from msplatform.adapters.simion.tracing_execution import plan_tracing_execution
+        from msplatform.applications.simion_tracing_plan import plan_tracing_execution
         from msplatform.io.manifest_records import file_record
         from msplatform.particle_release.authoring import sample_release
         from msplatform.inputs.tracing_author import read_trace_author
@@ -59,7 +59,7 @@ class FocusCallbackTests(unittest.TestCase):
 
     @unittest.skipUnless(TESTPLANE.is_file(), 'SIMION TestPlane library unavailable')
     def test_explicit_negative_ion_uses_same_focus_planner(self):
-        from msplatform.adapters.simion.tracing_execution import plan_tracing_execution
+        from msplatform.applications.simion_tracing_plan import plan_tracing_execution
         from msplatform.io.manifest_records import file_record
         from msplatform.particle_release.authoring import sample_release
         from msplatform.inputs.tracing_author import read_trace_author
@@ -89,7 +89,7 @@ class FocusCallbackTests(unittest.TestCase):
 
     @unittest.skipUnless(TESTPLANE.is_file(), 'SIMION TestPlane library unavailable')
     def test_authorized_planner_derives_planes_and_binds_testplane_bytes(self):
-        from msplatform.adapters.simion.tracing_execution import plan_tracing_execution
+        from msplatform.applications.simion_tracing_plan import plan_tracing_execution
         from msplatform.execution.resources import resource_path
         from msplatform.io.manifest_records import file_record
         from msplatform.particle_release.authoring import sample_release
@@ -229,7 +229,7 @@ obs.initialize();obs.tstep_adjust();assert(ion_time_step>0 and ion_time_step<10)
     def test_actual_oa_renderer_wraps_native_callbacks(self):
         import copy
         from msplatform.adapters.simion.rf_tracing_program import render_rf_controls
-        from msplatform.adapters.simion.tracing_execution import plan_tracing_execution
+        from msplatform.applications.simion_tracing_plan import plan_tracing_execution
         from tests.contracts.test_oa_tracing import oa_tracing_case
 
         _, model, packet, clocks, propagation, numerics = oa_tracing_case()

@@ -1023,19 +1023,19 @@ def _run_oa_grid_phase(args) -> int:
 
 
 def _run_oa_ideal_source(args) -> int:
-    if args.command == "oa-ideal-source-preview":
-        from msplatform.applications.oa_ideal_source import preview
+    from msplatform.inputs.oa_ideal_source import OaIdealSourceRequest
 
-        result = preview(args.config, input_root=args.input_root, seed=args.seed,
-                         receipt_root=args.receipt_root)
+    request = OaIdealSourceRequest(args.config, args.input_root, args.seed, args.receipt_root)
+    if args.command == "oa-ideal-source-preview":
+        from msplatform.compute.api import preview_oa_ideal_source
+
+        result = preview_oa_ideal_source(request)
         print(json.dumps(result, ensure_ascii=False, allow_nan=False, indent=2))
         return 0
     from msplatform.compute.api import calculate
     from msplatform.execution.context import load_environment
-    from msplatform.inputs.oa_ideal_source import OaIdealSourceRequest
     from msplatform.storage import ArtifactStore
 
-    request = OaIdealSourceRequest(args.config, args.input_root, args.seed, args.receipt_root)
     context = load_environment(args.execution_environment, workspace=args.workspace, profile=args.environment_profile)
     result = calculate(request, context=context, artifact_store=ArtifactStore(args.artifact_root.absolute()),
                        run_id=args.run_id, resume_from=args.resume_from, max_workers=args.max_workers)

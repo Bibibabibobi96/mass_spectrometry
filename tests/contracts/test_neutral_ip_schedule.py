@@ -104,7 +104,7 @@ class CanonicalNeutralScheduleTests(unittest.TestCase):
         # Real original release and public planning, no field read or owner.
         from msplatform import examples as example_api,particle_release as release_api
         from msplatform.io.manifest_records import file_record
-        from msplatform.adapters.simion.tracing_execution import plan_tracing_execution
+        from msplatform.applications.simion_tracing_plan import plan_tracing_execution
         packet=release_api.sample_release(example_api.load_example_document('rf_split_oatof_native_small_v1')['release']).to_dict()
         clock_records={name:file_record(V/'src/msplatform/examples'/filename) for name,filename in [('clock_authority','instrument_clock_authority_v1.json'),('instrument_epoch','instrument_epoch_v1.json')]}
         prop=dict(schema_version=1,scope='continuous_assembly',dynamics=dict(kinematics='nonrelativistic',collisions='none',space_charge='none'),end_policy=dict(maximum_particle_age_us=200.),consumed_plane_events=[],stop=None)

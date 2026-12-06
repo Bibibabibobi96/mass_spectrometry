@@ -10,17 +10,64 @@ from msplatform.results.simion_tracing_units import _tracing_unit_index_record, 
 from msplatform.adapters.simion.tracing_units import _validate_completed_unit
 
 
+def tracing_runtime_sources(plan):
+    """Select SIMION resources once for private execution and replay identity."""
+    from msplatform.adapters.simion.resources import native_resource_path
+    from msplatform.execution.resources import resource_path
+    names = ('build_tracing_iob.lua','iob_core.lua','oatof_analyzer_component.lua',
+             'pulse_timing_hook.lua','rf_oatof_frontend_hook.lua','rf_drive.lua','voltage_waveforms.lua')
+    if plan['flight'].get('tracing_kind') in {'independent_rf','independent_oa','rf_ip','ip_mr','static_world','neutral_sampled'}:
+        names=('build_tracing_iob.lua','iob_core.lua','model_drive.lua','rf_drive.lua','rf_tracing.lua')
+        if plan['flight']['tracing_kind'] in {'independent_oa','neutral_sampled'}:names+=('pulse_timing_hook.lua','voltage_waveforms.lua')
+        if plan['flight']['tracing_kind'] in {'rf_ip','ip_mr'}:
+            names+=('pulse_timing_hook.lua','voltage_waveforms.lua','native_drive.lua',
+                    'collision_hs1_gas.lua','rf_ip_gas_selection.lua','rf_ip_tracing_hs1.lua')
+    if plan['flight'].get('has_ip_schedule'): names += ('native_drive.lua',)
+    if plan['flight'].get('has_hs1'): names += ('collision_hs1_gas.lua','rf_ip_gas_selection.lua','rf_ip_tracing_hs1.lua')
+    composer = None
+    if plan.get('scalar_field_basis') is not None:
+        composer = ('split_scalar_field.lua' if plan['scalar_field_basis'].get('role') == 'split_off_on_scalar_binding'
+                    else 'generic_scalar_field.lua' if plan['flight'].get('tracing_kind') in {'ip_mr', 'neutral_sampled'} else 'carrier_rf_pulse_scalar_field.lua')
+        names += ('scalar_field_adapter.lua', composer)
+    if plan['flight'].get('oa_focus_runtime') is not None: names += ('oa_focus_observer.lua',)
+    names += ('native_terminal_recording.lua',)
+    resources = {name:native_resource_path(name) for name in names}
+    return resources, resource_path('native_run_path.lua'), composer
+
+
+def _tracing_native_source_paths(plan):
+    resources, native_path, _ = tracing_runtime_sources(plan)
+    package = Path(__file__).resolve().parents[1]
+    sources = package / 'adapters' / 'simion'
+    resources['terminal_facts.py'] = package / 'results' / 'terminal_facts.py'
+    for name in ('terminal_recording.py', 'tracing_program.py', 'trajectory_quality.py', 'tracing_execution.py'):
+        resources[name] = sources / name
+    resources['native_run_path.lua'] = native_path
+    resources['adapters/simion/tracing_units.py'] = sources / 'tracing_units.py'
+    if plan['flight'].get('tracing_kind') in {'independent_rf','independent_oa','rf_ip','ip_mr','static_world','neutral_sampled'}:
+        resources['rf_tracing_collection.py'] = sources / 'rf_tracing_collection.py'
+        resources['rf_tracing_program.py'] = sources / 'rf_tracing_program.py'
+        resources['adapters/simion/tracing_workbench.py'] = sources / 'tracing_workbench.py'
+    resources['tracing_collection.py'] = sources / 'tracing_collection.py'
+    if plan['flight'].get('tracing_kind') not in {'independent_rf','independent_oa','rf_ip','ip_mr','static_world','neutral_sampled'}:
+        resources['results/flight_census.py'] = package / 'results/flight_census.py'
+    resources['adapters/simion/tracing_observations.py'] = sources / 'tracing_observations.py'
+    if plan['observations'].get('native_field_observation') is not None:
+        resources['adapters/simion/tracing_field_observation.py'] = sources / 'tracing_field_observation.py'
+    return resources
+
+
 def tracing_applicability(plan):
     """Freeze scientific meanings and exact renderer bytes, not owner paths.
 
     Clock record locations are transportation; their full remaining identities
     are retained. Every other selected source/policy field is included exactly.
     """
-    from msplatform.adapters.simion.tracing_units import tracing_native_source_paths
     resources = {key:hashlib.sha256(path.read_bytes()).hexdigest()
-                 for key,path in tracing_native_source_paths(plan).items()}
+                 for key,path in _tracing_native_source_paths(plan).items()}
     package = Path(__file__).resolve().parents[1]
-    for relative in ('applications/tracing_recovery.py', 'applications/simion_tracing_execution.py', 'results/simion_tracing_units.py'):
+    for relative in ('applications/tracing_recovery.py', 'applications/simion_tracing_execution.py',
+                     'applications/simion_tracing_plan.py', 'results/simion_tracing_units.py'):
         resources[relative] = hashlib.sha256((package / relative).read_bytes()).hexdigest()
     if plan.get('scalar_field_basis') is not None:
         package = Path(__file__).resolve().parents[1]

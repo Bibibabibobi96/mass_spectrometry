@@ -16,7 +16,7 @@ from tests.contracts.test_component_particle_state import valid_row
 from tests.contracts.test_simion_prepared_model import LUA
 from msplatform.adapters.simion.prepared_model import RF_PHYSICS
 from msplatform.applications.prepared_model_admission import compile_admitted_prepared_model
-from msplatform.adapters.simion.tracing_execution import plan_tracing_execution
+from msplatform.applications.simion_tracing_plan import plan_tracing_execution
 from msplatform.adapters.simion.rf_tracing_program import render_rf_controls
 from msplatform.adapters.simion.tracing_workbench import plan_rf_tracing_workbench
 from msplatform.adapters.simion.lua_serialization import lua_value

@@ -16,7 +16,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from tests.contracts import test_simion_tracing_execution as base_fixture
-from msplatform.adapters.simion.tracing_execution import plan_tracing_execution
+from msplatform.applications.simion_tracing_plan import plan_tracing_execution
 from msplatform.applications.field_admission import require_downstream_reuse
 from msplatform.applications.simion_tracing_execution import execute_tracing
 from msplatform.adapters.simion.tracing_units import partition_tracing_units, slice_tracing_plan, require_tracing_executable_identity
@@ -121,8 +121,10 @@ class TracingUnitPlanTests(unittest.TestCase):
             before=tracing_applicability(plan)
             with patch.object(Path,'read_bytes',new=changed_collector):
                 self.assertNotEqual(tracing_applicability(plan),before)
-            package = Path(__file__).resolve().parents[2] / 'src/msplatform'
+            package = Path(tracing_applicability.__code__.co_filename).resolve().parents[1]
             for relative in ('applications/tracing_recovery.py', 'applications/simion_tracing_execution.py',
+                             'applications/simion_tracing_plan.py',
+                             'execution/resources/native_run_path.lua',
                              'adapters/simion/tracing_units.py',
                              'results/simion_tracing_units.py'):
                 selected_path = (package / relative).resolve()
@@ -131,6 +133,23 @@ class TracingUnitPlanTests(unittest.TestCase):
                     return body + b'\n# actual unit role mutation\n' if path.resolve() == selected_path else body
                 with patch.object(Path, 'read_bytes', changed_role):
                     self.assertNotEqual(tracing_applicability(plan), before)
+
+    def test_runtime_and_replay_bind_one_required_shared_native_path_resource(self):
+        from msplatform.applications.tracing_recovery import (
+            _tracing_native_source_paths, tracing_applicability, tracing_runtime_sources,
+        )
+        from msplatform.execution.resources import resource_path
+        case = base_fixture.TracingExecutionPlanTests()
+        case.setUp()
+        plan = case.plan()
+        _, runtime_path, _ = tracing_runtime_sources(plan)
+        self.assertEqual(runtime_path, resource_path('native_run_path.lua'))
+        self.assertEqual(_tracing_native_source_paths(plan)['native_run_path.lua'], runtime_path)
+        with patch('msplatform.execution.resources.resource_path',
+                   side_effect=FileNotFoundError('missing installed shared native path helper')):
+            for select in (tracing_runtime_sources, tracing_applicability):
+                with self.assertRaisesRegex(FileNotFoundError, 'missing installed shared native path helper'):
+                    select(plan)
 
     def test_sampled_recovery_fingerprints_selected_generic_composer(self):
         import hashlib
@@ -374,7 +393,7 @@ class TracingUnitOwnerTests(unittest.TestCase):
                     return_value='inert_fixture_not_simion') as version_lookup,patch.dict(os.environ,private),patch(
                     'msplatform.execution.capacity_policy.load_capacity_policy',return_value=policy),patch(
                     'msplatform.applications.simion_model_execution._protected_source'),patch.object(RunSession,'run_process',new=single),patch.object(
-                    RunSession,'run_process_group',new=group),patch('msplatform.adapters.simion.tracing_execution.plan_tracing_execution',wraps=plan_tracing_execution),patch(
+                    RunSession,'run_process_group',new=group),patch('msplatform.applications.simion_tracing_plan.plan_tracing_execution',wraps=plan_tracing_execution),patch(
                     'msplatform.execution.simion_dispatch.plan_simion_dispatch',side_effect=dispatch),patch(
                     'msplatform.execution.processes.resource_path',side_effect=lambda name:copied/name if name=='batch_process_owner.ps1' else real_resource(name)):
                 with self.assertRaisesRegex(Exception,'batch wave failed'):run('failed')

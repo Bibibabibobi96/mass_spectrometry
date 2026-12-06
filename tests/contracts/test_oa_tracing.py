@@ -11,7 +11,7 @@ from tests.contracts.test_simion_prepared_model import oa_model_inputs
 from tests.contracts.test_simion_rf_tracing import rf_tracing_case
 from msplatform.adapters.simion.prepared_model import RF_PHYSICS
 from msplatform.applications.prepared_model_admission import compile_admitted_prepared_model
-from msplatform.adapters.simion.tracing_execution import plan_tracing_execution
+from msplatform.applications.simion_tracing_plan import plan_tracing_execution
 import unittest
 
 

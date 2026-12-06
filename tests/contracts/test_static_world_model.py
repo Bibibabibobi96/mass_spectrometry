@@ -185,7 +185,7 @@ class StaticWorldModelTests(unittest.TestCase):
     def test_original_birth_tracing_plan_and_program(self):
         from pathlib import Path
         from tests.contracts.test_simion_rf_tracing import rf_tracing_case
-        from msplatform.adapters.simion.tracing_execution import plan_tracing_execution
+        from msplatform.applications.simion_tracing_plan import plan_tracing_execution
         from msplatform.adapters.simion.rf_tracing_program import render_rf_controls
         _,rf_model,packet,clocks,policy,numerics=rf_tracing_case()
         drive=copy.deepcopy(self.drive);drive['clock']=rf_model.document['drive']['clock'];drive['clock']['phase_reference_instrument_time_us']=12.5

@@ -255,6 +255,30 @@ class PairedPulseRuntimeTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError,"baseline"):
                 materialize_simion_batches(plan,root/"wrong",[[7]],field_pa=root/"other.pa",code_root=ROOT,seed_iob=seed)
 
+    def test_materializes_only_the_explicit_frozen_native_path_helper_bytes(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            plan, pa, seed = fixture(root)
+            code = root/"frozen"
+            shared = Path("src/msplatform/execution/resources/native_run_path.lua")
+            adapters = Path("src/msplatform/adapters/simion/resources")
+            for name in ("voltage_waveforms.lua", "pulse_timing_hook.lua", "paired_accelerator_pulse.lua"):
+                target = code/adapters/name
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes((ROOT/adapters/name).read_bytes())
+            (code/adapters/shared.name).write_bytes((ROOT/shared).read_bytes())
+            with self.assertRaisesRegex(FileNotFoundError, "frozen native run path helper"):
+                materialize_simion_batches(plan, root/"reject", [[7]], field_pa=pa, code_root=code, seed_iob=seed)
+            self.assertFalse((root/"reject").exists())
+
+            helper = code/shared
+            helper.parent.mkdir(parents=True)
+            helper.write_bytes((ROOT/shared).read_bytes() + b"\n-- frozen native path authority\n")
+            tasks = materialize_simion_batches(plan, root/"accept", [[7]], field_pa=pa, code_root=code, seed_iob=seed)
+            wrapper = Path(tasks[0]["paths"]["build_iob.lua"]).read_bytes()
+            embedded = helper.read_text(encoding="utf-8-sig").encode("utf-8")
+            self.assertTrue(wrapper.startswith(b"local native_path=(function()\n" + embedded + b"\nend)()\n"))
+
     def test_changed_source6d_is_rejected_without_adjusting_or_recropping(self):
         with tempfile.TemporaryDirectory() as temp:
             root=Path(temp);plan,pa,seed=fixture(root)

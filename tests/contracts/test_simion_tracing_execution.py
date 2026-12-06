@@ -9,7 +9,7 @@ from msplatform import examples as example_api
 from msplatform import particle_release as particle_release_api
 from msplatform.applications import simion_operations as simion_api
 from msplatform.contracts.clock import ClockIdentity
-from msplatform.adapters.simion.tracing_execution import plan_tracing_execution
+from msplatform.applications.simion_tracing_plan import plan_tracing_execution
 
 
 def tracing_action_fixture(self, root):
@@ -852,7 +852,7 @@ class PublicObservationTests(unittest.TestCase):
         self.assertEqual(observed['observations'], self.observations)
 
 from unittest.mock import patch
-from msplatform.adapters.simion.tracing_execution import _birth_states
+from msplatform.applications.simion_tracing_plan import _birth_states
 
 def pose(src,rotation,translation):
  return dict(schema_version=1,role='rigid_transform',from_frame_id=src,to_frame_id='world',rotation=rotation,translation_mm=translation)
@@ -862,7 +862,7 @@ class BirthFrameTests(unittest.TestCase):
   source=pose('source_local',[[0,-1,0],[1,0,0],[0,0,1]],[10,0,0]);anchor=pose('native_local',[[1,0,0],[0,0,-1],[0,1,0]],[0,2,0])
   self.plan=dict(assembly_frame_id='world',scope=dict(instance_ids=['source','anchor']),components={'source':dict(local_frame_id='source_local'),'anchor':dict(local_frame_id='native_local')},composition=dict(instances=[dict(instance_id='anchor',transform=anchor),dict(instance_id='source',transform=source)]))
  def call(self,frame,plan=None):
-  with patch('msplatform.adapters.simion.tracing_execution._validate_birth_source',return_value=([self.row],object(),object())),patch('msplatform.adapters.simion.tracing_execution.validate_component_particle_state_rows'):
+  with patch('msplatform.applications.simion_tracing_plan._validate_birth_source',return_value=([self.row],object(),object())),patch('msplatform.applications.simion_tracing_plan.validate_component_particle_state_rows'):
    return _birth_states({},dict(composition_plan=plan or self.plan,native_frame_id=frame))[0][0]
  def test_world_and_noncommuting_native_anchor(self):
   world=self.call('world');self.assertEqual([world['position_'+a+'_mm'] for a in 'xyz'],[10,1,0]);self.assertEqual([world['velocity_'+a+'_m_s'] for a in 'xyz'],[-1,0,0]);self.assertEqual(world['instrument_time_us'],12.5)

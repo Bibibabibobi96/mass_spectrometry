@@ -76,7 +76,7 @@ def _source_files(config_path: Path, analysis_path: Path) -> dict[str, Path]:
             **{name: Path(module.__file__).resolve() for name, module in modules.items()}}
 
 
-def _resolve_inputs(config_path: Path, *, input_root: Path,
+def resolve_author_inputs(config_path: Path, *, input_root: Path,
                     receipt_root: Path | None, expected_role: str | None = None) -> tuple[dict, dict[str, Path]]:
     """Validate scientific declarations before creating the managed owner."""
     config_path = Path(config_path).resolve(strict=True)
@@ -336,7 +336,7 @@ def _execute_role(config_path: Path, *, input_root: Path, context: Any, seed: in
     store = artifact_store if artifact_store is not None else parent_scope["store"]
     if parent_scope is not None and parent_scope["store"] is not store:
         raise ValueError("OA source comparison must use the parent Store")
-    config, requested = _resolve_inputs(config_path, input_root=input_root,
+    config, requested = resolve_author_inputs(config_path, input_root=input_root,
         receipt_root=receipt_root, expected_role=expected_role)
     if max_workers is not None and config["role"] != "ideal_acceptance_theory":
         raise ValueError("max workers is supported only by ideal_acceptance_theory runs")
@@ -389,11 +389,3 @@ def execute(config_path: Path, *, input_root: Path, context: Any, seed: int,
     return _execute_role(config_path, input_root=input_root, context=context, seed=seed,
         run_id=run_id, resume_from=resume_from, max_workers=max_workers, receipt_root=receipt_root,
         artifact_store=artifact_store)
-
-
-def preview(config_path: Path, *, input_root: Path, seed: int,
-            receipt_root: Path | None = None):
-    """Validate explicit authors and return the original scientific case selection."""
-    from msplatform.applications.oa_ideal_case import build_case_plan
-    config, _ = _resolve_inputs(config_path, input_root=input_root, receipt_root=receipt_root)
-    return build_case_plan(config, seed) if config['role'] == 'ideal_source_comparison' else config

@@ -44,16 +44,34 @@ def _exchange_face(cq, spec):
     return cq.Face.makeFromWires(outer, holes)
 
 
+def _read_neutral_solid(cq, path: Path):
+    shape = cq.importers.importStep(str(path)).val()
+    solids = shape.Solids()
+    if (not shape.isValid() or len(solids) != 1 or not math.isfinite(solids[0].Volume())
+            or solids[0].Volume() <= 0 or len(shape.Faces()) != len(solids[0].Faces())):
+        raise ValueError('Neutral STEP source requires exactly one valid solid and no independent faces')
+    return shape
+
+
+def verify_neutral_step_body(path: Path, bounds) -> None:
+    """Check an existing STEP body against its frozen world placement."""
+    try:
+        import cadquery as cq
+    except ImportError as error:
+        raise RuntimeError('Neutral STEP inspection requires the optional cad-step CadQuery dependency') from error
+    box = _read_neutral_solid(cq, path).BoundingBox()
+    tolerance = _cad_precision_profile()['length_error_bound_mm']
+    if any(abs(getattr(box, key) - value) > tolerance for key, value in zip(
+            ('xmin', 'ymin', 'zmin', 'xmax', 'ymax', 'zmax'), bounds, strict=True)):
+        raise ValueError('Neutral STEP source bounds differ from its declared world placement')
+
+
 def _exchange_shape(cq, member, neutral_paths=None):
     if member['shape']['kind'] == 'sealed_neutral_step':
         key = member['shape']['source_id']
         if neutral_paths is None or key not in neutral_paths:
             raise ValueError('Exact CAD body has no admitted neutral STEP input')
-        shape = cq.importers.importStep(str(neutral_paths[key])).val()
-        solids = shape.Solids()
-        if len(solids) != 1 or len(shape.Faces()) != len(solids[0].Faces()):
-            raise ValueError('Admitted neutral CAD body must contain one independent solid')
-        return shape
+        return _read_neutral_solid(cq, neutral_paths[key])
     if member['representation_role'] == 'physical_solid':
         return _shape(cq, member['shape'])
     return _exchange_face(cq, member['shape'])

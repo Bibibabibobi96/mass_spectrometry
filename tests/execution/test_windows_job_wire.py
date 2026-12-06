@@ -19,6 +19,20 @@ from msplatform.storage import ArtifactStore
 from msplatform.io.manifest_records import file_record
 
 
+class FrozenJobEntryPointTests(unittest.TestCase):
+    def test_isolated_broker_opens_one_canonical_frozen_file(self):
+        from importlib.util import find_spec
+        from msplatform.applications.rf_transport import _NATIVE_WORKERS
+        script = resource_path("windows_job_support.ps1")
+        self.assertIn("@('-I','-B',(Join-Path $PSScriptRoot '../windows_job.py'),$request)",
+                      script.read_text(encoding="utf-8"))
+        self.assertIsNone(find_spec("msplatform.execution.windows_job_worker"))
+        self.assertTrue((script.parent.parent / 'windows_job.py').is_file())
+        dependencies = _NATIVE_WORKERS["mass-filter-comsol"]["dependencies"]
+        self.assertEqual([path for path in dependencies if path.startswith("execution/windows_job")],
+                         ["execution/windows_job.py"])
+
+
 @unittest.skipUnless(os.name == 'nt' and shutil.which('pwsh'), 'Windows PowerShell required')
 class WindowsJobWireTests(unittest.TestCase):
     def run_broker_case(self, mode):

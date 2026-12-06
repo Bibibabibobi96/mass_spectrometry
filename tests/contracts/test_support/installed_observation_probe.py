@@ -18,7 +18,8 @@ from msplatform.adapters.simion.model_types import CompiledPreparedModel
 from msplatform.applications import simion_operations as operations
 from msplatform.applications.assembly_fields import admit_split_field_facts
 from msplatform.assembly.models.oa_tof.split_geometry import admit_split_geometry_facts
-from msplatform.adapters.simion.tracing_execution import plan_tracing_execution,_render_tracing_controls
+from msplatform.applications.simion_tracing_plan import plan_tracing_execution
+from msplatform.adapters.simion.tracing_execution import _render_tracing_controls
 from msplatform.adapters.simion.tracing_units import slice_tracing_plan
 from msplatform.applications.tracing_recovery import tracing_applicability
 from msplatform.adapters.simion.tracing_execution import _collect_unit_field_observation

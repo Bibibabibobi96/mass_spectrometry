@@ -66,7 +66,7 @@ def _native_owner_sources(inputs, *, geometry_role=None):
     stages = {name: set(common) for name in ("geometry", "model", "field", "trace")}
     stages["trace"].update({"execution/native_worker_evidence.py", "particle_release/realization.py"})
     if inputs["particle_tracer"] == "simion":
-        stages["trace"].update({"applications/tracing_recovery.py", "results/simion_tracing_units.py",
+        stages["trace"].update({"applications/tracing_recovery.py", "applications/simion_tracing_plan.py", "results/simion_tracing_units.py",
                                 "results/terminal_facts.py"})
         if geometry_role in {"simion_independent_rf_geometry", "simion_independent_oa_geometry",
                              "simion_rf_ip_geometry", "simion_ip_mr_complete_geometry",
@@ -678,7 +678,7 @@ def preflight_native(inputs: dict, *, context=None, artifact_store=None, check_h
                                 "actual native fields and particle tracing remain separately qualified"])}
     from msplatform.adapters.simion.assembly_fields import plan_fields_execution
     model = compile_simion_model(inputs)
-    from msplatform.adapters.simion.tracing_execution import compile_focus_observation_planes, plan_tracing_execution
+    from msplatform.applications.simion_tracing_plan import compile_focus_observation_planes, plan_tracing_execution
     from msplatform.applications.capability_planning import validate_native_trace_plan
     from msplatform.applications.oa_focus_model import validate_focus_authority
     # Admission protects the selected field throughout planning; no native process is started.
@@ -1194,7 +1194,7 @@ def _execute(store, inputs, context, run_id, work, reservation, source_revision,
         if focus_authority is not None:
             if len(cohort) != 1:
                 raise ValueError("OA focus requires one original-birth realization")
-            from msplatform.adapters.simion.tracing_execution import _birth_states
+            from msplatform.applications.simion_tracing_plan import _birth_states
             focus_model = focus_compiled_model.document
             focus_geometry = dict(focus_model["geometry"]["frontend_geometry"],
                                   native_frame_id=focus_model["native_frame_id"])

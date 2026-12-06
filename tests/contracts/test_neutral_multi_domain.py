@@ -97,7 +97,7 @@ class NeutralMultiDomainCompilerTests(unittest.TestCase):
         for row in model.document['native_drive_rows']:
             self.assertEqual(row['native_targets'][0]['domain'], 'domain_01' if row['instance_id']=='left' else 'domain_02')
         self.assertEqual(len(model.document['native_drive_rows']),16)
-        from msplatform.adapters.simion.tracing_execution import plan_tracing_execution
+        from msplatform.applications.simion_tracing_plan import plan_tracing_execution
         with self.assertRaisesRegex(ValueError,'published sampled FieldBundle'):
             plan_tracing_execution(model,particles=None,clock_records={},propagation={},observations={},numerics={})
         from types import SimpleNamespace

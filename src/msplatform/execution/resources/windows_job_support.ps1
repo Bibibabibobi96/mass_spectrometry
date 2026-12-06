@@ -31,7 +31,7 @@ function Start-RepositoryJobProcess {
   $start.FileName=$script:HostResourceExecutionContext.python_executable
   $start.WorkingDirectory=$WorkingDirectory;$start.UseShellExecute=$false;$start.CreateNoWindow=$true
   $start.RedirectStandardOutput=$true;$start.RedirectStandardError=$true
-  foreach($arg in @('-I','-B',(Join-Path $PSScriptRoot '../windows_job_worker.py'),$request)){$start.ArgumentList.Add($arg)}
+  foreach($arg in @('-I','-B',(Join-Path $PSScriptRoot '../windows_job.py'),$request)){$start.ArgumentList.Add($arg)}
   $helper=[Diagnostics.Process]::Start($start)
   $script:RepositoryJobState=@{native=$native;binding_id=$binding.binding_id;directory=$directory;helper=$helper}
   Write-NativeJobJson $native.job_owner @{nonce=$native.nonce;binding_id=$binding.binding_id;

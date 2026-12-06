@@ -44,7 +44,7 @@ _NATIVE_WORKERS = {
     'mass-filter-comsol': {'script': 'applications/resources/rf_mass_filter_comsol_stage.ps1',
         'dependencies': ('applications/resources/rf_comsol_numerics.ps1', 'adapters/comsol/launcher/rf_mass_filter_scan.ps1',
             'adapters/comsol/launcher/run_comsol_r2025b.ps1','execution/resources/windows_job_support.ps1',
-            'execution/windows_job.py','execution/windows_job_worker.py','execution/resources/rf_job_owner.ps1'),
+            'execution/windows_job.py','execution/resources/rf_job_owner.ps1'),
         'mode': 'mass_filter_reference', 'role': 'COMSOL', 'stage': 'solver',
         'software': ['COMSOL 6.4', 'MATLAB R2025b', 'Python 3.11']},
 }

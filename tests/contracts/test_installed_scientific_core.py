@@ -3383,7 +3383,7 @@ with patch('subprocess.Popen', side_effect=AssertionError('hidden native action'
     import msplatform
     for name in ['refine_rf_field_family.lua','audit_rf_field_family.lua']:
         assert native_resource_path(name).is_file() and native_resource_path(name).is_relative_to(pathlib.Path(msplatform.__file__).parent)
-    from msplatform.adapters.simion.tracing_execution import plan_tracing_execution
+    from msplatform.applications.simion_tracing_plan import plan_tracing_execution
     from msplatform.adapters.simion.rf_tracing_program import render_rf_controls
     rf_state=copy.deepcopy(state_row)
     rf_state.update(parent_particle_id=None,source_component_id='multipole',target_component_id='multipole',

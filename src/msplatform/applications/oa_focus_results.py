@@ -10,7 +10,7 @@ import hashlib
 import json
 
 from msplatform.applications.oa_focus_model import build_focus_model,focus_model_facts,validate_focus_authority
-from msplatform.adapters.simion.tracing_execution import _birth_states
+from msplatform.applications.simion_tracing_plan import _birth_states
 from msplatform.components.orthogonal_accelerator.focus_result import analyze_focus_result,analyze_recorded_focus_events
 from msplatform.components.orthogonal_accelerator.focus_campaign import ComponentFocusError,_finite,validate_campaign,geometry_profile_identity
 from msplatform.particle_release.release import validate_materialized_release

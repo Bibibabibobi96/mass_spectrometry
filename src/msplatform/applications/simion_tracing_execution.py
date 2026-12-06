@@ -14,8 +14,10 @@ from typing import Callable, Mapping
 
 from msplatform.execution.executable_identity import windows_binary_version
 from msplatform.adapters.simion.prepared_model import require_prepared_model, model_geometry
+from msplatform.applications import simion_tracing_plan
+from msplatform.applications.simion_tracing_plan import _require_admission
 from msplatform.adapters.simion.tracing_execution import (
-    _require_admission, plan_tracing_execution, prepare_tracing_unit,
+    prepare_tracing_unit,
     tracing_prepare_arguments, tracing_fly_arguments, tracing_control_guard_paths,
     require_tracing_workbench_completion, _render_tracing_controls,
     _collect_unit_field_observation,
@@ -555,13 +557,18 @@ def execute_assembly_pulse(session, *, plan, compiled, geometry, workpoints, dri
         'split_scalar_field.lua', 'native_terminal_recording.lua')
     native_dir = session.input_dir/'native_sources'
     frozen = {name: freeze('resource_' + name, native_dir/name, source=native_resource_path(name)) for name in resource_names}
+    plan_source = Path(simion_tracing_plan.__file__).resolve(strict=True)
+    frozen_plan_source = freeze('tracing_plan_source', native_dir / plan_source.name, source=plan_source)
     native_path = native_dir/'native_run_path.lua'
     freeze('resource_native_run_path.lua', native_path, source=resource_path(native_path.name))
     off = {role: row['points']['off']['record'] for role, row in workpoints.items()}
     reports = {role: row['report'] for role, row in workpoints.items()}
     solved_records = [record for row in workpoints.values() for point in row['points'].values() for record in point.values()]
     borrowed = [row[key] for row in workpoints.values() for key in ('witness', 'surface_state', 'compiled_record')]
-    borrowed.extend(plan['source_provenance']['clock_records'].values())
+    original_plan_source = file_record(plan_source, 'required_evidence')
+    if any(original_plan_source[key] != frozen_plan_source[key] for key in ('bytes', 'sha256')):
+        raise ValueError('Assembly pulse tracing plan source copy differs')
+    borrowed.extend((original_plan_source, *plan['source_provenance']['clock_records'].values()))
     carrier = plan_assembly_pulse_collision_carriers(background_geometry=compiled['background'],
         source_records=off, source_report_records=reports, source_report_binding=off,
         projection_mask_record=workpoints['background']['projection_mask'], run_directory=session.run_dir)
@@ -744,10 +751,9 @@ def _execute_tracing_bound_source(session,*,source,model,document,compiled,geome
     import json
     from msplatform.io.manifest_records import freeze_file
     from msplatform.io.manifest_records import file_record
-    from msplatform.execution.resources import resource_path
     from msplatform.applications.simion_model_execution import _protected_source
     from msplatform.adapters.simion.model_execution import _clock_reference
-    from msplatform.adapters.simion.resources import native_resource_path
+    from msplatform.applications.tracing_recovery import tracing_runtime_sources
     records = {}
 
     def small(name, target, *, value=None, source_path=None, text=None, content=None, retention_role='required_evidence'):
@@ -783,7 +789,7 @@ def _execute_tracing_bound_source(session,*,source,model,document,compiled,geome
 
     from msplatform.adapters.simion import tracing_units, tracing_observations, tracing_collection
     from msplatform.results import simion_tracing_units
-    for module in (tracing_units, simion_tracing_units, tracing_observations, tracing_collection):
+    for module in (tracing_units, simion_tracing_units, tracing_observations, tracing_collection, simion_tracing_plan):
         path = Path(module.__file__).resolve(strict=True)
         original = file_record(path, 'required_evidence')
         copied = small('tracing_unit_code_' + path.stem,
@@ -921,7 +927,7 @@ def _execute_tracing_bound_source(session,*,source,model,document,compiled,geome
                 raise ValueError('OA focus validation code changed while freezing')
             verify_record('OA focus validation code',original)
             borrowed.extend([original,copied])
-    plan = plan_tracing_execution(model,particles=particles,clock_records=clocks,propagation=propagation,observations=observations,
+    plan = simion_tracing_plan.plan_tracing_execution(model,particles=particles,clock_records=clocks,propagation=propagation,observations=observations,
         numerics=numerics,unit_size=unit_size,field_manifest_record=source.reference['manifest'],
         field_product_id=source.reference['product_id'],
         birth_source_authority=birth_source_authority,hs1_request=hs1_request, rf_ip_hs1_admission=rf_ip_hs1_admission, ip_mr_hs1_admission=ip_mr_hs1_admission, neutral_ip_hs1_admission=neutral_ip_hs1_admission, focus_testplane_record=focus_testplane_record,
@@ -1113,26 +1119,13 @@ def _execute_tracing_bound_source(session,*,source,model,document,compiled,geome
             original_mother={key:plan['source_provenance'][key] for key in
                 ('mother_particle_ids','mother_records','mother_fates','clock_authority_sha256','clock_records')})
     else:
-        resource_names = ('build_tracing_iob.lua','iob_core.lua','oatof_analyzer_component.lua',
-            'pulse_timing_hook.lua','rf_oatof_frontend_hook.lua','rf_drive.lua','voltage_waveforms.lua')
-        if plan['flight'].get('tracing_kind') in {'independent_rf','independent_oa','rf_ip','ip_mr','static_world','neutral_sampled'}:
-            resource_names=('build_tracing_iob.lua','iob_core.lua','model_drive.lua','rf_drive.lua','rf_tracing.lua')
-            if plan['flight']['tracing_kind'] in {'independent_oa','neutral_sampled'}:resource_names+=('pulse_timing_hook.lua','voltage_waveforms.lua')
-            if plan['flight']['tracing_kind'] in {'rf_ip','ip_mr'}:resource_names+=('pulse_timing_hook.lua','voltage_waveforms.lua','native_drive.lua','collision_hs1_gas.lua','rf_ip_gas_selection.lua','rf_ip_tracing_hs1.lua')
-            if plan['flight'].get('has_ip_schedule'):resource_names+=('native_drive.lua',)
-            if plan['flight'].get('has_hs1'):resource_names+=('collision_hs1_gas.lua','rf_ip_gas_selection.lua','rf_ip_tracing_hs1.lua')
-        if plan.get('scalar_field_basis') is not None:
-            scalar_composer = ('split_scalar_field.lua' if plan['scalar_field_basis'].get('role') == 'split_off_on_scalar_binding'
-                else 'generic_scalar_field.lua' if plan['flight'].get('tracing_kind') in {'ip_mr', 'neutral_sampled'} else 'carrier_rf_pulse_scalar_field.lua')
-            resource_names += ('scalar_field_adapter.lua', scalar_composer)
-        if plan['flight'].get('oa_focus_runtime') is not None:
-            resource_names += ('oa_focus_observer.lua',)
-        resource_names += ('native_terminal_recording.lua',)
-        frozen = {}
-        for name in resource_names:
-            frozen[name] = small('resource_'+name,session.input_dir/'native_sources'/name,source_path=native_resource_path(name))
+        runtime_sources, native_path_source, scalar_composer = tracing_runtime_sources(plan)
+        resource_names = tuple(runtime_sources)
+        frozen = {name: small('resource_'+name,session.input_dir/'native_sources'/name,source_path=path)
+                  for name, path in runtime_sources.items()}
         frozen.update(hs1_frozen)
-        native_path = small('resource_native_run_path.lua',session.input_dir/'native_sources/native_run_path.lua',source_path=resource_path('native_run_path.lua'))
+        native_path = small('resource_native_run_path.lua',session.input_dir/'native_sources/native_run_path.lua',
+                            source_path=native_path_source)
         if plan['flight'].get('tracing_kind') in {'independent_rf','independent_oa','rf_ip','ip_mr','static_world','neutral_sampled'}:
             sources={name:Path(frozen[name]['path']).read_text(encoding='utf-8-sig') for name in resource_names if name not in {'build_tracing_iob.lua','iob_core.lua'}}
         else:

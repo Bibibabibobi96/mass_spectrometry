@@ -154,6 +154,8 @@ CLI_OPERATION_EDGES = {
     },
     "applications.oa_focus_model": {"prepare_focus_design"},
     "applications.tracing": {"inspect_results"},
+    # The sole explicit export owns source custody, destination and publication.
+    "applications.results_export": {"export_csv"},
     "components.rf_multipole": {"stationary_field_sampling"},
     "components.single_reflection_oa_tof.field_diagnostics": {"OaDiagnosticSourceAnchor", "OaSweepSource"},
     "contracts.rf_stationary_samples": {"SAMPLE_COLUMNS", "StationaryFieldContractError"},
@@ -841,6 +843,19 @@ lib.import_module('.helper', __package__)
             with self.subTest(module=module, source=source):
                 errors = core_boundary_errors(source, "msplatform." + module, dependencies=set())
                 self.assertTrue(any("reverse dependency" in error for error in errors), errors)
+
+    def test_cli_csv_export_only_admits_the_public_operation(self):
+        module = "msplatform.applications.results_export"
+        allowed = f"from {module} import export_csv"
+        self.assertEqual(core_boundary_errors(allowed, "msplatform.cli", dependencies=set()), [])
+        for source, owner in (
+            (f"from {module} import _claim_publication", "msplatform.cli"),
+            (f"from {module} import _export_destination", "msplatform.cli"),
+            ("from msplatform.adapters.simion.dual_cone_trajectory import read_terminal_rows", "msplatform.cli"),
+            ("from msplatform.cli import main", module),
+        ):
+            with self.subTest(source=source, owner=owner):
+                self.assertTrue(core_boundary_errors(source, owner, dependencies=set()))
 
     def test_retired_domains_are_rejected_even_without_imports(self):
         for module in ("msplatform.backends", "msplatform.backends.simion.geometry",

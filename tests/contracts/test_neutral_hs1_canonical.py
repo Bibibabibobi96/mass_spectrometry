@@ -55,7 +55,7 @@ class NeutralCanonicalHs1Tests(unittest.TestCase):
                 prepare_neutral_ip_hs1(model,too_small,basis=routed)
             from unittest.mock import patch
             from msplatform import examples, particle_release
-            from msplatform.adapters.simion.tracing_execution import plan_tracing_execution
+            from msplatform.applications.simion_tracing_plan import plan_tracing_execution
             packet=particle_release.sample_release(examples.load_example_document('rf_split_oatof_native_small_v1')['release']).to_dict()
             for source_row in packet['rows']:
                 source_row['source_component_id']=source_row['target_component_id']='ion_processor'

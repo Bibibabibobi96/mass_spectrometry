@@ -1,26 +1,11 @@
-"""Execute the existing original-birth OA focus flight technical action."""
+"""Project the existing original-birth OA focus flight technical arguments."""
 from __future__ import annotations
 
 from pathlib import Path
 from typing import Any, Mapping
 
-from msplatform.io.manifest_records import freeze_file
-from msplatform.execution.recorded_file_removal import write_json_atomic
-from msplatform.io.manifest_records import file_record
 
-
-def fly(session, *, script: Path, arguments: Mapping[str, Any],
-                       limits: Mapping[str, Any], source_records: list[dict], role: str, launcher_record: dict) -> None:
-    frozen = freeze_file(script, session.input_dir/'component_focus_flight_action.ps1', retention_role='required_evidence')
-    if any(frozen[key] != launcher_record[key] for key in ('bytes', 'sha256')):
-        raise ValueError('Frozen focus launcher differs from admitted source')
-    session.add_input('focus_flight_launcher', frozen)
-    transport = session.declare_file(session.input_dir/'action_transport.json', 'required_evidence')
-    write_json_atomic(transport, dict(schema_version=1, role='oa_focus_store_action_transport',
-        package=dict(run_dir=str(session.run_dir), artifact_run_dir=str(session.artifact_run_dir),
-            input_dir=str(session.input_dir), result_dir=str(session.result_dir), log_dir=str(session.log_dir),
-            run_config=str(session.run_config), summary=str(session.run_dir/'summary.json'))))
-    session.add_input('action_transport', file_record(transport, 'required_evidence'))
+def flight_arguments(*, script: Path, transport: Path, arguments: Mapping[str, Any]) -> list[str]:
     argv = ['-NoProfile', '-NonInteractive', '-File', str(script), '-PackagePath', str(transport)]
     for name, value in arguments.items():
         if value is None or value is False:
@@ -30,7 +15,4 @@ def fly(session, *, script: Path, arguments: Mapping[str, Any],
             continue
         values = value if isinstance(value, (list, tuple)) else (value,)
         argv.extend(str(item) for item in values)
-    session.run_process('action', executable=session.context.powershell_executable, arguments=argv,
-        role=role, stage='flight', limits=limits,
-        immutable_input_records=[file_record(script, 'required_evidence'),
-            file_record(transport, 'required_evidence'), frozen, *source_records])
+    return argv

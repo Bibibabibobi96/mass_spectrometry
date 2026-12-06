@@ -17,7 +17,7 @@ from msplatform.applications import simion_operations as operations
 from msplatform.adapters.simion.prepared_model import compile_prepared_model, RF_IP_PHYSICS
 from msplatform.applications.ip_hs1_admission import prepare_rf_ip_hs1
 from msplatform.adapters.simion.rf_tracing_program import render_rf_controls
-from msplatform.adapters.simion.tracing_execution import plan_tracing_execution
+from msplatform.applications.simion_tracing_plan import plan_tracing_execution
 from msplatform.applications.tracing_recovery import tracing_applicability
 from msplatform.adapters.simion.resources import native_resource_path
 from msplatform.adapters.simion.lua_serialization import lua_value

@@ -160,7 +160,7 @@ cross(7,-1);cross(9,1)
     @unittest.skipUnless(LUA.is_file(), "plain Lua interpreter unavailable")
     def test_explicit_cut_stop_only_stops_unsplatted_current_ion_at_endpoint(self):
         from msplatform.adapters.simion.rf_tracing_program import render_rf_controls
-        from msplatform.adapters.simion.tracing_execution import _split_tracing_contract, plan_tracing_execution
+        from msplatform.applications.simion_tracing_plan import _split_tracing_contract, plan_tracing_execution
         from msplatform.adapters.simion.tracing_program import validate_propagation_stop
         from msplatform.contracts.particle_physics import kinetic_energy_ev
         from msplatform.contracts.rigid_transform import PlaneSurface, RigidTransform
@@ -232,7 +232,7 @@ segment.terminate()
         with self.assertRaisesRegex(ValueError, 'original-birth continuous flight'):
             _split_tracing_contract(self.geometry, segmented, dict(plane_observations=[definition]))
     def test_split_detector_wire_uses_actual_bound_face_and_rejects_inexact_native_ids(self):
-        from msplatform.adapters.simion.tracing_execution import _split_tracing_contract
+        from msplatform.applications.simion_tracing_plan import _split_tracing_contract
 
         self.use_current_program()
         face = self.geometry["detector_active_face"]

@@ -17,7 +17,7 @@ from importlib.resources import files
 from pathlib import Path
 from tempfile import mkdtemp
 
-from msplatform.adapters.simion.oa_focus_flight import fly
+from msplatform.adapters.simion.oa_focus_flight import flight_arguments
 from msplatform.applications.oa_focus_model import prepare_focus_plan
 from msplatform.particle_release.release import validate_release_spec
 from msplatform.adapters.simion.native_completion import retention_api
@@ -135,6 +135,24 @@ def _copy_focus_flight_runtime(session, records, *, limits):
     return directory / Path(records[0]['path']).name
 
 
+def _run_native_flight(session, *, script: Path, arguments: Mapping[str, Any],
+                       limits: Mapping[str, Any], source_records: list[dict], role: str, launcher_record: dict) -> None:
+    frozen = freeze_file(script, session.input_dir/'component_focus_flight_action.ps1', retention_role='required_evidence')
+    if any(frozen[key] != launcher_record[key] for key in ('bytes', 'sha256')):
+        raise ValueError('Frozen focus launcher differs from admitted source')
+    session.add_input('focus_flight_launcher', frozen)
+    transport = session.declare_file(session.input_dir/'action_transport.json', 'required_evidence')
+    write_json_atomic(transport, dict(schema_version=1, role='oa_focus_store_action_transport',
+        package=dict(run_dir=str(session.run_dir), artifact_run_dir=str(session.artifact_run_dir),
+            input_dir=str(session.input_dir), result_dir=str(session.result_dir), log_dir=str(session.log_dir),
+            run_config=str(session.run_config), summary=str(session.run_dir/'summary.json'))))
+    session.add_input('action_transport', file_record(transport, 'required_evidence'))
+    session.run_process('action', executable=session.context.powershell_executable, arguments=flight_arguments(script=script, transport=transport, arguments=arguments),
+        role=role, stage='flight', limits=limits,
+        immutable_input_records=[file_record(script, 'required_evidence'),
+            file_record(transport, 'required_evidence'), frozen, *source_records])
+
+
 def _execute(session, *, arguments, limits, records, script, launcher_record, implementation_records,
              runtime_records):
     session.add_input('focus_pa_producer_manifest', records[0])
@@ -156,7 +174,7 @@ def _execute(session, *, arguments, limits, records, script, launcher_record, im
             raise ValueError('Focus native wire directory must be outside the published run')
         arguments = dict(arguments, RuntimeControllerPath=controller,
                          EventsWire=private_wire_dir/'events.csv')
-        fly(session, script=script, arguments=arguments, limits=limits,
+        _run_native_flight(session, script=script, arguments=arguments, limits=limits,
             source_records=records, role='SIMION', launcher_record=launcher_record)
         publication_path = session.artifact_run_dir/'results/action_publication.json'
         publication = _read(publication_path)

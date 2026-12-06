@@ -1,7 +1,5 @@
 """Small deterministic regressions for the ideal numerical-source comparison."""
 
-from msplatform.adapters.simion.native_completion import retention_api as _manifest_retention_api
-
 from dataclasses import replace
 from concurrent.futures import Future
 from types import SimpleNamespace
@@ -37,7 +35,6 @@ from msplatform.components.orthogonal_accelerator.three_zone_ideal_theory import
 from msplatform.applications import oa_ideal_slope as slope_scan, oa_ideal_acceptance as acceptance_theory
 from msplatform.applications import oa_ideal_source as run_comparison
 from msplatform.applications import oa_ideal_replay as replay, oa_ideal_worker as worker, oa_ideal_worker_context as worker_context
-from msplatform.assembly.models.oa_tof import ideal_source_working_points as working_points
 from msplatform.io.file_identity import file_sha256
 from msplatform.storage import ArtifactStore
 
@@ -140,7 +137,7 @@ class IdealSourceComparisonTests(unittest.TestCase):
                 owner_sources.assert_not_called()
             receipt.unlink()
             with self.assertRaisesRegex(ValueError, "receipt is unavailable"):
-                run_comparison._resolve_inputs(config_path, input_root=input_root, receipt_root=receipt_root)
+                run_comparison.resolve_author_inputs(config_path, input_root=input_root, receipt_root=receipt_root)
 
     def test_long_artifact_owner_uses_short_cwd_and_keeps_canonical_package_and_figure_parent(self):
         with retained_workspace() as root:
