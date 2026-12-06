@@ -1,0 +1,22 @@
+diff --git a/tests/assembly/paired_accelerator/test_paired_accelerator_owner_recovery.py b/tests/assembly/paired_accelerator/test_paired_accelerator_owner_recovery.py
+--- a/tests/assembly/paired_accelerator/test_paired_accelerator_owner_recovery.py
++++ b/tests/assembly/paired_accelerator/test_paired_accelerator_owner_recovery.py
+@@ -281,14 +281,17 @@
+         self.assertEqual(spec['mode'],'execute')
+ 
+     def test_missing_comsol_child_receipt_rejects_publication_without_mutating_predecessor(self) -> None:
++        from msplatform.io.strict_json import StrictJsonError
++
+         prior_id = '20261128_110000__test__simion__paired-pulse-store'
+         prior = self.invoke(run_id=prior_id)
+         asset = Path(self.store.asset_status(prior['native_stage_asset_ids'][0])['path'])
+         predecessor = asset / 'runs' / prior_id / 'run_manifest.json'
+         original = predecessor.read_bytes()
+         self.calls = 0
+-        with self.assertRaisesRegex(FileNotFoundError, 'comsol_completion.json') as caught:
++        with self.assertRaisesRegex(StrictJsonError, r'cannot read .*comsol_completion\.json') as caught:
+             self.invoke(native=True, predecessor=predecessor, omit_comsol_completion=True)
++        self.assertIsInstance(caught.exception.__cause__, FileNotFoundError)
+         self.assertEqual(predecessor.read_bytes(), original)
+         self.assertEqual(self.calls, 4)  # Comparison must not start without observed child stop.
+         store_id = next(note.rsplit(': ', 1)[1] for note in caught.exception.__notes__
