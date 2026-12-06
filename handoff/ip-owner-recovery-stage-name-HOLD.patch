@@ -1,0 +1,13 @@
+diff --git a/tests/components/ion_processor/test_owner_finalization_recovery.py b/tests/components/ion_processor/test_owner_finalization_recovery.py
+index ec81d66f8d5e89e5bcf2ed8b6c835d9165fd8d6e..53dd71b165d61f252a6445601f1b99dd78edb742 100644
+--- a/tests/components/ion_processor/test_owner_finalization_recovery.py
++++ b/tests/components/ion_processor/test_owner_finalization_recovery.py
+@@ -94,7 +94,7 @@ if($Failure){exit 7}
+         real_run = RunSession.run_process
+         def inert_process(session, operation_id, **kwargs):
+             self.calls += 1
+-            self.assertEqual((kwargs["role"], kwargs["stage"]), ("SIMION", "workflow"))
++            self.assertEqual((kwargs["role"], kwargs["stage"]), ("SIMION", "evaluate_ion_processor"))
+             arguments = list(kwargs["arguments"])
+             arguments[arguments.index("-File") + 1] = str(self.script)
+             if failure:
