@@ -275,11 +275,12 @@ class ComsolParticleTracingTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 _rows({'group_voltages': rows})
 
-    def test_owner_publishes_typed_observations_and_cleans_wire_even_on_failure(self):
+    def test_owner_publishes_typed_observations_and_keeps_wires_private_until_stopped(self):
         from msplatform.adapters.comsol.assembly_particle_tracing import _execute_particle_trace
         from msplatform.io.manifest_records import file_record
         from msplatform.execution.context import ExecutionContext
         from msplatform.execution.run_session import RunSession
+        from msplatform.storage.store import ArtifactStore
         import pyarrow.parquet as pq
         import re
         import sys
@@ -292,18 +293,26 @@ class ComsolParticleTracingTests(unittest.TestCase):
         plan = {'source': {'rows': [birth], 'mass_kg': 1e-25, 'clock': {},
                            'species': fixture_ion_species([species_state])},
                 'background': {'projection': {'assembly_frame_id': 'world'}}, 'observation_times_us': [10., 12.]}
-        for scenario in ('success', 'writer-fails', 'invalid-facts', 'invalid-birth'):
+        for scenario in ('success', 'writer-fails', 'unknown-writer', 'invalid-facts', 'invalid-birth'):
             with self.subTest(scenario=scenario), tempfile.TemporaryDirectory() as directory:
                 root = Path(directory)
+                store = ArtifactStore(root/'store')
+                root = root/'run'
+                root.mkdir()
                 for name in ('inputs', 'results', 'logs'):
                     (root/name).mkdir()
                 context = ExecutionContext(workspace=root, python_executable=Path(sys.executable),
                     powershell_executable=root/'unused-pwsh',
                     tools={'comsol_launcher': root/'unused-launcher', 'matlab_root': root/'unused-matlab'},
                     host_state_path=root/'unused-state', policy_path=root/'unused-policy')
-                session = RunSession(context=context, artifact_root=root, run_id='software-tracer',
+                session = RunSession(context=context, artifact_root=store.root, run_id='software-tracer',
                     project='fixture', mode='software', package={'run_dir': str(root), 'artifact_run_dir': str(root)},
-                    capacity_session={}, execution_request=root/'request.json', result_path=root/'result.json')
+                    capacity_session={'status': 'active'}, execution_request=root/'request.json', result_path=root/'result.json')
+                session._store_managed = True
+                session._native_work_store = store
+                accounted = []
+                session._store_account = accounted.append
+                wire_paths = []
                 (root/'run_config.json').write_text('{"inputs":{}}', encoding='utf-8')
                 model = root/'field.mph'
                 model.write_bytes(b'INERT')
@@ -316,13 +325,21 @@ class ComsolParticleTracingTests(unittest.TestCase):
                     self.assertEqual(operation_id, 'trace_assembly_particles')
                     task=(root/'inputs/particle_task.m').read_text(encoding='utf-8')
                     args=re.search(r'trace_assembly_particles\((.*)\)',task)[1]
-                    plan_input, _, release, results, wire, native_release = map(Path,re.findall(r"'([^']*)'",args))
+                    quoted = re.findall(r"'([^']*)'", args)
+                    plan_input, results = Path(quoted[0]), Path(quoted[3])
                     self.assertEqual(plan_input,root/'inputs/particle_plan.json')
                     self.assertEqual(json.loads(plan_input.read_text(encoding='utf-8')), plan)
                     self.assertEqual(results,root/'results')
-                    self.assertEqual(wire,root/'logs/cpt-wire.csv')
-                    self.assertEqual(release,root/'logs/cpt-birth.csv')
-                    self.assertEqual(native_release,root/'logs/cpt-release.txt')
+                    self.assertTrue(kwargs['run_in_native_work'])
+                    scratch = Path(kwargs['environment']['MSPLATFORM_COMSOL_CPT_NATIVE_WORK'])
+                    self.assertEqual(scratch, session.native_work_directory())
+                    self.assertFalse(scratch.is_relative_to(root))
+                    self.assertNotIn(str(scratch), task)
+                    self.assertEqual(re.findall(r"fullfile\(cpt_private_work,'([^']+)'\)", args),
+                                     ['cpt-birth.csv', 'cpt-wire.csv', 'cpt-release.txt'])
+                    release, wire, native_release = [scratch / name for name in
+                                                     ('cpt-birth.csv', 'cpt-wire.csv', 'cpt-release.txt')]
+                    wire_paths.extend([release, wire, native_release])
                     source_rows = list(csv.reader(release.read_text(encoding='utf-8').splitlines()))
                     self.assertEqual(source_rows, [['1.0', '2.0', '3.0', '1.0', '2.0', '3.0']])
                     self.assertNotIn(release, [Path(record['path']) for record in kwargs['immutable_input_records']])
@@ -337,13 +354,21 @@ class ComsolParticleTracingTests(unittest.TestCase):
                         stored_times_us=[10.,12.], boundary_policy='metal_and_outer_freeze_ideal_pass',
                         detector_observation_native=False)),encoding='utf-8')
                     (root/'logs/particle.bootstrap.log').write_text('STATUS=PASS',encoding='utf-8')
-                    if scenario=='writer-fails':
+                    if scenario != 'unknown-writer':
+                        (root/'logs/particle.launcher.json').write_text(json.dumps(dict(
+                            schema_version=1, role='comsol_launcher_completion', run_id=session.run_id,
+                            operations=[dict(operation_id='assembly_cpt', observation=dict(exit_confirmed=True,
+                                returncode=1 if scenario=='writer-fails' else 0,
+                                process_id=17, process_started_at_utc_ticks=45))],
+                            host_release=dict(inherited=False, token='owner',
+                                result=dict(status='released', token='owner'), error=None))), encoding='utf-8')
+                    if scenario in ('writer-fails', 'unknown-writer'):
                         raise RuntimeError('inert writer failed after observation export')
 
                 namespace='msplatform.adapters.comsol.native_execution.'
                 with patch.object(session,'run_process',side_effect=stub), \
                      patch(namespace+'freeze_native_sources', return_value=(root/'launcher.ps1', [])), \
-                     patch(namespace+'declare_runtime_files'), patch(namespace+'require_launcher_completion'):
+                     patch(namespace+'declare_runtime_files'):
                     def run():
                         return _execute_particle_trace(session, background=background, plan=plan,
                             epoch_record=file_record(epoch,'required_evidence'), epoch_us=10.,
@@ -365,9 +390,24 @@ class ComsolParticleTracingTests(unittest.TestCase):
                             run()
                         self.assertIn(root/'results/assembly_particle_facts.json', failed.exception.failure_output_paths)
                         self.assertFalse((root/'results/assembly_native_observations.parquet').exists())
-                    for relative in ('logs/cpt-wire.csv', 'logs/cpt-birth.csv', 'logs/cpt-release.txt',
-                                     'inputs/birth_6d.csv', 'results/assembly_release.txt'):
-                        self.assertFalse((root/relative).exists(), relative)
+                        if scenario == 'unknown-writer':
+                            self.assertIsInstance(failed.exception, RuntimeError)
+                            self.assertTrue(any('Private COMSOL writer unconfirmed' in note
+                                                for note in failed.exception.__notes__))
+                    self.assertTrue(wire_paths and all(path.is_file() for path in wire_paths))
+                    self.assertFalse(list(root.rglob('*.csv')))
+                    self.assertFalse(any(str(path) in session.file_roles for path in wire_paths))
+                    if scenario == 'unknown-writer':
+                        self.assertFalse(session.writers_stopped)
+                        with self.assertRaisesRegex(ValueError, 'unconfirmed processes'):
+                            session.discard_native_work()
+                        self.assertTrue(all(path.is_file() for path in wire_paths))
+                        self.assertEqual(accounted, [])
+                    else:
+                        self.assertTrue(session.writers_stopped)
+                        session.discard_native_work()
+                        self.assertFalse(any(path.exists() for path in wire_paths))
+                        self.assertEqual(accounted, [wire_paths[0].parent])
 
     def test_native_detector_flag_hit_zero_and_missing(self):
         source = [{'particle_id': 9, 'species_id': 'ion', 'time_s': 0.0,

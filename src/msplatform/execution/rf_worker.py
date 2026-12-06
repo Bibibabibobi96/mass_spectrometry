@@ -13,7 +13,7 @@ from msplatform.execution.recorded_file_removal import write_json_atomic
 from msplatform.execution.retention import classify_file
 from msplatform.execution.run_session import RunSession
 from msplatform.io.file_identity import guarded_file_identity
-from msplatform.io.manifest_records import file_record
+from msplatform.io.manifest_records import file_record, validate_file_record
 from msplatform.storage import ArtifactStore
 
 _FILE_OPTIONS = {
@@ -34,7 +34,13 @@ def _json(path: Path) -> dict[str, Any]:
     return value
 
 
-def _option(arguments: Sequence[str], name: str) -> str | None:
+_NativeOption = str | int | float | Path | bool | None
+_NativeArguments = Sequence[str] | Mapping[str, _NativeOption]
+
+
+def _option(arguments: _NativeArguments, name: str) -> _NativeOption:
+    if isinstance(arguments, Mapping):
+        return arguments.get(name.removeprefix("-"))
     matches = [arguments[index + 1] for index, value in enumerate(arguments[:-1])
                if value.lower() == name.lower()]
     if len(matches) > 1:
@@ -42,7 +48,7 @@ def _option(arguments: Sequence[str], name: str) -> str | None:
     return matches[0] if matches else None
 
 
-def _worker_paths(arguments: Sequence[str]) -> list[Path]:
+def _worker_paths(arguments: _NativeArguments) -> list[Path]:
     paths = []
     for option in _FILE_OPTIONS:
         value = _option(arguments, option)
@@ -98,11 +104,45 @@ def _restore_owner_bindings(session: RunSession, original: Mapping[str, Any], re
     write_json_atomic(session.run_config, current)
 
 
-def _read_worker_completion(session: RunSession, receipt: Path, run_id: str) -> dict[str, Any]:
+def _publish_worker_configuration(session: RunSession, original: dict[str, Any], receipt: dict[str, Any],
+                                  path: Path, role: str) -> None:
+    """Authenticate private scientific facts, then let the Store owner publish them."""
+    if _json(session.run_config) != original:
+        raise ValueError("RF worker changed the owner configuration")
+    record = receipt.get("configuration_contribution")
+    if record is None:
+        if receipt["status"] == "success" or path.exists():
+            raise ValueError("RF worker configuration contribution is not bound to its receipt")
+        return
+    record = validate_file_record(record, "RF worker configuration contribution")
+    if Path(record["path"]) != path or path.is_symlink() or path.resolve(strict=True) != path:
+        raise ValueError("RF worker configuration contribution path differs")
+    with guarded_file_identity(path, expected_bytes=record["bytes"], expected_sha256=record["sha256"]):
+        science = _json(path)
+    fields = {"run_id", "role", "inputs", "parameters", "frozen_python", "compiled_solver_numerics",
+        "solver_numerics_contract_id", "solver_numerics_contract_logical_sha256",
+        "solver_numerics_profile_id", "numerical_experiment_id"}
+    if (set(science) != fields or science["run_id"] != original["run_id"] or science["role"] != role
+            or not isinstance(science["inputs"], dict) or not isinstance(science["parameters"], dict)):
+        raise ValueError("RF worker configuration contribution identity differs")
+    for section in ("inputs", "parameters"):
+        owner_names = {key.casefold() for key in original[section]}
+        if owner_names & {key.casefold() for key in science[section]}:
+            raise ValueError(f"RF worker configuration contribution overwrites owner {section}")
+    config = {**original, **{key: value for key, value in science.items()
+                             if key not in {"run_id", "inputs", "parameters"}}}
+    for section in ("inputs", "parameters"):
+        config[section] = {**original[section], **science[section]}
+    write_json_atomic(session.run_config, config)
+
+
+def _read_worker_completion(session: RunSession, receipt: Path, run_id: str, *,
+                            allow_configuration_contribution: bool = False) -> dict[str, Any]:
     document = _json(receipt)
     required = {"schema_version", "role", "run_id", "status", "summary", "output_paths",
                 "required_output_paths", "writer_completion", "writers_stopped", "exception"}
-    if (set(document) != required or document["schema_version"] != 1
+    optional = {"configuration_contribution"} if allow_configuration_contribution else set()
+    if (set(document) - optional != required or document["schema_version"] != 1
             or document["role"] != "rf_store_worker_completion" or document["run_id"] != run_id
             or document["status"] not in {"success", "failed", "interrupted"} or document["writers_stopped"] is not True
             or not isinstance(document["summary"], dict)):
@@ -117,8 +157,9 @@ def _read_worker_completion(session: RunSession, receipt: Path, run_id: str) -> 
     return document
 
 
-def _execute_worker(session: RunSession, *, script: Path, arguments: Sequence[str], run_id: str,
-                    input_paths: Sequence[Path], use_job: bool = False) -> dict[str, Any]:
+def _execute_worker(session: RunSession, *, script: Path, arguments: _NativeArguments, run_id: str,
+                    input_paths: Sequence[Path], use_job: bool = False,
+                    configuration_role: str | None = None) -> dict[str, Any]:
     native_work = session.native_work_directory()
     package = dict(native_work=str(native_work), artifact_run_dir=str(session.artifact_run_dir), run_dir=str(session.run_dir),
         run_directory=str(session.run_dir), input_dir=str(session.input_dir), result_dir=str(session.result_dir),
@@ -129,6 +170,10 @@ def _execute_worker(session: RunSession, *, script: Path, arguments: Sequence[st
             python_executable=str(session.context.python_executable),
             artifact_root=str(session.artifact_root), execution_root=str(session.context.execution_root),
             host_resource_state_path=str(session.context.host_state_path)))
+    configuration_path = None
+    if configuration_role is not None:
+        configuration_path = native_work / "rf_run_configuration.json"
+        package["configuration_contribution"] = str(configuration_path)
     request = session.declare_file(session.input_dir / "store_worker_request.json", "required_evidence")
     document = dict(schema_version=1, role="rf_store_worker_request", run_id=run_id,
         project=session.project, mode=session.mode, result_path=str(session.result_path), package=package)
@@ -138,6 +183,8 @@ def _execute_worker(session: RunSession, *, script: Path, arguments: Sequence[st
     original_config = _json(session.run_config)
     receipt = session.declare_file(session.result_dir / "store_worker_completion.json", "required_evidence")
     paths = [Path(__file__).resolve(), script.resolve(), request, *input_paths]
+    if configuration_path is not None:
+        paths.append(session.run_config)
     records = [file_record(path, "required_evidence") for path in dict.fromkeys(paths) if path.is_file()]
     validate_recorded_writer_completions(input_paths)
     failure = None
@@ -152,8 +199,9 @@ def _execute_worker(session: RunSession, *, script: Path, arguments: Sequence[st
                                if use_job else Path(directory)/'stdout.log')
                 stderr_path = (session.declare_file(session.log_dir/'job_worker.stderr.log','required_evidence')
                                if use_job else Path(directory)/'stderr.log')
+                native_arguments = _project_options(arguments) if isinstance(arguments, Mapping) else arguments
                 command = [str(session.context.powershell_executable),
-                    "-NoProfile", "-NonInteractive", "-File", str(script), *arguments,
+                    "-NoProfile", "-NonInteractive", "-File", str(script), *native_arguments,
                     "-StoreWorkerRequest", str(request)]
                 # Python owns the enclosing stage, but cannot infer that the
                 # native child stopped just because the external host exited.
@@ -182,15 +230,21 @@ def _execute_worker(session: RunSession, *, script: Path, arguments: Sequence[st
         failure = error
     session._account_store_growth(failure)
     try:
-        _restore_owner_bindings(session, original_config, request)
+        if configuration_path is None:
+            _restore_owner_bindings(session, original_config, request)
         _declare_current_files(session)
-        completed = _read_worker_completion(session, receipt, run_id)
+        completed = _read_worker_completion(session, receipt, run_id,
+            allow_configuration_contribution=configuration_path is not None)
         session.mark_native_work_writer_uncertain(False)
         if failure is not None and completed["status"] == "success":
             raise ValueError("RF worker failed after reporting success")
-    except BaseException:
+        if configuration_path is not None:
+            _publish_worker_configuration(session, original_config, completed, configuration_path, configuration_role)
+    except BaseException as completion_error:
         if failure is None:
             raise
+        if configuration_path is not None:
+            failure.add_note(f"RF worker completion rejected: {completion_error!r}")
         completed = None
     if completed is None:
         if failure is None:
@@ -221,7 +275,7 @@ def _limits_from_budget(arguments: Sequence[str], solver: str) -> dict[str, Any]
         raise ValueError("RF finite analysis engineering budget differs") from error
 
 
-def _limits_from_interface(arguments: Sequence[str]) -> dict[str, Any]:
+def _limits_from_interface(arguments: _NativeArguments) -> dict[str, Any]:
     path = _option(arguments, "-LimitsPath")
     if path is None:
         raise ValueError("Store interface COMSOL requires its explicit LimitsPath")
@@ -234,7 +288,7 @@ def _limits_from_interface(arguments: Sequence[str]) -> dict[str, Any]:
 
 
 
-def _project_options(values: dict) -> list[str]:
+def _project_options(values: Mapping[str, _NativeOption]) -> list[str]:
     arguments = []
     for key, value in values.items():
         if value is not None:

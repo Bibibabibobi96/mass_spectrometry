@@ -18,6 +18,165 @@ from msplatform.execution.context import load_environment
 from msplatform.execution.owner import recover_store_stage
 
 
+@unittest.skipUnless(shutil.which("pwsh"), "PowerShell required for RF receipt transport")
+class RfMassFilterConfigurationTests(unittest.TestCase):
+    def test_scientific_configuration_is_published_only_after_verified_stop(self):
+        from types import SimpleNamespace
+        from msplatform.execution import rf_worker
+        from msplatform.execution.retention import build_run_manifest
+        from msplatform.io.manifest_records import verify_record
+
+        role = "rf_quadrupole_comsol_mass_filter_run_config"
+        run_id = "20261206_072500__test__python__mass-config"
+        resources = Path(rf_worker.__file__).parent / "resources"
+        support = resources / "rf_store_worker.ps1"
+        writer = resources / "run_artifact_support.ps1"
+        template = r"""
+param([string]$StoreWorkerRequest, [string]$Scenario)
+$ErrorActionPreference='Stop'
+. '__WRITER__'
+. '__SUPPORT__'
+$request=Read-RfStoreWorkerRequest $StoreWorkerRequest
+$package=New-RfStoreWorkerPackage $request
+if ($Scenario -ne 'failed_early') {
+    $science = Get-Content -Raw -LiteralPath (Join-Path $package.input_dir 'fixture.json') |
+        ConvertFrom-Json -AsHashtable
+    if ($Scenario -eq 'collision') {$science.inputs.OWNER_AUTHORITY_0='not-owner'}
+    if ($Scenario -eq 'forged_identity') {$science.role='not-mass-filter'}
+    if ($Scenario -eq 'symlink') {
+        $target=Join-Path $package.input_dir 'outside-owned-work.json'
+        Write-RunJson -Atomic -Path $target -Value $science -Depth 100
+        New-Item -ItemType SymbolicLink -Path $package.configuration_contribution -Target $target | Out-Null
+    } else {
+        Write-RunJson -Atomic -Path $package.configuration_contribution -Value $science -Depth 100
+    }
+}
+if ($Scenario -eq 'missing_receipt') {exit 1}
+$status = if ($Scenario -in @('failed_bound','failed_early')) {'failed'} else {'success'}
+Write-RfStoreWorkerCompletion -Request $request -Status $status -Summary @{status=$status} `
+    -WriterCompletion @{operations=@();resource_releases=@()} -WritersStopped ($Scenario -ne 'unconfirmed_writer')
+if ($Scenario -eq 'outside') {
+    $target=Join-Path $package.input_dir 'outside-owned-work.json'
+    Copy-Item -LiteralPath $package.configuration_contribution -Destination $target
+    $receiptPath=Join-Path $package.result_dir 'store_worker_completion.json'
+    $receipt=Get-Content -LiteralPath $receiptPath -Raw | ConvertFrom-Json -AsHashtable
+    $receipt.configuration_contribution=New-RfStoreFileRecord $target
+    Write-RunJson -Atomic -Path $receiptPath -Value $receipt -Depth 100
+}
+if ($Scenario -eq 'tampered') {Add-Content -LiteralPath $package.configuration_contribution -Value ' '}
+if ($Scenario -in @('failed_bound','failed_early','unconfirmed_writer')) {exit 1}
+"""
+        @contextmanager
+        def portable_byte_check(path, *, expected_bytes, expected_sha256):
+            verify_record("test frozen bytes", dict(path=str(path), bytes=expected_bytes, sha256=expected_sha256))
+            yield
+            verify_record("test frozen bytes", dict(path=str(path), bytes=expected_bytes, sha256=expected_sha256))
+
+        def inert_job(_context, *, executable, arguments, working_directory, stdout_path, stderr_path,
+                      environment, immutable_input_records, **_observations):
+            for record in immutable_input_records:
+                verify_record("inert Job input", record)
+            outcome, _ = rf_worker.run_observed_process([str(executable), *arguments], cwd=working_directory,
+                stdout=stdout_path, stderr=stderr_path, environment_overrides=environment)
+            if outcome.returncode:
+                raise RuntimeError(f"RF worker failed with exit {outcome.returncode}")
+
+        uncontrolled = {"missing_receipt", "unconfirmed_writer"}
+        tampered_error = (
+            (ValueError, "^guarded file byte count does not match the file record$")
+            if os.name == "nt" else (AssertionError, "^manifest test frozen bytes byte count changed:")
+        )
+        rejected = {
+            "tampered": tampered_error,
+            "collision": (ValueError, "^RF worker configuration contribution overwrites owner inputs$"),
+            "forged_identity": (ValueError, "^RF worker configuration contribution identity differs$"),
+            "outside": (ValueError, "^RF worker configuration contribution path differs$"),
+            "symlink": (ValueError, "^RF worker configuration contribution path differs$"),
+        }
+        scenarios = ("success", "failed_bound", "failed_early", "missing_receipt", "unconfirmed_writer",
+                     "tampered", "collision", "forged_identity", "outside")
+        if os.name != "nt":  # Windows symlinks require optional developer-mode privilege.
+            scenarios += ("symlink",)
+        for scenario in scenarios:
+            with self.subTest(scenario=scenario), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary).resolve()
+                run, work = root / run_id, root / "private-work"
+                run.mkdir()
+                work.mkdir()
+                for name in ("inputs", "logs", "results"):
+                    (run / name).mkdir()
+                config_path, request_path = run / "run_config.json", run / "inputs/execution_request.json"
+                science_path, authority_path = run / "inputs/authority.json", run / "inputs/action.py"
+                policy_path = run / "inputs/capacity_policy.json"
+                for file in (request_path, science_path, authority_path, policy_path):
+                    file.write_text("{}", encoding="utf-8")
+                original = dict(run_id=run_id, schema_version=2, project="rf_multipole_ion_optics",
+                    mode="mass_filter_reference", project_root=str(root), paths={},
+                    artifact_retention={"policy_version": 1, "class": "solver_review", "reason": "test proof"},
+                    inputs=dict(execution_request=str(request_path), owner_authority_0=str(authority_path),
+                                capacity_policy=str(policy_path)), parameters=dict(capability="original"))
+                config_path.write_text(json.dumps(original), encoding="utf-8")
+                (run / "inputs/fixture.json").write_text(json.dumps(dict(run_id=run_id, role=role,
+                    inputs=dict(baseline=str(science_path)), parameters=dict(lifecycle_stage="inputs_frozen"),
+                    frozen_python={}, compiled_solver_numerics={}, solver_numerics_contract_id="fixture",
+                    solver_numerics_contract_logical_sha256="fixture", solver_numerics_profile_id="fixture",
+                    numerical_experiment_id=None)), encoding="utf-8")
+                script = root / "inert.ps1"
+                script.write_text(template.replace("__WRITER__", str(writer).replace("'", "''"))
+                    .replace("__SUPPORT__", str(support).replace("'", "''")), encoding="utf-8")
+                changes = []
+                session = SimpleNamespace(run_config=config_path, execution_request=request_path,
+                    run_id=run_id, project=original["project"], mode=original["mode"], artifact_run_dir=run,
+                    run_dir=run, input_dir=run/"inputs", result_dir=run/"results", log_dir=run/"logs",
+                    artifact_root=root, result_path=run/"result.json", file_roles={}, environment={},
+                    context=SimpleNamespace(powershell_executable=shutil.which("pwsh"),
+                        python_executable=sys.executable, workspace=root, execution_root=root, host_state_path=root/"host"),
+                    declare_file=lambda path, role: path, canonical_path=Path,
+                    native_work_directory=lambda: work, _account_store_growth=lambda failure: None,
+                    mark_native_work_writer_uncertain=changes.append)
+                def add_input(name, record):
+                    original["inputs"][name] = record["path"]
+                    config_path.write_text(json.dumps(original), encoding="utf-8")
+                session.add_input = add_input
+                identity_guard = rf_worker.guarded_file_identity if os.name == "nt" else portable_byte_check
+                with (patch.object(rf_worker, "current_managed_native_store", return_value={"store": object()}),
+                      patch.object(rf_worker, "guarded_file_identity", side_effect=identity_guard),
+                      patch("msplatform.execution.processes.run_job_bound_worker", side_effect=inert_job)):
+                    params = dict(script=script, arguments=["-Scenario", scenario], run_id=run_id,
+                                  input_paths=[], use_job=True, configuration_role=role)
+                    if scenario in uncontrolled:
+                        with self.assertRaisesRegex(RuntimeError, "RF worker failed"):
+                            rf_worker._execute_worker(session, **params)
+                    elif scenario in rejected:
+                        with self.assertRaisesRegex(*rejected[scenario]):
+                            rf_worker._execute_worker(session, **params)
+                    else:
+                        result = rf_worker._execute_worker(session, **params)
+                        self.assertEqual(result["status"], "success" if scenario == "success" else "failed")
+                        self.assertFalse(any(path.is_relative_to(work) for path in result["output_paths"]))
+                current = json.loads(config_path.read_text(encoding="utf-8"))
+                self.assertEqual(changes, [True] if scenario in uncontrolled else [True, False])
+                if scenario in {"success", "failed_bound"}:
+                    self.assertEqual(current["role"], role)
+                    self.assertEqual(current["inputs"]["baseline"], str(science_path))
+                    self.assertEqual(current["parameters"], dict(capability="original", lifecycle_stage="inputs_frozen"))
+                    for name, value in original["inputs"].items():
+                        self.assertEqual(current["inputs"][name], value)
+                    manifest = build_run_manifest(config_path, result["status"], output_paths=result["output_paths"])
+                    for name in ("owner_authority_0", "capacity_policy", "execution_request",
+                                 "store_worker_request", "baseline"):
+                        record = manifest["inputs"][name]
+                        self.assertEqual(record["path"], current["inputs"][name])
+                        verify_record(name, record)
+                    verify_record("owner terminal config", manifest["run_config"])
+                    self.assertFalse(any(Path(record["path"]).is_relative_to(work)
+                        for record in [*manifest["inputs"].values(), *manifest["outputs"]]))
+                else:
+                    self.assertEqual(current, original)
+                if scenario in uncontrolled:
+                    self.assertTrue((work/"rf_run_configuration.json").is_file())
+
+
 @unittest.skipUnless(os.name == "nt" and shutil.which("pwsh"), "Windows process ownership required")
 class RfStoreWorkerFixture(unittest.TestCase):
     def setUp(self):

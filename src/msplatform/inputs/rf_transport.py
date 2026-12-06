@@ -6,6 +6,9 @@ from pathlib import Path
 from typing import Literal
 
 
+_SIMION_NATIVE_INT_MAX = (1 << 31) - 1
+
+
 def _paths(**values):
     for name, value in values.items():
         if value is not None and not isinstance(value, Path):
@@ -23,10 +26,10 @@ def _solver_layout(solver, layout):
 def _simion_options(solver, steps, quality, predecessor, field):
     if solver == "comsol" and any(value is not None for value in (steps, quality, predecessor, field)):
         raise ValueError("SIMION-only numerical/recovery inputs are not COMSOL inputs")
-    if steps is not None and (type(steps) is not int or steps < 4):
-        raise ValueError("rf_steps_per_period must be an integer of at least four")
-    if quality is not None and (type(quality) is not int or quality < 0):
-        raise ValueError("trajectory_quality must be a nonnegative integer")
+    if steps is not None and (type(steps) is not int or not 4 <= steps <= _SIMION_NATIVE_INT_MAX):
+        raise ValueError(f"rf_steps_per_period must be an integer of at least four and at most {_SIMION_NATIVE_INT_MAX}")
+    if quality is not None and (type(quality) is not int or not 1 <= quality <= _SIMION_NATIVE_INT_MAX):
+        raise ValueError(f"trajectory_quality must be a positive integer at most {_SIMION_NATIVE_INT_MAX}")
     _paths(continuation_predecessor=predecessor, native_field_manifest=field)
     if any(path is not None and path.name != "run_manifest.json" for path in (predecessor, field)):
         raise ValueError("RF replay selections must name their explicit run_manifest.json")

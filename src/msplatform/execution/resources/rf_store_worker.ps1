@@ -131,6 +131,15 @@ function Write-RfStoreWorkerCompletion {
         status=$Status;summary=$Summary;output_paths=$outputs;required_output_paths=$required
         writer_completion=$WriterCompletion;writers_stopped=$WritersStopped;exception=$exception
     }
+    # Only an owner that explicitly requests a private contribution uses this receipt field.
+    if ($Request.package.ContainsKey('configuration_contribution')) {
+        $path = [string]$Request.package.configuration_contribution
+        if (Test-Path -LiteralPath $path -PathType Leaf) {
+            $receipt.configuration_contribution = New-RfStoreFileRecord -Path $path
+        } elseif ($Status -eq 'success') {
+            throw 'RF Store worker configuration contribution is missing.'
+        }
+    }
     Write-RunJson -Atomic -Path (Join-Path $Request.package.result_dir 'store_worker_completion.json') `
         -Value $receipt -Depth 100
     Write-Output "RF_STORE_WORKER_RESULT=$($Request.result_path) STATUS=$Status"

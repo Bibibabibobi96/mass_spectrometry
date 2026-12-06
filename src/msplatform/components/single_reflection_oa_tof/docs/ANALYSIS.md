@@ -119,7 +119,7 @@ input bytes are unchanged; root workflow/controller closure remains separate P4 
 - `msplatform.results.historical_mass_spectrum`：五质量标定、峰形与探测落点比较。
 - `msplatform oa-axis-field-compare --comsol <samples.csv> --simion <samples.csv> --contract <resolved.json> --artifact-root <store> --reserve-bytes <bytes>` 比较同一坐标轴的场样本。
 - `msplatform.analysis.vector_comparison`：同坐标三维场分量比较及静场样本校验。
-  配对和记录诊断通过 `msplatform.compute.vector_field_samples` 发布单份带单位的比较 Parquet、指标和图。原生采样 CSV 按其来源证据保留。
+  配对和记录诊断通过 `msplatform.applications.vector_field_samples` 发布单份带单位的比较 Parquet、指标和图。原生采样 CSV 按其来源证据保留。
 - `msplatform oa-trajectory-compare --comsol <tracks.csv> --simion <tracks.log> --arrivals <report.json> --particle-ids 1,2 --contract <resolved.json> --artifact-root <store> --reserve-bytes <bytes>` 比较指定粒子的轨迹和关键面到达时间。
 - `msplatform oa-peak compare <left.csv> <right.csv> --mass <Da> --artifact-root <store> --reserve-bytes <bytes>` 发布比较谱、探测器落点和源拟合。各表由 `msplatform results export-csv --kind oa-peak-comparison --reference <comparison_metrics.json> --artifact-root <store> --table <spectra|landing|fits> --output <new.csv>` 按需导出。
 - `msplatform oa-longitudinal-closure --comsol-axis <samples.csv> --simion-axis <samples.csv> --comparison <paired-report.json> --artifact-root <store> --reserve-bytes <bytes>` 发布纵向场与配对到达时间差的诊断。

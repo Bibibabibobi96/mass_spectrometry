@@ -424,7 +424,7 @@
           "reason": "static_field_comparison_consumer_changed"
         },
         {
-          "exact": "src/msplatform/compute/vector_field_samples.py",
+          "exact": "src/msplatform/applications/vector_field_samples.py",
           "reason": "vector_field_comparison_product_changed"
         },
         {
@@ -1462,27 +1462,11 @@
               {
                 "regex": "^tests/contracts/test_support/installed_(?:strict_json|workbench_seed|static_field|recorded_birth|sfi_consumer)_probe\\.py$",
                 "reason": "installed_probe_support_changed"
-              }
-            ],
-            "modules": [
-              "tests/contracts/test_installed_scientific_core.py"
-            ],
-            "dependency_profile": "locked"
-          },
-          {
-            "matches": [
+              },
               {
                 "exact": "src/msplatform/adapters/simion/resources/1_instance_seed.iob",
                 "reason": "workbench_seed_consumer_changed"
-              }
-            ],
-            "modules": [
-              "tests/contracts/test_installed_scientific_core.py"
-            ],
-            "dependency_profile": "locked"
-          },
-          {
-            "matches": [
+              },
               {
                 "exact": "tests/components/ion_processor/fixtures/ip_exporters_old_witness.json",
                 "reason": "installed_probe_witness_changed"
@@ -1538,6 +1522,54 @@
               {
                 "exact": "tests/components/single_reflection_oa_tof_mass_analyzer/fixtures/reflectron_fit_capture.json",
                 "reason": "installed_probe_witness_changed"
+              },
+              {
+                "exact": "src/msplatform/adapters/simion/scalar_binding_transport.py",
+                "reason": "installed_scalar_binding_transport_changed"
+              },
+              {
+                "exact": "src/msplatform/adapters/comsol/matlab/configure_comsol_mesh.m",
+                "reason": "installed_comsol_mesh_consumer_changed"
+              },
+              {
+                "exact": "src/msplatform/adapters/comsol/matlab/add_comsol_size_feature.m",
+                "reason": "installed_comsol_mesh_consumer_changed"
+              },
+              {
+                "exact": "src/msplatform/adapters/comsol/matlab/read_comsol_mesh_size_controls.m",
+                "reason": "installed_comsol_mesh_consumer_changed"
+              },
+              {
+                "exact": "src/msplatform/adapters/comsol/native_execution.py",
+                "reason": "installed_native_execution_freezing_changed"
+              },
+              {
+                "exact": "src/msplatform/adapters/comsol/resources.py",
+                "reason": "installed_comsol_resource_registration_changed"
+              },
+              {
+                "regex": "^src/msplatform/(?:applications|results)/rf_continuation\\.py$",
+                "reason": "installed_rf_batch_continuation_changed"
+              },
+              {
+                "regex": "^src/msplatform/adapters/comsol/matlab/(?:private/oatof_(?:execute_model|build_saved_particle_solution)|oatof_finalize_saved_solution|trace_oatof_two_zone_model)\\.m$",
+                "reason": "oa_managed_comsol_installed_resources_changed"
+              },
+              {
+                "exact": "src/msplatform/analysis/vector_comparison.py",
+                "reason": "installed_vector_comparison_owner_changed"
+              },
+              {
+                "exact": "src/msplatform/applications/vector_field_samples.py",
+                "reason": "installed_vector_comparison_owner_changed"
+              },
+              {
+                "exact": "src/msplatform/visualization/vector_field_samples.py",
+                "reason": "installed_vector_comparison_owner_changed"
+              },
+              {
+                "exact": "src/msplatform/results/vector_field_comparison.py",
+                "reason": "installed_vector_comparison_owner_changed"
               }
             ],
             "modules": [
@@ -2545,11 +2577,6 @@
             "dependency_profile": "locked"
           },
           {
-            "matches": [{"exact": "src/msplatform/adapters/simion/scalar_binding_transport.py", "reason": "installed_scalar_binding_transport_changed"}],
-            "modules": ["tests/contracts/test_installed_scientific_core.py"],
-            "dependency_profile": "locked"
-          },
-          {
             "matches": [{"regex": "^src/msplatform/(?:adapters/simion/rf_geometry|contracts/transport_interface)\\.py$", "reason": "simion_rf_gem_projection_changed"}],
             "modules": [
               "tests/contracts/test_simion_geometry_compiler.py",
@@ -2961,26 +2988,6 @@
           {
             "matches": [
               {
-                "exact": "src/msplatform/adapters/comsol/matlab/configure_comsol_mesh.m",
-                "reason": "installed_comsol_mesh_consumer_changed"
-              },
-              {
-                "exact": "src/msplatform/adapters/comsol/matlab/add_comsol_size_feature.m",
-                "reason": "installed_comsol_mesh_consumer_changed"
-              },
-              {
-                "exact": "src/msplatform/adapters/comsol/matlab/read_comsol_mesh_size_controls.m",
-                "reason": "installed_comsol_mesh_consumer_changed"
-              }
-            ],
-            "modules": [
-              "tests/contracts/test_installed_scientific_core.py"
-            ],
-            "dependency_profile": "locked"
-          },
-          {
-            "matches": [
-              {
                 "regex": "^src/msplatform/adapters/comsol/(?:ei_model|wehnelt_model|model_execution|native_execution)\\.py$",
                 "reason": "installed_build_only_model_owner_changed"
               },
@@ -2997,22 +3004,6 @@
               "tests/contracts/test_comsol_ei_model.py",
               "tests/contracts/test_comsol_wehnelt_model.py",
               "tests/contracts/test_platform_capabilities.py"
-            ],
-            "dependency_profile": "locked"
-          },
-          {
-            "matches": [
-              {
-                "exact": "src/msplatform/adapters/comsol/native_execution.py",
-                "reason": "installed_native_execution_freezing_changed"
-              },
-              {
-                "exact": "src/msplatform/adapters/comsol/resources.py",
-                "reason": "installed_comsol_resource_registration_changed"
-              }
-            ],
-            "modules": [
-              "tests/contracts/test_installed_scientific_core.py"
             ],
             "dependency_profile": "locked"
           },
@@ -3081,18 +3072,6 @@
               "tests/contracts/test_carrier_rf_pulse_scalar_tracing.py",
               "tests/contracts/test_retired_recorded_birth_entry.py",
               "tests/contracts/test_public_recorded_birth.py"
-            ],
-            "dependency_profile": "locked"
-          },
-          {
-            "matches": [
-              {
-                "regex": "^src/msplatform/(?:applications|results)/rf_continuation\\.py$",
-                "reason": "installed_rf_batch_continuation_changed"
-              }
-            ],
-            "modules": [
-              "tests/contracts/test_installed_scientific_core.py"
             ],
             "dependency_profile": "locked"
           },
@@ -3431,11 +3410,6 @@
             "dependency_profile": "locked"
           },
           {
-            "matches": [{"regex": "^src/msplatform/adapters/comsol/matlab/(?:private/oatof_(?:execute_model|build_saved_particle_solution)|oatof_finalize_saved_solution|trace_oatof_two_zone_model)\\.m$", "reason": "oa_managed_comsol_installed_resources_changed"}],
-            "modules": ["tests/contracts/test_installed_scientific_core.py"],
-            "dependency_profile": "locked"
-          },
-          {
             "matches": [{"regex": "^src/msplatform/(?:applications/(?:oa_focus_results|oa_focus_adjustment|oa_focus_flight)|adapters/simion/oa_focus_(?:source|events|flight)|results/oa_focus|compute/oa_focus|components/orthogonal_accelerator/focus_(?:source|result|voltage_adjustment))\\.py$", "reason": "explicit_oa_focus_analysis_changed"}],
             "modules": ["tests/contracts/test_oa_focus_store_analysis.py", "tests/contracts/test_public_oa_focus_store.py", "tests/contracts/test_installed_scientific_core.py",
               "tests/components/orthogonal_accelerator/analysis/test_component_focus_observations.py"],
@@ -3557,30 +3531,6 @@
               "tests/contracts/test_paired_saved_model_guard.py",
               "tests/contracts/test_paired_static_public_store.py",
               "tests/contracts/test_paired_static_store.py",
-              "tests/contracts/test_installed_scientific_core.py"
-            ],
-            "dependency_profile": "locked"
-          },
-          {
-            "matches": [
-              {
-                "exact": "src/msplatform/analysis/vector_comparison.py",
-                "reason": "installed_vector_comparison_owner_changed"
-              },
-              {
-                "exact": "src/msplatform/compute/vector_field_samples.py",
-                "reason": "installed_vector_comparison_owner_changed"
-              },
-              {
-                "exact": "src/msplatform/visualization/vector_field_samples.py",
-                "reason": "installed_vector_comparison_owner_changed"
-              },
-              {
-                "exact": "src/msplatform/results/vector_field_comparison.py",
-                "reason": "installed_vector_comparison_owner_changed"
-              }
-            ],
-            "modules": [
               "tests/contracts/test_installed_scientific_core.py"
             ],
             "dependency_profile": "locked"
@@ -5259,7 +5209,7 @@
                 "reason": "vector_product_frozen_package_consumer_changed"
               },
               {
-                "exact": "src/msplatform/compute/vector_field_samples.py",
+                "exact": "src/msplatform/applications/vector_field_samples.py",
                 "reason": "vector_product_frozen_package_consumer_changed"
               },
               {

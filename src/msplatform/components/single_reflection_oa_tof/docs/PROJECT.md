@@ -349,7 +349,7 @@ Repository, installation or other scientific acceptance.
 
 `msplatform.analysis.vector_comparison` owns static-sample validation and
 comparison. Paired static-field execution and this project's cross-solver
-diagnostics call `msplatform.compute.vector_field_samples` and publish a single
+diagnostics call `msplatform.applications.vector_field_samples` and publish a single
 comparison Parquet. Numerical values, complete-coverage and source
 identity checks are unchanged, and RF stationary comparison remains the distinct
 non-OA consumer. Thirty-six focused consumer/owner tests pass; final installation,

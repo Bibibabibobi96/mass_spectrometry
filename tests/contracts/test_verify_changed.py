@@ -364,7 +364,7 @@ class ChangedGateContractTests(unittest.TestCase):
         for caller in (
             'src/msplatform/applications/rf_stationary_samples.py',
             'src/msplatform/analysis/vector_comparison.py',
-            'src/msplatform/compute/vector_field_samples.py',
+            'src/msplatform/applications/vector_field_samples.py',
             'src/msplatform/visualization/vector_field_samples.py',
             'src/msplatform/results/vector_field_comparison.py',
         ):

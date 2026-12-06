@@ -221,19 +221,11 @@ class ComsolWorkflowArchitectureContractTests(unittest.TestCase):
                 run_id="20261203_031011__test__python__rf-profile")
         solver, native_arguments = native.call_args.args
         self.assertEqual(solver, "interface-comsol")
-        arguments = dict(zip(native_arguments[::2], native_arguments[1::2]))
-        self.assertEqual(
-            arguments["-SolverNumericsContractPath"],
-            str(numerics),
-        )
-        self.assertEqual(arguments["-SolverNumericsProfileId"], "baseline")
-        self.assertNotIn("-Mode", arguments)
-        for forbidden in (
-            "-RfStepsPerPeriod",
-            "-MeshAutoLevel",
-            "-MeshHmaxMm",
-            "-MaximumTimeUs",
-        ):
+        self.assertIs(native_arguments["SolverNumericsContractPath"], numerics)
+        self.assertEqual(native_arguments["SolverNumericsProfileId"], "baseline")
+        from msplatform.execution.rf_worker import _project_options
+        arguments = _project_options(native_arguments)
+        for forbidden in ("-Mode", "-RfStepsPerPeriod", "-MeshAutoLevel", "-MeshHmaxMm", "-MaximumTimeUs"):
             self.assertNotIn(forbidden, arguments)
 
     def test_profiles_use_shared_contract_driven_cross_solver_entry(self) -> None:

@@ -221,8 +221,7 @@ try {
   }
   Write-RunJson -Value ([ordered]@{schema_version=1;role='rf_quadrupole_comsol_mass_filter_scan_execution';cases=$cases}) -Path $scanConfig
   $runConfiguration=[ordered]@{
-    schema_version=2;role='rf_quadrupole_comsol_mass_filter_run_config'
-    run_id=$RunId;project='rf_multipole_ion_optics';mode='mass_filter_reference';project_root=$repoRoot
+    role='rf_quadrupole_comsol_mass_filter_run_config';run_id=$RunId
     inputs=[ordered]@{
       baseline=$sources.baseline
       mode=$sources.mode
@@ -242,7 +241,7 @@ try {
     numerical_experiment_id=$compiledNumerics.selection.numerical_experiment_id
     parameters=[ordered]@{particles_per_mass=$particlesPerMass;masses=$massCount;total_particles=$totalParticles;rf_steps_per_period=$compiledNumerics.trajectory.rf_steps_per_period;mesh_auto_level=$compiledNumerics.mesh.global_auto_level;compact_outputs=$true;saved_model_mass_Th=$centerMass;lifecycle_stage='inputs_frozen'}
   }
-  Write-RunJson -Value $runConfiguration -Path $package.run_config
+  Write-RunJson -Atomic -Value $runConfiguration -Path $package.configuration_contribution -Depth 100
 
   $massScanTask=Join-Path $frozenAnalysisPackage.code_root 'src/msplatform/adapters/comsol/matlab/mass_filter_reference/run_scan.m'
   . (Get-FrozenPythonPackageFile -Package $frozenAnalysisPackage -RelativePath 'src/msplatform/adapters/comsol/launcher/rf_mass_filter_scan.ps1')

@@ -3,13 +3,13 @@ from __future__ import annotations
 from contextlib import ExitStack
 from functools import partial
 from pathlib import Path
-from typing import Any, Sequence
+from typing import Any, Mapping, Sequence
 from msplatform.contracts.artifact_naming import validate_run_id
 from msplatform.execution.completion import no_particle_batch_completion_api
 from msplatform.execution.context import ExecutionContext
 from msplatform.execution.owner import run_managed_stage
 from msplatform.execution.native_source_guard import guard_native_source, guard_store_manifests
-from msplatform.execution.rf_worker import _json, _option, _worker_paths, _execute_worker, _limits_from_interface, _project_options
+from msplatform.execution.rf_worker import _NativeArguments, _json, _option, _worker_paths, _execute_worker, _limits_from_interface, _project_options
 from msplatform.io.file_identity import guarded_file_identity
 from msplatform.io.manifest_records import file_record, record_path, validate_file_record
 from msplatform.results.simion_layout_registration import read_layout_registration
@@ -43,9 +43,11 @@ _NATIVE_WORKERS = {
         'software': ['SIMION 2020', 'Python 3.11']},
     'mass-filter-comsol': {'script': 'applications/resources/rf_mass_filter_comsol_stage.ps1',
         'dependencies': ('applications/resources/rf_comsol_numerics.ps1', 'adapters/comsol/launcher/rf_mass_filter_scan.ps1',
+            'execution/resources/rf_store_worker.ps1',
             'adapters/comsol/launcher/run_comsol_r2025b.ps1','execution/resources/windows_job_support.ps1',
             'execution/windows_job.py','execution/resources/rf_job_owner.ps1'),
         'mode': 'mass_filter_reference', 'role': 'COMSOL', 'stage': 'solver',
+        'configuration_role': 'rf_quadrupole_comsol_mass_filter_run_config',
         'software': ['COMSOL 6.4', 'MATLAB R2025b', 'Python 3.11']},
 }
 
@@ -128,7 +130,7 @@ def _stage_policy(context: ExecutionContext, action: str) -> tuple[dict[str, Any
     return read_stage_policy(context, action)
 
 
-def _retention(workflow: str, arguments: Sequence[str],
+def _retention(workflow: str, arguments: _NativeArguments,
                context: ExecutionContext) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     commitment = [file_record(Path(__file__).resolve(), "required_evidence")]
     if workflow.startswith("finite-"):
@@ -227,7 +229,7 @@ def _finite_arguments(arguments: Sequence[str], solver: str,
     return projected
 
 
-def _run_native(workflow: str, arguments: Sequence[str], *, context: ExecutionContext,
+def _run_native(workflow: str, arguments: _NativeArguments, *, context: ExecutionContext,
                  artifact_store: ArtifactStore, script_path: Path | None = None,
                  caller_record: dict | None = None) -> dict[str, Any]:
     """Run one existing RF science worker under the sole managed Store owner."""
@@ -237,12 +239,8 @@ def _run_native(workflow: str, arguments: Sequence[str], *, context: ExecutionCo
         raise TypeError("RF transport requires an explicit ExecutionContext and ArtifactStore")
     selected = _NATIVE_WORKERS[workflow]
     if workflow.startswith("interface-"):
-        if _option(arguments, "-WorkspaceRoot") is None:
-            arguments = [*arguments, "-WorkspaceRoot", str(context.workspace)]
-        if _option(arguments, "-ArtifactRootPath") is None:
-            arguments = [*arguments, "-ArtifactRootPath", str(artifact_store.root)]
-        if _option(arguments, "-PythonExe") is None:
-            arguments = [*arguments, "-PythonExe", str(context.python_executable)]
+        arguments = dict(arguments, WorkspaceRoot=context.workspace,
+                         ArtifactRootPath=artifact_store.root, PythonExe=context.python_executable)
     if workflow in {"mass-filter-comsol", "mass-filter-simion"} and _option(arguments, "-PythonExe") is None:
         arguments = [*arguments, "-PythonExe", str(context.python_executable)]
     if workflow.startswith("finite-"):
@@ -324,13 +322,18 @@ def _run_native(workflow: str, arguments: Sequence[str], *, context: ExecutionCo
                 expected_artifact_root=artifact_store.root, artifact_store=artifact_store))
             read_layout_registration(source, expected_layout_kind="rf_multipole_single_pa")
             paths.append(manifest)
+        recorded_arguments = (
+            {name: str(value) if isinstance(value, Path) else value
+             for name, value in arguments.items() if value is not None}
+            if isinstance(arguments, Mapping) else list(arguments)
+        )
         return run_managed_stage(context, artifact_store=artifact_store,
         descriptor=dict(project="rf_multipole_ion_optics", mode=mode, software=selected["software"]),
-        run_id=run_id, payload=dict(capability=selected["mode"], solver=selected["role"].lower(), arguments=list(arguments)),
+        run_id=run_id, payload=dict(capability=selected["mode"], solver=selected["role"].lower(), arguments=recorded_arguments),
         committed_new_bytes=limits["transient_run_directory_bytes"], commitment_inputs=commitments,
         retention=retention, expected_operation_ids=(), operation_dependencies={},
         action=partial(_execute_worker, script=script, arguments=arguments, run_id=run_id, input_paths=paths,
-            use_job=workflow == 'mass-filter-comsol'),
+            use_job=workflow == 'mass-filter-comsol', configuration_role=selected.get('configuration_role')),
         action_record=file_record(Path(_execute_worker.__code__.co_filename).resolve(), "required_evidence"),
         expected_relative_paths=("inputs/store_worker_request.json", "results/store_worker_completion.json"),
         use_short_execution_path=True, completion_api=no_particle_batch_completion_api)
@@ -377,7 +380,7 @@ def execute_interface_transport(request, *, context, artifact_store, run_id: str
         NativeFieldRunPath=request.native_field_manifest.parent if request.native_field_manifest is not None else None,
         ReleaseConstructionGate=request.release_construction_gate,
         Exploration=request.exploration)
-    return _run_native("interface-" + request.solver, _project_options(options),
+    return _run_native("interface-" + request.solver, options,
                        context=context, artifact_store=artifact_store, caller_record=caller_record)
 
 

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import math
 from pathlib import Path
@@ -14,14 +15,18 @@ from unittest.mock import patch
 import pandas as pd
 from PIL import Image
 
-from msplatform.compute import vector_field_samples as comparison
+from msplatform.applications import vector_field_samples as comparison
 from msplatform.visualization import vector_field_samples as vector_figures
-from msplatform.compute.vector_field_samples import (
+from msplatform.applications.vector_field_samples import (
     main,
 )
 
 
 class CompareVectorFieldSamplesTests(unittest.TestCase):
+    def test_retired_compute_worker_is_not_an_importable_module(self) -> None:
+        self.assertIsNone(importlib.util.find_spec("msplatform.compute.vector_field_samples"))
+        self.assertIsNotNone(importlib.util.find_spec(comparison.__name__))
+
     def test_cli_round_trips_equivalent_decimal_coordinates_but_rejects_one_ulp(self) -> None:
         pairs = [('89.94434260835371', '89.944342608353708'),
                  ('201.4266955495302', '201.42669554953019')]

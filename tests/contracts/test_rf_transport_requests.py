@@ -59,29 +59,118 @@ class RFTransportRequestTests(unittest.TestCase):
                     self.assertEqual(owner.call_args.kwargs["context"], "selected-context")
                     self.assertEqual(owner.call_args.kwargs["artifact_store"], "selected-store")
                     self.assertEqual(Path(owner.call_args.kwargs["caller_record"]["path"]).name, "rf_transport.py")
-                    projected = dict(zip(arguments[::2], arguments[1::2]))
                     if isinstance(request, RFInterfaceTransportRequest):
                         for option, field in (("ScientificModePath", "scientific_mode"),
                             ("InterfaceContractPath", "interface_contract"), ("ParticleTablePath", "particle_table"),
                             ("ParticleBundleMetadataPath", "particle_bundle_metadata"), ("SourceFamilyPath", "source_family"),
                             ("ParticleDistributionPath", "particle_distribution"), ("SolverNumericsContractPath", "solver_numerics_contract")):
-                            self.assertEqual(projected["-"+option], str(getattr(request, field)))
-                        self.assertEqual(projected["-OperatingPoint"], request.operating_point)
+                            self.assertIs(arguments[option], getattr(request, field))
+                        self.assertEqual(arguments["OperatingPoint"], request.operating_point)
+                        self.assertIs(arguments["Exploration"], False)
                         if solver == "comsol":
-                            self.assertEqual(projected["-OfficialSolverNumericsContractPath"], "official")
-                            self.assertEqual(projected["-LimitsPath"], "limits")
-                            self.assertEqual(projected["-SolverNumericsProfileId"], "selected")
-                    elif isinstance(request, RFMassFilterRequest):
-                        self.assertEqual(projected["-SourceIonPath"], "source.ion")
-                        self.assertEqual(projected["-SolverNumericsContractPath"], "numerics")
+                            self.assertEqual(arguments["OfficialSolverNumericsContractPath"], Path("official"))
+                            self.assertEqual(arguments["LimitsPath"], Path("limits"))
+                            self.assertEqual(arguments["SolverNumericsProfileId"], "selected")
+                        self.assertEqual(arguments["LayoutTemplateReferencePath"], layout)
                     else:
-                        self.assertEqual(projected["-ResolvedRuntimeProfilePath"], "runtime")
-                    self.assertNotIn("-HistoricalWorkspaceRoot", arguments)
-                    self.assertNotIn("-LayoutTemplateRegistryPath", arguments)
-                    if solver == "simion":
-                        self.assertEqual(arguments[arguments.index("-LayoutTemplateReferencePath")+1], "layout")
-                    else:
-                        self.assertNotIn("-LayoutTemplateReferencePath", arguments)
+                        projected = dict(zip(arguments[::2], arguments[1::2]))
+                        if isinstance(request, RFMassFilterRequest):
+                            self.assertEqual(projected["-SourceIonPath"], "source.ion")
+                            self.assertEqual(projected["-SolverNumericsContractPath"], "numerics")
+                        else:
+                            self.assertEqual(projected["-ResolvedRuntimeProfilePath"], "runtime")
+                        if solver == "simion":
+                            self.assertEqual(projected["-LayoutTemplateReferencePath"], "layout")
+                        else:
+                            self.assertNotIn("-LayoutTemplateReferencePath", projected)
+                    for retired in ("HistoricalWorkspaceRoot", "LayoutTemplateRegistryPath"):
+                        self.assertNotIn(retired, arguments)
+                        self.assertNotIn("-"+retired, arguments)
+
+    def test_interface_typed_parameters_are_projected_only_for_powershell(self):
+        from dataclasses import replace
+        from msplatform.execution.rf_worker import _project_options
+
+        request = replace(self.interface("simion"), particle_table=Path("a path")/"particle table.parquet",
+            exploration=True, trajectory_quality=1, rf_steps_per_period=8,
+            native_field_manifest=Path("field")/"run_manifest.json")
+        with patch.object(app, "_run_native", return_value={"status": "inert"}) as owner:
+            app.execute_interface_transport(request, context=None, artifact_store=None,
+                run_id="20261202_120000__sim__python__typed-rf")
+        options = owner.call_args.args[1]
+        self.assertIs(options["ParticleTablePath"], request.particle_table)
+        self.assertIs(type(options["TrajectoryQuality"]), int)
+        manifest_dir = request.native_field_manifest.parent
+        self.assertEqual(options["NativeFieldRunPath"], manifest_dir)
+        self.assertIs(options["Exploration"], True)
+        wire = _project_options(options)
+        self.assertEqual(wire[wire.index("-TrajectoryQuality")+1], "1")
+        self.assertEqual(wire[wire.index("-ParticleTablePath")+1], str(request.particle_table))
+        self.assertEqual(wire[wire.index("-NativeFieldRunPath")+1], str(manifest_dir))
+        self.assertEqual(wire[-1], "-Exploration")
+        self.assertNotIn("-ReleaseConstructionGate", wire)
+        self.assertNotIn("-ContinuationPredecessorManifestPath", wire)
+
+    def test_interface_owner_guards_typed_paths_and_records_json_safe_options(self):
+        from dataclasses import replace
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            limit = root/"limits with spaces.json"
+            limit.write_text(json.dumps(dict(wall_clock_seconds=60, transient_run_directory_bytes=4096,
+                process_tree_working_set_bytes=2048, minimum_system_available_memory_bytes=1024)), encoding="utf-8")
+            context = ExecutionContext(workspace=root/"workspace", python_executable=Path(sys.executable),
+                powershell_executable=Path(sys.executable), tools={}, host_state_path=root/"host.sqlite3",
+                policy_path=resource_path("host_resource_policy.json"))
+            store = ArtifactStore(root/"store")
+            request = replace(self.interface("comsol"), limits=limit, release_construction_gate=True)
+            with patch.object(app, "run_managed_stage", return_value={"status": "inert"}) as owner:
+                app.execute_interface_transport(request, context=context, artifact_store=store,
+                    run_id="20261202_120000__sim__python__typed-rf")
+            supplied = owner.call_args.kwargs
+            self.assertEqual(supplied["committed_new_bytes"], 4096)
+            self.assertIn(file_record(limit, "required_evidence"), supplied["commitment_inputs"])
+            self.assertIn(limit, supplied["action"].keywords["input_paths"])
+            options = supplied["action"].keywords["arguments"]
+            self.assertIs(options["LimitsPath"], limit)
+            self.assertIsInstance(options["WorkspaceRoot"], Path)
+            self.assertIs(options["ReleaseConstructionGate"], True)
+            evidence = supplied["payload"]["arguments"]
+            self.assertEqual(json.loads(json.dumps(evidence)), evidence)
+            self.assertEqual(evidence["LimitsPath"], str(limit))
+            self.assertIs(evidence["ReleaseConstructionGate"], True)
+            self.assertNotIn("TrajectoryQuality", evidence)
+
+    def test_simion_trajectory_quality_matches_both_native_launchers(self):
+        from dataclasses import replace
+
+        requests = (self.interface("simion"),
+            RFMassFilterRequest("simion", Path("particles.ion"), Path("numerics"), Path("layout")))
+        for request in requests:
+            self.assertEqual(replace(request, trajectory_quality=1).trajectory_quality, 1)
+            for value in (0, -1, True):
+                with self.subTest(route=type(request).__name__, quality=value), \
+                        self.assertRaisesRegex(ValueError, "trajectory_quality must be a positive integer"):
+                    replace(request, trajectory_quality=value)
+
+    def test_explicit_simion_integers_keep_the_native_parameter_bounds(self):
+        from dataclasses import replace
+
+        requests = (self.interface("simion"),
+            RFMassFilterRequest("simion", Path("particles.ion"), Path("numerics"), Path("layout")))
+        boundary = (1 << 31) - 1
+        for request in requests:
+            with self.subTest(route=type(request).__name__):
+                self.assertIsNone(request.rf_steps_per_period)
+                self.assertIsNone(request.trajectory_quality)
+                self.assertEqual(replace(request, rf_steps_per_period=4).rf_steps_per_period, 4)
+                self.assertEqual(replace(request, rf_steps_per_period=boundary,
+                    trajectory_quality=boundary).trajectory_quality, boundary)
+                with self.assertRaisesRegex(ValueError, "rf_steps_per_period"):
+                    replace(request, rf_steps_per_period=3)
+                for field in ("trajectory_quality", "rf_steps_per_period"):
+                    with self.assertRaisesRegex(ValueError, field):
+                        replace(request, **{field: boundary + 1})
 
     def test_invalid_or_obsolete_source_combinations_fail_before_owner(self):
         for construct in (
@@ -99,16 +188,24 @@ class RFTransportRequestTests(unittest.TestCase):
                 owner.assert_not_called()
 
     def test_analysis_uses_explicit_manifest_selection_for_its_direct_scientific_routes(self):
-        from msplatform.applications.rf_response_comparison import run_response_comparison
         from msplatform.applications import rf_transport_analysis as analysis
-        from msplatform.cli import _rf_analysis_actions
+        from msplatform.cli import main
+        from msplatform.inputs.rf_recorded_comparison import RFMassResponseComparisonRequest
 
-        self.assertEqual(_rf_analysis_actions()["rf-response-comparison"], (
-            run_response_comparison, ("comsol-manifest", "simion-manifest", "l1-manifest")))
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             sources = (root / "comsol/run_manifest.json", root / "simion/run_manifest.json")
+            l1 = root / "l1/run_manifest.json"
             common = dict(context="context", artifact_store="store", run_id="20261202_120010__analysis__python__comparison")
+            with patch("msplatform.cli._rf_cli_context", return_value=("context", "store")), \
+                    patch("msplatform.compute.api.calculate", return_value={"status": "success"}) as recorded:
+                code = main(["rf-response-comparison", "--comsol-manifest", str(sources[0]),
+                    "--simion-manifest", str(sources[1]), "--l1-manifest", str(l1),
+                    "--execution-environment", str(root / "environment.json"),
+                    "--workspace", str(root), "--artifact-root", str(root / "store"),
+                    "--environment-profile", "fixture", "--run-id", common["run_id"]])
+                self.assertEqual(code, 0)
+                recorded.assert_called_once_with(RFMassResponseComparisonRequest(*sources, l1), **common)
             with self.assertRaisesRegex(ValueError, "unsupported"):
                 analysis.compare_rf_cross_solver("unknown", *sources, **common)
             with patch("msplatform.applications.rf_cross_solver.execute_cross_solver", return_value={"status":"fixture"}) as current:
