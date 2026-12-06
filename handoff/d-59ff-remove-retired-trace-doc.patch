@@ -1,0 +1,37 @@
+diff --git a/docs/REPOSITORY_OPERATIONS.md b/docs/REPOSITORY_OPERATIONS.md
+index c20e86b..dea24d5 100644
+--- a/docs/REPOSITORY_OPERATIONS.md
++++ b/docs/REPOSITORY_OPERATIONS.md
+@@ -476,24 +476,14 @@ clock, frame, source component, species, time mapping and positive weights (or e
+ unit weights). Its distinct recorded-birth packet retains the selected file record and
+ complete mother population. Tracing revalidates the rows against that source and freezes
+ the source bytes before recovery or native dispatch. This is birth admission, not an
+-observed pre-pulse handoff or a native checkpoint. Existing SFI sources use their original
+-absolute birth seconds with zero additional origin shift.
+-
+-`msplatform.backends.simion.trace_particles(fields, particles, propagation=..., observations=..., numerics=..., context=...,
+-unit_size=None, recovery_reference=None, dispatch_profiles=())`
+-将已发布SIMION FieldBundle接到同一运行owner；未求解model直接拒绝。
+-`particles`为`ReleaseRealization`或其完整`to_dict()`，从完整母群的原始出生状态开始。
+-已发布的 `trajectory_result` 可经分析入口按原 ID、时钟、母群读取历史观测。
+-propagation版本1显式给出`scope`、`end_policy`、`consumed_plane_events`与`stop`；截止规则选择原出生以来
+-的`maximum_particle_age_us`或共同仪器钟的`absolute_instrument_end_us`，不重置出生或RF相位。
+-observations给出`plane_observations`及可选`observation_times_us`；numerics给出`maximum_step_us`、
+-`trajectory_quality`及存在RF时的`rf_steps_per_period`。工程 limits/retention 来自 `trace` stage policy。
+-`unit_size=None`保留一个完整cohort单元；正整数按源行ordinal划分重放单元，不重编号原ID、不切割完整母群。
+-`recovery_reference`为明确前驱`run_manifest.json`的完整文件record，不是Result或粒子checkpoint。
+-原planner逐项验证直接前驱绑定、实际完成与输入字节，只复用完整单元；不完整单元整批重放，原失败保持。
+-`dispatch_profiles`为显式已有资源profile列表；科学numerics不混入worker／调度设置，重计算仍受原公共准入控制。
+-公共接线与原 owner 的四单元软件恢复已有分层回归，完整母群标识随各单元保留。
+-普通安装后的真实Fly、真实SIMION角色的多单元派发与跨进程分析仍待验收，不能据接口存在宣布完成。
++observed pre-pulse handoff or a native checkpoint. Recorded birth times retain their
++declared clock mapping; archived source files do not re-enable a retired execution entry.
++
++原生粒子追踪使用[`msplatform validate` 和 `msplatform run` 的 schema 4 作者入口](TRACING.md#原生追踪与验证边界)，
++程序调用走同一 `NativeTraceRequest` 计算入口。SIMION 场必须来自显式声明并通过身份核验的发布产物或本次计算；
++粒子从原始出生连续传播，不将观测平面或停止点当作下游出生状态。按源顺序分批不改变粒子 ID、出生或物理时钟。
++恢复只消费与本次请求匹配的直接前驱 `run_manifest.json`，复用已证实完整的单元；不完整单元从原出生重跑。
++该软件合同不等于任一组合的实际求解器验收，当前证据见[迁移检查点](development/architecture-migration.md)。
+ 
+ `calculate(TrajectoryAnalysisRequest(result, selection=..., method=...))` 只读已发布 SIMION 轨迹数据。
+ `calculate` 归 `msplatform.compute.api`，请求类型归 `msplatform.compute.trajectory_analysis`。
