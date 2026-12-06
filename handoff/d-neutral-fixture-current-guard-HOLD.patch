@@ -1,0 +1,16 @@
+diff --git a/tests/contracts/test_generic_scalar_derived_tracing_managed.py b/tests/contracts/test_generic_scalar_derived_tracing_managed.py
+index 8df6eec..5c35964 100644
+--- a/tests/contracts/test_generic_scalar_derived_tracing_managed.py
++++ b/tests/contracts/test_generic_scalar_derived_tracing_managed.py
+@@ -413,10 +413,9 @@ class GenericScalarTracingManagedTests(unittest.TestCase):
+                         blocked.assert_not_called()
+                 finally:
+                     basis_path.write_bytes(original_basis)
+-                sample_paths={str(open_artifact(row['reference'],expected_kind='scalar_field_samples').data_path(key).resolve()) for row in case.samples.values() for key in ('field_v','field_valid','grid')}
+                 if derived:self.assertEqual(live_checks,[6]);live_refs.clear()
+                 self.assertEqual(len(field_guards),6)
+-                for guarded in field_guards:self.assertTrue(sample_paths <= guarded)
++                for guarded in field_guards:self.assertTrue(tracked_paths <= guarded)
+                 missing=dict(case.samples);missing.pop('one')
+                 with patch('msplatform.execution.owner.run_managed_stage') as blocked:
+                     with self.assertRaisesRegex(ValueError,'span'):
