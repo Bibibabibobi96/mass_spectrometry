@@ -207,8 +207,9 @@ def _write_single(
             }
             contract_digest = None
         else:
+            particle_record = _store_input_records["particle_source"]
             input_identity = {key: particle_record[key] for key in ("path", "bytes", "sha256")}
-            contract_digest = contract_record["sha256"]
+            contract_digest = _store_input_records["analysis_contract"]["sha256"]
         result = {
             "schema_version": result_schema_version,
             "status": "PASS",
