@@ -1,0 +1,28 @@
+diff --git a/tests/assembly/oa_mr_execute/test_oa_mr_execute.py b/tests/assembly/oa_mr_execute/test_oa_mr_execute.py
+index 7fdad8c..944139c 100644
+--- a/tests/assembly/oa_mr_execute/test_oa_mr_execute.py
++++ b/tests/assembly/oa_mr_execute/test_oa_mr_execute.py
+@@ -578,6 +578,7 @@ $trial=Get-Content $checkpointConfig.inputs.trial_materialization -Raw|ConvertFr
+ $staticFieldLocal=$checkpointConfig.inputs.static_field_binding;$FieldBindingPath=$staticFieldLocal
+ $staticFieldBinding=Get-Content $Metadata -Raw|ConvertFrom-Json -Depth 100
+ $staticFieldRequested=$true;$staticFieldMode='native_static_pa';$isBunchFlight=$true
++$managedPrivateScalar=$staticFieldRequested-and$null-ne$staticFieldBinding.PSObject.Properties['scalar_grid_format']
+ $BatchContinuationRunPath=if($Case-eq'fresh'){''}else{$Parent}
+ $continuationParent=$Parent
+ $batchPlanPath=Join-Path $resultDir simion_execution_batch_plan.json
+@@ -780,6 +781,7 @@ $ErrorActionPreference='Stop'
+ $staticPaGuards=[Collections.Generic.List[IO.FileStream]]::new()
+ $staticFieldBinding=Get-Content $Metadata -Raw|ConvertFrom-Json -Depth 100
+ $staticFieldRequested=$true;$staticFieldMode='native_static_pa';$staticFieldLocal=$Binding
++$managedPrivateScalar=$staticFieldRequested-and$null-ne$staticFieldBinding.PSObject.Properties['scalar_grid_format']
+ function Invoke-ProjectPython {param($Arguments)
+  foreach($stream in $staticPaGuards){
+   $blocked=$false
+@@ -1654,6 +1656,7 @@ if(Test-Path -LiteralPath $fixtureRoot){Remove-Item -LiteralPath $fixtureRoot -R
+                        "$staticFieldRequested=$true;$staticFieldMode='native_static_pa';$requiresNativeExecution=$true;"
+                        "$config=@{provenance=@{upstream_manifest_verification=@{native_system_runtime='old'}}};"
+                        f"$staticFieldBinding=Get-Content -Raw -LiteralPath {quote}|ConvertFrom-Json -Depth 100\n"
++                       "$managedPrivateScalar=$staticFieldRequested-and$null-ne$staticFieldBinding.PSObject.Properties['scalar_grid_format']\n"
+                        + guard + gui + provenance +
+                        "@{guard=@($guardPaths);gui=@($guiPaDependencies);provenance=$config.provenance}|ConvertTo-Json -Depth 30 -Compress")
+             result = subprocess.run(["pwsh", "-NoProfile", "-Command", command], cwd=RUNNER.parent,
