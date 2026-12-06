@@ -20,7 +20,7 @@ def member(instance, name, shape, role='physical_solid'):
             translation_mm=[0, 0, 0]))
 
 
-class LocalGeometryTests(unittest.TestCase):
+class LocalGeometryFixture:
     def setUp(self):
         self.assembly = dict(composition_plan=dict(composition=dict(assembly_frame_id='world')))
         self.domain = dict(frame_id='world', minimum_mm=[-4., -4., -4.], maximum_mm=[4., 4., 4.])
@@ -41,6 +41,8 @@ class LocalGeometryTests(unittest.TestCase):
                    return_value=copy.deepcopy(self.members)):
             return render_assembly_local_gem(self.assembly, **(self.options | changes))
 
+
+class LocalGeometryTests(LocalGeometryFixture, unittest.TestCase):
     def test_real_background_and_local_reject_forged_source_layout(self):
         from types import SimpleNamespace
         from tests.contracts.test_simion_assembly_ideal_grids import BackgroundIdealGridTests
@@ -132,17 +134,6 @@ class LocalGeometryTests(unittest.TestCase):
         result = self.render()
         self.assertIn('notin { centered_box3D(3,0,1,5,1,0.5) }', result['gem'])
         self.assertEqual(result['physical_members'][1], self.members[1])
-
-    def test_only_proven_true_ground_overlap_is_admitted_for_local_solids(self):
-        self.members.append(member('second', 'crossing2', copy.deepcopy(self.members[1]['shape'])))
-        voltages = self.options['group_static_voltages'] + [
-            dict(instance_id='second', electrode_group_id='crossing2', voltage_v=0)]
-        result = self.render(group_static_voltages=voltages)
-        self.assertEqual(result['same_static_voltage_overlaps'][0]['voltage_v'], 0)
-        for row in voltages:
-            row['voltage_v'] = 1
-        with self.assertRaisesRegex(ValueError, 'overlap'):
-            self.render(group_static_voltages=voltages)
 
     def test_flush_cavity_continues_outward_only_and_near_flush_is_not_opened(self):
         base = dict(kind='box', center_mm=[0, 0, 1], size_mm=[6, 6, 2])

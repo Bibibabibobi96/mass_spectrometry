@@ -5395,6 +5395,23 @@
       "owner": "instrument_assembly"
     },
     {
+      "stage": "cad_step_geometry",
+      "dependency_profile": "locked",
+      "repository_gate_group": "regression",
+      "matches": [
+        {"exact": "requirements-cad-step-lock.txt", "reason": "cad_step_dependency_lock_changed"},
+        {"prefix": "tests/cad_step/", "reason": "cad_step_geometry_tests_changed"},
+        {"regex": "^tests/contracts/(?:test_mr_local_assembly\\.py|test_simion_assembly_local_geometry\\.py|test_support/(?:ip_mr_current_requests\\.json|ip_mr_requests\\.py|mr_local_witnesses\\.json))$", "reason": "cad_step_geometry_fixture_changed"},
+        {"regex": "^src/msplatform/(?:adapters/(?:cadquery/geometry|simion/(?:assembly_geometry|generic_geometry|prepared_model))|applications/(?:capability_planning|prepared_model_admission)|components/(?:cad_geometry|geometry_members|shape_query)|contracts/rigid_transform)\\.py$", "reason": "cad_step_geometry_owner_changed"},
+        {"prefix": "src/msplatform/components/multi_reflection_tof/config/", "reason": "cad_step_mr_geometry_authority_changed"}
+      ],
+      "command": {
+        "runner": "python",
+        "arguments": ["-m", "unittest", "tests.cad_step.test_geometry"]
+      },
+      "owner": "cad_step_geometry"
+    },
+    {
       "stage": "solidworks_exporter",
       "dependency_profile": "locked",
       "repository_gate_group": "regression",
