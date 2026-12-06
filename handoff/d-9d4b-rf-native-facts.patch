@@ -1,0 +1,675 @@
+diff --git a/src/msplatform/applications/simion_tracing_execution.py b/src/msplatform/applications/simion_tracing_execution.py
+index 59066198..db4784cf 100644
+--- a/src/msplatform/applications/simion_tracing_execution.py
++++ b/src/msplatform/applications/simion_tracing_execution.py
+@@ -86,9 +86,14 @@ def _finish_rf_tracing_collection(source_provenance, flight, cohort_scope, *,
+     return result
+ 
+ 
++_RF_FACT_TRACING_KINDS = frozenset({
++    'independent_rf', 'independent_oa', 'rf_ip', 'ip_mr', 'static_world', 'neutral_sampled', 'assembly_pulse',
++})
++
++
+ def collect_tracing_observations(log_paths, *, source_rows, source_provenance, flight, batches, cohort_scope='complete'):
+     """Verify one native log family and materialize its complete observation census."""
+-    if flight.get('tracing_kind') in {'independent_rf','independent_oa','rf_ip','ip_mr','static_world','neutral_sampled','assembly_pulse'}:
++    if flight.get('tracing_kind') in _RF_FACT_TRACING_KINDS:
+         return collect_rf_tracing_logs(log_paths, source_rows=source_rows, source_provenance=source_provenance,
+                                        flight=flight, batches=batches, cohort_scope=cohort_scope)
+     from msplatform.adapters.simion.tracing_collection import read_single_flight_tracing_facts
+@@ -611,6 +616,28 @@ def _publish_split_particle_data(session, plan, collection, geometry, document,
+     return result, version
+ 
+ 
++def _publish_tracing_collection(session, publication, records, *, rf_execution_ids=None):
++    """Publish the collection and its exact, closed native table under one Store owner."""
++    from msplatform.execution.recorded_file_removal import write_json_atomic
++    from msplatform.io.manifest_records import file_record
++
++    metadata = {}
++    if rf_execution_ids is not None:
++        from msplatform.results.simion_trajectory import (
++            RF_NATIVE_FACTS_FORMAT, RF_NATIVE_FACTS_ROLE, write_rf_collection_facts,
++        )
++
++        facts = session.declare_file(session.result_dir/(RF_NATIVE_FACTS_ROLE+'.parquet'), 'required_evidence')
++        publication, records[RF_NATIVE_FACTS_ROLE] = write_rf_collection_facts(
++            facts, publication, rf_execution_ids, recorded_path=session.canonical_path(facts),
++        )
++        metadata['rf_native_facts_format'] = RF_NATIVE_FACTS_FORMAT
++    output = session.declare_file(session.result_dir/'collection.json', 'required_evidence')
++    write_json_atomic(output, publication, allow_nan=False, replace=False)
++    records['collection'] = file_record(session.canonical_path(output), 'required_evidence')
++    return metadata
++
++
+ def execute_assembly_pulse(session, *, plan, compiled, geometry, workpoints, drive, physical_sha,
+                            limits, allow_asynchronous_io):
+     """Prepare verified collision carriers, cold-open the workbench, then Fly once."""
+@@ -825,16 +852,15 @@ def execute_assembly_pulse(session, *, plan, compiled, geometry, workpoints, dri
+                                              build_metadata=build_metadata)])
+     executable_identity = {key: binary[key] for key in ('bytes', 'sha256')}
+     result, version = _publish_split_particle_data(session, plan, collection, geometry, {'drive': drive}, executable_identity, records)
+-    output = session.declare_file(session.result_dir/'collection.json', 'required_evidence')
+-    write_json_atomic(output, collection, allow_nan=False)
+-    records['collection'] = file_record(session.canonical_path(output), 'required_evidence')
++    collection_metadata = _publish_tracing_collection(session, collection, records, rf_execution_ids=list(rows))
+     data = {key: record for key, record in records.items() if not key.startswith(('resource_', 'tracing_control_', 'seed_'))}
+     paths = [record['path'] for record in data.values()]
+     metadata = dict(particle_tracer='simion', tracing_kind='assembly_pulse', execution_count=len(rows),
+         frame_id=geometry['native_frame_id'], clock=drive['clock'], physical_source_sha256=physical_sha,
+         native_calls=len(session.expected_operation_ids), refine_calls=0, field_recomputed=False,
+         particle_data_schema_version=2, particle_data_integrity=result.data_integrity,
+-        backend_version=version, backend_version_evidence='producer_verified', scientific_qualification='not_granted')
++        backend_version=version, backend_version_evidence='producer_verified', scientific_qualification='not_granted',
++        **collection_metadata)
+     return dict(status='success', summary=metadata, output_paths=paths, required_output_paths=paths,
+         retention_preserve_paths=[], manifest_extra_fields={'products': {'trajectory': dict(schema_version=2,
+             kind='trajectory_result', status='complete', metadata=metadata, data=data)}})
+@@ -1230,8 +1256,6 @@ def _execute_tracing_bound_source(session,*,source,model,document,compiled,geome
+         for module in (tracing_workbench,rf_tracing_program,rf_tracing_collection):
+             small('rf_source_'+module.__name__.rsplit('.',1)[-1],session.input_dir/'native_sources'/Path(module.__file__).name,
+                 source_path=Path(inspect.getsourcefile(module)))
+-    output = session.declare_file(session.result_dir/'collection.json','required_evidence')
+-    output.parent.mkdir(parents=True,exist_ok=True)
+     if not plan['rows']:
+         collection = dict(schema_version=1,role='simion_tracing_collection',native_complete=None,
+             execution_status='not_requested_empty_birth_cohort',native_calls=0,canonical_events=[],native_terminals=[],
+@@ -1301,9 +1325,9 @@ def _execute_tracing_bound_source(session,*,source,model,document,compiled,geome
+     publication = canonical_simion_collection(collection, plan['source_provenance'])
+     from msplatform.results.terminal_facts import compact_terminal_report
+     publication = compact_terminal_report(publication, records)
+-    with output.open('x',encoding='utf-8',newline='\n') as stream:
+-        stream.write(json.dumps(publication,ensure_ascii=False,allow_nan=False,indent=2)+'\n')
+-    records['collection'] = file_record(session.canonical_path(output),'required_evidence')
++    rf_execution_ids = ([row['particle_id'] for row in plan['rows']]
++                        if plan['rows'] and plan['flight'].get('tracing_kind') in _RF_FACT_TRACING_KINDS else None)
++    collection_metadata = _publish_tracing_collection(session, publication, records, rf_execution_ids=rf_execution_ids)
+     # PA/IOB execution dependencies are deliberately not mandatory analysis data.
+     data = {key:record for key,record in records.items() if not key.startswith('tracing_workbench') and not key.startswith('resource_')}
+     paths = [Path(record['path']) for record in records.values()]
+@@ -1312,7 +1336,7 @@ def _execute_tracing_bound_source(session,*,source,model,document,compiled,geome
+         execution_profile=plan['execution_profile'],execution_count=len(plan['rows']),mother_count=len(plan['source_provenance']['mother_records']),
+         native_calls=collection['native_calls'],refine_calls=0,field_recomputed=False,scientific_qualification='not_granted',
+         shared_dispatcher_migration='installed',unit_count=len(plan['units']),unit_size=unit_size,
+-        reused_unit_count=len(recovery['reused_unit_keys']) if recovery else 0)
++        reused_unit_count=len(recovery['reused_unit_keys']) if recovery else 0, **collection_metadata)
+     if plan['flight'].get('tracing_kind') in {'split_oa_tof', 'neutral_sampled'} or publish_rf_ip or publish_focus:
+         metadata.update(particle_data_schema_version=2, particle_data_integrity=result.data_integrity,
+                         backend_version=version, backend_version_evidence='producer_verified',
+diff --git a/src/msplatform/results/simion_trajectory.py b/src/msplatform/results/simion_trajectory.py
+index 142d2e79..8f5a71b2 100644
+--- a/src/msplatform/results/simion_trajectory.py
++++ b/src/msplatform/results/simion_trajectory.py
+@@ -8,6 +8,8 @@ from __future__ import annotations
+ 
+ import copy
+ import json
++import math
++from collections.abc import Mapping
+ from msplatform.contracts.particle_mother import ParticleMother, validate_mother
+ from msplatform.contracts.clock import ClockIdentity, require_same_clock
+ from msplatform.contracts.particle_source_provenance import execution_particle_ids
+@@ -36,6 +38,113 @@ def require_current_simion_collection(collection):
+         raise ValueError("current published tracing collection required")
+ 
+ 
++RF_NATIVE_FACTS_FORMAT = "simion_rf_native_facts_parquet_v1"
++RF_NATIVE_FACTS_ROLE = "rf_native_facts"
++_RF_ALIASES = ("canonical_events", "native_terminals", "native_shared_states", "native_pulse_states")
++_RF_INTS = ("particle_id", "ion", "instance", "charge_state", "raw_line_number")
++_RF_FLOATS = ("instrument_time_us", "x_mm", "y_mm", "z_mm", "vx_mm_per_us", "vy_mm_per_us",
++              "vz_mm_per_us", "mass_amu")
++_RF_TEXT = ("event", "reason", "log")
++_RF_EVENTS = {"source_release", "shared", "terminal", "preaction_contact", "deadline_endpoint"}
++
++
++def _rf_native_facts_schema():
++    import pyarrow as pa
++    return pa.schema([
++        pa.field(key, kind, nullable=False)
++        for names, kind in ((_RF_INTS, pa.int64()), (_RF_FLOATS, pa.float64()), (_RF_TEXT, pa.string()))
++        for key in names
++    ], metadata={b"msplatform.table": RF_NATIVE_FACTS_FORMAT.encode("ascii")})
++
++
++def _rf_fact_key(row):
++    """Match native fact aliases exactly, including signed float zero."""
++    if not isinstance(row, Mapping) or set(row) != set((*_RF_INTS, *_RF_FLOATS, *_RF_TEXT)):
++        raise ValueError("RF native fact fields differ")
++    if any(type(row[key]) is not int or not -(2**63) <= row[key] < 2**63 for key in _RF_INTS):
++        raise ValueError("RF native fact identity must use int64")
++    if (min(row["particle_id"], row["ion"], row["raw_line_number"]) < 1
++            or row["instance"] < 0 or row["charge_state"] == 0):
++        raise ValueError("RF native fact identity has an invalid value")
++    if any(type(row[key]) not in (int, float) or not math.isfinite(row[key])
++           or float(row[key]) != row[key] for key in _RF_FLOATS):
++        raise ValueError("RF native fact values must be finite lossless binary64")
++    if (any(not isinstance(row[key], str) or not row[key] for key in _RF_TEXT)
++            or row["event"] not in _RF_EVENTS or row["mass_amu"] <= 0):
++        raise ValueError("RF native fact type or event differs")
++    return (*[row[k] for k in _RF_INTS], *[float(row[k]).hex() for k in _RF_FLOATS], *[row[k] for k in _RF_TEXT])
++
++
++def _rf_fact_views(rows, execution_ids):
++    expected = list(execution_ids)
++    if (not expected or any(type(pid) is not int or not 1 <= pid < 2**63 for pid in expected)
++            or len(set(expected)) != len(expected)):
++        raise ValueError("RF native facts require unique ordered execution IDs")
++    ids = set(expected)
++    terminals, births, shared, seen, callbacks = {}, {}, [], set(), set()
++    for row in rows:
++        _rf_fact_key(row)
++        pid, kind = row["particle_id"], row["event"]
++        origin = (row["log"], row["raw_line_number"])
++        if pid not in ids or origin in seen:
++            raise ValueError("RF native facts contain foreign IDs or duplicate original rows")
++        seen.add(origin)
++        if kind in {"source_release", "terminal"}:
++            records = births if kind == "source_release" else terminals
++            if pid in records:
++                raise ValueError("RF native facts repeat a birth or terminal")
++            records[pid] = row
++        elif kind == "shared":
++            key = (pid, row["instrument_time_us"])
++            if key in callbacks:
++                raise ValueError("RF native facts repeat a shared observation")
++            callbacks.add(key)
++            shared.append(row)
++    if set(births) != ids or set(terminals) != ids:
++        raise ValueError("RF native facts do not close the execution cohort")
++    return dict(canonical_events=rows, native_terminals=[terminals[pid] for pid in expected],
++                native_shared_states=shared, native_pulse_states=[])
++
++
++def write_rf_collection_facts(path, collection, execution_ids, *, recorded_path=None):
++    """Publish one RF native event table and its file record after alias parity."""
++    from msplatform.io.manifest_records import file_record
++    from msplatform.io.scientific_parquet import publish_rows
++
++    if RF_NATIVE_FACTS_ROLE in collection or any(type(collection.get(key)) is not list for key in _RF_ALIASES):
++        raise ValueError("explicit verified RF collection row family required")
++    rows = collection["canonical_events"]
++    views = _rf_fact_views(rows, execution_ids)
++    if collection["native_pulse_states"] or any(
++            [_rf_fact_key(row) for row in collection[role]] != [_rf_fact_key(row) for row in views[role]]
++            for role in ("native_terminals", "native_shared_states")):
++        raise ValueError("RF native fact aliases differ from the event authority")
++    publish_rows(path, _rf_native_facts_schema(), rows)
++    member = file_record(path, "required_evidence", recorded_path=recorded_path)
++    compact = {key: value for key, value in collection.items() if key not in _RF_ALIASES}
++    compact[RF_NATIVE_FACTS_ROLE] = dict(format=RF_NATIVE_FACTS_FORMAT, bytes=member["bytes"], sha256=member["sha256"])
++    return compact, member
++
++
++def read_rf_collection_facts(source: OpenedArtifact, compact, execution_ids):
++    """Read only the explicit manifest-bound RF facts member; no path or version fallback."""
++    from msplatform.io.scientific_parquet import iter_rows
++
++    if not isinstance(source, OpenedArtifact) or source.kind != "trajectory_result":
++        raise TypeError("opened trajectory result required for RF native facts")
++    binding = compact.get(RF_NATIVE_FACTS_ROLE)
++    if (not isinstance(binding, dict) or set(binding) != {"format", "bytes", "sha256"}
++            or binding["format"] != RF_NATIVE_FACTS_FORMAT
++            or any(key in compact for key in _RF_ALIASES)):
++        raise ValueError("explicit compact RF native facts binding required")
++    path = source.data_path(RF_NATIVE_FACTS_ROLE)
++    record = source.data_record(RF_NATIVE_FACTS_ROLE)
++    if binding["bytes"] != record["bytes"] or binding["sha256"] != record["sha256"]:
++        raise ValueError("compact RF native facts identity differs from product member")
++    rows = list(iter_rows(path, _rf_native_facts_schema()))
++    return dict(compact, **_rf_fact_views(rows, execution_ids))
++
++
+ def _read(source, key):
+     return json.loads(source.data_path(key).read_text(encoding="utf-8-sig"))
+ 
+@@ -154,6 +263,12 @@ def load_simion_trajectory(source: OpenedArtifact) -> dict:
+     validate_mother(mother_contract)
+     weights = {row["particle_id"]: row["particle_weight"] for row in records}
+     clock = _clock(source, provenance, collection)
++    facts_format = source.metadata.get("rf_native_facts_format")
++    if ("native_dynamics" in collection or "rf_native_facts_format" in source.metadata
++            or RF_NATIVE_FACTS_ROLE in collection or RF_NATIVE_FACTS_ROLE in source.data_records):
++        if facts_format != RF_NATIVE_FACTS_FORMAT or source.product_schema_version != 2:
++            raise ValueError("current RF native facts format marker differs")
++        collection = read_rf_collection_facts(source, collection, executed)
+     return dict(collection=collection, provenance=provenance, states=states, executed=executed,
+                 original=original, mother=mother, mother_contract=mother_contract, weights=weights, clock=clock)
+ 
+diff --git a/tests/contracts/test_canonical_rf_free_assembly.py b/tests/contracts/test_canonical_rf_free_assembly.py
+index 79908d09..76a056b2 100644
+--- a/tests/contracts/test_canonical_rf_free_assembly.py
++++ b/tests/contracts/test_canonical_rf_free_assembly.py
+@@ -3,6 +3,7 @@ import copy,unittest
+ from msplatform import assembly
+ from msplatform.applications.capability_planning import compile_admitted_simion_geometry as compile_geometry
+ from msplatform.assembly.geometry_primitives import world_bounds
++from msplatform.results.simion_trajectory import read_rf_collection_facts
+ from tests.contracts.test_support.canonical_rf_fixture import make_assembly,compile_case
+ 
+ class CanonicalFreeAssemblyTests(unittest.TestCase):
+@@ -174,8 +175,9 @@ class CanonicalFreeAssemblyTests(unittest.TestCase):
+                 trajectory=operations.trace_particles(field,packet,propagation=propagation,observations=dict(plane_observations=[]),numerics=numerics,context=context,artifact_store=store)
+                 self.assertEqual(trajectory.metadata['mother_count'],2)
+                 collection=json.loads(trajectory.data_path('collection').read_text(encoding='utf8'))
+-                self.assertEqual([x['particle_id'] for x in collection['native_terminals']],[7,91])
+                 provenance=json.loads(trajectory.data_path('source_provenance').read_text(encoding='utf-8'))
++                collection = read_rf_collection_facts(trajectory, collection, provenance['execution_particle_ids'])
++                self.assertEqual([x['particle_id'] for x in collection['native_terminals']],[7,91])
+                 self.assertNotIn('original_mother', collection)
+                 self.assertEqual(provenance['mother_records'],list(packet['mother']['records'].values()))
+                 bad=copy.deepcopy(packet);bad['rows'][0]['position_x_mm']=1000.;bad['mother']['records'][7]['position_x_mm']=1000.
+diff --git a/tests/contracts/test_generic_scalar_derived_tracing_managed.py b/tests/contracts/test_generic_scalar_derived_tracing_managed.py
+index a9c3cfad..14208eb1 100644
+--- a/tests/contracts/test_generic_scalar_derived_tracing_managed.py
++++ b/tests/contracts/test_generic_scalar_derived_tracing_managed.py
+@@ -18,6 +18,7 @@ from msplatform.adapters.simion.prepared_model import RF_PHYSICS
+ from tests.contracts.test_support.generic_scalar_owner_harness import published_neutral_geometry_plan
+ from msplatform.execution.run_session import RunSession
+ from msplatform.io.manifest_records import file_record
++from msplatform.results.simion_trajectory import read_rf_collection_facts
+ from tests.contracts.test_support.oa_focus_inert import geometry_capture_path
+ 
+ 
+@@ -374,8 +375,9 @@ class GenericScalarTracingManagedTests(unittest.TestCase):
+                 self.assertEqual(trajectory.metadata['mother_count'], 2)
+                 self.assertEqual(trajectory.metadata['execution_count'], 2)
+                 collection = json.loads(trajectory.data_path('collection').read_text(encoding='utf8'))
+-                self.assertEqual([row['particle_id'] for row in collection['native_terminals']], [7, 91])
+                 provenance=json.loads(trajectory.data_path('source_provenance').read_text(encoding='utf-8'))
++                collection = read_rf_collection_facts(trajectory, collection, provenance['execution_particle_ids'])
++                self.assertEqual([row['particle_id'] for row in collection['native_terminals']], [7, 91])
+                 self.assertNotIn('original_mother', collection)
+                 self.assertEqual(provenance['mother_records'], list(packet['mother']['records'].values()))
+                 self.assertEqual(collection['clock_epoch_id'], packet['clock']['clock_epoch_id'])
+diff --git a/tests/contracts/test_generic_scalar_tracing_managed.py b/tests/contracts/test_generic_scalar_tracing_managed.py
+index f4dd645d..1844dfa6 100644
+--- a/tests/contracts/test_generic_scalar_tracing_managed.py
++++ b/tests/contracts/test_generic_scalar_tracing_managed.py
+@@ -17,6 +17,7 @@ from msplatform.applications.linear_scalar_fields import admit_linear_samples
+ from msplatform.adapters.simion.prepared_model import RF_PHYSICS
+ from msplatform.execution.run_session import RunSession
+ from msplatform.io.manifest_records import file_record
++from msplatform.results.simion_trajectory import read_rf_collection_facts
+ 
+ 
+ @unittest.skipUnless(os.name == "nt", "Windows process guard required")
+@@ -179,8 +180,9 @@ class GenericScalarTracingManagedTests(unittest.TestCase):
+                 self.assertEqual(trajectory.metadata['mother_count'], 2)
+                 self.assertEqual(trajectory.metadata['execution_count'], 2)
+                 collection = json.loads(trajectory.data_path('collection').read_text(encoding='utf8'))
+-                self.assertEqual([row['particle_id'] for row in collection['native_terminals']], [7, 91])
+                 provenance=json.loads(trajectory.data_path('source_provenance').read_text(encoding='utf-8'))
++                collection = read_rf_collection_facts(trajectory, collection, provenance['execution_particle_ids'])
++                self.assertEqual([row['particle_id'] for row in collection['native_terminals']], [7, 91])
+                 self.assertNotIn('original_mother', collection)
+                 self.assertEqual(provenance['mother_records'], list(packet['mother']['records'].values()))
+                 self.assertEqual(collection['clock_epoch_id'], packet['clock']['clock_epoch_id'])
+diff --git a/tests/contracts/test_generic_scalar_tracing_recovery.py b/tests/contracts/test_generic_scalar_tracing_recovery.py
+index 49562b82..23496b1f 100644
+--- a/tests/contracts/test_generic_scalar_tracing_recovery.py
++++ b/tests/contracts/test_generic_scalar_tracing_recovery.py
+@@ -19,6 +19,7 @@ from msplatform.execution.resources import resource_path
+ from msplatform.execution.run_session import RunSession
+ from msplatform.io.manifest_records import file_record
+ from msplatform.results.artifacts import open_artifact
++from msplatform.results.simion_trajectory import read_rf_collection_facts
+ 
+ 
+ @unittest.skipUnless(os.name == 'nt' and shutil.which('pwsh'), 'Windows PowerShell required')
+@@ -232,8 +233,9 @@ class NeutralSampledRecoveryTests(unittest.TestCase):
+                     track(predecessor)
+                 self.assertEqual(len(calls), prior)
+             collection = json.loads(result.data_path('collection').read_text(encoding='utf8'))
+-            self.assertEqual([row['particle_id'] for row in collection['native_terminals']], [7,91])
+             provenance=json.loads(result.data_path('source_provenance').read_text(encoding='utf-8'))
++            collection = read_rf_collection_facts(result, collection, provenance['execution_particle_ids'])
++            self.assertEqual([row['particle_id'] for row in collection['native_terminals']], [7,91])
+             self.assertNotIn('original_mother', collection)
+             self.assertEqual(provenance['mother_records'], list(packet['mother']['records'].values()))
+             self.assertEqual(collection['clock_epoch_id'], packet['clock']['clock_epoch_id'])
+diff --git a/tests/contracts/test_ip_mr_tracing_producer_admission.py b/tests/contracts/test_ip_mr_tracing_producer_admission.py
+index 656250ba..dcb47518 100644
+--- a/tests/contracts/test_ip_mr_tracing_producer_admission.py
++++ b/tests/contracts/test_ip_mr_tracing_producer_admission.py
+@@ -15,6 +15,7 @@ from msplatform.execution.owner import run_managed_stage, standalone_native_stor
+ from msplatform.execution.completion import no_particle_batch_completion_api
+ from msplatform.io.manifest_records import file_record
+ from msplatform.results.artifacts import open_artifact
++from msplatform.results.simion_trajectory import read_rf_collection_facts
+ 
+ @contextmanager
+ def retained_on_failure():
+@@ -103,9 +104,10 @@ def exercise_published_ip_mr_tracing(test, fields, context, tmp, store):
+     test.assertEqual((result.kind,result.product_id),('trajectory_result','trajectory'))
+     test.assertEqual(observed,['build_tracing_iob','verify_tracing_iob','tracing_fly'])
+     collection=json.loads(result.data_path('collection').read_text(encoding='utf8'))
++    provenance=json.loads(result.data_path('source_provenance').read_text(encoding='utf-8'))
++    collection = read_rf_collection_facts(result, collection, provenance['execution_particle_ids'])
+     test.assertEqual(collection['census']['execution_particle_ids'],collection['census']['mother_particle_ids'])
+     test.assertEqual(len(collection['native_terminals']),len(packet['rows']))
+-    provenance=json.loads(result.data_path('source_provenance').read_text(encoding='utf-8'))
+     test.assertNotIn('original_mother', collection)
+     test.assertEqual(len(provenance['mother_records']),len(packet['rows']))
+     test.assertEqual(collection['mr_observations']['status'],'not_recorded')
+diff --git a/tests/contracts/test_neutral_ip_schedule_managed.py b/tests/contracts/test_neutral_ip_schedule_managed.py
+index c66030a9..d25a8347 100644
+--- a/tests/contracts/test_neutral_ip_schedule_managed.py
++++ b/tests/contracts/test_neutral_ip_schedule_managed.py
+@@ -19,6 +19,7 @@ from msplatform.adapters.simion.prepared_model import RF_PHYSICS
+ from msplatform.adapters.simion.standalone_pa_composition import PaHeader
+ from msplatform.execution.run_session import RunSession
+ from msplatform.results.artifacts import open_artifact
++from msplatform.results.simion_trajectory import read_rf_collection_facts
+ 
+ ROOT=Path(__file__).resolve().parents[2]
+ 
+@@ -144,8 +145,9 @@ class CanonicalNeutralScheduleManagedTests(unittest.TestCase):
+      hs1_trajectory=operations.trace_particles(field,packet,propagation=hs1_propagation,observations={'plane_observations':[]},numerics=dict(numerics,grouped=0),context=context,hs1_request=hs1)
+      self.assertEqual(len(tracing_guards),6)
+      hs1_collection=json.loads(hs1_trajectory.data_path('collection').read_text(encoding='utf8'))
+-     self.assertEqual([r['particle_id'] for r in hs1_collection['native_terminals']],[7,91])
+      provenance=json.loads(hs1_trajectory.data_path('source_provenance').read_text(encoding='utf-8'))
++     hs1_collection = read_rf_collection_facts(hs1_trajectory, hs1_collection, provenance['execution_particle_ids'])
++     self.assertEqual([r['particle_id'] for r in hs1_collection['native_terminals']],[7,91])
+      self.assertNotIn('original_mother', hs1_collection)
+      self.assertEqual(len(provenance['mother_records']),2)
+      from msplatform.io.manifest_records import record_path
+@@ -174,6 +176,7 @@ class CanonicalNeutralScheduleManagedTests(unittest.TestCase):
+       failed_scope['reported_status']='failed'
+     collection=json.loads(trajectory.data_path('collection').read_text(encoding='utf8'))
+     provenance=json.loads(trajectory.data_path('source_provenance').read_text(encoding='utf-8'))
++    collection = read_rf_collection_facts(trajectory, collection, provenance['execution_particle_ids'])
+     self.assertNotIn('original_mother', collection)
+     self.assertEqual([r['particle_id'] for r in collection['native_terminals']],[7,91]);self.assertEqual(len(provenance['mother_records']),2)
+     self.assertEqual(calls[-2:],['build_tracing_iob','verify_tracing_iob'])
+@@ -197,6 +200,8 @@ class CanonicalNeutralScheduleManagedTests(unittest.TestCase):
+      self.assertEqual(keyed_gas['identity'],gas['identity'])
+      keyed_trajectory=operations.trace_particles(keyed_field,packet,propagation=hs1_propagation,observations={'plane_observations':[]},numerics=dict(numerics,grouped=0),context=context,hs1_request=hs1)
+      keyed_collection=json.loads(keyed_trajectory.data_path('collection').read_text(encoding='utf8'))
++     provenance = json.loads(keyed_trajectory.data_path('source_provenance').read_text(encoding='utf-8'))
++     keyed_collection = read_rf_collection_facts(keyed_trajectory, keyed_collection, provenance['execution_particle_ids'])
+      self.assertEqual([r['particle_id'] for r in keyed_collection['native_terminals']],[7,91])
+     with guard_simion_native_source(keyed_field.reference, expected_kind='field_bundle',
+                              expected_artifact_root=context.workspace/'artifacts', artifact_store=store) as held:
+diff --git a/tests/contracts/test_neutral_multi_domain_chain.py b/tests/contracts/test_neutral_multi_domain_chain.py
+index 65b7a53b..070a8c76 100644
+--- a/tests/contracts/test_neutral_multi_domain_chain.py
++++ b/tests/contracts/test_neutral_multi_domain_chain.py
+@@ -22,6 +22,7 @@ from tests.contracts.test_support.generic_scalar_owner_harness import published_
+ from msplatform.adapters.simion.standalone_pa_composition import PaHeader
+ from msplatform.execution.run_session import RunSession
+ from msplatform.io.manifest_records import file_record
++from msplatform.results.simion_trajectory import read_rf_collection_facts
+ 
+ 
+ @unittest.skipUnless(os.name=='nt','Windows owner process guard required')
+@@ -155,7 +156,11 @@ class NeutralMultiDomainChainTests(unittest.TestCase):
+                  finally:
+                      if mask_path.read_bytes()!=original_mask:mask_path.write_bytes(original_mask)
+                  result=operations.trace_particles(field_result,packet,propagation=propagation,observations=dict(plane_observations=[]),numerics=numerics,context=context,artifact_store=store)
+-                 collection=json.loads(result.data_path('collection').read_text());self.assertEqual([r['particle_id'] for r in collection['native_terminals']],[7,91]);self.assertEqual(collection['clock_epoch_id'],packet['clock']['clock_epoch_id'])
++                 collection=json.loads(result.data_path('collection').read_text())
++                 provenance = json.loads(result.data_path('source_provenance').read_text(encoding='utf-8'))
++                 collection = read_rf_collection_facts(result, collection, provenance['execution_particle_ids'])
++                 self.assertEqual([r['particle_id'] for r in collection['native_terminals']],[7,91])
++                 self.assertEqual(collection['clock_epoch_id'],packet['clock']['clock_epoch_id'])
+                  self.assertEqual(collection['terminal_evidence']['status'],'recorded_v1')
+                  self.assertEqual([row['particle_id'] for row in collection['terminal_evidence']['particle_evidence']],[7,91])
+                  self.assertFalse(collection['terminal_evidence']['classification_changed'])
+diff --git a/tests/contracts/test_rf_ip_composed.py b/tests/contracts/test_rf_ip_composed.py
+index c8477582..9e266b86 100644
+--- a/tests/contracts/test_rf_ip_composed.py
++++ b/tests/contracts/test_rf_ip_composed.py
+@@ -24,6 +24,7 @@ from msplatform.adapters.simion.lua_serialization import lua_value
+ from msplatform.contracts.gas import BoxDomain
+ from tests.contracts.test_support.ip_hs1_author import environment_record
+ from msplatform.io.manifest_records import file_record
++from msplatform.results.simion_trajectory import read_rf_collection_facts
+ 
+ 
+ @unittest.skipUnless(LUA.is_file(), 'plain Lua unavailable')
+@@ -326,7 +327,10 @@ print('ACTUAL_PROGRAM_PLACED_GAS=PASS')
+                 refused['reported_status']='failed'
+             self.assertEqual(len(observed), before_missing)
+             self.assertTrue((original_package/'resources/rf_ip_gas_selection.lua').is_file())
+-        collection=json.loads(result.data_path('collection').read_text());self.assertEqual(collection['native_calls'],3)
++        collection=json.loads(result.data_path('collection').read_text())
++        provenance = json.loads(result.data_path('source_provenance').read_text(encoding='utf-8'))
++        collection = read_rf_collection_facts(result, collection, provenance['execution_particle_ids'])
++        self.assertEqual(collection['native_calls'],3)
+         self.assertEqual(result.metadata['tracing_kind'],'rf_ip');self.assertEqual(result.metadata['collision_model'],'hs1')
+         self.assertEqual([row['particle_id'] for row in collection['native_terminals']],[7,91]);self.assertEqual(len(observed),3)
+         self.assertEqual(collection['census']['role'],'rf_ip_full_mother_census')
+diff --git a/tests/contracts/test_simion_rf_tracing.py b/tests/contracts/test_simion_rf_tracing.py
+index 380f7e53..939853c6 100644
+--- a/tests/contracts/test_simion_rf_tracing.py
++++ b/tests/contracts/test_simion_rf_tracing.py
+@@ -23,6 +23,7 @@ from msplatform.adapters.simion.tracing_workbench import plan_rf_tracing_workben
+ from msplatform.adapters.simion.lua_serialization import lua_value
+ from msplatform.execution.resources import resource_path
+ from msplatform.io.manifest_records import file_record
++from msplatform.results.simion_trajectory import load_simion_trajectory
+ 
+ 
+ def rf_tracing_case():
+@@ -283,7 +284,7 @@ simion={wb={instances={item}},pas={open=function() return {close=function()end}
+             with patch.dict(os.environ,private),patch.object(run_session,'run_observed_process',side_effect=inert_native):
+                 current=trace_particles(reference,packet,propagation=propagation,observations=dict(plane_observations=[]),numerics=numerics,context=context,artifact_store=store)
+                 reread=open_artifact(current.reference,expected_kind='trajectory_result')
+-                collection=json.loads(reread.data_path('collection').read_text())
++                collection = load_simion_trajectory(reread)['collection']
+                 self.assertEqual(collection['native_calls'],3);self.assertEqual(len(observed),3)
+                 self.assertEqual([r['particle_id'] for r in collection['native_terminals']],[7,91])
+                 self.assertEqual([r['charge_state'] for r in collection['native_terminals']],[1,-2])
+diff --git a/tests/contracts/test_simion_trajectory_analysis.py b/tests/contracts/test_simion_trajectory_analysis.py
+index f4611240..21df17cb 100644
+--- a/tests/contracts/test_simion_trajectory_analysis.py
++++ b/tests/contracts/test_simion_trajectory_analysis.py
+@@ -59,7 +59,7 @@ class PublishedTrajectoryAnalysisTests(unittest.TestCase):
+     def write(self, name, value):
+         (self.root / name).write_text(json.dumps(value), encoding="utf-8")
+ 
+-    def opened(self, *, product_version=1, old_json=False):
++    def opened(self, *, product_version=1, old_json=False, extra_data=None, extra_metadata=None):
+         self.write("source_provenance.json", self.provenance)
+         state_path = self.root / ("canonical_source_states_" + str(len(list(self.root.glob("published_*")))) + ".parquet")
+         if old_json:
+@@ -71,17 +71,125 @@ class PublishedTrajectoryAnalysisTests(unittest.TestCase):
+         self.write("collection.json", self.collection)
+         data = dict(collection=file_record(self.root / "collection.json"),
+             source_provenance=file_record(self.root / "source_provenance.json"),
+-            canonical_source_states=file_record(state_path), **self.clock_records)
++            canonical_source_states=file_record(state_path), **self.clock_records, **(extra_data or {}))
+         manifest = dict(schema_version=2, role="simulation_run_manifest", status="failed",
+             inputs={}, outputs=list(data.values()), products={"trajectory": dict(schema_version=product_version,
+                 kind="trajectory_result", status="complete", metadata=dict(**{"backend" if product_version == 1 else "particle_tracer": "simion"}, clock={"clock_epoch_id": "epoch",
+-                "authority_sha256": self.clock.authority_sha256}, model_identity_sha256="B" * 64, canonical_source_states_format=None if old_json else FORMAT), data=data)})
++                "authority_sha256": self.clock.authority_sha256}, model_identity_sha256="B" * 64, canonical_source_states_format=None if old_json else FORMAT, **(extra_metadata or {})), data=data)})
+         run = self.root / ("published_" + str(len(list(self.root.glob("published_*")))))
+         run.mkdir()
+         publish_terminal_state(run, {"status": "failed"}, manifest)
+         return open_artifact(dict(manifest=file_record(run / "run_manifest.json"), product_id="trajectory"),
+                              expected_kind="trajectory_result")
+ 
++    def _rf_native_collection(self, *, shared=True):
++        from msplatform.adapters.simion.rf_tracing_collection import read_rf_tracing_facts
++
++        source = {row["particle_id"]: row for row in self.states}
++        ids = list(source)
++        rows = []
++        events = [("source_release", ids)]
++        if shared:
++            events.append(("shared", ids[::-1]))
++        events.append(("terminal", ids[::-1]))
++        for event, order in events:
++            for pid in order:
++                row = source[pid]
++                rows.append(dict(event=event, reason="unknown" if event == "terminal" else "none",
++                    particle_id=pid, ion=ids.index(pid)+1, instance=1,
++                    instrument_time_us=row["instrument_time_us"] if event == "source_release" else 60. if event == "shared" else 70.,
++                    x_mm=row["position_x_mm"] if event == "source_release" else -0.0,
++                    y_mm=row["position_y_mm"] if event == "source_release" else 1e-300, z_mm=row["position_z_mm"],
++                    vx_mm_per_us=row["velocity_x_m_s"]/1000., vy_mm_per_us=row["velocity_y_m_s"]/1000.,
++                    vz_mm_per_us=row["velocity_z_m_s"]/1000., mass_amu=row["mass_amu"], charge_state=row["charge_state"]))
++        log = self.root / "rf_native_stdout.log"
++        log.write_text("RF_DYNAMICS_V1: " + json.dumps(dict(grouped=1,repulsion="none",relativity=0,segment_global=1))
++            + "\n" + "\n".join("RF_NATIVE_STATE_V1: " + json.dumps(row) for row in rows)
++            + f"\nstatus,Fly completed. {len(ids)} splats\n", encoding="utf-8")
++        facts = read_rf_tracing_facts([log], source_rows=source,
++            source_provenance={"mother_records": self.provenance["mother_records"]},
++            flight={"tracing_kind": "independent_rf", "observation_times_us": [60.]},
++            batches=[dict(source_row_range=[1,len(ids)],expected_particle_ids=ids,build_metadata=dict(
++                source_clock=dict(original_birth_times_us=[row["particle_birth_time_us"] for row in source.values()],
++                                  absolute_deadlines_us=[70.]*len(ids))))])
++        return dict(self.collection, native_dynamics=facts["dynamics"], canonical_events=facts["events"],
++                    native_shared_states=facts["shared"],
++                    native_terminals=[facts["terminals"][pid] for pid in ids], native_pulse_states=[]), ids
++
++    def test_rf_native_facts_use_actual_stdout_event_order_and_original_terminal_order(self):
++        from msplatform.results.simion_trajectory import (
++            RF_NATIVE_FACTS_FORMAT, RF_NATIVE_FACTS_ROLE, load_simion_trajectory, write_rf_collection_facts,
++        )
++
++        collection, ids = self._rf_native_collection()
++        path = self.root / "scientific-facts-with-no-conventional-basename.parquet"
++        self.collection, member = write_rf_collection_facts(path, collection, ids)
++        self.assertNotIn("canonical_events", self.collection)
++        self.assertNotIn("native_terminals", self.collection)
++        source = self.opened(product_version=2,extra_data={RF_NATIVE_FACTS_ROLE:member},
++            extra_metadata={"rf_native_facts_format":RF_NATIVE_FACTS_FORMAT})
++        result = load_simion_trajectory(source)["collection"]
++        for role in ("canonical_events","native_shared_states","native_terminals","native_pulse_states"):
++            self.assertEqual(result[role],collection[role])
++        self.assertEqual([r["particle_id"] for r in result["native_shared_states"]],ids[::-1])
++        self.assertEqual([r["particle_id"] for r in result["native_terminals"]],ids)
++        self.assertEqual(result["native_terminals"][0]["x_mm"].hex(),"-0x0.0p+0")
++        self.assertEqual(result["native_terminals"][0]["y_mm"].hex(),float("1e-300").hex())
++
++    def test_inline_rf_fact_arrays_are_not_an_active_collection_format(self):
++        from msplatform.results.simion_trajectory import load_simion_trajectory
++
++        self.collection, _ = self._rf_native_collection()
++        with self.assertRaisesRegex(ValueError, "current RF native facts format marker differs"):
++            load_simion_trajectory(self.opened(product_version=2))
++
++    def test_rf_native_facts_require_alias_parity_and_cohort_before_publication(self):
++        from msplatform.results.simion_trajectory import write_rf_collection_facts
++        collection, ids = self._rf_native_collection(shared=False)
++        path = self.root / "typed.parquet"
++        for bad, message in (
++                (dict(collection,native_terminals=collection["native_terminals"][::-1]),"aliases differ"),
++                (dict(collection,canonical_events=collection["canonical_events"]+[collection["canonical_events"][0]]),"duplicate"),
++                ({k:v for k,v in collection.items() if k != "native_shared_states"},"explicit"),
++                (dict(collection,native_terminals=[dict(collection["native_terminals"][0],x_mm=0.0),
++                    *collection["native_terminals"][1:]]),"aliases differ")):
++            with self.subTest(message=message), self.assertRaisesRegex(ValueError,message):
++                write_rf_collection_facts(path,bad,ids)
++            self.assertFalse(path.exists())
++        self.assertFalse(collection["native_shared_states"])
++        self.assertIsNotNone(write_rf_collection_facts(path,collection,ids))
++
++    def test_rf_native_facts_refuse_missing_mismatched_and_changed_member(self):
++        from msplatform.results.simion_trajectory import (
++            RF_NATIVE_FACTS_FORMAT, RF_NATIVE_FACTS_ROLE, load_simion_trajectory, write_rf_collection_facts,
++        )
++        collection, ids = self._rf_native_collection()
++        metadata = {"rf_native_facts_format":RF_NATIVE_FACTS_FORMAT}
++        path = self.root / "rf_native_facts.parquet"
++        self.collection, _ = write_rf_collection_facts(path,collection,ids)
++        # Its path exists, but an absent product marker cannot authorize a sibling.
++        source = self.opened(product_version=2,extra_metadata=metadata)
++        with self.assertRaisesRegex(ValueError,"no declared data member"):
++            load_simion_trajectory(source)
++        source = self.opened(product_version=2,extra_data={RF_NATIVE_FACTS_ROLE:file_record(path)})
++        with self.assertRaisesRegex(ValueError,"format marker differs"):
++            load_simion_trajectory(source)
++        good = copy.deepcopy(self.collection)
++        self.collection[RF_NATIVE_FACTS_ROLE]["sha256"] = "D"*64
++        source = self.opened(product_version=2,extra_data={RF_NATIVE_FACTS_ROLE:file_record(path)},extra_metadata=metadata)
++        with self.assertRaisesRegex(ValueError,"identity differs"):
++            load_simion_trajectory(source)
++        self.collection = good
++        source = self.opened(product_version=2,extra_data={RF_NATIVE_FACTS_ROLE:file_record(path)},extra_metadata=metadata)
++        data = bytearray(path.read_bytes())
++        data[-8] ^= 1
++        path.write_bytes(data)
++        with self.assertRaisesRegex(AssertionError,"SHA-256 changed"):
++            load_simion_trajectory(source)
++        path.unlink()
++        with self.assertRaisesRegex(AssertionError,"is missing"):
++            load_simion_trajectory(source)
++
+     def test_real_request_cold_admission_is_shared_and_execution_options_are_rejected(self):
+         import importlib.util
+         from msplatform.results import simion_trajectory
+diff --git a/tests/contracts/test_static_world_managed.py b/tests/contracts/test_static_world_managed.py
+index 327ac217..2de91938 100644
+--- a/tests/contracts/test_static_world_managed.py
++++ b/tests/contracts/test_static_world_managed.py
+@@ -21,6 +21,7 @@ from tests.contracts.test_support.generic_scalar_owner_harness import published_
+ from msplatform.execution.processes import ProcessExecutionError
+ from msplatform.execution.run_session import RunSession
+ from msplatform.results.artifacts import open_artifact
++from msplatform.results.simion_trajectory import read_rf_collection_facts
+ 
+ @contextmanager
+ def retained_on_failure():
+@@ -194,8 +195,9 @@ class StaticWorldManagedTests(unittest.TestCase):
+                 trajectory=operations.trace_particles(reused,packet,propagation=propagation,observations=dict(plane_observations=[]),numerics=numerics,context=context,artifact_store=store)
+                 reopened=open_artifact(trajectory.reference,expected_kind='trajectory_result')
+                 collection=json.loads(reopened.data_path('collection').read_text(encoding='utf-8'))
+-                self.assertEqual([row['particle_id'] for row in collection['native_terminals']],[7,91])
+                 provenance=json.loads(reopened.data_path('source_provenance').read_text(encoding='utf-8'))
++                collection = read_rf_collection_facts(reopened, collection, provenance['execution_particle_ids'])
++                self.assertEqual([row['particle_id'] for row in collection['native_terminals']],[7,91])
+                 self.assertNotIn('original_mother', collection)
+                 self.assertEqual(provenance['mother_records'],list(packet['mother']['records'].values()))
+                 program=(trajectory.manifest_location.parent/'simion/tracing/instrument.lua').read_text(encoding='utf-8')
+diff --git a/tests/contracts/test_support/rf_ip_installed_probe.py b/tests/contracts/test_support/rf_ip_installed_probe.py
+index af30581c..61f7175f 100644
+--- a/tests/contracts/test_support/rf_ip_installed_probe.py
++++ b/tests/contracts/test_support/rf_ip_installed_probe.py
+@@ -17,6 +17,8 @@ def run(fixture, leaf):
+     from msplatform.execution import run_session
+     from msplatform.io.manifest_records import file_record
+     from msplatform.applications import simion_operations as operations
++    from msplatform.applications.simion_source_admission import guard_simion_native_source
++    from msplatform.results.simion_trajectory import load_simion_trajectory
+     from msplatform.execution.owner import standalone_native_store
+     from msplatform.storage import ArtifactStore
+ 
+@@ -81,11 +83,11 @@ def run(fixture, leaf):
+         MASS_SPECTROMETRY_HOST_EXECUTION_LEASE_OWNER_PID="",
+         MASS_SPECTROMETRY_HOST_EXECUTION_LEASE_ROLE="",
+     )
++    store = ArtifactStore(Path(fixture["artifact_root"]))
+     with (
+         patch.dict(os.environ, private),
+         patch.object(run_session, "run_observed_process", side_effect=callback),
+-        standalone_native_store(ArtifactStore(Path(fixture["artifact_root"])),
+-                                task_key="installed-rf-ip-inert", budget=512*1024**2),
++        standalone_native_store(store, task_key="installed-rf-ip-inert", budget=512*1024**2),
+     ):
+         result = operations.trace_particles(
+             fixture["reference"],
+@@ -101,9 +103,14 @@ def run(fixture, leaf):
+         result.metadata["tracing_kind"] == "rf_ip"
+         and result.metadata["collision_model"] == "hs1"
+     )
+-    collection = json.loads(result.data_path("collection").read_text(encoding="utf-8"))
+-    assert [row["particle_id"] for row in collection["native_terminals"]] == [7, 91]
+-    assert collection["census"]["role"] == "rf_ip_full_mother_census"
++    with guard_simion_native_source(result.reference, expected_kind="trajectory_result",
++                                    expected_artifact_root=context.workspace / "artifacts",
++                                    artifact_store=store) as held:
++        compact = json.loads(held.data_path("collection").read_text(encoding="utf-8"))
++        assert {"canonical_events", "native_terminals", "native_shared_states", "native_pulse_states"}.isdisjoint(compact)
++        collection = load_simion_trajectory(held)["collection"]
++        assert [row["particle_id"] for row in collection["native_terminals"]] == [7, 91]
++        assert collection["census"]["role"] == "rf_ip_full_mother_census"
+     for _, actual, expected in observed:
+         assert expected <= actual
+     print("INSTALLED_RF_IP_TRACING_OWNER=PASS native=INERT ids=7,91", flush=True)
