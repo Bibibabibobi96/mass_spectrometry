@@ -68,6 +68,15 @@ class InertComsolSamplerSession:
         for path in (self.input_dir, self.result_dir, self.log_dir):
             path.mkdir(parents=True)
         self.inputs, self.operations = {}, []
+        self.native_transitions = []
+
+    def native_work_directory(self):
+        path = self.run_dir.with_name(self.run_id + '-native-work')
+        path.mkdir(exist_ok=True)
+        return path
+
+    def mark_native_work_writer_uncertain(self, value):
+        self.native_transitions.append(value)
 
     def add_input(self, name, record):
         self.inputs[name] = record
@@ -86,8 +95,9 @@ class InertComsolSamplerSession:
         self.writer(self, operation, selected)
         selected('-ReportPath').write_text('STATUS=PASS\n', encoding='utf-8')
         completion = dict(schema_version=1, role='comsol_launcher_completion', run_id=self.run_id,
-            operations=[dict(observation=dict(exit_confirmed=True, returncode=0, process_id=123,
-                process_started_at_utc_ticks=456))], host_release=dict(inherited=True))
+            operations=[dict(operation_id='launcher-attempt-1', observation=dict(exit_confirmed=True, returncode=0,
+                process_id=123, process_started_at_utc_ticks=456))],
+            host_release=dict(inherited=True, token='fixture', result=None, error=None))
         selected('-CompletionPath').write_text(json.dumps(completion), encoding='utf-8')
 
 
@@ -211,7 +221,9 @@ class SavedAxisFieldTests(unittest.TestCase):
                 self.assertEqual(selected('-MatlabRootPath'), root)
                 script = selected('-TaskScript').read_text(encoding='utf-8')
                 self.assertIn(str(model), script); self.assertIn(str(geometry), script)
-                (session.result_dir/'comsol_axis.native.csv').write_text(
+                wire = session.native_work_directory()/'comsol_axis.native.csv'
+                self.assertIn(str(wire), script)
+                wire.write_text(
                     'region,sample_index,x_mm,y_mm,z_mm,potential_V,Ez_V_per_m\n'
                     'accelerator_source,1,1,0,-0.75,2,-1.25\naccelerator_full,1,1,0,-2.5,-4,2\n'
                     'reflectron,1,3,0,9,0,0\n', encoding='utf-8')
@@ -221,6 +233,8 @@ class SavedAxisFieldTests(unittest.TestCase):
                 result = kwargs['action'](session)
                 self.assertEqual(session.operations, [{'operation_id': OPERATION}])
                 self.assertEqual(result['summary']['solve_calls'], 0)
+                self.assertEqual(session.native_transitions, [True, False])
+                self.assertFalse(any(session.run_dir.rglob('*.csv')))
                 product = result['manifest_extra_fields']['products']
                 manifest = dict(schema_version=2, role='simulation_run_manifest', status='success', inputs={},
                     outputs=list(product['axis_field']['data'].values()), products=product)
@@ -253,6 +267,145 @@ class SavedAxisFieldTests(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError, 'guarded file SHA-256 does not match'):
                         calculate(request, context=SimpleNamespace(tools={}), artifact_store=store)
                 owner.assert_not_called(); dispatch.assert_not_called()
+
+    def test_axis_wire_remains_private_on_both_post_write_failures(self):
+        from msplatform.adapters.comsol.oa_axis_sampling import OPERATION, execute_saved_axis_sampling
+        from msplatform.applications.oa_saved_axis_field import _publish_observations
+        from msplatform.execution.artifact_retention import apply_retention
+        from msplatform.execution.completion import no_particle_batch_completion_api
+        from msplatform.storage.store import _records
+        from functools import partial
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            formal, flight, diagnostic, model_path, geometry_path = saved_observation_sources(root)
+            record = lambda path: file_record(path, 'required_evidence')
+            sources = dict(source_formal_manifest=formal, source_flight_manifest=flight,
+                           source_diagnostic_manifest=diagnostic)
+            context = SimpleNamespace(workspace=root, python_executable=root/'inert-python',
+                powershell_executable=root/'inert-powershell', policy_path=root/'policy',
+                host_state_path=root/'host', tools={'comsol_launcher': root/'inert-comsol', 'matlab_root': root})
+            sample = partial(execute_saved_axis_sampling, model=record(model_path), geometry=record(geometry_path),
+                             flight_manifest=flight, formal_manifest=formal, diagnostic_manifest=diagnostic)
+            for failure in ('bad_table_after_stop', 'unknown_writer'):
+                with self.subTest(failure=failure):
+                    run = root / 'runs' / failure
+
+                    def write_then_fail(session, operation, selected):
+                        self.assertEqual(operation, OPERATION)
+                        wire = session.native_work_directory() / 'comsol_axis.native.csv'
+                        self.assertIn(str(wire), selected('-TaskScript').read_text(encoding='utf-8'))
+                        wire.write_text('invalid,header\n1,2\n', encoding='utf-8')
+                        if failure == 'unknown_writer':
+                            raise RuntimeError('controlled missing writer receipt')
+
+                    session = InertComsolSamplerSession(run, context, expected=(OPERATION,), writer=write_then_fail)
+                    error = (ValueError, 'native wire columns differ') if failure == 'bad_table_after_stop' else (
+                        RuntimeError, 'controlled missing writer receipt')
+                    with self.assertRaisesRegex(*error):
+                        _publish_observations(session, sample=sample, backend='comsol',
+                                              manifests=sources, limits={})
+                    expected = [True, False] if failure == 'bad_table_after_stop' else [True]
+                    self.assertEqual(session.native_transitions, expected)
+                    self.assertTrue((session.native_work_directory()/'comsol_axis.native.csv').is_file())
+                    if failure == 'bad_table_after_stop':
+                        from msplatform.execution.retention import classify_file
+
+                        config = run / 'run_config.json'
+                        config.write_text(json.dumps(dict(schema_version=2, artifact_retention={
+                            'policy_version': 1, 'class': 'compact', 'reason': None})))
+                        apply_retention(config, classifier=classify_file, failed_run=True,
+                                        completion_api=no_particle_batch_completion_api)
+                        inventory = _records(run)
+                        self.assertFalse(any(path.endswith('.csv') for path in inventory))
+                    self.assertFalse(any(run.rglob('*.csv')))
+                    self.assertFalse((session.result_dir/'axis_field.parquet').exists())
+
+    def test_simion_axis_uses_only_private_wire_with_canonical_null_potential(self):
+        from contextlib import contextmanager
+        from msplatform.adapters.simion import oa_axis_sampling as adapter
+        from msplatform.applications.oa_saved_axis_field import _publish_observations
+        import pyarrow.parquet as pq
+
+        with tempfile.TemporaryDirectory() as working:
+            root = Path(working)
+            session = InertComsolSamplerSession(root/'run', SimpleNamespace(), expected=adapter.OPERATIONS, writer=None)
+            source = root/'source.json'
+            source.write_text('{}')
+            record = file_record(source, 'required_evidence')
+            contract = dict(geometry_mm=dict(accelerator_repeller_z=0, accelerator_grid2_z=2,
+                            L_flight=10, L_reflectron=2), particle_source=dict(center_z_mm=1, size_z_mm=1),
+                            coordinate_convention=dict(accelerator_axis_x=1, reflectron_axis=[3]))
+
+            def operate(operation, arguments, prepared, *, environment, run_in_native_work):
+                self.assertEqual(operation, adapter.OPERATIONS[2])
+                self.assertIs(run_in_native_work, True)
+                wire = Path(environment['OATOF_SIMION_FIELD_CSV'])
+                self.assertEqual(wire, session.native_work_directory()/'simion_axis.native.csv')
+                wire.write_text('region,sample_index,x_mm,y_mm,z_mm,Ez_V_per_m\n'
+                                'accelerator_source,1,1,0,1,-1.25\naccelerator_full,1,1,0,2,2\n'
+                                'reflectron,1,3,0,11,0\n')
+                Path(environment['OATOF_SIMION_FIELD_REPORT']).write_text('STATUS=PASS\n')
+
+            @contextmanager
+            def fixture_workbench(*args, **kwargs):
+                yield dict(evidence=dict(geometry=record, no_historical_iob_or_program=True),
+                           output=root/'inert.iob', sampler=root/'inert.lua', contract=contract,
+                           operation=operate, prepared=[])
+
+            def sample(session, *, limits):
+                return adapter.execute_historical_axis_sampling(session, manifest_record=record,
+                    admitted_manifest={}, source_paths={}, native_path_record=record, simion_executable=root/'inert',
+                    limits=limits)
+
+            with patch.object(adapter, '_historical_sampling_workbench', fixture_workbench):
+                result = _publish_observations(session, sample=sample, backend='simion',
+                                               manifests={'source_formal_manifest': record}, limits={})
+            self.assertEqual(result['summary']['solve_calls'], 0)
+            self.assertFalse(any(session.run_dir.rglob('*.csv')))
+            table = pq.read_table(session.result_dir/'axis_field.parquet')
+            self.assertEqual(table['potential_V'].to_pylist(), [None]*3)
+            self.assertEqual(table['Ez_V_per_m'].to_pylist(), [-1.25, 2., 0.])
+
+    def test_shared_comsol_sampler_accepts_existing_vector_private_contract(self):
+        from contextlib import contextmanager
+        from msplatform.adapters.comsol import oa_axis_sampling as adapter
+        from msplatform.io.manifest_records import verify_record
+
+        with tempfile.TemporaryDirectory() as working:
+            root = Path(working)
+            formal, flight, diagnostic, model, geometry = saved_observation_sources(root)
+            context = SimpleNamespace(workspace=root, python_executable=root/'inert-python',
+                powershell_executable=root/'inert-powershell', policy_path=root/'policy',
+                host_state_path=root/'host', tools={'comsol_launcher': root/'inert-comsol', 'matlab_root': root})
+
+            def write_vector(session, operation, selected):
+                self.assertEqual(operation, adapter.VECTOR_OPERATION)
+                script = selected('-TaskScript').read_text(encoding='utf-8')
+                self.assertIn(str(points), script)
+                self.assertIn(str(wire), script)
+                wire.write_bytes(b'unchanged vector wire')
+
+            session = InertComsolSamplerSession(root/'vector', context, expected=(adapter.VECTOR_OPERATION,),
+                                                writer=write_vector)
+            work = session.native_work_directory()
+            points, wire = work/'points.csv', work/'vector.native.csv'
+            points.write_bytes(b'frozen vector sample coordinates')
+
+            @contextmanager
+            def software_identity(path, *, expected_bytes, expected_sha256):
+                verify_record('inert vector coordinates', dict(file_record(path), bytes=expected_bytes,
+                                                              sha256=expected_sha256))
+                yield
+
+            with patch.object(adapter, 'guarded_file_identity', software_identity):
+                result = adapter.execute_saved_vector_sampling(session,
+                    model=file_record(model), geometry=file_record(geometry), flight_manifest=flight,
+                    formal_manifest=formal, diagnostic_manifest=diagnostic, sample_record=file_record(points),
+                    limits={}, output=wire)
+            self.assertEqual(result['csv'].read_bytes(), b'unchanged vector wire')
+            self.assertEqual(session.native_transitions, [True, False])
+            self.assertFalse(any(session.run_dir.rglob('*.csv')))
 
     def test_requires_exact_backend_source_roles(self):
         with tempfile.TemporaryDirectory() as temporary:

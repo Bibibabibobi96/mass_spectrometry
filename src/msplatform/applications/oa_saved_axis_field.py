@@ -141,7 +141,7 @@ def _publish_observations(session, *, sample, backend, manifests, limits):
         metadata['no_historical_iob_or_program'] = native['no_historical_iob_or_program']
     path = session.declare_file(session.result_dir/'axis_field.parquet', 'required_evidence')
     write_saved_axis_field(native['csv'], path, backend=backend)
-    native['csv'].unlink()
+    # The RunSession owner retires the private native wire only after writer completion.
     product = {'schema_version': 1, 'kind': KIND, 'status': 'complete', 'metadata': metadata,
                'data': {'samples': file_record(session.canonical_path(path), 'required_evidence')}}
     return {'status': 'success', 'summary': {'scope': 'saved_field_read_only', 'solve_calls': 0},

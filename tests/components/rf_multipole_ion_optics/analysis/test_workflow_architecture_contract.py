@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -90,22 +91,11 @@ CONFIG_CORE_FUNCTIONS = {
     "ConvertTo-RfSimionLuaLongString",
     "ConvertTo-RfSimionLuaConfig",
 }
-EXECUTION_SUPPORT_FUNCTIONS = {
+EXECUTION_SUPPORT_ENTRYPOINTS = {
     "Get-RfSimionStoppedWriterCompletion",
-    "New-RfSimionLayoutSeedCompanion",
-    "Remove-RfSimionLayoutSeedCompanion",
-    "Get-RfSimionPaBasisArguments",
-    "Invoke-RfSimionPreparationProcess",
-    "Set-RfSimionExecutionPhase",
-    "Protect-RfSimionContinuationEvidence",
-    "Get-RfSimionFlyArgumentIdentity",
-    "Write-RfSimionPreparedBatchCompletion",
-    "Initialize-RfSimionPaBasis",
-    "Initialize-RfSimionPreparedBatch",
     "New-RfSimionFlyProcessSpecification",
     "Invoke-RfSimionParticleBatchWave",
     "Invoke-RfSimionAdaptiveBatchWave",
-    "Update-RfSimionDispatchAfterInitialObservation",
 }
 
 RETIRED_RUN_ARTIFACT_FUNCTIONS = {
@@ -444,9 +434,9 @@ Get-Content $specification.stdout|Write-Output
         lua_functions = {"Assert-RfSimionLuaConfigContract", "ConvertTo-RfSimionLuaLongString", "ConvertTo-RfSimionLuaConfig"}
         self.assertEqual(_powershell_functions(config_core), CONFIG_CORE_FUNCTIONS - lua_functions)
         self.assertEqual(_powershell_functions(_read(SIMION_LUA_CONFIG)), lua_functions)
+        # Public ownership matters; adding or renaming an internal validator does not.
         self.assertEqual(
-            _powershell_functions(execution_support),
-            EXECUTION_SUPPORT_FUNCTIONS,
+            EXECUTION_SUPPORT_ENTRYPOINTS - _powershell_functions(execution_support), set()
         )
         for primitive in ("Start-Process", "Copy-Item", "Get-FileHash"):
             self.assertNotIn(primitive, config_core)
@@ -465,9 +455,6 @@ Get-Content $specification.stdout|Write-Output
             _without_host_budget_role(execution_support),
             r"(?i)\b(?:mass[_-]?filter|interface_contract|rf_peak|waveform)\b",
         )
-        # Owner mode/role metadata is carried to the verifier; it must never
-        # select a scientific branch in the execution mechanism.
-        self.assertNotRegex(execution_support, r"(?im)^\s*(?:if|elseif|switch)\b[^\r\n]*\$(?:Role|Mode)\b")
 
         artifact_functions = _powershell_functions(artifact_support)
         self.assertTrue(
@@ -477,15 +464,65 @@ Get-Content $specification.stdout|Write-Output
             }.issubset(artifact_functions)
         )
         self.assertTrue(RETIRED_RUN_ARTIFACT_FUNCTIONS.isdisjoint(artifact_functions))
+        self.assertNotIn("Write-RunDirectoryChecksumInventory", artifact_support)
         self.assertNotRegex(
             artifact_support,
             r"(?i)\b(?:rf_quadrupole|mass[_-]?filter|"
             r"transport_interface|rf_peak|waveform|operating_point)\b",
         )
-        self.assertNotRegex(
-            artifact_support,
-            r"(?im)^\s*(?:if|elseif|switch)\b[^\r\n]*\$(?:Role|Mode)\b",
+
+    @unittest.skipUnless(shutil.which("pwsh"), "PowerShell 7 required")
+    def test_shared_mechanisms_do_not_branch_on_owner_mode(self) -> None:
+        # Owner metadata in diagnostics is fine; it cannot select a science branch.
+        command = r"""
+$ErrorActionPreference='Stop'
+function Test-OwnerBranch($source) {
+    $errors=$null
+    $ast=[Management.Automation.Language.Parser]::ParseInput($source,[ref]$null,[ref]$errors)
+    if($errors.Count){throw ($errors -join '; ')}
+    $branches=$ast.FindAll({param($n) $n -is [Management.Automation.Language.IfStatementAst] -or
+                                      $n -is [Management.Automation.Language.SwitchStatementAst]},$true)
+    foreach($branch in $branches) {
+        $conditions=if($branch -is [Management.Automation.Language.IfStatementAst]){
+            $branch.Clauses | ForEach-Object {$_.Item1}
+        }else{$branch.Condition}
+        foreach($condition in $conditions) {
+            if($condition.Find({
+                param($n)
+                if($n -isnot [Management.Automation.Language.VariableExpressionAst]){return $false}
+                $name=$n.VariablePath.UserPath
+                if($name.split(':')[-1] -notin @('Role','Mode')){return $false}
+                # A foreach-bound data column, e.g. $batch.$role, is not owner dispatch.
+                if($n.Parent -is [Management.Automation.Language.MemberExpressionAst] -and
+                    [object]::ReferenceEquals($n.Parent.Member,$n)) {
+                    for($scope=$n.Parent;$null-ne$scope;$scope=$scope.Parent) {
+                        if($scope -is [Management.Automation.Language.ForEachStatementAst] -and
+                            $scope.Variable.VariablePath.UserPath -eq $name){return $false}
+                    }
+                }
+                return $true
+            },$true)){return $true}
+        }
+    }
+    return $false
+}
+if(Test-OwnerBranch 'if($LASTEXITCODE-ne0){throw "typed $Role publication failed"}'){throw 'Diagnostic mistaken for dispatch'}
+if(-not(Test-OwnerBranch 'if($ready){}elseif($script:Mode -eq "mass_filter"){}')){throw 'Missed mode branch'}
+if(-not(Test-OwnerBranch 'switch($Role) {"transport" {}}')){throw 'Missed role switch'}
+if(Test-OwnerBranch 'foreach($role in @("state")) {if($batch.$role -eq $output){continue}}'){throw 'Data column mistaken for dispatch'}
+if(-not(Test-OwnerBranch 'foreach($role in $roles) {if($role -eq "transport") {}}')){throw 'Missed direct local role branch'}
+if(-not(Test-OwnerBranch 'if($modes.$Mode){ }')){throw 'Missed owner-dependent member branch'}
+foreach($source in @($env:RF_EXECUTION_SUPPORT,$env:RF_ARTIFACT_SUPPORT)){
+    if(Test-OwnerBranch (Get-Content -LiteralPath $source -Raw)){throw "Owner role or mode controls shared execution: $source"}
+}
+"""
+        result = subprocess.run(
+            ["pwsh", "-NoProfile", "-NonInteractive", "-Command", command],
+            env={**os.environ, "RF_EXECUTION_SUPPORT": str(SIMION_EXECUTION_SUPPORT),
+                 "RF_ARTIFACT_SUPPORT": str(RUN_ARTIFACT_SUPPORT)},
+            cwd=REPO_ROOT, capture_output=True, text=True, timeout=30,
         )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_runners_only_orchestrate_registered_mechanisms(self) -> None:
         for runner_path in DEDICATED_RUNNERS:
@@ -514,54 +551,17 @@ Get-Content $specification.stdout|Write-Output
                 "Get-FileHash",
             ):
                 self.assertNotIn(direct_primitive, source)
+            for retired_control in (
+                "reserve_available_memory_bytes", "memory_safety_numerator",
+                "memory_safety_denominator", "maximum_parallel_batches",
+            ):
+                self.assertNotIn(retired_control, source)
             self.assertNotRegex(source, r"(?m)^\s*return\s*\{")
             self.assertRegex(
                 source,
                 r"-SharedProgramPath\s+\$programSource",
                 "validator must bind the frozen runtime Lua program",
             )
-
-    def test_runners_call_one_shared_full_lua_config_core(self) -> None:
-        core = _read(SIMION_CONFIG_CORE) + _read(SIMION_LUA_CONFIG)
-        required_calls = {
-            "New-RfSimionCoreRunConfig",
-            "ConvertTo-RfSimionLuaConfig",
-        }
-        for function in required_calls:
-            self.assertRegex(core, rf"(?im)^\s*function\s+{function}\b")
-        self.assertRegex(
-            core,
-            r"(?im)^\s*function\s+Assert-RfSimionLuaConfigContract\b",
-        )
-        for runner_path in DEDICATED_RUNNERS:
-            runner = _read(runner_path)
-            for function in required_calls:
-                self.assertRegex(runner, rf"\b{function}\b")
-
-    def test_runners_call_shared_workflow_neutral_launcher(self) -> None:
-        execution_support = _read(SIMION_EXECUTION_SUPPORT)
-        artifact_support = _read(RUN_ARTIFACT_SUPPORT)
-        self.assertRegex(
-            execution_support,
-            r"(?im)^\s*function\s+Invoke-RfSimionParticleBatchWave\b",
-        )
-        self.assertNotIn("Write-RunDirectoryChecksumInventory", artifact_support)
-        for runner_path in DEDICATED_RUNNERS:
-            runner = _read(runner_path)
-            for function in (
-                "Invoke-RfSimionAdaptiveBatchWave",
-                "field_pa_core_inventory",
-            ):
-                self.assertRegex(runner, rf"\b{function}\b")
-            self.assertIn("initial_observation", execution_support)
-            self.assertIn("Complete-ResourceUsage", execution_support)
-            for retired_control in (
-                "reserve_available_memory_bytes",
-                "memory_safety_numerator",
-                "memory_safety_denominator",
-                "maximum_parallel_batches",
-            ):
-                self.assertNotIn(retired_control, runner)
 
     def test_shared_config_core_covers_complete_unconditional_lua_contract(self) -> None:
         lua = _read(SHARED_SIMION_LUA)

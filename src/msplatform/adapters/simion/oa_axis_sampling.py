@@ -83,9 +83,10 @@ def _historical_sampling_workbench(session, *, manifest_record, admitted_manifes
         seed_iob=str(seed),output_iob=str(output),empty_particle_control=str(control),
         bootstrap_paths=[str(runtime/f'iob_seed_placeholder_{i:02d}.pa0') for i in range(1,5)]))+'\n',encoding='utf-8')
     guards.append(file_record(spec,'required_evidence'))
-    def operation(name, arguments, records, marker=None, environment=None):
+    def operation(name, arguments, records, marker=None, environment=None, *, run_in_native_work=False):
         session.run_process(name,executable=Path(simion_executable),arguments=['--nogui','--noprompt','lua',*map(str,arguments)],
-            role='SIMION',stage='saved_asset_export',limits=limits,immutable_input_records=records,environment=environment)
+            role='SIMION',stage='saved_asset_export',limits=limits,immutable_input_records=records,environment=environment,
+            **({'run_in_native_work': True} if run_in_native_work else {}))
         if marker:
             ordinal=session.expected_operation_ids.index(name)+1
             log=session.log_dir/f'operation_{ordinal:04d}.stdout.log'
@@ -121,11 +122,12 @@ def execute_historical_axis_sampling(session, *, manifest_record, admitted_manif
             admitted_manifest=admitted_manifest, source_paths=source_paths, native_path_record=native_path_record, simion_executable=simion_executable,
             limits=limits, operations=OPERATIONS, runtime_name='oa_axis_runtime',
             sampler_name='export_axis_field_profiles.lua') as workbench:
-        csv=session.declare_file(session.result_dir/'simion_axis.native.csv','required_evidence')
+        csv=session.native_work_directory()/'simion_axis.native.csv'
         report=session.declare_file(session.log_dir/'simion_axis_sampling.log','required_evidence')
         environment=dict(sampling_environment(workbench['contract']),OATOF_FORMAL_IOB_PATH=str(workbench['output']),
                          OATOF_SIMION_FIELD_CSV=str(csv),OATOF_SIMION_FIELD_REPORT=str(report))
-        workbench['operation'](OPERATIONS[2],[workbench['sampler']],workbench['prepared'],environment=environment)
+        workbench['operation'](OPERATIONS[2],[workbench['sampler']],workbench['prepared'],environment=environment,
+                               run_in_native_work=True)
         return _sampling_result(session,workbench,csv=csv,report=report,operations=OPERATIONS)
 
 

@@ -1,5 +1,4 @@
 """Read OA axis samples from one manifest-bound historical COMSOL solution."""
-from contextlib import nullcontext
 import json
 from pathlib import Path
 
@@ -16,16 +15,14 @@ VECTOR_OPERATION = 'oa_comsol_vector_sample'
 VECTOR_RESOURCE = 'export_accelerator_vector_field_samples.m'
 
 def _execute_sampler(session, *, model, geometry, flight_manifest, formal_manifest, diagnostic_manifest,
-                     limits, operation, resource, stem, output_setting, extra_settings=None, extra_records=(),
-                     private_output=None):
+                     limits, operation, resource, stem, output_setting, private_output, extra_settings=None, extra_records=()):
     launcher, frozen = freeze_native_sources(session, ('comsolstartup.m', resource))
     script = launcher.parent.parent / 'matlab' / resource
     for name, record in (('source_model', model), ('source_geometry', geometry),
                          ('source_flight_manifest', flight_manifest), ('source_formal_manifest', formal_manifest),
                          ('source_diagnostic_manifest', diagnostic_manifest)):
         session.add_input(name, dict(record, retention_role='solver_native_binary' if name == 'source_model' else 'required_evidence'))
-    output = (session.declare_file(session.result_dir/(stem+'.native.csv'), 'lightweight_optional')
-              if private_output is None else private_output)
+    output = private_output
     task = session.declare_file(session.input_dir/(stem+'.m'), 'required_evidence')
     bootstrap = session.declare_file(session.log_dir/(stem+'.bootstrap.log'), 'required_evidence')
     completion = session.declare_file(session.log_dir/(stem+'.launcher.json'), 'required_evidence')
@@ -41,8 +38,7 @@ def _execute_sampler(session, *, model, geometry, flight_manifest, formal_manife
         '-RunDir',str(runtime),'-CompletionPath',str(completion)]
     records=[*frozen,dict(model,retention_role='solver_native_binary'),geometry,*extra_records,file_record(task,'required_evidence')]
     try:
-        witness = observe_private_comsol_writer(session, completion) if private_output is not None else nullcontext()
-        with witness:
+        with observe_private_comsol_writer(session, completion):
             session.run_process(operation,executable=session.context.powershell_executable,arguments=args,
                 role='COMSOL',stage='solver',limits=limits,immutable_input_records=records)
     finally:
@@ -58,10 +54,11 @@ def _execute_sampler(session, *, model, geometry, flight_manifest, formal_manife
 
 
 def execute_saved_axis_sampling(session, *, model, geometry, flight_manifest, formal_manifest, diagnostic_manifest, limits):
-    """Run one declared read-only sampler; caller owns Store and CSV publication."""
+    """Run one read-only sampler with a wire in the enclosing Store private work."""
     return _execute_sampler(session,model=model,geometry=geometry,flight_manifest=flight_manifest,
         formal_manifest=formal_manifest,diagnostic_manifest=diagnostic_manifest,limits=limits,
         operation=OPERATION,resource=RESOURCE,stem='comsol_axis',output_setting='OATOF_COMSOL_FIELD_CSV',
+        private_output=session.native_work_directory()/'comsol_axis.native.csv',
         extra_settings={'OATOF_RESOLVED_GEOMETRY_JSON':geometry['path']})
 
 

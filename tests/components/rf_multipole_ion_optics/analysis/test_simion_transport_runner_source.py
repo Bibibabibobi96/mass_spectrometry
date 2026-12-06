@@ -873,40 +873,12 @@ exit 0
                         self.assertEqual(rejected.getvalue(), '')
 
     def test_dedicated_runners_cover_shared_lua_required_config_fields(self) -> None:
-        lua = SHARED_LUA.read_text(encoding="utf-8")
-        required_fields = set(
-            re.findall(r"assert\(run_config\.([a-z0-9_]+)", lua)
-        )
-        self.assertIn("waveform", required_fields)
-        self.assertIn("parent_resolved_design_sha256", required_fields)
-        self.assertGreater(len(required_fields), 10)
-        helper = RUN_CONFIG_CONTRACT.read_text(encoding="utf-8") + (REPO_ROOT / "src/msplatform/adapters/simion/resources/rf_run_config.ps1").read_text(encoding="utf-8")
-        for token in (
-            "function New-RfSimionCoreRunConfig",
-            "function ConvertTo-RfSimionLuaConfig",
-            "function Assert-RfSimionLuaConfigContract",
-            "'parent_resolved_design_sha256'",
-            "Generated SIMION run config lacks required fields",
-        ):
-            self.assertIn(token, helper)
+        # Keep the stage-specific provenance forwarding check. Ownership and the
+        # complete Lua field contract are checked by WorkflowArchitectureContractTests.
         for runner_path in (RUNNER, MASS_RUNNER):
             runner = runner_path.read_text(encoding="utf-8")
-            for token in (
-                "New-RfSimionCoreRunConfig",
-                "ConvertTo-RfSimionLuaConfig",
-                "Invoke-RfSimionAdaptiveBatchWave",
-                "Copy-VerifiedRunInput",
-                "field_pa_core_inventory",
-                "parent_resolved_design_sha256 = $coreConfig.parent_resolved_design_sha256",
-                "waveform = $coreConfig.waveform",
-            ):
-                self.assertIn(token, runner)
-            for forbidden in (
-                "return {",
-                "Copy-Item",
-                                "Start-Process -FilePath $simion",
-            ):
-                self.assertNotIn(forbidden, runner)
+            for key in ("parent_resolved_design_sha256", "waveform"):
+                self.assertIn(f"{key} = $coreConfig.{key}", runner)
 
     def test_waveform_contract_accepts_only_exact_governed_enum(self) -> None:
         command = (
@@ -955,7 +927,7 @@ exit 0
             "$n=Get-Content $env:RF_NUMERICS_JSON -Raw|ConvertFrom-Json; "
             "$steps=40; "
             "$quality=10; "
-            "$mechanical=@{}; "
+            "$mechanical=@{}; $omit=''; "
         )
         suffix = (
             "$core=New-RfSimionCoreRunConfig -ResolvedDesign $r "
@@ -970,12 +942,16 @@ exit 0
             "if($core.rod_electrodes[0].common_mode_v-ne$r.drive.common_mode_offset_V-or$core.rod_electrodes[1].common_mode_v-ne$r.drive.common_mode_offset_V){throw 'Reference rod common-mode voltage changed'}; "
             "if($core.static_electrodes[0].potential_v-ne$r.static_electrodes_V.entrance_aperture_plate_and_connector_V-or$core.static_electrodes[1].potential_v-ne$r.static_electrodes_V.exit_outer_enclosure_and_connector_V-or$core.static_electrodes[2].potential_v-ne$r.static_electrodes_V.physical_detector_V){throw 'Reference static voltages changed'}; "
             "foreach($key in $mechanical.Keys){$core[$key]=$mechanical[$key]}; "
-            "ConvertTo-RfSimionLuaConfig -CoreConfig $core "
-            "-SharedProgramPath $env:RF_SHARED_LUA|Out-Null; "
+            "if($omit){$core.Remove($omit)}; "
+            "$lua=ConvertTo-RfSimionLuaConfig -CoreConfig $core -SharedProgramPath $env:RF_SHARED_LUA; "
+            "if(-not $lua.Contains(('parent_resolved_design_sha256=[[{0}]],'-f $r.resolved_sha256))"
+            "-or-not $lua.Contains(('waveform=[[{0}]],'-f $r.drive.waveform))){throw 'Lua wire lost RF design identity or waveform'}; "
             "Write-Output \"$($core.rf_steps_per_period)|$($core.trajectory_quality)\""
         )
         cases = (
             ("", True, ""),
+            *[(f"$omit='{field}'; ", False, field)
+              for field in ("parent_resolved_design_sha256", "waveform")],
             (
                 "$mechanical=@{mechanical_exit_csv='C:\\tmp\\exit.csv'; "
                 "mechanical_exit_plane_mm=82.1; mechanical_exit_aperture_radius_mm=3.6; "
