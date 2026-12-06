@@ -1,0 +1,110 @@
+diff --git a/src/msplatform/compute/api.py b/src/msplatform/compute/api.py
+index 8270067f3a01db30fe970116becfdb52f42759ff..1209898afb42e6a7c12a45e2ea3f15e1f841b3f1 100644
+--- a/src/msplatform/compute/api.py
++++ b/src/msplatform/compute/api.py
+@@ -328,9 +328,10 @@ def calculate(request: OaDesignRequest | ReferenceTraceRequest | ReferenceFieldR
+             BunchPulseScheduleRequest: mr_analysis.bunch_pulse_schedule,
+         }
+         return operations[type(request)](request, **execution_options)
+-    from .oa_two_zone_comsol import OaTwoZoneComsolRequest, run_two_zone_comsol
++    from .oa_two_zone_comsol import OaTwoZoneComsolRequest
+     if isinstance(request, OaTwoZoneComsolRequest):
+-        return run_two_zone_comsol(request, **execution_options)
++        from msplatform.applications.oa_two_zone_comsol import solve_two_zone_model
++        return solve_two_zone_model(request, **execution_options)
+     from msplatform.inputs.oa_three_zone_oracle import OaThreeZoneOracleRequest
+     if isinstance(request, OaThreeZoneOracleRequest):
+         from msplatform.applications.oa_three_zone_oracle import evaluate_three_zone_oracle
+@@ -364,8 +365,11 @@ def calculate(request: OaDesignRequest | ReferenceTraceRequest | ReferenceFieldR
+         if execution_options:
+             raise TypeError("recorded OA–MR timing analysis takes no execution options")
+         return diagnose_timing(request)
+-    from .oa_two_zone_simion import OaTwoZoneSimionEvaluationRequest, evaluate_two_zone_simion
++    from .oa_two_zone_simion import OaTwoZoneSimionEvaluationRequest
+     if isinstance(request, OaTwoZoneSimionEvaluationRequest):
++        if type(request) is not OaTwoZoneSimionEvaluationRequest:
++            raise TypeError("expected OaTwoZoneSimionEvaluationRequest")
++        from msplatform.applications.oa_two_zone_simion import evaluate_two_zone_simion
+         return evaluate_two_zone_simion(request, **execution_options)
+     from msplatform.inputs.oa_simion_inputs import SimionInputsRequest
+     if isinstance(request, SimionInputsRequest):
+diff --git a/src/msplatform/compute/oa_two_zone_comsol.py b/src/msplatform/compute/oa_two_zone_comsol.py
+index 53a39f5dc12ed8a778c1f08ac4aedbae14374e0c..3385d3fbea39e88119c8b2e99376ebea77c6a0b2 100644
+--- a/src/msplatform/compute/oa_two_zone_comsol.py
++++ b/src/msplatform/compute/oa_two_zone_comsol.py
+@@ -13,9 +13,3 @@ class OaTwoZoneComsolRequest:
+     particle_source_record: Mapping[str, Any]
+     particle_source_validation_record: Mapping[str, Any]
+     particle_source_seed: int
+-
+-
+-def run_two_zone_comsol(request: OaTwoZoneComsolRequest, *, context, artifact_store=None):
+-    """Publish the actual saved native solution independently of CAD or SIMION."""
+-    from msplatform.applications.oa_two_zone_comsol import solve_two_zone_model
+-    return solve_two_zone_model(request, context=context, artifact_store=artifact_store)
+diff --git a/src/msplatform/compute/oa_two_zone_simion.py b/src/msplatform/compute/oa_two_zone_simion.py
+index 1fa2779b293d1ab5051bfa4ed5f53371d13a24c4..6aca1e59d2579a668cc3a721882bdc4b9f11e671 100644
+--- a/src/msplatform/compute/oa_two_zone_simion.py
++++ b/src/msplatform/compute/oa_two_zone_simion.py
+@@ -22,11 +22,3 @@ class OaTwoZoneSimionEvaluationRequest:
+     particle_seed: int
+     pa_producer_handoffs: tuple[tuple[Path, Path], ...] = ()
+     handoff_artifact_root: Path | None = None
+-
+-
+-def evaluate_two_zone_simion(request: OaTwoZoneSimionEvaluationRequest, *, context, artifact_store=None):
+-    """Use the sole managed application; no aggregate preparation is required."""
+-    if type(request) is not OaTwoZoneSimionEvaluationRequest:
+-        raise TypeError("expected OaTwoZoneSimionEvaluationRequest")
+-    from msplatform.applications.oa_two_zone_simion import evaluate_two_zone_simion as evaluate
+-    return evaluate(request, context=context, artifact_store=artifact_store)
+diff --git a/tests/contracts/test_oa_two_zone_cli.py b/tests/contracts/test_oa_two_zone_cli.py
+index e860b5dbe44882ea0a3a286cb7bd8bdcb7f7237c..47c61dbdcd9fb66986d148fac5782c7ad44a6621 100644
+--- a/tests/contracts/test_oa_two_zone_cli.py
++++ b/tests/contracts/test_oa_two_zone_cli.py
+@@ -11,6 +11,7 @@ import unittest
+ from unittest.mock import patch
+ 
+ from msplatform.cli import main
++from msplatform.compute.api import calculate
+ from msplatform.compute.oa_two_zone_comsol import OaTwoZoneComsolRequest
+ from msplatform.compute.oa_two_zone_simion import OaTwoZoneSimionEvaluationRequest
+ from msplatform.io.manifest_records import verify_record
+@@ -58,3 +59,20 @@ class TwoZoneCliTests(unittest.TestCase):
+             self.assertEqual(simion.layout_reference, {"fixture": "layout-reference"})
+             verify_record("CLI-frozen source", dict(simion.source_ion))
+             self.assertEqual(comsol.resolved_contract, {"fixture": "resolved-contract"})
++
++    def test_public_dispatch_calls_both_owners_and_rejects_simion_request_subclasses(self):
++        class DerivedSimionRequest(OaTwoZoneSimionEvaluationRequest):
++            pass
++
++        comsol = OaTwoZoneComsolRequest({}, {}, {}, {}, 7)
++        simion = OaTwoZoneSimionEvaluationRequest({}, {}, {}, {}, {}, 7)
++        derived = DerivedSimionRequest({}, {}, {}, {}, {}, 7)
++        context, store = object(), object()
++        with patch("msplatform.applications.oa_two_zone_comsol.solve_two_zone_model") as solve, \
++             patch("msplatform.applications.oa_two_zone_simion.evaluate_two_zone_simion") as evaluate:
++            self.assertIs(calculate(comsol, context=context, artifact_store=store), solve.return_value)
++            self.assertIs(calculate(simion, context=context, artifact_store=store), evaluate.return_value)
++            with self.assertRaisesRegex(TypeError, "^expected OaTwoZoneSimionEvaluationRequest$"):
++                calculate(derived, context=context, artifact_store=store)
++        solve.assert_called_once_with(comsol, context=context, artifact_store=store)
++        evaluate.assert_called_once_with(simion, context=context, artifact_store=store)
+diff --git a/tests/contracts/test_scientific_core_boundaries.py b/tests/contracts/test_scientific_core_boundaries.py
+index a70fa04f45fa99cdd6970ca671efab994c3e2bc8..aaa0275857cc04286d3b814866d13b4088bb0bbf 100644
+--- a/tests/contracts/test_scientific_core_boundaries.py
++++ b/tests/contracts/test_scientific_core_boundaries.py
+@@ -104,12 +104,6 @@ IP_MR_FIELD_TRANSPORT_EDGES = {
+     "execution.run_paths": {"project_run_path"},
+ }
+ OA_CALCULATION_EDGES = {
+-    "compute.oa_two_zone_comsol": {
+-        "applications.oa_two_zone_comsol": {"solve_two_zone_model"},
+-    },
+-    "compute.oa_two_zone_simion": {
+-        "applications.oa_two_zone_simion": {"evaluate_two_zone_simion"},
+-    },
+     "applications.oa_two_zone_comsol": {
+         "components.single_reflection_oa_tof.particle_source": {"validate_particle_source"},
+     },
