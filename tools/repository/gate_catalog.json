@@ -630,10 +630,6 @@
         },
 
         {
-          "regex": "^src/msplatform/contracts/(?!README\\.md$|test_[^/]+\\.(?:py|ps1)$)",
-          "reason": "machine_contracts_direct_dependency_changed"
-        },
-        {
           "prefix": "src/msplatform/components/rf_multipole/",
           "reason": "installed_rf_provider_changed"
         },
@@ -942,26 +938,6 @@
         {
           "prefix": "src/msplatform/contracts/",
           "reason": "machine_contracts_changed"
-        },
-        {
-          "exact": "src/msplatform/contracts/expected_values.py",
-          "reason": "expected_values_changed"
-        },
-        {
-          "exact": "tests/contracts/test_expected_values.py",
-          "reason": "expected_values_tests_changed"
-        },
-        {
-          "exact": "tests/contracts/test_verify_changed.py",
-          "reason": "changed_scope_contract_tests_changed"
-        },
-        {
-          "exact": "tests/contracts/test_changed_test_selection.py",
-          "reason": "changed_test_selection_tests_changed"
-        },
-        {
-          "exact": "tests/contracts/test_report_cloc_delta.py",
-          "reason": "cloc_contract_tests_changed"
         },
         {
           "exact": "src/msplatform/adapters/simion/dual_cone_transport_operations.py",
@@ -3903,10 +3879,6 @@
           "reason": "managed_process_completion_dependency_changed"
         },
         {
-          "exact": "src/msplatform/execution/inputs.py",
-          "reason": "frozen_workbench_seed_dependency_changed"
-        },
-        {
           "exact": "src/msplatform/execution/recovery.py",
           "reason": "canonical_whole_unit_recovery_changed"
         },
@@ -4743,10 +4715,6 @@
           "reason": "source_release_dependency_changed"
         },
         {
-          "regex": "^src/msplatform/contracts/(?!README\\.md$|test_[^/]+\\.(?:py|ps1)$)",
-          "reason": "machine_contracts_direct_dependency_changed"
-        },
-        {
           "prefix": "src/msplatform/assembly/",
           "reason": "assembly_compiler_changed"
         },
@@ -5495,10 +5463,6 @@
           "reason": "accelerator_consumer_contract_changed"
         },
         {
-          "exact": "src/msplatform/contracts/expected_values.py",
-          "reason": "reference_comparison_dependency_changed"
-        },
-        {
           "prefix": "src/msplatform/components/orthogonal_accelerator/",
           "reason": "installed_oa_provider_changed"
         },
@@ -5728,10 +5692,6 @@
         {
           "exact": "tools/repository/resource_budget_support.ps1",
           "reason": "shared_resource_budget_dependency_changed"
-        },
-        {
-          "regex": "^src/msplatform/analysis/(?:peak_metrics|spectra/(?:__init__|widths))\\.py$",
-          "reason": "shared_peak_metrics_changed"
         },
         {
           "regex": "^src/msplatform/(?:adapters/simion/particle_batch_io|execution/partitioning)\\.py$",
@@ -7065,14 +7025,6 @@
           "reason": "shared_comsol_size_actual_consumer_changed"
         },
         {
-          "regex": "^src/msplatform/analysis/(?:peak_metrics|spectra/(?:__init__|widths))\\.py$",
-          "reason": "shared_peak_metrics_changed"
-        },
-        {
-          "regex": "^src/msplatform/contracts/(?!README\\.md$|test_[^/]+\\.(?:py|ps1)$)",
-          "reason": "machine_contracts_direct_dependency_changed"
-        },
-        {
           "prefix": "src/msplatform/components/single_reflection_oa_tof/",
           "reason": "installed_tof_provider_changed"
         },
@@ -7780,18 +7732,6 @@
           "reason": "shared_comsol_mesh_consumer_changed"
         },
         {
-          "regex": "^src/msplatform/contracts/(?!README\\.md$|test_[^/]+\\.(?:py|ps1)$)",
-          "reason": "machine_contracts_direct_dependency_changed"
-        },
-        {
-          "regex": "^src/msplatform/analysis/(?:peak_metrics|spectra/(?:__init__|widths))\\.py$",
-          "reason": "shared_response_peak_metrics_changed"
-        },
-        {
-          "regex": "^src/msplatform/components/rf_multipole/(?!variants/|tests/(?:analysis|hexapole|octupole)/|tests/domain/(?:.*/)?test_[^/]+\\.(?:py|ps1|m|lua)$)",
-          "reason": "rf_multipole_shared_project_changed"
-        },
-        {
           "regex": "^src/msplatform/(?:adapters/simion/rf_(?:geometry|reference_geometry|electrode_mapping)|contracts/transport_interface)\\.py$",
           "reason": "installed_rf_backend_changed"
         },
@@ -8441,10 +8381,6 @@
         },
 
         {
-          "regex": "^src/msplatform/contracts/(?!README\\.md$|test_[^/]+\\.(?:py|ps1)$)",
-          "reason": "machine_contracts_direct_dependency_changed"
-        },
-        {
           "regex": "^src/msplatform/components/rf_multipole/(?!variants/|tests/(?:analysis|hexapole|octupole)/|tests/domain/(?:.*/)?test_[^/]+\\.(?:py|ps1|m|lua)$)",
           "reason": "rf_multipole_shared_project_changed"
         },
@@ -8590,10 +8526,6 @@
           "reason": "owned_domain_schema_changed"
         },
 
-        {
-          "regex": "^src/msplatform/contracts/(?!README\\.md$|test_[^/]+\\.(?:py|ps1)$)",
-          "reason": "machine_contracts_direct_dependency_changed"
-        },
         {
           "regex": "^src/msplatform/components/rf_multipole/(?!variants/|tests/(?:analysis|hexapole|octupole)/|tests/domain/(?:.*/)?test_[^/]+\\.(?:py|ps1|m|lua)$)",
           "reason": "rf_multipole_shared_project_changed"
@@ -8804,18 +8736,6 @@
           "reason": "shared_cylinder_release_changed"
         },
         {
-          "exact": "tests/contracts/test_support/source_copy.py",
-          "reason": "shared_lifecycle_test_fixture_changed"
-        },
-        {
-          "exact": "tests/contracts/test_support/__init__.py",
-          "reason": "shared_lifecycle_test_fixture_changed"
-        },
-        {
-          "exact": "src/msplatform/adapters/simion/resources/rf_drive.lua",
-          "reason": "shared_rf_drive_changed"
-        },
-        {
           "regex": "^src/msplatform/(?:adapters/simion/particle_batch_io|execution/partitioning)\\.py$",
           "reason": "installed_particle_batching_dependency_changed"
         },
@@ -8983,14 +8903,6 @@
           "reason": "shared_resource_budget_dependency_changed"
         },
         {
-          "regex": "^src/msplatform/contracts/(?!README\\.md$|test_[^/]+\\.(?:py|ps1)$)",
-          "reason": "machine_contracts_direct_dependency_changed"
-        },
-        {
-          "exact": "src/msplatform/adapters/simion/resources/rf_drive.lua",
-          "reason": "shared_simion_rf_drive_dependency_changed"
-        },
-        {
           "exact": "src/msplatform/adapters/simion/dual_cone_transport_operations.py",
           "reason": "dual_cone_transport_operation_changed"
         },
@@ -9095,10 +9007,6 @@
         {
           "exact": "tools/repository/resource_budget_support.ps1",
           "reason": "shared_resource_budget_dependency_changed"
-        },
-        {
-          "regex": "^src/msplatform/contracts/(?!README\\.md$|test_[^/]+\\.(?:py|ps1)$)",
-          "reason": "machine_contracts_direct_dependency_changed"
         }
       ],
       "command": {
@@ -9137,10 +9045,6 @@
         {
           "regex": "^(?:src/msplatform/adapters/comsol/(?:ei_model\\.py|model_execution\\.py|native_execution\\.py)|src/msplatform/adapters/comsol/(?:matlab/(?:ms_stage1_ei_source|load_ei_source_contract|verify_ei_source_model|verify_ei_source_parameter_bindings|ei_source_unit_text)\\.m))$",
           "reason": "ei_source_model_implementation_changed"
-        },
-        {
-          "regex": "^src/msplatform/contracts/(?!README\\.md$|test_[^/]+\\.(?:py|ps1)$)",
-          "reason": "machine_contracts_direct_dependency_changed"
         },
         {
           "regex": "^src/msplatform/contracts/(?!README\\.md$|test_[^/]+\\.(?:py|ps1)$)",
