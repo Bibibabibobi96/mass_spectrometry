@@ -1,0 +1,107 @@
+diff --git a/tests/contracts/test_generic_registered_collision.py b/tests/contracts/test_generic_registered_collision.py
+--- a/tests/contracts/test_generic_registered_collision.py
++++ b/tests/contracts/test_generic_registered_collision.py
+@@ -4,18 +4,37 @@
+ from pathlib import Path
+ from tests.contracts.test_support.registered_component import ensure_registered
+ from msplatform import assembly, components
++from msplatform.contracts.machine_contracts import ContractError
+ from msplatform.applications.capability_planning import compile_admitted_simion_geometry as compile_geometry
+ from msplatform.adapters.simion.geometry_plan import plan_geometry_build
+ from msplatform.adapters.simion.resources import STRUCTURAL_SEEDS
+ 
++def _composition(*instances):
++    return dict(schema_version=5, role='assembly_composition', assembly_definition_id='toy_integration',
++                assembly_frame_id='world', position_tolerance_mm=1e-6, angular_tolerance_rad=1e-6,
++                instances=[
++                    dict(instance_id=name, component_id='toy_registered', transform=dict(
++                        schema_version=1, role='rigid_transform', from_frame_id='toy_local', to_frame_id='world',
++                        rotation=[[1, 0, 0], [0, 1, 0], [0, 0, 1]], translation_mm=[x, 0, 0]))
++                    for name, x in instances
++                ], connections=[], containments=[])
++
++
+ class RegisteredCollisionGeometryTests(unittest.TestCase):
+     @classmethod
+     def setUpClass(cls): ensure_registered()
+     def test_two_instances_public_compile_and_source_tamper(self):
+         a=components.resolve_component({'provider_id':'toy_registered','design':{'width_mm':2}})
+         b=components.resolve_component({'provider_id':'toy_registered','design':{'width_mm':3}})
+-        def pose(x): return dict(schema_version=1,role='rigid_transform',from_frame_id='toy_local',to_frame_id='world',rotation=[[1,0,0],[0,1,0],[0,0,1]],translation_mm=[x,0,0])
+-        recipe=dict(schema_version=3,role='assembly_composition',integration_id='toy_integration',assembly_frame_id='world',position_tolerance_mm=1e-6,angular_tolerance_rad=1e-6,instances=[dict(instance_id='second',project_id='toy_registered',transform=pose(10)),dict(instance_id='first',project_id='toy_registered',transform=pose(0))],connections=[])
++        recipe=_composition(('second', 10), ('first', 0))
++        retired=copy.deepcopy(recipe)
++        retired['schema_version']=3
++        retired['integration_id']=retired.pop('assembly_definition_id')
++        del retired['containments']
++        for row in retired['instances']:
++            row['project_id']=row.pop('component_id')
++        with self.assertRaises(ContractError):
++            assembly.assemble(retired, {'first': a, 'second': b})
+         product=assembly.assemble(recipe,{'first':a,'second':b})
+         numerics=dict(representation='neutral_world_collision',domain=dict(frame_id='world',minimum_mm=[-20,-20,-20],maximum_mm=[20,20,20]),pitch_mm=1,boundary='native_zero_neumann',metal_witnesses=[dict(instance_id='first',electrode_group_id='body',gu=[20,20,20]),dict(instance_id='second',electrode_group_id='body',gu=[30,20,20])],void_witnesses=[[0,0,0]])
+         compiled=compile_geometry(product,numerics=numerics)
+@@ -45,11 +64,11 @@
+         from msplatform.applications.simion_operations import build_geometry
+         from tests.contracts.test_support.generic_scalar_owner_harness import published_neutral_geometry_plan
+         from msplatform.execution.run_session import RunSession
+-        from msplatform.io.manifest_records import file_record, verify_record
++        from msplatform.io.manifest_records import verify_record
++        from msplatform.io.simion_surface_samples import read_surface_samples
+         ensure_registered()
+         component=components.resolve_component({'provider_id':'toy_registered','design':{'width_mm':2}})
+-        pose=dict(schema_version=1,role='rigid_transform',from_frame_id='toy_local',to_frame_id='world',rotation=[[1,0,0],[0,1,0],[0,0,1]],translation_mm=[0,0,0])
+-        recipe=dict(schema_version=3,role='assembly_composition',integration_id='toy_integration',assembly_frame_id='world',position_tolerance_mm=1e-6,angular_tolerance_rad=1e-6,instances=[dict(instance_id='first',project_id='toy_registered',transform=pose)],connections=[])
++        recipe=_composition(('first', 0))
+         product=assembly.assemble(recipe,{'first':component})
+         numerics=dict(representation='neutral_world_collision',domain=dict(frame_id='world',minimum_mm=[-5,-5,-5],maximum_mm=[5,5,5]),pitch_mm=1,boundary='native_zero_neumann',metal_witnesses=[dict(instance_id='first',electrode_group_id='body',gu=[5,5,5])],void_witnesses=[[0,0,0]])
+         compiled=compile_geometry(product,numerics=numerics); observed=[]
+@@ -63,7 +82,12 @@
+                 operation=next(row for row in plan.operations if row['operation_id']==operation_id)
+                 code='from pathlib import Path\n'
+                 for path in operation['outputs']:
+-                    if path.endswith('_surface_state.json'):
++                    if path.endswith('_surface.parquet'):
++                        self.assertTrue(kwargs['run_in_native_work'])
++                        wire=session.native_work_directory()/Path(path).with_suffix('.csv').name
++                        row=b'0,0,0,nil,nil,nil\n'
++                        code+=f'Path({str(wire)!r}).write_bytes({row!r})\n'
++                    elif path.endswith('_surface_state.json'):
+                         dimensions=compiled.frontend_geometry['dimensions']
+                         pitch=compiled.frontend_geometry['pitch_mm']
+                         state=dict(schema_version=1,mode='empty',grid=dimensions,pitch=[pitch]*3,
+@@ -72,7 +96,8 @@
+                     else:
+                         code+=f'Path({path!r}).write_bytes(b"INERT TEST BYTES")\n'
+                 code+='print('+repr(operation['success_marker'])+')\n'
+-                return original(session,operation_id,executable=Path(sys.executable),arguments=['-I','-B','-c',code],role='GATE',stage='inert_geometry',limits=kwargs['limits'],immutable_input_records=kwargs.get('immutable_input_records',()))
++                return original(session,operation_id,executable=Path(sys.executable),arguments=['-I','-B','-c',code],role='GATE',stage='inert_geometry',limits=kwargs['limits'],immutable_input_records=kwargs.get('immutable_input_records',()),
++                    run_in_native_work=kwargs.get('run_in_native_work', False))
+             with patch.object(RunSession,'run_process',new=inert):
+                 from msplatform.storage import ArtifactStore
+                 result=build_geometry(compiled,context=context,
+@@ -80,6 +105,9 @@
+             self.assertEqual(observed,['geometry_world','build_geometry','verify_geometry'])
+             self.assertEqual(result.metadata['field_status'],'not_solved')
+             for record in result.data_records.values():verify_record('inert geometry product',record)
++            self.assertEqual(read_surface_samples(result.data_path('world_surface_witnesses')),
++                             [(0, 0, 0, None, None, None)])
++            self.assertFalse(any(Path(record['path']).suffix == '.csv' for record in result.data_records.values()))
+ 
+     def test_fresh_process_explicit_registration_and_public_compile(self):
+         import subprocess
+@@ -101,12 +129,10 @@
+     def test_rename_order_and_width_change_preserve_actual_bindings(self):
+         def component(width):
+             return components.resolve_component({'provider_id':'toy_registered','design':{'width_mm':width}})
+-        def pose(x):
+-            return dict(schema_version=1,role='rigid_transform',from_frame_id='toy_local',to_frame_id='world',rotation=[[1,0,0],[0,1,0],[0,0,1]],translation_mm=[x,0,0])
+         def compile_case(left,right,width,reverse):
+-            rows=[dict(instance_id=left,project_id='toy_registered',transform=pose(0)),dict(instance_id=right,project_id='toy_registered',transform=pose(10))]
++            rows=[(left, 0), (right, 10)]
+             if reverse: rows.reverse()
+-            recipe=dict(schema_version=3,role='assembly_composition',integration_id='toy_integration',assembly_frame_id='world',position_tolerance_mm=1e-6,angular_tolerance_rad=1e-6,instances=rows,connections=[])
++            recipe=_composition(*rows)
+             product=assembly.assemble(recipe,{left:component(width),right:component(3)})
+             numerics=dict(representation='neutral_world_collision',domain=dict(frame_id='world',minimum_mm=[-20,-20,-20],maximum_mm=[20,20,20]),pitch_mm=1,boundary='native_zero_neumann',metal_witnesses=[dict(instance_id=left,electrode_group_id='body',gu=[20,20,20]),dict(instance_id=right,electrode_group_id='body',gu=[30,20,20])],void_witnesses=[[0,0,0]])
+             return compile_geometry(product,numerics=numerics)
