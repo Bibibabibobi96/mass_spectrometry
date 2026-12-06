@@ -1,0 +1,5 @@
+# D public docs, installed recovery probe, and RF checkpoint data
+
+This includes the earlier docs/recovery handoff plus the verified RF checkpoint changes; take only this combined patch. Formal base a9e586f79a90c705679a213eceac0534e45a4516 tree 39ed78bbf947774d4672f63d2fcb808b1f3728b0. Seven paths; resulting tree 1980aa3b8bdaf53a75ddd715fe2499ba834d93e0. Patch SHA-256 e0f036d53efd4adf1ad961cd7b7568cde4ad5442ae5e8cf4d14834c7e0a24ad6.
+
+RF checkpoint probe_source.log is already preserved and comes from the normally terminated process. FLY2 reads its unique precise native coordinate record; remove the duplicate default source_position.csv and do not rerun or guess on malformed evidence. Cloud worker AST and real subprocess FLY encoding check passes seven valid/invalid cases, real PowerShell selects three existing locked modules and rejects the .bak, staged standards 0 errors. Documentation A/B StructureOnly 327 files, zero errors; the existing history remains unchanged. Added origin check in wheel-only cold installed recovery probe; actual Windows recovery remains unverified. No commercial or Repository. Keep native evidence distinct.
