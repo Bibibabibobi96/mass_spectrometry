@@ -1,0 +1,81 @@
+--- a/tests/contracts/test_oa_three_zone_oracle.py
++++ b/tests/contracts/test_oa_three_zone_oracle.py
+@@ -71,11 +71,18 @@
+     def test_retired_theory_cli_cannot_start_a_run(self):
+         with tempfile.TemporaryDirectory() as temporary:
+             root=Path(temporary)
+-            result=subprocess.run([sys.executable,'-I','-B','-m','msplatform.workflows.oa_tof_design.run_theory',
++            retired='msplatform.workflows.oa_tof_design.run_theory'
++            result=subprocess.run([sys.executable,'-I','-B','-m',retired,
+                 str(root/'never_read_campaign.json'),'--execute','--stage','T1','--output-dir',str(root/'no_run')],
+                 cwd=root,capture_output=True,timeout=30)
+             self.assertNotEqual(result.returncode,0)
+-            self.assertIn(b'No module named msplatform.workflows.oa_tof_design.run_theory',result.stderr)
++            missing=(f': No module named {retired}', *(
++                f'Error while finding module specification for {retired!r} '
++                f'(ModuleNotFoundError: No module named {name!r})'
++                for name in ('msplatform.workflows','msplatform.workflows.oa_tof_design',retired)
++            ))
++            stderr=result.stderr.decode('utf-8').strip()
++            self.assertTrue(stderr.endswith(missing),stderr)
+             self.assertFalse((root/'no_run').exists())
+ 
+     def test_public_calculate_and_cli_publish_real_scientific_fail_with_exit_one(self):
+--- a/tests/contracts/test_oa_two_zone_benchmark.py
++++ b/tests/contracts/test_oa_two_zone_benchmark.py
+@@ -176,9 +176,16 @@
+             rejected=subprocess.run([*command,'--stage','T2'],cwd=root,capture_output=True,timeout=30)
+             self.assertEqual(rejected.returncode,2)
+             for action in ('--plan','--execute'):
+-                old=subprocess.run([sys.executable,'-I','-B','-m','msplatform.workflows.oa_tof_design.run_theory',
++                retired='msplatform.workflows.oa_tof_design.run_theory'
++                old=subprocess.run([sys.executable,'-I','-B','-m',retired,
+                     str(root/'never_read_campaign.json'),action,'--stage','T2','--output-dir',str(root/'no_old_run')],
+                     cwd=root,capture_output=True,timeout=30)
+                 self.assertNotEqual(old.returncode,0)
+-                self.assertIn(b'No module named msplatform.workflows.oa_tof_design.run_theory',old.stderr)
++                missing=(f': No module named {retired}', *(
++                    f'Error while finding module specification for {retired!r} '
++                    f'(ModuleNotFoundError: No module named {name!r})'
++                    for name in ('msplatform.workflows','msplatform.workflows.oa_tof_design',retired)
++                ))
++                stderr=old.stderr.decode('utf-8').strip()
++                self.assertTrue(stderr.endswith(missing),stderr)
+                 self.assertFalse((root/'no_old_run').exists())
+--- a/tests/contracts/test_historical_oa_focus_receipt.py
++++ b/tests/contracts/test_historical_oa_focus_receipt.py
+@@ -1,6 +1,5 @@
+ """Exact read-only decoding of a v1 OA-to-MR historical receipt."""
+ import json
+-import importlib.util
+ from pathlib import Path
+ import subprocess
+ import sys
+@@ -9,6 +8,7 @@
+ 
+ from msplatform.io.manifest_records import file_record
+ from msplatform.applications.historical_oa_focus_receipt import read_historical_oa_mr_receipt
++from tests.test_support.retirement import module_is_retired
+ 
+ 
+ class HistoricalOaReceiptTests(unittest.TestCase):
+@@ -49,11 +49,17 @@
+ 
+     def test_retired_module_has_no_import_or_executable_entry(self):
+         retired='msplatform.workflows.historical_oa_focus_receipt'
+-        self.assertIsNone(importlib.util.find_spec(retired))
++        self.assertTrue(module_is_retired(retired))
+         with tempfile.TemporaryDirectory() as directory:
+             root=Path(directory)
+             result=subprocess.run([sys.executable,'-I','-B','-m',retired],
+                 cwd=root,capture_output=True,timeout=20,check=False)
+             self.assertNotEqual(result.returncode,0)
+-            self.assertIn(b'No module named '+retired.encode(),result.stderr)
++            missing=(f': No module named {retired}', *(
++                f'Error while finding module specification for {retired!r} '
++                f'(ModuleNotFoundError: No module named {name!r})'
++                for name in ('msplatform.workflows',retired)
++            ))
++            stderr=result.stderr.decode('utf-8').strip()
++            self.assertTrue(stderr.endswith(missing),stderr)
+             self.assertEqual(list(root.iterdir()),[])

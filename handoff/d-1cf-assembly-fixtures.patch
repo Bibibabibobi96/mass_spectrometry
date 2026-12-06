@@ -1,0 +1,182 @@
+diff --git a/tests/contracts/test_ip_mr_native_model.py b/tests/contracts/test_ip_mr_native_model.py
+index 0cd5604..6affbc3 100644
+--- a/tests/contracts/test_ip_mr_native_model.py
++++ b/tests/contracts/test_ip_mr_native_model.py
+@@ -107,7 +107,7 @@ class IpMrNativeModelTests(unittest.TestCase):
+             with self.subTest(count=len(fixture.compiled.frontend_gems)), tempfile.TemporaryDirectory() as directory:
+                 root=Path(directory);path=root/'geometry.json'
+                 path.write_text(json.dumps(asdict(fixture.compiled)),encoding='utf8')
+-                source=SimpleNamespace(data_path=lambda key:path,reference={'manifest':{}})
++                source=SimpleNamespace(data_path=lambda key:path, reference={'manifest': {}}, metadata={})
+                 context=SimpleNamespace(tools={'simion':Path(__file__).resolve()},execution_root=root,workspace=root)
+                 request={key:copy.deepcopy(value) for key,value in fixture.drive.items() if key!='clock'}
+                 request['clock']={'phase_reference_instrument_time_us':0.}
+diff --git a/tests/contracts/test_joint_geometry_plan.py b/tests/contracts/test_joint_geometry_plan.py
+index 3f6e58f..2ee4647 100644
+--- a/tests/contracts/test_joint_geometry_plan.py
++++ b/tests/contracts/test_joint_geometry_plan.py
+@@ -124,8 +124,8 @@ class OaMrJointPlanTests(unittest.TestCase):
+             design=dict(requirements=authority["accelerator_requirements"], geometry_profile=authority["geometry_profile"])))
+         mr = resolve_component(dict(provider_id="multi_reflection_tof", geometry_profile_id=authority["geometry_profile_id"],
+             design=dict(contract=contract, accelerator_requirements=authority["accelerator_requirements"], geometry_profile=authority["geometry_profile"])))
+-        components = {name: oa if row["project_id"] == "orthogonal_accelerator" else mr for name,row in plan["components"].items()}
+-        assembly = assemble(plan["recipe"], components)
++        components = {name: oa if row["component_id"] == "orthogonal_accelerator" else mr for name,row in plan["components"].items()}
++        assembly = assemble(plan["composition"], components)
+         domain = dict(cell_mm_xyz=dict.fromkeys("xyz", .1), pa_bounds_mm={a+s: (-1000. if s=="_min" else 1000.) for a in "xyz" for s in ("_min","_max")})
+         compiled = compile_assembly_geometry(assembly, numerics=dict(domains=dict.fromkeys(("oa","analyzer","detector"), domain)))
+         self.assertEqual(compiled.frontend_geometry["role"], "simion_oa_mr_complete_geometry")
+diff --git a/tests/contracts/test_neutral_assembly_gem.py b/tests/contracts/test_neutral_assembly_gem.py
+index d0ba27e..c45f028 100644
+--- a/tests/contracts/test_neutral_assembly_gem.py
++++ b/tests/contracts/test_neutral_assembly_gem.py
+@@ -84,7 +84,7 @@ class NeutralAssemblyGemTests(unittest.TestCase):
+         from msplatform.components.registry import ProviderDescriptor, register_provider
+         from tests.contracts.test_support import registered_component as toy
+         def resolve(source, profile):
+-            resolved, interface=toy.resolve(source,profile);interface['project_id']='toy_axis_cylinder'
++            resolved, interface=toy.resolve(source,profile);interface['component_id']='toy_axis_cylinder'
+             return resolved, interface
+         def validate(source,resolved,interface):
+             if resolve(source,interface.get('geometry_profile_id')) != (resolved,interface):
+@@ -95,7 +95,7 @@ class NeutralAssemblyGemTests(unittest.TestCase):
+         register_provider(ProviderDescriptor('toy_axis_cylinder','toy_axis_cylinder',resolve,validate,members,('tests.contracts.test_neutral_assembly_gem',)))
+         component=components.resolve_component(dict(provider_id='toy_axis_cylinder',design={'width_mm':2}))
+         pose=dict(schema_version=1,role='rigid_transform',from_frame_id='toy_local',to_frame_id='world',rotation=[[0,0,1],[0,1,0],[-1,0,0]],translation_mm=[3,4,5])
+-        recipe=dict(schema_version=3,role='assembly_composition',integration_id='axis_test',assembly_frame_id='world',position_tolerance_mm=1e-6,angular_tolerance_rad=1e-6,instances=[dict(instance_id='part',project_id='toy_axis_cylinder',transform=pose)],connections=[])
++        recipe=dict(schema_version=5,role='assembly_composition',assembly_definition_id='axis_test',assembly_frame_id='world',position_tolerance_mm=1e-6,angular_tolerance_rad=1e-6,instances=[dict(instance_id='part',component_id='toy_axis_cylinder',transform=pose)],connections=[],containments=[])
+         product=assembly.assemble(recipe,{'part':component});snapshot=dict(composition_plan=product.composition_plan,components_resolved=product.components_resolved,components_source=product.components_source)
+         result=render_assembly_gem(snapshot,domain=self.domain,pitch_mm=1,boundary='native_zero_neumann')
+         self.assertIn('locate(5,4,5) { rotate_y(90)',result['gem'])
+diff --git a/tests/contracts/test_neutral_multi_domain.py b/tests/contracts/test_neutral_multi_domain.py
+index b52bc12..d845e97 100644
+--- a/tests/contracts/test_neutral_multi_domain.py
++++ b/tests/contracts/test_neutral_multi_domain.py
+@@ -21,12 +21,12 @@ def product(names=('left', 'right'), *, reverse=False, radius=4.0):
+     parts={name:components.resolve_component(requests[i]) for i,name in enumerate(names)}
+     rows=[]
+     for i,name in enumerate(names):
+-        rows.append(dict(instance_id=name,project_id='rf_multipole_ion_optics',transform=dict(
++        rows.append(dict(instance_id=name,component_id='rf_multipole_ion_optics',transform=dict(
+             schema_version=1,role='rigid_transform',from_frame_id='multipole.cartesian.z_axis.v1',
+             to_frame_id='world',rotation=[[1,0,0],[0,1,0],[0,0,1]],translation_mm=[i*200,0,0])))
+     if reverse: rows.reverse()
+-    recipe=dict(schema_version=3,role='assembly_composition',integration_id='multi_rf',
+-        assembly_frame_id='world',position_tolerance_mm=1e-6,angular_tolerance_rad=1e-6,instances=rows,connections=[])
++    recipe=dict(schema_version=5,role='assembly_composition',assembly_definition_id='multi_rf',
++        assembly_frame_id='world',position_tolerance_mm=1e-6,angular_tolerance_rad=1e-6,instances=rows,connections=[],containments=[])
+     return assembly.assemble(recipe,parts)
+ 
+ 
+@@ -113,8 +113,8 @@ class NeutralMultiDomainCompilerTests(unittest.TestCase):
+         root=Path.cwd()/'multi-track-plan'
+         tasks=[dict(role=name,source_records={'surface_witnesses':{'path':str(root/(name+'.csv'))},'surface_state':{'path':str(root/(name+'.json'))}}) for name in geo['domain_order']]
+         keys=['background','collision_01','collision_02'];records={key:dict(path=str(root/(key+'.pa')),bytes=1,sha256='a'*64) for key in keys}
+-        source=SimpleNamespace(data_records=records,data_path=lambda key:Path(records[key]['path']),metadata={'collision_assets':{'left':{'collision':'collision_01'},'right':{'collision':'collision_02'}}})
+-        admission=dict(background_grid=neutral_multi_background_grid(model,binding),source=source,basis=binding,plan={'geometry_plan':{'tasks':tasks}},model=model)
++        field_source=SimpleNamespace(data_records=records,data_path=lambda key:Path(records[key]['path']),metadata={'collision_assets':{'left':{'collision':'collision_01'},'right':{'collision':'collision_02'}}})
++        admission=dict(background_grid=neutral_multi_background_grid(model,binding),source=field_source,basis=binding,plan={'geometry_plan':{'tasks':tasks}},model=model)
+         birth=dict(position_x_mm='0',position_y_mm='0',position_z_mm='0',velocity_x_m_s='0',velocity_y_m_s='0',velocity_z_m_s='0',mass_amu='1',charge_state='1')
+         workbench=plan_neutral_sampled_tracing_workbench(compiled,admission=admission,run_directory=root,program='-- inert',native_source_rows=[birth],native_path_resource=root/'native.lua')
+         spec=workbench.materializations[str(root/'inputs/tracing_iob.lua')]
+@@ -199,7 +199,7 @@ class NeutralMultiDomainCompilerTests(unittest.TestCase):
+         from msplatform.adapters.simion.prepared_model import RF_PHYSICS
+         from msplatform.applications.prepared_model_admission import compile_admitted_prepared_model
+         def resolve(source,profile):
+-            resolved,interface=toy.resolve(source,profile);interface['project_id']='toy_split_member';return resolved,interface
++            resolved,interface=toy.resolve(source,profile);interface['component_id']='toy_split_member';return resolved,interface
+         def validate(source,resolved,interface):
+             if resolve(source,interface.get('geometry_profile_id')) != (resolved,interface):raise ValueError('split source differs')
+         def members(resolved,interface):
+@@ -207,7 +207,7 @@ class NeutralMultiDomainCompilerTests(unittest.TestCase):
+         register_provider(ProviderDescriptor('toy_split_member','toy_split_member',resolve,validate,members,('tests.contracts.test_neutral_multi_domain',)))
+         part=components.resolve_component({'provider_id':'toy_split_member','design':{'width_mm':2}})
+         pose=dict(schema_version=1,role='rigid_transform',from_frame_id='toy_local',to_frame_id='world',rotation=[[1,0,0],[0,1,0],[0,0,1]],translation_mm=[0,0,0])
+-        recipe=dict(schema_version=3,role='assembly_composition',integration_id='split',assembly_frame_id='world',position_tolerance_mm=1e-6,angular_tolerance_rad=1e-6,instances=[dict(instance_id='component',project_id='toy_split_member',transform=pose)],connections=[])
++        recipe=dict(schema_version=5,role='assembly_composition',assembly_definition_id='split',assembly_frame_id='world',position_tolerance_mm=1e-6,angular_tolerance_rad=1e-6,instances=[dict(instance_id='component',component_id='toy_split_member',transform=pose)],connections=[],containments=[])
+         design=assembly.assemble(recipe,{'component':part})
+         def entry(name,member,lo,hi):return dict(domain_id=name,owner_instance_id='component',member_ids=[member],domain=dict(frame_id='world',minimum_mm=[lo,-3,-3],maximum_mm=[hi,3,3]),pitch_mm=1,boundary='native_zero_neumann',metal_witnesses=[dict(instance_id='component',electrode_group_id='body',gu=[4,3,3])],void_witnesses=[[0,0,0]])
+         request=dict(representation='neutral_multi_domain_collision',domains=[entry('alpha','first',-9,-1),entry('beta','second',1,9)])
+@@ -243,7 +243,7 @@ class NeutralMultiDomainCompilerTests(unittest.TestCase):
+         from msplatform.components.registry import ProviderDescriptor, register_provider
+         from tests.contracts.test_support import registered_component as toy
+         def resolve(source,profile):
+-            resolved,interface=toy.resolve(source,profile);interface['project_id']='toy_mixed_surface';return resolved,interface
++            resolved,interface=toy.resolve(source,profile);interface['component_id']='toy_mixed_surface';return resolved,interface
+         def validate(source,resolved,interface):
+             if resolve(source,interface.get('geometry_profile_id')) != (resolved,interface):raise ValueError('mixed source differs')
+         def members(resolved,interface):
+@@ -253,7 +253,7 @@ class NeutralMultiDomainCompilerTests(unittest.TestCase):
+         register_provider(ProviderDescriptor('toy_mixed_surface','toy_mixed_surface',resolve,validate,members,('tests.contracts.test_neutral_multi_domain',)))
+         part=components.resolve_component({'provider_id':'toy_mixed_surface','design':{'width_mm':2}})
+         pose=dict(schema_version=1,role='rigid_transform',from_frame_id='toy_local',to_frame_id='world',rotation=[[1,0,0],[0,1,0],[0,0,1]],translation_mm=[0,0,0])
+-        recipe=dict(schema_version=3,role='assembly_composition',integration_id='mixed',assembly_frame_id='world',position_tolerance_mm=1e-6,angular_tolerance_rad=1e-6,instances=[dict(instance_id='component',project_id='toy_mixed_surface',transform=pose)],connections=[])
++        recipe=dict(schema_version=5,role='assembly_composition',assembly_definition_id='mixed',assembly_frame_id='world',position_tolerance_mm=1e-6,angular_tolerance_rad=1e-6,instances=[dict(instance_id='component',component_id='toy_mixed_surface',transform=pose)],connections=[],containments=[])
+         design=assembly.assemble(recipe,{'component':part})
+         snapshot=dict(composition_plan=design.composition_plan,components_resolved=design.components_resolved,components_source=design.components_source)
+         self.assertEqual({m['representation_role'] for m in assembly_geometry_members(snapshot)},{'physical_solid','ideal_surface'})
+diff --git a/tests/contracts/test_provider_registration.py b/tests/contracts/test_provider_registration.py
+index c29ea6b..11bd583 100644
+--- a/tests/contracts/test_provider_registration.py
++++ b/tests/contracts/test_provider_registration.py
+@@ -18,8 +18,8 @@ class RegisteredProviderTests(unittest.TestCase):
+         a=components.resolve_component({'provider_id':'toy_registered','design':{'width_mm':2}})
+         b=components.resolve_component({'provider_id':'toy_registered','design':{'width_mm':3}})
+         def pose(x):return dict(schema_version=1,role='rigid_transform',from_frame_id='toy_local',to_frame_id='world',rotation=[[1,0,0],[0,1,0],[0,0,1]],translation_mm=[x,0,0])
+-        recipe=dict(schema_version=3,role='assembly_composition',integration_id='toy_integration',assembly_frame_id='world',position_tolerance_mm=1e-6,angular_tolerance_rad=1e-6,
+-            instances=[dict(instance_id='second',project_id='toy_registered',transform=pose(10)),dict(instance_id='first',project_id='toy_registered',transform=pose(0))],connections=[])
++        recipe=dict(schema_version=5,role='assembly_composition',assembly_definition_id='toy_integration',assembly_frame_id='world',position_tolerance_mm=1e-6,angular_tolerance_rad=1e-6,
++            instances=[dict(instance_id='second',component_id='toy_registered',transform=pose(10)),dict(instance_id='first',component_id='toy_registered',transform=pose(0))],connections=[],containments=[])
+         product=assembly.assemble(recipe,{'first':a,'second':b})
+         snapshot=dict(composition_plan=product.composition_plan,components_resolved=product.components_resolved,components_source=product.components_source)
+         members=assembly_geometry_members(snapshot)
+@@ -36,8 +36,8 @@ class RegisteredProviderTests(unittest.TestCase):
+         # Rename both instances and reverse declaration order while retaining
+         # each source width and world pose; compare scientific geometry, not IDs.
+         renamed=copy.deepcopy(recipe)
+-        renamed['instances']=[dict(instance_id='renamed_first',project_id='toy_registered',transform=pose(0)),
+-                              dict(instance_id='renamed_second',project_id='toy_registered',transform=pose(10))]
++        renamed['instances']=[dict(instance_id='renamed_first',component_id='toy_registered',transform=pose(0)),
++                              dict(instance_id='renamed_second',component_id='toy_registered',transform=pose(10))]
+         renamed_product=assembly.assemble(renamed,{'renamed_first':a,'renamed_second':b})
+         renamed_snapshot=dict(composition_plan=renamed_product.composition_plan,
+             components_resolved=renamed_product.components_resolved,components_source=renamed_product.components_source)
+@@ -83,7 +83,7 @@ class RegisteredProviderTests(unittest.TestCase):
+         with self.assertRaisesRegex(ContractError,'mutated'):components.resolve_component(request)
+         self.assertEqual(request,before)
+         def resolve(source,profile):
+-            resolved,interface=DESCRIPTOR.resolve(source,profile);interface['project_id']='mutating_members'
++            resolved,interface=DESCRIPTOR.resolve(source,profile);interface['component_id']='mutating_members'
+             return resolved,interface
+         def validate(source,resolved,interface):
+             expected,canonical=resolve(source,interface.get('geometry_profile_id'))
+@@ -95,7 +95,7 @@ class RegisteredProviderTests(unittest.TestCase):
+             ('tests.contracts.test_support.registered_component',)))
+         component=components.resolve_component({'provider_id':'mutating_members','design':{'width_mm':2}})
+         pose=dict(schema_version=1,role='rigid_transform',from_frame_id='toy_local',to_frame_id='world',rotation=[[1,0,0],[0,1,0],[0,0,1]],translation_mm=[0,0,0])
+-        recipe=dict(schema_version=3,role='assembly_composition',integration_id='toy_integration',assembly_frame_id='world',position_tolerance_mm=1e-6,angular_tolerance_rad=1e-6,instances=[dict(instance_id='first',project_id='mutating_members',transform=pose)],connections=[])
++        recipe=dict(schema_version=5,role='assembly_composition',assembly_definition_id='toy_integration',assembly_frame_id='world',position_tolerance_mm=1e-6,angular_tolerance_rad=1e-6,instances=[dict(instance_id='first',component_id='mutating_members',transform=pose)],connections=[],containments=[])
+         product=assembly.assemble(recipe,{'first':component})
+         snapshot=dict(composition_plan=product.composition_plan,components_resolved=product.components_resolved,components_source=product.components_source)
+         before=copy.deepcopy(snapshot)
+@@ -105,7 +105,7 @@ class RegisteredProviderTests(unittest.TestCase):
+     def test_real_geometry_consumers_refuse_unsupported_shape(self):
+         def resolve(source,profile):
+             design,interface=DESCRIPTOR.resolve(source,profile)
+-            interface['project_id']='unsupported_shape'
++            interface['component_id']='unsupported_shape'
+             return design,interface
+         def validate(source,resolved,interface):
+             if (resolved,interface)!=resolve(source,interface.get('geometry_profile_id')):
+@@ -119,9 +119,9 @@ class RegisteredProviderTests(unittest.TestCase):
+         item=components.resolve_component({'provider_id':'unsupported_shape','design':{'width_mm':2}})
+         pose=dict(schema_version=1,role='rigid_transform',from_frame_id='toy_local',to_frame_id='world',
+             rotation=[[1,0,0],[0,1,0],[0,0,1]],translation_mm=[0,0,0])
+-        recipe=dict(schema_version=3,role='assembly_composition',integration_id='toy_integration',
++        recipe=dict(schema_version=5,role='assembly_composition',assembly_definition_id='toy_integration',
+             assembly_frame_id='world',position_tolerance_mm=1e-6,angular_tolerance_rad=1e-6,
+-            instances=[dict(instance_id='one',project_id='unsupported_shape',transform=pose)],connections=[])
++            instances=[dict(instance_id='one',component_id='unsupported_shape',transform=pose)],connections=[],containments=[])
+         product=assembly.assemble(recipe,{'one':item})
+         snapshot=dict(composition_plan=product.composition_plan,components_resolved=product.components_resolved,
+                       components_source=product.components_source)
