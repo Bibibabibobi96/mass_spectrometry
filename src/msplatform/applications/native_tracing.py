@@ -95,8 +95,11 @@ def _native_owner_sources(inputs, *, geometry_role=None):
             paths.add(bridge)
         if inputs["particle_tracer"] == "simion":
             stages["field"].add("applications/field_admission.py")
-            stages["field"].add("applications/scalar_tracing_admission.py")
-            stages["field"].add("results/comsol_field_source.py")
+            stages["field"].update({"applications/scalar_tracing_admission.py", "results/comsol_field_source.py",
+                                    "applications/scalar_samples.py", "applications/split_scalar_fields.py",
+                                    "results/scalar_sample_lineage.py", "io/cartesian_scalar_grid.py"})
+            stages["trace"].update({"applications/scalar_samples.py", "results/scalar_sample_lineage.py",
+                                    "io/cartesian_scalar_grid.py"})
     elif "reference" in inputs["field_source"]:
         stages["field"].add("applications/tracing_field_selection.py")
     else:

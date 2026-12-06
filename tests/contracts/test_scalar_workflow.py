@@ -110,6 +110,7 @@ class ScalarWorkflowTests(unittest.TestCase):
 
     def test_inert_owner_runs_existing_exports_and_keeps_field_cache_independent_of_species(self):
         from msplatform.applications.scalar_world_tracing import run_scalar_stages
+        from msplatform.io.cartesian_scalar_grid import CARTESIAN_SCALAR_GRID_FORMAT
         from msplatform.adapters.comsol import assembly_field_export
         from msplatform.applications import simion_operations, split_scalar_fields
         admitted = self.compile()
@@ -119,16 +120,25 @@ class ScalarWorkflowTests(unittest.TestCase):
         def artifact(name, manifest=None):
             record = {"path":str(self.helper.root / (name + ".json")),"sha256":hashlib.sha256((manifest or name).encode()).hexdigest().upper(),"bytes":1}
             return SimpleNamespace(reference={"manifest":record,"product_id":name},metadata={})
-        def exported(solution, *, grids, context):
+        def exported(solution, *, grids, context, scalar_grid_format):
+            self.assertEqual(scalar_grid_format, CARTESIAN_SCALAR_GRID_FORMAT)
             calls.append(("export", solution.reference["product_id"], copy.deepcopy(grids)))
             products = {name:artifact("samples_"+name, "export-"+solution.reference["product_id"]) for name in grids}
             for product in products.values():
                 product.reference["manifest"] = copy.deepcopy(products["world"].reference["manifest"])
+                product.product_schema_version = 2
+                product.metadata = dict(scalar_grid_format=scalar_grid_format, scalar_grid_role="raw")
             exported_objects.extend(products.values())
             return products
-        def derive(raw, *, context):
+        def derive(raw, *, context, classifier_factory, scalar_grid_format):
+            from msplatform.assembly.scalar_interiors import InvalidNodeClassifier
+            self.assertEqual(scalar_grid_format, CARTESIAN_SCALAR_GRID_FORMAT)
+            self.assertIs(classifier_factory, InvalidNodeClassifier)
             calls.append(("support",raw.reference["product_id"]))
-            return artifact("support-"+raw.reference["manifest"]["sha256"][:8]+raw.reference["product_id"])
+            result = artifact("support-"+raw.reference["manifest"]["sha256"][:8]+raw.reference["product_id"])
+            result.product_schema_version = 2
+            result.metadata = dict(scalar_grid_format=scalar_grid_format, scalar_grid_role="filled")
+            return result
         def world(field, *, scalar_field_basis, context):
             calls.append(("world",field.reference,copy.deepcopy(scalar_field_basis)))
             result=artifact("world")

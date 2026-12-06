@@ -163,6 +163,47 @@ def _unique_inputs(records):
     return list(result.values())
 
 
+def _lower_split_scalar_runtime(session, plan, *, small):
+    """Lower once for fresh units; keep the authenticated plan and cache identity intact."""
+    basis = plan.get('scalar_field_basis')
+    if not basis or basis.get('role') != 'split_off_on_scalar_binding' or basis.get('schema_version') != 2:
+        return None, []
+    if not any(unit['action'] != 'reuse' for unit in plan['units']):
+        return None, []
+
+    from msplatform.adapters.simion import scalar_pa_payload
+    from msplatform.io import cartesian_scalar_grid
+    from msplatform.io.manifest_records import file_record, verify_record
+
+    guards = []
+    for module in (scalar_pa_payload, cartesian_scalar_grid):
+        original = file_record(Path(module.__file__).resolve(), 'required_evidence')
+        copied = small('scalar_lowering_' + Path(original['path']).stem,
+            session.input_dir / 'native_sources' / Path(original['path']).name, source_path=original['path'])
+        verify_record('scalar lowering source after freezing', original)
+        if any(copied[key] != original[key] for key in ('bytes', 'sha256')):
+            raise ValueError('frozen private scalar lowering source differs')
+        guards.extend((original, copied))
+
+    runtime = copy.deepcopy(basis)
+    private = session.native_work_directory() / 'split_scalar_fields'
+    private.mkdir()
+    for name in ('off', 'on'):
+        item = runtime['bases'][name]
+        for position, level in enumerate((item, *item.get('refinement_windows', []))):
+            if (level.get('scalar_grid_format') != cartesian_scalar_grid.CARTESIAN_SCALAR_GRID_FORMAT
+                    or {'field_v', 'field_valid'} & level['records'].keys()):
+                raise ValueError('split scalar lowering requires an admitted typed grid without a PA alias')
+            directory = private / f'{name}_{position}'
+            directory.mkdir()
+            pair = scalar_pa_payload.lower_scalar_grid_to_private_pa(
+                level['records']['scalar_grid'], grid=level['grid'], sample_role=level['scalar_grid_role'],
+                mask_sha256=level['mask_sha256'], directory=directory)
+            level['records'].update(pair)
+    # The outer RunSession finalizer retains this scratch on unconfirmed exit.
+    return runtime, guards
+
+
 def _execute_tracing_units(session, *, applicability_sha256, model, plan, design, stored_bank, frontend, downstream, source,
                             compiled, field_workbench, borrowed, frozen, native_path, sources,
                             resource_names, small, records, limits, allow_asynchronous_io,
@@ -176,6 +217,8 @@ def _execute_tracing_units(session, *, applicability_sha256, model, plan, design
     from msplatform.adapters.simion.tracing_units import slice_tracing_plan,_validate_completed_unit
 
     from msplatform.applications.simion_operations import admit_published_neutral_layout
+    runtime_scalar_basis, scalar_code_guards = _lower_split_scalar_runtime(session, plan, small=small)
+    borrowed = [*borrowed, *scalar_code_guards]
     canonical_layout = admit_published_neutral_layout(compiled)
     source_geometry = model_geometry(model).frontend_geometry
     split_facts = split_geometry_facts_if_selected(dict(composition_plan=source_geometry.get("composition_plan", {}),
@@ -204,6 +247,8 @@ def _execute_tracing_units(session, *, applicability_sha256, model, plan, design
                                 build_metadata=row['build_metadata']))
             continue
         subset = slice_tracing_plan(plan,unit)
+        if runtime_scalar_basis is not None:
+            subset['scalar_field_basis'] = runtime_scalar_basis
         if subset['flight'].get('oa_focus_runtime') is not None:
             subset['flight']['oa_focus_runtime']['testplane_path'] = str(session.input_dir/'native_sources/testplanelib.lua')
         root = session.run_dir if plan['unit_size'] is None else session.run_dir/'units'/key

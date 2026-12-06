@@ -32,12 +32,19 @@ def validate_original_sample_source(item, original) -> None:
     if (original.metadata.get('derivation') is not None
             or original.metadata.get('original_samples_reference') is not None):
         raise ValueError('original samples source must be flattened')
-    raw = ('sampled_field_v', 'sampled_field_valid')
-    if not all(k in original.data_records for k in raw):
-        if any(k in original.data_records for k in raw) or original.metadata.get('conductor_support_policy') is not None:
-            raise ValueError('original samples have incomplete raw pair')
-        raw = ('field_v', 'field_valid')
-    pairs = [('sampled_field_v', raw[0]), ('sampled_field_valid', raw[1])]
+    if item.product_schema_version == 2 or original.product_schema_version == 2:
+        if (item.product_schema_version != 2 or original.product_schema_version != 2
+                or item.metadata.get('raw_mask_sha256') != original.metadata.get('mask_sha256')
+                or original.metadata.get('scalar_grid_role') != 'raw'):
+            raise ValueError('derived scalar grid original mask or schema differs')
+        pairs = [('raw_grid', 'scalar_grid')]
+    else:
+        raw = ('sampled_field_v', 'sampled_field_valid')
+        if not all(k in original.data_records for k in raw):
+            if any(k in original.data_records for k in raw) or original.metadata.get('conductor_support_policy') is not None:
+                raise ValueError('original samples have incomplete raw pair')
+            raw = ('field_v', 'field_valid')
+        pairs = [('sampled_field_v', raw[0]), ('sampled_field_valid', raw[1])]
     names = ('grid','projection','request','geometry_validation','reopen_geometry',
              'reopen_solution','report','field_solution_manifest')
     pairs += [(name, name) for name in names]

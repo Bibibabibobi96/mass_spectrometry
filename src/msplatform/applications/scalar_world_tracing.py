@@ -199,6 +199,13 @@ def _selection_identity(selection: Mapping[str, Any]) -> dict:
             for row in selection["refinement_windows"]]
     return result
 
+def _require_grid_contract(artifact, *, grid_format: str, role: str):
+    """Reject stale cache products before any downstream selection or fallback."""
+    if (artifact.product_schema_version != 2 or artifact.metadata.get("scalar_grid_format") != grid_format
+            or artifact.metadata.get("scalar_grid_role") != role):
+        raise ValueError(f"COMSOL split-world grid requires the current {role} HDF5 product")
+
+
 def run_scalar_stages(inputs: dict, instrument: Any, particles: Any, *, context: Any,
                       stage_cache: Any, invoke: Any, implementation: dict, epoch_record: dict,
                       resource_root: Any = None) -> tuple[Any, dict]:
@@ -212,6 +219,8 @@ def run_scalar_stages(inputs: dict, instrument: Any, particles: Any, *, context:
     from msplatform.adapters.comsol import assembly_field_export as comsol
     if not isinstance(implementation, Mapping) or set(implementation) != {"comsol", "simion"}:
         raise ValueError("scalar bridge requires separate COMSOL and SIMION implementation identities")
+    from msplatform.io.cartesian_scalar_grid import CARTESIAN_SCALAR_GRID_FORMAT
+
     admission = compile_scalar_inputs(inputs)
     release = inputs["resolved_release"]
     birth = particle_document(particles)
@@ -249,9 +258,11 @@ def run_scalar_stages(inputs: dict, instrument: Any, particles: Any, *, context:
     derived = {"off": {}, "on": {}}
     for state, solution in (("off", current["background"]), ("on", current["on"])):
         export_key = canonical_json_sha256({"stage":"comsol_world_scalar_export", "source":_reference_identity(solution.reference),
-            "grids":tagged[state], "implementation":implementation["comsol"]})
+            "grids":tagged[state], "scalar_grid_format":CARTESIAN_SCALAR_GRID_FORMAT,
+            "implementation":implementation["comsol"]})
         def export():
-            products = invoke(lambda: comsol.export_world_scalar_grids(solution, grids=tagged[state], context=context))
+            products = invoke(lambda: comsol.export_world_scalar_grids(solution, grids=tagged[state], context=context,
+                scalar_grid_format=CARTESIAN_SCALAR_GRID_FORMAT))
             return products["world"]
         world_raw, receipt = stage_cache("scalar_export_" + state, export_key, "scalar_field_samples", export)
         receipts["scalar_export_" + state] = receipt
@@ -268,10 +279,14 @@ def run_scalar_stages(inputs: dict, instrument: Any, particles: Any, *, context:
                 receipts["scalar_export_" + state + "_" + grid_name] = receipt
                 if raw.reference != ref:
                     raise ValueError("sample grid product differs from its export owner")
+            _require_grid_contract(raw, grid_format=CARTESIAN_SCALAR_GRID_FORMAT, role="raw")
             support_key = canonical_json_sha256({"stage":"comsol_world_scalar_support", "raw":_reference_identity(raw.reference),
                                                   "implementation":implementation["comsol"]})
             support, receipt = stage_cache("scalar_support_" + state + "_" + grid_name, support_key,
-                "scalar_field_samples", lambda raw=raw: invoke(lambda: comsol.derive_world_scalar_support(raw, context=context, classifier_factory=InvalidNodeClassifier)))
+                "scalar_field_samples", lambda raw=raw: invoke(lambda: comsol.derive_world_scalar_support(
+                    raw, context=context, classifier_factory=InvalidNodeClassifier,
+                    scalar_grid_format=CARTESIAN_SCALAR_GRID_FORMAT)))
+            _require_grid_contract(support, grid_format=CARTESIAN_SCALAR_GRID_FORMAT, role="filled")
             receipts["scalar_support_" + state + "_" + grid_name] = receipt
             derived[state][grid_name] = support
     selection = {"geometry_artifact": current["geometry"].reference,

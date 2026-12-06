@@ -39,7 +39,9 @@ class NativeComputeRequestTests(unittest.TestCase):
                          "applications/ip_mr_scalar_sources.py", "applications/model_execution.py",
                          "applications/field_admission.py", "applications/simion_operations.py",
                          "applications/capability_planning.py", "applications/prepared_model_admission.py",
-                         "applications/scalar_tracing_admission.py"):
+                         "applications/scalar_tracing_admission.py", "applications/scalar_samples.py",
+                         "applications/split_scalar_fields.py", "results/scalar_sample_lineage.py",
+                         "io/cartesian_scalar_grid.py"):
             target = package / relative
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes((ROOT / "src/msplatform" / relative).read_bytes())
@@ -169,6 +171,25 @@ class NativeComputeRequestTests(unittest.TestCase):
                     projected = native_tracing._stage_implementation(owners, "field")
                     self.assertEqual(set(projected), {"comsol", "simion"})
                     self.assertEqual(projected["simion"]["owner_sources"], after["field"])
+
+    def test_hdf5_codec_is_bound_only_to_scalar_field_and_trace(self):
+        with tempfile.TemporaryDirectory() as directory:
+            package = Path(directory) / "msplatform"
+            self._copy_owner_sources(package)
+            with patch.object(native_tracing, "__file__", str(package / "applications/native_tracing.py")):
+                recipes = [self._owner_recipe(comsol=True, scalar=True), self._owner_recipe(comsol=True),
+                           self._owner_recipe(), self._owner_recipe(sds=True)]
+                original = [native_tracing._native_owner_sources(recipe) for recipe in recipes]
+                codec = package / "io/cartesian_scalar_grid.py"
+                codec.write_bytes(codec.read_bytes() + b"\n# selected scalar grid codec mutation\n")
+                altered = [native_tracing._native_owner_sources(recipe) for recipe in recipes]
+                self.assertEqual({key for key, value in original[0].items() if value != altered[0][key]},
+                                 {"field", "trace"})
+                self.assertEqual(original[1:], altered[1:])
+                codec.unlink()
+                with self.assertRaises(FileNotFoundError):
+                    native_tracing._native_owner_sources(recipes[0])
+                self.assertEqual([native_tracing._native_owner_sources(recipe) for recipe in recipes[1:]], original[1:])
 
     def test_native_identity_binds_current_adapter_sources_only(self):
         with tempfile.TemporaryDirectory() as directory:

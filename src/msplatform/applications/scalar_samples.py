@@ -67,10 +67,17 @@ def co_resident_sources(manifest_record, selected_id):
 def verify_scalar_sample(reference: Mapping[str, Any] | OpenedArtifact,
                          projection: Mapping[str, Any], *,
                          check_workpoint: Callable[[dict[str, Any]], None],
-                         resolve_reference: bool = False, allow_partial_sheets: bool = False) -> dict[str, Any]:
+                         resolve_reference: bool = False, allow_partial_sheets: bool = False,
+                         allow_typed_grid: bool = False) -> dict[str, Any]:
     """Verify one public export and its cold-reopened source, without reading the MPH."""
     item = open_artifact(reference, expected_kind='scalar_field_samples')
     meta = item.metadata
+    typed = item.product_schema_version == 2
+    if typed and not allow_typed_grid:
+        raise ValueError('this scalar sample consumer does not admit typed grids')
+    if not typed and ({'scalar_grid', 'raw_grid'} & item.data_records.keys()
+                      or {'scalar_grid_format', 'scalar_grid_role', 'mask_sha256', 'raw_mask_sha256'} & meta.keys()):
+        raise ValueError('scalar grid metadata or records differ from the product schema')
     original = _original_sample_source(item)
     if (item.producer.get('status') != 'success' or meta.get('backend') != 'comsol'
             or meta.get('scope') != 'assembly_world_scalar_samples' or meta.get('field_status') != 'sampled'):
@@ -109,17 +116,21 @@ def verify_scalar_sample(reference: Mapping[str, Any] | OpenedArtifact,
     native_owner = original if original is not None else item
     if read_json_object(native_owner.manifest_location)['inputs']['field_solution_model'] != model_record:
         raise ValueError('scalar export native model identity differs')
-    _check_report(read_json_object(item.data_path('report')), grid=grid,
+    report = read_json_object(item.data_path('report'))
+    _check_report(report, grid=grid,
         baseline=read_json_object(item.data_path('reopen_geometry')), solution_identity=solution,
         model=record_path(model_record, base_dir=source_path.parent))
     if meta.get('frame_id') != projection['assembly_frame_id'] or grid.get('frame_id') != projection['assembly_frame_id']:
         raise ValueError('scalar frame differs')
     geometry = {k: copy.deepcopy(grid[k]) for k in ('frame_id', 'origin_mm', 'pitch_mm', 'dimensions')}
     check_workpoint(request)
-    paths = {key: item.data_path(key) for key in ('field_v', 'field_valid')}
-    validate_scalar_sample_pair(paths, grid)
-    records = {key: dict(item.data_records[key], path=str(paths[key] if key in paths else item.data_locations[key]))
-               for key in ('field_v', 'field_valid', 'grid')}
+    if typed:
+        typed_metadata = _verify_typed_scalar_grid(item, original, grid, report['fem_valid'])
+        data_keys = ('scalar_grid', 'grid')
+    else:
+        validate_scalar_sample_pair({key: item.data_path(key) for key in ('field_v', 'field_valid')}, grid)
+        data_keys = ('field_v', 'field_valid', 'grid')
+    records = {key: dict(item.data_records[key], path=str(item.data_path(key))) for key in data_keys}
     if meta.get('conductor_support_policy') is not None:
         if meta['conductor_support_policy'] != 'equipotential_dirichlet_solid_interiors_v2':
             raise ValueError('unsupported conductor support policy')
@@ -134,9 +145,51 @@ def verify_scalar_sample(reference: Mapping[str, Any] | OpenedArtifact,
                            'product_id': item.product_id} if resolve_reference else item.reference)
     binding = dict(reference=selected_reference, field_solution_reference=source_ref, grid=geometry, records=records,
                    ideal_sheet_projection=ideal_sheet_grid_projection(projection, geometry, allow_partial=allow_partial_sheets))
+    if typed:
+        binding.update(typed_metadata)
     if original is not None:
         binding['original_samples_reference'] = original.reference
     return binding
+
+def _verify_typed_scalar_grid(item, original, grid, fem_valid):
+    from msplatform.io.cartesian_scalar_grid import (
+        CARTESIAN_SCALAR_GRID_FORMAT, MAX_BLOCK_POINTS, iter_cartesian_scalar_grid,
+    )
+
+    meta = item.metadata
+    role = 'filled' if original is not None else 'raw'
+    legacy = {'field_v', 'field_valid', 'sampled_field_v', 'sampled_field_valid'}
+    if (meta.get('scalar_grid_format') != CARTESIAN_SCALAR_GRID_FORMAT
+            or meta.get('scalar_grid_role') != role or 'mask_sha256' not in meta
+            or 'scalar_grid' not in item.data_records or legacy & item.data_records.keys()
+            or ('raw_grid' in item.data_records) != (original is not None)
+            or ('raw_mask_sha256' in meta) != (original is not None)
+            or (meta.get('conductor_support_policy') is not None) != (original is not None)):
+        raise ValueError('typed scalar grid format, role or required records differ')
+
+    def read(owner, sample_role):
+        return iter_cartesian_scalar_grid(owner.data_path('scalar_grid'), grid=grid, sample_role=sample_role,
+                                          block_points=MAX_BLOCK_POINTS,
+                                          expected_mask_sha256=owner.metadata['mask_sha256'])
+
+    if original is None:
+        raw_count = sum(int(valid.sum()) for _, valid in read(item, 'raw'))
+    else:
+        if (original.metadata.get('scalar_grid_format') != CARTESIAN_SCALAR_GRID_FORMAT
+                or 'raw_grid' in original.data_records or legacy & original.data_records.keys()
+                or 'raw_mask_sha256' in original.metadata or original.metadata.get('conductor_support_policy') is not None):
+            raise ValueError('typed scalar grid original raw records differ')
+        raw_count = 0
+        for (raw_v, raw_mask), (filled_v, filled_mask) in zip(read(original, 'raw'), read(item, 'filled'), strict=True):
+            valid = raw_mask != 0
+            raw_count += int(raw_mask.sum())
+            if not filled_mask[valid].all() or raw_v[valid].tobytes() != filled_v[valid].tobytes():
+                raise ValueError('filled scalar grid changes an original valid point')
+    if raw_count != fem_valid:
+        raise ValueError('typed scalar grid raw validity count differs from the report')
+    return {key: meta[key] for key in ('scalar_grid_format', 'scalar_grid_role', 'mask_sha256', 'raw_mask_sha256')
+            if key in meta}
+
 
 def attach_refinement_windows(bindings: dict[str, Any], refinement_windows: list[Mapping[str, Any]] | None, *,
                               admit_level: Callable[[Any], dict[str, Any]]) -> None:

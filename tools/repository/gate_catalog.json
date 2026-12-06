@@ -670,6 +670,7 @@
       "dependency_profile": "locked",
       "repository_gate_group": "regression",
       "matches": [
+        {"exact": "src/msplatform/io/cartesian_scalar_grid.py", "reason": "cartesian_scalar_grid_codec_changed"},
         {"regex": "^src/msplatform/(?:applications/dual_cone_trajectory_projection|compute/trajectory_analysis)\\.py$", "reason": "dual_cone_registered_plot_changed"},
         {"regex": "^src/msplatform/(?:compute|applications)/oa_design\\.py$", "reason": "oa_public_ion11_source_changed"},
         {"regex": "^src/msplatform/(?:(?:applications|analysis)/oa_mr_timing|applications/mr_screening_admission)\\.py$", "reason": "oa_mr_timing_policy_boundary_changed"},
@@ -1082,6 +1083,18 @@
           "tests/contracts/"
         ],
         "dependencies": [
+          {
+            "matches": [{"exact": "src/msplatform/io/cartesian_scalar_grid.py", "reason": "cartesian_scalar_grid_codec_changed"}],
+            "modules": [
+              "tests/contracts/test_cartesian_scalar_grid.py",
+              "tests/contracts/test_comsol_scalar_hdf5_staging.py",
+              "tests/contracts/test_comsol_named_raw_hdf5_managed.py",
+              "tests/contracts/test_comsol_derived_hdf5_managed.py",
+              "tests/contracts/test_split_scalar_hdf5_admission.py",
+              "tests/contracts/test_split_scalar_hdf5_private_lowering.py"
+            ],
+            "dependency_profile": "locked"
+          },
           {
             "matches": [{"regex": "^src/msplatform/(?:applications/dual_cone_trajectory_projection|compute/trajectory_analysis)\\.py$", "reason": "dual_cone_registered_plot_changed"}],
             "modules": ["tests/components/dual_cone_tandem_quadrupole/test_trajectory_projection.py"],
@@ -2321,6 +2334,9 @@
               }
             ],
             "modules": [
+              "tests/contracts/test_comsol_scalar_hdf5_staging.py",
+              "tests/contracts/test_comsol_named_raw_hdf5_managed.py",
+              "tests/contracts/test_comsol_derived_hdf5_managed.py",
               "tests/contracts/test_comsol_world_scalar_contract.py",
               "tests/contracts/test_comsol_world_scalar_managed.py",
               "tests/contracts/test_comsol_scalar_multigrid.py",

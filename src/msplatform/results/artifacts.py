@@ -179,7 +179,7 @@ def open_artifact(reference: Mapping[str, Any] | OpenedArtifact, *, expected_kin
     products = manifest.get("products")
     product = products.get(product_id) if isinstance(products, dict) else None
     if (not isinstance(product, dict) or type(product.get("schema_version")) is not int
-            or product["schema_version"] not in ((1, 2) if expected_kind in {"trajectory_result", "field_solution", "axis_response_samples"} else (1,))
+            or product["schema_version"] not in ((1, 2) if expected_kind in {"trajectory_result", "field_solution", "axis_response_samples", "scalar_field_samples"} else (1,))
             or product.get("kind") != expected_kind
             or product.get("status") != "complete" or not isinstance(product.get("metadata"), dict)
             or not isinstance(product.get("data"), dict) or not product["data"]):

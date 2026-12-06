@@ -23,7 +23,7 @@ from msplatform.assembly.models.oa_tof.frontend import split_frontend_instances
 from msplatform.applications.scalar_samples import attach_refinement_windows, verify_scalar_sample
 from msplatform.results.scalar_sample_lineage import read_json_object, read_metadata_product
 
-def _world_implementation_records() -> dict[str, dict]:
+def _world_implementation_records(*, typed_grid: bool = False) -> dict[str, dict]:
     """Select the actual new intake, native layout, workpoint and lineage source members."""
     from msplatform.io.manifest_records import file_record
     paths = {
@@ -33,6 +33,10 @@ def _world_implementation_records() -> dict[str, dict]:
         "split_source_lineage": Path(_lineage.__file__).resolve(),
         "comsol_source_readback": Path(resolve_model_source_manifests.__code__.co_filename).resolve(),
     }
+    if typed_grid:
+        from msplatform.io import cartesian_scalar_grid
+        paths["scalar_sample_admission"] = Path(verify_scalar_sample.__code__.co_filename).resolve()
+        paths["cartesian_scalar_grid"] = Path(cartesian_scalar_grid.__file__).resolve()
     return {name: file_record(path, "required_evidence") for name, path in paths.items()}
 
 
@@ -107,7 +111,7 @@ def resolve_split_scalar_basis(*, model, geometry_artifact, samples, refinement_
                     raise ValueError("split OFF/ON operator or mesh differs")
                 common_request = operator
             binding = verify_scalar_sample(level[name], projection, check_workpoint=check,
-                                           resolve_reference=True, allow_partial_sheets=True)
+                                           resolve_reference=True, allow_partial_sheets=True, allow_typed_grid=True)
             if grid is not None and binding["grid"] != grid:
                 raise ValueError("split OFF/ON grids differ")
             grid = binding["grid"]
@@ -122,7 +126,11 @@ def resolve_split_scalar_basis(*, model, geometry_artifact, samples, refinement_
 
     bindings = admit(samples)["bases"]
     attach_refinement_windows(bindings, refinement_windows, admit_level=admit)
-    return dict(schema_version=1, role="split_off_on_scalar_binding",
+    formats = {level.get("scalar_grid_format") for basis in bindings.values()
+               for level in (basis, *basis.get("refinement_windows", []))}
+    if len(formats) != 1:
+        raise ValueError("split scalar world cannot mix typed and legacy sample formats")
+    return dict(schema_version=1 if None in formats else 2, role="split_off_on_scalar_binding",
                 model_identity_sha256=document["model_identity_sha256"], clock=copy.deepcopy(document["drive"]["clock"]),
                 pulse=copy.deepcopy(document["drive"]["pulse"]),
                 geometry_reference=(geometry_artifact.reference if isinstance(geometry_artifact, OpenedArtifact)
@@ -236,6 +244,13 @@ def prepare_split_scalar_world(fields, *, scalar_field_basis, context, artifact_
             stack.enter_context(guard_simion_native_source(ref, expected_kind=kind, expected_artifact_root=root,
                 artifact_store=store, asset_ids=source_assets))
         source, model, binding, carriers = _admit_world(reference, scalar_field_basis)
+        if binding["schema_version"] == 2:
+            typed_records = _world_implementation_records(typed_grid=True)
+            for name in sorted(typed_records.keys() - implementation_records.keys()):
+                record = typed_records[name]
+                stack.enter_context(guarded_file_identity(record["path"], expected_bytes=record["bytes"],
+                                                           expected_sha256=record["sha256"]))
+                implementation_records[name] = record
         request = binding["geometry_execution_request"]
         stack.enter_context(guarded_file_identity(request["path"], expected_bytes=request["bytes"],
                                                    expected_sha256=request["sha256"]))
@@ -342,7 +357,7 @@ def execute_split_scalar_world(session, *, fields_reference, scalar_field_basis,
         path.parent.mkdir(parents=True, exist_ok=True)
         session.declare_file(path, role)
         return path
-    for name, original in _world_implementation_records().items():
+    for name, original in _world_implementation_records(typed_grid=binding["schema_version"] == 2).items():
         target = owned(frozen / "implementation" / (name + ".py"), "required_evidence")
         freeze_file(Path(original["path"]), target, retention_role="required_evidence")
         copied = file_record(session.canonical_path(target), "required_evidence")

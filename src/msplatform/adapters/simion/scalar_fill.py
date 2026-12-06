@@ -1,4 +1,4 @@
-"""Fill invalid SIMION scalar PA nodes from verified conductor interiors."""
+"""Fill invalid scalar grid nodes from verified conductor interiors."""
 from __future__ import annotations
 
 import math
@@ -15,6 +15,77 @@ class _Classifier(Protocol):
     def counts(self) -> Mapping[str, int]: ...
 
     def classify(self, invalid_nodes: Iterable[Mapping[str, Any]]) -> Iterator[dict[str, Any]]: ...
+
+
+def _grid_node(index: int, grid: Mapping[str, Any]) -> dict[str, Any]:
+    nx, ny, _ = grid['dimensions']
+    n = index - 1
+    ijk = (n % nx, (n // nx) % ny, n // (nx * ny))
+    origin, pitch = grid['origin_mm'], grid['pitch_mm']
+    return {'index': index, 'world_mm': [origin[i] + pitch[i] * ijk[i] for i in range(3)]}
+
+
+def _invalid_nodes(mask, *, offset: int, grid: Mapping[str, Any]) -> Iterator[dict[str, Any]]:
+    import numpy as np
+
+    for local in np.flatnonzero(mask == 0):
+        yield _grid_node(offset + int(local) + 1, grid)
+
+
+def _fill_interiors(values, mask, *, offset: int, decisions: Iterable[Mapping[str, Any]]):
+    for row in decisions:
+        if row['classification'] == 'interior':
+            local = row['index'] - offset - 1
+            if not 0 <= local < len(mask) or mask[local] != 0:
+                raise ValueError('conductor decision points outside the current invalid nodes')
+            values[local] = row['voltage_v']
+            mask[local] = 1
+            yield row
+
+
+def fill_invalid_scalar_hdf5(raw_grid_record: Mapping[str, Any], output_grid_path: str | Path,
+                              *, grid: Mapping[str, Any], raw_mask_sha256: str,
+                              classifier_factory: Callable[[], _Classifier],
+                              chunk_nodes: int = 65536) -> dict[str, Any]:
+    """Derive one HDF5 grid from the protected raw record, without making a raw copy."""
+    from msplatform.io.cartesian_scalar_grid import iter_cartesian_scalar_grid, write_cartesian_scalar_grid
+    from msplatform.io.manifest_records import guarded_input_records, validate_file_record
+
+    raw = dict(validate_file_record(raw_grid_record, 'raw Cartesian scalar grid'))
+    source = Path(raw['path'])
+    target = Path(output_grid_path).absolute()
+    if (not source.is_absolute() or source.resolve(strict=True) != source
+            or source.suffix != '.h5' or target.suffix != '.h5'):
+        raise ValueError('scalar HDF5 fill requires explicit canonical HDF5 input and output')
+    if source == target.resolve() or target.exists() or target.is_symlink():
+        raise ValueError('scalar HDF5 output must be new and distinct from its raw input')
+
+    filled = 0
+    classifier = classifier_factory()
+
+    with guarded_input_records([raw], output_paths=[target]) as verify_raw:
+        def blocks():
+            nonlocal filled
+            offset = 0
+            invalid_count = 0
+            for values, mask in iter_cartesian_scalar_grid(source, grid=grid, sample_role='raw',
+                                                           block_points=chunk_nodes,
+                                                           expected_mask_sha256=raw_mask_sha256):
+                invalid_count += len(mask) - int(mask.sum())
+                decisions = classifier.classify(_invalid_nodes(mask, offset=offset, grid=grid))
+                for _ in _fill_interiors(values, mask, offset=offset, decisions=decisions):
+                    filled += 1
+                yield values, mask
+                offset += len(values)
+            if sum(classifier.counts.values()) != invalid_count or classifier.counts.get('interior', 0) != filled:
+                raise ValueError('scalar support raw mask accounting differs')
+            verify_raw()
+
+        mask_sha256 = write_cartesian_scalar_grid(target, grid=grid, sample_role='filled',
+                                                  blocks=blocks(), block_points=chunk_nodes)
+    return dict(status='success', filled_conductor_count=filled, classifications=dict(classifier.counts),
+                nodes=math.prod(grid['dimensions']), qualification=False, raw_grid=raw,
+                raw_mask_sha256=raw_mask_sha256, mask_sha256=mask_sha256)
 
 
 def fill_invalid_scalar_pa(potential_path: str | Path, mask_path: str | Path,
@@ -114,7 +185,6 @@ def fill_invalid_scalar_pa(potential_path: str | Path, mask_path: str | Path,
             header=src.read(HEADER.size)
             if len(header)!=HEADER.size:raise ValueError('truncated PA header')
             dst.write(header)
-        nx,ny,_=grid['dimensions']; origin=grid['origin_mm']; pitch=grid['pitch_mm']
         offset=0; filled=0; maximum=hp.max_voltage
         while offset < hp.node_count:
             count=min(chunk_nodes,hp.node_count-offset)
@@ -122,14 +192,8 @@ def fill_invalid_scalar_pa(potential_path: str | Path, mask_path: str | Path,
             mask, mask_flags=_read_block(source_m,count,hm)
             if np.any(flags) or np.any(mask_flags):raise ValueError('scalar PA electrode flags are forbidden')
             if not np.all((mask==0)|(mask==1)):raise ValueError('scalar mask must be binary')
-            invalid=np.flatnonzero(mask==0)
-            def nodes():
-                for local in invalid:
-                    index=offset+int(local)+1; n=index-1
-                    ijk=(n%nx,(n//nx)%ny,n//(nx*ny))
-                    yield {'index':index,'world_mm':[origin[a]+pitch[a]*ijk[a] for a in range(3)]}
             if label_reader is None:
-                decisions = classifier.classify(nodes())
+                decisions = classifier.classify(_invalid_nodes(mask, offset=offset, grid=grid))
             else:
                 def prepared_decisions():
                     nonlocal next_label
@@ -138,23 +202,19 @@ def fill_invalid_scalar_pa(potential_path: str | Path, mask_path: str | Path,
                         local = index - offset - 1
                         if local < 0 or mask[local] != 0:
                             raise ValueError('prepared label points to a valid or earlier node')
-                        n = index-1; ijk = (n%nx, (n//nx)%ny, n//(nx*ny))
-                        world = [origin[a]+pitch[a]*ijk[a] for a in range(3)]
-                        decision = next(classifier.classify([{'index':index, 'world_mm':world}]))
+                        decision = next(classifier.classify([_grid_node(index, grid)]))
                         groups = [group_keys[ordinal] for ordinal in ordinals]
                         if decision['classification'] != 'interior' or decision['groups'] != groups:
                             raise ValueError('prepared support group set differs from geometry')
                         yield decision
                         next_label = read_label()
                 decisions = prepared_decisions()
-            for row in decisions:
-                if row['classification']=='interior':
-                    j=row['index']-offset-1
-                    maximum=max(maximum,abs(row['voltage_v']))
-                    if not math.isfinite(2*maximum):raise ValueError('filled voltage encoding range overflows')
-                    values[j]=row['voltage_v'];mask[j]=1.;filled+=1
-                    if label_writer is not None:
-                        label_writer.writerow((row['index'], ';'.join(str(group_ordinals[group]) for group in row['groups'])))
+            for row in _fill_interiors(values, mask, offset=offset, decisions=decisions):
+                maximum=max(maximum,abs(row['voltage_v']))
+                if not math.isfinite(2*maximum):raise ValueError('filled voltage encoding range overflows')
+                filled+=1
+                if label_writer is not None:
+                    label_writer.writerow((row['index'], ';'.join(str(group_ordinals[group]) for group in row['groups'])))
             values.astype('<f8',copy=False).tofile(dest_p)
             mask.astype('<f8',copy=False).tofile(dest_m)
             offset+=count
