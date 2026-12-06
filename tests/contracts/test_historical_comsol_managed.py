@@ -89,12 +89,12 @@ class HistoricalComsolManagedTests(unittest.TestCase):
             original = RunSession.run_process
             script = """import json,sys
 from pathlib import Path
-r=Path(sys.argv[1]); model=sys.argv[2]; d=r/'results'; l=r/'logs'
-e=d/'comsol_detector_events_test.csv'; q=d/'comsol_detector_events_test.analysis_request.json'
+r=Path(sys.argv[1]); model=sys.argv[2]; d=r/'results'; l=r/'logs'; w=Path(sys.argv[6])
+e=w/'comsol_detector_events_test.csv'; q=w/'comsol_detector_events_test.analysis_request.json'
 e.write_text('Ion,TofUs,XMm,YMm,Hit,Status,Event,DetectorRadiusMm,X0Mm,Y0Mm,Z0Mm\\n'+''.join(f'{i},{70+i*.00001},0,0,{i<74 if sys.argv[3] != "0" else True},unknown,freeze,0,0,0,0\\n' for i in range(1,101)))
-q.write_text(json.dumps(dict(schema_version=1,role='oatof_comsol_detector_events_analysis_request',solver='COMSOL',label='test',nominal_mass_Da=524,raw_events_csv=str(e),analysis_output_dir=str(d/'analysis'),event_extraction={},aggregate_metrics_owner='python_reference_analysis')))
+q.write_text(json.dumps(dict(schema_version=1,role='oatof_comsol_detector_events_analysis_request',solver='COMSOL',label='test',nominal_mass_Da=524,raw_events_csv=str(e),analysis_output_dir=str(w/'analysis'),event_extraction='solver_native_detector_crossing_or_freeze',aggregate_metrics_owner='python_reference_analysis')))
 (d/'ms_oaTOF_ringstack_reflectron_test.png').write_bytes(b'inert')
-(d/'cold_extraction.json').write_text(json.dumps(dict(schema_version=2,role="oa_tof_two_zone_saved_extraction",native_particle_solve_count=0,native_field_solve_count=0,parent_model_saved=False,two_zone_model_validation='passed',nP=100,nDet=100,model_path=model,raw_detector_events_path=str(e),analysis_request_path=str(q))))
+(d/'cold_extraction.json').write_text(json.dumps(dict(schema_version=2,role="oa_tof_two_zone_saved_extraction",native_particle_solve_count=0,native_field_solve_count=0,parent_model_saved=False,two_zone_model_validation='passed',nP=100,nDet=100,model_path=model,raw_detector_events_path=str(e),analysis_request_path=str(q),analysis_output_dir=str(w/'analysis'))))
 (l/'cold_extraction.bootstrap.log').write_text('STATUS=PASS')
 if sys.argv[5] == '0':
  (l/'cold_extraction.launcher.json').write_text(json.dumps(dict(schema_version=1,role='comsol_launcher_completion',run_id=sys.argv[4],operations=[dict(operation_id='inert-launcher',observation=dict(exit_confirmed=True,returncode=int(sys.argv[3]),process_id=111,process_started_at_utc_ticks=222))],host_release=dict(inherited=True,token='fixture',result=None,error=None))))
@@ -102,7 +102,7 @@ sys.exit(int(sys.argv[3]))
 """
             def transport(session, operation, **kwargs):
                 return original(session, operation, executable=Path(sys.executable),
-                    arguments=['-c', script, str(session.run_dir), str(model), '7' if fail else '0', session.run_id, '1' if missing_launcher else '0'], role='GATE',
+                    arguments=['-c', script, str(session.run_dir), str(model), '7' if fail else '0', session.run_id, '1' if missing_launcher else '0', str(session.native_work_directory())], role='GATE',
                     stage='inert_cold_fixture', limits=kwargs['limits'],
                     immutable_input_records=kwargs['immutable_input_records'])
             with (patch.object(RunSession, 'run_process', transport),
@@ -119,6 +119,16 @@ sys.exit(int(sys.argv[3]))
                         model_output='comsol/model.mph', context_output='comsol/model.mph.postprocess.json',
                         geometry_input='geometry', analysis_contract_input='analysis_contract', context=context, store=store,
                         source_status='failed' if source_failed else 'success')
+            if fail and missing_launcher:
+                with store._db() as db:
+                    active = db.execute("SELECT COUNT(*) FROM native_bindings WHERE state='active'").fetchone()[0]
+                self.assertEqual(active, 1)
+                native_scope = store.root / "assets" / "native_stage"
+                self.assertFalse(any(native_scope.rglob("run_manifest.json")))
+                self.assertFalse(any(native_scope.rglob("*.csv")))
+                self.assertTrue(any("Private COMSOL writer unconfirmed" in note
+                                    for note in getattr(caught.exception, "__notes__", [])))
+                return
             if fail:
                 from msplatform.execution.native_source_guard import guard_stopped_store_evidence
                 with store._db() as db:
@@ -129,15 +139,11 @@ sys.exit(int(sys.argv[3]))
                 with guard_stopped_store_evidence(store, file_record(manifests[0])) as (failed, hold):
                     self.assertEqual(failed['status'], 'failed')
                     selected = [row for row in failed['outputs'] if Path(row['path']).name in
-                        {'comsol_detector_events_test.csv', 'comsol_detector_events_test.analysis_request.json'}]
-                    if missing_launcher:
-                        self.assertEqual(selected, [])
-                        self.assertTrue(any("Stopped cold detector export is incomplete" in note
-                                            for note in getattr(caught.exception, "__notes__", [])))
-                        return
+                        {'comsol_detector_events_test.parquet', 'comsol_detector_events_test.analysis_request.json'}]
+                    self.assertFalse(any(Path(row['path']).suffix == '.csv' for row in failed['outputs']))
                     self.assertEqual(len(selected), 2, (failed["outputs"], getattr(caught.exception, "__notes__", [])))
                     hold(selected)
-                    events = next(row for row in selected if row["path"].endswith(".csv"))
+                    events = next(row for row in selected if row["path"].endswith(".parquet"))
                     request = next(row for row in selected if row["path"].endswith(".json"))
                 report_run, published = publish_failed_extracted_comsol_report(
                     file_record(manifests[0]), events_record=events, request_record=request,
@@ -157,6 +163,8 @@ sys.exit(int(sys.argv[3]))
                 self.assertEqual(model.read_bytes(), b"INERT-NOT-A-COMSOL-MODEL")
                 return
             self.assertEqual(store.run_status(run)['execution_status'], 'succeeded')
+            self.assertEqual(product.data_path("events").suffix, ".parquet")
+            self.assertFalse(any(product.data_path("events").parent.glob("*.csv")))
             self.assertEqual(product.metadata['native_particle_solve_count'], 0)
             self.assertEqual(product.metadata['source_execution_status'], 'failed' if source_failed else 'success')
             report_run, report = publish_extracted_comsol_report(product.reference, store=store, reserve_bytes=20_000_000)

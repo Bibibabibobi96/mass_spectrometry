@@ -3,7 +3,6 @@ from __future__ import annotations
 
 from datetime import datetime
 from functools import partial
-import csv
 import json
 import math
 from pathlib import Path
@@ -12,7 +11,7 @@ from uuid import uuid4
 
 from msplatform.adapters.comsol.native_execution import (
     declare_runtime_files, freeze_native_sources, matlab_text, require_launcher_completion,
-    validate_stopped_cold_launcher,
+    observe_private_comsol_writer,
 )
 from msplatform.execution.completion import no_particle_batch_completion_api
 from msplatform.execution.native_source_guard import guard_historical_run
@@ -20,7 +19,7 @@ from msplatform.execution.owner import run_managed_stage, standalone_native_stor
 from msplatform.execution.stage_policy import read_stage_policy
 from msplatform.io.manifest_records import file_record, verify_record
 from msplatform.results.artifacts import open_artifact
-from msplatform.results.historical_comsol_request import validate_detector_cohort
+from msplatform.results.oa_saved_detector_cohort import write_detector_handoff, read_detector_handoff
 
 PROJECT = "single_reflection_oa_tof_mass_analyzer"
 RESOURCES = ("comsolstartup.m", "load_oatof_contract.m", "reextract_oatof_saved_solution.m",
@@ -152,8 +151,12 @@ def _extract_action(session, *, model, saved_context, geometry, analysis_contrac
         session.add_input(name, records[name])
     safe_label = re.sub(r"[^A-Za-z0-9_-]", "_", label)
     output = session.result_dir
-    events = session.declare_file(output / ("comsol_detector_events_" + safe_label + ".csv"), "required_evidence")
-    request = session.declare_file(output / ("comsol_detector_events_" + safe_label + ".analysis_request.json"), "required_evidence")
+    stem = "comsol_detector_events_" + safe_label
+    private = session.native_work_directory()
+    wire_events = private / (stem + ".csv")
+    wire_request = private / (stem + ".analysis_request.json")
+    events = session.declare_file(output / (stem + ".parquet"), "required_evidence")
+    request = session.declare_file(output / (stem + ".analysis_request.json"), "required_evidence")
     figure = session.declare_file(output / ("ms_oaTOF_ringstack_reflectron_" + label.replace(" ", "_") + ".png"), "required_evidence")
     report = session.declare_file(output / "cold_extraction.json", "required_evidence")
     task = session.declare_file(session.input_dir / "cold_extraction.m", "required_evidence")
@@ -161,8 +164,8 @@ def _extract_action(session, *, model, saved_context, geometry, analysis_contrac
     completion = session.declare_file(session.log_dir / "cold_extraction.launcher.json", "required_evidence")
     runtime = session.run_dir / "comsol_runtime"
     runtime.mkdir()
-    request_json = {"schema_version":2,"role":"oa_tof_two_zone_saved_extraction_request","model_path": model["path"], "context_path": records["saved_context"]["path"],
-        "output_dir": str(output), "parent_run_directory": str(source_root),
+    request_json = {"schema_version":3,"role":"oa_tof_two_zone_saved_extraction_request","model_path": model["path"], "context_path": records["saved_context"]["path"],
+        "output_dir": str(output), "detector_wire_dir": str(private), "parent_run_directory": str(source_root),
         "child_run_directory": str(session.run_dir), "geometry_contract_path": records["geometry"]["path"]}
     parameters = session.declare_file(session.input_dir / "cold_request.json", "required_evidence")
     parameters.write_text(json.dumps(request_json), encoding="utf-8")
@@ -185,15 +188,18 @@ def _extract_action(session, *, model, saved_context, geometry, analysis_contrac
               file_record(task, "required_evidence")]
     primary = None
     try:
-        session.run_process("reextract_saved_detector", executable=session.context.powershell_executable,
-                            arguments=args, role="COMSOL", stage="solver", limits=limits, immutable_input_records=guards)
+        with observe_private_comsol_writer(session, completion):
+            session.run_process("reextract_saved_detector", executable=session.context.powershell_executable,
+                                arguments=args, role="COMSOL", stage="solver", limits=limits, immutable_input_records=guards)
     except BaseException as error:
         primary = error
         from msplatform.execution.processes import ProcessExecutionError
         if isinstance(error, ProcessExecutionError) and error.observed_process_exit_confirmed:
             try:
-                validate_stopped_cold_launcher(completion, session.run_id)
-                validate_detector_cohort(events, request)
+                if not session.writers_stopped:
+                    raise ValueError('private detector writer remains unconfirmed')
+                write_detector_handoff(wire_events, wire_request, events, request)
+                read_detector_handoff(events, request)
                 error.failure_output_paths = [*getattr(error, "failure_output_paths", ()), events, request, completion]
             except Exception as export_error:
                 error.add_note("Stopped cold detector export is incomplete: " + str(export_error))
@@ -219,24 +225,23 @@ def _extract_action(session, *, model, saved_context, geometry, analysis_contrac
             or result.get("parent_model_saved") is not False or result.get("two_zone_model_validation") != "passed"
             or any(type(result.get(name)) is not int or result[name] != 100 for name in ("nP", "nDet"))):
         raise ValueError("cold detector extraction evidence differs")
-    outputs = [events, request, figure, report]
-    if any(not path.is_file() for path in outputs):
-        raise ValueError("cold detector extraction output is incomplete")
-    from msplatform.results.historical_comsol_request import load_request
-    exported_request = load_request(request)
+    if not figure.is_file():
+        raise ValueError("cold detector export figure is incomplete")
     if (Path(str(result.get("model_path", ""))).resolve() != Path(model["path"]).resolve()
-            or Path(exported_request["raw_events_csv"]).resolve() != events.resolve()
-            or Path(str(result.get("raw_detector_events_path", ""))).resolve() != events.resolve()
-            or Path(str(result.get("analysis_request_path", ""))).resolve() != request.resolve()):
-        raise ValueError("cold detector export identity differs")
-    with events.open(encoding="utf-8-sig", newline="") as stream:
-        rows = list(csv.DictReader(stream))
-    try:
-        ids = [int(row["Ion"]) for row in rows]
-    except (KeyError, TypeError, ValueError) as error:
-        raise ValueError("cold detector export IDs are invalid") from error
-    if len(ids) != 100 or set(ids) != set(range(1, 101)):
-        raise ValueError("cold detector export does not contain all original IDs")
+            or Path(str(result.get("raw_detector_events_path", ""))).resolve() != wire_events.resolve()
+            or Path(str(result.get("analysis_request_path", ""))).resolve() != wire_request.resolve()
+            or Path(str(result.get("analysis_output_dir", ""))).resolve().parent != private.resolve()):
+        raise ValueError("cold detector native path identity differs")
+    write_detector_handoff(wire_events, wire_request, events, request)
+    cohort, _ = read_detector_handoff(events, request)
+    if int(cohort["Hit"].sum()) != result["nDet"]:
+        raise ValueError("cold detector report and typed observations disagree")
+    result.pop("raw_detector_events_path")
+    result.pop("analysis_output_dir")
+    result["detector_events_path"] = str(session.canonical_path(events))
+    result["analysis_request_path"] = str(session.canonical_path(request))
+    report.write_text(json.dumps(result, allow_nan=False) + "\n", encoding="utf-8")
+    outputs = [events, request, figure, report]
     product = {"schema_version": 1, "kind": "historical_detector_export", "status": "complete",
         "metadata": {"backend": "comsol", "scope": "saved_solution_read_only",
             "native_particle_solve_count": 0, "native_field_solve_count": 0,

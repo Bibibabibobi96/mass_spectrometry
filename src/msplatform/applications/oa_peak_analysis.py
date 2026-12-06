@@ -139,6 +139,7 @@ def _write_single(
     *,
     result_schema_version: int = 3,
     export_detected_observations: bool = False,
+    detector_request_path: Path | None = None,
     _store_input_records: dict[str, dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Write protocol 3 (legacy) or 4 (strict nominal-mass) results.
@@ -150,15 +151,20 @@ def _write_single(
         raise ValueError("export_detected_observations must be an explicit boolean")
     if type(result_schema_version) is not int or result_schema_version not in (3, 4):
         raise ValueError("unsupported peak result schema_version")
+    source_paths = (input_path, contract_path)
+    source_roles = ('particle_source', 'analysis_contract')
+    if detector_request_path is not None:
+        source_paths += (detector_request_path,)
+        source_roles += ('detector_request',)
     if _store_input_records is None:
-        input_scope = _held_peak_inputs((input_path, contract_path), output_dir=output_dir, output_names=_SINGLE_OUTPUTS)
+        input_scope = _held_peak_inputs(source_paths, output_dir=output_dir, output_names=_SINGLE_OUTPUTS)
     else:
         # The Store's owner holds these same records before invoking its build
         # callback and through publication; don't rebind or reacquire them.
-        particle_record = _store_input_records['particle_source']
-        contract_record = _store_input_records['analysis_contract']
-        sources = (Path(particle_record['path']), Path(contract_record['path']))
-        if sources != (input_path, contract_path):
+        if any(role not in _store_input_records for role in source_roles):
+            raise ValueError('peak analysis inputs are not bound by the Store')
+        sources = tuple(Path(_store_input_records[role]['path']) for role in source_roles)
+        if sources != source_paths:
             raise ValueError('peak analysis paths differ from the Store input records')
         reject_input_output_aliases(sources, (output_dir / name for name in _SINGLE_OUTPUTS))
         input_scope = nullcontext()
@@ -172,14 +178,23 @@ def _write_single(
 
         contract, settings = load_contract(contract_path)
         verify_at('analysis_contract')
-        frame, import_metadata = read_particle_table(
-            input_path,
-            detector_center_x_mm,
-            detector_center_y_mm,
-            column_overrides=column_overrides,
-            declared_event=declared_event,
-        )
-        verify_at('particle_source')
+        if detector_request_path is None:
+            frame, import_metadata = read_particle_table(
+                input_path, detector_center_x_mm, detector_center_y_mm,
+                column_overrides=column_overrides, declared_event=declared_event)
+            verify_at('particle_source')
+        else:
+            from msplatform.results.oa_saved_detector_cohort import read_detector_handoff
+            from msplatform.results.single_reflection_particle_table import normalize_particle_table
+
+            verify_at('detector_request')
+            cohort, authority = read_detector_handoff(input_path, detector_request_path)
+            if (authority['nominal_mass_Da'], authority['label']) != (nominal_mass_Da, label):
+                raise ValueError('detector analysis inputs differ from the admitted handoff')
+            frame, import_metadata = normalize_particle_table(
+                cohort, 'COMSOL saved detector cohort Parquet', detector_center_x_mm, detector_center_y_mm,
+                column_overrides=column_overrides, declared_event=declared_event)
+            verify_at('particle_source', 'detector_request')
         metrics, spectra, source_arrays = analyze_peak_frame(
             frame, nominal_mass_Da, settings, result_schema_version=result_schema_version,
         )

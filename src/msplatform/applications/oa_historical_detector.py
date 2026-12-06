@@ -51,7 +51,7 @@ def publish_historical_comsol_report(manifest_record, *, mode, request_output, e
 
 
 def _publish_records(records, manifest_record, *, store, reserve_bytes, extra_inputs=None, provenance=None,
-                    export_detected_observations: bool = False):
+                    export_detected_observations: bool = False, current_cohort: bool = False):
     if type(export_detected_observations) is not bool:
         raise ValueError("export_detected_observations must be an explicit boolean")
     request_record = records["request"]
@@ -60,25 +60,39 @@ def _publish_records(records, manifest_record, *, store, reserve_bytes, extra_in
     geometry_record = records["geometry"]
     request_path = Path(request_record["path"])
     event_path = Path(event_record["path"])
-    request = load_request(request_path)
-    if Path(request["raw_events_csv"]).resolve() != event_path:
-        raise ValueError("analysis request and sealed detector CSV differ")
-    with event_path.open(encoding="utf-8-sig", newline="") as stream:
-        rows = list(csv.DictReader(stream))
-    try:
-        ids = [int(row["Ion"]) for row in rows]
-    except (KeyError, TypeError, ValueError) as error:
-        raise ValueError("historical detector IDs are invalid") from error
-    if len(ids) != 100 or set(ids) != set(range(1, 101)):
-        raise ValueError("historical detector export requires exactly 100 original IDs")
+    if current_cohort:
+        from msplatform.results.oa_saved_detector_cohort import read_detector_handoff
+
+        cohort, request = read_detector_handoff(event_path, request_path)
+        rows = cohort.to_dict(orient="records")
+        status_counts = dict(Counter(cohort["Status"].fillna("")))
+    else:
+        request = load_request(request_path)
+        if Path(request["raw_events_csv"]).resolve() != event_path:
+            raise ValueError("analysis request and sealed detector CSV differ")
+        with event_path.open(encoding="utf-8-sig", newline="") as stream:
+            rows = list(csv.DictReader(stream))
+        try:
+            ids = [int(row["Ion"]) for row in rows]
+        except (KeyError, TypeError, ValueError) as error:
+            raise ValueError("historical detector IDs are invalid") from error
+        if len(ids) != 100 or set(ids) != set(range(1, 101)):
+            raise ValueError("historical detector export requires exactly 100 original IDs")
+        status_counts = dict(Counter(row.get("Status", "") for row in rows))
     contract = json.loads(Path(contract_record["path"]).read_text(encoding="utf-8-sig"))
     geometry = json.loads(Path(geometry_record["path"]).read_text(encoding="utf-8-sig"))
     kde = contract["kde"]
     settings = AnalysisSettings(grid_points=int(kde["grid_points"]),
         bandwidth_multiplier=float(kde["bandwidth_multiplier"]),
         mode_threshold_fraction=float(kde["significant_mode_threshold_fraction"]))
-    frame, metadata = read_particle_table(event_path,
-        float(geometry["coordinate_convention"]["detector_x"]), 0.0, minimum_detected=0)
+    detector_x = float(geometry["coordinate_convention"]["detector_x"])
+    if current_cohort:
+        from msplatform.results.single_reflection_particle_table import normalize_particle_table
+
+        frame, metadata = normalize_particle_table(cohort, "COMSOL saved detector cohort Parquet",
+            detector_x, 0.0, minimum_detected=0)
+    else:
+        frame, metadata = read_particle_table(event_path, detector_x, 0.0, minimum_detected=0)
     if len(frame) < 3:
         metrics, spectra, source_arrays = None, None, None
     else:
@@ -91,7 +105,7 @@ def _publish_records(records, manifest_record, *, store, reserve_bytes, extra_in
                 store.mark_running(run_id)
                 inputs = work / "inputs"
                 inputs.mkdir()
-                for name, record in (("request.json", request_record), ("events.csv", event_record),
+                for name, record in (("request.json", request_record), (event_path.name if current_cohort else "events.csv", event_record),
                                      ("analysis_contract.json", contract_record), ("geometry.json", geometry_record)):
                     shutil.copyfile(record["path"], inputs / name)
                 (inputs / "source_manifest.json").write_bytes(Path(record_path(manifest_record)).read_bytes())
@@ -120,7 +134,7 @@ def _publish_records(records, manifest_record, *, store, reserve_bytes, extra_in
                     "raw_cohort_rows": len(rows), "detector_observed_count": len(frame),
                     "unobserved_count": len(rows) - len(frame),
                     "unobserved_semantics": "not confirmed as detector observations; no physical-loss inference",
-                    "recorded_status_counts": dict(Counter(row.get("Status", "") for row in rows)),
+                    "recorded_status_counts": status_counts,
                 }
                 if provenance is not None and provenance.get("source_execution_status") in ("success", "failed"):
                     result["source_execution_status"] = provenance["source_execution_status"]
@@ -166,7 +180,8 @@ def publish_extracted_comsol_report(reference, *, store, reserve_bytes: int, exp
                              expected_artifact_root=store.root, artifact_store=store) as artifact:
         records, extra_inputs, provenance = read_extracted_detector_records(artifact, reference)
         return _publish_records(records, reference["manifest"], store=store, reserve_bytes=reserve_bytes,
-            extra_inputs=extra_inputs, provenance=provenance, export_detected_observations=export_detected_observations)
+            extra_inputs=extra_inputs, provenance=provenance,
+            export_detected_observations=export_detected_observations, current_cohort=True)
 
 
 def publish_failed_extracted_comsol_report(manifest_record, *, events_record, request_record, store,
@@ -180,7 +195,8 @@ def publish_failed_extracted_comsol_report(manifest_record, *, events_record, re
             manifest_record=manifest_record, events_record=events_record, request_record=request_record,
             launcher_validator=validate_stopped_cold_launcher)
         return _publish_records(records, manifest_record, store=store, reserve_bytes=reserve_bytes,
-            extra_inputs=extra_inputs, provenance=provenance, export_detected_observations=export_detected_observations)
+            extra_inputs=extra_inputs, provenance=provenance,
+            export_detected_observations=export_detected_observations, current_cohort=True)
 
 
 def publish_failed_historical_comsol_report(child_manifest, producer_manifest, *, events_output, request_output,

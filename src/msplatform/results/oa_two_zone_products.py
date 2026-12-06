@@ -1,4 +1,4 @@
-"""Read version 1 evidence for the independent OA two-zone calculations.
+"""Read evidence for the independent OA two-zone calculations.
 
 Each named product has its own member and outcome contract. The original
 100-particle cohort, Q8 and saved solution tags identify those OA operations.
@@ -17,7 +17,7 @@ def validate_two_zone_saved_model(product: dict, execution_status: str) -> None:
     fixed = {"field_solver": "comsol", "particle_tracer": "comsol", "accelerator_variant": "two_zone",
              "particle_count": 100, "solution_tag": "sol2", "dataset_tag": "pdset1",
              "native_particle_solve_count": 1, "scientific_qualification": "not_granted"}
-    phases = {"export_status": {"raw_events", "analysis_request"},
+    phases = {"export_status": {"detector_events", "analysis_request"},
               "analysis_status": {"analysis_receipt"}, "sync_status": {"sync_report"}}
     if (set(metadata) != {*fixed, *phases, "model_save_state"}
             or any(type(metadata[key]) is not type(value) or metadata[key] != value for key, value in fixed.items())
@@ -37,6 +37,12 @@ def validate_two_zone_saved_model(product: dict, execution_status: str) -> None:
             expected_data.update(members)
     if set(product["data"]) != expected_data:
         raise ValueError("two-zone saved model evidence differs from its stage outcomes")
+    if metadata["export_status"] == "complete":
+        from pathlib import Path
+        events = validate_file_record(product["data"]["detector_events"], "two-zone detector cohort")
+        request = validate_file_record(product["data"]["analysis_request"], "two-zone detector handoff")
+        if Path(events["path"]).suffix != ".parquet" or Path(request["path"]).suffix != ".json":
+            raise ValueError("two-zone saved model requires canonical typed detector evidence")
 
 
 def validate_two_zone_simion_evaluation(product: dict, execution_status: str) -> None:

@@ -1,9 +1,10 @@
-function [result,phases]=oatof_postprocess_saved_solution(model,context,resultsDir)
+function [result,phases]=oatof_postprocess_saved_solution(model,context,resultsDir,detectorWireDir)
 % One post-solve scientific/export/GUI implementation for normal and cold paths.
 arguments
     model
     context (1,1) struct
     resultsDir {mustBeTextScalar}
+    detectorWireDir {mustBeTextScalar} = resultsDir
 end
 required={'schema_version','role','solution_tag','dataset_tag','particle_count','label','mass_amu','expected_tof','fine_tstep','Tsim','d1_mm','reflectron_stage2_min_mm','d2_mm','d2_margin_fraction','allow_particle_loss','timing','fine_end','Ez_accel_ideal','Ez_drift_ideal','Ez_stage1_ideal','Ez_stage2_ideal','field_mode','reflectron_backplate_voltage_v','modelPath','flight_length_mm','reflectron_length_mm','detector_z_mm','detector_x_mm','detector_radius_mm','accelerator_exit_mm','field_idealization','native_particle_solve_count','generate_model_plots','solution_times_s'};
 assert(all(isfield(context,required)),'oatof:SavedContext','Saved context lacks a required frozen value.');
@@ -152,7 +153,7 @@ completeEvent = isfinite(t_accel_gate) & isfinite(t_refl_entry_gate) & ...
 % Preserve the complete observed mother before evaluating scientific gates.
 % A rejected event window is not a reason to discard its raw observations.
 if ~exist(resultsDir,'dir'), mkdir(resultsDir); end
-handoff = oatof_export_detector_events(resultsDir,label,mass_amu,arrivals, ...
+handoff = oatof_export_detector_events(detectorWireDir,label,mass_amu,arrivals, ...
     initial_xyz(:,1),initial_xyz(:,2),initial_xyz(:,3));
 eventCounts=sprintf('nP=%d nDet=%d complete=%d accel=%d refl_entry=%d refl_exit=%d detector=%d', ...
     nP,nDet,sum(completeEvent),sum(isfinite(t_accel_gate)),sum(isfinite(t_refl_entry_gate)), ...

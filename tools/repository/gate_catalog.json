@@ -3440,7 +3440,11 @@
             "dependency_profile": "locked"
           },
           {
-            "matches": [{"regex": "^src/msplatform/(?:results/historical_comsol_source|execution/completion|adapters/simion/native_completion)\\.py$", "reason": "historical_comsol_native_completion_changed"}],
+            "matches": [
+              {"regex": "^src/msplatform/(?:results/(?:historical_comsol_source|oa_saved_detector_cohort)|execution/completion|adapters/simion/native_completion)\\.py$", "reason": "historical_comsol_native_completion_changed"},
+              {"regex": "^src/msplatform/(?:applications/oa_historical_detector|adapters/comsol/historical_detector_extraction)\\.py$", "reason": "oa_cold_detector_application_changed"},
+              {"regex": "^src/msplatform/adapters/comsol/matlab/(?:oatof_export_detector_events|oatof_postprocess_saved_solution|reextract_oatof_saved_solution)\\.m$", "reason": "oa_cold_detector_vendor_exchange_changed"}
+            ],
             "modules": [
               "tests/contracts/test_historical_comsol_cold_action.py",
               "tests/contracts/test_historical_comsol_managed.py",
@@ -7160,7 +7164,10 @@
             "dependency_profile": "locked"
           },
           {
-            "matches": [{"regex": "^src/msplatform/(?:applications/oa_two_zone_comsol|adapters/comsol/oa_two_zone_model|results/oa_two_zone_products|execution/completion)\\.py$", "reason": "standalone_oa_comsol_publication_changed"}],
+            "matches": [
+              {"regex": "^src/msplatform/(?:applications/oa_two_zone_comsol|adapters/comsol/oa_two_zone_model|results/oa_two_zone_products|execution/completion)\\.py$", "reason": "standalone_oa_comsol_publication_changed"},
+              {"regex": "^src/msplatform/(?:results/oa_saved_detector_cohort\\.py|applications/oa_detector_analysis\\.py|adapters/comsol/matlab/oatof_(?:export_detector_events|postprocess_saved_solution)\\.m)$", "reason": "standalone_oa_typed_detector_contract_changed"}
+            ],
             "modules": [
               "tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_two_zone_comsol_calculation.py",
               "tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_native_stage_completion.py"

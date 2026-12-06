@@ -8,7 +8,7 @@ from msplatform.io.manifest_records import file_record
 from .native_execution import declare_runtime_files, matlab_text
 
 def launch_native_model(session, *, operation, matlab, launcher, contract_path, source, model,
-                        host, limits, sources, model_record=None):
+                        host, limits, sources, model_record=None, detector_wire=None):
     """Run only the original solve/save or read-only sync technical action."""
     if operation not in {'solve_model','verify_model'}:
         raise ValueError('unsupported original two-zone native operation')
@@ -25,6 +25,10 @@ def launch_native_model(session, *, operation, matlab, launcher, contract_path, 
     runtime = session.run_dir/'comsol_runtime'/operation
     runtime.mkdir(parents=True,exist_ok=True)
     environment = {'COMSOL_BOOTSTRAP_REPORT':str(report)}
+    if operation == 'solve_model':
+        if detector_wire is None or not detector_wire.is_dir():
+            raise ValueError('fresh two-zone solve requires its private detector wire directory')
+        environment['MSPLATFORM_OA_DETECTOR_WIRE'] = str(detector_wire)
     try:
         session.run_process(operation, executable=session.context.powershell_executable,
             arguments=['-NoProfile','-File',str(launcher),'-HostContextJson',host,

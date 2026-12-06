@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import copy
+from contextlib import nullcontext
 from datetime import datetime
 from functools import partial
 from importlib.resources import files
@@ -9,7 +10,7 @@ import json
 from pathlib import Path
 from uuid import uuid4
 
-from msplatform.adapters.comsol.native_execution import require_launcher_completion
+from msplatform.adapters.comsol.native_execution import observe_private_comsol_writer, require_launcher_completion
 from msplatform.adapters.comsol.oa_two_zone_model import (
     launch_native_model, validate_saved_context, _report_value)
 from msplatform.adapters.comsol.tool_paths import comsol_tool_paths
@@ -22,6 +23,7 @@ from msplatform.io.executable_files import missing_executable_files
 from msplatform.io.file_identity import guarded_file_identity
 from msplatform.io.manifest_records import file_record, freeze_file, verify_record
 from msplatform.results.artifacts import open_artifact
+from msplatform.results.oa_saved_detector_cohort import read_detector_handoff, write_detector_handoff
 
 
 def validate_request(request):
@@ -116,6 +118,43 @@ def _freeze_code(session, contract, analysis):
 
 
 
+def _publish_detector_wire(session, report, wire, nominal_mass, *, completed_export):
+    """Seal the stopped provider handoff and never publish a MATLAB locator."""
+    expected = (wire/'comsol_detector_events_OaTwoZoneN100.csv',
+                wire/'comsol_detector_events_OaTwoZoneN100.analysis_request.json')
+    if completed_export:
+        paths = tuple(Path(_report_value(report, key)) for key in
+                      ('RAW_DETECTOR_EVENTS', 'PYTHON_ANALYSIS_REQUEST'))
+    else:
+        # Only the current fixed-cohort wire names are recoverable from a
+        # stopped partial export that never reached the report stage.
+        paths = expected
+    for path, target in zip(paths, expected, strict=True):
+        if path.is_symlink() or path.resolve(strict=True) != target:
+            raise ValueError('fresh detector wire must bind only its private files')
+    private = wire/'canonical'
+    private.mkdir()
+    events = private/'detector_events.parquet'
+    request = private/'detector_analysis_request.json'
+    write_detector_handoff(*paths, events, request)
+    cohort, authority = read_detector_handoff(events, request)
+    if (authority['label'] != 'OaTwoZoneN100' or authority['nominal_mass_Da'] != nominal_mass
+            or completed_export and int(cohort['Hit'].sum()) != int(_report_value(report, 'DETECTED'))):
+        raise ValueError('fresh detector handoff differs from its original solve identity')
+    public_events = session.declare_file(session.result_dir/events.name, 'required_evidence')
+    public_request = session.declare_file(session.result_dir/request.name, 'required_evidence')
+    if any(path.exists() or path.is_symlink() for path in (public_events, public_request)):
+        raise ValueError('fresh detector publication destinations are already occupied')
+    try:
+        freeze_file(events, public_events)
+        freeze_file(request, public_request)
+    except BaseException:
+        public_events.unlink(missing_ok=True)
+        public_request.unlink(missing_ok=True)
+        raise
+    return public_request, public_events
+
+
 def execute_two_zone_model(session, *, contract, analysis, source_record, validation_record, limits):
     """Freeze actual sources, solve/save once, analyze, then cold-check without a solve."""
     if session.expected_operation_ids != ('solve_model', 'analyze_detector', 'verify_model'):
@@ -141,24 +180,26 @@ def execute_two_zone_model(session, *, contract, analysis, source_record, valida
     native_context = None
     native_model_record = None
     statuses = dict(export_status='not_run', analysis_status='not_run', sync_status='not_run')
+    request_path = events_path = None
+    wire = session.native_work_directory()
     for operation in ('solve_model', 'analyze_detector', 'verify_model'):
         if operation == 'analyze_detector':
-            request_path = Path(_report_value(reports['solve_model'], 'PYTHON_ANALYSIS_REQUEST'))
             task = session.declare_file(session.input_dir/'analyze_detector.py', 'required_evidence')
             task.write_text("import sys\nfrom pathlib import Path\nroot=Path(sys.argv[1]).resolve()\nsys.path[:0]=[str(root)]\n"
-                "from msplatform.inputs.oa_detector_analysis import DetectorAnalysisRequest\n"
-                "from msplatform.applications.oa_detector_analysis import analyze_detector_events\n"
+                "from msplatform.applications.oa_detector_analysis import analyze_detector_handoff\n"
                 "def require_frozen_package():\n"
                 "    assert all(Path(v.__file__).resolve().is_relative_to(root) for n,v in tuple(sys.modules.items()) "
                 "if (n=='msplatform' or n.startswith('msplatform.')) and getattr(v,'__file__',None))\n"
                 "require_frozen_package()\n"
-                "analyze_detector_events(DetectorAnalysisRequest(Path(sys.argv[2])))\n"
+                "analyze_detector_handoff(*(Path(arg) for arg in sys.argv[2:]))\n"
                 "require_frozen_package()\n",
                 encoding='utf-8', newline='\n')
             try:
                 session.run_process(operation, executable=session.context.python_executable,
-                    arguments=['-I','-B',str(task),str(code),str(request_path)], role='GATE', stage='analysis', limits=limits,
-                    immutable_input_records=[*sources, file_record(task,'required_evidence')])
+                    arguments=['-I','-B',str(task),str(code),str(request_path),str(events_path),str(session.result_dir/'analysis')], role='GATE', stage='analysis', limits=limits,
+                    immutable_input_records=[*sources, file_record(task,'required_evidence'),
+                                             file_record(request_path,'required_evidence'),
+                                             file_record(events_path,'required_evidence')])
             except BaseException as error:
                 failure = error
                 statuses['analysis_status'] = 'failed'
@@ -168,32 +209,56 @@ def execute_two_zone_model(session, *, contract, analysis, source_record, valida
         report=session.log_dir/(operation+'.txt')
         completion=session.log_dir/(operation+'.launcher.json')
         try:
-            launch_native_model(session,operation=operation,matlab=matlab,launcher=launcher,
-                contract_path=contract_path,source=source,model=model,host=host,limits=limits,
-                sources=sources,model_record=native_model_record)
+            observation = observe_private_comsol_writer(session, completion) if operation == 'solve_model' else nullcontext()
+            with observation:
+                launch_native_model(session,operation=operation,matlab=matlab,launcher=launcher,
+                    contract_path=contract_path,source=source,model=model,host=host,limits=limits,
+                    sources=sources,model_record=native_model_record,
+                    detector_wire=wire if operation == 'solve_model' else None)
         except BaseException as error:
             failure=error
         reports[operation] = report
         if operation == 'solve_model':
+            # Nothing may remove or consume a wire while its writer is unproven.
             require_stopped_comsol_writer(completion, session.run_id)
-            native_context = validate_saved_context(model,saved,contract_path,source,writer_stopped=session.writers_stopped)
-            native_model_record = file_record(model,'solver_native_binary')
-        elif native_model_record is not None:
-            verify_record('two-zone saved model unchanged by cold sync',native_model_record)
+            if not session.writers_stopped:
+                raise ValueError('fresh detector writer remains unconfirmed')
+            try:
+                native_context = validate_saved_context(model,saved,contract_path,source,writer_stopped=session.writers_stopped)
+                native_model_record = file_record(model,'solver_native_binary')
+                if failure is None:
+                    require_launcher_completion(completion,session.run_id)
+                    if native_context['model_save_state']!='gui_update_complete':
+                        raise ValueError('successful two-zone export lacks the completed GUI same-path save')
+                    if 'STATUS=PASS' not in report.read_text(encoding='utf-8-sig'):
+                        raise ValueError('two-zone native report is not PASS: '+operation)
+                    request_path, events_path = _publish_detector_wire(session, report, wire,
+                        contract['validation_target']['mass_amu'], completed_export=True)
+                else:
+                    try:
+                        _publish_detector_wire(session, report, wire,
+                            contract['validation_target']['mass_amu'], completed_export=False)
+                    except (ValueError, OSError, AssertionError) as incomplete:
+                        failure.add_note('Stopped detector evidence could not be recovered: ' + str(incomplete))
+            except (ValueError, OSError, AssertionError) as error:
+                if native_model_record is None:
+                    raise
+                failure = error
+            statuses['export_status'] = 'failed' if failure is not None else 'complete'
+            if failure is not None:
+                break
+            continue
+        verify_record('two-zone saved model unchanged by cold sync',native_model_record)
         if failure is not None:
-            statuses['export_status' if operation=='solve_model' else 'sync_status'] = 'failed'
+            statuses['sync_status'] = 'failed'
             break
         require_launcher_completion(completion,session.run_id)
-        if operation=='solve_model' and native_context['model_save_state']!='gui_update_complete':
-            failure=ValueError('successful two-zone export lacks the completed GUI same-path save')
-            statuses['export_status']='failed'
-            break
         if 'STATUS=PASS' not in report.read_text(encoding='utf-8-sig'):
             failure = ValueError('two-zone native report is not PASS: '+operation)
-            statuses['export_status' if operation=='solve_model' else 'sync_status'] = 'failed'
+            statuses['sync_status'] = 'failed'
             break
-        statuses['export_status' if operation=='solve_model' else 'sync_status'] = 'complete'
-    _canonicalize_native_json(session, saved, reports)
+        statuses['sync_status'] = 'complete'
+    _canonicalize_native_json(session, saved)
     metadata = dict(field_solver='comsol',particle_tracer='comsol',accelerator_variant='two_zone',particle_count=100,
         solution_tag='sol2',dataset_tag='pdset1',native_particle_solve_count=1,
         model_save_state=native_context['model_save_state'], **statuses,
@@ -205,12 +270,10 @@ def execute_two_zone_model(session, *, contract, analysis, source_record, valida
         build_report=file_record(reports['solve_model'],'required_evidence'),
         build_completion=file_record(session.log_dir/'solve_model.launcher.json','required_evidence'))
     if statuses['export_status'] == 'complete':
-        request = Path(_report_value(reports['solve_model'],'PYTHON_ANALYSIS_REQUEST'))
-        info=json.loads(request.read_text(encoding='utf-8-sig'))
-        data.update(raw_events=file_record(Path(info['raw_events_csv']),'required_evidence'),
-                    analysis_request=file_record(request,'required_evidence'))
+        data.update(detector_events=file_record(events_path,'required_evidence'),
+                    analysis_request=file_record(request_path,'required_evidence'))
         if statuses['analysis_status'] == 'complete':
-            data['analysis_receipt']=file_record(Path(info['analysis_output_dir'])/'analysis_receipt.json','required_evidence')
+            data['analysis_receipt']=file_record(session.result_dir/'analysis/analysis_receipt.json','required_evidence')
         if statuses['sync_status'] == 'complete':
             data['sync_report']=file_record(reports['verify_model'],'required_evidence')
     data={name:dict(record,path=str(session.canonical_path(record['path']))) for name,record in data.items()}
@@ -221,11 +284,11 @@ def execute_two_zone_model(session, *, contract, analysis, source_record, valida
             outputs.append(str(path))
     return dict(status='failed' if failure else 'success',summary=dict(metadata,error=str(failure) if failure else None),
         output_paths=outputs,required_output_paths=[row['path'] for row in data.values()],retention_preserve_paths=[],
-        manifest_extra_fields={'products':{'saved_model':dict(schema_version=1,kind='oa_two_zone_saved_model',
+        manifest_extra_fields={'products':{'saved_model':dict(schema_version=2,kind='oa_two_zone_saved_model',
             status='complete',metadata=metadata,data=data)}})
 
 
-def _canonicalize_native_json(session, saved, reports):
+def _canonicalize_native_json(session, saved):
     """Normalize only stopped native output JSON; never rewrite MPH or frozen code."""
     from msplatform.execution.run_paths import project_run_path
     def convert(value):
@@ -236,19 +299,7 @@ def _canonicalize_native_json(session, saved, reports):
         if isinstance(value,dict):
             return {key:convert(item) for key,item in value.items()}
         return value
-    paths=[saved]
-    try:
-        request=Path(_report_value(reports['solve_model'],'PYTHON_ANALYSIS_REQUEST'))
-    except ValueError:
-        request=None
-    if request is not None and request.is_file():
-        paths.append(request)
-        document=json.loads(request.read_text(encoding='utf-8-sig'))
-        output=Path(document['analysis_output_dir'])
-        if output.is_dir():
-            paths.extend(output.glob('*.json'))
-    for path in paths:
-        value=json.loads(path.read_text(encoding='utf-8-sig'))
-        converted=convert(value)
-        if converted!=value:
-            path.write_text(json.dumps(converted,indent=2,allow_nan=False)+'\n',encoding='utf-8',newline='\n')
+    value=json.loads(saved.read_text(encoding='utf-8-sig'))
+    converted=convert(value)
+    if converted!=value:
+        saved.write_text(json.dumps(converted,indent=2,allow_nan=False)+'\n',encoding='utf-8',newline='\n')

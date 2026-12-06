@@ -175,7 +175,7 @@ def read_extracted_detector_records(artifact, reference):
     report = json.loads(artifact.data_path("report").read_text(encoding="utf-8-sig"))
     read_sealed_two_zone_extraction_validation(report)
     if (Path(str(report.get("model_path", ""))).resolve() != Path(artifact.metadata["source_model"]["path"]).resolve()
-            or Path(str(report.get("raw_detector_events_path", ""))).resolve() != artifact.data_path("events")
+            or Path(str(report.get("detector_events_path", ""))).resolve() != artifact.data_path("events")
             or Path(str(report.get("analysis_request_path", ""))).resolve() != artifact.data_path("request")):
         raise ValueError("historical detector export report differs")
     context = json.loads(artifact.data_path("saved_context").read_text(encoding="utf-8-sig"))
@@ -194,7 +194,7 @@ def read_extracted_detector_records(artifact, reference):
 def read_failed_extracted_detector_records(manifest, hold, *, manifest_record, events_record, request_record,
                                            launcher_validator):
     """Classify only explicitly held stopped export data, retaining its real failure."""
-    from msplatform.results.historical_comsol_request import validate_detector_cohort
+    from msplatform.results.oa_saved_detector_cohort import read_detector_handoff
     if (manifest.get("status") != "failed" or manifest.get("project") != "single_reflection_oa_tof_mass_analyzer"
             or manifest.get("mode") != "saved_detector_extraction"):
         raise ValueError("failed detector evidence is not a failed cold extraction")
@@ -206,7 +206,7 @@ def read_failed_extracted_detector_records(manifest, hold, *, manifest_record, e
     launcher_validator(record_path(launchers[0]), manifest["run_id"])
     events = record_path(events_record)
     request_path = record_path(request_record)
-    validate_detector_cohort(events, request_path)
+    read_detector_handoff(events, request_path)
     inputs = manifest.get("inputs", {})
     required = ("execution_request", "source_manifest", "source_model", "saved_context",
                 "geometry", "analysis_contract")

@@ -173,7 +173,8 @@ classdef OaTofParticlePlotViewTest < matlab.unittest.TestCase
    request=coldReadFixture(testCase,[0;.5;1;2;3;4;5;6]*1e-6,[1 1]);
    result=reextract_oatof_saved_solution(request);
    testCase.verifyEqual(result.raw_detector_events_path, ...
-    fullfile(request.output_dir,'comsol_detector_events_Fixture.csv'));
+    fullfile(request.detector_wire_dir,'comsol_detector_events_Fixture.csv'));
+   testCase.verifyFalse(isfile(fullfile(request.output_dir,'comsol_detector_events_Fixture.csv')));
    testCase.verifyEqual(result.native_particle_solve_count,0);
    testCase.verifyFalse(result.parent_model_saved);
    testCase.verifyEqual(fileread(request.model_path),'MPH');
@@ -279,7 +280,8 @@ function request=coldReadFixture(testCase,times,states)
    [context,folder,mockFolder]=postprocessFixture(testCase);
    parent=fullfile(folder,'parent');mkdir(parent);
    child=fullfile(folder,'child');mkdir(child);mkdir(fullfile(child,'nested'));
-   request=struct('schema_version',2,'role','oa_tof_two_zone_saved_extraction_request','model_path',fullfile(parent,'model.mph'), ...
+   detectorWire=fullfile(folder,'detector_wire');mkdir(detectorWire);
+   request=struct('schema_version',3,'detector_wire_dir',detectorWire,'role','oa_tof_two_zone_saved_extraction_request','model_path',fullfile(parent,'model.mph'), ...
     'context_path',fullfile(parent,'model.mph.postprocess.json'), ...
     'parent_run_directory',parent,'child_run_directory',child, ...
     'output_dir',fullfile(child,'nested','..','results'), ...

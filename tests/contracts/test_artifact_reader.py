@@ -207,18 +207,19 @@ assert not any(name == 'msplatform.execution' or name.startswith('msplatform.exe
         with self.assertRaisesRegex(ValueError, "no declared data member"):
             result.data_path("unrecorded")
 
-    def oa_product_fixture(self, kind, product_id, status, metadata, members):
+    def oa_product_fixture(self, kind, product_id, status, metadata, members, *, version=1):
         root = self.root / kind
         root.mkdir()
         records = {}
         for name in members:
-            path = root / name
+            filename = {'detector_events': 'detector_events.parquet', 'analysis_request': 'analysis_request.json'}.get(name, name)
+            path = root / filename
             path.write_text("software evidence\n", encoding="utf-8", newline="\n")
-            records[name] = file_record(path, recorded_path=Path(name))
+            records[name] = file_record(path, recorded_path=Path(filename))
         manifest = dict(schema_version=2, role="simulation_run_manifest", run_id=root.name,
                         project="single_reflection_oa_tof_mass_analyzer", mode=kind, status=status,
                         inputs={}, outputs=list(records.values()), products={product_id: dict(
-                            schema_version=1, kind=kind, status="complete", metadata=metadata, data=records)})
+                            schema_version=version, kind=kind, status="complete", metadata=metadata, data=records)})
         publish_terminal_state(root, {"status": status}, manifest)
         path = root / "run_manifest.json"
         return {"manifest": file_record(path), "product_id": product_id}, manifest
@@ -230,8 +231,8 @@ assert not any(name == 'msplatform.execution' or name.startswith('msplatform.exe
                         scientific_qualification="not_granted", model_save_state="raw_complete",
                         export_status="complete", analysis_status="failed", sync_status="not_run")
         members = ("model", "saved_context", "resolved_contract", "source", "source_validation", "analysis_contract",
-                   "build_report", "build_completion", "raw_events", "analysis_request")
-        reference, manifest = self.oa_product_fixture(kind, "saved_model", "failed", metadata, members)
+                   "build_report", "build_completion", "detector_events", "analysis_request")
+        reference, manifest = self.oa_product_fixture(kind, "saved_model", "failed", metadata, members, version=2)
         result = open_artifact(reference, expected_kind=kind)
         self.assertEqual(result.producer["status"], "failed")
         self.assertEqual(result.metadata["analysis_status"], "failed")
@@ -244,7 +245,7 @@ assert not any(name == 'msplatform.execution' or name.startswith('msplatform.exe
         path.write_bytes(actual)
 
         manifest_path = result.manifest_location
-        for error in ("stage outcomes", "model metadata", "model evidence"):
+        for error in ("stage outcomes", "model metadata", "model evidence", "unknown-version", "canonical typed"):
             with self.subTest(error=error):
                 altered = copy.deepcopy(manifest)
                 product = altered["products"]["saved_model"]
@@ -252,8 +253,12 @@ assert not any(name == 'msplatform.execution' or name.startswith('msplatform.exe
                     altered["status"] = "success"
                 elif error == "model metadata":
                     product["metadata"]["solution_tag"] = "sol1"
+                elif error == "model evidence":
+                    del product["data"]["detector_events"]
+                elif error == "unknown-version":
+                    product["schema_version"] = 1
                 else:
-                    del product["data"]["raw_events"]
+                    product["data"]["detector_events"]["path"] = "events.csv"
                 manifest_path.write_text(json.dumps(altered), encoding="utf-8")
                 with self.assertRaisesRegex(ValueError, error):
                     open_artifact(dict(reference, manifest=file_record(manifest_path)), expected_kind=kind)

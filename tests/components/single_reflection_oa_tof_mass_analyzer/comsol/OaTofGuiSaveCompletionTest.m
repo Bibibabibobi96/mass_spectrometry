@@ -13,13 +13,16 @@ classdef OaTofGuiSaveCompletionTest < matlab.unittest.TestCase
             previous=struct('results',getenv('OATOF_RESULTS_DIR'), ...
                 'model',getenv('OATOF_SAVE_FIXTURE_MODEL'),'failure',getenv('OATOF_SAVE_FIXTURE_FAIL'), ...
                 'owner',getenv('MASS_SPECTROMETRY_RUN_DIRECTORY'), ...
-                'execution',getenv('MASS_SPECTROMETRY_RUN_EXECUTION_DIRECTORY'));
+                'execution',getenv('MASS_SPECTROMETRY_RUN_EXECUTION_DIRECTORY'), ...
+                'wire',getenv('MSPLATFORM_OA_DETECTOR_WIRE'));
             testCase.addTeardown(@() restoreSaveEnvironment(previous));
             testCase.addTeardown(@clearSaveFixtures);
             testCase.modelPath=fullfile(pwd,'model.mph');
             mkdir(fullfile(pwd,'results'));
             mkdir(fullfile(pwd,'unrelated'));
             fid=fopen(fullfile(pwd,'unrelated','sentinel.txt'),'w');fprintf(fid,'unchanged');fclose(fid);
+            wire=tempname;mkdir(wire);testCase.addTeardown(@() rmdir(wire,'s'));
+            setenv('MSPLATFORM_OA_DETECTOR_WIRE',wire);
             setenv('OATOF_RESULTS_DIR',fullfile(pwd,'unrelated'));
             setenv('MASS_SPECTROMETRY_RUN_DIRECTORY',pwd);
             setenv('MASS_SPECTROMETRY_RUN_EXECUTION_DIRECTORY',pwd);
@@ -37,6 +40,7 @@ classdef OaTofGuiSaveCompletionTest < matlab.unittest.TestCase
                 "arguments (Repeating)"
                 "varargin"
                 "end"
+                "assert(strcmp(string(varargin{4}),string(getenv('MSPLATFORM_OA_DETECTOR_WIRE')));"
                 "fid=fopen(fullfile(varargin{3},'fixture-output.txt'),'w');fprintf(fid,'private');fclose(fid);"
                 "r=struct('nP',100);p=struct('extraction',0,'plot_view',0,'matlab_plot',0,'result_nodes',0,'plot_count',50);"
                 "end"]);
@@ -125,6 +129,7 @@ function restoreSaveEnvironment(previous)
 setenv('OATOF_RESULTS_DIR',previous.results);
 setenv('MASS_SPECTROMETRY_RUN_DIRECTORY',previous.owner);
 setenv('MASS_SPECTROMETRY_RUN_EXECUTION_DIRECTORY',previous.execution);
+setenv('MSPLATFORM_OA_DETECTOR_WIRE',previous.wire);
 setenv('OATOF_SAVE_FIXTURE_MODEL',previous.model);
 setenv('OATOF_SAVE_FIXTURE_FAIL',previous.failure);
 end

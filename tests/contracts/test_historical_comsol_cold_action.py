@@ -11,13 +11,15 @@ from msplatform.adapters.comsol.native_execution import validate_stopped_cold_la
 from msplatform.adapters.comsol.historical_detector_extraction import (
     _extract_action, validate_historical_save_completion, extract_historical_detector,
 )
+from msplatform.execution.processes import ProcessExecutionError
 from msplatform.io.manifest_records import file_record
 from msplatform.results.historical_comsol_request import validate_detector_cohort
 
 
 class ColdActionTests(unittest.TestCase):
     def test_read_only_output_and_rejected_solve(self):
-        for solve_count,wire in ((0,"current"),(1,"current"),(False,"current"),(0,"retired"),(0,"mixed")):
+        for solve_count, wire in ((0,"current"), (1,"current"), (False,"current"), (0,"retired"), (0,"mixed"),
+                                   (0,"stopped_failure"), (0,"unknown_writer")):
             with self.subTest(solve_count=solve_count,wire=wire), tempfile.TemporaryDirectory() as temporary:
                 root = Path(temporary)
                 source = root / "source"
@@ -39,7 +41,10 @@ class ColdActionTests(unittest.TestCase):
                 launcher = inp / "native_sources/msplatform/adapters/comsol/launcher/run_comsol_r2025b.ps1"
                 launcher.parent.mkdir(parents=True)
                 launcher.write_text("", encoding="utf-8")
+                private = root / "private"
+                private.mkdir()
                 captured_requests=[]
+                marker = []
                 class Session:
                     run_dir, input_dir, result_dir, log_dir = run, inp, result, logs
                     run_id = "fixture"
@@ -51,43 +56,147 @@ class ColdActionTests(unittest.TestCase):
                         return path
                     def add_input(self, name, record):
                         pass
+                    @property
+                    def writers_stopped(self):
+                        return bool(marker) and marker[-1] is False
+                    def native_work_directory(self):
+                        return private
+                    def mark_native_work_writer_uncertain(self, uncertain):
+                        marker.append(uncertain)
+                    def canonical_path(self, path):
+                        return path
                     def run_process(self, *args, **kwargs):
                         captured_requests.append(json.loads((inp/"cold_request.json").read_bytes()))
-                        events = result / "comsol_detector_events_test.csv"
-                        request = result / "comsol_detector_events_test.analysis_request.json"
-                        events.write_text("Ion,TofUs\n" + "".join(f"{i},70\n" for i in range(1,101)), encoding="utf-8")
+                        events = private / "comsol_detector_events_test.csv"
+                        request = private / "comsol_detector_events_test.analysis_request.json"
+                        events.write_text("Ion,TofUs,XMm,YMm,Hit,Status,Event,DetectorRadiusMm,X0Mm,Y0Mm,Z0Mm\n" + "".join(f"{i},70,0,0,1,observed,detector_crossing,0,0,0,0\n" for i in range(100,0,-1)), encoding="utf-8")
                         request.write_text(json.dumps(dict(schema_version=1, role="oatof_comsol_detector_events_analysis_request",
                             solver="COMSOL", label="test", nominal_mass_Da=524, raw_events_csv=str(events),
-                            analysis_output_dir=str(result / "analysis"), event_extraction={},
+                            analysis_output_dir=str(private / "analysis"), event_extraction="solver_native_detector_crossing_or_freeze",
                             aggregate_metrics_owner="python_reference_analysis")), encoding="utf-8")
                         (result / "ms_oaTOF_ringstack_reflectron_test.png").write_bytes(b"inert")
                         evidence=dict(schema_version=2,role="oa_tof_two_zone_saved_extraction",native_particle_solve_count=solve_count,
                             native_field_solve_count=0,parent_model_saved=False,two_zone_model_validation="passed",
-                            nP=100,nDet=100,model_path=str(model),raw_detector_events_path=str(events),analysis_request_path=str(request))
+                            nP=100,nDet=100,model_path=str(model),raw_detector_events_path=str(events),analysis_request_path=str(request),
+                            analysis_output_dir=str(private / "analysis"))
                         if wire!="current":
                             evidence['candidate_model_validation']=evidence.pop('two_zone_model_validation')
                         if wire=="retired":
                             del evidence['schema_version'];del evidence['role']
                         (result/"cold_extraction.json").write_text(json.dumps(evidence),encoding='utf8')
                         (logs / "cold_extraction.bootstrap.log").write_text("STATUS=PASS", encoding="utf-8")
+                        if wire != "unknown_writer":
+                            (logs / "cold_extraction.launcher.json").write_text(json.dumps(dict(schema_version=1,
+                            role="comsol_launcher_completion",run_id=self.run_id,
+                            operations=[dict(operation_id="launcher-attempt-1",observation=dict(exit_confirmed=True,
+                                returncode=7 if wire == "stopped_failure" else 0,
+                                process_id=111,process_started_at_utc_ticks=222))],
+                            host_release=dict(inherited=True,token="fixture",result=None,error=None))),encoding="utf-8")
+                        if wire in ("stopped_failure", "unknown_writer"):
+                            raise ProcessExecutionError("inert solver exit 7", {"observation": {
+                                "exit_code": 7, "root_process_id": 111, "root_process_started_at_utc_ticks": 222}})
                 arguments = dict(model=file_record(model), saved_context=file_record(context), geometry=file_record(geometry),
                     analysis_contract=file_record(contract), manifest_record=file_record(manifest),
                     source_root=source, source_status="success", label="test", limits={})
                 with (patch("msplatform.adapters.comsol.historical_detector_extraction.freeze_native_sources", return_value=(launcher, [])),
                       patch("msplatform.adapters.comsol.historical_detector_extraction.require_launcher_completion"),
                       patch("msplatform.adapters.comsol.historical_detector_extraction.declare_runtime_files")):
-                    if solve_count or type(solve_count) is bool or wire!="current":
+                    if wire in ("stopped_failure", "unknown_writer"):
+                        with self.assertRaisesRegex(ProcessExecutionError, "inert solver exit 7") as error:
+                            _extract_action(Session(), **arguments)
+                        evidence = getattr(error.exception, "failure_output_paths", ())
+                        if wire == "stopped_failure":
+                            self.assertEqual(marker, [True, False])
+                            self.assertEqual({path.suffix for path in evidence}, {".parquet", ".json"})
+                            self.assertEqual(len(evidence), 3)
+                        else:
+                            self.assertEqual(marker, [True])
+                            self.assertEqual(evidence, ())
+                            self.assertFalse(any(result.glob("*.parquet")))
+                        self.assertFalse(any(result.glob("*.csv")))
+                    elif solve_count or type(solve_count) is bool or wire!="current":
                         with self.assertRaisesRegex(ValueError, "evidence differs"):
                             _extract_action(Session(), **arguments)
                     else:
                         value = _extract_action(Session(), **arguments)
                         self.assertEqual(value["summary"]["solve_calls"], 0)
-                        self.assertEqual(captured_requests[0]['schema_version'],2)
+                        self.assertEqual(captured_requests[0]['schema_version'],3)
+                        self.assertEqual(Path(captured_requests[0]["detector_wire_dir"]), private)
+                        self.assertEqual(marker, [True, False])
+                        self.assertFalse(any(result.glob("*.csv")))
+                        from msplatform.results.oa_saved_detector_cohort import read_detector_handoff
+                        import shutil
+                        shutil.rmtree(private)
+                        cohort, _ = read_detector_handoff(result / "comsol_detector_events_test.parquet",
+                            result / "comsol_detector_events_test.analysis_request.json")
+                        self.assertEqual(cohort["Ion"].tolist(), list(range(100, 0, -1)))
                         self.assertEqual(captured_requests[0]['role'],'oa_tof_two_zone_saved_extraction_request')
                         self.assertEqual(captured_requests[0]['geometry_contract_path'],str(inp/'geometry.json'))
                         self.assertNotIn('candidate_contract_path',captured_requests[0])
                         self.assertEqual(value["manifest_extra_fields"]["products"]["detector_export"]["kind"],
                                          "historical_detector_export")
+
+    def test_typed_failed_cohort_reopens_offline_and_preserves_no_observation(self):
+        import pandas as pd
+        from msplatform.applications.oa_historical_detector import _publish_records
+        from msplatform.results.oa_saved_detector_cohort import read_detector_handoff, write_detector_handoff
+        from msplatform.results.single_reflection_particle_table import normalize_particle_table, read_particle_table
+        from msplatform.storage import ArtifactStore
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            wire = root / "events.native.csv"
+            wire_request = root / "request.native.json"
+            events = root / "events.parquet"
+            request = root / "request.json"
+            cols = "Ion,TofUs,XMm,YMm,Hit,Status,Event,DetectorRadiusMm,X0Mm,Y0Mm,Z0Mm\n"
+            lines = [f"{i},{70+i*.00001},1.42,3.8,1,observed,detector_crossing,4.0,0,0,0\n" if i % 2
+                else f"{i},NaN,NaN,NaN,0,unobserved,,NaN,0,0,0\n" for i in range(100, 0, -1)]
+            wire.write_text(cols + "".join(lines), encoding="utf-8")
+            wire_request.write_text(json.dumps(dict(schema_version=1,
+                role="oatof_comsol_detector_events_analysis_request", solver="COMSOL", label="test",
+                nominal_mass_Da=524, raw_events_csv=str(wire), analysis_output_dir=str(root / "unused"),
+                event_extraction="solver_native_detector_crossing_or_freeze",
+                aggregate_metrics_owner="python_reference_analysis")), encoding="utf-8")
+            old, _ = read_particle_table(wire, 1.3, 0.0, minimum_detected=0)
+            write_detector_handoff(wire, wire_request, events, request)
+            wire.unlink()
+            wire_request.unlink()
+            cohort, authority = read_detector_handoff(events, request)
+            self.assertEqual(list(cohort["Ion"]), list(range(100, 0, -1)))
+            self.assertTrue(pd.isna(cohort.iloc[0]["TofUs"]))
+            self.assertTrue(pd.isna(cohort.iloc[0]["Event"]))
+            self.assertFalse(bool(cohort.iloc[0]["Hit"]))
+            self.assertEqual(set(authority["transfer_fingerprints"]["events"]), {"bytes", "sha256"})
+            new, _ = normalize_particle_table(cohort, "current typed cohort", 1.3, 0.0, minimum_detected=0)
+            pd.testing.assert_frame_equal(old, new, check_dtype=False, check_exact=True)
+
+            inputs = {
+                "geometry": {"coordinate_convention": {"detector_x": 1.3}},
+                "analysis_contract": {"schema_version": 1, "kde": {
+                    "grid_points": 256, "bandwidth_multiplier": 1, "significant_mode_threshold_fraction": 0.02}},
+                "source_manifest": {},
+            }
+            records = {"events": file_record(events), "request": file_record(request)}
+            for name, value in inputs.items():
+                target = root / f"{name}.json"
+                target.write_text(json.dumps(value), encoding="utf-8")
+                records[name] = file_record(target)
+            store = ArtifactStore(root / "store", high_water_bytes=200_000_000,
+                                  low_water_bytes=150_000_000, safety_bytes=0)
+            run, published = _publish_records(records, records["source_manifest"], store=store, reserve_bytes=20_000_000,
+                provenance={"source_execution_status": "failed", "expected_mother_count": 100}, current_cohort=True)
+            self.assertEqual(store.inspect_run(run), published)
+            self.assertFalse(list(published.rglob("*.csv")))
+            self.assertTrue((published / "inputs/events.parquet").is_file())
+            summary = json.loads((published / "results/metrics.json").read_text())
+            self.assertEqual(summary["source_execution_status"], "failed")
+            self.assertEqual(summary["detector_observation"]["detector_observed_count"], 50)
+            self.assertEqual(summary["detector_observation"]["unobserved_count"], 50)
+            self.assertIn("no physical-loss inference", summary["detector_observation"]["unobserved_semantics"])
+            events.write_bytes(b"tampered")
+            with self.assertRaisesRegex(AssertionError, "byte count changed"):
+                read_detector_handoff(events, request)
 
     def test_stopped_launcher_requires_actual_exit_and_release(self):
         with tempfile.TemporaryDirectory() as temporary:

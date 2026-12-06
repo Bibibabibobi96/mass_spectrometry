@@ -70,6 +70,8 @@ class ControlledSession:
         for path in (self.input_dir,self.result_dir,self.log_dir):
             path.mkdir(parents=True)
         self.artifact_root=root/'store'
+        self._wire = self.artifact_root/'work/private-detector-wire'
+        self._work_allocated = False
         self.run_id='20261202_120000__test__comsol__inert-oa'
         self.context=SimpleNamespace(workspace=root,python_executable=Path(sys.executable),
             host_state_path=root/'host.sqlite3',policy_path=root/'policy.json',powershell_executable=Path(sys.executable),
@@ -87,6 +89,16 @@ class ControlledSession:
 
     def add_input(self,name,record):
         self.inputs[name]=record
+
+    def native_work_directory(self):
+        if not self._work_allocated:
+            self._wire.mkdir(parents=True)
+            self._work_allocated = True
+        return self._wire
+
+    def mark_native_work_writer_uncertain(self, uncertain):
+        assert self._work_allocated and self._wire.is_dir() and self.writers_stopped == uncertain
+        self.writers_stopped = not uncertain
 
     def run_process(self,operation,**kwargs):
         self.calls.append(operation)
@@ -116,24 +128,31 @@ class ControlledSession:
             if self.arm=='unknown_save':
                 saved['model_save_state']='gui_update_started'
             Path(str(native)+'.postprocess.json').write_text(json.dumps(saved),encoding='utf-8')
-            events=self.result_dir/'events.csv'
+            self.wire = Path(kwargs['environment']['MSPLATFORM_OA_DETECTOR_WIRE'])
+            events=self.wire/'comsol_detector_events_OaTwoZoneN100.csv'
             with events.open('w',newline='',encoding='utf-8') as stream:
                 writer=csv.writer(stream)
                 writer.writerow(('Ion','TofUs','XMm','YMm','Hit','Status','Event','DetectorRadiusMm','X0Mm','Y0Mm','Z0Mm'))
                 writer.writerows((i,200+(i%10-4.5)*0.003,0,0,True,'detector_hit','detector_hit',40,-48.8,0,-18.4)
-                                 for i in range(1,101))
-            request=self.result_dir/'request.json'
+                                 for i in range(100,1,-1))
+                writer.writerow((1,'','','',False,'no_crossing','',40,-48.8,0,-18.4))
+            if self.arm == 'success':
+                from msplatform.applications.oa_peak_analysis import analyze_peak_frame, load_contract, read_particle_table
+                baseline, _ = read_particle_table(events)
+                _, settings = load_contract()
+                self.prior_csv_metrics, _, _ = analyze_peak_frame(baseline, 524., settings, result_schema_version=4)
+            request=self.wire/'comsol_detector_events_OaTwoZoneN100.analysis_request.json'
             request.write_text(json.dumps(dict(schema_version=1,role='oatof_comsol_detector_events_analysis_request',
                 solver='COMSOL',label='OaTwoZoneN100',nominal_mass_Da=524,raw_events_csv=str(events),
                 analysis_output_dir=str(self.result_dir/'analysis'),event_extraction='solver_native_detector_crossing_or_freeze',
                 aggregate_metrics_owner='python_reference_analysis')),encoding='utf-8')
-            report.write_text('PYTHON_ANALYSIS_REQUEST='+str(request)+'\nSTATUS=PASS\n',encoding='utf-8')
+            report.write_text(f'RAW_DETECTOR_EVENTS={events}\nPYTHON_ANALYSIS_REQUEST={request}\nDETECTED=99\nSTATUS=PASS\n',encoding='utf-8')
         else:
             assert 'verify_oatof_comsol_sync' in text
             assert any(row['path']==str(native.resolve()) for row in kwargs['immutable_input_records'])
             report.write_text('STATUS=PASS\n',encoding='utf-8')
         completion.write_text(json.dumps(dict(schema_version=1,role='comsol_launcher_completion',run_id=self.run_id,
-            operations=[dict(operation_id='inert_native_fixture',observation=dict(exit_confirmed=True,
+            operations=[dict(operation_id='inert_native_fixture',observation=dict(exit_confirmed=self.arm!='unknown_writer',
                 returncode=1 if self.arm=='export_failed' else 0,process_id=123,process_started_at_utc_ticks=456))],
             host_release=dict(inherited=True,token='inert-fixture',result=None,error=None))),encoding='utf-8')
         self.operations.append(dict(operation_id=operation,observation=dict(exit_confirmed=True,returncode=0)))
@@ -235,10 +254,21 @@ class TwoZoneComsolCalculationTests(unittest.TestCase):
                 execution_root=root/'aliases',capacity_policy_path=capacity,stage_policy_path=policy)
             actual_process=RunSession.run_process
             native_calls=[]
+            real_private_wires=[]
             def controlled(session,operation,**kwargs):
                 if operation=='analyze_detector':
                     return actual_process(session,operation,**kwargs)
                 native_calls.append(operation)
+                if operation == 'solve_model':
+                    wire = Path(kwargs['environment']['MSPLATFORM_OA_DETECTOR_WIRE'])
+                    real_private_wires.append(wire)
+                    self.assertEqual(wire, session._native_work_path)
+                    self.assertTrue(wire.is_dir())
+                    self.assertEqual(wire.parent, store.root/'work')
+                    self.assertTrue(session._native_work_writer_uncertain)
+                    self.assertFalse(session.writers_stopped)
+                else:
+                    self.assertFalse(session._native_work_writer_uncertain)
                 # The actual process owner observes a real, explicitly inert Python
                 # child. Only native file contents below are controlled fixtures.
                 observed=actual_process(session,operation,executable=Path(sys.executable),
@@ -256,6 +286,9 @@ class TwoZoneComsolCalculationTests(unittest.TestCase):
                     patch.object(RunSession,'run_process',controlled):
                 product=calculate(request,context=context,artifact_store=store)
             self.assertEqual(native_calls,['solve_model','verify_model'])
+            self.assertEqual(len(real_private_wires), 1)
+            self.assertFalse(real_private_wires[0].exists(), 'public finalization must discard owned native work')
+            self.assertFalse(any(path.suffix == '.csv' for path in product.data_locations.values()))
             self.assertEqual(product.producer['status'],'success')
             matlab.unlink()
             with patch.object(RunSession,'run_process',side_effect=AssertionError('cold admission must not execute')), \
@@ -296,7 +329,26 @@ class TwoZoneComsolCalculationTests(unittest.TestCase):
             self.assertEqual(product['metadata']['particle_tracer'],'comsol')
             self.assertEqual(product['metadata']['sync_status'],'complete')
             self.assertEqual(Path(product['data']['source']['path']).read_bytes(),Path(request.particle_source_record['path']).read_bytes())
-            self.assertTrue(Path(product['data']['analysis_receipt']['path']).is_file())
+            from msplatform.results.oa_saved_detector_cohort import read_detector_handoff
+            events_path = Path(product['data']['detector_events']['path'])
+            cohort, authority = read_detector_handoff(events_path, Path(product['data']['analysis_request']['path']))
+            self.assertEqual(list(cohort['Ion']), list(range(100,0,-1)))
+            self.assertEqual(int(cohort['Hit'].sum()),99)
+            self.assertTrue(cohort['TofUs'].iloc[-1] != cohort['TofUs'].iloc[-1])  # unobserved, not zero
+            receipt = json.loads(Path(product['data']['analysis_receipt']['path']).read_text())
+            self.assertEqual(receipt['detector_events']['sha256'], file_record(events_path)['sha256'])
+            request = Path(product['data']['analysis_request']['path'])
+            self.assertEqual(authority['events']['path'], events_path.name)
+            self.assertNotIn(str(session.wire), request.read_text())
+            self.assertNotIn(str(session.wire), json.dumps(receipt))
+            report = Path(product['data']['build_report']['path'])
+            self.assertIn('RAW_DETECTOR_EVENTS=', report.read_text())
+            self.assertNotIn('raw_events', product['data'])
+            self.assertEqual(receipt['metrics']['sha256'], file_record(Path(receipt['metrics']['path']))['sha256'])
+            metrics = json.loads(Path(receipt['metrics']['path']).read_text())['metrics']
+            self.assertEqual(metrics, json.loads(json.dumps(session.prior_csv_metrics, allow_nan=False)))
+            self.assertTrue(session.wire.exists(), 'action must leave disposition to the common owner')
+            self.assertFalse(any(Path(p).suffix == '.csv' for p in result['output_paths']))
             task = session.input_dir/'analyze_detector.py'
             code = session.input_dir/'code'
             self.assertNotIn('msplatform.compute', task.read_text(encoding='utf-8'))
@@ -308,14 +360,11 @@ class TwoZoneComsolCalculationTests(unittest.TestCase):
             # absent, even though its installed counterpart remains available.
             peak_owner = code/'msplatform/applications/oa_peak_analysis.py'
             owner_bytes = peak_owner.read_bytes()
-            request_path = session.result_dir/'missing_owner_request.json'
-            request_value = json.loads((session.result_dir/'request.json').read_text(encoding='utf-8'))
+            request_path = Path(product['data']['analysis_request']['path'])
             rejected_output = session.result_dir/'missing_owner_analysis'
-            request_value['analysis_output_dir'] = str(rejected_output)
-            request_path.write_text(json.dumps(request_value),encoding='utf-8')
             peak_owner.unlink()
             try:
-                child = subprocess.run([sys.executable,'-I','-B',str(task),str(code),str(request_path)],
+                child = subprocess.run([sys.executable,'-I','-B',str(task),str(code),str(request_path),str(events_path),str(rejected_output)],
                     cwd=root,capture_output=True,text=True,encoding='utf-8',timeout=60)
                 self.assertNotEqual(child.returncode,0)
                 self.assertIn('oa_peak_analysis',child.stderr)
@@ -325,14 +374,20 @@ class TwoZoneComsolCalculationTests(unittest.TestCase):
 
 
     def test_stopped_raw_save_survives_export_failure_unknown_update_does_not(self):
-        for arm in ('export_failed','unknown_save'):
+        for arm in ('export_failed','unknown_save','unknown_writer'):
             with self.subTest(arm=arm),tempfile.TemporaryDirectory() as directory:
                 root=Path(directory)
                 request=request_at(root)
                 session=ControlledSession(root,arm)
                 kwargs=dict(contract=dict(request.resolved_contract),analysis=dict(request.analysis_contract),
                     source_record=request.particle_source_record,validation_record=request.particle_source_validation_record,limits={})
-                if arm=='unknown_save':
+                if arm=='unknown_writer':
+                    with self.assertRaises((ValueError, AssertionError)):
+                        model.execute_two_zone_model(session,**kwargs)
+                    self.assertFalse(session.writers_stopped)
+                    self.assertTrue(session.wire.is_dir())
+                    self.assertFalse((session.result_dir/'detector_events.parquet').exists())
+                elif arm=='unknown_save':
                     with self.assertRaisesRegex(ValueError,'exact complete N100 solution'):
                         model.execute_two_zone_model(session,**kwargs)
                 else:
@@ -344,3 +399,10 @@ class TwoZoneComsolCalculationTests(unittest.TestCase):
                     self.assertEqual(product['metadata']['export_status'],'failed')
                     self.assertEqual(product['metadata']['analysis_status'],'not_run')
                     self.assertEqual(session.calls,['solve_model'])
+                    self.assertTrue(session.wire.exists(), 'action must leave disposition to the common owner')
+                    self.assertFalse(any(Path(p).suffix == '.csv' for p in result['output_paths']))
+                    self.assertNotIn('detector_events',product['data'])
+                    from msplatform.results.oa_saved_detector_cohort import read_detector_handoff
+                    recovered, _ = read_detector_handoff(session.result_dir/'detector_events.parquet',
+                        session.result_dir/'detector_analysis_request.json')
+                    self.assertEqual(list(recovered['Ion']),list(range(100,0,-1)))
