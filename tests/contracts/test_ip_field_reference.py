@@ -109,7 +109,8 @@ class IpFieldReferenceTests(unittest.TestCase):
 
     def test_ready_store_field_holds_scope_without_pa_rehash(self) -> None:
         from msplatform.applications import ion_processor as application
-        from msplatform.compute.ion_processor import IonProcessorNativeRequest, calculate_ion_processor_native
+        from msplatform.compute.api import calculate
+        from msplatform.compute.ion_processor import IonProcessorNativeRequest
         from msplatform.io import manifest_records
         import msplatform.storage.store as store_module
         store, asset, parent, child, _, family = self.store_fixture("held", status="failed")
@@ -135,7 +136,7 @@ class IpFieldReferenceTests(unittest.TestCase):
                 patch.object(store_module, "_records", side_effect=AssertionError("no full PA rescan")), \
                 patch.object(reference, "file_sha256", side_effect=no_pa_hash), \
                 patch.object(manifest_records, "file_sha256", side_effect=no_pa_hash):
-            calculate_ion_processor_native(IonProcessorNativeRequest(native_field_run=parent),
+            calculate(IonProcessorNativeRequest(native_field_run=parent),
                 context=context, artifact_store=store, run_id="controlled-no-process")
         self.assertEqual(scope["required_source_assets"], {asset})
         with store._db() as db:

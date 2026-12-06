@@ -14,11 +14,10 @@ from unittest.mock import patch
 from msplatform.applications import ion_processor as application
 from msplatform.adapters.simion import ip_evaluation
 from msplatform.adapters.simion.resources import native_resource_path
+from msplatform.compute.api import calculate
 from msplatform.compute.ion_processor import (
     IonProcessorNativeRequest,
     IonProcessorWholeUnitReplayRequest,
-    calculate_ion_processor_native,
-    replay_ion_processor_units,
 )
 from msplatform.io.manifest_records import file_record
 from msplatform.storage import ArtifactStore
@@ -51,7 +50,7 @@ class NativeCalculationTests(unittest.TestCase):
             with patch.object(
                 application, "run_managed_stage", return_value={"status": "CONTROLLED_ADMISSION_ONLY"}
             ) as submit:
-                calculate_ion_processor_native(
+                calculate(
                     IonProcessorNativeRequest(),
                     context=context,
                     artifact_store=store,
@@ -167,14 +166,14 @@ class NativeCalculationTests(unittest.TestCase):
             source.write_text("{}", encoding="utf-8")
             with patch.object(application, "_evaluate", side_effect=AssertionError("no native admission")) as submit:
                 with self.assertRaisesRegex(ValueError, "current producer"):
-                    replay_ion_processor_units(
+                    calculate(
                         IonProcessorWholeUnitReplayRequest(file_record(source)),
                         context=object(),
                         artifact_store=store,
                         run_id="unused",
                     )
                 with self.assertRaises(AssertionError):
-                    replay_ion_processor_units(
+                    calculate(
                         IonProcessorWholeUnitReplayRequest(dict(file_record(source), sha256="0" * 64)),
                         context=object(),
                         artifact_store=store,
@@ -281,10 +280,10 @@ class NativeCalculationTests(unittest.TestCase):
                     request = IonProcessorWholeUnitReplayRequest(record)
                     if options:
                         with self.assertRaisesRegex(ValueError, "read-only analysis|current managed native producer"):
-                            replay_ion_processor_units(request, context=object(), artifact_store=store, run_id="unused")
+                            calculate(request, context=object(), artifact_store=store, run_id="unused")
                         submit.assert_not_called()
                     else:
-                        replay_ion_processor_units(request, context=object(), artifact_store=store, run_id="unused")
+                        calculate(request, context=object(), artifact_store=store, run_id="unused")
                         self.assertEqual(submit.call_args.kwargs["replay_source"]["manifest_record"], record)
                         self.assertEqual(submit.call_args.kwargs["source_profile"], "functional")
                 self.assertEqual({path: path.read_bytes() for path in root.rglob("*") if path.is_file()}, before)
@@ -324,7 +323,7 @@ class NativeCalculationTests(unittest.TestCase):
                 publication.update(run_id=scope['parent_run_id'],path=scope['published_path'])
                 return {'status':'INERT_DEPENDENCY_PUBLICATION'}
             with patch.object(application,'_evaluate',side_effect=execute_guarded_replay):
-                replay_ion_processor_units(IonProcessorWholeUnitReplayRequest(record),context=object(),
+                calculate(IonProcessorWholeUnitReplayRequest(record),context=object(),
                     artifact_store=store,run_id='unused-by-inert-test')
             # The original source guard has now exited. Its cache asset must
             # remain through the actual Store publication dependency edge.

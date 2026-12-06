@@ -104,12 +104,6 @@ IP_MR_FIELD_TRANSPORT_EDGES = {
     "execution.run_paths": {"project_run_path"},
 }
 OA_CALCULATION_EDGES = {
-    "compute.oa_two_zone_comsol": {
-        "applications.oa_two_zone_comsol": {"solve_two_zone_model"},
-    },
-    "compute.oa_two_zone_simion": {
-        "applications.oa_two_zone_simion": {"evaluate_two_zone_simion"},
-    },
     "applications.oa_two_zone_comsol": {
         "components.single_reflection_oa_tof.particle_source": {"validate_particle_source"},
     },

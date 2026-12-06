@@ -244,17 +244,17 @@ def calculate(request: OaDesignRequest | ReferenceTraceRequest | ReferenceFieldR
     if isinstance(request, IonProcessorGuiFinalizeRequest):
         from msplatform.applications.ip_gui_replay import finalize_gui_replay
         return finalize_gui_replay(request, **execution_options)
-    from .ion_processor import (
-        IonProcessorNativeRequest, IonProcessorWholeUnitReplayRequest,
-        analyze_recorded_ion_processor, calculate_ion_processor_native, replay_ion_processor_units,
-    )
+    from .ion_processor import IonProcessorNativeRequest, IonProcessorWholeUnitReplayRequest
     from msplatform.inputs.ion_processor_records import IonProcessorRecordedAnalysisRequest
     if isinstance(request, IonProcessorNativeRequest):
-        return calculate_ion_processor_native(request, **execution_options)
+        from msplatform.applications.ion_processor import evaluate_ion_processor
+        return evaluate_ion_processor(request, **execution_options)
     if isinstance(request, IonProcessorWholeUnitReplayRequest):
-        return replay_ion_processor_units(request, **execution_options)
+        from msplatform.applications.ion_processor import replay_whole_units
+        return replay_whole_units(request, **execution_options)
     if isinstance(request, IonProcessorRecordedAnalysisRequest):
-        return analyze_recorded_ion_processor(request, **execution_options)
+        from msplatform.applications.ip_population_analysis import analyze_recorded_population
+        return analyze_recorded_population(request, **execution_options)
     from msplatform.inputs.ip_geometry_comparison import IonProcessorGeometryComparisonRequest
     if isinstance(request, IonProcessorGeometryComparisonRequest):
         from msplatform.applications.ip_geometry_comparison import compare_ion_processor_geometry
@@ -328,9 +328,10 @@ def calculate(request: OaDesignRequest | ReferenceTraceRequest | ReferenceFieldR
             BunchPulseScheduleRequest: mr_analysis.bunch_pulse_schedule,
         }
         return operations[type(request)](request, **execution_options)
-    from .oa_two_zone_comsol import OaTwoZoneComsolRequest, run_two_zone_comsol
+    from .oa_two_zone_comsol import OaTwoZoneComsolRequest
     if isinstance(request, OaTwoZoneComsolRequest):
-        return run_two_zone_comsol(request, **execution_options)
+        from msplatform.applications.oa_two_zone_comsol import solve_two_zone_model
+        return solve_two_zone_model(request, **execution_options)
     from msplatform.inputs.oa_three_zone_oracle import OaThreeZoneOracleRequest
     if isinstance(request, OaThreeZoneOracleRequest):
         from msplatform.applications.oa_three_zone_oracle import evaluate_three_zone_oracle
@@ -364,8 +365,11 @@ def calculate(request: OaDesignRequest | ReferenceTraceRequest | ReferenceFieldR
         if execution_options:
             raise TypeError("recorded OA–MR timing analysis takes no execution options")
         return diagnose_timing(request)
-    from .oa_two_zone_simion import OaTwoZoneSimionEvaluationRequest, evaluate_two_zone_simion
+    from .oa_two_zone_simion import OaTwoZoneSimionEvaluationRequest
     if isinstance(request, OaTwoZoneSimionEvaluationRequest):
+        if type(request) is not OaTwoZoneSimionEvaluationRequest:
+            raise TypeError("expected OaTwoZoneSimionEvaluationRequest")
+        from msplatform.applications.oa_two_zone_simion import evaluate_two_zone_simion
         return evaluate_two_zone_simion(request, **execution_options)
     from msplatform.inputs.oa_simion_inputs import SimionInputsRequest
     if isinstance(request, SimionInputsRequest):

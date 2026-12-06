@@ -15,7 +15,6 @@ import zlib
 
 from msplatform.applications.ip_population_analysis import analyze_recorded_population
 from msplatform.compute.api import calculate
-from msplatform.compute.ion_processor import analyze_recorded_ion_processor
 from msplatform.inputs.ion_processor_records import IonProcessorRecordedAnalysisRequest
 from msplatform.io.manifest_records import file_record
 from msplatform.results.ip_continuation import require_bound_input
@@ -124,24 +123,24 @@ class RecordedAnalysisStoreTests(unittest.TestCase):
             (unbound/'run_manifest.json').write_text(json.dumps(unbound_manifest),encoding='utf-8')
             original_raw=(unbound/'simion/events.csv').read_bytes()
             with self.assertRaisesRegex(ValueError,'bound input'):
-                analyze_recorded_ion_processor(IonProcessorRecordedAnalysisRequest(file_record(unbound/'run_manifest.json')),
+                calculate(IonProcessorRecordedAnalysisRequest(file_record(unbound/'run_manifest.json')),
                     artifact_store=store,budget_bytes=64*1024**2)
             self.assertEqual((unbound/'simion/events.csv').read_bytes(),original_raw)
             with self.assertRaises(TypeError):
                 IonProcessorRecordedAnalysisRequest(file_record(path), source / "new-analysis")
             with self.assertRaisesRegex(ValueError, "outside"):
-                analyze_recorded_ion_processor(
+                calculate(
                     IonProcessorRecordedAnalysisRequest(file_record(path)),
                     artifact_store=ArtifactStore(source/'nested-store'), budget_bytes=64*1024**2,
                 )
             with self.assertRaises(AssertionError):
-                analyze_recorded_ion_processor(
+                calculate(
                     IonProcessorRecordedAnalysisRequest(dict(file_record(path),sha256='0'*64)), artifact_store=store,
                     budget_bytes=64*1024**2,
                 )
             for budget in (True,0,-1,1.0):
                 with self.assertRaises(ValueError):
-                    analyze_recorded_ion_processor(IonProcessorRecordedAnalysisRequest(file_record(path)),
+                    calculate(IonProcessorRecordedAnalysisRequest(file_record(path)),
                         artifact_store=store,budget_bytes=budget)
             self.assertEqual({item:item.read_bytes() for item in before},before)
 

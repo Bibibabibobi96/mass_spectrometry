@@ -11,6 +11,7 @@ import unittest
 from unittest.mock import patch
 
 from msplatform.cli import main
+from msplatform.compute.api import calculate
 from msplatform.compute.oa_two_zone_comsol import OaTwoZoneComsolRequest
 from msplatform.compute.oa_two_zone_simion import OaTwoZoneSimionEvaluationRequest
 from msplatform.io.manifest_records import verify_record
@@ -58,3 +59,20 @@ class TwoZoneCliTests(unittest.TestCase):
             self.assertEqual(simion.layout_reference, {"fixture": "layout-reference"})
             verify_record("CLI-frozen source", dict(simion.source_ion))
             self.assertEqual(comsol.resolved_contract, {"fixture": "resolved-contract"})
+
+    def test_public_dispatch_calls_both_owners_and_rejects_simion_request_subclasses(self):
+        class DerivedSimionRequest(OaTwoZoneSimionEvaluationRequest):
+            pass
+
+        comsol = OaTwoZoneComsolRequest({}, {}, {}, {}, 7)
+        simion = OaTwoZoneSimionEvaluationRequest({}, {}, {}, {}, {}, 7)
+        derived = DerivedSimionRequest({}, {}, {}, {}, {}, 7)
+        context, store = object(), object()
+        with patch("msplatform.applications.oa_two_zone_comsol.solve_two_zone_model") as solve, \
+             patch("msplatform.applications.oa_two_zone_simion.evaluate_two_zone_simion") as evaluate:
+            self.assertIs(calculate(comsol, context=context, artifact_store=store), solve.return_value)
+            self.assertIs(calculate(simion, context=context, artifact_store=store), evaluate.return_value)
+            with self.assertRaisesRegex(TypeError, "^expected OaTwoZoneSimionEvaluationRequest$"):
+                calculate(derived, context=context, artifact_store=store)
+        solve.assert_called_once_with(comsol, context=context, artifact_store=store)
+        evaluate.assert_called_once_with(simion, context=context, artifact_store=store)

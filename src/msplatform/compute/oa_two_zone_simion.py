@@ -22,11 +22,3 @@ class OaTwoZoneSimionEvaluationRequest:
     particle_seed: int
     pa_producer_handoffs: tuple[tuple[Path, Path], ...] = ()
     handoff_artifact_root: Path | None = None
-
-
-def evaluate_two_zone_simion(request: OaTwoZoneSimionEvaluationRequest, *, context, artifact_store=None):
-    """Use the sole managed application; no aggregate preparation is required."""
-    if type(request) is not OaTwoZoneSimionEvaluationRequest:
-        raise TypeError("expected OaTwoZoneSimionEvaluationRequest")
-    from msplatform.applications.oa_two_zone_simion import evaluate_two_zone_simion as evaluate
-    return evaluate(request, context=context, artifact_store=artifact_store)
