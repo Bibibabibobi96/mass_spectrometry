@@ -34,9 +34,7 @@ from msplatform.components.multi_reflection_tof.prism_analytic import (
     hard_boundary_bias_v,
     trace_triangular_hard_boundary_prism,
 )
-from msplatform.components.multi_reflection_tof.prism_handoff import (
-    ProjectPhaseSpaceState,
-)
+from msplatform.contracts.source_phase_space import ProjectPhaseSpaceState
 
 
 PROJECT = Path(__file__).resolve().parents[4] / "src/msplatform/components/multi_reflection_tof"

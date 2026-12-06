@@ -6,6 +6,7 @@ from msplatform.analysis import mr_observations as _mrtof_observations
 import argparse
 import copy
 from msplatform.execution.retention import file_record
+from msplatform.execution.run_paths import project_native_run_path
 import hashlib
 import json
 import math
@@ -65,6 +66,7 @@ from msplatform.components.multi_reflection_tof.operating_authority import (
 )
 from msplatform.analysis.mr_event_analysis import summarize_events
 from msplatform.components.multi_reflection_tof.prism_handoff import (
+    evaluate_prism_handoff,
     observation_from_simion_events,
     prism_handoff_event_prefix,
     prism_handoff_residuals,
@@ -1026,6 +1028,7 @@ def materialize_trial(*, accelerator_geometry_authority, contract_path: Path, ac
         accelerator_pulse_time_lua=accelerator_pulse_time_lua,
         accelerator_safe_exit_only=accelerator_safe_exit_only,
         private_scientific_event_locators=private_scientific_event_locators,
+        project_execution_path=project_native_run_path,
         detector=detector,
         endpoint_voltages=endpoint_voltages,
         exit_plane_lua=exit_plane_lua,
@@ -1537,13 +1540,19 @@ def analyze_trial(*, log_path: Path, trial_receipt_path: Path, output_path: Path
                 ) if (center_source := _model._bunch_center_source_state(trial)) is not None else None
             ),
             "center_particle_workpoint_validation": (
-                _analysis._bunch_center_workpoint_validation(events, trial, clean_action=clean_phase_effective_slow_action)
+                _analysis._bunch_center_workpoint_validation(
+                    events, trial, evaluate_prism=evaluate_prism_handoff, clean_action=clean_phase_effective_slow_action,
+                )
             ),
             "center_particle_prism_handoff_validation": (
-                _analysis._bunch_center_prism_handoff_validation(events, trial, clean_action=clean_phase_effective_slow_action)
+                _analysis._bunch_center_prism_handoff_validation(
+                    events, trial, evaluate_prism=evaluate_prism_handoff, clean_action=clean_phase_effective_slow_action,
+                )
             ),
             "center_particle_stripe_stage_validation": (
-                _analysis._bunch_center_stripe_stage_validation(events, trial, clean_action=clean_phase_effective_slow_action)
+                _analysis._bunch_center_stripe_stage_validation(
+                    events, trial, evaluate_prism=evaluate_prism_handoff, clean_action=clean_phase_effective_slow_action,
+                )
             ),
             "accelerator_safe_exit_observation": {
                 "status": "complete_cohort_observed" if safe_exit_ids == expected_ids else "incomplete_cohort",

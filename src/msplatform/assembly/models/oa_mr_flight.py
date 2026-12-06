@@ -9,12 +9,10 @@ from msplatform.contracts.particle_physics import (
     kinetic_energy_ev,
 )
 from msplatform.contracts.machine_contracts import ModelContractError
-from msplatform.components.multi_reflection_tof.operating_authority import (
-    finite as _finite,
-    vector as _vector,
-)
-from msplatform.components.multi_reflection_tof.prism_handoff import (
+from msplatform.contracts.source_phase_space import (
     ProjectPhaseSpaceState,
+    finite_source_value as _finite,
+    finite_source_vector as _vector,
 )
 
 

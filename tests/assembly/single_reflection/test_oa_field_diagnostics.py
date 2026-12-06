@@ -10,7 +10,8 @@ from types import SimpleNamespace
 import unittest
 from unittest import mock
 
-from msplatform.adapters.simion.oa_field_diagnostics import prepare_runtime, resource_records, matrix_flight_arguments
+from msplatform.adapters.simion.oa_field_diagnostics import matrix_flight_arguments
+from msplatform.applications.oa_field_diagnostics import _prepare_runtime, _resource_records, _verify_runtime
 from msplatform.components.single_reflection_oa_tof.field_diagnostics import OaDiagnosticSourceAnchor, OaSweepSource
 from msplatform.compute.oa_field_diagnostics import OaFieldSweepRequest, OaIdealFieldMatrixRequest
 from msplatform.contracts.field_intervention import IDEAL_MATRIX_CASES, IDEAL_MATRIX_DISTRIBUTIONS
@@ -78,8 +79,8 @@ class OaFieldDiagnosticsTests(unittest.TestCase):
                     shutil.copyfile(item['source_record']['path'],path)
                 return []
             before={path:path.read_bytes() for path in parent.rglob('*') if path.is_file()}
-            with mock.patch('msplatform.adapters.simion.oa_field_diagnostics.materialize_payloads',side_effect=copy):
-                runtime,_=prepare_runtime(session,source=source,executable=Path('simion.exe'),resources=resource_records(),limits={})
+            with mock.patch('msplatform.applications.oa_field_diagnostics.materialize_payloads',side_effect=copy):
+                runtime,_=_prepare_runtime(session,source=source,executable=Path('simion.exe'),resources=_resource_records(),limits={})
             self.assertEqual({name:(runtime/name).read_bytes() for name in families},{name:Path(row['path']).read_bytes() for name,row in families.items()})
             self.assertEqual((runtime/'oatof_ideal_grounded.iob').read_bytes(),b'INERT verified GUI seed')
             args,kwargs=observed[0]
@@ -94,8 +95,42 @@ class OaFieldDiagnosticsTests(unittest.TestCase):
             tamper_program=True
             session.run_dir=root/'rejected-run'
             session.input_dir=session.run_dir/'inputs'
-            with mock.patch('msplatform.adapters.simion.oa_field_diagnostics.materialize_payloads',side_effect=copy),self.assertRaisesRegex(AssertionError,'byte count changed'):
-                prepare_runtime(session,source=source,executable=Path('simion.exe'),resources=resource_records(),limits={})
+            with mock.patch('msplatform.applications.oa_field_diagnostics.materialize_payloads',side_effect=copy),self.assertRaisesRegex(AssertionError,'byte count changed'):
+                _prepare_runtime(session,source=source,executable=Path('simion.exe'),resources=_resource_records(),limits={})
+
+    def test_runtime_geometry_checker_preserves_evidence_and_rejects_failure(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            runtime = Path(temporary)
+            iob = runtime / 'oatof_ideal_grounded.iob'
+            resolved = runtime / 'oatof_resolved.lua'
+            checker = runtime / 'verify_oa_diagnostic_runtime.ps1'
+            report = runtime / 'actual_runtime_geometry.txt'
+            resources = {checker.name: checker}
+            for path in (iob, resolved, checker):
+                path.write_bytes(b'INERT evidence')
+            seen = []
+            def invoke(operation, **kwargs):
+                seen.append((operation, kwargs))
+            session = SimpleNamespace(log_dir=runtime, declare_file=lambda path, role: path,
+                context=SimpleNamespace(powershell_executable=Path('pwsh')), run_process=invoke)
+            for status in ('STATUS=FAIL', 'STATUS=PASS'):
+                report.write_text(status, encoding='utf8')
+                if status == 'STATUS=FAIL':
+                    with self.assertRaisesRegex(ValueError, 'runtime geometry validation did not pass'):
+                        _verify_runtime(session, runtime=runtime, executable=Path('simion.exe'),
+                            resources=resources, limits={})
+                else:
+                    _verify_runtime(session, runtime=runtime, executable=Path('simion.exe'),
+                        resources=resources, limits={})
+            for operation, kwargs in seen:
+                self.assertEqual(operation, 'geometry_validation')
+                self.assertEqual(kwargs['arguments'], ['-NoProfile', '-File', str(checker),
+                    '-PreparedRuntime', str(runtime), '-SimionExe', 'simion.exe',
+                    '-RuntimeReportPath', str(report)])
+                self.assertEqual(kwargs['immutable_input_records'], [
+                    file_record(checker, 'required_evidence'),
+                    file_record(iob, 'solver_native_binary'),
+                    file_record(resolved, 'required_evidence')])
 
     def test_current_history_map_binds_exact_fly_operations(self):
         with tempfile.TemporaryDirectory() as temporary:

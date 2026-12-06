@@ -1,4 +1,4 @@
-"""Compose the two explicit ideal-field RF L1 operations through the current owner."""
+"""Compile the ideal mass-filter reference and compose the two L1 operations."""
 from __future__ import annotations
 
 from pathlib import Path
@@ -6,6 +6,21 @@ from typing import TYPE_CHECKING
 from msplatform.io.manifest_records import file_record
 if TYPE_CHECKING:
     from msplatform.inputs.rf_mass_filter_l1 import IdealRFMassFilterRequest, IdealRFMassFilterAnalysisRequest
+
+
+def evaluate_mass_filter_reference(baseline_path: Path, mode_path: Path) -> dict:
+    """Evaluate the selected RF L0 reference with authenticated authored inputs."""
+    from msplatform.components.rf_multipole.mass_filter_reference import validate_mass_filter_reference
+    from msplatform.io.manifest_records import guarded_input_records
+    from msplatform.io.strict_json import load_json_object
+
+    records = [file_record(path, "required_evidence") for path in (baseline_path, mode_path)]
+    with guarded_input_records(records) as verify_inputs:
+        baseline = load_json_object(baseline_path)
+        verify_inputs()
+        mode = load_json_object(mode_path)
+        verify_inputs()
+        return validate_mass_filter_reference(baseline, mode)
 
 
 def preflight_ideal_rf_mass_filter(request: IdealRFMassFilterRequest) -> dict:

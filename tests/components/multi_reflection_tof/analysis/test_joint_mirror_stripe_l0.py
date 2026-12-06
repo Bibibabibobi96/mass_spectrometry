@@ -36,8 +36,8 @@ from msplatform.components.multi_reflection_tof.resolved_geometry import (
     compile_dual_stripe_width_evaluator,
 )
 from msplatform.contracts.machine_contracts import ModelContractError
+from msplatform.contracts.source_phase_space import ProjectPhaseSpaceState
 from msplatform.components.multi_reflection_tof.prism_handoff import (
-    ProjectPhaseSpaceState,
     TwoPrismTransportObservation,
 )
 

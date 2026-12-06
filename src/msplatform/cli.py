@@ -370,17 +370,9 @@ def _run_rf_analysis(args) -> int:
 
 
 def _run_rf_mass_filter_theory(args) -> int:
-    from msplatform.components.rf_multipole.mass_filter_reference import validate_mass_filter_reference
-    from msplatform.io.manifest_records import file_record, guarded_input_records
-    from msplatform.io.strict_json import load_json_object
+    from msplatform.compute.rf_mass_filter_l1 import evaluate_mass_filter_reference
 
-    records = [file_record(path, "required_evidence") for path in (args.baseline, args.mode)]
-    with guarded_input_records(records) as verify_inputs:
-        baseline = load_json_object(args.baseline)
-        verify_inputs()
-        mode = load_json_object(args.mode)
-        verify_inputs()
-        result = validate_mass_filter_reference(baseline, mode)
+    result = evaluate_mass_filter_reference(args.baseline, args.mode)
     print(json.dumps(result, indent=2, sort_keys=True, allow_nan=False))
     print("QUADRUPOLE_L0_REFERENCE=PASS")
     return 0

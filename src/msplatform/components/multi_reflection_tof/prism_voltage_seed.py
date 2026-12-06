@@ -21,9 +21,7 @@ from msplatform.components.multi_reflection_tof.segmented_transport import (
     TransportNumerics,
 )
 from msplatform.contracts.machine_contracts import ModelContractError
-from msplatform.components.multi_reflection_tof.prism_handoff import (
-    ProjectPhaseSpaceState,
-)
+from msplatform.contracts.source_phase_space import ProjectPhaseSpaceState
 from msplatform.components.multi_reflection_tof.prism_workpoint_math import (
     RESIDUAL_NAMES,
     UNKNOWN_NAMES,

@@ -11,9 +11,7 @@ from msplatform.applications.mr_prism_source import (
     materialize_accelerator_exit_transport_source,
 )
 from msplatform.contracts.machine_contracts import ModelContractError
-from msplatform.components.multi_reflection_tof.prism_handoff import (
-    ProjectPhaseSpaceState,
-)
+from msplatform.contracts.source_phase_space import ProjectPhaseSpaceState
 
 
 class AcceleratorExitTransportSourceTests(unittest.TestCase):

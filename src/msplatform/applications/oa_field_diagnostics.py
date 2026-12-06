@@ -9,7 +9,9 @@ from pathlib import Path
 import time
 
 from msplatform.adapters.simion.field_intervention import analyze_field_intervention, build_field_intervention_argv
-from msplatform.adapters.simion.oa_field_diagnostics import prepare_runtime, verify_runtime, resource_records, matrix_flight_arguments
+from msplatform.adapters.simion.oa_field_diagnostics import (
+    matrix_flight_arguments, rebind_runtime_arguments, runtime_resources, verify_runtime_arguments,
+)
 from msplatform.adapters.simion.detector_census import read_detector_census
 from msplatform.applications.pa_family_store import validate_ready_pa_publication
 from msplatform.analysis.detector_census import analyze_detector_census
@@ -18,10 +20,11 @@ from msplatform.contracts.artifact_naming import validate_run_id
 from msplatform.execution.completion import no_particle_batch_completion_api
 from msplatform.execution.native_source_guard import guard_native_source
 from msplatform.execution.owner import run_managed_stage, standalone_native_store
+from msplatform.execution.payload_inputs import materialize_payloads
 from msplatform.execution.retention import classify_file
 from msplatform.execution.stage_policy import read_stage_policy
 from msplatform.io.file_identity import guarded_file_identity
-from msplatform.io.manifest_records import file_record
+from msplatform.io.manifest_records import file_record, freeze_file, verify_record
 from msplatform.particle_release.dotnet_gaussian_box_ion11 import write_particle_source
 from msplatform.results.oa_two_zone_runtime import read_two_zone_runtime
 from msplatform.results.oa_field_diagnostic_tables import write_particle_table, write_matrix_table
@@ -33,8 +36,68 @@ PURPOSE = "simion_field_idealization_feasibility"
 CAPABILITY = "composable Ez by region; Ex/Ey unsupported in current SIMION PA representation"
 
 
+def _resource_records():
+    return {name: file_record(path, 'required_evidence') for name, path in runtime_resources().items()}
+
+
+def _prepare_runtime(session, *, source, executable, resources, limits):
+    """Copy the complete real PA family, then rewrite only this run's owned IOB."""
+    runtime = session.run_dir / 'simion_runtime'
+    runtime.mkdir(parents=True)
+    copies = [dict(source_record=record, destination=runtime/relative)
+              for relative, record in source.runtime_files.items()]
+    materialize_payloads(copies, session=session, operation_id='materialize_runtime', limits=limits)
+    frozen_text = {}
+    for name, record in source.text_files.items():
+        target = session.declare_file(session.input_dir/'runtime_source'/name, 'required_evidence')
+        target.parent.mkdir(parents=True, exist_ok=True)
+        freeze_file(Path(record['path']), target, retention_role='required_evidence')
+        session.add_input('source_'+name, file_record(target, 'required_evidence'))
+        frozen_text[name] = target
+    # The source IOB's absolute parent bindings are never executed. The actual
+    # verified GUI seed is opened against our already-copied physical PA files.
+    iob = session.declare_file(runtime/'oatof_ideal_grounded.iob', 'solver_native_binary')
+    freeze_file(Path(source.template_files['oa_layout.iob']['path']), iob, retention_role='required_evidence')
+    for name in ('oatof_resolved.lua', 'oatof_ideal_grounded.con'):
+        target = session.declare_file(runtime/name, 'required_evidence')
+        freeze_file(frozen_text[name], target, retention_role='required_evidence')
+    local = {}
+    for name, record in resources.items():
+        target = session.declare_file(session.input_dir/'native_code'/name, 'required_evidence')
+        target.parent.mkdir(parents=True, exist_ok=True)
+        freeze_file(Path(record['path']), target, retention_role='required_evidence')
+        session.add_input('native_'+name, file_record(target, 'required_evidence'))
+        local[name] = target
+    for name in ('oatof_ideal_grounded.lua', 'oatof_ideal_grounded.fly2'):
+        session.declare_file(runtime/name, 'required_evidence')
+    immutable = [file_record(path, 'required_evidence') for path in frozen_text.values()]
+    immutable += [dict(record, path=str(runtime/relative)) for relative, record in source.runtime_files.items()]
+    immutable += [file_record(local['build_oatof_iob.lua'], 'required_evidence')]
+    session.run_process('rebind_runtime', executable=executable,
+        arguments=rebind_runtime_arguments(runtime, local, iob, frozen_text),
+        role='SIMION', stage='prepare', limits=limits, immutable_input_records=immutable)
+    for name in ('oatof_ideal_grounded.lua', 'oatof_ideal_grounded.fly2'):
+        verify_record('rebound current runtime '+name, dict(source.text_files[name], path=str(runtime/name)))
+    if not iob.is_file() or iob.stat().st_size == 0:
+        raise ValueError('rebound current runtime IOB is missing or empty')
+    return runtime, local
+
+
+def _verify_runtime(session, *, runtime, executable, resources, limits):
+    """The former PreparedRuntime branch, with no Formal/CAD/source selector."""
+    report = session.declare_file(session.log_dir/'actual_runtime_geometry.txt', 'required_evidence')
+    session.run_process('geometry_validation', executable=session.context.powershell_executable,
+        arguments=verify_runtime_arguments(runtime, executable, resources, report),
+        role='SIMION', stage='prepare', limits=limits,
+        immutable_input_records=[file_record(path, 'required_evidence') for path in resources.values()]
+            + [file_record(runtime/'oatof_ideal_grounded.iob', 'solver_native_binary'),
+               file_record(runtime/'oatof_resolved.lua', 'required_evidence')])
+    if 'STATUS=PASS' not in report.read_text(encoding='utf-8-sig'):
+        raise ValueError('actual ideal-field runtime geometry validation did not pass')
+
+
 def _action(session, *, request, source, resources, executable, limits, matrix):
-    runtime, local = prepare_runtime(session, source=source, resources=resources, executable=executable, limits=limits)
+    runtime, local = _prepare_runtime(session, source=source, resources=resources, executable=executable, limits=limits)
     configuration = json.loads(session.run_config.read_text(encoding='utf-8-sig'))
     configuration.update(runtime_source_reference=source.source.reference, source_sampling=asdict(request.source))
     session.run_config.write_text(json.dumps(configuration, indent=2)+'\n', encoding='utf8')
@@ -72,7 +135,7 @@ def _run(request, *, context, artifact_store, run_id, committed_new_bytes, matri
     executable_record = file_record(executable, 'required_evidence')
     mode = MATRIX_MODE if matrix else SWEEP_MODE
     stage, policy = read_stage_policy(context, mode, required_roles=('required_evidence', 'solver_native_binary'))
-    resources = resource_records()
+    resources = _resource_records()
     cases = tuple(f'{distribution}__{name}' for distribution, name, _ in CASES) if matrix else tuple(case['id'] for case in request.cases)
     prefix = ('materialize_runtime', 'rebind_runtime') + (('geometry_validation',) if matrix else ())
     operations = (*prefix, *('fly_'+name for name in cases))
@@ -176,7 +239,7 @@ def _sweep_action(session, *, runtime: Path, simion_executable: Path, case_confi
 def _matrix_action(session, *, runtime: Path, simion_executable: Path, particle_count: int, seed: int,
             trajectory_quality: int, detector_radius_mm: float, limits: dict, source, resources) -> dict:
     session.add_input("simion_executable", file_record(simion_executable, "required_evidence"))
-    verify_runtime(session, runtime=runtime, executable=simion_executable, resources=resources, limits=limits)
+    _verify_runtime(session, runtime=runtime, executable=simion_executable, resources=resources, limits=limits)
     ions = {}
     for name, hx, hy, hz, energy_std in DISTRIBUTIONS:
         path = session.declare_file(session.run_dir / "simion" / f"ions_{name}_N{particle_count}.ion",

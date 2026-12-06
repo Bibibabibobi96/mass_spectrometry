@@ -9,9 +9,7 @@ from typing import Any
 from msplatform.contracts.particle_physics import kinetic_energy_ev
 from msplatform.io.file_identity import file_sha256
 from msplatform.contracts.machine_contracts import ModelContractError
-from msplatform.components.multi_reflection_tof.prism_handoff import (
-    ProjectPhaseSpaceState,
-)
+from msplatform.contracts.source_phase_space import ProjectPhaseSpaceState
 
 
 _SHA256_HEX_LENGTH = 64

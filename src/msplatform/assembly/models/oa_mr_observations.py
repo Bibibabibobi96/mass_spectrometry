@@ -5,107 +5,29 @@ from typing import Any
 from msplatform.contracts.particle_physics import (
     kinetic_energy_ev,
 )
-from msplatform.components.multi_reflection_tof.dual_stripe_l0 import (
-    CONVERGING_PRISM_ENERGY_RESIDUAL,
-)
 from msplatform.contracts.machine_contracts import ModelContractError
-from msplatform.contracts.source_phase_space import finite_source_value as _finite
-from msplatform.components.multi_reflection_tof.operating_authority import vector as _vector
-from msplatform.components.multi_reflection_tof.prism_handoff import (
+from msplatform.contracts.source_phase_space import (
     ProjectPhaseSpaceState,
-    prism_handoff_event_prefix,
-    observation_from_simion_events,
-    prism_handoff_residuals,
+    finite_source_value as _finite,
+    finite_source_vector as _vector,
 )
 
 import msplatform.assembly.models.oa_mr_flight as _model
 
-def _converging_prism_energy_observation(events: list[dict[str, Any]], trial: dict[str, Any], *, clean_action) -> dict[str, Any]:
-    """Measure reference slow energy at the first clean z=0 plane, not at a mirror turn."""
-    target = trial.get("prism_handoff_target")
-    if target is None:
-        return {}
-    prefix = prism_handoff_event_prefix(events, clean_phase=True)
-    event = prefix[-1]
-    state = {"position_mm": [_finite(event.get(key), "clean position") for key in ("x_mm", "y_mm", "z_mm")],
-             "velocity_mm_per_us": [_finite(event.get(key), "clean velocity") for key in ("vx_mm_us", "vy_mm_us", "vz_mm_us")],
-             "t_us": _finite(event.get("t_us"), "clean time"), "event": "central_plane_directional__n1__minus_z"}
-    y = state["position_mm"][1]
-    vy, vz = state["velocity_mm_per_us"][1:]
-    lo, hi = target["clean_y_interval_mm"]
-    # The canonical central root assigns z_mm=0; this checks event identity,
-    # not a new trajectory-integration tolerance.
-    if not lo < y < hi or vy <= 0 or vz >= 0 or state["position_mm"][0] != 0 or state["position_mm"][2] != 0:
-        raise ModelContractError("first clean central phase is outside its vacuum/reference domain")
-    mass, charge = _finite(trial.get("particle_mass_th"), "particle mass"), _finite(trial.get("charge_state"), "particle charge")
-    source = trial.get("source_center_state")
-    if (mass <= 0 or charge <= 0 or trial["stripe_biases_v"][1] != 0 or not isinstance(source, dict)
-            or source.get("mass_th") != mass or source.get("charge_e") != charge):
-        raise ModelContractError("clean-phase energy requires valid mass/charge and grounded S2")
-    if any(e.get("kind") in {"terminal", "splat"} and e.get("splat", e.get("code")) == -1 for e in prefix):
-        raise ModelContractError("clean phase follows an electrode collision")
-    action = clean_action(state=state, mass_amu=mass, charge_state=charge,
-                                             target=target, stripe_1_voltage_v=trial["stripe_biases_v"][0])
-    # Preserve the historical key for old centre receipts; the shared function
-    # deliberately names the effective model term so new consumers cannot
-    # confuse it with a measured physical scalar potential.
-    return {"first_clean_phase_state": state,
-            "clean_phase_slow_energy_per_charge_v": action["clean_phase_slow_energy_per_charge_v"],
-            "design_potential_delta_v": action["design_effective_potential_delta_v"],
-            CONVERGING_PRISM_ENERGY_RESIDUAL: action[CONVERGING_PRISM_ENERGY_RESIDUAL]}
-
-
-def _measured_converging_prism_energy_observation(events: list[dict[str, Any]], trial: dict[str, Any], *, clean_action) -> dict[str, Any]:
-    """Apply the same frozen L0 model to a declared measured 3D probe state."""
-    target=trial.get("prism_handoff_target")
-    if target is None:
-        return {}
-    if trial.get("source_projection") != "measured_exit_centroid" or trial["stripe_biases_v"][1] != 0:
-        raise ModelContractError("Measured clean action requires explicit centroid identity and grounded S2")
-    prefix=prism_handoff_event_prefix(events,clean_phase=True)
-    event=prefix[-1]
-    state=dict(position_mm=[_finite(event.get(f"{a}_mm"),"measured clean position") for a in "xyz"],
-               velocity_mm_per_us=[_finite(event.get(f"v{a}_mm_us"),"measured clean velocity") for a in "xyz"],
-               t_us=_finite(event.get("t_us"),"measured clean time"),event="central_plane_directional__n1__minus_z")
-    lo,hi=target["clean_y_interval_mm"]
-    if (not lo<state["position_mm"][1]<hi or state["position_mm"][2] != 0
-            or state["velocity_mm_per_us"][1]<=0 or state["velocity_mm_per_us"][2]>=0):
-        raise ModelContractError("Measured clean phase is outside the declared L0 reference domain")
-    if any(e.get("kind") in {"terminal","splat"} and e.get("splat",e.get("code")) == -1 for e in prefix):
-        raise ModelContractError("Measured clean action follows an electrode collision")
-    action=clean_action(state=state,mass_amu=trial["particle_mass_th"],charge_state=trial["charge_state"],
-        target=target,stripe_1_voltage_v=trial["stripe_biases_v"][0])
-    return dict(action,first_clean_phase_state=state,
-                model_scope="Measured 3D state with original x/vx; frozen L0 design effective Psi, not physical 3D potential")
-
-
 def _bunch_center_prism_handoff_validation(
-    events: list[dict[str, Any]], trial: dict[str, Any], *, clean_action, source_state: ProjectPhaseSpaceState | None = None,
+    events: list[dict[str, Any]], trial: dict[str, Any], *, evaluate_prism, clean_action, source_state: ProjectPhaseSpaceState | None = None,
 ) -> dict[str, Any]:
     """Publish the forward P segment without qualifying the full flight."""
     source = _model._bunch_center_source_state(trial) if source_state is None else source_state
     if source is None:
         return {"status": "not_available__legacy_source_receipt"}
     try:
-        observation = observation_from_simion_events(
-            prism_handoff_event_prefix(events, clean_phase=trial.get("prism_handoff_target") is not None), source, ion_number=1,
+        observation, residuals, energy_observation, acceptance = evaluate_prism(
+            events, trial, source, stage_only=True, measured=source_state is not None, clean_action=clean_action,
         )
-        residuals = dict(prism_handoff_residuals(
-            observation,
-            target_positive_mirror_turn_y_mm=float(trial["target_positive_mirror_turn_y_mm"]),
-            target_tangent_ratio_vy_over_vz=float(
-                trial["target_low_field_tangent_ratio_vy_over_vz"]
-            ),
-        ))
-        energy_observation = (_converging_prism_energy_observation(events, trial, clean_action=clean_action) if source_state is None
-                              else _measured_converging_prism_energy_observation(events, trial, clean_action=clean_action))
-        if energy_observation:
-            residuals[CONVERGING_PRISM_ENERGY_RESIDUAL] = energy_observation[CONVERGING_PRISM_ENERGY_RESIDUAL]
     except ModelContractError as error:
         return {"status": "incomplete", "particle_id": 1, "reason": str(error)}
     reference = observation.p2_shield_low_field_reference
-    actual_ratio = reference.velocity_mm_per_us[1] / reference.velocity_mm_per_us[2]
-    target_ratio = float(trial["target_low_field_tangent_ratio_vy_over_vz"])
     return {
         "status": "observed", "particle_id": 1,
         "p2_low_field_reference_state": {
@@ -118,43 +40,20 @@ def _bunch_center_prism_handoff_validation(
         },
         "residuals": residuals,
         **energy_observation,
-        "physical_acceptance_residuals": {
-            **({CONVERGING_PRISM_ENERGY_RESIDUAL: residuals[CONVERGING_PRISM_ENERGY_RESIDUAL]} if energy_observation else {}),
-            "P1_P2_positive_mirror_turn_y_mm": residuals["P1_P2_positive_mirror_turn_y_mm"],
-            "P1_P2_P2_shield_low_field_angle_degrees": math.degrees(
-                math.atan(actual_ratio) - math.atan(target_ratio)
-            ),
-        },
+        "physical_acceptance_residuals": acceptance,
     }
 
 
 def _bunch_center_workpoint_validation(
-    events: list[dict[str, Any]], trial: dict[str, Any], *, clean_action, source_state: ProjectPhaseSpaceState | None = None,
+    events: list[dict[str, Any]], trial: dict[str, Any], *, evaluate_prism, clean_action, source_state: ProjectPhaseSpaceState | None = None,
 ) -> dict[str, Any]:
     """Measure the four existing workpoint residuals on frozen particle 1."""
     source = _model._bunch_center_source_state(trial) if source_state is None else source_state
     if source is None:
         return {"status": "not_available__legacy_source_receipt"}
     try:
-        observation = observation_from_simion_events(events, source, ion_number=1)
-        residuals = dict(prism_handoff_residuals(
-            observation,
-            target_positive_mirror_turn_y_mm=float(trial["target_positive_mirror_turn_y_mm"]),
-            target_tangent_ratio_vy_over_vz=float(
-                trial["target_low_field_tangent_ratio_vy_over_vz"]
-            ),
-        ))
-        energy_observation = (_converging_prism_energy_observation(events, trial, clean_action=clean_action) if source_state is None
-                              else _measured_converging_prism_energy_observation(events, trial, clean_action=clean_action))
-        if energy_observation:
-            residuals[CONVERGING_PRISM_ENERGY_RESIDUAL] = energy_observation[CONVERGING_PRISM_ENERGY_RESIDUAL]
-        target_ratio = _finite(
-            trial["target_low_field_tangent_ratio_vy_over_vz"],
-            "target low-field tangent ratio",
-        )
-        actual_ratio = (
-            observation.p2_shield_low_field_reference.velocity_mm_per_us[1]
-            / observation.p2_shield_low_field_reference.velocity_mm_per_us[2]
+        _, residuals, energy_observation, acceptance = evaluate_prism(
+            events, trial, source, stage_only=False, measured=source_state is not None, clean_action=clean_action,
         )
         origins = [
             event for event in events
@@ -200,13 +99,7 @@ def _bunch_center_workpoint_validation(
         "residuals": residuals,
         **energy_observation,
         "physical_acceptance_residuals": {
-            **({CONVERGING_PRISM_ENERGY_RESIDUAL: residuals[CONVERGING_PRISM_ENERGY_RESIDUAL]} if energy_observation else {}),
-            "P1_P2_positive_mirror_turn_y_mm": residuals[
-                "P1_P2_positive_mirror_turn_y_mm"
-            ],
-            "P1_P2_P2_shield_low_field_angle_degrees": math.degrees(
-                math.atan(actual_ratio) - math.atan(target_ratio)
-            ),
+            **acceptance,
             "Stripe_slow_turn_y_minus_L_mm": residuals[
                 "Stripe_slow_turn_y_minus_L_mm"
             ],
@@ -250,7 +143,7 @@ def _first_slow_turn_signature(
 
 
 def _bunch_center_stripe_stage_validation(
-    events: list[dict[str, Any]], trial: dict[str, Any], *, clean_action, source_state: ProjectPhaseSpaceState | None = None,
+    events: list[dict[str, Any]], trial: dict[str, Any], *, evaluate_prism, clean_action, source_state: ProjectPhaseSpaceState | None = None,
 ) -> dict[str, Any]:
     """Measure completed origin/slow-turn/target-K events before downstream loss."""
     if source_state is None and _model._bunch_center_source_state(trial) is None:
@@ -291,7 +184,8 @@ def _bunch_center_stripe_stage_validation(
                 < _finite(slow.get("t_us"), "stage slow-turn time") < target_time
                 and events.index(origin) < events.index(slow) < cutoff):
             raise ModelContractError("S stage origin/first slow turn/target-K are out of order")
-        measured = _bunch_center_workpoint_validation(prefix, trial,source_state=source_state, clean_action=clean_action)
+        measured = _bunch_center_workpoint_validation(prefix, trial,source_state=source_state,
+            evaluate_prism=evaluate_prism, clean_action=clean_action)
         return dict(measured, stage_only=True, full_workpoint_qualified=False,
                     first_slow_turn_signature=_first_slow_turn_signature(prefix, slow))
     except ModelContractError as error:

@@ -7,8 +7,8 @@ from pathlib import Path
 import unittest
 
 from msplatform.contracts.machine_contracts import ModelContractError
+from msplatform.contracts.source_phase_space import ProjectPhaseSpaceState
 from msplatform.components.multi_reflection_tof.prism_handoff import (
-    ProjectPhaseSpaceState,
     TwoPrismTransportObservation,
     audit_two_prism_voltage_definition,
     observation_from_simion_events,

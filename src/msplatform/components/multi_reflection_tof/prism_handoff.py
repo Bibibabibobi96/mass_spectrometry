@@ -15,6 +15,13 @@ import math
 from typing import Any, Sequence
 
 from msplatform.contracts.machine_contracts import ModelContractError
+from msplatform.contracts.source_phase_space import (
+    ProjectPhaseSpaceState as _ProjectPhaseSpaceState,
+    finite_source_value as _finite,
+)
+from msplatform.components.multi_reflection_tof.dual_stripe_l0 import (
+    CONVERGING_PRISM_ENERGY_RESIDUAL,
+)
 
 
 def prism_handoff_event_prefix(events: list[dict[str, Any]], *, clean_phase: bool = False) -> list[dict[str, Any]]:
@@ -147,47 +154,14 @@ def audit_two_prism_voltage_definition(contract: dict[str, Any]) -> dict[str, An
     }
 
 
-def _finite_vector(values: Sequence[float], label: str) -> tuple[float, float, float]:
-    if len(values) != 3:
-        raise ModelContractError(f"{label} must have exactly three project-frame components")
-    result = tuple(float(value) for value in values)
-    if not all(math.isfinite(value) for value in result):
-        raise ModelContractError(f"{label} must be finite")
-    return result
-
-
-def _unit(values: Sequence[float], label: str) -> tuple[float, float, float]:
-    vector = _finite_vector(values, label)
-    norm = math.sqrt(sum(value * value for value in vector))
-    if norm <= 0.0:
-        raise ModelContractError(f"{label} must be nonzero")
-    return tuple(value / norm for value in vector)
-
-
-@dataclass(frozen=True)
-class ProjectPhaseSpaceState:
-    """One project-frame trajectory state at a named physical hand-off."""
-
-    position_mm: tuple[float, float, float]
-    velocity_mm_per_us: tuple[float, float, float]
-
-    def __post_init__(self) -> None:
-        _finite_vector(self.position_mm, "phase-space position")
-        _unit(self.velocity_mm_per_us, "phase-space velocity")
-
-    @property
-    def unit_direction_project(self) -> tuple[float, float, float]:
-        return _unit(self.velocity_mm_per_us, "phase-space velocity")
-
-
 @dataclass(frozen=True)
 class TwoPrismTransportObservation:
     """One collision-free P1/P2 trajectory with distinct angle/turn events."""
 
-    source: ProjectPhaseSpaceState
-    prism_1: ProjectPhaseSpaceState
-    p2_shield_low_field_reference: ProjectPhaseSpaceState
-    positive_mirror_turn: ProjectPhaseSpaceState
+    source: _ProjectPhaseSpaceState
+    prism_1: _ProjectPhaseSpaceState
+    p2_shield_low_field_reference: _ProjectPhaseSpaceState
+    positive_mirror_turn: _ProjectPhaseSpaceState
     completed_without_electrode_collision: bool
 
     def __post_init__(self) -> None:
@@ -209,18 +183,18 @@ class TwoPrismTransportObservation:
             )
 
 
-def _state_from_event(event: dict[str, Any], label: str) -> ProjectPhaseSpaceState:
+def _state_from_event(event: dict[str, Any], label: str) -> _ProjectPhaseSpaceState:
     try:
         position = tuple(float(event[key]) for key in ("x_mm", "y_mm", "z_mm"))
         velocity = tuple(float(event[key]) for key in ("vx_mm_us", "vy_mm_us", "vz_mm_us"))
     except (KeyError, TypeError, ValueError) as error:
         raise ModelContractError(f"{label} event has no complete finite phase-space state") from error
-    return ProjectPhaseSpaceState(position, velocity)
+    return _ProjectPhaseSpaceState(position, velocity)
 
 
 def observation_from_simion_events(
     events: Sequence[dict[str, Any]],
-    source: ProjectPhaseSpaceState,
+    source: _ProjectPhaseSpaceState,
     *, ion_number: int = 1,
 ) -> TwoPrismTransportObservation:
     """Extract the post-P2 low-field direction and first positive-mirror turn."""
@@ -289,3 +263,97 @@ def prism_handoff_residuals(
         ("P1_P2_positive_mirror_turn_y_mm", actual_turn.position_mm[1] - target_y),
         ("P1_P2_P2_shield_low_field_signed_vy_over_vz", actual_ratio - target_ratio),
     )
+
+
+def converging_prism_energy_observation(events: list[dict[str, Any]], trial: dict[str, Any], *, clean_action) -> dict[str, Any]:
+    """Measure reference slow energy at the first clean z=0 plane, not at a mirror turn."""
+    target = trial.get("prism_handoff_target")
+    if target is None:
+        return {}
+    prefix = prism_handoff_event_prefix(events, clean_phase=True)
+    event = prefix[-1]
+    state = {"position_mm": [_finite(event.get(key), "clean position") for key in ("x_mm", "y_mm", "z_mm")],
+             "velocity_mm_per_us": [_finite(event.get(key), "clean velocity") for key in ("vx_mm_us", "vy_mm_us", "vz_mm_us")],
+             "t_us": _finite(event.get("t_us"), "clean time"), "event": "central_plane_directional__n1__minus_z"}
+    y = state["position_mm"][1]
+    vy, vz = state["velocity_mm_per_us"][1:]
+    lo, hi = target["clean_y_interval_mm"]
+    # The canonical central root assigns z_mm=0; this checks event identity,
+    # not a new trajectory-integration tolerance.
+    if not lo < y < hi or vy <= 0 or vz >= 0 or state["position_mm"][0] != 0 or state["position_mm"][2] != 0:
+        raise ModelContractError("first clean central phase is outside its vacuum/reference domain")
+    mass, charge = _finite(trial.get("particle_mass_th"), "particle mass"), _finite(trial.get("charge_state"), "particle charge")
+    source = trial.get("source_center_state")
+    if (mass <= 0 or charge <= 0 or trial["stripe_biases_v"][1] != 0 or not isinstance(source, dict)
+            or source.get("mass_th") != mass or source.get("charge_e") != charge):
+        raise ModelContractError("clean-phase energy requires valid mass/charge and grounded S2")
+    if any(e.get("kind") in {"terminal", "splat"} and e.get("splat", e.get("code")) == -1 for e in prefix):
+        raise ModelContractError("clean phase follows an electrode collision")
+    action = clean_action(state=state, mass_amu=mass, charge_state=charge,
+                                             target=target, stripe_1_voltage_v=trial["stripe_biases_v"][0])
+    # Preserve the historical key for old centre receipts; the shared function
+    # deliberately names the effective model term so new consumers cannot
+    # confuse it with a measured physical scalar potential.
+    return {"first_clean_phase_state": state,
+            "clean_phase_slow_energy_per_charge_v": action["clean_phase_slow_energy_per_charge_v"],
+            "design_potential_delta_v": action["design_effective_potential_delta_v"],
+            CONVERGING_PRISM_ENERGY_RESIDUAL: action[CONVERGING_PRISM_ENERGY_RESIDUAL]}
+
+
+def _measured_converging_prism_energy_observation(events: list[dict[str, Any]], trial: dict[str, Any], *, clean_action) -> dict[str, Any]:
+    """Apply the same frozen L0 model to a declared measured 3D probe state."""
+    target=trial.get("prism_handoff_target")
+    if target is None:
+        return {}
+    if trial.get("source_projection") != "measured_exit_centroid" or trial["stripe_biases_v"][1] != 0:
+        raise ModelContractError("Measured clean action requires explicit centroid identity and grounded S2")
+    prefix=prism_handoff_event_prefix(events,clean_phase=True)
+    event=prefix[-1]
+    state=dict(position_mm=[_finite(event.get(f"{a}_mm"),"measured clean position") for a in "xyz"],
+               velocity_mm_per_us=[_finite(event.get(f"v{a}_mm_us"),"measured clean velocity") for a in "xyz"],
+               t_us=_finite(event.get("t_us"),"measured clean time"),event="central_plane_directional__n1__minus_z")
+    lo,hi=target["clean_y_interval_mm"]
+    if (not lo<state["position_mm"][1]<hi or state["position_mm"][2] != 0
+            or state["velocity_mm_per_us"][1]<=0 or state["velocity_mm_per_us"][2]>=0):
+        raise ModelContractError("Measured clean phase is outside the declared L0 reference domain")
+    if any(e.get("kind") in {"terminal","splat"} and e.get("splat",e.get("code")) == -1 for e in prefix):
+        raise ModelContractError("Measured clean action follows an electrode collision")
+    action=clean_action(state=state,mass_amu=trial["particle_mass_th"],charge_state=trial["charge_state"],
+        target=target,stripe_1_voltage_v=trial["stripe_biases_v"][0])
+    return dict(action,first_clean_phase_state=state,
+                model_scope="Measured 3D state with original x/vx; frozen L0 design effective Psi, not physical 3D potential")
+
+
+def evaluate_prism_handoff(
+    events: list[dict[str, Any]], trial: dict[str, Any], source: _ProjectPhaseSpaceState,
+    *, stage_only: bool, measured: bool, clean_action,
+) -> tuple[TwoPrismTransportObservation, dict[str, float], dict[str, Any], dict[str, float]]:
+    """Evaluate the same MR P1/P2 contract for current flight or recorded evidence."""
+    event_scope = (
+        prism_handoff_event_prefix(events, clean_phase=trial.get("prism_handoff_target") is not None)
+        if stage_only else events
+    )
+    observation = observation_from_simion_events(event_scope, source, ion_number=1)
+    target_ratio = float(trial["target_low_field_tangent_ratio_vy_over_vz"])
+    residuals = dict(prism_handoff_residuals(
+        observation,
+        target_positive_mirror_turn_y_mm=float(trial["target_positive_mirror_turn_y_mm"]),
+        target_tangent_ratio_vy_over_vz=target_ratio,
+    ))
+    observer = _measured_converging_prism_energy_observation if measured else converging_prism_energy_observation
+    energy = observer(events, trial, clean_action=clean_action)
+    energy_residual = (
+        {CONVERGING_PRISM_ENERGY_RESIDUAL: energy[CONVERGING_PRISM_ENERGY_RESIDUAL]} if energy else {}
+    )
+    residuals.update(energy_residual)
+    if not stage_only:
+        target_ratio = _finite(trial["target_low_field_tangent_ratio_vy_over_vz"], "target low-field tangent ratio")
+    velocity = observation.p2_shield_low_field_reference.velocity_mm_per_us
+    acceptance = {
+        **energy_residual,
+        "P1_P2_positive_mirror_turn_y_mm": residuals["P1_P2_positive_mirror_turn_y_mm"],
+        "P1_P2_P2_shield_low_field_angle_degrees": math.degrees(
+            math.atan(velocity[1] / velocity[2]) - math.atan(target_ratio)
+        ),
+    }
+    return observation, residuals, energy, acceptance

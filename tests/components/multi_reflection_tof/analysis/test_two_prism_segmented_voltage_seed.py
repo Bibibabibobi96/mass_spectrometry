@@ -12,9 +12,7 @@ from msplatform.components.multi_reflection_tof.segmented_transport import (
 )
 from msplatform.contracts.machine_contracts import ModelContractError
 from msplatform.inputs.mr_physical_model import read_current_physical_model
-from msplatform.components.multi_reflection_tof.prism_handoff import (
-    ProjectPhaseSpaceState,
-)
+from msplatform.contracts.source_phase_space import ProjectPhaseSpaceState
 from msplatform.components.multi_reflection_tof.prism_voltage_seed import (
     selected_positive_mirror_turn_identity,
     solve_two_prism_segmented_voltage_seed,

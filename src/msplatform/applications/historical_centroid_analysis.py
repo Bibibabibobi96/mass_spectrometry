@@ -103,6 +103,28 @@ def load_measured_centroid_closure_target(path: Path, source_receipt_path: Path,
     return target
 
 
+def _recorded_centroid_stage_diagnostics(events: list[dict[str, Any]], materialization: dict[str, Any]):
+    """Reanalyze already admitted recorded events using only the pure MR observer."""
+    from msplatform.assembly.models.oa_mr_observations import (
+        _bunch_center_prism_handoff_validation,
+        _bunch_center_stripe_stage_validation,
+        _bunch_center_workpoint_validation,
+    )
+    from msplatform.components.multi_reflection_tof.dual_stripe_l0 import clean_phase_effective_slow_action
+    from msplatform.components.multi_reflection_tof.prism_handoff import evaluate_prism_handoff
+    from msplatform.contracts.source_phase_space import ProjectPhaseSpaceState
+
+    primary = materialization["source_center_state"]
+    source = ProjectPhaseSpaceState(tuple(primary["position_mm"]), tuple(primary["velocity_mm_per_us"]))
+    evidence = dict(source_state=source, evaluate_prism=evaluate_prism_handoff,
+                    clean_action=clean_phase_effective_slow_action)
+    return (
+        _bunch_center_prism_handoff_validation(events, materialization, **evidence),
+        _bunch_center_stripe_stage_validation(events, materialization, **evidence),
+        _bunch_center_workpoint_validation(events, materialization, **evidence),
+    )
+
+
 @contextmanager
 def analyze_historical_centroid_trial(
     manifest_record: Mapping[str, Any], target_record: Mapping[str, Any],
@@ -189,17 +211,12 @@ def analyze_historical_centroid_trial(
             raise ModelContractError("Prepared observation P/S voltages differ from actual bound field")
         materialization.update({key:copy.deepcopy(target[key]) for key in (
             "prism_handoff_target","target_positive_mirror_turn_y_mm","target_low_field_tangent_ratio_vy_over_vz","target_slow_turn_y_mm")})
-        from msplatform.components.multi_reflection_tof.prism_handoff import ProjectPhaseSpaceState
-        from msplatform.assembly.models.oa_mr_observations import _bunch_center_prism_handoff_validation, _bunch_center_stripe_stage_validation, _bunch_center_workpoint_validation, _termination_diagnostic, _static_return_diagnostic
+        from msplatform.assembly.models.oa_mr_observations import _termination_diagnostic, _static_return_diagnostic
         from msplatform.analysis.mr_event_analysis import summarize_events
         materialization.update(particle_mass_th=source["mass_amu"],charge_state=source["charge_state"],
                                target_drift_period_ratio=target["target_k"])
-        primary=materialization["source_center_state"]
-        source_state=ProjectPhaseSpaceState(tuple(primary["position_mm"]),tuple(primary["velocity_mm_per_us"]))
         events=observation["events"]
-        p_stage=_bunch_center_prism_handoff_validation(events,materialization,source_state=source_state)
-        s_stage=_bunch_center_stripe_stage_validation(events,materialization,source_state=source_state)
-        whole=_bunch_center_workpoint_validation(events,materialization,source_state=source_state)
+        p_stage, s_stage, whole = _recorded_centroid_stage_diagnostics(events, materialization)
         integrity=summarize_events(events,target["target_k"],reported_splat_count=1,expected_particle_ids=(1,),completion_count=1)
         termination=_termination_diagnostic(events)
         returned=_static_return_diagnostic(events,target["target_k"])

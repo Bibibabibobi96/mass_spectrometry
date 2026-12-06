@@ -4,7 +4,7 @@ import pyarrow.parquet as pq
 
 from msplatform.results.mr_bunch_source import bunch_source_state_schema
 from msplatform.components.multi_reflection_tof.dual_stripe_l0 import CONVERGING_PRISM_ENERGY_RESIDUAL, clean_phase_effective_slow_action
-from msplatform.components.multi_reflection_tof.prism_handoff import ProjectPhaseSpaceState
+from msplatform.contracts.source_phase_space import ProjectPhaseSpaceState
 import msplatform.assembly.models.oa_mr_observations as _oa_owner_analysis_oa_mr_trial
 import msplatform.assembly.models.oa_mr_flight as _oa_owner_assembly_models_oa_mr_flight
 import msplatform.applications.oa_mr_trial as _oa_owner_applications_oa_mr_trial
@@ -52,6 +52,10 @@ from msplatform.io.mr_event_wire import parse_events
 from msplatform.assembly.models.oa_mr_flight import _accelerator_energy_binding, _accelerator_ring_voltages, _apply_trajectory_step_scale, _mirror_regions, _seed_theory_provenance, _single_center_source_state, _p2_handoff_targets, _provider_exit_energy_contract
 from msplatform.applications.oa_mr_trial import _accelerator_geometric_exit_reference, _accelerator_safe_exit_observation, _load_frozen_accelerator_pulse_schedule, _resolve_trial_geometry, _schema5_native_source_state, _source_transverse_reference, analyze_trial
 from msplatform.applications.oa_mr_trial import _accelerator_geometric_exit_validation
+from msplatform.components.multi_reflection_tof.prism_handoff import (
+    converging_prism_energy_observation,
+    evaluate_prism_handoff,
+)
 from msplatform.assembly.models.oa_mr_observations import _bunch_center_workpoint_validation, _bunch_center_stripe_stage_validation, _first_slow_turn_signature, _bunch_center_prism_handoff_validation, _static_return_diagnostic, _termination_diagnostic
 from msplatform.adapters.simion.oa_mr_trial import _single_center_source_fly2
 from msplatform.components.multi_reflection_tof.stripe_shape_selection import (
@@ -460,7 +464,7 @@ class TwoPrismSimionTrialTest(unittest.TestCase):
                   {"kind": "central_plane_directional", "ion": 1, "n": 1, "direction_z": -1,
                    "t_us": 2., "x_mm": 0., "y_mm": 9.29765627041, "z_mm": 0.,
                    "vx_mm_us": 0., "vy_mm_us": 1.32963441921, "vz_mm_us": -40.1278924103}]
-        observe = _oa_owner_analysis_oa_mr_trial._converging_prism_energy_observation
+        observe = converging_prism_energy_observation
         result = observe(events, trial, clean_action=clean_phase_effective_slow_action)
         self.assertAlmostEqual(result[CONVERGING_PRISM_ENERGY_RESIDUAL], -.36835835613722345)
         self.assertEqual(result["first_clean_phase_state"]["position_mm"], [0., 9.29765627041, 0.])
@@ -1122,6 +1126,7 @@ print('WORKBENCH_LOAD_PRELOAD_PASS')
             write_trial_inputs, native_corridor_priority_lua, _single_center_source_fly2,
         )
         from msplatform.contracts.drift_phase_contract import resolve_drift_phase_contract, OPPOSITE_MIRROR_TURN
+        from msplatform.execution.run_paths import project_run_path
         phase = resolve_drift_phase_contract({"nominal": {
             "target_drift_period_ratio": 25.5, "fast_path_symmetry": OPPOSITE_MIRROR_TURN,
         }})
@@ -1129,7 +1134,9 @@ print('WORKBENCH_LOAD_PRELOAD_PASS')
             root = Path(directory)
             result = write_trial_inputs(accelerator_pulse_mode="static", accelerator_pulse_requested=False,
                 accelerator_pulse_time_lua="", accelerator_safe_exit_only=False,
-                private_scientific_event_locators=True, detector={"box": [-1, -60, -40, 1, -50, -30]},
+                private_scientific_event_locators=True,
+                project_execution_path=lambda path: project_run_path(path, root, root / "execution-alias"),
+                detector={"box": [-1, -60, -40, 1, -50, -30]},
                 endpoint_voltages=[100, 80, 0], exit_plane_lua="", field_lua="",
                 fly2=_single_center_source_fly2(mass_th=524, charge_state=1,
                     source_slow_energy_per_charge_v=5, focus_y_mm=-55, release_z_mm=32),
@@ -1152,6 +1159,11 @@ print('WORKBENCH_LOAD_PRELOAD_PASS')
             self.assertIn("target_half_oscillation_count = 51", controls)
             self.assertIn("accelerator_pulse_mode = 'static'", controls)
             self.assertTrue(all(path.is_file() for path in result[1:]))
+            locators = result[1].read_text(encoding="utf-8")
+            for filename in ("mrtof_events.csv", "mrtof_trajectory.csv", "scientific_event_csv.lua",
+                             "scientific_event_reconciliation.lua"):
+                self.assertIn((root / "execution-alias" / filename).as_posix(), locators)
+            self.assertEqual(result[0]["events_path"], str(root / "mrtof_events.csv"))
             self.assertIn("tob = 0", (root / "source.fly2").read_text(encoding="utf-8"))
 
     def test_runtime_fast_adjust_uses_profile_sized_accelerator_vector(self) -> None:
@@ -1219,7 +1231,7 @@ print('WORKBENCH_LOAD_PRELOAD_PASS')
             "target_slow_turn_y_mm": 340.0,
             "target_drift_period_ratio": 25.5,
         }
-        result = _bunch_center_workpoint_validation(events, trial, clean_action=clean_phase_effective_slow_action)
+        result = _bunch_center_workpoint_validation(events, trial, evaluate_prism=evaluate_prism_handoff, clean_action=clean_phase_effective_slow_action)
         self.assertEqual(result["status"], "observed")
         self.assertEqual(result["particle_id"], 1)
         self.assertAlmostEqual(result["residuals"]["P1_P2_positive_mirror_turn_y_mm"], 0.02)
@@ -1232,7 +1244,7 @@ print('WORKBENCH_LOAD_PRELOAD_PASS')
             ],
             0.0,
         )
-        stage = _bunch_center_prism_handoff_validation(events, trial, clean_action=clean_phase_effective_slow_action)
+        stage = _bunch_center_prism_handoff_validation(events, trial, evaluate_prism=evaluate_prism_handoff, clean_action=clean_phase_effective_slow_action)
         self.assertEqual(stage["status"], "observed")
         self.assertEqual(stage["particle_id"], 1)
         self.assertEqual(stage["p2_low_field_reference_state"]["position_mm"], (0.0, -1.0, 33.0))
@@ -1243,16 +1255,16 @@ print('WORKBENCH_LOAD_PRELOAD_PASS')
 
         collision = {"kind": "terminal", "ion": 1, "t_us": 21.0, "code": -1}
         downstream_loss = events + [dict(collision, kind="splat"), collision]
-        self.assertEqual(_bunch_center_prism_handoff_validation(downstream_loss, trial, clean_action=clean_phase_effective_slow_action), stage)
-        self.assertEqual(_bunch_center_workpoint_validation(downstream_loss, trial, clean_action=clean_phase_effective_slow_action)["status"], "incomplete")
-        stripe_stage = _bunch_center_stripe_stage_validation(downstream_loss, trial, clean_action=clean_phase_effective_slow_action)
+        self.assertEqual(_bunch_center_prism_handoff_validation(downstream_loss, trial, evaluate_prism=evaluate_prism_handoff, clean_action=clean_phase_effective_slow_action), stage)
+        self.assertEqual(_bunch_center_workpoint_validation(downstream_loss, trial, evaluate_prism=evaluate_prism_handoff, clean_action=clean_phase_effective_slow_action)["status"], "incomplete")
+        stripe_stage = _bunch_center_stripe_stage_validation(downstream_loss, trial, evaluate_prism=evaluate_prism_handoff, clean_action=clean_phase_effective_slow_action)
         self.assertEqual(stripe_stage["status"], "observed")
         self.assertEqual(stripe_stage["residuals"], result["residuals"])
         self.assertFalse(stripe_stage["full_workpoint_qualified"])
         coordinate_marker = state("drift_coordinate_return", 19., 0., -200., -1., -2.,
                                   k_before=25., fractional_k=25.4)
         marked = events[:-1] + [coordinate_marker] + events[-1:]
-        measured = _bunch_center_stripe_stage_validation(marked, trial, clean_action=clean_phase_effective_slow_action)
+        measured = _bunch_center_stripe_stage_validation(marked, trial, evaluate_prism=evaluate_prism_handoff, clean_action=clean_phase_effective_slow_action)
         self.assertEqual(measured["status"], "observed")
         self.assertEqual(measured["residuals"], result["residuals"])
         self.assertFalse(measured["full_workpoint_qualified"])
@@ -1266,11 +1278,45 @@ print('WORKBENCH_LOAD_PRELOAD_PASS')
             event["vx_mm_us"]=.019
         probe_trial=dict(trial,source_projection="measured_exit_centroid")
         probe_source=ProjectPhaseSpaceState((.031,-55.,0.),(.019,.013,-40.))
-        self.assertEqual(_bunch_center_stripe_stage_validation(probe_events,trial, clean_action=clean_phase_effective_slow_action)["status"],"incomplete")
-        probe_stage=_bunch_center_stripe_stage_validation(probe_events,probe_trial,source_state=probe_source, clean_action=clean_phase_effective_slow_action)
+        self.assertEqual(_bunch_center_stripe_stage_validation(probe_events,trial, evaluate_prism=evaluate_prism_handoff, clean_action=clean_phase_effective_slow_action)["status"],"incomplete")
+        probe_stage=_bunch_center_stripe_stage_validation(probe_events,probe_trial,source_state=probe_source, evaluate_prism=evaluate_prism_handoff, clean_action=clean_phase_effective_slow_action)
         self.assertEqual(probe_stage["status"],"observed")
         self.assertAlmostEqual(probe_stage["residuals"]["Stripe_slow_turn_y_minus_L_mm"],.03)
         self.assertEqual(probe_events[0]["y_mm"],-55.)
+
+        # Enter the actual cold application projection with an admitted-style target.
+        # The same frozen L0 algebra runs on recorded events, never native flight.
+        from msplatform.applications.historical_centroid_analysis import _recorded_centroid_stage_diagnostics
+        from tests.components.multi_reflection_tof.analysis.test_dual_stripe_l0_math import converging_prism_fixture
+        _, _, frozen_target = converging_prism_fixture()
+        recorded_trial = dict(
+            probe_trial, prism_handoff_target=frozen_target, stripe_biases_v=[-27.36410265968425, 0.],
+            particle_mass_th=524., charge_state=1., source_center_state={
+                "position_mm": list(probe_source.position_mm),
+                "velocity_mm_per_us": list(probe_source.velocity_mm_per_us),
+            },
+        )
+        clean_event = dict(state("central_plane_directional", 3.75, 9.29765627041, 0.,
+                                 1.32963441921, -40.1278924103, n=1, direction_z=-1),
+                           x_mm=.03, vx_mm_us=.019)
+        recorded_events = probe_events[:6] + [clean_event] + probe_events[6:]
+        original_events, original_trial = copy.deepcopy((recorded_events, recorded_trial))
+        with patch("subprocess.Popen", side_effect=AssertionError("cold evidence cannot start a process")):
+            cold_stages = _recorded_centroid_stage_diagnostics(recorded_events, recorded_trial)
+            mismatched = recorded_events.copy()
+            mismatched[6] = dict(clean_event, z_mm=0.1)
+            bad_stages = _recorded_centroid_stage_diagnostics(mismatched, recorded_trial)
+        for cold_stage in cold_stages:
+            self.assertEqual(cold_stage["status"], "observed")
+            self.assertAlmostEqual(cold_stage["residuals"][CONVERGING_PRISM_ENERGY_RESIDUAL], -.36835835613722345)
+            self.assertEqual(cold_stage["first_clean_phase_state"]["position_mm"], [.03, 9.29765627041, 0.])
+            self.assertNotIn("physical_potential_v", cold_stage)
+        self.assertEqual(recorded_events, original_events)
+        self.assertEqual(recorded_trial, original_trial)
+        self.assertFalse(cold_stages[1]["full_workpoint_qualified"])
+        for bad_stage in bad_stages:
+            self.assertEqual(bad_stage["status"], "incomplete")
+            self.assertIn("outside the declared L0", bad_stage["reason"])
         variants = [
             events[:-1], events + [dict(events[-1], t_us=22.)],
             events[:6] + [dict(collision, t_us=9.)] + events[6:],
@@ -1281,23 +1327,23 @@ print('WORKBENCH_LOAD_PRELOAD_PASS')
         ]
         for invalid in variants:
             with self.subTest(invalid_stage=invalid):
-                self.assertEqual(_bunch_center_stripe_stage_validation(invalid, trial, clean_action=clean_phase_effective_slow_action)["status"], "incomplete")
+                self.assertEqual(_bunch_center_stripe_stage_validation(invalid, trial, evaluate_prism=evaluate_prism_handoff, clean_action=clean_phase_effective_slow_action)["status"], "incomplete")
         downstream_duplicate_turn = downstream_loss + [dict(events[4], t_us=22.0)]
         self.assertEqual(
-            _bunch_center_prism_handoff_validation(downstream_duplicate_turn, trial, clean_action=clean_phase_effective_slow_action)["status"],
+            _bunch_center_prism_handoff_validation(downstream_duplicate_turn, trial, evaluate_prism=evaluate_prism_handoff, clean_action=clean_phase_effective_slow_action)["status"],
             "incomplete",
         )
         before_turn_loss = events[:4] + [dict(collision, t_us=3.4)] + events[4:]
         self.assertEqual(
-            _bunch_center_prism_handoff_validation(before_turn_loss, trial, clean_action=clean_phase_effective_slow_action)["status"], "incomplete",
+            _bunch_center_prism_handoff_validation(before_turn_loss, trial, evaluate_prism=evaluate_prism_handoff, clean_action=clean_phase_effective_slow_action)["status"], "incomplete",
         )
         for index in range(5):
             with self.subTest(missing_event=index):
                 missing = events[:index] + events[index + 1:]
-                self.assertEqual(_bunch_center_prism_handoff_validation(missing, trial, clean_action=clean_phase_effective_slow_action)["status"], "incomplete")
+                self.assertEqual(_bunch_center_prism_handoff_validation(missing, trial, evaluate_prism=evaluate_prism_handoff, clean_action=clean_phase_effective_slow_action)["status"], "incomplete")
             with self.subTest(duplicate_event=index):
                 duplicate = events[:index] + [events[index]] + events[index:]
-                self.assertEqual(_bunch_center_prism_handoff_validation(duplicate, trial, clean_action=clean_phase_effective_slow_action)["status"], "incomplete")
+                self.assertEqual(_bunch_center_prism_handoff_validation(duplicate, trial, evaluate_prism=evaluate_prism_handoff, clean_action=clean_phase_effective_slow_action)["status"], "incomplete")
 
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

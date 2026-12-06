@@ -2,7 +2,6 @@
 from __future__ import annotations
 import json
 import shutil
-from msplatform.execution.run_paths import project_native_run_path
 from typing import Any
 from msplatform.adapters.simion.lua_serialization import (
     _lua_vector,
@@ -70,7 +69,7 @@ def native_corridor_priority_lua(cache_manifest: dict[str, Any] | None) -> str:
 
 
 
-def write_trial_inputs(*, accelerator_pulse_mode, accelerator_pulse_requested, accelerator_pulse_time_lua, accelerator_safe_exit_only, private_scientific_event_locators, detector, endpoint_voltages, exit_plane_lua, field_lua, fly2, fly2_path, low_field_aperture, low_field_reference, mirror_voltages, p1, p1_acceptance, p1_plane, p2, phase_contract, priority_lua, prism_regions, regions, ring_voltages, runtime_fast_adjust_enable, sidecar_path, simion, stripe_biases, target_k, timeout, trajectory_profile, trajectory_recording):
+def write_trial_inputs(*, accelerator_pulse_mode, accelerator_pulse_requested, accelerator_pulse_time_lua, accelerator_safe_exit_only, private_scientific_event_locators, project_execution_path, detector, endpoint_voltages, exit_plane_lua, field_lua, fly2, fly2_path, low_field_aperture, low_field_reference, mirror_voltages, p1, p1_acceptance, p1_plane, p2, phase_contract, priority_lua, prism_regions, regions, ring_voltages, runtime_fast_adjust_enable, sidecar_path, simion, stripe_biases, target_k, timeout, trajectory_profile, trajectory_recording):
     """Write admitted scientific values into the exact native trial inputs."""
     scientific_directory = sidecar_path.parent.resolve()
     from msplatform.adapters.simion.resources import native_resource_path
@@ -91,7 +90,7 @@ def write_trial_inputs(*, accelerator_pulse_mode, accelerator_pulse_requested, a
     def locator_value(key, value):
         if value is None: return "nil"
         if isinstance(value,bool): return str(value).lower()
-        return json.dumps(project_native_run_path(str(value)).replace(chr(92),"/") if key in {"events_path", "trajectory_path", "csv_writer_path", "reconciliation_path"} else str(value),ensure_ascii=False)
+        return json.dumps(project_execution_path(str(value)).replace(chr(92),"/") if key in {"events_path", "trajectory_path", "csv_writer_path", "reconciliation_path"} else str(value),ensure_ascii=False)
     locator_path.write_text("return {"+",".join(key+"="+locator_value(key, value) for key,value in scientific_event_output.items())+"}\n",encoding="utf-8",newline="\n")
     sidecar = (
         "-- Generated run-local finite-3D P1/P2 voltage trial; do not edit.\n"

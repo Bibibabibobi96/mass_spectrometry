@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from msplatform.contracts.machine_contracts import ModelContractError
+from msplatform.contracts.source_phase_space import finite_source_value as finite, finite_source_vector as vector
 from msplatform.components.multi_reflection_tof.physical_model import derive_mirror_voltage_bounds
 
 
@@ -16,21 +17,6 @@ def load_object(path: Path) -> dict[str, Any]:
     if not isinstance(value, dict):
         raise ModelContractError(f"expected a JSON object in {path}")
     return value
-
-
-def finite(value: Any, label: str) -> float:
-    """Return one finite non-Boolean real or raise the MR contract error."""
-    if type(value) not in (int, float) or not math.isfinite(float(value)):
-        raise ModelContractError(f"{label} must be finite")
-    return float(value)
-
-
-def vector(value: Any, count: int | None, label: str) -> list[float]:
-    """Return a nonempty finite vector with an optional exact length."""
-    if not isinstance(value, list) or not value or (count is not None and len(value) != count):
-        expected = f"{count} values" if count is not None else "at least one value"
-        raise ModelContractError(f"{label} must contain {expected}")
-    return [finite(item, label) for item in value]
 
 
 def fixed_mirror_stripe_source_state(
