@@ -1,0 +1,488 @@
+--- a/src/msplatform/applications/ip_diagnostics.py
++++ b/src/msplatform/applications/ip_diagnostics.py
+@@ -75,15 +75,37 @@
+             snapshot_record=dict(path=str(table), sha256=snapshot_hash))
+ 
+ 
+-def prepare_data(run: Path, *, canonical_state: Path | None = None) -> dict[str, Any]:
++def _population_samples(run: Path, *, sample_record=None, historical_sample_record=None):
++    """Select the supplied current or historical format before doing any rendering."""
++    from msplatform.io.ip_sample_table import read_samples, require_sample_record
++
++    if sample_record is not None and historical_sample_record is not None:
++        raise ValueError("IP diagnostic sample authority must be unique")
++    if sample_record is not None:
++        record = require_sample_record(run, sample_record)
++        return record, read_samples(record)
++    from msplatform.io.ip_sample_table import read_recorded_samples_csv
++    from msplatform.io.manifest_records import record_path, validate_file_record
++
++    path = (native_data_directory(run) / "samples.csv").resolve(strict=True)
++    if historical_sample_record is not None:
++        record = validate_file_record(historical_sample_record, "IP historical diagnostic samples")
++        if record_path(record, base_dir=run) != path:
++            raise ValueError("IP historical diagnostic sample authority is not the selected recording")
++        record = {**record, "path": str(path)}
++        return record, read_recorded_samples_csv(record)
++    record = analysis_source_record(run, path)
++    return record, iter_csv_rows(path, {"particle_id", "t_us", *VALUES})
++
++
++def prepare_data(run: Path, *, canonical_state: Path | None = None, observation=None) -> dict[str, Any]:
+     """Resolve frozen observations and pass their validated data to the IP kernel."""
+     c = _json(run / "inputs/resolved_model.json")
+     contract = _json(run / "inputs/diagnostics.json")
+     observation_contracts.validate_diagnostics_config(contract)
+-    native = native_data_directory(run)
+     canonical = read_particle_state(particle_state_path(run) if canonical_state is None else Path(canonical_state))
+     events = project_event_rows(canonical, c)
+-    samples = iter_csv_rows(native / "samples.csv", {"particle_id", "t_us", *VALUES})
++    _, samples = _population_samples(run) if observation is None else observation
+     admitted = None
+     mothers = None
+     paths = []
+@@ -97,10 +119,20 @@
+                                 upstream_mother_ids=mothers, census_source_paths=paths)
+ 
+ 
+-def export_diagnostics(run: Path, output_directory: Path | None = None, *, canonical_state: Path | None = None) -> dict:
+-    """Automatically export English sections, statistics and packet evidence."""
++def export_recorded_diagnostics(run: Path, output_directory: Path | None = None, *,
++                                canonical_state: Path | None = None, historical_sample_record: dict) -> dict:
++    """Read the explicit manifest-bound historical wire, without a current fallback."""
++    return export_diagnostics(run, output_directory, canonical_state=canonical_state,
++                              historical_sample_record=historical_sample_record)
++
++
++def export_diagnostics(run: Path, output_directory: Path | None = None, *,
++                       canonical_state: Path | None = None, sample_record: dict | None = None,
++                       historical_sample_record: dict | None = None) -> dict:
++    """Render one selected observation source using the common population calculation."""
+     run = run.resolve()
+-    data = prepare_data(run, canonical_state=canonical_state)
++    observation = _population_samples(run, sample_record=sample_record, historical_sample_record=historical_sample_record)
++    data = prepare_data(run, canonical_state=canonical_state, observation=observation)
+     results = run / "results" if output_directory is None else Path(output_directory).resolve()
+     roles = ("structure_sections", "timed_clouds_sections", "extraction_clouds_sections",
+              "stage_phase_space", "cooling_stage_energy", "population_evolution", "post_extraction_packet")
+@@ -144,14 +176,15 @@
+         git=dict(sha=context.get("git_sha",context.get("sha","unavailable")),worktree=context.get("worktree_porcelain",context.get("worktree","unavailable")),source="frozen inputs/source_context.json",source_sha256=file_sha256(context_path))
+     else:
+         git = dict(sha="unavailable", worktree="unavailable", source="frozen source context absent")
+-    native = native_data_directory(run)
+     source_paths = [run/relative for relative in ("inputs/resolved_model.json","inputs/diagnostics.json")]
+     source_paths.append(particle_state_path(run) if canonical_state is None else Path(canonical_state))
+-    source_paths.append(native / "samples.csv")
+     source_paths.extend(data["census_source_paths"])
+     if context_path.is_file():
+         source_paths.append(context_path)
+-    metadata = dict(schema_version=1, role="ion_processor_diagnostic_figure", source_run=str(run), source_profile=data["config"].get("source_profile"), source_particle_count=len(data["sources"]), displayed_particle_ids=sorted(data["sources"]), source_records=[analysis_source_record(run,path) for path in source_paths], git=git, code_sha256=PRODUCER_SOURCE_SHA256, code_source_path=str(PRODUCER_SOURCE_PATH), frame_id=data["config"].get("coordinate_transform", {}).get("to_frame_id",data["config"]["baseline"]["clock"]["frame_id"]), coordinate_transform=data["config"].get("coordinate_transform"), sigma_csv_compatibility="new frames use sigma_slow_mm/lp_sigma_slow_mm with explicit sigma_axis; sigma_x aliases exist only for legacy local-axis runs", units=dict(position="mm",velocity="mm/us in CSV; m/s phase-space display",time="instrument absolute us",energy="eV"), selection="full-range views preserve all source IDs; explicitly conditional LP zoom and per-stage alive energy details accompany full-cohort views; no KDE, smoothing, fitting or subsampling", display_bounds=display_bounds(data), interpolation="display only; linear between adjacent recorded positions/velocities within frozen bracket limit; energy recomputed from interpolated velocity", maximum_used_interpolation_gap_us=maximum_used_gap, pulse_timing=pulse_timing_context(data), snapshot_census=[dict(label=label,**census(data,time)[0]) for label,time in data["snapshots"]], lp_conditioning="alive with guide_length+hp_length < slow_coordinate < guide_length+hp_length+lp_length; slow=project y for transformed runs, local x for legacy; no detector-outcome selection; global sigma includes HP-retained ions", geometry_provenance="statistical panels contain no projected electrode boxes; separate section panels consume frozen CSG solids/cutouts and declare any projected E9 footprints explicitly", geometry_sha256=file_sha256(run/"inputs/resolved_model.json"), display_claim="all recorded trajectories and bounded display interpolation, not every integration step; lost/extracted points are last positions, never alive clouds", uncertainty="none; N10 exploration or N100 functional only", numerical_or_GUI_qualification=False)
++    metadata = dict(schema_version=1, role="ion_processor_diagnostic_figure", source_run=str(run), source_profile=data["config"].get("source_profile"), source_particle_count=len(data["sources"]), displayed_particle_ids=sorted(data["sources"]), source_records=[*[analysis_source_record(run,path) for path in source_paths[:3]], observation[0],
++        *[analysis_source_record(run,path) for path in source_paths[3:]]], git=git, code_sha256=PRODUCER_SOURCE_SHA256, code_source_path=str(PRODUCER_SOURCE_PATH), frame_id=data["config"].get("coordinate_transform", {}).get("to_frame_id",data["config"]["baseline"]["clock"]["frame_id"]), coordinate_transform=data["config"].get("coordinate_transform"), sigma_csv_compatibility="new frames use sigma_slow_mm/lp_sigma_slow_mm with explicit sigma_axis; sigma_x aliases exist only for legacy local-axis runs", units=dict(position="mm",velocity="mm/us in CSV; m/s phase-space display",time="instrument absolute us",energy="eV"), selection="full-range views preserve all source IDs; explicitly conditional LP zoom and per-stage alive energy details accompany full-cohort views; no KDE, smoothing, fitting or subsampling", display_bounds=display_bounds(data), interpolation="display only; linear between adjacent recorded positions/velocities within frozen bracket limit; energy recomputed from interpolated velocity", maximum_used_interpolation_gap_us=maximum_used_gap, pulse_timing=pulse_timing_context(data), snapshot_census=[dict(label=label,**census(data,time)[0]) for label,time in data["snapshots"]], lp_conditioning="alive with guide_length+hp_length < slow_coordinate < guide_length+hp_length+lp_length; slow=project y for transformed runs, local x for legacy; no detector-outcome selection; global sigma includes HP-retained ions", geometry_provenance="statistical panels contain no projected electrode boxes; separate section panels consume frozen CSG solids/cutouts and declare any projected E9 footprints explicitly", geometry_sha256=file_sha256(run/"inputs/resolved_model.json"), display_claim="all recorded trajectories and bounded display interpolation, not every integration step; lost/extracted points are last positions, never alive clouds", uncertainty="none; N10 exploration or N100 functional only", numerical_or_GUI_qualification=False)
++    if sample_record is not None:
++        metadata["units"]["velocity"] = "mm/us in sampled trajectory; m/s phase-space display"
+     metadata.update(classification_semantics=CLASSIFICATION_SEMANTICS,
+                     census_weighting="relative" if data["census_weights"] is not None else "unit",
+                     moment_weighting="unit; relative weights currently affect census and efficiency only",
+@@ -180,8 +213,13 @@
+     # Mandatory default panels consume the just-written common snapshot table
+     # and this run's actual events/samples. No task wrapper or fixed timestamp.
+     export_sections(run, results, snapshot_table=summary_path, canonical_state=canonical_state)
++    sample_options = {}
++    if sample_record is not None:
++        sample_options["sample_record"] = observation[0]
++    elif historical_sample_record is not None:
++        sample_options["historical_sample_record"] = observation[0]
+     packet_statistics = export_post_extraction(run, results, canonical_state=canonical_state,
+-        mother_particle_ids=data["exit_efficiencies"]["full_chain"]["mother_particle_ids"])
++        mother_particle_ids=data["exit_efficiencies"]["full_chain"]["mother_particle_ids"], **sample_options)
+     for role in ("structure_sections", "timed_clouds_sections", "extraction_clouds_sections", "post_extraction_packet"):
+         for extension in ("png", "svg", "metadata.json"):
+             if not (results / f"{role}.{extension}").is_file():
+--- a/src/msplatform/applications/ip_population_analysis.py
++++ b/src/msplatform/applications/ip_population_analysis.py
+@@ -102,6 +102,10 @@
+     """Apply the single population kernel to caller-admitted observations."""
+     if sum(value is not None for value in (native_work, recorded_event_path, admitted_event_record)) > 1:
+         raise ValueError("IP analysis requires one explicit event source")
++    diagnostics = run / "inputs/diagnostics.json"
++    if diagnostics.is_file():
++        if (sample_record is None) == (historical_sample_record is None):
++            raise ValueError("IP population diagnostics require one explicitly admitted sample source")
+     output = None if output_directory is None else Path(output_directory).resolve()
+     summary_path = run / "summary.json" if output is None else output / "summary.json"
+     if output is not None:
+--- a/src/msplatform/applications/ip_post_extraction_diagnostics.py
++++ b/src/msplatform/applications/ip_post_extraction_diagnostics.py
+@@ -10,7 +10,8 @@
+ from msplatform.analysis.ip_post_extraction_diagnostics import VARS, numeric, statistics, common_packet
+ from msplatform.contracts.particle_physics import kinetic_energy_ev
+ from msplatform.io.file_identity import guarded_file_identity
+-from msplatform.io.manifest_records import file_record
++from msplatform.io.manifest_records import file_record, record_path, validate_file_record
++from msplatform.io.ip_sample_table import read_samples, require_sample_record
+ from msplatform.results.ip_continuation import native_data_directory, analysis_source_record
+ from msplatform.results.ip_particle_state import particle_state_path, read_particle_state, project_event_rows
+ from msplatform.results.ip_post_extraction import KIND, write_post_extraction_tables
+@@ -33,7 +34,7 @@
+             assert None not in raw and all(v is not None for v in raw.values())
+             yield raw
+ @plt.rc_context({"font.family":"DejaVu Sans","font.size":10,"svg.fonttype":"none"})
+-def _export_post_extraction(run: Path, output_directory: Path, *, canonical_state: Path, sample_path: Path, sample_record: dict, mother_particle_ids) -> dict:
++def _export_post_extraction(run: Path, output_directory: Path, *, canonical_state: Path, sample_path: Path, sample_record: dict, sample_rows_source, sample_format: str | None, mother_particle_ids) -> dict:
+     """Export recorded exit-plane and automatic common-time evidence to fresh files.
+ 
+     Positions are project mm, velocities mm/us and times absolute us. No propagation
+@@ -91,6 +92,8 @@
+         status.update(schema_version=2, kind=KIND, tables=refs, table_context=context)
+         (OUT/'post_extraction_statistics.json').write_text(json.dumps(status,indent=2)+'\n', encoding="utf-8")
+         metadata=dict(schema_version=2,role='post_extraction_recorded_state_diagnostics',source_run=str(RUN),source_records=[dict(path=str(p),sha256=hashes[str(p)]) for p in paths],outputs=outputs,producer=dict(path=str(PRODUCER_SOURCE_PATH),sha256=PRODUCER_SOURCE_SHA256),cohort=_cohort(status),statistics=file_record(OUT/'post_extraction_statistics.json',recorded_path='post_extraction_statistics.json'),new_simulation=False,qualification='diagnostic_only')
++        if sample_format is not None:
++            metadata['sample_format'] = sample_format
+         (OUT/'post_extraction_packet.metadata.json').write_text(json.dumps(metadata,indent=2)+'\n', encoding="utf-8")
+         print('No extracted ions: explicit diagnostic figure generated.');return status
+     for pid,row in crossings.items():
+@@ -98,7 +101,7 @@
+         assert row==end and abs(row['z_mm'])<1e-10 and row['vz_mm_us']<0
+     pulse=config['native_timing']['pulse_start_us']
+     tracks={pid:{} for pid in ids};sample_rows=0
+-    for raw in table(sample_path):
++    for raw in sample_rows_source:
+         sample_rows+=1;pid=int(raw['particle_id']);t=float(raw['t_us'])
+         if pid in tracks and pulse<=t<=crossings[pid]['t_us']:
+             row=numeric(raw);tracks[pid][t]=row
+@@ -118,7 +121,7 @@
+                observed_crossing={k:statistics([r[k] for r in exit_rows]) for k in ('t_us',*VARS,'Ex_eV','Ey_eV','Ez_eV','Etotal_eV')},
+                common_time_packet={k:statistics([r[k] for r in packet]) for k in VARS} if packet else {},
+                interpolation=dict(maximum_gap_us=max((r['bracket_gap_us'] for r in packet),default=None),acceptance_event_upper_brackets=sum(r['upper_is_acceptance'] for r in packet)),
+-               sample_csv_rows_read=sample_rows,energy_definition='Ei = 0.5 * mass * vi^2; axis energies are nonnegative and retain any bulk drift. Acceleration is -z.',
++               **{('sample_rows_read' if sample_format else 'sample_csv_rows_read'): sample_rows}, energy_definition='Ei = 0.5 * mass * vi^2; axis energies are nonnegative and retain any bulk drift. Acceleration is -z.',
+                scope='Extracted ions conditional on this run source. Common time is automatically selected before the first z=0 arrival. No packet is propagated past termination.')
+     stats.update(mother_scope)
+     refs, context = write_post_extraction_tables(OUT, plane_states=exit_rows, common_time_states=packet, config=config,
+@@ -174,17 +177,42 @@
+         fig.savefig(path,dpi=210,facecolor='white');outputs.append(dict(path=str(path),sha256=sha(path)))
+     plt.close(fig)
+     metadata=dict(schema_version=2,role='post_extraction_recorded_state_diagnostics',source_run=str(RUN),source_records=[dict(path=str(p),sha256=hashes[str(p)]) for p in paths],outputs=outputs,producer=dict(path=str(PRODUCER_SOURCE_PATH),sha256=PRODUCER_SOURCE_SHA256),cohort=_cohort(stats),statistics=file_record(OUT/'post_extraction_statistics.json',recorded_path='post_extraction_statistics.json'),new_simulation=False,qualification='diagnostic_only',crossing_scope='Runtime recorded crossing interpolation at z=0; not every integration-step bracket is retained in samples.csv',common_time_scope='Automatic common time from this run first arrival and recorded cadence; no post-terminal samples used')
++    if sample_format is not None:
++        metadata['sample_format'] = sample_format
++        metadata['crossing_scope'] = 'Runtime recorded crossing interpolation at z=0; not every integration-step bracket is retained in sampled trajectory observations'
+     (OUT/'post_extraction_packet.metadata.json').write_text(json.dumps(metadata,indent=2)+'\n', encoding="utf-8")
+     print(json.dumps(stats),flush=True)
+     return stats
+ 
+ 
+-def export_post_extraction(run: Path, output_directory: Path, *, canonical_state: Path | None = None, mother_particle_ids=None) -> dict:
+-    """Use the authenticated complete-unit sample source for this full analysis."""
++def export_post_extraction(
++    run: Path, output_directory: Path, *, canonical_state: Path | None = None, mother_particle_ids=None,
++    sample_record: dict | None = None, historical_sample_record: dict | None = None,
++) -> dict:
++    """Use the explicitly selected current table or the existing historical CSV reader."""
+     run = Path(run).resolve()
+-    sample_path = (native_data_directory(run) / "samples.csv").resolve(strict=True)
+-    sample_record = analysis_source_record(run, sample_path)
++    if sample_record is not None:
++        if historical_sample_record is not None:
++            raise ValueError("select either current or recorded IP samples")
++        source = require_sample_record(run, sample_record)
++        samples = read_samples(source)
++        sample_format = source["format"]
++    else:
++        sample_path = (native_data_directory(run) / "samples.csv").resolve(strict=True)
++        source = analysis_source_record(run, sample_path)
++        if historical_sample_record is not None:
++            historical = validate_file_record(historical_sample_record, "recorded IP samples")
++            if (record_path(historical, base_dir=run) != sample_path
++                    or historical["bytes"] != source["bytes"]
++                    or historical["sha256"].upper() != source["sha256"].upper()):
++                raise ValueError("recorded IP samples differ from the authenticated source")
++        samples = table(sample_path)
++        sample_format = None
++    sample_path = Path(source["path"]).resolve(strict=True)
+     canonical = (particle_state_path(run) if canonical_state is None else Path(canonical_state)).resolve(strict=True)
+-    with guarded_file_identity(sample_path, expected_bytes=sample_record["bytes"], expected_sha256=sample_record["sha256"]):
+-        return _export_post_extraction(run, output_directory, canonical_state=canonical,
+-                                       sample_path=sample_path, sample_record=sample_record, mother_particle_ids=mother_particle_ids)
++    with guarded_file_identity(sample_path, expected_bytes=source["bytes"], expected_sha256=source["sha256"]):
++        return _export_post_extraction(
++            run, output_directory, canonical_state=canonical, sample_path=sample_path,
++            sample_record=source, sample_rows_source=samples, sample_format=sample_format,
++            mother_particle_ids=mother_particle_ids,
++        )
+--- a/src/msplatform/applications/ip_recorded_comparison.py
++++ b/src/msplatform/applications/ip_recorded_comparison.py
+@@ -141,6 +141,8 @@
+                     transformations="Existing bounded snapshot interpolation unchanged; birth and exit are actual recorded events. No smoothing, fitting, subsampling, outlier exclusion or extrapolation.",
+                     crossing_reconstruction=dict(schema_version=CROSSING_SCHEMA_VERSION, method=CROSSING_METHOD,
+                                                  occurrence=1, observation="adjacent_native_sample_reconstruction",
++                                                 sample_index_basis={case["label"]: case["sample_index_basis"] for case in cases}
++                                                 if planes is not None else {},
+                                                  exit_rule="Recorded exit only at z=0; sample-to-exit interpolation must lie within both actual positions"),
+                     spatial_sections="First -z crossing after actual pulse from bounded adjacent sample records; z=0 uses recorded exit. Near pulse and near small vz, theta describes direction only and is not an established paraxial beam. Missing crossings stay unknown with terminal reason. Each plane ensemble has different arrival times.",
+                     effects="Equal weights: length=short-minus-long, lift=high-minus-low; interaction=(short_high-long_high)-(short_low-long_low).",
+--- a/src/msplatform/results/ip_recorded_case.py
++++ b/src/msplatform/results/ip_recorded_case.py
+@@ -5,9 +5,14 @@
+ from pathlib import Path
+ from msplatform.contracts.particle_state import load_component_particle_state_csv
+ from msplatform.contracts.particle_events import PROJECT_PHASE_SPACE_COLUMNS as VALUES
+-from msplatform.io.manifest_records import record_path, require_completed_terminal_publication, verify_record
++from msplatform.io.ip_sample_table import NAME as SAMPLE_NAME, read_samples
++from msplatform.io.manifest_records import guarded_input_records, record_path, require_completed_terminal_publication, verify_record
++from msplatform.results.ip_continuation import current_ip_sample_record
+ from msplatform.results.ip_particle_state import particle_state_path, read_particle_state, project_event_rows
+ PROJECT = "ion_processor"
++_CURRENT_SAMPLES = f"results/{SAMPLE_NAME}"
++_HISTORICAL_SAMPLES = "simion/samples.csv"
++_MERGE_RECEIPT = "results/batch_merge_receipt.json"
+ 
+ def _json(path: Path) -> dict:
+     return json.loads(path.read_text(encoding="utf-8-sig"))
+@@ -76,14 +81,32 @@
+                 *observation_names)
+     if include_raw_event_evidence and event_name != "simion/events.csv":
+         consumed += ("simion/events.csv",)
++    sample_record = None
++    sample_index_basis = None
+     if include_samples:
+-        consumed += ("simion/samples.csv",)
++        if current_events or typed_diagnostics or _CURRENT_SAMPLES in records or _MERGE_RECEIPT in records:
++            for name in (_CURRENT_SAMPLES, _MERGE_RECEIPT):
++                if name not in records:
++                    raise ValueError(f"current IP sample evidence not manifest-bound: {name}")
++                consume(name, records[name])
++            sample_record = current_ip_sample_record(run)
++            if any(sample_record[key] != records[_CURRENT_SAMPLES][key] for key in ("bytes", "sha256")):
++                raise ValueError("IP sampled trajectory merge receipt and owner manifest differ")
++            consumed += (_MERGE_RECEIPT, _CURRENT_SAMPLES)
++            sample_index_basis = "one_based_parquet_data_row"
++        else:
++            if _HISTORICAL_SAMPLES not in records:
++                raise ValueError(f"consumed record not manifest-bound: {_HISTORICAL_SAMPLES}")
++            sample_record = dict(records[_HISTORICAL_SAMPLES], path=str(run / _HISTORICAL_SAMPLES))
++            consumed += (_HISTORICAL_SAMPLES,)
++            sample_index_basis = "historical_csv_line_including_header"
+     if manifest["status"] == "failed":
+         consumed += ("summary.json",)
+     for name in consumed[1:]:
+         if name not in records:
+             raise ValueError(f"consumed record not manifest-bound: {name}")
+-        consume(name, records[name])
++        if sample_index_basis != "one_based_parquet_data_row" or name not in (_CURRENT_SAMPLES, _MERGE_RECEIPT):
++            consume(name, records[name])
+     if manifest["status"] == "failed":
+         summary = _json(run / "summary.json")
+         if summary.get("role") != "ion_processor_functional_summary":
+@@ -127,16 +150,27 @@
+     stages = [item["label"] for item in _json(run / "inputs/diagnostics.json")["snapshots"] if item["label"] != "source"]
+     return dict(label=label, run=str(run), config=config, stages=stages, sources=sources, exits=exits,
+                 terminals=terminals, particle_weights=particle_weights, snapshots=snapshots,
+-                event_source_path=str(event_path),
++                event_source_path=str(event_path), sample_record=sample_record, sample_index_basis=sample_index_basis,
+                 source_records=[dict(record, path=str(run / name)) for name, record in records.items() if name in consumed])
+ 
+ def read_recorded_spatial_samples(case):
+     """Stream only the explicitly consumed sample table; retain native row numbers."""
+-    path = Path(case["run"]) / "simion/samples.csv"
+-    if not any(Path(record["path"]).resolve() == path.resolve() for record in case["source_records"]):
++    record = case.get("sample_record")
++    basis = case.get("sample_index_basis")
++    if record is None or basis not in ("one_based_parquet_data_row", "historical_csv_line_including_header"):
+         raise ValueError("spatial sample table is not a verified consumed record")
+-    with path.open(encoding="utf-8-sig", newline="") as stream:
+-        reader = csv.DictReader(stream)
+-        if not {"particle_id", "t_us", *VALUES} <= set(reader.fieldnames or []):
+-            raise ValueError("spatial sample columns missing")
+-        yield from enumerate(reader, start=2)
++    typed = basis == "one_based_parquet_data_row"
++    path = Path(case["run"]) / (_CURRENT_SAMPLES if typed else _HISTORICAL_SAMPLES)
++    if Path(record["path"]) != path or not any(
++        item["path"] == record["path"] and all(item[key] == record[key] for key in ("bytes", "sha256"))
++        for item in case["source_records"]
++    ):
++        raise ValueError("spatial sample table is not a verified consumed record")
++    if typed:
++        yield from enumerate(read_samples(record), start=1)
++    else:
++        with guarded_input_records([record]), path.open(encoding="utf-8-sig", newline="") as stream:
++            reader = csv.DictReader(stream)
++            if not {"particle_id", "t_us", *VALUES} <= set(reader.fieldnames or []):
++                raise ValueError("spatial sample columns missing")
++            yield from enumerate(reader, start=2)
+--- a/tests/components/ion_processor/test_ip_diagnostic_products.py
++++ b/tests/components/ion_processor/test_ip_diagnostic_products.py
+@@ -101,6 +101,36 @@
+         self.assertEqual(self.before, {path: path.read_bytes() for path in self.before})
+         self.assertEqual(self.witness_path.read_bytes(), self.witness_bytes)
+ 
++    def test_actual_population_render_requires_and_uses_its_typed_sample(self):
++        from msplatform.io.ip_sample_table import FORMAT, NAME, native_sample_rows, publish_samples
++
++        run = self.root / "current-typed-render"
++        shutil.copytree(self.control, run)
++        legacy_wire = run / "simion/samples.csv"
++        typed_path = run / "results" / NAME
++        publish_samples(typed_path, native_sample_rows(legacy_wire))
++        sample = dict(file_record(typed_path), format=FORMAT)
++        # A stale conflicting raw file must never select inputs for current analysis.
++        legacy_wire.write_text("invalid poisoned raw samples", encoding="utf-8")
++        output = self.root / "typed-report"
++        received = application.export_diagnostics(run, output, sample_record=sample)
++        self.assertEqual(received["exit_efficiencies"], self.summary["exit_efficiencies"])
++        for table in product.TABLES:
++            actual = product.read_ip_diagnostic_table(file_record(output/"diagnostics_summary.json"), table)
++            expected = product.read_ip_diagnostic_table(self.reference, table)
++            self.assertEqual(actual.to_pylist(), expected.to_pylist())
++        for role in ("stage_phase_space", "post_extraction_packet"):
++            metadata = json.loads((output/f"{role}.metadata.json").read_bytes())
++            source_paths = {Path(row["path"]).name for row in metadata["source_records"]}
++            self.assertIn(NAME, source_paths)
++            self.assertNotIn("samples.csv", source_paths)
++        self.assertFalse(list(output.rglob("*.csv")))
++        bad = {**sample, "sha256": "0"*64}
++        rejected = self.root / "typed-rejected"
++        with self.assertRaises((ValueError, AssertionError)):
++            application.export_diagnostics(run, rejected, sample_record=bad)
++        self.assertFalse(rejected.exists())
++
+     def test_batched_read_and_rehashed_metadata_identity_refusals(self):
+         with product.open_ip_diagnostic_table(self.reference, "snapshots", batch_size=2) as (schema, batches):
+             batches = list(batches)
+--- a/tests/components/ion_processor/test_post_extraction_diagnostics.py
++++ b/tests/components/ion_processor/test_post_extraction_diagnostics.py
+@@ -115,6 +115,31 @@
+                     self.assertEqual(metadata['producer']['path'],str(m.PRODUCER_SOURCE_PATH))
+                     self.assertEqual(metadata['producer']['sha256'],m.PRODUCER_SOURCE_SHA256)
+                     if extracted and not historical:
++                        from msplatform.io.ip_sample_table import FORMAT, NAME, publish_samples
++                        from unittest.mock import patch
++
++                        sample = run / 'results' / NAME
++                        with (run / 'simion/samples.csv').open(newline='', encoding='utf-8') as stream:
++                            publish_samples(sample, (m.numeric(raw) for raw in csv.DictReader(stream)))
++                        typed_record = {**file_record(sample), 'format': FORMAT}
++                        typed_out = Path(temporary) / 'typed-out'
++                        with patch.object(m, 'native_data_directory', side_effect=AssertionError('legacy selection')):
++                            typed = m.export_post_extraction(run, typed_out, sample_record=typed_record)
++                            with self.assertRaisesRegex(ValueError, 'format differs'):
++                                m.export_post_extraction(run, Path(temporary) / 'invalid-typed',
++                                                         sample_record={**typed_record, 'format': 'csv'})
++                            self.assertFalse((Path(temporary) / 'invalid-typed').exists())
++                        self.assertEqual(typed['sample_rows_read'], result['sample_csv_rows_read'])
++                        self.assertNotIn('sample_csv_rows_read', typed)
++                        for name in ('common_time_states', 'plane_states'):
++                            old_table = read_ip_post_extraction_table(file_record(out/'post_extraction_statistics.json'), name)
++                            new_table = read_ip_post_extraction_table(file_record(typed_out/'post_extraction_statistics.json'), name)
++                            self.assertEqual(new_table.to_pylist(), old_table.to_pylist())
++                        typed_meta = json.loads((typed_out/'post_extraction_packet.metadata.json').read_text())
++                        self.assertEqual(typed_meta['sample_format'], FORMAT)
++                        self.assertEqual([r for r in typed_meta['source_records'] if Path(r['path']).name == NAME],
++                                         [{'path': str(sample.resolve()), 'sha256': typed_record['sha256'].lower()}])
++                        self.assertNotIn('samples.csv', {Path(r['path']).name for r in typed_meta['source_records']})
+                         replay=Path(temporary)/'replay';shutil.copytree(run,replay)
+                         origin=Path(temporary)/'origin'/'simion';origin.mkdir(parents=True)
+                         samples=origin/'samples.csv';shutil.copyfile(run/'simion/samples.csv',samples)
+--- a/tests/components/ion_processor/test_ip_recorded_comparison.py
++++ b/tests/components/ion_processor/test_ip_recorded_comparison.py
+@@ -147,6 +147,89 @@
+             with open_extraction_response_table(result["summary"],"factorial_effects",batch_size=2):
+                 pass
+ 
++    def test_current_csvless_spatial_evidence_preserves_crossings(self):
++        from msplatform.contracts.particle_events import PARTICLE_STATE_COLUMNS
++        from msplatform.io.ip_sample_table import FORMAT, NAME, native_sample_rows, publish_samples
++        from msplatform.results.ip_diagnostics import KIND, SNAPSHOTS, write_diagnostic_tables
++        from msplatform.results.ip_particle_state import FORMAT as STATE_FORMAT, write_particle_state
++
++        request = self.request()
++        run = Path(request.cases[0].source_manifest["path"]).parent.resolve()
++        legacy = application.load_recorded_case(run, "Cell 0", include_samples=True)
++        old = application.prepare_spatial_crossings(legacy, [7., 0.])
++        wire = run/"simion/samples.csv"
++        wire_bytes = wire.read_bytes()
++        wire.write_bytes(wire_bytes+b"\n")
++        with self.assertRaises((ValueError, AssertionError)):
++            application.prepare_spatial_crossings(legacy, [7., 0.])
++        wire.write_bytes(wire_bytes)
++        target = run/"results"/NAME
++        publish_samples(target, native_sample_rows(wire))
++
++        config = legacy["config"] | {"particle_state_format": STATE_FORMAT}
++        write_json(run/"inputs/resolved_model.json", config)
++        events = []
++        snapshots = []
++        for pid, source in legacy["sources"].items():
++            for kind, row in (("source", source), ("extraction_exit", legacy["exits"].get(pid)),
++                              ("terminal", legacy["terminals"][pid])):
++                if row is None:
++                    continue
++                state = dict.fromkeys(PARTICLE_STATE_COLUMNS, 0.)
++                state.update(particle_id=pid, event=kind, status="alive", terminal_reason=row["reason"],
++                    time_us=float(row["t_us"]), axial_z_mm=float(row["z_mm"]),
++                    transverse_x_mm=float(row["x_mm"]), transverse_y_mm=float(row["y_mm"]),
++                    velocity_axial_m_s=1000*float(row["vz_mm_us"]), velocity_x_m_s=1000*float(row["vx_mm_us"]),
++                    velocity_y_m_s=1000*float(row["vy_mm_us"]))
++                events.append(state)
++            for label, time in (("source", 0.), ("pre_extraction", 1.)):
++                snap = dict.fromkeys(SNAPSHOTS)
++                snap.update(snapshot=label, particle_id=pid, t_us=time, status="alive", reason="none",
++                            electrode_id="", **{key: float(source[key]) for key in application.VALUES})
++                snapshots.append(snap)
++        write_particle_state(run, events, config)
++        for path in run.rglob("*.csv"):
++            path.unlink()
++        refs, context = write_diagnostic_tables(run/"results", dict(snapshots=snapshots, census=[]),
++            dict(config=config, sources=legacy["sources"], snapshots=[("source", 0.), ("pre_extraction", 1.)]))
++        write_json(run/"results/diagnostics_summary.json", dict(schema_version=2, kind=KIND,
++            role="ion_processor_diagnostics_summary", source_particle_count=3, tables=refs, table_context=context))
++        receipt = run/"results/batch_merge_receipt.json"
++        sample = {**file_record(target), "format": FORMAT}
++        write_json(receipt, dict(schema_version=2, role="ion_processor_batch_merge",
++                                 all_ids_closed=True, sampled_trajectory=sample))
++        manifest = run/"run_manifest.json"
++        document = json.loads(manifest.read_bytes())
++        def seal(excluded=()):
++            document["outputs"] = [file_record(path) for path in sorted(run.rglob("*")) if path.is_file()
++                                   and path not in (manifest, run/"run_config.json", *excluded)]
++            write_json(manifest, document)
++
++        seal()
++        self.assertFalse(list(run.rglob("*.csv")))
++        current = application.load_recorded_case(run, "Cell 0", include_samples=True)
++        self.assertEqual(current["sample_index_basis"], "one_based_parquet_data_row")
++        self.assertEqual(current["sample_record"], sample)
++        self.assertIn(str(receipt), {record["path"] for record in current["source_records"]})
++        updated = application.prepare_spatial_crossings(current, [7., 0.])
++        self.assertEqual(len(updated), len(old))
++        for before, after in zip(old, updated, strict=True):
++            for key, value in before.items():
++                self.assertEqual(after[key], value-1 if key.endswith("_sample_line") and value is not None else value)
++
++        # A usable legacy file, even manifest-bound, cannot rescue current evidence.
++        wire.write_bytes(wire_bytes)
++        seal((target,))
++        with self.assertRaisesRegex(ValueError, "current IP sample evidence not manifest-bound"):
++            application.load_recorded_case(run, "Cell 0", include_samples=True)
++        seal((receipt,))
++        with self.assertRaisesRegex(ValueError, "current IP sample evidence not manifest-bound"):
++            application.load_recorded_case(run, "Cell 0", include_samples=True)
++        seal()
++        receipt.write_bytes(receipt.read_bytes()+b" ")
++        with self.assertRaises((ValueError, AssertionError)):
++            application.load_recorded_case(run, "Cell 0", include_samples=True)
++
+     def test_explicit_planes_and_stopped_failed_source_keep_identity(self):
+         from dataclasses import replace
+         from msplatform.storage import ArtifactStore
+--- a/tests/contracts/test_installed_scientific_core.py
++++ b/tests/contracts/test_installed_scientific_core.py
+@@ -2783,7 +2783,7 @@
+ ip_rng_path = ip_output/ip_collision_io.RNG_NAME
+ ip_rng_rows = [dict(particle_id=i, global_particle_id=i, seed=152+i-1) for i in (1, 2)]
+ ip_collision_io.publish_rng_observations(ip_rng_path, ip_rng_rows)
+-ip_rng_bound = dict(path=str(ip_rng_path), bytes=ip_rng_path.stat().st_size,
++ip_rng_bound = dict(path=str(ip_rng_path), bytes=ip_rng_path.stat().st_size, exists=True,
+                     sha256=hashlib.sha256(ip_rng_path.read_bytes()).hexdigest(), format=ip_collision_io.RNG_FORMAT)
+ assert list(ip_collision_io.read_rng_observations(ip_rng_bound)) == ip_rng_rows
+ assert pathlib.Path(ip_preparation.__file__).resolve() == ip_purelib/'msplatform/applications/ip_native_preparation.py'
