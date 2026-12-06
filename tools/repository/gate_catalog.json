@@ -5785,8 +5785,6 @@
           "test_bunch_collection_gate": 0.000271,
           "test_bunch_source_and_schedule": 0.998824,
           "test_corridor_field_provider": 20.578549,
-          "test_corridor_reference_electrostatics": 0.000897,
-          "test_corridor_reference_geometry_assembly": 0.000301,
           "test_downstream_fixed_grid_workpoint": 2.827516,
           "test_downstream_workpoint_checkpoint": 1.051302,
           "test_downstream_workpoint_iteration": 0.335059,

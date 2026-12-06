@@ -4,7 +4,7 @@ function [value, physical_id, namespace] = classify_corridor_conductor_voltage( 
 % N-by-3 project coordinates are in mm; voltages are V. Call only after the
 % native vacuum FEM query is nonfinite. This is not a collision classifier.
 % Reuses the frozen analyzer strict CSG and later-ID ordering. OA/detector use
-% the same resolved projection as build_corridor_reference_geometry, without
+% the frozen geometry projection of the saved model, without
 % rederiving dimensions. Cross-component identity conflicts, exposed surfaces
 % and unknowns return NaN, ID zero and empty namespace. Ideal transparent
 % sheets have exactly zero thickness; only their open aperture interior is V.
@@ -98,7 +98,7 @@ end
 function [value, physicalId, uncertain] = analyzer_voltage(points, geometry, voltages)
 % CLASSIFYCONDUCTORVOLTAGE Return prescribed V only for strict effective solids.
 % points: N-by-3 mm coordinates, called only for nonfinite vacuum FEM queries.
-% The primitive and later-ID order mirrors build_corridor_reference_geometry.m.
+% The primitive and later-ID order follows the frozen analyzer geometry.
 % Boundaries, holes and points without one effective conductor retain ID zero.
 points = double(points);
 points(:, 1) = abs(points(:, 1)); % The saved model mirrors its positive half.
