@@ -1,0 +1,269 @@
+diff --git a/src/msplatform/applications/ip_gui_replay.py b/src/msplatform/applications/ip_gui_replay.py
+index 9f8e3a597725b37cd9e8e4eae7879d234fc112e6..14b7288c894ad5c11ef79e8aaa19330dbc60ebbe 100644
+--- a/src/msplatform/applications/ip_gui_replay.py
++++ b/src/msplatform/applications/ip_gui_replay.py
+@@ -777,6 +777,21 @@ def prepare_gui_replay(request: IonProcessorGuiPrepareRequest, *,
+ 
+ 
+ PRIVATE_REPLAY_BUILD = "build_private_ip_gui_workbench"
++GUI_FIELD_DERIVATIVE_OPERATION = "ip-gui-field-derivative"
++
++
++def _gui_finalize_operation_graph(plan: Mapping[str, Any]) -> tuple[list[str], dict[str, list[str]]]:
++    from msplatform.adapters.simion.ip_gui_replay import MANUAL_FLY_OPERATION
++
++    enabled = plan.get("field_diagnostics_enabled")
++    if type(enabled) is not bool:
++        raise ValueError("IP GUI prepared plan lacks a Boolean field diagnostic selection")
++    operations = [PRIVATE_REPLAY_BUILD, MANUAL_FLY_OPERATION]
++    dependencies = {MANUAL_FLY_OPERATION: [PRIVATE_REPLAY_BUILD]}
++    if enabled:
++        operations.append(GUI_FIELD_DERIVATIVE_OPERATION)
++        dependencies[GUI_FIELD_DERIVATIVE_OPERATION] = [MANUAL_FLY_OPERATION]
++    return operations, dependencies
+ 
+ 
+ def _stage_private_manual_replay(session: RunSession, *, prepared: Path,
+@@ -787,13 +802,6 @@ def _stage_private_manual_replay(session: RunSession, *, prepared: Path,
+     The caller holds the prepared and baseline Store claims through publication.
+     This phase performs no Refine or Fly.
+     """
+-    from msplatform.adapters.simion.ip_gui_replay import MANUAL_FLY_OPERATION
+-
+-    if tuple(session.expected_operation_ids) != (PRIVATE_REPLAY_BUILD, MANUAL_FLY_OPERATION):
+-        raise ValueError("IP GUI actions require the private build then manual Fly graph")
+-    work = session.native_work_directory().resolve(strict=True)
+-    if any(work.iterdir()):
+-        raise ValueError("IP GUI private work must be empty before preparation")
+     prepared = prepared.resolve(strict=True)
+     manifest = _read_store_object(prepared / "run_manifest.json")
+     if manifest.get("project") != PROJECT or manifest.get("mode") != MODE or manifest.get("status") != "success":
+@@ -811,12 +819,18 @@ def _stage_private_manual_replay(session: RunSession, *, prepared: Path,
+     plan = _read_store_object(Path(plan_record["path"]))
+     if plan.get("construction_status") != "private_refine_and_native_IOB_prepared_not_flown":
+         raise ValueError("IP GUI source is not an unflown preparation")
++    expected_operations, _ = _gui_finalize_operation_graph(plan)
++    if tuple(session.expected_operation_ids) != tuple(expected_operations):
++        raise ValueError("IP GUI actions differ from the frozen build, Fly and diagnostic graph")
+     prior = dict(plan.get("baseline_runtime_record", {}))
+     prior_path = record_path(prior, base_dir=Path(plan["baseline_run"])).resolve(strict=True)
+     if {**prior, "path": str(prior_path)} != baseline_runtime_record:
+         raise ValueError("IP GUI prepared runtime differs from its guarded baseline")
+     verify_record("IP GUI exact baseline runtime", dict(baseline_runtime_record))
+     config = _read_store_object(Path(config_record["path"]))
++    work = session.native_work_directory().resolve(strict=True)
++    if any(work.iterdir()):
++        raise ValueError("IP GUI private work must be empty before preparation")
+     local = work / "simion"
+     local.mkdir()
+     controls = set()
+@@ -909,7 +923,7 @@ def _publish_gui_field_derivative(source: Path, run: Path, *, session: RunSessio
+ 
+     def launch(arguments, records):
+         receipt = session.run_process(
+-            "ip-gui-field-derivative", executable=session.context.python_executable,
++            GUI_FIELD_DERIVATIVE_OPERATION, executable=session.context.python_executable,
+             arguments=arguments, role="GATE", stage="postprocess", limits=limits,
+             immutable_input_records=records, run_in_native_work=True,
+         )
+@@ -1029,7 +1043,7 @@ def _finalize_action(session: RunSession, *, source: Path,
+                      baseline_runtime_record: Mapping[str, Any],
+                      manual_gui_confirmed: bool, limits: Mapping[str, Any],
+                      code_sources: Mapping[str, Mapping[str, Any]]) -> dict[str, Any]:
+-    """Own the two operations and publish only their canonical scientific evidence."""
++    """Own the prepared operation graph and publish canonical scientific evidence."""
+     from msplatform.adapters.simion.ip_gui_replay import run_private_manual_fly
+     from msplatform.applications.ip_population_analysis import analyze_admitted_population
+ 
+@@ -1109,7 +1123,6 @@ def finalize_gui_replay(request: IonProcessorGuiFinalizeRequest, *,
+     """Open and compare one same-Store prepared manual replay with tracked private outputs."""
+     if type(request) is not IonProcessorGuiFinalizeRequest:
+         raise TypeError("expected IonProcessorGuiFinalizeRequest")
+-    from msplatform.adapters.simion.ip_gui_replay import MANUAL_FLY_OPERATION
+     from msplatform.execution.native_source_guard import store_manifest_asset
+ 
+     source = request.replay_run.resolve(strict=True)
+@@ -1133,6 +1146,8 @@ def finalize_gui_replay(request: IonProcessorGuiFinalizeRequest, *,
+         if file_sha256(baseline / "run_manifest.json") != plan["baseline_manifest_sha256"]:
+             raise ValueError("IP GUI prepared baseline manifest changed")
+         projection, sources = _guard_baseline(guards, baseline)
++        if plan.get("field_diagnostics_enabled") is not projection["field_diagnostics_enabled"]:
++            raise ValueError("IP GUI prepared field diagnostic selection differs from its guarded baseline")
+         for key in ("baseline_particle_state_record", "baseline_samples_record"):
+             if plan.get(key) != projection[key]:
+                 raise ValueError("IP GUI preparation differs from its guarded current baseline")
+@@ -1145,6 +1160,7 @@ def finalize_gui_replay(request: IonProcessorGuiFinalizeRequest, *,
+             [file_record(baseline / "run_manifest.json")]))
+         code_sources = _guard_gui_code(guards)
+         profile = _gui_profile(baseline)
++        operations, dependencies = _gui_finalize_operation_graph(plan)
+         committed = profile["committed_new_bytes"]
+         if type(committed) is not int or committed <= 0:
+             raise ValueError("IP GUI Fly requires its frozen full-flight budget")
+@@ -1166,8 +1182,8 @@ def finalize_gui_replay(request: IonProcessorGuiFinalizeRequest, *,
+                         commitment_inputs=[source_manifest, {**plan_record, "path": str(plan_path)}, *sources, *code_sources.values()],
+                         retention=dict(policy_version=1, **{"class": "solver_review"},
+                                        reason=profile.get("retention_reason", RETENTION_REASON)),
+-                        expected_operation_ids=[PRIVATE_REPLAY_BUILD, MANUAL_FLY_OPERATION],
+-                        operation_dependencies={MANUAL_FLY_OPERATION: [PRIVATE_REPLAY_BUILD]},
++                        expected_operation_ids=operations,
++                        operation_dependencies=dependencies,
+                         action=partial(_finalize_action, source=source, baseline_runtime_record=runtime,
+                                        manual_gui_confirmed=request.manual_gui_confirmed, limits=limits,
+                                        code_sources=code_sources),
+diff --git a/tests/components/ion_processor/test_field_diagnostics.py b/tests/components/ion_processor/test_field_diagnostics.py
+index 4fce3063249f94a107a8f1aa6b1e4b590027c7f3..85dd9474b09b2d56faa02917fdfae2dc7e0c2488 100644
+--- a/tests/components/ion_processor/test_field_diagnostics.py
++++ b/tests/components/ion_processor/test_field_diagnostics.py
+@@ -745,7 +745,93 @@ assert(loadfile(arg[1]))()
+             self.assertEqual((project_run/'simion/native_field_samples.csv').read_bytes(),original)
+ 
+ 
++    @unittest.skipUnless(os.name == "nt" and shutil.which("pwsh"), "Windows PowerShell execution required")
++    def test_windows_managed_gui_field_derivative_uses_real_stopped_gate(self) -> None:
++        self._exercise_current_field_diagnostics(managed_gui=True)
++
+     def test_current_field_diagnostics_preserve_science_without_raw_or_project_table(self) -> None:
++        self._exercise_current_field_diagnostics()
++
++    def _assert_windows_managed_field_derivative(self, root, source, expected) -> None:
++        from msplatform.applications import ip_field_derivative_worker as worker, ip_gui_replay
++        from msplatform.execution.context import ExecutionContext
++        from msplatform.io.manifest_records import file_record
++        from tests.contracts.test_execution_runtime import RunSessionInputBindingTests
++
++        fixture = RunSessionInputBindingTests()
++        operation = ip_gui_replay.GUI_FIELD_DERIVATIVE_OPERATION
++        budget = 128 * 1024**2
++        with fixture._private_meter_session(root, budget=budget) as (session, scratch):
++            session.expected_operation_ids = (operation,)
++            session.context = ExecutionContext(
++                workspace=session.artifact_root, python_executable=Path(sys.executable),
++                powershell_executable=Path(shutil.which("pwsh")), tools={},
++                host_state_path=session.artifact_root / "private-host.sqlite",
++                policy_path=resource_path("host_resource_policy.json"),
++            )
++            output = session.artifact_run_dir / "results"
++            report = output / "field_diagnostics.json"
++            limits = dict(fixture._private_meter_options()["limits"],
++                          process_tree_working_set_bytes=2 * 1024**3,
++                          transient_run_directory_bytes=budget)
++            manifest = source / "run_manifest.json"
++            original = file_record(manifest)
++            def probe(path):
++                # Write-open without writing bytes; a failed check cannot alter science.
++                return subprocess.run(
++                    [sys.executable, "-I", "-B", "-c",
++                     "import sys;open(sys.argv[1],'r+b').close()", str(path)],
++                    capture_output=True, text=True, timeout=15,
++                )
++
++            try:
++                with mock.patch.object(worker, "write_json_atomic", wraps=worker.write_json_atomic) as writer:
++                    paths = ip_gui_replay._publish_gui_field_derivative(
++                        source, session.artifact_run_dir, session=session, limits=limits,
++                    )
++                self.assertEqual(len([call for call in writer.call_args_list if call.args[0] == report]), 1)
++                self.assertEqual(len(session.operations), 1)
++                self.assertEqual(session.operations[0]["operation_id"], operation)
++                observed = session.operations[0]["observation"]
++                self.assertIs(observed["exit_confirmed"], True)
++                self.assertEqual(observed["returncode"], 0)
++                self.assertGreater(observed["process_id"], 0)
++                self.assertGreater(observed["process_started_at_utc_ticks"], 0)
++                self.assertTrue(session.writers_stopped)
++                self.assertEqual({p.name for p in paths}, {p.name for p in output.iterdir()})
++                actual = json.loads(report.read_bytes())
++                self.assertEqual(actual["fits"], expected["fits"])
++                self.assertEqual(actual["native_observations"], expected["native_observations"])
++                identity = actual["producer"]["visualization"]
++                self.assertEqual(identity["actual_source_capture"], "frozen_verified_import")
++                renderer = scratch / "field_derivative/code/msplatform/visualization/ip_field_diagnostics.py"
++                inventory = scratch / "field_derivative/inventory.json"
++                self.assertEqual(Path(identity["actual_source_path"]), renderer)
++                self.assertEqual(identity["actual_source_sha256"], file_record(renderer)["sha256"])
++                self.assertEqual(identity["verified_private_inventory_sha256"], file_record(inventory)["sha256"])
++                for item in actual["outputs"]:
++                    name = item["path"]
++                    self.assertEqual(Path(name).name, name)
++                    self.assertEqual(item["sha256"].upper(), file_record(output / name)["sha256"].upper())
++                for path in (manifest, renderer, inventory):
++                    denied = probe(path)
++                    self.assertNotEqual(denied.returncode, 0)
++                    self.assertIn("PermissionError", denied.stderr)
++                usage, = session.log_dir.glob("*.usage.json")
++                observed_usage = json.loads(usage.read_text(encoding="utf-8-sig"))
++                self.assertEqual(observed_usage["peak_run_directory_measurement_scope"],
++                                 "run_directory_and_tracked_scratch")
++                session.discard_native_work()
++                self.assertFalse(scratch.exists())
++                self.assertEqual(json.loads(report.read_bytes()), actual)
++                self.assertNotEqual(probe(manifest).returncode, 0)
++            finally:
++                session.close_immutable_inputs()
++            released = probe(manifest)
++            self.assertEqual(released.returncode, 0, released.stderr)
++            self.assertEqual(file_record(manifest), original)
++
++    def _exercise_current_field_diagnostics(self, *, managed_gui: bool = False) -> None:
+         import matplotlib
+         from msplatform.io.manifest_records import file_record
+         from msplatform.results import ip_field_diagnostics as field
+@@ -881,6 +967,10 @@ assert(loadfile(arg[1]))()
+                 path = Path(item["path"])
+                 self.assertEqual(path.read_bytes(), (moved/"results"/path.name).read_bytes())
+ 
++            if managed_gui:
++                self._assert_windows_managed_field_derivative(root / "managed", moved, cold)
++                return
++
+             import subprocess
+             import sys
+             from msplatform.applications.ip_field_derivative_worker import render_verified_derivative
+diff --git a/tests/components/ion_processor/test_gui_current_baseline.py b/tests/components/ion_processor/test_gui_current_baseline.py
+index e39f78dfee830be3e994e9de41c9318cc85dd0ff..0fc6e1806e1d92a45c68f3b1a6b7e5cdd574f58b 100644
+--- a/tests/components/ion_processor/test_gui_current_baseline.py
++++ b/tests/components/ion_processor/test_gui_current_baseline.py
+@@ -116,6 +116,21 @@ class GuiCurrentBaselineTests(unittest.TestCase):
+     def observations(self):
+         return _materialize_gui_observations(self.replay, count=2, repeat_count=2)
+ 
++    def test_finalization_selects_derivative_only_for_frozen_plan_after_manual_fly(self):
++        from msplatform.adapters.simion.ip_gui_replay import MANUAL_FLY_OPERATION
++        from msplatform.applications.ip_gui_replay import (
++            GUI_FIELD_DERIVATIVE_OPERATION, PRIVATE_REPLAY_BUILD, _gui_finalize_operation_graph,
++        )
++
++        operations, dependencies = _gui_finalize_operation_graph({"field_diagnostics_enabled": True})
++        self.assertEqual(operations, [PRIVATE_REPLAY_BUILD, MANUAL_FLY_OPERATION, GUI_FIELD_DERIVATIVE_OPERATION])
++        self.assertEqual(dependencies, {MANUAL_FLY_OPERATION: [PRIVATE_REPLAY_BUILD],
++                                        GUI_FIELD_DERIVATIVE_OPERATION: [MANUAL_FLY_OPERATION]})
++        self.assertEqual(_gui_finalize_operation_graph({"field_diagnostics_enabled": False}),
++                         (operations[:2], {MANUAL_FLY_OPERATION: [PRIVATE_REPLAY_BUILD]}))
++        with self.assertRaisesRegex(ValueError, "Boolean field diagnostic selection"):
++            _gui_finalize_operation_graph({"field_diagnostics_enabled": 1})
++
+     def test_rebuild_private_iob_without_copying_raw_or_detached_prepared_iob(self):
+         from msplatform.adapters.simion.ip_gui_replay import MANUAL_FLY_OPERATION
+         from msplatform.applications.ip_gui_replay import (
+diff --git a/tests/contracts/test_execution_runtime.py b/tests/contracts/test_execution_runtime.py
+index 58e02139440553c184c2e3ef57abe21669c8bb6a..44c068c1f56609ce82527e95c0cf15ac26a165f0 100644
+--- a/tests/contracts/test_execution_runtime.py
++++ b/tests/contracts/test_execution_runtime.py
+@@ -167,7 +167,7 @@ class RunSessionInputBindingTests(unittest.TestCase):
+             self.assertEqual(closed, [wire["path"], source["path"]])
+ 
+     @contextmanager
+-    def _private_meter_session(self, root):
++    def _private_meter_session(self, root, *, budget=8 * 1024**2):
+         from msplatform.execution.native_artifact_controls import protect_native_controls
+         from msplatform.execution.owner import store_growth_accountant
+         from msplatform.storage import ArtifactStore
+@@ -185,7 +185,6 @@ class RunSessionInputBindingTests(unittest.TestCase):
+         (asset_source / "fixture.txt").write_text("held", encoding="utf-8")
+         asset = store.put_asset("fixture", "private-meter", asset_source)
+         parent, parent_work = store.begin_run()
+-        budget = 8 * 1024**2
+         with patch.dict(os.environ, {"MASS_SPECTROMETRY_HOST_RESOURCE_TOKEN": ""}), store.run_writer(parent):
+             store.mark_running(parent)
+             with store.reserve(budget) as reservation, store.claim_token(asset) as (claim, _):
