@@ -34,6 +34,10 @@ def _contract(value: Path | None) -> Path:
     ).resolve(strict=True)
 
 
+def _theory_transport() -> Path:
+    return Path(str(files('msplatform.applications').joinpath('resources/mr_theory_action.ps1')))
+
+
 def _submit(action, mode, suffix, arguments, records, execution, *, scipy=False, script=None):
     if script is None:
         script = Path(str(files('msplatform.applications').joinpath('resources', action + '_action.ps1')))
@@ -77,10 +81,11 @@ def exact_k_operating_point(request: ExactKOperatingPointRequest, **execution):
             "mirror_exact_k_operating_point",
             "analytic_mirror_exact_k_operating_point",
             "mirror-exact-k-operating-point",
-            dict(ContractPath=str(contract), MirrorRunManifest=str(mirror)),
+            dict(TheoryAction="mirror_exact_k_operating_point", ContractPath=str(contract), MirrorRunManifest=str(mirror)),
             records,
             execution,
             scipy=True,
+            script=_theory_transport(),
         )
 
 
@@ -130,7 +135,9 @@ def stripe_operating_seed(request: StripeOperatingSeedRequest, **execution):
         paths.extend([contract, accelerator])
     with ExitStack() as guards:
         records = hold_sources(guards, paths)
-        return _submit("dual_stripe_operating_seed", mode, suffix, arguments, records, execution, scipy=True)
+        arguments["TheoryAction"] = "dual_stripe_operating_seed"
+        return _submit("dual_stripe_operating_seed", mode, suffix, arguments, records, execution,
+                       scipy=True, script=_theory_transport())
 
 
 def _hold_correction_input(

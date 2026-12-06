@@ -28,8 +28,7 @@ from msplatform.contracts.machine_contracts import ModelContractError
 PROJECT = Path(__file__).resolve().parents[4] / "src/msplatform/components/multi_reflection_tof"
 CONTRACT = PROJECT.parents[3] / "src/msplatform/components/multi_reflection_tof/config/mr_physical_model_v2.json"
 RUNNER = PROJECT.parents[3] / "src/msplatform/applications/resources/mr_mirror_geometry_action.ps1"
-OPERATING_SEED_RUNNER = PROJECT.parents[3] / "src/msplatform/applications/resources/dual_stripe_operating_seed_action.ps1"
-EXACT_K_RUNNER = PROJECT.parents[3] / "src/msplatform/applications/resources/mirror_exact_k_operating_point_action.ps1"
+THEORY_RUNNER = PROJECT.parents[3] / "src/msplatform/applications/resources/mr_theory_action.ps1"
 VALID_ENERGY_ENVELOPE_MIRROR_VOLTAGES = (
     0.0,
     -5303.6360420719,
@@ -163,11 +162,11 @@ class MirrorL0L1RunnerTests(unittest.TestCase):
             self.assertNotIn(forbidden, source)
 
     def test_operating_seed_runner_freezes_theory_and_uses_common_run_lifecycle(self) -> None:
-        source = OPERATING_SEED_RUNNER.read_text(encoding="utf-8-sig")
+        source = THEORY_RUNNER.read_text(encoding="utf-8-sig")
         for token in (
             "PackagePath",
             "Copy-VerifiedRunInput",
-            "parent_mirror_run_manifest.json",
+            "parent_mirror_run_manifest",
             "dual_stripe_operating_seed",
             "Test-RunFilesIdentical",
             "paper_theory_instance_specific",
@@ -181,10 +180,10 @@ class MirrorL0L1RunnerTests(unittest.TestCase):
         self.assertNotIn("Refine", source)
 
     def test_operating_seed_runner_has_a_distinct_exact_k_input_mode(self) -> None:
-        source = OPERATING_SEED_RUNNER.read_text(encoding="utf-8-sig")
+        source = THEORY_RUNNER.read_text(encoding="utf-8-sig")
         for token in (
             "ExactKRunManifest",
-            "parent_exact_k_run_manifest.json",
+            "parent_exact_k_run_manifest",
             "dual_stripe_exact_k_downstream_seed",
             "msplatform.applications.mr_stripe_seed",
             "--package",
@@ -193,10 +192,10 @@ class MirrorL0L1RunnerTests(unittest.TestCase):
             self.assertIn(token, source)
 
     def test_operating_seed_runner_has_a_distinct_fixed_grid_input_mode(self) -> None:
-        source = OPERATING_SEED_RUNNER.read_text(encoding="utf-8-sig")
+        source = THEORY_RUNNER.read_text(encoding="utf-8-sig")
         for token in (
             "FixedGridRunManifest",
-            "parent_fixed_grid_run_manifest.json",
+            "parent_fixed_grid_run_manifest",
             "dual_stripe_fixed_grid_native_downstream_seed",
             "msplatform.applications.mr_stripe_seed",
             "--package",
@@ -206,11 +205,11 @@ class MirrorL0L1RunnerTests(unittest.TestCase):
             self.assertIn(token, source)
 
     def test_exact_k_runner_is_managed_and_does_not_modify_solver_geometry(self) -> None:
-        source = EXACT_K_RUNNER.read_text(encoding="utf-8-sig")
+        source = THEORY_RUNNER.read_text(encoding="utf-8-sig")
         for token in (
             "PackagePath",
             "Copy-VerifiedRunInput",
-            "parent_mirror_run_manifest.json",
+            "parent_mirror_run_manifest",
             "mirror_exact_k_operating_point",
             "T_D_stripe_on(E_z,v1(E_z),v2(E_z))/T_0=K",
             "geometry_change = 'none'",

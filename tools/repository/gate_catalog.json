@@ -5569,7 +5569,7 @@
           "reason": "mr_bunch_screening_owner_changed"
         },
         {
-          "regex": "^src/msplatform/(?:applications/resources/(?:mirror_exact_k_operating_point_action|mr_mirror_geometry_action))\\.ps1$",
+          "regex": "^src/msplatform/(?:applications/resources/(?:mr_theory_action|mr_mirror_geometry_action))\\.ps1$",
           "reason": "mr_selected_source_runner_changed"
         },
         {
@@ -6315,11 +6315,7 @@
           {
             "matches": [
               {
-                "exact": "src/msplatform/applications/resources/dual_stripe_operating_seed_action.ps1",
-                "reason": "mr_mirror_selected_source_runner_changed"
-              },
-              {
-                "exact": "src/msplatform/applications/resources/mirror_exact_k_operating_point_action.ps1",
+                "exact": "src/msplatform/applications/resources/mr_theory_action.ps1",
                 "reason": "mr_mirror_selected_source_runner_changed"
               },
               {
@@ -6708,11 +6704,7 @@
           {
             "matches": [
               {
-                "exact": "src/msplatform/applications/resources/dual_stripe_operating_seed_action.ps1",
-                "reason": "mr_stripe_selected_source_runner_changed"
-              },
-              {
-                "exact": "src/msplatform/applications/resources/mirror_exact_k_operating_point_action.ps1",
+                "exact": "src/msplatform/applications/resources/mr_theory_action.ps1",
                 "reason": "mr_stripe_selected_source_runner_changed"
               }
             ],

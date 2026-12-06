@@ -29,10 +29,11 @@ CASES = {
             "static pilot trial receipt",
             "static pilot log",
             "Copy-VerifiedRunInput",
-            "--pulse-off-time-us",
+            "pulse_off_time_us=$PulseOffTimeUs",
+            "$actionInputs['PulseOffTimeUs']",
             "caller_common_envelope_verified_against_this_cohort",
             "mr_bunch_source",
-            "freeze-schedule",
+            "'--package',$PackagePath",
             "bunch_global_pulse_schedule.json",
             "solver_execution='none'",
         ),
@@ -119,36 +120,28 @@ class ManagedAnalysisRunnerContractTests(unittest.TestCase):
                         self.assertIn("Source diagnostic requires a successful MRTOF flight manifest.", result.stdout)
 
     def test_default_contracts_resolve_beside_the_installed_runner_resources(self) -> None:
-        runners = {
-            "dual_stripe_operating_seed_action.ps1": "applications",
-            "mirror_exact_k_operating_point_action.ps1": "applications",
-            "mr_workpoint_assessment.ps1": "applications",
-        }
-        default = (
-            "Join-Path $packageRoot "
-            "'components\\multi_reflection_tof\\config\\mr_physical_model_v2.json'"
-        )
-        for runner, owner in runners.items():
-            with self.subTest(runner=runner):
-                source = (PROJECT.parents[3] / "src/msplatform" / owner / "resources" / runner).read_text(
-                    encoding="utf-8-sig"
-                )
-                self.assertEqual(source.count(default), 1)
-                self.assertNotIn("Join-Path $PSScriptRoot '..\\..\\src", source)
-                if runner != "mr_workpoint_assessment.ps1":
-                    self.assertIn("if ($ContractPath)", source)
-                if runner not in {
-                            "mr_workpoint_assessment.ps1",
-                }:
-                    self.assertIn("Resolve-Path -LiteralPath $ContractPath", source)
+        resources = PROJECT.parents[3] / "src/msplatform/applications/resources"
+        theory = (resources / "mr_theory_action.ps1").read_text(encoding="utf-8-sig")
+        assessment = (resources / "mr_workpoint_assessment.ps1").read_text(encoding="utf-8-sig")
+        packaged_default = "Join-Path $packageRoot 'components\\multi_reflection_tof\\config\\mr_physical_model_v2.json'"
+        # Exact-K / Stripe may use the installed baseline; assessment must
+        # consume the selected, owner-bound workpoint contract instead.
+        self.assertEqual(theory.count(packaged_default), 1)
+        self.assertIn("if ($ContractPath)", theory)
+        self.assertIn("Resolve-Path -LiteralPath $ContractPath", theory)
+        self.assertNotIn(packaged_default, assessment)
+        self.assertIn("Join-Path $WorkpointRun 'inputs/contract.json'", assessment)
+        self.assertIn("if(-not$numericalContractPath){$numericalContractPath=$contractPath}", assessment)
+        for source in (theory, assessment):
+            self.assertNotIn("Join-Path $PSScriptRoot '..\\..\\src", source)
 
     def test_exact_k_current_model_archive_is_named_by_its_actual_role(self) -> None:
-        source = (PROJECT.parents[3] / "src/msplatform/applications/resources/mirror_exact_k_operating_point_action.ps1").read_text(encoding="utf-8-sig")
+        source = (PROJECT.parents[3] / "src/msplatform/applications/resources/mr_theory_action.ps1").read_text(encoding="utf-8-sig")
         self.assertIn("-Destination (Join-Path $inputDir 'mr_physical_model_v2.json')", source)
-        self.assertIn("physical_model = $frozenContract", source)
+        self.assertIn("$configuration.inputs.physical_model = Copy-VerifiedRunInput", source)
         self.assertNotIn("simion_candidate_two_zone.json", source)
         self.assertNotIn("candidate_contract = $frozenContract", source)
-        self.assertIn("'-m', 'msplatform.applications.mr_exact_k'", source)
+        self.assertIn("$worker = 'msplatform.applications.mr_exact_k'", source)
         self.assertIn("'--package', $PackagePath", source)
 
     def test_runners_require_explicit_context_and_use_isolated_installed_python(self) -> None:
@@ -169,6 +162,12 @@ class ManagedAnalysisRunnerContractTests(unittest.TestCase):
                 source = (PROJECT.parents[3] / case["path"]).read_text(encoding="utf-8-sig")
                 for token in case["required"]:
                     self.assertIn(token, source, token)
+                if name == "freeze_bunch_schedule":
+                    application = (PROJECT.parents[3] / "src/msplatform/applications/mr_bunch_source.py").read_text(
+                        encoding="utf-8-sig"
+                    )
+                    self.assertIn("pulse_off_time_us=params.get('PulseOffTimeUs')", application)
+                    self.assertNotIn("--pulse-off-time-us", source)
                 if case.get("session") is True:
                     for token in (
                         "Enter-ArtifactWorkflowCapacitySession",

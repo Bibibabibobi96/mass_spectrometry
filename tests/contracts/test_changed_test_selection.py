@@ -1155,13 +1155,14 @@ ConvertTo-Json -InputObject $results -Depth 16 -Compress
                  modules=sorted({*math_modules, *search_modules, changed_test})),
             dict(stage=stage, paths=["src/msplatform/components/multi_reflection_tof/deleted_source.py"], modules=None),
         ]
-        for runner in ('dual_stripe_operating_seed_action.ps1',
-                       'mirror_exact_k_operating_point_action.ps1',
-                       'mr_mirror_geometry_action.ps1'):
-            # Only the two remaining Stripe runners gain these two tests.
-            expected = (runner_modules if runner == 'mr_mirror_geometry_action.ps1'
-                        else stripe_runner_modules)
-            cases.append(dict(stage=stage, paths=[f"src/msplatform/applications/resources/{runner}"], modules=expected))
+        theory = "src/msplatform/applications/resources/mr_theory_action.ps1"
+        geometry = "src/msplatform/applications/resources/mr_mirror_geometry_action.ps1"
+        cases.extend((
+            dict(stage=stage, paths=[theory], modules=stripe_runner_modules),
+            dict(stage=stage, paths=[geometry], modules=runner_modules),
+            dict(stage=stage, paths=[theory, geometry],
+                 modules=sorted(set(stripe_runner_modules + runner_modules))),
+        ))
         # Combination and runner mappings use the existing selector boundary in
         # one host. Keep real public CLI coverage for each new canonical path.
         for case, selected in zip(cases, self.selections(REPO_ROOT, cases), strict=True):
@@ -1389,11 +1390,12 @@ ConvertTo-Json -InputObject $results -Depth 16 -Compress
             # Deleted production sources cannot authorize stale leaf selection.
             dict(stage=stage, paths=["src/msplatform/components/multi_reflection_tof/deleted_source.py"], modules=None),
         ]
-        for runner in [
-            'dual_stripe_operating_seed_action.ps1',
-            'mirror_exact_k_operating_point_action.ps1',
-        ]:
-            cases.append(dict(stage=stage, paths=[f'src/msplatform/applications/resources/{runner}'], modules=runner_names))
+        theory = 'src/msplatform/applications/resources/mr_theory_action.ps1'
+        cases.extend((
+            dict(stage=stage, paths=[theory], modules=runner_names),
+            dict(stage=stage, paths=[theory, canonical], modules=sorted(set(runner_names + stripe_names))),
+            dict(stage=stage, paths=[theory, workflow], modules=sorted(set(runner_names + search_names))),
+        ))
         for case in cases:
             if case['modules'] is not None:
                 case['modules'] = sorted(f"{MR}/analysis/{name}.py" for name in case['modules'])

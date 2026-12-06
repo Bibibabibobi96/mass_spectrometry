@@ -81,7 +81,7 @@ class PrismRunnerContractMatrixTests(unittest.TestCase):
         powershell = shutil.which("pwsh")
         if not powershell:
             self.skipTest("PowerShell 7 required")
-        expected_runner_names = ("dual_stripe_operating_seed_action.ps1", "mirror_exact_k_operating_point_action.ps1")
+        expected_actions = ("dual_stripe_operating_seed", "mirror_exact_k_operating_point")
         repository = PROJECT.parents[3]
         harness = r"""param($Repository,$Output)
 $ErrorActionPreference='Stop'
@@ -92,9 +92,10 @@ $copy=@($support.FindAll({param($n)$n-is[Management.Automation.Language.Function
 if($copy.Count-ne1){throw 'Public input-copy function must be unique'}
 . ([scriptblock]::Create($copy[0].Extent.Text))
 $reports=@()
-foreach($name in @('dual_stripe_operating_seed_action.ps1','mirror_exact_k_operating_point_action.ps1')){
+foreach($name in @('dual_stripe_operating_seed','mirror_exact_k_operating_point')){
+ $isExactK=$name-ceq'mirror_exact_k_operating_point'
  $tokens=$null;$errors=$null
- $tree=[Management.Automation.Language.Parser]::ParseFile((Join-Path $Repository ('src/msplatform/applications/resources/'+$name)),[ref]$tokens,[ref]$errors)
+ $tree=[Management.Automation.Language.Parser]::ParseFile((Join-Path $Repository 'src/msplatform/applications/resources/mr_theory_action.ps1'),[ref]$tokens,[ref]$errors)
  if($errors.Count){throw 'Actual runner parse failed'}
  $lists=@($tree.FindAll({param($n)$n-is[Management.Automation.Language.AssignmentStatementAst]-and$n.Left.Extent.Text-eq'$sourcePaths'},$true))
  $copies=@($tree.FindAll({param($n)$n-is[Management.Automation.Language.ForStatementAst]-and$n.Extent.Text.Contains('Copy-VerifiedRunInput -Source $source -Destination $destination')},$true))
@@ -102,7 +103,7 @@ foreach($name in @('dual_stripe_operating_seed_action.ps1','mirror_exact_k_opera
  . ([scriptblock]::Create($lists[0].Extent.Text))
  $repoRoot=$Repository;$packageRoot=Join-Path $Repository 'src/msplatform';$sourceDir=Join-Path $Output $name
  New-Item -ItemType Directory -Path $sourceDir|Out-Null
- $sourceInputs=[ordered]@{};$configuration=@{inputs=$sourceInputs};$inputDir=$sourceDir;$sourceChecks=@()
+ $sourceInputs=[ordered]@{};$configuration=@{inputs=$sourceInputs};$sourceChecks=@()
  . ([scriptblock]::Create($copies[0].Extent.Text))
  $rows=@()
  for($index=0;$index-lt$sourcePaths.Count;$index++){
@@ -122,16 +123,16 @@ ConvertTo-Json -InputObject @($reports) -Depth 8 -Compress
                 text=True, encoding="utf-8", timeout=30, check=False)
             self.assertEqual(completed.returncode, 0, completed.stdout + completed.stderr)
             reports = json.loads(completed.stdout)
-            self.assertEqual({row["runner"] for row in reports}, set(expected_runner_names))
+            self.assertEqual({row["runner"] for row in reports}, set(expected_actions))
             for report in reports:
                 with self.subTest(runner=report["runner"]):
                     paths = report["paths"]
-                    if report["runner"] == "mirror_exact_k_operating_point_action.ps1":
-                        self.assertEqual(paths[-1], "src\\msplatform\\applications\\resources\\mirror_exact_k_operating_point_action.ps1")
+                    if report["runner"] == "mirror_exact_k_operating_point":
+                        self.assertEqual(paths[-1], "src\\msplatform\\applications\\resources\\mr_theory_action.ps1")
                         self.assertNotIn("src\\msplatform\\workflows\\mr_design\\__init__.py", paths)
                         self.assertNotIn("src\\msplatform\\workflows\\mr_design\\dual_stripe_operating_seed.py", paths)
                     else:
-                        self.assertIn("src\\msplatform\\applications\\resources\\dual_stripe_operating_seed_action.ps1", paths)
+                        self.assertIn("src\\msplatform\\applications\\resources\\mr_theory_action.ps1", paths)
                         self.assertNotIn("src\\msplatform\\workflows\\mr_design\\__init__.py", paths)
                     for owner in ("src\\msplatform\\components\\multi_reflection_tof\\mirror_exact_k.py",
                                   "src\\msplatform\\results\\mr_exact_k_records.py",
@@ -147,12 +148,12 @@ ConvertTo-Json -InputObject @($reports) -Depth 8 -Compress
                     self.assertEqual(report["check_count"], len(paths))
                     self.assertEqual(len(report["rows"]), len(paths))
                     for index, row in enumerate(report["rows"], 1):
-                        source = repository / row["relative"]
+                        source = repository / row["relative"].replace(chr(92), "/")
                         frozen = Path(row["frozen"])
                         self.assertEqual(row["key"], f"analytic_source_{index:02d}")
                         self.assertEqual(Path(row["source"]), source)
                         self.assertEqual(row["checked_frozen"], row["frozen"])
-                        self.assertEqual(frozen.name, source.name if report["runner"] == "mirror_exact_k_operating_point_action.ps1" else f"source_{index:02d}" + source.suffix)
+                        self.assertEqual(frozen.name, source.name if report["runner"] == "mirror_exact_k_operating_point" else f"source_{index:02d}" + source.suffix)
                         self.assertEqual(frozen.read_bytes(), source.read_bytes())
                         self.assertEqual(hashlib.sha256(source.read_bytes()).hexdigest(), row["sha256"].lower())
                     self.assertEqual(paths.count("src\\msplatform\\contracts\\drift_phase_contract.py"), 1)

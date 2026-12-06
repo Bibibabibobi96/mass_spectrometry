@@ -55,13 +55,14 @@ CURRENT_CONTRACT = PROJECT / "config/mr_physical_model_v2.json"
 
 class FixedHardwareMirrorPointContractTests(unittest.TestCase):
     def test_exact_k_provenance_declares_current_retention_closure(self) -> None:
-        runner = PROJECT.parents[3] / "src/msplatform/applications/resources/mirror_exact_k_operating_point_action.ps1"
+        runner = PROJECT.parents[3] / "src/msplatform/applications/resources/mr_theory_action.ps1"
         script = r"""
 param($Source)
 $ErrorActionPreference='Stop';Set-StrictMode -Version Latest
 $ast=[Management.Automation.Language.Parser]::ParseFile($Source,[ref]$null,[ref]$null)
 $node=$ast.Find({param($n)$n-is[Management.Automation.Language.AssignmentStatementAst]-and$n.Left-is[Management.Automation.Language.VariableExpressionAst]-and$n.Left.VariablePath.UserPath-eq'sourcePaths'},$true)
 if(-not$node){throw 'Exact-K provenance source table is absent'}
+$isExactK=$true
 $paths=Invoke-Expression $node.Right.Extent.Text
 ConvertTo-Json -InputObject @($paths) -Compress
 """
