@@ -107,7 +107,7 @@ class IpMrNativeModelTests(unittest.TestCase):
             with self.subTest(count=len(fixture.compiled.frontend_gems)), tempfile.TemporaryDirectory() as directory:
                 root=Path(directory);path=root/'geometry.json'
                 path.write_text(json.dumps(asdict(fixture.compiled)),encoding='utf8')
-                source=SimpleNamespace(data_path=lambda key:path,reference={'manifest':{}})
+                source=SimpleNamespace(data_path=lambda key:path, reference={'manifest': {}}, metadata={})
                 context=SimpleNamespace(tools={'simion':Path(__file__).resolve()},execution_root=root,workspace=root)
                 request={key:copy.deepcopy(value) for key,value in fixture.drive.items() if key!='clock'}
                 request['clock']={'phase_reference_instrument_time_us':0.}

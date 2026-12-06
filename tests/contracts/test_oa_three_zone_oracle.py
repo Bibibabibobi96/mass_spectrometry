@@ -71,11 +71,18 @@ class OaThreeZoneOracleTests(unittest.TestCase):
     def test_retired_theory_cli_cannot_start_a_run(self):
         with tempfile.TemporaryDirectory() as temporary:
             root=Path(temporary)
-            result=subprocess.run([sys.executable,'-I','-B','-m','msplatform.workflows.oa_tof_design.run_theory',
+            retired='msplatform.workflows.oa_tof_design.run_theory'
+            result=subprocess.run([sys.executable,'-I','-B','-m',retired,
                 str(root/'never_read_campaign.json'),'--execute','--stage','T1','--output-dir',str(root/'no_run')],
                 cwd=root,capture_output=True,timeout=30)
             self.assertNotEqual(result.returncode,0)
-            self.assertIn(b'No module named msplatform.workflows.oa_tof_design.run_theory',result.stderr)
+            missing=(f': No module named {retired}', *(
+                f'Error while finding module specification for {retired!r} '
+                f'(ModuleNotFoundError: No module named {name!r})'
+                for name in ('msplatform.workflows','msplatform.workflows.oa_tof_design',retired)
+            ))
+            stderr=result.stderr.decode('utf-8').strip()
+            self.assertTrue(stderr.endswith(missing),stderr)
             self.assertFalse((root/'no_run').exists())
 
     def test_public_calculate_and_cli_publish_real_scientific_fail_with_exit_one(self):

@@ -176,9 +176,16 @@ class OaTwoZoneBenchmarkTests(unittest.TestCase):
             rejected=subprocess.run([*command,'--stage','T2'],cwd=root,capture_output=True,timeout=30)
             self.assertEqual(rejected.returncode,2)
             for action in ('--plan','--execute'):
-                old=subprocess.run([sys.executable,'-I','-B','-m','msplatform.workflows.oa_tof_design.run_theory',
+                retired='msplatform.workflows.oa_tof_design.run_theory'
+                old=subprocess.run([sys.executable,'-I','-B','-m',retired,
                     str(root/'never_read_campaign.json'),action,'--stage','T2','--output-dir',str(root/'no_old_run')],
                     cwd=root,capture_output=True,timeout=30)
                 self.assertNotEqual(old.returncode,0)
-                self.assertIn(b'No module named msplatform.workflows.oa_tof_design.run_theory',old.stderr)
+                missing=(f': No module named {retired}', *(
+                    f'Error while finding module specification for {retired!r} '
+                    f'(ModuleNotFoundError: No module named {name!r})'
+                    for name in ('msplatform.workflows','msplatform.workflows.oa_tof_design',retired)
+                ))
+                stderr=old.stderr.decode('utf-8').strip()
+                self.assertTrue(stderr.endswith(missing),stderr)
                 self.assertFalse((root/'no_old_run').exists())

@@ -124,8 +124,8 @@ class OaMrJointPlanTests(unittest.TestCase):
             design=dict(requirements=authority["accelerator_requirements"], geometry_profile=authority["geometry_profile"])))
         mr = resolve_component(dict(provider_id="multi_reflection_tof", geometry_profile_id=authority["geometry_profile_id"],
             design=dict(contract=contract, accelerator_requirements=authority["accelerator_requirements"], geometry_profile=authority["geometry_profile"])))
-        components = {name: oa if row["project_id"] == "orthogonal_accelerator" else mr for name,row in plan["components"].items()}
-        assembly = assemble(plan["recipe"], components)
+        components = {name: oa if row["component_id"] == "orthogonal_accelerator" else mr for name,row in plan["components"].items()}
+        assembly = assemble(plan["composition"], components)
         domain = dict(cell_mm_xyz=dict.fromkeys("xyz", .1), pa_bounds_mm={a+s: (-1000. if s=="_min" else 1000.) for a in "xyz" for s in ("_min","_max")})
         compiled = compile_assembly_geometry(assembly, numerics=dict(domains=dict.fromkeys(("oa","analyzer","detector"), domain)))
         self.assertEqual(compiled.frontend_geometry["role"], "simion_oa_mr_complete_geometry")

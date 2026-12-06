@@ -21,12 +21,12 @@ def product(names=('left', 'right'), *, reverse=False, radius=4.0):
     parts={name:components.resolve_component(requests[i]) for i,name in enumerate(names)}
     rows=[]
     for i,name in enumerate(names):
-        rows.append(dict(instance_id=name,project_id='rf_multipole_ion_optics',transform=dict(
+        rows.append(dict(instance_id=name,component_id='rf_multipole_ion_optics',transform=dict(
             schema_version=1,role='rigid_transform',from_frame_id='multipole.cartesian.z_axis.v1',
             to_frame_id='world',rotation=[[1,0,0],[0,1,0],[0,0,1]],translation_mm=[i*200,0,0])))
     if reverse: rows.reverse()
-    recipe=dict(schema_version=3,role='assembly_composition',integration_id='multi_rf',
-        assembly_frame_id='world',position_tolerance_mm=1e-6,angular_tolerance_rad=1e-6,instances=rows,connections=[])
+    recipe=dict(schema_version=5,role='assembly_composition',assembly_definition_id='multi_rf',
+        assembly_frame_id='world',position_tolerance_mm=1e-6,angular_tolerance_rad=1e-6,instances=rows,connections=[],containments=[])
     return assembly.assemble(recipe,parts)
 
 
@@ -113,8 +113,8 @@ class NeutralMultiDomainCompilerTests(unittest.TestCase):
         root=Path.cwd()/'multi-track-plan'
         tasks=[dict(role=name,source_records={'surface_witnesses':{'path':str(root/(name+'.csv'))},'surface_state':{'path':str(root/(name+'.json'))}}) for name in geo['domain_order']]
         keys=['background','collision_01','collision_02'];records={key:dict(path=str(root/(key+'.pa')),bytes=1,sha256='a'*64) for key in keys}
-        source=SimpleNamespace(data_records=records,data_path=lambda key:Path(records[key]['path']),metadata={'collision_assets':{'left':{'collision':'collision_01'},'right':{'collision':'collision_02'}}})
-        admission=dict(background_grid=neutral_multi_background_grid(model,binding),source=source,basis=binding,plan={'geometry_plan':{'tasks':tasks}},model=model)
+        field_source=SimpleNamespace(data_records=records,data_path=lambda key:Path(records[key]['path']),metadata={'collision_assets':{'left':{'collision':'collision_01'},'right':{'collision':'collision_02'}}})
+        admission=dict(background_grid=neutral_multi_background_grid(model,binding),source=field_source,basis=binding,plan={'geometry_plan':{'tasks':tasks}},model=model)
         birth=dict(position_x_mm='0',position_y_mm='0',position_z_mm='0',velocity_x_m_s='0',velocity_y_m_s='0',velocity_z_m_s='0',mass_amu='1',charge_state='1')
         workbench=plan_neutral_sampled_tracing_workbench(compiled,admission=admission,run_directory=root,program='-- inert',native_source_rows=[birth],native_path_resource=root/'native.lua')
         spec=workbench.materializations[str(root/'inputs/tracing_iob.lua')]
@@ -199,7 +199,7 @@ class NeutralMultiDomainCompilerTests(unittest.TestCase):
         from msplatform.adapters.simion.prepared_model import RF_PHYSICS
         from msplatform.applications.prepared_model_admission import compile_admitted_prepared_model
         def resolve(source,profile):
-            resolved,interface=toy.resolve(source,profile);interface['project_id']='toy_split_member';return resolved,interface
+            resolved,interface=toy.resolve(source,profile);interface['component_id']='toy_split_member';return resolved,interface
         def validate(source,resolved,interface):
             if resolve(source,interface.get('geometry_profile_id')) != (resolved,interface):raise ValueError('split source differs')
         def members(resolved,interface):
@@ -207,7 +207,7 @@ class NeutralMultiDomainCompilerTests(unittest.TestCase):
         register_provider(ProviderDescriptor('toy_split_member','toy_split_member',resolve,validate,members,('tests.contracts.test_neutral_multi_domain',)))
         part=components.resolve_component({'provider_id':'toy_split_member','design':{'width_mm':2}})
         pose=dict(schema_version=1,role='rigid_transform',from_frame_id='toy_local',to_frame_id='world',rotation=[[1,0,0],[0,1,0],[0,0,1]],translation_mm=[0,0,0])
-        recipe=dict(schema_version=3,role='assembly_composition',integration_id='split',assembly_frame_id='world',position_tolerance_mm=1e-6,angular_tolerance_rad=1e-6,instances=[dict(instance_id='component',project_id='toy_split_member',transform=pose)],connections=[])
+        recipe=dict(schema_version=5,role='assembly_composition',assembly_definition_id='split',assembly_frame_id='world',position_tolerance_mm=1e-6,angular_tolerance_rad=1e-6,instances=[dict(instance_id='component',component_id='toy_split_member',transform=pose)],connections=[],containments=[])
         design=assembly.assemble(recipe,{'component':part})
         def entry(name,member,lo,hi):return dict(domain_id=name,owner_instance_id='component',member_ids=[member],domain=dict(frame_id='world',minimum_mm=[lo,-3,-3],maximum_mm=[hi,3,3]),pitch_mm=1,boundary='native_zero_neumann',metal_witnesses=[dict(instance_id='component',electrode_group_id='body',gu=[4,3,3])],void_witnesses=[[0,0,0]])
         request=dict(representation='neutral_multi_domain_collision',domains=[entry('alpha','first',-9,-1),entry('beta','second',1,9)])
@@ -243,7 +243,7 @@ class NeutralMultiDomainCompilerTests(unittest.TestCase):
         from msplatform.components.registry import ProviderDescriptor, register_provider
         from tests.contracts.test_support import registered_component as toy
         def resolve(source,profile):
-            resolved,interface=toy.resolve(source,profile);interface['project_id']='toy_mixed_surface';return resolved,interface
+            resolved,interface=toy.resolve(source,profile);interface['component_id']='toy_mixed_surface';return resolved,interface
         def validate(source,resolved,interface):
             if resolve(source,interface.get('geometry_profile_id')) != (resolved,interface):raise ValueError('mixed source differs')
         def members(resolved,interface):
@@ -253,7 +253,7 @@ class NeutralMultiDomainCompilerTests(unittest.TestCase):
         register_provider(ProviderDescriptor('toy_mixed_surface','toy_mixed_surface',resolve,validate,members,('tests.contracts.test_neutral_multi_domain',)))
         part=components.resolve_component({'provider_id':'toy_mixed_surface','design':{'width_mm':2}})
         pose=dict(schema_version=1,role='rigid_transform',from_frame_id='toy_local',to_frame_id='world',rotation=[[1,0,0],[0,1,0],[0,0,1]],translation_mm=[0,0,0])
-        recipe=dict(schema_version=3,role='assembly_composition',integration_id='mixed',assembly_frame_id='world',position_tolerance_mm=1e-6,angular_tolerance_rad=1e-6,instances=[dict(instance_id='component',project_id='toy_mixed_surface',transform=pose)],connections=[])
+        recipe=dict(schema_version=5,role='assembly_composition',assembly_definition_id='mixed',assembly_frame_id='world',position_tolerance_mm=1e-6,angular_tolerance_rad=1e-6,instances=[dict(instance_id='component',component_id='toy_mixed_surface',transform=pose)],connections=[],containments=[])
         design=assembly.assemble(recipe,{'component':part})
         snapshot=dict(composition_plan=design.composition_plan,components_resolved=design.components_resolved,components_source=design.components_source)
         self.assertEqual({m['representation_role'] for m in assembly_geometry_members(snapshot)},{'physical_solid','ideal_surface'})
@@ -340,7 +340,7 @@ class NeutralMultiDomainCompilerTests(unittest.TestCase):
         from tests.contracts.test_support.generic_scalar_owner_harness import published_neutral_geometry_plan
         from msplatform.applications.simion_operations import build_geometry
         from msplatform.execution.run_session import RunSession
-        from msplatform.io.manifest_records import file_record, verify_record
+        from msplatform.io.manifest_records import verify_record
         from msplatform.storage import ArtifactStore
         source=product();compiled=compile_geometry(source,numerics=declaration(source));observed=[];guards=[]
         provider_paths={str(p.resolve()) for p in multi_domain_source_paths(compiled).values()}

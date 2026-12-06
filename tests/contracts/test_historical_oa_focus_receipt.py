@@ -1,6 +1,5 @@
 """Exact read-only decoding of a v1 OA-to-MR historical receipt."""
 import json
-import importlib.util
 from pathlib import Path
 import subprocess
 import sys
@@ -9,6 +8,7 @@ import unittest
 
 from msplatform.io.manifest_records import file_record
 from msplatform.applications.historical_oa_focus_receipt import read_historical_oa_mr_receipt
+from tests.test_support.retirement import module_is_retired
 
 
 class HistoricalOaReceiptTests(unittest.TestCase):
@@ -49,11 +49,17 @@ class HistoricalOaReceiptTests(unittest.TestCase):
 
     def test_retired_module_has_no_import_or_executable_entry(self):
         retired='msplatform.workflows.historical_oa_focus_receipt'
-        self.assertIsNone(importlib.util.find_spec(retired))
+        self.assertTrue(module_is_retired(retired))
         with tempfile.TemporaryDirectory() as directory:
             root=Path(directory)
             result=subprocess.run([sys.executable,'-I','-B','-m',retired],
                 cwd=root,capture_output=True,timeout=20,check=False)
             self.assertNotEqual(result.returncode,0)
-            self.assertIn(b'No module named '+retired.encode(),result.stderr)
+            missing=(f': No module named {retired}', *(
+                f'Error while finding module specification for {retired!r} '
+                f'(ModuleNotFoundError: No module named {name!r})'
+                for name in ('msplatform.workflows',retired)
+            ))
+            stderr=result.stderr.decode('utf-8').strip()
+            self.assertTrue(stderr.endswith(missing),stderr)
             self.assertEqual(list(root.iterdir()),[])

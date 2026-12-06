@@ -84,7 +84,7 @@ class NeutralAssemblyGemTests(unittest.TestCase):
         from msplatform.components.registry import ProviderDescriptor, register_provider
         from tests.contracts.test_support import registered_component as toy
         def resolve(source, profile):
-            resolved, interface=toy.resolve(source,profile);interface['project_id']='toy_axis_cylinder'
+            resolved, interface=toy.resolve(source,profile);interface['component_id']='toy_axis_cylinder'
             return resolved, interface
         def validate(source,resolved,interface):
             if resolve(source,interface.get('geometry_profile_id')) != (resolved,interface):
@@ -95,7 +95,7 @@ class NeutralAssemblyGemTests(unittest.TestCase):
         register_provider(ProviderDescriptor('toy_axis_cylinder','toy_axis_cylinder',resolve,validate,members,('tests.contracts.test_neutral_assembly_gem',)))
         component=components.resolve_component(dict(provider_id='toy_axis_cylinder',design={'width_mm':2}))
         pose=dict(schema_version=1,role='rigid_transform',from_frame_id='toy_local',to_frame_id='world',rotation=[[0,0,1],[0,1,0],[-1,0,0]],translation_mm=[3,4,5])
-        recipe=dict(schema_version=3,role='assembly_composition',integration_id='axis_test',assembly_frame_id='world',position_tolerance_mm=1e-6,angular_tolerance_rad=1e-6,instances=[dict(instance_id='part',project_id='toy_axis_cylinder',transform=pose)],connections=[])
+        recipe=dict(schema_version=5,role='assembly_composition',assembly_definition_id='axis_test',assembly_frame_id='world',position_tolerance_mm=1e-6,angular_tolerance_rad=1e-6,instances=[dict(instance_id='part',component_id='toy_axis_cylinder',transform=pose)],connections=[],containments=[])
         product=assembly.assemble(recipe,{'part':component});snapshot=dict(composition_plan=product.composition_plan,components_resolved=product.components_resolved,components_source=product.components_source)
         result=render_assembly_gem(snapshot,domain=self.domain,pitch_mm=1,boundary='native_zero_neumann')
         self.assertIn('locate(5,4,5) { rotate_y(90)',result['gem'])

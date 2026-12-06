@@ -18,8 +18,8 @@ class RegisteredProviderTests(unittest.TestCase):
         a=components.resolve_component({'provider_id':'toy_registered','design':{'width_mm':2}})
         b=components.resolve_component({'provider_id':'toy_registered','design':{'width_mm':3}})
         def pose(x):return dict(schema_version=1,role='rigid_transform',from_frame_id='toy_local',to_frame_id='world',rotation=[[1,0,0],[0,1,0],[0,0,1]],translation_mm=[x,0,0])
-        recipe=dict(schema_version=3,role='assembly_composition',integration_id='toy_integration',assembly_frame_id='world',position_tolerance_mm=1e-6,angular_tolerance_rad=1e-6,
-            instances=[dict(instance_id='second',project_id='toy_registered',transform=pose(10)),dict(instance_id='first',project_id='toy_registered',transform=pose(0))],connections=[])
+        recipe=dict(schema_version=5,role='assembly_composition',assembly_definition_id='toy_integration',assembly_frame_id='world',position_tolerance_mm=1e-6,angular_tolerance_rad=1e-6,
+            instances=[dict(instance_id='second',component_id='toy_registered',transform=pose(10)),dict(instance_id='first',component_id='toy_registered',transform=pose(0))],connections=[],containments=[])
         product=assembly.assemble(recipe,{'first':a,'second':b})
         snapshot=dict(composition_plan=product.composition_plan,components_resolved=product.components_resolved,components_source=product.components_source)
         members=assembly_geometry_members(snapshot)
@@ -36,8 +36,8 @@ class RegisteredProviderTests(unittest.TestCase):
         # Rename both instances and reverse declaration order while retaining
         # each source width and world pose; compare scientific geometry, not IDs.
         renamed=copy.deepcopy(recipe)
-        renamed['instances']=[dict(instance_id='renamed_first',project_id='toy_registered',transform=pose(0)),
-                              dict(instance_id='renamed_second',project_id='toy_registered',transform=pose(10))]
+        renamed['instances']=[dict(instance_id='renamed_first',component_id='toy_registered',transform=pose(0)),
+                              dict(instance_id='renamed_second',component_id='toy_registered',transform=pose(10))]
         renamed_product=assembly.assemble(renamed,{'renamed_first':a,'renamed_second':b})
         renamed_snapshot=dict(composition_plan=renamed_product.composition_plan,
             components_resolved=renamed_product.components_resolved,components_source=renamed_product.components_source)
@@ -83,7 +83,7 @@ class RegisteredProviderTests(unittest.TestCase):
         with self.assertRaisesRegex(ContractError,'mutated'):components.resolve_component(request)
         self.assertEqual(request,before)
         def resolve(source,profile):
-            resolved,interface=DESCRIPTOR.resolve(source,profile);interface['project_id']='mutating_members'
+            resolved,interface=DESCRIPTOR.resolve(source,profile);interface['component_id']='mutating_members'
             return resolved,interface
         def validate(source,resolved,interface):
             expected,canonical=resolve(source,interface.get('geometry_profile_id'))
@@ -95,7 +95,7 @@ class RegisteredProviderTests(unittest.TestCase):
             ('tests.contracts.test_support.registered_component',)))
         component=components.resolve_component({'provider_id':'mutating_members','design':{'width_mm':2}})
         pose=dict(schema_version=1,role='rigid_transform',from_frame_id='toy_local',to_frame_id='world',rotation=[[1,0,0],[0,1,0],[0,0,1]],translation_mm=[0,0,0])
-        recipe=dict(schema_version=3,role='assembly_composition',integration_id='toy_integration',assembly_frame_id='world',position_tolerance_mm=1e-6,angular_tolerance_rad=1e-6,instances=[dict(instance_id='first',project_id='mutating_members',transform=pose)],connections=[])
+        recipe=dict(schema_version=5,role='assembly_composition',assembly_definition_id='toy_integration',assembly_frame_id='world',position_tolerance_mm=1e-6,angular_tolerance_rad=1e-6,instances=[dict(instance_id='first',component_id='mutating_members',transform=pose)],connections=[],containments=[])
         product=assembly.assemble(recipe,{'first':component})
         snapshot=dict(composition_plan=product.composition_plan,components_resolved=product.components_resolved,components_source=product.components_source)
         before=copy.deepcopy(snapshot)
@@ -105,7 +105,7 @@ class RegisteredProviderTests(unittest.TestCase):
     def test_real_geometry_consumers_refuse_unsupported_shape(self):
         def resolve(source,profile):
             design,interface=DESCRIPTOR.resolve(source,profile)
-            interface['project_id']='unsupported_shape'
+            interface['component_id']='unsupported_shape'
             return design,interface
         def validate(source,resolved,interface):
             if (resolved,interface)!=resolve(source,interface.get('geometry_profile_id')):
@@ -119,9 +119,9 @@ class RegisteredProviderTests(unittest.TestCase):
         item=components.resolve_component({'provider_id':'unsupported_shape','design':{'width_mm':2}})
         pose=dict(schema_version=1,role='rigid_transform',from_frame_id='toy_local',to_frame_id='world',
             rotation=[[1,0,0],[0,1,0],[0,0,1]],translation_mm=[0,0,0])
-        recipe=dict(schema_version=3,role='assembly_composition',integration_id='toy_integration',
+        recipe=dict(schema_version=5,role='assembly_composition',assembly_definition_id='toy_integration',
             assembly_frame_id='world',position_tolerance_mm=1e-6,angular_tolerance_rad=1e-6,
-            instances=[dict(instance_id='one',project_id='unsupported_shape',transform=pose)],connections=[])
+            instances=[dict(instance_id='one',component_id='unsupported_shape',transform=pose)],connections=[],containments=[])
         product=assembly.assemble(recipe,{'one':item})
         snapshot=dict(composition_plan=product.composition_plan,components_resolved=product.components_resolved,
                       components_source=product.components_source)
