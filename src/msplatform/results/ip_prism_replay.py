@@ -3,7 +3,7 @@ from pathlib import Path
 import csv
 import math
 from msplatform.contracts.machine_contracts import load_json as read_json
-from msplatform.io.manifest_records import record_path, verify_record
+from msplatform.io.manifest_records import file_record, record_path, verify_record
 
 def read_source(path: Path, census_path: Path) -> tuple[list, list]:
     """Keep all transferred IDs and the original full mother census."""
@@ -44,6 +44,66 @@ def _replay_payload_inventory(owner: Path, field: Path) -> list[dict]:
     return inventory
 
 
+_PROBES = {
+    "source_occupancy": ("particle_id", "electrode"),
+    "axis_field": ("z_mm", "potential_v", "ex_v_per_mm", "ey_v_per_mm", "ez_v_per_mm", "electrode"),
+}
+
+
+def _schema(name):
+    import pyarrow as pa
+    return pa.schema([pa.field(column, pa.int64() if column == "particle_id" else
+                              pa.bool_() if column == "electrode" else pa.float64(), nullable=False)
+                      for column in _PROBES[name]],
+                     metadata={b"msplatform.table": ("ip_prism_replay_" + name + "_v1").encode("ascii")})
+
+
+def read_replay_probe(path, name):
+    from msplatform.io.scientific_parquet import iter_rows
+    return list(iter_rows(path, _schema(name)))
+
+
+def _require_probes(folder, typed):
+    occupancy, axis = typed["source_occupancy"], typed["axis_field"]
+    ids = [row["particle_id"] for row in read_json(folder/"source_states.json")]
+    if (not ids or len(set(ids)) != len(ids) or [row["particle_id"] for row in occupancy] != ids
+            or any(row["electrode"] is not False for row in occupancy)):
+        raise ValueError("assembled replay source occupancy does not close in ordered vacuum IDs")
+    if (not axis or any(type(row["electrode"]) is not bool or any(
+            type(row[key]) is not float or not math.isfinite(row[key])
+            for key in _PROBES["axis_field"] if key != "electrode") for row in axis)
+            or any(a["z_mm"] <= b["z_mm"] for a, b in zip(axis, axis[1:]))):
+        raise ValueError("assembled replay axis field samples must be finite in negative-z order")
+
+
+def publish_replay_probes(folder, scratch):
+    """Project two stopped private native wires into canonical replay evidence."""
+    from msplatform.io.scientific_parquet import publish_rows
+    typed = {}
+    for name, columns in _PROBES.items():
+        path = scratch / (name + ".csv")
+        if path.resolve(strict=True) != path or not path.is_file():
+            raise ValueError("replay probe wire is not a private regular file")
+        with path.open(newline="", encoding="utf-8-sig") as stream:
+            reader = csv.reader(stream)
+            if tuple(next(reader, ())) != columns:
+                raise ValueError("native replay probe columns differ")
+            typed[name] = []
+            for raw in reader:
+                if len(raw) != len(columns) or raw[-1] not in ("0", "1"):
+                    raise ValueError("native replay probe row differs")
+                if name == "source_occupancy":
+                    if not raw[0].isascii() or not raw[0].isdigit():
+                        raise ValueError("native replay occupancy needs integer particle IDs")
+                    values = [int(raw[0])]
+                else:
+                    values = [float(value) for value in raw[:-1]]
+                typed[name].append(dict(zip(columns, [*values, raw[-1] == "1"], strict=True)))
+    _require_probes(folder, typed)
+    for name in _PROBES:
+        publish_rows(folder/(name + ".parquet"), _schema(name), typed[name])
+
+
 def analyze_replay_package(run: Path) -> dict:
     """Report assembled private workbenches without claiming replay validation."""
     study = read_json(run/"inputs/replay_plan.json")
@@ -53,18 +113,17 @@ def analyze_replay_package(run: Path) -> dict:
     for item in materialization["cases"]:
         for record in item["inventory"]:
             verify_record("private replay PA preserved", dict(record, path=str(Path(item["destination"])/record["name"])))
+    cases = []
     for case in study["cases"]:
         folder = Path(case["directory"])
-        for name in ("local.iob", "local.lua", "local.fly2", "source_states.json", "source_occupancy.csv", "axis_field.csv"):
+        for name in ("local.iob", "local.lua", "local.fly2", "source_states.json", "source_occupancy.parquet", "axis_field.parquet"):
             if not (folder/name).is_file():
                 raise ValueError(f"assembled replay companion missing: {folder/name}")
         if (folder/"events.csv").exists() or (folder/"samples.csv").exists():
             raise ValueError("assembly-only delivery unexpectedly contains Fly output")
-        with (folder/"source_occupancy.csv").open(encoding="utf-8-sig", newline="") as handle:
-            occupancy = list(csv.DictReader(handle))
-        expected = {s["particle_id"] for s in read_json(folder/"source_states.json")}
-        if (len(occupancy) != len(expected) or {int(r["particle_id"]) for r in occupancy} != expected
-                or any(r["electrode"] != "0" for r in occupancy)):
-            raise ValueError("assembled replay source occupancy does not close in vacuum")
-    return dict(schema_version=1, role="ip_prism_replay_assembly_summary", status="success", cases=study["cases"],
+        records = {name: file_record(folder/(name + ".parquet"), "required_evidence") for name in _PROBES}
+        _require_probes(folder, {name: read_replay_probe(Path(record["path"]), name)
+                                 for name, record in records.items()})
+        cases.append(dict(case, probe_records=records))
+    return dict(schema_version=2, role="ip_prism_replay_assembly_summary", status="success", cases=cases,
                 gui_executed=False, refine_executed=False, fly_executed=False, default_replay_verification="pending")

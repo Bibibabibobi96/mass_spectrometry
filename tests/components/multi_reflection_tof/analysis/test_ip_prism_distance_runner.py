@@ -33,8 +33,10 @@ class NativeStageBehaviorTests(unittest.TestCase):
                 'convergence_v=1e-5,workbench_seed_path="seed",source={},exit_z_mm=0,'
                 'observation_planes={{name="p1_exit",z_mm=-.1}},probe_step_mm=.1,'
                 'nominal_y_mm=0,trajectory_quality=8}\n', encoding="utf-8")
+            native=root/"native"
+            (native/"case_01").mkdir(parents=True)
             from msplatform.adapters.simion.ip_prism_replay import render_assembly_wrapper
-            (root/"replay_wrapper.lua").write_text(render_assembly_wrapper([{"script": str(driver)}]), encoding="utf-8")
+            (root/"replay_wrapper.lua").write_text(render_assembly_wrapper([{"script": str(driver), "wire_slot": "case_01"}]), encoding="utf-8")
             harness = root / "harness.lua"
             harness.write_text(r'''
 local driver,stage=arg[1],arg[2]
@@ -78,10 +80,15 @@ end
 print(string.format('COUNTS=%d,%d,%d,%d,%d,%d',calls.gem,calls.refine,calls.save,calls.fly,calls.wbload,calls.wbsave))
 ''', encoding="utf-8")
             result = subprocess.run([LUA, str(harness), str(driver), stage, str(count)], cwd=root,
-                                    capture_output=True, text=True, check=False, timeout=30)
+                                    capture_output=True, text=True, check=False, timeout=30,
+                                    env=dict(os.environ, MSPLATFORM_IP_PRISM_REPLAY_NATIVE_WORK=str(native)))
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertEqual((root/"local.lua").read_text(), "-- complete program fixture\n")
             self.assertEqual((root/"local.fly2").read_text(), "particles { standard_beam {n=1} }\n")
+            self.assertEqual(list(root.glob("*.csv")), [])
+            self.assertEqual((native/"case_01/source_occupancy.csv").read_text(), "particle_id,electrode\n")
+            self.assertEqual((native/"case_01/axis_field.csv").read_text().splitlines()[0],
+                             "z_mm,potential_v,ex_v_per_mm,ey_v_per_mm,ez_v_per_mm,electrode")
             return result.stdout.strip().splitlines()[-1]
 
     def test_assemble_neither_builds_nor_flies_and_preserves_companions(self) -> None:

@@ -26,7 +26,7 @@ from msplatform.io.file_identity import guarded_file_identity
 from msplatform.io.strict_json import load_json_object
 from msplatform.contracts.machine_contracts import load_json as read_json
 from msplatform.results.ip_prism_recorded_source import read_completed_local_observations
-from msplatform.results.ip_prism_replay import read_source, _replay_payload_inventory, analyze_replay_package
+from msplatform.results.ip_prism_replay import read_source, _replay_payload_inventory, analyze_replay_package, publish_replay_probes
 from msplatform.inputs.ip_prism_replay import PrismReplayAssemblyRequest, validate_replay_contract, ROLE
 from msplatform.adapters.simion.lua_serialization import lua_literal
 from msplatform.adapters.simion.ip_prism_replay import render_assembly_wrapper
@@ -148,7 +148,7 @@ def _prepare_private_workbenches(run: Path, contract_path: Path) -> dict:
                       field_case_id=case["field_case_id"], field_path=str(private_field), frontend=contract["frontend"],
                       **_collision_config(resolved["contract"], geometry))
         (folder/"case_config.lua").write_text("return "+lua_literal(config)+"\n", encoding="utf-8", newline="\n")
-        cases.append(dict(case, directory=str(folder), script=str(folder/"run_case.lua"), field_path=str(private_field),
+        cases.append(dict(case, directory=str(folder), script=str(folder/"run_case.lua"), wire_slot=folder.name, field_path=str(private_field),
                           source_run=str(directory.parent.parent), source_case_directory=str(directory),
                           field_node_count=math.prod(geometry["geometry_checks"]["grid_dimensions"])))
     write_json(inputs/"replay_source_binding.json", dict(role="ip_prism_local_replay_source_binding", sources=bindings))
@@ -247,15 +247,25 @@ def _assemble_action(session: RunSession, *, contract_path: Path, code_records: 
             record = file_record(path, "required_evidence")
             session.add_input("replay_" + path.stem, record)
             immutable.append(record)
+        scratch = session.native_work_directory()
+        for case in resolved["cases"]:
+            (scratch / case["wire_slot"]).mkdir()
         session.run_process(OPERATION, executable=session.context.tools["simion"],
             arguments=["--nogui", "--noprompt", "lua", str(wrapper)],
-            role="SIMION", stage=OPERATION, limits=None,
+            role="SIMION", stage=OPERATION, limits={"transient_run_directory_bytes": resolved["committed_new_bytes"]},
+            environment={"MSPLATFORM_IP_PRISM_REPLAY_NATIVE_WORK": str(scratch)}, run_in_native_work=True,
             immutable_input_records=immutable)
+        if not session.writers_stopped:
+            raise ValueError("private replay probe writer stop is unconfirmed")
+        for case in resolved["cases"]:
+            publish_replay_probes(Path(case["directory"]), scratch / case["wire_slot"])
         summary = analyze_replay_package(run)
         write_json(run/"summary.json", summary)
         outputs = declare_stage_inventory(session)
         return dict(status="success", summary=summary, output_paths=outputs,
-            required_output_paths=[run/"summary.json", *[Path(c["directory"])/"local.iob" for c in resolved["cases"]]],
+            required_output_paths=[run/"summary.json", *[Path(c["directory"])/"local.iob" for c in resolved["cases"]],
+                                   *[Path(record["path"]) for case in summary["cases"]
+                                     for record in case["probe_records"].values()]],
             retention_preserve_paths=[], manifest_extra_fields={})
     except BaseException as failure:
         try:

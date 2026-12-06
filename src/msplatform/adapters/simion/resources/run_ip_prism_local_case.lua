@@ -1,8 +1,12 @@
 -- Assemble a private recorded Workbench without Refine or Fly.
 local directory=assert(debug.getinfo(1,'S').source:sub(2):match('^(.*[/\\])'))
 local c=assert(loadfile(directory..'case_config.lua'))()
-local stage=(...) or 'assemble'
+local stage,slot=...
 assert(stage=='assemble','only recorded replay assembly is supported')
+assert(type(slot)=='string' and slot:match('^case_%d+$'),'a bound replay wire slot is required')
+local native=assert(os.getenv('MSPLATFORM_IP_PRISM_REPLAY_NATIVE_WORK'),'replay native work is required')
+assert(#native>0,'replay native work is empty')
+local wire_dir=native..'/'..slot..'/'
 local field_path=assert(c.field_path,'recorded private field path required')
 local function read(path)
  local handle=assert(io.open(path,'rb'));local bytes=handle:read('*a');handle:close();return bytes
@@ -29,7 +33,7 @@ for axis=1,3 do
  for k=1,3 do assert(math.abs(actual[k]-c.box_mm[k]-(axis==k and c.pitch_mm[k] or 0))<1e-9,'PA grid pose differs') end
 end
 -- Confirm every recorded source is vacuum using the actual collision array.
-local probe=assert(io.open(directory..'source_occupancy.csv','w'))
+local probe=assert(io.open(wire_dir..'source_occupancy.csv','w'))
 probe:write('particle_id,electrode\n')
 for _,s in ipairs(c.source) do
  local gx,gy,gz=math.abs(s.x_mm)/c.pitch_mm[1],(s.y_mm-c.box_mm[2])/c.pitch_mm[2],(s.z_mm-c.box_mm[3])/c.pitch_mm[3]
@@ -38,7 +42,7 @@ for _,s in ipairs(c.source) do
  assert(not metal,'recorded source starts in electrode')
 end
 probe:close()
-probe=assert(io.open(directory..'axis_field.csv','w'))
+probe=assert(io.open(wire_dir..'axis_field.csv','w'))
 probe:write('z_mm,potential_v,ex_v_per_mm,ey_v_per_mm,ez_v_per_mm,electrode\n')
 for index=0,math.floor((c.exit_z_mm-c.observation_planes[#c.observation_planes].z_mm)/c.probe_step_mm) do
  local z=c.exit_z_mm-index*c.probe_step_mm

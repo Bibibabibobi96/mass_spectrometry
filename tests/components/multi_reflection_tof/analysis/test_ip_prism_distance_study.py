@@ -403,18 +403,32 @@ class ReplayPackageTests(unittest.TestCase):
                 resolved=prepare_replay_package(run,contract)
             folder=Path(resolved["cases"][0]["directory"])
             (folder/"local.iob").write_bytes(b"vendor assembly test placeholder")
-            (folder/"source_occupancy.csv").write_text("particle_id,electrode\n1,0\n")
-            (folder/"axis_field.csv").write_text("z_mm,potential_v\n0,0\n")
+            from msplatform.results.ip_prism_replay import publish_replay_probes, read_replay_probe
+            probe = Path(temporary)/"private-probes"; probe.mkdir()
+            (probe/"source_occupancy.csv").write_text("particle_id,electrode\n1,0\n")
+            axis = probe/"axis_field.csv"
+            axis.write_text("z_mm,potential_v,ex_v_per_mm,ey_v_per_mm,ez_v_per_mm,electrode\n0,0.10000000000000001,-0,2,3,0\n-1,-1,4,5,6,1\n")
+            publish_replay_probes(folder,probe)
+            rows = read_replay_probe(folder/"axis_field.parquet","axis_field")
+            self.assertEqual([row["z_mm"] for row in rows],[0.,-1.])
+            self.assertEqual([row["electrode"] for row in rows],[False,True])
+            self.assertEqual(rows[0]["ex_v_per_mm"].hex(),"-0x0.0p+0")
+            self.assertEqual(rows[0]["potential_v"].hex(),float("0.10000000000000001").hex())
+            self.assertEqual(list(folder.glob("*.csv")), [])
             before = {p.relative_to(run): p.read_bytes() for p in run.rglob('*') if p.is_file()}
             with patch('msplatform.execution.retention.verify_record', side_effect=AssertionError('execution verifier used')):
                 result=analyze_replay_package(run)
             self.assertEqual(before, {p.relative_to(run): p.read_bytes() for p in run.rglob('*') if p.is_file()})
             self.assertFalse((run/'summary.json').exists())
             self.assertEqual(result["default_replay_verification"],"pending")
-            (folder/"source_occupancy.csv").write_text("particle_id,electrode\n1,1\n")
+            good = (folder/"source_occupancy.parquet").read_bytes()
+            (folder/"source_occupancy.parquet").unlink()
+            (probe/"source_occupancy.csv").write_text("particle_id,electrode\n1,1\n")
             with self.assertRaisesRegex(ValueError,"occupancy"):
-                analyze_replay_package(run)
-            (folder/"source_occupancy.csv").write_text("particle_id,electrode\n1,0\n")
+                publish_replay_probes(folder,probe)
+            self.assertFalse((folder/"source_occupancy.parquet").exists())
+            (probe/"source_occupancy.csv").write_text("particle_id,electrode\n1,0\n")
+            (folder/"source_occupancy.parquet").write_bytes(good)
             private = Path(resolved["cases"][0]["field_path"])
             original = private.read_bytes()
             private.write_bytes(b"native assembly changed PA bytes")
@@ -424,6 +438,56 @@ class ReplayPackageTests(unittest.TestCase):
             (folder/"local.fly2").write_text("overwritten vendor stub")
             with self.assertRaises(AssertionError):
                 analyze_replay_package(run)
+
+
+    def test_unconfirmed_replay_write_keeps_raw_probes_private(self):
+        from types import SimpleNamespace
+        from msplatform.applications.ip_prism_replay import _assemble_action
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+            _, _, run, contract, author = self.fixture(root)
+            private = root / "native-work"
+            private.mkdir()
+            check = self
+
+            class UnconfirmedSession:
+                artifact_run_dir = run
+                context = SimpleNamespace(tools={"simion": Path(sys.executable)})
+                file_roles = {}
+                writers_stopped = False
+
+                def add_input(self, name, record):
+                    check.assertTrue(Path(record["path"]).is_file())
+
+                def native_work_directory(self):
+                    return private
+
+                def declare_file(self, path, role):
+                    self.file_roles[str(path)] = role
+                    return Path(path)
+
+                def run_process(self, operation, **kwargs):
+                    check.assertTrue(kwargs["run_in_native_work"])
+                    check.assertEqual(kwargs["limits"], {
+                        "transient_run_directory_bytes": author["committed_new_bytes"]})
+                    scratch = Path(kwargs["environment"]["MSPLATFORM_IP_PRISM_REPLAY_NATIVE_WORK"])
+                    check.assertEqual(scratch, private)
+                    (scratch / "case_01/source_occupancy.csv").write_text(
+                        "particle_id,electrode\n1,0\n", encoding="ascii")
+                    (scratch / "case_01/axis_field.csv").write_text(
+                        "z_mm,potential_v,ex_v_per_mm,ey_v_per_mm,ez_v_per_mm,electrode\n0,0,0,0,0,0\n",
+                        encoding="ascii")
+
+            with self.assertRaisesRegex(ValueError, "writer stop is unconfirmed") as error:
+                _assemble_action(UnconfirmedSession(), contract_path=contract, code_records=[])
+            self.assertTrue(tuple(error.exception.failure_output_paths))
+            self.assertTrue(all(path.is_relative_to(run) for path in error.exception.failure_output_paths))
+            self.assertFalse(any(path.name in {"source_occupancy.csv", "axis_field.csv"}
+                                 for path in error.exception.failure_output_paths))
+            self.assertEqual(len(tuple(private.rglob("*.csv"))), 2)
+            self.assertFalse((run / "summary.json").exists())
+            self.assertEqual(list(run.rglob("*.parquet")), [])
 
 
 class ManagedReplayTests(unittest.TestCase):
@@ -459,8 +523,9 @@ $run=$env:MASS_SPECTROMETRY_RUN_DIRECTORY
 $resolved=Get-Content -LiteralPath (Join-Path $run 'inputs/replay_plan.json') -Raw | ConvertFrom-Json
 foreach($case in $resolved.cases){
  [IO.File]::WriteAllText((Join-Path $case.directory 'local.iob'),'inert native IOB')
- [IO.File]::WriteAllText((Join-Path $case.directory 'source_occupancy.csv'),"particle_id,electrode`n1,0`n")
- [IO.File]::WriteAllText((Join-Path $case.directory 'axis_field.csv'),"z_mm,potential_v`n0,0`n")
+ $wire=Join-Path $env:MSPLATFORM_IP_PRISM_REPLAY_NATIVE_WORK $case.wire_slot
+ [IO.File]::WriteAllText((Join-Path $wire 'source_occupancy.csv'),"particle_id,electrode`n1,0`n")
+ [IO.File]::WriteAllText((Join-Path $wire 'axis_field.csv'),"z_mm,potential_v,ex_v_per_mm,ey_v_per_mm,ez_v_per_mm,electrode`n0,0,0,0,0,0`n")
 }
 """,encoding="utf-8")
         calls = []
@@ -519,6 +584,10 @@ foreach($case in $resolved.cases){
             usage = json.loads((run / "logs/operation_0001.usage.json").read_text(encoding="utf-8-sig"))
             self.assertEqual(usage["process_start"]["operation"]["stage"], "ip-prism-replay-assemble")
             summary = json.loads((run/"summary.json").read_text())
+            case = summary["cases"][0]
+            paths = tuple(Path(record["path"]).name for record in case["probe_records"].values())
+            self.assertEqual(set(paths),{"axis_field.parquet","source_occupancy.parquet"})
+            self.assertFalse(any(path.name in {"axis_field.csv","source_occupancy.csv"} for path in (run/"simion").rglob("*.csv")))
             self.assertFalse(summary["fly_executed"])
             self.assertFalse(summary["refine_executed"])
             self.assertTrue(summary["writers_stopped"])
