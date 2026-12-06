@@ -332,9 +332,12 @@ def _run_native(workflow: str, arguments: _NativeArguments, *, context: Executio
              for name, value in arguments.items() if value is not None}
             if isinstance(arguments, Mapping) else list(arguments)
         )
+        payload = dict(capability=selected["mode"], solver=selected["role"].lower(), arguments=recorded_arguments)
+        if workflow == "mass-filter-comsol":
+            payload["native_execution_limits"] = limits
         return run_managed_stage(context, artifact_store=artifact_store,
         descriptor=dict(project="rf_multipole_ion_optics", mode=mode, software=selected["software"]),
-        run_id=run_id, payload=dict(capability=selected["mode"], solver=selected["role"].lower(), arguments=recorded_arguments),
+        run_id=run_id, payload=payload,
         committed_new_bytes=limits["transient_run_directory_bytes"], commitment_inputs=commitments,
         retention=retention, expected_operation_ids=(), operation_dependencies={},
         action=partial(_execute_worker, script=script, arguments=arguments, run_id=run_id, input_paths=paths,

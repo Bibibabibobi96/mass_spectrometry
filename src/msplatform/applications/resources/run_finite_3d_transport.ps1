@@ -188,7 +188,7 @@ function Invoke-FiniteComsolAnalysis {
     [string]$RepoRoot,[string]$CodeRoot,[string]$Resolved,[string]$Numerics,
     [string]$ParticleSource,[string]$SourceMetadata,[string]$Events,[string]$PrimaryState,[string]$ControlState,[string]$Evidence,
     [string]$AxialTopology,[string]$ResolvedHash,[string]$ResultDir,[string]$Summary,
-    [string[]]$NativeOutputs=@(),[string[]]$Required=@(),[pscustomobject]$AnalysisLimits=$null)
+    [string[]]$NativeOutputs=@(),[string[]]$Required=@(),[pscustomobject]$AnalysisLimits=$null,[switch]$RecordedCsv)
   $workerPackage=$OwnerContext;$workerState=$OwnerState
   $workerState.phase='analysis';$analysisStart=$workerState.timer.Elapsed.TotalSeconds;$workerState.analysis_started_at=$analysisStart
   Write-Output "MULTIPOLE_COMSOL_WORKFLOW_RESULT=$($workerPackage.result_path)"
@@ -208,9 +208,11 @@ function Invoke-FiniteComsolAnalysis {
   Push-Location $codeRoot
   try{
     $env:PYTHONPATH=(@(Get-RunPythonImportRoots -RepoRoot $codeRoot)-join[IO.Path]::PathSeparator)
-    $exit=& $invokePython 'metrics' @('-B','-m','msplatform.compute.rf_transport_metrics',
+    $metricArguments=@('-B','-m','msplatform.applications.rf_transport_analysis',
       '--events',$events,'--primary-state',$primaryState,'--control-state',$controlState,'--particle-source',$ParticleSource,
       '--particle-source-metadata',$SourceMetadata,'--resolved-design',$resolved,'--numerics',$numerics,'--output',$metrics)
+    if($RecordedCsv){$metricArguments+='--recorded-csv'}
+    $exit=& $invokePython 'metrics' $metricArguments
     if($exit-ne 0){throw 'Python COMSOL transport metrics analysis failed.'}
   }finally{Remove-Item Env:PYTHONPATH -ErrorAction SilentlyContinue;Pop-Location}
   if(-not(Test-Path -LiteralPath $metrics -PathType Leaf)){
@@ -468,7 +470,7 @@ def admit(path,reextract,allow_cold=True,require_native_payload=True):
             exports={name:bound_output('results/'+filename) for name,filename in (('events','particle_events.csv'),('primary_state','particle_state__primary.csv'),('control_state','particle_state__control.csv'))}
             for name, output in (('events','events'),('primary_state','primary_canonical'),('control_state','control_canonical')):
                 if Path(request['context']['outputs'][output]).resolve()!=Path(exports[name]['path']).resolve():raise ValueError('Cold child exported path differs from frozen request')
-        return dict(manifest_record=file_record(path),config_record=owner['run_config'],config=config,inputs=inputs,exports=exports,completion=completion,
+        return dict(manifest_record=file_record(path),config_record=owner['run_config'],config=config,inputs=inputs,exports=exports,completion=completion,recorded_csv=not table_format,
             stage_evidence=dict(basis='completed_saved_extraction_child_bound_task_report_and_original_native_owner',native_report_record=report_record,task_record=task_record,original_native_stage=native['stage_evidence']),
             ancestor_references=[dict(manifest_record=native['manifest_record'],protected_paths=[record['path'] for record in native['inputs'].values()])],ancestor_completion=native['completion'])
     inputs={name:bound_input(name) for name in ('multipole_resolved_design','solver_numerics','particle_source','particle_source_metadata','engineering_budget')}
@@ -558,7 +560,8 @@ def admit(path,reextract,allow_cold=True,require_native_payload=True):
     _entry_relative,entry_record=frozen_entrypoint(inventory)
     stage_evidence['workflow_entrypoint_record']=entry_record
     return dict(manifest_record=file_record(path),config_record=owner['run_config'],config=config,
-        inputs=inputs,exports=exports,completion=completion,stage_evidence=stage_evidence)
+        inputs=inputs,exports=exports,completion=completion,stage_evidence=stage_evidence,
+        recorded_csv=not table_format and not reextract)
 print(json.dumps(admit(Path(sys.argv[1]),sys.argv[2]=='1')))
 '@
   $text=Invoke-RunToolRootContext -RepoRoot $RepoRoot -Operation {
@@ -922,7 +925,8 @@ function Invoke-FiniteComsolAnalysisChild {
       -DesignProfileId $config.parameters.design_profile_id -Python $Python -RepoRoot $RepoRoot -CodeRoot $analysisCodeRoot `
       -Resolved $frozen.multipole_resolved_design -Numerics $frozen.solver_numerics -ParticleSource $source.inputs.particle_source.path -SourceMetadata $frozen.particle_source_metadata -Events $analysisExports.events.path `
       -PrimaryState $analysisExports.primary_state.path -ControlState $analysisExports.control_state.path -Evidence $evidence `
-      -AxialTopology $axial -ResolvedHash $design.resolved_sha256 -ResultDir $package.result_dir -Summary $package.summary -NativeOutputs $nativeOutputs -Required $nativeRequired -AnalysisLimits ([pscustomobject]$analysisBudget.limits)
+      -AxialTopology $axial -ResolvedHash $design.resolved_sha256 -ResultDir $package.result_dir -Summary $package.summary -NativeOutputs $nativeOutputs -Required $nativeRequired -AnalysisLimits ([pscustomobject]$analysisBudget.limits) `
+      -RecordedCsv:(!$ReextractFromModel -and [bool]$source.recorded_csv)
   }catch{
     $failure=$_
     if($state.phase-eq'analysis'){$state.phase_timings.analysis=$state.timer.Elapsed.TotalSeconds-$state.analysis_started_at}

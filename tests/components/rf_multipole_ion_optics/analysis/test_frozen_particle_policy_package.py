@@ -222,6 +222,8 @@ $execution=Invoke-IsolatedFrozenPythonModule -Python $python -Package $package `
                     self.assertFalse(any(Path(path).parts[2] in retired_roots for path in document['files']))
 
     def test_comsol_canonical_state_to_response_uses_one_frozen_analysis_package(self) -> None:
+        from msplatform.io.rf_transport_observations import STATE_SCHEMA, publish_state_wire
+
         runner = REPO_ROOT / "src/msplatform/applications/resources/rf_mass_filter_comsol_stage.ps1"
         source = runner.read_text(encoding="utf-8")
         start = source.index("  foreach($case in $cases){", source.index("Invoke-RfMassFilterComsolScan -PackageRoot"))
@@ -259,19 +261,23 @@ $execution=Invoke-IsolatedFrozenPythonModule -Python $python -Package $package `
             results.mkdir()
             frozen_mode = inputs / "mode.json"
             shutil.copy2(mode_path, frozen_mode)
+            private = root / "native_work"
+            private.mkdir()
             cases = []
             for index, mass in enumerate(masses):
-                state, raw, summary = (results / f"case_{index}_{name}" for name in ("state.csv", "raw.json", "summary.json"))
+                state, raw, summary = (results / f"case_{index}_{name}" for name in ("state.parquet", "raw.json", "summary.json"))
                 raw.write_text(json.dumps(dict(role="rf_quadrupole_comsol_raw_solver_metadata",
                                                mode="mass_filter_reference", mass_Th=mass)), encoding="utf-8")
-                with state.open("w", newline="", encoding="utf-8") as stream:
-                    writer = csv.DictWriter(stream, fieldnames=("particle_id", "event", "status", "radial_position_mm", "kinetic_energy_eV"))
-                    writer.writeheader()
-                    writer.writerows(dict(particle_id=pid, event=event,
-                                          status="alive" if event == "source" else (
-                                              "transmitted" if mass == center else "lost"),
-                                          radial_position_mm=.1, kinetic_energy_eV=2.)
-                                     for pid in range(1, 5) for event in ("source", "terminal"))
+                wire = private / f"case_{index}_state_wire.csv"
+                with wire.open("w", newline="", encoding="utf-8") as stream:
+                    writer = csv.writer(stream)
+                    writer.writerow(STATE_SCHEMA.names[:-2])
+                    writer.writerows([pid, event, "alive" if event == "source" else (
+                        "transmitted" if mass == center else "lost"), "none",
+                        *([1.] * 9), 2., .1, 0., .1]
+                        for pid in range(1, 5) for event in ("source", "terminal"))
+                publish_state_wire(wire, state, solver="COMSOL", prepared_count=4)
+                wire.unlink()
                 cases.append(dict(mass_Th=mass, raw_metadata=str(raw), particle_state=str(state), solver_summary=str(summary)))
             scan = inputs / "scan.json"
             scan.write_text(json.dumps(dict(cases=cases)), encoding="utf-8")
@@ -281,7 +287,7 @@ $execution=Invoke-IsolatedFrozenPythonModule -Python $python -Package $package `
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 . {_ps(SUPPORT)}
-$python = {_ps(Path(sys.executable).resolve())}
+$python = {_ps(Path(sys.executable).absolute())}
 $package = @{{python=$python}}
 $repoRoot = {_ps(active)}
 $packageRoot = Join-Path $repoRoot 'src/msplatform'

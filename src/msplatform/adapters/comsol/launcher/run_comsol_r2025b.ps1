@@ -38,6 +38,7 @@ param(
     [string]$UsagePath = '',
     [string]$CompletionPath = '',
     [string]$TrackedScratch = '',
+    [string]$MeterRunDir = '',
     [switch]$UseManagedJob
 )
 
@@ -248,7 +249,8 @@ try {
         )
         Update-HostResourceStage -Lease $resourceLease -Stage solver `
             -Budget $stageBudgets.solver -RetainedMemoryBytes 0 | Out-Null
-        $attemptObservation = New-RepositoryProcessObservation -Limits $Limits -RunDir $RunDir -UsagePath $UsagePath -TrackedScratch $TrackedScratch
+        $observedRunDir = if ($MeterRunDir) { $MeterRunDir } else { $RunDir }
+        $attemptObservation = New-RepositoryProcessObservation -Limits $Limits -RunDir $observedRunDir -UsagePath $UsagePath -TrackedScratch $TrackedScratch
         $launcherProcess = Start-ComsolLauncherProcess -FilePath $launcher `
             -Arguments $launcherArguments
         $launcherCompletion = @{operation_id="launcher-attempt-$attempt";observation=@{exit_confirmed=$false;returncode=$null;
@@ -408,7 +410,7 @@ try {
                         $attemptObservation.usage.status = if ($launcherProcess.ExitCode -eq 0) { 'running' } else { 'process_failed' }
                     }
                     Write-ResourceUsage -Usage $attemptObservation.usage -Path $UsagePath
-                    Complete-ResourceUsage -RunDir $RunDir -UsagePath $UsagePath | Out-Null
+                    Complete-ResourceUsage -RunDir $observedRunDir -UsagePath $UsagePath | Out-Null
                 } catch {
                     Write-Warning "RESOURCE_OBSERVATION_WARNING=finalization_failed ERROR=$($_.Exception.Message)" -WarningAction Continue
                 }

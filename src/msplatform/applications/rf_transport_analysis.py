@@ -99,3 +99,52 @@ def reanalyze_interface_transport(parent_manifest: Path, limits: Path, *, contex
         options, context=context, artifact_store=artifact_store, run_id=run_id, limits=selected_limits,
         retention=dict(policy_version=1, **{"class": "compact"}, reason=None),
         source_mode="transport_interface_readiness", stopped_receipt=stopped_receipt)
+
+
+def read_recorded_tables(events: Path, primary: Path, control: Path, *, recorded_csv: bool = False) -> tuple[list[dict], ...]:
+    from msplatform.io.rf_transport_observations import read_states
+    from msplatform.results.rf_transport import read_rf_transport_rows
+
+    if type(recorded_csv) is not bool:
+        raise TypeError("recorded CSV selection must be explicit")
+    suffixes = {path.suffix for path in (events, primary, control)}
+    if not recorded_csv and suffixes == {".parquet"}:
+        from msplatform.io.comsol_finite_observations import read_events
+        return list(read_events(events)), list(read_states(primary)), list(read_states(control))
+    if recorded_csv and suffixes == {".csv"}:
+        return tuple(read_rf_transport_rows(path) for path in (events, primary, control))
+    raise ValueError("RF transport metrics require one consistent complete table format: current Parquet or explicitly recorded CSV")
+
+
+def _finite_comsol_metrics_main() -> None:
+    """Read the selected finite COMSOL worker inputs and publish its metrics view."""
+    import argparse
+    import json
+    from msplatform.components.rf_multipole.transport_metrics import derive
+    from msplatform.io.rf_transport_source import read_bound_rf_transport_source
+
+    parser = argparse.ArgumentParser(description="Internal finite COMSOL transport metrics worker.")
+    parser.add_argument("--particle-source", type=Path, required=True)
+    parser.add_argument("--particle-source-metadata", type=Path, required=True)
+    parser.add_argument("--events", type=Path, required=True)
+    parser.add_argument("--primary-state", type=Path, required=True)
+    parser.add_argument("--control-state", type=Path, required=True)
+    parser.add_argument("--resolved-design", type=Path, required=True)
+    parser.add_argument("--numerics", type=Path, required=True)
+    parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--recorded-csv", action="store_true")
+    args = parser.parse_args()
+    metadata = json.loads(args.particle_source_metadata.read_text(encoding="utf-8-sig"))
+    result = derive(
+        *read_recorded_tables(args.events, args.primary_state, args.control_state, recorded_csv=args.recorded_csv),
+        json.loads(args.resolved_design.read_text(encoding="utf-8-sig")),
+        json.loads(args.numerics.read_text(encoding="utf-8-sig")),
+        particle_source=read_bound_rf_transport_source(args.particle_source, metadata),
+        source_metadata=metadata,
+    )
+    args.output.parent.mkdir(parents=True, exist_ok=True)
+    args.output.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
+
+
+if __name__ == "__main__":
+    _finite_comsol_metrics_main()

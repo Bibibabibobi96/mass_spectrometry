@@ -12,6 +12,14 @@ from typing import Any
 from msplatform.io.rf_transport_observations import read_state_rows
 
 
+# Keep solver-native cohort and terminal evidence only in the raw metadata.
+_RAW_ONLY_FIELDS = frozenset({
+    "release_files", "native_order", "source_ids", "release_group_count", "source_birth_s",
+    "source_weights", "source_color", "source_initial_position_mm",
+    "source_initial_velocity_m_s", "terminal_outcomes",
+})
+
+
 def _finite(value: str | float) -> float | None:
     try:
         result = float(value)
@@ -39,6 +47,16 @@ def derive(raw_metadata: dict[str, Any], state_rows: list[dict[str, Any]]) -> di
     terminal = [row for row in state_rows if row["event"] == "terminal"]
     if {row["particle_id"] for row in terminal} != source_ids or not source_ids:
         raise ValueError("canonical terminal rows do not close the source cohort")
+    if "source_ids" in raw_metadata:
+        declared = raw_metadata["source_ids"]
+        # MATLAB JSON encodes a one-element column as a scalar.
+        if type(declared) is int:
+            declared = [declared]
+        if (not isinstance(declared, list) or not declared
+                or any(type(identity) is not int or identity <= 0 for identity in declared)
+                or len(set(declared)) != len(declared)
+                or {str(identity) for identity in declared} != {str(identity) for identity in source_ids}):
+            raise ValueError("raw COMSOL source IDs do not match the canonical state cohort")
     transmitted = [row for row in terminal if row["status"] == "transmitted"]
     radii = [_finite(row["radial_position_mm"]) for row in transmitted]
     energies = [_finite(row["kinetic_energy_eV"]) for row in transmitted]
@@ -46,8 +64,7 @@ def derive(raw_metadata: dict[str, Any], state_rows: list[dict[str, Any]]) -> di
         raise ValueError("transmitted terminal state has non-finite radius or energy")
     numeric_radii = [float(value) for value in radii]
     numeric_energies = [float(value) for value in energies]
-    summary = dict(raw_metadata)
-    summary.pop("role", None)
+    summary = {key: value for key, value in raw_metadata.items() if key not in _RAW_ONLY_FIELDS}
     summary.update(
         {
             "role": "rf_quadrupole_comsol_solver_summary",

@@ -9,7 +9,9 @@ import tempfile
 import unittest
 
 from msplatform.components.rf_multipole.transport_metrics import derive
+from msplatform.io.comsol_finite_observations import EVENT_SCHEMA, TABLES, TRAJECTORY_SCHEMA, publish_finite_tables
 from msplatform.io.file_identity import file_sha256
+from msplatform.io.rf_transport_observations import STATE_SCHEMA
 from msplatform.io.release_state_table import RELEASE_STATE_TABLE_FORMAT, write_release_state_table
 from msplatform.io.rf_transport_source import read_bound_rf_transport_source
 from msplatform.results.rf_transport import read_rf_transport_rows
@@ -17,8 +19,12 @@ from tests.components.rf_multipole_ion_optics.domain.test_analyze_comsol_transpo
 from tests.test_support.retirement import module_is_retired
 
 
-def _write_rows(path, rows):
-    fields = list(dict.fromkeys(name for row in rows for name in row))
+def _write_rows(path, rows, schema=None):
+    if schema is not None:
+        fields = schema.names
+        rows = [dict.fromkeys(fields, 0.) | row for row in rows]
+    else:
+        fields = list(dict.fromkeys(name for row in rows for name in row))
     with path.open("w", encoding="utf-8-sig", newline="") as stream:
         writer = csv.DictWriter(stream, fieldnames=fields)
         writer.writeheader()
@@ -29,6 +35,7 @@ class RfTransportMetricsCliTests(unittest.TestCase):
     def test_retired_backend_modules_have_no_active_aliases(self):
         for retired in (
             "msplatform.backends.comsol.rf_transport_metrics",
+            "msplatform.compute.rf_transport_metrics",
             "msplatform.backends.simion.transport_result",
             "msplatform.particle_release.rf_transport_source",
         ):
@@ -44,6 +51,13 @@ class RfTransportMetricsCliTests(unittest.TestCase):
             (9007199254740993, "transmitted", "acceptance_surface", "accepted", "none"),
             (17, "unknown", "time_window_end", "rejected", "usable_radius_exceeded"),
         ])
+        for row in state:
+            row.setdefault("terminal_reason", "none")
+            row.setdefault("acceptance_status", "unresolved")
+            row.setdefault("acceptance_reason", "none")
+        for row in events:
+            row.update(status="observed", terminal_reason="none", acceptance_status="unresolved",
+                       acceptance_reason="none", exit_port_radius_mm="NaN")
         source = [dict(particle_id="9007199254740993"), dict(particle_id="17")]
         metadata = dict(particle_count=2, schema_version=1, role="multipole_canonical_particle_source_metadata",
                         source_storage_format=RELEASE_STATE_TABLE_FORMAT)
@@ -72,15 +86,40 @@ class RfTransportMetricsCliTests(unittest.TestCase):
             output = root / "results" / "metrics.json"
             working = root / "external-working-directory"
             working.mkdir()
-            arguments = [sys.executable, "-I", "-m", "msplatform.compute.rf_transport_metrics"]
+            arguments = [sys.executable, "-I", "-m", "msplatform.applications.rf_transport_analysis"]
             for name, path in records.items():
                 arguments += ["--" + name, str(path)]
-            result = subprocess.run(arguments + ["--output", str(output)], cwd=working,
+            rejected = subprocess.run(arguments + ["--output", str(output)], cwd=working,
+                                      capture_output=True, text=True, timeout=30)
+            self.assertNotEqual(rejected.returncode, 0)
+            self.assertIn("current Parquet or explicitly recorded CSV", rejected.stderr)
+            self.assertFalse(output.exists())
+            result = subprocess.run(arguments + ["--recorded-csv", "--output", str(output)], cwd=working,
                                     capture_output=True, text=True, timeout=30)
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(json.loads(output.read_text(encoding="utf-8")), expected)
             self.assertEqual(output.read_text(encoding="utf-8"), json.dumps(expected, indent=2) + "\n")
             self.assertEqual(before, {path: path.read_bytes() for path in records.values()})
+
+            private = root / "work" / ("b" * 32)
+            private.mkdir(parents=True)
+            wires = {key: private / (key + ".csv") for key in TABLES}
+            _write_rows(wires["events"], events, EVENT_SCHEMA)
+            _write_rows(wires["trajectories"], [], TRAJECTORY_SCHEMA)
+            for key in ("primary_canonical", "control_canonical"):
+                _write_rows(wires[key], state, STATE_SCHEMA)
+            typed_directory = root / "current" / "results"
+            typed_directory.mkdir(parents=True)
+            publish_finite_tables(wires, typed_directory)
+            for argument, key in (("events", "events"), ("primary-state", "primary_canonical"),
+                                  ("control-state", "control_canonical")):
+                arguments[arguments.index("--" + argument) + 1] = str(typed_directory / TABLES[key])
+            typed_path = root / "typed-metrics.json"
+            result = subprocess.run(arguments + ["--output", str(typed_path)], cwd=working,
+                                    capture_output=True, text=True, timeout=30)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            # Both paths have the same independently derived scientific JSON.
+            self.assertEqual(typed_path.read_bytes(), output.read_bytes())
 
     def test_old_source_read_is_hash_bound_and_never_typed_fallback(self):
         with tempfile.TemporaryDirectory() as temporary:

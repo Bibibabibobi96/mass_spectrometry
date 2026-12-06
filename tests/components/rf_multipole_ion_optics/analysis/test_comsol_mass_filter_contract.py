@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import csv
 import json
+import math
 import tempfile
 import unittest
 from pathlib import Path
@@ -58,6 +59,57 @@ if($outputs.Count-ne8){throw 'Existing three outputs and mapping must remain for
             document = json.loads(result.stdout)
             self.assertEqual(len(document["cases"]), 2)
             self.assertEqual(len(document["outputs"]), 8)
+            self.assertFalse(any(Path(output).suffix == ".csv" for output in document["outputs"]))
+            for case in document["cases"]:
+                self.assertIn(case["particle_state"], document["outputs"])
+                self.assertEqual(Path(case["particle_state"]).name, "particle_state.parquet")
+
+    def test_existing_typed_codec_preserves_mass_filter_metrics_and_rejects_bad_cohort(self):
+        from msplatform.analysis.analyze_comsol_particle_state_metrics import derive, _load_state
+        from msplatform.io.rf_transport_observations import STATE_SCHEMA, publish_state_wire, read_states
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            wire = root / "private" / "particle_state_wire_0001.csv"
+            wire.parent.mkdir()
+            results = root / "results"
+            results.mkdir()
+            typed = results / "particle_state.parquet"
+            header = STATE_SCHEMA.names[:-2]
+            fields = ["-0.0", "1.25", "2.5", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12"]
+            rows = [
+                [1, "source", "alive", "none", *fields],
+                [1, "rod_exit", "alive", "none", *fields],
+                [1, "handoff", "transmitted", "none", *fields],
+                [1, "terminal", "transmitted", "none", *fields],
+                [2, "source", "alive", "none", *fields],
+                [2, "terminal", "unknown", "not_recorded", *fields[:-4], "NaN", *fields[-3:]],
+            ]
+
+            def write(rows):
+                with wire.open("w", encoding="utf-8", newline="") as stream:
+                    csv.writer(stream).writerows([header, *rows])
+
+            write(rows)
+            raw = {"role": "rf_quadrupole_comsol_raw_solver_metadata", "mass_amu": 101.5}
+            expected = derive(raw, _load_state(wire))
+            publish_state_wire(wire, typed, solver="COMSOL", prepared_count=2)
+            self.assertEqual(derive(raw, _load_state(typed)), expected)
+            self.assertEqual((expected["particles"], expected["hits"], expected["transmission"]), (2, 1, .5))
+            decoded = list(read_states(typed))
+            self.assertEqual([(r["particle_id"], r["event"], r["status"], r["terminal_reason"]) for r in decoded],
+                             [tuple(r[:4]) for r in rows])
+            self.assertEqual(decoded[0]["time_us"].hex(), float("-0.0").hex())
+            self.assertTrue(math.isnan(decoded[-1]["kinetic_energy_eV"]))
+            self.assertTrue(all(r["acceptance_status"] is None for r in decoded))
+            self.assertEqual(list(results.iterdir()), [typed])
+            bad = results / "malformed.parquet"
+            for invalid in (rows[:-1], [*rows, rows[-1]], [*rows[:-1], [3, *rows[-1][1:]]]):
+                write(invalid)
+                with self.assertRaises(ValueError):
+                    publish_state_wire(wire, bad, solver="COMSOL", prepared_count=2)
+                self.assertFalse(bad.exists())
+                self.assertTrue(wire.is_file())
 
     def test_paired_case_tables_preserve_source_and_change_only_mass(self) -> None:
         source = PROJECT_ROOT / "variants" / "quadrupole" / "config" / "particles" / "official_fixed_100.ion"

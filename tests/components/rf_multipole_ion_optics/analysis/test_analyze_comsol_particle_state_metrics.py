@@ -1,11 +1,125 @@
 from __future__ import annotations
 
+import csv
+import hashlib
+import json
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
 import unittest
 
 from msplatform.analysis.analyze_comsol_particle_state_metrics import derive
 
 
 class ComsolParticleStateMetricsTests(unittest.TestCase):
+    def test_interface_and_mass_compact_summaries_keep_native_evidence_unchanged(self):
+        from msplatform.io.rf_transport_observations import STATE_SCHEMA, publish_state_wire
+
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            wire = directory / "private" / "wire.csv"
+            wire.parent.mkdir()
+            state = directory / "results" / "particle_state.parquet"
+            state.parent.mkdir()
+            with wire.open("w", newline="", encoding="utf-8") as stream:
+                writer = csv.writer(stream)
+                writer.writerow(STATE_SCHEMA.names[:-2])
+                writer.writerows([[identity, event, status, "none", *([0.] * 9), 2., .1, 0., .1]
+                                  for identity, event, status in (
+                                      (2, "source", "alive"), (2, "terminal", "unknown"),
+                                      (1, "source", "alive"), (1, "terminal", "transmitted"))])
+            publish_state_wire(wire, state, solver="COMSOL", prepared_count=2)
+            raw = dict(role="rf_quadrupole_comsol_raw_solver_metadata", native_order=[2, 1],
+                       source_ids=[1, 2], source_birth_s=[0.00001, 0.00002], release_group_count=2,
+                       source_initial_position_mm=[[0., 0., 0.], [1., 0., 0.]],
+                       source_initial_velocity_m_s=[[1., 0., 0.], [2., 0., 0.]],
+                       source_weights=[1., 1.], source_color=[2, 1],
+                       release_files=[dict(relative_path="runtime/particle_001.txt", source_rows=[2])],
+                       terminal_outcomes=[dict(particle_id=2, reason="ended_without_loss_evidence",
+                                               acceptance_status="rejected", acceptance_reason="radial_escape")],
+                       mass_Th=101.5, mesh_elements_total=9037)
+            source = directory / "solver_raw_metadata.json"
+            summary = directory / "solver_summary.json"
+            call = [sys.executable, "-m", "msplatform.analysis.analyze_comsol_particle_state_metrics",
+                    "--raw-metadata", str(source), "--particle-state", str(state), "--output", str(summary)]
+            for mode in ("interface_readiness", "mass_filter_reference"):
+                raw["mode"] = mode
+                original = (json.dumps(raw, indent=2) + "\n").encode()
+                source.write_bytes(original)
+                completed = subprocess.run(call, cwd=Path(__file__).resolve().parents[4], capture_output=True, text=True, timeout=30)
+                self.assertEqual(completed.returncode, 0, completed.stderr)
+                result = json.loads(summary.read_bytes())
+                self.assertEqual(result, dict(
+                    role="rf_quadrupole_comsol_solver_summary", mode=mode,
+                    mass_Th=101.5, mesh_elements_total=9037,
+                    metrics_authority="python_canonical_particle_state", particles=2, hits=1,
+                    terminal_status_counts=dict(transmitted=1, lost=0, timeout=0, unknown=1),
+                    transmission=.5, exit_rms_radius_mm=.1, mean_output_energy_eV=2.,
+                    output_energy_standard_deviation_eV=None,
+                ))
+                self.assertEqual(source.read_bytes(), original)
+                self.assertEqual(json.loads(source.read_bytes())["terminal_outcomes"], raw["terminal_outcomes"])
+            for wrong in ([1], [1, 1], [2, 3], [True, 2]):
+                summary.unlink(missing_ok=True)
+                source.write_text(json.dumps({**raw, "source_ids": wrong}), encoding="utf-8")
+                completed = subprocess.run(call, cwd=Path(__file__).resolve().parents[4], capture_output=True, text=True, timeout=30)
+                self.assertNotEqual(completed.returncode, 0)
+                self.assertIn("raw COMSOL source IDs do not match", completed.stderr)
+                self.assertFalse(summary.exists())
+
+    @unittest.skipUnless(shutil.which("pwsh"), "PowerShell 7 required")
+    def test_interface_passes_gui_ids_from_held_official_raw_output(self):
+        package = Path(__file__).resolve().parents[4] / "src/msplatform"
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            results = root / "results"
+            results.mkdir()
+            source = results / "solver_raw_metadata.json"
+            original = b'{"role":"rf_quadrupole_comsol_raw_solver_metadata","source_ids":[9,3]}'
+            source.write_bytes(original)
+            script = root / "probe.ps1"
+            script.write_text(r"""param($Package,$Root)
+Set-StrictMode -Version Latest
+$ErrorActionPreference='Stop'
+. (Join-Path $Package 'execution/resources/rf_store_worker.ps1')
+$t=$null;$e=$null
+$ast=[Management.Automation.Language.Parser]::ParseFile((Join-Path $Package 'applications/resources/rf_interface_comsol_stage.ps1'),[ref]$t,[ref]$e)
+if($e.Count){throw 'Actual interface runner did not parse.'}
+$helper=$ast.Find({param($n)$n-is[Management.Automation.Language.FunctionDefinitionAst]-and$n.Name-ceq'Open-InterfaceRawSourceEvidence'},$true)
+. ([scriptblock]::Create($helper.Extent.Text))
+$rawSourceEvidence=Open-InterfaceRawSourceEvidence -ArtifactRunDir $Root -ExpectedParticles 2
+try{
+  $solverSummary=@{hits=0;source_ids=@(1,2)}
+  function Read-InterfaceGuiParityReport {param($Path,$ExpectedParticleIds,$ObservationRoot,$ExpectedHits) return $ExpectedParticleIds -join ','}
+  $guiVerifyReport='irrelevant';$package=@{artifact_run_dir=$Root}
+  $guiCall=@($ast.FindAll({param($n)$n-is[Management.Automation.Language.AssignmentStatementAst]-and$n.Left.Extent.Text-ceq'$guiParity'},$true))
+  if($guiCall.Count-ne1){throw 'Actual live GUI ID binding is not unique.'}
+  . ([scriptblock]::Create($guiCall[0].Extent.Text))
+  if($guiParity-cne'9,3'){throw 'GUI did not receive protected native ids in original order.'}
+  if($IsWindows){
+    try{$other=[IO.File]::Open($rawSourceEvidence.record.path,[IO.FileMode]::Open,[IO.FileAccess]::Write,[IO.FileShare]::ReadWrite);$other.Dispose();throw 'Writer lock absent'}
+    catch{if($_.Exception.InnerException-isnot[IO.IOException]){throw}}
+  }
+  $rawSourceEvidence.record|ConvertTo-Json -Compress
+}finally{$rawSourceEvidence.stream.Dispose()}
+foreach($invalid in @('{"role":"wrong","source_ids":[9,3]}','{"role":"rf_quadrupole_comsol_raw_solver_metadata"}','{"role":"rf_quadrupole_comsol_raw_solver_metadata","source_ids":[9,9]}')){
+  [IO.File]::WriteAllText($rawSourceEvidence.record.path,$invalid)
+  try{$bad=Open-InterfaceRawSourceEvidence -ArtifactRunDir $Root -ExpectedParticles 2;$bad.stream.Dispose();throw 'Invalid native cohort was accepted'}
+  catch{if($_.Exception.Message-ceq'Invalid native cohort was accepted'){throw}}
+}
+""", encoding="utf-8")
+            completed = subprocess.run(
+                ["pwsh", "-NoProfile", "-File", str(script), str(package), str(root)],
+                cwd=root, capture_output=True, text=True, timeout=30,
+            )
+            self.assertEqual(completed.returncode, 0, completed.stdout + completed.stderr)
+            record = json.loads(completed.stdout)
+            self.assertEqual(Path(record["path"]), source)
+            self.assertEqual(record["bytes"], len(original))
+            self.assertEqual(record["sha256"].lower(), hashlib.sha256(original).hexdigest())
+
     def test_derives_transmission_rms_and_energy_from_terminal_state(self) -> None:
         rows = [
             {"particle_id": "1", "event": "source", "status": "alive", "radial_position_mm": "0", "kinetic_energy_eV": "2"},

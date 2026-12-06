@@ -58,7 +58,7 @@ class RfTypedStateConsumersTests(unittest.TestCase):
         import json
 
         from msplatform.components.rf_multipole.transport_metrics import derive
-        from msplatform.compute.rf_transport_metrics import read_recorded_tables
+        from msplatform.applications.rf_transport_analysis import read_recorded_tables
         from msplatform.io.comsol_finite_observations import (
             EVENT_SCHEMA, TABLES, TRAJECTORY_SCHEMA, publish_finite_tables,
         )
@@ -97,11 +97,15 @@ class RfTypedStateConsumersTests(unittest.TestCase):
             results.mkdir(parents=True)
             publish_finite_tables(wires, results)
             keys = ("events", "primary_canonical", "control_canonical")
-            old = read_recorded_tables(*(wires[key] for key in keys))
+            old = read_recorded_tables(*(wires[key] for key in keys), recorded_csv=True)
             new = read_recorded_tables(*(results / TABLES[key] for key in keys))
             self.assertEqual(json.dumps(derive(*old, resolved, numerics)), json.dumps(derive(*new, resolved, numerics)))
             with self.assertRaisesRegex(ValueError, "one consistent complete table format"):
                 read_recorded_tables(wires["events"], *(results / TABLES[key] for key in keys[1:]))
+            with self.assertRaisesRegex(ValueError, "explicitly recorded CSV"):
+                read_recorded_tables(*(wires[key] for key in keys))
+            with self.assertRaisesRegex(ValueError, "explicitly recorded CSV"):
+                read_recorded_tables(*(results / TABLES[key] for key in keys), recorded_csv=True)
 
 
     def test_prepared_cross_solver_selects_authenticated_typed_state_only(self):

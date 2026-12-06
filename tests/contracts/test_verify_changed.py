@@ -571,7 +571,7 @@ class ChangedGateContractTests(unittest.TestCase):
     def test_installed_rf_transport_metrics_selects_original_domain_owner(self):
         for path in ("src/msplatform/components/rf_multipole/transport_metrics.py",
                      "src/msplatform/results/rf_transport.py", "src/msplatform/io/rf_transport_source.py",
-                     "src/msplatform/compute/rf_transport_metrics.py",
+                     "src/msplatform/applications/rf_transport_analysis.py",
                      "src/msplatform/io/scientific_parquet.py",
                      "src/msplatform/io/rf_transport_observations.py",
                      "src/msplatform/io/rf_simion_observations.py",
@@ -877,7 +877,7 @@ foreach($case in $cases){{
             "src/msplatform/adapters/comsol/rf_stationary_field.py",
             "src/msplatform/contracts/rf_pa_identity.py",
             "src/msplatform/results/rf_prepared_field_lineage.py",
-            "src/msplatform/compute/rf_transport_metrics.py",
+            "src/msplatform/applications/rf_transport_analysis.py",
             "src/msplatform/adapters/simion/resources/rf_drive.lua",
             "src/msplatform/adapters/simion/resources/voltage_waveforms.lua",
             "src/msplatform/adapters/simion/rf_observations.py",

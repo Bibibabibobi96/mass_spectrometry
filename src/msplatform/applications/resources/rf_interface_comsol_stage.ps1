@@ -246,6 +246,29 @@ function Read-InterfaceStoppedNativeReceipt {
     return $receipt
 }
 
+function Open-InterfaceRawSourceEvidence {
+    param([string]$ArtifactRunDir,[int]$ExpectedParticles)
+    $path=Join-Path $ArtifactRunDir 'results/solver_raw_metadata.json'
+    $hold=[IO.File]::Open($path,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read)
+    try {
+        $raw=Get-Content -LiteralPath $path -Raw -Encoding UTF8|ConvertFrom-Json -AsHashtable
+        if($raw.role-cne'rf_quadrupole_comsol_raw_solver_metadata'-or
+           -not$raw.Contains('source_ids')-or$null-eq$raw.source_ids){
+            throw 'RF interface raw source evidence is incomplete.'
+        }
+        $ids=@($raw.source_ids)
+        if($ids.Count-ne$ExpectedParticles-or
+           @($ids|Where-Object{($_-isnot[int]-and$_-isnot[long])-or$_-le0}).Count-or
+           @($ids|Sort-Object -Unique).Count-ne$ids.Count){
+            throw 'RF interface raw source IDs do not match the declared cohort.'
+        }
+        return @{record=(New-RfStoreFileRecord -Path $path);stream=$hold;source_ids=$ids}
+    } catch {
+        $hold.Dispose()
+        throw
+    }
+}
+
 function Get-InterfaceBoundTypedState {
     param([string]$Manifest,[string]$Root,[Collections.IDictionary]$Parameters)
     if(-not$Parameters.Contains('transport_table_format')-or
@@ -445,6 +468,7 @@ $environmentNames = @('SIMULATION_PYTHON_EXE','MASS_SPECTROMETRY_ARTIFACT_ROOT',
     'RFQUAD_EXPECTED_PARTICLES','RFQUAD_EXPECTED_HITS',
     'RFQUAD_EXPECTED_RF_PEAK_V','RFQUAD_EXPECTED_FREQUENCY_HZ')
 $environmentSnapshot = Save-RunEnvironment -Names $environmentNames
+$rawSourceEvidence=$null
 $failureStage = 'freeze_inputs'
 
 try {
@@ -935,9 +959,10 @@ $frozenCountPolicy = Get-FrozenPythonPackageFile -Package $frozenPythonPackage -
     [IO.File]::Move($pendingTrajectory,$trajectoryPath)
 
     $failureStage = 'python_particle_state_metrics'
+    $rawSourceEvidence=Open-InterfaceRawSourceEvidence -ArtifactRunDir $package.artifact_run_dir -ExpectedParticles $expectedParticles
     $metricsExecution=Invoke-IsolatedFrozenPythonModule -Python $python -Package $frozenPythonPackage `
         -Module 'msplatform.analysis.analyze_comsol_particle_state_metrics' `
-        -Arguments @('--raw-metadata',$rawMetadataPath,'--particle-state',$particleStatePath,'--output',$summaryPath) `
+        -Arguments @('--raw-metadata',$rawSourceEvidence.record.path,'--particle-state',$particleStatePath,'--output',$summaryPath) `
         -DistributionNames @('pyarrow') -RequiredModuleNames @('msplatform.analysis.analyze_comsol_particle_state_metrics') -ForbiddenRoots @($repoRoot)
     $runConfig.frozen_python.metrics_analysis=$metricsExecution
     Write-RunJson -Value $runConfig -Path $package.run_config
@@ -950,14 +975,14 @@ $frozenCountPolicy = Get-FrozenPythonPackageFile -Package $frozenPythonPackage -
     $env:RFQUAD_GUI_RUN_ROOT = [string]$package.artifact_run_dir
     $env:RFQUAD_GUI_OBSERVATION_ROOT=Join-Path $package.artifact_run_dir 'results'
     $env:RFQUAD_COMSOL_MODEL_PATH = Join-Path $env:RFQUAD_GUI_RUN_ROOT 'comsol/rf_multipole_ion_optics__model.mph'
-    $env:RFQUAD_SOLVER_RAW_METADATA_PATH = Join-Path $env:RFQUAD_GUI_RUN_ROOT 'results/solver_raw_metadata.json'
+    $env:RFQUAD_SOLVER_RAW_METADATA_PATH = [string]$rawSourceEvidence.record.path
     $env:RFQUAD_EXPECTED_PARTICLES = [string]$expectedParticles
     $env:RFQUAD_EXPECTED_HITS = [string]$solverSummary.hits
     $env:RFQUAD_EXPECTED_RF_PEAK_V = [string]$resolved.drive.rf_amplitude_V_zero_to_peak_per_group
     $env:RFQUAD_EXPECTED_FREQUENCY_HZ = [string]$resolved.drive.frequency_Hz
     Invoke-InterfaceComsolTask -Task (Join-Path $frozenCodeRoot 'src/msplatform/adapters/comsol/matlab/interface_readiness/verify_nocollision_comsol.m') -Report $guiVerifyReport -Stage gui -State $ownerState
     $failureStage='comsol_gui_observed_parity_report'
-    $guiParity=Read-InterfaceGuiParityReport -Path $guiVerifyReport -ExpectedParticleIds @($solverSummary.source_ids) -ObservationRoot (Join-Path $package.artifact_run_dir 'results') -ExpectedHits ([int]$solverSummary.hits)
+    $guiParity=Read-InterfaceGuiParityReport -Path $guiVerifyReport -ExpectedParticleIds @($rawSourceEvidence.source_ids) -ObservationRoot (Join-Path $package.artifact_run_dir 'results') -ExpectedHits ([int]$solverSummary.hits)
     foreach ($name in $environmentNames | Where-Object {
         $_ -ne 'RFQUAD_RUN_CONFIG'
     }) {
@@ -984,7 +1009,7 @@ $frozenCountPolicy = Get-FrozenPythonPackageFile -Package $frozenPythonPackage -
     })
     $runConfig.parameters.lifecycle_stage = 'complete'
     Write-RunJson -Value $runConfig -Path $package.run_config
-    $outputs = @((Join-Path $resultDir 'gui_verification.json'),(Join-Path $resultDir 'gui_source_binding.json'),(Join-Path $resultDir 'gui_observations_saved.mat'),(Join-Path $resultDir 'gui_observations_computed.mat'),(Join-Path $resultDir 'release_source_mapping.json'),$modelPath,$rawMetadataPath,$summaryPath,$trajectoryPath,$particleStatePath,
+    $outputs = @((Join-Path $resultDir 'gui_verification.json'),(Join-Path $resultDir 'gui_source_binding.json'),(Join-Path $resultDir 'gui_observations_saved.mat'),(Join-Path $resultDir 'gui_observations_computed.mat'),(Join-Path $resultDir 'release_source_mapping.json'),$modelPath,$rawSourceEvidence.record.path,$summaryPath,$trajectoryPath,$particleStatePath,
         $bootstrapReport,$guiVerifyReport,$stateContractReport,
         $package.summary)
     $publicSummary=Get-Content $package.summary -Raw -Encoding UTF8|ConvertFrom-Json -AsHashtable
@@ -1004,5 +1029,6 @@ $frozenCountPolicy = Get-FrozenPythonPackageFile -Package $frozenPythonPackage -
     }
     throw $interfaceFailure
 } finally {
+    if($null-ne$rawSourceEvidence){$rawSourceEvidence.stream.Dispose()}
     Restore-RunEnvironment -Names $environmentNames -Snapshot $environmentSnapshot
 }
