@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any
 import numpy as np
 from matplotlib import pyplot as plt
-from msplatform.analysis.ip_diagnostics import (VALUES, CLASSIFICATION_SEMANTICS, analyze_observations, census, cooling_statistics, pulse_timing_context, build_figures)
+from msplatform.analysis.ip_diagnostics import (CLASSIFICATION_SEMANTICS, analyze_observations, census, cooling_statistics, pulse_timing_context, build_figures)
 from msplatform.analysis.ip_section_diagnostics import render_sections
 from msplatform.applications.ip_post_extraction_diagnostics import export_post_extraction
 from msplatform.components.ion_processor import observation_contracts, section_geometry
@@ -84,28 +84,32 @@ def _population_samples(run: Path, *, sample_record=None, historical_sample_reco
     if sample_record is not None:
         record = require_sample_record(run, sample_record)
         return record, read_samples(record)
+    if historical_sample_record is None:
+        raise ValueError("IP diagnostics require a selected typed or explicit historical sample record")
     from msplatform.io.ip_sample_table import read_recorded_samples_csv
     from msplatform.io.manifest_records import record_path, validate_file_record
 
     path = (native_data_directory(run) / "samples.csv").resolve(strict=True)
-    if historical_sample_record is not None:
-        record = validate_file_record(historical_sample_record, "IP historical diagnostic samples")
-        if record_path(record, base_dir=run) != path:
-            raise ValueError("IP historical diagnostic sample authority is not the selected recording")
-        record = {**record, "path": str(path)}
-        return record, read_recorded_samples_csv(record)
-    record = analysis_source_record(run, path)
-    return record, iter_csv_rows(path, {"particle_id", "t_us", *VALUES})
+    record = validate_file_record(historical_sample_record, "IP historical diagnostic samples")
+    if record_path(record, base_dir=run) != path:
+        raise ValueError("IP historical diagnostic sample authority is not the selected recording")
+    record = {**record, "path": str(path)}
+    return record, read_recorded_samples_csv(record)
 
 
-def prepare_data(run: Path, *, canonical_state: Path | None = None, observation=None) -> dict[str, Any]:
+def prepare_data(run: Path, *, canonical_state: Path | None = None, observation=None,
+                 sample_record=None, historical_sample_record=None) -> dict[str, Any]:
     """Resolve frozen observations and pass their validated data to the IP kernel."""
+    if observation is None:
+        observation = _population_samples(run, sample_record=sample_record, historical_sample_record=historical_sample_record)
+    elif sample_record is not None or historical_sample_record is not None:
+        raise ValueError("IP diagnostic sample authority must be unique")
     c = _json(run / "inputs/resolved_model.json")
     contract = _json(run / "inputs/diagnostics.json")
     observation_contracts.validate_diagnostics_config(contract)
     canonical = read_particle_state(particle_state_path(run) if canonical_state is None else Path(canonical_state))
     events = project_event_rows(canonical, c)
-    _, samples = _population_samples(run) if observation is None else observation
+    _, samples = observation
     admitted = None
     mothers = None
     paths = []

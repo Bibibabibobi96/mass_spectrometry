@@ -341,14 +341,14 @@ class NativeCalculationTests(unittest.TestCase):
         fixture = DiagnosticsTests("test_current_discrete_events_read_only_canonical_product")
         fixture.setUp()
         self.addCleanup(fixture.doCleanups)
-        expected = prepare_data(fixture.run)
+        expected = prepare_data(fixture.run, historical_sample_record=fixture.sample_record())
         with tempfile.TemporaryDirectory() as directory:
             canonical = Path(directory) / "particle_state.parquet"
             source = fixture.run / "results/particle_state.parquet"
             canonical.write_bytes(source.read_bytes())
             source.unlink()
             before = {path: path.read_bytes() for path in fixture.run.rglob("*") if path.is_file()}
-            actual = prepare_data(fixture.run, canonical_state=canonical)
+            actual = prepare_data(fixture.run, canonical_state=canonical, historical_sample_record=fixture.sample_record())
             for name in ("sources", "terminals", "tracks", "exit_efficiencies"):
                 self.assertEqual(actual[name], expected[name])
             self.assertEqual({path: path.read_bytes() for path in fixture.run.rglob("*") if path.is_file()}, before)

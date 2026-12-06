@@ -10,7 +10,6 @@ import unittest
 from unittest.mock import patch
 
 from msplatform.applications import oa_focus_flight as app
-from msplatform.compute.oa_focus import calculate_focus_flight
 from msplatform.inputs.oa_focus_request import FocusFlightRequest
 from msplatform.compute.api import calculate
 from msplatform.io.manifest_records import file_record, verify_record
@@ -214,7 +213,7 @@ class FocusFlightCalculationTests(unittest.TestCase):
             self.assertEqual(submit.call_count, 1)
             self.assertEqual(fly.call_count, 1)
         with self.assertRaisesRegex(ValueError, 'field_mode'):
-            calculate_focus_flight(replace(request, field_mode='three_zone'), context=context,
+            calculate(replace(request, field_mode='three_zone'), context=context,
                                    artifact_store=self.store, run_id='bad')
 
     def test_both_real_controllers_use_public_named_flight_without_old_dispatch(self):

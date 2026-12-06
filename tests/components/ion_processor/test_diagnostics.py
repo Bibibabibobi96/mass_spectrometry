@@ -56,6 +56,45 @@ class DiagnosticsTests(unittest.TestCase):
         self.write_canonical_events(events)
         self.write_csv(self.run/"simion/samples.csv",samples,columns)
 
+    def sample_record(self):
+        from msplatform.io.manifest_records import file_record
+        return file_record(self.run / "simion/samples.csv", "required_evidence")
+
+    def test_population_samples_require_exact_binding_even_with_a_legacy_neighbor(self):
+        from msplatform.applications.ip_diagnostics import _population_samples
+        from msplatform.io.ip_sample_table import FORMAT, NAME, publish_samples
+        from msplatform.io.manifest_records import file_record
+
+        historical = self.sample_record()
+        with self.assertRaisesRegex(ValueError, "require a selected typed or explicit historical"):
+            prepare_data(self.run)
+        _, original = _population_samples(self.run, historical_sample_record=historical)
+        recorded_rows = list(original)
+        self.assertEqual([row["particle_id"] for row in recorded_rows], [1, 1, 2, 3])
+        target = self.run / "results" / NAME
+        publish_samples(target, recorded_rows)
+        current = dict(file_record(target, "required_evidence"), format=FORMAT)
+        _, typed = _population_samples(self.run, sample_record=current)
+        self.assertEqual(list(typed), recorded_rows)
+        with self.assertRaisesRegex(ValueError, "authority must be unique"):
+            _population_samples(self.run, sample_record=current, historical_sample_record=historical)
+        copied = self.run / "results" / "other.parquet"
+        copied.write_bytes(target.read_bytes())
+        with self.assertRaisesRegex(ValueError, "canonical result"):
+            _population_samples(self.run, sample_record=dict(current, path=str(copied)))
+        wrong = self.run / "simion" / "other.csv"
+        wrong.write_bytes(Path(historical["path"]).read_bytes())
+        with self.assertRaisesRegex(ValueError, "not the selected recording"):
+            _population_samples(self.run, historical_sample_record=file_record(wrong))
+        with Path(historical["path"]).open("ab") as file:
+            file.write(b"\n")
+        _, tampered = _population_samples(self.run, historical_sample_record=historical)
+        with self.assertRaisesRegex((AssertionError, ValueError), "SHA-256|byte count|size|bytes"):
+            list(tampered)
+        target.write_bytes(b"tampered")
+        with self.assertRaisesRegex((AssertionError, ValueError), "SHA-256|byte count|size|bytes"):
+            _population_samples(self.run, sample_record=current)
+
     def write_csv(self, path,rows,columns):
         with path.open("w",encoding="utf-8",newline="") as stream:
             writer=csv.DictWriter(stream,fieldnames=columns);writer.writeheader();writer.writerows(rows)
@@ -88,18 +127,18 @@ class DiagnosticsTests(unittest.TestCase):
 
 
     def test_current_discrete_events_read_only_canonical_product(self):
-        before = prepare_data(self.run)
+        before = prepare_data(self.run, historical_sample_record=self.sample_record())
         stale = self.run / "simion/events.csv"
         self.assertFalse(stale.exists())
         stale.write_text("stale native events must not be read\n", encoding="utf-8")
-        after = prepare_data(self.run)
+        after = prepare_data(self.run, historical_sample_record=self.sample_record())
         for name in ("sources", "terminals", "tracks", "exit_efficiencies"):
             self.assertEqual(after[name], before[name])
 
     def test_historical_and_current_discrete_events_have_identical_read_semantics(self):
         from msplatform.results.ip_particle_state import read_particle_state
         from msplatform.contracts.particle_events import PARTICLE_STATE_COLUMNS
-        current = prepare_data(self.run)
+        current = prepare_data(self.run, historical_sample_record=self.sample_record())
         path = self.run / "results/particle_state.parquet"
         rows = read_particle_state(path)
         self.write_csv(self.run / "results/particle_state.csv", rows, PARTICLE_STATE_COLUMNS)
@@ -108,7 +147,7 @@ class DiagnosticsTests(unittest.TestCase):
         config = json.loads(config_path.read_text())
         config.pop("particle_state_format")
         config_path.write_text(json.dumps(config))
-        historical = prepare_data(self.run)
+        historical = prepare_data(self.run, historical_sample_record=self.sample_record())
         for name in ("sources", "terminals", "tracks", "exit_efficiencies"):
             self.assertEqual(historical[name], current[name])
 
@@ -117,10 +156,10 @@ class DiagnosticsTests(unittest.TestCase):
         original = path.read_bytes()
         path.unlink()
         with self.assertRaisesRegex(ValueError, "missing declared"):
-            prepare_data(self.run)
+            prepare_data(self.run, historical_sample_record=self.sample_record())
         path.write_bytes(b"corrupt")
         with self.assertRaises(Exception):
-            prepare_data(self.run)
+            prepare_data(self.run, historical_sample_record=self.sample_record())
         path.write_bytes(original)
 
     def test_interpolation_limits_and_loss_not_alive(self) -> None:
@@ -130,7 +169,7 @@ class DiagnosticsTests(unittest.TestCase):
         for name in ("partition_cohort", "subset_efficiency", "lifetime_position"):
             self.assertIs(getattr(diagnostics, name), getattr(particle_census, name))
             self.assertEqual(getattr(diagnostics, name).__module__, "msplatform.analysis.particle_census")
-        data=prepare_data(self.run)
+        data=prepare_data(self.run, historical_sample_record=self.sample_record())
         middle=state_at(data,1,.5)
         self.assertEqual(middle["status"],"alive")
         self.assertEqual(middle["x_mm"],.5)
@@ -170,7 +209,7 @@ class DiagnosticsTests(unittest.TestCase):
         self.assertEqual(diagnostics.load_component_particle_state_csv.__module__, "msplatform.contracts.particle_state")
         self.inject({1: 1., 2: 1., 3: 1.})
         frozen_csv = (self.run/"inputs/injected_states.csv").read_bytes()
-        data = prepare_data(self.run)
+        data = prepare_data(self.run, historical_sample_record=self.sample_record())
         self.assertEqual((self.run/"inputs/injected_states.csv").read_bytes(), frozen_csv)
         self.assertEqual(state_at(data, 3, 0)["status"], "not_admitted")
         self.assertEqual(state_at(data, 3, 0)["reason"], "not_yet_entered_IP")
@@ -202,7 +241,7 @@ class DiagnosticsTests(unittest.TestCase):
         terminal = next(row for row in events if row["particle_id"] == 1 and row["event"] == "terminal")
         events.insert(events.index(terminal), dict(terminal, event="extraction_exit"))
         self.write_canonical_events(events)
-        data = prepare_data(self.run)
+        data = prepare_data(self.run, historical_sample_record=self.sample_record())
         counts, _ = census(data, 3.)
         self.assertEqual(counts["source_weight_sum"], 11.625)
         self.assertEqual(counts["unknown_weight_sum"], 8.125)
@@ -221,7 +260,7 @@ class DiagnosticsTests(unittest.TestCase):
         events = self.read_canonical_events()
         events = [row for row in events if not (row["particle_id"] == 1 and row["event"] == "terminal")]
         self.write_canonical_events(events)
-        data = prepare_data(self.run)
+        data = prepare_data(self.run, historical_sample_record=self.sample_record())
         row = state_at(data, 1, 3.)
         self.assertEqual((row["status"], row["reason"]), ("unknown", "missing_bracket"))
         self.assertIsNone(row["x_mm"])
@@ -239,7 +278,7 @@ class DiagnosticsTests(unittest.TestCase):
         terminal = next(row for row in events if row["particle_id"] == 1 and row["event"] == "terminal")
         events.insert(events.index(terminal), dict(terminal, event="extraction_exit"))
         self.write_canonical_events(events)
-        full = prepare_data(self.run)["exit_efficiencies"]["full_chain"]
+        full = prepare_data(self.run, historical_sample_record=self.sample_record())["exit_efficiencies"]["full_chain"]
         self.assertEqual(full["denominator_particle_ids"], [3, 1, 2])
         self.assertEqual(full["count_fraction"], 1/3)
         self.assertEqual(full["relative_weight_fraction"], 1/93)
@@ -249,7 +288,7 @@ class DiagnosticsTests(unittest.TestCase):
         self.assertIsNone(full["relative_weight_reason"])
 
     def test_strict_ip_birth_and_terminal_boundaries_are_unchanged(self):
-        data = prepare_data(self.run)
+        data = prepare_data(self.run, historical_sample_record=self.sample_record())
         self.assertEqual(state_at(data, 3, math.nextafter(.5, -math.inf))["status"], "notborn")
         self.assertEqual(state_at(data, 3, .5)["status"], "alive")
         self.assertEqual(state_at(data, 2, math.nextafter(1.5, -math.inf))["status"], "alive")
@@ -263,18 +302,18 @@ class DiagnosticsTests(unittest.TestCase):
         state = self.run/"inputs/injected_states.csv"
         write_component_particle_state_csv(state, rows[:-1])
         with self.assertRaisesRegex(ValueError, "weight IDs"):
-            prepare_data(self.run)
+            prepare_data(self.run, historical_sample_record=self.sample_record())
         write_component_particle_state_csv(state, rows)
         mother = self.run/"inputs/upstream_mother_census.json"
         mother.write_text(json.dumps(dict(mother_particle_ids=[1, 2, 3, 3])))
         with self.assertRaisesRegex(ValueError, "unique"):
-            prepare_data(self.run)
+            prepare_data(self.run, historical_sample_record=self.sample_record())
         mother.write_text(json.dumps(dict(mother_particle_ids=[1, 2, 99, 100])))
         with self.assertRaisesRegex(ValueError, "outside"):
-            prepare_data(self.run)
+            prepare_data(self.run, historical_sample_record=self.sample_record())
 
     def test_cooling_distributions_preserve_loss_and_unknown_cohorts(self) -> None:
-        data=prepare_data(self.run)
+        data=prepare_data(self.run, historical_sample_record=self.sample_record())
         snapshots=[]
         for label,time in data["snapshots"]:
             _,states=census(data,time)
@@ -309,7 +348,7 @@ class DiagnosticsTests(unittest.TestCase):
             row.update(zip(("vx_mm_us","vy_mm_us","vz_mm_us"),velocity))
         self.write_canonical_events(events)
         self.write_csv(samples_path, samples, fields)
-        data=prepare_data(self.run)
+        data=prepare_data(self.run, historical_sample_record=self.sample_record())
         point=state_at(data,1,.5)
         self.assertEqual((point["x_mm"],point["y_mm"],point["z_mm"]),(0,.5,9.8))
         self.assertEqual((point["vx_mm_us"],point["vy_mm_us"],point["vz_mm_us"]),(0,1,0))
@@ -342,7 +381,7 @@ class DiagnosticsTests(unittest.TestCase):
             invalid=copy.deepcopy(contract);mutation(invalid)
             with self.assertRaises(ValueError):
                 validate_diagnostics_config(invalid)
-        data=prepare_data(self.run)
+        data=prepare_data(self.run, historical_sample_record=self.sample_record())
         context=pulse_timing_context(data)
         self.assertEqual(context["quench_start_us"],3)
         self.assertAlmostEqual(context["pulse_start_us"],3+0.5/3.7)
@@ -359,7 +398,7 @@ class DiagnosticsTests(unittest.TestCase):
         contract["snapshots"][-1].update(anchor="primary_quench_us", offset_us=.01)
         contract["snapshots"].append(dict(label="pulse",anchor="pulse_start_us",offset_us=.02))
         (self.run/"inputs/diagnostics.json").write_text(json.dumps(contract),encoding="utf-8")
-        data=prepare_data(self.run)
+        data=prepare_data(self.run, historical_sample_record=self.sample_record())
         context=pulse_timing_context(data)
         self.assertEqual(context["quench_start_us"],3.05)
         self.assertEqual(context["pulse_start_us"],3.2)
@@ -367,7 +406,7 @@ class DiagnosticsTests(unittest.TestCase):
         self.assertAlmostEqual(dict(data["snapshots"])["pulse"],3.22)
 
     def test_census_closes_with_unknown(self) -> None:
-        data=prepare_data(self.run)
+        data=prepare_data(self.run, historical_sample_record=self.sample_record())
         for time in (0,.5,1,1.25,2,3,4):
             row,states=census(data,time)
             self.assertEqual(sum(row[k] for k in ("alive","extracted","lost","notborn","unknown")),3)
@@ -377,7 +416,7 @@ class DiagnosticsTests(unittest.TestCase):
         self.assertEqual(row["lost"],1)
 
     def test_extraction_bracket_boundary(self) -> None:
-        data=prepare_data(self.run)
+        data=prepare_data(self.run, historical_sample_record=self.sample_record())
         data["tracks"][1]=[{**data["sources"][1],"t_us":3},{**data["sources"][1],"t_us":3.02,"x_mm":2}]
         data["times"][1]=[3,3.02]
         self.assertEqual(state_at(data,1,3.01)["status"],"alive")
@@ -401,7 +440,7 @@ class DiagnosticsTests(unittest.TestCase):
                 target.write_bytes(b"existing evidence must remain byte-identical")
                 with patch.object(diagnostics_owner, "write_diagnostic_tables") as writer:
                     with self.assertRaises(FileExistsError):
-                        export_diagnostics(self.run, output_directory=output)
+                        export_diagnostics(self.run, output_directory=output, historical_sample_record=self.sample_record())
                     writer.assert_not_called()
                 self.assertEqual(list(output.iterdir()), [target])
                 self.assertEqual(target.read_bytes(), b"existing evidence must remain byte-identical")
@@ -409,7 +448,7 @@ class DiagnosticsTests(unittest.TestCase):
                 self.assertEqual(original, {p: p.read_bytes() for p in self.run.rglob("*") if p.is_file()})
 
     def test_render_and_provenance_without_physics_claim(self) -> None:
-        data=prepare_data(self.run)
+        data=prepare_data(self.run, historical_sample_record=self.sample_record())
         snapshots=[];evolution=[]
         for label,time in data["snapshots"]:
             row,states=census(data,time);evolution.append(row)
@@ -429,7 +468,7 @@ class DiagnosticsTests(unittest.TestCase):
             for role in ("structure_sections","timed_clouds_sections","extraction_clouds_sections"):
                 for ext in ("png","svg","metadata.json"):
                     (out/f"{role}.{ext}").write_text(template,encoding="utf-8")
-        def packet(run,out, *, canonical_state=None, mother_particle_ids=None):
+        def packet(run,out, *, canonical_state=None, mother_particle_ids=None, historical_sample_record=None):
             template=(out/"stage_phase_space.metadata.json").read_text(encoding="utf-8")
             for ext in ("png","svg","metadata.json"):
                 (out/f"post_extraction_packet.{ext}").write_text(template,encoding="utf-8")
@@ -439,7 +478,7 @@ class DiagnosticsTests(unittest.TestCase):
             return {"packet_status":"synthetic"}
         module="msplatform.applications.ip_diagnostics"
         with patch(module+".export_sections",side_effect=sections),patch(module+".export_post_extraction",side_effect=packet):
-            result=export_diagnostics(self.run)
+            result=export_diagnostics(self.run, historical_sample_record=self.sample_record())
         self.assertEqual(result["source_particle_count"],3)
         self.assertEqual(result["loss_count"],2)
         for role in result["figure_roles"]:
@@ -459,7 +498,7 @@ class DiagnosticsTests(unittest.TestCase):
             self.assertNotIn("events.csv", consumed)
 
     def test_long_apparatus_views_keep_physical_transverse_limits(self) -> None:
-        data=prepare_data(self.run)
+        data=prepare_data(self.run, historical_sample_record=self.sample_record())
         data["config"]["baseline"]["geometry"]={"guide_length_mm":30,"hp_length_mm":100,"lp_length_mm":80,"lp_center_mm":170,"extraction_slit_length_mm":8}
         data["config"]["baseline"]["native_geometry"]={"domain_min_y_mm":-4,"domain_max_y_mm":10}
         snapshots=[];evolution=[]
@@ -488,7 +527,7 @@ class DiagnosticsTests(unittest.TestCase):
             plt.close(figure)
 
     def test_hp_retained_particle_not_hidden_by_lp_conditioned_sigma(self) -> None:
-        data=prepare_data(self.run)
+        data=prepare_data(self.run, historical_sample_record=self.sample_record())
         data["config"]["baseline"]["geometry"]={"guide_length_mm":30,"hp_length_mm":100,"lp_length_mm":80}
         for particle,x in ((1,119),(2,169.4),(3,170.6)):
             for row in data["tracks"][particle]:
@@ -504,8 +543,8 @@ class DiagnosticsTests(unittest.TestCase):
         path=self.run/"simion/samples.csv"
         text=path.read_text(encoding="utf-8")
         path.write_text(text.replace("1,1,1,", "1,1,nan,"),encoding="utf-8")
-        with self.assertRaisesRegex(ValueError,"nonfinite"):
-            prepare_data(self.run)
+        with self.assertRaisesRegex(ValueError,"invalid IP sampled-trajectory row"):
+            prepare_data(self.run, historical_sample_record=self.sample_record())
 
 
 if __name__=="__main__":
