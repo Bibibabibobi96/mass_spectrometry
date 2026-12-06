@@ -1,0 +1,20 @@
+--- a/tests/contracts/test_simion_tracing_units.py
++++ b/tests/contracts/test_simion_tracing_units.py
+@@ -17,6 +17,7 @@
+ 
+ from tests.contracts import test_simion_tracing_execution as base_fixture
+ from msplatform.adapters.simion.tracing_execution import plan_tracing_execution
++from msplatform.applications.field_admission import require_downstream_reuse
+ from msplatform.applications.simion_tracing_execution import execute_tracing
+ from msplatform.adapters.simion.tracing_units import partition_tracing_units, slice_tracing_plan, require_tracing_executable_identity
+ from msplatform.applications.tracing_recovery import inspect_tracing_recovery
+@@ -352,7 +353,8 @@
+                     graph=case.plan(unit_size=25,reused_unit_keys=inspected['reused_unit_keys'],field_manifest_record=artifact.reference['manifest'])
+                 run_id='20261104_120000__test__python__tracing-'+label
+                 action=partial(execute_tracing,tracing_identity=tracing_applicability,recovery_preparer=prepare_tracing_recovery_for_session,fields_reference=artifact,particles=case.packet,propagation=case.policy,
+-                    observations=copy.deepcopy(case.observations),numerics=case.numerics,limits={},unit_size=25,recovery_reference=recovery)
++                    observations=copy.deepcopy(case.observations),numerics=case.numerics,limits={},unit_size=25,recovery_reference=recovery,
++                    downstream_reuse_validator=require_downstream_reuse)
+                 if after_error:action=partial(fail_after_reuse,execute_action=action)
+                 from dataclasses import replace
+                 active_context=replace(context,tools={}) if label=='all-reused' or after_error else context
