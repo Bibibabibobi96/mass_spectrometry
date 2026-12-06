@@ -1,4 +1,4 @@
-"""Resolve a governed multipole design profile from the canonical project registry."""
+"""Resolve one profile from the registered RF component and physical family."""
 
 from __future__ import annotations
 
@@ -36,6 +36,11 @@ def validate_design_profile_structures(
     declared = {item["variant_id"] for item in descriptor["structural_variants"]}
     if set(structures) != declared:
         raise ContractError("multipole physical structures differ from declared structural variants")
+    _validate_profile_identities(descriptor["project_id"], descriptor["family_id"], family, profiles)
+
+
+def _validate_profile_identities(component_id: str, family_id: str, family: dict, profiles: list[dict]) -> None:
+    structures = family["structural_variants"]
     for identity in structures.values():
         if (type(identity.get("radial_order_n")) is not int
                 or type(identity.get("electrode_count")) is not int
@@ -48,14 +53,22 @@ def validate_design_profile_structures(
         if variant not in structures:
             raise ContractError("design profile has no declared structural variant")
         expected = {
-            "project_id": descriptor["project_id"], "family_id": descriptor["family_id"],
+            "project_id": component_id, "family_id": family_id,
             **structures[variant],
         }
         if profile["identity"] != expected:
             raise ContractError("design profile structural identity differs")
         seen.add(variant)
-    if seen != declared:
+    if seen != set(structures):
         raise ContractError("structural variant has no design profile")
+
+
+def require_rf_component_id(component_id: str) -> None:
+    """Bind the physical RF identity before preparing any native work."""
+    from msplatform.components.rf_multipole.registration import DESCRIPTOR
+
+    if component_id != DESCRIPTOR.component_id:
+        raise ContractError(f"Component identity differs from the installed RF component: {component_id}")
 
 
 def rf_project_root(repo_root: Path) -> Path:
@@ -78,33 +91,14 @@ def resolve_design_profile(
     """Resolve and verify a profile without trusting a caller-supplied project root."""
     repo_root = Path(repo_root).resolve()
     project_root = rf_project_root(repo_root)
-    registry_path = repo_root / "config" / "project_registry.json"
-    registered = None
-    if registry_path.is_file():
-        registry = json.loads(registry_path.read_text(encoding="utf-8-sig"))
-        matches = [item for item in registry["projects"] if item["project_id"] == project_id]
-        if len(matches) != 1:
-            raise ContractError(f"project registry does not contain one project_id={project_id!r}")
-        registered = matches[0]
-    descriptor_path = project_root / "config" / "project.json"
-    descriptor = json.loads(descriptor_path.read_text(encoding="utf-8-sig"))
-    validate_schema(descriptor, "project.schema.json")
-    if descriptor["project_id"] != project_id or (
-        registered is not None and registered["family_id"] != descriptor["family_id"]
-    ):
-        raise ContractError("canonical project descriptor differs from project registry")
-    profiles_relative = descriptor["contracts"]["design_profiles"]
-    if not profiles_relative:
-        raise ContractError("project does not register governed design profiles")
-    profiles_path = _inside(project_root, profiles_relative)
+    require_rf_component_id(project_id)
+    family = load_family_contract(project_root / "family_contract.json")
+    profiles_path = _inside(project_root, "config/design_profiles.json")
     profiles = json.loads(profiles_path.read_text(encoding="utf-8-sig"))
     validate_schema(profiles, project_root / "config/contracts/design_profiles.schema.json")
-    if profiles["project_id"] != project_id or profiles["family_id"] != descriptor["family_id"]:
+    if profiles["project_id"] != project_id or profiles["family_id"] != family["family_id"]:
         raise ContractError("design profile registry identity differs")
-    validate_design_profile_structures(
-        descriptor, profiles["profiles"],
-        family_contract_path=project_root / "family_contract.json",
-    )
+    _validate_profile_identities(project_id, family["family_id"], family, profiles["profiles"])
     selected = [item for item in profiles["profiles"] if item["design_profile_id"] == design_profile_id]
     if len(selected) != 1:
         raise ContractError(f"design profile is not unique: {design_profile_id!r}")
@@ -159,8 +153,6 @@ def resolve_design_profile(
         raise ContractError("design request axial-drive topology differs from design profile")
     result = {
         "project_root": project_root,
-        "descriptor_path": descriptor_path,
-        "registry_path": registry_path,
         "profiles_path": profiles_path,
         "profile": profile,
         "paths": paths,

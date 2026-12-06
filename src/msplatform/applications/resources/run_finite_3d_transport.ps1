@@ -956,8 +956,8 @@ if($hasSourceFamily-ne$hasOperatingPoint){
   throw 'SourceFamilyPath and OperatingPointId must be supplied together.'
 }
 $sourceFamilyInput=if($hasSourceFamily){(Resolve-Path -LiteralPath $SourceFamilyPath).Path}else{$null}
-$projectPreflight=Get-Content -LiteralPath (Join-Path $packageRoot 'components/rf_multipole/config/project.json') -Raw -Encoding UTF8|ConvertFrom-Json
-if([string]$projectPreflight.project_id-cne$ProjectId){throw "ProjectId differs from the installed RF project: $ProjectId"}
+& $python -I -B -c 'import sys; from msplatform.inputs.rf_design import require_rf_component_id; require_rf_component_id(sys.argv[1])' $ProjectId
+if($LASTEXITCODE-ne 0){throw "Component identity differs from the installed RF component: $ProjectId"}
 if([string]::IsNullOrWhiteSpace($RunId)){
   $RunId=(Get-Date -Format 'yyyyMMdd_HHmmss')+"__sim__comsol__$($ProjectId.Replace('_','-'))-$($DesignProfileId.Replace('_','-'))__resolved-l3"
 }
@@ -1094,7 +1094,7 @@ $comsolRunFailure=$null
   if($ResolvedRuntimeProfilePath){
     $compiledRuntime=Get-Content -LiteralPath $ResolvedRuntimeProfilePath -Raw -Encoding UTF8|ConvertFrom-Json -Depth 100
     if($compiledRuntime.project_id-ne$ProjectId-or$compiledRuntime.design_profile_id-ne$DesignProfileId-or$compiledRuntime.runtime_profile_id-ne$RuntimeProfileId){throw 'Compiled COMSOL runtime identity differs.'}
-    if(@($compiledRuntime.design_profile_resolution.PSObject.Properties.Name) -match '^candidate_request(?:_sha256)?$'){
+    if(@($compiledRuntime.design_profile_resolution.PSObject.Properties.Name) -match '^(candidate_request(?:_sha256)?|registry_path|descriptor_path)$'){
       throw 'Compiled COMSOL runtime contains a retired design-request field.'
     }
     Write-RunJson -Path $profileResolution -Value $compiledRuntime.design_profile_resolution -Depth 100
@@ -1109,13 +1109,10 @@ $comsolRunFailure=$null
   }
   $profile=Get-Content -LiteralPath $profileResolution -Raw -Encoding UTF8|ConvertFrom-Json
   $identity=$profile.profile.identity
-  $registry=Join-Path $inputDir 'project_registry.json'
-  $descriptor=Join-Path $inputDir 'project.json';$profiles=Join-Path $inputDir 'design_profiles.json'
+  $profiles=Join-Path $inputDir 'design_profiles.json'
   $request=Join-Path $inputDir 'multipole_design_request.json'
   $variables=Join-Path $inputDir 'design_variables.json';$envelope=Join-Path $inputDir 'optimization_envelope.json'
   $modeRegistry=$null;$modeId=$null
-  Copy-Item -LiteralPath $profile.registry_path -Destination $registry
-  Copy-Item -LiteralPath $profile.descriptor_path -Destination $descriptor
   Copy-Item -LiteralPath $profile.profiles_path -Destination $profiles
   if($null-ne$compiledRuntime){
     if($null-eq$profile.PSObject.Properties['input_definitions']){throw 'Compiled COMSOL runtime omits its resolved design input definitions.'}
@@ -1256,7 +1253,7 @@ $comsolRunFailure=$null
     provenance=[ordered]@{parent_resolved_design_sha256=$resolvedHash;particle_source_sha256=$sourceMeta.source_sha256;
       source_family_sha256=$sourceFamilySha;volume_snapshot_receipt_origin=$(if($volumeSnapshotReceipt){$volumeBinding}else{$null});volume_snapshot_receipt_sha256=$(if($volumeReceiptIdentity){[string]$volumeReceiptIdentity.sha256}else{$null});operating_point_id=$(if($sourceFamily){$OperatingPointId}else{$null});
       particle_source_operating_point_binding=$sourceMeta.operating_point_binding};
-    inputs=[ordered]@{project_registry=$registry;project_descriptor=$descriptor;design_profiles=$profiles;
+    inputs=[ordered]@{design_profiles=$profiles;
       engineering_budget=$engineeringBudget;
       design_profile_resolution=$profileResolution;design_request=$request;design_variables=$variables;
       optimization_envelope=$envelope;operating_mode_registry=$modeRegistry;

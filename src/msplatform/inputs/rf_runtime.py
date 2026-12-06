@@ -174,8 +174,6 @@ def _serializable_design(design: dict[str, Any]) -> dict[str, Any]:
     return {
         **design,
         "project_root": str(design["project_root"]),
-        "descriptor_path": str(design["descriptor_path"]),
-        "registry_path": str(design["registry_path"]),
         "profiles_path": str(design["profiles_path"]),
         "paths": {key: str(value) for key, value in design["paths"].items()},
         "input_definitions": definitions,

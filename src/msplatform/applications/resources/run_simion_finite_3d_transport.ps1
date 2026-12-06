@@ -133,6 +133,9 @@ if(-not[string]::IsNullOrWhiteSpace($ResolvedRuntimeProfilePath)){
     (-not$hasReleaseSpec-and[string]$resolvedRuntimeDocument.particle_source.path-ne$particleSourceInput)-or
     [string]$resolvedRuntimeDocument.engineering_budget.path-ne$engineeringBudgetInput
   ){throw 'Resolved runtime-profile snapshot identity differs from runner arguments.'}
+  if(@($resolvedRuntimeDocument.design_profile_resolution.PSObject.Properties.Name) -match '^(registry_path|descriptor_path)$'){
+    throw 'Resolved SIMION runtime contains a retired design-request field.'
+  }
   if($resolvedRuntimeDocument.PSObject.Properties.Name-contains'simion_dispatch'){
     $declaredDispatch=$resolvedRuntimeDocument.simion_dispatch
     if([string]$declaredDispatch.kind-ne'automatic'-or
@@ -159,8 +162,8 @@ if($hasSourceFamily-ne$hasOperatingPoint){
   throw 'SourceFamilyPath and OperatingPointId must be supplied together.'
 }
 $sourceFamilyInput=if($hasSourceFamily){(Resolve-Path -LiteralPath $SourceFamilyPath).Path}else{$null}
-$projectPreflight=Get-Content -LiteralPath (Join-Path $packageRoot 'components/rf_multipole/config/project.json') -Raw -Encoding UTF8|ConvertFrom-Json
-if([string]$projectPreflight.project_id-cne$ProjectId){throw "ProjectId differs from the installed RF project: $ProjectId"}
+& $python -I -B -c 'import sys; from msplatform.inputs.rf_design import require_rf_component_id; require_rf_component_id(sys.argv[1])' $ProjectId
+if($LASTEXITCODE-ne 0){throw "Component identity differs from the installed RF component: $ProjectId"}
 $simion=if($SimionExe){[IO.Path]::GetFullPath($SimionExe)}else{Join-Path $env:ProgramFiles 'SIMION-2020\simion.exe'}
 if([string]::IsNullOrWhiteSpace($RunId)){
   $RunId=(Get-Date -Format 'yyyyMMdd_HHmmss')+"__sim__simion__$($ProjectId.Replace('_','-'))-$($DesignProfileId.Replace('_','-'))__resolved-l3"
@@ -351,12 +354,9 @@ try{
   }finally{Remove-Item Env:PYTHONPATH -ErrorAction SilentlyContinue;Pop-Location}
   $profile=Get-Content -LiteralPath $profileResolution -Raw -Encoding UTF8|ConvertFrom-Json
   $identity=$profile.profile.identity
-  $registry=Join-Path $inputDir 'project_registry.json';$descriptor=Join-Path $inputDir 'project.json'
   $profiles=Join-Path $inputDir 'design_profiles.json';$request=Join-Path $inputDir 'multipole_design_request.json'
   $variables=Join-Path $inputDir 'design_variables.json';$envelope=Join-Path $inputDir 'optimization_envelope.json'
   $modeRegistry=$null;$modeId=$null
-  Copy-Item -LiteralPath $profile.registry_path -Destination $registry
-  Copy-Item -LiteralPath $profile.descriptor_path -Destination $descriptor
   Copy-Item -LiteralPath $profile.profiles_path -Destination $profiles
   Copy-Item -LiteralPath $profile.paths.design_request -Destination $request
   Copy-Item -LiteralPath $profile.paths.design_variables -Destination $variables
@@ -789,7 +789,7 @@ print(json.dumps(prepare_exit_observation_inputs(run,json.loads(resolved.read_te
       axial_acceleration_rf_on=[ordered]@{rf=1;axial=1};zero_axial_drop_rf_on=[ordered]@{rf=1;axial=0};axial_acceleration_rf_off=[ordered]@{rf=0;axial=1}}}
   $flyPhysicsPath=Join-Path $inputDir 'simion_fly_physics.json'
   Write-RunJson -Path $flyPhysicsPath -Value $flyPhysics -Depth 12
-  $runInputs=[ordered]@{project_registry=$registry;project_descriptor=$descriptor;design_profiles=$profiles;
+  $runInputs=[ordered]@{design_profiles=$profiles;
     execution_request=$workflowRequestPath;
     engineering_budget=$engineeringBudget;
     design_profile_resolution=$profileResolution;design_request=$request;design_variables=$variables;

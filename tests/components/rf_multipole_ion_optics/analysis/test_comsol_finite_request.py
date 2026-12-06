@@ -17,9 +17,8 @@ PROJECT = Path('src/msplatform/components/rf_multipole')
 def copy_rf_tree(tree):
     from tests.contracts.test_support.source_copy import copy_scientific_core
     copy_scientific_core(REPO, tree)
-    for relative in (Path('config/project_registry.json'),):
-        target = tree/relative; target.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(REPO/relative, target)
+    (tree/PROJECT/'config/project.json').unlink(missing_ok=True)
+    (tree/'config/project_registry.json').unlink(missing_ok=True)
 
 
 def named_authors(repo, cases):

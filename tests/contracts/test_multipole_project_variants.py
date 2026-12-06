@@ -88,12 +88,17 @@ class MultipoleStructuralVariantTests(unittest.TestCase):
             for variant in ("quadrupole", "hexapole", "octupole"):
                 relative = f"src/msplatform/components/rf_multipole/variants/{variant}/config"
                 shutil.copytree(REPO_ROOT / relative, root / relative, ignore=ignore)
-            (root / "config").mkdir()
-            shutil.copyfile(REPO_ROOT / "config/project_registry.json", root / "config/project_registry.json")
+            (root / "src/msplatform/components/rf_multipole/config/project.json").unlink()
             code = (
                 "import json,sys; from pathlib import Path; sys.path[:0]=json.loads(sys.argv[2]); "
-                "from msplatform.inputs.rf_design import resolve_design_profile; "
-                "results=[resolve_design_profile(Path(sys.argv[1]),'rf_multipole_ion_optics',v+'_no_acceleration_full_length') "
+                "from msplatform.inputs.rf_design import resolve_design_profile,require_rf_component_id; "
+                "root=Path(sys.argv[1]); "
+                "provider=root/'src/msplatform/components/rf_multipole'; "
+                "profiles=json.loads((provider/'config/design_profiles.json').read_text(encoding='utf-8')); "
+                "all_profiles=[resolve_design_profile(root,'rf_multipole_ion_optics',row['design_profile_id']) "
+                "for row in profiles['profiles']]; assert len(all_profiles)==11; "
+                "assert all(not {'descriptor_path','registry_path'} & r.keys() for r in all_profiles); "
+                "results=[resolve_design_profile(root,'rf_multipole_ion_optics',v+'_no_acceleration_full_length') "
                 "for v in ('quadrupole','hexapole','octupole')]; "
                 "assert [r['resolved_design']['identity']['electrode_count'] for r in results]==[4,6,8]; "
                 "core=[m for n,m in tuple(sys.modules.items()) if n=='msplatform' or n.startswith('msplatform.')]; "

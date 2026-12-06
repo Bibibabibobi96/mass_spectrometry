@@ -14,8 +14,6 @@ def write_design_profile_resolution(repo_root: Path, project_id: str,
     serializable = {
         **result,
         "project_root": str(result["project_root"]),
-        "descriptor_path": str(result["descriptor_path"]),
-        "registry_path": str(result["registry_path"]),
         "profiles_path": str(result["profiles_path"]),
         "paths": {key: str(value) for key, value in result["paths"].items()},
     }
