@@ -1,0 +1,12 @@
+--- a/tests/components/rf_multipole_ion_optics/analysis/test_official_particle_table.py
++++ b/tests/components/rf_multipole_ion_optics/analysis/test_official_particle_table.py
+@@ -82,7 +82,8 @@
+             with patch("sys.argv", args), self.assertRaisesRegex(SystemExit, "differs from governed source"):
+                 main()
+             regenerated_ion = root / "native.ion"
+-            np.savetxt(regenerated_ion, generate(100), delimiter=",", fmt="%.12g")
++            with patch("sys.argv", ["official_particle_table", "--particles", "100", "--output", str(regenerated_ion)]):
++                main()
+             self.assertEqual(regenerated_ion.read_bytes(), native.read_bytes())
+             with self.assertRaisesRegex(ValueError, "require a \\.parquet file"):
+                 write_canonical(root / "retired.csv", 100, design)
