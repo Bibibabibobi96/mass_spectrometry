@@ -1,0 +1,27 @@
+diff --git a/tests/components/rf_multipole_ion_optics/analysis/test_rf_mass_filter_comsol_worker.py b/tests/components/rf_multipole_ion_optics/analysis/test_rf_mass_filter_comsol_worker.py
+index 35da659..c1919d2 100644
+--- a/tests/components/rf_multipole_ion_optics/analysis/test_rf_mass_filter_comsol_worker.py
++++ b/tests/components/rf_multipole_ion_optics/analysis/test_rf_mass_filter_comsol_worker.py
+@@ -152,11 +152,17 @@ foreach($test in @(@{root='';bytes=6;retained=2},@{root=$physical;bytes=7;retain
+   $final=(Get-Content -LiteralPath $UsagePath -Raw|ConvertFrom-Json)
+   if($final.final_retained_bytes-ne$test.retained-or$final.peak_run_directory_bytes-ne$test.bytes){throw 'Final physical custody differs'}
+ }
+-foreach($test in @(@{root=$scratch;message='must not overlap'},@{root=(Join-Path $Root 'missing');message='does not exist|Cannot find path'})){
+-  $MeterRunDir=$test.root
+-  . $choice
+-  try{$null=New-RepositoryScratchMeter -RunDir $observedRunDir -TrackedScratch $scratch;throw 'Unsafe path accepted'}
+-  catch{if($_.Exception.Message-notmatch$test.message){throw}}
++$MeterRunDir=$scratch
++. $choice
++try{$null=New-RepositoryScratchMeter -RunDir $observedRunDir -TrackedScratch $scratch;throw 'Unsafe path accepted'}
++catch{if($_.Exception.Message-notlike '*must not overlap*'){throw}}
++$MeterRunDir=Join-Path $Root 'missing'
++. $choice
++try{$null=New-RepositoryScratchMeter -RunDir $observedRunDir -TrackedScratch $scratch;throw 'Missing directory accepted'}
++catch [System.Management.Automation.ItemNotFoundException]{
++  if($_.CategoryInfo.Category-ne[System.Management.Automation.ErrorCategory]::ObjectNotFound-or
++     ($_.FullyQualifiedErrorId -split ',', 2)[0] -cne 'PathNotFound' -or
++     [IO.Path]::GetFullPath([string]$_.TargetObject) -ne [IO.Path]::GetFullPath($MeterRunDir)){throw}
+ }
+ if(-not$IsWindows-and(Test-Path -LiteralPath '/dev/shm')) {
+   $foreign='/dev/shm/not-an-authorized-run'
