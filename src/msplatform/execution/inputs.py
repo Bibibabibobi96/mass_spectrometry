@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from contextlib import contextmanager
 import ast
 from pathlib import Path
 import os
@@ -249,6 +250,55 @@ def python_import_roots(source_root: Path) -> list[str]:
     if not actual.is_dir() or not actual.is_relative_to(root):
         raise ValueError("Python src import root escapes its source tree or is not a directory")
     return [str(actual), str(root)]
+
+
+
+@contextmanager
+def guard_frozen_python_package(package: dict[str, Any]):
+    """Hold the exact private Python source inventory across a standard child import."""
+    from msplatform.io.manifest_records import guarded_input_records
+
+    if (type(package.get("schema_version")) is not int or package["schema_version"] != 1
+            or not isinstance(package.get("files"), list) or not package["files"]):
+        raise ValueError("Frozen Python inventory identity differs")
+    root = Path(package["code_root"])
+    if not root.is_absolute() or root.resolve(strict=True) != root:
+        raise ValueError("Frozen Python root must be canonical")
+    roots = python_import_roots(root)
+    if package.get("package_roots") != roots:
+        raise ValueError("Frozen Python import roots differ")
+    paths = {}
+    records = []
+    for entry in package["files"]:
+        relative = _python_source_relative(entry["relative_path"], "Frozen Python entry")
+        path = root / relative
+        folded = relative.as_posix().casefold()
+        if (folded in paths or Path(entry["path"]) != path or path.resolve(strict=True) != path
+                or not path.is_file() or path.suffix.casefold() == ".pyc"):
+            raise ValueError(f"Frozen Python entry is duplicated, inadmissible or outside its root: {relative}")
+        digest = str(entry["sha256"]).upper()
+        if len(digest) != 64 or any(char not in "0123456789ABCDEF" for char in digest):
+            raise ValueError(f"Frozen Python digest differs: {relative}")
+        paths[folded] = path
+        records.append(dict(path=str(path), exists=True, bytes=path.stat().st_size,
+                            sha256=digest, retention_role="required_evidence"))
+
+    def verify_closed_inventory():
+        remaining = set(paths.values())
+        for path in root.rglob("*"):
+            if path.resolve(strict=True) != path:
+                raise ValueError(f"Frozen Python root contains an alias: {path.name}")
+            if path.is_file():
+                if path not in remaining:
+                    raise ValueError(f"Frozen Python root contains an untracked file: {path.name}")
+                remaining.remove(path)
+        if remaining:
+            raise ValueError("Frozen Python root is missing declared files")
+
+    with guarded_input_records(records):
+        verify_closed_inventory()
+        yield tuple(roots), tuple(records)
+        verify_closed_inventory()
 
 
 def resolve_python_module_sources(names: Sequence[str]) -> dict[str, Path]:

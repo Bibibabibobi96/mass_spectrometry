@@ -141,6 +141,8 @@ def _write_extraction_response(cases, run, request):
                     transformations="Existing bounded snapshot interpolation unchanged; birth and exit are actual recorded events. No smoothing, fitting, subsampling, outlier exclusion or extrapolation.",
                     crossing_reconstruction=dict(schema_version=CROSSING_SCHEMA_VERSION, method=CROSSING_METHOD,
                                                  occurrence=1, observation="adjacent_native_sample_reconstruction",
+                                                 sample_index_basis={case["label"]: case["sample_index_basis"] for case in cases}
+                                                 if planes is not None else {},
                                                  exit_rule="Recorded exit only at z=0; sample-to-exit interpolation must lie within both actual positions"),
                     spatial_sections="First -z crossing after actual pulse from bounded adjacent sample records; z=0 uses recorded exit. Near pulse and near small vz, theta describes direction only and is not an established paraxial beam. Missing crossings stay unknown with terminal reason. Each plane ensemble has different arrival times.",
                     effects="Equal weights: length=short-minus-long, lift=high-minus-low; interaction=(short_high-long_high)-(short_low-long_low).",

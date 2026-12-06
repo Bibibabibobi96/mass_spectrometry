@@ -10,7 +10,8 @@ import numpy as np
 from msplatform.analysis.ip_post_extraction_diagnostics import VARS, numeric, statistics, common_packet
 from msplatform.contracts.particle_physics import kinetic_energy_ev
 from msplatform.io.file_identity import guarded_file_identity
-from msplatform.io.manifest_records import file_record
+from msplatform.io.manifest_records import file_record, record_path, validate_file_record
+from msplatform.io.ip_sample_table import read_samples, require_sample_record
 from msplatform.results.ip_continuation import native_data_directory, analysis_source_record
 from msplatform.results.ip_particle_state import particle_state_path, read_particle_state, project_event_rows
 from msplatform.results.ip_post_extraction import KIND, write_post_extraction_tables
@@ -33,7 +34,7 @@ def table(path):
             assert None not in raw and all(v is not None for v in raw.values())
             yield raw
 @plt.rc_context({"font.family":"DejaVu Sans","font.size":10,"svg.fonttype":"none"})
-def _export_post_extraction(run: Path, output_directory: Path, *, canonical_state: Path, sample_path: Path, sample_record: dict, mother_particle_ids) -> dict:
+def _export_post_extraction(run: Path, output_directory: Path, *, canonical_state: Path, sample_path: Path, sample_record: dict, sample_rows_source, sample_format: str | None, mother_particle_ids) -> dict:
     """Export recorded exit-plane and automatic common-time evidence to fresh files.
 
     Positions are project mm, velocities mm/us and times absolute us. No propagation
@@ -91,6 +92,8 @@ def _export_post_extraction(run: Path, output_directory: Path, *, canonical_stat
         status.update(schema_version=2, kind=KIND, tables=refs, table_context=context)
         (OUT/'post_extraction_statistics.json').write_text(json.dumps(status,indent=2)+'\n', encoding="utf-8")
         metadata=dict(schema_version=2,role='post_extraction_recorded_state_diagnostics',source_run=str(RUN),source_records=[dict(path=str(p),sha256=hashes[str(p)]) for p in paths],outputs=outputs,producer=dict(path=str(PRODUCER_SOURCE_PATH),sha256=PRODUCER_SOURCE_SHA256),cohort=_cohort(status),statistics=file_record(OUT/'post_extraction_statistics.json',recorded_path='post_extraction_statistics.json'),new_simulation=False,qualification='diagnostic_only')
+        if sample_format is not None:
+            metadata['sample_format'] = sample_format
         (OUT/'post_extraction_packet.metadata.json').write_text(json.dumps(metadata,indent=2)+'\n', encoding="utf-8")
         print('No extracted ions: explicit diagnostic figure generated.');return status
     for pid,row in crossings.items():
@@ -98,7 +101,7 @@ def _export_post_extraction(run: Path, output_directory: Path, *, canonical_stat
         assert row==end and abs(row['z_mm'])<1e-10 and row['vz_mm_us']<0
     pulse=config['native_timing']['pulse_start_us']
     tracks={pid:{} for pid in ids};sample_rows=0
-    for raw in table(sample_path):
+    for raw in sample_rows_source:
         sample_rows+=1;pid=int(raw['particle_id']);t=float(raw['t_us'])
         if pid in tracks and pulse<=t<=crossings[pid]['t_us']:
             row=numeric(raw);tracks[pid][t]=row
@@ -118,7 +121,7 @@ def _export_post_extraction(run: Path, output_directory: Path, *, canonical_stat
                observed_crossing={k:statistics([r[k] for r in exit_rows]) for k in ('t_us',*VARS,'Ex_eV','Ey_eV','Ez_eV','Etotal_eV')},
                common_time_packet={k:statistics([r[k] for r in packet]) for k in VARS} if packet else {},
                interpolation=dict(maximum_gap_us=max((r['bracket_gap_us'] for r in packet),default=None),acceptance_event_upper_brackets=sum(r['upper_is_acceptance'] for r in packet)),
-               sample_csv_rows_read=sample_rows,energy_definition='Ei = 0.5 * mass * vi^2; axis energies are nonnegative and retain any bulk drift. Acceleration is -z.',
+               **{('sample_rows_read' if sample_format else 'sample_csv_rows_read'): sample_rows}, energy_definition='Ei = 0.5 * mass * vi^2; axis energies are nonnegative and retain any bulk drift. Acceleration is -z.',
                scope='Extracted ions conditional on this run source. Common time is automatically selected before the first z=0 arrival. No packet is propagated past termination.')
     stats.update(mother_scope)
     refs, context = write_post_extraction_tables(OUT, plane_states=exit_rows, common_time_states=packet, config=config,
@@ -174,17 +177,42 @@ def _export_post_extraction(run: Path, output_directory: Path, *, canonical_stat
         fig.savefig(path,dpi=210,facecolor='white');outputs.append(dict(path=str(path),sha256=sha(path)))
     plt.close(fig)
     metadata=dict(schema_version=2,role='post_extraction_recorded_state_diagnostics',source_run=str(RUN),source_records=[dict(path=str(p),sha256=hashes[str(p)]) for p in paths],outputs=outputs,producer=dict(path=str(PRODUCER_SOURCE_PATH),sha256=PRODUCER_SOURCE_SHA256),cohort=_cohort(stats),statistics=file_record(OUT/'post_extraction_statistics.json',recorded_path='post_extraction_statistics.json'),new_simulation=False,qualification='diagnostic_only',crossing_scope='Runtime recorded crossing interpolation at z=0; not every integration-step bracket is retained in samples.csv',common_time_scope='Automatic common time from this run first arrival and recorded cadence; no post-terminal samples used')
+    if sample_format is not None:
+        metadata['sample_format'] = sample_format
+        metadata['crossing_scope'] = 'Runtime recorded crossing interpolation at z=0; not every integration-step bracket is retained in sampled trajectory observations'
     (OUT/'post_extraction_packet.metadata.json').write_text(json.dumps(metadata,indent=2)+'\n', encoding="utf-8")
     print(json.dumps(stats),flush=True)
     return stats
 
 
-def export_post_extraction(run: Path, output_directory: Path, *, canonical_state: Path | None = None, mother_particle_ids=None) -> dict:
-    """Use the authenticated complete-unit sample source for this full analysis."""
+def export_post_extraction(
+    run: Path, output_directory: Path, *, canonical_state: Path | None = None, mother_particle_ids=None,
+    sample_record: dict | None = None, historical_sample_record: dict | None = None,
+) -> dict:
+    """Use the explicitly selected current table or the existing historical CSV reader."""
     run = Path(run).resolve()
-    sample_path = (native_data_directory(run) / "samples.csv").resolve(strict=True)
-    sample_record = analysis_source_record(run, sample_path)
+    if sample_record is not None:
+        if historical_sample_record is not None:
+            raise ValueError("select either current or recorded IP samples")
+        source = require_sample_record(run, sample_record)
+        samples = read_samples(source)
+        sample_format = source["format"]
+    else:
+        sample_path = (native_data_directory(run) / "samples.csv").resolve(strict=True)
+        source = analysis_source_record(run, sample_path)
+        if historical_sample_record is not None:
+            historical = validate_file_record(historical_sample_record, "recorded IP samples")
+            if (record_path(historical, base_dir=run) != sample_path
+                    or historical["bytes"] != source["bytes"]
+                    or historical["sha256"].upper() != source["sha256"].upper()):
+                raise ValueError("recorded IP samples differ from the authenticated source")
+        samples = table(sample_path)
+        sample_format = None
+    sample_path = Path(source["path"]).resolve(strict=True)
     canonical = (particle_state_path(run) if canonical_state is None else Path(canonical_state)).resolve(strict=True)
-    with guarded_file_identity(sample_path, expected_bytes=sample_record["bytes"], expected_sha256=sample_record["sha256"]):
-        return _export_post_extraction(run, output_directory, canonical_state=canonical,
-                                       sample_path=sample_path, sample_record=sample_record, mother_particle_ids=mother_particle_ids)
+    with guarded_file_identity(sample_path, expected_bytes=source["bytes"], expected_sha256=source["sha256"]):
+        return _export_post_extraction(
+            run, output_directory, canonical_state=canonical, sample_path=sample_path,
+            sample_record=source, sample_rows_source=samples, sample_format=sample_format,
+            mother_particle_ids=mother_particle_ids,
+        )

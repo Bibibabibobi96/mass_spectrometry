@@ -23,10 +23,3 @@ def read_frozen_runtime_profile(run: Path, *, allow_legacy: bool = False) -> dic
     if len(matches) != 1:
         raise ValueError("exactly one frozen native_functional runtime profile is required")
     return matches[0]
-
-
-def archive_merged_worker_csv_enabled(run: Path) -> bool:
-    enabled = read_frozen_runtime_profile(run)["archive_merged_worker_csv"]
-    if not isinstance(enabled, bool):
-        raise ValueError("archive_merged_worker_csv must be boolean")
-    return enabled

@@ -12,6 +12,12 @@ from msplatform.components.ion_processor.coordinates import transform_from_confi
 from msplatform.particle_release.release import validate_release_spec
 
 
+def require_independent_ip_release(config: dict[str, Any]) -> None:
+    """Active standalone IP cannot consume a detached predecessor population."""
+    if "injected_source" in config or config.get("source_profile") == "upstream":
+        raise ValueError("IP requires an independent local particle release")
+
+
 def validate_native_config(config: dict[str, Any]) -> dict[str, Any] | None:
     """Reject malformed scientific inputs before solver startup."""
     config = dict(config, baseline=project_ip_baseline(config["gas_environment"], config["baseline"]))

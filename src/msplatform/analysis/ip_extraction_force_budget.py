@@ -29,6 +29,10 @@ def _number(value: Any) -> float:
 
 
 def _index(value: Any) -> int:
+    if type(value) is int:
+        if not 1 <= value <= 2**63 - 1:
+            raise ValueError("force audit IDs and indices must be positive int64 values")
+        return value
     result = _number(value)
     if result < 1 or not result.is_integer():
         raise ValueError("force audit IDs and indices must be positive integers")
@@ -57,15 +61,15 @@ def spatial_fractions(start_z_mm: float, end_z_mm: float, planes_z_mm: list[floa
     return fractions
 
 
-def _census(events: Iterable[dict], expected: int) -> tuple[dict, dict, dict]:
+def _census(events: Iterable[dict], expected: int, *, first_ordinal: int) -> tuple[dict, dict, dict]:
     sources, terminals, exits = {}, {}, {}
-    for line, row in enumerate(events, 2):
+    for ordinal, row in enumerate(events, first_ordinal):
         pid = _index(row["particle_id"])
         target = {"source": sources, "terminal": terminals, "extraction_exit": exits}.get(row["event"])
         if target is not None:
             if pid in target:
                 raise ValueError("duplicate force audit source/terminal/exit event")
-            target[pid] = dict(row, csv_line=line)
+            target[pid] = dict(row, ordinal=ordinal)
     if len(sources) != expected or set(terminals) != set(sources) or not set(exits) <= set(sources):
         raise ValueError("force audit requires complete source and terminal mother census")
     return sources, terminals, exits
@@ -187,15 +191,17 @@ def phase_space_statistics(particles: list[dict]) -> dict:
     return result
 
 
-def _aggregate(steps: dict, sources: dict, terminals: dict, exits: dict, surfaces: dict) -> dict:
+def _aggregate(steps: dict, sources: dict, terminals: dict, exits: dict, surfaces: dict, *,
+               event_ordinal_key: str, canonical_events: bool) -> dict:
     particles, electrodes, spatial, details, all_terms, spatial_terms, finals = [], [], [], [], [], [], []
     for pid in sorted(sources):
         keys = sorted(key for key in steps if key[0] == pid)
         row = dict(particle_id=pid, availability="available" if keys else "not_recorded_in_audit_window",
                    audit_step_count=len(keys), terminal_reason=terminals[pid]["reason"],
-                   source_csv_line=sources[pid]["csv_line"], terminal_csv_line=terminals[pid]["csv_line"],
                    terminal_t_us=_number(terminals[pid]["t_us"]),
-                   extraction_exit_csv_line=exits[pid]["csv_line"] if pid in exits else None)
+                   **{f"source_{event_ordinal_key}": sources[pid]["ordinal"],
+                      f"terminal_{event_ordinal_key}": terminals[pid]["ordinal"],
+                      f"extraction_exit_{event_ordinal_key}": exits[pid]["ordinal"] if pid in exits else None})
         if not keys:
             particles.append(row)
             continue
@@ -237,7 +243,8 @@ def _aggregate(steps: dict, sources: dict, terminals: dict, exits: dict, surface
                    **_flat_vector("telescoping_closure", final-initial-accum.sum(axis=0)),
                    max_reconstruction_error_v_per_mm=maximum_reconstruction)
         if pid in exits:
-            exit_velocity = 1000 * _vector(exits[pid], "v{a}_mm_us")
+            exit_velocity = (_vector(exits[pid], "v{a}_m_s") if canonical_events
+                             else 1000 * _vector(exits[pid], "v{a}_mm_us"))
             exit_position = _vector(exits[pid], "{a}_mm")
             last_position = _vector(last, "end_{a}_mm")
             row.update(interpolated_exit_t_us=_number(exits[pid]["t_us"]),
@@ -268,9 +275,11 @@ def _aggregate(steps: dict, sources: dict, terminals: dict, exits: dict, surface
 def prepare_force_budget(events: Iterable[dict], step_rows: Iterable[dict],
                          impulse_rows: Iterable[dict], *, source_count: int, surfaces: dict,
                          window_start_us: float, mass_amu: float, charge_state: int,
-                         frame_id: str, source_records: list[dict]) -> dict:
-    """Validate explicit raw audit observations and calculate unadjusted budgets."""
-    sources, terminals, exits = _census(events, source_count)
+                         frame_id: str, source_records: list[dict],
+                         canonical_events: bool = False) -> dict:
+    """Validate inputs using either current typed event ordinals or archived CSV lines."""
+    index_key = "event_ordinal" if canonical_events else "csv_line"
+    sources, terminals, exits = _census(events, source_count, first_ordinal=1 if canonical_events else 2)
     steps = _load_steps(step_rows, set(sources))
     window_start = _number(window_start_us)
     recorded_ids = {pid for pid, _ in steps}
@@ -282,7 +291,8 @@ def prepare_force_budget(events: Iterable[dict], step_rows: Iterable[dict],
             raise ValueError("audit step lies outside its particle extraction window")
     factor = charge_to_mass_c_per_kg(mass_amu, charge_state) * 1e-3
     _load_impulses(impulse_rows, steps, factor)
-    result = _aggregate(steps, sources, terminals, exits, surfaces)
+    result = _aggregate(steps, sources, terminals, exits, surfaces,
+                        event_ordinal_key=index_key, canonical_events=canonical_events)
     result["variance_terms"] = variance_terms(result["covariance"])
     result["phase_space"] = phase_space_statistics(result["particles"])
     result.update(source_count=len(sources), surfaces=surfaces,
@@ -290,6 +300,7 @@ def prepare_force_budget(events: Iterable[dict], step_rows: Iterable[dict],
                   source_records=source_records,
                   frame_id=frame_id,
                   losses=[dict(particle_id=pid, reason=row["reason"], t_us=_number(row["t_us"]),
-                               event_csv_line=row["csv_line"], source="simion/events.csv")
+                               source="results/particle_state.parquet" if canonical_events else "simion/events.csv",
+                               **{("event_ordinal" if canonical_events else "event_csv_line"): row["ordinal"]})
                           for pid, row in sorted(terminals.items()) if row["reason"] != "acceptance_surface"])
     return result

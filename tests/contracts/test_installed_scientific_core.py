@@ -1147,7 +1147,8 @@ def ip_assert_old_table_hash(rows,fields,expected):
 with section_timing('ip_force_budget', sys.argv[2]):
     from msplatform.analysis import ip_extraction_force_budget as ipf_owner
     from msplatform.applications import ip_diagnostics as ipf_application
-    from msplatform.components.ion_processor import force_geometry as ipf_geometry, force_protocol as ipf_protocol
+    from msplatform.components.ion_processor import force_geometry as ipf_geometry
+    from msplatform.contracts import ip_force_protocol as ipf_protocol
     from msplatform.visualization import ip_extraction_force_budget as ipf_figure
     from msplatform.applications.results_export import export_csv as ipf_export
     from msplatform.results.ip_force_budget import TABLES as ipf_tables, open_force_budget_table
@@ -1157,7 +1158,7 @@ with section_timing('ip_force_budget', sys.argv[2]):
     ipf_path=pathlib.Path(ipf_owner.__file__).resolve()
     assert ipf_path==rfe_purelib/'msplatform/analysis/ip_extraction_force_budget.py'
     assert pathlib.Path(ipf_geometry.__file__).resolve()==rfe_purelib/'msplatform/components/ion_processor/force_geometry.py'
-    assert pathlib.Path(ipf_protocol.__file__).resolve()==rfe_purelib/'msplatform/components/ion_processor/force_protocol.py'
+    assert pathlib.Path(ipf_protocol.__file__).resolve()==rfe_purelib/'msplatform/contracts/ip_force_protocol.py'
     assert pathlib.Path(ipf_figure.__file__).resolve()==rfe_purelib/'msplatform/visualization/ip_extraction_force_budget.py'
     assert not hasattr(ipf_owner,'extraction_surfaces') and not hasattr(ipf_owner,'build_force_budget_figure')
     ipf_run=root/('ip-force-'+sys.argv[2]);ipf_run.mkdir();(ipf_run/'results').mkdir()
@@ -1242,9 +1243,15 @@ with section_timing('ip_field_diagnostics', sys.argv[2]):
         ipd_code_path=rfe_purelib/'msplatform'/ipd_name
         ipd_authority=ipd_producer[ipd_role]
         assert pathlib.Path(ipd_module.__file__).resolve()==ipd_code_path
-        assert pathlib.Path(ipd_authority['actual_source_path']).resolve()==ipd_code_path
-        assert ipd_authority['actual_source_sha256']==hashlib.sha256(ipd_code_path.read_bytes()).hexdigest().upper()
-        assert ipd_authority['actual_source_capture']=='module_import'
+        if ipd_role == 'visualization':
+            assert pathlib.Path(ipd_authority['available_source_path']).resolve()==ipd_code_path
+            assert ipd_authority['available_source_sha256']==hashlib.sha256(ipd_code_path.read_bytes()).hexdigest().upper()
+            assert ipd_authority['actual_source_path'] is None and ipd_authority['actual_source_sha256'] is None
+            assert ipd_authority['actual_source_capture']=='not_verified'
+        else:
+            assert pathlib.Path(ipd_authority['actual_source_path']).resolve()==ipd_code_path
+            assert ipd_authority['actual_source_sha256']==hashlib.sha256(ipd_code_path.read_bytes()).hexdigest().upper()
+            assert ipd_authority['actual_source_capture']=='module_import'
         assert ipd_authority['frozen_source_path']=='inputs/code/src/msplatform/'+ipd_name
         assert ipd_authority['frozen_source_sha256'] is None and ipd_authority['matches_frozen'] is None
     assert ipd_meta.pop('resolved_config_sha256')==ipd_input_hashes['inputs/resolved_model.json'].upper()
@@ -1778,6 +1785,7 @@ for retired_module in (
     "msplatform.workflows.oa_tof_design.publish_ideal_acceptance_aperture_comparison",
     "msplatform.workflows.ion_processor.gui_replay",
     "msplatform.backends.simion.ip_gui_replay",
+    "msplatform.results.ip_gui_replay",
     "msplatform.compute.oa_mr",
     "msplatform.backends.simion.numerics",
     "msplatform.adapters.simion.numerics",
@@ -1786,7 +1794,8 @@ for retired_module in (
 ):
     assert installed_find_spec(retired_module) is None, retired_module
 for gui_module in ('inputs.ip_gui_replay', 'applications.ip_gui_replay', 'adapters.simion.ip_gui_replay',
-                   'analysis.ip_gui_replay', 'results.ip_gui_replay'):
+                   'analysis.ip_gui_replay', 'io.ip_sample_table', 'io.ip_native_events',
+                   'results.ip_particle_state'):
     gui_spec = installed_find_spec('msplatform.' + gui_module)
     assert gui_spec and pathlib.Path(gui_spec.origin).resolve().is_relative_to(
         pathlib.Path(sysconfig.get_path('purelib')).resolve()), gui_module
@@ -2748,6 +2757,7 @@ assert hashlib.sha256(render_ip_gem(projection).encode()).hexdigest() == ip['gem
 # HS1 is an explicit source input (inert by default); no vendor/physics execution is claimed.
 from msplatform.applications import ip_native_preparation as ip_preparation
 from msplatform.inputs import ip_native_inputs as ip_input_owner
+from msplatform.io import ip_collision_observations as ip_collision_io
 from msplatform.adapters.simion.collision_hs1 import adapt_hs1_for_repeat_fly
 compiled_ip = ip_preparation.compile_source(ip['preparation_config'])
 assert len(compiled_ip['states']) == ip['source']['particle_count']
@@ -2776,6 +2786,13 @@ assert not (ip_output/'simion/iob_seed').exists()
 from msplatform.components.ion_processor import native_geometry as ip_design_owner
 from msplatform.adapters.simion import ip_geometry as ip_geometry_owner
 ip_purelib = pathlib.Path(sysconfig.get_path('purelib')).resolve()
+assert pathlib.Path(ip_collision_io.__file__).resolve() == ip_purelib/'msplatform/io/ip_collision_observations.py'
+ip_rng_path = ip_output/ip_collision_io.RNG_NAME
+ip_rng_rows = [dict(particle_id=i, global_particle_id=i, seed=152+i-1) for i in (1, 2)]
+ip_collision_io.publish_rng_observations(ip_rng_path, ip_rng_rows)
+ip_rng_bound = dict(path=str(ip_rng_path), bytes=ip_rng_path.stat().st_size, exists=True,
+                    sha256=hashlib.sha256(ip_rng_path.read_bytes()).hexdigest(), format=ip_collision_io.RNG_FORMAT)
+assert list(ip_collision_io.read_rng_observations(ip_rng_bound)) == ip_rng_rows
 assert pathlib.Path(ip_preparation.__file__).resolve() == ip_purelib/'msplatform/applications/ip_native_preparation.py'
 assert pathlib.Path(ip_input_owner.__file__).resolve() == ip_purelib/'msplatform/inputs/ip_native_inputs.py'
 assert pathlib.Path(ip_design_owner.__file__).resolve() == ip_purelib/'msplatform/components/ion_processor/native_geometry.py'

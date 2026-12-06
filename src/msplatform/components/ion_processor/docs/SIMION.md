@@ -92,11 +92,12 @@ HS1示例的2.27e-18 m²用于He与约200 amu离子示例，不是N2与524 amu�
 项目分析采用实际段端点的三次Hermite路径，对官方单位响应场作5节点复合Simpson求积，并保留
 3节点粗结果之差。这是基于官方场查询API的项目后处理算法，**不是官方推荐算法或SIMION实际积分权重的精确重放**。
 primary/side quench及pulse边界显式分段；段末恰逢电压不连续时，仅电压求值使用相邻binary64左极限，
-不修改粒子时间或位置。每点同时直接查询总电压场并核对单位响应重构；CSV保留加权场时间积分、
+不修改粒子时间或位置。每点同时直接查询总电压场并核对单位响应重构；原始力观测保留加权场时间积分、
 未加权单位响应积分及最大重构差。q/m、单位换算和速度／能量预算由Python公共物理权威计算，Lua不维护第二份常数。
 
-两份原始表为`simion/extraction_steps.csv`和`simion/extraction_impulses.csv`，公共分批合并只重映射
-首列粒子ID，校验严格header和worker所属ID，并保存原始逐批压缩证据。
+SIMION 线格式只写在本次运行的私有目录。确认子进程停止后，按实际批次校验列、粒子 ID 和时钟，
+在正式结果发布 `results/extraction_steps.parquet` 和 `results/extraction_impulses.parquet`。
+批次粒子 ID 只在第一次从原生编号转换时映射一次；续跑直接核验原封存 Parquet 和回执，不重映射、不归档 worker CSV。
 第一行是实际首审计回调的零时长anchor，保留该时刻碰撞跳变；actual末步可能晚于线性插值的z=0出口事件，
 完整原始步预算与出口面统计分别说明作用域，不强行配成同一状态。
 电场分量和、实际速度变化、碰撞跳变及细粗求积差共同进入闭合检查；未分配残差保留，不按比例塞给电极或碰撞。
@@ -203,7 +204,7 @@ builder不做Fast Adjust；运行时由冻结动态回调驱动电压。
 后续比较只能报告实测差异。只有用户真实手动确认，才可记录`gui_visual_review=true`。
 
 若baseline声明原生场诊断，准备结束默认生成`results/native_field_preparation_comparison.json`，
-对照双方manifest／文件身份绑定的`native_field_samples.csv`和`native_potential_audit.csv`。
+对照双方封存模型和 `native_field_observations.json` 绑定的 `native_field_samples.parquet`、`native_potential_audit.parquet`；两张表的原生 CSV 只在确认停写前暂存在私有工作区。
 报告各列最大差、行数和既有序列化比较口径；数值差仅记录，采样位置／时间／标签或证据身份不一致则失败关闭。
 未声明诊断时明确记录`not_declared_by_baseline`，不补造场相等结论。此报告不执行Fly、不授予GUI或轨迹一致性资格。
 
@@ -299,7 +300,8 @@ SIMION的`adjustable`具有独立作用域；不能用普通Lua全局赋值推�
 
 正式runtime在每次reset后显式赋值9个HS1 adjustables；适配副本增加只读`bound_parameters()`，
 不改安装源、碰撞公式或采样。初始化前后均从HS1自身作用域读取并对冻结输入逐键断言，
-写`simion/hs1_bound_parameters.csv`；不一致时在积分前停止。主程序的`seed(n.seed)`随后独立执行。
+写入本次运行私有的供应商 CSV；不一致时在积分前停止。主程序的`seed(n.seed)`随后独立执行。
+确认停写后，批次回执保留实际的前、后两行参数，不另发一份公开 CSV。
 纯Lua stub只测试生命周期、审计和失败关闭，删除`adjustable`关键字的语法适配不能证明供应商绑定语义。
 旧普通赋值历史run没有该内部值证据，其气体模型不能视为已验证N2；当前数值结果和资格见项目状态。
 
@@ -333,11 +335,12 @@ SIMION官方程序流程图规定先创建全部离子并调用各自`initialize
 重赋/读取参数并初始化，最后调用`seed(base_seed+global_particle_id-1)`。
 worker全局ID为公共batch offset加本地ion_number；赋种参数由global ID派生，不依赖批数和启动顺序。此映射不单独证明SIMION实际碰撞随机流相同。
 种子范围1…2147483646是项目保守整数合同，不宣称厂商RNG极限；不同整数种子也不等于已证明统计独立子流。
-每Fly保存`collision_rng_seeds.csv`，合并后必须覆盖完整母群并符合种子公式。
+每次 Fly 在私有区记录实际赋种。当前独立 IP 仅正式发布一张 `results/collision_rng_seeds.parquet`，
+必须覆盖完整母群并符合种子公式。失败续跑仅复用已确认停写、且由原运行清单绑定的单批 Parquet 和回执。
 新政策与旧串行跨粒子共享随机流属于不同数值身份，不能逐ID要求新结果匹配r17。
 
-批次CSV由公共merger恢复global ID；events表先透明重排列使particle_id为首列，公共合并后恢复event首列。
-这只改变列序，不改行内科学状态。真正的分区等价需用原生SIMION同一小母群、不同batch划分、非零offset
+当前 worker 私有事件和赋种观测在确认停写后恢复为全局 ID，不改变记录顺序或科学状态。
+真正的分区等价需用原生SIMION同一小母群、不同batch划分、非零offset
 比较完整events、samples及种子记录；纯Lua stub不能替代该验证。手动GUI验收仍由用户完成。
 
 多worker产生的大量输出通过公共Python清单API直接传Path列表，避免重复绝对

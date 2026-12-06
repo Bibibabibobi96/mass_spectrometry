@@ -6,7 +6,6 @@ import shutil
 from pathlib import Path
 import tempfile
 import unittest
-from unittest.mock import patch
 
 from msplatform.applications import ip_post_extraction_diagnostics as m
 from msplatform.analysis import ip_post_extraction_diagnostics as pure
@@ -115,6 +114,31 @@ class AutomaticTimeTests(unittest.TestCase):
                     self.assertEqual(metadata['producer']['path'],str(m.PRODUCER_SOURCE_PATH))
                     self.assertEqual(metadata['producer']['sha256'],m.PRODUCER_SOURCE_SHA256)
                     if extracted and not historical:
+                        from msplatform.io.ip_sample_table import FORMAT, NAME, publish_samples
+                        from unittest.mock import patch
+
+                        sample = run / 'results' / NAME
+                        with (run / 'simion/samples.csv').open(newline='', encoding='utf-8') as stream:
+                            publish_samples(sample, (m.numeric(raw) for raw in csv.DictReader(stream)))
+                        typed_record = {**file_record(sample), 'format': FORMAT}
+                        typed_out = Path(temporary) / 'typed-out'
+                        with patch.object(m, 'native_data_directory', side_effect=AssertionError('legacy selection')):
+                            typed = m.export_post_extraction(run, typed_out, sample_record=typed_record)
+                            with self.assertRaisesRegex(ValueError, 'format differs'):
+                                m.export_post_extraction(run, Path(temporary) / 'invalid-typed',
+                                                         sample_record={**typed_record, 'format': 'csv'})
+                            self.assertFalse((Path(temporary) / 'invalid-typed').exists())
+                        self.assertEqual(typed['sample_rows_read'], result['sample_csv_rows_read'])
+                        self.assertNotIn('sample_csv_rows_read', typed)
+                        for name in ('common_time_states', 'plane_states'):
+                            old_table = read_ip_post_extraction_table(file_record(out/'post_extraction_statistics.json'), name)
+                            new_table = read_ip_post_extraction_table(file_record(typed_out/'post_extraction_statistics.json'), name)
+                            self.assertEqual(new_table.to_pylist(), old_table.to_pylist())
+                        typed_meta = json.loads((typed_out/'post_extraction_packet.metadata.json').read_text())
+                        self.assertEqual(typed_meta['sample_format'], FORMAT)
+                        self.assertEqual([r for r in typed_meta['source_records'] if Path(r['path']).name == NAME],
+                                         [{'path': str(sample.resolve()), 'sha256': typed_record['sha256'].lower()}])
+                        self.assertNotIn('samples.csv', {Path(r['path']).name for r in typed_meta['source_records']})
                         replay=Path(temporary)/'replay';shutil.copytree(run,replay)
                         origin=Path(temporary)/'origin'/'simion';origin.mkdir(parents=True)
                         samples=origin/'samples.csv';shutil.copyfile(run/'simion/samples.csv',samples)

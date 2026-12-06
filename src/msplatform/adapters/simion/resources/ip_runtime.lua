@@ -36,6 +36,12 @@ end
 local source=assert(loadfile(directory..'source_states.lua'))()
 assert(n.collision_rng_policy=='per_global_particle_seed_v1','unsupported collision RNG policy')
 local batch=c.execution_batch
+local function sample_directory()
+ if not batch then return directory end
+ local owned=os.getenv('MSPLATFORM_IP_SAMPLE_WORK')
+ assert(owned and #owned>0,'scheduled IP observations require the admitted attempt directory')
+ return owned..'/'
+end
 local id_offset=batch and batch.particle_id_offset or 0
 local original_ids=c.injected_source and (batch and batch.global_particle_ids or c.injected_source.particle_ids)
 local function global_particle_id(local_id)
@@ -79,7 +85,7 @@ local function local_pressure()
  return gas_sample().pressure_pa
 end
 hs.pressure=local_pressure
-local function reset_collision_module(audit_run)
+local function reset_collision_module(audit_directory)
  -- SIMION forbids importing a workbench program inside a Fly callback.
  -- The frozen run copy adds only this explicit reset hook; all collision
  -- equations and sampling logic remain byte-identical to the official file.
@@ -102,8 +108,8 @@ local function reset_collision_module(audit_run)
   'steps_per_mfp','random_seed','mark_collisions','trace_level'}
  local function read_bound(phase)
   local actual=assert(hs.bound_parameters,'HS1 bound-parameter adapter required')()
-  if audit_run then
-   local audit=assert(io.open(directory..'hs1_bound_parameters.csv',phase=='before_init' and 'w' or 'a'))
+  if audit_directory then
+   local audit=assert(io.open(audit_directory..'hs1_bound_parameters.csv',phase=='before_init' and 'w' or 'a'))
    if phase=='before_init' then audit:write('phase,'..table.concat(keys,',')..'\n') end
    local values={phase}
    for _,key in ipairs(keys) do values[#values+1]=tostring(actual[key]) end
@@ -117,7 +123,7 @@ local function reset_collision_module(audit_run)
  read_bound('before_init')
  hs.segment.initialize()
  read_bound('after_init')
- if audit_run then print('HS1_BOUND_PARAMETERS=PASS mass_amu='..b.gas.mass_amu..' temperature_k='..b.gas.temperature_k) end
+ if audit_directory then print('HS1_BOUND_PARAMETERS=PASS mass_amu='..b.gas.mass_amu..' temperature_k='..b.gas.temperature_k) end
 end
 local events,trace,rng_audit
 local force_audit
@@ -183,13 +189,14 @@ local function finish(reason,state)
  write_state('terminal',reason,state);done[ion_number]=true;ion_splat=1
 end
 function segment.initialize_run()
+ local observations_directory=sample_directory()
  if events then events:close() end
  if trace then trace:close() end
  if rng_audit then rng_audit:close() end
  if force_audit then force_audit:close();force_audit=nil end
  seen,done,previous,next_sample,extraction_trace={},{},{},{},{}
  active_particle=nil
- reset_collision_module(true)
+ reset_collision_module(observations_directory)
  seed(n.seed)
  sim_grouped=0
  sim_rerun_flym=0
@@ -199,10 +206,10 @@ function segment.initialize_run()
  sim_trajectory_image_control=(batch and not batch.retain_trajectories) and 3 or 0
  draw_numerical_exit_outline()
  assert(#simion.wb.instances==1 and #source==sim_ions_count,'source/volume mismatch')
- force_audit=force_module.new(c,simion.wb.instances[1].pa,drive,rf,directory)
- events=CSV.open(directory..'events.csv',{'event','particle_id','reason','t_us','x_mm','y_mm','z_mm','vx_mm_us','vy_mm_us','vz_mm_us'},15)
- trace=CSV.open(directory..'samples.csv',{'particle_id','t_us','x_mm','y_mm','z_mm','vx_mm_us','vy_mm_us','vz_mm_us'},15)
- rng_audit=assert(io.open(directory..'collision_rng_seeds.csv','w'))
+ force_audit=force_module.new(c,simion.wb.instances[1].pa,drive,rf,observations_directory)
+ events=CSV.open(observations_directory..'events.csv',{'event','particle_id','reason','t_us','x_mm','y_mm','z_mm','vx_mm_us','vy_mm_us','vz_mm_us'},15)
+ trace=CSV.open(observations_directory..'samples.csv',{'particle_id','t_us','x_mm','y_mm','z_mm','vx_mm_us','vy_mm_us','vz_mm_us'},15)
+ rng_audit=assert(io.open(observations_directory..'collision_rng_seeds.csv','w'))
  rng_audit:write('particle_id,global_particle_id,seed\n')
  sim_trajectory_quality=n.trajectory_quality
  print('ION_PROCESSOR_BEGIN N='..#source..' field=native_electrodes collision=official_HS1')
@@ -221,7 +228,7 @@ local function activate_collision_particle()
  assert(not done[ion_number],'terminated particle cannot reactivate collision stream')
  -- First integration callback: source creation and all initialize callbacks
  -- have finished. Reset HS1 private state, then seed AFTER its own init seeding.
- reset_collision_module(false)
+ reset_collision_module(nil)
  local global_id=global_particle_id(ion_number)
  local particle_seed=n.seed+global_id-1
  seed(particle_seed)

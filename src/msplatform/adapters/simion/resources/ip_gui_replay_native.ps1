@@ -1,6 +1,7 @@
 [CmdletBinding()]
 param(
- [Parameter(Mandatory)][string]$SimionExe
+ [Parameter(Mandatory)][string]$SimionExe,
+ [switch]$FieldOnly
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
@@ -23,8 +24,11 @@ $commands=@(
  @{name='refine';stage='pa_refine';arguments=@('--nogui','--noprompt','refine',"--convergence=$($numerics.refine_convergence_v)",'processor.pa#')},
  @{name='workbench';stage='prepare';arguments=@('--nogui','--noprompt','lua',(Join-Path $solver 'build_gui_workbench.lua'))}
 )
-if(Test-Path -LiteralPath (Join-Path $solver 'probe_native_field.lua') -PathType Leaf){
- $commands+=@{name='potential_audit';stage='prepare';arguments=@('--nogui','--noprompt','lua',(Join-Path $solver 'probe_native_field.lua'))}
+if($FieldOnly){
+ if(-not$env:MSPLATFORM_IP_FIELD_WIRE_DIR-or-not(Test-Path -LiteralPath $env:MSPLATFORM_IP_FIELD_WIRE_DIR -PathType Container)){
+  throw 'Managed GUI field-only operation requires its declared private wire directory'
+ }
+ $commands=@(@{name='potential_audit';stage='prepare';arguments=@('--nogui','--noprompt','lua',(Join-Path $solver 'probe_native_field.lua'))})
 }
 $lease=$null;$completed=$false
 try{

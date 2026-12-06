@@ -85,6 +85,22 @@ class IpPreparationTests(unittest.TestCase):
         self.assertTrue(release_table.is_file())
         self.assertEqual(list((run / "inputs").glob("release.*")), [release_table])
         frozen_inputs = json.loads((run / "run_config.json").read_text(encoding="utf-8"))["inputs"]
+        from msplatform.execution.inputs import guard_frozen_python_package
+        inventory_path = run / "inputs/analysis_code_inventory.json"
+        self.assertIn(str(inventory_path), frozen_inputs.values())
+        inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
+        self.assertEqual(Path(inventory["code_root"]), (run / "inputs/code").resolve())
+        render_path = run / "inputs/code/src/msplatform/visualization/ip_field_diagnostics.py"
+        with guard_frozen_python_package(inventory) as (_, records):
+            self.assertIn(str(render_path.resolve()), {record["path"] for record in records})
+        original = render_path.read_bytes()
+        render_path.write_bytes(original + b"\n")
+        try:
+            with self.assertRaises((ValueError, AssertionError)):
+                with guard_frozen_python_package(inventory):
+                    self.fail("restating current file hashes is not a preparation seal")
+        finally:
+            render_path.write_bytes(original)
         self.assertIn(release_table, {Path(path) for path in frozen_inputs.values()})
         receipt = validate_materialized_release(release_receipt)
         self.assertEqual(Path(receipt["state_table"]["path"]), release_table)
@@ -97,6 +113,20 @@ class IpPreparationTests(unittest.TestCase):
         self.assertFalse(any((run/"simion").glob("*.pa*")))
         self.assertTrue((run/"inputs/code/src/msplatform/applications/ip_native_preparation.py").is_file())
         self.assertTrue((run/"inputs/code/src/msplatform/inputs/ip_native_inputs.py").is_file())
+        frozen_package = run / "inputs/code/src"
+        collision_codec = frozen_package / "msplatform/io/ip_collision_observations.py"
+        self.assertEqual(collision_codec.read_bytes(),
+                         (author/"src/msplatform/io/ip_collision_observations.py").read_bytes())
+        merge_loader = ("import sys;sys.path.insert(0,sys.argv[1]);"
+                        "import msplatform.applications.ip_batch_merge")
+        def import_frozen_merge():
+            return subprocess.run([sys.executable, "-I", "-B", "-c", merge_loader, str(frozen_package)],
+                                  cwd=self.root, capture_output=True, text=True, timeout=30)
+        self.assertEqual(import_frozen_merge().returncode, 0)
+        collision_codec.unlink()
+        failure = import_frozen_merge()
+        self.assertNotEqual(failure.returncode, 0)
+        self.assertIn("ip_collision_observations", failure.stderr)
         self.assertFalse((run/"inputs/code/src/msplatform/workflows/ion_processor").exists())
         (author/"src/msplatform/adapters/simion/resources/collision_hs1_gas.lua").unlink()
         refused, failure = invoke("missing-cli")

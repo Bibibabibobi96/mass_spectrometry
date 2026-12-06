@@ -8,11 +8,18 @@ ABS_TOL = 1e-9
 REL_TOL = 1e-12
 
 
-def compare_replay_rows(fields, actual, expected_fields, expected, *, identity_fields: set[str] | None = None) -> dict[str, Any]:
+def compare_replay_rows(fields, actual, expected_fields, expected, *, identity_fields: set[str] | None = None,
+                        absolute_by_field: dict[str, float] | None = None) -> dict[str, Any]:
     if fields != expected_fields or not fields or len(actual) != len(expected) or not actual:
         raise ValueError("replay table columns/row count differ or contain no evidence")
     identity = {"particle_id", "event", "status", "terminal_reason", "reason"} | (identity_fields or set())
     maximum = {field: 0.0 for field in fields if field not in identity}
+    if absolute_by_field is not None and (
+            not isinstance(absolute_by_field, dict) or set(absolute_by_field) - set(maximum)
+            or any(type(value) not in (int, float) or not math.isfinite(value) or value < 0
+                   for value in absolute_by_field.values())):
+        raise ValueError("invalid replay absolute tolerance override")
+    absolute = {field: (absolute_by_field or {}).get(field, ABS_TOL) for field in maximum}
     passed = True
     for left, right in zip(actual, expected):
         for field in fields:
@@ -27,8 +34,8 @@ def compare_replay_rows(fields, actual, expected_fields, expected, *, identity_f
                 if not math.isfinite(a) or not math.isfinite(b):
                     raise ValueError("replay contains nonfinite numerical state")
                 maximum[field] = max(maximum[field], abs(a-b))
-                passed = passed and abs(a-b) <= ABS_TOL + REL_TOL * abs(b)
-    return dict(passed=passed, rows=len(actual), max_absolute_difference=maximum, column_tolerances={field: dict(absolute=ABS_TOL, relative=REL_TOL, source="15-significant-digit serialization comparison; absolute plus relative times baseline magnitude") for field in maximum})
+                passed = passed and abs(a-b) <= absolute[field] + REL_TOL * abs(b)
+    return dict(passed=passed, rows=len(actual), max_absolute_difference=maximum, column_tolerances={field: dict(absolute=absolute[field], relative=REL_TOL, source="15-significant-digit serialization comparison; absolute plus relative times baseline magnitude") for field in maximum})
 
 
 def validate_gui_source_terminal_rows(events, particle_count: int) -> list[int]:

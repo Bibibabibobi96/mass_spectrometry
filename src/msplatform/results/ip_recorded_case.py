@@ -5,9 +5,14 @@ import json
 from pathlib import Path
 from msplatform.contracts.particle_state import load_component_particle_state_csv
 from msplatform.contracts.particle_events import PROJECT_PHASE_SPACE_COLUMNS as VALUES
-from msplatform.io.manifest_records import record_path, require_completed_terminal_publication, verify_record
+from msplatform.io.ip_sample_table import NAME as SAMPLE_NAME, read_samples
+from msplatform.io.manifest_records import guarded_input_records, record_path, require_completed_terminal_publication, verify_record
+from msplatform.results.ip_continuation import current_ip_sample_record
 from msplatform.results.ip_particle_state import particle_state_path, read_particle_state, project_event_rows
 PROJECT = "ion_processor"
+_CURRENT_SAMPLES = f"results/{SAMPLE_NAME}"
+_HISTORICAL_SAMPLES = "simion/samples.csv"
+_MERGE_RECEIPT = "results/batch_merge_receipt.json"
 
 def _json(path: Path) -> dict:
     return json.loads(path.read_text(encoding="utf-8-sig"))
@@ -76,14 +81,32 @@ def read_recorded_case(run: Path, label: str, *, include_samples: bool = False,
                 *observation_names)
     if include_raw_event_evidence and event_name != "simion/events.csv":
         consumed += ("simion/events.csv",)
+    sample_record = None
+    sample_index_basis = None
     if include_samples:
-        consumed += ("simion/samples.csv",)
+        if current_events or typed_diagnostics or _CURRENT_SAMPLES in records or _MERGE_RECEIPT in records:
+            for name in (_CURRENT_SAMPLES, _MERGE_RECEIPT):
+                if name not in records:
+                    raise ValueError(f"current IP sample evidence not manifest-bound: {name}")
+                consume(name, records[name])
+            sample_record = current_ip_sample_record(run)
+            if any(sample_record[key] != records[_CURRENT_SAMPLES][key] for key in ("bytes", "sha256")):
+                raise ValueError("IP sampled trajectory merge receipt and owner manifest differ")
+            consumed += (_MERGE_RECEIPT, _CURRENT_SAMPLES)
+            sample_index_basis = "one_based_parquet_data_row"
+        else:
+            if _HISTORICAL_SAMPLES not in records:
+                raise ValueError(f"consumed record not manifest-bound: {_HISTORICAL_SAMPLES}")
+            sample_record = dict(records[_HISTORICAL_SAMPLES], path=str(run / _HISTORICAL_SAMPLES))
+            consumed += (_HISTORICAL_SAMPLES,)
+            sample_index_basis = "historical_csv_line_including_header"
     if manifest["status"] == "failed":
         consumed += ("summary.json",)
     for name in consumed[1:]:
         if name not in records:
             raise ValueError(f"consumed record not manifest-bound: {name}")
-        consume(name, records[name])
+        if sample_index_basis != "one_based_parquet_data_row" or name not in (_CURRENT_SAMPLES, _MERGE_RECEIPT):
+            consume(name, records[name])
     if manifest["status"] == "failed":
         summary = _json(run / "summary.json")
         if summary.get("role") != "ion_processor_functional_summary":
@@ -127,16 +150,27 @@ def read_recorded_case(run: Path, label: str, *, include_samples: bool = False,
     stages = [item["label"] for item in _json(run / "inputs/diagnostics.json")["snapshots"] if item["label"] != "source"]
     return dict(label=label, run=str(run), config=config, stages=stages, sources=sources, exits=exits,
                 terminals=terminals, particle_weights=particle_weights, snapshots=snapshots,
-                event_source_path=str(event_path),
+                event_source_path=str(event_path), sample_record=sample_record, sample_index_basis=sample_index_basis,
                 source_records=[dict(record, path=str(run / name)) for name, record in records.items() if name in consumed])
 
 def read_recorded_spatial_samples(case):
     """Stream only the explicitly consumed sample table; retain native row numbers."""
-    path = Path(case["run"]) / "simion/samples.csv"
-    if not any(Path(record["path"]).resolve() == path.resolve() for record in case["source_records"]):
+    record = case.get("sample_record")
+    basis = case.get("sample_index_basis")
+    if record is None or basis not in ("one_based_parquet_data_row", "historical_csv_line_including_header"):
         raise ValueError("spatial sample table is not a verified consumed record")
-    with path.open(encoding="utf-8-sig", newline="") as stream:
-        reader = csv.DictReader(stream)
-        if not {"particle_id", "t_us", *VALUES} <= set(reader.fieldnames or []):
-            raise ValueError("spatial sample columns missing")
-        yield from enumerate(reader, start=2)
+    typed = basis == "one_based_parquet_data_row"
+    path = Path(case["run"]) / (_CURRENT_SAMPLES if typed else _HISTORICAL_SAMPLES)
+    if Path(record["path"]) != path or not any(
+        item["path"] == record["path"] and all(item[key] == record[key] for key in ("bytes", "sha256"))
+        for item in case["source_records"]
+    ):
+        raise ValueError("spatial sample table is not a verified consumed record")
+    if typed:
+        yield from enumerate(read_samples(record), start=1)
+    else:
+        with guarded_input_records([record]), path.open(encoding="utf-8-sig", newline="") as stream:
+            reader = csv.DictReader(stream)
+            if not {"particle_id", "t_us", *VALUES} <= set(reader.fieldnames or []):
+                raise ValueError("spatial sample columns missing")
+            yield from enumerate(reader, start=2)

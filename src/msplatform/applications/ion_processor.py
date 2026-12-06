@@ -65,6 +65,7 @@ def _launch_native_evaluation(
         raise ValueError("Frozen IP SIMION process support differs from its admitted source")
     session.add_input("native_launcher", frozen)
     session.add_input("native_process_support", frozen_adapter)
+    native_work = session.native_work_directory()
     arguments = [
         "-NoLogo",
         "-NoProfile",
@@ -81,6 +82,8 @@ def _launch_native_evaluation(
         inputs["source_profile"],
         "-ResourceProfileStoreRoot",
         inputs["resource_profile_store_root"],
+        "-NativeWorkDirectory",
+        str(native_work),
     ]
     for name, option in (
         ("configuration_directory", "-ConfigurationDirectory"),
@@ -89,25 +92,85 @@ def _launch_native_evaluation(
     ):
         if inputs.get(name) is not None:
             arguments.extend((option, str(inputs[name])))
-    receipt = session.run_process(
-        OPERATION_ID,
-        executable=session.context.powershell_executable,
-        arguments=arguments,
-        role="SIMION",
-        stage=OPERATION_ID,
-        limits=profile["limits"],
-        immutable_input_records=(
-            file_record(session.input_dir / "runtime_profiles.json", "required_evidence"),
-            file_record(session.input_dir / "ion_processor_native_inputs.json", "required_evidence"),
-            launcher_record,
-            frozen,
-            adapter_record,
-            frozen_adapter,
-        ),
-    )
-    if receipt["observation"]["exit_code"] != 0:
-        raise RuntimeError("IP native calculation failed; see its frozen summary and logs")
+    try:
+        receipt = session.run_process(
+            OPERATION_ID,
+            executable=session.context.powershell_executable,
+            arguments=arguments,
+            role="SIMION",
+            stage=OPERATION_ID,
+            limits=profile["limits"],
+            immutable_input_records=(
+                file_record(session.input_dir / "runtime_profiles.json", "required_evidence"),
+                file_record(session.input_dir / "ion_processor_native_inputs.json", "required_evidence"),
+                launcher_record,
+                frozen,
+                adapter_record,
+                frozen_adapter,
+            ),
+        )
+        if receipt["observation"]["exit_code"] != 0:
+            raise RuntimeError("IP native calculation failed; see its frozen summary and logs")
+    except BaseException as failure:
+        try:
+            _preserve_ip_private_completion(session, native_work)
+        except BaseException as secondary:
+            failure.add_note(f"IP private sample recovery preservation failed: {secondary!r}")
+        raise
+    _declare_ip_stopped_aggregate(session)
     return receipt
+
+
+def _declare_ip_stopped_aggregate(session: RunSession) -> None:
+    from msplatform.results.ip_continuation import (
+        IP_FLIGHT_COMPLETION, current_ip_collision_rng_record, current_ip_force_records,
+        current_ip_sample_record, ip_flight_completion,
+    )
+
+    run = session.artifact_run_dir
+    if not session.writers_stopped:
+        raise ValueError("IP cannot declare an aggregate with an unconfirmed managed writer")
+    observation = ip_flight_completion(run)
+    if not observation["writers_stopped"] or not observation["native_completed"]:
+        raise ValueError("IP aggregate requires a confirmed complete flight")
+    sample = current_ip_sample_record(run)
+    session.declare_file(Path(sample["path"]), "required_evidence")
+    session.declare_file(Path(current_ip_collision_rng_record(run)["path"]), "required_evidence")
+    model = _read(run / "inputs/resolved_model.json")
+    if "extraction_force_audit" in model:
+        for record in current_ip_force_records(run).values():
+            session.declare_file(Path(record["path"]), "required_evidence")
+    session.declare_file(run / "results/batch_merge_receipt.json", "required_evidence")
+    session.declare_file(run / IP_FLIGHT_COMPLETION, "required_evidence")
+
+
+def _preserve_ip_private_completion(session: RunSession, native_work: Path) -> None:
+    """Keep unknown work private; promote only verified, closed incomplete batches."""
+    from msplatform.applications.ip_batch_merge import preserve_incomplete_sample_batches
+    from msplatform.results.ip_continuation import IP_FLIGHT_COMPLETION, ip_flight_completion
+
+    if not session.writers_stopped:
+        return
+    run = session.artifact_run_dir
+    observation = run / IP_FLIGHT_COMPLETION
+    if not observation.is_file():
+        if any(native_work.iterdir()):
+            session.mark_native_work_writer_uncertain(True)
+        return
+    try:
+        state = ip_flight_completion(run)
+    except (OSError, ValueError):
+        session.mark_native_work_writer_uncertain(True)
+        raise
+    if not state["writers_stopped"]:
+        session.mark_native_work_writer_uncertain(True)
+        return
+    if state["native_completed"]:
+        _declare_ip_stopped_aggregate(session)
+    else:
+        session.declare_file(observation, "required_evidence")
+        for path in preserve_incomplete_sample_batches(run, native_work):
+            session.declare_file(path, "required_evidence")
 
 
 def _completion_policy():
@@ -529,23 +592,13 @@ def replay_whole_units(request, *, context, artifact_store, run_id):
         ):
             raise ValueError("IP replay requires the current managed native producer")
         verify_record("IP replay frozen application", frozen_entry, base_dir=path.parent)
-        summary_record = next(
-            (
-                item
-                for item in manifest["outputs"]
-                if record_path(item, base_dir=path.parent) == path.parent / "summary.json"
-            ),
-            None,
+        from msplatform.results.ip_continuation import (
+            IP_FLIGHT_COMPLETION, continuation_protection_paths,
+            require_resumable_ip_flight,
         )
-        if summary_record is None:
-            raise ValueError("IP replay source lacks its physical summary")
-        verify_record("IP replay summary", summary_record, base_dir=path.parent)
-        native_completed = _read(path.parent / "summary.json").get("native_completed")
-        if type(native_completed) is not bool:
-            raise ValueError("IP replay source lacks its actual native completion fact")
-        if native_completed:
-            raise ValueError("Complete recorded IP populations use read-only analysis, not a new native evaluation")
-        from msplatform.results.ip_continuation import continuation_protection_paths, native_field_sample_path
+
+        _bound_input(dict(enumerate(manifest["outputs"])), path.parent, path.parent / IP_FLIGHT_COMPLETION)
+        require_resumable_ip_flight(path.parent)
 
         all_records = dict(enumerate([*manifest["inputs"].values(), *manifest["outputs"]]))
         for required in (
@@ -558,14 +611,6 @@ def replay_whole_units(request, *, context, artifact_store, run_id):
             file_record(root / "run_manifest.json", "required_evidence") for root in roots if root != path.parent
         ]
         with guard_store_manifests(artifact_store, ancestors) as ancestor_assets:
-            field = native_field_sample_path(path.parent).resolve(strict=True)
-            if not any(field.is_relative_to(root) for root in roots):
-                raise ValueError("IP replay field samples escape their admitted producer ancestry")
-            owner = next(root for root in roots if field.is_relative_to(root))
-            field_manifest = _read(owner / "run_manifest.json")
-            _bound_input(
-                dict(enumerate([*field_manifest["inputs"].values(), *field_manifest["outputs"]])), owner, field
-            )
             return _evaluate(
                 source_profile=current["parameters"]["source_profile"],
                 configuration_directory=request.configuration_directory,

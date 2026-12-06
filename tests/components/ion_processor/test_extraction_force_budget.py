@@ -18,7 +18,7 @@ from msplatform.analysis.ip_extraction_force_budget import (
     covariance_budget, spatial_fractions,
 )
 from msplatform.components.ion_processor.force_geometry import extraction_surfaces
-from msplatform.components.ion_processor.force_protocol import STEP_COLUMNS, IMPULSE_COLUMNS
+from msplatform.contracts.ip_force_protocol import STEP_COLUMNS, IMPULSE_COLUMNS
 from msplatform.visualization.ip_extraction_force_budget import build_force_budget_figure
 from msplatform.components.ion_processor.native_geometry import native_projection
 from msplatform.applications.ip_diagnostics import export_force_budget, prepare_recorded_force_budget as prepare_force_budget

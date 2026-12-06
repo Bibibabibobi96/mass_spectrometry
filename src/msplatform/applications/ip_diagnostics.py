@@ -1,6 +1,6 @@
 """Publish IP diagnostics from authenticated recorded observations."""
 from __future__ import annotations
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager
 import json
 import csv
 import math
@@ -75,15 +75,37 @@ def export_sections(run: Path, output_directory: Path, snapshot_table: Path | No
             snapshot_record=dict(path=str(table), sha256=snapshot_hash))
 
 
-def prepare_data(run: Path, *, canonical_state: Path | None = None) -> dict[str, Any]:
+def _population_samples(run: Path, *, sample_record=None, historical_sample_record=None):
+    """Select the supplied current or historical format before doing any rendering."""
+    from msplatform.io.ip_sample_table import read_samples, require_sample_record
+
+    if sample_record is not None and historical_sample_record is not None:
+        raise ValueError("IP diagnostic sample authority must be unique")
+    if sample_record is not None:
+        record = require_sample_record(run, sample_record)
+        return record, read_samples(record)
+    from msplatform.io.ip_sample_table import read_recorded_samples_csv
+    from msplatform.io.manifest_records import record_path, validate_file_record
+
+    path = (native_data_directory(run) / "samples.csv").resolve(strict=True)
+    if historical_sample_record is not None:
+        record = validate_file_record(historical_sample_record, "IP historical diagnostic samples")
+        if record_path(record, base_dir=run) != path:
+            raise ValueError("IP historical diagnostic sample authority is not the selected recording")
+        record = {**record, "path": str(path)}
+        return record, read_recorded_samples_csv(record)
+    record = analysis_source_record(run, path)
+    return record, iter_csv_rows(path, {"particle_id", "t_us", *VALUES})
+
+
+def prepare_data(run: Path, *, canonical_state: Path | None = None, observation=None) -> dict[str, Any]:
     """Resolve frozen observations and pass their validated data to the IP kernel."""
     c = _json(run / "inputs/resolved_model.json")
     contract = _json(run / "inputs/diagnostics.json")
     observation_contracts.validate_diagnostics_config(contract)
-    native = native_data_directory(run)
     canonical = read_particle_state(particle_state_path(run) if canonical_state is None else Path(canonical_state))
     events = project_event_rows(canonical, c)
-    samples = iter_csv_rows(native / "samples.csv", {"particle_id", "t_us", *VALUES})
+    _, samples = _population_samples(run) if observation is None else observation
     admitted = None
     mothers = None
     paths = []
@@ -97,10 +119,20 @@ def prepare_data(run: Path, *, canonical_state: Path | None = None) -> dict[str,
                                 upstream_mother_ids=mothers, census_source_paths=paths)
 
 
-def export_diagnostics(run: Path, output_directory: Path | None = None, *, canonical_state: Path | None = None) -> dict:
-    """Automatically export English sections, statistics and packet evidence."""
+def export_recorded_diagnostics(run: Path, output_directory: Path | None = None, *,
+                                canonical_state: Path | None = None, historical_sample_record: dict) -> dict:
+    """Read the explicit manifest-bound historical wire, without a current fallback."""
+    return export_diagnostics(run, output_directory, canonical_state=canonical_state,
+                              historical_sample_record=historical_sample_record)
+
+
+def export_diagnostics(run: Path, output_directory: Path | None = None, *,
+                       canonical_state: Path | None = None, sample_record: dict | None = None,
+                       historical_sample_record: dict | None = None) -> dict:
+    """Render one selected observation source using the common population calculation."""
     run = run.resolve()
-    data = prepare_data(run, canonical_state=canonical_state)
+    observation = _population_samples(run, sample_record=sample_record, historical_sample_record=historical_sample_record)
+    data = prepare_data(run, canonical_state=canonical_state, observation=observation)
     results = run / "results" if output_directory is None else Path(output_directory).resolve()
     roles = ("structure_sections", "timed_clouds_sections", "extraction_clouds_sections",
              "stage_phase_space", "cooling_stage_energy", "population_evolution", "post_extraction_packet")
@@ -144,14 +176,15 @@ def export_diagnostics(run: Path, output_directory: Path | None = None, *, canon
         git=dict(sha=context.get("git_sha",context.get("sha","unavailable")),worktree=context.get("worktree_porcelain",context.get("worktree","unavailable")),source="frozen inputs/source_context.json",source_sha256=file_sha256(context_path))
     else:
         git = dict(sha="unavailable", worktree="unavailable", source="frozen source context absent")
-    native = native_data_directory(run)
     source_paths = [run/relative for relative in ("inputs/resolved_model.json","inputs/diagnostics.json")]
     source_paths.append(particle_state_path(run) if canonical_state is None else Path(canonical_state))
-    source_paths.append(native / "samples.csv")
     source_paths.extend(data["census_source_paths"])
     if context_path.is_file():
         source_paths.append(context_path)
-    metadata = dict(schema_version=1, role="ion_processor_diagnostic_figure", source_run=str(run), source_profile=data["config"].get("source_profile"), source_particle_count=len(data["sources"]), displayed_particle_ids=sorted(data["sources"]), source_records=[analysis_source_record(run,path) for path in source_paths], git=git, code_sha256=PRODUCER_SOURCE_SHA256, code_source_path=str(PRODUCER_SOURCE_PATH), frame_id=data["config"].get("coordinate_transform", {}).get("to_frame_id",data["config"]["baseline"]["clock"]["frame_id"]), coordinate_transform=data["config"].get("coordinate_transform"), sigma_csv_compatibility="new frames use sigma_slow_mm/lp_sigma_slow_mm with explicit sigma_axis; sigma_x aliases exist only for legacy local-axis runs", units=dict(position="mm",velocity="mm/us in CSV; m/s phase-space display",time="instrument absolute us",energy="eV"), selection="full-range views preserve all source IDs; explicitly conditional LP zoom and per-stage alive energy details accompany full-cohort views; no KDE, smoothing, fitting or subsampling", display_bounds=display_bounds(data), interpolation="display only; linear between adjacent recorded positions/velocities within frozen bracket limit; energy recomputed from interpolated velocity", maximum_used_interpolation_gap_us=maximum_used_gap, pulse_timing=pulse_timing_context(data), snapshot_census=[dict(label=label,**census(data,time)[0]) for label,time in data["snapshots"]], lp_conditioning="alive with guide_length+hp_length < slow_coordinate < guide_length+hp_length+lp_length; slow=project y for transformed runs, local x for legacy; no detector-outcome selection; global sigma includes HP-retained ions", geometry_provenance="statistical panels contain no projected electrode boxes; separate section panels consume frozen CSG solids/cutouts and declare any projected E9 footprints explicitly", geometry_sha256=file_sha256(run/"inputs/resolved_model.json"), display_claim="all recorded trajectories and bounded display interpolation, not every integration step; lost/extracted points are last positions, never alive clouds", uncertainty="none; N10 exploration or N100 functional only", numerical_or_GUI_qualification=False)
+    metadata = dict(schema_version=1, role="ion_processor_diagnostic_figure", source_run=str(run), source_profile=data["config"].get("source_profile"), source_particle_count=len(data["sources"]), displayed_particle_ids=sorted(data["sources"]), source_records=[*[analysis_source_record(run,path) for path in source_paths[:3]], observation[0],
+        *[analysis_source_record(run,path) for path in source_paths[3:]]], git=git, code_sha256=PRODUCER_SOURCE_SHA256, code_source_path=str(PRODUCER_SOURCE_PATH), frame_id=data["config"].get("coordinate_transform", {}).get("to_frame_id",data["config"]["baseline"]["clock"]["frame_id"]), coordinate_transform=data["config"].get("coordinate_transform"), sigma_csv_compatibility="new frames use sigma_slow_mm/lp_sigma_slow_mm with explicit sigma_axis; sigma_x aliases exist only for legacy local-axis runs", units=dict(position="mm",velocity="mm/us in CSV; m/s phase-space display",time="instrument absolute us",energy="eV"), selection="full-range views preserve all source IDs; explicitly conditional LP zoom and per-stage alive energy details accompany full-cohort views; no KDE, smoothing, fitting or subsampling", display_bounds=display_bounds(data), interpolation="display only; linear between adjacent recorded positions/velocities within frozen bracket limit; energy recomputed from interpolated velocity", maximum_used_interpolation_gap_us=maximum_used_gap, pulse_timing=pulse_timing_context(data), snapshot_census=[dict(label=label,**census(data,time)[0]) for label,time in data["snapshots"]], lp_conditioning="alive with guide_length+hp_length < slow_coordinate < guide_length+hp_length+lp_length; slow=project y for transformed runs, local x for legacy; no detector-outcome selection; global sigma includes HP-retained ions", geometry_provenance="statistical panels contain no projected electrode boxes; separate section panels consume frozen CSG solids/cutouts and declare any projected E9 footprints explicitly", geometry_sha256=file_sha256(run/"inputs/resolved_model.json"), display_claim="all recorded trajectories and bounded display interpolation, not every integration step; lost/extracted points are last positions, never alive clouds", uncertainty="none; N10 exploration or N100 functional only", numerical_or_GUI_qualification=False)
+    if sample_record is not None:
+        metadata["units"]["velocity"] = "mm/us in sampled trajectory; m/s phase-space display"
     metadata.update(classification_semantics=CLASSIFICATION_SEMANTICS,
                     census_weighting="relative" if data["census_weights"] is not None else "unit",
                     moment_weighting="unit; relative weights currently affect census and efficiency only",
@@ -180,8 +213,13 @@ def export_diagnostics(run: Path, output_directory: Path | None = None, *, canon
     # Mandatory default panels consume the just-written common snapshot table
     # and this run's actual events/samples. No task wrapper or fixed timestamp.
     export_sections(run, results, snapshot_table=summary_path, canonical_state=canonical_state)
+    sample_options = {}
+    if sample_record is not None:
+        sample_options["sample_record"] = observation[0]
+    elif historical_sample_record is not None:
+        sample_options["historical_sample_record"] = observation[0]
     packet_statistics = export_post_extraction(run, results, canonical_state=canonical_state,
-        mother_particle_ids=data["exit_efficiencies"]["full_chain"]["mother_particle_ids"])
+        mother_particle_ids=data["exit_efficiencies"]["full_chain"]["mother_particle_ids"], **sample_options)
     for role in ("structure_sections", "timed_clouds_sections", "extraction_clouds_sections", "post_extraction_packet"):
         for extension in ("png", "svg", "metadata.json"):
             if not (results / f"{role}.{extension}").is_file():
@@ -214,7 +252,7 @@ def prepare_recorded_force_budget(run: Path) -> dict:
     """Admit exact native force audit observations before pure computation."""
     from msplatform.analysis.ip_extraction_force_budget import prepare_force_budget
     from msplatform.components.ion_processor.force_geometry import extraction_surfaces
-    from msplatform.components.ion_processor.force_protocol import STEP_COLUMNS, IMPULSE_COLUMNS
+    from msplatform.contracts.ip_force_protocol import STEP_COLUMNS, IMPULSE_COLUMNS
     from msplatform.io.manifest_records import file_record, guarded_input_records
     run = Path(run).resolve()
     native = native_data_directory(run)
@@ -233,6 +271,57 @@ def prepare_recorded_force_budget(run: Path) -> dict:
             source_records=[analysis_source_record(run, path) for path in paths])
 
 
+def prepare_current_force_budget(run: Path, *, config_record: dict, event_record: dict,
+                                 step_record: dict, impulse_record: dict) -> dict:
+    """Compute from explicit current typed authorities; never select a legacy file."""
+    from msplatform.analysis.ip_extraction_force_budget import prepare_force_budget
+    from msplatform.components.ion_processor.force_geometry import extraction_surfaces
+    from msplatform.io.ip_force_observations import read_force_observations, require_force_observation_record
+    from msplatform.io.manifest_records import guarded_input_records, validate_file_record
+    from msplatform.results.ip_particle_state import FORMAT
+
+    run = Path(run).resolve(strict=True)
+
+    def bind(record, relative, label):
+        record = validate_file_record(record, label)
+        supplied = Path(record["path"])
+        if not supplied.is_absolute():
+            supplied = run / supplied
+        expected = run / relative
+        if supplied != expected or supplied.resolve() != expected:
+            raise ValueError(f"{label} must be its own run's declared input")
+        return {**record, "path": str(expected)}
+
+    config_ref = bind(config_record, "inputs/resolved_model.json", "IP force model")
+    event_ref = bind(event_record, "results/particle_state.parquet", "IP force events")
+    step_ref = require_force_observation_record(run, "steps", step_record)
+    impulse_ref = require_force_observation_record(run, "impulses", impulse_record)
+    refs = (config_ref, event_ref, step_ref, impulse_ref)
+    if event_ref.get("format") != FORMAT:
+        raise ValueError("IP force events require the canonical typed format")
+    with guarded_input_records(refs):
+        config = _json(Path(config_ref["path"]))
+        if config.get("particle_state_format") != FORMAT:
+            raise ValueError("IP force model must declare typed events")
+        # A force audit requires the frozen project transform. The canonical
+        # table already holds project velocities in m/s; do not round-trip units.
+        frame_id = config["coordinate_transform"]["to_frame_id"]
+        states = read_particle_state(Path(event_ref["path"]))
+        events = (dict(particle_id=row["particle_id"], event=row["event"], reason=row["terminal_reason"],
+                       t_us=row["time_us"], x_mm=row["transverse_x_mm"], y_mm=row["transverse_y_mm"],
+                       z_mm=row["axial_z_mm"], vx_m_s=row["velocity_x_m_s"], vy_m_s=row["velocity_y_m_s"],
+                       vz_m_s=row["velocity_axial_m_s"]) for row in states)
+        return prepare_force_budget(
+            events, read_force_observations(run, "steps", step_ref),
+            read_force_observations(run, "impulses", impulse_ref),
+            source_count=config["source"]["particle_count"], surfaces=extraction_surfaces(config),
+            window_start_us=config["native_timing"]["primary_quench_us"],
+            mass_amu=config["source"]["species"]["mass_amu"], charge_state=config["source"]["species"]["charge_state"],
+            frame_id=frame_id, source_records=[{**ref, "path": Path(ref["path"]).relative_to(run).as_posix()}
+                                               for ref in refs], canonical_events=True,
+        )
+
+
 def export_force_budget(run: Path, *, output_directory: Path | None = None) -> dict:
     """Write a fresh force-budget directory; missing inputs and existing evidence fail closed.
 
@@ -241,20 +330,46 @@ def export_force_budget(run: Path, *, output_directory: Path | None = None) -> d
     A separate analysis run may explicitly own output_directory while the source
     run remains immutable; source consumption verification belongs to that caller.
     """
+    return _export_force_budget(run, output_directory, prepare_recorded_force_budget, current=False)
+
+
+def export_current_force_budget(run: Path, *, config_record: dict, event_record: dict, step_record: dict,
+                                impulse_record: dict, output_directory: Path | None = None) -> dict:
+    """Write a fresh v3 report from explicitly admitted typed observation records."""
+    return _export_force_budget(
+        run, output_directory,
+        lambda source: prepare_current_force_budget(
+            source, config_record=config_record, event_record=event_record,
+            step_record=step_record, impulse_record=impulse_record,
+        ),
+        current=True,
+    )
+
+
+def _export_force_budget(run, output_directory, prepare, *, current):
     from msplatform.analysis.ip_extraction_force_budget import PRODUCER_SHA256, PRODUCER_SOURCE_PATH
+    from msplatform.results.ip_force_budget import (
+        EVENT_ORDINAL_POLICY, ROLE, write_current_force_budget_tables, write_force_budget_tables,
+    )
     from msplatform.visualization.ip_extraction_force_budget import build_force_budget_figure
     run = Path(run).resolve()
     output = Path(output_directory).resolve() if output_directory is not None else run/"results/extraction_force_budget"
     if output.exists():
         raise FileExistsError("force audit requires fresh evidence output")
-    data = prepare_recorded_force_budget(run)
+    data = prepare(run)
     output.mkdir(parents=True)
-    from msplatform.results.ip_force_budget import write_force_budget_tables
-    tables = write_force_budget_tables(output,data)
-    metadata = dict(schema_version=2, tables=tables, role="ion_processor_extraction_force_budget", source_run=str(run),
+    if current:
+        tables = write_current_force_budget_tables(output, data)
+        source_provenance = dict(event_ordinal_policy=EVENT_ORDINAL_POLICY)
+        producer_path = "msplatform/analysis/ip_extraction_force_budget.py"
+    else:
+        tables = write_force_budget_tables(output, data)
+        source_provenance = dict(source_run=str(run))
+        producer_path = str(PRODUCER_SOURCE_PATH)
+    metadata = dict(schema_version=3 if current else 2, tables=tables, role=ROLE, **source_provenance,
                     source_particle_count=data["source_count"], available_particle_count=data["covariance"]["count"],
                     audit_window_start_us=data["audit_window_start_us"],
-                    frame_id=data["frame_id"], source_records=data["source_records"], producer_sha256=PRODUCER_SHA256, producer_source_path=str(PRODUCER_SOURCE_PATH),
+                    frame_id=data["frame_id"], source_records=data["source_records"], producer_sha256=PRODUCER_SHA256, producer_source_path=producer_path,
                     surfaces=data["surfaces"], covariance=data["covariance"], spatial_covariance=data["spatial_covariance"],
                     phase_space=data["phase_space"],
                     units=dict(velocity="m/s", position="mm", time="absolute instrument us", covariance="m2/s2"),
@@ -292,16 +407,60 @@ def source_context(run: Path) -> dict[str, Any]:
             "worktree_dirty": None, "unavailable_reason": "no frozen source context"}
 
 
-def producer_identity(run: Path) -> dict[str, Any]:
+@contextmanager
+def _hold_verified_field_renderer(package):
+    """Admit one normal renderer import under a closed, already selected package."""
+    import sys
+
+    from msplatform.execution.inputs import guard_frozen_python_package
+    from msplatform import visualization
+
+    name = "msplatform.visualization.ip_field_diagnostics"
+    if not sys.dont_write_bytecode or name in sys.modules:
+        raise ValueError("IP field renderer requires its fresh no-bytecode worker")
+    relative = Path("msplatform/visualization/ip_field_diagnostics.py")
+    with guard_frozen_python_package(package) as (roots, records):
+        paths = {Path(root) / relative for root in roots}
+        candidates = [record for record in records if Path(record["path"]) in paths]
+        if len(candidates) != 1:
+            raise ValueError("IP field renderer is not unique in the verified Python package")
+        record, = candidates
+        declared = Path(record["path"])
+        if tuple(Path(root).resolve(strict=True) for root in visualization.__path__) != (declared.parent,):
+            raise ValueError("IP field renderer import escaped its verified Python package")
+        from msplatform.visualization import ip_field_diagnostics as renderer
+        if (renderer.__spec__ is None or renderer.__spec__.origin is None
+                or Path(renderer.__spec__.origin).resolve(strict=True) != declared):
+            raise ValueError("IP field renderer actual origin differs")
+        yield renderer, dict(actual_source_path=str(declared), actual_source_sha256=record["sha256"],
+                             actual_source_capture="frozen_verified_import")
+
+
+def producer_identity(run: Path, *, verified_renderer=None) -> dict[str, Any]:
     """Separate actually imported producer identity from its frozen run copy."""
     from msplatform.analysis.ip_field_diagnostics import PRODUCER_SOURCE_PATH as science_path, PRODUCER_SOURCE_SHA256 as science_sha
     relative = Path("inputs/code/src/msplatform/analysis/ip_field_diagnostics.py")
     frozen = run/relative
     frozen_hash = file_sha256(frozen) if frozen.is_file() else None
-    from msplatform.visualization import ip_field_diagnostics as visualization
+    available = None
+    if verified_renderer is None:
+        from msplatform.visualization import ip_field_diagnostics as visualization
+        available = Path(visualization.__file__).resolve(strict=True)
+        verified_renderer = dict(actual_source_path=None, actual_source_sha256=None,
+                                 actual_source_capture="not_verified")
     visual_relative=Path('inputs/code/src/msplatform/visualization/ip_field_diagnostics.py')
     visual_frozen=run/visual_relative
     visual_hash=file_sha256(visual_frozen) if visual_frozen.is_file() else None
+    visual_identity = dict(
+        verified_renderer, frozen_source_path=visual_relative.as_posix(),
+        frozen_source_sha256=visual_hash,
+        matches_frozen=(visual_hash == verified_renderer["actual_source_sha256"]
+                        if visual_hash is not None and available is None else None),
+    )
+    if available is not None:
+        digest = file_sha256(available)
+        visual_identity.update(available_source_path=str(available), available_source_sha256=digest,
+                               available_matches_frozen=visual_hash == digest if visual_hash is not None else None)
     projection_relative=Path('inputs/code/src/msplatform/applications/ip_diagnostics.py')
     projection_frozen=run/projection_relative
     projection_hash=file_sha256(projection_frozen) if projection_frozen.is_file() else None
@@ -309,10 +468,7 @@ def producer_identity(run: Path) -> dict[str, Any]:
             "actual_source_capture": "module_import", "frozen_source_path": relative.as_posix(),
             "frozen_source_sha256": frozen_hash,
             "matches_frozen": frozen_hash == science_sha if frozen_hash is not None else None,
-            "visualization": dict(actual_source_path=str(visualization.PRODUCER_SOURCE_PATH),
-                actual_source_sha256=visualization.PRODUCER_SOURCE_SHA256,actual_source_capture='module_import',
-                frozen_source_path=visual_relative.as_posix(),frozen_source_sha256=visual_hash,
-                matches_frozen=visual_hash == visualization.PRODUCER_SOURCE_SHA256 if visual_hash is not None else None),
+            "visualization": visual_identity,
             "projection": dict(actual_source_path=str(PRODUCER_SOURCE_PATH),actual_source_sha256=PRODUCER_SOURCE_SHA256,
                 actual_source_capture='module_import',frozen_source_path=projection_relative.as_posix(),
                 frozen_source_sha256=projection_hash,matches_frozen=projection_hash == PRODUCER_SOURCE_SHA256 if projection_hash is not None else None)}
@@ -390,25 +546,95 @@ def resolve_field_outlines(projection: dict, x_mm: float, transform_config: dict
             outlines.append(dict(kind=kind,points=p,center=center,electrode_id=electrode['electrode_id']))
     return outlines
 
-def export_field_diagnostics(run: Path, output_directory: Path | None = None) -> dict[str, Any]:
-    """Export diagnostic PNG/SVG/JSON from frozen native CSV and config, no solver.
+def _field_diagnostic_output(run: Path, output_directory: Path | None) -> Path:
+    output = run/"results" if output_directory is None else Path(output_directory).resolve()
+    if (output/"field_diagnostics.json").exists() or (output/"field_diagnostics.json").is_symlink():
+        raise FileExistsError("native field diagnostics already exported; use a new run")
+    return output
 
-    The caller owns run lifecycle and must include outputs in its final manifest.
-    Existing diagnostic metadata is refused to avoid overwriting published plots.
-    """
-    from msplatform.analysis.ip_field_diagnostics import fit_transverse_quadratic
-    from msplatform.visualization.ip_field_diagnostics import build_line_figure, build_transfer_line_figure, build_section_figure
-    from msplatform.components.ion_processor.coordinates import transform_from_config, to_project_vector
+
+def export_field_diagnostics(run: Path, output_directory: Path | None = None) -> dict[str, Any]:
+    """Read an explicit historical CSV observation and retain the v1 derivative."""
+    from msplatform.results.ip_continuation import native_field_sample_path
+
     c = json.loads((run/"inputs/resolved_model.json").read_text(encoding="utf-8"))
     config = c["field_diagnostics"]
     observation_contracts.validate_field_diagnostics_config(config)
-    output = run/"results" if output_directory is None else Path(output_directory).resolve()
-    metadata_path = output/"field_diagnostics.json"
-    if metadata_path.exists():
-        raise FileExistsError("native field diagnostics already exported; use a new run")
-    from msplatform.results.ip_continuation import analysis_source_record, native_field_sample_path
+    output = _field_diagnostic_output(run, output_directory)
     source = native_field_sample_path(run)
     rows = read_field_samples(source, config)
+    return _render_field_diagnostics(run, output, c, rows, {
+        "schema_version": 1,
+        "raw_samples_sha256": analysis_source_record(run, source)["sha256"],
+        "resolved_config_sha256": file_sha256(run/"inputs/resolved_model.json"),
+    })
+
+
+def export_current_field_diagnostics(run: Path, *, observation_receipt, resolved_model,
+                                     output_directory: Path | None = None,
+                                     observation_owner: Path | None = None, owner_manifest=None,
+                                     analysis_code_inventory=None) -> dict[str, Any]:
+    """Render the canonical local field evidence already admitted by the caller."""
+    from msplatform.io.manifest_records import validate_file_record
+    from msplatform.io.strict_json import load_json_object
+    from msplatform.results.ip_field_diagnostics import (
+        LOCAL, OBSERVATION_NAME, open_native_field_observations, open_published_native_field_observations,
+    )
+
+    run = Path(run).resolve(strict=True)
+    output = _field_diagnostic_output(run, output_directory)
+    owner = run if observation_owner is None else Path(observation_owner).resolve(strict=True)
+    receipt = dict(validate_file_record(observation_receipt, "IP bound field observation receipt"))
+    model = dict(validate_file_record(resolved_model, "IP bound resolved field model"))
+    if (Path(receipt["path"]) != owner/"results"/OBSERVATION_NAME
+            or Path(model["path"]) != owner/"inputs/resolved_model.json"):
+        raise ValueError("IP field observations and model must belong to their exact declared owner")
+
+    portable = owner == run and output.is_relative_to(run)
+    links = {"record_base": "owning_run" if portable else "explicit_owner_manifest",
+             **{key: dict(record, path=Path(record["path"]).relative_to(owner).as_posix()) if portable else record
+                for key, record in (("receipt", receipt), ("resolved_model", model))}}
+    with ExitStack() as held:
+        if portable:
+            _, batches = held.enter_context(
+                open_native_field_observations(receipt, resolved_model=model, table=LOCAL, batch_size=32768))
+        else:
+            if owner_manifest is None:
+                raise ValueError("external IP field derivatives require their exact published owner manifest")
+            manifest = dict(validate_file_record(owner_manifest, "IP field observation owner manifest"))
+            if Path(manifest["path"]) != owner / "run_manifest.json":
+                raise ValueError("IP field observation owner must be its exact published run")
+            selection, _, _, batches = held.enter_context(open_published_native_field_observations(
+                manifest, observation_receipt=receipt, resolved_model=model))
+            links["owner_manifest"] = selection["owner_manifest"]
+        c = load_json_object(Path(model["path"]))
+        observation_contracts.validate_field_diagnostics_config(c["field_diagnostics"])
+        observed = load_json_object(Path(receipt["path"]))
+        rows = [row for batch in batches for row in batch.to_pylist()]
+    provenance = {
+        "schema_version": 2, "native_observations": links,
+        "local_samples_sha256": observed["tables"][LOCAL]["file"]["sha256"],
+        "resolved_config_sha256": model["sha256"],
+    }
+    if analysis_code_inventory is None:
+        return _render_field_diagnostics(run, output, c, rows, provenance)
+    with _hold_verified_field_renderer(analysis_code_inventory) as (renderer, identity):
+        return _render_field_diagnostics(run, output, c, rows, provenance, renderer=renderer,
+                                         verified_renderer=identity)
+
+
+def _render_field_diagnostics(run, output, c, rows, provenance, *, renderer=None, verified_renderer=None):
+    from msplatform.analysis.ip_field_diagnostics import fit_transverse_quadratic
+    if renderer is None:
+        from msplatform.visualization import ip_field_diagnostics as renderer
+    build_line_figure = renderer.build_line_figure
+    build_transfer_line_figure = renderer.build_transfer_line_figure
+    build_section_figure = renderer.build_section_figure
+    from msplatform.components.ion_processor.coordinates import transform_from_config, to_project_vector
+
+    config = c["field_diagnostics"]
+    historical = provenance["schema_version"] == 1
+    metadata_path = output/"field_diagnostics.json"
     output.mkdir(parents=True, exist_ok=True)
     fits = []
     rf_stages = {r["stage_id"] for r in config["stages"] if r["component"] == "rf_only_peak"}
@@ -425,11 +651,12 @@ def export_field_diagnostics(run: Path, output_directory: Path | None = None) ->
     if "coordinate_transform" in c:
         plot_rows = project_field_rows(rows, c)
         plot_config = {**config, "_project_coordinates": True}
-        from msplatform.results.ip_field_diagnostics import write_project_field_samples
-        project_samples = write_project_field_samples(output, plot_rows, transform_from_config(c).to_frame_id)
-        outputs.append({'path': str((output/project_samples['file']['path']).relative_to(run))
-                        if output.is_relative_to(run) else str(output/project_samples['file']['path']),
-                        'sha256': project_samples['file']['sha256']})
+        if historical:
+            from msplatform.results.ip_field_diagnostics import write_project_field_samples
+            project_samples = write_project_field_samples(output, plot_rows, transform_from_config(c).to_frame_id)
+            outputs.append({'path': str((output/project_samples['file']['path']).relative_to(run))
+                            if output.is_relative_to(run) else str(output/project_samples['file']['path']),
+                            'sha256': project_samples['file']['sha256']})
 
     def save(figure: Any, name: str) -> None:
         from matplotlib import pyplot as plt
@@ -472,10 +699,10 @@ def export_field_diagnostics(run: Path, output_directory: Path | None = None) ->
     face_samples = [{key: row[key] for key in ("t_us","x_mm","y_mm","z_mm","potential_v","ey_v_per_mm","electrode")}
                     for row in rows if row["stage_id"] == "pulse_total" and row["sample_kind"] == "orthogonal"
                     and abs(row["y_mm"]-face_y) <= 1e-9]
-    metadata = {"schema_version": 1, "role": "native_field_diagnostics", "run_id": run.name,
+    metadata = {**provenance, "role": "native_field_diagnostics", "run_id": run.name,
                 "qualification": "native_PA_sampling_and_local_fit_not_convergence_or_performance",
                 "git_sha": context["git_sha"], "worktree_dirty": context["worktree_dirty"],
-                "source_context": context, "producer": producer_identity(run),
+                "source_context": context, "producer": producer_identity(run, verified_renderer=verified_renderer),
                 "frame_id": transform_from_config(c).to_frame_id,
                 "local_frame_id": c["baseline"]["clock"]["frame_id"],
                 "raw_sample_frame_id": c["baseline"]["clock"]["frame_id"],
@@ -493,8 +720,6 @@ def export_field_diagnostics(run: Path, output_directory: Path | None = None) ->
                                           "coefficient_names_use_local_axes": True},
                 "units": {"position": "mm", "time": "us", "potential": "V", "electric_field": "V/mm"},
                 "sample_count": len(rows), "electrode_samples_masked": sum(r["electrode"] for r in rows),
-                "raw_samples_sha256": analysis_source_record(run, source)["sha256"],
-                "resolved_config_sha256": file_sha256(run/"inputs/resolved_model.json"),
                 "native_field_identity": c["native_field"], "sampling_and_plot_config": config,
                 "native_timing": c.get("native_timing", {"policy":"legacy_requested_quench", "scope":"historical frozen native query; no zero alignment retroactively applied"}),
                 "field_units_conversion": "field_vc negative gradient V/GU divided by grid_mm; sign retained",
@@ -509,7 +734,7 @@ def export_field_diagnostics(run: Path, output_directory: Path | None = None) ->
                                       "x_max_mm": transfer_upper,
                                       "display_only": True, "potential_rebased": False},
                 "fits": fits, "symmetric_color_limits_v": scales, "outputs": outputs}
-    if 'coordinate_transform' in c:
+    if historical and 'coordinate_transform' in c:
         metadata['project_samples'] = project_samples
     metadata_path.write_text(json.dumps(metadata, indent=2, allow_nan=False)+"\n", encoding="utf-8")
     return metadata

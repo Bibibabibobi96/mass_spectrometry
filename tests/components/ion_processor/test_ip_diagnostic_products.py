@@ -101,6 +101,36 @@ class DiagnosticProductTests(unittest.TestCase):
         self.assertEqual(self.before, {path: path.read_bytes() for path in self.before})
         self.assertEqual(self.witness_path.read_bytes(), self.witness_bytes)
 
+    def test_actual_population_render_requires_and_uses_its_typed_sample(self):
+        from msplatform.io.ip_sample_table import FORMAT, NAME, native_sample_rows, publish_samples
+
+        run = self.root / "current-typed-render"
+        shutil.copytree(self.control, run)
+        legacy_wire = run / "simion/samples.csv"
+        typed_path = run / "results" / NAME
+        publish_samples(typed_path, native_sample_rows(legacy_wire))
+        sample = dict(file_record(typed_path), format=FORMAT)
+        # A stale conflicting raw file must never select inputs for current analysis.
+        legacy_wire.write_text("invalid poisoned raw samples", encoding="utf-8")
+        output = self.root / "typed-report"
+        received = application.export_diagnostics(run, output, sample_record=sample)
+        self.assertEqual(received["exit_efficiencies"], self.summary["exit_efficiencies"])
+        for table in product.TABLES:
+            actual = product.read_ip_diagnostic_table(file_record(output/"diagnostics_summary.json"), table)
+            expected = product.read_ip_diagnostic_table(self.reference, table)
+            self.assertEqual(actual.to_pylist(), expected.to_pylist())
+        for role in ("stage_phase_space", "post_extraction_packet"):
+            metadata = json.loads((output/f"{role}.metadata.json").read_bytes())
+            source_paths = {Path(row["path"]).name for row in metadata["source_records"]}
+            self.assertIn(NAME, source_paths)
+            self.assertNotIn("samples.csv", source_paths)
+        self.assertFalse(list(output.rglob("*.csv")))
+        bad = {**sample, "sha256": "0"*64}
+        rejected = self.root / "typed-rejected"
+        with self.assertRaises((ValueError, AssertionError)):
+            application.export_diagnostics(run, rejected, sample_record=bad)
+        self.assertFalse(rejected.exists())
+
     def test_batched_read_and_rehashed_metadata_identity_refusals(self):
         with product.open_ip_diagnostic_table(self.reference, "snapshots", batch_size=2) as (schema, batches):
             batches = list(batches)

@@ -15,6 +15,45 @@ from msplatform.execution.retention import file_record
 
 
 class FrozenInputTests(unittest.TestCase):
+
+    def test_closed_frozen_package_rejects_stale_bytecode_before_normal_import(self):
+        import py_compile
+        from msplatform.execution.inputs import freeze_python_package, guard_frozen_python_package
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            authored = root / "authored"
+            authored.mkdir()
+            source = authored / "renderer.py"
+            source.write_bytes(b"def render(): return 'older'\n")
+            frozen = root / "frozen"
+            module = frozen / "renderer.py"
+            package = freeze_python_package(authored, frozen, relative_paths=["renderer.py"])
+            initial = module.stat()
+            py_compile.compile(str(module), doraise=True)
+            source.write_bytes(b"def render(): return 'newer'\n")
+            authored_stat = source.stat()
+            os.utime(source, ns=(authored_stat.st_atime_ns, initial.st_mtime_ns))
+            # Refreeze the source name without touching the old timestamp .pyc.
+            package = freeze_python_package(authored, frozen, relative_paths=["renderer.py"])
+            self.assertEqual(module.stat().st_mtime_ns, initial.st_mtime_ns)
+            self.assertEqual(module.stat().st_size, initial.st_size)
+            with self.assertRaisesRegex(ValueError, "untracked file"):
+                with guard_frozen_python_package(package):
+                    self.fail("stale bytecode reached the standard import")
+            shutil.rmtree(frozen / "__pycache__")
+            script = ("import sys; sys.path.insert(0,sys.argv[1]); "
+                      "import renderer; print(renderer.__file__); print(renderer.render())")
+            with guard_frozen_python_package(package) as (roots, records):
+                self.assertEqual(records[0]["sha256"], file_record(module)["sha256"])
+                result = subprocess.run([sys.executable, "-I", "-B", "-c", script, roots[0]],
+                                        cwd=root, capture_output=True, text=True, timeout=30)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                path, value = result.stdout.splitlines()
+                self.assertEqual(Path(path).resolve(), module)
+                self.assertEqual(value, "newer")
+            self.assertFalse((frozen / "__pycache__").exists())
+
     def test_real_particle_physics_declares_frozen_data_for_isolated_consumer(self):
         from msplatform.execution.inputs import freeze_python_package
         from msplatform.io.manifest_records import verify_record

@@ -78,6 +78,7 @@ class GuiReplayEntrypointTests(unittest.TestCase):
         self.assertNotIn("Enter-ArtifactWorkflowCapacitySession", native)
         self.assertFalse((PROJECT.parents[1] / "workflows/ion_processor/gui_replay.py").exists())
         self.assertFalse((PROJECT.parents[1] / "backends/simion/ip_gui_replay.py").exists())
+        self.assertFalse((PROJECT.parents[1] / "results/ip_gui_replay.py").exists())
         self.assertFalse(hasattr(gui_replay, "recover_gui_stage"))
         self.assertFalse(hasattr(gui_replay, "recover_gui_publication"))
 
@@ -97,14 +98,15 @@ class GuiReplayEntrypointTests(unittest.TestCase):
             add_input=lambda name, record: inputs.update({name: record}))
         with ExitStack() as held:
             records = gui_replay._guard_gui_code(held)
-            self.assertEqual(set(records), {"request", "native_wire", "table_reader", "comparison", "frozen_runtime"})
+            self.assertEqual(set(records), {"request", "native_wire", "event_codec", "particle_state_codec",
+                                            "comparison", "frozen_runtime", "population", "sample_codec"})
             gui_replay._freeze_gui_code(session, records)
             for name, record in records.items():
                 copied = inputs["gui_code_" + name]
                 self.assertEqual(file_record(Path(copied["path"]))["sha256"], record["sha256"])
                 self.assertEqual(copied["bytes"], record["bytes"])
                 self.assertEqual(Path(copied["path"]).read_bytes(), Path(record["path"]).read_bytes())
-            self.assertEqual(len(canonical_paths), 5)
+            self.assertEqual(len(canonical_paths), len(records))
             inputs.clear()
             with patch.object(gui_replay, "freeze_file", return_value={"bytes": -1, "sha256": "wrong"}):
                 with self.assertRaisesRegex(ValueError, "Frozen GUI code differs"):

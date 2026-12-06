@@ -167,7 +167,7 @@ class RunSessionInputBindingTests(unittest.TestCase):
             self.assertEqual(closed, [wire["path"], source["path"]])
 
     @contextmanager
-    def _private_meter_session(self, root):
+    def _private_meter_session(self, root, *, budget=8 * 1024**2):
         from msplatform.execution.native_artifact_controls import protect_native_controls
         from msplatform.execution.owner import store_growth_accountant
         from msplatform.storage import ArtifactStore
@@ -185,7 +185,6 @@ class RunSessionInputBindingTests(unittest.TestCase):
         (asset_source / "fixture.txt").write_text("held", encoding="utf-8")
         asset = store.put_asset("fixture", "private-meter", asset_source)
         parent, parent_work = store.begin_run()
-        budget = 8 * 1024**2
         with patch.dict(os.environ, {"MASS_SPECTROMETRY_HOST_RESOURCE_TOKEN": ""}), store.run_writer(parent):
             store.mark_running(parent)
             with store.reserve(budget) as reservation, store.claim_token(asset) as (claim, _):

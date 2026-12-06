@@ -13,7 +13,6 @@ from msplatform.execution import simion_dispatch as resource_scheduler
 from msplatform.io.file_identity import file_sha256
 from msplatform.io.manifest_records import record_path
 from msplatform.results import ip_frozen_runtime
-from msplatform.results.ip_frozen_runtime import archive_merged_worker_csv_enabled
 
 def _read(path: Path) -> dict:
     return json.loads(path.read_text(encoding="utf-8-sig"))
@@ -47,7 +46,6 @@ def dispatch_request_for_field(run: Path, c: dict, pa_sha: str, retain: bool, *,
 def prepare_request(run: Path, native_pa0_record: dict | None = None) -> dict:
     """Describe the real one-instance native loading identity without CPU limits."""
     c = _read(run/"inputs/resolved_model.json")
-    archive_merged_worker_csv_enabled(run)
     profile = ip_frozen_runtime.read_frozen_runtime_profile(run)
     retain = profile["retain_batch_trajectories"]
     if not isinstance(retain, bool):

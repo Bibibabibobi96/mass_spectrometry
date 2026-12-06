@@ -13,11 +13,11 @@ from pathlib import Path
 from typing import Any, Sequence
 
 from msplatform.execution.retention import classify_file
-from msplatform.execution.inputs import enumerate_python_sources
+from msplatform.execution.inputs import enumerate_python_sources, python_import_roots
 from msplatform.io.manifest_records import freeze_file
 from msplatform.adapters.simion.workbench_seed import freeze_workbench_seed
 from msplatform.adapters.simion.ip_evaluation import native_preparation_resources, render_prepared_configuration
-from msplatform.inputs.ip_native_inputs import validate_native_config
+from msplatform.inputs.ip_native_inputs import require_independent_ip_release, validate_native_config
 from msplatform.contracts.particle_physics import kinetic_energy_ev
 from msplatform.components.ion_processor.gas_regions import project_ip_baseline
 from msplatform.components.ion_processor.native_geometry import native_projection, _represent_selected_ip_design
@@ -76,8 +76,7 @@ def compile_source(config: dict[str, Any]) -> dict[str, Any]:
     config = copy.deepcopy(config)
     if "physical_design_selection" in config:
         raise ValueError("supply physical selection explicitly, not through a prior output configuration")
-    if "injected_source" in config or config.get("source_profile") == "upstream":
-        raise ValueError("IP preparation requires an independent local particle release")
+    require_independent_ip_release(config)
     selected = validate_native_config(config)
     config["baseline"] = project_ip_baseline(config["gas_environment"], config["baseline"])
     states = generate_release_states(config["source"])
@@ -283,7 +282,8 @@ def prepare(run: Path, project: Path, simion_dir: Path, native_field_run: Path |
     from msplatform.applications import ip_batch_dispatch as dispatch
     from msplatform.execution import resource_profile
     from msplatform.analysis import ip_extraction_force_budget as extraction_force_budget
-    from msplatform.components.ion_processor import force_geometry, force_protocol
+    from msplatform.components.ion_processor import force_geometry
+    from msplatform.contracts import ip_force_protocol
     from msplatform.visualization import ip_extraction_force_budget as force_visualization
     from msplatform.analysis.population_moments import population_pair_moments
     from msplatform.analysis.beam_focus_diagnostics import prepare_focus_diagnostics
@@ -294,7 +294,7 @@ def prepare(run: Path, project: Path, simion_dir: Path, native_field_run: Path |
     assert callable(dispatch.prepare_request)
     assert callable(extraction_force_budget.prepare_force_budget)
     assert callable(force_geometry.extraction_surfaces)
-    assert force_protocol.STEP_COLUMNS and force_protocol.IMPULSE_COLUMNS
+    assert ip_force_protocol.STEP_COLUMNS and ip_force_protocol.IMPULSE_COLUMNS
     assert callable(force_visualization.build_force_budget_figure)
     assert callable(diagnostics.export_force_budget)
     assert callable(population_pair_moments)
@@ -315,14 +315,19 @@ def prepare(run: Path, project: Path, simion_dir: Path, native_field_run: Path |
     def frozen_relative(path: Path) -> Path:
         return Path("src") / path.relative_to(resource_root)
     # A module can have several import names; freeze each physical source once.
-    for path in sorted(source_paths):
-        target = inputs / "code" / frozen_relative(path)
-        target.parent.mkdir(parents=True,exist_ok=True)
-        freeze_file(path,target)
-    for source in runtime_resources:
-        target = inputs / "code" / frozen_relative(source)
+    code_root = (inputs / "code").resolve()
+    code_records = []
+
+    def freeze_execution_file(source, relative, *, retention_classifier=None):
+        target = code_root / relative
         target.parent.mkdir(parents=True, exist_ok=True)
-        freeze_file(source, target, retention_classifier=classify_file)
+        record = freeze_file(source, target, retention_classifier=retention_classifier)
+        code_records.append(dict(relative_path=relative.as_posix(), path=record["path"], sha256=record["sha256"]))
+
+    for path in sorted(source_paths):
+        freeze_execution_file(path, frozen_relative(path))
+    for source in runtime_resources:
+        freeze_execution_file(source, frozen_relative(source), retention_classifier=classify_file)
     # Preserve the selected author inputs at the package's normal project location.
     # An external candidate remains the authority; current repository defaults never fill it.
     configuration_resources = [(inputs / filename if name in {"baseline", "gas_environment"} else configuration / filename)
@@ -331,9 +336,13 @@ def prepare(run: Path, project: Path, simion_dir: Path, native_field_run: Path |
         ("geometry_sources", "source_parameter_sources", "component_matching_derivation")
         if (configuration / (name + ".json")).is_file())
     for source in configuration_resources:
-        target = inputs / "code" / project.relative_to(repo) / "config" / source.name
-        target.parent.mkdir(parents=True, exist_ok=True)
-        freeze_file(source, target)
+        freeze_execution_file(source, project.relative_to(repo) / "config" / source.name)
+    # This is the freeze operation's original authority, not a rescan of whatever exists at launch.
+    inventory = inputs / "analysis_code_inventory.json"
+    with inventory.open("x", encoding="utf-8", newline="\n") as stream:
+        json.dump(dict(schema_version=1, code_root=str(code_root), package_roots=python_import_roots(code_root),
+                       files=code_records), stream, sort_keys=True, separators=(",", ":"), allow_nan=False)
+        stream.write("\n")
     run_config = read_json(run / "run_config.json")
     run_config["inputs"] = {str(p.relative_to(run)).replace("/", "_"): str(p) for folder in (inputs, solver) for p in folder.rglob("*") if p.is_file()}
     run_config["inputs"].update(external_inputs)

@@ -1,8 +1,4 @@
-"""Restore the selected IP worker CSV evidence under its caller's source protection.
-
-Raw completed workers stay at the original owner. Only required archived CSVs
-are decoded to the new run; this step never launches or regenerates particles.
-"""
+"""Verify selected typed IP workers under the caller’s existing source protection."""
 from __future__ import annotations
 
 import argparse
@@ -10,8 +6,8 @@ import json
 from pathlib import Path
 from typing import Sequence
 
-from msplatform.adapters.simion.particle_batch_io import restore_worker_csv_archive
 from msplatform.results.ip_source import frozen_release_states
+from msplatform.applications import ip_batch_evidence
 from msplatform.results import ip_continuation
 
 def _read(path: Path) -> dict:
@@ -19,7 +15,7 @@ def _read(path: Path) -> dict:
 
 
 def restore_reusable_batches(run: Path) -> dict:
-    """Reference raw workers; extract only archived CSVs required by the merger."""
+    """Verify exact reused worker records without copying or launching particles."""
     run = run.resolve()
     plan = _read(run/"inputs/partial_batch_replay/simion_whole_unit_replay_plan.json")
     batches = _read(run/"inputs/partial_batch_replay/batch_plan.json")
@@ -34,32 +30,20 @@ def restore_reusable_batches(run: Path) -> dict:
         if unit["action"] != "reuse":
             continue
         parent = ip_continuation.reusable_batch_source(unit)
-        paths = {Path(item["path"]).resolve(): item["sha256"] for item in unit["terminal_outputs"]}
+        records = ip_continuation.selected_ip_replay_records(parent, unit)
+        indexed = dict(enumerate(records.values()))
+        def bound(relative: str):
+            return ip_continuation.require_bound_input(indexed, parent, parent / relative)
         folder = f"simion_batch_{index:04d}"
-        old_input = _read(parent/folder/"batch_input.json")
+        input_path = f"{folder}/batch_input.json"
+        bound(input_path)
+        old_input = _read(parent / input_path)
         expected_ids = [row["particle_id"] for row in mother[batch["particle_id_min"]-1:batch["particle_id_max"]]]
         if old_input.get("batch") != batch or old_input.get("source_global_ids") != expected_ids:
             raise ValueError("partial replay worker inputs differ")
-        def require_bound(relative: str) -> None:
-            source = (parent/relative).resolve()
-            if source not in paths:
-                raise ValueError("partial replay source is not bound by the plan")
-        for relative in (f"logs/flight_batch_{index:04d}.log", f"results/native_batch_completion_{index:04d}.json",
-                         f"{folder}/collision_rng_seeds.csv", f"{folder}/hs1_bound_parameters.csv"):
-            require_bound(relative)
-        prefix = f"results/merged_worker_csv_batch_{index:04d}"
-        archive = (parent/(prefix+".zip")).resolve()
-        names = [f"{folder}/{name}" for name in ("events.csv", "samples.csv", "extraction_steps.csv", "extraction_impulses.csv")]
-        if archive in paths:
-            archive_plan = (parent/(prefix+"_archive_plan.json")).resolve()
-            if archive_plan not in paths:
-                raise ValueError("partial archive plan is not bound")
-            metadata = _read(archive_plan)
-            (run/folder).mkdir(exist_ok=True)
-            restore_worker_csv_archive(archive, run, names, metadata["source_files"])
-        else:
-            for name in names:
-                require_bound(name)
+        completion_path = f"results/native_batch_completion_{index:04d}.json"
+        bound(completion_path)
+        ip_batch_evidence.typed_ip_batch_observations(parent, batch, _read(parent / completion_path), records.values())
         restored.append(index)
     return {"restored_batch_indices": restored}
 

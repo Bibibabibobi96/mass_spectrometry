@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param([Parameter(Mandatory)][string]$RunId,[Parameter(Mandatory)][string]$PythonExe,[Parameter(Mandatory)][string]$ResourceProfileStoreRoot,[Parameter(Mandatory)][string]$SimionExe,[string]$NativeFieldRun='',[string]$WholeUnitReplayManifest='',
- [string]$ConfigurationDirectory='',
+ [string]$ConfigurationDirectory='', [Parameter(Mandatory)][string]$NativeWorkDirectory,
  [ValidateSet('functional','exploration')][string]$SourceProfile='functional')
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
@@ -149,7 +149,7 @@ function Protect-IonProcessorContinuationInputs {
   $value=[string]$record.path
   $candidate=if([IO.Path]::IsPathRooted($value)){$value}else{Join-Path $Predecessor $value}
   $full=[IO.Path]::GetFullPath($candidate)
-  if((Test-Path -LiteralPath $full -PathType Leaf)-and$full-match'[\\/](inputs[\\/](resolved_model\.json|runtime_profiles\.json|execution_profiles\.json|release\.parquet|release_receipt\.json|source\.json|injected_states\.csv)|simion_batch_\d+[\\/](.*\.csv|batch_input\.json)|simion[\\/](processor\.gem|runtime\.lua|collision_hs1\.lua|gas_field\.lua|collision_hs1_gas\.lua|native_drive\.lua|simion_rf_drive\.lua|voltage_waveforms\.lua|extraction_force_audit\.lua|processor\.fly2|source_states\.lua|(events|samples|collision_rng_seeds|hs1_bound_parameters|extraction_steps|extraction_impulses|native_field_samples)\.csv)|logs[\\/]flight.*\.log|results[\\/](merged_worker_csv_batch_\d+.*|native_batch_completion_\d+\.json|simion_execution_batch_plan\.json|batch_merge_receipt\.json|batch_input_validation_receipt\.json|simion_batch_resource_usage\.json))$'){$null=$paths.Add($full)}
+  if((Test-Path -LiteralPath $full -PathType Leaf)-and$full-match'[\\/](inputs[\\/](resolved_model\.json|runtime_profiles\.json|execution_profiles\.json|release\.parquet|release_receipt\.json|source\.json|injected_states\.csv|partial_batch_replay[\\/](field_source|simion_whole_unit_replay_plan)\.json)|simion_batch_\d+[\\/](batch_input\.json|(?!collision_rng_seeds\.csv$|hs1_bound_parameters\.csv$).*\.csv)|simion[\\/](processor\.gem|runtime\.lua|collision_hs1\.lua|gas_field\.lua|collision_hs1_gas\.lua|native_drive\.lua|simion_rf_drive\.lua|voltage_waveforms\.lua|extraction_force_audit\.lua|probe_native_field\.lua|native_run_path\.lua|processor\.fly2|source_states\.lua|(events|samples|extraction_steps|extraction_impulses|native_field_samples)\.csv)|logs[\\/]flight.*\.log|results[\\/](native_batch_completion_\d{4,}\.json|native_batch_(samples|events)_\d{4,}\.parquet|native_batch_force_\d{4,}[\\/](extraction_steps|extraction_impulses)\.parquet|native_batch_collision_\d{4,}[\\/]collision_rng_seeds\.parquet|(sampled_trajectory|extraction_steps|extraction_impulses|collision_rng_seeds)\.parquet|native_field_observations\.json|(native_field_samples|native_potential_audit)\.parquet|native_flight_completion\.json|simion_execution_batch_plan\.json|batch_merge_receipt\.json|batch_input_validation_receipt\.json|simion_batch_resource_usage\.json))$'){$null=$paths.Add($full)}
  }
  try {
   foreach($path in $paths){
@@ -162,13 +162,6 @@ function Protect-IonProcessorContinuationInputs {
   $Context.streams.Clear()
   throw
  }
-}
-function Write-IonProcessorBatchCompletion {
- param($Record,[string]$ResultDirectory)
- $batch=$Record.specification.scheduler_batch
- if($null-eq$batch-or-not$Record.completed-or$null-eq$Record.exit_code){throw 'IP completed worker lacks its native owner or batch exit fact'}
- $path=Join-Path $ResultDirectory ('native_batch_completion_{0:D4}.json'-f[int]$batch.index)
- Write-RunJson -Path $path -Value @{schema_version=1;role='ion_processor_native_batch_completion';batch=$batch;process_name=[string]$Record.name;exit_code=[int]$Record.exit_code;completed=$true}
 }
 $packageRoot=Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $repoRoot=Split-Path -Parent $packageRoot
@@ -207,7 +200,7 @@ if($NativeFieldRun){
  $committedNewBytes=[long][Math]::Max(2GB,([long]$count*50MB+256MB))
 }
 $package=$null;$lease=$null;$finished=$false;$writersStopped=$true;$nativeCompleted=$false;$nativeContext=$null
-$primaryRunFailure=$null
+$primaryRunFailure=$null;$analysisCodeGuard=$null
 $runObservation=@{timer=[Diagnostics.Stopwatch]::StartNew();stage='startup';stage_started_seconds=0.0;phase_durations_seconds=[ordered]@{}}
 $failureStage='';$failureReason=''
 $wholeUnitReplay=[bool]$WholeUnitReplayManifest;$partialReplayCount=0;$continuationFieldRun=$null;$continuationFieldGuards=@{records=[Collections.Generic.List[object]]::new();manifest_stream=$null;run_config_stream=$null;publication_guard=$null}
@@ -246,6 +239,10 @@ try {
  if($NativeFieldRun){$prepareArguments+=@('--native-field-run',$NativeFieldRun)}
  & $python @prepareArguments
  if($LASTEXITCODE-ne0){throw 'Input preparation failed'}
+ $analysisInventoryPath=Join-Path $run 'inputs/analysis_code_inventory.json'
+ $analysisCodeGuard=[IO.File]::Open($analysisInventoryPath,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read)
+ $analysisInventorySha=(Get-FileHash -InputStream $analysisCodeGuard -Algorithm SHA256).Hash
+ $analysisInventory=Get-Content -LiteralPath $analysisInventoryPath -Raw|ConvertFrom-Json
  $profile.limits.transient_run_directory_bytes=$committedNewBytes
  $config=Get-Content -LiteralPath $package.run_config -Raw|ConvertFrom-Json -AsHashtable
  $config.inputs.runtime_profiles=Join-Path $package.input_dir 'runtime_profiles.json'
@@ -290,7 +287,7 @@ try {
   $lease=Enter-HostExecutionLease -StatePath $pathContext.host_resource_state_path -Role SIMION -Stage postprocess
   $pythonContext=Get-RunNativeExecutionContext -Package $package -Paths @((Join-Path $run 'inputs/code'),$run) -Tool Python
   Invoke-RunToolRootContext -RepoRoot $pythonContext.projected_paths[1] -Environment $pythonContext.environment -Operation {
-   & $python -m msplatform.applications.ip_batch_merge --run $run --batch-plan (Join-Path $run 'inputs/partial_batch_replay/batch_plan.json') | Out-Host
+   & $python -m msplatform.applications.ip_batch_merge --run $run --batch-plan (Join-Path $run 'inputs/partial_batch_replay/batch_plan.json') --native-work $NativeWorkDirectory | Out-Host
    if($LASTEXITCODE-ne0){throw 'IP reused batch merge failed'}
    $count=@($partialPlan.units|Where-Object{$_.action-eq'reuse'}).Count
    Write-RunJson -Path (Join-Path $package.result_dir 'simion_batch_resource_usage.json') -Value @{schema_version=2;role='multipole_resource_usage';status='completed';failure_class=$null;limit_name=$null;execution_wave=@{process_count=0;reused_batch_count=$count}}
@@ -312,18 +309,40 @@ try {
  foreach($command in $commands){
   Set-IonProcessorRunStage -Context $runObservation -Stage $command.name
   $stageBudget=Get-HostResourceBudget -Role SIMION -Stage $command.stage
-  if($command.name-eq'potential_audit'){$stageBudget.memory_bytes=[long]$profile.native_field_query_memory_bytes}
+  $fieldProbe=$command.name-eq'potential_audit'
+  if($fieldProbe){$stageBudget.memory_bytes=[long]$profile.native_field_query_memory_bytes}
   $lease=Update-HostResourceStage -Lease $lease -Stage $command.stage -Budget $stageBudget -RetainedMemoryBytes 0
   Write-Output "ION_PROCESSOR_STAGE=$($command.name) RUN=$RunId"
-  $writersStopped=$false
+  $modelHold=$null;$probeOptions=@{};$commandEnvironment=$nativeContext.environment
   try {
-   $result=Invoke-ResourceBudgetedProcess -Limits $profile.limits -RunDir $run -UsagePath (Join-Path $package.result_dir "$($command.name)_resource_usage.json") -FilePath $SimionExe -ArgumentList (Project-RunPath -Paths $command.arguments -ArtifactRunDir $package.artifact_run_dir -RunDir $nativeContext.run_dir -Python $python) -WorkingDirectory $nativeContext.projected_paths[0] -Environment $nativeContext.environment -RedirectStandardOutput (Join-Path $package.log_dir "$($command.name).log") -RedirectStandardError (Join-Path $package.log_dir "$($command.name).stderr.log")
-   $writersStopped=$true
-  } catch {
-   $writersStopped=$_.Exception.Data['observed_process_exit_confirmed']-eq$true
-   throw
-  }
-  if($result.exit_code-ne0){throw "SIMION $($command.name) failed: $($result.exit_code)"}
+   if($fieldProbe){
+    $wireRoot=Join-Path $NativeWorkDirectory 'potential-audit'
+    $null=New-Item -ItemType Directory -Path $wireRoot -ErrorAction Stop
+    $commandEnvironment=([hashtable]$nativeContext.environment).Clone()
+    $commandEnvironment['MSPLATFORM_IP_FIELD_WIRE_DIR']=$wireRoot
+    $probeOptions=@{RequireImmutableInputDrain=$true;TrackedScratch=$NativeWorkDirectory}
+    $modelPath=Join-Path $run 'inputs/resolved_model.json'
+    $modelHold=[IO.File]::Open($modelPath,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read)
+    $modelIdentity=(Get-FileHash -LiteralPath $modelPath -Algorithm SHA256).Hash
+   }
+   $writersStopped=$false
+   try {
+    $result=Invoke-ResourceBudgetedProcess -Limits $profile.limits -RunDir $run -UsagePath (Join-Path $package.result_dir "$($command.name)_resource_usage.json") -FilePath $SimionExe -ArgumentList (Project-RunPath -Paths $command.arguments -ArtifactRunDir $package.artifact_run_dir -RunDir $nativeContext.run_dir -Python $python) -WorkingDirectory $nativeContext.projected_paths[0] -Environment $commandEnvironment -RedirectStandardOutput (Join-Path $package.log_dir "$($command.name).log") -RedirectStandardError (Join-Path $package.log_dir "$($command.name).stderr.log") @probeOptions
+    $writersStopped=$true
+   } catch {
+    $writersStopped=$_.Exception.Data['observed_process_exit_confirmed']-eq$true
+    throw
+   }
+   if($result.exit_code-ne0){throw "SIMION $($command.name) failed: $($result.exit_code)"}
+   if($fieldProbe){
+    if($result.resource_budget_exceeded){throw 'SIMION potential audit exceeded its resource budget.'}
+    $execution=Get-RunNativeExecutionContext -Package $package -Paths @((Join-Path $run 'inputs/code')) -Tool Python
+    Invoke-RunToolRootContext -RepoRoot $execution.projected_paths[0] -Environment $execution.environment -Operation {
+     & $python -m msplatform.applications.ip_field_observation_publication --run $run --native-work $NativeWorkDirectory --prepared-model-sha256 $modelIdentity | Out-Host
+     if($LASTEXITCODE-ne0){throw 'IP field-observation publication failed.'}
+    }
+   }
+  } finally {if($null-ne$modelHold){$modelHold.Dispose()}}
  }
  # Public dispatch controls every native particle flight. Use only the frozen
  # Python closure, and keep the original heavy permission through all workers.
@@ -384,15 +403,53 @@ try {
    Copy-Item -LiteralPath $oldPlanPath -Destination $batchPlanPath -Force
   }
   Invoke-PreparedPython -Arguments @('-m','msplatform.applications.ip_batch_materialization','--run',$run,'--batch-plan',$batchPlanPath)
+  # The scheduler calls prepare only for an attempted launch, including a retry.
+  # A separate path per attempt prevents a cancelled worker and its replacement
+  # from ever sharing native event, sample, force or collision wire files.
+  $ipWorkRoot=(Get-Item -LiteralPath $NativeWorkDirectory -ErrorAction Stop).FullName
+  $ipPrepareFlightSamples={param($spec)
+   $batchDir=Join-Path $ipWorkRoot ('ip_batch_{0:D4}'-f[int]$spec.scheduler_batch.index)
+   $null=New-Item -ItemType Directory -Path $batchDir -Force
+   $attempt=Join-Path $batchDir ('attempt-'+[Guid]::NewGuid().ToString('N'))
+   $null=New-Item -ItemType Directory -Path $attempt -ErrorAction Stop
+   $spec.environment=([hashtable]$spec.environment).Clone()
+   $spec.environment['MSPLATFORM_IP_SAMPLE_WORK']=$attempt
+   $spec|Add-Member -NotePropertyName ip_sample_work -NotePropertyValue $attempt -Force
+  }
   function New-IonProcessorProcessSpecification {
    param($Batch)
-   New-SimionIonProcessorProcessSpecification -Batch $Batch -Run $run -Package $package -SimionExe $SimionExe -TrajectoryQuality $numerics.trajectory_quality -RetainBatchTrajectories $retainBatchTrajectories
+   $worker=New-SimionIonProcessorProcessSpecification -Batch $Batch -Run $run -Package $package -SimionExe $SimionExe -TrajectoryQuality $numerics.trajectory_quality -RetainBatchTrajectories $retainBatchTrajectories
+   $worker|Add-Member -NotePropertyName prepare -NotePropertyValue $ipPrepareFlightSamples
+   $worker|Add-Member -NotePropertyName on_started -NotePropertyValue $ipRegisterFlightWorker -PassThru
   }
   $dispatch=Get-Content $dispatchPath -Raw|ConvertFrom-Json
   $initial=Get-Content $batchPlanPath -Raw|ConvertFrom-Json
   $unknown=$dispatch.estimation.kind-eq'initial_observation'
   $observedIndex=$null
   $lease=Update-HostResourceStage -Lease $lease -Stage flight -Budget (Get-HostResourceBudget -Role SIMION -Stage flight) -RetainedMemoryBytes 0
+  $ipFlightWorkerLease=$lease
+  $ipRegisterFlightWorker={param($record)
+   $pidKey=[string]$record.root_process_id
+   $null=Register-HostResourceProcess -Lease $ipFlightWorkerLease -ProcessId ([int]$record.root_process_id)
+   $registeredBirth=[int64]$ipFlightWorkerLease.registered_work_processes[$pidKey]
+   # Registration's CIM birth time has microsecond resolution. A distinct
+   # PID/birth identity never gets a completion checkpoint.
+   if($registeredBirth-le0-or[int64]$record.root_process_started_at_utc_ticks-le0-or
+      [Math]::Abs($registeredBirth-[int64]$record.root_process_started_at_utc_ticks)-ge10){
+    throw 'IP flight worker registration differs from its launched process.'
+   }
+   # The dispatcher may prepare the same specification for a replacement
+   # attempt. Persist the admitted attempt on this actual process record.
+   $work=[string]$record.specification.ip_sample_work
+   if($work-cne$record.specification.environment['MSPLATFORM_IP_SAMPLE_WORK']){
+    throw 'IP flight worker private observation directory differs from its launch.'
+   }
+   $record|Add-Member -NotePropertyName ip_sample_work -NotePropertyValue $work
+   $record|Add-Member -NotePropertyName ip_registered_identity -NotePropertyValue @{
+    root_process_id=[int]$record.root_process_id
+    root_process_started_at_utc_ticks=[long]$record.root_process_started_at_utc_ticks
+   }
+  }
   $writersStopped=$false
   try {
    $firstSpecification=$null;$replan=$null
@@ -417,13 +474,30 @@ try {
    # Persist each owner's natural exit as it is observed, including successful
    # siblings when a later worker fails.  A log sentinel alone cannot prove
    # that the native process subsequently exited successfully.
-   $checkpoint={param($record) Write-IonProcessorBatchCompletion -Record $record -ResultDirectory $package.result_dir}
+   $checkpoint={param($record)
+    # A bad native exit retains the original scheduler failure and private wire.
+    # A pressure stop is never a completed sample claim.
+    if($record.pressure_terminated-or$record.exit_code-ne0){return}
+    if(-not$record.completed-or$null-eq$record.specification.scheduler_batch){
+     throw 'IP completed worker lacks its native owner or batch exit fact'
+    }
+    if([string]::IsNullOrWhiteSpace([string]$record.ip_sample_work)){
+     throw 'IP completed worker lacks its registered private observation attempt'
+    }
+    $process=@{completed=[bool]$record.completed;exit_code=[int]$record.exit_code;
+     pressure_terminated=[bool]$record.pressure_terminated;root_process_id=[int]$record.root_process_id;
+     root_process_started_at_utc_ticks=[long]$record.root_process_started_at_utc_ticks}
+    $facts=@{batch=$record.specification.scheduler_batch;process=$process;registered=$record.ip_registered_identity}
+    Invoke-PreparedPython -Arguments @('-m','msplatform.applications.ip_batch_merge','--run',$run,
+     '--batch-plan',$batchPlanPath,'--native-work',$ipWorkRoot,'--checkpoint-attempt',$record.ip_sample_work,
+     '--worker-fact',($facts|ConvertTo-Json -Depth 20 -Compress))
+   }
    $prepareRemaining={param($observed)
     $final=Get-Content $batchPlanPath -Raw|ConvertFrom-Json
     $pending=@($final.batches|Where-Object{($null-eq$observedIndex-or[int]$_.index-ne$observedIndex)-and(-not$wholeUnitReplay-or('batch_{0:D4}'-f[int]$_.index)-in$replayKeys)}|ForEach-Object{New-IonProcessorProcessSpecification $_})
     [pscustomobject]@{pending=$pending}
    }
-   $wave=Invoke-SimionBatchPhase -DispatchPlanPath $dispatchPath -RunDir $run -UsagePath $usagePath -FirstSpecification $firstSpecification -Replan $replan -PrepareRemaining $prepareRemaining -OnProcessCompleted $checkpoint
+   $wave=Invoke-SimionBatchPhase -DispatchPlanPath $dispatchPath -RunDir $run -UsagePath $usagePath -FirstSpecification $firstSpecification -Replan $replan -PrepareRemaining $prepareRemaining -OnProcessCompleted $checkpoint -TrackedScratch $ipWorkRoot
    $writersStopped=-not[bool]$wave.resource_budget_exceeded
    if($wave.resource_budget_exceeded-or@($wave.processes|Where-Object{[int]$_.exit_code-ne0}).Count){throw 'Native particle dispatch failed or exceeded public resources'}
   } catch {
@@ -438,7 +512,7 @@ try {
    Write-RunJson -Path $usagePath -Value $usage
   }
   if($unknown){Invoke-PreparedPython -Arguments @('-m','msplatform.execution.resource_profile','publish','--run-id',$RunId,'--resource-usage',$usagePath,'--resource-usage-relative-path','results/simion_batch_resource_usage.json','--dispatch-plan',$dispatchPath,'--dispatch-plan-relative-path','results/simion_repository_dispatch_plan.json','--output',(Join-Path $run 'results/simion_resource_profile.json'))}
-  Invoke-PreparedPython -Arguments @('-m','msplatform.applications.ip_batch_merge','--run',$run,'--batch-plan',$batchPlanPath)
+  Invoke-PreparedPython -Arguments @('-m','msplatform.applications.ip_batch_merge','--run',$run,'--batch-plan',$batchPlanPath,'--native-work',$ipWorkRoot)
   $nativeCompleted=$true
  } finally {
   if($writersStopped-and$null-ne$nativeFlightGuardContext){Complete-IonProcessorNativeFlightGuards -Context $nativeFlightGuardContext -VerificationPath (Join-Path $run 'results/native_flight_family_verification.json')}
@@ -450,7 +524,9 @@ try {
  # cannot shadow it through Python's current-directory import precedence.
  $pythonContext=Get-RunNativeExecutionContext -Package $package -Paths @((Join-Path $run 'inputs/code'),$run) -Tool Python
  $analysisExit=Invoke-RunToolRootContext -RepoRoot $pythonContext.projected_paths[1] -Environment $pythonContext.environment -Operation {
-  & $python -m msplatform.applications.ip_population_analysis --run $run | Out-Host
+  $analysisBootstrap=Get-RunPythonBootstrap -RepoRoot (Join-Path $run 'inputs/code') -FrozenPythonPackage $analysisInventory
+  $analysisEntry=$analysisBootstrap+'from msplatform.applications.ip_population_analysis import main;main()'
+  & $python -I -B -c $analysisEntry --run $run --native-event-work $NativeWorkDirectory --analysis-code-inventory $analysisInventoryPath --analysis-code-sha256 $analysisInventorySha | Out-Host
   return $LASTEXITCODE
  }
  if($analysisExit-ne0-and-not(Test-Path -LiteralPath $package.summary)){throw 'Analysis did not publish measured summary'}
@@ -487,6 +563,12 @@ try {
    }
    $lease=$null
   }
+  if($null-ne$package){
+   Write-RunJson -Path (Join-Path $package.result_dir 'native_flight_completion.json') -Value @{
+    schema_version=1;role='ion_processor_flight_completion';native_completed=$nativeCompleted;
+    writers_stopped=$writersStopped
+   }
+  }
   if($null-ne$package-and(Test-Path -LiteralPath $package.summary -PathType Leaf)){
    $observed=Get-Content -LiteralPath $package.summary -Raw|ConvertFrom-Json -AsHashtable
    Set-IonProcessorRunObservation -Summary $observed -Context $runObservation -Run $package.artifact_run_dir -NativeCompleted $nativeCompleted -WritersStopped $writersStopped -FailureStage $failureStage -FailureReason $failureReason
@@ -506,7 +588,8 @@ try {
   if($writersStopped){foreach($key in @('manifest_stream','run_config_stream','publication_guard')){
    if($continuationFieldGuards.ContainsKey($key)-and$null-ne$continuationFieldGuards[$key]){$continuationFieldGuards[$key].Dispose()}
   }}
-  Restore-RunEnvironment -Names $pathEnvironmentNames -Snapshot $savedPathEnvironment
+  try{if($null-ne$analysisCodeGuard){$analysisCodeGuard.Dispose()}}
+  finally{Restore-RunEnvironment -Names $pathEnvironmentNames -Snapshot $savedPathEnvironment}
  }
 }
 }

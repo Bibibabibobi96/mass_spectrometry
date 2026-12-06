@@ -8575,7 +8575,7 @@
         {"exact": "src/msplatform/visualization/ip_field_diagnostics.py", "reason": "ion_processor_field_visualization_changed"},
         {"exact": "src/msplatform/results/ip_frozen_runtime.py", "reason": "ion_processor_frozen_runtime_changed"},
         {
-          "regex": "^src/msplatform/(?:(?:analysis|results)/ip_field_diagnostics|(?:(?:analysis|visualization)/ip_extraction_force_budget|components/ion_processor/force_(?:geometry|protocol)|results/ip_force_budget))\\.py$",
+          "regex": "^src/msplatform/(?:(?:analysis|results)/ip_field_diagnostics|(?:(?:analysis|visualization)/ip_extraction_force_budget|components/ion_processor/force_geometry|contracts/ip_force_protocol|io/ip_force_observations|results/ip_force_budget))\\.py$",
           "reason": "ion_processor_field_diagnostic_changed"
         },
         {
@@ -8583,7 +8583,7 @@
           "reason": "ip_verify_dispatch_changed"
         },
         {
-          "regex": "^src/msplatform/(?:inputs/ion_processor_records|compute/ion_processor|applications/(?:ion_processor|ip_diagnostics)|results/(?:ip_diagnostics|ip_recorded_case)|analysis/ip_section_diagnostics)\\.py$",
+          "regex": "^src/msplatform/(?:inputs/ion_processor_records|compute/ion_processor|applications/(?:ion_processor|ip_diagnostics|ip_field_derivative_worker|ip_population_analysis)|results/(?:ip_diagnostics|ip_recorded_case)|analysis/ip_section_diagnostics)\\.py$",
           "reason": "ion_processor_typed_population_changed"
         },
         {
@@ -8599,7 +8599,7 @@
           "reason": "ion_processor_gui_replay_changed"
         },
         {
-          "regex": "^src/msplatform/(?:applications/ip_(?:batch_(?:continuation|dispatch|materialization|merge|restore)|native_preparation)\\.py|analysis/ip_batch_observations\\.py|adapters/simion/ip_evaluation\\.py|(?:applications/resources/ion_processor_native_stage|adapters/simion/resources/ip_native_process_support)\\.ps1)$",
+          "regex": "^src/msplatform/(?:applications/ip_(?:batch_(?:continuation|dispatch|evidence|materialization|merge|restore)|native_preparation)\\.py|(?:io/ip_collision_observations|analysis/ip_batch_observations)\\.py|adapters/simion/ip_evaluation\\.py|(?:applications/resources/ion_processor_native_stage|adapters/simion/resources/ip_native_process_support)\\.ps1)$",
           "reason": "ion_processor_batch_execution_changed"
         },
         {
@@ -8765,6 +8765,15 @@
         "module_parameter": "SelectedTestModules",
         "dependencies": [
           {
+            "matches": [{"exact": "src/msplatform/io/ip_collision_observations.py", "reason": "ion_processor_collision_observation_codec_changed"}],
+            "modules": [
+              "tests/components/ion_processor/test_batching.py",
+              "tests/components/ion_processor/test_ip_collision_observations.py",
+              "tests/components/ion_processor/test_ip_collision_native_boundary.py"
+            ],
+            "dependency_profile": "locked"
+          },
+          {
             "matches": [{"exact": "src/msplatform/results/ip_frozen_runtime.py", "reason": "ion_processor_frozen_runtime_changed"}],
             "modules": ["tests/components/ion_processor/test_batching.py", "tests/components/ion_processor/test_gui_replay.py"],
             "dependency_profile": "locked"
@@ -8775,11 +8784,22 @@
             "dependency_profile": "locked"
           },
           {
-            "matches": [{"regex": "^src/msplatform/(?:(?:analysis|visualization)/ip_extraction_force_budget|components/ion_processor/force_(?:geometry|protocol)|results/ip_force_budget)\\.py$", "reason": "ion_processor_force_budget_consumers_changed"}],
+            "matches": [{"regex": "^src/msplatform/(?:(?:analysis|visualization)/ip_extraction_force_budget|components/ion_processor/force_geometry|contracts/ip_force_protocol|io/ip_force_observations|results/ip_force_budget)\\.py$", "reason": "ion_processor_force_budget_consumers_changed"}],
             "modules": [
               "tests/components/ion_processor/test_extraction_force_budget.py",
-              "tests/components/ion_processor/test_geometry_comparison.py"
+              "tests/components/ion_processor/test_geometry_comparison.py",
+              "tests/components/ion_processor/test_batching.py"
             ],
+            "dependency_profile": "locked"
+          },
+          {
+            "matches": [{"regex": "^src/msplatform/applications/ip_(?:field_derivative_worker|population_analysis)\\.py$", "reason": "ion_processor_verified_renderer_entry_changed"}],
+            "modules": ["tests/components/ion_processor/test_field_diagnostics.py", "tests/components/ion_processor/test_gui_replay.py", "tests/components/ion_processor/test_ip_recorded_analysis.py"],
+            "dependency_profile": "locked"
+          },
+          {
+            "matches": [{"exact": "src/msplatform/applications/ip_batch_evidence.py", "reason": "ion_processor_batch_evidence_owner_changed"}],
+            "modules": ["tests/components/ion_processor/test_batching.py", "tests/components/ion_processor/test_gui_replay.py", "tests/components/ion_processor/test_ip_recorded_analysis.py"],
             "dependency_profile": "locked"
           },
           {

@@ -85,8 +85,8 @@ print('IP_FIELD_MATH_AND_VIZ_NO_COMPONENT=PASS')
         self.assertEqual(result.returncode,0,result.stdout+result.stderr)
         self.assertIn('IP_FIELD_MATH_AND_VIZ_NO_COMPONENT=PASS',result.stdout)
 
-    def test_frozen_current_visualization_identity_is_bound_and_history_stays_read_only(self) -> None:
-        from msplatform.applications.ip_population_analysis import _validate_recorded_analysis_inputs
+    def test_frozen_historical_visualization_identity_is_bound_and_history_stays_read_only(self) -> None:
+        from msplatform.applications.ip_population_analysis import _bind_historical_population_inputs
         from msplatform.io.manifest_records import file_record
         with tempfile.TemporaryDirectory() as temporary:
             run=Path(temporary);(run/'inputs').mkdir();(run/'simion').mkdir()
@@ -96,7 +96,7 @@ print('IP_FIELD_MATH_AND_VIZ_NO_COMPONENT=PASS')
             science=run/'inputs/code/src/msplatform/analysis/ip_field_diagnostics.py'
             science.parent.mkdir(parents=True);science.write_bytes(b'old frozen complete field producer source')
             visual=run/'inputs/code/src/msplatform/visualization/ip_field_diagnostics.py'
-            visual.parent.mkdir(parents=True);visual.write_bytes(figures.PRODUCER_SOURCE_PATH.read_bytes())
+            visual.parent.mkdir(parents=True);visual.write_bytes(Path(figures.__file__).read_bytes())
             projection=run/'inputs/code/src/msplatform/applications/ip_diagnostics.py'
             projection.parent.mkdir(parents=True);projection.write_bytes(application.PRODUCER_SOURCE_PATH.read_bytes())
             owner=run/'run_config.json';owner.write_text('{}')
@@ -105,18 +105,18 @@ print('IP_FIELD_MATH_AND_VIZ_NO_COMPONENT=PASS')
             document=dict(run_config=file_record(owner),inputs={str(i):file_record(path) for i,path in enumerate(paths)},outputs=[])
             manifest.write_text(json.dumps(document))
             before={path:path.read_bytes() for path in [*paths,owner,manifest]}
-            _validate_recorded_analysis_inputs(run,[run])
+            _bind_historical_population_inputs(run,[run])
             self.assertEqual(before,{path:path.read_bytes() for path in before})
             for producer in (visual,projection):
                 original=producer.read_bytes();producer.write_bytes(b'changed source')
                 with self.assertRaises((ValueError,AssertionError)):
-                    _validate_recorded_analysis_inputs(run,[run])
+                    _bind_historical_population_inputs(run,[run])
                 producer.write_bytes(original)
             # Exact historical package lacks the new leaf; only its original
             # producer is read for identity, never executed or rewritten.
             visual.unlink();document['inputs'].pop('4');manifest.write_text(json.dumps(document))
             historical={path:path.read_bytes() for path in [*(path for path in paths if path != visual),owner,manifest]}
-            _validate_recorded_analysis_inputs(run,[run])
+            _bind_historical_population_inputs(run,[run])
             self.assertEqual(historical,{path:path.read_bytes() for path in historical})
 
     def test_project_samples_rotate_all_vectors_without_changing_scalars(self) -> None:
@@ -249,13 +249,14 @@ print('IP_FIELD_MATH_AND_VIZ_NO_COMPONENT=PASS')
             frozen.write_bytes(diagnostics.PRODUCER_SOURCE_PATH.read_bytes())
             identity=application.producer_identity(run)
             self.assertTrue(identity['matches_frozen'])
-            self.assertIsNone(identity['visualization']['matches_frozen'])
+            self.assertIsNone(identity['visualization']['available_matches_frozen'])
+            self.assertIsNone(identity['visualization']['actual_source_sha256'])
             visual=run/identity['visualization']['frozen_source_path']
             visual.parent.mkdir(parents=True,exist_ok=True)
             visual.write_bytes(b'old independent frozen rendering bytes')
-            self.assertFalse(application.producer_identity(run)['visualization']['matches_frozen'])
-            visual.write_bytes(figures.PRODUCER_SOURCE_PATH.read_bytes())
-            self.assertTrue(application.producer_identity(run)['visualization']['matches_frozen'])
+            self.assertFalse(application.producer_identity(run)['visualization']['available_matches_frozen'])
+            visual.write_bytes(Path(figures.__file__).read_bytes())
+            self.assertTrue(application.producer_identity(run)['visualization']['available_matches_frozen'])
             identity=application.producer_identity(run)['projection']
             self.assertEqual(identity['actual_source_sha256'],application.PRODUCER_SOURCE_SHA256)
             self.assertIsNone(identity['matches_frozen'])
@@ -328,7 +329,21 @@ print('IP_FIELD_MATH_AND_VIZ_NO_COMPONENT=PASS')
         d=config_fixture();d.update(section_grid_multiple=10,axial_grid_multiple=100,orthogonal_grid_multiple=10)
         config["field_diagnostics"]=d
         with tempfile.TemporaryDirectory(prefix="native_field_probe_fixture_") as temporary:
-            folder=Path(temporary);config["native_field"]={"directory":str(folder)}
+            from msplatform.storage.store import ArtifactStore
+
+            store = ArtifactStore(Path(temporary).resolve() / "store")
+            store_root = store.root
+            run = store_root / "runs" / "fixture"
+            folder = run / "simion"
+            folder.mkdir(parents=True)
+            native_work = store.new_work()
+            scratch = native_work / "potential-audit"
+            scratch.mkdir(parents=True)
+            output = run / "results"
+            output.mkdir()
+            model = run / "inputs" / "resolved_model.json"
+            model.parent.mkdir()
+            config["native_field"]={"directory":str(folder)}
             shutil.copyfile(REPOSITORY/"src/msplatform/adapters/simion/resources/native_drive.lua",folder/"native_drive.lua")
             shutil.copyfile(native_resource_path("ip_probe_native_field.lua"),folder/"probe_native_field.lua")
             shutil.copyfile(REPOSITORY/"src/msplatform/adapters/simion/resources/rf_drive.lua",folder/"simion_rf_drive.lua")
@@ -340,20 +355,35 @@ local pa={}
 local function amplitude(v) return v[1]+v[3]+v[5] end
 function pa:potential_vc(x,y,z,v) return (x+2*y+3*z)*amplitude(v) end
 function pa:field_vc(x,y,z,v) local a=amplitude(v);return -a,-2*a,-3*a end
-function pa:electrode(...) assert(select('#',...)==3,'read-only electrode query expected');return false end
+function pa:electrode(x,y,z) assert(x and y and z,'read-only electrode query expected');return x % 3 == 0 end
 simion={pas={open=function(_,path) assert(path:match('processor%.pa0$'));return pa end}}
 assert(loadfile(arg[1]))()
 '''
             (folder/"fixture.lua").write_text(harness,encoding="utf-8")
-            result=subprocess.run([executable,str(folder/"fixture.lua"),str(folder/"probe_native_field.lua")],
-                                  cwd=folder,capture_output=True,text=True,encoding="utf-8",timeout=30,check=False)
+            call = [executable, str(folder / "fixture.lua"), str(folder / "probe_native_field.lua")]
+            environment = dict(os.environ)
+            environment.pop("MSPLATFORM_IP_FIELD_WIRE_DIR", None)
+            missing = subprocess.run(
+                call, cwd=folder, env=environment, timeout=30, capture_output=True,
+                text=True, encoding="utf-8", check=False,
+            )
+            self.assertNotEqual(missing.returncode, 0)
+            self.assertIn("explicit private IP field wire directory required", missing.stderr)
+            self.assertEqual(list(scratch.iterdir()), [])
+            self.assertEqual(list(run.rglob("*.csv")), [])
+            environment["MSPLATFORM_IP_FIELD_WIRE_DIR"] = str(scratch)
+            result = subprocess.run(
+                call, cwd=folder, env=environment, timeout=30, capture_output=True,
+                text=True, encoding="utf-8", check=False,
+            )
+            self.assertEqual(list(run.rglob("*.csv")), [])
             self.assertEqual(result.returncode,0,result.stdout+result.stderr)
-            rows=application.read_field_samples(folder/"native_field_samples.csv",d)
+            rows=application.read_field_samples(scratch/"native_field_samples.csv",d)
             rf_row=next(row for row in rows if row["stage_id"]=="capture_rf_only_peak")
             expected_amplitude=3*config["baseline"]["electric"]["rf_peak_to_peak_v"]/2
             self.assertAlmostEqual(rf_row["ex_v_per_mm"],-expected_amplitude/config["numerics"]["native_grid_mm"])
             self.assertAlmostEqual(rf_row["ey_v_per_mm"],2*rf_row["ex_v_per_mm"])
-            with (folder/"native_potential_audit.csv").open(encoding="utf-8") as handle:
+            with (scratch/"native_potential_audit.csv").open(encoding="utf-8") as handle:
                 audit=list(csv.DictReader(handle))
             self.assertGreater(max(float(row["t_us"]) for row in audit),config["baseline"]["schedule"]["extraction_start_us"])
             self.assertEqual({float(row["t_us"]) for row in audit},
@@ -364,6 +394,226 @@ assert(loadfile(arg[1]))()
             middle = {row["t_us"] for row in rows if row["stage_id"] == "quench_total"}
             self.assertTrue(all(config["native_timing"]["primary_quench_us"] < time < config["native_timing"]["pulse_start_us"]
                                 for time in middle))
+
+            from struct import pack
+            from msplatform.io.manifest_records import file_record
+            from msplatform.results import ip_field_diagnostics as typed
+
+            from msplatform.applications.ip_field_observation_publication import publish_stopped_field_observations
+
+            model.write_text(json.dumps(config), encoding="utf-8")
+            wires = (scratch / "native_field_samples.csv", scratch / "native_potential_audit.csv")
+            before = [wire.read_bytes() for wire in wires]
+            kwargs = dict(store_root=store_root, prepared_model_sha256=file_record(model)["sha256"])
+            with self.assertRaisesRegex(ValueError, "prepared model identity differs"):
+                publish_stopped_field_observations(run, native_work, **{**kwargs, "prepared_model_sha256": "0"*64})
+            with self.assertRaisesRegex(ValueError, "separate Store private work"):
+                publish_stopped_field_observations(run, folder, **kwargs)
+            moved_audit = scratch / "unbound-audit"
+            wires[1].rename(moved_audit)
+            with self.assertRaises(FileNotFoundError):
+                publish_stopped_field_observations(run, native_work, **kwargs)
+            self.assertEqual(list(output.iterdir()), [])
+            moved_audit.rename(wires[1])
+            import msplatform
+
+            publish = subprocess.run(
+                [sys.executable, "-m", "msplatform.applications.ip_field_observation_publication",
+                 "--run", str(run), "--native-work", str(native_work),
+                 "--prepared-model-sha256", kwargs["prepared_model_sha256"]],
+                cwd=run, env={**os.environ, "MASS_SPECTROMETRY_ARTIFACT_ROOT": str(store_root),
+                              "PYTHONPATH": str(Path(msplatform.__file__).resolve().parents[1])},
+                capture_output=True, text=True, timeout=30, check=False,
+            )
+            self.assertEqual(publish.returncode, 0, publish.stdout + publish.stderr)
+            self.assertEqual(publish.stdout.strip(), "IP_NATIVE_FIELD_OBSERVATIONS=SEALED")
+            receipt = file_record(output / typed.OBSERVATION_NAME)
+            old_files = {path.name: file_record(path)["sha256"] for path in output.iterdir()}
+            with self.assertRaises(FileExistsError):
+                publish_stopped_field_observations(run, native_work, **kwargs)
+            self.assertEqual({path.name: file_record(path)["sha256"] for path in output.iterdir()}, old_files)
+            self.assertEqual({path.suffix for path in output.iterdir()}, {".json", ".parquet"})
+            self.assertEqual([wire.read_bytes() for wire in wires], before)
+            store.discard_work(native_work)
+            self.assertFalse(native_work.exists())
+            for table, expected, columns in (
+                (typed.LOCAL, rows, typed.LOCAL_COLUMNS),
+                (typed.AUDIT, [{key: float(value) for key, value in row.items()} for row in audit],
+                 typed.AUDIT_COLUMNS),
+            ):
+                with typed.open_native_field_observations(receipt, resolved_model=file_record(model),
+                                                          table=table, batch_size=13) as (schema, batches):
+                    actual = [row for batch in batches for row in batch.to_pylist()]
+                self.assertEqual(schema.names, list(columns))
+                self.assertEqual(json.loads(schema.metadata[b"msplatform"])["frame_id"],
+                                 config["baseline"]["clock"]["frame_id"])
+                self.assertEqual(actual, expected)
+                for observed, original in zip(actual, expected):
+                    for key in columns:
+                        if isinstance(original[key], float):
+                            self.assertEqual(pack("!d", observed[key]), pack("!d", original[key]))
+            self.assertEqual({row["electrode"] for row in rows}, {0, 1})
+            self.assertEqual(len(audit), 21)
+            self.assert_sealed_reused_field_observations(store, run, config, rows, audit)
+
+    def assert_sealed_reused_field_observations(self, store, run, config, rows, audit):
+        from msplatform.applications.ip_batch_continuation import FIELD_SOURCE, select_reused_field_observations
+        from msplatform.execution.native_source_guard import guard_store_manifests
+        from msplatform.io.manifest_records import file_record
+        from msplatform.results import ip_field_diagnostics as typed
+
+        (run / "simion/processor.gem").write_bytes(b"INERT processor geometry fixture")
+        candidate = store.root / "candidate"
+        shutil.copytree(run / "simion", candidate / "simion")
+        products = (run / "inputs/resolved_model.json", *sorted((run / "results").iterdir()))
+        program_paths = [path for path in (run / "simion").iterdir() if path.name != "fixture.lua"]
+
+        job, _ = store.begin_run()
+        with store.run_writer(job), store.reserve(16 * 1024**2):
+            store.mark_running(job)
+
+            def terminal(name, paths, *, inherited=None, corrupt_link=False, omit_audit=False):
+                with store.inplace_asset("native_stage", name, run_id=name) as (_, stage, _, seal):
+                    owner = stage / "runs" / name
+                    manifest = dict(schema_version=1, role="simulation_run_manifest", project="ion_processor",
+                                    run_id=owner.name, mode="native_electrode_functional", status="failed",
+                                    inputs={}, outputs=[])
+                    for source in paths:
+                        target = owner / source.relative_to(run)
+                        target.parent.mkdir(parents=True, exist_ok=True)
+                        shutil.copyfile(source, target)
+                        if not (omit_audit and target.name == "native_potential_audit.parquet"):
+                            manifest["outputs"].append(file_record(target, recorded_path=target.relative_to(owner)))
+                    if inherited is not None:
+                        content = copy.deepcopy(inherited)
+                        if corrupt_link:
+                            content["owner_manifest"]["sha256"] = "0"*64
+                        path = owner / FIELD_SOURCE
+                        path.parent.mkdir(parents=True, exist_ok=True)
+                        path.write_text(json.dumps(content), encoding="utf-8")
+                        plan = path.with_name("simion_whole_unit_replay_plan.json")
+                        plan.write_text(json.dumps({"replay_unit_count": 0}), encoding="utf-8")
+                        manifest["inputs"].update(
+                            partial_field_source=file_record(path),
+                            partial_batch_replay_plan=file_record(plan),
+                            partial_predecessor_manifest=inherited["owner_manifest"])
+                    manifest_path = owner / "run_manifest.json"
+                    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+                    seal()
+                    return owner, manifest
+
+            source, source_manifest = terminal("inert-field-ancestor", [*products, *program_paths])
+            source_ref = file_record(source / "run_manifest.json")
+            untouched = {path: file_record(path)["sha256"] for path in source.rglob("*") if path.is_file()}
+            with guard_store_manifests(store, [source_ref]):
+                initial = select_reused_field_observations(candidate, source, source_manifest, config)
+                mismatch = {**config, "field_diagnostics": {**config["field_diagnostics"], "epsilon_us": .09}}
+                with self.assertRaisesRegex(ValueError, "scientific identity differs: field_diagnostics"):
+                    select_reused_field_observations(candidate, source, source_manifest, mismatch)
+                probe = candidate / "simion/probe_native_field.lua"
+                original_probe = probe.read_bytes()
+                probe.write_bytes(original_probe + b"\n-- changed frozen probe")
+                with self.assertRaisesRegex(ValueError, "native input differs: probe_native_field.lua"):
+                    select_reused_field_observations(candidate, source, source_manifest, config)
+                probe.write_bytes(original_probe)
+            relay, relay_manifest = terminal("inert-field-relay", products[:1], inherited=initial)
+            with guard_store_manifests(store, [source_ref, file_record(relay / "run_manifest.json")]):
+                final = select_reused_field_observations(candidate, relay, relay_manifest, config)
+                self.assertEqual(final, initial)
+                self.assertFalse((relay / "results").exists())
+                self.assertFalse((candidate / "results").exists())
+                for table, expected in ((typed.LOCAL, rows), (typed.AUDIT, audit)):
+                    with typed.open_native_field_observations(final["receipt"], resolved_model=final["resolved_model"],
+                                                              table=table, batch_size=31) as (_, batches):
+                        self.assertEqual(len([row for batch in batches for row in batch.to_pylist()]), len(expected))
+            bad_relay, bad_manifest = terminal("inert-field-bad-relay", products[:1], inherited=initial, corrupt_link=True)
+            with guard_store_manifests(store, [source_ref, file_record(bad_relay / "run_manifest.json")]):
+                with self.assertRaisesRegex((ValueError, AssertionError), "SHA-256|hash differs"):
+                    select_reused_field_observations(candidate, bad_relay, bad_manifest, config)
+            missing, missing_manifest = terminal("inert-field-omitted-audit", [*products, *program_paths], omit_audit=True)
+            with guard_store_manifests(store, [file_record(missing / "run_manifest.json")]):
+                with self.assertRaisesRegex(ValueError, "lacks one consistent bound input.*potential_audit.parquet"):
+                    select_reused_field_observations(candidate, missing, missing_manifest, config)
+            self.assertEqual({path: file_record(path)["sha256"] for path in untouched}, untouched)
+
+    def test_local_field_receipt_refuses_wrong_authority_and_legacy_source(self) -> None:
+        import pyarrow as pa
+        import pyarrow.parquet as pq
+        from msplatform.io.manifest_records import file_record
+        from msplatform.results import ip_field_diagnostics as field
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            probe = root / "probe"
+            probe.mkdir()
+            output = root / "results"
+            output.mkdir()
+            config = root / "resolved_model.json"
+            model = {
+                "baseline": {"clock": {"frame_id": "fixture-local"},
+                             "geometry": {"lp_center_mm": -2, "extraction_end_y_mm": 12}},
+                "native_projection": {"maximum_mm": [10, 14, 10]},
+                "native_timing": {"primary_quench_us": 4, "pulse_start_us": 5},
+                "field_diagnostics": config_fixture(),
+            }
+            config.write_text(json.dumps(model), encoding="utf-8")
+            wires = (probe / "native_field_samples.csv", probe / "native_potential_audit.csv")
+            wires[0].write_text(",".join(field.LOCAL_COLUMNS) + "\n"
+                                "capture_dc,axis,axial,1,1,0,0,-0,2,3,4,0\n", encoding="utf-8")
+            audit_lines = [f"{clock},-2,{coordinate},0,{index-10}\n"
+                           for clock in (3.999, 4, 5.001)
+                           for index, coordinate in enumerate((0, 2, 3.6, 6, 8, 12, 14))]
+            audit_header = ",".join(field.AUDIT_COLUMNS) + "\n"
+            def publish():
+                return field.publish_native_field_observations(output, field_wire=file_record(wires[0]),
+                    audit_wire=file_record(wires[1]), resolved_model=file_record(config))
+
+            wires[1].write_text(audit_header + "".join(reversed(audit_lines)), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "ordered sample"):
+                publish()
+            self.assertEqual(list(output.iterdir()), [])
+            wires[1].write_text(audit_header + "".join(audit_lines), encoding="utf-8")
+            receipt = publish()
+            with self.assertRaises(FileExistsError):
+                publish()
+            original = Path(receipt["path"]).read_bytes()
+            with self.assertRaisesRegex(ValueError, "receipt path differs"):
+                with field.open_native_field_observations(file_record(wires[0]), resolved_model=file_record(config),
+                                                          table=field.LOCAL, batch_size=1):
+                    pass
+            other = config.with_name("wrong_model.json")
+            other.write_text(json.dumps(dict(model, wrong=True)), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "resolved model differs"):
+                with field.open_native_field_observations(receipt, resolved_model=file_record(other),
+                                                          table=field.LOCAL, batch_size=1):
+                    pass
+            tampered = json.loads(original)
+            tampered["frame_id"] = "fixture-project"
+            Path(receipt["path"]).write_text(json.dumps(tampered), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "receipt or resolved model differs"):
+                with field.open_native_field_observations(file_record(Path(receipt["path"])),
+                                                          resolved_model=file_record(config),
+                                                          table=field.LOCAL, batch_size=1):
+                    pass
+            Path(receipt["path"]).write_bytes(original)
+            audit_path = output / "native_potential_audit.parquet"
+            data = pq.read_table(audit_path)
+            pq.write_table(data.take(pa.array(list(reversed(range(21))))), audit_path)
+            tampered = json.loads(original)
+            tampered["tables"][field.AUDIT]["file"] = file_record(audit_path, "required_evidence",
+                                                                    recorded_path=audit_path.name)
+            Path(receipt["path"]).write_text(json.dumps(tampered), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "ordered sample"):
+                with field.open_native_field_observations(file_record(Path(receipt["path"])),
+                                                          resolved_model=file_record(config),
+                                                          table=field.LOCAL, batch_size=1):
+                    pass
+            Path(receipt["path"]).write_bytes(original)
+            audit_path.unlink()
+            with self.assertRaises(FileNotFoundError):
+                with field.open_native_field_observations(receipt, resolved_model=file_record(config),
+                                                          table=field.LOCAL, batch_size=1):
+                    pass
 
     def test_export_binds_actual_csv_config_and_figures_without_native_pa(self) -> None:
         c={name:json.loads((PROJECT/"config"/f"{name}.json").read_text(encoding="utf-8"))
@@ -498,6 +748,304 @@ assert(loadfile(arg[1]))()
             self.assertEqual(summary_path.read_bytes(), original_summary)
             self.assertEqual(project_path.read_bytes(), original_table)
             self.assertEqual((project_run/'simion/native_field_samples.csv').read_bytes(),original)
+
+
+    @unittest.skipUnless(os.name == "nt" and shutil.which("pwsh"), "Windows PowerShell execution required")
+    def test_windows_managed_gui_field_derivative_uses_real_stopped_gate(self) -> None:
+        self._exercise_current_field_diagnostics(managed_gui=True)
+
+    def test_current_field_diagnostics_preserve_science_without_raw_or_project_table(self) -> None:
+        self._exercise_current_field_diagnostics()
+
+    def _assert_windows_managed_field_derivative(self, root, source, expected) -> None:
+        from msplatform.applications import ip_field_derivative_worker as worker, ip_gui_replay
+        from msplatform.execution.context import ExecutionContext
+        from msplatform.io.manifest_records import file_record
+        from tests.contracts.test_execution_runtime import RunSessionInputBindingTests
+
+        fixture = RunSessionInputBindingTests()
+        operation = ip_gui_replay.GUI_FIELD_DERIVATIVE_OPERATION
+        budget = 128 * 1024**2
+        with fixture._private_meter_session(root, budget=budget) as (session, scratch):
+            session.expected_operation_ids = (operation,)
+            session.context = ExecutionContext(
+                workspace=session.artifact_root, python_executable=Path(sys.executable),
+                powershell_executable=Path(shutil.which("pwsh")), tools={},
+                host_state_path=session.artifact_root / "private-host.sqlite",
+                policy_path=resource_path("host_resource_policy.json"),
+            )
+            output = session.artifact_run_dir / "results"
+            report = output / "field_diagnostics.json"
+            limits = dict(fixture._private_meter_options()["limits"],
+                          process_tree_working_set_bytes=2 * 1024**3,
+                          transient_run_directory_bytes=budget)
+            manifest = source / "run_manifest.json"
+            original = file_record(manifest)
+            def probe(path):
+                # Write-open without writing bytes; a failed check cannot alter science.
+                return subprocess.run(
+                    [sys.executable, "-I", "-B", "-c",
+                     "import sys;open(sys.argv[1],'r+b').close()", str(path)],
+                    cwd=session.artifact_run_dir, timeout=15, capture_output=True, text=True,
+                )
+
+            try:
+                with mock.patch.object(worker, "write_json_atomic", wraps=worker.write_json_atomic) as writer:
+                    paths = ip_gui_replay._publish_gui_field_derivative(
+                        source, session.artifact_run_dir, session=session, limits=limits,
+                    )
+                self.assertEqual(len([call for call in writer.call_args_list if call.args[0] == report]), 1)
+                self.assertEqual(len(session.operations), 1)
+                self.assertEqual(session.operations[0]["operation_id"], operation)
+                observed = session.operations[0]["observation"]
+                self.assertIs(observed["exit_confirmed"], True)
+                self.assertEqual(observed["returncode"], 0)
+                self.assertGreater(observed["process_id"], 0)
+                self.assertGreater(observed["process_started_at_utc_ticks"], 0)
+                self.assertTrue(session.writers_stopped)
+                self.assertEqual({p.name for p in paths}, {p.name for p in output.iterdir()})
+                actual = json.loads(report.read_bytes())
+                self.assertEqual(actual["fits"], expected["fits"])
+                self.assertEqual(actual["native_observations"], expected["native_observations"])
+                identity = actual["producer"]["visualization"]
+                self.assertEqual(identity["actual_source_capture"], "frozen_verified_import")
+                renderer = scratch / "field_derivative/code/msplatform/visualization/ip_field_diagnostics.py"
+                inventory = scratch / "field_derivative/inventory.json"
+                self.assertEqual(Path(identity["actual_source_path"]), renderer)
+                self.assertEqual(identity["actual_source_sha256"], file_record(renderer)["sha256"])
+                self.assertEqual(identity["verified_private_inventory_sha256"], file_record(inventory)["sha256"])
+                for item in actual["outputs"]:
+                    name = item["path"]
+                    self.assertEqual(Path(name).name, name)
+                    self.assertEqual(item["sha256"].upper(), file_record(output / name)["sha256"].upper())
+                for path in (manifest, renderer, inventory):
+                    denied = probe(path)
+                    self.assertNotEqual(denied.returncode, 0)
+                    self.assertIn("PermissionError", denied.stderr)
+                usage, = session.log_dir.glob("*.usage.json")
+                observed_usage = json.loads(usage.read_text(encoding="utf-8-sig"))
+                self.assertEqual(observed_usage["peak_run_directory_measurement_scope"],
+                                 "run_directory_and_tracked_scratch")
+                session.discard_native_work()
+                self.assertFalse(scratch.exists())
+                self.assertEqual(json.loads(report.read_bytes()), actual)
+                self.assertNotEqual(probe(manifest).returncode, 0)
+            finally:
+                session.close_immutable_inputs()
+            released = probe(manifest)
+            self.assertEqual(released.returncode, 0, released.stderr)
+            self.assertEqual(file_record(manifest), original)
+
+    def _exercise_current_field_diagnostics(self, *, managed_gui: bool = False) -> None:
+        import matplotlib
+        from msplatform.io.manifest_records import file_record
+        from msplatform.results import ip_field_diagnostics as field
+
+        with tempfile.TemporaryDirectory(prefix="ip-typed-field-") as directory:
+            root = Path(directory).resolve()
+            run = root/"current"
+            probe = root/"private"
+            for path in (run/"inputs", run/"results", run/"simion", probe):
+                path.mkdir(parents=True)
+            model = {name: json.loads((PROJECT/"config"/f"{name}.json").read_bytes())
+                     for name in ("baseline", "numerics")}
+            config = config_fixture()
+            config["stages"] = [s for s in config["stages"]
+                                if s["component"] == "rf_only_peak" or s["stage_id"] == "pulse_total"]
+            model.update(self.transformed_config(), field_diagnostics=config,
+                         native_projection=native_projection(model["baseline"], model["numerics"]),
+                         native_timing=derive_native_timing(model["baseline"]),
+                         native_field={"directory": str(run/"simion")})
+            resolved = run/"inputs/resolved_model.json"
+            resolved.write_text(json.dumps(model), encoding="utf-8")
+            (run/"inputs/source_context.json").write_text(json.dumps({
+                "git_sha": "b"*40, "worktree_dirty": False}), encoding="utf-8")
+
+            rows = []
+            xy = quadratic_rows()
+            for stage in config["stages"]:
+                for section in config["sections"]:
+                    rows.extend({**row, "stage_id": stage["stage_id"], "section_id": section["section_id"],
+                                 "electrode": int(index == 0)}
+                                for index, row in enumerate(xy))
+                for kind, section in (("axial", "axis"), ("orthogonal", "lp_exit")):
+                    rows.extend({**row, "stage_id": stage["stage_id"], "section_id": section, "sample_kind": kind}
+                                for row in xy[:3])
+            geometry = model["baseline"]["geometry"]
+            rows.append({**rows[-1], "y_mm": geometry["extraction_end_y_mm"], "electrode": 1})
+            native = probe/"native_field_samples.csv"
+            with native.open("w", newline="", encoding="utf-8") as handle:
+                writer = csv.DictWriter(handle, fieldnames=field.LOCAL_COLUMNS)
+                writer.writeheader()
+                writer.writerows(rows)
+            audit = probe/"native_potential_audit.csv"
+            timing = model["native_timing"]
+            clocks = [timing["primary_quench_us"] - config["epsilon_us"], timing["primary_quench_us"],
+                      timing["pulse_start_us"] + config["epsilon_us"]]
+            samples_y = [0, 2, 3.6, 6, 8, geometry["extraction_end_y_mm"], model["native_projection"]["maximum_mm"][1]]
+            audit.write_text(",".join(field.AUDIT_COLUMNS) + "\n" + "".join(
+                f"{t:.15g},{geometry['lp_center_mm']:.15g},{y:.15g},0,{-i}\n"
+                for t in clocks for i, y in enumerate(samples_y)), encoding="utf-8")
+            resolved_record = file_record(resolved)
+            receipt = field.publish_native_field_observations(
+                run/"results", field_wire=file_record(native), audit_wire=file_record(audit), resolved_model=resolved_record)
+            legacy_path = run/"simion"/native.name
+            shutil.copyfile(native, legacy_path)
+            legacy_results = run/"legacy"
+            with (mock.patch.dict(os.environ, {"SOURCE_DATE_EPOCH": "0"}),
+                  matplotlib.rc_context({"svg.hashsalt": "ip-typed-parity"})):
+                old = application.export_field_diagnostics(run, legacy_results)
+                legacy_path.unlink()
+                shutil.rmtree(probe)
+                invalid = run/"bad"
+                with self.assertRaises((AssertionError, ValueError)):
+                    application.export_current_field_diagnostics(
+                        run, observation_receipt=receipt, resolved_model=dict(resolved_record, sha256="0"*64),
+                        output_directory=invalid)
+                self.assertFalse(invalid.exists())
+                with self.assertRaisesRegex(ValueError, "exact published owner manifest"):
+                    application.export_current_field_diagnostics(
+                        run, observation_receipt=receipt, resolved_model=resolved_record, output_directory=root/"external")
+                report = application.export_current_field_diagnostics(
+                    run, observation_receipt=receipt, resolved_model=resolved_record)
+
+            self.assertEqual(report["schema_version"], 2)
+            self.assertNotIn("project_samples", report)
+            self.assertNotIn("raw_samples_sha256", report)
+            for key in ("sample_count", "electrode_samples_masked", "fits", "symmetric_color_limits_v",
+                        "quiver_scales_v_per_mm", "postpulse_measurement_face", "fit_coordinate_system",
+                        "project_transform", "plot_frame_id", "resolved_config_sha256"):
+                self.assertEqual(report[key], old[key], key)
+            self.assertGreater(report["electrode_samples_masked"], 0)
+            self.assertEqual(len(report["postpulse_measurement_face"]["samples"]), 1)
+            self.assertEqual(report["postpulse_measurement_face"]["samples"][0]["electrode"], 1)
+            for item in report["outputs"]:
+                relative = Path(item["path"])
+                self.assertEqual((run/relative).read_bytes(), (legacy_results/relative.name).read_bytes())
+            self.assertEqual(len(report["outputs"]), len(old["outputs"]) - 1)
+            self.assertFalse(list((run/"results").glob("*project.parquet")))
+            self.assertFalse(list((run/"results").glob("*.csv")))
+            link = report["native_observations"]
+            self.assertEqual(link["record_base"], "owning_run")
+            self.assertEqual(link["receipt"]["path"], "results/native_field_observations.json")
+            self.assertEqual(link["resolved_model"]["path"], "inputs/resolved_model.json")
+
+            moved = root/"relocated"
+            run.rename(moved)
+            self.assertFalse(run.exists())
+            committed = json.loads((moved/"results/field_diagnostics.json").read_bytes())["native_observations"]
+            records = {key: dict(committed[key], path=str(moved/committed[key]["path"]))
+                       for key in ("receipt", "resolved_model")}
+            with field.open_native_field_observations(records["receipt"], resolved_model=records["resolved_model"],
+                                                      table=field.LOCAL, batch_size=37) as (_, batches):
+                local = [row for batch in batches for row in batch.to_pylist()]
+            self.assertEqual(local, rows)
+            self.assertEqual(application.project_field_rows(local, model),
+                             application.project_field_rows(rows, model))
+
+            # A different publisher must bind both canonical tables in the actual source manifest.
+            manifest = moved/"run_manifest.json"
+            paths = [moved/"results"/name for name in (
+                "native_field_observations.json", "native_field_samples.parquet", "native_potential_audit.parquet")]
+            outputs = [file_record(path, recorded_path=path.relative_to(moved)) for path in paths]
+            # Preserve the typed receipt's declared evidence role in the owner manifest,
+            # just as prepared GUI publication does.
+            outputs[0] = {**receipt, "path": paths[0].relative_to(moved).as_posix()}
+            document = {"project": "ion_processor", "run_id": moved.name, "status": "success",
+                        "inputs": {"model": committed["resolved_model"]}, "outputs": outputs[:-1]}
+            manifest.write_text(json.dumps(document), encoding="utf-8")
+            derivative = root/"after_relocation"
+            with self.assertRaisesRegex(ValueError, "lacks one consistent bound input"):
+                application.export_current_field_diagnostics(
+                    moved, observation_receipt=records["receipt"], resolved_model=records["resolved_model"],
+                    output_directory=derivative, owner_manifest=file_record(manifest))
+            self.assertFalse(derivative.exists())
+            document["outputs"] = outputs
+            manifest.write_text(json.dumps(document), encoding="utf-8")
+            from msplatform.applications.ip_gui_replay import _sealed_field_observations
+
+            gui_inputs = _sealed_field_observations(moved, document)
+            self.assertEqual(gui_inputs["receipt"], records["receipt"])
+            self.assertEqual(gui_inputs["model"], records["resolved_model"])
+            with (mock.patch.dict(os.environ, {"SOURCE_DATE_EPOCH": "0"}),
+                  matplotlib.rc_context({"svg.hashsalt": "ip-typed-parity"})):
+                cold = application.export_current_field_diagnostics(
+                    moved, observation_receipt=records["receipt"], resolved_model=records["resolved_model"],
+                    output_directory=derivative, owner_manifest=file_record(manifest))
+            self.assertEqual(cold["fits"], report["fits"])
+            self.assertEqual(cold["native_observations"]["record_base"], "explicit_owner_manifest")
+            self.assertEqual(cold["native_observations"]["owner_manifest"]["sha256"], file_record(manifest)["sha256"])
+            self.assertEqual(cold["native_observations"]["receipt"]["sha256"], receipt["sha256"])
+            for item in cold["outputs"]:
+                path = Path(item["path"])
+                self.assertEqual(path.read_bytes(), (moved/"results"/path.name).read_bytes())
+
+            if managed_gui:
+                self._assert_windows_managed_field_derivative(root / "managed", moved, cold)
+                return
+
+            import subprocess
+            import sys
+            from msplatform.applications.ip_field_derivative_worker import render_verified_derivative
+
+            def launch(arguments, records):
+                self.assertGreater(len(records), 5)
+                completed = subprocess.run(
+                    [sys.executable, *arguments], cwd=root, timeout=60, capture_output=True, text=True,
+                )
+                if completed.returncode:
+                    raise RuntimeError(completed.stderr)
+
+            actual_work = root / "verified-worker-output"
+            actual_work.mkdir()
+            guarded_output = root / "verified-derivative"
+            authority = dict(observation_receipt=records["receipt"], resolved_model=records["resolved_model"],
+                             owner_manifest=file_record(manifest))
+            with mock.patch.dict(os.environ, {"SOURCE_DATE_EPOCH": "0"}):
+                actual = render_verified_derivative(moved, output=guarded_output, work=actual_work,
+                                                    launch=launch, account=lambda: None, **authority)
+            self.assertEqual(cold["fits"], actual["fits"])
+            self.assertEqual(cold["native_observations"], actual["native_observations"])
+            self.assertEqual(actual["producer"]["visualization"]["actual_source_capture"],
+                             "frozen_verified_import")
+            self.assertEqual(actual["producer"]["visualization"]["verified_private_inventory_sha256"],
+                             file_record(actual_work / "inventory.json")["sha256"])
+            for item in actual["outputs"]:
+                path = Path(item["path"])
+                self.assertEqual(path.parent, guarded_output)
+                if path.suffix == ".png":
+                    self.assertEqual(path.read_bytes(), (moved / "results" / path.name).read_bytes())
+            from msplatform.applications.ip_field_derivative_worker import _publish_derivative
+
+            gui_output = root / "gui-relative-derivative"
+            identity = dict(construction_policy="prepared_gui_refine",
+                            owner_manifest_sha256=authority["owner_manifest"]["sha256"],
+                            observation_receipt_sha256=authority["observation_receipt"]["sha256"])
+            records = (
+                file_record(actual_work / "inventory.json"),
+                file_record(actual_work / "code/msplatform/visualization/ip_field_diagnostics.py"),
+            )
+            gui = _publish_derivative(actual_work / "rendered", gui_output, *records,
+                                      output_name_only=True, field_identity=identity)
+            self.assertEqual(gui["native_field_identity"], identity)
+            self.assertTrue(all(Path(item["path"]).name == item["path"] for item in gui["outputs"]))
+            self.assertEqual(gui, json.loads((gui_output / "field_diagnostics.json").read_bytes()))
+            with self.assertRaises(FileExistsError):
+                _publish_derivative(actual_work / "rendered", gui_output, *records,
+                                    output_name_only=True, field_identity=identity)
+            shutil.rmtree(actual_work)
+            self.assertEqual(actual, json.loads((guarded_output / "field_diagnostics.json").read_bytes()))
+
+            document["outputs"] = outputs[:-1]
+            manifest.write_text(json.dumps(document), encoding="utf-8")
+            authority["owner_manifest"] = file_record(manifest)
+            rejected_work = root / "rejected-verified-worker"
+            rejected_work.mkdir()
+            rejected_output = root / "rejected-verified-derivative"
+            with self.assertRaisesRegex(RuntimeError, "lacks one consistent bound input"):
+                render_verified_derivative(moved, output=rejected_output, work=rejected_work,
+                                           launch=launch, account=lambda: None, **authority)
+            self.assertFalse(rejected_output.exists())
 
 
 

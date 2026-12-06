@@ -1,10 +1,6 @@
 """Render admitted IP field samples and already resolved section outlines."""
-from pathlib import Path
 from typing import Any
 import numpy as np
-from msplatform.io.file_identity import file_sha256
-PRODUCER_SOURCE_PATH = Path(__file__).resolve()
-PRODUCER_SOURCE_SHA256 = file_sha256(PRODUCER_SOURCE_PATH)
 
 def build_line_figure(rows: list[dict], config: dict, kind: str) -> tuple[Any, Any]:
     """Plot actual PA potential and field samples; metal nodes are visible gaps."""

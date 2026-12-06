@@ -1,5 +1,8 @@
 -- Read-only native potential audit; coordinates and voltages share Fly inputs.
 local directory=assert(debug.getinfo(1,'S').source:sub(2):match('^(.*[/\\])'))
+local wire_dir=assert(os.getenv('MSPLATFORM_IP_FIELD_WIRE_DIR'),'explicit private IP field wire directory required')
+assert(wire_dir~='','explicit private IP field wire directory required')
+wire_dir=wire_dir..package.config:sub(1,1)
 local c=assert(loadfile(directory..'frozen_config.lua'))()
 local native_path=assert(loadfile(directory..'native_run_path.lua'))()
 local waveforms=assert(loadfile(directory..'voltage_waveforms.lua'))()
@@ -24,7 +27,7 @@ local expected_samples=#d.stages*(
  math.floor((maximum[2]-origin[2])/(grid*d.orthogonal_grid_multiple)+1e-9)+1+
  #d.sections*transverse_count*transverse_count)
 assert(expected_samples<=d.maximum_samples,'native field diagnostic sample budget exceeded before queries')
-local out=assert(io.open(directory..'native_potential_audit.csv','w'))
+local out=assert(io.open(wire_dir..'native_potential_audit.csv','w'))
 out:write('t_us,x_mm,y_mm,z_mm,potential_v\n')
 for _,t in ipairs({timing.primary_quench_us-d.epsilon_us,timing.primary_quench_us,
  drive.pulse_start_us(c)+d.epsilon_us}) do
@@ -59,7 +62,7 @@ local function axis_values(a,bound,step)
  return values
 end
 local samples=0
-out=assert(io.open(directory..'native_field_samples.csv','w'))
+out=assert(io.open(wire_dir..'native_field_samples.csv','w'))
 out:write('stage_id,section_id,sample_kind,t_us,x_mm,y_mm,z_mm,potential_v,ex_v_per_mm,ey_v_per_mm,ez_v_per_mm,electrode\n')
 local function sample(stage,section,kind,t,x,y,z,voltages)
  samples=samples+1

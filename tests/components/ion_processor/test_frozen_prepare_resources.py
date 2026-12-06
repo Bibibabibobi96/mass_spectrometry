@@ -33,7 +33,7 @@ run.mkdir(); (run/'inputs').mkdir()
 (run/'run_config.json').write_text('{"schema_version":1}', encoding='utf-8')
 prepare(run, root/'src/msplatform/components/ion_processor', vendor)
 for relative in ('analysis/ip_extraction_force_budget.py', 'components/ion_processor/force_geometry.py',
-                 'components/ion_processor/force_protocol.py', 'visualization/ip_extraction_force_budget.py'):
+                 'contracts/ip_force_protocol.py', 'visualization/ip_extraction_force_budget.py'):
     original = root/'src/msplatform'/relative
     frozen = run/'inputs/code/src/msplatform'/relative
     assert frozen.read_bytes() == original.read_bytes(), relative
@@ -54,7 +54,7 @@ class FrozenPrepareResourceTests(unittest.TestCase):
             "msplatform.applications.ip_batch_restore",
             "msplatform.analysis.ip_extraction_force_budget",
             "msplatform.components.ion_processor.force_geometry",
-            "msplatform.components.ion_processor.force_protocol",
+            "msplatform.contracts.ip_force_protocol",
             "msplatform.visualization.ip_extraction_force_budget",
             "msplatform.execution.retention",
             "msplatform.analysis.population_moments",

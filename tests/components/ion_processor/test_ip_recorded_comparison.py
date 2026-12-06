@@ -147,6 +147,89 @@ class RecordedComparisonTests(unittest.TestCase):
             with open_extraction_response_table(result["summary"],"factorial_effects",batch_size=2):
                 pass
 
+    def test_current_csvless_spatial_evidence_preserves_crossings(self):
+        from msplatform.contracts.particle_events import PARTICLE_STATE_COLUMNS
+        from msplatform.io.ip_sample_table import FORMAT, NAME, native_sample_rows, publish_samples
+        from msplatform.results.ip_diagnostics import KIND, SNAPSHOTS, write_diagnostic_tables
+        from msplatform.results.ip_particle_state import FORMAT as STATE_FORMAT, write_particle_state
+
+        request = self.request()
+        run = Path(request.cases[0].source_manifest["path"]).parent.resolve()
+        legacy = application.load_recorded_case(run, "Cell 0", include_samples=True)
+        old = application.prepare_spatial_crossings(legacy, [7., 0.])
+        wire = run/"simion/samples.csv"
+        wire_bytes = wire.read_bytes()
+        wire.write_bytes(wire_bytes+b"\n")
+        with self.assertRaises((ValueError, AssertionError)):
+            application.prepare_spatial_crossings(legacy, [7., 0.])
+        wire.write_bytes(wire_bytes)
+        target = run/"results"/NAME
+        publish_samples(target, native_sample_rows(wire))
+
+        config = legacy["config"] | {"particle_state_format": STATE_FORMAT}
+        write_json(run/"inputs/resolved_model.json", config)
+        events = []
+        snapshots = []
+        for pid, source in legacy["sources"].items():
+            for kind, row in (("source", source), ("extraction_exit", legacy["exits"].get(pid)),
+                              ("terminal", legacy["terminals"][pid])):
+                if row is None:
+                    continue
+                state = dict.fromkeys(PARTICLE_STATE_COLUMNS, 0.)
+                state.update(particle_id=pid, event=kind, status="alive", terminal_reason=row["reason"],
+                    time_us=float(row["t_us"]), axial_z_mm=float(row["z_mm"]),
+                    transverse_x_mm=float(row["x_mm"]), transverse_y_mm=float(row["y_mm"]),
+                    velocity_axial_m_s=1000*float(row["vz_mm_us"]), velocity_x_m_s=1000*float(row["vx_mm_us"]),
+                    velocity_y_m_s=1000*float(row["vy_mm_us"]))
+                events.append(state)
+            for label, time in (("source", 0.), ("pre_extraction", 1.)):
+                snap = dict.fromkeys(SNAPSHOTS)
+                snap.update(snapshot=label, particle_id=pid, t_us=time, status="alive", reason="none",
+                            electrode_id="", **{key: float(source[key]) for key in application.VALUES})
+                snapshots.append(snap)
+        write_particle_state(run, events, config)
+        for path in run.rglob("*.csv"):
+            path.unlink()
+        refs, context = write_diagnostic_tables(run/"results", dict(snapshots=snapshots, census=[]),
+            dict(config=config, sources=legacy["sources"], snapshots=[("source", 0.), ("pre_extraction", 1.)]))
+        write_json(run/"results/diagnostics_summary.json", dict(schema_version=2, kind=KIND,
+            role="ion_processor_diagnostics_summary", source_particle_count=3, tables=refs, table_context=context))
+        receipt = run/"results/batch_merge_receipt.json"
+        sample = {**file_record(target), "format": FORMAT}
+        write_json(receipt, dict(schema_version=2, role="ion_processor_batch_merge",
+                                 all_ids_closed=True, sampled_trajectory=sample))
+        manifest = run/"run_manifest.json"
+        document = json.loads(manifest.read_bytes())
+        def seal(excluded=()):
+            document["outputs"] = [file_record(path) for path in sorted(run.rglob("*")) if path.is_file()
+                                   and path not in (manifest, run/"run_config.json", *excluded)]
+            write_json(manifest, document)
+
+        seal()
+        self.assertFalse(list(run.rglob("*.csv")))
+        current = application.load_recorded_case(run, "Cell 0", include_samples=True)
+        self.assertEqual(current["sample_index_basis"], "one_based_parquet_data_row")
+        self.assertEqual(current["sample_record"], sample)
+        self.assertIn(str(receipt), {record["path"] for record in current["source_records"]})
+        updated = application.prepare_spatial_crossings(current, [7., 0.])
+        self.assertEqual(len(updated), len(old))
+        for before, after in zip(old, updated, strict=True):
+            for key, value in before.items():
+                self.assertEqual(after[key], value-1 if key.endswith("_sample_line") and value is not None else value)
+
+        # A usable legacy file, even manifest-bound, cannot rescue current evidence.
+        wire.write_bytes(wire_bytes)
+        seal((target,))
+        with self.assertRaisesRegex(ValueError, "current IP sample evidence not manifest-bound"):
+            application.load_recorded_case(run, "Cell 0", include_samples=True)
+        seal((receipt,))
+        with self.assertRaisesRegex(ValueError, "current IP sample evidence not manifest-bound"):
+            application.load_recorded_case(run, "Cell 0", include_samples=True)
+        seal()
+        receipt.write_bytes(receipt.read_bytes()+b" ")
+        with self.assertRaises((ValueError, AssertionError)):
+            application.load_recorded_case(run, "Cell 0", include_samples=True)
+
     def test_explicit_planes_and_stopped_failed_source_keep_identity(self):
         from dataclasses import replace
         from msplatform.storage import ArtifactStore

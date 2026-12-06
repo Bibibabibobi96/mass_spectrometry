@@ -10,6 +10,9 @@ import msplatform.execution.manifest_verification as _canonical_manifest_verific
 from msplatform.adapters.simion.native_completion import retention_api as _manifest_retention_api
 
 import copy
+import csv
+from contextlib import redirect_stdout
+from io import StringIO
 import json
 import os
 import shutil
@@ -23,7 +26,6 @@ from msplatform.io import manifest_records
 import tempfile
 import unittest
 from unittest.mock import patch
-import zipfile
 
 from msplatform.io.file_identity import file_sha256
 from msplatform.execution.partitioning import batch_plan_from_dispatch
@@ -34,7 +36,15 @@ from msplatform.adapters.simion import particle_batch_io as batch_csv
 from msplatform.applications.ip_batch_materialization import materialize_batches
 from msplatform.applications import ip_native_preparation as functional
 from msplatform.components.ion_processor.timing import derive_native_timing
-from msplatform.components.ion_processor.force_protocol import STEP_COLUMNS, IMPULSE_COLUMNS
+from msplatform.contracts.ip_force_protocol import STEP_COLUMNS, IMPULSE_COLUMNS
+
+
+from msplatform.execution.recorded_file_removal import write_json_atomic as write
+from msplatform.io import ip_sample_table as c
+from msplatform.io.ip_force_observations import TABLES
+from msplatform.io.ip_native_events import COLUMNS as EVENTS
+from msplatform.io.manifest_records import file_record
+import pyarrow.parquet as pq
 
 PROJECT=Path(__file__).resolve().parents[3]/"src/msplatform/components/ion_processor"
 
@@ -45,7 +55,9 @@ class BatchingTests(unittest.TestCase):
     def setUp(self) -> None:
         self.temp=tempfile.TemporaryDirectory(prefix="ion_processor_batch_")
         self.addCleanup(self.temp.cleanup)
-        self.run=Path(self.temp.name)/"run"
+        self.run=Path(self.temp.name).resolve()/"run"
+        self.native_work = self.run.parent / "private-observations"
+        self.native_work.mkdir()
         for name in ("inputs","simion","results","logs"):(self.run/name).mkdir(parents=True)
         self.config={name:functional.read_json(PROJECT/"config"/f"{name}.json") for name in ("baseline","gas_environment","numerics","source","native_operating_point")}
         self.config["baseline"]=project_ip_baseline(self.config["gas_environment"],self.config["baseline"])
@@ -93,41 +105,6 @@ class BatchingTests(unittest.TestCase):
             ip_continuation.native_field_sample_path(self.run)
         with self.assertRaisesRegex(ValueError, "diagnostic source is not bound"):
             ip_continuation.analysis_source_record(self.run, source)
-    def current_partial_fixture(self, *, incomplete=False):
-        """Current FileRecords and genuinely validated synthetic worker rows; no native producer claim."""
-        child = self.run
-        parent = self.run.parent/"20261203_120000__test__simion__inert-partial-parent"
-        shutil.copytree(child, parent)
-        self.run = parent
-        try:
-            for name in ("processor.gem", "runtime.lua", "processor.fly2", "source_states.lua"):
-                (parent/"simion"/name).write_text("INERT_CURRENT_INPUT_NO_NATIVE_SOLVE " + name, encoding="utf-8")
-            (parent/"simion/native_field_samples.csv").write_text("INERT_FIELD_RECORD_NO_NATIVE_MEASUREMENT\n", encoding="utf-8")
-            _, complete = self.planning()
-            plan = self.materialize(complete)
-            self.populate(plan)
-            for batch in plan["batches"]:
-                functional.write_json(parent/f"results/native_batch_completion_{batch['index']:04d}.json",
-                    dict(schema_version=1, role="ion_processor_native_batch_completion", completed=True,
-                         exit_code=0, batch=batch, process_name="INERT_TEST_METADATA_NO_NATIVE_PROCESS"))
-            merging.merge_batches(parent, parent/"results/batches.json")
-            functional.write_json(parent/"results/simion_execution_batch_plan.json", plan)
-            if incomplete:
-                (parent/f"results/native_batch_completion_{plan['batches'][-1]['index']:04d}.json").unlink()
-            inputs = {path.relative_to(parent).as_posix(): str(path) for path in (parent/"inputs").rglob("*") if path.is_file()}
-            inputs.update({path.relative_to(parent).as_posix(): str(path) for path in (parent/"simion").iterdir()
-                           if path.is_file() and path.suffix not in {".csv"}})
-            functional.write_json(parent/"run_config.json", dict(schema_version=2, run_id=parent.name,
-                project="ion_processor", mode="native_electrode_functional", project_root=str(parent), inputs=inputs,
-                artifact_retention=dict(policy_version=1, **{"class": "solver_review"},
-                    reason="INERT current continuation metadata; no solver or scientific qualification")))
-            manifest = publish_fixture_manifest(parent, "failed")
-        finally:
-            self.run = child
-        for name in ("processor.gem", "runtime.lua", "processor.fly2", "source_states.lua"):
-            shutil.copyfile(parent/"simion"/name, child/"simion"/name)
-        return parent, plan, manifest
-
     def assert_retired_batch_actions_cannot_start(self, *actions: str) -> None:
         module = "msplatform.workflows.ion_processor.functional"
         repo = PROJECT.parents[3]
@@ -141,198 +118,6 @@ class BatchingTests(unittest.TestCase):
                 )
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn("No module named 'msplatform.workflows'", result.stderr)
-
-    def test_current_partial_entry_failure_and_archive_restore_refuse_overwrite(self) -> None:
-        self.assert_retired_batch_actions_cannot_start("prepare-partial-continuation", "restore-partial-batches")
-        parent, batches, _ = self.current_partial_fixture(incomplete=True)
-        parent_before = {path: path.read_bytes() for path in parent.rglob("*") if path.is_file()}
-        selected = continuation_app.prepare_partial_batch_replay(self.run, parent)
-        self.assertEqual((selected["reusable_unit_count"], selected["replay_unit_count"]), (len(batches["batches"])-1, 1))
-        restored = restore_app.restore_reusable_batches(self.run)
-        self.assertEqual(restored["restored_batch_indices"], list(range(1, len(batches["batches"]))))
-        self.assertFalse((self.run/f"simion_batch_{batches['batches'][-1]['index']:04d}").exists())
-        first = self.run/"simion_batch_0001/events.csv"
-        original = first.read_bytes()
-        with self.assertRaises(FileExistsError):
-            restore_app.restore_reusable_batches(self.run)
-        self.assertEqual(first.read_bytes(), original)
-        self.assertEqual(parent_before, {path: path.read_bytes() for path in parent.rglob("*") if path.is_file()})
-
-    def test_frozen_current_partial_and_zero_native_complete_reuse(self) -> None:
-        """Verified synthetic records; real frozen CLI/PS with lease/projection stubs."""
-        from msplatform.execution.inputs import enumerate_python_sources, freeze_python_package
-        powershell = shutil.which("pwsh")
-        if not powershell:
-            self.skipTest("PowerShell 7 needed for real controlled zero-native branch")
-        parent, batches, _ = self.current_partial_fixture()
-        parent_before = {path: path.read_bytes() for path in parent.rglob("*") if path.is_file()}
-        repo = PROJECT.parents[3]
-        code = self.run/"inputs/code"
-        freeze_python_package(repo, code, relative_paths=enumerate_python_sources(repo,
-            package_roots=("src/msplatform",), provider_root="src/msplatform", resource_suffixes=(".json",)))
-        bootstrap = (
-            "import sys,runpy,importlib.util;from pathlib import Path;root=Path(sys.argv[1]);"
-            "sys.path[:0]=[str(root/'src'),str(root)];m=sys.argv[2];spec=importlib.util.find_spec(m);"
-            "assert spec is None or Path(spec.origin).resolve()==(root/'src'/Path(*m.split('.'))).with_suffix('.py').resolve();"
-            "sys.argv=[m,*sys.argv[3:]];runpy.run_module(m,run_name='__main__')")
-        def invoke(module, *args):
-            return subprocess.run([sys.executable, "-I", "-B", "-c", bootstrap, str(code), module,
-                "--run", str(self.run), *args], cwd=self.run.parent, capture_output=True,
-                text=True, encoding="utf-8", timeout=60)
-        current = "msplatform.applications.ip_batch_continuation"
-        selected = invoke(current, "--baseline-run", str(parent))
-        self.assertEqual(selected.returncode, 0, selected.stderr)
-        planned = json.loads(selected.stdout)
-        self.assertEqual((planned["reusable_unit_count"], planned["replay_unit_count"]), (len(batches["batches"]), 0))
-        # Missing actual frozen entry cannot borrow the active source tree.
-        entry = code/"src/msplatform/applications/ip_batch_continuation.py"
-        original = entry.read_bytes();entry.unlink()
-        missing = invoke(current, "--baseline-run", str(parent))
-        self.assertNotEqual(missing.returncode, 0)
-        self.assertIn("No module named " + current, missing.stderr)
-        entry.write_bytes(original)
-        reader = code/"src/msplatform/results/ip_continuation.py"
-        original = reader.read_bytes();reader.unlink()
-        denied = invoke("msplatform.applications.ip_batch_restore")
-        self.assertNotEqual(denied.returncode, 0)
-        self.assertIn("msplatform.results", denied.stderr)
-        self.assertTrue((repo/"src/msplatform/results/ip_continuation.py").is_file())
-        reader.write_bytes(original)
-        restored = invoke("msplatform.applications.ip_batch_restore")
-        self.assertEqual(restored.returncode, 0, restored.stderr)
-        self.assertEqual(json.loads(restored.stdout)["restored_batch_indices"], list(range(1, len(batches["batches"])+1)))
-        driver = self.run.parent/"zero_native_reuse.ps1"
-        driver.write_text(r'''param($Support,$Runner,$Code,$Python,$Run,$Parent)
-Set-StrictMode -Version Latest;$ErrorActionPreference='Stop'
-. $Support
-$ast=[Management.Automation.Language.Parser]::ParseFile($Runner,[ref]$null,[ref]$null)
-$guard=$ast.Find({param($n)$n-is[Management.Automation.Language.FunctionDefinitionAst]-and$n.Name-eq'Protect-IonProcessorContinuationInputs'},$true)
-Invoke-Expression $guard.Extent.Text
-$branch=$ast.Find({param($n)$n-is[Management.Automation.Language.IfStatementAst]-and$n.Extent.Text.StartsWith('if($wholeUnitReplay-and$partialReplayCount-eq0)')},$true)
-if($null-eq$branch){throw 'actual complete-reuse branch is missing'}
-$script:leases=0
-function Enter-HostExecutionLease {param($StatePath,$Role,$Stage) if($Stage-ne'postprocess'){throw 'NATIVE_RELAUNCH_FORBIDDEN'};$script:leases++;return @{}}
-function Get-RunNativeExecutionContext {param($Package,$Paths,$Tool) return @{projected_paths=@($Code,$Run);environment=@{PYTHONPATH=(@((Join-Path $Code 'src'),$Code)-join[IO.Path]::PathSeparator)}}}
-function Invoke-ResourceBudgetedProcess {throw 'NATIVE_RELAUNCH_FORBIDDEN'}
-function Write-RunJson {param($Path,$Value) $Value|ConvertTo-Json -Depth 100|Set-Content -LiteralPath $Path -Encoding utf8}
-$pathContext=@{host_resource_state_path=(Join-Path $Run 'unused_host.sqlite3')}
-$package=@{result_dir=(Join-Path $Run 'results')}
-$wholeUnitReplay=$true
-$partialPlan=Get-Content (Join-Path $Run 'inputs/partial_batch_replay/simion_whole_unit_replay_plan.json') -Raw|ConvertFrom-Json
-$partialReplayCount=[int]$partialPlan.replay_unit_count
-$predecessor=[string]$partialPlan.predecessor.run_dir
-if([IO.Path]::GetFullPath($predecessor)-ne[IO.Path]::GetFullPath($Parent)){throw 'plan parent differs from protected source'}
-$guards=@{streams=[Collections.Generic.List[object]]::new()}
-Protect-IonProcessorContinuationInputs -Predecessor $Parent -Context $guards
-try{
- $archive=Join-Path $Parent 'results/merged_worker_csv_batch_0001.zip'
- $denied=$false;try{$writer=[IO.File]::Open($archive,'Open','Write','None');$writer.Dispose()}catch{$denied=$true}
- if(-not$denied){throw 'source archive was writable during actual reuse'}
- Invoke-Expression $branch.Extent.Text
- if(-not$nativeCompleted-or$script:leases-ne1){throw 'complete reuse did not stay in one postprocess-only branch'}
- $usage=Get-Content (Join-Path $Run 'results/simion_batch_resource_usage.json') -Raw|ConvertFrom-Json
- if($usage.execution_wave.process_count-ne0-or$usage.execution_wave.reused_batch_count-ne$partialPlan.reusable_unit_count){throw 'complete reuse launched or lost batches'}
- if(Test-Path (Join-Path $Run 'unused_host.sqlite3')){throw 'software fixture entered managed host state'}
- 'CONTROLLED_COMPLETE_REUSE=PASS'
-}finally{foreach($stream in $guards.streams){$stream.Dispose()}}
-''', encoding="utf-8")
-        runner = repo/"src/msplatform/applications/resources/ion_processor_native_stage.ps1"
-        support = repo/"src/msplatform/execution/resources/run_artifact_support.ps1"
-        complete = subprocess.run([powershell, "-NoProfile", "-File", str(driver), str(support),
-            str(runner), str(code), sys.executable, str(self.run), str(parent)], cwd=self.run.parent,
-            capture_output=True, text=True, encoding="utf-8", timeout=60)
-        self.assertEqual(complete.returncode, 0, complete.stdout + complete.stderr)
-        self.assertIn("NATIVE_STARTS=0", complete.stdout)
-        self.assertIn("CONTROLLED_COMPLETE_REUSE=PASS", complete.stdout)
-        self.assertEqual([int(row["particle_id"]) for row in batch_csv.read_native_particle_csv(self.run/"simion/events.csv")[1]
-                          if row["event"] == "terminal"], list(range(1, 101)))
-        self.assertEqual(parent_before, {path: path.read_bytes() for path in parent.rglob("*") if path.is_file()})
-
-    def test_partial_replay_restores_raw_and_archived_workers_and_replays_missing(self) -> None:
-        parent = Path(self.temp.name)/"parent"
-        for name in ("inputs", "results", "logs", "simion_batch_0001", "simion_batch_0002", "simion_batch_0003"):
-            (parent/name).mkdir(parents=True)
-        batches = [dict(index=i, particle_id_min=(i-1)*2+1, particle_id_max=i*2, count=2,
-                        simion_particle_id_offset=(i-1)*2) for i in (1, 2, 3)]
-        functional.write_json(parent/"results/simion_execution_batch_plan.json", dict(particle_count=6, batches=batches))
-        config = dict(source=dict(particle_count=6))
-        functional.write_json(parent/"inputs/resolved_model.json", dict(native_field=dict(directory="fixture")))
-        (parent/"simion").mkdir()
-        (parent/"simion/native_field_samples.csv").write_text("field fixture\n", encoding="utf-8")
-        names = ("events.csv", "samples.csv", "extraction_steps.csv", "extraction_impulses.csv")
-        for batch in batches:
-            index = batch["index"]
-            folder = f"simion_batch_{index:04d}"
-            functional.write_json(parent/folder/"batch_input.json", dict(batch=batch, source_global_ids=[index*2-1, index*2]))
-            (self.run/folder).mkdir()
-            functional.write_json(self.run/folder/"batch_input.json", dict(batch=batch, source_global_ids=[index*2-1, index*2]))
-            if index == 3:
-                continue
-            functional.write_json(parent/f"results/native_batch_completion_{index:04d}.json",
-                                  dict(role="ion_processor_native_batch_completion", completed=True, exit_code=0, batch=batch))
-            (parent/f"logs/flight_batch_{index:04d}.log").write_text("ION_PROCESSOR_END\nstatus,Fly completed. 2 splats, 2.19 seconds\n", encoding="utf-8")
-            for name in (*names, "collision_rng_seeds.csv", "hs1_bound_parameters.csv"):
-                (parent/folder/name).write_text(f"fixture {index} {name}\n", encoding="utf-8")
-        folder = "simion_batch_0002"
-        prefix = "results/merged_worker_csv_batch_0002"
-        archive = parent/(prefix+".zip")
-        sources = []
-        with zipfile.ZipFile(archive, "w") as bundle:
-            for name in names:
-                path = parent/folder/name
-                record = _canonical_retention.file_record(path)
-                record["path"] = f"{folder}/{name}"
-                sources.append(record)
-                bundle.write(path, record["path"])
-                path.unlink()
-        archive_plan = parent/(prefix+"_archive_plan.json")
-        functional.write_json(archive_plan, dict(role="ion_processor_worker_csv_archive_plan", status="verified",
-            source_files=sources, archive=dict(path=prefix+".zip")))
-        functional.write_json(parent/(prefix+"_archive_receipt.json"), dict(role="ion_processor_worker_csv_archive_receipt",
-            status="complete", plan_sha256=file_sha256(archive_plan), removed_files=[row["path"] for row in sources]))
-        functional.write_json(parent/"run_config.json", dict(run_id=parent.name))
-        records = [_canonical_retention.file_record(path) for path in parent.rglob("*") if path.is_file() and path.name != "run_config.json"]
-        manifest = dict(run_config=_canonical_retention.file_record(parent/"run_config.json"), inputs={}, outputs=records)
-        functional.write_json(parent/"run_manifest.json", dict(schema_version=2, role="simulation_run_manifest", project=functional.PROJECT,
-            mode="native_electrode_functional", run_id=parent.name, status="failed", **manifest))
-        before = {path: path.read_bytes() for path in parent.rglob("*") if path.is_file()}
-        with patch.object(continuation_app, "continuation_ancestry", return_value=[parent]), patch.object(continuation_app, "validate_continuation_science", return_value=(manifest, config)):
-            plan = continuation_app.prepare_partial_batch_replay(self.run, parent)
-        self.assertEqual([row["action"] for row in plan["units"]], ["reuse", "reuse", "replay"])
-        with patch.object(restore_app, "frozen_release_states", return_value=[dict(particle_id=i) for i in range(1, 7)]):
-            result = restore_app.restore_reusable_batches(self.run)
-        self.assertEqual(result["restored_batch_indices"], [1, 2])
-        self.assertEqual((self.run/folder/"events.csv").read_text(), "fixture 2 events.csv\n")
-        self.assertFalse((self.run/"simion_batch_0001/events.csv").exists())
-        self.assertFalse((self.run/"simion_batch_0003/events.csv").exists())
-        self.assertEqual(before, {path: path.read_bytes() for path in parent.rglob("*") if path.is_file()})
-        # If this child also fails, the next run follows its bound prior plan;
-        # already reused units remain at the original owner instead of re-flying.
-        functional.write_json(self.run/"results/simion_execution_batch_plan.json", dict(particle_count=6, batches=batches))
-        config_record = functional.read_json(self.run/"run_config.json")
-        inputs = {key: _canonical_retention.file_record(Path(value)) for key, value in config_record["inputs"].items()}
-        outputs = [_canonical_retention.file_record(path) for path in self.run.rglob("*")
-                   if path.is_file() and path.name not in {"run_manifest.json", "run_config.json"}]
-        child_manifest = dict(schema_version=2, role="simulation_run_manifest", project=functional.PROJECT, mode="native_electrode_functional",
-            run_id=self.run.name, status="failed", run_config=_canonical_retention.file_record(self.run/"run_config.json"),
-            inputs=inputs, outputs=outputs)
-        functional.write_json(self.run/"run_manifest.json", child_manifest)
-        grandchild = Path(self.temp.name)/"grandchild"
-        for name in ("inputs", "results", "logs", "simion"):
-            (grandchild/name).mkdir(parents=True)
-        functional.write_json(grandchild/"run_config.json", dict(inputs={}, parameters={}))
-        with patch.object(continuation_app, "validate_continuation_science", return_value=(child_manifest, config)):
-            resumed = continuation_app.prepare_partial_batch_replay(grandchild, self.run)
-        self.assertEqual([row["action"] for row in resumed["units"]], ["reuse", "reuse", "replay"])
-        self.assertEqual(ip_continuation.reusable_batch_source(resumed["units"][0]), parent)
-        (parent/"simion_batch_0001/events.csv").unlink()
-        missing_child = Path(self.temp.name)/"missing-child"
-        for name in ("inputs", "results", "logs", "simion"):
-            (missing_child/name).mkdir(parents=True)
-        functional.write_json(missing_child/"run_config.json", dict(inputs={}, parameters={}))
-        with patch.object(continuation_app, "continuation_ancestry", return_value=[parent]), patch.object(continuation_app, "validate_continuation_science", return_value=(manifest, config)):
-            missing = continuation_app.prepare_partial_batch_replay(missing_child, parent)
-        self.assertEqual([row["action"] for row in missing["units"]], ["replay", "reuse", "replay"])
 
     def test_historical_completed_population_reads_preserve_ancestry_without_native_producer(self) -> None:
         # Inert fixture: the predecessor's exact merge and terminal facts are
@@ -453,15 +238,16 @@ try{
         self.assertTrue((repo/"src/msplatform/applications/ip_batch_dispatch.py").is_file())
         entry.write_bytes(original)
         _, complete = self.planning();plan = self.materialize(complete);self.populate(plan)
+        self.checkpoint_all(plan)
         current = "msplatform.applications.ip_batch_merge"
-        measured = invoke(current, "--batch-plan", str(self.run/"results/batches.json"))
+        arguments = ("--batch-plan", str(self.run/"results/batches.json"), "--native-work", str(self.native_work))
+        measured = invoke(current, *arguments)
         self.assertEqual(measured.returncode, 0, measured.stderr)
         self.assertEqual(json.loads(measured.stdout)["particle_count"], 100)
-        self.assertEqual([int(row["particle_id"]) for row in batch_csv.read_native_particle_csv(self.run/"simion/events.csv")[1]
-                          if row["event"] == "terminal"], list(range(1, 101)))
+        self.assertEqual(self.typed_terminal_ids(), list(range(1, 101)))
         checker = code_root/"src/msplatform/analysis/ip_batch_observations.py"
         checker.unlink()
-        denied = invoke(current, "--batch-plan", str(self.run/"results/batches.json"))
+        denied = invoke(current, *arguments)
         self.assertNotEqual(denied.returncode, 0)
         self.assertIn("ModuleNotFoundError", denied.stderr)
         self.assertIn("msplatform.analysis.ip_batch_observations", denied.stderr)
@@ -509,33 +295,6 @@ try{
                         processor_program=self.run / "simion/processor.lua")
             finally:
                 path.write_bytes(original)
-    def test_frozen_reader_owners_have_no_old_entry_and_archive_checks_are_read_only(self) -> None:
-        import hashlib
-        self.assertFalse((PROJECT.parents[3]/"src/msplatform/backends/simion/ip_batching.py").exists())
-        self.assertFalse((PROJECT.parents[3]/"src/msplatform/backends/simion/ip_batching.py").exists())
-        archive = self.run / "results/standalone_worker.zip"
-        payloads = {"worker/events.csv": b"exact-events\n", "worker/samples.csv": b"exact-samples\n"}
-        records = [dict(path=name, bytes=len(data), sha256=hashlib.sha256(data).hexdigest().upper())
-                   for name, data in payloads.items()]
-        with zipfile.ZipFile(archive, "w", compression=zipfile.ZIP_STORED) as bundle:
-            for name, data in payloads.items():
-                bundle.writestr(name, data)
-        original = archive.read_bytes()
-        ip_continuation.verify_worker_csv_archive(archive, records)
-        self.assertEqual(archive.read_bytes(), original)
-        for bad in (list(reversed(records)), [dict(records[0], bytes=0), records[1]],
-                    [dict(records[0], sha256="0" * 64), records[1]]):
-            with self.subTest(records=bad), self.assertRaisesRegex(ValueError, "archive .* differs"):
-                ip_continuation.verify_worker_csv_archive(archive, bad)
-            self.assertEqual(archive.read_bytes(), original)
-        # A ZIP that still has the same inventory must reject its damaged CRC.
-        damaged = bytearray(original)
-        damaged[original.index(payloads["worker/events.csv"])] ^= 1
-        archive.write_bytes(damaged)
-        with self.assertRaisesRegex(ValueError, "inventory or CRC differs"):
-            ip_continuation.verify_worker_csv_archive(archive, records)
-        self.assertEqual(archive.read_bytes(), damaged)
-
     def test_frozen_runtime_rejects_duplicate_authority_keys(self) -> None:
         from msplatform.results.ip_frozen_runtime import read_frozen_runtime_profile
 
@@ -884,331 +643,498 @@ if($script:reads-ne$count-or$global:MassSpectrometryImmutablePaSourceGuards.Coun
                 else:
                     path.write_bytes(original)
 
-    def populate(self,plan: dict) -> None:
-        fields=["event","particle_id","reason","t_us","x_mm","y_mm","z_mm","vx_mm_us","vy_mm_us","vz_mm_us"]
-        sample_fields=["particle_id",*fields[3:]]
-        gas=self.config["baseline"]["gas"]
-        expected=dict(gas_mass_amu=gas["mass_amu"],temperature_k=gas["temperature_k"],pressure_pa=0,
-            sigma_m2=gas["cross_section_m2"],mean_free_path_mm=gas["mean_free_path_mm"],
-            steps_per_mfp=self.config["numerics"]["hs1_steps_per_mfp"],
-            random_seed=self.config["numerics"]["seed"]+1,mark_collisions=0,trace_level=0)
+    def attempt(self, batch):
+        index = batch["index"]
+        return self.native_work / f"ip_batch_{index:04d}" / ("attempt-" + f"{index:032x}")
+
+    def populate(self, plan: dict, *, originals=None) -> None:
+        from msplatform.io.ip_collision_observations import HS1_COLUMNS, RNG_COLUMNS
+
+        gas = self.config["baseline"]["gas"]
+        expected = (gas["mass_amu"], gas["temperature_k"], 0, gas["cross_section_m2"],
+                    gas["mean_free_path_mm"], self.config["numerics"]["hs1_steps_per_mfp"],
+                    self.config["numerics"]["seed"] + 1, 0, 0)
         for batch in plan["batches"]:
-            folder=self.run/f"simion_batch_{batch['index']:04d}"
-            rows=[];samples=[];seeds=[]
-            for local in range(1,batch["count"]+1):
-                global_id=batch["simion_particle_id_offset"]+local
-                base=dict(particle_id=local,reason="none",t_us=0,x_mm=global_id,y_mm=0,z_mm=0,vx_mm_us=1,vy_mm_us=0,vz_mm_us=0)
-                rows.extend([{**base,"event":"source"},{**base,"event":"terminal","t_us":10,"reason":"timeout"}])
-                samples.append({key:base[key] for key in sample_fields})
-                seeds.append(dict(particle_id=local,global_particle_id=global_id,seed=41+global_id))
-            batch_csv.write_native_particle_csv(folder/"events.csv",fields,rows)
-            batch_csv.write_native_particle_csv(folder/"samples.csv",sample_fields,samples)
-            from msplatform.components.ion_processor.force_protocol import STEP_COLUMNS, IMPULSE_COLUMNS
-            batch_csv.write_native_particle_csv(folder/"extraction_steps.csv", list(STEP_COLUMNS), [])
-            batch_csv.write_native_particle_csv(folder/"extraction_impulses.csv", list(IMPULSE_COLUMNS), [])
-            batch_csv.write_native_particle_csv(folder/"collision_rng_seeds.csv",["particle_id","global_particle_id","seed"],seeds)
-            batch_csv.write_native_particle_csv(folder/"hs1_bound_parameters.csv",["phase",*expected],[dict(phase=phase,**expected) for phase in ("before_init","after_init")])
-            (self.run/f"logs/flight_batch_{batch['index']:04d}.log").write_text(f"INERT FIXTURE\nION_PROCESSOR_END\nstatus,Fly completed. {batch['count']} splats, 2.19 seconds\n",encoding="utf-8")
+            folder = self.attempt(batch)
+            folder.mkdir(parents=True, exist_ok=True)
+            events, samples, seeds = [], [], []
+            for local in range(1, batch["count"] + 1):
+                ordinal = batch["simion_particle_id_offset"] + local
+                global_id = ordinal if originals is None else originals[ordinal - 1]
+                native_id = local if originals is None else global_id
+                state = (global_id, 0, 0, 1, 0, 0)
+                events.extend([("source", native_id, "none", 0, *state),
+                               ("terminal", native_id, "timeout", 10, *state)])
+                samples.append((native_id, 0, *state))
+                seeds.append((native_id, global_id, self.config["numerics"]["seed"] + global_id - 1))
+            _write_wire(folder / "events.csv", EVENTS, events)
+            _write_wire(folder / "samples.csv", c.COLUMNS, samples)
+            _write_wire(folder / "extraction_steps.csv", STEP_COLUMNS, [])
+            _write_wire(folder / "extraction_impulses.csv", IMPULSE_COLUMNS, [])
+            _write_wire(folder / "collision_rng_seeds.csv", RNG_COLUMNS, seeds)
+            _write_wire(folder / "hs1_bound_parameters.csv", HS1_COLUMNS,
+                        [(phase, *expected) for phase in ("before_init", "after_init")])
+            log = self.run / "logs" / f"flight_batch_{batch['index']:04d}.log"
+            log.write_text(f"INERT FIXTURE\nION_PROCESSOR_END\nstatus,Fly completed. {batch['count']} splats, 2.19 seconds\n",
+                           encoding="utf-8")
+
+    def checkpoint(self, batch, *, originals=None):
+        index = batch["index"]
+        identity = dict(root_process_id=101 + index, root_process_started_at_utc_ticks=222 + index)
+        return merging.checkpoint_sampled_worker(
+            native_work=self.native_work, attempt_work=self.attempt(batch), run=self.run, batch=batch,
+            process=dict(identity, exit_code=0, completed=True, pressure_terminated=False), registered=identity,
+            stdout=self.run / "logs" / f"flight_batch_{index:04d}.log", original_ids=originals,
+            force_audit="extraction_force_audit" in self.config,
+        )
+
+    def checkpoint_all(self, plan):
+        return [self.checkpoint(batch) for batch in plan["batches"]]
+
+    def merge(self):
+        return merging.merge_batches(self.run, self.run / "results/batches.json", native_work=self.native_work)
+
+    def typed_terminal_ids(self):
+        return [row["particle_id"] for row in ip_continuation.open_ip_population_events(self.run, self.native_work)
+                if row["event"] == "terminal"]
+
+    def assert_no_closed_batch_or_merge(self, batch):
+        index = batch["index"]
+        self.assertFalse((self.attempt(batch).parent / "checkpoint" /
+                          f"native_batch_completion_{index:04d}.json").exists())
+        self.assertFalse((self.run / "results/batch_merge_receipt.json").exists())
 
     def test_public_merge_restores_full_ids_and_seed_audit(self) -> None:
-        _,complete=self.planning();plan=self.materialize(complete);self.populate(plan)
-        real_open = Path.open
-        writes = []
-        def track_open(path, *args, **kwargs):
-            mode = args[0] if args else kwargs.get("mode", "r")
-            if any(flag in mode for flag in ("w", "a", "x")):
-                self.assertNotEqual(path.name, "events_id_first.csv")
-                if path == self.run/"simion/events.csv":
-                    writes.append(path)
-            return real_open(path, *args, **kwargs)
-        with patch.object(Path, "open", track_open):
-            result=merging.merge_batches(self.run,self.run/"results/batches.json")
-        self.assertEqual(writes, [self.run/"simion/events.csv"])
-        self.assertFalse(list(self.run.rglob("events_id_first.csv")))
-        self.assertEqual(result["particle_count"],100)
-        fields,events=batch_csv.read_native_particle_csv(self.run/"simion/events.csv")
-        self.assertEqual(fields[0],"event")
-        self.assertEqual([int(r["particle_id"]) for r in events if r["event"]=="terminal"],list(range(1,101)))
-        _,seeds=batch_csv.read_native_particle_csv(self.run/"simion/collision_rng_seeds.csv")
-        self.assertEqual([int(r["global_particle_id"]) for r in seeds],list(range(1,101)))
-        self.assertEqual(len(batch_csv.read_native_particle_csv(self.run/"simion/hs1_bound_parameters.csv")[1]),2)
+        from msplatform.io.ip_collision_observations import read_hs1_observation, read_rng_observations
 
-    def test_partial_replay_merges_archived_and_new_workers_with_original_ids(self) -> None:
-        _, dispatch = self.planning()
-        plan = self.materialize(dispatch)
-        self.populate(plan)
-        self.assertGreater(len(plan["batches"]), 1)
-        functional.write_json(self.run/"results/simion_execution_batch_plan.json", plan)
-        functional.write_json(self.run/"results/batch_input_validation_receipt.json", dict(role="fixture"))
-        (self.run/"simion/native_field_samples.csv").write_text("field fixture\n", encoding="utf-8")
-        first = plan["batches"][0]
-        functional.write_json(self.run/"results/native_batch_completion_0001.json", dict(
-            role="ion_processor_native_batch_completion", completed=True, exit_code=0, batch=first))
-        merging.archive_merged_worker_csv(self.run, first)
-        parent = Path(self.temp.name)/"parent"
-        shutil.copytree(self.run, parent)
-        functional.write_json(parent/"run_config.json", dict(run_id=parent.name))
-        records = [_canonical_retention.file_record(path) for path in parent.rglob("*") if path.is_file() and path.name != "run_config.json"]
-        manifest = dict(run_config=_canonical_retention.file_record(parent/"run_config.json"), inputs={}, outputs=records)
-        functional.write_json(parent/"run_manifest.json", dict(schema_version=2, role="simulation_run_manifest", project=functional.PROJECT,
-            mode="native_electrode_functional", run_id=parent.name, status="failed", **manifest))
-        before = {path: path.read_bytes() for path in parent.rglob("*") if path.is_file()}
-        for folder in self.run.glob("simion_batch_*"):
-            shutil.rmtree(folder)
-        for path in (self.run/"results").iterdir():
-            if path.is_file(): path.unlink()
-        functional.write_json(self.run/"run_config.json", dict(inputs={}, parameters={}))
-        with patch.object(continuation_app, "continuation_ancestry", return_value=[parent]), patch.object(continuation_app, "validate_continuation_science", return_value=(manifest, self.config)):
-            continuation = continuation_app.prepare_partial_batch_replay(self.run, parent)
-        self.assertEqual(continuation["reusable_unit_count"], 1)
-        self.assertEqual(continuation["replay_unit_count"], len(plan["batches"])-1)
-        restore_app.restore_reusable_batches(self.run)
-        path = self.run/"results/simion_execution_batch_plan.json"
-        functional.write_json(path, plan)
-        materialize_batches(self.run, path)
-        pending = dict(plan, batches=plan["batches"][1:])
-        self.populate(pending)
-        merged = merging.merge_batches(self.run, path)
-        self.assertEqual(merged["particle_count"], 100)
-        self.assertEqual([int(row["particle_id"]) for row in batch_csv.read_native_particle_csv(self.run/"simion/events.csv")[1] if row["event"] == "terminal"], list(range(1, 101)))
-        self.assertFalse((self.run/"simion_batch_0001/processor.iob").exists())
-        self.assertFalse((self.run/"simion_batch_0001/events.csv").exists())
-        self.assertEqual(before, {path: path.read_bytes() for path in parent.rglob("*") if path.is_file()})
-
-    def test_injected_merge_preserves_original_sparse_ids_and_seeds_without_rebasing(self) -> None:
         _, complete = self.planning()
         plan = self.materialize(complete)
         self.populate(plan)
-        original = [2+3*index for index in range(100)]
-        self.config["injected_source"] = dict(particle_ids=original, mother_particle_count=120)
-        self.save_config()
-        for batch in plan["batches"]:
-            folder = self.run/f"simion_batch_{batch['index']:04d}"
-            for name in ("events.csv", "samples.csv", "collision_rng_seeds.csv"):
-                fields, rows = batch_csv.read_native_particle_csv(folder/name)
-                for row in rows:
-                    pid = original[batch["simion_particle_id_offset"] + int(row["particle_id"]) - 1]
-                    row["particle_id"] = pid
-                    if name == "collision_rng_seeds.csv":
-                        row.update(global_particle_id=pid, seed=self.config["numerics"]["seed"]+pid-1)
-                batch_csv.write_native_particle_csv(folder/name, fields, rows)
-        result = merging.merge_batches(self.run, self.run/"results/batches.json")
-        self.assertEqual(result["particle_count"], 100)
-        _, events = batch_csv.read_native_particle_csv(self.run/"simion/events.csv")
-        self.assertEqual([int(row["particle_id"]) for row in events if row["event"] == "terminal"], original)
-        _, seeds = batch_csv.read_native_particle_csv(self.run/"simion/collision_rng_seeds.csv")
-        self.assertEqual([int(row["global_particle_id"]) for row in seeds], original)
+        self.checkpoint_all(plan)
+        result = self.merge()
+        ids = list(range(1, 101))
+        self.assertEqual(result["particle_count"], len(ids))
+        self.assertEqual(self.typed_terminal_ids(), ids)
+        seeds = read_rng_observations(ip_continuation.current_ip_collision_rng_record(self.run))
+        self.assertEqual(list(seeds), [
+            dict(particle_id=pid, global_particle_id=pid, seed=self.config["numerics"]["seed"] + pid - 1)
+            for pid in ids
+        ])
+        self.assertEqual([entry["index"] for entry in result["hs1_observations"]],
+                         [batch["index"] for batch in plan["batches"]])
+        for entry in result["hs1_observations"]:
+            rows = read_hs1_observation(entry["observation"])
+            self.assertEqual([row["phase"] for row in rows], ["before_init", "after_init"])
+            self.assertTrue(all(row["pressure_pa"] == 0. for row in rows))
+        self.assertEqual(list(self.run.rglob("*.csv")), [])
+        self.assertEqual(list(self.run.rglob("*events*.parquet")), [])
+        self.assertFalse(list(self.run.rglob("events_id_first.csv")))
 
-    def test_merge_requires_unique_native_completion_and_matching_count(self) -> None:
+    def test_private_checkpoint_preserves_original_sparse_ids_and_seeds_without_rebasing(self) -> None:
+        from msplatform.io.ip_collision_observations import read_rng_observations
+        from msplatform.io.ip_native_events import read_native_events
+
+        _, complete = self.planning()
+        plan = self.materialize(complete)
+        original = [2 + 3 * index for index in range(100)]
+        self.populate(plan, originals=original)
+        seen = []
+        for batch in plan["batches"]:
+            fact = self.checkpoint(batch, originals=original)
+            expected = original[batch["particle_id_min"] - 1:batch["particle_id_max"]]
+            subset = [row["particle_id"] for row in read_native_events(fact["native_events"]) if row["event"] == "terminal"]
+            self.assertEqual(subset, expected)
+            self.assertEqual([row["particle_id"] for row in c.read_samples(fact["sampled_trajectory"])], expected)
+            self.assertEqual(list(read_rng_observations(fact["collision_rng"])), [
+                dict(particle_id=pid, global_particle_id=pid, seed=self.config["numerics"]["seed"] + pid - 1)
+                for pid in expected
+            ])
+            seen.extend(subset)
+        self.assertEqual(seen, original)
+        self.assertNotIn("injected_source", functional.read_json(self.run / "inputs/resolved_model.json"))
+        self.assertFalse((self.run / "results/batch_merge_receipt.json").exists())
+
+    def test_checkpoint_requires_unique_native_completion_and_matching_count(self) -> None:
         _, complete = self.planning()
         plan = self.materialize(complete)
         first = plan["batches"][0]
         count = first["count"]
         fact = f"status,Fly completed. {count} splats, 2.19 seconds\n"
-        cases = [
+        for text, error in (
             ("ION_PROCESSOR_END\n", "exactly one"),
             ("ION_PROCESSOR_END\n" + fact + fact, "exactly one"),
-            (f"ION_PROCESSOR_END\nstatus,Fly completed. {count+1} splats, 2.19 seconds\n", "splats differ"),
-            (fact, "completion sentinel"),
-        ]
-        for text, error in cases:
+            (f"ION_PROCESSOR_END\nstatus,Fly completed. {count + 1} splats, 2.19 seconds\n", "frozen particle count"),
+            (fact, "frozen particle count"),
+        ):
             with self.subTest(error=error, text=text):
                 self.populate(plan)
-                log = self.run/f"logs/flight_batch_{first['index']:04d}.log"
+                log = self.run / "logs" / f"flight_batch_{first['index']:04d}.log"
                 log.write_text(text, encoding="utf-8")
                 with self.assertRaisesRegex(ValueError, error):
-                    merging.merge_batches(self.run, self.run/"results/batches.json")
-                self.assertFalse((self.run/"results/batch_merge_receipt.json").exists())
+                    self.checkpoint(first)
+                self.assert_no_closed_batch_or_merge(first)
 
-    def test_merge_rejects_missing_terminal_and_wrong_global_seed(self) -> None:
-        _,complete=self.planning();plan=self.materialize(complete);self.populate(plan)
-        folder=self.run/"simion_batch_0001"
-        fields,events=batch_csv.read_native_particle_csv(folder/"events.csv")
-        batch_csv.write_native_particle_csv(folder/"events.csv",fields,events[:-1])
-        with self.assertRaisesRegex(ValueError,"close"):
-            merging.merge_batches(self.run,self.run/"results/batches.json")
+    def test_checkpoint_rejects_missing_terminal_and_wrong_global_seed(self) -> None:
+        _, complete = self.planning()
+        plan = self.materialize(complete)
+        first = plan["batches"][0]
         self.populate(plan)
-        fields,seeds=batch_csv.read_native_particle_csv(folder/"collision_rng_seeds.csv");seeds[0]["global_particle_id"]="99"
-        batch_csv.write_native_particle_csv(folder/"collision_rng_seeds.csv",fields,seeds)
-        with self.assertRaisesRegex(ValueError,"RNG"):
-            merging.merge_batches(self.run,self.run/"results/batches.json")
+        folder = self.attempt(first)
+        fields, events = batch_csv.read_native_particle_csv(folder / "events.csv")
+        batch_csv.write_native_particle_csv(folder / "events.csv", fields, events[:-1])
+        with self.assertRaisesRegex(ValueError, "close"):
+            self.checkpoint(first)
+        self.assert_no_closed_batch_or_merge(first)
+        self.populate(plan)
+        fields, seeds = batch_csv.read_native_particle_csv(folder / "collision_rng_seeds.csv")
+        seeds[0]["global_particle_id"] = "9001"
+        batch_csv.write_native_particle_csv(folder / "collision_rng_seeds.csv", fields, seeds)
+        with self.assertRaisesRegex(ValueError, "RNG"):
+            self.checkpoint(first)
+        self.assert_no_closed_batch_or_merge(first)
 
-    def test_force_csv_merge_rebases_only_particle_ids_and_preserves_protocol(self) -> None:
-        _,complete=self.planning();plan=self.materialize(complete);self.populate(plan)
-        expected=[]
+    def test_force_observation_merge_rebases_only_particle_ids_and_preserves_protocol(self) -> None:
+        from msplatform.io.ip_force_observations import read_force_observations
+
+        _, complete = self.planning()
+        plan = self.materialize(complete)
+        self.config["extraction_force_audit"] = {}
+        self.save_config()
+        self.populate(plan)
+        expected = []
         for batch in plan["batches"]:
-            folder=self.run/f"simion_batch_{batch['index']:04d}"
-            step={key:0 for key in STEP_COLUMNS}
-            step.update(particle_id=1,step_index=2,start_t_us=7500,end_t_us=7500.01,pressure_pa=.2)
-            batch_csv.write_native_particle_csv(folder/"extraction_steps.csv",list(STEP_COLUMNS),[step])
-            impulses=[]
-            for electrode in range(1,16):
-                row={key:0 for key in IMPULSE_COLUMNS}
-                row.update(particle_id=1,step_index=2,electrode_id=electrode,start_t_us=7500,end_t_us=7500.01,unit_integral_ex_us_per_mm=electrode*.001)
-                impulses.append(row)
-            batch_csv.write_native_particle_csv(folder/"extraction_impulses.csv",list(IMPULSE_COLUMNS),impulses)
+            folder = self.attempt(batch)
+            step = dict.fromkeys(STEP_COLUMNS, 0)
+            step.update(particle_id=1, step_index=2, start_t_us=7500, end_t_us=7500.01, pressure_pa=.2)
+            _write_wire(folder / "extraction_steps.csv", STEP_COLUMNS, [[step[key] for key in STEP_COLUMNS]])
+            impulses = []
+            for electrode in range(1, 16):
+                row = dict.fromkeys(IMPULSE_COLUMNS, 0)
+                row.update(particle_id=1, step_index=2, electrode_id=electrode, start_t_us=7500,
+                           end_t_us=7500.01, unit_integral_ex_us_per_mm=electrode * .001)
+                impulses.append([row[key] for key in IMPULSE_COLUMNS])
+            _write_wire(folder / "extraction_impulses.csv", IMPULSE_COLUMNS, impulses)
             expected.append(batch["particle_id_min"])
-        merging.merge_batches(self.run,self.run/"results/batches.json")
-        fields,steps=batch_csv.read_native_particle_csv(self.run/"simion/extraction_steps.csv")
-        self.assertEqual(tuple(fields),STEP_COLUMNS)
-        self.assertEqual([int(r["particle_id"]) for r in steps],expected)
-        self.assertTrue(all(r["step_index"]=="2" and r["start_t_us"]=="7500" for r in steps))
-        fields,impulses=batch_csv.read_native_particle_csv(self.run/"simion/extraction_impulses.csv")
-        self.assertEqual(tuple(fields),IMPULSE_COLUMNS)
-        self.assertEqual([int(r["particle_id"]) for r in impulses],[pid for pid in expected for _ in range(15)])
-        for offset in range(0,len(impulses),15):
-            self.assertEqual([int(r["electrode_id"]) for r in impulses[offset:offset+15]],list(range(1,16)))
-            self.assertAlmostEqual(float(impulses[offset+14]["unit_integral_ex_us_per_mm"]),.015)
+        self.checkpoint_all(plan)
+        observed = self.merge()["force_observations"]
+        steps = list(read_force_observations(self.run, "steps", observed["steps"]))
+        self.assertEqual(tuple(steps[0]), STEP_COLUMNS)
+        self.assertEqual([r["particle_id"] for r in steps], expected)
+        self.assertTrue(all(r["step_index"] == 2 and r["start_t_us"] == 7500. and r["pressure_pa"] == .2 for r in steps))
+        impulses = list(read_force_observations(self.run, "impulses", observed["impulses"]))
+        self.assertEqual(tuple(impulses[0]), IMPULSE_COLUMNS)
+        self.assertEqual([r["particle_id"] for r in impulses], [pid for pid in expected for _ in range(15)])
+        for offset in range(0, len(impulses), 15):
+            self.assertEqual([r["electrode_id"] for r in impulses[offset:offset + 15]], list(range(1, 16)))
+            self.assertAlmostEqual(impulses[offset + 14]["unit_integral_ex_us_per_mm"], .015)
+        self.assertFalse(list(self.run.rglob("extraction_*.csv")))
 
-    def test_force_csv_rejects_reordered_header_and_foreign_local_id(self) -> None:
-        _,complete=self.planning();plan=self.materialize(complete);self.populate(plan)
-        folder=self.run/"simion_batch_0001"
-        for name,columns in (("extraction_steps.csv",STEP_COLUMNS),("extraction_impulses.csv",IMPULSE_COLUMNS)):
-            with self.subTest(file=name,case="header"):
-                swapped=list(columns);swapped[1],swapped[2]=swapped[2],swapped[1]
-                batch_csv.write_native_particle_csv(folder/name,swapped,[])
-                with self.assertRaisesRegex(ValueError,"force-audit header"):
-                    merging.merge_batches(self.run,self.run/"results/batches.json")
+    def test_force_wire_rejects_reordered_header_and_foreign_local_id(self) -> None:
+        _, complete = self.planning()
+        plan = self.materialize(complete)
+        self.config["extraction_force_audit"] = {}
+        self.save_config()
+        first = plan["batches"][0]
+        folder = self.attempt(first)
+        for name, columns in (("extraction_steps.csv", STEP_COLUMNS), ("extraction_impulses.csv", IMPULSE_COLUMNS)):
+            with self.subTest(file=name, case="header"):
                 self.populate(plan)
-            with self.subTest(file=name,case="foreign ID"):
-                row={key:0 for key in columns};row["particle_id"]=plan["batches"][0]["count"]+1
-                batch_csv.write_native_particle_csv(folder/name,list(columns),[row])
-                with self.assertRaisesRegex(ValueError,"foreign batch force-audit ID"):
-                    merging.merge_batches(self.run,self.run/"results/batches.json")
+                swapped = list(columns)
+                swapped[1], swapped[2] = swapped[2], swapped[1]
+                _write_wire(folder / name, swapped, [])
+                with self.assertRaisesRegex(ValueError, "header differs"):
+                    self.checkpoint(first)
+                self.assert_no_closed_batch_or_merge(first)
+            with self.subTest(file=name, case="foreign ID"):
                 self.populate(plan)
-    def test_worker_archive_preserves_exact_bytes_and_all_loss_ids(self) -> None:
-        _,complete=self.planning();plan=self.materialize(complete);self.populate(plan)
-        originals = {}
-        for batch in plan["batches"]:
-            folder = self.run/f"simion_batch_{batch['index']:04d}"
-            fields, events = batch_csv.read_native_particle_csv(folder/"events.csv")
-            # Keep an explicit rejected/lost particle as well as every timeout.
-            events[-1]["reason"] = "electrode_splat"
-            batch_csv.write_native_particle_csv(folder/"events.csv", fields, events)
-            for name in ("events.csv", "samples.csv", "extraction_steps.csv", "extraction_impulses.csv"):
-                originals[(folder/name).relative_to(self.run).as_posix()] = (folder/name).read_bytes()
-        merging.merge_batches(self.run,self.run/"results/batches.json")
-        found = {}
-        archives = list((self.run/"results").glob("merged_worker_csv_batch_*.zip"))
-        self.assertEqual(len(archives), len(plan["batches"]))
-        for archive in archives:
-            with zipfile.ZipFile(archive) as bundle:
-                self.assertIsNone(bundle.testzip())
-                for name in bundle.namelist():
-                    self.assertNotIn(name, found)
-                    found[name] = bundle.read(name)
-                    self.assertFalse((self.run/name).exists())
-        self.assertEqual(found, originals)
-        receipt = functional.read_json(self.run/"results/merged_worker_csv_archive_receipt.json")
-        self.assertEqual(receipt["status"], "complete")
-        self.assertEqual({name for batch in receipt["batches"] for name in batch["removed_files"]}, set(originals))
-        _, events = batch_csv.read_native_particle_csv(self.run/"simion/events.csv")
-        terminals = [row for row in events if row["event"] == "terminal"]
-        self.assertEqual([int(row["particle_id"]) for row in terminals], list(range(1,101)))
-        self.assertEqual(sum(row["reason"] == "electrode_splat" for row in terminals), len(plan["batches"]))
-        for batch in plan["batches"]:
-            folder=self.run/f"simion_batch_{batch['index']:04d}"
-            for name in ("collision_rng_seeds.csv", "hs1_bound_parameters.csv", "batch_input.json", "processor.lua"):
-                self.assertTrue((folder/name).is_file())
+                row = dict.fromkeys(columns, 0)
+                row.update(particle_id=first["count"] + 1, step_index=1, electrode_id=1)
+                _write_wire(folder / name, columns, [[row[key] for key in columns]])
+                with self.assertRaisesRegex(ValueError, "outside its frozen batch"):
+                    self.checkpoint(first)
+                self.assert_no_closed_batch_or_merge(first)
 
-    def test_corrupt_worker_archive_cannot_remove_any_source(self) -> None:
-        _,complete=self.planning();plan=self.materialize(complete);self.populate(plan)
-        originals = {path: path.read_bytes() for path in self.run.glob("simion_batch_*/*.csv")}
-        verifier = ip_continuation.verify_worker_csv_archive
-        def corrupt_then_verify(archive: Path, records: list[dict]) -> None:
-            # A structurally valid zip and valid CRC still must fail byte/SHA identity.
-            with zipfile.ZipFile(archive, "w", compression=zipfile.ZIP_DEFLATED) as bundle:
-                for record in records:
-                    bundle.writestr(record["path"], b"corrupted evidence")
-            verifier(archive, records)
-        with patch.object(ip_continuation, "verify_worker_csv_archive", side_effect=corrupt_then_verify):
-            with self.assertRaisesRegex(ValueError, "archive identity differs"):
-                merging.merge_batches(self.run,self.run/"results/batches.json")
-        for path, original in originals.items():
-            self.assertEqual(path.read_bytes(), original)
-        self.assertFalse(list((self.run/"results").glob("merged_worker_csv_batch_*_archive_plan.json")))
 
-    def test_worker_archive_false_flag_preserves_plain_worker_csv(self) -> None:
-        profile = functional.read_json(self.run/"inputs/runtime_profiles.json")
-        profile["profiles"][0]["archive_merged_worker_csv"] = False
-        functional.write_json(self.run/"inputs/runtime_profiles.json", profile)
-        _,complete=self.planning();plan=self.materialize(complete);self.populate(plan)
-        merging.merge_batches(self.run,self.run/"results/batches.json")
-        self.assertFalse(list((self.run/"results").glob("merged_worker_csv_batch_*.zip")))
-        for batch in plan["batches"]:
-            for name in ("events.csv", "samples.csv"):
-                self.assertTrue((self.run/f"simion_batch_{batch['index']:04d}"/name).is_file())
+def _write_wire(path,header,rows):
+    with path.open('w',newline='') as f:
+        writer=csv.writer(f);writer.writerow(header);writer.writerows(rows)
 
-    def test_worker_archive_removal_failure_preserves_archive_and_progress(self) -> None:
-        _,complete=self.planning();plan=self.materialize(complete);self.populate(plan)
-        remover = merging.remove_recorded_files
-        def fail_after_one(root: Path, records: list[dict]):
-            yield from remover(root, records[:1])
-            raise OSError("injected removal interruption")
-        with patch.object(merging, "remove_recorded_files", side_effect=fail_after_one):
-            with self.assertRaisesRegex(OSError, "injected removal"):
-                merging.merge_batches(self.run,self.run/"results/batches.json")
-        archived = functional.read_json(self.run/"results/merged_worker_csv_batch_0001_archive_plan.json")
-        receipt = functional.read_json(self.run/"results/merged_worker_csv_batch_0001_archive_receipt.json")
-        self.assertEqual(receipt["status"], "removal_failed")
-        self.assertEqual(receipt["removed_files"], [archived["source_files"][0]["path"]])
-        ip_continuation.verify_worker_csv_archive(self.run/"results/merged_worker_csv_batch_0001.zip", archived["source_files"])
-        for record in archived["source_files"][1:]:
-            self.assertTrue((self.run/record["path"]).is_file())
+class TypedBatchReuseTests(unittest.TestCase):
+    def setUp(self):
+        tmp=tempfile.TemporaryDirectory();self.addCleanup(tmp.cleanup);root=Path(tmp.name)
+        self.old=root/'owner';self.current=root/'current';self.work=root/'private'
+        self.work.mkdir()
+        self.plan=dict(particle_count=2,batches=[dict(index=i,count=1,particle_id_min=i,particle_id_max=i,simion_particle_id_offset=i-1) for i in (1,2)])
+        for p in (self.old,self.current):
+            for d in ('inputs','logs','results'):(p/d).mkdir(parents=True)
+            write(p/'inputs/resolved_model.json',dict(source=dict(particle_count=2),
+                extraction_force_audit={},
+                numerics=dict(seed=152,hs1_steps_per_mfp=10,collision_rng_policy='fixture'),
+                baseline=dict(gas=dict(mass_amu=28.,temperature_k=300.,cross_section_m2=2.,mean_free_path_mm=1.))))
+            write(p/'inputs/runtime_profiles.json',dict(schema_version=1,role='ion_processor_runtime_profiles',project_id='ion_processor',
+                profiles=[dict(profile_id='native_functional')]))
+            write(p/'inputs/batch_plan.json',self.plan)
+            write(p/'run_config.json',{})
+    def define_unit(self,run,i,*,bad_collision=None):
+        batch=self.plan['batches'][i-1]
+        folder=run/f'simion_batch_{i:04d}';folder.mkdir()
+        write(folder/'batch_input.json',dict(batch=batch,source_global_ids=[i]))
+        log=run/'logs'/f'flight_batch_{i:04d}.log'
+        log.write_text('ION_PROCESSOR_END\nstatus,Fly completed. 1 splats, 0.1 seconds\n')
+        native_root=self.work/run.name; native_root.mkdir(exist_ok=True)
+        batch_dir=native_root/f'ip_batch_{i:04d}'
+        cancelled=batch_dir/('attempt-'+'0'*32);cancelled.mkdir(parents=True)
+        (cancelled/'samples.csv').write_text('invalid abandoned attempt')
+        wire_dir=batch_dir/('attempt-'+f'{i:032x}');wire_dir.mkdir()
+        from msplatform.io.ip_collision_observations import HS1_COLUMNS, RNG_COLUMNS
 
-    def test_worker_archive_removes_first_raw_before_second_sample_is_opened(self) -> None:
-        _,complete=self.planning();plan=self.materialize(complete);self.populate(plan)
-        first=self.run/f"simion_batch_{plan['batches'][0]['index']:04d}"
-        second=self.run/f"simion_batch_{plan['batches'][1]['index']:04d}"/"samples.csv"
-        real_open=Path.open
-        merge_started=False
-        observed=[]
-        def tracked_open(path, *args, **kwargs):
-            nonlocal merge_started
-            if path == self.run/"simion/samples.csv":
-                merge_started=True
-            if merge_started and path == second:
-                self.assertFalse((first/"samples.csv").exists())
-                self.assertFalse((first/"events.csv").exists())
-                self.assertTrue((self.run/"results/merged_worker_csv_batch_0001.zip").is_file())
-                observed.append(True)
-            return real_open(path, *args, **kwargs)
-        with patch.object(Path, "open", tracked_open):
-            merging.merge_batches(self.run,self.run/"results/batches.json")
-        self.assertTrue(observed)
+        _write_wire(wire_dir/'collision_rng_seeds.csv', RNG_COLUMNS, [(1,i,151+i+(bad_collision == "seed"))])
+        phases = ("before_init",) if bad_collision == "phase" else ("before_init", "after_init")
+        temperature = 301 if bad_collision == "gas" else 300
+        _write_wire(wire_dir/'hs1_bound_parameters.csv', HS1_COLUMNS,
+                    [(phase,28,temperature,0,2,1,10,153,0,0) for phase in phases])
+        _write_wire(wire_dir/'events.csv',EVENTS,[(event,1,reason,i,1.,2.,3.,4.,5.,6.)
+            for event,reason in (('source','none'),('terminal','detector'))])
+        _write_wire(wire_dir/'samples.csv',c.COLUMNS,[(1,0.2*i,0,1.25,2,-0.0,1,2),(1,0.2*i,0,1.29,2,0,1,2)])
+        for _,(stem,columns,integers) in TABLES.items():
+            d={key:1 if key in integers else float(i) for key in columns}
+            _write_wire(wire_dir/(stem+'.csv'),columns,[[d[key] for key in columns]])
+        identity=dict(root_process_id=101+i,root_process_started_at_utc_ticks=222+i)
+        fact=dict(batch=batch,process=dict(identity,exit_code=0,completed=True,pressure_terminated=False),
+                  registered=identity)
+        args=['--run',str(run),'--batch-plan',str(run/'inputs/batch_plan.json'),
+              '--native-work',str(native_root),'--checkpoint-attempt',str(wire_dir),'--worker-fact']
+        if i==1:
+            counterfeit=dict(fact,batch=dict(batch,count=5))
+            with self.assertRaisesRegex(ValueError,'frozen batch plan'):
+                merging.main([*args,json.dumps(counterfeit)])
+            bad=dict(fact,registered=dict(identity,root_process_id=999))
+            with self.assertRaisesRegex(ValueError,'registered naturally stopped'):
+                merging.main([*args,json.dumps(bad)])
+            escaped=list(args);escaped[-2]=str(batch_dir)
+            with self.assertRaisesRegex(ValueError,'registered private batch attempt'):
+                merging.main([*escaped,json.dumps(fact)])
+        output=StringIO()
+        with redirect_stdout(output):
+            merging.main([*args,json.dumps(fact)])
+        return json.loads(output.getvalue())
 
-    def test_later_canonical_merge_failure_retains_earlier_archive_and_remaining_raw(self) -> None:
-        _,complete=self.planning();plan=self.materialize(complete);self.populate(plan)
-        original = (self.run/"simion_batch_0001/samples.csv").read_bytes()
-        real_merge = merging.merge_rebased_particle_csvs
-        def fail_later(sources, output):
-            if output != self.run/"simion/samples.csv":
-                return real_merge(sources, output)
-            iterator = iter(sources)
-            real_merge([next(iterator)], output)
-            next(iterator)  # Archives the first consumed source before yielding the second.
-            raise ValueError("injected later canonical merge failure")
-        with patch.object(merging, "merge_rebased_particle_csvs", side_effect=fail_later):
-            with self.assertRaisesRegex(ValueError, "later canonical"):
-                merging.merge_batches(self.run,self.run/"results/batches.json")
-        with zipfile.ZipFile(self.run/"results/merged_worker_csv_batch_0001.zip") as bundle:
-            self.assertEqual(bundle.read("simion_batch_0001/samples.csv"), original)
-        self.assertFalse((self.run/"simion_batch_0001/samples.csv").exists())
-        self.assertTrue((self.run/"simion_batch_0002/samples.csv").exists())
-        self.assertFalse((self.run/"results/batch_merge_receipt.json").exists())
-        self.assertFalse((self.run/"results/merged_worker_csv_archive_receipt.json").exists())
+    def test_bad_collision_observation_does_not_close_or_publish_worker(self):
+        for index, (case, error) in enumerate((
+            ("gas", "bindings differ"), ("phase", "HS1 observation receipt"), ("seed", "frozen cohort or seed")
+        )):
+            owner = self.current.parent / f"bad-collision-{index}"
+            for child in ("inputs", "logs", "results"):
+                (owner / child).mkdir(parents=True)
+            for name in ("resolved_model.json", "batch_plan.json"):
+                shutil.copyfile(self.current / "inputs" / name, owner / "inputs" / name)
+            with self.subTest(case=case), self.assertRaisesRegex(ValueError, error):
+                self.define_unit(owner, 2, bad_collision=case)
+            self.assertFalse(list((self.work/owner.name).rglob("native_batch_completion_*.json")))
+            self.assertFalse(list((self.work/owner.name).rglob("*.parquet")))
 
-    def test_worker_archive_policy_requires_explicit_frozen_boolean(self) -> None:
-        profile = functional.read_json(self.run/"inputs/runtime_profiles.json")
-        for value in (None, "true", 1):
-            profile["profiles"][0]["archive_merged_worker_csv"] = value
-            functional.write_json(self.run/"inputs/runtime_profiles.json", profile)
-            with self.subTest(value=value), self.assertRaisesRegex(ValueError, "must be boolean"):
-                dispatch.prepare_request(self.run)
-        del profile["profiles"][0]["archive_merged_worker_csv"]
-        functional.write_json(self.run/"inputs/runtime_profiles.json", profile)
-        with self.assertRaises(KeyError):
-            dispatch.prepare_request(self.run)
+    def verify_force_result(self):
+        actual = ip_continuation.current_ip_force_records(self.current)
+        self.assertEqual(set(actual),{'steps','impulses'})
+        for table,record in actual.items():
+            self.assertEqual(pq.read_table(record['path']).column('particle_id').to_pylist(),[1,2])
+        for glob in ('*extraction*.csv','*merged_worker*.zip'):
+            self.assertEqual(list(self.current.rglob(glob)),[])
+    def test_merge_reads_selected_events_without_second_table(self):
+        for i in (1,2): self.define_unit(self.current,i)
+        work=self.work/self.current.name
+        result=merging.merge_batches(self.current,self.current/'inputs/batch_plan.json',native_work=work)
+        self.assertEqual(result['schema_version'],2)
+        from msplatform.io.ip_collision_observations import read_rng_observations
+
+        canonical_rng = ip_continuation.current_ip_collision_rng_record(self.current)
+        self.assertEqual(list(read_rng_observations(canonical_rng)),
+                         [{"particle_id": i, "global_particle_id": i, "seed": 151+i} for i in (1, 2)])
+        self.assertEqual([o["index"] for o in result["hs1_observations"]], [1, 2])
+        self.assertFalse(list(self.current.rglob("collision_rng_seeds.csv")))
+        self.assertFalse(list(self.current.rglob("hs1_bound_parameters.csv")))
+        validation_receipt = json.loads((self.current/"results/batch_input_validation_receipt.json").read_bytes())
+        self.assertNotIn("hs1_observations", validation_receipt)
+        self.verify_force_result()
+        selection=work/ip_continuation.IP_POPULATION_EVENT_INPUT
+        self.assertTrue(selection.is_file())
+        current=list(ip_continuation.open_ip_population_events(self.current,work))
+        self.assertEqual([(row['particle_id'],row['event']) for row in current],
+                         [(1,'source'),(1,'terminal'),(2,'source'),(2,'terminal')])
+        self.assertEqual(list(self.current.rglob('events.csv')),[])
+        self.assertEqual(list(self.current.rglob('*events*.parquet')),[])
+        self.assertEqual(len([p for p in work.rglob('*.parquet') if 'events' in p.name]),2)
+        doc=json.loads(selection.read_text())
+        doc['batches'].append(doc['batches'][0]);write(selection,doc)
+        with self.assertRaisesRegex(ValueError,'duplicated'):list(ip_continuation.open_ip_population_events(self.current,work))
+        doc['batches'].pop();write(selection,doc)
+        model=self.current/'inputs/resolved_model.json';model.write_bytes(model.read_bytes()+b' ')
+        with self.assertRaisesRegex(AssertionError,'byte count changed'):list(ip_continuation.open_ip_population_events(self.current,work))
+        other=self.current/'results'
+        with self.assertRaisesRegex(ValueError,'separate private work'):list(ip_continuation.open_ip_population_events(self.current,other))
+
+
+    def seal_parent(self, completed):
+        from msplatform.execution.terminal_publication import publish_terminal_state
+        for i in completed: self.define_unit(self.old,i)
+        old_work=self.work/self.old.name
+        write(self.old/'results/simion_execution_batch_plan.json',self.plan)
+        write(self.old/ip_continuation.IP_FLIGHT_COMPLETION,dict(schema_version=1,role='ion_processor_flight_completion',
+              native_completed=False,writers_stopped=True))
+        merging.preserve_incomplete_sample_batches(self.old,old_work)
+        shutil.rmtree(old_work)
+        (self.old/'simion').mkdir()
+        field_sample = self.old/'simion/native_field_samples.csv'
+        field_sample.write_text('inert field sample, no native measurement\n', encoding='utf-8')
+        model_path = self.old/'inputs/resolved_model.json'
+        model = json.loads(model_path.read_bytes())
+        model['native_field'] = {'directory': str(self.old/'simion')}
+        write(model_path, model)
+        selected=[]
+        for i in completed:
+            paths=[*sorted((self.old/f'simion_batch_{i:04d}').iterdir()),
+                   self.old/'logs'/f'flight_batch_{i:04d}.log']
+            paths.extend(self.old/'results'/f'native_batch_{kind}_{i:04d}.{suffix}'
+                         for kind,suffix in (('samples','parquet'),('events','parquet'),('completion','json')))
+            paths.extend(sorted((self.old/'results'/f'native_batch_force_{i:04d}').glob('*.parquet')))
+            paths.extend(sorted((self.old/'results'/f'native_batch_collision_{i:04d}').glob('*.parquet')))
+            selected.append([file_record(path) for path in paths])
+        publish_terminal_state(self.old, {'status':'failed'}, dict(
+            schema_version=2,role='simulation_run_manifest',status='failed',run_id=self.old.name,
+            project='ion_processor', mode='native_electrode_functional',
+            run_config=file_record(self.old/'run_config.json'),inputs={},outputs=[
+                file_record(field_sample), file_record(self.old/'results/simion_execution_batch_plan.json'),
+                file_record(self.old/ip_continuation.IP_FLIGHT_COMPLETION), file_record(model_path),
+                *[rec for batch in selected for rec in batch],
+            ]))
+        return selected
+
+    def test_current_recovery_rejects_detached_population_even_when_manifest_binds_it(self):
+        from msplatform.execution.terminal_publication import publish_terminal_state
+
+        for owner in ("predecessor", "current"):
+            with self.subTest(owner=owner):
+                previous = self.old / owner
+                current = self.current / owner
+                for run in (previous, current):
+                    (run / "inputs").mkdir(parents=True)
+                previous_path = previous / "inputs/resolved_model.json"
+                current_path = current / "inputs/resolved_model.json"
+                override = {"injected_source": {"particle_ids": [1, 2]}}
+                local = {"source": {"particle_count": 2}}
+                write(previous_path, dict(local, **override) if owner == "predecessor" else local)
+                write(current_path, dict(local, **override) if owner == "current" else local)
+                injected = previous / "inputs/injected_states.csv"
+                injected.write_text("unchanged archived population", encoding="utf-8")
+                flight = previous / ip_continuation.IP_FLIGHT_COMPLETION
+                flight.parent.mkdir()
+                write(flight, dict(schema_version=1, role="ion_processor_flight_completion",
+                                   native_completed=False, writers_stopped=True))
+                run_config = previous / "run_config.json"
+                write(run_config, {})
+                publish_terminal_state(previous, {"status": "failed"}, dict(
+                    schema_version=2, role="simulation_run_manifest", project="ion_processor",
+                    mode="native_electrode_functional", status="failed", run_id=previous.name,
+                    run_config=file_record(run_config), inputs={},
+                    outputs=[file_record(path) for path in (previous_path, injected, flight)]))
+                with self.assertRaisesRegex(ValueError, "independent local particle release"):
+                    continuation_app.validate_continuation_science(current, previous)
+                self.assertEqual(injected.read_text(encoding="utf-8"), "unchanged archived population")
+
+    def test_retired_archive_owners_and_missing_frozen_reader_cannot_fallback(self):
+        from msplatform.execution.inputs import enumerate_python_sources, freeze_python_package
+
+        self.assertFalse(hasattr(merging, "archive_merged_worker_csv"))
+        self.assertFalse(hasattr(ip_continuation, "verify_worker_csv_archive"))
+        self.assertFalse(hasattr(batch_csv, "restore_worker_csv_archive"))
+        self.assertFalse(hasattr(ip_frozen_runtime, "archive_merged_worker_csv_enabled"))
+        repo = PROJECT.parents[3]
+        code = self.current / "inputs/code"
+        freeze_python_package(repo, code, relative_paths=enumerate_python_sources(repo,
+            package_roots=("src/msplatform",), provider_root="src/msplatform", resource_suffixes=(".json",)))
+        bootstrap = (
+            "import sys,runpy,importlib.util;from pathlib import Path;root=Path(sys.argv[1]);"
+            "sys.path[:0]=[str(root/'src'),str(root)];m=sys.argv[2];spec=importlib.util.find_spec(m);"
+            "assert spec is None or Path(spec.origin).resolve()==(root/'src'/Path(*m.split('.'))).with_suffix('.py').resolve();"
+            "sys.argv=[m,*sys.argv[3:]];runpy.run_module(m,run_name='__main__')")
+        for module, missing_name in (
+            ("msplatform.applications.ip_batch_continuation","msplatform.applications.ip_batch_continuation"),
+            ("msplatform.applications.ip_batch_restore","msplatform.results.ip_continuation"),
+        ):
+            with self.subTest(module=module):
+                relative = Path("src", *missing_name.split(".")).with_suffix(".py")
+                entry = code / relative
+                original = entry.read_bytes()
+                entry.unlink()
+                try:
+                    denied = subprocess.run(
+                        [sys.executable, "-I", "-B", "-c", bootstrap, str(code), module, "--run", str(self.current)],
+                        cwd=self.current.parent, capture_output=True, text=True, encoding="utf-8", timeout=60,
+                    )
+                    self.assertNotEqual(denied.returncode, 0)
+                    self.assertIn(missing_name.rsplit(".", 1)[-1], denied.stderr)
+                    self.assertTrue((repo/relative).is_file())
+                finally:
+                    entry.write_bytes(original)
+
+    def test_partial_reuse_plans_typed_worker_and_replays_missing_without_overwriting_parent(self):
+        self.seal_parent((1,))
+        parent_before = {path: path.read_bytes() for path in self.old.rglob('*') if path.is_file()}
+        manifest = json.loads((self.old/'run_manifest.json').read_bytes())
+        config = json.loads((self.current/'inputs/resolved_model.json').read_bytes())
+        # Exercise planning after freeze/compatibility admission without asserting this
+        # software fixture actually ran a solver or acquired a Windows writer lock.
+        with patch.object(continuation_app, 'validate_continuation_science', return_value=(manifest, config)):
+            plan = continuation_app.prepare_partial_batch_replay(self.current, self.old)
+        self.assertEqual([unit['action'] for unit in plan['units']], ['reuse', 'replay'])
+        mother = [dict(particle_id=1), dict(particle_id=2)]
+        with patch.object(restore_app, 'frozen_release_states', return_value=mother):
+            self.assertEqual(restore_app.restore_reusable_batches(self.current)['restored_batch_indices'], [1])
+            self.assertEqual(restore_app.restore_reusable_batches(self.current)['restored_batch_indices'], [1])
+            self.assertFalse(list(self.current.glob('simion_batch_*')))
+            target = self.current/'inputs/partial_batch_replay/simion_whole_unit_replay_plan.json'
+            selected = json.loads(target.read_bytes())
+            selected['units'][0]['terminal_outputs'][0]['sha256'] = '0' * 64
+            write(target, selected)
+            with self.assertRaisesRegex(ValueError, 'does not select exact predecessor evidence'):
+                restore_app.restore_reusable_batches(self.current)
+            write(target, plan)
+            record = self.old / "results/native_batch_collision_0001/collision_rng_seeds.parquet"
+            original = record.read_bytes()
+            record.write_bytes(bytes((original[0] ^ 1,)) + original[1:])
+            try:
+                with self.assertRaisesRegex((ValueError, AssertionError), "SHA256|SHA-256|digest"):
+                    restore_app.restore_reusable_batches(self.current)
+            finally:
+                record.write_bytes(original)
+        self.define_unit(self.current, 2)
+        work = self.work/self.current.name
+        merging.merge_batches(self.current,self.current/'inputs/batch_plan.json',native_work=work)
+        result = list(ip_continuation.open_ip_population_events(self.current,work))
+        self.assertEqual([(row['particle_id'],row['event']) for row in result],
+                         [(1,'source'),(1,'terminal'),(2,'source'),(2,'terminal')])
+        self.assertEqual(parent_before, {path: path.read_bytes() for path in self.old.rglob('*') if path.is_file()})
+        self.assertFalse((self.current/'simion_batch_0001').exists())
+        self.verify_force_result()
+
+    def test_all_reuse_streams_exact_closed_parent_batches_without_copying(self):
+        selected = self.seal_parent((1,2))
+        replay=self.current/'inputs/partial_batch_replay'
+        replay.mkdir()
+        write(replay/'simion_whole_unit_replay_plan.json',dict(units=[
+            dict(key=f'batch_{i:04d}',action='reuse',
+                 terminal_outputs=[{key:rec[key] for key in ('path','sha256')} for rec in records])
+            for i,records in enumerate(selected,1)
+        ]))
+        work=self.work/self.current.name;work.mkdir()
+        merging.merge_batches(self.current,self.current/'inputs/batch_plan.json',native_work=work)
+        self.verify_force_result()
+        result=list(ip_continuation.open_ip_population_events(self.current,work))
+        self.assertEqual([(row['particle_id'],row['event']) for row in result],
+                         [(1,'source'),(1,'terminal'),(2,'source'),(2,'terminal')])
+        self.assertEqual([p.name for p in work.iterdir()],[ip_continuation.IP_POPULATION_EVENT_INPUT])
+        self.assertEqual(list(self.current.glob('simion_batch_*')),[])
+        self.assertEqual(list(self.current.rglob('*events*.parquet')),[])
 
 
 if __name__=="__main__":unittest.main()
