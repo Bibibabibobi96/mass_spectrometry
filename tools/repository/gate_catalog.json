@@ -1954,7 +1954,7 @@
             "matches": [
               {"exact": "tests/test_support/retirement.py", "reason": "retired_module_assertion_changed"},
               {"exact": "src/msplatform/results/rf_transport.py", "reason": "rf_transport_records_changed"},
-              {"exact": "src/msplatform/particle_release/rf_transport_source.py", "reason": "rf_transport_records_changed"},
+              {"exact": "src/msplatform/io/rf_transport_source.py", "reason": "rf_transport_records_changed"},
               {"exact": "src/msplatform/execution/rf_worker.py", "reason": "rf_worker_private_work_changed"},
               {"regex": "^src/msplatform/io/(?:rf_transport_observations|rf_simion_observations|comsol_finite_observations|scientific_parquet)\\.py$", "reason": "rf_typed_tables_changed"}
             ],
@@ -4088,7 +4088,7 @@
       "dependency_profile": "locked",
       "repository_gate_group": "regression",
       "matches": [
-        {"exact": "src/msplatform/particle_release/rf_transport_source.py", "reason": "rf_transport_source_changed"},
+        {"exact": "src/msplatform/io/rf_transport_source.py", "reason": "rf_transport_source_changed"},
         {"exact": "src/msplatform/applications/resources/run_finite_3d_transport.ps1", "reason": "rf_finite_comsol_application_stage_changed"},
         {"regex": "^src/msplatform/(?:applications|adapters/simion)/rf_stationary_samples\\.py$", "reason": "rf_stationary_sample_owners_changed"},
         {"regex": "^src/msplatform/(?:applications|adapters/simion)/rf_observations\\.py$", "reason": "rf_exit_observation_owners_changed"},

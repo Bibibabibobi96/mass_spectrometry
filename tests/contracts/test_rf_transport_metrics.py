@@ -11,7 +11,7 @@ import unittest
 from msplatform.components.rf_multipole.transport_metrics import derive
 from msplatform.io.file_identity import file_sha256
 from msplatform.io.release_state_table import RELEASE_STATE_TABLE_FORMAT, write_release_state_table
-from msplatform.particle_release.rf_transport_source import read_bound_rf_transport_source
+from msplatform.io.rf_transport_source import read_bound_rf_transport_source
 from msplatform.results.rf_transport import read_rf_transport_rows
 from tests.components.rf_multipole_ion_optics.domain.test_analyze_comsol_transport_metrics import scenario
 from tests.test_support.retirement import module_is_retired
@@ -30,6 +30,7 @@ class RfTransportMetricsCliTests(unittest.TestCase):
         for retired in (
             "msplatform.backends.comsol.rf_transport_metrics",
             "msplatform.backends.simion.transport_result",
+            "msplatform.particle_release.rf_transport_source",
         ):
             with self.subTest(module=retired):
                 self.assertTrue(module_is_retired(retired))

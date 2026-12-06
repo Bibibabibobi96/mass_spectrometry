@@ -17,7 +17,7 @@ from msplatform.io.manifest_records import record_path, verify_record
 from msplatform.io.rf_transport_observations import (
     read_state_rows, uses_canonical_transport_tables, verified_state_product,
 )
-from msplatform.particle_release.rf_transport_source import read_bound_rf_transport_source
+from msplatform.io.rf_transport_source import read_bound_rf_transport_source
 COMSOL_PRIMARY_STATE_FILE = "particle_state__primary.csv"
 SUPPORTED_SOLVERS = ("COMSOL", "SIMION")
 CELL_AXES = ("x", "y", "z")

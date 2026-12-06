@@ -10,7 +10,7 @@ import json
 from pathlib import Path
 
 from msplatform.components.rf_multipole.transport_metrics import derive
-from msplatform.particle_release.rf_transport_source import read_bound_rf_transport_source
+from msplatform.io.rf_transport_source import read_bound_rf_transport_source
 from msplatform.io.rf_transport_observations import read_states
 from msplatform.results.rf_transport import read_rf_transport_rows
 
