@@ -94,15 +94,20 @@ def _points(session: Any, resolved_record: Mapping[str, Any], plan_record: Mappi
     resolved = _json(Path(resolved_record["path"]))
     plan = _json(Path(plan_record["path"]))
     rows = _sampling.generate_stationary_field_sample_rows(resolved, plan)
-    points = session.declare_file(session.input_dir / "stationary_field_sample_points.csv", "required_evidence")
+    # The complete authority is the only retained points input. Keep the
+    # original digest of the exact native projection used by either solver.
+    points = session.native_work_directory() / "stationary_field_sample_points.csv"
     _sampling.write_stationary_field_sample_csv(rows, points)
+    points_record = file_record(points, "required_evidence")
     authority = session.declare_file(session.input_dir / "stationary_field_sampling_authority.json", "required_evidence")
-    write_json_atomic(authority, _sampling.build_stationary_sampling_authority(
-        resolved, plan, rows, points_path=points, source_id=source_id))
-    for name, path in (("stationary_field_sample_points", points),
-                       ("stationary_field_sampling_authority", authority)):
-        session.add_input(name, file_record(session.canonical_path(path), "required_evidence"))
-    return points, authority
+    document = _sampling.build_stationary_sampling_authority(
+        resolved, plan, rows, points_path=points, source_id=source_id)
+    if document["points_sha256"].casefold() != points_record["sha256"].casefold():
+        raise ValueError("Stationary points changed before authority publication")
+    write_json_atomic(authority, document)
+    authority_record = file_record(session.canonical_path(authority), "required_evidence")
+    session.add_input("stationary_field_sampling_authority", authority_record)
+    return points_record, authority_record
 
 
 def execute_saved_comsol(session:Any,*,parent_manifest:Mapping[str,Any],model_record:Mapping[str,Any],resolved_source:Path,plan_source:Path,limits:Mapping[str,Any],source_id:str)->dict[str,Any]:
@@ -123,8 +128,9 @@ def execute_saved_comsol(session:Any,*,parent_manifest:Mapping[str,Any],model_re
             or receipt.get('stationary_field_row_count')!=len(sample_results.load_stationary_field_output_csv(samples))):
         raise ValueError('Saved stationary export receipt differs')
     table=session.declare_file(session.result_dir/"stationary_field_samples.parquet","required_evidence")
-    table=_sample_operations.write_validation(authority,samples,validation)
-    samples.unlink()  # Native output only; never registered as an immutable process input.
+    verify_record("stationary points projection after saved export", points)
+    verify_record("stationary authority after saved export", authority)
+    table=_sample_operations.write_validation(Path(authority["path"]),samples,validation)
     outputs=[table,validation,report]
     return dict(status='success',summary=dict(role='rf_saved_stationary_samples',native_solves=0,parent_model_saved=False,fly_calls=0,
         scientific_qualification='not_granted'),output_paths=list(map(str,outputs)),required_output_paths=list(map(str,outputs)),
@@ -235,20 +241,21 @@ def execute_comsol_fields(session: Any, *, runtime: Mapping[str, Any], science_t
     resolved_source = session.declare_file(session.input_dir / "stationary_resolved_design.json", "required_evidence")
     write_json_atomic(resolved_source, runtime["design_profile_resolution"]["resolved_design"])
     _owned_input(session, "stationary_sampling_plan", plan_source, "stationary_field_sampling_plan.json")
-    points, _ = _points(session, file_record(resolved_source, "required_evidence"),
-                        file_record(plan_source, "required_evidence"), source_id)
-    samples = session.declare_file(session.result_dir / "stationary_field_samples.csv", "required_evidence")
+    points, authority = _points(session, file_record(resolved_source, "required_evidence"),
+                                file_record(plan_source, "required_evidence"), source_id)
+    samples = session.native_work_directory() / "stationary_field_samples.csv"
     validation = session.declare_file(session.result_dir / "stationary_field_sample_validation.json", "required_evidence")
     model = session.declare_file(session.result_dir / "finite_3d_transport.mph", "solver_native_binary")
     try:
         native = run_field_operations(session, runtime=runtime, science_task=science_task,
-                                      points=points, samples=samples, limits=limits)
+                                      points=points, authority=authority, samples=samples, limits=limits)
+        verify_record("stationary points projection after COMSOL verification", points)
+        verify_record("stationary authority after COMSOL verification", authority)
         session.declare_file(session.result_dir / "stationary_field_samples.parquet", "required_evidence")
-        table = _sample_operations.write_validation(session.input_dir / "stationary_field_sampling_authority.json", samples, validation)
-        samples.unlink()  # Output of solve/verification, never an immutable process input.
+        table = _sample_operations.write_validation(Path(authority["path"]), samples, validation)
     except BaseException as failure:
-        failure.failure_output_paths = [path for path in (model, samples)
-                                        if session.canonical_path(path).is_file()]
+        # Only the owner may retire private wire, and only after writer stop.
+        failure.failure_output_paths = [model] if session.canonical_path(model).is_file() else []
         raise
     outputs = [model, table, validation, native["verification"]]
     return dict(status="success", summary=dict(role="rf_stationary_field_parent",
@@ -352,15 +359,15 @@ def execute_simion_samples(session: Any, *, request: Mapping[str, Any], limits: 
     sampler = _owned_input(session, "stationary_sampler", native_resource_path("export_stationary_field_samples.lua"),
                            "native_sources/export_stationary_field_samples.lua")
     from msplatform.adapters.simion.rf_stationary_samples import sample_stationary_cases
-    voltage_vectors={case:row['electrode_voltages_v_by_group'] for case,row in _json(authority)['bvp_by_case'].items()}
-    case_outputs=sample_stationary_cases(session,controller_record=controller_record,sampler=sampler,points=points,
+    voltage_vectors={case:row['electrode_voltages_v_by_group'] for case,row in _json(Path(authority['path']))['bvp_by_case'].items()}
+    case_outputs=sample_stationary_cases(session,controller_record=controller_record,sampler=sampler,points=points,authority=authority,
         origin_mm=request['origin_mm'],cell_mm=request['cell_mm'],electrode_ids_by_group=request['electrode_ids_by_group'],
         voltage_vectors=voltage_vectors,limits=limits)
     validation = session.declare_file(session.result_dir / "stationary_field_sample_validation.json", "required_evidence")
     table = session.declare_file(session.result_dir / "stationary_field_samples.parquet", "required_evidence")
-    write_json_atomic(validation, sample_results.write_stationary_field_product(case_outputs, _json(authority), table))
-    for native_output in case_outputs.values():
-        native_output.unlink()  # Sample outputs were never immutable inputs to a process.
+    verify_record("stationary points projection after SIMION samples", points)
+    verify_record("stationary authority after SIMION samples", authority)
+    write_json_atomic(validation, sample_results.write_stationary_field_product(case_outputs, _json(Path(authority["path"])), table))
     outputs = [validation, table]
     return dict(status="success", summary=dict(role="rf_simion_stationary_samples",
         refine_calls=0, fly_calls=0, iob_calls=0, scientific_qualification="not_granted"),

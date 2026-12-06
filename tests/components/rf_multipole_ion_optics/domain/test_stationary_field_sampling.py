@@ -6,6 +6,7 @@ import csv
 from contextlib import redirect_stderr
 import io
 import json
+import os
 import math
 import tempfile
 import unittest
@@ -331,29 +332,42 @@ class StationaryFieldSamplingTest(unittest.TestCase):
         plan_path.write_text(json.dumps(_sampling_plan()),encoding="utf-8")
         model=self.root/"parent.mph";model.write_bytes(b"inert-saved-model")
         class Session:
-            def __init__(session):
+            def __init__(session, unknown=False):
+                session.unknown=unknown;session.writer_uncertain=False
+                run_root=self.root/("unknown" if unknown else "closed");run_root.mkdir()
                 session.expected_operation_ids=("export_saved_stationary",)
-                session.input_dir=self.root/"saved-inputs";session.result_dir=self.root/"saved-results"
-                session.log_dir=self.root/"saved-logs";session.run_dir=self.root/"saved-run";session.run_id="inert-saved"
+                session.input_dir=run_root/"saved-inputs";session.result_dir=run_root/"saved-results"
+                session.log_dir=run_root/"saved-logs";session.run_dir=run_root/"saved-run";session.run_id="inert-saved"
                 session.artifact_run_dir=session.run_dir
                 session.context=type("Context",(),{"workspace":self.root,"python_executable":Path(sys.executable),
                     "host_state_path":self.root/"host.sqlite3","policy_path":self.root/"policy.json",
                     "powershell_executable":Path(sys.executable),
                     "tools":{"comsol_launcher":model,"matlab_root":self.root}})()
-                session.invocations=[]
+                session.invocations=[];session.inputs={}
+                session.work=run_root/"saved-private";session.work.mkdir()
+            def native_work_directory(session):return session.work
+            def mark_native_work_writer_uncertain(session, uncertain):
+                if session.writer_uncertain == uncertain:raise AssertionError("duplicate writer transition")
+                session.writer_uncertain=uncertain
             def declare_file(session,path,role):
                 path=Path(path);path.parent.mkdir(parents=True,exist_ok=True);return path
             def canonical_path(session,path):return Path(path)
-            def add_input(session,name,record):pass
+            def add_input(session,name,record):session.inputs[name]=record
             def run_process(session,operation,**kwargs):
                 session.invocations.append((operation,kwargs))
+                if not kwargs["run_in_native_work"]:raise AssertionError("private scratch not metered")
                 task=Path(kwargs["arguments"][kwargs["arguments"].index("-TaskScript")+1])
                 text=task.read_text(encoding="utf-8")
                 if "read_rf_saved_stationary_solution(request)" not in text:
                     raise AssertionError("canonical saved export invocation was not reached")
-                with (session.input_dir/"stationary_field_sample_points.csv").open(encoding="utf-8",newline="") as point_stream:
+                point_path=session.work/"stationary_field_sample_points.csv"
+                samples=session.work/"stationary_field_samples.csv"
+                if not all(str(path) in text for path in (point_path,samples)):
+                    raise AssertionError("saved launcher did not use private wire inputs/outputs")
+                if not any(record["path"] == str(point_path) for record in kwargs["immutable_input_records"]):
+                    raise AssertionError("actual points not held for saved launch")
+                with point_path.open(encoding="utf-8",newline="") as point_stream:
                     points=list(csv.DictReader(point_stream))
-                samples=session.result_dir/"stationary_field_samples.csv"
                 with samples.open("w",encoding="utf-8",newline="") as stream:
                     writer=csv.DictWriter(stream,fieldnames=FIELD_OUTPUT_COLUMNS);writer.writeheader()
                     for field_case in ("differential","static"):
@@ -363,22 +377,41 @@ class StationaryFieldSamplingTest(unittest.TestCase):
                 (session.result_dir/"saved_stationary_export.json").write_text(json.dumps({
                     "native_solves":0,"parent_model_saved":False,"stationary_field_row_count":2*len(points)}),encoding="utf-8")
                 (session.log_dir/"saved_stationary.bootstrap.log").write_text("STATUS=PASS\n",encoding="utf-8")
+                if session.unknown:
+                    return  # Outer transport returned but nested writer was not proved stopped.
                 (session.log_dir/"saved_stationary.launcher.json").write_text(json.dumps({
                     "schema_version":1,"role":"comsol_launcher_completion","run_id":session.run_id,
-                    "operations":[{"observation":{"exit_confirmed":True,"returncode":0,"process_id":1,
+                    "operations":[{"operation_id":operation,"observation":{"exit_confirmed":True,"returncode":0,"process_id":1,
                         "process_started_at_utc_ticks":1}}],
-                    "host_release":{"inherited":True,"error":None}}),encoding="utf-8")
+                    "host_release":{"inherited":True,"token":"inert","result":None,"error":None}}),encoding="utf-8")
         session=Session()
         result=execute_saved_comsol(session,parent_manifest={},model_record=file_record(model,"solver_native_binary"),
             resolved_source=resolved_path,plan_source=plan_path,limits={},source_id="inert-saved")
         self.assertEqual(result["summary"]["native_solves"],0)
         self.assertFalse(result["summary"]["parent_model_saved"])
         self.assertEqual(len(session.invocations),1)
+        self.assertNotIn("stationary_field_sample_points",session.inputs)
+        self.assertFalse(any(Path(path).suffix == ".csv" for path in result["output_paths"]))
         self.assertFalse((session.result_dir/'stationary_field_samples.csv').exists())
         product=session.result_dir/'stationary_field_sample_validation.json'
         self.assertEqual(json.loads(product.read_text(encoding='utf-8'))['schema_version'],3)
-        self.assertTrue(load_stationary_field_output_csv(product))
         self.assertEqual(json.loads((session.result_dir/"stationary_field_sample_validation.json").read_text(encoding="utf-8-sig"))["status"],"PASS")
+
+        self.assertFalse(session.writer_uncertain)
+        unknown=Session(unknown=True)
+        with self.assertRaises(FileNotFoundError):
+            execute_saved_comsol(unknown,parent_manifest={},model_record=file_record(model,"solver_native_binary"),
+                resolved_source=resolved_path,plan_source=plan_path,limits={},source_id="inert-saved")
+        self.assertTrue(unknown.writer_uncertain)
+        self.assertTrue((unknown.work/"stationary_field_samples.csv").is_file())
+        self.assertFalse(list(unknown.result_dir.glob("*.parquet")))
+        import pyarrow.parquet as pq
+        rows=pq.read_table(session.result_dir/"stationary_field_samples.parquet").to_pylist()
+        self.assertEqual(len(rows),2*len(generate_stationary_field_sample_rows(_resolved_design(),_sampling_plan())))
+        self.assertTrue(all(row["potential_V"] == row["Ex_V_per_m"] == row["Ey_V_per_m"] == row["Ez_V_per_m"] == 0.
+                            for row in rows))
+        if os.name == "nt":
+            self.assertTrue(load_stationary_field_output_csv(product))
 
     def test_installed_simion_action_samples_and_validates_without_iob_or_fly(self):
         from msplatform.applications.rf_stationary import execute_simion_samples
@@ -392,15 +425,24 @@ class StationaryFieldSamplingTest(unittest.TestCase):
                 session.input_dir=self.root/"inputs";session.result_dir=self.root/"results"
                 session.run_dir=self.root;session.log_dir=self.root/"logs";session.operations=[];session.case_bytes={}
                 session.artifact_run_dir=self.root
+                session.inputs={};session.work=self.root/"private";session.writers_stopped=True
+                session.work.mkdir()
                 session.context=type("Context",(),{"tools":{"simion":controller}})()
+            def native_work_directory(session):return session.work
             def declare_file(session,path,role):
                 path=Path(path);path.parent.mkdir(parents=True,exist_ok=True);return path
             def canonical_path(session,path):return Path(path)
-            def add_input(session,name,record):pass
+            def add_input(session,name,record):session.inputs[name]=record
             def run_process(session,operation,**kwargs):
                 session.operations.append(operation)
+                if not kwargs["run_in_native_work"]:raise AssertionError("private scratch not metered")
                 arguments=kwargs["arguments"];output=Path(arguments[6]);field_case=arguments[7]
-                with open(arguments[5],encoding="utf-8",newline="") as point_stream:
+                point_path=Path(arguments[5])
+                if point_path.parent != session.work or output.parent != session.work:
+                    raise AssertionError("SIMION did not use only private wire")
+                if not any(record["path"] == str(point_path) for record in kwargs["immutable_input_records"]):
+                    raise AssertionError("actual points not held for SIMION")
+                with point_path.open(encoding="utf-8",newline="") as point_stream:
                     points=list(csv.DictReader(point_stream))
                 with output.open("w",encoding="utf-8",newline="") as stream:
                     writer=csv.DictWriter(stream,fieldnames=FIELD_OUTPUT_COLUMNS);writer.writeheader()
@@ -415,6 +457,8 @@ class StationaryFieldSamplingTest(unittest.TestCase):
         result=execute_simion_samples(session,request=request,limits={},source_id="inert-simion")
         self.assertEqual(session.operations,["sample_differential","sample_static"])
         self.assertEqual(result["status"],"success")
+        self.assertNotIn("stationary_field_sample_points",session.inputs)
+        self.assertFalse(any(Path(path).suffix == ".csv" for path in result["output_paths"]))
         self.assertEqual(result["summary"]["fly_calls"],0)
         self.assertEqual(result["summary"]["iob_calls"],0)
         samples=self.root/"results/stationary_field_samples.csv"

@@ -1,6 +1,7 @@
 """Focused inert and negative tests for the public RF COMSOL field stage."""
 from __future__ import annotations
 
+import csv
 import json
 import os
 import sys
@@ -16,6 +17,7 @@ from msplatform.adapters.comsol.rf_stationary_field import run_field_operations
 from msplatform.execution.completion import no_particle_batch_completion_api
 from msplatform.applications.rf_stationary import _field_runtime, solve_comsol
 from msplatform.cli import _build_parser
+from msplatform.io.manifest_records import file_record
 
 
 class _Session:
@@ -32,6 +34,7 @@ class _Session:
                                                      "matlab_root": root / "matlab"})
         self.inputs = {}
         self.operations = []
+        self.guards = {}
         self.declared = []
         for directory in (self.input_dir, self.result_dir, self.log_dir):
             directory.mkdir(parents=True, exist_ok=True)
@@ -48,16 +51,24 @@ class _Session:
     def add_input(self, name, record):
         self.inputs[name] = record
 
+    def mark_native_work_writer_uncertain(self, uncertain):
+        if getattr(self, "writer_uncertain", False) == uncertain:
+            raise AssertionError("duplicated private writer transition")
+        self.writer_uncertain = uncertain
+
     def run_process(self, operation, **kwargs):
         self.operations.append(operation)
+        if bool(kwargs.get("run_in_native_work", False)) != (operation == "verify_stationary_fields"):
+            raise AssertionError("wrong operation applied private scratch metering")
+        self.guards[operation] = kwargs["immutable_input_records"]
         task = self.input_dir / f"{operation}.m"
         body = task.read_text(encoding="utf-8")
         bootstrap = self.log_dir / f"{operation}.bootstrap.log"
         completion = self.log_dir / f"{operation}.launcher.json"
         completion.write_text(json.dumps({"schema_version": 1, "role": "comsol_launcher_completion",
-            "run_id": self.run_id, "operations": [{"observation": {"exit_confirmed": True,
+            "run_id": self.run_id, "operations": [{"operation_id": operation, "observation": {"exit_confirmed": True,
             "returncode": 0, "process_id": 7, "process_started_at_utc_ticks": 1}}],
-            "host_release": {"inherited": True, "error": None}}), encoding="utf-8")
+            "host_release": {"inherited": True, "token": "inert", "result": None, "error": None}}), encoding="utf-8")
         if operation == "solve_stationary_fields":
             self.assert_solve_body(body)
             (self.result_dir / "finite_3d_transport.mph").write_bytes(b"inert-model")
@@ -105,15 +116,25 @@ class RfStationaryFieldSolveTests(unittest.TestCase):
                 "solver_numerics": {"comsol": {"values": {"mesh": {}}}},
                 "particle_source": {"path": str(source)}}
             session = _InertSession(root / "run")
-            points = session.input_dir / "points.csv"
+            work = root / "work"
+            work.mkdir()
+            points = work / "points.csv"
             points.write_text("fixture", encoding="utf-8")
-            samples = session.result_dir / "stationary_field_samples.csv"
+            authority = session.input_dir / "stationary_field_sampling_authority.json"
+            authority.write_text("fixture", encoding="utf-8")
+            samples = work / "stationary_field_samples.csv"
             with patch("msplatform.adapters.comsol.rf_stationary_field.validate_source",
                        return_value={"role": "multipole_canonical_particle_source_metadata"}):
                 result = run_field_operations(session, runtime=runtime, science_task=science,
-                                              points=points, samples=samples, limits={})
+                                              points=file_record(points, "required_evidence"),
+                                              authority=file_record(authority, "required_evidence"),
+                                              samples=samples, limits={})
             self.assertEqual(session.operations, ["solve_stationary_fields", "verify_stationary_fields"])
             self.assertEqual(result["solution_tags"], ["sol_es"])
+            self.assertNotIn(file_record(points, "required_evidence"), session.guards["solve_stationary_fields"])
+            self.assertIn(file_record(points, "required_evidence"), session.guards["verify_stationary_fields"])
+            self.assertIn(file_record(authority, "required_evidence"), session.guards["verify_stationary_fields"])
+            self.assertNotIn(points, [path for path, _ in session.declared])
             self.assertIn((session.log_dir / "solver_progress/stationary_field_progress.log",
                            "required_evidence"), session.declared)
             self.assertIn("multipole_resolved_design", session.inputs)
@@ -124,7 +145,7 @@ class RfStationaryFieldSolveTests(unittest.TestCase):
             session = _InertSession(Path(temporary))
             with self.assertRaisesRegex(ValueError, "science resource"):
                 run_field_operations(session, runtime={}, science_task=Path(temporary) / "missing.m",
-                    points=Path(temporary) / "points", samples=Path(temporary) / "samples", limits={})
+                    points={}, authority={}, samples=Path(temporary) / "samples", limits={})
             self.assertEqual(session.operations, [])
 
     def test_wrong_operation_graph_fails_before_native(self):
@@ -133,7 +154,7 @@ class RfStationaryFieldSolveTests(unittest.TestCase):
             session.expected_operation_ids = ("solve_stationary_fields",)
             with self.assertRaisesRegex(ValueError, "operation graph"):
                 run_field_operations(session, runtime={}, science_task=Path("unused"),
-                    points=Path("unused"), samples=Path("unused"), limits={})
+                    points={}, authority={}, samples=Path("unused"), limits={})
             self.assertEqual(session.operations, [])
 
     def test_runtime_requires_field_solve_and_matching_budget(self):
@@ -231,6 +252,9 @@ class RfStationaryFieldSolveTests(unittest.TestCase):
     @unittest.skipUnless(os.name == 'nt' and os.environ.get('MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH'), 'shared Windows host ledger required')
     def test_solve_uses_store_and_reopens_inert_result(self):
         from tests.contracts.test_execution_runtime import NormalOwnerTests
+        from tests.components.rf_multipole_ion_optics.domain.test_stationary_field_sampling import _resolved_design, _sampling_plan
+        from msplatform.contracts.rf_stationary_samples import FIELD_OUTPUT_COLUMNS
+        from msplatform.results.rf_stationary_samples import load_stationary_field_output_csv
         from msplatform.io.manifest_records import file_record
         from msplatform.storage.store import ArtifactStore
         with tempfile.TemporaryDirectory() as temporary:
@@ -246,31 +270,39 @@ class RfStationaryFieldSolveTests(unittest.TestCase):
             for name in ('budget.json','prereg.json','plan.json','resolved.json','science.m'):
                 (root/name).write_text('{}',encoding='utf-8')
             store = ArtifactStore(root/'store')
-            runtime = {'design_profile_resolution':{'resolved_design':{'resolved_sha256':'A'*64},'profiles_path':str(root/'design.json')},
+            (root/'plan.json').write_text(json.dumps(_sampling_plan()),encoding='utf-8')
+            runtime = {'design_profile_resolution':{'resolved_design':_resolved_design(),'profiles_path':str(root/'design.json')},
                 'particle_source':{'profile_id':'source','registry_path':str(root/'source.json')},
                 'runtime_profile_registry_path':str(root/'runtime.json'),'design_profile_id':'design','runtime_profile_id':'profile',
                 'solver_numerics':{'comsol':{'profile_id':'numerics'}},
                 'solver_numerics_registry_paths':{'comsol':str(root/'numerics.json')},'engineering_budget':{'path':str(root/'budget.json')}}
-            def inert(session, *, samples, **_):
+            native_paths = []
+            def inert(session, *, samples, points, authority, **_):
+                work = session.native_work_directory()
+                assert Path(points['path']).parent == samples.parent == work
+                assert not work.is_relative_to(session.artifact_run_dir)
+                immutable = (points, authority)
                 for operation in ('solve_stationary_fields','verify_stationary_fields'):
                     session.run_process(operation,executable=Path(sys.executable),arguments=['-c','pass'],
-                        role='GATE',stage='software_tests',limits=None)
-                samples.write_text('source identity preserved\n',encoding='utf-8')
+                        role='GATE',stage='software_tests',limits=None,
+                        immutable_input_records=immutable if operation == 'verify_stationary_fields' else ())
+                native_paths.extend((work, samples))
+                with Path(points['path']).open(encoding='utf-8', newline='') as stream:
+                    rows = list(csv.DictReader(stream))
+                with samples.open('x',encoding='utf-8',newline='') as stream:
+                    writer=csv.DictWriter(stream,fieldnames=FIELD_OUTPUT_COLUMNS)
+                    writer.writeheader()
+                    for case in ('differential','static'):
+                        for point in rows:
+                            writer.writerow(dict(point, field_case=case, potential_V=0,
+                                                 Ex_V_per_m=0, Ey_V_per_m=0, Ez_V_per_m=0))
                 (session.result_dir/'finite_3d_transport.mph').write_text('inert',encoding='utf-8')
                 verification=session.declare_file(session.result_dir/'verification.json','required_evidence')
                 verification.write_text('{}',encoding='utf-8')
                 return {'verification':verification,'solution_tags':['inert']}
-            def validate(_authority, _samples, output):
-                output.write_text('{}',encoding='utf-8')
-                table=output.parent/'stationary_field_samples.parquet'
-                table.write_bytes(b'inert publication fixture')
-                return table
             with (patch('msplatform.applications.rf_stationary._budget',return_value=({'limits':{'transient_run_directory_bytes':1048576}},file_record(root/'budget.json','required_evidence'))),
                   patch('msplatform.applications.rf_stationary._field_runtime',return_value=runtime),
-                  patch('msplatform.components.rf_multipole.stationary_field_sampling.generate_stationary_field_sample_rows',return_value=[]),
-                  patch('msplatform.applications.rf_stationary.validate_preregistration',return_value={'field_sampling':{'expected_point_count':0}}),
-                  patch('msplatform.applications.rf_stationary._points',return_value=(root/'plan.json',root/'plan.json')),
-                  patch('msplatform.applications.rf_stationary_samples.write_validation',side_effect=validate),
+                  patch('msplatform.applications.rf_stationary.validate_preregistration',return_value={'field_sampling':{'expected_point_count':54}}),
                   patch('msplatform.adapters.comsol.rf_stationary_field.run_field_operations',side_effect=inert)):
                 result=solve_comsol(resolved_runtime=root/'resolved.json',preregistration=root/'prereg.json',
                     science_task=root/'science.m',sampling_plan=root/'plan.json',budget=root/'budget.json',
@@ -280,8 +312,76 @@ class RfStationaryFieldSolveTests(unittest.TestCase):
             document=json.loads(manifest.read_text(encoding='utf-8'))
             self.assertEqual(document['status'],'success')
             sample=next(record for record in document['outputs'] if Path(record['path']).name=='stationary_field_samples.parquet')
-            self.assertEqual(Path(sample['path']).read_bytes(),b'inert publication fixture')
+            rows = load_stationary_field_output_csv(Path(sample['path']).with_name('stationary_field_sample_validation.json'))
+            self.assertEqual(len(rows),108)
+            self.assertEqual({row.field_case for row in rows},{'differential','static'})
+            self.assertIn('stationary_field_sampling_authority',document['inputs'])
+            self.assertNotIn('stationary_field_sample_points',document['inputs'])
+            self.assertFalse(any(Path(record['path']).suffix == '.csv' for record in document['outputs']))
+            self.assertFalse(any(path.exists() for path in native_paths))
             self.assertFalse((Path(sample['path']).parent/'stationary_field_samples.csv').exists())
+
+    def test_invalid_native_sampling_does_not_publish_csv_and_unknown_writer_keeps_work(self):
+        from msplatform.applications.rf_stationary import execute_comsol_fields
+        from msplatform.execution.owner import store_growth_accountant
+        from msplatform.execution.run_session import RunSession
+        from msplatform.storage import ArtifactStore
+        from tests.contracts.test_execution_runtime import RunSessionInputBindingTests
+        from tests.components.rf_multipole_ion_optics.domain.test_stationary_field_sampling import _resolved_design, _sampling_plan
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+            plan = root / "plan.json"
+            plan.write_text(json.dumps(_sampling_plan()),encoding="utf-8")
+            store = ArtifactStore(root / "store")
+            for unknown in (False,True):
+                with self.subTest(unknown=unknown),store.reserve(1024*1024) as reservation:
+                    directory = root / f"case-{unknown}"
+                    directory.mkdir()
+                    session = RunSessionInputBindingTests._session(directory)
+                    self.assertIsInstance(session,RunSession)
+                    for subdir in ("inputs","logs","results"):
+                        (directory/subdir).mkdir()
+                    session._store_managed = True
+                    session._native_work_store = store
+                    session.artifact_root = store.root
+                    session.capacity_session = {"status":"active"}
+                    session._store_stage_directory = directory
+                    session._store_account = store_growth_accountant(store,reservation,1024*1024,directory)
+                    def inert(session, *, points, authority, samples, **_):
+                        work = session.native_work_directory()
+                        self.assertEqual(Path(points["path"]).parent,work)
+                        self.assertEqual(samples.parent,work)
+                        self.assertFalse(work.is_relative_to(session.artifact_run_dir))
+                        self.assertEqual(json.loads(Path(authority["path"]).read_text())["points_sha256"].lower(),
+                                         points["sha256"].lower())
+                        (session.result_dir/"finite_3d_transport.mph").write_bytes(b"inert saved model")
+                        samples.write_text("invalid,partial,observation\n",encoding="utf-8")
+                        if unknown:
+                            session.mark_native_work_writer_uncertain(True)
+                            raise RuntimeError("original unknown writer")
+                        return {}
+                    error = RuntimeError if unknown else ValueError
+                    with (patch('msplatform.adapters.comsol.rf_stationary_field.run_field_operations',side_effect=inert),
+                          self.assertRaises(error) as failure):
+                        execute_comsol_fields(session,runtime={"design_profile_resolution":{"resolved_design":_resolved_design()}},
+                                              science_task=root/"not-launched.m",plan_source=plan,limits={},source_id="inert")
+                    work = session.native_work_directory()
+                    self.assertEqual(failure.exception.failure_output_paths,[session.result_dir/"finite_3d_transport.mph"])
+                    self.assertFalse(list(directory.rglob("*.csv")))
+                    self.assertTrue((work/"stationary_field_samples.csv").is_file())
+                    self.assertEqual(set(json.loads(session.run_config.read_text())["inputs"]),
+                                     {"stationary_sampling_plan","stationary_field_sampling_authority"})
+                    if unknown:
+                        self.assertEqual(str(failure.exception),"original unknown writer")
+                        with self.assertRaisesRegex(ValueError,"active or unconfirmed"):
+                            session.discard_native_work()
+                        self.assertTrue(work.is_dir())
+                        # Only the test owns this simulated writer; release during fixture teardown.
+                        session.mark_native_work_writer_uncertain(False)
+                    session.discard_native_work()
+                    self.assertFalse(work.exists())
+                    self.assertTrue((session.result_dir/"finite_3d_transport.mph").is_file())
 
     def test_installed_science_saves_only_its_field_only_branch(self):
         science = native_resource_path("solve_finite_3d_transport.m")
