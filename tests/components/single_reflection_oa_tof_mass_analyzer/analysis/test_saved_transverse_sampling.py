@@ -179,6 +179,8 @@ class SavedTransverseSamplingTests(unittest.TestCase):
         contract=self.root/'resolved.json';contract.write_text(json.dumps(self.contract),encoding='utf-8')
         before=model.read_bytes()
         owner=self
+        from msplatform.applications.oa_accelerator_field import _write_transverse_field
+        from msplatform.results.oa_transverse_field import SAMPLE_FILENAME, read_transverse_samples
         class Session:
             expected_operation_ids=('sample_transverse',)
             run_id='inert-sampling-transport'
@@ -188,35 +190,69 @@ class SavedTransverseSamplingTests(unittest.TestCase):
                 self.context=SimpleNamespace(powershell_executable=Path('pwsh.exe'),workspace=root,
                     python_executable=Path('python.exe'),host_state_path=root/'host',policy_path=root/'policy',
                     tools=dict(comsol_launcher=root/'vendor-launcher',matlab_root=root/'matlab'))
-                self.fail=fail;self.calls=[]
+                self.fail=fail;self.calls=[];self.uncertain=None
+                self.private=root.parent/(root.name+'-private')
+                self.private.mkdir()
+            def native_work_directory(self):
+                return self.private
+            def mark_native_work_writer_uncertain(self, value):
+                self.uncertain=value
             def declare_file(self,path,role):
                 owner.assertEqual(role,'required_evidence');return Path(path)
             def run_process(self,operation,**kwargs):
                 self.calls.append((operation,kwargs));owner.assertEqual(operation,'sample_transverse')
                 owner.assertEqual(kwargs['role'],'COMSOL')
                 args=kwargs['arguments'];task=Path(args[args.index('-TaskScript')+1])
+                owner.assertEqual(args[args.index('-StartupAttempts')+1], '1')
                 text=task.read_text(encoding='utf-8');owner.assertIn(str(model),text)
                 owner.assertIn(str(contract),text);owner.assertNotIn('formal',text)
                 owner.assertIn(file_record(model),kwargs['immutable_input_records'])
-                if self.fail:raise RuntimeError('inert native process failure')
-                output=self.run_dir/'results/accelerator_transverse_field_samples.csv'
+                output=self.private/'accelerator_transverse_field_samples.native.csv'
+                owner.assertIn(str(output),text)
+                owner.assertTrue(self.uncertain)
+                if self.fail:
+                    output.write_text('partial private wire',encoding='utf-8')
+                    raise RuntimeError('inert native process failure')
                 with output.open('w',newline='',encoding='utf-8') as stream:
                     writer=csv.writer(stream);writer.writerow(adapter.COLUMNS)
-                    writer.writerows((*point,0.,0.,1.,0.) for point in adapter.sampling_points(owner.contract))
+                    writer.writerows((*point,0.,0.,1.,point[2]) for point in adapter.sampling_points(owner.contract))
                 proof=dict(schema_version=1,role='oa_saved_static_on_transverse_query',dataset='dset1',solution='sol1',
                     geometry_unit='mm',field_unit='V/m',potential_unit='V',static_on_verified=True,geometry_verified=True,
                     field_solve_count=0,particle_solve_count=0,y_count=31,z_count=98,row_count=3038)
-                (output.parent/'transverse_sampling_receipt.json').write_text(json.dumps(proof),encoding='utf-8')
+                (self.run_dir/'results/transverse_sampling_receipt.json').write_text(json.dumps(proof),encoding='utf-8')
+                launch_receipt = dict(schema_version=1, role='comsol_launcher_completion', run_id=self.run_id,
+                    operations=[dict(operation_id='launcher-attempt-1', observation=dict(exit_confirmed=True,
+                        returncode=0, process_id=111, process_started_at_utc_ticks=222))],
+                    host_release=dict(inherited=False, token='fixture',
+                        result=dict(status='released', token='fixture'), error=None))
+                Path(args[args.index('-CompletionPath')+1]).write_text(json.dumps(launch_receipt), encoding='utf-8')
+                Path(args[args.index('-ReportPath')+1]).write_text('known sampled inert fixture', encoding='utf-8')
         for fail in (False,True):
             session=Session(self.root/str(fail),fail)
-            with patch.object(adapter,'require_stopped_comsol_writer') as completion:
-                kwargs=dict(model_record=file_record(model),contract_path=contract,matlab=self.root/'matlab-code',
-                    launcher=self.root/'launcher.ps1',sources=[],limits={})
-                if fail:
-                    with self.assertRaisesRegex(RuntimeError,'inert native process failure'):adapter.sample_saved_field(session,**kwargs)
-                    completion.assert_not_called()
-                else:
-                    samples,receipt,proof=adapter.sample_saved_field(session,**kwargs)
-                    self.assertTrue(samples.is_file() and receipt.is_file());self.assertEqual(proof['row_count'],3038)
-                    completion.assert_called_once_with(session.log_dir/'transverse_sampling.launcher.json',session.run_id)
+            kwargs=dict(model_record=file_record(model),contract_path=contract,matlab=self.root/'matlab-code',
+                launcher=self.root/'launcher.ps1',sources=[],limits={})
+            if fail:
+                with self.assertRaisesRegex(RuntimeError,'inert native process failure'):adapter.sample_saved_field(session,**kwargs)
+                self.assertTrue(session.uncertain)
+                self.assertFalse(list((session.run_dir/'results').iterdir()))
+            else:
+                rows,receipt,proof=adapter.sample_saved_field(session,**kwargs)
+                self.assertTrue(receipt.is_file())
+                self.assertEqual(proof['row_count'],3038)
+                self.assertFalse(session.uncertain)
+                from msplatform.results.oa_transverse_field import write_transverse_samples
+                samples = session.run_dir/'results'/SAMPLE_FILENAME
+                record = write_transverse_samples(samples,rows)
+                wire = session.private/'accelerator_transverse_field_samples.native.csv'
+                wire.unlink()
+                typed = read_transverse_samples(record).to_pylist()
+                expected = [dict(zip(adapter.COLUMNS, (*point, 0., 0., 1., point[2])))
+                            for point in adapter.sampling_points(self.contract)]
+                self.assertEqual(typed,expected)
+                metrics = _write_transverse_field(samples,contract,output_dir=samples.parent,sample_record=record)
+                self.assertEqual(metrics['inputs']['samples'],record)
+                self.assertTrue(metrics['curve_product']['rows'])
+                with self.assertRaises((ValueError, AssertionError)):
+                    read_transverse_samples({**record,'sha256':'0'*64})
+            self.assertFalse(list(session.run_dir.rglob('*.csv')))
             self.assertEqual(len(session.calls),1);self.assertEqual(model.read_bytes(),before)

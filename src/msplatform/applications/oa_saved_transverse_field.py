@@ -98,10 +98,13 @@ def execute_sampling(session, *, source_reference, limits):
             record=file_record(target,'required_evidence');session.add_input('analysis_'+live.parent.name,record)
             frozen_analysis.append(record)
             code_records.append(dict(record,path=str(live)))
-        samples,receipt,proof=sample_saved_field(session,model_record=original['model'],contract_path=contract,
+        rows,receipt,proof=sample_saved_field(session,model_record=original['model'],contract_path=contract,
             matlab=matlab,launcher=launcher,sources=[*records,*original.values(),*frozen_analysis],limits=limits)
+        samples=session.declare_file(session.run_dir/'results'/field_result.SAMPLE_FILENAME,'required_evidence')
+        sample_record=field_result.write_transverse_samples(samples,rows)
         with guarded_input_records([*code_records,*frozen_analysis]):
-            report=analyze_output._write_transverse_field(samples,contract,output_dir=session.run_dir/'results')
+            report=analyze_output._write_transverse_field(samples,contract,output_dir=session.run_dir/'results',
+                                                         sample_record=sample_record)
         # Existing analysis inputs are preserved as references after Store relocation.
         for record in report['inputs'].values():
             record['path']=str(session.canonical_path(Path(record['path'])))
@@ -113,7 +116,7 @@ def execute_sampling(session, *, source_reference, limits):
                  and path.name not in {'run_config.json','run_manifest.json','execution_completion.json'}]
         summary=dict(source_model_reference=source_reference,native_field_solve_count=0,native_particle_solve_count=0,
             sampling_receipt=file_record(receipt,'required_evidence',recorded_path=session.canonical_path(receipt)),
-            samples=file_record(samples,'required_evidence',recorded_path=session.canonical_path(samples)),
+            samples=dict(sample_record,path=str(session.canonical_path(samples))),
             metrics=file_record(metrics,'required_evidence',recorded_path=session.canonical_path(metrics)),
             scientific_qualification='not_granted',sample_count=proof['row_count'])
         return dict(status='success',summary=summary,output_paths=outputs,

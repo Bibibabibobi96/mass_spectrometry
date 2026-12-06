@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import math
 from pathlib import Path
 
 import numpy as np
@@ -9,8 +10,71 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 
 from msplatform.analysis.oa_accelerator_field import METRICS
-from msplatform.io.manifest_records import file_record, guarded_input_records
+from msplatform.io.manifest_records import file_record, guarded_input_records, validate_file_record
+from msplatform.io.scientific_parquet import iter_rows, publish_rows
 from msplatform.io.strict_json import load_json_object
+
+
+SAMPLE_FILENAME = "accelerator_transverse_field_samples.parquet"
+SAMPLE_KIND = "oa_saved_transverse_samples_v1"
+SAMPLE_COLUMNS = ("x_mm", "y_mm", "z_mm", "region", "Ex_V_per_m", "Ey_V_per_m", "Ez_V_per_m", "potential_V")
+_SAMPLE_SCHEMA = pa.schema([
+    pa.field(name, pa.string() if name == "region" else pa.float64(), nullable=False) for name in SAMPLE_COLUMNS
+], metadata={b"msplatform": json.dumps(dict(
+    schema_version=1, kind=SAMPLE_KIND, row_order="native signed y then native axial/region",
+    units={**dict.fromkeys(SAMPLE_COLUMNS[:3], "mm"), **dict.fromkeys(SAMPLE_COLUMNS[4:7], "V/m"),
+           "potential_V": "V"}), sort_keys=True).encode("utf-8")})
+_SAMPLE_COUNT = 31 * 98
+
+
+def _sample_rows(rows):
+    count = 0
+    y = []
+    z = []
+    x = None
+    for row in rows:
+        if (set(row) != set(SAMPLE_COLUMNS) or row["region"] not in ("stage1", "stage2")
+                or any(type(row[name]) is not float or not math.isfinite(row[name])
+                       for name in SAMPLE_COLUMNS if name != "region")):
+            raise ValueError("Invalid saved transverse sample")
+        group, offset = divmod(count, 98)
+        if count == 0:
+            x = row["x_mm"]
+        if row["x_mm"] != x or row["region"] != ("stage1" if offset < 29 else "stage2"):
+            raise ValueError("Saved transverse sample axis/region order differs")
+        if group == 0:
+            if z and row["z_mm"] <= z[-1]:
+                raise ValueError("Saved transverse axial grid is not increasing")
+            z.append(row["z_mm"])
+        elif row["z_mm"] != z[offset]:
+            raise ValueError("Saved transverse axial grid differs between offsets")
+        if offset == 0:
+            if y and row["y_mm"] <= y[-1]:
+                raise ValueError("Saved transverse signed offsets are not increasing")
+            y.append(row["y_mm"])
+        elif row["y_mm"] != y[-1]:
+            raise ValueError("Saved transverse signed offset block differs")
+        count += 1
+        yield row
+    if count != _SAMPLE_COUNT:
+        raise ValueError("Saved transverse sample population differs")
+
+
+def write_transverse_samples(path: Path, rows) -> dict:
+    if path.name != SAMPLE_FILENAME:
+        raise ValueError("Expected canonical saved transverse sample filename")
+    publish_rows(path, _SAMPLE_SCHEMA, _sample_rows(rows))
+    return dict(file_record(path, "required_evidence"), format=SAMPLE_KIND)
+
+
+def read_transverse_samples(reference: dict) -> pa.Table:
+    record = validate_file_record(reference, "saved transverse sample table")
+    path = Path(record["path"])
+    if record.get("format") != SAMPLE_KIND or path.name != SAMPLE_FILENAME:
+        raise ValueError("Saved transverse sample table format/path differs")
+    with guarded_input_records([record]):
+        rows = list(_sample_rows(iter_rows(path, _SAMPLE_SCHEMA)))
+    return pa.Table.from_pylist(rows, schema=_SAMPLE_SCHEMA)
 
 
 CURVE_FILENAME = "transverse_field_uniformity_curve.parquet"

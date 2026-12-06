@@ -940,7 +940,8 @@ def _run_oa_transverse_field(args) -> int:
     from msplatform.storage import ArtifactStore
 
     result = calculate(
-        TransverseFieldRequest(args.input, args.baseline),
+        TransverseFieldRequest(args.source_manifest or args.historical_csv, args.baseline,
+                               historical_csv=args.historical_csv is not None),
         artifact_store=ArtifactStore(args.artifact_root.absolute()),
         budget_bytes=args.reserve_bytes,
     )
@@ -1210,7 +1211,10 @@ def _add_oa_diagnostics_and_recovery_parsers(commands):
     axial.set_defaults(handler=_run_oa_axial_ideal_closure)
 
     transverse_field = commands.add_parser("oa-transverse-field", help="compare transverse OA field samples with their baseline")
-    for field in ("input", "baseline", "artifact-root"):
+    samples = transverse_field.add_mutually_exclusive_group(required=True)
+    samples.add_argument("--source-manifest", type=Path, help="published current OA transverse sampling run manifest")
+    samples.add_argument("--historical-csv", type=Path, help="explicit historical/research sample table")
+    for field in ("baseline", "artifact-root"):
         transverse_field.add_argument("--" + field, type=Path, required=True)
     transverse_field.add_argument("--reserve-bytes", type=int, required=True)
     transverse_field.set_defaults(handler=_run_oa_transverse_field)

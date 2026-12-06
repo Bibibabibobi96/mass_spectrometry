@@ -35,7 +35,7 @@ class TransverseFieldUniformityTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root=Path(directory); samples,baseline=self._inputs(root); before=(samples.read_bytes(),baseline.read_bytes())
             store=ArtifactStore(root/'store',safety_bytes=0,high_water_bytes=100000000,low_water_bytes=80000000)
-            result=calculate_transverse_field(TransverseFieldRequest(samples,baseline),artifact_store=store,budget_bytes=16000000)
+            result=calculate_transverse_field(TransverseFieldRequest(samples,baseline,historical_csv=True),artifact_store=store,budget_bytes=16000000)
             self.assertEqual(store.inspect_run(result['store_run_id']),Path(result['store_run_path']))
             report=Path(result['report']['path']); product=Path(result['curve_product']['path'])
             curve,_=analyze(pd.read_csv(samples),.5)
@@ -44,13 +44,13 @@ class TransverseFieldUniformityTests(unittest.TestCase):
                     patch('subprocess.Popen',side_effect=AssertionError('cold table read must not start a process')):
                 pd.testing.assert_frame_equal(read_report_transverse_curve(report).to_pandas(),curve)
                 export=root/'curve.csv'; export_csv('oa-transverse-field-curve',report,export,artifact_root=store.root)
-            self.assertEqual(export.read_bytes(),curve.to_csv(index=False).encode())
+            self.assertEqual(export.read_bytes(),curve.to_csv(index=False, lineterminator="\r\n").encode())
             original=export.read_bytes()
             with self.assertRaises((ValueError,FileExistsError)): export_csv('oa-transverse-field-curve',report,export,artifact_root=store.root)
             self.assertEqual(export.read_bytes(),original);self.assertEqual(before,(samples.read_bytes(),baseline.read_bytes()))
             with patch.object(app.plt.Figure,'savefig',side_effect=RuntimeError('plot failed')):
                 with self.assertRaisesRegex(RuntimeError,'plot failed') as failure:
-                    calculate_transverse_field(TransverseFieldRequest(samples,baseline),artifact_store=store,budget_bytes=16000000)
+                    calculate_transverse_field(TransverseFieldRequest(samples,baseline,historical_csv=True),artifact_store=store,budget_bytes=16000000)
             run_id=next(x.removeprefix('Store run_id: ') for x in failure.exception.__notes__ if x.startswith('Store run_id: '))
             self.assertEqual(store.run_status(run_id)['execution_status'],'failed')
             self.assertEqual(before,(samples.read_bytes(),baseline.read_bytes()))
@@ -64,7 +64,7 @@ class TransverseFieldUniformityTests(unittest.TestCase):
             store=ArtifactStore(root/'store',safety_bytes=0,high_water_bytes=100000000,low_water_bytes=80000000)
             alias=root/'alias';os.link(samples,alias)
             with self.assertRaises(ValueError):
-                calculate_transverse_field(TransverseFieldRequest(samples,alias),artifact_store=store,budget_bytes=16000000)
+                calculate_transverse_field(TransverseFieldRequest(samples,alias,historical_csv=True),artifact_store=store,budget_bytes=16000000)
             self.assertEqual(samples.read_bytes(),before)
 
     def test_explicit_files_preserve_report_and_curve(self):
@@ -83,14 +83,14 @@ class TransverseFieldUniformityTests(unittest.TestCase):
             publication = (report_path.read_bytes(), product.read_bytes())
             export_path = root/'external.csv'
             export_csv('oa-transverse-field-curve', report_path, export_path)
-            self.assertEqual(export_path.read_bytes(), curve.to_csv(index=False).encode())
+            self.assertEqual(export_path.read_bytes(), curve.to_csv(index=False, lineterminator="\r\n").encode())
             self.assertEqual(publication, (report_path.read_bytes(), product.read_bytes()))
             self.assertFalse(list((root/'out').glob('*.csv')))
             self.assertGreater((root/'out/transverse_field_uniformity.png').stat().st_size, 1000)
             self.assertEqual(before, (samples.read_bytes(), baseline.read_bytes()))
             product.write_bytes(publication[1] + b'tamper')
             forbidden = root/'bad.csv'
-            with self.assertRaises((ValueError, OSError)):
+            with self.assertRaisesRegex(AssertionError, "byte count changed"):
                 export_csv('oa-transverse-field-curve', report_path, forbidden)
             self.assertFalse(forbidden.exists())
 
@@ -127,7 +127,7 @@ class TransverseFieldUniformityTests(unittest.TestCase):
             root = Path(directory); samples, baseline = self._inputs(root)
             before=(samples.read_bytes(),baseline.read_bytes())
             command=[sys.executable,'-I','-B','-m','msplatform.cli','oa-transverse-field',
-                '--input',str(samples),'--baseline',str(baseline),'--artifact-root',str(root/'store'),'--reserve-bytes','16000000']
+                '--historical-csv',str(samples),'--baseline',str(baseline),'--artifact-root',str(root/'store'),'--reserve-bytes','16000000']
             result=subprocess.run(command,cwd=root,capture_output=True,text=True,timeout=60)
             self.assertEqual(result.returncode,0,result.stderr)
             receipt=json.loads(result.stdout)
@@ -138,6 +138,60 @@ class TransverseFieldUniformityTests(unittest.TestCase):
             self.assertFalse((root/'out').exists());self.assertEqual(before,(samples.read_bytes(),baseline.read_bytes()))
             retired=subprocess.run([sys.executable,'-I','-B','-m',old],cwd=root,capture_output=True,text=True,timeout=60)
             self.assertNotEqual(retired.returncode,0)
+
+    def test_current_cli_reopens_only_registered_typed_sampling_evidence(self):
+        from contextlib import redirect_stdout, redirect_stderr
+        import io
+        from msplatform.cli import main
+        from msplatform.io.manifest_records import file_record
+        from msplatform.results.oa_transverse_field import SAMPLE_FILENAME, write_transverse_samples
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source, baseline = self._inputs(root)
+            store = ArtifactStore(root/'store', safety_bytes=0, high_water_bytes=100000000,
+                                  low_water_bytes=80000000)
+            work = store.new_work()
+            staged = work/'runs'/'inert-sampling'
+            sample_path = staged/'results'/SAMPLE_FILENAME
+            sample_path.parent.mkdir(parents=True)
+            rows = [
+                dict(x_mm=0., y_mm=y / 2.0, z_mm=float(z), region="stage1" if z < 29 else "stage2",
+                     Ex_V_per_m=0., Ey_V_per_m=0., Ez_V_per_m=1., potential_V=float(z))
+                for y in range(-15, 16) for z in range(98)]
+            sample = write_transverse_samples(sample_path, rows)
+            sample["path"] = str(sample_path.relative_to(staged))
+            summary = staged/'summary.json'
+            summary.write_text(json.dumps(dict(status="success", run_id=staged.name, writers_stopped=True, samples=sample)),
+                               encoding="utf-8")
+            metadata = dict(schema_version=2, run_id=staged.name, mode="oa_saved_transverse_sampling",
+                            status="success", outputs=[sample, dict(file_record(summary), path=summary.name)])
+            (staged/'run_manifest.json').write_text(json.dumps(metadata), encoding="utf-8")
+            with store.put_asset_claimed("native_stage", "oa-inert-typed-test", work) as (_, asset):
+                run = asset/'runs'/staged.name
+                manifest = run/'run_manifest.json'
+                command = ["oa-transverse-field", "--source-manifest", str(manifest), "--baseline",
+                           str(baseline), "--artifact-root", str(store.root), "--reserve-bytes", "16000000"]
+                with redirect_stdout(io.StringIO()) as out:
+                    self.assertEqual(main(command), 0)
+                result = json.loads(out.getvalue())
+                self.assertEqual(result["summary"]["inputs"]["samples"]["sha256"], sample["sha256"])
+                published = store.inspect_run(result["store_run_id"])
+                request = json.loads((published/'request.json').read_text(encoding="utf-8"))
+                self.assertEqual(request["inputs"]["sampling_manifest"]["path"], str(manifest))
+                self.assertFalse(list((published/'results').glob("*.csv")))
+                foreign = root/'run_manifest.json'
+                foreign.write_bytes(manifest.read_bytes())
+                runs_before = list((store.root/'runs').iterdir())
+                with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                    main([*command[:2], str(foreign), *command[3:]])
+                with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                    main([*command[:2], str(source), *command[3:]])
+                selected_sample = run/'results'/SAMPLE_FILENAME
+                selected_sample.write_bytes(selected_sample.read_bytes()+b'tamper')
+                with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                    main(command)
+                self.assertEqual(runs_before, list((store.root/'runs').iterdir()))
 
     def test_current_native_sampler_uses_one_owner_and_old_controller_is_absent(self):
         import msplatform

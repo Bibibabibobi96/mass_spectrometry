@@ -1,6 +1,7 @@
 """Read explicit sampled fields and publish the transverse reference diagnostics."""
 from __future__ import annotations
 import json
+from contextlib import contextmanager, nullcontext
 from pathlib import Path
 import matplotlib
 matplotlib.use("Agg")
@@ -10,21 +11,25 @@ import pandas as pd
 from msplatform.analysis.oa_accelerator_field import METRICS, analyze
 from msplatform.io.manifest_records import file_record, guarded_input_records
 from msplatform.execution.recorded_file_removal import write_json_atomic
-from msplatform.results.oa_transverse_field import CURVE_FILENAME, REPORT_FILENAME, write_transverse_curve
+from msplatform.results.oa_transverse_field import CURVE_FILENAME, REPORT_FILENAME, read_transverse_samples, write_transverse_curve
 
 
-def _write_transverse_field(input_path: Path, baseline_path: Path, *, output_dir: Path) -> dict:
+def _write_transverse_field(input_path: Path, baseline_path: Path, *, output_dir: Path, sample_record: dict | None = None) -> dict:
     """Use the baseline's source width; this is a closed-shield reference only."""
     input_path, baseline_path, output_dir = Path(input_path), Path(baseline_path), Path(output_dir)
     outputs = [output_dir / name for name in (
         CURVE_FILENAME, REPORT_FILENAME,
         "transverse_field_uniformity.png")]
-    records = [file_record(path, 'required_evidence') for path in (input_path, baseline_path)]
+    if sample_record is not None and Path(sample_record["path"]) != input_path:
+        raise ValueError("Saved transverse sample selection differs from the explicit input")
+    records = [sample_record if sample_record is not None else file_record(input_path, 'required_evidence'),
+               file_record(baseline_path, 'required_evidence')]
     with guarded_input_records(records, output_paths=outputs) as verify_inputs:
         baseline = json.loads(baseline_path.read_text(encoding="utf-8-sig"))
         verify_inputs()
         formal_half_width = float(baseline["particle_source"]["size_y_mm"]) / 2.0
-        samples = pd.read_csv(input_path)
+        samples = (read_transverse_samples(sample_record).to_pandas()
+                   if sample_record is not None else pd.read_csv(input_path))
         verify_inputs()
         envelope, report = analyze(samples, formal_half_width)
         output_dir.mkdir(parents=True, exist_ok=True)
@@ -50,6 +55,49 @@ def _write_transverse_field(input_path: Path, baseline_path: Path, *, output_dir
         return report
 
 
+@contextmanager
+def _selected_transverse_samples(store, manifest_path):
+    """Claim the ready sampling run and resolve its one sealed typed sample."""
+    from msplatform.execution.native_source_guard import store_manifest_asset
+    from msplatform.io.manifest_records import (
+        named_manifest_record, record_path, require_completed_terminal_publication, validate_file_record,
+    )
+    from msplatform.io.strict_json import load_json_object
+    from msplatform.results.oa_transverse_field import SAMPLE_FILENAME, SAMPLE_KIND
+
+    asset_id = store_manifest_asset(store, manifest_path)
+    if asset_id is None or manifest_path.name != "run_manifest.json":
+        raise ValueError("Current transverse samples require a registered Store run manifest")
+    with store.claim_verified(asset_id) as asset:
+        run = manifest_path.parent
+        if run.parent != asset / "runs":
+            raise ValueError("Transverse sampling manifest has a different Store owner")
+        require_completed_terminal_publication(manifest_path)
+        manifest = load_json_object(manifest_path)
+        if (manifest.get("mode") != "oa_saved_transverse_sampling"
+                or manifest.get("run_id") != run.name or manifest.get("status") != "success"):
+            raise ValueError("Expected a successful current OA transverse sampling run")
+        outputs = manifest.get("outputs")
+        summary = validate_file_record(named_manifest_record(outputs, "summary.json"), "sampling summary")
+        sample = validate_file_record(named_manifest_record(outputs, SAMPLE_FILENAME), "sealed transverse sample")
+        base = run / "results" / SAMPLE_FILENAME
+        if record_path(summary, base_dir=run) != run / "summary.json" or record_path(sample, base_dir=run) != base:
+            raise ValueError("Transverse sample records differ from the selected run")
+        summary["path"] = str(run / "summary.json")
+        sample["path"] = str(base)
+        manifest_record = file_record(manifest_path, "required_evidence")
+        with guarded_input_records((manifest_record, summary, sample)):
+            details = load_json_object(Path(summary["path"]))
+            if (details.get("status") != "success" or details.get("run_id") != run.name
+                    or details.get("writers_stopped") is not True):
+                raise ValueError("Current transverse sampling summary is not a stopped successful run")
+            advertised = validate_file_record(details.get("samples"), "advertised transverse sample")
+            if (advertised.get("format") != SAMPLE_KIND or record_path(advertised, base_dir=run) != base
+                    or advertised["bytes"] != sample["bytes"] or advertised["sha256"].lower() != sample["sha256"].lower()):
+                raise ValueError("Stage summary does not bind the sealed transverse sample")
+            yield dict(sample, format=SAMPLE_KIND), {"sampling_manifest": manifest_record, "sampling_summary": summary}
+
+
 def calculate_transverse_field(request, *, artifact_store, budget_bytes: int) -> dict:
     """Publish the single recorded transverse diagnostic through the common Store."""
     import os
@@ -61,16 +109,27 @@ def calculate_transverse_field(request, *, artifact_store, budget_bytes: int) ->
     from msplatform.execution.owner import publish_recorded_analysis
     if not isinstance(request, TransverseFieldRequest):
         raise TypeError('expected TransverseFieldRequest')
-    samples=request.samples.resolve(strict=True); baseline=request.baseline.resolve(strict=True)
-    if os.path.samefile(samples, baseline):
-        raise ValueError('transverse samples and baseline must be distinct files')
-    inputs={'samples':file_record(samples,'required_evidence'),'baseline':file_record(baseline,'required_evidence')}
+
+    selected = request.samples.resolve(strict=True)
+    baseline = request.baseline.resolve(strict=True)
+    if os.path.samefile(selected, baseline):
+        raise ValueError('transverse sample source and baseline must be distinct files')
+    if request.historical_csv and selected.suffix.lower() != ".csv":
+        raise ValueError("Historical transverse input must be an explicitly selected CSV")
+    source = (nullcontext((file_record(selected, "required_evidence"), {})) if request.historical_csv
+              else _selected_transverse_samples(artifact_store, selected))
     modules=(sys.modules[__name__],request_module,science,result_module)
     code=[file_record(Path(module.__file__).resolve(strict=True),'required_evidence') for module in modules]
-    def build(work):
-        return _write_transverse_field(samples,baseline,output_dir=work/'results')
-    result,run_id,published=publish_recorded_analysis(artifact_store,budget_bytes=budget_bytes,
-        request={'schema_version':1,'role':'oa_transverse_field_request','inputs':inputs,'code':code},build=build)
+    with source as (sample, provenance):
+        samples = Path(sample["path"])
+        if os.path.samefile(samples, baseline):
+            raise ValueError('transverse samples and baseline must be distinct files')
+        inputs = dict(samples=sample, baseline=file_record(baseline, "required_evidence"), **provenance)
+        def build(work):
+            return _write_transverse_field(samples, baseline, output_dir=work/'results',
+                                           sample_record=None if request.historical_csv else sample)
+        result,run_id,published=publish_recorded_analysis(artifact_store,budget_bytes=budget_bytes,
+            request={'schema_version':1,'role':'oa_transverse_field_request','inputs':inputs,'code':code},build=build)
     output=published/'results'
     return {'status':result['status'],'summary':result,'store_run_id':run_id,'store_run_path':str(published),
         'report':file_record(output/REPORT_FILENAME,'required_evidence'),
