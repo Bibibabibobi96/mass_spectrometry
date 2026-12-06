@@ -1,0 +1,76 @@
+diff --git a/src/msplatform/applications/dual_cone_native.py b/src/msplatform/applications/dual_cone_native.py
+--- a/src/msplatform/applications/dual_cone_native.py
++++ b/src/msplatform/applications/dual_cone_native.py
+@@ -130,7 +130,10 @@
+         evidence = recorded[particle_id]
+         phases = {record["event"]: record for record in evidence["records"]}
+         terminal = phases["terminate"]
+-        for key, column in (("raw_tof_us", "time_us"), *columns.items()):
++        # Both emitters serialize the same binary64 time at %.17g; only spatial columns use %.9g.
++        if terminal["raw_tof_us"] is None or terminal["raw_tof_us"] != float(row["time_us"]):
++            raise ValueError(f"particle {particle_id}: terminal wire/final state differs: raw_tof_us")
++        for key, column in columns.items():
+             value = terminal[key]
+             if value is None or float(format(value, ".9g")) != float(row[column]):
+                 raise ValueError(f"particle {particle_id}: terminal wire/final state differs: {key}")
+diff --git a/tests/components/dual_cone_tandem_quadrupole/test_dual_cone_transport_execution.py b/tests/components/dual_cone_tandem_quadrupole/test_dual_cone_transport_execution.py
+--- a/tests/components/dual_cone_tandem_quadrupole/test_dual_cone_transport_execution.py
++++ b/tests/components/dual_cone_tandem_quadrupole/test_dual_cone_transport_execution.py
+@@ -334,15 +334,20 @@
+         from msplatform.applications.dual_cone_native import analyze_transport_flight
+         from tests.simion.test_analyze_terminal_plane import HEADER
+ 
+-        for scenario in ("valid", "missing", "mismatch", "nonfinite", "duplicate"):
++        import math
++
++        for scenario in ("valid", "fractional", "fractional_wrong_time", "missing", "mismatch", "nonfinite", "duplicate"):
+             with self.subTest(scenario=scenario), tempfile.TemporaryDirectory() as directory:
+                 root = Path(directory)
+                 iob = root / "owned.iob"
+                 iob.write_text("INERT_WORKBENCH_NOT_NATIVE")
+                 final = root / "final.csv"
++                exact_time = 11.23456789012345
++                time = exact_time if scenario == "fractional" else (
++                    math.nextafter(exact_time, math.inf) if scenario == "fractional_wrong_time" else 11)
+                 final.write_text(HEADER
+                     + "7,10,25.5,25.5,121.75,0,0,1,1\n"
+-                    + "101,11,25.5,25.5,121.75,0,0,1,3\n")
++                    + f"101,{time:.17g},25.5,25.5,121.75,0,0,1,3\n")
+                 session = SimpleNamespace(
+                     context=SimpleNamespace(tools={"simion": root / "simion.exe"}), artifact_run_dir=root,
+                     expected_operation_ids=("fly",), operations=[], log_dir=root,
+@@ -352,6 +357,12 @@
+                 def run(operation, **kwargs):
+                     session.operations.append(dict(operation_id=operation, observation=dict(exit_confirmed=True, returncode=0)))
+                     lines = [] if scenario == "missing" else terminal_log([7, 101], "current-dual", increment_time=True)
++                    if scenario.startswith("fractional"):
++                        prefix, document = lines[-1].split(":", 1)
++                        original = json.loads(document)
++                        original.update(raw_tof_us=exact_time, pipeline_clock_us=exact_time,
++                                        instrument_time_us=exact_time)
++                        lines[-1] = prefix + ":" + json.dumps(original)
+                     if scenario == "mismatch":
+                         lines[-1] = lines[-1].replace('"x_mm": 25.5', '"x_mm": 9.0')
+                     if scenario == "nonfinite":
+@@ -366,15 +377,20 @@
+                 arguments = dict(workbench=iob, fly2=root / "source.fly2", run_config=root / "run.lua",
+                     numerics=request()["numerics"], source_count=2, source_particle_ids=[7, 101], limits={},
+                     final_state=final, immutable_input_records=[file_record(iob, "required_evidence")], native_run="current-dual")
+-                if scenario == "valid":
++                if scenario in ("valid", "fractional"):
+                     metrics, transmitted = analyze_transport_flight(session, **arguments)
+                     self.assertEqual(metrics["terminal_code_counts"], {"1": 1, "3": 1})
+                     self.assertEqual([row["ion_number"] for row in transmitted], ["7"])
+                     evidence = metrics["terminal_evidence"]
+                     self.assertEqual(evidence["status"], "recorded_v1")
+                     self.assertEqual([row["particle_id"] for row in evidence["particle_evidence"]], [7, 101])
++                    if scenario == "fractional":
++                        self.assertEqual(evidence["particle_evidence"][1]["raw"]["records"][-1]["raw_tof_us"], exact_time)
+                     self.assertTrue(all(row["reconciliation"]["physical_cause"] == "unknown"
+                                         for row in evidence["particle_evidence"]))
++                elif scenario == "fractional_wrong_time":
++                    with self.assertRaisesRegex(ValueError, "terminal wire/final state differs: raw_tof_us"):
++                        analyze_transport_flight(session, **arguments)
+                 else:
+                     with self.assertRaises(ValueError):
+                         analyze_transport_flight(session, **arguments)
