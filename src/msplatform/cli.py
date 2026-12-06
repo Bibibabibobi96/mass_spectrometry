@@ -543,10 +543,7 @@ def _mr_request_types():
     return {
         "mr-mirror-family": (MirrorFamilyRequest, ("contract",)),
         "mr-exact-k": (ExactKOperatingPointRequest, ("mirror_manifest", "contract")),
-        "mr-stripe-seed": (StripeOperatingSeedRequest, (
-            "mirror_manifest", "exact_k_manifest", "fixed_grid_manifest", "existing_seed_manifest",
-            "accelerator_contract", "contract",
-        )),
+        "mr-stripe-seed": (StripeOperatingSeedRequest, ()),
         "mr-fixed-grid-correction": (FixedGridVoltageCorrectionRequest, (
             "coarse_refinement_run", "fixed_grid_run", "native_l1_run", "gamma_gradient_source_run",
             "source_correction_run", "secant_fixed_grid_run",
@@ -572,20 +569,25 @@ def _run_mr_request(args) -> int:
     from msplatform.execution.recorded_file_removal import write_json_atomic
     from msplatform.io.strict_json import load_json_object
 
-    request_type, path_fields = _mr_request_types()[args.command]
-    inputs = load_json_object(args.request)
-    try:
-        for field in path_fields:
-            if inputs.get(field) is not None:
-                inputs[field] = Path(inputs[field])
-        if args.command == "mr-timestep-convergence" and "run_manifests" in inputs:
-            manifests = inputs["run_manifests"]
-            if not isinstance(manifests, list) or len(manifests) != 3:
-                raise ValueError("timestep convergence requires three run manifests")
-            inputs["run_manifests"] = tuple(Path(path) for path in manifests)
-        request = request_type(**inputs)
-    except TypeError as error:
-        raise ValueError(f"invalid inputs for {args.command}: {error}") from error
+    if args.command == "mr-stripe-seed":
+        from msplatform.inputs.mr_operations import read_stripe_seed_request
+
+        request = read_stripe_seed_request(args.request)
+    else:
+        request_type, path_fields = _mr_request_types()[args.command]
+        inputs = load_json_object(args.request)
+        try:
+            for field in path_fields:
+                if inputs.get(field) is not None:
+                    inputs[field] = Path(inputs[field])
+            if args.command == "mr-timestep-convergence" and "run_manifests" in inputs:
+                manifests = inputs["run_manifests"]
+                if not isinstance(manifests, list) or len(manifests) != 3:
+                    raise ValueError("timestep convergence requires three run manifests")
+                inputs["run_manifests"] = tuple(Path(path) for path in manifests)
+            request = request_type(**inputs)
+        except TypeError as error:
+            raise ValueError(f"invalid inputs for {args.command}: {error}") from error
     result = _calculate_reserved_native_request(args, request)
     if args.output is not None:
         write_json_atomic(args.output, result)

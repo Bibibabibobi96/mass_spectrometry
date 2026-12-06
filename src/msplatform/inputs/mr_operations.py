@@ -27,6 +27,21 @@ class StripeOperatingSeedRequest:
     contract: Path | None = None
 
 
+def read_stripe_seed_request(path: Path) -> StripeOperatingSeedRequest:
+    """Materialize one explicit Stripe author for public and managed submission."""
+    from msplatform.io.strict_json import load_json_object
+
+    inputs = load_json_object(path)
+    try:
+        for name in ("mirror_manifest", "exact_k_manifest", "fixed_grid_manifest",
+                     "existing_seed_manifest", "accelerator_contract", "contract"):
+            if inputs.get(name) is not None:
+                inputs[name] = Path(inputs[name])
+        return StripeOperatingSeedRequest(**inputs)
+    except TypeError as error:
+        raise ValueError(f"invalid inputs for mr-stripe-seed: {error}") from error
+
+
 @dataclass(frozen=True)
 class FixedGridVoltageCorrectionRequest:
     coarse_refinement_run: Path

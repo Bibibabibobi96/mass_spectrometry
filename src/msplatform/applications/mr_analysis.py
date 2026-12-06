@@ -343,3 +343,37 @@ def bunch_pulse_schedule(request: BunchPulseScheduleRequest, **execution):
             records,
             execution,
         )
+
+
+def _stripe_submission_worker(argv: list[str]) -> int:
+    """Submit from MR Condition in a fresh process with its independent Store scope."""
+    import json
+    import sys
+    from msplatform.execution.context import execution_context_from_record
+    from msplatform.execution.recorded_file_removal import write_json_atomic
+    from msplatform.inputs.mr_operations import read_stripe_seed_request
+    from msplatform.storage import ArtifactStore
+
+    if len(argv) != 5:
+        print("Stripe submission requires request, Store, host context, run ID and output", file=sys.stderr)
+        return 2
+    request, store, context, run_id, output = argv
+    try:
+        selected = read_stripe_seed_request(Path(request))
+        result = stripe_operating_seed(selected, context=execution_context_from_record(Path(context)),
+                                       artifact_store=ArtifactStore(Path(store).absolute()), run_id=run_id,
+                                       committed_new_bytes=None)
+        write_json_atomic(Path(output), result)
+        print(json.dumps(result, ensure_ascii=False, allow_nan=False, indent=2))
+        status = result.get("status")
+        if status not in {"success", "failed", "cancelled", "interrupted"}:
+            raise ValueError("native stage returned an unsupported execution status")
+        return 0 if status == "success" else 1
+    except (ValueError, OSError, RuntimeError, KeyError) as error:
+        print(f"msplatform: {error}", file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    import sys
+    raise SystemExit(_stripe_submission_worker(sys.argv[1:]))

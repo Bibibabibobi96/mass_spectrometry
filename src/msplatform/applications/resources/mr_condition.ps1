@@ -417,9 +417,8 @@ try{
     $runConfig.inputs.stripe_execution_context=$stripeHostPath
     $runConfig.inputs.stripe_submission_source=$stripeSourcePath
     Write-RunJson -Path $package.run_config -Depth 20 -Value $runConfig
-    $stripeArgv=@('-I','-B','-m','msplatform.cli','mr-stripe-seed',
-      '--request',$stripeRequest,'--artifact-root',$storeRoot,'--host-context',$stripeHostPath,
-      '--run-id',$stripeId,'--output',$stripeResultPath)
+    $stripeArgv=@('-I','-B','-m','msplatform.applications.mr_analysis',
+      $stripeRequest,$storeRoot,$stripeHostPath,$stripeId,$stripeResultPath)
     & $python @stripeArgv|Out-Host
     if($LASTEXITCODE-ne0){throw 'Store-owned dual-Stripe seed failed.'}
     $stripeResult=Get-Content -LiteralPath $stripeResultPath -Raw -Encoding UTF8|ConvertFrom-Json

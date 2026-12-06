@@ -9,6 +9,81 @@ from unittest.mock import patch
 from msplatform.applications import mr_stripe_seed as worker
 
 class StripeWorkerTests(unittest.TestCase):
+    def test_public_and_private_stripe_submissions_share_exact_scope_and_receipt(self):
+        import contextlib
+        import io
+        import sys
+        from msplatform.applications import mr_analysis
+        from msplatform.cli import main
+        from msplatform.io.manifest_records import file_record
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            host, request, store = (root / name for name in ("host.json", "request.json", "store"))
+            files = {key: root / name for key, name in (
+                ("fixed_grid_manifest", "grid.json"), ("accelerator_contract", "accelerator.json"),
+                ("contract", "physical.json"),
+            )}
+            for path in files.values():
+                path.write_text("{}", encoding="utf-8")
+            host_values = dict(workspace=str(root), python_executable=sys.executable,
+                powershell_executable=str(root / "explicit-pwsh"), host_state_path=str(root / "host.sqlite"),
+                policy_path=str(root / "policy.json"), execution_root=str(root / "exec"),
+                stage_policy_path=str(root / "case-specific-stripe-policy.json"))
+            host.write_text(json.dumps(host_values), encoding="utf-8")
+            document = dict({key: str(path) for key, path in files.items()}, accelerator_geometry_profile_id="selected")
+            request.write_text(json.dumps(document), encoding="utf-8")
+            run_id = "20261125_000000__analysis__python__mrtof-condition-stripe"
+
+            def invoke(public, output):
+                if public:
+                    return main(["mr-stripe-seed", "--request", str(request), "--artifact-root", str(store),
+                                 "--host-context", str(host), "--run-id", run_id, "--output", str(output)])
+                return mr_analysis._stripe_submission_worker([str(request), str(store), str(host), run_id, str(output)])
+
+            def held(_, paths):
+                return [file_record(path, "required_evidence") for path in paths]
+
+            for status, exit_code in (("success", 0), ("failed", 1)):
+                receipt = dict(status=status, manifest={"path": str(root / "run_manifest.json")},
+                               store_run_id="independent-stripe-owner", store_run_path=str(root / "stripe-run"))
+                recorded = []
+                for public in (True, False):
+                    with self.subTest(status=status, public=public), \
+                            patch.object(mr_analysis, "hold_sources", side_effect=held), \
+                            patch.object(mr_analysis, "_submit", return_value=receipt) as submit, \
+                            contextlib.redirect_stdout(io.StringIO()) as stdout:
+                        output = root / f"{status}-{public}.json"
+                        self.assertEqual(invoke(public, output), exit_code)
+                        self.assertEqual(json.loads(stdout.getvalue()), receipt)
+                        self.assertEqual(json.loads(output.read_text(encoding="utf-8")), receipt)
+                        args = submit.call_args.args
+                        execution = args[5]
+                        self.assertEqual(execution["run_id"], run_id)
+                        self.assertIsNone(execution["committed_new_bytes"])
+                        self.assertEqual(execution["artifact_store"].root, store.resolve())
+                        self.assertEqual(execution["context"].stage_policy_path, Path(host_values["stage_policy_path"]))
+                        self.assertEqual(execution["context"].powershell_executable, Path(host_values["powershell_executable"]))
+                        self.assertEqual(execution["context"].execution_root, Path(host_values["execution_root"]))
+                        recorded.append((args[:5], execution["context"], submit.call_args.kwargs))
+                self.assertEqual(recorded[0], recorded[1])
+
+            request.write_text(json.dumps(dict(document, mirror_manifest=str(files["fixed_grid_manifest"]))),
+                               encoding="utf-8")
+            for public in (True, False):
+                with self.subTest(public=public), patch.object(mr_analysis, "_submit") as submit, \
+                        contextlib.redirect_stderr(io.StringIO()) as stderr:
+                    output = root / f"invalid-{public}.json"
+                    if public:
+                        with self.assertRaises(SystemExit) as failure:
+                            invoke(True, output)
+                        self.assertEqual(failure.exception.code, 2)
+                    else:
+                        self.assertEqual(invoke(False, output), 2)
+                    self.assertIn("Stripe seed requires exactly one scientific source", stderr.getvalue())
+                    submit.assert_not_called()
+                    self.assertFalse(output.exists())
+
     def package(self, root, inputs):
         config = root / "run_config.json"
         config.write_text(json.dumps({"run_id": "stripe-fixture", "inputs": inputs}), encoding="utf-8")

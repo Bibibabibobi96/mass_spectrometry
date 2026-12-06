@@ -667,10 +667,11 @@ class MrConditionExecutionTests(unittest.TestCase):
         self.assertIn("$simionResources=Join-Path $packageRoot 'adapters/simion/resources'", self.source)
         self.assertIn("--artifact-root $storeRoot --host-context $focusHostPath",self.source)
         self.assertIn("'workspace','python_executable','host_state_path','policy_path'", self.source)
-        self.assertIn("'msplatform.cli','mr-stripe-seed'", self.source)
-        self.assertIn("'--host-context',$stripeHostPath", self.source)
+        self.assertNotIn("'msplatform.cli','mr-stripe-seed'", self.source)
+        self.assertIn("'-I','-B','-m','msplatform.applications.mr_analysis'", self.source)
+        self.assertIn("$stripeRequest,$storeRoot,$stripeHostPath,$stripeId,$stripeResultPath", self.source)
         self.assertIn("Stripe calculation requires the admitted managed host context",self.source)
-        for name in ("workpointArgs", "candidateArgs"):
+        for name in ("workpointArgs", "assessmentArgs"):
             self.assertIn(f"${name}.PythonExe=$python", self.source)
             self.assertIn(f"${name}.WorkspaceRoot=$workspaceRoot", self.source)
             self.assertIn(f"${name}.ArtifactRoot=$artifactRoot", self.source)
@@ -783,17 +784,19 @@ function Complete-FailedRun {
                 "    print((repo/'src/msplatform').as_posix());raise SystemExit(0)\n"
                 "if 'msplatform.applications.oa_mr_runtime' in args:\n"
                 "    output=Path(args[args.index('--bundle-output')+1]);output.write_text('{}');raise SystemExit(0)\n"
-                "if 'msplatform.cli' in args and 'mr-stripe-seed' in args:\n"
-                "    request=json.loads(Path(args[args.index('--request')+1]).read_text())\n"
-                "    run=root/'artifacts/components/multi_reflection_tof/runs'/args[args.index('--run-id')+1]\n"
+                "if 'msplatform.applications.mr_analysis' in args:\n"
+                "    assert args[:4]==['-I','-B','-m','msplatform.applications.mr_analysis']\n"
+                "    request_path,store_path,host_path,run_id,output_path=args[4:]\n"
+                "    request=json.loads(Path(request_path).read_text())\n"
+                "    run=root/'artifacts/components/multi_reflection_tof/runs'/run_id\n"
                 "    run.mkdir(parents=True,exist_ok=True)\n"
                 "    (run/'run_manifest.json').write_text('{}')\n"
                 "    (run/'summary.json').write_text(json.dumps({'selected_seed':{'selected_exact_K_slow_energy_per_charge_v':5.0}}))\n"
                 "    assert 'arguments' not in request and 'run_id' not in request\n"
                 "    assert request['fixed_grid_manifest'] and request['accelerator_contract'] and request['accelerator_geometry_profile_id']\n"
-                "    host=json.loads(Path(args[args.index('--host-context')+1]).read_text(encoding='utf-8-sig'))\n"
-                "    (root/'stripe_transport.json').write_text(json.dumps({'workspace':host['workspace'],'store':args[args.index('--artifact-root')+1],'powershell':host['powershell_executable']}))\n"
-                "    (Path(args[args.index('--output')+1])).write_text(json.dumps({'manifest':{'path':str(run/'run_manifest.json')}}));raise SystemExit(0)\n"
+                "    host=json.loads(Path(host_path).read_text(encoding='utf-8-sig'))\n"
+                "    (root/'stripe_transport.json').write_text(json.dumps({'workspace':host['workspace'],'store':store_path,'powershell':host['powershell_executable']}))\n"
+                "    Path(output_path).write_text(json.dumps({'manifest':{'path':str(run/'run_manifest.json')}}));raise SystemExit(0)\n"
                 "assert 'msplatform.cli' in args\n"
                 'def option(name): return args[args.index(name)+1]\n'
                 "command=args[args.index('msplatform.cli')+1]\n"
