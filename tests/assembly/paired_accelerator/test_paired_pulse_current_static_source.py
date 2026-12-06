@@ -87,8 +87,10 @@ class PairedPulseCurrentStaticTests(unittest.TestCase):
                 witness.provenance[key] = remap(witness.provenance[key])
             witness.provenance.update(particle_count=len(particle_ids), execution_particle_ids=list(particle_ids),
                                       mother_particle_ids=list(particle_ids))
-            for key in ('native_terminals', 'native_shared_states'):
+            for key in ('native_terminals', 'native_shared_states', 'canonical_events'):
                 witness.collection[key] = remap(witness.collection[key])
+            taxonomy = witness.collection['census']['terminal_taxonomy']
+            taxonomy['particle_outcomes'] = remap(taxonomy['particle_outcomes'])
         trajectory=witness.publish_in_store(store)
         static=root/'static';(static/'comsol').mkdir(parents=True);(static/'results').mkdir()
         reference={'manifest':{'path':'inert-test-manifest','bytes':1,'sha256':'0'*64},'product_id':'model'}

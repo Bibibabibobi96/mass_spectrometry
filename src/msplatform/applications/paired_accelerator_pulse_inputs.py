@@ -69,9 +69,9 @@ def guard_current_static_field(store, manifest_record):
         yield source
 
 
-def _freeze(record: dict, destination: Path, base: Path) -> dict:
+def _freeze(record: dict, destination: Path, base: Path, *, retention_role: str | None = None) -> dict:
     destination.parent.mkdir(parents=True, exist_ok=True)
-    frozen = freeze_file(record_path(record, base_dir=base), destination)
+    frozen = freeze_file(record_path(record, base_dir=base), destination, retention_role=retention_role)
     if any(frozen[key] != record.get(key) for key in ("bytes", "sha256")):
         raise ValueError(f"selected input identity differs: {destination.name}")
     return frozen
@@ -89,6 +89,9 @@ def select_current_prepulse_states(source, *, static_plan: dict, capture_time_us
     from msplatform.contracts.particle_state import binary64_serialization_close
 
     from msplatform.io.component_particle_state_table import FORMAT
+    from msplatform.io.simion_single_flight_facts import ROLE
+    if ROLE not in source.data_records or (discovery_pilot is not None and ROLE not in discovery_pilot.data_records):
+        raise ValueError("paired pulse requires manifest-bound single-flight facts")
     if source.product_schema_version != 2 or source.metadata.get("canonical_source_states_format") != FORMAT:
         raise ValueError("paired pulse requires current typed SIMION trajectory source states")
     loaded = load_simion_trajectory(source)
@@ -257,6 +260,12 @@ def prepare(request_path: Path, output_dir: Path, *, trajectory_source, discover
     records["trajectory_" + state_key] = _freeze(
         dict(trajectory_source.data_records[state_key], path=str(trajectory_source.data_path(state_key))),
         inputs / ("trajectory_" + state_key + ".parquet"), source_base_dir)
+    from msplatform.io.simion_single_flight_facts import ROLE
+    for prefix, producer in (("trajectory", trajectory_source), ("discovery_pilot", discovery_pilot)):
+        if producer is not None:
+            role_key = prefix + "_" + ROLE
+            records[role_key] = _freeze(dict(producer.data_records[ROLE], path=str(producer.data_path(ROLE))),
+                                        inputs / (role_key + ".parquet"), source_base_dir, retention_role="required_evidence")
     if discovery_pilot is not None:
         records["discovery_pilot_manifest"] = _freeze(dict(discovery_pilot.reference["manifest"], path=str(discovery_pilot.manifest_location)),
                                                        inputs / "discovery_pilot_manifest.json", source_base_dir)

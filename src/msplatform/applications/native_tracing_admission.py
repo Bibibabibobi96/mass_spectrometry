@@ -67,7 +67,10 @@ def resolve_discovery_selection(discovery, model, *, field_manifest_record=None,
         raise ValueError('discovery pilot requires a SIMION tracing product')
     def read(key):
         return json.loads(pilot.data_path(key).read_text(encoding='utf-8-sig'))
-    from msplatform.results.simion_trajectory import require_current_simion_collection
+    from msplatform.io.simion_single_flight_facts import FORMAT as FACTS_FORMAT, ROLE as FACTS_ROLE
+    from msplatform.results.simion_trajectory import (
+        read_single_flight_collection_facts, require_current_simion_collection,
+    )
     collection, observations, source = read('collection'), read('observations'), read('source_provenance')
     require_current_simion_collection(collection)
     pilot_model = CompiledPreparedModel(pilot.data_path('compiled_model').read_text(encoding='utf-8-sig'))
@@ -93,12 +96,15 @@ def resolve_discovery_selection(discovery, model, *, field_manifest_record=None,
     keys = ('mother_particle_ids', 'mother_records', 'mother_fates', 'clock_authority_sha256')
     if provenance is not None and any(source.get(k) != provenance.get(k) for k in keys):
         raise ValueError('discovery pilot and selected tracing original mother or clock differ')
+    ids = source.get('mother_particle_ids')
+    if (pilot.product_schema_version != 2 or not isinstance(ids, list) or source.get('execution_particle_ids') != ids
+            or pilot.metadata.get('single_flight_facts_format') != FACTS_FORMAT):
+        raise ValueError('discovery pilot requires current typed single-flight facts for the original mother')
+    collection = read_single_flight_collection_facts(collection, ids, pilot.data_record(FACTS_ROLE))
     birth_rows = [row for row in collection['canonical_events'] if row['event'] == 'source_release']
     births = {row['particle_id']: row['instrument_time_us'] for row in birth_rows}
     terminals = {row['particle_id']: row['instrument_time_us'] for row in collection['native_terminals']}
-    ids = source.get('mother_particle_ids')
-    if (not isinstance(ids, list) or len(ids) != len(set(ids)) or len(birth_rows) != len(ids)
-            or source.get('execution_particle_ids') != ids or len(collection['native_terminals']) != len(ids)
+    if (len(birth_rows) != len(ids) or len(collection['native_terminals']) != len(ids)
             or set(births) != set(ids) or set(terminals) != set(ids)):
         raise ValueError('discovery pilot birth and terminal evidence must cover the original mother')
     from msplatform.contracts.particle_state import binary64_serialization_close

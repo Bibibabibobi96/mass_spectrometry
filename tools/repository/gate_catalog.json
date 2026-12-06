@@ -2087,6 +2087,14 @@
           },
           {
             "matches": [
+              {"exact": "src/msplatform/applications/native_tracing_admission.py", "reason": "simion_discovery_facts_changed"},
+              {"exact": "src/msplatform/io/simion_single_flight_facts.py", "reason": "simion_discovery_facts_changed"}
+            ],
+            "modules": ["tests/contracts/test_discovery_tracing.py"],
+            "dependency_profile": "locked"
+          },
+          {
+            "matches": [
               {"exact": "src/msplatform/adapters/simion/field_bank.py", "reason": "simion_field_bank_protocol_changed"},
               {"exact": "src/msplatform/adapters/simion/field_identity.py", "reason": "simion_working_point_member_identity_changed"},
               {"exact": "src/msplatform/adapters/simion/tracing_program.py", "reason": "simion_discovery_rendering_changed"}
@@ -2150,8 +2158,9 @@
             "dependency_profile": "locked"
           },
           {
-            "matches": [{"regex": "^src/msplatform/(?:compute/trajectory_analysis|results/simion_trajectory|contracts/particle_source_provenance)\\.py$", "reason": "published_trajectory_consumer_changed"}],
+            "matches": [{"regex": "^src/msplatform/(?:compute/trajectory_analysis|results/simion_trajectory|contracts/particle_source_provenance|io/simion_single_flight_facts)\\.py$", "reason": "published_trajectory_consumer_changed"}],
             "modules": [
+              "tests/contracts/test_simion_single_flight_facts.py",
               "tests/contracts/test_simion_trajectory_analysis.py",
               "tests/contracts/test_simion_trajectory_comparison.py",
               "tests/contracts/test_simion_rf_tracing.py",
@@ -4570,7 +4579,7 @@
       "matches": [
         {"regex": "^src/msplatform/(?:applications/(?:capability_planning|mr_geometry_admission)|adapters/simion/(?:geometry_compiler|ip_compiler|mr_compiler|rf_oa_compiler))\\.py$", "reason": "assembly_specific_simion_geometry_changed"},
         {
-          "regex": "^src/msplatform/(?:applications/(?:assembly_fields|native_tracing|simion_operations|simion_tracing_execution)\\.py|inputs/native_trace_(?:assets|contract)\\.py|adapters/simion/(?:assembly_geometry|generic_geometry|field_worker|tracing_workbench|tracing_program|rf_tracing_(?:program|collection)|tracing_collection|terminal_recording)\\.py|adapters/simion/resources/(?:build_tracing_iob|iob_core|build_dirichlet_patch_operating_pa|export_detached_standalone_pa|scalar_field_adapter|split_scalar_field|native_terminal_recording)\\.lua)$",
+          "regex": "^src/msplatform/(?:applications/(?:assembly_fields|native_tracing(?:_admission)?|simion_operations|simion_tracing_execution)\\.py|inputs/native_trace_(?:assets|contract)\\.py|adapters/simion/(?:assembly_geometry|generic_geometry|field_worker|tracing_workbench|tracing_program|rf_tracing_(?:program|collection)|tracing_collection|terminal_recording)\\.py|adapters/simion/resources/(?:build_tracing_iob|iob_core|build_dirichlet_patch_operating_pa|export_detached_standalone_pa|scalar_field_adapter|split_scalar_field|native_terminal_recording)\\.lua)$",
           "reason": "native_assembly_workpoint_consumer_changed"
         },
         {
@@ -4712,7 +4721,7 @@
           "reason": "scientific_csv_reader_changed"
         },
         {
-          "regex": "^src/msplatform/(?:analysis/paired_accelerator_pulse|components/orthogonal_accelerator/finite_pulse|results/paired_pulse_(?:differences|observations)|contracts/paired_pulse_identity|io/paired_pulse_(?:observation|source)_table)\\.py$",
+          "regex": "^src/msplatform/(?:analysis/paired_accelerator_pulse|components/orthogonal_accelerator/finite_pulse|results/(?:paired_pulse_(?:differences|observations)|simion_trajectory)|contracts/paired_pulse_identity|io/(?:paired_pulse_(?:observation|source)_table|simion_single_flight_facts))\\.py$",
           "reason": "installed_paired_pulse_analysis_changed"
         },
         {
@@ -5253,7 +5262,7 @@
           {
             "matches": [
               {
-                "regex": "^src/msplatform/(?:applications/paired_accelerator_pulse(?:_inputs)?|compute/paired_accelerator_pulse|execution/paired_pulse_worker|results/paired_pulse_stages|contracts/paired_pulse_identity|components/orthogonal_accelerator/finite_pulse|io/paired_pulse_source_table|adapters/(?:comsol|simion)/paired_pulse)\\.py$",
+                "regex": "^src/msplatform/(?:applications/paired_accelerator_pulse(?:_inputs)?|compute/paired_accelerator_pulse|execution/paired_pulse_worker|results/paired_pulse_stages|contracts/paired_pulse_identity|components/orthogonal_accelerator/finite_pulse|io/(?:paired_pulse_source_table|simion_single_flight_facts)|results/simion_trajectory|adapters/(?:comsol|simion)/paired_pulse)\\.py$",
                 "reason": "paired_pulse_calculation_changed"
               },
               {

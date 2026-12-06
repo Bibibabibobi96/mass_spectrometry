@@ -48,17 +48,45 @@ def fixture(root: Path) -> tuple[Path, Path, Path]:
         p=root/name;p.write_text(json.dumps(value),encoding="utf-8");return p
     def record(path):
         return file_record(path)
-    rows=[dict(particle_id=pid,x_mm=0.,y_mm=0.,z_mm=0.,vx_mm_per_us=1.25,vy_mm_per_us=-.5,
-               vz_mm_per_us=2.,kinetic_energy_eV=1.,candidate_time_us=10.,instrument_time_us=10.) for pid in (41,7)]
-    collection=write('collection.json', dict(schema_version=2, role='simion_tracing_collection', native_shared_states=rows,
-        discovery_resolution=dict(decision=dict(selection=dict(selected=dict(eligible_ids=[41,7]))))))
-    provenance=write('source_provenance.json', dict(mother_particle_ids=[7,41],
-        mother_records=[dict(particle_id=7,particle_birth_time_us=.007),dict(particle_id=41,particle_birth_time_us=.041)]))
-    frozen=dict(trajectory_collection=record(collection),trajectory_source_provenance=record(provenance))
+    from msplatform.io.simion_single_flight_facts import ROLE, write_single_flight_facts
+
+    mother = [7, 41]
+    clocks = {key: record(write(key+".json", dict(inert_record_role=key)))
+              for key in ("clock_authority", "instrument_epoch")}
+    provenance = dict(
+        schema_version=2, role="single_reflection_canonical_source_provenance",
+        state_kind="source_birth", consumed_plane_events=[], particle_count=len(mother),
+        execution_particle_ids=mother, mother_particle_ids=mother,
+        mother_records=[dict(particle_id=pid, particle_birth_time_us=time)
+                        for pid, time in ((7, .007), (41, .041))],
+        mother_fates=[dict(particle_id=pid) for pid in mother], clock_records=clocks,
+        clock_authority_sha256=clocks["instrument_epoch"]["sha256"])
+
+    def state(pid, time):
+        return dict(particle_id=pid, instrument_time_us=time, x_mm=0., y_mm=0., z_mm=0.,
+                    vx_mm_per_us=1.25, vy_mm_per_us=-.5, vz_mm_per_us=2.)
+
+    def raw_facts(prefix, sample_time, **metadata):
+        provenance_record = record(write(prefix+"_source_provenance.json", provenance))
+        value = dict(schema_version=2, role="simion_tracing_collection",
+            source_provenance_record=provenance_record, canonical_events=[], native_pulse_states=[],
+            native_terminals=[dict(state(pid, 14.), instance=1., raw_line_number=i)
+                              for i, pid in enumerate(mother, 1)],
+            native_shared_states=[dict(state(pid, sample_time), event="native_shared_time", instance=1,
+                                       raw_line_number=i, kinetic_energy_eV=1., candidate_time_us=sample_time)
+                                  for i, pid in enumerate((41, 7), 1)],
+            **metadata)
+        compact, facts = write_single_flight_facts(root/(prefix+"_"+ROLE+".parquet"), value, mother)
+        return {prefix+"_collection": record(write(prefix+"_collection.json", compact)),
+                prefix+"_source_provenance": provenance_record, prefix+"_"+ROLE: facts}
+
+    frozen = raw_facts("trajectory", 10.,
+        discovery_resolution=dict(decision=dict(selection=dict(selected=dict(eligible_ids=[41,7])))))
+    frozen.update(raw_facts("discovery_pilot", 9.))
+    # Independent byte bindings; these files stand in for unrelated producer records.
     for key in ('trajectory_manifest','trajectory_canonical_source_states','trajectory_compiled_model',
                 'trajectory_clock_authority','trajectory_instrument_epoch','trajectory_observations',
-                'discovery_pilot_manifest','discovery_pilot_collection','discovery_pilot_observations',
-                'discovery_pilot_compiled_model','discovery_pilot_source_provenance'):
+                'discovery_pilot_manifest','discovery_pilot_observations','discovery_pilot_compiled_model'):
         frozen[key]=record(write(f'{key}.json',dict(inert_record_role=key)))
     grid=dict(dimensions=dict(nx=10,ny=11,nz=12),cell_mm_xyz=dict(x=.5,y=1.,z=.05),instance_origin_mm=dict(x=-1.,y=-5.,z=-2.))
     static=write("static.json",dict(native_geometry_compilation=dict(grid=grid)))

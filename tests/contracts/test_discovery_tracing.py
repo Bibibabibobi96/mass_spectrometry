@@ -6,6 +6,24 @@ import unittest
 from unittest.mock import patch
 
 from msplatform.applications.native_tracing_admission import resolve_discovery_selection
+from msplatform.io.simion_single_flight_facts import FORMAT, ROLE, write_single_flight_facts
+
+
+def seal_fixture_facts(run, collection, source, records):
+    """Publish the current native facts wire for the test pilot's measured-row fixture."""
+    zero = {axis + '_mm': 0. for axis in 'xyz'}
+    zero.update({'v' + axis + '_mm_per_us': 0. for axis in 'xyz'})
+    rows = dict(collection, native_pulse_states=[])
+    rows['canonical_events'] = [dict(zero, **row, kinetic_energy_eV=0.,
+        pulse_eligibility='', pulse_effective_elapsed_us='', survival_status='alive')
+        for row in collection['canonical_events']]
+    rows['native_terminals'] = [dict(zero, **row, instance=1., raw_line_number=90)
+        for row in collection['native_terminals']]
+    rows['native_shared_states'] = [
+        dict(row, event='native_shared_time', instance=1, raw_line_number=i+10, kinetic_energy_eV=0.)
+        for i, row in enumerate(collection['native_shared_states'])]
+    compact, records[ROLE] = write_single_flight_facts(run/(ROLE + '.parquet'), rows, source['execution_particle_ids'])
+    return compact
 
 
 class DiscoverySelectionTests(unittest.TestCase):
@@ -50,7 +68,7 @@ class DiscoverySelectionTests(unittest.TestCase):
                 rows = [dict(particle_id=1, candidate_time_us=t, instrument_time_us=t,
                     **{a+'_mm': bounds[a]['center_mm'] for a in 'xyz'},
                     vx_mm_per_us=0., vy_mm_per_us=0., vz_mm_per_us=1.) for t in times]
-                put('collection', dict(schema_version=version, role='simion_tracing_collection', native_complete=not incomplete,
+                payload = dict(schema_version=version, role='simion_tracing_collection', native_complete=not incomplete,
                     pulse_discovery=phase, effective_flight={'pulse': {'mode': 'held_off'}},
                     clock_epoch_id=doc['drive']['clock']['clock_epoch_id'],
                     model_identity_sha256=doc['model_identity_sha256'],
@@ -58,11 +76,12 @@ class DiscoverySelectionTests(unittest.TestCase):
                     field_reference={'manifest': field, 'product_id': 'field'},
                     canonical_events=[dict(event='source_release', particle_id=1, instrument_time_us=times[0]-1.)],
                     native_terminals=[dict(particle_id=1, instrument_time_us=times[-1]+1.)],
-                    native_shared_states=[] if missing else rows))
+                    native_shared_states=[] if missing else rows)
+                put('collection', seal_fixture_facts(run, payload, source, records))
                 manifest = dict(schema_version=1,role='simulation_run_manifest',run_id=name,
                     project='instrument_assembly',mode='fixture',status='success',inputs=records,outputs=[],
-                    products={'trajectory':dict(schema_version=1,kind='trajectory_result',status='complete',
-                        metadata={'backend':'simion'},data=records)})
+                    products={'trajectory':dict(schema_version=2,kind='trajectory_result',status='complete',
+                        metadata={'particle_tracer':'simion', 'single_flight_facts_format':FORMAT},data=records)})
                 publish_terminal_state(run, {'status':'success'}, manifest)
                 return {'manifest':file_record(run/'run_manifest.json'),'product_id':'trajectory'}, run
             ref, run = publish('pilot')
@@ -93,6 +112,12 @@ class DiscoverySelectionTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'current published tracing collection required'):
                 resolve_discovery_selection(dict(selected, pilot=obsolete), model,
                     field_manifest_record=field, field_product_id='field', provenance=source)
+            facts_path = run/(ROLE + '.parquet')
+            actual = facts_path.read_bytes()
+            facts_path.write_bytes(bytes([actual[0]^1])+actual[1:])
+            with self.assertRaises((AssertionError, ValueError)):
+                resolve_discovery_selection(selected, model, field_manifest_record=field, field_product_id='field', provenance=source)
+            facts_path.write_bytes(actual)
             (run/'collection.json').write_text('{}', encoding='utf-8')
             with self.assertRaises((AssertionError, ValueError)):
                 resolve_discovery_selection(selected, model, field_manifest_record=field, field_product_id='field', provenance=source)
@@ -132,11 +157,12 @@ class DiscoverySelectionTests(unittest.TestCase):
                 put('compiled_model', document)
                 put('source_provenance', source)
                 put('observations', dict(pulse_discovery=pilot_author, observation_times_us=[10., 11.]))
-                put('collection', dict(collection, source_provenance_record=records['source_provenance'], **changes))
+                payload = dict(collection, source_provenance_record=records['source_provenance'], **changes)
+                put('collection', seal_fixture_facts(run, payload, source, records))
                 manifest = dict(schema_version=1, role='simulation_run_manifest', run_id=name,
                     project='instrument_assembly', mode='fixture', status='success', inputs=records, outputs=[],
                     products={'trajectory': dict(schema_version=2, kind='trajectory_result', status='complete',
-                        metadata={'particle_tracer': 'simion'}, data=records)})
+                        metadata={'particle_tracer': 'simion', 'single_flight_facts_format':FORMAT}, data=records)})
                 publish_terminal_state(run, {'status': 'success'}, manifest)
                 return dict(phase='selected', author=author, pilot={
                     'manifest': file_record(run / 'run_manifest.json'), 'product_id': 'trajectory'})

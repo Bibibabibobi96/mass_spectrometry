@@ -145,6 +145,23 @@ def read_rf_collection_facts(source: OpenedArtifact, compact, execution_ids):
     return dict(compact, **_rf_fact_views(rows, execution_ids))
 
 
+def read_single_flight_collection_facts(compact, execution_ids, record):
+    """Hydrate a compact single flight from its exact held, recorded member."""
+    from pathlib import Path
+    from msplatform.io.manifest_records import verify_record
+    from msplatform.io.simion_single_flight_facts import FORMAT, ROLE, ROLES, read_single_flight_facts
+
+    binding = compact.get(ROLE)
+    if (not isinstance(binding, dict) or set(binding) != {"format", "bytes", "sha256"}
+            or binding["format"] != FORMAT or any(key in compact for key in ROLES)):
+        raise ValueError("explicit compact single-flight facts binding required")
+    if (binding["bytes"] != record["bytes"] or binding["sha256"] != record["sha256"]
+            or record.get("exists") is not True):
+        raise ValueError("compact single-flight facts identity differs from product member")
+    verify_record(ROLE, record)
+    return dict(compact, **read_single_flight_facts(Path(record["path"]), execution_ids))
+
+
 def _read(source, key):
     return json.loads(source.data_path(key).read_text(encoding="utf-8-sig"))
 
@@ -269,6 +286,13 @@ def load_simion_trajectory(source: OpenedArtifact) -> dict:
         if facts_format != RF_NATIVE_FACTS_FORMAT or source.product_schema_version != 2:
             raise ValueError("current RF native facts format marker differs")
         collection = read_rf_collection_facts(source, collection, executed)
+    from msplatform.io.simion_single_flight_facts import FORMAT as SINGLE_FORMAT, ROLE as SINGLE_ROLE
+    if (collection.get("census", {}).get("role") == "single_flight_canonical_census"
+            or SINGLE_ROLE in collection or SINGLE_ROLE in source.data_records
+            or "single_flight_facts_format" in source.metadata):
+        if source.metadata.get("single_flight_facts_format") != SINGLE_FORMAT or source.product_schema_version != 2:
+            raise ValueError("current single-flight facts format marker differs")
+        collection = read_single_flight_collection_facts(collection, executed, source.data_record(SINGLE_ROLE))
     return dict(collection=collection, provenance=provenance, states=states, executed=executed,
                 original=original, mother=mother, mother_contract=mother_contract, weights=weights, clock=clock)
 

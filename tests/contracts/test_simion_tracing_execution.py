@@ -643,8 +643,12 @@ class TracingExecutionPlanTests(unittest.TestCase):
             self.assertEqual(collection['source_provenance_record'], product['data']['source_provenance'])
             self.assertEqual(collection['execution_profile'], 'explicit_one_complete_cohort_unit_v1')
             self.assertTrue(collection['native_complete'])
-            self.assertEqual(len(collection['native_terminals']),100)
             provenance=json.loads(Path(product['data']['source_provenance']['path']).read_text())
+            from msplatform.results.simion_trajectory import read_single_flight_collection_facts
+            collection = read_single_flight_collection_facts(
+                collection, provenance['execution_particle_ids'], product['data']['single_flight_facts'],
+            )
+            self.assertEqual(len(collection['native_terminals']),100)
             self.assertEqual(provenance['mother_particle_ids'],self.case['release']['particle_ids'])
             self.assertEqual(collection['native_calls'],3)
             self.assertTrue(all(row['kwargs']['role']=='SIMION' for row in session.calls))

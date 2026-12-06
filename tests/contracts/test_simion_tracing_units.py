@@ -452,10 +452,14 @@ class TracingUnitOwnerTests(unittest.TestCase):
                 resumed=run('resumed',reference,selected_tool=relocated_tool)
                 child=Path(resumed['run_directory'])
                 self.assertEqual(len([x for rid,x in calls if rid.endswith('resumed')]),6)
-                collection=json.loads((child/'results/collection.json').read_text())
+                from msplatform.results.simion_trajectory import load_simion_trajectory
+                from msplatform.results.trajectory_product import read_trajectory_product
+                trajectory = read_trajectory_product(dict(
+                    manifest=file_record(child/'run_manifest.json','required_evidence'), product_id='trajectory'))
+                facts = load_simion_trajectory(trajectory)
+                collection, provenance = facts['collection'], facts['provenance']
                 self.assertEqual(collection['native_calls'],6)
                 self.assertEqual(len(collection['native_terminals']),100)
-                provenance=json.loads((child/'inputs/source_provenance.json').read_text(encoding='utf-8'))
                 self.assertNotIn('original_mother', collection)
                 self.assertEqual(provenance['mother_particle_ids'],particle_ids)
                 version_calls_before_reuse=version_lookup.call_count

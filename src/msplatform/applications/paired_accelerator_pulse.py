@@ -521,30 +521,58 @@ def execute_paired_accelerator_pulse(author_request, mode, predecessor, *, conte
 
 
 
+def _read_frozen_pulse_collection(records, prefix):
+    """Admit one frozen compact collection and the exact declared typed member."""
+    from msplatform.contracts.particle_source_provenance import execution_particle_ids
+    from msplatform.io.manifest_records import guarded_input_records
+    from msplatform.io.simion_single_flight_facts import ROLE
+    from msplatform.results.simion_trajectory import (
+        read_single_flight_collection_facts, require_current_simion_collection,
+    )
+
+    names = tuple(prefix + "_" + item for item in ("collection", "source_provenance", ROLE))
+    if any(key not in records for key in names):
+        raise ValueError("frozen paired pulse collection lacks its single-flight facts")
+    collection_record, provenance_record, facts_record = (records[key] for key in names)
+    with guarded_input_records((collection_record, provenance_record, facts_record)):
+        collection = load_json_object(Path(collection_record["path"]))
+        require_current_simion_collection(collection)
+        provenance = load_json_object(Path(provenance_record["path"]))
+        if record_fingerprint(collection["source_provenance_record"]) != record_fingerprint(provenance_record):
+            raise ValueError("frozen pulse provenance differs from its collection")
+        if provenance.get("schema_version") != 2 or provenance.get("state_kind") != "source_birth":
+            raise ValueError("frozen paired pulse collection requires current original births")
+        ids = execution_particle_ids(provenance, 0)
+        if ids != provenance["mother_particle_ids"]:
+            raise ValueError("frozen pulse observations require the complete original birth cohort")
+        return read_single_flight_collection_facts(collection, ids, facts_record), provenance
+
+
 def _read_pulse_source(plan: dict) -> tuple[dict, dict]:
     """Cold-check the prepared wire against the frozen, originally observed states."""
     records = plan['input_records']
-    for key in ('trajectory_manifest', 'trajectory_collection', 'trajectory_canonical_source_states',
-                'trajectory_source_provenance', 'trajectory_compiled_model', 'trajectory_clock_authority',
+    for key in ('trajectory_manifest', 'trajectory_canonical_source_states',
+                'trajectory_compiled_model', 'trajectory_clock_authority',
                 'trajectory_instrument_epoch', 'trajectory_observations'):
         verify_record(key, records[key])
     verify_record('pulse Cartesian source', plan['source_table'])
-    from msplatform.results.simion_trajectory import require_current_simion_collection
-    collection = load_json_object(Path(records['trajectory_collection']['path']))
-    require_current_simion_collection(collection)
+    collection, states = _read_frozen_pulse_collection(records, 'trajectory')
     selected_ids = plan['selected_particle_ids']
     observed = [row for row in collection['native_shared_states'] if row['candidate_time_us'] == plan['source_time_us']]
     recorded = {row['particle_id']: row for row in observed}
     discovery = collection.get('discovery_resolution')
     if discovery is not None:
-        for key in ('manifest', 'collection', 'observations', 'compiled_model', 'source_provenance'):
+        for key in ('manifest', 'observations', 'compiled_model'):
             verify_record('discovery pilot ' + key, records['discovery_pilot_' + key])
+        _, pilot_states = _read_frozen_pulse_collection(records, 'discovery_pilot')
+        if any(pilot_states[key] != states[key] for key in
+               ('mother_particle_ids', 'mother_records', 'mother_fates', 'clock_authority_sha256')):
+            raise ValueError('frozen pulse discovery pilot mother or clock differs')
         approved = discovery['decision']['selection']['selected']['eligible_ids']
         if approved != selected_ids:
             raise ValueError('frozen pulse discovery selection differs')
     elif set(recorded) != set(selected_ids):
         raise ValueError('frozen pulse observations do not cover the same original cohort')
-    states = load_json_object(Path(records['trajectory_source_provenance']['path']))
     mother = states['mother_particle_ids']
     birth_times = {row['particle_id']: row['particle_birth_time_us'] for row in states['mother_records']}
     if (len(recorded) != len(observed) or not set(selected_ids) <= recorded.keys() or mother != plan['original_mother_particle_ids']

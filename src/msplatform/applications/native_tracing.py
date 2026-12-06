@@ -1285,6 +1285,8 @@ def _execute(store, inputs, context, run_id, work, reservation, source_revision,
                             (discovery_dir / (key + ".json")).write_bytes(pilot.data_path(key).read_bytes())
                         (discovery_dir / "pilot_manifest.json").write_bytes(Path(pilot.reference["manifest"]["path"]).read_bytes())
                         _write(discovery_dir / "pilot_reference.json", pilot.reference)
+                        from msplatform.io.simion_single_flight_facts import ROLE as pilot_facts_role
+                        _write(discovery_dir / "pilot_facts_reference.json", pilot.data_record(pilot_facts_role))
                         account(work)
                         observations["pulse_discovery"] = {"phase": "selected", "author": copy.deepcopy(author_pulse),
                                                            "pilot": copy.deepcopy(pilot.reference)}

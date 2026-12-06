@@ -5,6 +5,7 @@ from pathlib import Path
 import shutil
 import unittest
 from msplatform.io.component_particle_state_table import FORMAT, write_component_particle_states
+from msplatform.io.simion_single_flight_facts import FORMAT as SINGLE_FACTS_FORMAT, ROLE, write_single_flight_facts
 from msplatform.components.orthogonal_accelerator.finite_pulse import admitted_pulse_source_rows
 from msplatform.io.paired_pulse_source_table import write_source_table, read_source_table
 from msplatform.applications.paired_accelerator_pulse_inputs import select_current_prepulse_states
@@ -45,19 +46,43 @@ class CurrentPairedPulseObservationTests(unittest.TestCase):
             'oatof_instance_id':self.oa,'coordinate_frame':self.frame,
             'accelerator_geometry':self.model['components_resolved'][self.oa]['geometry']}
 
+    def _compact(self, collection, path):
+        # The old test supplied only the fields pulse selection happened to use.
+        # Publish the full scientific wire now, without changing its test states.
+        complete = copy.deepcopy(collection)
+        xyz = dict(x_mm=0., y_mm=0., z_mm=0.)
+        velocity = dict(vx_mm_per_us=0., vy_mm_per_us=0., vz_mm_per_us=0.)
+        complete['native_terminals'] = [
+            dict(xyz | velocity, instance=1., raw_line_number=i, **row)
+            for i, row in enumerate(collection['native_terminals'], 1)]
+        complete['native_shared_states'] = [
+            dict(row, event='native_shared_time', raw_line_number=i)
+            for i, row in enumerate(collection['native_shared_states'], 1)]
+        complete['canonical_events'] = [
+            dict(xyz | (velocity if row['event'] != 'detector_crossing' else dict.fromkeys(velocity, '')),
+                 kinetic_energy_eV='' if row['event'] == 'detector_crossing' else 0.,
+                 pulse_effective_elapsed_us='', pulse_eligibility='not_evaluated',
+                 survival_status='observed', **row)
+            for row in collection['canonical_events']]
+        complete['native_pulse_states'] = []
+        return write_single_flight_facts(path, complete, self.provenance['execution_particle_ids'])
+
     def opened(self):
         f=self.f; f.write('source_provenance.json',self.provenance)
-        state_path = f.root / ('canonical_source_states_' + str(len(list(f.root.glob('published_*')))) + '.parquet')
+        run=f.root/('published_'+str(len(list(f.root.glob('published_*')))));run.mkdir()
+        state_path = f.root / ('canonical_source_states_' + run.name + '.parquet')
         write_component_particle_states(state_path, f.states)
         self.collection['source_provenance_record']=file_record(f.root/'source_provenance.json')
-        f.write('collection.json',self.collection);f.write('compiled_model.json',self.model)
+        compact, facts = self._compact(self.collection, state_path.with_name(state_path.stem+'_facts.parquet'))
+        f.write('collection.json',compact);f.write('compiled_model.json',self.model)
         f.write('observations.json',dict(observation_times_us=[self.time]))
         data={name:file_record(f.root/filename) for name,filename in [('collection','collection.json'),('source_provenance','source_provenance.json'),
             ('canonical_source_states',state_path.name),('compiled_model','compiled_model.json'),('observations','observations.json')]}
+        data[ROLE] = facts
         data.update(f.clock_records)
-        run=f.root/('published_'+str(len(list(f.root.glob('published_*')))));run.mkdir()
         manifest=dict(schema_version=2,role='simulation_run_manifest',status='success',inputs={},outputs=list(data.values()),
             products={'trajectory':dict(schema_version=2,kind='trajectory_result',status='complete',metadata=dict(particle_tracer='simion',canonical_source_states_format=FORMAT,
+                single_flight_facts_format=SINGLE_FACTS_FORMAT,
                 clock={'clock_epoch_id':f.clock.clock_epoch_id,'authority_sha256':f.clock.authority_sha256},
                 model_identity_sha256=self.model['model_identity_sha256']),data=data)})
         publish_terminal_state(run,{'status':'success'},manifest)
@@ -73,7 +98,7 @@ class CurrentPairedPulseObservationTests(unittest.TestCase):
                 original = source.data_path(name)
                 destination = run / original.name
                 shutil.copyfile(original, destination)
-                data[name] = file_record(destination)
+                data[name] = file_record(destination, source.data_records[name].get('retention_role'))
             config = run / 'run_config.json'
             config.write_text(json.dumps(dict(run_id=run.name, project='instrument_assembly', mode='tracing')), encoding='utf8')
             manifest = dict(schema_version=2, role='simulation_run_manifest', status='success', run_id=run.name,
@@ -93,12 +118,15 @@ class CurrentPairedPulseObservationTests(unittest.TestCase):
         collection=copy.deepcopy(collection);collection['source_provenance_record']=provenance
         state_path = run / 'canonical_source_states.parquet'
         write_component_particle_states(state_path, f.states)
+        compact, facts = self._compact(collection, run/'single_flight_facts.parquet')
         data=dict(source_provenance=provenance, canonical_source_states=file_record(state_path),
                   compiled_model=put('compiled_model',self.model), observations=put('observations',observations),
-                  collection=put('collection',collection), field_reference=put('field_reference',collection['field_reference']),
+                  collection=put('collection',compact), field_reference=put('field_reference',collection['field_reference']),
                   **f.clock_records)
+        data[ROLE] = facts
         manifest=dict(schema_version=2,role='simulation_run_manifest',status='success',inputs={},outputs=list(data.values()),
             products={'trajectory':dict(schema_version=2,kind='trajectory_result',status='complete',metadata=dict(particle_tracer='simion',canonical_source_states_format=FORMAT,
+                single_flight_facts_format=SINGLE_FACTS_FORMAT,
                 clock={'clock_epoch_id':f.clock.clock_epoch_id,'authority_sha256':f.clock.authority_sha256},
                 model_identity_sha256=self.model['model_identity_sha256']),data=data)})
         publish_terminal_state(run,{'status':'success'},manifest)
@@ -254,8 +282,28 @@ class CurrentPairedPulseObservationTests(unittest.TestCase):
         self.assertEqual(result['uncontinued_mother_particle_ids'],[123])
         self.assertEqual(result['selection_basis'],'detector_blind_discovery_winner')
         self.assertEqual(result['pulse'],dict(on_us=times[1],off_us=off))
-        for key in ('manifest','collection','observations','compiled_model','source_provenance'):
+        from msplatform.applications.paired_accelerator_pulse import _read_pulse_source
+        for key in ('manifest','collection','observations','compiled_model','source_provenance',ROLE):
             self.assertIn('discovery_pilot_'+key,result['input_records'])
+        for prefix, producer in (('trajectory', source), ('discovery_pilot', pilot)):
+            frozen = result['input_records'][prefix+'_'+ROLE]
+            self.assertEqual(frozen['sha256'], producer.data_records[ROLE]['sha256'])
+            self.assertEqual(frozen['retention_role'], 'required_evidence')
+            self.assertNotEqual(Path(frozen['path']), producer.data_path(ROLE))
+        actual_selection, _ = _read_pulse_source(result)
+        self.assertEqual([row['particle_id'] for row in actual_selection['selected_rows']], [7,99])
+        for prefix in ('trajectory', 'discovery_pilot'):
+            key = prefix+'_'+ROLE
+            with self.subTest(prefix=prefix):
+                missing = copy.deepcopy(result)
+                missing['input_records'].pop(key)
+                with self.assertRaisesRegex(ValueError, 'lacks its single-flight facts'):
+                    _read_pulse_source(missing)
+                swapped = copy.deepcopy(result)
+                other = 'discovery_pilot' if prefix == 'trajectory' else 'trajectory'
+                swapped['input_records'][key] = result['input_records'][other+'_'+ROLE]
+                with self.assertRaisesRegex(ValueError, 'identity differs'):
+                    _read_pulse_source(swapped)
         for mode in ('missing_pilot','wrong_time','bad_resolution','missing_winner_state','field_mismatch','winner_outside'):
             bad=copy.deepcopy(selected);bad_pilot=pilot;time=times[1]
             if mode=='missing_pilot':bad_pilot=None

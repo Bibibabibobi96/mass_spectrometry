@@ -616,22 +616,27 @@ def _publish_split_particle_data(session, plan, collection, geometry, document, 
     return result, version
 
 
-def _publish_tracing_collection(session, publication, records, *, rf_execution_ids=None):
+def _publish_tracing_collection(session, publication, records, *, execution_ids=(), rf=False):
     """Publish the collection and its exact, closed native table under one Store owner."""
     from msplatform.execution.recorded_file_removal import write_json_atomic
     from msplatform.io.manifest_records import file_record
 
     metadata = {}
-    if rf_execution_ids is not None:
-        from msplatform.results.simion_trajectory import (
-            RF_NATIVE_FACTS_FORMAT, RF_NATIVE_FACTS_ROLE, write_rf_collection_facts,
+    if execution_ids:
+        if rf:
+            from msplatform.results.simion_trajectory import (
+                RF_NATIVE_FACTS_FORMAT as table_format, RF_NATIVE_FACTS_ROLE as role,
+                write_rf_collection_facts as write_facts,
+            )
+        else:
+            from msplatform.io.simion_single_flight_facts import (
+                FORMAT as table_format, ROLE as role, write_single_flight_facts as write_facts,
+            )
+        facts = session.declare_file(session.result_dir/(role+'.parquet'), 'required_evidence')
+        publication, records[role] = write_facts(
+            facts, publication, execution_ids, recorded_path=session.canonical_path(facts),
         )
-
-        facts = session.declare_file(session.result_dir/(RF_NATIVE_FACTS_ROLE+'.parquet'), 'required_evidence')
-        publication, records[RF_NATIVE_FACTS_ROLE] = write_rf_collection_facts(
-            facts, publication, rf_execution_ids, recorded_path=session.canonical_path(facts),
-        )
-        metadata['rf_native_facts_format'] = RF_NATIVE_FACTS_FORMAT
+        metadata[role+'_format'] = table_format
     output = session.declare_file(session.result_dir/'collection.json', 'required_evidence')
     write_json_atomic(output, publication, allow_nan=False, replace=False)
     records['collection'] = file_record(session.canonical_path(output), 'required_evidence')
@@ -852,7 +857,7 @@ def execute_assembly_pulse(session, *, plan, compiled, geometry, workpoints, dri
                                              build_metadata=build_metadata)])
     executable_identity = {key: binary[key] for key in ('bytes', 'sha256')}
     result, version = _publish_split_particle_data(session, plan, collection, geometry, {'drive': drive}, executable_identity, records)
-    collection_metadata = _publish_tracing_collection(session, collection, records, rf_execution_ids=list(rows))
+    collection_metadata = _publish_tracing_collection(session, collection, records, execution_ids=list(rows), rf=True)
     data = {key: record for key, record in records.items() if not key.startswith(('resource_', 'tracing_control_', 'seed_'))}
     paths = [record['path'] for record in data.values()]
     metadata = dict(particle_tracer='simion', tracing_kind='assembly_pulse', execution_count=len(rows),
@@ -1108,7 +1113,8 @@ def _execute_tracing_bound_source(session,*,source,model,document,compiled,geome
         from msplatform.results.artifacts import open_artifact
         pilot = open_artifact(plan['observations']['pulse_discovery']['pilot'], expected_kind='trajectory_result')
         _protected_source(session, pilot.reference['manifest'], required_paths=[
-            str(pilot.data_path(key)) for key in ('collection', 'observations', 'compiled_model', 'source_provenance')])
+            str(pilot.data_path(key)) for key in ('collection', 'observations', 'compiled_model', 'source_provenance',
+                                                 'single_flight_facts')])
         checked = _require_admission(discovery_resolver, 'discovery pilot')(plan['observations']['pulse_discovery'], model,
             field_manifest_record=source.reference['manifest'], field_product_id=source.reference['product_id'],
             provenance=plan['source_provenance'])
@@ -1325,9 +1331,10 @@ def _execute_tracing_bound_source(session,*,source,model,document,compiled,geome
     publication = canonical_simion_collection(collection, plan['source_provenance'])
     from msplatform.results.terminal_facts import compact_terminal_report
     publication = compact_terminal_report(publication, records)
-    rf_execution_ids = ([row['particle_id'] for row in plan['rows']]
-                        if plan['rows'] and plan['flight'].get('tracing_kind') in _RF_FACT_TRACING_KINDS else None)
-    collection_metadata = _publish_tracing_collection(session, publication, records, rf_execution_ids=rf_execution_ids)
+    collection_metadata = _publish_tracing_collection(
+        session, publication, records, execution_ids=[row['particle_id'] for row in plan['rows']],
+        rf=plan['flight'].get('tracing_kind') in _RF_FACT_TRACING_KINDS,
+    )
     # PA/IOB execution dependencies are deliberately not mandatory analysis data.
     data = {key:record for key,record in records.items() if not key.startswith('tracing_workbench') and not key.startswith('resource_')}
     paths = [Path(record['path']) for record in records.values()]

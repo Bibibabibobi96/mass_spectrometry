@@ -6,6 +6,7 @@ import struct
 import tempfile
 import unittest
 
+from msplatform.applications.paired_accelerator_pulse import _read_frozen_pulse_collection
 from msplatform.io.manifest_records import file_record
 from msplatform.io.paired_pulse_source_table import read_source_table, write_source_table
 from tests.assembly.paired_accelerator.test_paired_accelerator_pulse_runtime import fixture
@@ -18,7 +19,7 @@ class PairedPulseSourceTableTests(unittest.TestCase):
         rows = read_source_table(plan["source_table"], frame_id=plan["frame_id"],
             clock_epoch_id=plan["clock_epoch_id"], source_time_us=plan["source_time_us"],
             expected_particle_ids=plan["selected_particle_ids"])
-        collected = json.loads(Path(plan["input_records"]["trajectory_collection"]["path"]).read_text(encoding="utf-8"))
+        collected, _ = _read_frozen_pulse_collection(plan["input_records"], "trajectory")
         energy = {row["particle_id"]: row["kinetic_energy_eV"] for row in collected["native_shared_states"]
                   if row["candidate_time_us"] == plan["source_time_us"]}
         for row in rows:
