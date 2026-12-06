@@ -749,8 +749,137 @@ if($caught-notlike'*frozen numerical contract*'){throw 'Centre projection omitte
         self.assertIn("$n1Source.kinetic_energy_ev", source)
         self.assertIn("$sourceDefinitionData=$inheritedSource.definition", source)
         self.assertIn("Published diagnostic source does not share the current N=1 centre condition", source)
-        self.assertIn("$publishedCenterState=Import-Csv", source)
+        self.assertIn("$publishedCenterState=$diagnosticIdentity.center", source)
+        self.assertIn("'-m','msplatform.applications.mr_bunch_source','workpoint-center'", source)
+        self.assertNotIn("$publishedCenterState=Import-Csv", source)
         self.assertIn("Diagnostic source particle 1 does not inherit the complete qualified N=1 release state", source)
+
+    def test_published_workpoint_center_reads_actual_parquet_and_refuses_unbound_state(self):
+        import math
+        import os
+        from msplatform.applications.mr_bunch_source import materialize_bunch_source
+        from msplatform.io.manifest_records import file_record
+        from tests.components.multi_reflection_tof.analysis.test_bunch_source_and_schedule import _focus_pair, _states
+
+        shell = shutil.which("pwsh")
+        if shell is None:
+            self.skipTest("PowerShell 7 is required")
+        extract = r"""
+param($Runner,$Python,$Prefix,$Run,$Receipt)
+$ErrorActionPreference='Stop';Set-StrictMode -Version Latest
+$tokens=$null;$errors=$null
+$ast=[Management.Automation.Language.Parser]::ParseFile($Runner,[ref]$tokens,[ref]$errors)
+if($errors.Count){throw ($errors|Out-String)}
+$read=$ast.Find({param($n)$n-is[Management.Automation.Language.FunctionDefinitionAst]-and$n.Name-eq'Read-VerifiedDiagnosticBunchCenter'},$true)
+if($null-eq$read){throw 'Missing the actual published-bunch reader'}
+Invoke-Expression $read.Extent.Text
+function Invoke-ProjectPython {
+  param([Parameter(Mandatory)][string[]]$Arguments)
+  if($Arguments[0]-ne'-m'-or$Arguments[1]-ne'msplatform.applications.mr_bunch_source'){throw 'Not the installed bunch-source owner'}
+  $code=(Get-Content -LiteralPath $Prefix -Raw)+[Environment]::NewLine+'import runpy,sys;runpy.run_module(sys.argv.pop(1),run_name="__main__")'
+  $nativeArguments=$Arguments[1..($Arguments.Length-1)]
+  & $Python -I -B -c $code @nativeArguments
+  if($LASTEXITCODE-ne0){throw 'Fixture bridge failed'}
+}
+Read-VerifiedDiagnosticBunchCenter -RunPath $Run -ReceiptPath $Receipt|ConvertTo-Json -Depth 100 -Compress
+"""
+        # Linux checks real identities before and after the read, without
+        # pretending to exercise the Windows file-sharing exclusion primitive.
+        prefix = "import sys; sys.path[:0] = [" + repr(str(REPO_ROOT / "src")) + "]\n"
+        if os.name != "nt":
+            prefix += r"""
+from contextlib import contextmanager
+from pathlib import Path
+import msplatform.io.file_identity as fi
+@contextmanager
+def _linux_test_guard(path, *, expected_bytes=None, expected_sha256=None):
+    target = Path(path).resolve(strict=True)
+    identity = (target.stat().st_size, fi.file_sha256(target))
+    if expected_bytes is not None and identity != (expected_bytes, expected_sha256.upper()):
+        raise ValueError(f'guarded file byte count or SHA-256 does not match: {target}')
+    try:
+        yield
+    finally:
+        if identity != (target.stat().st_size, fi.file_sha256(target)):
+            raise ValueError(f'guarded file bytes changed: {target}')
+fi.guarded_file_identity = _linux_test_guard
+"""
+        with TemporaryDirectory() as temporary:
+            run = Path(temporary)
+            results = run / "results"
+            results.mkdir()
+            receipt_file = results / "bunch_source_receipt.json"
+            state = results / "bunch_source_states.parquet"
+            fly2 = results / "bunch_source.fly2"
+            receipt = materialize_bunch_source(states=_states(100), mother_particle_count=1000,
+                source_profile_id="workpoint-test", frame_id="workbench", controlled_focus_pair=_focus_pair(),
+                state_table_path=state, fly2_path=fly2, receipt_path=receipt_file)
+            for key, data in {"definition": {"source_y_offset_mm": 1.25, "kinetic_energy_center_ev": 5},
+                              "geometry_contract": {}, "accelerator_provider_receipt": {}}.items():
+                target = run / f"{key}.json"
+                target.write_text(json.dumps(data), encoding="utf-8")
+                receipt[key] = file_record(target)
+            receipt_file.write_text(json.dumps(receipt), encoding="utf-8")
+            manifest = run / "run_manifest.json"
+            authority = dict(project="multi_reflection_tof", mode="deterministic_bunch_source_materialization",
+                status="success", inputs={}, outputs=[file_record(p) for p in (receipt_file, state, fly2)])
+            manifest.write_text(json.dumps(authority), encoding="utf-8")
+            bridge = run / "invoke.ps1"
+            bridge.write_text(extract, encoding="utf-8")
+            module_prefix = run / "test_prefix.py"
+            module_prefix.write_text(prefix, encoding="utf-8")
+
+            def invoke():
+                return subprocess.run([shell, "-NoProfile", "-File", str(bridge), str(RUNNER), sys.executable,
+                    str(module_prefix), str(run), str(receipt_file)], cwd=REPO_ROOT, capture_output=True, text=True,
+                    encoding="utf-8", timeout=30, check=False)
+
+            result = invoke()
+            self.assertEqual(result.returncode, 0, result.stderr)
+            actual = json.loads(result.stdout)["center"]
+            original = receipt["center_particle_state"]
+            self.assertEqual(actual["particle_id"], 1)
+            for field in ("tob_us", "mass_th", "charge_e", "kinetic_energy_ev"):
+                self.assertEqual(actual[field], original[field])
+            self.assertEqual([actual[f"{axis}_mm"] for axis in "xyz"], original["position_workbench_mm"])
+            for index, axis in enumerate("xyz"):
+                self.assertTrue(math.isclose(actual[f"direction_{axis}"], original["direction_workbench"][index], abs_tol=1e-14))
+
+            authority["outputs"].remove(file_record(state))
+            manifest.write_text(json.dumps(authority), encoding="utf-8")
+            unbound = invoke()
+            self.assertNotEqual(unbound.returncode, 0)
+            self.assertIn("state_table is not a unique published member", unbound.stderr)
+            authority["outputs"].append(file_record(state))
+            manifest.write_text(json.dumps(authority), encoding="utf-8")
+            original_state = state.read_bytes()
+            state.write_bytes(b"tampered")
+            tampered = invoke()
+            self.assertNotEqual(tampered.returncode, 0)
+            self.assertIn("guarded file byte count", tampered.stderr)
+
+            state.write_bytes(original_state)
+            original_fly2 = fly2.read_bytes()
+            fly2.write_text("invalid fly2", encoding="utf-8")
+            receipt["fly2"] = file_record(fly2)
+            receipt_file.write_text(json.dumps(receipt), encoding="utf-8")
+            authority["outputs"] = [file_record(path) for path in (receipt_file, state, fly2)]
+            manifest.write_text(json.dumps(authority), encoding="utf-8")
+            bad_fly2 = invoke()
+            self.assertNotEqual(bad_fly2.returncode, 0)
+            self.assertIn("Fly2", bad_fly2.stderr)
+            fly2.write_bytes(original_fly2)
+            receipt["fly2"] = file_record(fly2)
+
+            old_csv = results / "bunch_source_states.csv"
+            old_csv.write_text("particle_id,tob_us\n1,0\n", encoding="utf-8")
+            receipt["state_table"] = file_record(old_csv)
+            receipt_file.write_text(json.dumps(receipt), encoding="utf-8")
+            authority["outputs"] = [file_record(path) for path in (receipt_file, old_csv, fly2)]
+            manifest.write_text(json.dumps(authority), encoding="utf-8")
+            legacy = invoke()
+            self.assertNotEqual(legacy.returncode, 0)
+            self.assertIn("current bunch source state table must be Parquet", legacy.stderr)
 
     def test_every_n100_stage_uses_one_static_cohort_without_pulse_pilot(self) -> None:
         source = RUNNER.read_text(encoding="utf-8-sig")

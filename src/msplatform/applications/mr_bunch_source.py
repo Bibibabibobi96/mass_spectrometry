@@ -126,15 +126,69 @@ def execute_source(context, *, artifact_store, run_id: str, arguments: Mapping[s
             use_short_execution_path=True, completion_api=no_particle_batch_completion_api, artifact_store=artifact_store)
 
 
-def load_verified_bunch_source_receipt(receipt_path: Path) -> dict[str, Any]:
-    """Admit original source records, physical rows and their native encoding."""
-    receipt = read_bunch_source_receipt(receipt_path)
+def _verify_bunch_source_payload(receipt: Any) -> list[dict[str, Any]]:
+    """One typed state/Fly2 admission used by every deterministic source reader."""
     validate_bunch_receipt_identity(receipt)
     rows = read_bunch_source_payload_rows(receipt)
     validate_bunch_source_rows(receipt, rows)
     fly2_text = Path(receipt["fly2"]["path"]).read_text(encoding="utf-8")
     validate_bunch_fly2(fly2_text, int(receipt["particle_count"]))
+    return rows
+
+
+def load_verified_bunch_source_receipt(receipt_path: Path) -> dict[str, Any]:
+    """Admit original source records, physical rows and their native encoding."""
+    receipt = read_bunch_source_receipt(receipt_path)
+    _verify_bunch_source_payload(receipt)
     return receipt
+
+
+def read_published_workpoint_bunch_center(run: Path, receipt_path: Path) -> dict[str, Any]:
+    """Read the exact immutable center from a published current MR bunch source."""
+    from contextlib import ExitStack
+    from msplatform.io.file_identity import guarded_file_identity
+    from msplatform.io.manifest_records import record_path, verified_successful_run_reference
+    from msplatform.io.strict_json import load_json_object
+
+    run = run.resolve(strict=True)
+    receipt_path = receipt_path.resolve(strict=True)
+    manifest_path = run / "run_manifest.json"
+    with ExitStack() as held:
+        held.enter_context(guarded_file_identity(manifest_path))
+        manifest = load_json_object(manifest_path)
+        published = verified_successful_run_reference(
+            run, "results/bunch_source_receipt.json", project="multi_reflection_tof",
+            mode="deterministic_bunch_source_materialization", manifest=manifest,
+        )
+        if receipt_path != published:
+            raise ValueError("the diagnostic bunch receipt is not the selected published member")
+
+        def published_output(path, identity=None):
+            matches = [record for record in manifest["outputs"]
+                       if record_path(record, base_dir=run).resolve() == path
+                       and (identity is None or (record["bytes"] == identity["bytes"]
+                            and record["sha256"].lower() == identity["sha256"].lower()))]
+            if len(matches) != 1:
+                return None
+            return matches[0]
+
+        match = published_output(receipt_path)
+        if match is None:
+            raise ValueError("the diagnostic bunch receipt is not a unique published member")
+        held.enter_context(guarded_file_identity(
+            receipt_path, expected_bytes=match["bytes"], expected_sha256=match["sha256"]))
+        receipt = read_bunch_source_receipt(receipt_path)
+        for key in ("state_table", "fly2", "definition", "geometry_contract", "accelerator_provider_receipt"):
+            record = receipt[key]
+            path = record_path(record).resolve(strict=True)
+            if key in ("state_table", "fly2") and published_output(path, record) is None:
+                raise ValueError(f"diagnostic bunch {key} is not a unique published member")
+            held.enter_context(guarded_file_identity(
+                path, expected_bytes=record["bytes"], expected_sha256=record["sha256"]))
+        rows = _verify_bunch_source_payload(receipt)
+        # Admission proves existing ordered IDs 1..N and their exact clock.
+        return {"receipt": receipt, "definition": load_json_object(Path(receipt["definition"]["path"])),
+                "center": rows[0]}
 
 
 def resolve_bunch_source_interval(*, receipt_path: Path, particle_id_min: int, particle_id_max: int) -> dict[str, Any]:
@@ -823,6 +877,9 @@ def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--package", type=Path)
     commands = parser.add_subparsers(dest="command")
+    center = commands.add_parser("workpoint-center")
+    center.add_argument("--run", required=True, type=Path)
+    center.add_argument("--receipt", required=True, type=Path)
     materialize = commands.add_parser("materialize")
     materialize.add_argument("--receipt", required=True, type=Path)
     materialize.add_argument("--particle-id-min", required=True, type=int)
@@ -854,6 +911,9 @@ def main(argv=None) -> int:
         )
         print("MRTOF_BUNCH_SOURCE_MATERIALIZE=PASS "
               f"N={result['particle_count']} SHA256={result['particle_states_sha256']}")
+    elif arguments.command == "workpoint-center":
+        result = read_published_workpoint_bunch_center(arguments.run, arguments.receipt)
+        print(json.dumps(result, allow_nan=False, separators=(",", ":")))
     elif arguments.command == "materialize":
         result = materialize_batch_fly2(receipt_path=arguments.receipt,
             particle_id_min=arguments.particle_id_min, particle_id_max=arguments.particle_id_max,

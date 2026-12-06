@@ -133,6 +133,15 @@ function Invoke-ProjectPython {
   if($LASTEXITCODE-ne0){throw "Python stage failed: $($Arguments -join ' ')"}
 }
 
+function Read-VerifiedDiagnosticBunchCenter {
+  param([Parameter(Mandatory)][string]$RunPath,[Parameter(Mandatory)][string]$ReceiptPath)
+  $result=Invoke-ProjectPython -Arguments @(
+    '-m','msplatform.applications.mr_bunch_source','workpoint-center',
+    '--run',$RunPath,'--receipt',$ReceiptPath
+  )
+  return ($result|ConvertFrom-Json -AsHashtable)
+}
+
 function Invoke-CandidatePolicyRequest {
   param([Parameter(Mandatory)][Collections.IDictionary]$Request)
   $output=@(Invoke-ProjectPython -Arguments @('-X','utf8','-m',$analysisModule,'--policy-request','-','--output','-') -Request $Request)
@@ -1020,7 +1029,8 @@ try{
     $null=Assert-Manifest -RunPath $formalSourceRun -Status success -Mode deterministic_bunch_source_materialization
     $formalSourceReceipt=Join-Path $formalSourceRun 'results\bunch_source_receipt.json'
   }
-  $diagnosticSource=Get-Content -LiteralPath $diagnosticSourceReceipt -Raw|ConvertFrom-Json -AsHashtable
+  $diagnosticIdentity=Read-VerifiedDiagnosticBunchCenter -RunPath $diagnosticSourceRun -ReceiptPath $diagnosticSourceReceipt
+  $diagnosticSource=$diagnosticIdentity.receipt
   $formalSource=Get-Content -LiteralPath $formalSourceReceipt -Raw|ConvertFrom-Json -AsHashtable
   if([int]$diagnosticSource.particle_count-ne100-or[int]$diagnosticSource.mother_particle_count-ne1000-or
     [string]$diagnosticSource.cohort_role-ne'controlled_diagnostic'){
@@ -1030,10 +1040,10 @@ try{
     [string]$formalSource.cohort_role-ne'formal_volume'){
     throw 'Formal source must publish an independent pure-volume N=100 prefix.'
   }
-  $publishedDefinition=Get-Content -LiteralPath ([string]$diagnosticSource.definition.path) -Raw|ConvertFrom-Json -AsHashtable
+  $publishedDefinition=$diagnosticIdentity.definition
   $publishedCenter=@($diagnosticSource.geometry_contract.derived_center_workbench_mm|ForEach-Object{[double]$_})
   $n1Center=@($n1Source.position_mm|ForEach-Object{[double]$_})
-  $publishedCenterState=Import-Csv -LiteralPath ([string]$diagnosticSource.state_table.path)|Select-Object -First 1
+  $publishedCenterState=$diagnosticIdentity.center
   $publishedDirection=@('direction_x','direction_y','direction_z'|ForEach-Object{[double]$publishedCenterState.$_})
   $n1Direction=@($n1Source.direction_project|ForEach-Object{[double]$_})
   if([math]::Abs([double]$publishedDefinition.source_y_offset_mm-$sourceYOffsetMm)-gt1e-12-or

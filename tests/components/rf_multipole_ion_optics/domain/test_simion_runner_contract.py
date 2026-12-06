@@ -299,83 +299,58 @@ try {{
 
     @unittest.skipUnless(shutil.which("pwsh"), "PowerShell 7 required")
     def test_control_receipt_cannot_replace_primary_observation(self) -> None:
-        source = RUNNER.read_text(encoding="utf-8-sig")
-        block = source[source.index("    $resourceUsage=if($name-eq$primaryName)"):
-                       source.index("    if($batchRuns.Count-gt 1-or($continuationPredecessor-and-not$caseRunsNative[$name])){")]
-        support = (REPO_ROOT / "src/msplatform/execution/resources/simion_dispatch_support.ps1").read_text(encoding="utf-8-sig")
-        observation = support[support.index("  if($ExistingProcessRecords.Count-gt 0-and\n      $ExistingProcessRecords[0].PSObject.Properties.Name-contains'completed_during_observation'){"):
-                              support.index("  Write-ResourceUsage -Usage $usage -Path $UsagePath", support.index("    $usage.initial_observation="))]
-        terminal = source[source.index("  $caseResourceUsage=[ordered]@{}"):
-                          source.index("  if($null-ne$dispatchPlan-and$resourceIdentityWasUnknown){", source.index("  $caseResourceUsage=[ordered]@{}"))]
+        # Exercise the runner's executable receipt routing and publication AST,
+        # not substrings copied from the full dispatch loop.
+        script = r"""
+param($Runner)
+$ErrorActionPreference='Stop'
+$parse=$null; $tokens=$null
+$ast=[Management.Automation.Language.Parser]::ParseFile($Runner,[ref]$tokens,[ref]$parse)
+if($parse.Count){throw ($parse|Out-String)}
+$assign=@($ast.FindAll({param($n)$n-is[Management.Automation.Language.AssignmentStatementAst]},$true))
+$route=@($assign | Where-Object {$_.Left.Extent.Text -eq '$resourceUsage' -and $_.Right -is [Management.Automation.Language.IfStatementAst]})
+$remember=@($assign | Where-Object {$_.Left.Extent.Text -eq '$script:resourceObservationUsage'})
+$request=@($assign | Where-Object {$_.Left.Extent.Text -eq '$profileRequest' -and $_.Right.Extent.Text -like '*usage_path*'})
+if($route.Count-ne1 -or $remember.Count-ne1 -or $request.Count-ne1){throw 'Ambiguous owner clauses'}
+$resultDir=$PWD.Path; $primaryName='primary'; $workerPackage=@{}
+$dispatchPlan='dispatch.json'; $resourceProfile='profile.json'
+function Convert-RfStoreWorkerPath($Package,$Path) {$Path}
+$paths=@{}
+foreach($name in @('primary','control')){
+   $firstSpecification=if($name-eq'primary'){@{id=1}}else{$null}
+   Invoke-Expression $route[0].Extent.Text
+   Invoke-Expression $remember[0].Parent.Parent.Extent.Text
+   $paths[$name]=$resourceUsage
+   $facts=if($name-eq'primary'){
+      @{schema_version=3;role='multipole_resource_usage';status='completed';
+        initial_observation=@{batch_count=1;peak_working_set_bytes=12345;peak_managed_memory_bytes=12345;
+          peak_run_directory_bytes=100;observed_process_cpu_percent=12;observed_background_cpu_percent=3}}
+   }else{
+      @{schema_version=3;role='multipole_resource_usage';status='completed';peak_process_tree_working_set_bytes=999999}
+   }
+   $facts|ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $resourceUsage
+}
+Invoke-Expression $request[0].Extent.Text
+@{primary=$paths.primary;control=$paths.control;selected=$profileRequest.usage_path}|ConvertTo-Json -Compress
+"""
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            support_path = str(REPO_ROOT / "tools/repository/resource_budget_support.ps1").replace("'", "''")
-            script = f". '{support_path}'\n" + """
-$ErrorActionPreference='Stop'
-$resultDir=$PWD.Path;$runDir=$resultDir;$primaryName='primary'
-$ownerContext=@{}
-function Convert-WorkflowOwnerPath($Context,$Path) { return $Path }
-$script:calls=@()
-function Invoke-ResourceBudgetedProcesses {
- param($DispatchPlanPath,$RunDir,$UsagePath,$ProcessSpecifications,$ExistingProcessRecords,$OnProcessCompleted)
- $usage=@{schema_version=3;role='multipole_resource_usage';status='running';peak_run_directory_bytes=0;peak_process_tree_working_set_bytes=999999}
-""" + observation + """
- $usage|ConvertTo-Json -Depth 8|Set-Content -LiteralPath $UsagePath
- $script:calls+=@{launched=@($ProcessSpecifications|ForEach-Object{$_.scheduler_batch.index});retained=@($ExistingProcessRecords).Count}
- return @{resource_budget_exceeded=$false;processes=@(@{exit_code=0})}
-}
-function Invoke-SimionBatchPhase {
- param($DispatchPlanPath,$RunDir,$UsagePath,$PrepareRemaining,$FirstSpecification)
- $observed=if($null-ne$FirstSpecification){@{process_record=$script:observedRecord}}else{$null}
- $prepared=& $PrepareRemaining $observed
- $existing=@(if($null-ne$observed){$script:observedRecord})
- $wave=Invoke-ResourceBudgetedProcesses -DispatchPlanPath $DispatchPlanPath -RunDir $RunDir -UsagePath $UsagePath -ProcessSpecifications $prepared.pending -ExistingProcessRecords $existing
- $wave.prepared=$prepared
- return $wave
-}
-$simion='unused';$solverDir='.';$logDir='.';$dispatchPlan='unused';$rfDriveKernelLua='unused';$continuationUnits=@{};$continuationPredecessor=$null
-$flyArguments=@('a','b','c','d','e','f','g')
-$batchRuns=@(1,2|ForEach-Object{@{batch=@{index=$_;particle_id_min=$_;particle_id_max=$_};lua_config='unused';fly2='unused'}})
-# Explicit fixture observation differs from the aggregate peak above.
-$script:observedRecord=[pscustomobject]@{name='primary-first';specification=@{scheduler_batch=@{index=1}};peak_working_set_bytes=12345;
- peak_managed_memory_bytes=12345;completed_during_observation=$true;
- observed_process_cpu_percent=12;observed_background_cpu_percent=3}
-function New-TransportBatchRuns {return $batchRuns}
-function Run-Case($name) {
-$batchState=[pscustomobject]@{runs=$batchRuns};$replanAction=$null
-$firstSpecification=if($name-eq'primary'){@{name='first'}}else{$null}
-""" + block + """
-}
-Run-Case primary
-$before=[IO.File]::ReadAllText((Join-Path $resultDir 'resource_usage.json'))
-Run-Case control
-if([IO.File]::ReadAllText((Join-Path $resultDir 'resource_usage.json')) -ne $before){throw 'Control overwrote primary'}
-$resourceUsage=Join-Path $resultDir 'resource_usage.json'
-$resolvedResourceBudget=$null;$control=@{};$controlName='control';$caseRunsNative=@{primary=$true;control=$true}
-$workerPackage=@{};function Convert-RfStoreWorkerPath($Package,$Path){$Path}
-$null=Complete-ResourceUsage -RunDir $runDir -UsagePath $resourceUsage
-""" + terminal + """
-ConvertTo-Json -InputObject $script:calls -Depth 6
-"""
-            result = subprocess.run(
-                [shutil.which("pwsh"), "-NoProfile", "-Command", script],
-                cwd=root, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30, check=False,
-                env=dict(os.environ, SIMULATION_PYTHON_EXE=sys.executable),
-            )
-            self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertEqual(json.loads(result.stdout), [
-                {"launched": [2], "retained": 1}, {"launched": [1, 2], "retained": 0},
-            ])
-            plan = root / "plan.json"
-            plan.write_text(json.dumps({
-                "schema_version": 3, "role": "simion_repository_dispatch_plan", "resource_identity": {"solver": "SIMION"},
-                "waves": [{"kind": "observed_batch", "batches": [{"count": 1}]}],
-            }), encoding="utf-8")
-            profile = publish_resource_profile(
-                run_id="fixture", resource_usage_path=root / "resource_usage.json", dispatch_plan_path=plan,
-            )
+            probe = root / "receipt_routing.ps1"
+            probe.write_text(script, encoding="utf-8")
+            result = subprocess.run([shutil.which("pwsh"), "-NoProfile", "-File", str(probe), str(RUNNER)],
+                cwd=root, capture_output=True, text=True, timeout=30)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            actual = {name: Path(path).resolve() for name, path in json.loads(result.stdout).items()}
+            self.assertEqual(actual["primary"], (root / "resource_usage.json").resolve())
+            self.assertEqual(actual["control"], (root / "resource_usage__control.json").resolve())
+            self.assertEqual(actual["selected"], actual["primary"])
+            plan = root / "dispatch.json"
+            plan.write_text(json.dumps({"schema_version": 3, "role": "simion_repository_dispatch_plan",
+                "resource_identity": {"solver": "SIMION"}, "waves": [{"batches": [{"count": 1}]}]}), encoding="utf-8")
+            profile = publish_resource_profile(run_id="fixture", resource_usage_path=actual["selected"], dispatch_plan_path=plan)
             self.assertEqual(profile["per_batch_peak_working_set_bytes"], 12345)
-        self.assertIn("$outputs+=@($caseResourceUsage.Values|Where-Object{$_-ne$resourceUsage})", source)
+            with self.assertRaisesRegex(ValueError, "requires only initial_observation"):
+                publish_resource_profile(run_id="fixture", resource_usage_path=actual["control"], dispatch_plan_path=plan)
 
     @unittest.skipUnless(shutil.which("pwsh"), "PowerShell Core is required")
     def test_transport_snapshots_include_host_runtime_dependency_closure(self) -> None:
