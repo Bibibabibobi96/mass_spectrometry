@@ -108,7 +108,7 @@ class RadialCaseBoundaryTests(unittest.TestCase):
         from contextlib import contextmanager, ExitStack
         from msplatform.io.file_identity import guarded_file_identity
         from msplatform.applications import oa_radial as radial
-        script=Path(radial.__file__).resolve().parents[1]/'adapters/simion/resources/run_oa_flight.ps1'
+        script=Path(radial.__file__).resolve().parents[1]/'applications/resources/run_oa_flight.ps1'
         code=script.read_text(encoding='utf-8').split("$code=@'\n",1)[1].split("\n'@",1)[0]
         for arm in ('success','unrelated_stage','conflicting_receipt','foreign_iob','wrong_cwd','changed_source_count','foreign_ion','claim_failed'):
             with self.subTest(arm=arm),tempfile.TemporaryDirectory() as directory:

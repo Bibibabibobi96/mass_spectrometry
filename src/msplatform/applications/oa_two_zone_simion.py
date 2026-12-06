@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from contextlib import ExitStack
+from dataclasses import dataclass
 from functools import partial
 from datetime import datetime
 from uuid import uuid4
@@ -10,7 +11,6 @@ import json
 from pathlib import Path
 from typing import Callable
 
-from msplatform.adapters.simion.oa_two_zone_evaluation import TwoZoneNativeInputs, fly_n100
 from msplatform.applications.pa_family_store import (select_store_pa_producer_transaction,
     hold_private_pa_builders, publish_private_pa_builders, snapshot_stopped_pa_builder)
 from msplatform.adapters.simion.oa_component_pa import compile_component_pa_plan
@@ -37,6 +37,62 @@ from msplatform.io.manifest_records import file_record, verify_record
 from msplatform.results.simion_layout_registration import OA_LAYOUT_KIND, layout_bundle_names, read_layout_registration
 
 
+
+
+@dataclass(frozen=True)
+class TwoZoneNativeInputs:
+    run_root: Path
+    run_id: str
+    context_sha256: str
+    contract: Path
+    baseline: Path
+    text_directory: Path
+    template_iob: Path
+    source_ion: Path
+    particle_seed: int
+    component_plan: Path
+    capacity_session: Path
+    source_root: Path
+    python_executable: Path
+    simion_executable: Path
+    producer_handoff: Path | None = None
+    private_builder_descriptor: Path | None = None
+
+
+def _fly_n100(inputs: TwoZoneNativeInputs, runtime_receipt: Path, run: Callable) -> Path:
+    """Compile the original exact N100/Q8 argv and invoke its managed Stage launcher."""
+    root = inputs.run_root
+    iob = root/'simion/oatof_ideal_grounded.iob'
+    ion = root/'simion/oatof_comsol_524amu_gaussian_N100.ion'
+    logs = root/'logs'
+    for path in (inputs.simion_executable, iob, ion, runtime_receipt):
+        if not path.is_file():
+            raise RuntimeError(f'Required SIMION transport input is missing: {path}')
+    for path in (logs/'simion_n100.log', logs/'simion_n100.stderr.log',
+                 logs/'simion_flight_completion.json', root/'results/simion_particles.csv',
+                 root/'results/simion_transport_diagnostics.json', root/'results/simion_transport_summary.json',
+                 logs/'two_zone_flight_request.json'):
+        if path.exists():
+            raise RuntimeError(f'Refusing to overwrite SIMION transport output: {path}')
+        path.parent.mkdir(parents=True, exist_ok=True)
+    native = lambda path: project_native_run_path(str(path.resolve()))
+    request_path = logs/'two_zone_flight_request.json'
+    completion = logs/'simion_flight_completion.json'
+    write_json_atomic(request_path, dict(
+        schema_version=2, role='oatof_managed_flight_request',
+        executable=str(inputs.simion_executable.resolve()),
+        argv=['--default-num-particles', '100', '--nogui', 'fly', '--trajectory-quality', '8',
+              '--retain-trajectories', '0', '--particles', native(ion), '--adjustable',
+              'trajectory_quality=8', '--adjustable', 'trajectory_log_enable=1', native(iob)],
+        cwd=native(iob.parent), stdout=native(logs/'simion_n100.log'),
+        stderr=native(logs/'simion_n100.stderr.log'), result_receipt=native(completion),
+        warning_seconds=1800, context_sha256=inputs.context_sha256, run_id=inputs.run_id,
+        case_id='two_zone_oa', mode='native'))
+    run('simion_flight', inputs.source_root/'src/msplatform/applications/resources/run_oa_flight.ps1',
+        ['-ExecutionRequestPath', str(request_path), '-RuntimeReceiptPath', str(runtime_receipt),
+         '-StoreCapacitySessionPath', str(inputs.capacity_session), '-PythonExe', str(inputs.python_executable),
+         '-RepositoryRoot', str(inputs.source_root)], completion, 'oatof_managed_flight_process_result')
+    return logs/'simion_n100.log'
 
 
 _MATERIALS = ('resolved_contract', 'baseline', 'source_ion', 'source_validation')
@@ -315,7 +371,7 @@ for name,module in tuple(sys.modules.items()):
     report = root/'simion/build_logs/canonical_iob_verification.txt'
     if summary.get('status') != 'success' or 'STATUS=PASS' not in report.read_text(encoding='utf8'):
         raise ValueError('two-zone SIMION runtime construction did not pass')
-    log = fly_n100(inputs, receipt, run)
+    log = _fly_n100(inputs, receipt, run)
     ion = root/'simion/oatof_comsol_524amu_gaussian_N100.ion'
     particles = session.result_dir/'simion_particles.parquet'
     diagnostics = session.result_dir/'simion_transport_diagnostics.json'

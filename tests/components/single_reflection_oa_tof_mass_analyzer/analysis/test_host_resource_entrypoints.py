@@ -292,7 +292,7 @@ function Invoke-HostResourceTransaction {
         iob_line = next(line for line in builder.splitlines() if "Invoke-SimionLua" in line and "build_oatof_iob.lua" in line)
         self.assertNotIn("-Refines", iob_line)
         self.assertFalse((PROJECT.parents[1] / "adapters/simion/resources/run_n100_transport.ps1").exists())
-        flight = (PROJECT.parents[1] / "adapters/simion/resources/run_oa_flight.ps1").read_text(encoding="utf-8")
+        flight = (PROJECT.parents[1] / "applications/resources/run_oa_flight.ps1").read_text(encoding="utf-8")
         self.assertLess(flight.index("Enter-HostExecutionLease -Role SIMION -Stage flight"),
                         flight.index("Invoke-RepositoryManagedPythonProcess"))
 
@@ -337,7 +337,7 @@ try {
   $child=Enter-HostExecutionLease -Role SIMION -Stage flight
   if(-not $child.inherited -or $child.token -ne $lease.token){throw 'Nested grant duplicated'}
   Exit-HostExecutionLease -Lease $child
-  $flight='./src/msplatform/adapters/simion/resources/run_oa_flight.ps1'
+  $flight='./src/msplatform/applications/resources/run_oa_flight.ps1'
   if(-not(Test-Path -LiteralPath $flight)){throw 'Frozen guarded flight action missing'}
   if(Test-Path -LiteralPath './src/msplatform/adapters/simion/resources/run_n100_transport.ps1'){
     throw 'Retired N100 wrapper unexpectedly frozen'

@@ -108,7 +108,6 @@ OA_CALCULATION_EDGES = {
         "components.single_reflection_oa_tof.particle_source": {"validate_particle_source"},
     },
     "applications.oa_two_zone_simion": {
-        "adapters.simion.oa_two_zone_evaluation": {"TwoZoneNativeInputs", "build_runtime", "fly_n100"},
         "adapters.simion.detector_census": {"analyze_simion_log"},
         "adapters.simion.oa_component_pa": {"compile_component_pa_plan"},
         "components.single_reflection_oa_tof.functional_acceptance": {"assess_functional_transport"},
@@ -116,10 +115,6 @@ OA_CALCULATION_EDGES = {
     },
     "results.oa_two_zone_products": {
         "components.single_reflection_oa_tof.functional_acceptance": {"assess_functional_transport"},
-    },
-    "adapters.simion.oa_two_zone_evaluation": {
-        "execution.recorded_file_removal": {"write_json_atomic"},
-        "execution.run_paths": {"project_native_run_path"},
     },
     "compute.oa_midgrid": {
         "execution.context": {"ExecutionContext"},

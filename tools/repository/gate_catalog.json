@@ -3429,7 +3429,7 @@
             "dependency_profile": "locked"
           },
           {
-            "matches": [{"regex": "^src/msplatform/(?:(?:compute|applications)/oa_two_zone_(?:comsol|simion)|results/oa_two_zone_products|adapters/simion/oa_two_zone_evaluation)\\.py$", "reason": "independent_oa_two_zone_calculation_changed"}],
+            "matches": [{"regex": "^src/msplatform/(?:(?:compute|applications)/oa_two_zone_(?:comsol|simion)|results/oa_two_zone_products)\\.py$", "reason": "independent_oa_two_zone_calculation_changed"}],
             "modules": [
               "tests/contracts/test_oa_two_zone_cli.py",
               "tests/contracts/test_oa_two_zone_simion.py",
@@ -6842,7 +6842,7 @@
           "reason": "oatof_verify_dispatch_changed"
         },
         {
-          "regex": "^src/msplatform/(?:(?:compute|applications)/oa_two_zone_(?:comsol|simion)|adapters/comsol/oa_two_zone_model|adapters/simion/oa_two_zone_evaluation|results/oa_two_zone_products)\\.py$",
+          "regex": "^src/msplatform/(?:(?:compute|applications)/oa_two_zone_(?:comsol|simion)|adapters/comsol/oa_two_zone_model|results/oa_two_zone_products)\\.py$",
           "reason": "independent_oa_two_zone_calculation_changed"
         },
         {
@@ -6910,7 +6910,7 @@
           "reason": "oa_detector_calculation_changed"
         },
         {
-          "regex": "^src/msplatform/(?:(?:execution/oa_source_closure|applications/oa_radial|results/oa_radial_particles|compute/oa_radial|applications/oa_two_zone_simion)\\.py|(?:applications/resources/build_oatof_simion_runtime|adapters/simion/resources/(?:build_oatof_simion_runtime|run_oa_flight))\\.ps1|particle_release/dotnet_gaussian_box_ion11\\.py)$",
+          "regex": "^src/msplatform/(?:(?:execution/oa_source_closure|applications/oa_radial|results/oa_radial_particles|compute/oa_radial|applications/oa_two_zone_simion)\\.py|(?:applications/resources/(?:build_oatof_simion_runtime|run_oa_flight)|adapters/simion/resources/build_oatof_simion_runtime)\\.ps1|particle_release/dotnet_gaussian_box_ion11\\.py)$",
           "reason": "oa_managed_geometry_and_release_changed"
         },
         {
@@ -7186,7 +7186,7 @@
             "dependency_profile": "locked"
           },
           {
-            "matches": [{"regex": "^src/msplatform/(?:(?:applications/oa_radial|results/oa_radial_particles|compute/oa_radial|applications/oa_two_zone_simion)\\.py|(?:applications/resources/build_oatof_simion_runtime|adapters/simion/resources/(?:build_oatof_simion_runtime|run_oa_flight))\\.ps1|particle_release/dotnet_gaussian_box_ion11\\.py)$", "reason": "oa_prepared_ion_delivery_changed"}],
+            "matches": [{"regex": "^src/msplatform/(?:(?:applications/oa_radial|results/oa_radial_particles|compute/oa_radial|applications/oa_two_zone_simion)\\.py|(?:applications/resources/(?:build_oatof_simion_runtime|run_oa_flight)|adapters/simion/resources/build_oatof_simion_runtime)\\.ps1|particle_release/dotnet_gaussian_box_ion11\\.py)$", "reason": "oa_prepared_ion_delivery_changed"}],
             "modules": [
               "tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_managed_oa_pa.py",
               "tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_radial_compaction_records.py"

@@ -553,7 +553,7 @@ def _run_guarded_flight(
     config = load_json(run_root / "run_config.json")
     closure = load_json(Path(config["inputs"]["execution_source_closure"]))
     wrapper = frozen_source_path(closure,
-        "src/msplatform/adapters/simion/resources/run_oa_flight.ps1")
+        "src/msplatform/applications/resources/run_oa_flight.ps1")
     request_path = case["case_root"] / "results" / f"{mode}_flight_request.json"
     process_receipt = case["case_root"] / "results" / f"{mode}_process_result.json"
     observation_path = case["case_root"] / "results" / f"{mode}_native_operation.json"

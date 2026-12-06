@@ -13,7 +13,7 @@ from unittest import mock
 from msplatform.compute.api import calculate
 from msplatform.inputs.oa_simion_detector import SimionDetectorAnalysisRequest
 from msplatform.contracts.machine_contracts import load_json
-from msplatform.adapters.simion.oa_two_zone_evaluation import TwoZoneNativeInputs, fly_n100
+from msplatform.applications.oa_two_zone_simion import TwoZoneNativeInputs, _fly_n100
 from msplatform.applications.oa_two_zone_simion import _freeze_implementation
 
 REPO = Path(__file__).resolve().parents[4]
@@ -76,11 +76,11 @@ class OaTwoZoneTransportTests(unittest.TestCase):
             inputs,receipt=self._native_inputs(root,ion)
             managed=mock.Mock(side_effect=RuntimeError('guard rejected runtime'))
             with self.assertRaisesRegex(RuntimeError,'guard rejected'):
-                fly_n100(inputs,receipt,managed)
+                _fly_n100(inputs,receipt,managed)
             action,script,arguments,completion,role=managed.call_args.args
             self.assertEqual(action,'simion_flight')
             self.assertEqual(role,'oatof_managed_flight_process_result')
-            self.assertEqual(script,inputs.source_root/'src/msplatform/adapters/simion/resources/run_oa_flight.ps1')
+            self.assertEqual(script,inputs.source_root/'src/msplatform/applications/resources/run_oa_flight.ps1')
             self.assertEqual(arguments[arguments.index('-RepositoryRoot')+1],str(inputs.source_root))
             request=load_json(root/'logs/two_zone_flight_request.json')
             runtime_ion=root/'simion/oatof_comsol_524amu_gaussian_N100.ion'
@@ -100,7 +100,7 @@ class OaTwoZoneTransportTests(unittest.TestCase):
             with mock.patch.dict(os.environ,MASS_SPECTROMETRY_RUN_DIRECTORY=str(root),
                     MASS_SPECTROMETRY_RUN_EXECUTION_DIRECTORY=str(alias)):
                 with self.assertRaisesRegex(RuntimeError,'stop'):
-                    fly_n100(inputs,receipt,mock.Mock(side_effect=RuntimeError('stop')))
+                    _fly_n100(inputs,receipt,mock.Mock(side_effect=RuntimeError('stop')))
             request=load_json(root/'logs/two_zone_flight_request.json')
             self.assertEqual(request['cwd'],str(alias/'simion'))
             self.assertEqual(request['argv'][-1],str(alias/'simion/oatof_ideal_grounded.iob'))
@@ -147,5 +147,5 @@ class OaTwoZoneTransportTests(unittest.TestCase):
                 self.assertIn('Flight request does not bind a verified private runtime',response.stderr)
                 raise RuntimeError('actual frozen flight rejected unverified runtime')
             with self.assertRaisesRegex(RuntimeError,'actual frozen flight rejected'):
-                fly_n100(inputs,receipt,reject)
+                _fly_n100(inputs,receipt,reject)
             self.assertFalse((flight/'logs/simion_flight_completion.json').exists())

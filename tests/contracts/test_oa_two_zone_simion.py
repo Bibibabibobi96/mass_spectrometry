@@ -12,7 +12,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from msplatform.adapters.simion.oa_two_zone_evaluation import TwoZoneNativeInputs, fly_n100
+from msplatform.applications.oa_two_zone_simion import TwoZoneNativeInputs, _fly_n100
 from msplatform.applications.oa_two_zone_simion import build_runtime
 from msplatform.applications import oa_two_zone_simion as operation
 from msplatform.compute.oa_two_zone_simion import OaTwoZoneSimionEvaluationRequest
@@ -221,7 +221,7 @@ class TwoZoneSimionTests(unittest.TestCase):
                 role='oatof_managed_flight_request',run_id='inert',context_sha256='A'*64,cwd=str(iob.parent),
                 argv=['--nogui','fly',str(iob)],stdout=str(stdout),stderr=str(run/'logs/stderr.txt'),
                 result_receipt=str(run/'logs/flight_completion.json'),executable=sys.executable)))
-            case.update(mode='flight',entrypoint=str(package/'adapters/simion/resources/run_oa_flight.ps1'),
+            case.update(mode='flight',entrypoint=str(package/'applications/resources/run_oa_flight.ps1'),
                 parameters=dict(ExecutionRequestPath=str(request),RuntimeReceiptPath=str(runtime),
                     StoreCapacitySessionPath=str(capacity),PythonExe=sys.executable,RepositoryRoot=str(repository)))
             path.write_text(json.dumps(case))
@@ -316,7 +316,7 @@ class TwoZoneSimionTests(unittest.TestCase):
                 calls.append(args)
                 raise RuntimeError('private runtime guard refusal')
             with self.assertRaisesRegex(RuntimeError,'guard refusal'):
-                fly_n100(inputs,receipt,refuse)
+                _fly_n100(inputs,receipt,refuse)
             wire = json.loads((root/'logs/two_zone_flight_request.json').read_text())
             self.assertEqual((wire['schema_version'], wire['role']), (2, 'oatof_managed_flight_request'))
             self.assertEqual(wire['argv'],['--default-num-particles','100','--nogui','fly',
@@ -326,7 +326,7 @@ class TwoZoneSimionTests(unittest.TestCase):
             self.assertEqual(calls[-1][1].name,'run_oa_flight.ps1')
             self.assertFalse((root/'results/simion_particles.csv').exists())
             with self.assertRaisesRegex(RuntimeError,'overwrite'):
-                fly_n100(inputs,receipt,refuse)
+                _fly_n100(inputs,receipt,refuse)
 
     def _managed_inert_action(self, root, *, fail_build=False):
         from msplatform.compute.api import calculate

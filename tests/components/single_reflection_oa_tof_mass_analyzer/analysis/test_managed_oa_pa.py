@@ -404,7 +404,7 @@ try{$null=Invoke-ComponentCache ($storeArguments+@('--action','not-an-action')) 
                     "src/msplatform/execution/resources/run_artifact_support.ps1", "src/msplatform/execution/resources/require_powershell7.ps1",
                     "src/msplatform/execution/resources/resource_process_support.ps1", "src/msplatform/adapters/simion/resources/short_pa_path_support.ps1",
                     "src/msplatform/execution/process_observation.py",
-                    "src/msplatform/adapters/simion/resources/run_oa_flight.ps1",
+                    "src/msplatform/applications/resources/run_oa_flight.ps1",
                 )
                 for relative in relatives:
                     target = repo / relative
@@ -477,7 +477,7 @@ function Invoke-RunToolRootContext {param($RepoRoot,$Operation);Push-Location $R
                 driver.write_text(r'''
 param($Repo,$Python,$Request,$Runtime,$Session,$Report)
 $ErrorActionPreference='Stop';$failure=$null
-try{& (Join-Path $Repo 'src/msplatform/adapters/simion/resources/run_oa_flight.ps1') `
+try{& (Join-Path $Repo 'src/msplatform/applications/resources/run_oa_flight.ps1') `
  -ExecutionRequestPath $Request -RuntimeReceiptPath $Runtime -StoreCapacitySessionPath $Session -PythonExe $Python -RepositoryRoot $Repo}
 catch{$failure=$_.Exception.Message}
 @{error=$failure;guard_count=$global:MassSpectrometryImmutablePaSourceGuards.Count}|

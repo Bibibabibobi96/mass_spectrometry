@@ -100,7 +100,7 @@ RELATIVE_PATHS = (
     "src/msplatform/adapters/simion/resources/build_oatof_iob.lua",
     "src/msplatform/inputs/oa_simion_detector.py",
     "src/msplatform/applications/oa_recorded_census.py",
-    "src/msplatform/adapters/simion/resources/run_oa_flight.ps1",
+    "src/msplatform/applications/resources/run_oa_flight.ps1",
     "src/msplatform/adapters/simion/resources/verify_iob_runtime_contract.lua",
     "src/msplatform/adapters/simion/resources/verify_iob_runtime_contract.ps1",
     "src/msplatform/inputs/oa_detector_analysis.py",

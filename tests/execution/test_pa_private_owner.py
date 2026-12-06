@@ -241,7 +241,7 @@ class PendingPaFlightTests(unittest.TestCase):
             context = {'workspace':str(root), 'python_executable':sys.executable,
                 'host_state_path':str(root/'unused.sqlite'), 'policy_path':str(resource_path('host_resource_policy.json'))}
             environment = dict(os.environ, MASS_SPECTROMETRY_HOST_CONTEXT_JSON=json.dumps(context))
-            script = Path(application.__file__).resolve().parents[1]/'adapters/simion/resources/run_oa_flight.ps1'
+            script = Path(application.__file__).resolve().parents[1]/'applications/resources/run_oa_flight.ps1'
             result = subprocess.run([shutil.which('pwsh'),'-NoProfile','-File',str(script),
                 '-ExecutionRequestPath',str(request),'-RuntimeReceiptPath',str(runtime),
                 '-StoreCapacitySessionPath',str(root/'unused.json'),'-PythonExe',sys.executable,

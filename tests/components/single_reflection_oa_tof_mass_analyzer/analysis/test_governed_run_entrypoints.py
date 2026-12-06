@@ -26,7 +26,8 @@ class GovernedRunEntrypointTests(unittest.TestCase):
         self.assertFalse(entry_source("simion/workbench/run_n100_transport.ps1").exists())
         self.assertFalse(entry_source("simion/workbench/run_ideal_field_diagnostic.ps1").exists())
         self.assertFalse(entry_source("workflows/cross_solver_diagnostics/run_cross_solver_diagnostics.ps1").exists())
-        flight = entry_source("simion/workbench/run_oa_flight.ps1").read_text(encoding="utf-8")
+        self.assertFalse(entry_source("simion/workbench/run_oa_flight.ps1").exists())
+        flight = entry_source("src/msplatform/applications/resources/run_oa_flight.ps1").read_text(encoding="utf-8")
         self.assertIn("StoreCapacitySessionPath", flight)
         self.assertIn("Protect-ImmutablePaSource", flight)
 
