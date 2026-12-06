@@ -1,0 +1,14 @@
+diff --git a/src/msplatform/applications/oa_peak_analysis.py b/src/msplatform/applications/oa_peak_analysis.py
+--- a/src/msplatform/applications/oa_peak_analysis.py
++++ b/src/msplatform/applications/oa_peak_analysis.py
+@@ -207,8 +207,9 @@
+             }
+             contract_digest = None
+         else:
++            particle_record = _store_input_records["particle_source"]
+             input_identity = {key: particle_record[key] for key in ("path", "bytes", "sha256")}
+-            contract_digest = contract_record["sha256"]
++            contract_digest = _store_input_records["analysis_contract"]["sha256"]
+         result = {
+             "schema_version": result_schema_version,
+             "status": "PASS",
