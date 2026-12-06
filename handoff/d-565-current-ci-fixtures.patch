@@ -1,0 +1,202 @@
+diff --git a/tests/contracts/test_cli_validation.py b/tests/contracts/test_cli_validation.py
+index f0ad6882fb0bc0bbe8bb0441a8ecc8077c541579..fbceb0c4fa5df1cc1f8f5f8c0ce88e2e4b8516c2 100644
+--- a/tests/contracts/test_cli_validation.py
++++ b/tests/contracts/test_cli_validation.py
+@@ -17,7 +17,8 @@ class CliValidationTests(unittest.TestCase):
+         with tempfile.TemporaryDirectory() as temporary:
+             root = Path(temporary) / "selected-store"
+ 
+-            def admission(resolved, *, context, artifact_store):
++            def admission(resolved, *, context, artifact_store, check_host):
++                self.assertIs(check_host, False)
+                 self.assertEqual(resolved["schema_version"], 4)
+                 self.assertIsNone(context)
+                 self.assertIsInstance(artifact_store, ArtifactStore)
+diff --git a/tests/contracts/test_detector_physical_projection.py b/tests/contracts/test_detector_physical_projection.py
+index 7b60113724f627f40d9c8762d9b235d24359d92b..fc7270ebd9d1c996aa552d77c7e9f6f51a1f06f2 100644
+--- a/tests/contracts/test_detector_physical_projection.py
++++ b/tests/contracts/test_detector_physical_projection.py
+@@ -8,6 +8,7 @@ from pathlib import Path
+ 
+ from tests.contracts.test_simion_geometry_compiler import compiler_inputs
+ from msplatform.adapters.simion.geometry_compiler import compile_geometry
++from msplatform.assembly.models.oa_tof.split_geometry import admit_split_geometry_facts
+ 
+ LUA = (os.environ["SIMION_LUA_EXE"] if "SIMION_LUA_EXE" in os.environ else
+        shutil.which("lua") or shutil.which("lua5.1") or "C:/Program Files/SIMION-2020/lua.exe")
+@@ -18,7 +19,7 @@ class DetectorPhysicalProjectionTests(unittest.TestCase):
+         with tempfile.TemporaryDirectory() as directory:
+             assembly, numerics, _ = compiler_inputs(Path(directory))
+             before = copy.deepcopy((assembly, numerics))
+-            result = compile_geometry(assembly, numerics=numerics)
++            result = compile_geometry(admit_split_geometry_facts(assembly), numerics=numerics)
+             detector = next(s for s in result.downstream_specs if s['role'] == 'detector')
+             body = assembly['components_resolved']['tof']['geometry_mm']
+             marker = numerics['detector_marker']
+@@ -118,7 +119,7 @@ class DetectorNativePlanTests(unittest.TestCase):
+         with tempfile.TemporaryDirectory() as directory:
+             root = Path(directory)
+             assembly, numerics, _ = compiler_inputs(root / 'author')
+-            compiled = compile_geometry(assembly, numerics=numerics)
++            compiled = compile_geometry(admit_split_geometry_facts(assembly), numerics=numerics)
+             plan = plan_geometry_build(compiled, run_directory=root / 'plan', seed_record=SEED,
+                                        native_path_resource=NATIVE_PATH)
+             projection = plan.materializations[str(root / 'plan/inputs/downstream_projection.lua')]
+diff --git a/tests/contracts/test_joint_ip_model.py b/tests/contracts/test_joint_ip_model.py
+index 39035872dae35bd8cf6f1102fd3dd71b78768c4e..35191c3ad490ad072e6996fdccfb83baf9b94bcd 100644
+--- a/tests/contracts/test_joint_ip_model.py
++++ b/tests/contracts/test_joint_ip_model.py
+@@ -21,10 +21,24 @@ from msplatform.adapters.simion.electrode_projection import scientific_multipole
+ from msplatform.adapters.simion.prepared_model import RF_IP_PHYSICS, compile_prepared_model, require_prepared_model
+ from msplatform.adapters.simion.rf_fields import _domain_labels, plan_rf_fields
+ from msplatform.io.file_identity import file_sha256
++from msplatform.io.manifest_records import file_record
++from msplatform.results.artifacts import OpenedArtifact
+ 
+ ROOT=Path(__file__).resolve().parents[2]
+ 
+ 
++def _opened_geometry_fixture(path):
++    record = file_record(path, 'required_evidence')
++    return OpenedArtifact(
++        kind='geometry_artifact', product_id='geometry', reference={'manifest': {}},
++        manifest_location=path.parent/'inert_geometry_manifest.json',
++        metadata={'backend': 'simion', 'geometry_materialized': True,
++                  'field_status': 'not_solved', 'source_status': 'not_requested'},
++        records={'compiled_geometry': record}, paths={'compiled_geometry': path},
++        producer={'status': 'success', 'mode': 'geometry_only', 'project': 'instrument_assembly'},
++    )
++
++
+ class JointIpModelTests(unittest.TestCase):
+     def setUp(self):
+         fixture=ip_fixture.IpCompilerTests();fixture.setUp()
+@@ -67,7 +81,6 @@ class JointIpModelTests(unittest.TestCase):
+         from tests.contracts.test_simion_rf_prepared_model import assets_at
+         from msplatform.adapters.simion.native_plans import plan_model_preparation
+         from msplatform.adapters.simion.resources import structural_seed_path
+-        from msplatform.io.manifest_records import file_record
+         model=compile_prepared_model(self.compiled,self.compiled.components_resolved,drive=self.drive,physics=RF_IP_PHYSICS)
+         with tempfile.TemporaryDirectory() as directory:
+             root=Path(directory).resolve();assets=assets_at(root/'source',self.compiled)
+@@ -117,7 +130,6 @@ class JointIpModelTests(unittest.TestCase):
+         from msplatform.applications import field_admission as field_closure
+         from msplatform.execution.owner import standalone_native_store
+         from msplatform.execution.terminal_publication import publish_terminal_state
+-        from msplatform.io.manifest_records import file_record
+         from msplatform.storage import ArtifactStore
+ 
+         model=compile_prepared_model(self.compiled,self.compiled.components_resolved,drive=self.drive,physics=RF_IP_PHYSICS)
+@@ -227,7 +239,6 @@ class JointIpModelTests(unittest.TestCase):
+                                    physics=dict(field_model='external_electrostatic_linear',boundary_policy='native_zero_neumann'))
+ 
+     def test_nonzero_verified_clock_authority_is_refused_before_owner(self):
+-        from msplatform.io.manifest_records import file_record
+         from msplatform.contracts.machine_contracts import ContractError
+         with tempfile.TemporaryDirectory() as directory:
+             root=Path(directory);geometry=root/'geometry.json';geometry.write_text(json.dumps(asdict(self.compiled)),encoding='utf-8')
+@@ -238,7 +249,7 @@ class JointIpModelTests(unittest.TestCase):
+             request=dict(groups=copy.deepcopy(self.drive['groups']),clock={'phase_reference_instrument_time_us':0.},
+                 clock_authority=dict(contract=file_record(contract,'required_evidence'),data_root=str(root)),ip_schedule=copy.deepcopy(self.drive['ip_schedule']))
+             request['ip_schedule']['clock']['authority_sha256']=file_sha256(epoch)
+-            source=SimpleNamespace(data_path=lambda key:geometry,reference={'manifest':{}})
++            source=_opened_geometry_fixture(geometry)
+             context=SimpleNamespace(tools={'simion':Path(__file__).resolve()},execution_root=root)
+             stage=dict(limits={'transient_run_directory_bytes':1},artifact_retention={})
+             with patch('msplatform.results.artifacts.open_artifact',return_value=source), \
+@@ -251,7 +262,7 @@ class JointIpModelTests(unittest.TestCase):
+     def test_public_prepare_consumes_shared_epoch_and_original_schedule(self):
+         with tempfile.TemporaryDirectory() as directory:
+             root=Path(directory);path=root/'geometry.json';path.write_text(json.dumps(asdict(self.compiled)),encoding='utf-8')
+-            source=SimpleNamespace(data_path=lambda key:path, reference={'manifest':{}})
++            source=_opened_geometry_fixture(path)
+             context=SimpleNamespace(tools={'simion':Path(__file__).resolve()},execution_root=root,workspace=root)
+             request=dict(groups=copy.deepcopy(self.drive['groups']),clock={'phase_reference_instrument_time_us':0.},
+                          clock_authority={'example_resource':'instrument_clock_authority_v1.json'},ip_schedule=copy.deepcopy(self.drive['ip_schedule']))
+diff --git a/tests/contracts/test_oa_mr_model.py b/tests/contracts/test_oa_mr_model.py
+index faef902c270edca2f741e47818d68b5debd56bb3..ed4689b8472172d9c0d1d94c15ad5668cf2e873c 100644
+--- a/tests/contracts/test_oa_mr_model.py
++++ b/tests/contracts/test_oa_mr_model.py
+@@ -17,6 +17,7 @@ from msplatform.io.manifest_records import file_record
+ from tests.components.multi_reflection_tof.analysis.test_mr_provider_trial_transport import _plans
+ from tests.components.multi_reflection_tof.test_support.mr_geometry_inputs import geometry_authority
+ from tests.contracts.test_simion_rf_prepared_model import assets_at
++from tests.contracts.test_joint_ip_model import _opened_geometry_fixture
+ 
+ 
+ class OaMrDriveTransportTests(unittest.TestCase):
+@@ -47,10 +48,10 @@ class OaMrModelTests(unittest.TestCase):
+             design=dict(requirements=a['accelerator_requirements'], geometry_profile=a['geometry_profile'])))
+         mr = resolve_component(dict(provider_id='multi_reflection_tof', geometry_profile_id=a['geometry_profile_id'],
+             design=dict(contract=contract, accelerator_requirements=a['accelerator_requirements'], geometry_profile=a['geometry_profile'])))
+-        components = {name: oa if row['project_id'] == 'orthogonal_accelerator' else mr for name, row in plan['components'].items()}
+-        cls.oa = next(k for k,v in plan['components'].items() if v['project_id'] == 'orthogonal_accelerator')
+-        cls.mr = next(k for k,v in plan['components'].items() if v['project_id'] == 'multi_reflection_tof')
+-        assembly = assemble(plan['recipe'], components)
++        components = {name: oa if row['component_id'] == 'orthogonal_accelerator' else mr for name, row in plan['components'].items()}
++        cls.oa = next(k for k,v in plan['components'].items() if v['component_id'] == 'orthogonal_accelerator')
++        cls.mr = next(k for k,v in plan['components'].items() if v['component_id'] == 'multi_reflection_tof')
++        assembly = assemble(plan['composition'], components)
+         d = dict(cell_mm_xyz=dict.fromkeys('xyz', .1), pa_bounds_mm={axis+suffix: (-1000. if suffix == '_min' else 1000.) for axis in 'xyz' for suffix in ('_min','_max')})
+         names = [r['electrode_group_id'] for r in mr.assembly_interface['component_electrodes']]
+         permutation = dict(zip(names, reversed(range(1, len(names)+1)), strict=True))
+@@ -177,7 +178,7 @@ class OaMrModelTests(unittest.TestCase):
+         from unittest.mock import patch
+         with tempfile.TemporaryDirectory() as directory:
+             root=Path(directory); path=root/'geometry.json';path.write_text(json.dumps(asdict(self.compiled)),encoding='utf-8')
+-            source=SimpleNamespace(data_path=lambda key:path,reference={'manifest':{}})
++            source=_opened_geometry_fixture(path)
+             context=SimpleNamespace(tools={'simion':Path(__file__).resolve()},execution_root=root,workspace=root)
+             request=dict(oa_groups=copy.deepcopy(self.drive['oa_groups']),mr_authority=copy.deepcopy(self.drive['mr_authority']),pulse=copy.deepcopy(self.drive['pulse']),clock={'phase_reference_instrument_time_us':0.},clock_authority={'example_resource':'instrument_clock_authority_v1.json'})
+             stage=dict(limits={'transient_run_directory_bytes':1},artifact_retention={})
+diff --git a/tests/contracts/test_simion_field_guards.py b/tests/contracts/test_simion_field_guards.py
+index c99aa41cd1afe555fea55c91081995add92c3d00..165ce90df42a367a97c7dccbad81549625a1017f 100644
+--- a/tests/contracts/test_simion_field_guards.py
++++ b/tests/contracts/test_simion_field_guards.py
+@@ -7,6 +7,7 @@ import unittest
+ from unittest.mock import patch
+ 
+ from tests.contracts.test_simion_model_execution import model_plan
++from tests.contracts.test_support.split_rf_fixture import model_split_facts
+ from msplatform.applications.assembly_fields import execute_fields
+ from msplatform.applications.field_admission import load_field_model
+ from msplatform.adapters.simion.prepared_model import compile_prepared_model, model_geometry
+@@ -26,7 +27,7 @@ def published_model(root, mutation):
+         drive = copy.deepcopy(document['drive'])
+         drive['clock']['clock_epoch_id'] += '_other'
+         model = compile_prepared_model(model_geometry(model), document['components_resolved'],
+-            drive=drive, physics=document['physics'])
++            drive=drive, physics=document['physics'], split_facts=model_split_facts(model))
+     producer = root/'producer'
+     producer.mkdir()
+     records, names = {}, {}
+diff --git a/tests/contracts/test_simion_fields_execution.py b/tests/contracts/test_simion_fields_execution.py
+index 3ec81620fef6239f30f5f75685f1d70f7834bdf7..edf83bfe0c43f9cf67468dba5e88a77396ffeb40 100644
+--- a/tests/contracts/test_simion_fields_execution.py
++++ b/tests/contracts/test_simion_fields_execution.py
+@@ -14,6 +14,7 @@ from unittest.mock import patch
+ 
+ from tests.contracts.test_simion_model_execution import model_plan
+ from tests.contracts.test_simion_prepared_model import model_inputs
++from tests.contracts.test_support.split_rf_fixture import model_split_facts
+ from msplatform.adapters.simion.downstream_fields_worker import DOWNSTREAM_RESOURCES, run_downstream
+ from msplatform.adapters.simion.field_identity import downstream_identity
+ from msplatform.adapters.simion.assembly_fields import plan_fields_execution
+@@ -158,7 +159,7 @@ class FieldExecutionPlanningTests(unittest.TestCase):
+                         group['frequency_hz'] *= 2
+                         group['phase_rad'] += .1
+             from msplatform.adapters.simion.prepared_model import model_geometry
+-            changed = compile_prepared_model(model_geometry(model), document['components_resolved'], drive=drive, physics=PHYSICS)
++            changed = compile_prepared_model(model_geometry(model), document['components_resolved'], drive=drive, physics=PHYSICS, split_facts=model_split_facts(model))
+             kwargs = dict(raw_assets=assets, convergence_v=numerics['downstream_convergence_v'],
+                 tool_identity=identity['tool_identity'], builder_identities={name:file_sha256(path) for name,path in resources.items()})
+             self.assertEqual(downstream_identity(changed, **kwargs), identity)
+@@ -167,7 +168,7 @@ class FieldExecutionPlanningTests(unittest.TestCase):
+                               if 'reflectron_stage1_ring_1' in groups)
+             reflectron['reflectron_stage1_ring_1']['voltage_v'] += 1
+             voltage_model = compile_prepared_model(model_geometry(model), document['components_resolved'],
+-                                                  drive=voltage_drive, physics=PHYSICS)
++                                                  drive=voltage_drive, physics=PHYSICS, split_facts=model_split_facts(model))
+             self.assertNotEqual(downstream_identity(voltage_model, **kwargs), identity)
+             for field in ('raw_assets','convergence_v','tool_identity','builder_identities'):
+                 broken = copy.deepcopy(kwargs)
