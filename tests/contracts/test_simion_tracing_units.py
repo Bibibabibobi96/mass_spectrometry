@@ -3,6 +3,7 @@
 Inert Python emits explicitly synthetic TRACE. No SIMION/PA/native qualification.
 """
 import copy
+from msplatform.io.component_particle_state_table import read_component_particle_states
 from msplatform.applications.tracing_recovery import tracing_applicability, prepare_tracing_recovery_for_session
 import json
 import os
@@ -332,7 +333,7 @@ class TracingUnitOwnerTests(unittest.TestCase):
                 key=name.split('__')[-1];index=int(key.split('_')[-1]);low=(index-1)*25;high=index*25
                 value={'kind':'fly' if name.startswith('tracing_fly') else ('build' if name.startswith('build_') else 'verify')}
                 if value['kind']=='fly':
-                    value.update(native_run=key,rows=json.loads((session.input_dir/'canonical_source_states.json').read_text())[low:high],
+                    value.update(native_run=key,rows=read_component_particle_states(session.input_dir/'canonical_source_states.parquet')[low:high],
                         partial=partial_log,delay=5 if 'failed' in session.run_id and (index==1 or partial_log) else .2)
                     if 'failed' in session.run_id:
                         if index==1:value['completion_signal']=str(root/'unit_0001.complete')

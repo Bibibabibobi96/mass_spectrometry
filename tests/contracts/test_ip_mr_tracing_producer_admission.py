@@ -9,6 +9,7 @@ import unittest
 from functools import partial
 from unittest.mock import patch
 from tests.contracts.test_support import ip_mr_sampled_field_fixture as fixture
+from msplatform.io.component_particle_state_table import read_component_particle_states
 from msplatform.applications.ip_mr_fields import execute_ip_mr_sampled_fields
 from msplatform.execution.owner import run_managed_stage, standalone_native_store
 from msplatform.execution.completion import no_particle_batch_completion_api
@@ -68,7 +69,7 @@ def exercise_published_ip_mr_tracing(test, fields, context, tmp, store):
      elif operation_id=='verify_tracing_iob':
       executable=Path(sys.executable);args=['-I','-c',"print('IP_MR_SAMPLED_TRACING_IOB_REOPEN=PASS')"]
      elif operation_id=='tracing_fly':
-      rows=json.loads((run/'inputs/canonical_source_states.json').read_text(encoding='utf8'))
+      rows=read_component_particle_states(run/'inputs/canonical_source_states.parquet')
       binding=json.loads((run/'inputs/sampled_basis.json').read_text(encoding='utf8'));grids={tuple(item['grid']['pitch_mm']) for item in binding['bases'].values()}
       assert len(grids)==1;pitch=next(iter(grids));assert pitch[0]==pitch[1]==pitch[2]
       actual_prefix=prefix.replace('dx_mm=1,dy_mm=1,dz_mm=1,debug_max_voltage=100','dx_mm=%s,dy_mm=%s,dz_mm=%s,debug_max_voltage=100'%pitch)

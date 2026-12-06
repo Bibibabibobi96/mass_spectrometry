@@ -7,6 +7,7 @@ import subprocess
 import tempfile
 import sys
 
+from msplatform.io.component_particle_state_table import read_component_particle_states
 from msplatform.io.manifest_records import file_record
 
 
@@ -114,7 +115,7 @@ def run_leaf(actual_process, context, **kwargs):
 def focus_lua_output(run):
     """Run generated callbacks under Lua with inert SIMION globals and TestPlane."""
     from tests.contracts.test_simion_prepared_model import LUA
-    rows=json.loads((run/'inputs/canonical_source_states.json').read_text(encoding='utf-8'))
+    rows=read_component_particle_states(run/'inputs/canonical_source_states.parquet')
     program=(run/'simion/tracing/instrument.lua').read_text(encoding='utf-8')
     head="simion={workbench_program=function() segment={} end,import=function() return function(...) return {tstep_adjust=function() end,other_actions=function() end} end end};sim_grouped=1;adj_elect={};ion_instance=1;ion_run=1;ion_time_of_birth=0;ion_time_step=.05;ion_splat=0;ion_time_of_flight=0;\n"
     tail='\nsegment.initialize_run()\n'

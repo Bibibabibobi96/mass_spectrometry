@@ -8,6 +8,7 @@ import unittest
 from unittest.mock import patch
 
 from tests.contracts import test_simion_trajectory_analysis as analysis_fixtures
+from msplatform.io.component_particle_state_table import FORMAT, write_component_particle_states
 from msplatform.compute.api import calculate
 from msplatform.compute.trajectory_analysis import TrajectoryComparisonRequest
 from msplatform.results.artifacts import open_artifact
@@ -40,19 +41,25 @@ class PublishedTrajectoryComparisonTests(unittest.TestCase):
         if changes is not None:
             changes(collection, provenance, states)
         fixture.write("source_provenance.json", provenance)
-        fixture.write("canonical_source_states.json", states)
+        count = len(list(fixture.root.glob("compare_*")))
+        state_name = f"canonical_source_states_{count}.json" if product_version == 1 else f"canonical_source_states_{count}.parquet"
+        if product_version == 1:
+            fixture.write(state_name, states)
+        else:
+            write_component_particle_states(fixture.root / state_name, states)
         collection["source_provenance_record"] = file_record(fixture.root / "source_provenance.json")
         collection["field_reference"] = copy.deepcopy(field or self.field)
         fixture.write("field_reference.json", collection["field_reference"])
         fixture.write("collection.json", collection)
         data = {key: file_record(fixture.root / name) for key, name in
                 [("collection", "collection.json"), ("source_provenance", "source_provenance.json"),
-                 ("canonical_source_states", "canonical_source_states.json"), ("field_reference", "field_reference.json")]}
+                 ("canonical_source_states", state_name), ("field_reference", "field_reference.json")]}
         data.update(fixture.clock_records)
         manifest = dict(schema_version=2, role="simulation_run_manifest", status="failed", inputs={},
             outputs=list(data.values()), products={"trajectory":dict(schema_version=product_version, kind="trajectory_result",
                 status="complete", metadata=dict(**{"backend" if product_version == 1 else "particle_tracer": "simion"}, clock=dict(clock_epoch_id="epoch",
-                    authority_sha256=fixture.clock.authority_sha256), model_identity_sha256="B"*64), data=data)})
+                    authority_sha256=fixture.clock.authority_sha256), model_identity_sha256="B"*64,
+                    **({} if product_version == 1 else {"canonical_source_states_format": FORMAT})), data=data)})
         run = fixture.root / ("compare_" + str(len(list(fixture.root.glob("compare_*")))))
         run.mkdir()
         publish_terminal_state(run,{"status":"failed"},manifest)

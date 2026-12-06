@@ -9,6 +9,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+from msplatform.io.component_particle_state_table import read_component_particle_states
 from msplatform.contracts.clock import ClockIdentity
 from msplatform.contracts.particle_physics import AMU_KG,ELEMENTARY_CHARGE_C,kinetic_energy_ev,mass_to_charge_th
 from tests.contracts.test_simion_rf_prepared_model import rf_inputs
@@ -266,7 +267,7 @@ simion={wb={instances={item}},pas={open=function() return {close=function()end} 
                             code+='Path('+repr(str(neutral))+').unlink()\n'
                     code+="print("+repr('INDEPENDENT_RF_TRACING_IOB=PASS' if mode=='build' else 'INDEPENDENT_RF_TRACING_IOB_REOPEN=PASS')+")"
                 else:
-                    rows=json.loads((run/'inputs/canonical_source_states.json').read_text());lines=['RF_DYNAMICS_V1: {"grouped":1,"repulsion":"none","relativity":0,"segment_global":1}']
+                    rows=read_component_particle_states(run/'inputs/canonical_source_states.parquet');lines=['RF_DYNAMICS_V1: {"grouped":1,"repulsion":"none","relativity":0,"segment_global":1}']
                     from tests.contracts.test_support.terminal_evidence_fixture import native_run_from_program, terminal_wire_lines
                     token=native_run_from_program(run/"simion/tracing/instrument.lua")
                     for ion,row in enumerate(rows,1):

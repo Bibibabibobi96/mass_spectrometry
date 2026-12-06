@@ -88,6 +88,9 @@ def select_current_prepulse_states(source, *, static_plan: dict, capture_time_us
     from msplatform.adapters.simion.prepared_model import require_prepared_model
     from msplatform.contracts.particle_state import binary64_serialization_close
 
+    from msplatform.io.component_particle_state_table import FORMAT
+    if source.product_schema_version != 2 or source.metadata.get("canonical_source_states_format") != FORMAT:
+        raise ValueError("paired pulse requires current typed SIMION trajectory source states")
     loaded = load_simion_trajectory(source)
     collection, provenance = loaded['collection'], loaded['provenance']
     if (source.producer.get('status') != 'success' or source.metadata.get('particle_tracer') != 'simion'
@@ -247,9 +250,13 @@ def prepare(request_path: Path, output_dir: Path, *, trajectory_source, discover
     records["simion_field_source"] = _freeze(static_source["simion_receipt"], inputs / "simion_field_source.json", static_manifest_path.parent)
     records["trajectory_manifest"] = _freeze(dict(trajectory_source.reference["manifest"], path=str(trajectory_source.manifest_location)),
                                                inputs / "trajectory_manifest.json", source_base_dir)
-    for key in ("collection", "source_provenance", "canonical_source_states", "compiled_model", "observations", "clock_authority", "instrument_epoch"):
+    for key in ("collection", "source_provenance", "compiled_model", "observations", "clock_authority", "instrument_epoch"):
         records["trajectory_" + key] = _freeze(dict(trajectory_source.data_records[key], path=str(trajectory_source.data_path(key))),
                                                inputs / ("trajectory_" + key + ".json"), source_base_dir)
+    state_key = "canonical_source_states"
+    records["trajectory_" + state_key] = _freeze(
+        dict(trajectory_source.data_records[state_key], path=str(trajectory_source.data_path(state_key))),
+        inputs / ("trajectory_" + state_key + ".parquet"), source_base_dir)
     if discovery_pilot is not None:
         records["discovery_pilot_manifest"] = _freeze(dict(discovery_pilot.reference["manifest"], path=str(discovery_pilot.manifest_location)),
                                                        inputs / "discovery_pilot_manifest.json", source_base_dir)

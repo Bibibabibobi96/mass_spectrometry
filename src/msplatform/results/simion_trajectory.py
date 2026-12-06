@@ -10,7 +10,6 @@ import copy
 import json
 from msplatform.contracts.particle_mother import ParticleMother, validate_mother
 from msplatform.contracts.clock import ClockIdentity, require_same_clock
-from msplatform.contracts.particle_state import validate_component_particle_state_rows
 from msplatform.contracts.particle_source_provenance import execution_particle_ids
 from msplatform.results.artifacts import OpenedArtifact
 from msplatform.io.clock_authority import validate_clock_authority
@@ -112,6 +111,16 @@ def select_trajectory_observations(collection, selector):
         return neutral, {key: selector[key] for key in selector if key != "kind"}, copy.deepcopy(plane)
     raise ValueError("unknown or ambiguous observation selection")
 
+def _read_recorded_v1_source_states(source: OpenedArtifact) -> list[dict]:
+    """Read an explicit manifest-bound v1 JSON source solely for cold analysis."""
+    from msplatform.contracts.particle_state import validate_component_particle_state_rows
+
+    rows = _read(source, "canonical_source_states")
+    if not isinstance(rows, list):
+        raise ValueError("recorded v1 trajectory source is not an ordered row list")
+    return validate_component_particle_state_rows(rows).rows if rows else []
+
+
 def load_simion_trajectory(source: OpenedArtifact) -> dict:
     """Reuse the unique data/source/mother/clock validation for read-only consumers."""
     if not isinstance(source, OpenedArtifact) or source.kind != "trajectory_result":
@@ -119,7 +128,14 @@ def load_simion_trajectory(source: OpenedArtifact) -> dict:
     collection = _read(source, "collection")
     require_current_simion_collection(collection)
     provenance = _read(source, "source_provenance")
-    states = _read(source, "canonical_source_states")
+    from msplatform.io.component_particle_state_table import FORMAT, read_component_particle_states
+    if source.metadata.get("canonical_source_states_format") == FORMAT:
+        states = read_component_particle_states(source.data_path("canonical_source_states"))
+    elif (source.product_schema_version == 1 and source.metadata.get("backend") == "simion"
+          and "canonical_source_states_format" not in source.metadata):
+        states = _read_recorded_v1_source_states(source)
+    else:
+        raise ValueError("current published tracing source states require the typed component table")
     bound = collection["source_provenance_record"]
     actual = source.data_records["source_provenance"]
     if bound["bytes"] != actual["bytes"] or bound["sha256"].upper() != actual["sha256"].upper():
@@ -128,8 +144,6 @@ def load_simion_trajectory(source: OpenedArtifact) -> dict:
         raise ValueError("collection model identity differs from published metadata")
     if provenance.get("schema_version") != 2:
         raise ValueError("current published source provenance required")
-    if states:
-        validate_component_particle_state_rows(states)
     executed = execution_particle_ids(provenance, len(states))
     if [row["particle_id"] for row in states] != executed:
         raise ValueError("published actual source rows differ from declared execution IDs")

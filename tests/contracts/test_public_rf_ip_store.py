@@ -10,6 +10,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+from msplatform.io.component_particle_state_table import read_component_particle_states
 from msplatform.inputs.tracing_author import read_trace_author, bind_native_trace_author
 from msplatform.io.manifest_records import file_record
 from msplatform.compute.api import calculate
@@ -89,7 +90,7 @@ class PublicRfIpStoreTests(unittest.TestCase):
                     out+='RF_IP_TRACING_IOB'+('_REOPEN' if mode=='verify' else '')+'=PASS\n'
                 elif 'fly' in args:
                     from tests.contracts.test_support.terminal_evidence_fixture import native_run_from_program, terminal_wire_lines
-                    rows=json.loads((run/'inputs/canonical_source_states.json').read_text())
+                    rows=read_component_particle_states(run/'inputs/canonical_source_states.parquet')
                     token=native_run_from_program(run/'simion/tracing/instrument.lua')
                     lines=['RF_DYNAMICS_V1: {"grouped":0,"repulsion":"none","relativity":0,"segment_global":1}']
                     for ion,row in enumerate(rows,1):
@@ -111,7 +112,7 @@ class PublicRfIpStoreTests(unittest.TestCase):
             actual_group=run_session.run_observed_process_group
             def inert_group(actual_context,**kw):
                 from tests.contracts.test_support.terminal_evidence_fixture import native_run_from_program, terminal_wire_lines
-                full_rows=json.loads((kw['run_directory']/'inputs/canonical_source_states.json').read_text())
+                full_rows=read_component_particle_states(kw['run_directory']/'inputs/canonical_source_states.parquet')
                 prepared=[]
                 for spec in kw['specifications']:
                     item=dict(spec);batch=spec['scheduler_batch'];lo=batch['particle_id_min']-1;hi=batch['particle_id_max']

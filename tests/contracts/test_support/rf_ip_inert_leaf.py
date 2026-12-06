@@ -5,6 +5,7 @@ import sys
 from pathlib import Path
 
 
+from msplatform.io.component_particle_state_table import read_component_particle_states
 def inert_native_leaf(actual_process, observed):
     """Retain the actual process owner while replacing only native execution."""
 
@@ -58,7 +59,7 @@ def inert_native_leaf(actual_process, observed):
                 + ")"
             )
         else:
-            rows = json.loads((run / "inputs/canonical_source_states.json").read_text())
+            rows = read_component_particle_states(run / "inputs/canonical_source_states.parquet")
             lines = [
                 'RF_DYNAMICS_V1: {"grouped":0,"repulsion":"none","relativity":0,"segment_global":1}'
             ]

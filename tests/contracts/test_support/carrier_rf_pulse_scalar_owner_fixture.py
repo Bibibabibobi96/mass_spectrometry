@@ -230,12 +230,13 @@ def inert_native_leaf(actual_process, observed):
         else:
             # Read the 100-row fixture inside the inert child; embedding all
             # trace rows in -c exceeds Windows' command-line length limit.
-            source_path = working / "inputs/canonical_source_states.json"
+            source_path = working / "inputs/canonical_source_states.parquet"
             import runpy
             terminal_helpers = runpy.run_path(str(Path(__file__).with_name("terminal_evidence_fixture.py")))
             token = terminal_helpers["native_run_from_program"](working / "simion/tracing/instrument.lua")
             code = terminal_helpers["inert_wire_source"]() + "native_run=" + repr(token) + "\n" + """import json,sys
-source=json.load(open(sys.argv[1],encoding='utf-8'))
+from pyarrow.parquet import read_table
+source=read_table(sys.argv[1]).to_pylist()
 for index,row in enumerate(source,1):
     pid,t=row['particle_id'],row['instrument_time_us']
     state=' '.join(f'{axis}_mm={row["position_"+axis+"_mm"]:.17g}' for axis in 'xyz')

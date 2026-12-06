@@ -13,6 +13,7 @@ from unittest.mock import patch
 
 from tests.contracts import test_generic_scalar_derived_tracing_managed as fixture
 from tests.contracts.test_support.grouped_tracing_fixture import grouped_inert_transport
+from msplatform.io.component_particle_state_table import read_component_particle_states
 from msplatform.applications import simion_operations as operations
 from msplatform.execution.resources import resource_path
 from msplatform.execution.run_session import RunSession
@@ -121,7 +122,7 @@ class NeutralSampledRecoveryTests(unittest.TestCase):
                 limits=kwargs['limits'], immutable_input_records=immutable_input_records)
         def payload(session, name, argv, *, partial_log=False):
             unit = int(name.split('_')[-1])
-            row = json.loads((session.input_dir / 'canonical_source_states.json').read_text(encoding='utf8'))[unit-1]
+            row = read_component_particle_states(session.input_dir / 'canonical_source_states.parquet')[unit-1]
             code = 'import json,sys,time\nfrom pathlib import Path\n'
             code += f'Path({str(gate["ready"])!r}).write_text("ready")\n'
             code += f'while not Path({str(gate["release"])!r}).exists(): time.sleep(.05)\n'

@@ -667,6 +667,7 @@
       "dependency_profile": "locked",
       "repository_gate_group": "regression",
       "matches": [
+        {"exact": "src/msplatform/io/component_particle_state_table.py", "reason": "component_source_state_table_changed"},
         {"exact": "src/msplatform/io/simion_projected_nodes.py", "reason": "simion_assembly_projected_nodes_changed"},
         {"exact": "src/msplatform/io/cartesian_scalar_grid.py", "reason": "cartesian_scalar_grid_codec_changed"},
         {"regex": "^src/msplatform/(?:applications/dual_cone_trajectory_projection|compute/trajectory_analysis)\\.py$", "reason": "dual_cone_registered_plot_changed"},
@@ -2134,6 +2135,18 @@
           {
             "matches": [{"regex": "^src/msplatform/(?:results/(?:field_solution_product|comsol_field_source)|applications/scalar_world_tracing)\\.py$", "reason": "scalar_world_source_binding_changed"}],
             "modules": ["tests/contracts/test_scalar_workflow.py"],
+            "dependency_profile": "locked"
+          },
+          {
+            "matches": [{"exact": "src/msplatform/io/component_particle_state_table.py", "reason": "component_source_state_table_changed"}],
+            "modules": [
+              "tests/contracts/test_component_particle_state_table.py",
+              "tests/contracts/test_simion_tracing_execution.py",
+              "tests/contracts/test_simion_trajectory_analysis.py",
+              "tests/contracts/test_simion_trajectory_comparison.py",
+              "tests/contracts/test_paired_current_pulse_observation.py",
+              "tests/contracts/test_installed_scientific_core.py"
+            ],
             "dependency_profile": "locked"
           },
           {

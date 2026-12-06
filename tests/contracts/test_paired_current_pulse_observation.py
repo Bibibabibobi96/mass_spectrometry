@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 import shutil
 import unittest
+from msplatform.io.component_particle_state_table import FORMAT, write_component_particle_states
 from msplatform.components.orthogonal_accelerator.finite_pulse import admitted_pulse_source_rows
 from msplatform.io.paired_pulse_source_table import write_source_table, read_source_table
 from msplatform.applications.paired_accelerator_pulse_inputs import select_current_prepulse_states
@@ -45,16 +46,18 @@ class CurrentPairedPulseObservationTests(unittest.TestCase):
             'accelerator_geometry':self.model['components_resolved'][self.oa]['geometry']}
 
     def opened(self):
-        f=self.f; f.write('source_provenance.json',self.provenance);f.write('canonical_source_states.json',f.states)
+        f=self.f; f.write('source_provenance.json',self.provenance)
+        state_path = f.root / ('canonical_source_states_' + str(len(list(f.root.glob('published_*')))) + '.parquet')
+        write_component_particle_states(state_path, f.states)
         self.collection['source_provenance_record']=file_record(f.root/'source_provenance.json')
         f.write('collection.json',self.collection);f.write('compiled_model.json',self.model)
         f.write('observations.json',dict(observation_times_us=[self.time]))
         data={name:file_record(f.root/filename) for name,filename in [('collection','collection.json'),('source_provenance','source_provenance.json'),
-            ('canonical_source_states','canonical_source_states.json'),('compiled_model','compiled_model.json'),('observations','observations.json')]}
+            ('canonical_source_states',state_path.name),('compiled_model','compiled_model.json'),('observations','observations.json')]}
         data.update(f.clock_records)
         run=f.root/('published_'+str(len(list(f.root.glob('published_*')))));run.mkdir()
         manifest=dict(schema_version=2,role='simulation_run_manifest',status='success',inputs={},outputs=list(data.values()),
-            products={'trajectory':dict(schema_version=2,kind='trajectory_result',status='complete',metadata=dict(particle_tracer='simion',
+            products={'trajectory':dict(schema_version=2,kind='trajectory_result',status='complete',metadata=dict(particle_tracer='simion',canonical_source_states_format=FORMAT,
                 clock={'clock_epoch_id':f.clock.clock_epoch_id,'authority_sha256':f.clock.authority_sha256},
                 model_identity_sha256=self.model['model_identity_sha256']),data=data)})
         publish_terminal_state(run,{'status':'success'},manifest)
@@ -88,12 +91,14 @@ class CurrentPairedPulseObservationTests(unittest.TestCase):
             path=run/(name+'.json');path.write_text(json.dumps(value),encoding='utf8');return file_record(path)
         provenance=put('source_provenance',self.provenance)
         collection=copy.deepcopy(collection);collection['source_provenance_record']=provenance
-        data=dict(source_provenance=provenance, canonical_source_states=put('canonical_source_states',f.states),
+        state_path = run / 'canonical_source_states.parquet'
+        write_component_particle_states(state_path, f.states)
+        data=dict(source_provenance=provenance, canonical_source_states=file_record(state_path),
                   compiled_model=put('compiled_model',self.model), observations=put('observations',observations),
                   collection=put('collection',collection), field_reference=put('field_reference',collection['field_reference']),
                   **f.clock_records)
         manifest=dict(schema_version=2,role='simulation_run_manifest',status='success',inputs={},outputs=list(data.values()),
-            products={'trajectory':dict(schema_version=2,kind='trajectory_result',status='complete',metadata=dict(particle_tracer='simion',
+            products={'trajectory':dict(schema_version=2,kind='trajectory_result',status='complete',metadata=dict(particle_tracer='simion',canonical_source_states_format=FORMAT,
                 clock={'clock_epoch_id':f.clock.clock_epoch_id,'authority_sha256':f.clock.authority_sha256},
                 model_identity_sha256=self.model['model_identity_sha256']),data=data)})
         publish_terminal_state(run,{'status':'success'},manifest)

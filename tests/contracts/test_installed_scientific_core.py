@@ -3920,6 +3920,17 @@ comparison_v2_manifest = copy.deepcopy(comparison_manifest)
 comparison_v2 = comparison_v2_manifest['products']['trajectory']
 comparison_v2['schema_version'] = 2
 comparison_v2['metadata']['particle_tracer'] = comparison_v2['metadata'].pop('backend')
+from msplatform.io.component_particle_state_table import FORMAT as comparison_state_format, write_component_particle_states
+comparison_v2['metadata']['canonical_source_states_format'] = comparison_state_format
+comparison_typed_state_path = comparison_root/'canonical_source_states.parquet'
+write_component_particle_states(comparison_typed_state_path, comparison['states'])
+comparison_typed_state = file_record(comparison_typed_state_path)
+comparison_old_state = comparison_v2['data']['canonical_source_states']
+comparison_v2['data']['canonical_source_states'] = comparison_typed_state
+comparison_v2_manifest['outputs'] = [
+    comparison_typed_state if record == comparison_old_state else record for record in comparison_v2_manifest['outputs']
+]
+
 publish_terminal_state(comparison_v2_run,{'status':'failed'},comparison_v2_manifest)
 comparison_v2_ref = dict(manifest=file_record(comparison_v2_run/'run_manifest.json'),product_id='trajectory')
 with patch('subprocess.Popen',side_effect=AssertionError('comparison launched tool')), \

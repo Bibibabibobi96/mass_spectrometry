@@ -1188,7 +1188,14 @@ def _execute_tracing_bound_source(session,*,source,model,document,compiled,geome
     small('field_reference',session.input_dir/'field_reference.json',value=source.reference)
     small('compiled_model',session.input_dir/'compiled_model.json',source_path=source.data_path('compiled_model'))
     small('source_realization',session.input_dir/'source_realization.json',value=particles)
-    small('canonical_source_states',session.input_dir/'canonical_source_states.json',value=plan['rows'])
+    from msplatform.io.component_particle_state_table import FILENAME as source_state_filename, FORMAT as source_state_format
+    from msplatform.io.component_particle_state_table import write_component_particle_states
+
+    state_table = session.declare_file(session.input_dir / source_state_filename, 'required_evidence')
+    write_component_particle_states(state_table, plan['rows'])
+    state_record = file_record(session.canonical_path(state_table), 'required_evidence')
+    session.add_input('canonical_source_states', state_record)
+    records['canonical_source_states'] = state_record
     small('source_provenance',session.input_dir/'source_provenance.json',value=plan['source_provenance'])
     small('propagation',session.input_dir/'propagation.json',value=plan['propagation'])
     small('observations',session.input_dir/'observations.json',value=plan['observations'])
@@ -1277,7 +1284,8 @@ def _execute_tracing_bound_source(session,*,source,model,document,compiled,geome
     # PA/IOB execution dependencies are deliberately not mandatory analysis data.
     data = {key:record for key,record in records.items() if not key.startswith('tracing_workbench') and not key.startswith('resource_')}
     paths = [Path(record['path']) for record in records.values()]
-    metadata = dict(particle_tracer='simion',model_identity_sha256=document['model_identity_sha256'],clock=document['drive']['clock'],
+    metadata = dict(particle_tracer='simion',canonical_source_states_format=source_state_format,
+        model_identity_sha256=document['model_identity_sha256'],clock=document['drive']['clock'],
         execution_profile=plan['execution_profile'],execution_count=len(plan['rows']),mother_count=len(plan['source_provenance']['mother_records']),
         native_calls=collection['native_calls'],refine_calls=0,field_recomputed=False,scientific_qualification='not_granted',
         shared_dispatcher_migration='installed',unit_count=len(plan['units']),unit_size=unit_size,

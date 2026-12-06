@@ -122,7 +122,7 @@ def make_inert(self, compiled, original, calls, field_guards, tracing_guards, fa
             marker = 'NEUTRAL_SAMPLED_TRACING_IOB=PASS' if operation_id == 'build_tracing_iob' else 'NEUTRAL_SAMPLED_TRACING_IOB_REOPEN=PASS'
             code += f'print({marker!r})\n'
         elif operation_id == 'tracing_fly':
-            code += 'rows=json.loads(Path('+repr(str(session.input_dir/'canonical_source_states.json'))+').read_text(encoding="utf8"))\n'
+            code += 'from pyarrow.parquet import read_table;rows=read_table(Path('+repr(str(session.input_dir/'canonical_source_states.parquet'))+')).to_pylist()\n'
             code += inert_dynamics_code(session.input_dir/'tracing_numerics.json')
             from tests.contracts.test_support.terminal_evidence_fixture import native_run_from_program, inert_wire_source
             code += inert_wire_source()+"native_run="+repr(native_run_from_program(run/"simion/tracing/instrument.lua"))+"\n"

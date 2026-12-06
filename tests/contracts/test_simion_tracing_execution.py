@@ -1,4 +1,5 @@
 """Actual public release/model tracing projections; no native process starts."""
+from msplatform.io.component_particle_state_table import read_component_particle_states
 from msplatform.applications.assembly_fields import admit_split_field_facts
 from tests.contracts.test_support.split_rf_fixture import model_split_facts
 import copy
@@ -116,7 +117,7 @@ def tracing_action_fixture(self, root):
                 text='SINGLE_REFLECTION_IOB=PASS\n'
             elif operation_id=='verify_tracing_iob':text='MISSING_MARKER\n' if inner.fault=='verify_marker' else 'SINGLE_REFLECTION_IOB_REOPEN=PASS\n'
             else:
-                rows=json.loads((inner.input_dir/'canonical_source_states.json').read_text())
+                rows=read_component_particle_states(inner.input_dir/'canonical_source_states.parquet')
                 from tests.contracts.test_support.terminal_evidence_fixture import native_run_from_program, terminal_wire_lines
                 token=native_run_from_program(program)
                 lines=[]

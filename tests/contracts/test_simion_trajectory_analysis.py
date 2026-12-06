@@ -14,6 +14,7 @@ from msplatform.compute.trajectory_analysis import TrajectoryAnalysisRequest
 from msplatform.contracts.clock import ClockIdentity
 from msplatform.results.artifacts import open_artifact
 from msplatform.io.manifest_records import file_record
+from msplatform.io.component_particle_state_table import FORMAT, write_component_particle_states
 from msplatform.execution.terminal_publication import publish_terminal_state
 
 
@@ -58,18 +59,23 @@ class PublishedTrajectoryAnalysisTests(unittest.TestCase):
     def write(self, name, value):
         (self.root / name).write_text(json.dumps(value), encoding="utf-8")
 
-    def opened(self, *, product_version=1):
+    def opened(self, *, product_version=1, old_json=False):
         self.write("source_provenance.json", self.provenance)
-        self.write("canonical_source_states.json", self.states)
+        state_path = self.root / ("canonical_source_states_" + str(len(list(self.root.glob("published_*")))) + ".parquet")
+        if old_json:
+            state_path = state_path.with_suffix(".json")
+            self.write(state_path.name, self.states)
+        else:
+            write_component_particle_states(state_path, self.states)
         self.collection["source_provenance_record"] = file_record(self.root / "source_provenance.json")
         self.write("collection.json", self.collection)
         data = dict(collection=file_record(self.root / "collection.json"),
             source_provenance=file_record(self.root / "source_provenance.json"),
-            canonical_source_states=file_record(self.root / "canonical_source_states.json"), **self.clock_records)
+            canonical_source_states=file_record(state_path), **self.clock_records)
         manifest = dict(schema_version=2, role="simulation_run_manifest", status="failed",
             inputs={}, outputs=list(data.values()), products={"trajectory": dict(schema_version=product_version,
                 kind="trajectory_result", status="complete", metadata=dict(**{"backend" if product_version == 1 else "particle_tracer": "simion"}, clock={"clock_epoch_id": "epoch",
-                "authority_sha256": self.clock.authority_sha256}, model_identity_sha256="B" * 64), data=data)})
+                "authority_sha256": self.clock.authority_sha256}, model_identity_sha256="B" * 64, canonical_source_states_format=None if old_json else FORMAT), data=data)})
         run = self.root / ("published_" + str(len(list(self.root.glob("published_*")))))
         run.mkdir()
         publish_terminal_state(run, {"status": "failed"}, manifest)
@@ -86,9 +92,15 @@ class PublishedTrajectoryAnalysisTests(unittest.TestCase):
             result = calculate(TrajectoryAnalysisRequest(source, self.selection, self.method))
         self.assertEqual(result['status'], 'analysis_completed')
         self.assertEqual([call.args[1] for call in reads.call_args_list],
-                         ['collection', 'source_provenance', 'canonical_source_states'])
+                         ['collection', 'source_provenance'])
         with self.assertRaises(TypeError):
             calculate(TrajectoryAnalysisRequest(source, self.selection, self.method), run_id='not-analysis-science')
+
+    def test_old_json_source_is_not_a_current_table(self):
+        from msplatform.results.simion_trajectory import load_simion_trajectory
+        source = self.opened(product_version=2, old_json=True)
+        with self.assertRaisesRegex(ValueError, "require the typed component table"):
+            load_simion_trajectory(source)
 
     def test_neutral_source_provenance_keeps_exact_legacy_branches_and_fails_closed(self):
         from msplatform.contracts.particle_source_provenance import execution_particle_ids
