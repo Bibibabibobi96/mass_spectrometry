@@ -1,12 +1,9 @@
 # 统一装配实施状态
 
-本页保留尚未迁移的真实仪器与原生后端状态。新批次 A 的公开配方/数值链操作已归
-[TRACING](TRACING.md)，生命周期实施归[ARTIFACT_STORE](ARTIFACT_STORE.md)，
-实际验收及 B/C 迁移清单归[架构迁移记录](development/architecture-migration.md)。
-这些参考链证据不提升下文旧仪器的资格，也不表示分段链已经退役。
-
-返回[集成入口](ASSEMBLY.md)。本页维护当前入口、有效证据、限制与开放动作，组件自身资格归各PROJECT。
-Current scope is P4 V8.7 (2026-11-12); historical evidence keeps its original version.
+本页记录装配能力、已封存见证与原生验收边界。当前公开操作见
+[ASSEMBLY](ASSEMBLY.md) 和 [TRACING](TRACING.md)，生命周期见
+[ARTIFACT_STORE](ARTIFACT_STORE.md)，本轮验收见[架构迁移记录](development/architecture-migration.md)。
+下文旧批次的运行、接口和测试数字是历史证据，不是现行入口、默认设置或新 SHA 的验收结果。
 原始输入和终态仍以各run的manifest为准。早期阶段见
 [迁移证据](history/integrations/20261026__assembly-migration-execution-evidence.md)，后续重试和门禁过程可从
 [收口前固定版本](https://github.com/Bibibabibobi96/mass_spectrometry/blob/09d7dec5a6802f47df791a3239ed75e5b73321fd/integrations/docs/INTEGRATION.md)追溯；不复制另一套全文快照。
@@ -78,36 +75,18 @@ tests, the other three native-lifecycle tests and two input-admission tests pass
 The OA `tests_02` partition alone took 1492.400 seconds in ordinary Changed
 45776013377, so this local improvement does not meet or replace the 15-minute target.
 
-The Assembly dependency freezer and paired frontend process support now have their
-sole PowerShell owners under `msplatform.execution/resources` and
-`msplatform/workflows/resources`. The former `integrations/runtime` files and
-their duplicate provider registrations are retired; the installed core's explicit
-resource declarations retain them in frozen snapshots. Detached snapshot,
-prepared-joint recovery and all seven registered consumer import checks passed
-in 104.113 seconds. No solver execution or new scientific qualification follows.
-Prepared-joint flight/analysis and accelerator-interface freezing now explicitly
-select the invoking package root for both the core and dependency contract. OA–MR
-and paired outer defaults derive their repository root from the package location,
-not the caller's cwd. Continuous versus segmented trajectory semantics are unchanged.
+Historical installed-package checks consolidated the Assembly and paired
+PowerShell resources after retiring their duplicate integration-tree owners.
+Detached snapshot, prepared-joint recovery and seven consumer-import checks
+passed in 104.113 seconds. Those checks concerned package/producer identity,
+not new solver execution, continuing support for old runners or qualification.
 
-OA–MR consumes its five retired project Lua implementations only from the
-installed SIMION backend. The default candidate scientific JSON is packaged with
-the canonical MR component; native-system runtime, fixed-mirror/Stripe authority
-and source-z/timing analysis now have installed workflow/component owners. The
-OA–MR freezer no longer selects the project analysis package. The real
-detached-provider fixture exercises those production resources instead of replacing
-their root. Scientific values and run evidence are unchanged; this repairs frozen
-software wiring only and grants no native OA–MR flight or scientific acceptance.
-OA–MR now has its independent Python Store entry `msplatform.workflows.oa_mr.store_workflow`;
-the old registry-to-`oa_mr.ps1` public route is removed without a compatibility shell. The workflow
-combines `standalone_native_store` and `run_managed_stage` once, while the internal PowerShell
-controller retains the OA/MR scientific materialization, Fast Adjust runtime, whole-batch recovery,
-GUI closeout, original source/field/particle identities and segmented-versus-continuous semantics.
-It is not an alias for generic `msplatform run` or a claim that public original-birth tracing supports
-this composition. The 62 direct runner/Store tests, 111 workpoint consumers (one existing skip), 35 bunch-screening,
-25 OA-focus, 50 prism/execution-compiler and two retained finalization checks pass without a commercial solver.
-Ruff, PowerShell parsing, JSON Schema, `git diff --check` and StructureOnly documentation checks also pass;
-installation and native acceptance remain separately bounded.
+Historical OA–MR work verified detached provider resources and the then-new Store
+entry. The 62 direct runner/Store, 111 workpoint (one skip), 35 bunch-screening,
+25 OA-focus, 50 prism/execution-compiler and two finalization checks were software
+evidence. The current continuous-flight entry is `msplatform oa-mr-continuous`
+([application owner](../src/msplatform/applications/oa_mr.py)); it is not an alias
+for generic `msplatform run` or proof of native qualification.
 
 The former FullJoint, RF–IP continuous and SFI recorded-birth thin PowerShell
 entries selected Python only through their explicit argument or
@@ -116,14 +95,11 @@ The RF–IP segmented producer and its dedicated entries have since been retired
 Current RF–IP execution starts from original births through the public
 TraceAuthorSnapshot and tracing owner, not through a successor PowerShell alias.
 
-The accelerator-interface preparation and IP–MR materialization implementations now
-belong to `msplatform.workflows.accelerator_interface`; the integration tree
-keeps only its PowerShell CLI. The installed PA placeholder resource is used
-instead of a derived repository path, with same-volume hard links and an explicit
-cross-volume copy fallback. All 100 selected preparation, geometry, frozen-consumer
-and prepared-joint parent tests pass, including source/geometry rejection and
-outside-repository materialization. This is software ownership evidence, not
-native flight, ordinary-install full-chain or scientific qualification.
+Historical accelerator-interface and IP–MR materialization checks exercised an
+installed PA placeholder, same-volume linking/cross-volume copy, frozen consumer
+identity, and source/geometry rejection. All 100 selected software tests passed;
+that superseded shell route is not an installation or native-flight claim for the
+current release. Use the [public assembly contract](ASSEMBLY.md).
 
 The original-N100 run `20261120_103246__sim__simion__track-922b3cba00c0`
 completed three native operations but did not establish MR arrival. All 100
@@ -672,17 +648,13 @@ consume that installed implementation. The former
 bridge. Manifest binding, model/source identity and historical export reads are
 unchanged. Both actual consumer suites passed 35 tests in 249.928 seconds, with
 one optional frozen-source case skipped. No solver, native model or field
-qualification was run by this migration. The unused
-`integrations/runtime/pure_boundary_validator.py` compatibility bridge was also
-removed after checking direct, dynamic and frozen references; the unique
-`msplatform.backends.simion.tracing_program` validator remains unchanged and
-passed all 44 single-reflection Program tests in 30.168 seconds. The paired
-static native preparation/reuse module now has its sole owner at
-`msplatform.workflows.paired_accelerator_static_field.runtime`; the real
-PowerShell entry consumes that installed owner and the former integration
-runtime file and empty Python-package declaration were removed. After correcting
-that declaration, both consumer suites passed 35 tests in 139.064 seconds with
-one optional skip, including frozen closure and invalid-source refusals.
+qualification was run by this migration. Historical dependency cleanup removed
+the unused `integrations/runtime/pure_boundary_validator.py` bridge (44 Program
+tests, 30.168 seconds) and the old paired-static native preparation shim (35
+tests, one conditional skip, 139.064 seconds). The current Program validator
+lives in [the SIMION adapter](../src/msplatform/adapters/simion/tracing_program.py);
+use the [paired Store entries](#当前-paired-静态场脉冲-store-入口) below.
+
 The installed `msplatform paired-accelerator-pulse` command and the typed
 `PairedAcceleratorPulseRequest` use the same application and ArtifactStore path.
 The application selects explicit inputs, binds a COMSOL task, and submits the
@@ -1316,10 +1288,9 @@ held-OFF由原科学mode派生场依赖，仅省略恒0脉冲响应；完整carr
 
 单反射Program由同一编译器输出原生执行文本及仅省略路径运输的`numerical_program`。续跑比较科学数值控制，仍保留完整原生来源：原生文本须由数值文本与父manifest绑定的原helper精确前向生成；core、build spec或非单位pulse的真实数值变化仍拒绝。已退役alias的小控制／审计记录只从producer manifest按原名称、bytes／SHA唯一解析持久路径，不搜索历史目录或读取大PA。原生执行证据的大清单沿现有小JSON运输，不把未完成分析写成成功。
 
-工作流内部采用单向依赖：`census`读取原生日志证据，`pulse`派生阶段控制，`continuation`验证父记录并规划
-完整批复用，`runtime`物化所需批次；Downstream planning and publication validation now use `msplatform.backends.simion.downstream_fields`; the root execution entry only transports its CLI arguments.各调用保留原母群、
-源行顺序、时钟和错误判据；元数据准备不读取PA载荷。已有冻结清单覆盖这些模块，隔离快照可独立导入及执行，
-无需新增CLI或恢复状态；这项职责整理不改变科学计算，也不构成性能提升或原生验收声明。
+当前批次恢复从明确绑定的父记录验证完整单元，仅物化缺失批次，保留原始母群、顺序、
+时钟和错误判据。参见[公共 tracing 合同](TRACING.md)和 [Store 恢复](ARTIFACT_STORE.md)；
+早期下游场规划的软件证据不构成原生验收或性能结论。
 
 New SFI detector PAs represent the canonical physical body: the baseline has a 40 mm radius,
 1 mm thickness and active face at z=0. The 0.1 mm marker parameter and 0.02 mm capture depth
@@ -2520,7 +2491,7 @@ bootstrap续期也按既有目录递归语义识别已覆盖的后代manifest，
 不再误判扩约或重复登记；新sibling、祖先目录、越界路径和承诺变化仍失败关闭。真实容量函数正反例及两个完整容量模块125项通过，
 另有1项既有条件跳过；这只证明软件保护合同，不代替下方公开链的原生或恢复验收。
 
-`msplatform.workflows.oa_mr.store_workflow` 的科学请求要求冻结 `composition_plan_path` 及可选 `local_scope_path`；
+历史 OA→MR 试验的冻结物化记录（见[当前 trial 技术实现](../src/msplatform/applications/oa_mr_trial.py)）要求 `composition_plan_path` 及可选 `local_scope_path`；
 当前支持唯一OA轴向出口→MR入口及相对identity rotation，MR可随父装配共同平移／旋转。
 当前提供者为含20电极的完整MR分析器，不再是单入口框。机械1.5 mm接口、源、实际场和直接位姿分别核验。
 OA→MR在实际物化前决定单粒／束源，原生路径投影从公共模块显式导入；每批只追加到当前冻结run config，
@@ -2780,9 +2751,9 @@ Standalone OA consumers now import canonical installed two-zone and bare three-z
 
 ### 当前单反射原出生与追踪入口
 
-当前科学输入从公共 Recipe／`particle_release` 进入 `workflows.native_tracing`；几何、Program、事件和终态由 SIMION backend 的 `native_plans`、`tracing_program`、`tracing_execution`、`tracing_collection` 及 `results` 承担。记录型出生表保留原始 ID、完整母群、出生时钟和来源身份；恢复使用公共 execution／Store，不重新释放跨组件幸存者。
+当前单反射用[公共 schema 4 作者输入](TRACING.md)通过 `msplatform run` 提交；Python 调用 `compute.api.calculate(NativeTraceRequest(...))`。应用负责组装请求，SIMION 适配器负责 Program／IOB 与过程证据，公共 execution／Store 负责容量、恢复和发布。记录型出生表保留原始 ID、完整母群、出生时钟和来源身份，不重新释放跨组件幸存者。
 
-旧 `msplatform.workflows.single_reflection_flight` 的 prepare／collect／continuation／runtime 包及其私有 owner 已删除，不能由模块名或 PowerShell 别名启动。`results/historical_schemas/` 和历史请求字节仍是只读见证，不接回生产。现有 native 资格只以各实际运行的证据为准，不因公共入口存在而自动成立。
+旧单反射专用执行包及其 PowerShell 入口已删除，不能通过模块名或别名启动。`results/historical_schemas/` 和历史请求字节仍是只读见证，不接回生产。现有 native 资格只以各实际运行的证据为准，不因公共入口存在而自动成立。
 
 以下数字只描述已退役旧实现的当时软件结果，不是当前 SHA 验收：旧 preparation 曾通过45项测试；旧双发行探针曾通过5项（144.396s）；旧恢复／批处理聚焦链曾通过35项（116.570s），均未运行新的商业求解。当前迁移和覆盖对账见批次 C 唯一迁移记录。
 
@@ -2890,31 +2861,21 @@ Modern Program-based paired-pulse preparation/runtime use the installed tracing 
 
 ### Shared initial-state record reader
 
-The retained single-reflection runtime reads its frozen initial-state CSV through
-`msplatform.backends.simion.source.load_initial_state`. The retired SFI Program
-wrapper has no reader body or re-export. The reader preserves row order,
-explicit positive unique row IDs, each original instrument-time value and
-per-row velocity conversion from m/s to mm/us. It does not resample, reset
-births, reinterpret the mother-cohort row map, validate a producer or launch a
-process. Payload and exception semantics are unchanged. Program rendering now
-uses the canonical installed backend directly, with explicitly selected frozen
-native-path helper bytes; the obsolete root wrapper is retired.
+Historical single-reflection CSV observations preserved the ordered positive
+unique IDs, original instrument times and m/s → mm/µs conversions. Frozen
+records are evidence only; use the [current original-birth source contract](TRACING.md)
+to submit a new run.
+
 ### Installed single-reflection field planning
 
-`msplatform.backends.simion.field_plan.build_field_plan(prepared, executable)`
-consumes explicit frozen field design, geometry and source receipts, plus the selected
-SIMION executable identity. It locates the two existing installed Lua resources; it
-neither discovers an author checkout nor reads PA payloads, samples particles or
-starts a solver. Parent/optional entrance-refinement ordering, parent Dirichlet
-binding, schema2/3 source evidence, durable retired-alias audit resolution and cache
-identities are unchanged. Backend identity, bank and audit kernels retain their
-existing owners. The old root planning module is retired with its actual consumers.
-PowerShell stage orchestration remains
-separate migration work; installed metadata planning is not native qualification.
+Historical field-planning checks tested frozen field/geometry/source receipts,
+explicit SIMION executable and Lua resource identities, parent-before-entrance
+refinement and bound Dirichlet conditions. They did not read PA payloads or run a
+solver. They do not define a current standalone Python or PowerShell entry.
 
 ### 当前原生运行物化
 
-当前运行由公共 Recipe／`workflows.native_tracing` 选择组件、场、原始母群和追踪合同，SIMION backend 负责 Program／IOB 与过程证据，公共 execution／Store 负责 owner、容量、恢复和发布。旧 `single_reflection_flight.runtime` 及其专用 PowerShell owner 已删除，不再是可用入口。
+入口和分工见[当前单反射原出生与追踪入口](#当前单反射原出生与追踪入口)。
 
 冻结资源／数据闭包仍是显式输入，不是 checkout 搜索路径；缺失 helper 或科学资源不能从活动安装或源码树补取。普通 SFI 四／五槽结构 IOB 保留各自 pose、网格和优先／占用检查。上述软件边界不授予原生飞行、场收敛或科学资格。
 
@@ -2946,7 +2907,7 @@ build/cold reopen/Fly for this successor remains pending; software tests do not
 grant propagation or scientific qualification.
 
 The retired Program wrapper has no active import compatibility entry. Scientific
-rendering uses `msplatform.backends.simion.tracing_program`; every projected
+rendering uses [the SIMION tracing adapter](../src/msplatform/adapters/simion/tracing_program.py); every projected
 Program receives its explicitly selected frozen native-path helper bytes.
 
 ### Standalone Lua discovery for frontend software checks
@@ -2995,13 +2956,11 @@ velocity or collision-count claim. No cooled workflow is retained to provide the
 
 ### Single-reflection frontend field producer boundary
 
-`msplatform.backends.simion.frontend_fields` owns the scientific
-member/domain projection and actual cache selection. It uses the existing SIMION
-field worker, cache manager and audit implementations. The former root
-`single_reflection_flight/field_stage.ps1` implementation is retired; the existing
-`execute.ps1` retains only ordered dispatch and the original capacity admission,
-pressure recovery, observations and receipt collection. That outer PowerShell
-owner orchestration remains an open P4 migration responsibility.
+Historical frontend field migration separated field projection/cache selection
+from capacity admission, pressure recovery, observation and receipt collection.
+The legacy outer PowerShell runner was subsequently retired. For new work, use
+the current [assembly](ASSEMBLY.md) and [tracing](TRACING.md) entries; this evidence
+does not qualify current native fields.
 
 A verified published source uses its original producer inventory and source
 protection lease in the same capacity session. A cache HIT performs no native

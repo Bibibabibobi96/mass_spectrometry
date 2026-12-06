@@ -39,7 +39,19 @@ class NeutralSampledRecoveryTests(unittest.TestCase):
         self.addCleanup(case.doCleanups)
         case._exercise(True, self._cold_recovery)
 
-    def _cold_recovery(self, field, packet, propagation, numerics, context, refs, expected_paths, inert, actual_single, directory):
+    def test_installed_typed_partial_recovery_in_fresh_process(self):
+        origin = Path(operations.__file__).resolve()
+        source = Path(__file__).resolve().parents[2] / 'src'
+        if sys.prefix == sys.base_prefix or origin.is_relative_to(source):
+            self.skipTest('requires a clean wheel installation, without checkout src on sys.path')
+        case = fixture.GenericScalarTracingManagedTests(methodName='runTest')
+        self.addCleanup(case.doCleanups)
+        def installed_recovery(*args):
+            self._cold_recovery(*args, installed=True)
+        case._exercise(True, installed_recovery, typed_grid=True)
+
+    def _cold_recovery(self, field, packet, propagation, numerics, context, refs, expected_paths,
+                       inert, actual_single, directory, *, installed=False):
         del inert, actual_single
         transport = Path(directory) / 'cold_recovery_input.json'
         names = ('workspace', 'python_executable', 'powershell_executable', 'host_state_path',
@@ -50,9 +62,10 @@ class NeutralSampledRecoveryTests(unittest.TestCase):
                        context=context_data, refs=refs, expected_paths=sorted(expected_paths), directory=directory)
         transport.write_text(json.dumps(payload, allow_nan=False), encoding='utf8')
         repo = Path(__file__).resolve().parents[2]
-        script = ("import sys;sys.path[:0]=" + repr([str(repo / 'src'), str(repo)]) + ";"
+        test_paths = [str(repo)] if installed else [str(repo / 'src'), str(repo)]
+        script = ("import sys;sys.path[:0]=" + repr(test_paths) + ";"
                   "from tests.contracts.test_generic_scalar_tracing_recovery import cold_recovery_child;"
-                  "cold_recovery_child(sys.argv[1],sys.argv[2])")
+                  f"cold_recovery_child(sys.argv[1],sys.argv[2],installed={installed!r})")
         process = subprocess.run([sys.executable, '-I', '-B', '-c', script, str(transport), str(repo)],
                                  cwd=directory, capture_output=True, text=True, encoding='utf8', errors='replace', timeout=600)
         self.assertEqual(process.returncode, 0, process.stdout + process.stderr)
@@ -244,16 +257,30 @@ class NeutralSampledRecoveryTests(unittest.TestCase):
             self.assertEqual(db.execute('SELECT COUNT(*) FROM claims').fetchone()[0],0)
 
 
-def cold_recovery_child(transport, repo):
+def cold_recovery_child(transport, repo, *, installed=False):
     """Fresh interpreter: actual references and context cross only JSON wire."""
     from msplatform.contracts.machine_contracts import ContractError
     from msplatform.execution.context import ExecutionContext
     from msplatform.storage import ArtifactStore
     from msplatform.components.registry import component_descriptor
-    import msplatform
     root = Path(repo).resolve()
-    if not Path(msplatform.__file__).resolve().is_relative_to(root / 'src'):
-        raise AssertionError('unexpected installed source origin')
+    def assert_package_origin():
+        from sysconfig import get_path
+        package_roots = (Path(get_path('purelib')).resolve(), Path(get_path('platlib')).resolve())
+        for name, module in tuple(sys.modules.items()):
+            if not (name == 'msplatform' or name.startswith('msplatform.')):
+                continue
+            origin = getattr(module, '__file__', None)
+            if origin is None:
+                continue
+            path = Path(origin).resolve()
+            if installed:
+                if sys.prefix == sys.base_prefix or not any(path.is_relative_to(p) for p in package_roots):
+                    raise AssertionError(f'not a wheel-installed package member: {name}: {path}')
+            elif not path.is_relative_to(root / 'src'):
+                raise AssertionError(f'not a checkout package member: {name}: {path}')
+
+    assert_package_origin()
     payload = json.loads(Path(transport).read_text(encoding='utf8'))
     context = ExecutionContext(**payload['context'])
     records = payload['packet']['mother']['records']
@@ -289,4 +316,5 @@ def cold_recovery_child(transport, repo):
     case._recovery(field, payload['packet'], payload['propagation'], payload['numerics'], context,
                    payload['refs'], set(payload['expected_paths']), unexpected, RunSession.run_process,
                    payload['directory'])
+    assert_package_origin()
     print('COLD_REGISTERED_RECOVERY=PASS', flush=True)

@@ -583,8 +583,9 @@ drain只确认其实际接管的记录；若准备回调另外启动的IOB write
 根进程退出不证明脱离它的后代已停止；调用者仍须满足已有进程owner的后代完成判据，未知状态不得封存或清理输出。
 相邻测试使用短小Python子进程验证持续写入、非零退出、观察异常与清理异常，不构成真实SIMION验收。
 
-`msplatform.backends.simion.particle_batching.merge_rebased_particle_csvs`按列名`particle_id`恢复ID，保留原列顺序和批次／事件行顺序。
-消费者可直接合并原CSV，不需为ID列重排物化中间表；项目母群、终态和碰撞校验仍由原消费者负责。
+`msplatform.adapters.simion.particle_batch_io.merge_rebased_particle_csvs`是显式CSV处理工具，按列名
+`particle_id`恢复ID并保留原列顺序和批次／事件行顺序，不是现行结果的默认发布入口。
+项目母群、终态和碰撞校验仍由各自消费者负责。
 
 ### 结果收据与串行边界
 
@@ -687,7 +688,7 @@ opaque native APIs and unlogged phases prevent a general rollback claim.
 
 ### Program-owned trajectory quality
 
-Modern installed tracing uses `validate_program_trajectory_quality` in `msplatform.backends.simion.tracing_program`: an explicit integer from -500 through500 is accepted; booleans, fractions and values outside that range are rejected. The RF, shared single-flight and paired-pulse Program paths consume that one validator. Their existing positive defaults, RF-period steps, time/step limits, seeds, pulse/clock and particle identity rules are unchanged.
+Modern installed tracing uses `validate_program_trajectory_quality` in `msplatform.adapters.simion.trajectory_quality`: an explicit integer from -500 through 500 is accepted; booleans, fractions and values outside that range are rejected. The RF, shared single-flight and paired-pulse Program paths consume that one validator. Their existing positive defaults, RF-period steps, time/step limits, seeds, pulse/clock and particle identity rules are unchanged.
 
 This range is for the reserved variable `sim_trajectory_quality`, documented by [Workbench Program Extensions](https://simion.com/info/workbench_program_extensions.html#sim_trajectory_quality) and the installed SIMION2020 supplemental Help; [Time Step Size](https://simion.com/info/time_step_size.html) explains that zero/negative and positive values select different numerical behavior. It is a user numerical choice, not an accuracy qualification or automatic tuning recommendation.
 

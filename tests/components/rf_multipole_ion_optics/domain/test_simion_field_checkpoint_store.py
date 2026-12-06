@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -237,6 +238,39 @@ $summary=@{schema_version=1;role='rf_native_field_checkpoint_smoke';status='succ
         self.assertFalse(repeated["run_recovered"])
 
 
+class NativeSourcePositionWireTests(unittest.TestCase):
+    def test_exact_native_log_coordinates_are_the_only_fly_source(self):
+        worker = (REPO / "src/msplatform/applications/resources/rf_field_checkpoint_smoke.ps1").read_text(
+            encoding="utf-8"
+        )
+        self.assertNotIn("source_position.csv", worker)
+        self.assertIn("& $Python -c $projection (Join-Path $logDir 'probe_source.log') $sourceFly", worker)
+        projection = worker.split("  $projection=@'\n", 1)[1].split("\n'@", 1)[0]
+        record = "SOURCE_PA=4,4,4 SOURCE_WB=4.0000000000000009,-0,4e-01 ORIGIN=0,0,0"
+        expected = render_standard_beams([
+            dict(tob=0, mass=100, charge=1, x=float("4.0000000000000009"), y=-0.0, z=.4,
+                 direction=(1, 0, 0), ke=.1, cwf=1, color=1),
+        ]).encode("ascii")
+        with tempfile.TemporaryDirectory() as temporary:
+            log = Path(temporary) / "probe_source.log"
+            fly = Path(temporary) / "native_position_particles.fly2"
+            command = [sys.executable, "-c", projection, str(log), str(fly)]
+            log.write_bytes(("native header\r\n" + record + "\r\n").encode("utf-8-sig"))
+            result = subprocess.run(command, cwd=REPO, capture_output=True, text=True, timeout=15)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(fly.read_bytes().replace(b"\r\n", b"\n"), expected)
+            fly.unlink()
+            for bad in ("no native record", record + "\n" + record,
+                        record + "\nSOURCE_WB=broken", record.replace("-0", "nan"),
+                        record.replace("4e-01", "1e9999"), record.replace("4,4,4", "4,4,5")):
+                with self.subTest(log=bad):
+                    log.write_text(bad, encoding="utf-8")
+                    result = subprocess.run(command, cwd=REPO, capture_output=True, text=True, timeout=15)
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn("native source_wb record", result.stderr.lower())
+                    self.assertFalse(fly.exists())
+
+
 @unittest.skipUnless(os.name == "nt" and os.environ.get(OPT_IN) == "1",
                      "opt-in Windows SIMION N1 exploration; excluded from ordinary software tests")
 class NativeFieldCheckpointStoreTests(unittest.TestCase):
@@ -272,6 +306,8 @@ class NativeFieldCheckpointStoreTests(unittest.TestCase):
         self.assertTrue(result["parent_manifest_bytes_unchanged"])
         producer_controller = Path(result["producer"]["run_directory"]) / "simion/quad_monolithic.pa0"
         consumer_run = Path(result["consumer"]["run_directory"])
+        self.assertTrue((consumer_run / "logs/probe_source.log").is_file())
+        self.assertFalse((consumer_run / "results/source_position.csv").exists())
         persistent_relative = os.path.relpath(producer_controller, start=consumer_run / "simion").replace("\\", "/")
         iob_bytes = (consumer_run / "simion/quad_monolithic.iob").read_bytes()
         self.assertIn(persistent_relative.encode("ascii"), iob_bytes)

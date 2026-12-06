@@ -133,7 +133,6 @@ function segment.terminate() print('CHECKPOINT_PARTICLE_TERMINAL id='..ion_numbe
   Remove-RfSimionLayoutSeedCompanion -Companion $seed -BuildObservation $build.observation
   Inspect-FixtureIob $nativeActiveIob
   $probe=Join-Path $inputDir 'probe_source.lua'
-  $sourceReport=Join-Path $resultDir 'source_position.csv'
   [IO.File]::WriteAllText($probe,@'
 simion.command('"'..assert(os.getenv('CHECKPOINT_IOB'))..'"')
 local instance=assert(simion.wb.instances[1])
@@ -142,8 +141,6 @@ local x,y,z=instance:pa_to_wb_coords(4,4,4)
 local b=simion.wb.bounds
 print(string.format('WB_BOUNDS=%.17g,%.17g,%.17g,%.17g,%.17g,%.17g',b.xl,b.yl,b.zl,b.xr,b.yr,b.zr))
 assert(x>b.xl and x<b.xr and y>b.yl and y<b.yr and z>b.zl and z<b.zr,'source outside native WB bounds')
-local f=assert(io.open(assert(os.getenv('CHECKPOINT_SOURCE_REPORT')),'w'))
-f:write(string.format('%.17g,%.17g,%.17g\n',x,y,z));f:close()
 print(string.format('SOURCE_PA=4,4,4 SOURCE_WB=%.17g,%.17g,%.17g ORIGIN=%.17g,%.17g,%.17g',x,y,z,instance.ox,instance.oy,instance.oz))
 local child=assert(os.getenv('CHECKPOINT_CHILD_IOB'))
 assert(child==assert(os.getenv('CHECKPOINT_IOB')),'diagnostics require child IOB')
@@ -161,9 +158,32 @@ program:close()
 '@,[Text.Encoding]::ASCII)
   $config.inputs.source_probe=$probe
   Write-RunJson -Path (Join-Path $run 'run_config.json') -Value $config -Depth 20
-  Invoke-FixtureNative probe_source @('--nogui','--noprompt','lua',(Join-Path $working 'inputs/probe_source.lua')) @{CHECKPOINT_IOB=$nativeActiveIob;CHECKPOINT_CHILD_IOB=$nativeActiveIob;CHECKPOINT_SOURCE_REPORT=(Join-Path $working 'results/source_position.csv')}
+  Invoke-FixtureNative probe_source @('--nogui','--noprompt','lua',(Join-Path $working 'inputs/probe_source.lua')) @{CHECKPOINT_IOB=$nativeActiveIob;CHECKPOINT_CHILD_IOB=$nativeActiveIob}
   $sourceFly=Join-Path $inputDir 'native_position_particles.fly2'
-  & $Python -c 'import sys;from pathlib import Path;from msplatform.adapters.simion.particle_source_wire import render_standard_beams;x,y,z=map(float,Path(sys.argv[1]).read_text().strip().split(","));Path(sys.argv[2]).write_text(render_standard_beams([dict(tob=0,mass=100,charge=1,x=x,y=y,z=z,direction=(1,0,0),ke=.1,cwf=1,color=1)]),encoding="ascii")' $sourceReport $sourceFly
+  $projection=@'
+import math
+import re
+import sys
+from pathlib import Path
+from msplatform.adapters.simion.particle_source_wire import render_standard_beams
+
+number = r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?"
+triple = ",".join([f"({number})"] * 3)
+text = Path(sys.argv[1]).read_text(encoding="utf-8-sig")
+records = [line for line in text.splitlines()
+           if "SOURCE_WB=" in line or line.lstrip().startswith("SOURCE_PA=")]
+match = re.fullmatch(rf"SOURCE_PA=4,4,4 SOURCE_WB={triple} ORIGIN={triple}", records[0]) if len(records) == 1 else None
+if match is None:
+    raise ValueError("Expected exactly one valid native SOURCE_WB record")
+values = tuple(map(float, match.groups()))
+if not all(map(math.isfinite, values)):
+    raise ValueError("Native SOURCE_WB record contains non-finite coordinates")
+x, y, z = values[:3]
+Path(sys.argv[2]).write_text(render_standard_beams([
+    dict(tob=0, mass=100, charge=1, x=x, y=y, z=z, direction=(1,0,0), ke=.1, cwf=1, color=1),
+]), encoding="ascii")
+'@
+  & $Python -c $projection (Join-Path $logDir 'probe_source.log') $sourceFly
   if($LASTEXITCODE-ne0){throw 'Native source projection failed.'}
   $config.inputs.consumer_native_particles=$sourceFly
   Write-RunJson -Path (Join-Path $run 'run_config.json') -Value $config -Depth 20

@@ -413,7 +413,9 @@ OCCT序列化精度profile；体积界不是物理／制造公差。可显式给
 
 SolidWorks兼容查看是后续显式可选动作`applications.open_model(cad, application="solidworks", context=context, artifact_store=store)`，
 另需应用、配对模板与`open_model`预算，见本节下文；不是生成STEP的前置，也不自动保存／转存。
-同一`assembly`可并列传给`msplatform.backends.simion.compile_geometry(assembly, numerics=study.geometry_numerics)`，
+同一`assembly`可并列传给
+`msplatform.applications.capability_planning.plan_simion_geometry(assembly, numerics=example["numerics"]["geometry"])`。
+该入口按装配合同准入分域几何，
 纯编译不采样、不写工作目录、不Refine／Fly或开GUI；不经STEP导入来反建后端几何。
 其原生build／prepare／solve另行显式调用，不能从CAD完成推出模型或场资格。
 端口便利连接用显式rotation与gap的`msplatform.assembly.mate_ports`；分域与副作用边界见
@@ -423,13 +425,15 @@ SolidWorks兼容查看是后续显式可选动作`applications.open_model(cad, a
 可显式覆盖完整科学组映射，不要求作者填写SIMION编号。示例pulse保留既有功能输入的明确时序，
 时钟使用发行包内版本化authority及原32字节零epoch。模型输入来源说明保存在示例的
 `model_input_sources`；这不是新的精度或优化基线。
-`msplatform.backends.simion.prepare_model(geometry, drive=study.drive, physics=study.physics, context=context)`将驱动绑定到
+`msplatform.applications.simion_operations.prepare_model`使用已发布几何、示例的`example["drive"]`、
+`example["physics"]`及显式`context`，将驱动绑定到
 既有几何，单独申请`prepare_model`工程预算和保留政策。自定义clock authority可显式提供
 `drive["clock_authority"]={"contract": <文件record>, "data_root": <绝对数据根>}`；`drive["clock"]`
 仅给`phase_reference_instrument_time_us`，epoch ID与SHA由唯一authority验证器读取，不由作者重复抄写。
 完整原生模型／GUI及后续求场验收状态仍以集成正文为准，接口存在不代表该链已经完成。
 
-`msplatform.backends.simion.solve_fields(model, numerics=..., context=context, reuse_fields=None)`使用已发布未求解模型及其唯一驱动。
+`msplatform.applications.simion_operations.solve_fields(model, numerics=..., context=context, reuse_fields=None)`
+使用已发布未求解模型及其唯一驱动。
 求场数值显式提供`frontend_domains`（含各成员`refine_convergence_v`）、RF模型的
 `rf_reference_voltage_v`及三角色`downstream_convergence_v`；它们不放进执行context。
 `solve_fields`工程policy另要求`reserved_run_payload_bytes`，为原总commitment以内的非负整数，
@@ -724,7 +728,7 @@ Changed已选的Python模块或声明替换式参数的PowerShell模块全部具
 300秒取自复杂软件反馈参考，只决定排程，不是超时或验收放宽。短／未知成本、单worker及继承资源仍合批；
 子片保留实际依赖环境、导入根、前置阶段和原失败策略，实际墙钟另行测量。
 纯Python部分集合分片后不再执行包含同一集合的父测试命令；原owner的PowerShell前置声明不适用于该已转换命令，仍需的PowerShell前置照常保留。
-共享`msplatform.backends.simion.field_plan`按实际保留的单反射及依赖消费者选择集成模块，
+`adapters/simion/native_plans.py`的选测由现行门禁目录按实际单反射及装配消费者声明，
 未知、删除或重命名来源仍保守扩大，Owner／Repository保持完整覆盖。
 集成入口使用现有`SelectedTestModules`替换式参数消费选定集合；有同轮中央Ruff时依赖其PASS后分片，
 没有时保留单批与入口自身的一次Ruff，不把subset追加成完整发现。模块权重按上述Repository实测更新，
@@ -1102,15 +1106,14 @@ access denied. All 440 package payloads match the current source, sdist and both
 These results cover this pure input slice; final Repository and native gas acceptance remain open.
 
 
-### Installed single-reflection frontend field production
+### Historical P4 single-reflection frontend field evidence
 
-`msplatform.backends.simion.frontend_fields` owns the scientific
-member/domain projection and actual cache selection. It uses the existing SIMION
-field worker, cache manager and audit implementations. The former root
-`single_reflection_flight/field_stage.ps1` implementation is retired; the existing
-`execute.ps1` retains only ordered dispatch and the original capacity admission,
-pressure recovery, observations and receipt collection. That outer PowerShell
-owner orchestration remains an open P4 migration responsibility.
+The following records describe the P4 transition, not runnable instructions
+for new cases. At that stage, frontend field production used the SIMION
+member worker and cache audits; the outer PowerShell owner still managed
+ordered dispatch, capacity, recovery and receipts. For current field
+execution use `msplatform.applications.simion_operations.solve_fields`;
+the assembly field operation and SIMION worker remain separate owners.
 
 A verified published source uses its original producer inventory and source
 protection lease in the same capacity session. A cache HIT performs no native
