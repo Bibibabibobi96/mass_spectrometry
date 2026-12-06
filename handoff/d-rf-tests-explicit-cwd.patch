@@ -1,0 +1,30 @@
+diff --git a/tests/components/rf_multipole_ion_optics/analysis/test_analyze_comsol_particle_state_metrics.py b/tests/components/rf_multipole_ion_optics/analysis/test_analyze_comsol_particle_state_metrics.py
+--- a/tests/components/rf_multipole_ion_optics/analysis/test_analyze_comsol_particle_state_metrics.py
++++ b/tests/components/rf_multipole_ion_optics/analysis/test_analyze_comsol_particle_state_metrics.py
+@@ -48,7 +48,7 @@
+                 raw["mode"] = mode
+                 original = (json.dumps(raw, indent=2) + "\n").encode()
+                 source.write_bytes(original)
+-                completed = subprocess.run(call, capture_output=True, text=True, timeout=30)
++                completed = subprocess.run(call, cwd=Path(__file__).resolve().parents[4], capture_output=True, text=True, timeout=30)
+                 self.assertEqual(completed.returncode, 0, completed.stderr)
+                 result = json.loads(summary.read_bytes())
+                 self.assertEqual(result, dict(
+@@ -64,7 +64,7 @@
+             for wrong in ([1], [1, 1], [2, 3], [True, 2]):
+                 summary.unlink(missing_ok=True)
+                 source.write_text(json.dumps({**raw, "source_ids": wrong}), encoding="utf-8")
+-                completed = subprocess.run(call, capture_output=True, text=True, timeout=30)
++                completed = subprocess.run(call, cwd=Path(__file__).resolve().parents[4], capture_output=True, text=True, timeout=30)
+                 self.assertNotEqual(completed.returncode, 0)
+                 self.assertIn("raw COMSOL source IDs do not match", completed.stderr)
+                 self.assertFalse(summary.exists())
+@@ -112,7 +112,7 @@
+ """, encoding="utf-8")
+             completed = subprocess.run(
+                 ["pwsh", "-NoProfile", "-File", str(script), str(package), str(root)],
+-                capture_output=True, text=True, timeout=30,
++                cwd=root, capture_output=True, text=True, timeout=30,
+             )
+             self.assertEqual(completed.returncode, 0, completed.stdout + completed.stderr)
+             record = json.loads(completed.stdout)
