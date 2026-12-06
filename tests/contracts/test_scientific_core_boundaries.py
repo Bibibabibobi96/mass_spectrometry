@@ -55,6 +55,7 @@ DOMAIN_IMPORTS = {
                 "io", "results", "storage", "tracing", "visualization"},
     "visualization": {"analysis", "visualization"},
 }
+WINDOWS_DIRECT_COPY = "msplatform.io._windows_unbuffered_copy"
 HOST_MODULES = {"ctypes", "winreg", "subprocess", "multiprocessing"}
 PATH_LOADERS = {"importlib.util.spec_from_file_location", "importlib.machinery.SourceFileLoader",
                 "importlib.machinery.SourcelessFileLoader", "importlib.machinery.ExtensionFileLoader",
@@ -296,10 +297,6 @@ def _target_error(target: str, dependencies: set[str], source_domain: str, sourc
                 target == "msplatform.execution" or ".".join(parts[:3]) in {
                     "msplatform.execution.retention", "msplatform.execution.artifact_retention"}):
             return None
-        if source_module == "msplatform.adapters.simion.standalone_pa_response_set" and target in {
-                "msplatform.execution.cache_generation", "msplatform.execution.cache_generation._flush_writable_source",
-                "msplatform.execution.cache_generation.verify_immutable_payload_record"}:
-            return None
         if source_module == "msplatform.adapters.simion.workbench_seed" and target in {
                 "msplatform.execution.retention", "msplatform.execution.retention.classify_file",
                 "msplatform.execution.retention.file_record", "msplatform.execution.retention.verify_record"}:
@@ -339,7 +336,8 @@ def _target_error(target: str, dependencies: set[str], source_domain: str, sourc
     if (parts[0] in HOST_MODULES and source_domain != "execution"
             and source_module not in SOLIDWORKS_HOST_ADAPTERS
             and not (source_module == "msplatform.io.file_identity" and parts[0] == "ctypes")
-            and not (source_module == SOLIDWORKS_VIEWER_WORKER and parts[0] == "subprocess")):
+            and not (source_module == SOLIDWORKS_VIEWER_WORKER and parts[0] == "subprocess")
+            and not (source_module == WINDOWS_DIRECT_COPY and target == "subprocess")):
         return f"{source_domain} imports host/process machinery: {target}"
     if parts[0] not in sys.stdlib_module_names | set(sys.builtin_module_names) | dependencies:
         return f"scientific core imports an undeclared dependency: {target}"
@@ -416,6 +414,7 @@ def core_boundary_errors(source: str, module: str, *, is_package: bool = False,
                     errors.append(f"{node.lineno}: {error}")
         if (source_domain != "execution" and (name in ENVIRONMENT_PROBES or name.startswith("platform."))
                 and not (name == "os.name" and module in {"msplatform.io.file_identity", "msplatform.io.manifest_records", "msplatform.storage.store"})
+                and not (module == WINDOWS_DIRECT_COPY and name == "os.name")
                 and not ((source_domain == "applications" or module == SOLIDWORKS_VIEWER_WORKER) and name == "os.environ")
                 and not (module in SOLIDWORKS_HOST_ADAPTERS and name == "os.environ")
 ):
@@ -478,6 +477,22 @@ def component_dependency_errors(sources: dict[str, str], declarations: dict[str,
 
 
 class ScientificCoreBoundaryTests(unittest.TestCase):
+    def test_windows_direct_copy_leaf_does_not_open_other_host_dependencies(self):
+        leaf_only = "import subprocess\nimport os\nwindows = os.name == 'nt'"
+        self.assertEqual(core_boundary_errors(leaf_only, WINDOWS_DIRECT_COPY, dependencies=set()), [])
+        for module in ("msplatform.io.immutable_inventory", "msplatform.io.unrelated",
+                       "msplatform.adapters.simion.pa_family_records"):
+            with self.subTest(module=module):
+                errors = core_boundary_errors(leaf_only, module, dependencies=set())
+                self.assertTrue(any("imports host/process machinery: subprocess" in item for item in errors))
+                self.assertTrue(any("probes host/search-path state: os.name" in item for item in errors))
+        for forbidden in ("import winreg", "from subprocess import Popen", "import os; os.getenv('PATH')"):
+            with self.subTest(forbidden=forbidden):
+                self.assertTrue(core_boundary_errors(forbidden, WINDOWS_DIRECT_COPY, dependencies=set()))
+        self.assertTrue(core_boundary_errors(
+            "from msplatform.execution.cache_generation import generation_input",
+            "msplatform.adapters.simion.standalone_pa_response_set", dependencies=set()))
+
     def test_capability_binding_hides_only_composition_dependencies(self):
         from msplatform.capabilities import capabilities
 

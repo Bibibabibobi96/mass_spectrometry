@@ -10,7 +10,7 @@ import unittest
 from unittest.mock import patch
 
 from msplatform.io.file_identity import file_sha256
-from msplatform.execution import cache_generation
+from msplatform.io import immutable_inventory
 from msplatform.adapters.simion.standalone_pa_response_set import (
     POLICY_ID,
     ResponseExport,
@@ -80,7 +80,7 @@ class StandalonePaResponseSetTests(unittest.TestCase):
         def persist(path: Path) -> None:
             path.write_bytes(path.read_bytes() + b'-persisted')
 
-        with patch('msplatform.adapters.simion.standalone_pa_response_set._flush_writable_source', side_effect=persist):
+        with patch('msplatform.adapters.simion.standalone_pa_response_set.flush_writable_source', side_effect=persist):
             self._write_receipt()
         receipt = json.loads((self.root / self.receipt_name).read_text())
         for response in receipt['responses']:
@@ -105,11 +105,11 @@ class StandalonePaResponseSetTests(unittest.TestCase):
     def test_metadata_selection_reads_receipt_but_defers_all_pa_payloads(self) -> None:
         self._write_receipt()
         manifest = self._manifest()
-        with patch('msplatform.execution.cache_generation.file_sha256', wraps=file_sha256) as pa_hash:
+        with patch('msplatform.io.immutable_inventory.file_sha256', wraps=file_sha256) as pa_hash:
             baseline = select_standalone_pa_records(self.root, manifest, self.receipt_name)
             self.assertEqual(pa_hash.call_count, 2)
             print('PA_SELECTOR_READS baseline=2 bytes=26')
-        with (patch('msplatform.execution.cache_generation.file_sha256', wraps=file_sha256) as pa_hash,
+        with (patch('msplatform.io.immutable_inventory.file_sha256', wraps=file_sha256) as pa_hash,
               patch('msplatform.adapters.simion.standalone_pa_response_set.file_sha256', wraps=file_sha256) as receipt_hash):
             selected = select_standalone_pa_records(self.root, manifest, self.receipt_name,
                                                     verify_payload=False)
@@ -257,10 +257,10 @@ class StandalonePaResponseSetTests(unittest.TestCase):
             with self.subTest(mutation=mutation), self.assertRaises(StandalonePaResponseSetError):
                 validate_standalone_pa_response_set(self.root, manifest, self.receipt_name,
                     inventory_is_verified=True)
-        with patch('msplatform.execution.cache_generation.file_sha256', wraps=file_sha256) as hashed:
+        with patch('msplatform.io.immutable_inventory.file_sha256', wraps=file_sha256) as hashed:
             selected = select_standalone_pa_records(self.root, original, self.receipt_name)
             self.assertEqual(hashed.call_count, 4)
-        with patch('msplatform.execution.cache_generation.file_sha256', side_effect=AssertionError("PA scan")):
+        with patch('msplatform.io.immutable_inventory.file_sha256', side_effect=AssertionError("PA scan")):
             self.assertEqual(select_standalone_pa_records(self.root, original, self.receipt_name,
                 verify_payload=False), selected)
         source.write_bytes(b"X" * source.stat().st_size)
@@ -330,8 +330,8 @@ class StandalonePaResponseSetTests(unittest.TestCase):
 
             with (
                 self.subTest(name=name),
-                patch.object(cache_generation, "file_sha256", side_effect=transient_digest),
-                patch.object(cache_generation, "PAYLOAD_VERIFICATION_RETRY_DELAY_S", 0),
+                patch.object(immutable_inventory, "file_sha256", side_effect=transient_digest),
+                patch.object(immutable_inventory, "PAYLOAD_VERIFICATION_RETRY_DELAY_S", 0),
             ):
                 selected = select_standalone_pa_records(
                     self.root, manifest, self.receipt_name, expected_response_ids=(36, 37)
@@ -344,7 +344,7 @@ class StandalonePaResponseSetTests(unittest.TestCase):
         manifest = self._manifest()
         target = self.root / "field.response_36.pa"
         target.write_bytes(b"x" * target.stat().st_size)
-        with patch.object(cache_generation, "PAYLOAD_VERIFICATION_RETRY_DELAY_S", 0):
+        with patch.object(immutable_inventory, "PAYLOAD_VERIFICATION_RETRY_DELAY_S", 0):
             with self.assertRaisesRegex(
                 StandalonePaResponseSetError, "standalone response 36 bytes differ"
             ) as caught:
@@ -353,7 +353,7 @@ class StandalonePaResponseSetTests(unittest.TestCase):
         self.assertIn("field.response_36.pa", str(caught.exception.__cause__))
         self.assertEqual(str(caught.exception.__cause__).count("attempt="), 3)
 
-    @unittest.skipUnless(cache_generation.os.name == "nt", "Windows PA snapshot recovery")
+    @unittest.skipUnless(immutable_inventory.os.name == "nt", "Windows PA snapshot recovery")
     def test_selector_recovers_only_manifest_matching_persisted_snapshot(self) -> None:
         self._write_receipt()
         manifest = self._manifest()
@@ -364,11 +364,11 @@ class StandalonePaResponseSetTests(unittest.TestCase):
             return "D" * 64 if path == target else file_sha256(path)
 
         with (
-            patch.object(cache_generation, "_WINDOWS_UNBUFFERED_COPY_THRESHOLD_BYTES", 0),
-            patch.object(cache_generation, "file_sha256", side_effect=stale_digest),
-            patch.object(cache_generation, "PAYLOAD_VERIFICATION_RETRY_DELAY_S", 0),
+            patch.object(immutable_inventory, "WINDOWS_UNBUFFERED_COPY_THRESHOLD_BYTES", 0),
+            patch.object(immutable_inventory, "file_sha256", side_effect=stale_digest),
+            patch.object(immutable_inventory, "PAYLOAD_VERIFICATION_RETRY_DELAY_S", 0),
             patch.object(
-                cache_generation, "_flush_writable_source",
+                immutable_inventory, "flush_writable_source",
                 side_effect=AssertionError("immutable verification must not flush source"),
             ),
         ):

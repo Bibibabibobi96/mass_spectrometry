@@ -57,7 +57,7 @@ def _prepare_private_workbenches(run: Path, contract_path: Path) -> dict:
     Large-file identity is checked by the common immutable snapshot primitive.
     """
     from msplatform.io.manifest_records import require_completed_terminal_publication
-    from msplatform.execution.cache_generation import materialize_direct_inventory
+    from msplatform.io.immutable_inventory import materialize_direct_inventory
     from msplatform.results.ip_prism_focus_sources import contour_projection_paths
 
     contract = read_json(contract_path)

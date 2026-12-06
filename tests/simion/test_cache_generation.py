@@ -6,14 +6,16 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from unittest.mock import patch
 
-import msplatform.execution.cache_generation as cache_generation
+from msplatform.io import _windows_unbuffered_copy, immutable_inventory
 
 from msplatform.execution.cache_generation import (
     generation_input,
     generation_sha256,
+)
+from msplatform.io.immutable_inventory import (
     inventory_direct_files,
     materialize_direct_inventory,
     payload_sha256,
@@ -25,17 +27,56 @@ REPO = Path(__file__).resolve().parents[2]
 
 
 class CacheGenerationTests(unittest.TestCase):
-    @unittest.skipUnless(cache_generation.os.name == "nt", "Windows PA read authority")
+    def test_windows_direct_copy_uses_fixed_argv_without_launching_process(self) -> None:
+        source = PureWindowsPath(r"C:\source\a & b.pa")
+        directory = PureWindowsPath(r"C:\private target")
+        process = subprocess
+        with patch.object(process, "run") as run:
+            result = _windows_unbuffered_copy.copy_unbuffered(source, directory)
+        self.assertIs(result, run.return_value)
+        run.assert_called_once_with(
+            ["robocopy", str(source.parent), str(directory), source.name,
+             "/J", "/COPY:DAT", "/R:0", "/W:0", "/NFL", "/NDL", "/NJH", "/NJS", "/NP"],
+            capture_output=True, text=True, check=False, cwd=source.parent,
+            timeout=6 * 60 * 60, creationflags=getattr(process, "CREATE_NO_WINDOW", 0),
+        )
+
+    def test_windows_copy_policy_flushes_only_writable_producer_before_copy(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            source = Path(temporary) / "source.pa"
+            source.write_bytes(b"fixture")
+            for enabled in (True, False):
+                with self.subTest(flush_producer=enabled):
+                    calls = []
+                    destination = source.parent / str(enabled) / source.name
+                    def copy_once(source_path, target_dir):
+                        calls.append(("copy", source_path))
+                        (target_dir / source_path.name).write_bytes(source_path.read_bytes())
+                        return subprocess.CompletedProcess(args=(), returncode=1)
+                    with (
+                        patch.object(immutable_inventory, "running_on_windows", return_value=True),
+                        patch.object(immutable_inventory, "WINDOWS_UNBUFFERED_COPY_THRESHOLD_BYTES", 0),
+                        patch.object(immutable_inventory, "copy_unbuffered", side_effect=copy_once),
+                        patch.object(immutable_inventory, "flush_writable_source",
+                            side_effect=lambda path: calls.append(("flush", path))),
+                    ):
+                        immutable_inventory._copy_file_bytes(source, destination,
+                                                             flush_source_before_copy=enabled)
+                    expected = ([("flush", source)] if enabled else []) + [("copy", source)]
+                    self.assertEqual(calls, expected)
+                    self.assertEqual(destination.read_bytes(), source.read_bytes())
+
+    @unittest.skipUnless(immutable_inventory.os.name == "nt", "Windows PA read authority")
     def test_owner_inventory_uses_one_unbuffered_hash_without_stale_fallback(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             (root / "field.pa").write_bytes(b"fixture")
             with (
-                patch.object(cache_generation, "_WINDOWS_UNBUFFERED_COPY_THRESHOLD_BYTES", 1),
-                patch.object(cache_generation, "file_sha256", return_value="B" * 64) as buffered,
-                patch.object(cache_generation, "file_sha256_unbuffered", return_value="A" * 64) as unbuffered,
+                patch.object(immutable_inventory, "WINDOWS_UNBUFFERED_COPY_THRESHOLD_BYTES", 1),
+                patch.object(immutable_inventory, "file_sha256", return_value="B" * 64) as buffered,
+                patch.object(immutable_inventory, "file_sha256_unbuffered", return_value="A" * 64) as unbuffered,
             ):
-                result = cache_generation.inventory_named_files(
+                result = immutable_inventory.inventory_named_files(
                     root, ["field.pa"], unbuffered_large_files=True,
                 )
                 self.assertEqual(result[0]["sha256"], "A" * 64)
@@ -43,14 +84,14 @@ class CacheGenerationTests(unittest.TestCase):
                 buffered.assert_not_called()
                 unbuffered.side_effect = OSError("unbuffered read failed")
                 with self.assertRaisesRegex(OSError, "unbuffered read failed"):
-                    cache_generation.inventory_named_files(root, ["field.pa"], unbuffered_large_files=True)
+                    immutable_inventory.inventory_named_files(root, ["field.pa"], unbuffered_large_files=True)
                 buffered.assert_not_called()
 
     def test_stable_inventory_accepts_a_transient_first_view(self) -> None:
         first = [{"name": "family.pa0", "bytes": 1, "sha256": "A" * 64}]
         second = [{"name": "family.pa0", "bytes": 1, "sha256": "B" * 64}]
         with patch.object(
-            cache_generation,
+            immutable_inventory,
             "inventory_direct_files",
             side_effect=[first, second, [dict(second[0])]],
         ) as inventory:
@@ -62,7 +103,7 @@ class CacheGenerationTests(unittest.TestCase):
         first = [{"name": "family.pa0", "bytes": 1, "sha256": "A" * 64}]
         second = [{"name": "family.pa0", "bytes": 1, "sha256": "B" * 64}]
         with patch.object(
-            cache_generation,
+            immutable_inventory,
             "inventory_direct_files",
             side_effect=[first, second, first, second],
         ) as inventory:
@@ -73,7 +114,7 @@ class CacheGenerationTests(unittest.TestCase):
     def test_stable_inventory_returns_the_second_matching_pass(self) -> None:
         records = [{"name": "family.pa0", "bytes": 1, "sha256": "A" * 64}]
         with patch.object(
-            cache_generation,
+            immutable_inventory,
             "inventory_direct_files",
             side_effect=[records, [dict(records[0])]],
         ) as inventory:
@@ -114,7 +155,7 @@ class CacheGenerationTests(unittest.TestCase):
             destination.mkdir(parents=True)
             (source / "family.pa0").write_bytes(b"payload")
             records = inventory_direct_files(source)
-            with patch.object(cache_generation, "copy_verified_file") as copy_file:
+            with patch.object(immutable_inventory, "copy_verified_file") as copy_file:
                 with self.assertRaisesRegex(ValueError, "overwrite"):
                     materialize_direct_inventory(source, destination, records)
             copy_file.assert_not_called()
@@ -168,14 +209,14 @@ class CacheGenerationTests(unittest.TestCase):
             (source / "family.pa0").write_bytes(b"zero")
             (source / "family.pa36").write_bytes(b"mode")
             records = inventory_direct_files(source)
-            real_replace = cache_generation.os.replace
+            real_replace = immutable_inventory.os.replace
             replacements: list[tuple[Path, Path]] = []
 
             def recording_replace(old: str | Path, new: str | Path) -> None:
                 replacements.append((Path(old), Path(new)))
                 real_replace(old, new)
 
-            with patch.object(cache_generation.os, "replace", side_effect=recording_replace):
+            with patch.object(immutable_inventory.os, "replace", side_effect=recording_replace):
                 materialize_direct_inventory(source, destination, records)
             self.assertEqual(len(replacements), 1)
             self.assertEqual(replacements[0][1], destination)
@@ -190,7 +231,7 @@ class CacheGenerationTests(unittest.TestCase):
             payload = source / "family.pa0"
             payload.write_bytes(b"original")
             records = inventory_direct_files(source)
-            real_copy = cache_generation.snapshot_immutable_file
+            real_copy = immutable_inventory.snapshot_immutable_file
 
             def mutate_then_copy(
                 old: Path, new: Path, record: dict[str, object]
@@ -198,7 +239,7 @@ class CacheGenerationTests(unittest.TestCase):
                 old.write_bytes(b"changed")
                 return real_copy(old, new, record)
 
-            with patch.object(cache_generation, "snapshot_immutable_file", side_effect=mutate_then_copy):
+            with patch.object(immutable_inventory, "snapshot_immutable_file", side_effect=mutate_then_copy):
                 with self.assertRaisesRegex(RuntimeError, "differs from manifest"):
                     materialize_direct_inventory(source, destination, records)
             self.assertFalse(destination.exists())
@@ -215,7 +256,7 @@ class CacheGenerationTests(unittest.TestCase):
             payload.chmod(0o444)
             records = inventory_direct_files(source)
             with patch.object(
-                cache_generation,
+                immutable_inventory,
                 "_make_file_writable",
                 side_effect=RuntimeError("simulated writable-attribute failure"),
             ):
@@ -234,13 +275,13 @@ class CacheGenerationTests(unittest.TestCase):
             records = inventory_direct_files(source)
 
             def corrupt_stream_copy(
-                old: Path, new: Path, *, flush_writable_source: bool
+                old: Path, new: Path, *, flush_source_before_copy: bool
             ) -> None:
-                del old, flush_writable_source
+                del old, flush_source_before_copy
                 new.write_bytes(b"wrong bytes!")
 
             with patch.object(
-                cache_generation, "_copy_file_bytes", side_effect=corrupt_stream_copy
+                immutable_inventory, "_copy_file_bytes", side_effect=corrupt_stream_copy
             ):
                 with self.assertRaisesRegex(
                     RuntimeError, "immutable source differs from its manifest"
@@ -255,11 +296,11 @@ class CacheGenerationTests(unittest.TestCase):
             source = root / "source.pa"
             destination = root / "destination.pa"
             source.write_bytes(b"settled bytes")
-            real_copy = cache_generation._copy_file_bytes
+            real_copy = immutable_inventory._copy_file_bytes
             calls = 0
 
             def stale_then_stream(
-                old: Path, new: Path, *, flush_writable_source: bool
+                old: Path, new: Path, *, flush_source_before_copy: bool
             ) -> None:
                 nonlocal calls
                 calls += 1
@@ -267,13 +308,13 @@ class CacheGenerationTests(unittest.TestCase):
                     new.write_bytes(b"stale bytes!!")
                 else:
                     real_copy(
-                        old, new, flush_writable_source=flush_writable_source
+                        old, new, flush_source_before_copy=flush_source_before_copy
                     )
 
             with patch.object(
-                cache_generation, "_copy_file_bytes", side_effect=stale_then_stream
+                immutable_inventory, "_copy_file_bytes", side_effect=stale_then_stream
             ):
-                record = cache_generation.copy_verified_file(source, destination)
+                record = immutable_inventory.copy_verified_file(source, destination)
             self.assertEqual(calls, 2)
             self.assertEqual(destination.read_bytes(), source.read_bytes())
             self.assertEqual(
@@ -287,16 +328,16 @@ class CacheGenerationTests(unittest.TestCase):
             source = root / "source.pa"
             destination = root / "published" / "source.pa"
             source.write_bytes(b"large-path-fixture")
-            real_run = cache_generation.subprocess.run
-            real_flush = cache_generation._flush_writable_source
+            real_run = subprocess.run
+            real_flush = immutable_inventory.flush_writable_source
             with patch.object(
-                cache_generation, "_WINDOWS_UNBUFFERED_COPY_THRESHOLD_BYTES", 0
+                immutable_inventory, "WINDOWS_UNBUFFERED_COPY_THRESHOLD_BYTES", 0
             ), patch.object(
-                cache_generation.subprocess, "run", wraps=real_run
+                subprocess, "run", wraps=real_run
             ) as run, patch.object(
-                cache_generation, "_flush_writable_source", wraps=real_flush
+                immutable_inventory, "flush_writable_source", wraps=real_flush
             ) as flush:
-                record = cache_generation.copy_verified_file(source, destination)
+                record = immutable_inventory.copy_verified_file(source, destination)
             self.assertGreaterEqual(run.call_count, 2)
             self.assertTrue(all("/J" in call.args[0] for call in run.call_args_list))
             self.assertEqual(flush.call_count, 2)
@@ -311,26 +352,26 @@ class CacheGenerationTests(unittest.TestCase):
             source = root / "source.pa"
             destination = root / "published" / "source.pa"
             source.write_bytes(b"settled-large-payload")
-            real_copy = cache_generation._copy_file_bytes
+            real_copy = immutable_inventory._copy_file_bytes
             calls = 0
 
             def stale_first_persisted_projection(
-                old: Path, new: Path, *, flush_writable_source: bool
+                old: Path, new: Path, *, flush_source_before_copy: bool
             ) -> None:
                 nonlocal calls
                 calls += 1
-                real_copy(old, new, flush_writable_source=flush_writable_source)
+                real_copy(old, new, flush_source_before_copy=flush_source_before_copy)
                 if calls == 2:
                     new.write_bytes(b"different-durable-view")
 
             with patch.object(
-                cache_generation, "_WINDOWS_UNBUFFERED_COPY_THRESHOLD_BYTES", 0
+                immutable_inventory, "WINDOWS_UNBUFFERED_COPY_THRESHOLD_BYTES", 0
             ), patch.object(
-                cache_generation,
+                immutable_inventory,
                 "_copy_file_bytes",
                 side_effect=stale_first_persisted_projection,
             ):
-                record = cache_generation.copy_verified_file(source, destination)
+                record = immutable_inventory.copy_verified_file(source, destination)
             self.assertEqual(calls, 6)
             self.assertEqual(destination.read_bytes(), source.read_bytes())
             self.assertEqual(
@@ -344,26 +385,26 @@ class CacheGenerationTests(unittest.TestCase):
             source = root / "source.pa"
             destination = root / "published" / "source.pa"
             source.write_bytes(b"eventually-settled-large-payload")
-            real_copy = cache_generation._copy_file_bytes
+            real_copy = immutable_inventory._copy_file_bytes
             calls = 0
 
             def three_stale_persisted_projections(
-                old: Path, new: Path, *, flush_writable_source: bool
+                old: Path, new: Path, *, flush_source_before_copy: bool
             ) -> None:
                 nonlocal calls
                 calls += 1
-                real_copy(old, new, flush_writable_source=flush_writable_source)
+                real_copy(old, new, flush_source_before_copy=flush_source_before_copy)
                 if calls in {2, 4, 6}:
                     new.write_bytes(f"transient-{calls}".encode())
 
             with patch.object(
-                cache_generation, "_WINDOWS_UNBUFFERED_COPY_THRESHOLD_BYTES", 0
+                immutable_inventory, "WINDOWS_UNBUFFERED_COPY_THRESHOLD_BYTES", 0
             ), patch.object(
-                cache_generation,
+                immutable_inventory,
                 "_copy_file_bytes",
                 side_effect=three_stale_persisted_projections,
-            ), patch.object(cache_generation.time, "sleep") as sleep:
-                record = cache_generation.copy_verified_file(source, destination)
+            ), patch.object(immutable_inventory.time, "sleep") as sleep:
+                record = immutable_inventory.copy_verified_file(source, destination)
             self.assertEqual(calls, 10)
             self.assertEqual(sleep.call_count, 4)
             self.assertEqual(destination.read_bytes(), source.read_bytes())
@@ -380,13 +421,13 @@ class CacheGenerationTests(unittest.TestCase):
             source.write_bytes(b"immutable-payload")
             record = inventory_direct_files(root)[0]
             with patch.object(
-                cache_generation, "_WINDOWS_UNBUFFERED_COPY_THRESHOLD_BYTES", 0
+                immutable_inventory, "WINDOWS_UNBUFFERED_COPY_THRESHOLD_BYTES", 0
             ), patch.object(
-                cache_generation,
-                "_flush_writable_source",
+                immutable_inventory,
+                "flush_writable_source",
                 side_effect=AssertionError("immutable source opened for write"),
             ):
-                actual = cache_generation.snapshot_immutable_file(
+                actual = immutable_inventory.snapshot_immutable_file(
                     source, destination, record
                 )
             self.assertEqual(actual, record)

@@ -5,7 +5,6 @@ import csv
 import shutil
 import json
 from pathlib import Path
-import subprocess
 import sys
 import tempfile
 import unittest
@@ -308,7 +307,7 @@ class ReplayPackageTests(unittest.TestCase):
                 invalid=dict(author,**{key:value})
                 with self.subTest(key=key),self.assertRaises(ValueError):validate_replay_contract(invalid)
             author["committed_new_bytes"]=1;contract.write_text(json.dumps(author))
-            with nullcontext(),patch("msplatform.execution.cache_generation.materialize_direct_inventory") as copy_payload:
+            with nullcontext(),patch("msplatform.io.immutable_inventory.materialize_direct_inventory") as copy_payload:
                 with self.assertRaisesRegex(ValueError,"capacity commitment"):
                     prepare_replay_package(run,contract)
                 copy_payload.assert_not_called()
@@ -386,7 +385,7 @@ class ReplayPackageTests(unittest.TestCase):
                 self._reseal_failed_replay(source)
                 if fault=="unbound":
                     path=source/"run_manifest.json";value=json.loads(path.read_text());value["outputs"]=[r for r in value["outputs"] if r["path"]!=str(folder/"events.csv")];path.write_text(json.dumps(value))
-                with nullcontext(),patch("msplatform.execution.cache_generation.materialize_direct_inventory") as copy_payload:
+                with nullcontext(),patch("msplatform.io.immutable_inventory.materialize_direct_inventory") as copy_payload:
                     with self.assertRaises((ValueError,AssertionError)):prepare_replay_package(run,contract)
                     copy_payload.assert_not_called()
 

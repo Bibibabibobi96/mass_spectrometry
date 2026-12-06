@@ -29,8 +29,8 @@ from msplatform.execution.execution_aliases import execution_alias_root_is_valid
 from msplatform.execution.cache_generation import (
     generation_input as cache_generation_input,
     generation_sha256,
-    payload_sha256,
 )
+from msplatform.io.immutable_inventory import payload_sha256
 
 from msplatform.execution.artifact_identity_archive import (
     READ_ONLY_IDENTITY_POLICY,

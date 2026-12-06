@@ -3829,7 +3829,7 @@
           "reason": "installed_source_serialization_changed"
         },
         {
-          "regex": "^src/msplatform/(?:applications/pa_family_(?:store|worker)|adapters/simion/(?:pa_family_records|recorded_pa_family|standalone_pa_response_set|standalone_pa_family_cli)|execution/(?:cache_generation|immutable_pa_parity|capacity_ledger|artifact_cache_contract)|io/file_identity)\\.py$",
+          "regex": "^src/msplatform/(?:applications/pa_family_(?:store|worker)|adapters/simion/(?:pa_family_records|recorded_pa_family|standalone_pa_response_set|standalone_pa_family_cli)|execution/(?:cache_generation|immutable_pa_parity|capacity_ledger|artifact_cache_contract)|io/(?:file_identity|immutable_inventory|_windows_unbuffered_copy))\\.py$",
           "reason": "installed_simion_cache_closure_changed"
         },
         {
@@ -3929,7 +3929,7 @@
           {
             "matches": [
               {
-                "regex": "^src/msplatform/(?:applications/pa_family_(?:store|worker)|adapters/simion/(?:pa_family_records|recorded_pa_family|standalone_pa_response_set|standalone_pa_family_cli)|execution/(?:cache_generation|immutable_pa_parity|capacity_ledger|artifact_cache_contract)|io/file_identity)\\.py$",
+                "regex": "^src/msplatform/(?:applications/pa_family_(?:store|worker)|adapters/simion/(?:pa_family_records|recorded_pa_family|standalone_pa_response_set|standalone_pa_family_cli)|execution/(?:cache_generation|immutable_pa_parity|capacity_ledger|artifact_cache_contract)|io/(?:file_identity|immutable_inventory|_windows_unbuffered_copy))\\.py$",
                 "reason": "installed_simion_cache_closure_changed"
               }
             ],

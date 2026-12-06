@@ -11,9 +11,9 @@ import stat
 import tempfile
 from typing import Any, Mapping, Sequence
 from msplatform.io.file_identity import canonical_json_sha256, file_sha256
-from msplatform.execution.cache_generation import (
-    _flush_writable_source,
-    _remove_tree_writable,
+from msplatform.io.immutable_inventory import (
+    flush_writable_source,
+    remove_tree_writable,
     inventory_named_files, copy_verified_file,
     snapshot_immutable_file, stable_inventory_direct_files,
     validate_direct_inventory,
@@ -93,7 +93,7 @@ def _inventory_transaction_payload(payload: Path, filenames: Sequence[str]) -> l
     try:
         names = _records._family_names(filenames)
         for name in names:
-            _flush_writable_source(payload / name)
+            flush_writable_source(payload / name)
         return inventory_named_files(payload, names, unbuffered_large_files=True)
     except (OSError, ValueError) as exc:
         raise _identity.PAFamilyCacheError(f'PA transaction payload inventory is not stable: {payload}') from exc
@@ -103,7 +103,7 @@ def _write_transaction(path: Path, document: Mapping[str, Any]) -> None:
     temporary = path.with_name(f'.{path.name}.tmp')
     try:
         _write_json(temporary, document)
-        _flush_writable_source(temporary)
+        flush_writable_source(temporary)
         os.replace(temporary, path)
     finally:
         temporary.unlink(missing_ok=True)
@@ -205,7 +205,7 @@ def _inventory_with_response_receipt(payload: Path, build_scratch: Path, names: 
         _set_file_writable(destination)
         destination.unlink()
     write_standalone_pa_response_set(payload, spec['exporter_path'], [ResponseExport(**item) for item in spec['exports']], destination, source_directory=source_root, _owner_inventory=[*records, *sources])
-    _flush_writable_source(destination)
+    flush_writable_source(destination)
     return validate_direct_inventory([*records, *inventory_named_files(payload, [destination.name])])
 
 def _store_asset_generation(directory: Path) -> Path:
@@ -756,7 +756,7 @@ def _advance_private_pa_family(asset_id, directory, identity, names, *, receipt,
         document['status'] = 'published'
         _write_transaction(transaction_path, document)
         if scratch.exists():
-            _remove_tree_writable(scratch)
+            remove_tree_writable(scratch)
     if document['status'] != 'published':
         raise _identity.PAFamilyCacheError('Store PA builder state differs')
 

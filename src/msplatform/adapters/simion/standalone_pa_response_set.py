@@ -19,7 +19,7 @@ import stat
 from typing import Any, Mapping, Sequence
 
 from msplatform.io.file_identity import file_sha256
-from msplatform.execution.cache_generation import _flush_writable_source, verify_immutable_payload_record
+from msplatform.io.immutable_inventory import flush_writable_source, verify_immutable_payload_record
 
 
 SCHEMA_VERSION = 2
@@ -180,7 +180,7 @@ def write_standalone_pa_response_set(
     def record(root: Path, name: str) -> dict[str, Any]:
         path = root / name
         if indexed is None:
-            _flush_writable_source(path)
+            flush_writable_source(path)
             return _file_record(path)
         item = indexed.get(name.lower())
         if (item is None or item["name"] != name or path.is_symlink() or not path.is_file()

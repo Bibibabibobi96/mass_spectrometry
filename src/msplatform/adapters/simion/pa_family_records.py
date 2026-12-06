@@ -9,7 +9,7 @@ import stat
 from typing import Any, Mapping, Sequence
 from msplatform.io.file_identity import canonical_json_sha256, file_sha256
 from msplatform.io.manifest_records import verify_record
-from msplatform.execution.cache_generation import (
+from msplatform.io.immutable_inventory import (
     inventory_named_files, validate_direct_inventory, verify_immutable_payload_record,
 )
 from msplatform.contracts.immutable_pa_parity import (

@@ -18,9 +18,9 @@ from typing import Any, BinaryIO, Sequence
 from uuid import uuid4
 
 from msplatform.contracts.immutable_pa_parity import ALGORITHM, MANIFEST_FILENAME, PARITY_FILENAME, ROLE, SCHEMA_VERSION
-from msplatform.execution.cache_generation import (
-    _WINDOWS_UNBUFFERED_COPY_THRESHOLD_BYTES,
-    _remove_tree_writable,
+from msplatform.io.immutable_inventory import (
+    WINDOWS_UNBUFFERED_COPY_THRESHOLD_BYTES,
+    remove_tree_writable,
     snapshot_immutable_file,
 )
 
@@ -292,7 +292,7 @@ def verify_and_recover_xor_parity(
     member_inputs: dict[str, Path] = {}
     damaged: list[dict[str, object]] = []
     try:
-        if parity_record["bytes"] >= _WINDOWS_UNBUFFERED_COPY_THRESHOLD_BYTES:
+        if parity_record["bytes"] >= WINDOWS_UNBUFFERED_COPY_THRESHOLD_BYTES:
             parity_input = audit / "parity" / parity_record["name"]
             parity_input.parent.mkdir()
             try:
@@ -303,7 +303,7 @@ def verify_and_recover_xor_parity(
             raise ImmutablePaParityError("XOR parity payload is damaged")
         for record in manifest["members"]:
             path = source / record["name"]
-            if record["bytes"] >= _WINDOWS_UNBUFFERED_COPY_THRESHOLD_BYTES:
+            if record["bytes"] >= WINDOWS_UNBUFFERED_COPY_THRESHOLD_BYTES:
                 snapshot = audit / "members" / record["name"]
                 snapshot.parent.mkdir(exist_ok=True)
                 try:
@@ -357,14 +357,14 @@ def verify_and_recover_xor_parity(
             )
         except Exception:
             if temporary.exists():
-                _remove_tree_writable(temporary)
+                remove_tree_writable(temporary)
             raise
         finally:
             for stream in streams:
                 stream.close()
     finally:
         if audit.exists():
-            _remove_tree_writable(audit)
+            remove_tree_writable(audit)
 
 
 __all__ = [
