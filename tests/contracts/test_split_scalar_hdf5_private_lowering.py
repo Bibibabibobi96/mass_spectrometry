@@ -9,7 +9,7 @@ import numpy as np
 from msplatform.adapters.simion.lua_serialization import lua_value
 from msplatform.adapters.simion.scalar_pa_payload import HEADER, finalize_scalar_pair, lower_scalar_grid_to_private_pa
 from msplatform.adapters.simion.tracing_program import _instrument_split_scalar
-from msplatform.applications.simion_tracing_execution import _lower_split_scalar_runtime
+from msplatform.applications.simion_tracing_execution import _lower_typed_scalar_runtime
 from msplatform.execution.run_session import RunSession
 from msplatform.io.cartesian_scalar_grid import CARTESIAN_SCALAR_GRID_FORMAT, write_cartesian_scalar_grid
 from msplatform.io.manifest_records import file_record, freeze_file
@@ -46,6 +46,56 @@ class SplitScalarPrivateLoweringTests(unittest.TestCase):
         finalize_scalar_pair(*paths, dict(self.grid, point_count=24))
         return {key: file_record(path, 'solver_native_binary')
                 for key, path in zip(('field_v', 'field_valid'), paths, strict=True)}
+
+    def test_neutral_attempts_get_distinct_private_paths_without_changing_canonical_basis(self):
+        with self.store.inplace_asset("fixture", "neutral") as (asset, dest, _, seal):
+            authority = self._typed(dest, self.values)
+            seal()
+        basis = dict(schema_version=2, role="generic_linear_scalar_admission",
+                     bases={"one": authority}, weights={"one": []}, model_identity_sha256="identity")
+        before = copy.deepcopy(basis)
+
+        def attempt(label, *, reuse=False):
+            with self.store.reserve(8 * 1024**2) as reservation:
+                owner = self.root / label
+                session = RunSession(None, self.store.root, label, "instrument_assembly", "tracing",
+                    dict(run_dir=str(owner), artifact_run_dir=str(owner)),
+                    dict(status="active", lease_id=reservation), owner / "request", owner / "status")
+                session._native_work_store = self.store
+                session._store_managed = True
+                accounted = []
+                session._store_account = accounted.append
+
+                def small(_name, path, *, source_path):
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    return freeze_file(Path(source_path), path, retention_role="required_evidence")
+
+                plan = dict(scalar_field_basis=basis, units=[dict(action="reuse" if reuse else "execute")])
+                lowered, _ = _lower_typed_scalar_runtime(session, plan, small=small)
+                if reuse:
+                    self.assertIsNone(lowered)
+                    self.assertIsNone(session._native_work_path)
+                    return None
+                records = lowered["bases"]["one"]["records"]
+                self.assertEqual(records["scalar_grid"], authority["records"]["scalar_grid"])
+                path = Path(records["field_v"]["path"])
+                self.assertTrue(path.is_relative_to(session._native_work_path))
+                self.assertEqual(path.read_bytes()[HEADER.size:], self.values.tobytes())
+                self.assertFalse(list(owner.rglob("*.pa")))
+                private = session._native_work_path
+                session.discard_native_work()
+                self.assertEqual(accounted, [private])
+                self.assertFalse(path.exists())
+                return path
+
+        with self.store.claim_verified(asset):
+            for role in ("generic_linear_scalar_admission", "ip_mr_scalar_basis_binding"):
+                with self.subTest(role=role):
+                    basis["role"] = role
+                    before["role"] = role
+                    self.assertNotEqual(attempt(role + "-first"), attempt(role + "-retry"))
+                    attempt(role + "-all-reuse", reuse=True)
+                    self.assertEqual(basis, before)
 
     def test_exact_native_bytes_and_masks_and_failure_cleanup(self):
         with self.store.inplace_asset('fixture', 'one') as (asset, dest, _, seal):
@@ -103,9 +153,9 @@ class SplitScalarPrivateLoweringTests(unittest.TestCase):
             before = copy.deepcopy(basis)
             plan = dict(scalar_field_basis=basis, units=units)
             all_reused = dict(plan, units=[dict(action='reuse')])
-            self.assertEqual(_lower_split_scalar_runtime(session, all_reused, small=small), (None, []))
+            self.assertEqual(_lower_typed_scalar_runtime(session, all_reused, small=small), (None, []))
             self.assertIsNone(session._native_work_path)
-            ready, guards = _lower_split_scalar_runtime(session, plan, small=small)
+            ready, guards = _lower_typed_scalar_runtime(session, plan, small=small)
             self.assertEqual(len(guards), 4)
             self.assertEqual(basis, before)
             private = session._native_work_path

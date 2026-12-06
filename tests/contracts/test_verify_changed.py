@@ -48,6 +48,36 @@ def contract_test_path(value: str) -> str:
     return value
 
 
+def _explicit_test_module_arguments(command):
+    """Count test-module operands, not filenames passed to lint or hygiene tools."""
+    if command["runner"] == "python":
+        arguments = command.get("arguments", [])
+        if arguments[:2] in (["-m", "unittest"], ["-m", "tools.repository.gate_unittest"]):
+            if arguments[2:3] != ["discover"]:
+                yield from arguments[2:]
+    elif command["runner"] == "powershell":
+        for parameter in ("SelectedTestModules", "ChangedTestModules"):
+            yield from command.get("parameters", {}).get(parameter, [])
+
+
+class TestModuleInvocationTests(unittest.TestCase):
+    def test_only_explicit_test_operands_count_and_duplicates_stay_visible(self):
+        module = "tests.contracts.test_rf_prepared_field_lineage"
+        path = module.replace(".", "/") + ".py"
+        for command, expected in (
+            (dict(runner="python", arguments=["tools/repository/verify_development_standards.py", "--path", path]), []),
+            (dict(runner="python", arguments=["-m", "ruff", "check", path]), []),
+            (dict(runner="python", arguments=["-m", "unittest", path, path]), [path, path]),
+            (dict(runner="python", arguments=["-m", "tools.repository.gate_unittest", module]), [module]),
+            (dict(runner="python", arguments=["-m", "unittest", "discover", "-s", "tests/contracts"]), []),
+            (dict(runner="powershell", parameters={"ChangedPath": [path]}), []),
+            (dict(runner="powershell", parameters={"SelectedTestModules": [module]}), [module]),
+            (dict(runner="powershell", parameters={"ChangedTestModules": [module, module]}), [module, module]),
+        ):
+            with self.subTest(command=command):
+                self.assertEqual(list(_explicit_test_module_arguments(command)), expected)
+
+
 class ChangedGateContractTests(unittest.TestCase):
     def test_current_named_product_owners_select_existing_consumers_once(self):
         ip = 'tests.components.ion_processor.'
@@ -524,18 +554,13 @@ class ChangedGateContractTests(unittest.TestCase):
             'tests/contracts/test_rf_prepared_field_lineage.py': (lineage,),
             'src/msplatform/io/rf_transport_source.py': (),
         }
-        def test_arguments(command):
-            yield from command.get('arguments', [])
-            parameters = command.get('parameters', {})
-            for parameter in ('SelectedTestModules', 'ChangedTestModules'):
-                yield from parameters.get(parameter, [])
         for path, required in cases.items():
             with self.subTest(path=path):
                 plan, output = self.plan('-ChangedPath', path)
                 self.assertIn('DEPENDENCY_PROFILE=locked', output)
                 selected = [str(arg).removesuffix('.py').replace('/', '.')
                             for row in plan['stages'] if row['selected']
-                            for arg in test_arguments(row['command'])]
+                            for arg in _explicit_test_module_arguments(row['command'])]
                 for module in required:
                     self.assertEqual(selected.count(module), 1, (module, selected))
                 if lineage not in required:

@@ -27,6 +27,11 @@ class NeutralSampledRecoveryTests(unittest.TestCase):
         self.addCleanup(case.doCleanups)
         case._exercise(True, self._recovery)
 
+    def test_public_typed_partial_recovery_and_original_source_tamper(self):
+        case = fixture.GenericScalarTracingManagedTests(methodName='runTest')
+        self.addCleanup(case.doCleanups)
+        case._exercise(True, self._recovery, typed_grid=True)
+
     def test_fresh_process_explicit_provider_registration_and_recovery(self):
         case = fixture.GenericScalarTracingManagedTests(methodName='runTest')
         self.addCleanup(case.doCleanups)
@@ -71,6 +76,8 @@ class NeutralSampledRecoveryTests(unittest.TestCase):
         checks = []
         selected_source_paths = {}
         gate = {}
+        typed_basis = any(Path(path).suffix == '.h5' for path in expected_paths)
+        private_by_run = {}
         def check(session, records):
             expected_claims={Path(ref['manifest']['path']).resolve().relative_to(store.root).parts[3] for ref in refs}
             with store._db() as db:
@@ -79,6 +86,13 @@ class NeutralSampledRecoveryTests(unittest.TestCase):
             actual = {str(Path(row['path']).resolve()) for row in records}
             self.assertTrue(expected_paths <= actual)
             self.assertTrue(globals().get('COLD_PROVIDER_PATHS', set()) <= actual)
+            if typed_basis:
+                private_root = session._native_work_path.resolve()
+                private_pas = {p for p in map(Path, actual) if p.is_relative_to(private_root)
+                               and p.name in {'field_v.pa', 'field_valid.pa'}}
+                self.assertEqual(len(private_pas), 8)
+                previous = private_by_run.setdefault(session.run_id, private_pas)
+                self.assertEqual(previous, private_pas)
             from msplatform.adapters.simion import generic_geometry
             from msplatform.adapters.simion import mr_geometry
             from msplatform.components import cad_geometry
@@ -175,7 +189,7 @@ class NeutralSampledRecoveryTests(unittest.TestCase):
             self.assertEqual([row['complete'] for row in index['units']], [True, False])
             predecessor = file_record(failed / 'run_manifest.json', 'required_evidence')
             original = open_artifact(refs[-1], expected_kind='scalar_field_samples')
-            target = original.data_path('field_valid')
+            target = original.data_path('scalar_grid' if original.product_schema_version == 2 else 'field_valid')
             saved = target.read_bytes()
             try:
                 target.write_bytes(saved + b'tamper')
@@ -205,6 +219,12 @@ class NeutralSampledRecoveryTests(unittest.TestCase):
                 names = [name for _, name in calls[prior:]]
                 self.assertEqual([n.split('__')[0] for n in names], ['build_tracing_iob','verify_tracing_iob','tracing_fly'])
                 self.assertTrue(all(n.endswith('unit_0002') for n in names))
+                if typed_basis:
+                    first, retry = private_by_run.values()
+                    self.assertTrue(first.isdisjoint(retry))
+                    all_reused = track(file_record(result.manifest_location, 'required_evidence'))
+                    self.assertEqual(len(calls), prior + 3)
+                    self.assertEqual(all_reused.metadata['execution_count'], result.metadata['execution_count'])
                 selected.write_bytes(original_bytes + b'\n# changed source\n')
                 prior = len(calls)
                 with self.assertRaisesRegex(ValueError, 'tracing predecessor scientific applicability or partition differs'):

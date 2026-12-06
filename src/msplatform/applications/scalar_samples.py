@@ -191,6 +191,15 @@ def _verify_typed_scalar_grid(item, original, grid, fem_valid):
             if key in meta}
 
 
+def scalar_basis_schema_version(bindings: Mapping[str, Any]) -> int:
+    """One canonical representation must cover every basis and refinement window."""
+    formats = {level.get("scalar_grid_format") for row in bindings.values()
+               for level in (row, *row.get("refinement_windows", []))}
+    if len(formats) != 1:
+        raise ValueError("linear scalar basis cannot mix typed and legacy sample formats")
+    return 1 if None in formats else 2
+
+
 def attach_refinement_windows(bindings: dict[str, Any], refinement_windows: list[Mapping[str, Any]] | None, *,
                               admit_level: Callable[[Any], dict[str, Any]]) -> None:
     """Apply the existing ordered named windows to every admitted basis."""

@@ -9424,6 +9424,19 @@ print("HOSTED_STDLIB_ALLOWED_AUTHOR_DENIED")
             try:
                 rfconv_builder = rfconv_class()
                 rfconv_manifests = {}
+                rfconv_input_roles = {
+                    'SIMION': PORTABLE_INPUT_ROLES,
+                    'COMSOL': [
+                        role for role in PORTABLE_INPUT_ROLES if role not in ('mode', 'numerical_contract')
+                    ] + ['scientific_mode', 'comsol_solver_numerics'],
+                }
+                rfconv_output_roles = {
+                    'SIMION': PORTABLE_SIMION_OUTPUT_ROLES,
+                    'COMSOL': {
+                        'particle_state': 'particle_state.csv',
+                        'solver_summary': 'solver_summary.json',
+                    },
+                }
                 for rfconv_solver, rfconv_steps in (('SIMION', (40,80)), ('COMSOL', (80,160))):
                     rfconv_manifests[rfconv_solver] = []
                     for rfconv_index, rfconv_step in enumerate(rfconv_steps):
@@ -9431,11 +9444,8 @@ print("HOSTED_STDLIB_ALLOWED_AUTHOR_DENIED")
                         rfconv_source = rfconv_builder.make_run(rfconv_fixture_root / ('raw-'+rfconv_solver), rfconv_id,
                             solver=rfconv_solver, steps=rfconv_step, handoff_ids=set(range(1,101)), bundle_root=rfconv_class.primary_bundle)
                         rfconv_target = rfconv_fixture_root / ('portable-'+rfconv_solver) / rfconv_id
-                        rfconv_inputs = list(PORTABLE_INPUT_ROLES)
-                        rfconv_outputs = dict(PORTABLE_SIMION_OUTPUT_ROLES)
-                        if rfconv_solver == 'COMSOL':
-                            rfconv_inputs = [v for v in rfconv_inputs if v not in ('mode','numerical_contract')] + ['scientific_mode','comsol_solver_numerics']
-                            rfconv_outputs.pop('pa_core_inventory')
+                        rfconv_inputs = rfconv_input_roles[rfconv_solver]
+                        rfconv_outputs = rfconv_output_roles[rfconv_solver]
                         rfconv_env = dict(os.environ, RF_REPO=str(REPO_ROOT), RF_PROJECT=str(rfconv_project),
                             RF_MANIFEST=str(rfconv_source), RF_DESTINATION=str(rfconv_target),
                             RF_INPUT_ROLES=json.dumps(rfconv_inputs), RF_OUTPUT_ROLES=json.dumps(rfconv_outputs))

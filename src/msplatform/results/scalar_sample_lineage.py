@@ -138,7 +138,8 @@ def read_metadata_product(reference: Mapping[str, Any] | OpenedArtifact, kind: s
     if (type(owner.get('schema_version')) is not int or owner['schema_version'] not in (1, 2)
             or owner.get('role') != 'simulation_run_manifest' or owner.get('status') != 'success'
             or owner.get('lifecycle_state') == 'provisional' or type(product.get('schema_version')) is not int
-            or product['schema_version'] not in ((1, 2) if kind == 'field_solution' else (1,)) or product.get('kind') != kind or product.get('status') != 'complete'
+            or product['schema_version'] not in ((1, 2) if kind in {'field_solution', 'scalar_field_samples'} else (1,))
+            or product.get('kind') != kind or product.get('status') != 'complete'
             or not isinstance(product.get('metadata'), dict) or not isinstance(product.get('data'), dict) or not product['data']):
         raise ValueError('successful complete published product required')
     if kind == 'field_solution':

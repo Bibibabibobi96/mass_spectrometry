@@ -49,8 +49,14 @@ class PublicIpMrTraceTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'selected IP instance'):
             _resolved_hs1_gas(study,resources)
 
-    @patch.dict(os.environ, {'MASS_SPECTROMETRY_HOST_RESOURCE_TOKEN':''})
     def test_published_field_and_hs1_reach_real_preflight_without_native(self):
+        self._exercise_public_preflight(typed=False)
+
+    def test_typed_published_field_and_hs1_reach_real_preflight_without_native(self):
+        self._exercise_public_preflight(typed=True)
+
+    @patch.dict(os.environ, {'MASS_SPECTROMETRY_HOST_RESOURCE_TOKEN':''})
+    def _exercise_public_preflight(self, *, typed):
         # Freeze the actual author drive, excluding the compiler-derived timing projection.
         from msplatform.adapters.simion.prepared_model import compile_prepared_model
         _, compiled_check, model_check = fixture._fixture_geometry()
@@ -62,7 +68,7 @@ class PublicIpMrTraceTests(unittest.TestCase):
                 'MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH': str(Path(directory)/'host.sqlite3'),
                 'MASS_SPECTROMETRY_HOST_RESOURCE_TOKEN':'', 'MASS_SPECTROMETRY_HOST_EXECUTION_LEASE_OWNER_PID':'',
                 'MASS_SPECTROMETRY_HOST_EXECUTION_LEASE_ROLE':''}), \
-                fixture.build_sampled_field_fixture(Path(directory)) as selected:
+                fixture.build_sampled_field_fixture(Path(directory), typed=typed) as selected:
             root=Path(directory);ids=selected['expected_operation_ids'];observed=[]
             limits=dict(wall_clock_seconds=120,transient_run_directory_bytes=16777216,process_tree_working_set_bytes=536870912,
                 minimum_system_available_memory_bytes=1,compact_final_retained_bytes=16777216,automatic_retry_count=0)
@@ -79,6 +85,14 @@ class PublicIpMrTraceTests(unittest.TestCase):
                     action_record=file_record(Path(execute_ip_mr_sampled_fields.__code__.co_filename)),
                     source_references=selected['prepared']['source_references'],completion_api=no_particle_batch_completion_api)
             self.assertEqual(observed,list(ids))
+            if typed:
+                from msplatform.applications.ip_mr_tracing_admission import admit_ip_mr_tracing_fields
+
+                admitted=admit_ip_mr_tracing_fields({'manifest':result['manifest'],'product_id':'fields'})
+                self.assertEqual(admitted['basis']['schema_version'],2)
+                self.assertTrue(all(set(level['records']) == {'scalar_grid','grid'}
+                                    for level in admitted['basis']['bases'].values()))
+                self.assertEqual(len(admitted['basis']['bases']),17)
             assembly,compiled,model=fixture._fixture_geometry()
             template=json.loads((ROOT/'src/msplatform/examples/oa_split_tof_native_small_v1.json').read_bytes())
             rf=json.loads((ROOT/'src/msplatform/examples/rf_split_oatof_native_small_v1.json').read_bytes())

@@ -237,6 +237,21 @@ class GenericScalarTests(unittest.TestCase):
             other = assembly.assemble(other_composition, sealed_case.assembly.components)
             admit_linear_samples(**dict(request, assembly=other))
 
+    def test_typed_samples_preserve_current_linear_identity_and_reject_mixed_levels(self):
+        typed = {name: dict(row, reference=self.fixture.typed_sample(f"typed_{name}", row["reference"]))
+                 for name, row in self.samples.items()}
+
+        options = dict(assembly=self.assembly, geometry_artifact=self.geometry, operator=self.operator,
+                       model_reference=self.model_reference)
+        legacy = admit_linear_samples(**options, samples=self.samples)
+        admitted = admit_linear_samples(**options, samples=typed)
+        self.assertEqual(admitted["schema_version"], 2)
+        for key in ("terms", "weights", "model_identity_sha256", "grid", "geometry_reference"):
+            self.assertEqual(legacy[key], admitted[key])
+        self.assertTrue(all(set(row["records"]) == {"grid", "scalar_grid"} for row in admitted["bases"].values()))
+        with self.assertRaisesRegex(ValueError, "cannot mix typed and legacy"):
+            admit_linear_samples(**options, samples=dict(typed, one=self.samples["one"]))
+
     def test_published_products_span_and_refuse_missing(self):
         before = copy.deepcopy(self.samples)
         result = admit_linear_samples(

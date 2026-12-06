@@ -184,12 +184,12 @@ class IpFieldReferenceTests(unittest.TestCase):
                     if adopted:
                         consumption.write_text("INERT consumption marker; no PA measured", encoding="utf-8")
                     raise failure
-                with patch.object(application, "launch_native_evaluation", side_effect=failed_leaf), \
+                with patch.object(application, "_launch_native_evaluation", side_effect=failed_leaf), \
                         patch.object(application, "current_managed_native_store", return_value=scope), \
                         patch.object(application, "_declare_payload", return_value=[consumption] if adopted else []), \
                         self.assertRaisesRegex(RuntimeError, "CONTROLLED native failure"):
                     application._execute(session, inputs={"configuration_directory": None},
-                        profile={"source_path": str(profile)}, launcher_record={}, field_source_asset=asset)
+                        profile={"source_path": str(profile)}, launcher_record={}, adapter_record={}, field_source_asset=asset)
                 self.assertEqual(scope["required_source_assets"], {asset} if adopted else set())
                 self.assertEqual(failure.failure_output_paths, [consumption] if adopted else [])
         self.assertEqual(before, {path: path.read_bytes() for path in parent.rglob("*") if path.is_file()})
@@ -273,7 +273,7 @@ class IpFieldReferenceTests(unittest.TestCase):
         old = invoke("msplatform.workflows.ion_processor.functional", "--run", str(child),
                      "--action", "adopt-native-field", "--native-field-run", str(parent))
         self.assertNotEqual(old.returncode, 0)
-        self.assertIn("No module named msplatform.workflows.ion_processor.functional", old.stderr)
+        self.assertEqual(old.stderr.splitlines()[-1], "ModuleNotFoundError: No module named 'msplatform.workflows'")
         self.assertFalse((code/"src/msplatform/workflows/ion_processor/field_reference.py").exists())
         (code/"src/msplatform/results/ip_native_field.py").unlink()
         denied = invoke(current, *args)

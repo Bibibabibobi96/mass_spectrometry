@@ -8,7 +8,7 @@ from collections.abc import Mapping
 from msplatform.adapters.comsol.assembly_geometry import project_assembly_geometry
 from msplatform.adapters.comsol.assembly_electrostatic_model import validate_request
 from msplatform.adapters.simion.prepared_model import _validate_timing, resolve_ip_schedule_authorities
-from msplatform.applications.scalar_samples import attach_refinement_windows, verify_scalar_sample
+from msplatform.applications.scalar_samples import attach_refinement_windows, scalar_basis_schema_version, verify_scalar_sample
 from msplatform.results.scalar_sample_lineage import read_json_object, read_metadata_product
 from msplatform.io.manifest_records import (
     record_path,
@@ -318,7 +318,8 @@ def admit_linear_samples(
                 raise ValueError("common linear zero-exterior operator required")
             def check(request):
                 if request != expected: raise ValueError("sample workpoint differs")
-            binding = verify_scalar_sample(reference, projection, check_workpoint=check, resolve_reference=True)
+            binding = verify_scalar_sample(reference, projection, check_workpoint=check,
+                                           resolve_reference=True, allow_typed_grid=True)
             if grid is not None and binding["grid"] != grid: raise ValueError("sample grids differ")
             grid = binding["grid"]
             bindings[name] = binding
@@ -328,7 +329,7 @@ def admit_linear_samples(
     bindings, grid = base["bases"], base["grid"]
     attach_refinement_windows(bindings, refinement_windows, admit_level=admit_level)
     return dict(
-        schema_version=1,
+        schema_version=scalar_basis_schema_version(bindings),
         role="generic_linear_scalar_admission",
         model_identity_sha256=document["model_identity_sha256"],
         model_reference=source.artifact.reference,

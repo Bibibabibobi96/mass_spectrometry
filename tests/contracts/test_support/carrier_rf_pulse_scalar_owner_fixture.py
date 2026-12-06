@@ -95,7 +95,8 @@ def make_context(root: Path):
     return context, file_record(budget, "required_evidence"), retention
 
 
-def publish_fixture(context, budget, retention, *, name, kind, data, metadata, inputs=None, linked=None):
+def publish_fixture(context, budget, retention, *, name, kind, data, metadata, inputs=None, linked=None,
+                    product_version=1):
     """Publish selected test evidence through the existing managed owner."""
     from msplatform.execution.owner import run_managed_stage
     from msplatform.io.manifest_records import file_record
@@ -114,17 +115,14 @@ def publish_fixture(context, budget, retention, *, name, kind, data, metadata, i
     def action(session):
         records = {}
         for key, value in data.items():
-            suffix = ".pa" if key in ("field_v", "field_valid") else ".mph"
+            suffix = ".pa" if key in ("field_v", "field_valid") else ".h5" if key == "scalar_grid" else ".mph"
+            role = "solver_native_binary" if isinstance(value, bytes) and key != "scalar_grid" else "required_evidence"
             path = session.declare_file(
-                session.result_dir / (key + suffix if isinstance(value, bytes) else key + ".json"),
-                "solver_native_binary" if isinstance(value, bytes) else "required_evidence",
+                session.result_dir / (key + suffix if isinstance(value, bytes) else key + ".json"), role,
             )
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(value if isinstance(value, bytes) else json.dumps(value, allow_nan=False).encode("utf-8"))
-            records[key] = file_record(
-                session.canonical_path(path),
-                "solver_native_binary" if isinstance(value, bytes) else "required_evidence",
-            )
+            records[key] = file_record(session.canonical_path(path), role)
         for key, record in linked.items():
             session.add_input(key, record)
             if key in {"field_solution_manifest", "prepared_manifest", "geometry_manifest"}:
@@ -139,7 +137,7 @@ def publish_fixture(context, budget, retention, *, name, kind, data, metadata, i
             retention_preserve_paths=[],
             manifest_extra_fields={
                 "products": {
-                    product_id: dict(schema_version=1, kind=kind, status="complete", metadata=metadata, data=records)
+                    product_id: dict(schema_version=product_version, kind=kind, status="complete", metadata=metadata, data=records)
                 }
             },
         )

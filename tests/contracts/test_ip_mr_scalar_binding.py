@@ -79,6 +79,33 @@ class IpMrScalarAdmissionTests(unittest.TestCase):
         missing=dict(samples);del missing['rf_reference']
         with self.assertRaisesRegex(ValueError,'complete explicit'):
             resolve_ip_mr_scalar_basis(model=model,assembly=assembly,geometry_artifact=geometry,operator=self.operator,samples=missing)
+    def test_typed_admission_uses_current_workpoints_before_native_paths_exist(self):
+        from msplatform.adapters.simion.rf_tracing_program import _ip_mr_bindings
+
+        typed = {name: self.fixture.typed_sample(f"typed_{name}", ref) for name, ref in self.samples.items()}
+        original = self.resolve()
+        binding = self.resolve(typed)
+        self.assertEqual(binding["schema_version"], 2)
+        for key in ("ip_groups", "clock", "grid", "projection_sha256", "model_identity_sha256"):
+            self.assertEqual(binding[key], original[key])
+        recipe, records = _ip_mr_bindings(self.model.document, binding, native_paths=False)
+        old_recipe, _ = _ip_mr_bindings(self.model.document, original, native_paths=False)
+        self.assertEqual(recipe, old_recipe)
+        self.assertEqual(len([rec for rec in records if Path(rec["path"]).suffix == ".h5"]), 16)
+        with self.assertRaisesRegex(ValueError, "requires the private native PA pair"):
+            _ip_mr_bindings(self.model.document, binding)
+        with self.assertRaisesRegex(ValueError, "cannot mix typed and legacy"):
+            self.resolve(dict(typed, ip_1=self.samples["ip_1"]))
+        opened = open_artifact(typed["carrier"], expected_kind="scalar_field_samples")
+        path = opened.data_path("scalar_grid")
+        raw = path.read_bytes()
+        try:
+            path.write_bytes(raw + b"bad")
+            with self.assertRaises((ValueError, AssertionError)):
+                self.resolve(typed)
+        finally:
+            path.write_bytes(raw)
+
     def test_changed_operator_clock_and_each_pa_header_rejected(self):
         changed=copy.deepcopy(self.operator);changed['mesh']['electrode_hmax_mm']=4.
         with self.assertRaisesRegex(ValueError,'workpoint'):

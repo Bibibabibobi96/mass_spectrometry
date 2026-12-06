@@ -47,6 +47,38 @@ class FieldSolutionProductTests(unittest.TestCase):
                 self.assertEqual(Path(reference['manifest']['path']).read_bytes(), original)
                 self.assertNotIn('field_solver' if version == 1 else 'backend', source.metadata)
 
+    def test_scalar_lineage_accepts_published_hdf5_schema_without_opening_unconsumed_grid(self):
+        from msplatform.results.scalar_sample_lineage import read_metadata_product
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            reference = self.product(root, 2, {})
+            manifest = Path(reference['manifest']['path'])
+            document = json.loads(manifest.read_text())
+            product = document['products']['solution']
+            grid = root / 'scalar_grid.h5'
+            grid.write_bytes(b'INERT OPTIONAL TO THE METADATA READER')
+            grid_record = file_record(grid, 'required_evidence')
+            product.update(kind='scalar_field_samples')
+            product['data']['scalar_grid'] = grid_record
+            document['outputs'].append(grid_record)
+            record = product['data']['reopen_solution']
+            grid.unlink()
+
+            def read(version, kind='scalar_field_samples'):
+                product.update(schema_version=version, kind=kind)
+                manifest.write_text(json.dumps(document), encoding='utf8')
+                reference['manifest'] = file_record(manifest, 'required_evidence')
+                return read_metadata_product(reference, kind, ('reopen_solution',))[1]
+
+            self.assertEqual(read(2)['data']['scalar_grid'], grid_record)
+            for version, kind in ((3, 'scalar_field_samples'), (True, 'scalar_field_samples'), (2, 'field_bundle')):
+                with self.subTest(version=version, kind=kind), self.assertRaisesRegex(ValueError, 'successful complete'):
+                    read(version, kind)
+            Path(record['path']).write_text('tampered', encoding='utf8')
+            with self.assertRaisesRegex(AssertionError, 'byte count changed'):
+                read(2)
+
     def test_mixed_wrong_version_unknown_solver_and_undeclared_schema_refuse(self):
         for version, metadata in ((1, {'field_solver': 'comsol'}), (2, {'backend': 'comsol'}),
                 (1, {'backend': 'comsol', 'field_solver': 'comsol'}),

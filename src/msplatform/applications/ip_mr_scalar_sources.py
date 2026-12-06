@@ -11,7 +11,7 @@ from msplatform.adapters.comsol.ip_mr_scalar_basis import project_ip_mr_scalar_b
 from msplatform.adapters.simion.ip_prepared_model import compile_ip_mr_model
 from msplatform.adapters.simion.prepared_model import model_geometry, require_prepared_model
 from msplatform.io.file_identity import canonical_json_sha256
-from msplatform.applications.scalar_samples import attach_refinement_windows, verify_scalar_sample
+from msplatform.applications.scalar_samples import attach_refinement_windows, scalar_basis_schema_version, verify_scalar_sample
 from msplatform.results.scalar_sample_lineage import read_json_object, read_metadata_product
 from msplatform.io.manifest_records import record_path, validate_file_record, verify_record
 from msplatform.results.artifacts import OpenedArtifact
@@ -85,7 +85,8 @@ def resolve_ip_mr_scalar_basis(*, model: Any, assembly: Assembly,
         for name, request in expected.items():
             def check_workpoint(actual):
                 if actual != request: raise ValueError('scalar workpoint request differs')
-            binding = verify_scalar_sample(level_samples[name], projection, check_workpoint=check_workpoint, resolve_reference=True)
+            binding = verify_scalar_sample(level_samples[name], projection, check_workpoint=check_workpoint,
+                                           resolve_reference=True, allow_typed_grid=True)
             if level_grid is not None and binding['grid'] != level_grid:
                 raise ValueError('scalar basis grids differ')
             level_grid = binding['grid']; level_bindings[name] = binding
@@ -97,7 +98,7 @@ def resolve_ip_mr_scalar_basis(*, model: Any, assembly: Assembly,
     reference = ({'manifest': dict(geometry_artifact.reference['manifest'], path=str(manifest_path)),
                   'product_id': geometry_artifact.product_id} if isinstance(geometry_artifact, OpenedArtifact)
                  else copy.deepcopy(dict(geometry_artifact)))
-    return dict(schema_version=1, role='ip_mr_scalar_basis_binding', model_identity_sha256=plan['model_identity_sha256'],
+    return dict(schema_version=scalar_basis_schema_version(bindings), role='ip_mr_scalar_basis_binding', model_identity_sha256=plan['model_identity_sha256'],
         clock=copy.deepcopy(plan['clock']), projection_sha256=plan['projection_sha256'],
         ip_groups=[{key: row[key] for key in ('instance_id', 'electrode_group_id', 'schedule_index', 'coefficient')}
                    for row in plan['ip_unit_volt']],

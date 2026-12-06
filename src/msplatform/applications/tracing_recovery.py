@@ -113,6 +113,11 @@ def tracing_applicability(plan):
             package / 'results/scalar_sample_lineage.py',
             package / 'adapters/simion/scalar_samples.py',
         )
+        if plan['scalar_field_basis'].get('schema_version') == 2 and role in {
+            'split_off_on_scalar_binding', 'generic_linear_scalar_admission', 'ip_mr_scalar_basis_binding',
+        }:
+            scalar_sources += (package / 'adapters/simion/scalar_pa_payload.py',
+                               package / 'io/cartesian_scalar_grid.py')
         for path in scalar_sources:
             resources[path.relative_to(package).as_posix()] = hashlib.sha256(path.read_bytes()).hexdigest()
     if plan['flight'].get('tracing_kind') in {'independent_rf','independent_oa','rf_ip','ip_mr','static_world','neutral_sampled'}:

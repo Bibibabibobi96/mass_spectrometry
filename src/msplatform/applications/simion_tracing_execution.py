@@ -163,10 +163,13 @@ def _unique_inputs(records):
     return list(result.values())
 
 
-def _lower_split_scalar_runtime(session, plan, *, small):
+def _lower_typed_scalar_runtime(session, plan, *, small):
     """Lower once for fresh units; keep the authenticated plan and cache identity intact."""
     basis = plan.get('scalar_field_basis')
-    if not basis or basis.get('role') != 'split_off_on_scalar_binding' or basis.get('schema_version') != 2:
+    if not basis or basis.get('schema_version') != 2:
+        return None, []
+    role = basis.get('role')
+    if role not in ('split_off_on_scalar_binding', 'generic_linear_scalar_admission', 'ip_mr_scalar_basis_binding'):
         return None, []
     if not any(unit['action'] != 'reuse' for unit in plan['units']):
         return None, []
@@ -186,14 +189,17 @@ def _lower_split_scalar_runtime(session, plan, *, small):
         guards.extend((original, copied))
 
     runtime = copy.deepcopy(basis)
-    private = session.native_work_directory() / 'split_scalar_fields'
+    split = role == 'split_off_on_scalar_binding'
+    private = session.native_work_directory() / ('split_scalar_fields' if split else 'sampled_scalar_fields')
     private.mkdir()
-    for name in ('off', 'on'):
-        item = runtime['bases'][name]
+    items = ((name, runtime['bases'][name]) for name in ('off', 'on')) if split else (
+        (str(index), item) for index, item in enumerate(runtime['bases'].values())
+    )
+    for name, item in items:
         for position, level in enumerate((item, *item.get('refinement_windows', []))):
             if (level.get('scalar_grid_format') != cartesian_scalar_grid.CARTESIAN_SCALAR_GRID_FORMAT
                     or {'field_v', 'field_valid'} & level['records'].keys()):
-                raise ValueError('split scalar lowering requires an admitted typed grid without a PA alias')
+                raise ValueError('scalar lowering requires an admitted typed grid without a PA alias')
             directory = private / f'{name}_{position}'
             directory.mkdir()
             pair = scalar_pa_payload.lower_scalar_grid_to_private_pa(
@@ -219,7 +225,7 @@ def _execute_tracing_units(session, *, applicability_sha256, model, plan, design
     from msplatform.adapters.simion.tracing_units import slice_tracing_plan,_validate_completed_unit
 
     from msplatform.applications.simion_operations import admit_published_neutral_layout
-    runtime_scalar_basis, scalar_code_guards = _lower_split_scalar_runtime(session, plan, small=small)
+    runtime_scalar_basis, scalar_code_guards = _lower_typed_scalar_runtime(session, plan, small=small)
     borrowed = [*borrowed, *scalar_code_guards]
     canonical_layout = admit_published_neutral_layout(compiled)
     source_geometry = model_geometry(model).frontend_geometry

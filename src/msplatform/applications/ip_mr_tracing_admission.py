@@ -95,7 +95,7 @@ def admit_ip_mr_tracing_fields(reference: Mapping[str, Any] | OpenedArtifact) ->
         raise ValueError('sampled FieldBundle model or clock differs')
     basis = json.loads(source.data_path('sampled_basis').read_text(encoding='utf-8-sig'))
     policy = json.loads(source.data_path('collision_priority').read_text(encoding='utf-8-sig'))
-    _, sample_records = _ip_mr_bindings(document, basis)
+    _, sample_records = _ip_mr_bindings(document, basis, native_paths=False)
     evidence = policy.get('evidence_records')
     if not isinstance(evidence, list) or len(evidence) != 3:
         raise ValueError('three collision priority evidence records required')

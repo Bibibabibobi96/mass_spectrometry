@@ -37,9 +37,9 @@ def validate_rf_flight(flight,*,requires_rf):
     return dict(copy.deepcopy(flight),tracing_kind='independent_rf')
 
 
-def _ip_mr_bindings(document, admission):
-    """Project an admitted basis into the existing scalar composer contract."""
-    if (not isinstance(admission,dict) or admission.get('schema_version')!=1
+def _ip_mr_bindings(document, admission, *, native_paths=True):
+    """Check common IP–MR bindings, projecting PA paths only for actual rendering."""
+    if (not isinstance(admission,dict) or admission.get('schema_version') not in (1, 2)
             or admission.get('role')!='ip_mr_scalar_basis_binding'
             or admission.get('model_identity_sha256')!=document['model_identity_sha256']):
         raise ValueError('matching admitted IP閳ユ彈R scalar basis required')
@@ -71,24 +71,31 @@ def _ip_mr_bindings(document, admission):
         if not all(key in record for key in ('sha256','bytes')) or not grid.get('frame_id'):
             return {}
         return {'mask_identity': dict(sha256=record['sha256'], bytes=record['bytes'], frame_id=grid['frame_id'])}
-    def binding(name):
-        item=bases[name];grid=item['grid'];selected=item['records']
+    def project(level):
+        grid, selected = level['grid'], level['records']
         records.extend(copy.deepcopy(list(selected.values())))
-        projected = dict(mode='comsol_static_scalar_v',scalar_pa=selected['field_v']['path'],
-            valid_pa=selected['field_valid']['path'],origin_mm=grid['origin_mm'],pitch_mm=grid['pitch_mm'],
-            dimensions=grid['dimensions'],ideal_sheet_projection=item['ideal_sheet_projection'],
-            **mask_identity(grid, selected['field_valid']))
+        if not native_paths:
+            typed = admission['schema_version'] == 2
+            required = {'scalar_grid', 'grid'} if typed else {'field_v', 'field_valid', 'grid'}
+            forbidden = {'field_v', 'field_valid'} if typed else {'scalar_grid'}
+            if not required <= selected.keys() or forbidden & selected.keys():
+                raise ValueError('IP–MR admitted scalar records differ from the basis schema')
+            return {}
+        if not {'field_v', 'field_valid'} <= selected.keys():
+            raise ValueError('IP–MR Program requires the private native PA pair for its scalar grid')
+        return dict(mode='comsol_static_scalar_v', scalar_pa=selected['field_v']['path'],
+                    valid_pa=selected['field_valid']['path'], origin_mm=grid['origin_mm'],
+                    pitch_mm=grid['pitch_mm'], dimensions=grid['dimensions'],
+                    ideal_sheet_projection=level['ideal_sheet_projection'],
+                    **mask_identity(grid, selected['field_valid']))
+
+    def binding(name):
+        item = bases[name]
+        projected = project(item)
         if item.get('refinement_windows'):
-            projected['refinement_windows'] = []
-            for level in item['refinement_windows']:
-                records.extend(copy.deepcopy(list(level['records'].values())))
-                window_grid, window_records = level['grid'], level['records']
-                projected['refinement_windows'].append(dict(
-                    name=level['name'], active_box_mm=level['active_box_mm'], mode='comsol_static_scalar_v',
-                    scalar_pa=window_records['field_v']['path'], valid_pa=window_records['field_valid']['path'],
-                    origin_mm=window_grid['origin_mm'], pitch_mm=window_grid['pitch_mm'],
-                    dimensions=window_grid['dimensions'], ideal_sheet_projection=level['ideal_sheet_projection'],
-                    **mask_identity(window_grid, window_records['field_valid'])))
+            projected['refinement_windows'] = [
+                dict(project(level), name=level['name'], active_box_mm=level['active_box_mm'])
+                for level in item['refinement_windows']]
         return projected
     terms=[dict(binding=binding('carrier'),coefficient=dict(kind='constant'))]
     for row in rows:

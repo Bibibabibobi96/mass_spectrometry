@@ -102,11 +102,11 @@ def model_action(session, *, model, geometry_reference):
                 manifest_extra_fields={'products':{'model':dict(schema_version=1,kind='prepared_model',status='complete',metadata=meta,data=records)}})
 
 class RegisteredScalar(sf.CarrierRfPulseScalarAdmissionTests):
-    def publish(self,name,kind,data,metadata,inputs=None,linked=None):
+    def publish(self,name,kind,data,metadata,inputs=None,linked=None,*,product_version=1):
         return owner_fixture.publish_fixture(self.context,self.budget,self.retention,name=name.replace('_','-'),kind=kind,
-                                              data=data,metadata=metadata,inputs=inputs,linked=linked)
+                                              data=data,metadata=metadata,inputs=inputs,linked=linked,product_version=product_version)
 
-def sample(case,name,request):
+def sample(case,name,request,*,typed=False):
     """Use the existing public-product fixture format on a small covering grid."""
     source_data=dict(projection=case.projection,request=request,geometry_validation={'position_mm':1e-6},
         reopen_geometry={'vacuum_domains':[1]},reopen_solution={'solution':sf.SOLUTION},model=b'INERT_NOT_MPH')
@@ -127,8 +127,21 @@ def sample(case,name,request):
         vacuum_domains=[1],fem_valid=27,invalid_count=0,solution_readback=sf.SOLUTION,
         coordinate_witness={'status':'insufficient','index':0,'requested_mm':[],'actual_mm':[],'geometry_length_unit':'mm'},**grid)
     data=dict(projection=case.projection,grid=grid,request=request,reopen_solution={'solution':sf.SOLUTION},
-        geometry_validation={'position_mm':1e-6},reopen_geometry={'vacuum_domains':[1]},report=report,field_v=pa,field_valid=valid)
-    return case.publish(name,'scalar_field_samples',data,dict(backend='comsol',scope='assembly_world_scalar_samples',field_status='sampled',frame_id=grid['frame_id'],field_solution_product_id='solution'),
+        geometry_validation={'position_mm':1e-6},reopen_geometry={'vacuum_domains':[1]},report=report)
+    metadata=dict(backend='comsol',scope='assembly_world_scalar_samples',field_status='sampled',
+        frame_id=grid['frame_id'],field_solution_product_id='solution')
+    if typed:
+        import numpy as np
+        from msplatform.io.cartesian_scalar_grid import CARTESIAN_SCALAR_GRID_FORMAT, write_cartesian_scalar_grid
+
+        target=case.root/f'{name}.h5'
+        mask=write_cartesian_scalar_grid(target,grid=grid,sample_role='raw',block_points=27,
+            blocks=[(np.zeros(27,dtype='<f8'),np.ones(27,dtype='u1'))])
+        data['scalar_grid']=target.read_bytes()
+        metadata.update(scalar_grid_format=CARTESIAN_SCALAR_GRID_FORMAT,scalar_grid_role='raw',mask_sha256=mask)
+    else:
+        data.update(field_v=pa,field_valid=valid)
+    return case.publish(name,'scalar_field_samples',data,metadata,product_version=2 if typed else 1,
         linked={'field_solution_manifest':source['manifest'],'field_solution_model':artifact.data_records['model']})
 
 
@@ -219,7 +232,7 @@ def _priority_records(root, assembly, compiled):
 
 
 @contextmanager
-def build_sampled_field_fixture(root):
+def build_sampled_field_fixture(root, *, typed=False):
     """Publish new current inert products; no historical field or same-physics reuse."""
     from msplatform.applications.ip_mr_fields import prepare_ip_mr_field_inputs
     root=pathlib.Path(root).resolve();root.mkdir(parents=True,exist_ok=True)
@@ -236,7 +249,7 @@ def build_sampled_field_fixture(root):
      model_ref={'manifest':result['manifest'],'product_id':'model'}
      snapshot=dict(composition_plan=assembly.composition_plan,components_resolved=assembly.components_resolved,components_source=assembly.components_source)
      projection=project_assembly_geometry(snapshot,outer_box_mm={'min':[-10000]*3,'max':[10000]*3})
-     scalar=RegisteredScalar(methodName='runTest');scalar.context=context;scalar.budget=budget;scalar.retention=retention;scalar.snapshot=snapshot;scalar.projection=projection
+     scalar=RegisteredScalar(methodName='runTest');scalar.context=context;scalar.budget=budget;scalar.retention=retention;scalar.snapshot=snapshot;scalar.projection=projection;scalar.root=root
      from msplatform.assembly.geometry_primitives import world_bounds
      import math
      boxes=[]
@@ -251,7 +264,7 @@ def build_sampled_field_fixture(root):
      comsol_geometry=scalar.make_geometry();scalar.geometry=comsol_geometry;operator=dict(relative_permittivity=1.,exterior={'kind':'potential','voltage_v':0.},mesh={'global_automatic_level':9,'electrode_hmax_mm':5.},study={'kind':'stationary'})
      bases=project_ip_mr_scalar_basis(model,assembly=assembly,projection=projection,operator=operator)
      vectors={'carrier':bases['carrier'],'rf_reference':bases['rf_reference']['request']};vectors.update({'ip_'+str(x['schedule_index']):x['request'] for x in bases['ip_unit_volt']})
-     samples={name:sample(scalar,name,request) for name,request in vectors.items()};selection=dict(geometry_artifact=comsol_geometry,operator=operator,samples=samples)
+     samples={name:sample(scalar,name,request,typed=typed) for name,request in vectors.items()};selection=dict(geometry_artifact=comsol_geometry,operator=operator,samples=samples)
      prepared=prepare_ip_mr_field_inputs(model_ref,scalar_field_basis=selection,priority_evidence=evidence,output_directory=root/'preflight')
     yield dict(context=context,budget=budget,retention=retention,model_reference=model_ref,scalar_field_basis=selection,priority_evidence=evidence,expected_operation_ids=prepared['expected_operation_ids'],prepared=prepared,stage_policy_path=context.stage_policy_path,artifact_store=store)
 

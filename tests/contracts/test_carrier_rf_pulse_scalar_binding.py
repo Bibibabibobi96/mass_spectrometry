@@ -47,10 +47,10 @@ class CarrierRfPulseScalarAdmissionTests(unittest.TestCase):
         self.vectors,_=_group_vectors(self.model.document['drive'])
         self.geometry_ref=self.make_geometry(); self.sample_refs={name:self.make_sample(name) for name in self.vectors}
 
-    def publish(self, name, kind, data, metadata, inputs=None, linked=None):
+    def publish(self, name, kind, data, metadata, inputs=None, linked=None, *, product_version=1):
         run=self.root/name;run.mkdir();records={};outputs=[]
         for key,value in data.items():
-            suffix = '.pa' if key in ('field_v', 'field_valid') else '.mph'
+            suffix = '.pa' if key in ('field_v', 'field_valid') else '.h5' if key == 'scalar_grid' else '.mph'
             path=run/(key+suffix if isinstance(value,bytes) else key+'.json')
             path.write_bytes(value if isinstance(value,bytes) else json.dumps(value,allow_nan=False).encode())
             records[key]=file_record(path);outputs.append(records[key])
@@ -61,7 +61,7 @@ class CarrierRfPulseScalarAdmissionTests(unittest.TestCase):
             bound_inputs[key]=record
             if key == 'field_solution_manifest': records[key]=record
         product_id='solution' if kind == 'field_solution' else 'product'
-        manifest=dict(schema_version=2,role='simulation_run_manifest',run_id=name,project='instrument_assembly',mode='test_only',status='success',inputs=bound_inputs,outputs=outputs,products={product_id:dict(schema_version=1,kind=kind,status='complete',metadata=metadata,data=records)})
+        manifest=dict(schema_version=2,role='simulation_run_manifest',run_id=name,project='instrument_assembly',mode='test_only',status='success',inputs=bound_inputs,outputs=outputs,products={product_id:dict(schema_version=product_version,kind=kind,status='complete',metadata=metadata,data=records)})
         publish_terminal_state(run,{'status':'success'},manifest)
         return {'manifest':file_record(run/'run_manifest.json'),'product_id':product_id}
 
@@ -74,18 +74,44 @@ class CarrierRfPulseScalarAdmissionTests(unittest.TestCase):
         request=dict(group_voltages=rows,relative_permittivity=1.,exterior={'kind':'potential','voltage_v':7. if name=='carrier' else 0.},mesh={'global_automatic_level':9,'electrode_hmax_mm':5.},study={'kind':'stationary'})
         request=validate_request(self.projection,request)
         grid=dict(frame_id=self.projection['assembly_frame_id'],origin_mm=[1. if name=='rf_reference' else 0.,0.,0.],pitch_mm=[1.,1.,1.],dimensions=[3,3,3],block_points=4,study_tag='std1',solution_tag='sol1',dataset_tag='dset1',point_count=27,maximum_mm=[3. if name=='rf_reference' else 2.,2.,2.],coordinate_sanity_mm=1e-6)
-        pa=PaHeader(-2,1,10000.,3,3,3,1<<28,1.,1.,1.).pack()+bytes(27*8)
+        header=PaHeader(-2,1,10000.,3,3,3,1<<28,1.,1.,1.).pack()
+        potential=header+bytes(27*8)
+        valid=header+bytes.fromhex('000000000000f03f')*27  # 27 little-endian float64 ones.
         data={'projection':self.projection,'request':request,'geometry_validation':{'position_mm':1e-6},'reopen_geometry':{'vacuum_domains':[1]},'reopen_solution':{'solution':SOLUTION},'model':b'inert model, never opened as MPH'}
         meta={'backend':'comsol','scope':'single_stationary_workpoint','field_status':'solved','native_reopen_verified':True,'solution':SOLUTION}
         source_ref=self.publish('solution-'+name,'field_solution',data,meta)
         from msplatform.results.artifacts import open_artifact
         source=open_artifact(source_ref,expected_kind='field_solution')
         report=dict(status='success',scope='assembly_world_scalar_samples',field_qualification=False,compute_calls=0,filled_conductor_count=0,coordinate_mapping='world_identity',model_path=str(source.data_path('model')),vacuum_domains=[1],fem_valid=27,invalid_count=0,solution_readback=SOLUTION,coordinate_witness={'status':'insufficient','index':0,'requested_mm':[],'actual_mm':[],'geometry_length_unit':'mm'},**grid)
-        sample_data={'projection':self.projection,'grid':grid,'request':request,'reopen_solution':{'solution':SOLUTION},'geometry_validation':{'position_mm':1e-6},'reopen_geometry':{'vacuum_domains':[1]},'report':report,'field_v':pa,'field_valid':pa}
+        sample_data={'projection':self.projection,'grid':grid,'request':request,'reopen_solution':{'solution':SOLUTION},'geometry_validation':{'position_mm':1e-6},'reopen_geometry':{'vacuum_domains':[1]},'report':report,'field_v':potential,'field_valid':valid}
         linked={'field_solution_manifest':source_ref['manifest'],'field_solution_model':source.data_records['model']}
         # field_solution_model is an input identity, not an exported data member.
         result=self.publish(name,'scalar_field_samples',sample_data,{'backend':'comsol','scope':'assembly_world_scalar_samples','field_status':'sampled','frame_id':grid['frame_id']},linked=linked)
         return result
+    def typed_sample(self, name, reference):
+        """Reissue a synthetic fixture's exact grid and cells using the real HDF5 codec."""
+        import numpy as np
+        from msplatform.adapters.simion.scalar_pa_payload import HEADER
+        from msplatform.io.cartesian_scalar_grid import CARTESIAN_SCALAR_GRID_FORMAT, write_cartesian_scalar_grid
+        from msplatform.results.artifacts import open_artifact
+
+        original = open_artifact(reference, expected_kind="scalar_field_samples")
+        data = {key: json.loads(original.data_path(key).read_bytes())
+                for key in original.data_records if key not in {"field_solution_manifest", "field_v", "field_valid"}}
+        values = np.frombuffer(original.data_path("field_v").read_bytes(), dtype="<f8", offset=HEADER.size)
+        valid = np.frombuffer(original.data_path("field_valid").read_bytes(), dtype="<f8", offset=HEADER.size).astype("u1")
+        target = self.root / f"{name}.h5"
+        mask = write_cartesian_scalar_grid(target, grid=data["grid"], sample_role="raw",
+            block_points=len(values), blocks=[(values, valid)])
+        data["scalar_grid"] = target.read_bytes()
+        meta = dict(original.metadata, scalar_grid_format=CARTESIAN_SCALAR_GRID_FORMAT,
+                    scalar_grid_role="raw", mask_sha256=mask)
+        source = original.data_records["field_solution_manifest"]
+        solved = open_artifact({"manifest": source, "product_id": "solution"}, expected_kind="field_solution")
+        return self.publish(name, "scalar_field_samples", data, meta,
+            linked={"field_solution_manifest": source, "field_solution_model": solved.data_records["model"]},
+            product_version=2)
+
     def resolve(self):
         return resolve_carrier_rf_pulse_scalar_basis(model=self.model,geometry=self.geometry,field_design=self.design,flight=self.flight,geometry_artifact=self.geometry_ref,samples=self.sample_refs)
 

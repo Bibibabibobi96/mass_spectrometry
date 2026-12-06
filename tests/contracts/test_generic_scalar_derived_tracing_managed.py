@@ -4,6 +4,7 @@ from msplatform.assembly.scalar_interiors import InvalidNodeClassifier
 import copy
 import json
 import os
+import re
 import sys
 import tempfile
 import unittest
@@ -20,12 +21,23 @@ from msplatform.execution.run_session import RunSession
 from msplatform.io.manifest_records import file_record
 
 
+def _inert_surface_path(native_args, private_root):
+    """The inert leaf writes the CSV requested by the actual rewritten Lua spec."""
+    script_index, = (i for i, value in enumerate(native_args) if Path(value).name == "build_frontend_geometry.lua")
+    spec = Path(native_args[script_index + 1]).read_text(encoding="utf-8")
+    binding, = re.findall(r'surface_witnesses=("(?:[^"\\]|\\.)*")', spec)
+    path = Path(json.loads(binding))
+    if path.suffix != ".csv" or not path.is_relative_to(private_root):
+        raise AssertionError("Native geometry fixture requires a Store-private surface wire")
+    return path
+
+
 @unittest.skipUnless(os.name == "nt", "Windows process guard required")
 class GenericScalarTracingManagedTests(unittest.TestCase):
     def test_derived_window_tracing_live_leases_and_failure(self):
         self._exercise(True)
 
-    def _exercise(self, derived, recovery_callback=None):
+    def _exercise(self, derived, recovery_callback=None, *, typed_grid=False):
         case = fixture.GenericScalarTests(methodName="runTest")
         case.setUp()
         self.addCleanup(case.doCleanups)
@@ -71,7 +83,11 @@ class GenericScalarTracingManagedTests(unittest.TestCase):
                     if row["operation_id"] == operation_id
                 )
                 for path in op["outputs"]:
-                    if path.endswith("_surface_state.json"):
+                    if path.endswith("_surface.parquet"):
+                        # The owner publishes Parquet after this child has stopped.
+                        wire = _inert_surface_path(kwargs["arguments"], session.native_work_directory())
+                        code += f'Path({str(wire)!r}).write_bytes(b"0,0,0,0.25,nil,nil\\n")\n'
+                    elif path.endswith("_surface_state.json"):
                         dims = compiled.frontend_geometry["dimensions"]
                         pitch = compiled.frontend_geometry["pitch_mm"]
                         state = dict(
@@ -223,19 +239,19 @@ class GenericScalarTracingManagedTests(unittest.TestCase):
             from msplatform.results.artifacts import open_artifact
             helper=owner_fixture.NormalOwnerTests()
             counter=[0]
-            def publish(kind, data, metadata, *, payload, linked=None, sources=()):
+            def publish(kind, data, metadata, *, payload, linked=None, sources=(), product_version=1):
                 counter[0]+=1
                 def action(session):
                     records={};outputs=[]
                     for name,value in data.items():
-                        target=session.declare_file(session.result_dir/(name+('.pa' if name in ('field_v','field_valid') else '.bin' if isinstance(value,bytes) else '.json')),'required_evidence')
+                        target=session.declare_file(session.result_dir/(name+('.pa' if name in ('field_v','field_valid') else '.h5' if name == 'scalar_grid' else '.bin' if isinstance(value,bytes) else '.json')),'required_evidence')
                         target.write_bytes(value if isinstance(value,bytes) else json.dumps(value,allow_nan=False).encode())
                         records[name]=file_record(session.canonical_path(target),'required_evidence');outputs.append(str(target))
                     for name,record in (linked or {}).items():
                         session.add_input(name,record)
                         if name in {'field_solution_manifest','prepared_manifest','geometry_manifest'}:records[name]=record
                     product_id={'field_solution':'solution','prepared_model':'model'}.get(kind,'product')
-                    return dict(status='success',summary={'fixture':'INERT_ONLY'},output_paths=outputs,required_output_paths=outputs,retention_preserve_paths=[],manifest_extra_fields={'products':{product_id:dict(schema_version=1,kind=kind,status='complete',metadata=metadata,data=records)}})
+                    return dict(status='success',summary={'fixture':'INERT_ONLY'},output_paths=outputs,required_output_paths=outputs,retention_preserve_paths=[],manifest_extra_fields={'products':{product_id:dict(schema_version=product_version,kind=kind,status='complete',metadata=metadata,data=records)}})
                 args=helper._arguments(Path(directory),action)
                 args.update(run_id=f'20261115_1300{counter[0]:02d}__analysis__python__fixture',payload=payload,action_record=file_record(Path(__file__),'required_evidence'),completion_api=no_particle_batch_completion_api,source_references=[{'manifest_record':ref['manifest']} for ref in sources])
                 args['artifact_store']=store
@@ -267,7 +283,23 @@ class GenericScalarTracingManagedTests(unittest.TestCase):
                     sample_data['field_v']=header+struct.pack('<125d',*([0.]*125))
                     sample_data['field_valid']=header+struct.pack('<125d',0.,*([1.]*124))
                     sample_data['report'].update(grid,invalid_count=1,fem_valid=124)
-                sample=publish('scalar_field_samples',sample_data,dict(selected.metadata),payload={'action':'fixture_scalar'},linked={'field_solution_manifest':solution.reference['manifest'],'field_solution_model':solution.data_records['model']},sources=(solution.reference,))
+                sample_meta = dict(selected.metadata)
+                if typed_grid:
+                    import numpy as np
+                    from msplatform.adapters.simion.scalar_pa_payload import HEADER
+                    from msplatform.io.cartesian_scalar_grid import CARTESIAN_SCALAR_GRID_FORMAT, write_cartesian_scalar_grid
+                    target = Path(directory) / f'{name}.h5'
+                    potential = np.frombuffer(sample_data.pop('field_v')[HEADER.size:], dtype='<f8')
+                    mask = np.frombuffer(sample_data.pop('field_valid')[HEADER.size:], dtype='<f8').astype('u1')
+                    mask_sha = write_cartesian_scalar_grid(target, grid=sample_data['grid'], sample_role='raw',
+                        blocks=[(potential, mask)], block_points=len(potential))
+                    sample_data['scalar_grid'] = target.read_bytes()
+                    sample_meta.update(scalar_grid_format=CARTESIAN_SCALAR_GRID_FORMAT,
+                                       scalar_grid_role='raw', mask_sha256=mask_sha,
+                                       field_solution_product_id=solution.product_id)
+                sample=publish('scalar_field_samples',sample_data,sample_meta,payload={'action':'fixture_scalar'},
+                    linked={'field_solution_manifest':solution.reference['manifest'],'field_solution_model':solution.data_records['model']},
+                    sources=(solution.reference,), product_version=2 if typed_grid else 1)
                 owned_samples[name]=dict(reference=sample.reference,request=row['request'],weights=row['weights'])
             case.geometry=geometry_sample.reference
             case.samples=owned_samples
@@ -276,10 +308,11 @@ class GenericScalarTracingManagedTests(unittest.TestCase):
             windows=None
             if derived:
                 from msplatform.adapters.comsol.assembly_field_export import derive_world_scalar_support
+                codec = {'scalar_grid_format': CARTESIAN_SCALAR_GRID_FORMAT} if typed_grid else {}
                 base_samples={};window_samples={}
                 for name,row in owned_samples.items():
-                    base=derive_world_scalar_support(row['reference'],context=context,classifier_factory=InvalidNodeClassifier, artifact_store=store)
-                    window=derive_world_scalar_support(row['reference'],context=context,classifier_factory=InvalidNodeClassifier, artifact_store=store)
+                    base=derive_world_scalar_support(row['reference'],context=context,classifier_factory=InvalidNodeClassifier, artifact_store=store, **codec)
+                    window=derive_world_scalar_support(row['reference'],context=context,classifier_factory=InvalidNodeClassifier, artifact_store=store, **codec)
                     self.assertEqual(base.metadata['original_samples_reference'],row['reference'])
                     self.assertEqual(window.metadata['original_samples_reference'],row['reference'])
                     selected_refs.extend([base.reference,window.reference]);original_refs.append(row['reference'])
@@ -332,20 +365,21 @@ class GenericScalarTracingManagedTests(unittest.TestCase):
                     mother['source_component_id'] = name
                     mother['target_component_id'] = name
                     mother['frame_id'] = 'toy_local'
+                scalar_record_keys = ('scalar_grid', 'grid') if typed_grid else ('field_v', 'field_valid', 'grid')
                 if derived:
                     tracing_refs.extend([*selected_refs, *original_refs])
-                    selected_paths = {key: set() for key in ('field_v', 'field_valid', 'grid')}
+                    selected_paths = {key: set() for key in scalar_record_keys}
                     for reference in selected_refs:
                         sample = open_artifact(reference, expected_kind='scalar_field_samples')
                         for key in selected_paths:
                             selected_paths[key].add(str(sample.data_path(key).resolve()))
-                    self.assertEqual(len(selected_paths['field_v']), 4)
-                    self.assertEqual(len(selected_paths['field_valid']), 4)
+                    for key in scalar_record_keys[:-1]:
+                        self.assertEqual(len(selected_paths[key]), 4)
                     # Derived base/window products forward each original small grid.
                     self.assertEqual(len(selected_paths['grid']), 2)
                     expected_track_paths.update(*selected_paths.values())
                     self.assertEqual(len(tracing_refs), 6)
-                    self.assertEqual(len(expected_track_paths), 10)
+                    self.assertEqual(len(expected_track_paths), 6 if typed_grid else 10)
                 trajectory = operations.trace_particles(field, packet, propagation=propagation,
                     observations=dict(plane_observations=[]), numerics=numerics, context=context, artifact_store=store)
                 self.assertEqual(trajectory.metadata['mother_count'], 2)
@@ -364,7 +398,7 @@ class GenericScalarTracingManagedTests(unittest.TestCase):
                 self.assertTrue(all(row[1:] == (6, len(expected_track_paths)) for row in tracing_checks))
                 self.assertEqual(len(tracing_guards), 3)
                 tracked_paths = {str(open_artifact(row['reference'], expected_kind='scalar_field_samples').data_path(key).resolve())
-                                 for row in case.samples.values() for key in ('field_v', 'field_valid', 'grid')}
+                                 for row in case.samples.values() for key in scalar_record_keys}
                 for guards in tracing_guards:
                     self.assertTrue(tracked_paths <= guards)
                 # The FieldBundle basis is the sole authority and its bytes must remain valid.
@@ -379,10 +413,9 @@ class GenericScalarTracingManagedTests(unittest.TestCase):
                         blocked.assert_not_called()
                 finally:
                     basis_path.write_bytes(original_basis)
-                sample_paths={str(open_artifact(row['reference'],expected_kind='scalar_field_samples').data_path(key).resolve()) for row in case.samples.values() for key in ('field_v','field_valid','grid')}
                 if derived:self.assertEqual(live_checks,[6]);live_refs.clear()
                 self.assertEqual(len(field_guards),6)
-                for guarded in field_guards:self.assertTrue(sample_paths <= guarded)
+                for guarded in field_guards:self.assertTrue(tracked_paths <= guarded)
                 missing=dict(case.samples);missing.pop('one')
                 with patch('msplatform.execution.owner.run_managed_stage') as blocked:
                     with self.assertRaisesRegex(ValueError,'span'):
