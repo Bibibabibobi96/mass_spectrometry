@@ -1,0 +1,99 @@
+diff --git a/tests/contracts/test_simion_assembly_local_geometry.py b/tests/contracts/test_simion_assembly_local_geometry.py
+index 8b2850ca706051ee063e332a83b444c548ac7c1d..1184e0f23d9b755160e7efb546722131d173a2b1 100644
+--- a/tests/contracts/test_simion_assembly_local_geometry.py
++++ b/tests/contracts/test_simion_assembly_local_geometry.py
+@@ -236,10 +236,10 @@ class LocalGeometryTests(unittest.TestCase):
+                 self.assertIn('projected_node_mask=' + lua_value(str(mask_wire)), control)
+                 self.assertNotIn(lua_value(str(mask)), control)
+                 self.assertFalse(table.exists())
+-                wire.write_text('1,2,3,nil,-0,0.125\n1,2,3,0.5,nil,nil\n', encoding='ascii')
++                wire.write_bytes(b'1,2,3,nil,-0,0.125\n1,2,3,0.5,nil,nil\n')
+                 (run / 'simion/geometry/local_field.pa#').write_bytes(b'pa')
+-                mask_wire.write_text('x_gu,y_gu,z_gu,sheet_native_id,actual_native_id,is_extra_projected_node\n'
+-                                     '2,3,4,1,1,true\n1,2,3,1,2,false\n', encoding='ascii')
++                mask_wire.write_bytes(b'x_gu,y_gu,z_gu,sheet_native_id,actual_native_id,is_extra_projected_node\n'
++                                      b'2,3,4,1,1,true\n1,2,3,1,2,false\n')
+                 state.write_text(json.dumps(dict(schema_version=1, mode='empty', grid=dimensions,
+                     pitch=pitch, scanned_nodes=math.prod(dimensions), offset_nodes=0)), encoding='utf8')
+                 (logs / 'operation_0001.stdout.log').write_bytes(
+diff --git a/tests/contracts/test_simion_projected_nodes_io.py b/tests/contracts/test_simion_projected_nodes_io.py
+index 8fa5cab1a314443aaf0afcdef31f9bcc1db8eb62..064aba8224eb271a7a5cfa84fbbf73c7c9bb4f16 100644
+--- a/tests/contracts/test_simion_projected_nodes_io.py
++++ b/tests/contracts/test_simion_projected_nodes_io.py
+@@ -49,6 +49,7 @@ class SimionProjectedNodesIoTests(unittest.TestCase):
+                 _HEADER + b"1,2,NaN,1,1,false\n", _HEADER + b"1,2,,1,1,false\n",
+                 _HEADER + b"1,2,3,9223372036854775808,1,true\n",
+                 _PAYLOAD + b"5,3,0,9,9,false\n",
++                _PAYLOAD.replace(b"\n", b"\r\n"), _HEADER + b"1,2,3,1,1,true\r\n",
+             ):
+                 with self.subTest(bad=bad):
+                     wire.write_bytes(bad)
+diff --git a/tools/repository/gate_catalog.json b/tools/repository/gate_catalog.json
+index d370296d168daaef8e63f2d473494b142606d379..ed245354c6c774ac5caa30751f24f1ceda196a51 100644
+--- a/tools/repository/gate_catalog.json
++++ b/tools/repository/gate_catalog.json
+@@ -671,6 +671,7 @@
+       "dependency_profile": "locked",
+       "repository_gate_group": "regression",
+       "matches": [
++        {"exact": "src/msplatform/io/simion_projected_nodes.py", "reason": "simion_assembly_projected_nodes_changed"},
+         {"exact": "src/msplatform/io/cartesian_scalar_grid.py", "reason": "cartesian_scalar_grid_codec_changed"},
+         {"regex": "^src/msplatform/(?:applications/dual_cone_trajectory_projection|compute/trajectory_analysis)\\.py$", "reason": "dual_cone_registered_plot_changed"},
+         {"regex": "^src/msplatform/(?:compute|applications)/oa_design\\.py$", "reason": "oa_public_ion11_source_changed"},
+@@ -1096,6 +1097,20 @@
+             "additive": true,
+             "dependency_profile": "locked"
+           },
++          {
++            "matches": [
++              {"exact": "src/msplatform/io/simion_projected_nodes.py", "reason": "simion_assembly_projected_nodes_changed"},
++              {"exact": "tests/contracts/test_simion_projected_nodes_io.py", "reason": "simion_assembly_projected_nodes_changed"}
++            ],
++            "modules": [
++              "tests/contracts/test_simion_projected_nodes_io.py",
++              "tests/contracts/test_simion_assembly_background_workpoints.py",
++              "tests/contracts/test_simion_assembly_local_geometry.py",
++              "tests/contracts/test_simion_assembly_collision_carrier_plan.py",
++              "tests/simion/test_projection_collision_carrier.py"
++            ],
++            "dependency_profile": "locked"
++          },
+           {
+             "matches": [{"exact": "src/msplatform/io/cartesian_scalar_grid.py", "reason": "cartesian_scalar_grid_codec_changed"}],
+             "modules": [
+@@ -4768,14 +4783,6 @@
+           "exact": "src/msplatform/io/scientific_csv.py",
+           "reason": "scientific_csv_reader_changed"
+         },
+-        {
+-          "exact": "src/msplatform/io/simion_projected_nodes.py",
+-          "reason": "simion_assembly_projected_nodes_changed"
+-        },
+-        {
+-          "exact": "tests/contracts/test_simion_projected_nodes_io.py",
+-          "reason": "simion_assembly_projected_nodes_changed"
+-        },
+         {
+           "regex": "^src/msplatform/(?:analysis/paired_accelerator_pulse|components/orthogonal_accelerator/finite_pulse|results/paired_pulse_(?:differences|observations)|contracts/paired_pulse_identity|io/paired_pulse_(?:observation|source)_table)\\.py$",
+           "reason": "installed_paired_pulse_analysis_changed"
+@@ -4931,20 +4938,6 @@
+             "modules": ["tests/contracts/test_assembly_pulse_workbench.py", "tests/contracts/test_simion_assembly_collision_carrier_plan.py", "tests/simion/test_projection_collision_carrier.py"],
+             "dependency_profile": "locked"
+           },
+-          {
+-            "matches": [
+-              {"exact": "src/msplatform/io/simion_projected_nodes.py", "reason": "simion_assembly_projected_nodes_changed"},
+-              {"exact": "tests/contracts/test_simion_projected_nodes_io.py", "reason": "simion_assembly_projected_nodes_changed"}
+-            ],
+-            "modules": [
+-              "tests/contracts/test_simion_projected_nodes_io.py",
+-              "tests/contracts/test_simion_assembly_background_workpoints.py",
+-              "tests/contracts/test_simion_assembly_local_geometry.py",
+-              "tests/contracts/test_simion_assembly_collision_carrier_plan.py",
+-              "tests/simion/test_projection_collision_carrier.py"
+-            ],
+-            "dependency_profile": "locked"
+-          },
+           {
+             "matches": [{"regex": "^src/msplatform/adapters/simion/(?:tracing_program|rf_tracing_program|resources/(?:scalar_field_adapter|split_scalar_field))\\.(?:py|lua)$", "reason": "native_assembly_pulse_adapter_changed"}],
+             "modules": ["tests/contracts/test_simion_assembly_pulse_selection.py", "tests/contracts/test_assembly_accepted_observations.py"],
