@@ -1,0 +1,37 @@
+diff --git a/tests/assembly/rf_ip/test_ip_compiler.py b/tests/assembly/rf_ip/test_ip_compiler.py
+--- a/tests/assembly/rf_ip/test_ip_compiler.py
++++ b/tests/assembly/rf_ip/test_ip_compiler.py
+@@ -44,7 +44,6 @@
+     def test_actual_assembly_compiles_full_body_and_explicit_contract(self):
+         before = copy.deepcopy((self.assembly.composition_plan, self.assembly.components_resolved, self.numerics))
+         result = compile_admitted_simion_geometry(self.assembly, numerics=self.numerics)
+-        from dataclasses import asdict
+         from msplatform.capabilities import capabilities
+         from msplatform.io.file_identity import canonical_json_sha256
+ 
+@@ -54,8 +53,23 @@
+         from msplatform.adapters.simion import ip_compiler
+         with patch.object(ip_compiler, "Assembly", new=object(), create=True):
+             self.assertEqual(capabilities(query)["contract_status"], "accepted")
+-        self.assertEqual(canonical_json_sha256(asdict(result)),
+-                         "A05B2B601C57380DCDE3B4B1418A2A7D29377E158B934FAD57D38F135AE77990")
++        # The independent pre-migration witness pins rendered geometry and physical samples,
++        # not provider metadata or the final bit of RF trigonometric coordinates.
++        self.assertEqual(canonical_json_sha256(result.frontend_gems["parent"]),
++                         "E6A6A31C66321DB584349D794CD7BDBD4C22870888FDD6B75EE5BE0BDEA7F73F")
++        self.assertEqual(canonical_json_sha256(result.frontend_geometry),
++                         "D1178E7A087DC762DC07951A3FD64D7553527F1C842CED59D42713F2AEB28D90")
++        self.assertEqual(result.downstream_specs, ())
++        self.assertEqual(result.components_resolved, self.assembly.components_resolved)
++        self.assertEqual(result.components_resolved["multipole"]["compiler"]["name"], "rf_multipole_design")
++        self.assertEqual(result.provider_content_identities, {
++            name: dict(
++                resolved_content_sha256=canonical_json_sha256(component).lower(),
++                component_interface_sha256=canonical_json_sha256(self.assembly.composition_plan["components"][name]).lower(),
++                source_content_sha256=canonical_json_sha256(self.assembly.components_source[name]).lower(),
++            )
++            for name, component in self.assembly.components_resolved.items()
++        })
+         gem = result.frontend_gems["parent"]
+         self.assertIn("surface=fractional", gem)
+         self.assertIn("locate(-79.6,0,0,1,90,90,0)", gem)
