@@ -974,37 +974,39 @@ class TypedBatchReuseTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'separate private work'):list(ip_continuation.open_ip_population_events(self.current,other))
 
 
-    def seal_parent(self, completed):
+    def seal_parent(self, completed, *, run=None, prior_manifest=None):
         from msplatform.execution.terminal_publication import publish_terminal_state
-        for i in completed: self.define_unit(self.old,i)
-        old_work=self.work/self.old.name
-        write(self.old/'results/simion_execution_batch_plan.json',self.plan)
-        write(self.old/ip_continuation.IP_FLIGHT_COMPLETION,dict(schema_version=1,role='ion_processor_flight_completion',
+        run = self.old if run is None else run
+        inputs = {} if prior_manifest is None else {"partial_predecessor_manifest": file_record(prior_manifest)}
+        for i in completed: self.define_unit(run,i)
+        old_work=self.work/run.name
+        write(run/'results/simion_execution_batch_plan.json',self.plan)
+        write(run/ip_continuation.IP_FLIGHT_COMPLETION,dict(schema_version=1,role='ion_processor_flight_completion',
               native_completed=False,writers_stopped=True))
-        merging.preserve_incomplete_sample_batches(self.old,old_work)
+        merging.preserve_incomplete_sample_batches(run,old_work)
         shutil.rmtree(old_work)
-        (self.old/'simion').mkdir()
-        field_sample = self.old/'simion/native_field_samples.csv'
+        (run/'simion').mkdir()
+        field_sample = run/'simion/native_field_samples.csv'
         field_sample.write_text('inert field sample, no native measurement\n', encoding='utf-8')
-        model_path = self.old/'inputs/resolved_model.json'
+        model_path = run/'inputs/resolved_model.json'
         model = json.loads(model_path.read_bytes())
-        model['native_field'] = {'directory': str(self.old/'simion')}
+        model['native_field'] = {'directory': str(run/'simion')}
         write(model_path, model)
         selected=[]
         for i in completed:
-            paths=[*sorted((self.old/f'simion_batch_{i:04d}').iterdir()),
-                   self.old/'logs'/f'flight_batch_{i:04d}.log']
-            paths.extend(self.old/'results'/f'native_batch_{kind}_{i:04d}.{suffix}'
+            paths=[*sorted((run/f'simion_batch_{i:04d}').iterdir()),
+                   run/'logs'/f'flight_batch_{i:04d}.log']
+            paths.extend(run/'results'/f'native_batch_{kind}_{i:04d}.{suffix}'
                          for kind,suffix in (('samples','parquet'),('events','parquet'),('completion','json')))
-            paths.extend(sorted((self.old/'results'/f'native_batch_force_{i:04d}').glob('*.parquet')))
-            paths.extend(sorted((self.old/'results'/f'native_batch_collision_{i:04d}').glob('*.parquet')))
+            paths.extend(sorted((run/'results'/f'native_batch_force_{i:04d}').glob('*.parquet')))
+            paths.extend(sorted((run/'results'/f'native_batch_collision_{i:04d}').glob('*.parquet')))
             selected.append([file_record(path) for path in paths])
-        publish_terminal_state(self.old, {'status':'failed'}, dict(
-            schema_version=2,role='simulation_run_manifest',status='failed',run_id=self.old.name,
+        publish_terminal_state(run, {'status':'failed'}, dict(
+            schema_version=2,role='simulation_run_manifest',status='failed',run_id=run.name,
             project='ion_processor', mode='native_electrode_functional',
-            run_config=file_record(self.old/'run_config.json'),inputs={},outputs=[
-                file_record(field_sample), file_record(self.old/'results/simion_execution_batch_plan.json'),
-                file_record(self.old/ip_continuation.IP_FLIGHT_COMPLETION), file_record(model_path),
+            run_config=file_record(run/'run_config.json'),inputs=inputs,outputs=[
+                file_record(field_sample), file_record(run/'results/simion_execution_batch_plan.json'),
+                file_record(run/ip_continuation.IP_FLIGHT_COMPLETION), file_record(model_path),
                 *[rec for batch in selected for rec in batch],
             ]))
         return selected
@@ -1116,6 +1118,57 @@ class TypedBatchReuseTests(unittest.TestCase):
         self.assertEqual(parent_before, {path: path.read_bytes() for path in self.old.rglob('*') if path.is_file()})
         self.assertFalse((self.current/'simion_batch_0001').exists())
         self.verify_force_result()
+
+    def test_second_partial_parent_typed_files_stay_held_during_owner_guard(self):
+        pwsh = shutil.which("pwsh")
+        if pwsh is None:
+            self.skipTest("PowerShell 7 required")
+        self.seal_parent((1,))
+        self.seal_parent((2,), run=self.current, prior_manifest=self.old / "run_manifest.json")
+        owners = ip_continuation.continuation_protection_paths(self.current)
+        self.assertEqual(owners, [self.current.resolve(), self.old.resolve()])
+        files = [run / "results" / f"native_batch_{name}_{index:04d}.{extension}"
+                 for run, index in ((self.old, 1), (self.current, 2))
+                 for name, extension in (("samples", "parquet"), ("events", "parquet"), ("completion", "json"))]
+        before = {p: file_sha256(p) for p in files}
+        runner = PROJECT.parents[3] / "src/msplatform/applications/resources/ion_processor_native_stage.ps1"
+        probe = self.work / "typed_replay_guard.ps1"
+        probe.write_text(r"""param($Runner,$Owners,$Files)
+$ErrorActionPreference='Stop'
+$ast=[Management.Automation.Language.Parser]::ParseFile($Runner,[ref]$null,[ref]$null)
+$guard=$ast.Find({param($n)$n-is[Management.Automation.Language.FunctionDefinitionAst]-and
+ $n.Name-eq'Protect-IonProcessorContinuationInputs'},$true)
+. ([scriptblock]::Create($guard.Extent.Text))
+$paths=Get-Content -Raw -LiteralPath $Files|ConvertFrom-Json
+$context=@{streams=[Collections.Generic.List[object]]::new()}
+try {
+ foreach($owner in (Get-Content -Raw -LiteralPath $Owners|ConvertFrom-Json)){
+  Protect-IonProcessorContinuationInputs -Predecessor $owner -Context $context
+ }
+ foreach($path in $paths){
+  $stream=@($context.streams|Where-Object Name -eq $path)
+  if($stream.Count-ne1-or-not$stream[0].CanRead-or$stream[0].CanWrite){throw 'typed source is not held read-only'}
+  if($IsWindows){
+   $denied=$false
+   try{[IO.File]::OpenWrite($path).Dispose()}catch [IO.IOException]{$denied=$true}
+   if(-not$denied){throw 'typed source is writable during continuation'}
+  }
+ }
+} finally {
+ foreach($stream in $context.streams){$stream.Dispose()}
+}
+foreach($path in $paths){[IO.File]::OpenWrite($path).Dispose()}
+if($IsWindows){'WINDOWS_TYPED_WRITE_EXCLUSION=PASS'}
+""", encoding="utf-8")
+        owner_json, files_json = self.work / "owners.json", self.work / "files.json"
+        write(owner_json, [str(p) for p in owners])
+        write(files_json, [str(p.resolve()) for p in files])
+        result = subprocess.run([pwsh, "-NoProfile", "-File", str(probe), str(runner), str(owner_json),
+                                 str(files_json)], cwd=self.work, capture_output=True, timeout=30)
+        self.assertEqual(result.returncode, 0, (result.stdout + result.stderr).decode("utf-8", "replace"))
+        if os.name == "nt":
+            self.assertIn(b"WINDOWS_TYPED_WRITE_EXCLUSION=PASS", result.stdout)
+        self.assertEqual(before, {p: file_sha256(p) for p in files})
 
     def test_all_reuse_streams_exact_closed_parent_batches_without_copying(self):
         selected = self.seal_parent((1,2))

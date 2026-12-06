@@ -1,13 +1,11 @@
 """Software-only direct paired truncation calculation and retired-entry checks."""
 import csv
 import copy
-import importlib.util
 import json
 import os
 from pathlib import Path
 import shutil
 import subprocess
-import sys
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -28,6 +26,8 @@ from msplatform.io.manifest_records import file_record
 from msplatform.applications.results_export import export_csv
 from msplatform.results.oa_truncation import (read_truncation_metrics,
     write_truncation_metrics, metrics_schema, COLUMNS)
+
+from tests.test_support.retirement import module_is_retired, retired_module_execution_is_refused
 
 
 class TruncationDiagnosticsTests(unittest.TestCase):
@@ -107,20 +107,12 @@ class TruncationDiagnosticsTests(unittest.TestCase):
 
     def test_old_module_cannot_import_or_execute(self):
         retired = 'msplatform.workflows.oa_tof_design.truncation_diagnostics'
-        try:
-            self.assertIsNone(importlib.util.find_spec(retired))
-        except ModuleNotFoundError as error:
-            self.assertTrue(retired.startswith(error.name + '.'))
+        self.assertTrue(module_is_retired(retired))
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            result = subprocess.run([sys.executable, '-I', '-B', '-m', retired],
-                cwd=root, capture_output=True, timeout=20, check=False)
-            self.assertNotEqual(result.returncode, 0)
-            missing = (f"No module named {retired}".encode(),
-                b"No module named 'msplatform.workflows'",
-                b"No module named 'msplatform.workflows.oa_tof_design'")
-            self.assertTrue(result.stderr.rstrip().endswith(missing), result.stderr)
+            self.assertTrue(retired_module_execution_is_refused(retired, cwd=root), retired)
             self.assertEqual(list(root.iterdir()), [])
+
 
 
 class TruncationProductReaderTests(unittest.TestCase):

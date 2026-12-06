@@ -1,11 +1,8 @@
 """Actual Store/process-owner regression for sealed v1 mass analysis."""
 import json
-import importlib.util
 import os
 from pathlib import Path
 import shutil
-import subprocess
-import sys
 import tempfile
 import unittest
 from dataclasses import replace
@@ -18,23 +15,41 @@ from msplatform.applications.historical_mass_analysis import analyze_recorded_ma
 from tests.contracts import test_execution_runtime as runtime_fixture
 from tests.contracts.test_support.historical_mass_fixture import sealed_mass_source
 
+from tests.test_support.retirement import module_is_retired, retired_module_execution_is_refused
+
+
+class RetiredHistoricalMassAnalysisTests(unittest.TestCase):
+
+    def test_retirement_probe_does_not_accept_unrelated_import_failure(self):
+        import sys
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            package = root / "retirement_probe_fixture"
+            package.mkdir()
+            (package / "__init__.py").write_text("", encoding="utf-8")
+            (package / "failing.py").write_text("import deliberately_missing_retirement_dependency\n", encoding="utf-8")
+            cwd = root / "isolated"
+            cwd.mkdir()
+            with patch.object(sys, "path", [str(root), *sys.path]):
+                self.assertTrue(retired_module_execution_is_refused("retirement_probe_fixture.old.tool", cwd=cwd))
+                self.assertFalse(retired_module_execution_is_refused("retirement_probe_fixture.failing", cwd=cwd))
+            self.assertEqual(list(cwd.iterdir()), [])
+    def test_retired_module_has_no_import_or_executable_entry(self):
+        retired = 'msplatform.workflows.historical_mass_analysis'
+        self.assertTrue(module_is_retired(retired))
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            self.assertTrue(retired_module_execution_is_refused(retired, cwd=root), retired)
+            self.assertEqual(list(root.iterdir()), [])
+
+        for retired in ('msplatform.execution.historical_mass_spectrum_worker',
+                        'msplatform.compute.mass_spectrum'):
+            self.assertTrue(module_is_retired(retired))
+
 
 @unittest.skipUnless(os.name == 'nt' and shutil.which('pwsh'), 'Windows OS source guard required')
 class HistoricalMassAnalysisTests(unittest.TestCase):
-    def test_retired_module_has_no_import_or_executable_entry(self):
-        retired = 'msplatform.workflows.historical_mass_analysis'
-        self.assertIsNone(importlib.util.find_spec(retired))
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            result = subprocess.run([sys.executable, '-I', '-B', '-m', retired],
-                cwd=root, capture_output=True, timeout=20, check=False)
-            self.assertNotEqual(result.returncode, 0)
-            self.assertIn(b'No module named ' + retired.encode(), result.stderr)
-            self.assertEqual(list(root.iterdir()), [])
-        for retired in ('msplatform.execution.historical_mass_spectrum_worker',
-                        'msplatform.compute.mass_spectrum'):
-            self.assertIsNone(importlib.util.find_spec(retired))
-
     def test_recorded_calculation_publishes_neutral_schema_without_changing_source(self):
         from msplatform.applications.mass_spectrum import analyze_mass_spectrum
         from msplatform.results.historical_mass_spectrum import read_mass_spectrum_inputs
