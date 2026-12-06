@@ -157,6 +157,52 @@ function Test-GateCatalogCommand {
     }
 }
 
+function Assert-GateOwnerAttribution {
+    param([Parameter(Mandatory)][object[]]$Routes, [Parameter(Mandatory)][string]$RepoRoot)
+    if (@($Routes | Where-Object { $null -ne $_.PSObject.Properties['project_id'] }).Count) {
+        throw 'Gate catalog project_id is retired; use typed owner attribution.'
+    }
+    $typed = @($Routes | Where-Object {
+        $null -ne $_.PSObject.Properties['owner_kind'] -or $null -ne $_.PSObject.Properties['owner_components']
+    })
+    if (-not $typed.Count) { return }
+    $authorization = @($typed | Select-Object owner_kind, owner, owner_components)
+    $python = $env:SIMULATION_PYTHON_EXE
+    if (-not $python) { $python = (Get-Command python -ErrorAction Stop).Source }
+    $validate = @'
+import json
+from pathlib import Path
+import sys
+sys.path.insert(0, str(Path(sys.argv[1]) / "src"))
+from msplatform.assembly.identity import assembly_name
+from msplatform.components.registry import component_descriptor
+from msplatform.contracts.machine_contracts import ContractError
+
+def is_component(value):
+    if not isinstance(value, str):
+        return False
+    try:
+        return component_descriptor(value).component_id == value
+    except ContractError:
+        return False
+
+owners = set()
+for route in json.load(sys.stdin):
+    owner = route["owner"]
+    kind = route["owner_kind"]
+    members = route["owner_components"]
+    valid = (kind == "component" and members is None and is_component(owner)
+             or kind == "assembly" and isinstance(members, list) and len(members) >= 2
+             and all(is_component(part) for part in members)
+             and owner == assembly_name(members))
+    if not valid or owner in owners:
+        sys.exit(f"Gate catalog has invalid or duplicate typed owner attribution: {owner}")
+    owners.add(owner)
+'@
+    ConvertTo-Json -InputObject $authorization -Depth 4 -Compress | & $python -I -S -c $validate $RepoRoot
+    if ($LASTEXITCODE -ne 0) { throw 'Gate catalog typed owner attribution differs.' }
+}
+
 function Read-GateCatalog {
     param([Parameter(Mandatory)][string]$RepoRoot)
     if(-not(Get-Command Get-GateResourceDeclaration -ErrorAction SilentlyContinue)){. (Join-Path $PSScriptRoot 'parallel_gate_support.ps1')}
@@ -196,6 +242,19 @@ function Read-GateCatalog {
             }
         }
         $stage = [string]$route.stage
+        if ($null -ne $route.PSObject.Properties['owner_input_roots']) {
+            if ($null -eq $route.PSObject.Properties['owner_kind'] -or $route.owner_kind -ne 'assembly' -or
+                $route.owner_input_roots -isnot [array] -or -not @($route.owner_input_roots).Count) {
+                throw "Gate catalog owner observation roots require a typed Assembly: $stage"
+            }
+            foreach ($path in $route.owner_input_roots) {
+                if ($path -isnot [string] -or $path -notmatch '^[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)*/$' -or
+                    $path -match '(^|/)\.\.?(/|$)' -or
+                    -not (Test-Path -LiteralPath (Join-Path $RepoRoot $path) -PathType Container)) {
+                    throw "Gate catalog owner observation root is invalid: $stage -> $path"
+                }
+            }
+        }
         $null=Get-GateResourceDeclaration -Name $stage -Metadata $route
         if ([string]$route.dependency_profile -notin @('stdlib', 'locked')) {
             throw "Gate catalog dependency profile is invalid: $stage"
@@ -365,25 +424,7 @@ function Read-GateCatalog {
 
     }
 
-    $projectRoutes = @($routes | Where-Object {
-        $null -ne $_.PSObject.Properties['project_id'] -and
-        [string]$_.project_id
-    })
-    $discoveredProjectGates = @(
-        Get-ChildItem -LiteralPath (Join-Path $RepoRoot 'src/msplatform/components') `
-            -Filter 'project.json' -File -Recurse |
-            Where-Object { $_.Directory.Name -eq 'config' } |
-            ForEach-Object {
-                (Get-Content -LiteralPath $_.FullName -Raw -Encoding UTF8 | ConvertFrom-Json).project_id
-            } | Sort-Object
-    )
-    $routedProjectGates = @(
-        $projectRoutes | ForEach-Object { [string]$_.project_id } | Sort-Object
-    )
-    if (($discoveredProjectGates -join "`n") -cne
-        ($routedProjectGates -join "`n")) {
-        throw 'Gate catalog project routes do not match discovered project gates.'
-    }
+    Assert-GateOwnerAttribution -Routes $routes -RepoRoot $RepoRoot
 
     $integrationGate = Join-Path $RepoRoot 'tools/repository/verify_integration.ps1'
     $discoveredIntegrationGates = @(

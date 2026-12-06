@@ -92,7 +92,7 @@ class ChangedTestSelectionTests(unittest.TestCase):
             environment.pop("PYTHONPATH", None)
             catalog = json.loads((root / "tools/repository/gate_catalog.json").read_text(encoding="utf-8"))
             for project, stage in (("ion_processor", "ion_processor_static"),
-                                   (single, "single_reflection_oa_tof_mass_analyzer_static")):
+                                   (single, "orthogonal_accelerator__single_reflection_tof_static")):
                 owner_script = next(route["command"]["script"] for route in catalog["routes"] if route["stage"] == stage)
                 self.assertTrue((root / owner_script).is_file(), owner_script)
                 tests = root / "tests/components" / project
@@ -1027,7 +1027,7 @@ foreach($scope in @('Owner','Repository')){
             (RF, "src/msplatform/components/rf_multipole",
              "rf_multipole_quadrupole_static", "test_mass_filter_l1.py"),
             ("tests/components/single_reflection_oa_tof_mass_analyzer", "src/msplatform/components/single_reflection_oa_tof",
-             "single_reflection_oa_tof_mass_analyzer_static", "test_simion_delivery_source.py"),
+             "orthogonal_accelerator__single_reflection_tof_static", "test_simion_delivery_source.py"),
         ):
             changed = f"{prefix}/analysis/{filename}"
             cases.extend(dict(stage=stage, paths=paths) for paths in (
@@ -1448,7 +1448,7 @@ $routes=(Get-Content -LiteralPath __CATALOG__ -Raw|ConvertFrom-Json).routes
 $roots=@($routes|ForEach-Object {if($null-ne$_.PSObject.Properties['test_selection']){$_.test_selection.roots}})
 $results=@{}
 foreach($route in @($routes|Where-Object stage -in @('multi_reflection_tof_static',
- 'instrument_assembly','single_reflection_oa_tof_mass_analyzer_static','rf_multipole_quadrupole_static'))){
+ 'instrument_assembly','orthogonal_accelerator__single_reflection_tof_static','rf_multipole_quadrupole_static'))){
 $selection=Get-GateChangedTests -Route $route -RepoRoot $PWD.Path -KnownTestRoots $roots -FullScope -ChangedPaths @()
 $partitions=@(Get-GateRepositoryTestPartitions -Route $route -RepoRoot $PWD.Path -Modules $selection.Modules)
 $results[$route.stage]=@{partitions=$partitions;selected=@($selection.Modules);expanded=$selection.Expanded;
@@ -1618,7 +1618,7 @@ $results|ConvertTo-Json -Depth 8 -Compress
             rf = stages["rf_multipole_quadrupole_static"]["command"]["parameters"]
             self.assertIn("tests.components.rf_multipole_ion_optics.analysis.test_frozen_particle_policy_package",
                           rf["ChangedTestModules"])
-            tof = stages["single_reflection_oa_tof_mass_analyzer_static"]["command"]["parameters"]
+            tof = stages["orthogonal_accelerator__single_reflection_tof_static"]["command"]["parameters"]
             self.assertIn("tests.components.single_reflection_oa_tof_mass_analyzer.analysis.test_recorded_aperture_analysis",
                           tof["SelectedTestModules"])
 
@@ -1758,8 +1758,8 @@ $results|ConvertTo-Json -Depth 8 -Compress
                     self.assertIsNone(outcomes[index]['error'], outcomes[index]['error'])
                     request = requests[index]
                     stages = [row for row in json.loads(request.read_text(encoding='utf-8-sig'))['stages']
-                              if row['selected'] and (row['name']=='single_reflection_oa_tof_mass_analyzer_static'
-                              or row['name'].startswith('single_reflection_oa_tof_mass_analyzer_static__tests_'))]
+                              if row['selected'] and (row['name']=='orthogonal_accelerator__single_reflection_tof_static'
+                              or row['name'].startswith('orthogonal_accelerator__single_reflection_tof_static__tests_'))]
                     self.assertTrue(stages)
                     modules = [module for row in stages for module in row['command'].get('parameters', {}).get('SelectedTestModules', [])]
                     expected = {prefix + name for name in cases[path]}
@@ -1781,7 +1781,7 @@ $results|ConvertTo-Json -Depth 8 -Compress
                         request.read_text(encoding="utf-8-sig"))["stages"] if row["selected"]}
                     if path in consumer_paths:
                         selected = {module for name, stage in stages.items()
-                            if name.startswith("single_reflection_oa_tof_mass_analyzer_static")
+                            if name.startswith("orthogonal_accelerator__single_reflection_tof_static")
                             for module in stage["command"].get("parameters", {}).get("SelectedTestModules", [])}
                         expected = {project + "test_two_zone_comsol_calculation"}
                         if path == "src/msplatform/execution/resources/frozen_python_package.ps1":
@@ -1813,7 +1813,7 @@ $results|ConvertTo-Json -Depth 8 -Compress
                     stages = {row["name"]: row for row in json.loads(
                         request.read_text(encoding="utf-8-sig"))["stages"] if row["selected"]}
                     owner_rows = [row for name, row in stages.items()
-                                  if name.startswith("single_reflection_oa_tof_mass_analyzer_static")]
+                                  if name.startswith("orthogonal_accelerator__single_reflection_tof_static")]
                     self.assertTrue(owner_rows)
                     modules = [module for row in owner_rows
                                for module in row["command"].get("parameters", {}).get("SelectedTestModules", [])]
@@ -1965,7 +1965,7 @@ $base='src/msplatform/adapters/comsol/matlab/'
 $names=@('configure_comsol_mesh.m','add_comsol_size_feature.m','read_comsol_mesh_size_controls.m')
 $result=@(foreach($name in $names){
  $path=$base+$name;$owners=@{}
- foreach($stage in @('machine_contracts','rf_multipole_quadrupole_static','single_reflection_oa_tof_mass_analyzer_static','instrument_assembly','rf_multipole_domain_tests','rf_multipole_hexapole_static','rf_multipole_octupole_static','transverse_helical_filament_wehnelt_electron_gun_static','apertured_tube_electron_impact_ion_source_static')){
+ foreach($stage in @('machine_contracts','rf_multipole_quadrupole_static','orthogonal_accelerator__single_reflection_tof_static','instrument_assembly','rf_multipole_domain_tests','rf_multipole_hexapole_static','rf_multipole_octupole_static','transverse_helical_filament_wehnelt_electron_gun_static','apertured_tube_electron_impact_ion_source_static')){
   $route=$routes|Where-Object stage -eq $stage
   $selected=[bool](Get-ChangedRouteReason -Route $route -Paths @($path));$modules=@()
   if($selected){$paths=@(Get-GateOwnerChangedPaths -Route $route -ChangedPaths @($path));$tests=Get-GateChangedTests -Route $route -ChangedPaths $paths -KnownTestRoots $roots -RepoRoot $PWD.Path;if($null-ne$tests){$modules=@($tests.Modules)}}
@@ -1992,10 +1992,10 @@ ConvertTo-Json -InputObject $result -Depth 12 -Compress
                 for stage in ('rf_multipole_domain_tests','rf_multipole_hexapole_static','rf_multipole_octupole_static',
                               'transverse_helical_filament_wehnelt_electron_gun_static','apertured_tube_electron_impact_ion_source_static'):
                     self.assertFalse(owners[stage]['selected'], stage)
-                self.assertEqual(owners['single_reflection_oa_tof_mass_analyzer_static']['selected'], shared)
+                self.assertEqual(owners['orthogonal_accelerator__single_reflection_tof_static']['selected'], shared)
                 self.assertEqual(owners['instrument_assembly']['selected'], shared)
                 if shared:
-                    self.assertCountEqual(owners['single_reflection_oa_tof_mass_analyzer_static']['modules'], [
+                    self.assertCountEqual(owners['orthogonal_accelerator__single_reflection_tof_static']['modules'], [
                         'tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_two_zone_comsol_calculation.py',
                         'tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_paired_accelerator_field_adapters.py'])
                     self.assertEqual(owners['instrument_assembly']['modules'],
@@ -2016,7 +2016,7 @@ $cases=@(@{name='configure';paths=@($configure)},@{name='size';paths=@($size)},
 $results=@(foreach($case in $cases){
  $selected=@{};foreach($name in @('rf_multipole_generated_publications','rf_multipole_domain_tests',
  'rf_multipole_quadrupole_static','rf_multipole_hexapole_static','rf_multipole_octupole_static',
- 'single_reflection_oa_tof_mass_analyzer_static','transverse_helical_filament_wehnelt_electron_gun_static','instrument_assembly')){
+ 'orthogonal_accelerator__single_reflection_tof_static','transverse_helical_filament_wehnelt_electron_gun_static','instrument_assembly')){
   $route=$routes|Where-Object stage -eq $name;$selected[$name]=[bool](Get-ChangedRouteReason -Route $route -Paths $case.paths)
  }
  $quad=$routes|Where-Object stage -eq 'rf_multipole_quadrupole_static'
@@ -2039,7 +2039,7 @@ ConvertTo-Json -InputObject $results -Depth 12 -Compress
                 for nonconsumer in ("rf_multipole_domain_tests", "rf_multipole_hexapole_static",
                                     "rf_multipole_octupole_static", "transverse_helical_filament_wehnelt_electron_gun_static"):
                     self.assertFalse(selected[nonconsumer], (name, nonconsumer))
-                self.assertEqual(selected["single_reflection_oa_tof_mass_analyzer_static"], name in ("size", "typed"))
+                self.assertEqual(selected["orthogonal_accelerator__single_reflection_tof_static"], name in ("size", "typed"))
                 self.assertEqual(selected["instrument_assembly"], name in ("size", "typed"))
                 self.assertEqual(sorted(cases[name]["modules"]), expected)
         for name in ("unknown", "renamed"):
@@ -2296,7 +2296,7 @@ ConvertTo-Json -InputObject $results -Depth 16 -Compress
             self.assertTrue(all((REPO_ROOT / path).is_file() for path in selection["Modules"]))
 
     def test_independent_oa_and_downstream_field_select_actual_readers_and_workers(self) -> None:
-        oa_owner = "single_reflection_oa_tof_mass_analyzer_static"
+        oa_owner = "orthogonal_accelerator__single_reflection_tof_static"
         oa_tests = "tests/components/single_reflection_oa_tof_mass_analyzer/analysis/"
         cases = (
             ("machine_contracts", "src/msplatform/results/oa_two_zone_products.py",
@@ -2539,8 +2539,6 @@ ConvertTo-Json -InputObject $results -Depth 16 -Compress
             (project / directory).mkdir(parents=True, exist_ok=True)
         shutil.copyfile(REPO_ROOT / "tools/repository/oatof_verify.ps1",
                         common / "oatof_verify.ps1")
-        (project / "config/project.json").write_text(
-            '{"project_id":"single_reflection_oa_tof_mass_analyzer","lifecycle_status":"formal_revalidation_pending"}', encoding="utf-8")
         (common / "verify_oa_geometry.ps1").write_text(
             "# Inert geometry prerequisite for owner transport only.\n", encoding="utf-8")
         for source in ("src/msplatform/applications/oa_design.py",
@@ -2560,8 +2558,23 @@ ConvertTo-Json -InputObject $results -Depth 16 -Compress
             directory = root / package
             directory.mkdir(parents=True, exist_ok=True)
             (directory / "__init__.py").write_text("", encoding="utf-8")
+        for relative in (
+            "components/registry.py", "assembly/identity.py",
+            "components/orthogonal_accelerator/registration.py",
+            "components/single_reflection_tof/registration.py",
+            "components/single_reflection_tof/provider.py",
+            "components/single_reflection_tof/geometry.py",
+            "components/single_reflection_tof/geometry_members.py",
+            "components/rf_multipole/__init__.py",
+            "components/rf_multipole/grounded_shield.py",
+        ):
+            target = root / "src/msplatform" / relative
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(REPO_ROOT / "src/msplatform" / relative, target)
         catalog = json.loads((REPO_ROOT / "tools/repository/gate_catalog.json").read_text(encoding="utf-8"))
-        route = next(x for x in catalog["routes"] if x["stage"] == "single_reflection_oa_tof_mass_analyzer_static")
+        route = next(x for x in catalog["routes"] if x["stage"] == "orthogonal_accelerator__single_reflection_tof_static")
+        for path in route["owner_input_roots"]:
+            (root / path).mkdir(parents=True)
         peer = next(x for x in catalog["routes"] if x["stage"] == "machine_contracts")
         for item in (route, peer):
             item.pop("runtime_dependencies_path", None)
@@ -2627,7 +2640,7 @@ foreach($probe in (Get-Content (Join-Path $Root 'probes.json') -Raw|ConvertFrom-
  $plan=Join-Path $Root ($probe.name+'.json');$source=Join-Path $Root 'src/msplatform/applications/oa_three_zone_search.py'
  if($probe.name-eq'deleted'){Remove-Item -LiteralPath $source}
  try{
-  if($probe.name-eq'owner'){& (Join-Path $Root 'tools/repository/verify.ps1') -Scope Owner -Owner single_reflection_oa_tof_mass_analyzer -PythonExe $Python -PlanOnly -PlanPath $plan|Out-Null}
+  if($probe.name-eq'owner'){& (Join-Path $Root 'tools/repository/verify.ps1') -Scope Owner -Owner orthogonal_accelerator__single_reflection_tof -PythonExe $Python -PlanOnly -PlanPath $plan|Out-Null}
   elseif($probe.name-eq'repository'){& (Join-Path $Root 'tools/repository/verify.ps1') -Scope Repository -PythonExe $Python -PlanOnly -PlanPath $plan|Out-Null}
   else{& (Join-Path $Root 'tools/repository/verify.ps1') -ChangedPath @($probe.paths) -PythonExe $Python -PlanOnly -PlanPath $plan|Out-Null}
   $reports[$probe.name]=Get-Content -LiteralPath $plan -Raw|ConvertFrom-Json -Depth 100
@@ -2639,7 +2652,7 @@ $reports|ConvertTo-Json -Depth 100|Set-Content -LiteralPath (Join-Path $Root 'pl
                                      cwd=root, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=90)
             self.assertEqual(outcome.returncode, 0, outcome.stdout + outcome.stderr)
             plans = json.loads((root / "plans.json").read_text(encoding="utf-8-sig"))
-            stage = "single_reflection_oa_tof_mass_analyzer_static"
+            stage = "orthogonal_accelerator__single_reflection_tof_static"
             expected = {x[:-3].replace("/", ".") for x in modules}
             for name in ("leaf", "docs_and_test", "cross_owner"):
                 selected = [x for x in plans[name]["stages"] if x["name"].startswith(stage)]

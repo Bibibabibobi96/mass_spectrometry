@@ -247,7 +247,7 @@ class ChangedGateContractTests(unittest.TestCase):
                              for row in selected for value in row["command"].get("arguments", [])}
                 self.assertTrue(direct <= all_tests | common, direct - (all_tests | common))
                 oa_tests = {value.rsplit(".", 1)[-1] for row in selected
-                            if row["name"].startswith("single_reflection_oa_tof_mass_analyzer_static")
+                            if row["name"].startswith("orthogonal_accelerator__single_reflection_tof_static")
                             for value in row["command"].get("parameters", {}).get("SelectedTestModules", [])}
                 self.assertTrue(oa <= oa_tests, oa - oa_tests)
 
@@ -302,7 +302,7 @@ class ChangedGateContractTests(unittest.TestCase):
             ('src/msplatform/results/mr_peak_output.py', 'multi_reflection_tof_static',
              'tests.components.multi_reflection_tof.analysis.test_measured_component_analysis'),
             ('src/msplatform/applications/oa_cross_solver_reanalysis.py',
-             'single_reflection_oa_tof_mass_analyzer_static',
+             'orthogonal_accelerator__single_reflection_tof_static',
              'tests.components.single_reflection_oa_tof_mass_analyzer.analysis.test_field_comparison_contracts'),
         )
         for path, owner, consumer in cases:
@@ -381,7 +381,7 @@ class ChangedGateContractTests(unittest.TestCase):
             'tests.contracts.test_simion_tracing_units',
         } <= modules)
     def test_installed_tof_design_preserves_full_owner_and_host_entry_consumers(self):
-        owner = "single_reflection_oa_tof_mass_analyzer_static"
+        owner = "orthogonal_accelerator__single_reflection_tof_static"
         host = "host_resource_scheduler_tests"
         comparison = "src/msplatform/assembly/models/oa_tof/ideal_source_comparison.py"
         cases = ((comparison, True),
@@ -476,7 +476,7 @@ class ChangedGateContractTests(unittest.TestCase):
             with self.subTest(source_id=source_id):
                 request, _ = self.plan("-ChangedPath", source_id)
                 modules = {value for row in request["stages"]
-                   if row["name"].startswith("single_reflection_oa_tof_mass_analyzer_static")
+                   if row["name"].startswith("orthogonal_accelerator__single_reflection_tof_static")
                    for value in row["command"].get("parameters", {}).get("SelectedTestModules", [])}
                 self.assertEqual(modules, {
                     'tests.components.single_reflection_oa_tof_mass_analyzer.analysis.test_solver_diagnostics',
@@ -636,7 +636,7 @@ class ChangedGateContractTests(unittest.TestCase):
     def test_oa_ideal_acceptance_table_selects_its_producer_and_reader(self):
         plan, _ = self.plan('-ChangedPath', 'src/msplatform/results/oa_ideal_source.py')
         stage = next(row for row in plan['stages']
-                     if row['name'] == 'single_reflection_oa_tof_mass_analyzer_static' and row['selected'])
+                     if row['name'] == 'orthogonal_accelerator__single_reflection_tof_static' and row['selected'])
         modules = stage['command']['parameters']['SelectedTestModules']
         names = [name.removesuffix('.py').replace('/', '.') for name in modules]
         self.assertEqual(names.count('tests.components.single_reflection_oa_tof_mass_analyzer.analysis.test_ideal_acceptance_workflow'), 1)
@@ -690,11 +690,11 @@ foreach($case in $cases){{
         self.assertEqual(len({row["name"] for row in repository["stages"]}), len(repository["stages"]))
 
     def test_sfi_owner_plan_retains_preflight_and_unique_test_shards(self):
-        stage = 'single_reflection_oa_tof_mass_analyzer_static'
+        stage = 'orthogonal_accelerator__single_reflection_tof_static'
         expected = {'.'.join(path.relative_to(REPO_ROOT).with_suffix('').parts)
                     for path in (REPO_ROOT / 'tests/components/single_reflection_oa_tof_mass_analyzer').rglob('test_*.py')}
         for arguments in (
-            ('-Scope', 'Owner', '-Owner', 'single_reflection_oa_tof_mass_analyzer'),
+            ('-Scope', 'Owner', '-Owner', 'orthogonal_accelerator__single_reflection_tof'),
             ('-ChangedPath', 'src/msplatform/components/single_reflection_tof/reflectron_theory.py'),
         ):
             with self.subTest(arguments=arguments):
@@ -723,7 +723,7 @@ foreach($case in $cases){{
     def test_owner_scope_selects_complete_owner_checks_without_unrelated_project_scan(self):
         request, _ = self.plan("-Scope", "Owner", "-Owner", "orthogonal_accelerator")
         stages = {row["name"]:row for row in request["stages"]}
-        owner_route = next(route for route in self.routes if route.get("project_id")=="orthogonal_accelerator")
+        owner_route = next(route for route in self.routes if route.get("owner_kind")=="component" and route.get("owner")=="orthogonal_accelerator")
         self.assertIn(owner_route["stage"], stages)
         expected = owner_route.get("repository_gate_command", owner_route["command"])
         actual = stages[owner_route["stage"]]["command"]
@@ -731,7 +731,7 @@ foreach($case in $cases){{
         for key, value in expected.get("parameters", {}).items():
             if key != "PythonExe":
                 self.assertEqual(actual["parameters"][key], value)
-        unrelated = {route["stage"] for route in self.routes if route.get("project_id") not in (None,"orthogonal_accelerator")}
+        unrelated = {route["stage"] for route in self.routes if route.get("owner_kind") and route.get("owner") != "orthogonal_accelerator"}
         self.assertFalse(unrelated.intersection(stages), unrelated.intersection(stages))
         lint = stages["ruff_changed_python"]["command"]["arguments"][3:]
         self.assertTrue(lint)
@@ -844,13 +844,16 @@ foreach($case in $cases){{
     def test_unknown_owner_is_rejected_during_selection_before_resource_admission(self):
         with tempfile.TemporaryDirectory(prefix="unknown_owner_plan_") as directory:
             ledger = Path(directory)/"ledger.sqlite3"
-            result = subprocess.run([shutil.which("pwsh"),"-NoProfile","-File",str(CHANGED_GATE),
-                "-PythonExe",sys.executable,"-Scope","Owner","-Owner","no_such_owner","-PlanOnly"],
-                cwd=REPO_ROOT,capture_output=True,text=True,encoding="utf-8",timeout=30,
-                env={**os.environ,"MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH":str(ledger)})
-            self.assertNotEqual(result.returncode,0)
-            self.assertIn("owner",result.stderr.lower())
-            self.assertFalse(ledger.exists())
+            for owner in ("no_such_owner", "single_reflection_oa_tof_mass_analyzer",
+                          "single_reflection_oa_tof_mass_analyzer_static"):
+                with self.subTest(owner=owner):
+                    result = subprocess.run([shutil.which("pwsh"),"-NoProfile","-File",str(CHANGED_GATE),
+                        "-PythonExe",sys.executable,"-Scope","Owner","-Owner",owner,"-PlanOnly"],
+                        cwd=REPO_ROOT,capture_output=True,text=True,encoding="utf-8",timeout=30,
+                        env={**os.environ,"MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH":str(ledger)})
+                    self.assertNotEqual(result.returncode,0)
+                    self.assertIn("unsupported verification owner",result.stderr.lower())
+                    self.assertFalse(ledger.exists())
 
     def test_short_analysis_batches_preserve_each_declared_module_once(self):
         request, _ = self.plan("-Scope", "Repository")
@@ -1376,7 +1379,7 @@ exit 0
     def test_accelerator_provider_and_shared_geometry_route_to_consumers(self) -> None:
         provider = self.routed_stages("src/msplatform/components/orthogonal_accelerator/accelerator_time_focus.py")
         self.assertTrue({
-            "orthogonal_accelerator_static", "single_reflection_oa_tof_mass_analyzer_static",
+            "orthogonal_accelerator_static", "orthogonal_accelerator__single_reflection_tof_static",
                     } <= provider.keys())
         primitives = self.routed_stages("src/msplatform/adapters/simion/gem_primitives.py")
         self.assertTrue({
@@ -1385,7 +1388,7 @@ exit 0
 
     def test_accelerator_test_only_routes_preserve_actual_shared_fixture_consumers(self) -> None:
         downstream = {"instrument_assembly", "multi_reflection_tof_static",
-                      "single_reflection_oa_tof_mass_analyzer_static"}
+                      "orthogonal_accelerator__single_reflection_tof_static"}
         prefix = "tests/components/orthogonal_accelerator/"
         for relative in ("analysis/test_component_focus_analysis.py",
                          "analysis/test_two_zone_geometry.py"):
@@ -1402,7 +1405,7 @@ exit 0
                 self.assertTrue(any(name == "instrument_assembly" or name.startswith("instrument_assembly__tests_") for name in stages), stages)
                 self.assertIn("orthogonal_accelerator_static", stages)
                 self.assertNotIn("multi_reflection_tof_static", stages)
-                self.assertNotIn("single_reflection_oa_tof_mass_analyzer_static", stages)
+                self.assertNotIn("orthogonal_accelerator__single_reflection_tof_static", stages)
         self.assertTrue(downstream <= self.routed_stages(
             "src/msplatform/components/orthogonal_accelerator/accelerator_time_focus.py").keys())
         for installed in ("src/msplatform/applications/oa_focus_results.py",
@@ -1452,11 +1455,11 @@ exit 0
                 else:
                     self.assertIn(module, route["command"]["arguments"])
         self.assertTrue({
-            "single_reflection_oa_tof_mass_analyzer_static",
+            "orthogonal_accelerator__single_reflection_tof_static",
                     } <= self.routed_stages("src/msplatform/analysis/longitudinal_fit.py").keys())
         self.assertIn("orthogonal_accelerator_static",
                       self.routed_stages("src/msplatform/contracts/expected_values.py"))
-        self.assertTrue({"single_reflection_oa_tof_mass_analyzer_static", "instrument_assembly"}
+        self.assertTrue({"orthogonal_accelerator__single_reflection_tof_static", "instrument_assembly"}
                         <= self.routed_stages("src/msplatform/analysis/field_comparison.py").keys())
 
     def test_host_scheduler_and_adapters_keep_regression_routes(self) -> None:
@@ -1540,26 +1543,54 @@ exit 0
         self.assertFalse(any(row['selected'] and row['name'].startswith('instrument_assembly')
                              for row in plan['stages']))
 
-    def test_routes_project_config_to_its_own_static_gate(self) -> None:
-        from msplatform.contracts.machine_contracts import load_json
-        from tools.repository.owner_contracts import descriptor_paths
+    def test_routes_cover_canonical_components_and_oa_assembly(self) -> None:
+        from msplatform.assembly.identity import assembly_name
+        from msplatform.components.registry import _BUILTIN_COMPONENTS
 
-        paths = descriptor_paths(REPO_ROOT)
-        descriptors = {load_json(path)["project_id"]: path.relative_to(REPO_ROOT).as_posix()
-                       for path in paths}
-        self.assertEqual(len(descriptors), len(paths))
-        project_routes = [route for route in self.routes if "project_id" in route]
-        self.assertEqual({route["project_id"] for route in project_routes}, set(descriptors))
-        self.assertEqual(
-            len(project_routes),
-            len({route["project_id"] for route in project_routes}),
-        )
-        for route in project_routes:
-            project_id = route["project_id"]
-            self.assertTrue((REPO_ROOT / route["command"]["script"]).is_file())
-            selected = self.routed_stages(descriptors[project_id])
-            self.assertIn(route["stage"], selected)
-            self.assertIn("owner_contracts", selected)
+        def check_complete_attribution(routes):
+            typed = [route for route in routes if "owner_kind" in route]
+            self.assertEqual(len({route["owner"] for route in typed}), len(typed))
+            self.assertFalse(any("project_id" in route for route in routes))
+            components = {route["owner"] for route in typed if route["owner_kind"] == "component"}
+            assemblies = [route for route in typed if route["owner_kind"] == "assembly"]
+            self.assertEqual(components, set(_BUILTIN_COMPONENTS) - {"single_reflection_tof"})
+            self.assertEqual(len(assemblies), 1)
+            assembly = assemblies[0]
+            self.assertEqual(assembly["owner_components"], ["orthogonal_accelerator", "single_reflection_tof"])
+            self.assertEqual(assembly["owner"], assembly_name(assembly["owner_components"]))
+            for route in typed:
+                self.assertTrue((REPO_ROOT / route["command"]["script"]).is_file())
+
+        check_complete_attribution(self.routes)
+        for route in (route for route in self.routes if "owner_kind" in route):
+            with self.subTest(missing_route=route["stage"]), self.assertRaises(AssertionError):
+                check_complete_attribution([other for other in self.routes if other is not route])
+
+    def test_typed_gate_owner_rejects_extra_duplicate_mismatched_and_retired_routes(self) -> None:
+        script = """
+$ErrorActionPreference='Stop'
+. ./tools/repository/gate_catalog_support.ps1
+$routes=@((Get-Content -Raw ./tools/repository/gate_catalog.json | ConvertFrom-Json -Depth 32).routes)
+Assert-GateOwnerAttribution -Routes $routes -RepoRoot $PWD.Path
+$invalid = @(
+    [pscustomobject]@{owner_kind='component';owner='plugin_not_registered'},
+    [pscustomobject]@{owner_kind='component';owner='ion_processor'},
+    [pscustomobject]@{owner_kind='assembly';owner='single_reflection_tof__orthogonal_accelerator';
+                     owner_components=@('orthogonal_accelerator','single_reflection_tof')},
+    [pscustomobject]@{owner_kind='component';owner='single_reflection_oa_tof_mass_analyzer'},
+    [pscustomobject]@{project_id='ion_processor'}
+)
+foreach ($entry in $invalid) {
+    $rejected=$false
+    try { Assert-GateOwnerAttribution -Routes ($routes + @($entry)) -RepoRoot $PWD.Path }
+    catch { $rejected=$_.Exception.Message -match 'typed owner attribution|project_id is retired' }
+    if (-not $rejected) { throw "Invalid owner route was not rejected: $($entry | ConvertTo-Json -Compress)" }
+}
+"""
+        result = subprocess.run([shutil.which("pwsh"), "-NoProfile", "-Command", script],
+            cwd=REPO_ROOT, env={**os.environ, "SIMULATION_PYTHON_EXE": sys.executable},
+            capture_output=True, text=True, encoding="utf-8", timeout=30)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_retired_root_paths_do_not_match_the_current_catalog(self) -> None:
         retired_paths = (
@@ -1606,7 +1637,7 @@ exit 0
 
     def test_multipole_variants_have_separate_routes_and_one_project_registration(self) -> None:
         stages = {f"rf_multipole_{variant}_static" for variant in ("quadrupole", "hexapole", "octupole")}
-        project_routes = [route for route in self.routes if route.get("project_id") == "rf_multipole_ion_optics"]
+        project_routes = [route for route in self.routes if route.get("owner_kind") == "component" and route.get("owner") == "rf_multipole_ion_optics"]
         self.assertEqual([route["stage"] for route in project_routes], ["rf_multipole_generated_publications"])
         for variant in ("quadrupole", "hexapole", "octupole"):
             expected = f"rf_multipole_{variant}_static"
@@ -1633,7 +1664,7 @@ exit 0
             with self.subTest(path=path):
                 self.assertTrue(stages.issubset(self.routed_stages(path)))
         for old in ("rf_quadrupole_ion_optics", "rf_hexapole_ion_optics", "rf_octupole_ion_optics"):
-            self.assertFalse(any(route.get("project_id") == old for route in self.routes))
+            self.assertFalse(any(route.get("owner") == old for route in self.routes))
             self.assertFalse(any(route["command"].get("script") == f"projects/{old}/verify_project.ps1" for route in self.routes))
 
     def test_variant_plan_includes_freshness_and_only_its_static_selection(self) -> None:
@@ -1861,7 +1892,7 @@ $result|ConvertTo-Json -Compress
                     'tests/components/rf_multipole_ion_optics/analysis/test_frozen_matlab_closure.py',
                     'tests/components/rf_multipole_ion_optics/analysis/test_comsol_mesh_report.py'])
                 shared = name != 'configure_comsol_mesh.m'
-                oa = rows_for('single_reflection_oa_tof_mass_analyzer_static')
+                oa = rows_for('orthogonal_accelerator__single_reflection_tof_static')
                 integration = rows_for('instrument_assembly')
                 self.assertEqual(bool(oa), shared); self.assertEqual(bool(integration), shared)
                 if shared:
@@ -1900,12 +1931,12 @@ $result|ConvertTo-Json -Compress
                 if path.rsplit("/", 1)[-1] in {"build_and_export_paired_accelerator_field.m",
                         "oatof_build_accelerator_geometry.m", "oatof_build_grid_geometry.m"}:
                     self.assertFalse(any(name == "instrument_assembly" or name.startswith("instrument_assembly__tests_") for name in selected_stages), selected[1])
-                    self.assertIn("single_reflection_oa_tof_mass_analyzer_static", selected_stages)
+                    self.assertIn("orthogonal_accelerator__single_reflection_tof_static", selected_stages)
                     continue
                 if path.endswith("/export_paired_accelerator_field.lua"):
                     # Static-field production now belongs to the current Store operation;
                     # the pulse integration owner does not consume this sampler.
-                    self.assertIn("single_reflection_oa_tof_mass_analyzer_static", selected_stages)
+                    self.assertIn("orthogonal_accelerator__single_reflection_tof_static", selected_stages)
                     request, _ = self.plan('-ChangedPath', path)
                     contracts = [row for row in request['stages'] if row['name'].startswith('machine_contracts')]
                     common = [contract_test_path(value) for row in contracts
@@ -1944,7 +1975,7 @@ $result|ConvertTo-Json -Compress
     def test_mrtof_uses_fast_changed_gate_and_complete_solver_free_l2_gate(self) -> None:
         route = next(
             item for item in self.routes
-            if item.get("project_id") == "multi_reflection_tof"
+            if item.get("owner_kind") == "component" and item.get("owner") == "multi_reflection_tof"
         )
         self.assertEqual(
             route["command"]["parameters"],
@@ -2137,7 +2168,7 @@ $full.parameters.PSObject.Properties.Remove('PreflightOnly')
 
     def test_specialized_schemas_use_owner_and_metadata_without_directory_fanout(self) -> None:
         stages = self.routed_stages("src/msplatform/contracts/schemas/oa_ideal_numerics.schema.json")
-        self.assertEqual(set(stages), {"machine_contracts", "single_reflection_oa_tof_mass_analyzer_static",
+        self.assertEqual(set(stages), {"machine_contracts", "orthogonal_accelerator__single_reflection_tof_static",
                                       "instrument_assembly"})
         for path in ("src/msplatform/contracts/schemas/future_unknown.schema.json",
                      "src/msplatform/contracts/machine_contracts.py", "src/msplatform/execution/resources/run_artifact_support.ps1"):
@@ -2406,7 +2437,7 @@ exit ([int]$env:CI_FIXTURE_EXIT)
             "instrument_assembly": ["tests.assembly.single_reflection.test_single_reflection_owner_recovery"],
             "rf_multipole_quadrupole_static": [rf + name for name in (
                 "test_comsol_owner_finalization", "test_owner_finalization_recovery", "test_simion_powershell_owner")],
-            "single_reflection_oa_tof_mass_analyzer_static": [single + "test_managed_oa_pa"],
+            "orthogonal_accelerator__single_reflection_tof_static": [single + "test_managed_oa_pa"],
         }
 
         def selected_modules(request, owner):
@@ -2467,7 +2498,7 @@ exit ([int]$env:CI_FIXTURE_EXIT)
         resource_consumers = domain_stages | {
             "livelink_resource_stages_tests", "instrument_assembly",
             "multi_reflection_tof_static",
-            "single_reflection_oa_tof_mass_analyzer_static",
+            "orthogonal_accelerator__single_reflection_tof_static",
             "ion_processor_static",
             "dual_cone_tandem_quadrupole_static",
             "transverse_helical_filament_wehnelt_electron_gun_static",
@@ -2581,7 +2612,7 @@ exit ([int]$env:CI_FIXTURE_EXIT)
         self.assertEqual(self.routed_stages("docs/COMSOL_BACKEND.md"), {})
         consumers = {
             "rf_multipole_generated_publications", "rf_multipole_domain_tests",
-            "single_reflection_oa_tof_mass_analyzer_static", "rf_multipole_quadrupole_static",
+            "orthogonal_accelerator__single_reflection_tof_static", "rf_multipole_quadrupole_static",
             "rf_multipole_hexapole_static", "rf_multipole_octupole_static",
             "transverse_helical_filament_wehnelt_electron_gun_static",
         }

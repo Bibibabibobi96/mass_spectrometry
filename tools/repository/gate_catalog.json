@@ -663,7 +663,7 @@
           "StructuralVariant": "All"
         }
       },
-      "project_id": "rf_multipole_ion_optics",
+      "owner_kind": "component",
       "owner": "rf_multipole_ion_optics"
     },
     {
@@ -5409,7 +5409,7 @@
       "stage": "orthogonal_accelerator_static",
       "dependency_profile": "locked",
       "repository_gate_group": "regression",
-      "project_id": "orthogonal_accelerator",
+      "owner_kind": "component",
       "matches": [
         {"exact": "src/msplatform/applications/resources/component_focus_flight_action.ps1", "reason": "oa_focus_frozen_stage_changed"},
         {"exact": "src/msplatform/applications/resources/focus_python.ps1", "reason": "oa_focus_frozen_stage_changed"},
@@ -5495,7 +5495,7 @@
       "stage": "multi_reflection_tof_static",
       "dependency_profile": "locked",
       "repository_gate_group": "regression",
-      "project_id": "multi_reflection_tof",
+      "owner_kind": "component",
       "matches": [
         {"exact": "src/msplatform/applications/resources/run_native_static_field_provider.ps1", "reason": "native_scalar_provider_freezer_changed"},
         {"regex": "^src/msplatform/(?:applications/mr_native_field|adapters/simion/(?:mr_static_field|static_field_codec))\\.py$", "reason": "mr_native_static_field_current_admission_changed"},
@@ -6825,10 +6825,12 @@
       "owner": "multi_reflection_tof"
     },
     {
-      "stage": "single_reflection_oa_tof_mass_analyzer_static",
+      "stage": "orthogonal_accelerator__single_reflection_tof_static",
       "dependency_profile": "locked",
       "repository_gate_group": "regression",
-      "project_id": "single_reflection_oa_tof_mass_analyzer",
+      "owner_kind": "assembly",
+      "owner_components": ["orthogonal_accelerator", "single_reflection_tof"],
+      "owner_input_roots": ["tests/assembly/single_reflection_oa_tof_mass_analyzer/"],
       "matches": [
         {
           "exact": "src/msplatform/adapters/simion/resources/oatof_detector_ground.gem",
@@ -7456,7 +7458,7 @@
           }
         ]
       },
-      "owner": "single_reflection_oa_tof_mass_analyzer",
+      "owner": "orthogonal_accelerator__single_reflection_tof",
       "repository_gate_command": {
         "runner": "powershell",
         "script": "tools/repository/oatof_verify.ps1",
@@ -8571,7 +8573,7 @@
       "stage": "ion_processor_static",
       "dependency_profile": "locked",
       "repository_gate_group": "regression",
-      "project_id": "ion_processor",
+      "owner_kind": "component",
       "matches": [
         {"exact": "src/msplatform/visualization/ip_field_diagnostics.py", "reason": "ion_processor_field_visualization_changed"},
         {"exact": "src/msplatform/results/ip_frozen_runtime.py", "reason": "ion_processor_frozen_runtime_changed"},
@@ -8821,7 +8823,7 @@
       "stage": "dual_cone_tandem_quadrupole_static",
       "dependency_profile": "locked",
       "repository_gate_group": "regression",
-      "project_id": "dual_cone_tandem_quadrupole",
+      "owner_kind": "component",
       "matches": [
         {
           "exact": "src/msplatform/applications/comsol_gas_flow.py",
@@ -8987,7 +8989,7 @@
       "stage": "transverse_helical_filament_wehnelt_electron_gun_static",
       "dependency_profile": "locked",
       "repository_gate_group": "regression",
-      "project_id": "transverse_helical_filament_wehnelt_electron_gun",
+      "owner_kind": "component",
       "matches": [
         {
           "exact": "tools/repository/wehnelt_verify.ps1",
@@ -9044,7 +9046,7 @@
       "stage": "apertured_tube_electron_impact_ion_source_static",
       "dependency_profile": "locked",
       "repository_gate_group": "regression",
-      "project_id": "apertured_tube_electron_impact_ion_source",
+      "owner_kind": "component",
       "matches": [
         {
           "exact": "tools/repository/ei_verify.ps1",

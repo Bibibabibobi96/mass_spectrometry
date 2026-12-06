@@ -239,9 +239,19 @@ if ($FullScope) {
             ($null -ne $_.PSObject.Properties['owner'] -and [string]$_.owner -eq $ownerName) })
         $declaredOwners=@($ownerRoutes|ForEach-Object{if($null-ne$_.PSObject.Properties['owner']){[string]$_.owner}}|Sort-Object -Unique)
         $sourceOwner=if($declaredOwners.Count-eq1){$declaredOwners[0]}else{$ownerName}
-        $roots = @($sourceOwner, ('src/msplatform/components/' + $sourceOwner),
-            ('tests/components/' + $sourceOwner), ('tests/assembly/' + $sourceOwner), ('tests/' + $sourceOwner)) |
-            Sort-Object -Unique | Where-Object {
+        # Assembly observation roots use declared paths, independent of owner spelling.
+        $assemblyScopes = @($ownerRoutes | Where-Object {
+            $null -ne $_.PSObject.Properties['owner_kind'] -and $_.owner_kind -eq 'assembly' -and
+            $null -ne $_.PSObject.Properties['test_selection']
+        } | ForEach-Object {
+            ([string]$_.test_selection.scope).TrimEnd('/')
+            if ($null -ne $_.PSObject.Properties['owner_input_roots']) {
+                $_.owner_input_roots | ForEach-Object { ([string]$_).TrimEnd('/') }
+            }
+        })
+        $roots = (@($sourceOwner, ('src/msplatform/components/' + $sourceOwner),
+            ('tests/components/' + $sourceOwner), ('tests/assembly/' + $sourceOwner), ('tests/' + $sourceOwner)) +
+            $assemblyScopes) | Sort-Object -Unique | Where-Object {
                 Test-Path -LiteralPath (Join-Path $repoRoot $_) -PathType Container
             }
         foreach ($root in ($roots | Sort-Object -Unique)) {
