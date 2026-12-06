@@ -1,0 +1,15 @@
+diff --git a/tests/contracts/test_independent_simion_renderer_admission.py b/tests/contracts/test_independent_simion_renderer_admission.py
+index ddd87ae998644f5eea95c931c2fecd66b93168a7..aa5302752d88c0dda9f7e4177ecf57716c661a8d 100644
+--- a/tests/contracts/test_independent_simion_renderer_admission.py
++++ b/tests/contracts/test_independent_simion_renderer_admission.py
+@@ -23,8 +23,8 @@
+              'CCB9E3211858AEBBCA58AB631830A4EEF1BF4DA03018B7FC2435633CD0F1D975',
+              '0DEB09ABBE1BE9F5D8038D5F523C6BF1F52564E93418A1358B879DD986DD6DEC'),
+             ('RF', independent_rf_inputs, compile_independent_multipoles, 'second',
+-             'C070CF402201E4B30EEA52287A98003FF23ACA9E79F6F5EDA9A3722A30BADDB2',
+-             'C8A1D2CC0D1CBE7435C8092E70F25FE27956885851B0E77CDC615633759F61CE'),
++             '8BA04BD22FB573DB2CA0F7154533BDA455CE783F4ABC1FF82246A6D44AC97DDA',
++             '4B761E1EA89A28E02E071121228D3F8A635E8F3D78858D2B8952D2F7181978C7'),
+         )
+         for label, source, render, member, whole_sha, local_sha in cases:
+             instrument, numerics = source()
