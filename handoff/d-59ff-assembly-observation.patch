@@ -1,0 +1,403 @@
+diff --git a/src/msplatform/adapters/simion/particle_data.py b/src/msplatform/adapters/simion/particle_data.py
+index b06ee43..a78b77f 100644
+--- a/src/msplatform/adapters/simion/particle_data.py
++++ b/src/msplatform/adapters/simion/particle_data.py
+@@ -141,7 +141,7 @@ def native_result_rows(source_rows: Mapping[int, Mapping[str, Any]], collection:
+         if native_detector:
+             if pid not in detector_events or native_terminal['instance'] != detector_instance:
+                 raise ValueError('native detector taxonomy lacks its bound detector instance/event')
+-            if len(detection) != 1:
++            if detector_requested and len(detection) != 1:
+                 missing_detector.append(pid)
+         elif pid in detector_events:
+             raise ValueError('native detector event conflicts with terminal taxonomy')
+diff --git a/src/msplatform/adapters/simion/rf_tracing_collection.py b/src/msplatform/adapters/simion/rf_tracing_collection.py
+index 629d7c6..e7fce53 100644
+--- a/src/msplatform/adapters/simion/rf_tracing_collection.py
++++ b/src/msplatform/adapters/simion/rf_tracing_collection.py
+@@ -116,6 +116,21 @@ def _collect_assembly_observations(raw, metadata, births, terminals):
+                 order=order, raw_logs=list(dict.fromkeys(str(item[3]) for item in raw)))
+ 
+ 
++def _assembly_detector_read_options(metadata, source_provenance):
++    detector_ids = {row['observation_id'] for row in metadata.get('plane_observations') or ()
++                    if row.get('schema_version') == 2}
++    if not detector_ids:
++        return {}
++    authority = metadata.get('plane_observation_authority')
++    frame = source_provenance.get('target_frame_id')
++    if (not isinstance(frame, str) or not frame or not isinstance(authority, dict)
++            or set(authority) != detector_ids or any(
++                not isinstance(face, dict) or set(face) != {'frame_id', 'center_mm', 'normal', 'radius_mm'}
++                or face['frame_id'] != frame for face in authority.values())):
++        raise ValueError('Assembly detector observation lacks its frozen native surface authority and source frame')
++    return dict(plane_authority=authority, native_frame_id=frame)
++
++
+ def read_rf_tracing_facts(log_paths,*,source_rows,source_provenance,flight,batches,cohort_scope='complete'):
+     from msplatform.adapters.simion.tracing_observations import read_plane_observations,read_cut_stop_events
+     if len(log_paths)!=len(batches) or not batches:raise ValueError('RF log/unit binding differs')
+@@ -126,7 +141,10 @@ def read_rf_tracing_facts(log_paths,*,source_rows,source_provenance,flight,batch
+     assembly = flight.get('tracing_kind') == 'assembly_pulse'
+     assembly_raw = []
+     assembly_metadata = batches[0]['build_metadata']
+-    if assembly: _assembly_observation_contract(assembly_metadata)
++    detector_options = {}
++    if assembly:
++        _assembly_observation_contract(assembly_metadata)
++        detector_options = _assembly_detector_read_options(assembly_metadata, source_provenance)
+     fields={'event','reason','particle_id','ion','instrument_time_us','x_mm','y_mm','z_mm',
+         'vx_mm_per_us','vy_mm_per_us','vz_mm_per_us','mass_amu','charge_state','instance'}
+     mothers={r['particle_id']:r for r in source_provenance['mother_records']}
+@@ -159,7 +177,8 @@ def read_rf_tracing_facts(log_paths,*,source_rows,source_provenance,flight,batch
+         metadata=case['build_metadata']
+         if metadata.get('plane_observations')!=definitions or metadata.get('propagation_stop')!=policy:
+             raise ValueError('RF units disagree on observations/stop')
+-        if assembly and any(metadata.get(k) != assembly_metadata.get(k) for k in ('native_instance_observations', 'ideal_surface_observations')):
++        if assembly and any(metadata.get(k) != assembly_metadata.get(k) for k in (
++                'native_instance_observations', 'ideal_surface_observations', 'plane_observation_authority')):
+             raise ValueError('Assembly units disagree on native observation metadata')
+         clock=metadata['source_clock'];birth_values=clock['original_birth_times_us'];deadline_values=clock['absolute_deadlines_us']
+         if birth_values!=[mothers[pid]['particle_birth_time_us'] for pid in ids] or len(deadline_values)!=len(ids):
+@@ -249,7 +268,9 @@ def read_rf_tracing_facts(log_paths,*,source_rows,source_provenance,flight,batch
+         dynamics.append(controls[0])
+     if seen!=ordered or len(set(seen))!=len(seen) or set(births)!=set(ordered) or set(terminals)!=set(ordered):
+         raise ValueError('RF logs omit/duplicate source cohort actual births or native terminals')
+-    observation=(read_plane_observations(logs,ordered,counts,definitions,consumed_plane_events=consumed,allow_focus_boundary=focus) if definitions else None)
++    observation = (read_plane_observations(logs, ordered, counts, definitions, consumed_plane_events=consumed,
++                                          allow_focus_boundary=focus, **detector_options)
++                   if definitions else None)
+     if focus:
+         if observation is None or observation['status'] != 'complete':
+             raise ValueError('OA focus requires complete plane evidence')
+diff --git a/src/msplatform/adapters/simion/rf_tracing_program.py b/src/msplatform/adapters/simion/rf_tracing_program.py
+index e005a83..e5f9be0 100644
+--- a/src/msplatform/adapters/simion/rf_tracing_program.py
++++ b/src/msplatform/adapters/simion/rf_tracing_program.py
+@@ -214,10 +214,12 @@ function segment.tstep_adjust()
+ end
+ '''
+     definitions = plan['observations']['plane_observations']
++    plane_metadata = {}
+     ids = [row['particle_id'] for row in plan['rows']]
+     if definitions:
+         program = _instrument_plane_observations(program, definitions, geometry, consumed_plane_events=[],
+-            particle_ids=ids, start_times_us=[row['instrument_time_us'] for row in plan['rows']], propagation_stop=None)
++            particle_ids=ids, start_times_us=[row['instrument_time_us'] for row in plan['rows']],
++            propagation_stop=None, build_metadata=plane_metadata)
+     # Both observers use only RF's terminal-reconciled accepted intervals.
+     if definitions:
+         program = _stage_rf_plane_observations(program)
+@@ -326,6 +328,10 @@ end
+         consumed_plane_events=[], propagation_stop=None,
+         source_clock=dict(original_birth_times_us=[row['particle_birth_time_us'] for row in plan['rows']],
+                           absolute_deadlines_us=[plan['absolute_deadlines_us_by_particle_id'][pid] for pid in ids]))
++    detector_ids = [row['observation_id'] for row in definitions or () if row['schema_version'] == 2]
++    if detector_ids:
++        metadata['plane_observation_authority'] = {
++            key: plane_metadata['plane_observation_authority'][key] for key in detector_ids}
+     return program, metadata
+ 
+ 
+diff --git a/src/msplatform/applications/simion_tracing_execution.py b/src/msplatform/applications/simion_tracing_execution.py
+index f7e3c9b..5906619 100644
+--- a/src/msplatform/applications/simion_tracing_execution.py
++++ b/src/msplatform/applications/simion_tracing_execution.py
+@@ -545,6 +545,33 @@ def build_simion_trace_result(source_rows, collection, *, backend_version, obser
+     return _trace_result_from_recorded_si(**rows)
+ 
+ 
++def _particle_observation_bindings(plan, geometry):
++    definitions = plan['observations'].get('plane_observations', [])
++    focus = plan['flight'].get('oa_focus_runtime') is not None
++    if plan['flight'].get('tracing_kind') != 'assembly_pulse':
++        return {row['observation_id']: dict(component_id=row['source_instance_id'],
++                    surface_id=row['observation_id'] if focus else row['surface_id'], electrode_id=None,
++                    kind='observation' if focus else 'detector') for row in definitions}
++
++    bindings = {}
++    face = geometry['detector_active_face']
++    for row in definitions:
++        observation_id = row['observation_id']
++        instance = row['source_instance_id']
++        if observation_id in bindings:
++            raise ValueError('duplicate Assembly particle observation identity')
++        if type(row.get('schema_version')) is int and row['schema_version'] == 1 and 'port_id' in row:
++            # collection.json retains the actual port in the original definition.
++            kind, surface = 'observation', observation_id
++        elif (type(row.get('schema_version')) is int and row['schema_version'] == 2
++              and (instance, row.get('surface_id')) == (face['instance_id'], face['surface_id'])):
++            kind, surface = 'detector', face['surface_id']
++        else:
++            raise ValueError('Assembly particle observation does not bind a provider port or detector face')
++        bindings[observation_id] = dict(component_id=instance, surface_id=surface, electrode_id=None, kind=kind)
++    return bindings
++
++
+ def _publish_split_particle_data(session, plan, collection, geometry, document, executable_identity, records, *, recovery=None):
+     from msplatform.io.manifest_records import file_record
+     from msplatform.contracts.particle_physics import CONSTANTS
+@@ -564,11 +591,7 @@ def _publish_split_particle_data(session, plan, collection, geometry, document,
+                 or not candidate.strip() or candidate.strip().lower() == 'unavailable'):
+             raise ValueError('complete tracing reuse requires authenticated predecessor SIMION version and binary identity')
+         version = candidate
+-    definitions = plan['observations'].get('plane_observations', [])
+-    focus = plan['flight'].get('oa_focus_runtime') is not None
+-    bindings = {row['observation_id']: dict(component_id=row['source_instance_id'],
+-                surface_id=row['observation_id'] if focus else row['surface_id'], electrode_id=None,
+-                kind='observation' if focus else 'detector') for row in definitions}
++    bindings = _particle_observation_bindings(plan, geometry)
+     result = build_simion_trace_result({row['particle_id']: row for row in plan['rows']}, collection,
+         backend_version=version, observation_bindings=bindings,
+         observation_times_us=plan['observations'].get('observation_times_us', []), constants=CONSTANTS,
+diff --git a/tests/contracts/test_assembly_accepted_observations.py b/tests/contracts/test_assembly_accepted_observations.py
+index 6fccbcf..c8f191b 100644
+--- a/tests/contracts/test_assembly_accepted_observations.py
++++ b/tests/contracts/test_assembly_accepted_observations.py
+@@ -7,8 +7,15 @@ import tempfile
+ import unittest
+ from unittest.mock import patch
+ 
++from msplatform.adapters.simion.rf_tracing_collection import read_rf_tracing_facts
+ from msplatform.adapters.simion.rf_tracing_program import render_assembly_pulse_controls
+ 
++from msplatform.applications.simion_tracing_execution import (
++    _particle_observation_bindings,
++    build_simion_trace_result,
++)
++from msplatform.contracts.particle_physics import CONSTANTS
++
+ RESOURCES = Path('src/msplatform/adapters/simion/resources')
+ LUA = Path('C:/Program Files/SIMION-2020/lua.exe')
+ 
+@@ -55,6 +62,76 @@ class AssemblyAcceptedObservationTests(unittest.TestCase):
+             with self.assertRaises((ValueError,KeyError)):
+                 render(broken)
+ 
++    def test_v2_detector_binds_accepted_hit_and_requires_authority_even_without_a_hit(self):
++        def log(path, pid, crosses):
++            birth = dict(event='source_release', reason='none', particle_id=pid, ion=1, instance=2,
++                         instrument_time_us=4, x_mm=-1, y_mm=0, z_mm=0, vx_mm_per_us=1,
++                         vy_mm_per_us=0, vz_mm_per_us=0, mass_amu=100, charge_state=1)
++            terminal = dict(birth, event='terminal', reason='unknown', instrument_time_us=7,
++                            x_mm=3 if crosses else -0.5)
++            lines = ['RF_DYNAMICS_V1: {"grouped":0,"repulsion":"none","relativity":0,"segment_global":1}',
++                     'RF_NATIVE_STATE_V1: ' + json.dumps(birth)]
++            if crosses:
++                lines.append(
++                    f'PLANE_OBSERVATION_V1: observation_id=detector ion=1 particle_id={pid} '
++                    'direction=outward occurrence=1 instrument_time_us=4.5 x_mm=0 y_mm=0 z_mm=0 '
++                    'vx_mm_per_us=1 vy_mm_per_us=0 vz_mm_per_us=0 step_start_instrument_time_us=4 '
++                    'step_end_instrument_time_us=5 signed_distance_before_mm=-1 signed_distance_after_mm=1 '
++                    'step_start_x_mm=-1 step_start_y_mm=0 step_start_z_mm=0 '
++                    'step_end_x_mm=1 step_end_y_mm=0 step_end_z_mm=0 '
++                    'step_start_vx_mm_per_us=1 step_start_vy_mm_per_us=0 step_start_vz_mm_per_us=0 '
++                    'step_end_vx_mm_per_us=1 step_end_vy_mm_per_us=0 step_end_vz_mm_per_us=0 '
++                    'method=accepted_step_linear_interpolation')
++            lines.extend(('RF_NATIVE_STATE_V1: ' + json.dumps(terminal), 'status,Fly completed. 1 splats'))
++            path.write_text('\n'.join(lines) + '\n', encoding='utf-8')
++            return path
++
++        def collect(paths, ids, *metadata, frame='world'):
++            rows = {pid: dict(instrument_time_us=4, position_x_mm=-1, position_y_mm=0, position_z_mm=0,
++                              velocity_x_m_s=1000, velocity_y_m_s=0, velocity_z_m_s=0,
++                              mass_amu=100, charge_state=1) for pid in ids}
++            provenance = dict(state_kind='source_birth', execution_particle_ids=ids, mother_particle_ids=ids,
++                              mother_records=[dict(particle_id=pid, particle_birth_time_us=4) for pid in ids])
++            if frame is not None:
++                provenance['target_frame_id'] = frame
++            batches = [dict(source_row_range=[index, index], expected_particle_ids=[pid], build_metadata=data)
++                       for index, (pid, data) in enumerate(zip(ids, metadata, strict=True), 1)]
++            return read_rf_tracing_facts(paths, source_rows=rows, source_provenance=provenance,
++                flight=dict(tracing_kind='assembly_pulse'), batches=batches)['observation']
++
++        args = arguments()
++        _, metadata = render(args)
++        with tempfile.TemporaryDirectory() as temporary:
++            root = Path(temporary)
++            hit, zero = log(root/'hit.log', 91, True), log(root/'zero.log', 92, False)
++            observation = collect([hit, zero], [91, 92], metadata, metadata)
++            self.assertEqual(observation['status'], 'complete')
++            self.assertEqual([(row['particle_id'], row['instrument_time_us'], row['x_mm'])
++                              for row in observation['rows']], [(91, 4.5, 0.)])
++            zero_observation = collect([zero], [92], metadata)
++            self.assertEqual(zero_observation['status'], 'complete')
++            self.assertEqual(zero_observation['rows'], [])
++
++            missing = dict(metadata)
++            missing.pop('plane_observation_authority')
++            with self.assertRaisesRegex(ValueError, 'frozen native surface authority'):
++                collect([zero], [92], missing)
++            for frame in (None, 'other'):
++                with self.subTest(frame=frame), self.assertRaisesRegex(ValueError, 'source frame'):
++                    collect([zero], [92], metadata, frame=frame)
++
++            forged = copy.deepcopy(metadata)
++            forged['plane_observation_authority']['detector']['center_mm'][0] = 0.25
++            with self.assertRaisesRegex(ValueError, 'bracket differs from frozen surface'):
++                collect([hit], [91], forged)
++            with self.assertRaisesRegex(ValueError, 'units disagree'):
++                collect([hit, zero], [91, 92], metadata, forged)
++
++            args['plan']['observations']['plane_observations'] = []
++            _, not_requested = render(args)
++            self.assertNotIn('plane_observation_authority', not_requested)
++            self.assertIsNone(collect([zero], [92], not_requested))
++
+     @unittest.skipUnless(LUA.is_file(),'standalone Lua unavailable')
+     def test_committed_crossings_slots_aperture_duplicates_and_terminal(self):
+         program,_=render(arguments())
+@@ -135,5 +212,72 @@ begin();step(1,1);step(2,2);segment.terminate()
+         self.assertEqual([(r['member_id'],r['occurrence']) for r in rows],[('sheet',1),('sheet',1)])
+ 
+ 
++PORT = dict(schema_version=1, observation_id='exit_plane', source_instance_id='oa',
++            port_id='axial_exit', max_records=2)
++FACE = dict(schema_version=2, observation_id='detector', source_instance_id='tof',
++            surface_id='detector_active_face', max_records=1)
++GEOMETRY = dict(detector_active_face=dict(instance_id='tof', surface_id='detector_active_face'))
++
++
++def plan(*definitions):
++    return dict(observations=dict(plane_observations=list(definitions)),
++                flight=dict(tracing_kind='assembly_pulse', detector_instance=4))
++
++
++def state(time, *, instance=1):
++    return dict(particle_id=91, instrument_time_us=time, instance=instance, splat=0,
++                x_mm=time, y_mm=0, z_mm=0, vx_mm_per_us=1, vy_mm_per_us=0, vz_mm_per_us=0)
++
++
++class AssemblyObservationPublicationTests(unittest.TestCase):
++    def result(self, *definitions, hit=False):
++        bindings = _particle_observation_bindings(plan(*definitions), GEOMETRY)
++        source = dict(particle_id=91, parent_particle_id=None, generation=0, species_id='ion',
++                      mass_amu=100, charge_state=1, particle_weight=1, instrument_time_us=0,
++                      position_x_mm=0, position_y_mm=0, position_z_mm=0,
++                      velocity_x_m_s=1000, velocity_y_m_s=0, velocity_z_m_s=0)
++        final = state(2, instance=4 if hit else 1)
++        category = 'detector_crossing' if hit else 'programmatic_deadline_stop'
++        evidence = dict(particle_id=91, raw=dict(status='recorded_v1', records=[
++            dict(state(0), event='initialize'), dict(final, event='terminate')]))
++        planes = [dict(state(1 if row['schema_version'] == 1 else 2),
++                       observation_id=row['observation_id'], direction='outward',
++                       method='accepted_step_linear_interpolation') for row in definitions]
++        collection = dict(native_complete=True, native_terminals=[final],
++            census=dict(terminal_taxonomy=dict(particle_outcomes=[dict(particle_id=91, category=category)])),
++            terminal_evidence=dict(status='recorded_v1', particle_evidence=[evidence]),
++            plane_observations=dict(status='complete', definitions=list(definitions), rows=planes),
++            canonical_events=[dict(particle_id=91, event='detector_crossing')] if hit else [])
++        return build_simion_trace_result({91: source}, collection, backend_version='fixture',
++            observation_bindings=bindings, observation_times_us=[], constants=CONSTANTS, detector_instance=4)
++
++    def test_generic_plane_only_not_a_detector(self):
++        result = self.result(PORT)
++        self.assertEqual(result.data_integrity['detector_observation']['status'], 'not_requested')
++        self.assertEqual(result.terminal_states[0]['physical_outcome'], 'unknown')
++        event, = result.events
++        self.assertEqual((event['particle_id'], event['event_kind'], event['component_id'], event['surface_id']),
++                         (91, 'observation', 'oa', 'exit_plane'))
++
++    def test_native_detector_stop_with_only_a_port_request_is_not_missing_observation(self):
++        result = self.result(PORT, hit=True)
++        self.assertEqual(result.data_integrity['detector_observation']['status'], 'not_requested')
++        self.assertEqual(result.terminal_states[0]['physical_outcome'], 'unknown')
++        self.assertEqual([row['event_kind'] for row in result.events], ['observation'])
++
++    def test_mixed_port_plane_and_real_detector(self):
++        result = self.result(PORT, FACE, hit=True)
++        self.assertEqual(result.data_integrity['detector_observation']['status'], 'complete')
++        self.assertEqual(result.terminal_states[0]['physical_outcome'], 'detected')
++        self.assertEqual([(r['event_kind'], r['surface_id']) for r in result.events],
++                         [('observation', 'exit_plane'), ('detector', 'detector_active_face')])
++
++    def test_unknown_version_wrong_face_and_duplicate_identity_rejected(self):
++        for definitions in ((dict(PORT, schema_version=3),), (dict(FACE, source_instance_id='oa'),),
++                            (dict(FACE, surface_id='axial_exit'),), (PORT, dict(FACE, observation_id='exit_plane'))):
++            with self.subTest(definitions=definitions), self.assertRaisesRegex(ValueError, 'Assembly particle observation'):
++                _particle_observation_bindings(plan(*definitions), GEOMETRY)
++
++
+ if __name__=='__main__':
+     unittest.main()
+diff --git a/tests/contracts/test_simion_particle_data.py b/tests/contracts/test_simion_particle_data.py
+index 3a0d6a5..1a49dd6 100644
+--- a/tests/contracts/test_simion_particle_data.py
++++ b/tests/contracts/test_simion_particle_data.py
+@@ -6,6 +6,7 @@ import unittest
+ from types import SimpleNamespace
+ from unittest.mock import patch
+ 
++from msplatform.adapters.simion.particle_data import native_result_rows
+ from msplatform.adapters.simion.tracing_collection import read_native_events
+ from msplatform.applications.simion_tracing_execution import build_simion_trace_result
+ from tests.contracts.test_support.species import fixture_ion_species, fixture_ion_species_from_amu
+@@ -204,6 +205,53 @@ class SimionParticleDataTests(unittest.TestCase):
+                 build_simion_trace_result(source, invalid, backend_version='SIMION 8.2',
+                                      observation_bindings=bindings, observation_times_us=[1.5], constants=CONSTANTS, detector_instance=4)
+ 
++    def test_native_detector_taxonomy_does_not_make_an_unrequested_plane_missing(self):
++        source, collection, detector = self.collected_fixture()
++        port = dict(exit=dict(component_id='oa', surface_id='axial_exit', electrode_id=None, kind='observation'))
++        detector_row, = collection['plane_observations']['rows']
++        port_row = dict(detector_row, observation_id='exit', instrument_time_us=1.5, x_mm=0.5)
++        options = dict(backend_version='SIMION 8.2', observation_times_us=[1.5], constants=CONSTANTS,
++                       detector_instance=4)
++        unobserved = dict(collection, plane_observations=dict(status='complete', rows=[port_row]))
++        projected = native_result_rows(source, unobserved, observation_bindings=port, **options)
++        self.assertFalse(projected['detector_requested'])
++        self.assertEqual(projected['missing_detector'], [])
++        self.assertEqual(projected['terminal_rows'][0]['physical_outcome'], 'unknown')
++        self.assertIn('native_category=detector_crossing; native_instance=4', projected['terminal_rows'][0]['detail'])
++        self.assertEqual([(row['event_kind'], row['surface_id']) for row in projected['event_rows']],
++                         [('observation', 'axial_exit')])
++        port_only = build_simion_trace_result(source, unobserved, observation_bindings=port, **options)
++        self.assertEqual(port_only.data_integrity['status'], 'complete')
++        self.assertEqual(port_only.data_integrity['detector_observation']['status'], 'not_requested')
++
++        no_planes = dict(collection)
++        no_planes.pop('plane_observations')
++        result = build_simion_trace_result(source, no_planes, observation_bindings={}, **options)
++        self.assertEqual(result.data_integrity['detector_observation']['status'], 'not_requested')
++        self.assertEqual(result.data_integrity['missing_detector_observation_particle_ids'], [])
++        self.assertEqual(result.events, [])
++        self.assertEqual(result.terminal_states[0]['physical_outcome'], 'unknown')
++
++        bindings = port | detector
++        missing = build_simion_trace_result(source, unobserved, observation_bindings=bindings, **options)
++        self.assertEqual(missing.data_integrity['detector_observation']['status'], 'incomplete')
++        self.assertEqual(missing.data_integrity['missing_detector_observation_particle_ids'], [91])
++        mixed = dict(collection, plane_observations=dict(status='complete', rows=[port_row, detector_row]))
++        observed = build_simion_trace_result(source, mixed, observation_bindings=bindings, **options)
++        self.assertEqual(observed.data_integrity['detector_observation']['status'], 'complete')
++        self.assertEqual(observed.terminal_states[0]['physical_outcome'], 'detected')
++        self.assertEqual([(row['event_kind'], row['surface_id']) for row in observed.events],
++                         [('observation', 'axial_exit'), ('detector', 'detector')])
++
++        with self.assertRaisesRegex(ValueError, 'bound detector instance/event'):
++            native_result_rows(source, unobserved, observation_bindings=port, **dict(options, detector_instance=3))
++        with self.assertRaisesRegex(ValueError, 'bound detector instance/event'):
++            native_result_rows(source, dict(unobserved, canonical_events=[]), observation_bindings=port, **options)
++        conflicting = copy.deepcopy(unobserved)
++        conflicting['census']['terminal_taxonomy']['particle_outcomes'][0]['category'] = 'unknown_native_terminal'
++        with self.assertRaisesRegex(ValueError, 'conflicts with terminal taxonomy'):
++            native_result_rows(source, conflicting, observation_bindings=port, **options)
++
+     def test_event_energy_uses_mass_of_each_original_particle_across_batches(self):
+         with TemporaryDirectory() as folder:
+             first, second = Path(folder) / 'a.log', Path(folder) / 'b.log'
+diff --git a/tools/repository/gate_catalog.json b/tools/repository/gate_catalog.json
+index 50c247d..b4112d6 100644
+--- a/tools/repository/gate_catalog.json
++++ b/tools/repository/gate_catalog.json
+@@ -4885,8 +4885,8 @@
+             "dependency_profile": "locked"
+           },
+           {
+-            "matches": [{"regex": "^src/msplatform/(?:applications/simion_tracing_execution\\.py|adapters/simion/(?:(?:rf_tracing_collection|tracing_collection|terminal_recording)\\.py|resources/native_terminal_recording\\.lua))$", "reason": "native_assembly_observation_consumer_changed"}],
+-            "modules": ["tests/contracts/test_assembly_observation_collection.py", "tests/contracts/test_neutral_particle_evidence.py"],
++            "matches": [{"regex": "^src/msplatform/(?:applications/simion_tracing_execution\\.py|adapters/simion/(?:(?:particle_data|rf_tracing_collection|tracing_collection|terminal_recording)\\.py|resources/native_terminal_recording\\.lua))$", "reason": "native_assembly_observation_consumer_changed"}],
++            "modules": ["tests/contracts/test_assembly_observation_collection.py", "tests/contracts/test_neutral_particle_evidence.py", "tests/contracts/test_assembly_accepted_observations.py", "tests/contracts/test_simion_particle_data.py"],
+             "dependency_profile": "locked"
+           },
+           {
