@@ -1,0 +1,127 @@
+diff --git a/tests/contracts/test_installed_scientific_core.py b/tests/contracts/test_installed_scientific_core.py
+index 98d8558..cbb6874 100644
+--- a/tests/contracts/test_installed_scientific_core.py
++++ b/tests/contracts/test_installed_scientific_core.py
+@@ -9424,6 +9424,19 @@ print("HOSTED_STDLIB_ALLOWED_AUTHOR_DENIED")
+             try:
+                 rfconv_builder = rfconv_class()
+                 rfconv_manifests = {}
++                rfconv_input_roles = {
++                    'SIMION': PORTABLE_INPUT_ROLES,
++                    'COMSOL': [
++                        role for role in PORTABLE_INPUT_ROLES if role not in ('mode', 'numerical_contract')
++                    ] + ['scientific_mode', 'comsol_solver_numerics'],
++                }
++                rfconv_output_roles = {
++                    'SIMION': PORTABLE_SIMION_OUTPUT_ROLES,
++                    'COMSOL': {
++                        'particle_state': 'particle_state.csv',
++                        'solver_summary': 'solver_summary.json',
++                    },
++                }
+                 for rfconv_solver, rfconv_steps in (('SIMION', (40,80)), ('COMSOL', (80,160))):
+                     rfconv_manifests[rfconv_solver] = []
+                     for rfconv_index, rfconv_step in enumerate(rfconv_steps):
+@@ -9431,11 +9444,8 @@ print("HOSTED_STDLIB_ALLOWED_AUTHOR_DENIED")
+                         rfconv_source = rfconv_builder.make_run(rfconv_fixture_root / ('raw-'+rfconv_solver), rfconv_id,
+                             solver=rfconv_solver, steps=rfconv_step, handoff_ids=set(range(1,101)), bundle_root=rfconv_class.primary_bundle)
+                         rfconv_target = rfconv_fixture_root / ('portable-'+rfconv_solver) / rfconv_id
+-                        rfconv_inputs = list(PORTABLE_INPUT_ROLES)
+-                        rfconv_outputs = dict(PORTABLE_SIMION_OUTPUT_ROLES)
+-                        if rfconv_solver == 'COMSOL':
+-                            rfconv_inputs = [v for v in rfconv_inputs if v not in ('mode','numerical_contract')] + ['scientific_mode','comsol_solver_numerics']
+-                            rfconv_outputs.pop('pa_core_inventory')
++                        rfconv_inputs = rfconv_input_roles[rfconv_solver]
++                        rfconv_outputs = rfconv_output_roles[rfconv_solver]
+                         rfconv_env = dict(os.environ, RF_REPO=str(REPO_ROOT), RF_PROJECT=str(rfconv_project),
+                             RF_MANIFEST=str(rfconv_source), RF_DESTINATION=str(rfconv_target),
+                             RF_INPUT_ROLES=json.dumps(rfconv_inputs), RF_OUTPUT_ROLES=json.dumps(rfconv_outputs))
+diff --git a/tests/contracts/test_ip_field_reference.py b/tests/contracts/test_ip_field_reference.py
+index b5bff4d..5928c7d 100644
+--- a/tests/contracts/test_ip_field_reference.py
++++ b/tests/contracts/test_ip_field_reference.py
+@@ -215,12 +215,12 @@ class IpFieldReferenceTests(unittest.TestCase):
+                     if adopted:
+                         consumption.write_text("INERT consumption marker; no PA measured", encoding="utf-8")
+                     raise failure
+-                with patch.object(application, "launch_native_evaluation", side_effect=failed_leaf), \
++                with patch.object(application, "_launch_native_evaluation", side_effect=failed_leaf), \
+                         patch.object(application, "current_managed_native_store", return_value=scope), \
+                         patch.object(application, "declare_stage_payload", return_value=[consumption] if adopted else []), \
+                         self.assertRaisesRegex(RuntimeError, "CONTROLLED native failure"):
+                     application._execute(session, inputs={"configuration_directory": None},
+-                        profile={"source_path": str(profile)}, launcher_record={}, field_source_asset=asset)
++                        profile={"source_path": str(profile)}, launcher_record={}, adapter_record={}, field_source_asset=asset)
+                 self.assertEqual(scope["required_source_assets"], {asset} if adopted else set())
+                 self.assertEqual(failure.failure_output_paths, [consumption] if adopted else [])
+         self.assertEqual(before, {path: path.read_bytes() for path in parent.rglob("*") if path.is_file()})
+@@ -304,7 +304,7 @@ class IpFieldReferenceTests(unittest.TestCase):
+         old = invoke("msplatform.workflows.ion_processor.functional", "--run", str(child),
+                      "--action", "adopt-native-field", "--native-field-run", str(parent))
+         self.assertNotEqual(old.returncode, 0)
+-        self.assertIn("No module named msplatform.workflows.ion_processor.functional", old.stderr)
++        self.assertEqual(old.stderr.splitlines()[-1], "ModuleNotFoundError: No module named 'msplatform.workflows'")
+         self.assertFalse((code/"src/msplatform/workflows/ion_processor/field_reference.py").exists())
+         (code/"src/msplatform/results/ip_native_field.py").unlink()
+         denied = invoke(current, *args)
+diff --git a/tests/contracts/test_verify_changed.py b/tests/contracts/test_verify_changed.py
+index 0a5ad4a..8314b6e 100644
+--- a/tests/contracts/test_verify_changed.py
++++ b/tests/contracts/test_verify_changed.py
+@@ -48,6 +48,36 @@ def contract_test_path(value: str) -> str:
+     return value
+ 
+ 
++def _explicit_test_module_arguments(command):
++    """Count test-module operands, not filenames passed to lint or hygiene tools."""
++    if command["runner"] == "python":
++        arguments = command.get("arguments", [])
++        if arguments[:2] in (["-m", "unittest"], ["-m", "tools.repository.gate_unittest"]):
++            if arguments[2:3] != ["discover"]:
++                yield from arguments[2:]
++    elif command["runner"] == "powershell":
++        for parameter in ("SelectedTestModules", "ChangedTestModules"):
++            yield from command.get("parameters", {}).get(parameter, [])
++
++
++class TestModuleInvocationTests(unittest.TestCase):
++    def test_only_explicit_test_operands_count_and_duplicates_stay_visible(self):
++        module = "tests.contracts.test_rf_prepared_field_lineage"
++        path = module.replace(".", "/") + ".py"
++        for command, expected in (
++            (dict(runner="python", arguments=["tools/repository/verify_development_standards.py", "--path", path]), []),
++            (dict(runner="python", arguments=["-m", "ruff", "check", path]), []),
++            (dict(runner="python", arguments=["-m", "unittest", path, path]), [path, path]),
++            (dict(runner="python", arguments=["-m", "tools.repository.gate_unittest", module]), [module]),
++            (dict(runner="python", arguments=["-m", "unittest", "discover", "-s", "tests/contracts"]), []),
++            (dict(runner="powershell", parameters={"ChangedPath": [path]}), []),
++            (dict(runner="powershell", parameters={"SelectedTestModules": [module]}), [module]),
++            (dict(runner="powershell", parameters={"ChangedTestModules": [module, module]}), [module, module]),
++        ):
++            with self.subTest(command=command):
++                self.assertEqual(list(_explicit_test_module_arguments(command)), expected)
++
++
+ class ChangedGateContractTests(unittest.TestCase):
+     def test_current_named_product_owners_select_existing_consumers_once(self):
+         ip = 'tests.components.ion_processor.'
+@@ -524,18 +554,13 @@ class ChangedGateContractTests(unittest.TestCase):
+             'tests/contracts/test_rf_prepared_field_lineage.py': (lineage,),
+             'src/msplatform/io/rf_transport_source.py': (),
+         }
+-        def test_arguments(command):
+-            yield from command.get('arguments', [])
+-            parameters = command.get('parameters', {})
+-            for parameter in ('SelectedTestModules', 'ChangedTestModules'):
+-                yield from parameters.get(parameter, [])
+         for path, required in cases.items():
+             with self.subTest(path=path):
+                 plan, output = self.plan('-ChangedPath', path)
+                 self.assertIn('DEPENDENCY_PROFILE=locked', output)
+                 selected = [str(arg).removesuffix('.py').replace('/', '.')
+                             for row in plan['stages'] if row['selected']
+-                            for arg in test_arguments(row['command'])]
++                            for arg in _explicit_test_module_arguments(row['command'])]
+                 for module in required:
+                     self.assertEqual(selected.count(module), 1, (module, selected))
+                 if lineage not in required:
