@@ -7,7 +7,8 @@ param(
     [string]$PackagePath='',
     [switch]$Approved,
     [string]$PythonExe='',
-    [string]$HostContextJson=''
+    [string]$HostContextJson='',
+    [string]$PrivateCropWork=''
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
@@ -53,6 +54,16 @@ $isCollisionOverlay=$plan.operation-eq'collision_overlay'
 $occupancyNames=@('collision','ip_collision','detector','analyzer_collision_patch')
 $isResponse=$plan.ContainsKey('response_basis')-and$null-ne$plan.response_basis
 $newLevels=@($plan.execution_order|Where-Object{-not$plan.levels[$_].ContainsKey('reuse_source')})
+$cropWork=$null
+$croppedLevels=@($newLevels|Where-Object{$isConsumerView-or$plan.levels[$_].ContainsKey('crop')})
+if($croppedLevels.Count){
+    if(-not$PrivateCropWork-or-not[IO.Path]::IsPathFullyQualified($PrivateCropWork)){throw 'MR crop requires its private Store work directory.'}
+    $cropWork=(Resolve-Path -LiteralPath $PrivateCropWork).Path
+    if(-not(Test-Path -LiteralPath $cropWork -PathType Container)-or
+       (Get-Item -LiteralPath $cropWork).Attributes.HasFlag([IO.FileAttributes]::ReparsePoint)){
+        throw 'MR crop requires a regular private Store work directory.'
+    }
+}elseif($PrivateCropWork){throw 'Unselected MR crop cannot receive private work.'}
 $directories=@($newLevels|ForEach-Object{'simion/'+$_})
 foreach($occupancyName in $occupancyNames){if($plan.ContainsKey($occupancyName+'_build')){$directories+=@('simion/'+$occupancyName)}}
 foreach($directory in $directories){$null=New-Item -ItemType Directory -Force -Path (Join-Path $RunDirectory $directory)}
@@ -261,8 +272,9 @@ try{
             $lease=Update-HostResourceStage -Lease $lease -Stage prepare -Budget $budget -RetainedMemoryBytes 0
             $stage=$label+'_crop';$timer=[Diagnostics.Stopwatch]::StartNew()
             $receipt=Join-Path $RunDirectory ('results/'+$label+'_crop_receipt.json')
-            $csv=Join-Path $RunDirectory ('results/'+$label+'_crop_samples.csv')
+            $csv=Join-Path $cropWork ($label+'_crop_samples.csv')
             $cropArgs=$processArgs.Clone()
+            $cropArgs.TrackedScratch=$cropWork
             $cropArgs.UsagePath=Join-Path $RunDirectory ('results/'+$label+'_crop_resource_usage.json')
             $cropSource=if($isConsumerView){[string]$level.consumer_view_source.pa_path}else{$pa}
             $cropDimensions=if($isConsumerView){$level.consumer_view_source.grid.dimensions}else{$level.dimensions}
@@ -304,6 +316,15 @@ try{
         }
     }
     if($writersStopped){
+    if($cropWork){
+        try{
+            Write-RunJson -Path (Join-Path $cropWork 'crop_writer_stopped.json') -Value @{
+                schema_version=1;role='mr_crop_writer_stopped';run_id=$runId
+            } -Depth 3
+        }catch{
+            if($null-eq$failureRecord){$failureRecord=$_}else{$failureRecord.Exception.Data['crop_stop_receipt_error']=$_.Exception.Message}
+        }
+    }
     foreach($guard in @($overlayGuards)+@($parentGuard)+@($sourceGuards)){
         if($null-eq$guard){continue}
         try{$guard.Dispose()}catch{

@@ -347,6 +347,8 @@ $isConsumerView=$false
 $RunDirectory=$Root;$pkg=@{run_dir=$Root};$runId='fixture';$exe='mock';$frozen=@{builder='builder.lua';crop_adapter='crop.lua'}
 $lease=$null;$parentGuard=$null;$parentDone=$false;$windowDone=$false
 $timings=[ordered]@{};$levelStatus=[ordered]@{};$script:calls=@()
+$cropWork=Join-Path $Root 'private'
+$null=New-Item -ItemType Directory -Path $cropWork
 foreach($name in @('inputs','logs','results')){$null=New-Item -ItemType Directory -Path (Join-Path $Root $name)}
 foreach($label in $plan.execution_order){$null=New-Item -ItemType Directory -Path (Join-Path $Root ('simion/'+$label))}
 function Get-HostResourceBudget {param($Role,$Stage) return @{}}
@@ -355,7 +357,7 @@ function Update-HostResourceStage {param($Lease,$Stage,$Budget,$RetainedMemoryBy
 function Exit-HostResourceStage {param($Lease,[switch]$PassThru) if($PassThru){@{status='released';token=$Lease.token}}}
 function Write-RunJson {param($Path,$Value,$Depth) $Value|ConvertTo-Json -Depth $Depth|Set-Content -LiteralPath $Path}
 function Invoke-ResourceBudgetedProcess {
- param($Limits,$RunDir,$UsagePath,$FilePath,$WorkingDirectory,$ArgumentList,$RedirectStandardOutput,$RedirectStandardError)
+ param($Limits,$RunDir,$UsagePath,$FilePath,$WorkingDirectory,$ArgumentList,$RedirectStandardOutput,$RedirectStandardError,$TrackedScratch)
  $script:calls+=,@($ArgumentList)
  @{wall_clock_seconds=1;peak_process_tree_working_set_bytes=1}|ConvertTo-Json|Set-Content -LiteralPath $UsagePath
  if($Limits.wall_clock_seconds-ne100){throw 'SIMION wall-clock observation limit differs from its numerical contract'}
@@ -365,6 +367,9 @@ function Invoke-ResourceBudgetedProcess {
   [IO.File]::WriteAllBytes($pa,(New-Object byte[] 64))
   [IO.File]::WriteAllText($pa+'-surf','surface')
  }elseif($ArgumentList[2]-eq'lua'-and$ArgumentList[3]-eq'crop.lua'){
+  if($TrackedScratch-ne$cropWork-or(Split-Path -Parent $ArgumentList[5])-ne$cropWork){
+   throw 'Native crop samples escaped the metered private owner.'
+  }
   $dimensions=@($ArgumentList[10]-split','|ForEach-Object{[int]$_+1})
   if($Failure-eq'crop_dimensions'){$dimensions[0]++}
   @{status='PASS';refine_after_crop=$false;consumer_dimensions=$dimensions}|ConvertTo-Json|Set-Content -LiteralPath $ArgumentList[6]
@@ -452,7 +457,7 @@ finally{if($parentGuard){$parentGuard.Dispose()}}
 
 @unittest.skipUnless(LUA.is_file(), 'installed Lua interpreter required; no SIMION process')
 class NativeCropTest(unittest.TestCase):
-    def execute(self, failure=''):
+    def execute(self, failure='', capture_wire=None):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             script = root / 'fixture.lua'
@@ -489,6 +494,38 @@ assert(opens==2 and crops==1)
                                     cwd=REPO_ROOT, timeout=30, capture_output=True,
                                     text=True, encoding='utf-8')
             receipt = json.loads((root / 'receipt.json').read_text()) if result.returncode == 0 else None
+            if receipt is not None:
+                from msplatform.applications.mr_field_execution import _read_crop_samples
+                if capture_wire is not None:
+                    capture_wire((root / 'samples.csv').read_bytes())
+                table = _read_crop_samples(root / 'samples.csv', receipt)
+                self.assertEqual(table.num_rows, 218 + 2 * receipt['fractional_witness_count'])
+                ordered = table.to_pylist()
+                self.assertTrue(any(row['x_grid'] < 0 and row['ex_v_per_mm'] < 0 for row in ordered))
+                self.assertTrue(any(row['ex_v_per_mm'] is None for row in ordered))
+                self.assertTrue(any(row['surface_x'] == 0.5 and row['surface_y'] is None for row in ordered))
+                wire = root / 'samples.csv'
+                lines = wire.read_text().splitlines()
+                cropped_fraction = next(i for i, line in enumerate(lines)
+                                        if line.startswith('after_crop,fractional_witness,'))
+                observed_node = lines[cropped_fraction].split(',')
+                observed_node[6] = str(float(observed_node[6]) + 0.5)
+                amended = lines.copy()
+                amended[cropped_fraction] = ','.join(observed_node)
+                wire.write_text('\n'.join(amended) + '\n')
+                self.assertEqual(_read_crop_samples(wire, receipt)['node_potential_v'][cropped_fraction - 1].as_py(),
+                                 float(observed_node[6]))
+                observed_node[12] = '0.75'
+                amended[cropped_fraction] = ','.join(observed_node)
+                wire.write_text('\n'.join(amended) + '\n')
+                with self.assertRaisesRegex(ValueError, 'after/reload fractional witness differs'):
+                    _read_crop_samples(wire, receipt)
+                changed = lines[107].split(',')
+                changed[6] = str(float(changed[6]) + 0.5)
+                lines[107] = ','.join(changed)
+                wire.write_text('\n'.join(lines) + '\n')
+                with self.assertRaisesRegex(ValueError, 'before/after/reload probe differs'):
+                    _read_crop_samples(wire, receipt)
             return result, receipt
 
     def test_official_crop_preserves_signed_field_nodes_flags_and_fractional_samples(self):
@@ -500,6 +537,101 @@ assert(opens==2 and crops==1)
         self.assertGreater(receipt['fractional_witness_count'], 0)
         self.assertFalse(receipt['refine_after_crop'])
         self.assertFalse(receipt['qualification'])
+
+    def test_crop_action_publishes_only_typed_witness_after_owner_stop(self):
+        from unittest.mock import patch
+
+        from pyarrow.parquet import read_table
+
+        from msplatform.applications import mr_field_execution as provider
+        from msplatform.io.manifest_records import file_record
+
+        wire_payload = []
+        generated, crop_receipt = self.execute(capture_wire=wire_payload.append)
+        self.assertEqual(generated.returncode, 0, generated.stderr)
+        self.assertEqual(len(wire_payload), 1)
+        for stopped in (True, False):
+            with self.subTest(stopped=stopped), tempfile.TemporaryDirectory() as directory:
+                parent = Path(directory)
+                run, work = parent / "physical", parent / "private"
+                results = run / "results"
+                results.mkdir(parents=True)
+                work.mkdir()
+                summary_path = run / "summary.json"
+                wire = work / "window_0_crop_samples.csv"
+                summary = {"status": "success", "levels": {"window_0": {"crop_completed": True}}}
+
+                class Session:
+                    run_id = "fixture"
+                    run_dir = parent / "alias"
+                    artifact_run_dir = run
+                    result_dir = results
+                    log_dir = run / "logs"
+
+                    def __init__(self):
+                        self.transitions = []
+                        self.file_roles = {}
+                        self.discards = 0
+
+                    def native_work_directory(self):
+                        return work
+
+                    def mark_native_work_writer_uncertain(self, uncertain):
+                        self.transitions.append(uncertain)
+
+                    def discard_native_work(self):
+                        if self.transitions != [True, False]:
+                            raise AssertionError("discard before verified stop")
+                        self.discards += 1
+                        shutil.rmtree(work)
+
+                    def declare_file(self, path, role):
+                        if not path.is_relative_to(run):
+                            raise AssertionError("only the physical run is public")
+                        self.file_roles[str(path)] = role
+                        return path
+
+                def invoke(session, **action):
+                    self.assertEqual(session.transitions, [True])
+                    self.assertEqual(action["arguments"], {"PrivateCropWork": str(work), "RequestPath": "fixture"})
+                    wire.write_bytes(wire_payload[0])
+                    (results / "window_0_crop_receipt.json").write_text(json.dumps(crop_receipt))
+                    summary_path.write_text(json.dumps(summary))
+                    if stopped:
+                        (work / "crop_writer_stopped.json").write_text(json.dumps({
+                            "schema_version": 1, "role": "mr_crop_writer_stopped", "run_id": session.run_id
+                        }))
+                    return summary
+
+                session = Session()
+                with patch.object(provider._powershell, "invoke", side_effect=invoke):
+                    if not stopped:
+                        with self.assertRaisesRegex(ValueError, "writer stop receipt is missing or invalid"):
+                            provider._crop_action(session, crop_labels=("window_0",), arguments={"RequestPath": "fixture"})
+                        self.assertEqual(session.transitions, [True])
+                        self.assertEqual(session.discards, 0)
+                        self.assertEqual(wire.read_bytes(), wire_payload[0])
+                        self.assertNotIn("crop_witnesses", json.loads(summary_path.read_text()))
+                        self.assertEqual(list(run.rglob("*.parquet")), [])
+                        self.assertFalse(session.run_dir.exists())
+                        continue
+                    result = provider._crop_action(
+                        session, crop_labels=("window_0",), arguments={"RequestPath": "fixture"}
+                    )
+                self.assertEqual(result["status"], "success")
+                self.assertEqual(session.transitions, [True, False])
+                self.assertEqual(session.discards, 1)
+                self.assertFalse(work.exists())
+                self.assertFalse(session.run_dir.exists())
+                witness = results / "window_0_crop_samples.parquet"
+                self.assertEqual(list(run.rglob("*.parquet")), [witness])
+                self.assertEqual(list(run.rglob("*.csv")), [])
+                self.assertIn(witness, result["output_paths"])
+                self.assertEqual(read_table(witness).num_rows, 218 + 2 * crop_receipt["fractional_witness_count"])
+                report = json.loads(summary_path.read_text())
+                self.assertEqual(report["crop_witnesses"], {
+                    "window_0": file_record(witness, "required_evidence", recorded_path=Path("results") / witness.name)
+                })
 
     def test_crop_change_save_failure_and_reload_identity_fail_closed(self):
         for failure in ('node_changed', 'save_failure', 'reload_pitch'):
