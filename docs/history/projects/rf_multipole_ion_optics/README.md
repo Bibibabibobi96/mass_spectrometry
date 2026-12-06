@@ -8,6 +8,8 @@
 
 [原始路径与 SHA-256 清单](retired_projects/migration_manifest.json)由文档门禁逐项对照 Git 来源与文件字节。
 
+[冻结输入清单](frozen_inputs.md)。
+
 ## 项目开发诊断
 
 - [2026-11-03 开发期源分组、冷读与节点机制诊断整理](20261103__rf-development-diagnostics-review.md)：保留原失败、数字及机制资格边界；非新实测。

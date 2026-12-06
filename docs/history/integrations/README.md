@@ -4,6 +4,8 @@
 其旧路径、运行身份、失败和资格边界按记录当时的语境解释。
 历史记录中的MR `simion/README.md`已迁至当前[MR SIMION说明](../../../src/msplatform/components/multi_reflection_tof/docs/SIMION.md)；冻结正文保留当时路径。
 
+[冻结输入清单](frozen_inputs.md)。
+
 ## 统一装配迁移
 
 - [统一装配迁移与公共执行机制阶段证据](20261026__assembly-migration-execution-evidence.md)

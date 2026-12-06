@@ -7,7 +7,7 @@
 
 ## 归档记录
 
-- [宽质量谱及截断的原作者控制文件](frozen_inputs/mass_spectrum.json)
+- [旧设置冻结输入清单](frozen_inputs.md)
 - [组装接口、回归与状态文档收敛](20261026__assembly-documentation-consolidation.md)
 - [原生事件积分器／方程形式隔离与曲面几何阶次收敛](20261022__curved-events-and-formulation-isolation.md)
 - [稀疏 Counter 原因隔离、原生辅助事件读取与重复验证](20261022__sparse-counter-cause-and-native-event-reader.md)
