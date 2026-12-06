@@ -778,21 +778,57 @@ exit 0
                                 capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
+    def _finite_wave_statement(self, *, with_completion=True):
+        script = r"""
+$ErrorActionPreference='Stop'
+$tokens=$null; $errors=$null
+$ast=[Management.Automation.Language.Parser]::ParseFile($env:RF_TEST_RUNNER,[ref]$tokens,[ref]$errors)
+if($errors.Count){throw ($errors|Out-String)}
+$commands=@($ast.FindAll({param($n)
+  $n-is[Management.Automation.Language.CommandAst]-and$n.GetCommandName()-eq'Invoke-SimionBatchPhase'
+},$true))
+if($commands.Count-ne1){throw 'Expected one actual finite flight wave'}
+$command=$commands[0]
+$wave=$command.Parent
+while($null-ne$wave-and$wave-isnot[Management.Automation.Language.IfStatementAst]){$wave=$wave.Parent}
+if($null-eq$wave){throw 'Missing finite wave conditional'}
+$source=$wave.Extent.Text
+if($env:RF_TEST_SKIP_COMPLETION-eq'1'){
+  $arguments=$command.CommandElements
+  $index=-1
+  for($i=0;$i-lt$arguments.Count;$i++){
+    if($arguments[$i]-is[Management.Automation.Language.CommandParameterAst]-and
+       $arguments[$i].ParameterName-eq'OnProcessCompleted'){$index=$i;break}
+  }
+  if($index-lt0-or$index+1-ge$arguments.Count){throw 'Missing finite completion binding'}
+  $start=$arguments[$index].Extent.StartOffset
+  $end=$arguments[$index+1].Extent.EndOffset
+  $source=$source.Remove($start-$wave.Extent.StartOffset,$end-$start)
+}
+[Console]::Write($source)
+"""
+        result = subprocess.run([shutil.which("pwsh"), "-NoProfile", "-Command", script],
+            cwd=REPO_ROOT,
+            env=dict(os.environ, RF_TEST_RUNNER=str(RUNNER), RF_TEST_SKIP_COMPLETION=str(int(not with_completion))),
+            capture_output=True, timeout=30, text=True)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        return result.stdout
+
     @unittest.skipUnless(shutil.which("pwsh"), "PowerShell 7 required")
     def test_continuation_dispatches_only_missing_batches(self) -> None:
-        source = RUNNER.read_text(encoding="utf-8-sig")
-        block = source[source.index("    if($null-eq$dispatchPlan-and$batchRuns.Count-eq 1-and$null-eq$firstSpecification)"):
-                       source.index("    if($batchRuns.Count-gt 1-or($continuationPredecessor-and-not$caseRunsNative[$name])){")]
+        block = self._finite_wave_statement()
         script = r"""
 $ErrorActionPreference='Stop';$simion='unused';$solverDir='.';$logDir='.';$resourceUsage='unused'
-$runDir='.';$dispatchPlan='unused';$rfDriveKernelLua='unused';$name='primary';$firstSpecification=$null;$replanAction=$null
+$runDir='.';$physicalRunDir=$runDir;$nativeWork='.';$dispatchPlan='unused';$rfDriveKernelLua='unused';$name='primary';$firstSpecification=$null;$replanAction=$null
 $flyArguments=@('a','b','c','d','e','f','g')
 $batchRuns=@(1,2|ForEach-Object{@{batch=@{index=$_;particle_id_min=$_;particle_id_max=$_};lua_config='unused';fly2='unused'}})
-$batchState=[pscustomobject]@{runs=$batchRuns}
+$batchState=[pscustomobject]@{runs=$batchRuns};$continuationPredecessor='parent'
+$script:waveCalls=0
 function Invoke-SimionStep {throw 'unexpected native start'}
 function New-TransportBatchRuns {throw 'continuation rewrote a live batch input'}
 function Invoke-SimionBatchPhase {
  param($PrepareRemaining,$FirstSpecification)
+ $script:waveCalls++
  $observed=if($FirstSpecification){@{process_record=@{specification=@{scheduler_batch=@{index=2}}}}}else{$null}
  $prepared=& $PrepareRemaining $observed
  $actual=@($prepared.pending|ForEach-Object{$_.scheduler_batch.index})
@@ -802,17 +838,17 @@ function Invoke-SimionBatchPhase {
 foreach($expected in @('2','')) {
  $continuationUnits=@{'primary.batch_01'=@{}}
  if($expected-eq''){$continuationUnits['primary.batch_02']=@{}}
-""" + block + "\n}"
-        script += "\n$expected='';$continuationPredecessor='parent';$firstSpecification=@{name='first-missing'};$continuationUnits=@{'primary.batch_01'=@{}}\n" + block
+ $pendingRuns=@($batchRuns | Where-Object {-not $continuationUnits.ContainsKey(('primary.batch_{0:D2}' -f $_.batch.index))})
+ $before=$script:waveCalls
+""" + block + "\nif($expected-eq''-and$script:waveCalls-ne$before){throw 'all-reuse launched a wave'}\n}"
+        script += "\n$expected='';$continuationPredecessor='parent';$firstSpecification=@{name='first-missing'};$continuationUnits=@{'primary.batch_01'=@{}};$pendingRuns=@($batchRuns[1])\n" + block
         result = subprocess.run([shutil.which("pwsh"), "-NoProfile", "-Command", script],
                                 cwd=REPO_ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     @unittest.skipUnless(shutil.which("pwsh"), "PowerShell 7 required")
     def test_control_launches_all_batches_after_retaining_primary_first_worker(self) -> None:
-        source = RUNNER.read_text(encoding="utf-8-sig")
-        block = source[source.index("    if($null-eq$dispatchPlan-and$batchRuns.Count-eq 1-and$null-eq$firstSpecification)"):
-                       source.index("    if($batchRuns.Count-gt 1-or($continuationPredecessor-and-not$caseRunsNative[$name])){")]
+        block = self._finite_wave_statement()
         script = """
 $ErrorActionPreference='Stop'
 $script:calls=@()
@@ -823,10 +859,10 @@ function Invoke-SimionBatchPhase {
  $script:calls+=@{launched=@($prepared.pending|ForEach-Object{$_.scheduler_batch.index}); retained=[int]($null-ne$observed)}
  return @{resource_budget_exceeded=$false;processes=@(@{exit_code=0});prepared=$prepared}
 }
-$simion='unused';$solverDir='.';$logDir='.';$resourceUsage='unused';$runDir='.';$dispatchPlan='unused';$rfDriveKernelLua='unused';$continuationUnits=@{};$continuationPredecessor=$null
+$simion='unused';$solverDir='.';$logDir='.';$resourceUsage='unused';$runDir='.';$physicalRunDir=$runDir;$nativeWork='.';$dispatchPlan='unused';$rfDriveKernelLua='unused';$continuationUnits=@{};$continuationPredecessor=$null
 $flyArguments=@('a','b','c','d','e','f','g')
 $batchRuns=@(1,2|ForEach-Object{@{batch=@{index=$_;particle_id_min=$_;particle_id_max=$_};lua_config='unused';fly2='unused'}})
-$batchState=[pscustomobject]@{runs=$batchRuns};$replanAction=$null
+$batchState=[pscustomobject]@{runs=$batchRuns};$replanAction=$null;$pendingRuns=$batchRuns
 function New-TransportBatchRuns {return $batchRuns}
 """ + "\nforeach($name in @('primary','control')){\n$firstSpecification=if($name-eq'primary'){@{name='first'}}else{$null}\n" + block + "\n}\nConvertTo-Json -InputObject $script:calls -Depth 6"
         result = subprocess.run([shutil.which("pwsh"), "-NoProfile", "-Command", script],
@@ -838,15 +874,15 @@ function New-TransportBatchRuns {return $batchRuns}
 
     @unittest.skipUnless(shutil.which("pwsh"), "PowerShell 7 required")
     def test_single_dispatch_waits_in_shared_executor_before_start(self) -> None:
-        source = RUNNER.read_text(encoding="utf-8-sig")
-        block = source[source.index("    if($null-eq$dispatchPlan-and$batchRuns.Count-eq 1"):
-                       source.index("    if($batchRuns.Count-gt 1-or($continuationPredecessor-and-not$caseRunsNative[$name])){")]
-        # This fixture isolates admission and lifecycle; separate tests exercise
-        # the production completion callback with actual evidence files.
-        block = block.replace("-OnProcessCompleted $checkpointAction", "")
+        # Completion is tested independently; this fixture exercises the real admission loop.
+        block = self._finite_wave_statement(with_completion=False)
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            dispatch = root / "dispatch.json"
+            run = root / "run"
+            scratch = root / "scratch"
+            run.mkdir()
+            scratch.mkdir()
+            dispatch = run / "dispatch.json"
             dispatch.write_text(json.dumps({
                 "role": "simion_repository_dispatch_plan",
                 "estimation": {"kind": "exact_resource_profile",
@@ -865,8 +901,8 @@ function New-TransportBatchRuns {return $batchRuns}
                 return "'" + str(path).replace("'", "''") + "'"
             script = (
                 f". {quoted(REPO_ROOT / 'tools/repository/resource_budget_support.ps1')}\n"
-                f"$runDir={quoted(root)};$logDir=$runDir;$solverDir=$runDir;"
-                f"$resourceUsage={quoted(root / 'usage.json')};$dispatchPlan={quoted(dispatch)};"
+                f"$runDir={quoted(run)};$physicalRunDir=$runDir;$nativeWork={quoted(scratch)};$logDir=$runDir;$solverDir=$runDir;"
+                f"$resourceUsage={quoted(run / 'usage.json')};$dispatchPlan={quoted(dispatch)};"
                 + """
 function Assert-HostResourceHeavyStage {}
 function Invoke-SimionStep {throw 'single-dispatch-bypassed-wave'}
@@ -901,17 +937,18 @@ function Start-RepositoryScheduledProcess {
   active=$true;completed=$false;exit_code=$null;peak_working_set_bytes=[int64]0;
   peak_managed_memory_bytes=[int64]0;pressure_terminated=$false}
 }
+function Get-RepositoryProcessSnapshot {return @{fixture='process-snapshot'}}
 function Get-ManagedSolverProcessSample {
- param([int[]]$RootProcessIds,[int[]]$TrackedProcessIds)
+ param([int[]]$RootProcessIds,[int[]]$TrackedProcessIds,$ProcessSnapshot)
  $script:processSamples++
- if($RootProcessIds.Count-ne1-or$RootProcessIds[0]-ne101){throw 'wrong-worker-sampled'}
+ if($RootProcessIds.Count-ne1-or$RootProcessIds[0]-ne101-or$ProcessSnapshot.fixture-ne'process-snapshot'){throw 'wrong-worker-sampled'}
  [pscustomobject]@{tracked_process_ids=@(101);active_process_ids=@();
   working_set_bytes=[int64](16MB);managed_memory_bytes=[int64](16MB)}
 }
 $simion='fixture-launcher.exe';$name='primary';$rfDriveKernelLua='unused';$continuationUnits=@{};$continuationPredecessor=$null
 $flyArguments=@('a','b','c','d','e','f','g')
 $batchRuns=@(@{batch=@{index=1;particle_id_min=1;particle_id_max=1};lua_config='unused';fly2='unused'})
-$batchState=[pscustomobject]@{runs=$batchRuns};$firstSpecification=$null;$replanAction=$null
+$batchState=[pscustomobject]@{runs=$batchRuns};$firstSpecification=$null;$replanAction=$null;$pendingRuns=$batchRuns
 """ + block + """
 $receipt=Get-Content -Raw $resourceUsage|ConvertFrom-Json
 $pauses=@($receipt.scheduler_receipt.launch_pause_events|Where-Object {$_.reason-eq'available_memory_below_dynamic_admission'})
@@ -1156,13 +1193,44 @@ exit 0
         self.assertIn("Invoke-SimionBatchPhase", source)
         self.assertIn("--observed-initial-peak-bytes", source)
         self.assertIn("--first-batch-completed", source)
-        self.assertIn("$retainedInitialObservationOutputs", source)
-        self.assertIn("retained initial observation", source)
-        self.assertIn("shared $($merge.property) CSV is incomplete", source)
         self.assertNotIn("RESOURCE_CALIBRATION_ONLY", source)
         self.assertIn("& $python @batchArguments | Out-Null", source)
         self.assertNotIn("maximum_process_tree_working_set_bytes=[int64]", source)
         self.assertNotIn("$request[$name]=[int]$automaticDispatch.$name", source)
+
+    @unittest.skipUnless(shutil.which("pwsh"), "PowerShell 7 required")
+    def test_incomplete_typed_wave_cannot_start_the_public_merge(self) -> None:
+        command = r"""
+$ErrorActionPreference='Stop';Set-StrictMode -Version Latest
+$tokens=$null;$errors=$null
+$ast=[Management.Automation.Language.Parser]::ParseFile($env:RF_TEST_RUNNER,[ref]$tokens,[ref]$errors)
+if($errors.Count){throw ($errors|Out-String)}
+$owner=@($ast.FindAll({param($n)
+  $n-is[Management.Automation.Language.StringConstantExpressionAst]-and$n.Value-eq'msplatform.io.rf_simion_observations'
+},$true))
+if($owner.Count-ne1){throw 'Ambiguous canonical observation merge'}
+$loop=$owner[0]
+while($null-ne$loop-and$loop-isnot[Management.Automation.Language.ForEachStatementAst]){$loop=$loop.Parent}
+if($null-eq$loop){throw 'Missing the actual observation merge loop'}
+$name='primary';$python='Invoke-FixtureMerge'
+function Invoke-FixtureMerge {throw 'merge-called-with-incomplete-wave'}
+$root=$env:RF_TEST_TEMP
+$merges=@(@{output=(Join-Path $root 'combined.parquet');role='state'})
+$available=New-Item -ItemType File -Path (Join-Path $root 'batch_01.parquet')
+$batchRuns=@(
+  @{state=$available.FullName;batch=@{particle_id_min=1;particle_id_max=1;simion_particle_id_offset=0}},
+  @{state=(Join-Path $root 'batch_02.parquet');batch=@{particle_id_min=2;particle_id_max=2;simion_particle_id_offset=1}}
+)
+try{. ([scriptblock]::Create($loop.Extent.Text))}
+catch{if($_.Exception.Message-notlike'*Parquet is incomplete across batches*'){throw};exit 0}
+throw 'incomplete wave was accepted'
+"""
+        with tempfile.TemporaryDirectory() as directory:
+            result = subprocess.run([shutil.which("pwsh"), "-NoProfile", "-Command", command],
+                                    cwd=REPO_ROOT, env={**os.environ, "RF_TEST_RUNNER": str(RUNNER),
+                                                       "RF_TEST_TEMP": directory},
+                                    capture_output=True, text=True, encoding="utf-8", timeout=30)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_scheduler_rejects_reused_process_ids(self) -> None:
         support = (REPO_ROOT / "src/msplatform/execution/resources/resource_process_support.ps1").read_text(

@@ -55,7 +55,7 @@ if (-not ($FreshnessPrevalidated -or $PreflightValidated)) {
     if ($LASTEXITCODE -ne 0) { throw 'SIMION geometry publication gate failed.' }
     & $python -m msplatform.components.rf_multipole.official_particle_table --check `
       (Join-Path $projectRoot 'variants\quadrupole\config\particles\official_fixed_100.ion') --check-canonical `
-      (Join-Path $projectRoot 'variants\quadrupole\config\particles\official_fixed_100_canonical.csv') --resolved-design `
+      (Join-Path $projectRoot 'variants\quadrupole\config\particles\official_fixed_100_canonical.parquet') --resolved-design `
       (Join-Path $projectRoot 'variants\quadrupole\config\resolved_design_official.json')
     if ($LASTEXITCODE -ne 0) { throw 'Paired-particle identity gate failed.' }
     }

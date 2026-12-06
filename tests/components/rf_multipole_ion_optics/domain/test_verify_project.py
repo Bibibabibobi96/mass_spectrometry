@@ -34,7 +34,7 @@ class VerifyProjectTests(unittest.TestCase):
         self.test_root = self.root / "tests/components/rf_multipole_ion_optics"
         particle_fixture = self.project / "variants/quadrupole/config"
         (particle_fixture / "particles").mkdir(parents=True)
-        for relative in ("particles/official_fixed_100.ion", "particles/official_fixed_100_canonical.csv",
+        for relative in ("particles/official_fixed_100.ion", "particles/official_fixed_100_canonical.parquet",
                          "resolved_design_official.json", "baseline.json"):
             shutil.copyfile(REPO / PROJECT / "variants/quadrupole/config" / relative, particle_fixture / relative)
         mode = Path("config/modes/quadrupole_mass_filter_reference.json")

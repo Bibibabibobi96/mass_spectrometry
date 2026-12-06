@@ -683,7 +683,7 @@ class CrossSolverGateParameterContractTests(unittest.TestCase):
                     ["-m", "msplatform.adapters.simion.rf_reference_geometry", "--check"],
                     ["-m", "msplatform.components.rf_multipole.official_particle_table", "--check",
                      str(config / "particles/official_fixed_100.ion"), "--check-canonical",
-                     str(config / "particles/official_fixed_100_canonical.csv"), "--resolved-design",
+                     str(config / "particles/official_fixed_100_canonical.parquet"), "--resolved-design",
                      str(config / "resolved_design_official.json")],
                     ["-m", "msplatform", "rf-mass-filter-theory", "--baseline", str(config / "baseline.json"),
                      "--mode", str(project / "config/modes/quadrupole_mass_filter_reference.json")],

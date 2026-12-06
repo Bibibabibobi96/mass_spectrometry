@@ -4,8 +4,16 @@
   "project_id": "rf_multipole_ion_optics",
   "profiles": {
     "quadrupole_official_fixed_100": {
-      "path": "src/msplatform/components/rf_multipole/variants/quadrupole/config/particles/official_fixed_100_canonical.csv",
-      "sha256": "3A04CFDD2A091F8CC979DD6180E5C7E072A5D96A87ED03768A606581D15D15C5"
+      "path": "src/msplatform/components/rf_multipole/variants/quadrupole/config/particles/official_fixed_100_canonical.parquet",
+      "sha256": "127CCD7C173BB48115F0C17D09E8DE535B9E42F0FFA8C94F967CD1612F22BC17",
+      "canonical_table_format": "release_state_parquet_v1",
+      "particle_count": 100,
+      "ordered_particle_ids_sha256": "F9E2DBDE0AE4640704FB66EE02C101CF84ABE35137363D62647622606DF61279",
+      "canonical_states_sha256": "28680852C4D48FA78359123DEFA84C8E89B6943D14901CE8B55DC2DBF6918131",
+      "recorded_source_receipt": {
+        "path": "src/msplatform/components/rf_multipole/variants/quadrupole/config/particles/official_fixed_100_canonical.recorded.receipt.json",
+        "sha256": "6F3172B649D1A7F98938E8C3554807A3ED10B7FAAB8309129C8EAC9A4075027D"
+      }
     },
     "family_mother_sample_v1_n100": {
       "path": "src/msplatform/components/rf_multipole/config/sources/rf_multipole_family_mother_sample_v1_100.parquet",

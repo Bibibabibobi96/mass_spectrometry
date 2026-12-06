@@ -6,7 +6,6 @@ from msplatform.contracts.transport_interface import transport_observations
 
 
 import argparse
-import csv
 import json
 import math
 from pathlib import Path
@@ -20,7 +19,9 @@ from msplatform.particle_release.numpy_ion11_box import (
     render_numpy_ion11_box_table,
     sample_numpy_ion11_box_latent,
 )
-from msplatform.contracts.particle_state import CANONICAL_SOURCE_COLUMNS as COLUMNS
+from msplatform.io.release_state_table import (
+    read_release_state_table, release_state_identity, write_release_state_table,
+)
 
 
 SEED = 20260716
@@ -60,13 +61,13 @@ def generate(count: int = 100) -> np.ndarray:
     )
 
 
-def generate_canonical(count: int, resolved_design: dict[str, object]) -> list[dict[str, str]]:
+def generate_canonical(count: int, resolved_design: dict[str, object]) -> list[dict[str, int | float]]:
     """Project the official local ION11 realization onto the governed release plane."""
     source = generate(count)
     release_z_mm = float(
         transport_observations(resolved_design)["release_plane_z_mm"]  # type: ignore[index]
     )
-    rows: list[dict[str, str]] = []
+    rows: list[dict[str, int | float]] = []
     for particle_id, values in enumerate(source, start=1):
         birth_us, mass_amu, charge_state = values[:3]
         transverse_1_mm, transverse_2_mm = values[4:6]
@@ -81,16 +82,16 @@ def generate_canonical(count: int, resolved_design: dict[str, object]) -> list[d
         transverse_2_fraction = math.sin(elevation_rad)
         rows.append(
             {
-                "particle_id": str(particle_id),
-                "birth_time_s": format(birth_us * 1e-6, ".17g"),
-                "x_mm": format(transverse_2_mm, ".17g"),
-                "y_mm": format(-transverse_1_mm, ".17g"),
-                "z_mm": format(release_z_mm, ".17g"),
-                "vx_m_s": format(-speed_m_s * transverse_1_fraction, ".17g"),
-                "vy_m_s": format(-speed_m_s * transverse_2_fraction, ".17g"),
-                "vz_m_s": format(speed_m_s * axial_fraction, ".17g"),
-                "mass_amu": format(mass_amu, ".17g"),
-                "charge_state": str(int(charge_state)),
+                "particle_id": particle_id,
+                "birth_time_s": float(birth_us * 1e-6),
+                "x_mm": float(transverse_2_mm),
+                "y_mm": float(-transverse_1_mm),
+                "z_mm": float(release_z_mm),
+                "vx_m_s": float(-speed_m_s * transverse_1_fraction),
+                "vy_m_s": float(-speed_m_s * transverse_2_fraction),
+                "vz_m_s": float(speed_m_s * axial_fraction),
+                "mass_amu": float(mass_amu),
+                "charge_state": int(charge_state),
             }
         )
     return rows
@@ -100,11 +101,7 @@ def write_canonical(
     output: Path, count: int, resolved_design_path: Path
 ) -> None:
     resolved = json.loads(resolved_design_path.read_text(encoding="utf-8-sig"))
-    output.parent.mkdir(parents=True, exist_ok=True)
-    with output.open("w", encoding="ascii", newline="") as handle:
-        writer = csv.DictWriter(handle, fieldnames=COLUMNS, lineterminator="\n")
-        writer.writeheader()
-        writer.writerows(generate_canonical(count, resolved))
+    write_release_state_table(output, generate_canonical(count, resolved))
 
 
 def main() -> None:
@@ -124,19 +121,18 @@ def main() -> None:
     elif args.output or not args.canonical_output:
         output = args.output or Path(f"official_fixed_{args.particles}.ion")
         output.parent.mkdir(parents=True, exist_ok=True)
-        np.savetxt(output, generated, delimiter=",", fmt="%.12g")
+        with output.open("w", encoding="ascii", newline="\n") as stream:
+            np.savetxt(stream, generated, delimiter=",", fmt="%.12g")
     if args.check_canonical or args.canonical_output:
         if args.resolved_design is None:
             parser.error("--resolved-design is required for canonical output or check")
         target = args.check_canonical or args.canonical_output
-        expected = generate_canonical(
-            args.particles,
-            json.loads(args.resolved_design.read_text(encoding="utf-8-sig")),
-        )
         if args.check_canonical:
-            with args.check_canonical.open(encoding="ascii", newline="") as handle:
-                current = list(csv.DictReader(handle))
-            if current != expected:
+            expected = generate_canonical(
+                args.particles, json.loads(args.resolved_design.read_text(encoding="utf-8-sig")),
+            )
+            actual = read_release_state_table(args.check_canonical)
+            if release_state_identity(actual) != release_state_identity(expected):
                 raise SystemExit("canonical particle table differs from governed source")
         else:
             write_canonical(target, args.particles, args.resolved_design)
