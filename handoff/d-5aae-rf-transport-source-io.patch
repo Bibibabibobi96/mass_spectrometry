@@ -1,0 +1,87 @@
+diff --git a/src/msplatform/particle_release/rf_transport_source.py b/src/msplatform/io/rf_transport_source.py
+similarity index 100%
+rename from src/msplatform/particle_release/rf_transport_source.py
+rename to src/msplatform/io/rf_transport_source.py
+diff --git a/src/msplatform/compute/rf_transport_metrics.py b/src/msplatform/compute/rf_transport_metrics.py
+--- a/src/msplatform/compute/rf_transport_metrics.py
++++ b/src/msplatform/compute/rf_transport_metrics.py
+@@ -10,7 +10,7 @@
+ from pathlib import Path
+ 
+ from msplatform.components.rf_multipole.transport_metrics import derive
+-from msplatform.particle_release.rf_transport_source import read_bound_rf_transport_source
++from msplatform.io.rf_transport_source import read_bound_rf_transport_source
+ from msplatform.io.rf_transport_observations import read_states
+ from msplatform.results.rf_transport import read_rf_transport_rows
+ 
+diff --git a/src/msplatform/analysis/numerical_observables.py b/src/msplatform/analysis/numerical_observables.py
+--- a/src/msplatform/analysis/numerical_observables.py
++++ b/src/msplatform/analysis/numerical_observables.py
+@@ -17,7 +17,7 @@
+ from msplatform.io.rf_transport_observations import (
+     read_state_rows, uses_canonical_transport_tables, verified_state_product,
+ )
+-from msplatform.particle_release.rf_transport_source import read_bound_rf_transport_source
++from msplatform.io.rf_transport_source import read_bound_rf_transport_source
+ COMSOL_PRIMARY_STATE_FILE = "particle_state__primary.csv"
+ SUPPORTED_SOLVERS = ("COMSOL", "SIMION")
+ CELL_AXES = ("x", "y", "z")
+--- a/tools/repository/gate_catalog.json
++++ b/tools/repository/gate_catalog.json
+@@ -1954,7 +1954,7 @@
+             "matches": [
+               {"exact": "tests/test_support/retirement.py", "reason": "retired_module_assertion_changed"},
+               {"exact": "src/msplatform/results/rf_transport.py", "reason": "rf_transport_records_changed"},
+-              {"exact": "src/msplatform/particle_release/rf_transport_source.py", "reason": "rf_transport_records_changed"},
++              {"exact": "src/msplatform/io/rf_transport_source.py", "reason": "rf_transport_records_changed"},
+               {"exact": "src/msplatform/execution/rf_worker.py", "reason": "rf_worker_private_work_changed"},
+               {"regex": "^src/msplatform/io/(?:rf_transport_observations|rf_simion_observations|comsol_finite_observations|scientific_parquet)\\.py$", "reason": "rf_typed_tables_changed"}
+             ],
+@@ -4088,7 +4088,7 @@
+       "dependency_profile": "locked",
+       "repository_gate_group": "regression",
+       "matches": [
+-        {"exact": "src/msplatform/particle_release/rf_transport_source.py", "reason": "rf_transport_source_changed"},
++        {"exact": "src/msplatform/io/rf_transport_source.py", "reason": "rf_transport_source_changed"},
+         {"exact": "src/msplatform/applications/resources/run_finite_3d_transport.ps1", "reason": "rf_finite_comsol_application_stage_changed"},
+         {"regex": "^src/msplatform/(?:applications|adapters/simion)/rf_stationary_samples\\.py$", "reason": "rf_stationary_sample_owners_changed"},
+         {"regex": "^src/msplatform/(?:applications|adapters/simion)/rf_observations\\.py$", "reason": "rf_exit_observation_owners_changed"},
+--- a/tests/contracts/test_verify_changed.py
++++ b/tests/contracts/test_verify_changed.py
+@@ -506,7 +506,7 @@
+ 
+     def test_installed_rf_transport_metrics_selects_original_domain_owner(self):
+         for path in ("src/msplatform/components/rf_multipole/transport_metrics.py",
+-                     "src/msplatform/results/rf_transport.py", "src/msplatform/particle_release/rf_transport_source.py",
++                     "src/msplatform/results/rf_transport.py", "src/msplatform/io/rf_transport_source.py",
+                      "src/msplatform/compute/rf_transport_metrics.py",
+                      "src/msplatform/io/scientific_parquet.py",
+                      "src/msplatform/io/rf_transport_observations.py",
+@@ -802,7 +802,7 @@
+         related_dependencies = {
+             "src/msplatform/adapters/simion/aperture.py",
+             "src/msplatform/applications/resources/run_finite_3d_transport.ps1",
+-            "src/msplatform/particle_release/rf_transport_source.py",
++            "src/msplatform/io/rf_transport_source.py",
+             "src/msplatform/results/rf_run_status.py",
+             "src/msplatform/applications/rf_comparison_admission.py",
+             "src/msplatform/analysis/mass_response.py",
+--- a/tests/contracts/test_rf_transport_metrics.py
++++ b/tests/contracts/test_rf_transport_metrics.py
+@@ -11,7 +11,7 @@
+ from msplatform.components.rf_multipole.transport_metrics import derive
+ from msplatform.io.file_identity import file_sha256
+ from msplatform.io.release_state_table import RELEASE_STATE_TABLE_FORMAT, write_release_state_table
+-from msplatform.particle_release.rf_transport_source import read_bound_rf_transport_source
++from msplatform.io.rf_transport_source import read_bound_rf_transport_source
+ from msplatform.results.rf_transport import read_rf_transport_rows
+ from tests.components.rf_multipole_ion_optics.domain.test_analyze_comsol_transport_metrics import scenario
+ from tests.test_support.retirement import module_is_retired
+@@ -30,6 +30,7 @@
+         for retired in (
+             "msplatform.backends.comsol.rf_transport_metrics",
+             "msplatform.backends.simion.transport_result",
++            "msplatform.particle_release.rf_transport_source",
+         ):
+             with self.subTest(module=retired):
+                 self.assertTrue(module_is_retired(retired))
