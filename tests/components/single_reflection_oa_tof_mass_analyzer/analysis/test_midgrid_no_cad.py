@@ -6,7 +6,7 @@ from types import SimpleNamespace
 from unittest import TestCase
 from unittest.mock import patch
 import json
-from msplatform.compute import oa_midgrid as unit
+from msplatform.applications import oa_midgrid as unit
 
 
 class PointDispatchTests(TestCase):
@@ -39,7 +39,9 @@ class PointDispatchTests(TestCase):
                 layout_reference_path=root/'layout.json', artifact_store=SimpleNamespace(root=root), context=context)
             with patch.object(unit, 'prepare_design_materials', return_value=materials), \
                  patch.object(unit, 'verify_record'), patch.object(unit, 'guard_native_source', guard), \
-                 patch.object(unit, 'calculate', side_effect=dispatch):
+                 patch('msplatform.applications.oa_two_zone_comsol.solve_two_zone_model', side_effect=dispatch), \
+                 patch('msplatform.applications.oa_two_zone_simion.evaluate_two_zone_simion', side_effect=dispatch), \
+                 patch.object(unit, 'assess_transport_files', side_effect=dispatch):
                 result = unit.evaluate_midgrid_point(root/'input.json', 'test', **args)
                 self.assertEqual(calls, ['OaTwoZoneComsolRequest', 'OaTwoZoneSimionEvaluationRequest', 'TransportAcceptanceRequest'])
                 self.assertEqual(set(result['products']), {'comsol_solution','simion_transport'})

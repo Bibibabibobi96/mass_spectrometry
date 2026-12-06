@@ -1204,7 +1204,10 @@
             "dependency_profile": "locked"
           },
           {
-            "matches": [{"exact": "src/msplatform/adapters/comsol/gas_flow.py", "reason": "comsol_gas_model_evidence_reader_changed"}],
+            "matches": [
+              {"exact": "src/msplatform/adapters/comsol/gas_flow.py", "reason": "comsol_gas_model_evidence_reader_changed"},
+              {"regex": "^src/msplatform/(?:io/executable_files|adapters/comsol/tool_paths)\\.py$", "reason": "comsol_selected_livelink_gas_changed"}
+            ],
             "modules": ["tests/components/dual_cone_tandem_quadrupole/test_comsol_gas_flow.py"],
             "dependency_profile": "locked"
           },
@@ -2178,12 +2181,10 @@
             "dependency_profile": "locked"
           },
           {
-            "matches": [{"exact": "src/msplatform/applications/operations.py", "reason": "explicit_model_viewer_selection_changed"}],
-            "modules": ["tests/contracts/test_platform_api.py"],
-            "dependency_profile": "locked"
-          },
-          {
-            "matches": [{"regex": "^src/msplatform/(?:adapters/simion/tool_paths|io/executable_files|applications/(?:simion|ion_processor|ip_gui_replay|ip_prism_replay))\\.py$", "reason": "explicit_simion_2020_executable_changed"}],
+            "matches": [
+              {"exact": "src/msplatform/applications/operations.py", "reason": "explicit_model_viewer_selection_changed"},
+              {"regex": "^src/msplatform/(?:adapters/simion/tool_paths|io/executable_files|applications/(?:simion|ion_processor|ip_gui_replay|ip_prism_replay))\\.py$", "reason": "explicit_simion_2020_executable_changed"}
+            ],
             "modules": ["tests/contracts/test_platform_api.py"],
             "dependency_profile": "locked"
           },
@@ -2208,11 +2209,6 @@
           {
             "matches": [{"regex": "^src/msplatform/(?:io/executable_files|adapters/comsol/(?:tool_paths|model_execution))\\.py$", "reason": "comsol_selected_livelink_unsolved_model_changed"}],
             "modules": ["tests/contracts/test_comsol_ei_model.py"],
-            "dependency_profile": "locked"
-          },
-          {
-            "matches": [{"regex": "^src/msplatform/(?:io/executable_files|adapters/comsol/tool_paths)\\.py$", "reason": "comsol_selected_livelink_gas_changed"}],
-            "modules": ["tests/components/dual_cone_tandem_quadrupole/test_comsol_gas_flow.py"],
             "dependency_profile": "locked"
           },
           {
@@ -3928,18 +3924,11 @@
           },
           {
             "matches": [
-              {
-                "exact": "src/msplatform/adapters/simion/workbench_seed.py",
-                "reason": "workbench_seed_consumer_changed"
-              },
-              {
-                "exact": "src/msplatform/adapters/simion/resources/1_instance_seed.iob",
-                "reason": "workbench_seed_consumer_changed"
-              }
+              {"exact": "src/msplatform/adapters/simion/workbench_seed.py", "reason": "workbench_seed_consumer_changed"},
+              {"exact": "src/msplatform/adapters/simion/resources/1_instance_seed.iob", "reason": "workbench_seed_consumer_changed"},
+              {"exact": "src/msplatform/execution/inputs.py", "reason": "frozen_workbench_seed_dependency_changed"}
             ],
-            "modules": [
-              "tests/simion/test_workbench_seed.py"
-            ],
+            "modules": ["tests/simion/test_workbench_seed.py"],
             "dependency_profile": "stdlib"
           },
           {
@@ -3957,22 +3946,6 @@
               "tests/simion/test_operating_pa_cache.py"
             ],
             "dependency_profile": "locked"
-          },
-          {
-            "matches": [
-              {
-                "exact": "src/msplatform/execution/inputs.py",
-                "reason": "frozen_workbench_seed_dependency_changed"
-              },
-              {
-                "exact": "src/msplatform/execution/inputs.py",
-                "reason": "frozen_workbench_seed_dependency_changed"
-              }
-            ],
-            "modules": [
-              "tests/simion/test_workbench_seed.py"
-            ],
-            "dependency_profile": "stdlib"
           },
           {
             "matches": [
@@ -4403,7 +4376,10 @@
             "dependency_profile": "locked"
           },
           {
-            "matches": [{"regex": "^src/msplatform/(?:applications/rf_exit_diagnostic|analysis/particles/rf_exit_(?:figures|state)|results/rf_exit_state)\\.py$", "reason": "rf_exit_diagnostics_changed"}],
+            "matches": [
+              {"regex": "^src/msplatform/(?:applications/rf_exit_diagnostic|analysis/particles/rf_exit_(?:figures|state)|results/rf_exit_state)\\.py$", "reason": "rf_exit_diagnostics_changed"},
+              {"exact": "src/msplatform/analysis/particle_styles.py", "reason": "migrated_actual_consumer_changed"}
+            ],
             "modules": ["tests/components/rf_multipole_ion_optics/domain/test_exit_state_plot.py"],
             "dependency_profile": "locked"
           },
@@ -4422,18 +4398,6 @@
             "modules": [
               "tests/components/rf_multipole_ion_optics/domain/test_stationary_field_sampling.py",
               "tests/components/rf_multipole_ion_optics/domain/test_rf_stationary_field_solve.py"
-            ],
-            "dependency_profile": "locked"
-          },
-          {
-            "matches": [
-              {
-                "exact": "src/msplatform/analysis/particle_styles.py",
-                "reason": "migrated_actual_consumer_changed"
-              }
-            ],
-            "modules": [
-              "tests/components/rf_multipole_ion_optics/domain/test_exit_state_plot.py"
             ],
             "dependency_profile": "locked"
           },
@@ -5146,14 +5110,17 @@
           },
           {
             "matches": [
-              {
-                "exact": "src/msplatform/analysis/cooling_diagnostics.py",
-                "reason": "retained_velocity_diagnostics_snapshot_changed"
-              }
+              {"exact": "src/msplatform/analysis/cooling_diagnostics.py", "reason": "retained_velocity_diagnostics_snapshot_changed"},
+              {"exact": "src/msplatform/adapters/simion/resources/compose_standalone_pa.lua", "reason": "installed_standalone_pa_authority_changed"},
+              {"exact": "src/msplatform/adapters/comsol/matlab/add_comsol_size_feature.m", "reason": "installed_comsol_mesh_consumer_changed"},
+              {"exact": "src/msplatform/adapters/comsol/matlab/read_comsol_mesh_size_controls.m", "reason": "installed_comsol_mesh_consumer_changed"},
+              {"exact": "src/msplatform/analysis/vector_comparison.py", "reason": "vector_product_frozen_package_consumer_changed"},
+              {"exact": "src/msplatform/applications/vector_field_samples.py", "reason": "vector_product_frozen_package_consumer_changed"},
+              {"exact": "src/msplatform/visualization/vector_field_samples.py", "reason": "vector_product_frozen_package_consumer_changed"},
+              {"exact": "src/msplatform/results/vector_field_comparison.py", "reason": "vector_product_frozen_package_consumer_changed"},
+              {"regex": "^src/msplatform/(?:adapters/(?:comsol|simion)/paired_static_sample_facts|compute/paired_static_field|applications/(?:paired_static_field|paired_static_simion))\\.py$", "reason": "paired_static_decoder_closure_changed"}
             ],
-            "modules": [
-              "tests/execution/test_dependencies.py"
-            ],
+            "modules": ["tests/execution/test_dependencies.py"],
             "dependency_profile": "locked"
           },
           {
@@ -5165,34 +5132,6 @@
             ],
             "modules": [
               "tests/assembly/accelerator_interface_geometry/test_accelerator_interface_geometry.py"
-            ],
-            "dependency_profile": "locked"
-          },
-          {
-            "matches": [
-              {
-                "exact": "src/msplatform/adapters/simion/resources/compose_standalone_pa.lua",
-                "reason": "installed_standalone_pa_authority_changed"
-              }
-            ],
-            "modules": [
-              "tests/execution/test_dependencies.py"
-            ],
-            "dependency_profile": "locked"
-          },
-          {
-            "matches": [
-              {
-                "exact": "src/msplatform/adapters/comsol/matlab/add_comsol_size_feature.m",
-                "reason": "installed_comsol_mesh_consumer_changed"
-              },
-              {
-                "exact": "src/msplatform/adapters/comsol/matlab/read_comsol_mesh_size_controls.m",
-                "reason": "installed_comsol_mesh_consumer_changed"
-              }
-            ],
-            "modules": [
-              "tests/execution/test_dependencies.py"
             ],
             "dependency_profile": "locked"
           },
@@ -5218,30 +5157,6 @@
             ],
             "modules": [
               "tests/assembly/single_reflection/test_single_reflection_program.py"
-            ],
-            "dependency_profile": "locked"
-          },
-          {
-            "matches": [
-              {
-                "exact": "src/msplatform/analysis/vector_comparison.py",
-                "reason": "vector_product_frozen_package_consumer_changed"
-              },
-              {
-                "exact": "src/msplatform/applications/vector_field_samples.py",
-                "reason": "vector_product_frozen_package_consumer_changed"
-              },
-              {
-                "exact": "src/msplatform/visualization/vector_field_samples.py",
-                "reason": "vector_product_frozen_package_consumer_changed"
-              },
-              {
-                "exact": "src/msplatform/results/vector_field_comparison.py",
-                "reason": "vector_product_frozen_package_consumer_changed"
-              }
-            ],
-            "modules": [
-              "tests/execution/test_dependencies.py"
             ],
             "dependency_profile": "locked"
           },
@@ -5327,16 +5242,6 @@
               "tests/contracts/test_paired_current_prepared_model.py",
               "tests/assembly/paired_accelerator/test_paired_accelerator_pulse_preparation.py"
             ],
-            "dependency_profile": "locked"
-          },
-          {
-            "matches": [
-              {
-                "regex": "^src/msplatform/(?:adapters/(?:comsol|simion)/paired_static_sample_facts|compute/paired_static_field|applications/(?:paired_static_field|paired_static_simion))\\.py$",
-                "reason": "paired_static_decoder_closure_changed"
-              }
-            ],
-            "modules": ["tests/execution/test_dependencies.py"],
             "dependency_profile": "locked"
           },
           {
@@ -5902,29 +5807,22 @@
         "dependencies": [
           {
             "matches": [
-              {
-                "regex": "^src/msplatform/applications/mr_geometry_admission\\.py$",
-                "reason": "mr_geometry_authority_projection_changed"
-              }
+              {"regex": "^src/msplatform/applications/mr_geometry_admission\\.py$", "reason": "mr_geometry_authority_projection_changed"},
+              {"exact": "src/msplatform/adapters/simion/mr_compiler.py", "reason": "mr_joint_compiler_consumer_changed"},
+              {"exact": "src/msplatform/adapters/simion/mr_geometry.py", "reason": "mr_joint_compiler_consumer_changed"},
+              {"exact": "tests/components/multi_reflection_tof/analysis/fixtures/mr_legacy_analyzer.gem.txt", "reason": "mr_joint_compiler_consumer_changed"},
+              {"exact": "tests/components/multi_reflection_tof/analysis/test_mr_provider_trial_transport.py", "reason": "mr_joint_compiler_consumer_changed"},
+              {"exact": "tests/components/multi_reflection_tof/test_support/mr_geometry_inputs.py", "reason": "mr_joint_compiler_consumer_changed"}
             ],
-            "modules": [
-              "tests/components/multi_reflection_tof/analysis/test_mr_provider_trial_transport.py",
-              "tests/components/multi_reflection_tof/analysis/test_mr_compiler.py"
-            ],
+            "modules": ["tests/components/multi_reflection_tof/analysis/test_mr_provider_trial_transport.py", "tests/components/multi_reflection_tof/analysis/test_mr_compiler.py"],
             "dependency_profile": "locked"
           },
           {
             "matches": [
-              {
-                "regex": "^src/msplatform/(?:applications/mr_native_field|adapters/simion/(?:mr_static_field|static_field_codec))\\.py$",
-                "reason": "mr_native_static_field_current_admission_changed"
-              }
+              {"regex": "^src/msplatform/(?:applications/mr_native_field|adapters/simion/(?:mr_static_field|static_field_codec))\\.py$", "reason": "mr_native_static_field_current_admission_changed"},
+              {"exact": "src/msplatform/adapters/simion/collision_pa.py", "reason": "collision_overlay_binding_consumer_changed"}
             ],
-            "modules": [
-              "tests/components/multi_reflection_tof/analysis/test_native_static_field_provider.py",
-              "tests/components/multi_reflection_tof/analysis/test_native_static_field_provider_runner.py",
-              "tests/components/multi_reflection_tof/analysis/test_static_field_binding.py"
-            ],
+            "modules": ["tests/components/multi_reflection_tof/analysis/test_native_static_field_provider.py", "tests/components/multi_reflection_tof/analysis/test_native_static_field_provider_runner.py", "tests/components/multi_reflection_tof/analysis/test_static_field_binding.py"],
             "dependency_profile": "locked"
           },
           {
@@ -5943,11 +5841,12 @@
             "dependency_profile": "locked"
           },
           {
-            "matches": [{"exact": "src/msplatform/results/mr_peak_output.py", "reason": "mr_detector_peak_typed_output_changed"}],
-            "modules": [
-              "tests/components/multi_reflection_tof/analysis/test_measured_component_analysis.py",
-              "tests/components/multi_reflection_tof/analysis/test_recorded_joint_diagnostics.py"
+            "matches": [
+              {"exact": "src/msplatform/results/mr_peak_output.py", "reason": "mr_detector_peak_typed_output_changed"},
+              {"regex": "^src/msplatform/applications/(?:joint_analysis|mr_recorded_analysis|mr_analysis_contract)\\.py$", "reason": "recorded_joint_analysis_changed"},
+              {"exact": "src/msplatform/results/mr_peak_output.py", "reason": "mr_measured_component_peak_output_changed"}
             ],
+            "modules": ["tests/components/multi_reflection_tof/analysis/test_measured_component_analysis.py", "tests/components/multi_reflection_tof/analysis/test_recorded_joint_diagnostics.py"],
             "dependency_profile": "locked"
           },
           {
@@ -5995,57 +5894,10 @@
           },
           {
             "matches": [
-              {
-                "exact": "src/msplatform/adapters/simion/mr_compiler.py",
-                "reason": "mr_joint_compiler_consumer_changed"
-              },
-              {
-                "exact": "src/msplatform/adapters/simion/mr_geometry.py",
-                "reason": "mr_joint_compiler_consumer_changed"
-              },
-              {
-                "exact": "tests/components/multi_reflection_tof/analysis/fixtures/mr_legacy_analyzer.gem.txt",
-                "reason": "mr_joint_compiler_consumer_changed"
-              },
-              {
-                "exact": "tests/components/multi_reflection_tof/analysis/test_mr_provider_trial_transport.py",
-                "reason": "mr_joint_compiler_consumer_changed"
-              },
-              {
-                "exact": "tests/components/multi_reflection_tof/test_support/mr_geometry_inputs.py",
-                "reason": "mr_joint_compiler_consumer_changed"
-              }
+              {"exact": "src/msplatform/execution/resources/frozen_python_package.ps1", "reason": "assembly_frozen_executor_changed"},
+              {"exact": "src/msplatform/analysis/recorded_joint_trial.py", "reason": "recorded_joint_trial_changed"}
             ],
-            "modules": [
-              "tests/components/multi_reflection_tof/analysis/test_mr_provider_trial_transport.py",
-              "tests/components/multi_reflection_tof/analysis/test_mr_compiler.py"
-            ],
-            "dependency_profile": "locked"
-          },
-          {
-            "matches": [
-              {
-                "exact": "src/msplatform/adapters/simion/collision_pa.py",
-                "reason": "collision_overlay_binding_consumer_changed"
-              }
-            ],
-            "modules": [
-              "tests/components/multi_reflection_tof/analysis/test_native_static_field_provider.py",
-              "tests/components/multi_reflection_tof/analysis/test_native_static_field_provider_runner.py",
-              "tests/components/multi_reflection_tof/analysis/test_static_field_binding.py"
-            ],
-            "dependency_profile": "locked"
-          },
-          {
-            "matches": [
-              {
-                "exact": "src/msplatform/execution/resources/frozen_python_package.ps1",
-                "reason": "assembly_frozen_executor_changed"
-              }
-            ],
-            "modules": [
-              "tests/components/multi_reflection_tof/analysis/test_recorded_joint_trial.py"
-            ],
+            "modules": ["tests/components/multi_reflection_tof/analysis/test_recorded_joint_trial.py"],
             "dependency_profile": "locked"
           },
           {
@@ -6066,23 +5918,6 @@
               "tests/components/multi_reflection_tof/analysis/test_recorded_joint_trial.py",
               "tests/assembly/multi_reflection_tof/analysis/test_ion_processor_assembly.py",
               "tests/components/multi_reflection_tof/analysis/test_joint_flight_preparation.py"
-            ],
-            "dependency_profile": "locked"
-          },
-          {
-            "matches": [
-              {
-                "regex": "^src/msplatform/applications/(?:joint_analysis|mr_recorded_analysis|mr_analysis_contract)\\.py$",
-                "reason": "recorded_joint_analysis_changed"
-              },
-              {
-                "exact": "src/msplatform/results/mr_peak_output.py",
-                "reason": "mr_measured_component_peak_output_changed"
-              }
-            ],
-            "modules": [
-              "tests/components/multi_reflection_tof/analysis/test_measured_component_analysis.py",
-              "tests/components/multi_reflection_tof/analysis/test_recorded_joint_diagnostics.py"
             ],
             "dependency_profile": "locked"
           },
@@ -6359,18 +6194,6 @@
           {
             "matches": [
               {
-                "exact": "src/msplatform/analysis/recorded_joint_trial.py",
-                "reason": "recorded_joint_trial_changed"
-              }
-            ],
-            "modules": [
-              "tests/components/multi_reflection_tof/analysis/test_recorded_joint_trial.py"
-            ],
-            "dependency_profile": "locked"
-          },
-          {
-            "matches": [
-              {
                 "exact": "src/msplatform/applications/resources/run_native_static_field_provider.ps1",
                 "reason": "native_scalar_provider_freezer_changed"
               }
@@ -6525,7 +6348,6 @@
             ],
             "dependency_profile": "locked"
           },
-
           {
             "matches": [
               {
@@ -6815,6 +6637,7 @@
       "owner_components": ["orthogonal_accelerator", "single_reflection_tof"],
       "owner_input_roots": ["tests/assembly/single_reflection_oa_tof_mass_analyzer/"],
       "matches": [
+        {"regex": "^src/msplatform/(?:applications/oa_midgrid|inputs/oa_design|compute/oa_acceptance|results/oa_two_zone_products)\\.py$", "reason": "oa_midgrid_application_and_acceptance_changed"},
         {
           "exact": "src/msplatform/adapters/simion/resources/oatof_detector_ground.gem",
           "reason": "oa_native_detector_geometry_resource_changed"
@@ -7119,7 +6942,11 @@
             "dependency_profile": "locked"
           },
           {
-            "matches": [{"exact": "src/msplatform/results/pa_producer_handoffs.py", "reason": "pa_producer_result_reader_changed"}],
+            "matches": [
+              {"exact": "src/msplatform/results/pa_producer_handoffs.py", "reason": "pa_producer_result_reader_changed"},
+              {"exact": "tests/contracts/test_support/source_copy.py", "reason": "shared_lifecycle_test_fixture_changed"},
+              {"exact": "tests/contracts/test_support/__init__.py", "reason": "shared_lifecycle_test_fixture_changed"}
+            ],
             "modules": ["tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_managed_oa_pa.py"],
             "dependency_profile": "locked"
           },
@@ -7313,6 +7140,7 @@
           },
           {
             "matches": [
+              {"regex": "^src/msplatform/(?:applications/oa_midgrid|inputs/oa_design|compute/oa_acceptance|results/oa_two_zone_products)\\.py$", "reason": "oa_midgrid_application_and_acceptance_changed"},
               {
                 "exact": "src/msplatform/applications/oa_midgrid_comparison.py",
                 "reason": "midgrid_comparison_publication_changed"
@@ -7332,22 +7160,10 @@
             ],
             "modules": [
               "tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_midgrid_comparison.py",
+              "tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_midgrid_no_cad.py",
+              "tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_functional_acceptance.py",
               "tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_oa_direct_composition.py"
             ],
-            "dependency_profile": "locked"
-          },
-          {
-            "matches": [
-              {
-                "exact": "tests/contracts/test_support/source_copy.py",
-                "reason": "shared_lifecycle_test_fixture_changed"
-              },
-              {
-                "exact": "tests/contracts/test_support/__init__.py",
-                "reason": "shared_lifecycle_test_fixture_changed"
-              }
-            ],
-            "modules": ["tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_managed_oa_pa.py"],
             "dependency_profile": "locked"
           },
           {
@@ -7805,11 +7621,10 @@
             "matches": [
               {"exact": "src/msplatform/contracts/rf_pa_identity.py", "reason": "rf_recorded_prepared_convergence_changed"},
               {"exact": "src/msplatform/results/rf_prepared_field_lineage.py", "reason": "rf_recorded_prepared_convergence_changed"},
-              {"exact": "src/msplatform/io/rf_transport_observations.py", "reason": "rf_recorded_prepared_convergence_changed"}
+              {"exact": "src/msplatform/io/rf_transport_observations.py", "reason": "rf_recorded_prepared_convergence_changed"},
+              {"exact": "src/msplatform/inputs/rf_recorded_comparison.py", "reason": "rf_recorded_comparison_calculate_requests_changed"}
             ],
-            "modules": [
-              "tests/components/rf_multipole_ion_optics/analysis/test_same_solver_numerical_convergence.py"
-            ],
+            "modules": ["tests/components/rf_multipole_ion_optics/analysis/test_same_solver_numerical_convergence.py"],
             "dependency_profile": "locked"
           },
           {
@@ -7835,11 +7650,6 @@
           {
             "matches": [{"regex": "^src/msplatform/(?:applications|adapters/simion)/rf_observations\\.py$", "reason": "rf_exit_observation_current_consumers"}],
             "modules": ["tests/components/rf_multipole_ion_optics/domain/test_component_port.py"],
-            "dependency_profile": "locked"
-          },
-          {
-            "matches": [{"exact": "src/msplatform/inputs/rf_recorded_comparison.py", "reason": "rf_recorded_comparison_calculate_requests_changed"}],
-            "modules": ["tests/components/rf_multipole_ion_optics/analysis/test_same_solver_numerical_convergence.py"],
             "dependency_profile": "locked"
           },
           {
@@ -8039,31 +7849,16 @@
           },
           {
             "matches": [
-              {
-                "exact": "src/msplatform/adapters/comsol/matlab/configure_comsol_mesh.m",
-                "reason": "shared_comsol_mesh_consumer_changed"
-              },
-              {
-                "exact": "src/msplatform/adapters/comsol/matlab/add_comsol_size_feature.m",
-                "reason": "shared_comsol_mesh_consumer_changed"
-              },
-              {
-                "exact": "src/msplatform/adapters/comsol/matlab/read_comsol_mesh_size_controls.m",
-                "reason": "shared_comsol_mesh_consumer_changed"
-              },
-              {
-                "exact": "tests/comsol/matlab/ComsolMeshSizeTest.m",
-                "reason": "shared_comsol_mesh_consumer_changed"
-              },
-              {
-                "exact": "tests/comsol/matlab/test_support/MeshSizeRecorder.m",
-                "reason": "shared_comsol_mesh_consumer_changed"
-              }
+              {"exact": "src/msplatform/adapters/comsol/matlab/configure_comsol_mesh.m", "reason": "shared_comsol_mesh_consumer_changed"},
+              {"exact": "src/msplatform/adapters/comsol/matlab/add_comsol_size_feature.m", "reason": "shared_comsol_mesh_consumer_changed"},
+              {"exact": "src/msplatform/adapters/comsol/matlab/read_comsol_mesh_size_controls.m", "reason": "shared_comsol_mesh_consumer_changed"},
+              {"exact": "tests/comsol/matlab/ComsolMeshSizeTest.m", "reason": "shared_comsol_mesh_consumer_changed"},
+              {"exact": "tests/comsol/matlab/test_support/MeshSizeRecorder.m", "reason": "shared_comsol_mesh_consumer_changed"},
+              {"exact": "src/msplatform/adapters/comsol/matlab/configure_comsol_mesh.m", "reason": "installed_comsol_mesh_consumer_changed"},
+              {"exact": "src/msplatform/adapters/comsol/matlab/add_comsol_size_feature.m", "reason": "installed_comsol_mesh_consumer_changed"},
+              {"exact": "src/msplatform/adapters/comsol/matlab/read_comsol_mesh_size_controls.m", "reason": "installed_comsol_mesh_consumer_changed"}
             ],
-            "modules": [
-              "tests/components/rf_multipole_ion_optics/analysis/test_frozen_matlab_closure.py",
-              "tests/components/rf_multipole_ion_optics/analysis/test_comsol_mesh_report.py"
-            ],
+            "modules": ["tests/components/rf_multipole_ion_optics/analysis/test_frozen_matlab_closure.py", "tests/components/rf_multipole_ion_optics/analysis/test_comsol_mesh_report.py"],
             "dependency_profile": "locked"
           },
           {
@@ -8184,27 +7979,6 @@
               "tests/components/rf_multipole_ion_optics/analysis/test_same_solver_numerical_convergence.py",
               "tests/components/rf_multipole_ion_optics/analysis/test_simion_transport_runner_source.py",
               "tests/components/rf_multipole_ion_optics/analysis/test_workflow_architecture_contract.py"
-            ],
-            "dependency_profile": "locked"
-          },
-          {
-            "matches": [
-              {
-                "exact": "src/msplatform/adapters/comsol/matlab/configure_comsol_mesh.m",
-                "reason": "installed_comsol_mesh_consumer_changed"
-              },
-              {
-                "exact": "src/msplatform/adapters/comsol/matlab/add_comsol_size_feature.m",
-                "reason": "installed_comsol_mesh_consumer_changed"
-              },
-              {
-                "exact": "src/msplatform/adapters/comsol/matlab/read_comsol_mesh_size_controls.m",
-                "reason": "installed_comsol_mesh_consumer_changed"
-              }
-            ],
-            "modules": [
-              "tests/components/rf_multipole_ion_optics/analysis/test_frozen_matlab_closure.py",
-              "tests/components/rf_multipole_ion_optics/analysis/test_comsol_mesh_report.py"
             ],
             "dependency_profile": "locked"
           }

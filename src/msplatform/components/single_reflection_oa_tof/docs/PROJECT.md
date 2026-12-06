@@ -1085,7 +1085,7 @@ ION分数电荷被截断。修后两求解器退化质心与真实CLI均在写�
 场差接受阈值，成功只表示导出、坐标配对、分析和manifest闭合，不表示场或轨迹等价，也不改变Formal
 资格。精确采样数和差异只查run `20260801_011500__analysis__cross__recorded-release-diagnostics`。
 
-当前结构比较用 `msplatform oa-midgrid-comparison` 选点。每个参数点由 `compute.oa_midgrid` 依次提交 COMSOL、
+当前结构比较用 `msplatform oa-midgrid-comparison` 选点。每个参数点由 `applications.oa_midgrid` 依次提交 COMSOL、
 SIMION、已保存模型的 CAD 与结构验收。COMSOL 与 SIMION 以同一份 N=100 出生输入计算。
 选点收据逐项引用已发布产物，结构验收结论适用于该参数点及其输入合同。
 

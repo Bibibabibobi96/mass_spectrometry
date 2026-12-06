@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 from contextlib import ExitStack
+from dataclasses import replace
+from hashlib import sha256
 import importlib.util
 import json
 import os
@@ -453,24 +455,49 @@ class MrCalculationStoreTests(unittest.TestCase):
             guard_us=arguments["GuardUs"],
         )
 
+    def assert_analysis_only_receipt(self, run: Path, operation: str) -> dict:
+        completion = json.loads((run / "results/execution_completion.json").read_text(encoding="utf-8-sig"))
+        self.assertEqual([row["operation_id"] for row in completion["writer_completion"]["operations"]], [operation])
+        config = json.loads((run / "run_config.json").read_text(encoding="utf-8-sig"))
+        self.assertEqual(config["parameters"]["solver_execution"], "none")
+        return config
+
     def test_real_pulse_schedule_success_and_static_input_failure(self):
         request = self.pulse_request(self._pulse_request())
         run_id = "20261129_010002__analysis__python__mrtof-bunch-pulse-schedule"
         originals = {p:p.read_bytes() for manifest in (request.bunch_source_manifest,request.static_pilot_manifest)
                      for p in manifest.parent.rglob('*') if p.is_file()}
-        result = calculate(request, context=self.context, artifact_store=self.store, run_id=run_id)
-        schedule = json.loads(
-            (Path(result["run_directory"]) / "results/bunch_global_pulse_schedule.json").read_text(encoding="utf-8-sig")
-        )
-        self.assertEqual(schedule["safe_exit_definition"]["event_count"], 100)
-        self.assertAlmostEqual(schedule["pulse_off_time_us"], 1.803)
-        self.assertEqual(originals,{p:p.read_bytes() for p in originals})
-        repo = Path(__file__).resolve().parents[4]
-        for relative in ('applications/mr_bunch_source.py','components/multi_reflection_tof/bunch_source.py',
-                         'components/multi_reflection_tof/bunch_timing.py','results/mr_bunch_source.py',
-                         'adapters/simion/particle_source_wire.py','contracts/source_phase_space.py'):
-            self.assertEqual((Path(result['run_directory'])/'inputs/source'/relative).read_bytes(),
-                             (repo/'src/msplatform'/relative).read_bytes())
+        for off_time, expected, authority in (
+            (None, 1.803, "cohort_last_safe_exit_plus_guard"),
+            (1.81, 1.81, "caller_common_envelope_verified_against_this_cohort"),
+        ):
+            with self.subTest(pulse_off_time_us=off_time):
+                store = self.store if off_time is None else ArtifactStore(self.root / "explicit-time-store")
+                result = calculate(replace(request, pulse_off_time_us=off_time), context=self.context,
+                                   artifact_store=store, run_id=run_id if off_time is None else run_id + "-explicit")
+                run = Path(result["run_directory"])
+                schedule = json.loads((run / "results/bunch_global_pulse_schedule.json").read_text(encoding="utf-8-sig"))
+                self.assertEqual(schedule["safe_exit_definition"]["event_count"], 100)
+                self.assertAlmostEqual(schedule["pulse_off_time_us"], expected)
+                self.assertEqual(schedule["pulse_off_authority"], authority)
+                self.assertEqual(schedule["guard"]["value_us"], request.guard_us)
+                self.assert_analysis_only_receipt(run, "freeze_bunch_pulse_schedule")
+                inputs = json.loads((run / "run_manifest.json").read_text(encoding="utf-8-sig"))["inputs"]
+                for key, original in (
+                    ("bunch_source_run_manifest", request.bunch_source_manifest),
+                    ("bunch_source_receipt", request.bunch_source_manifest.parent / "results/bunch_source_receipt.json"),
+                    ("static_pilot_run_manifest", request.static_pilot_manifest),
+                    ("static_pilot_trial_receipt", request.pilot_trial_receipt),
+                    ("static_pilot_log", request.pilot_log),
+                ):
+                    self.assertEqual(inputs[key]["sha256"], sha256(original.read_bytes()).hexdigest().upper())
+                self.assertEqual(originals, {p: p.read_bytes() for p in originals})
+                repo = Path(__file__).resolve().parents[4]
+                for relative in ('applications/mr_bunch_source.py','components/multi_reflection_tof/bunch_source.py',
+                                 'components/multi_reflection_tof/bunch_timing.py','results/mr_bunch_source.py',
+                                 'adapters/simion/particle_source_wire.py','contracts/source_phase_space.py'):
+                    self.assertEqual((run/'inputs/source'/relative).read_bytes(),
+                                     (repo/'src/msplatform'/relative).read_bytes())
         failing_store = ArtifactStore(self.root / "failed-store")
         with self.assertRaisesRegex(Exception, "Observed process failed") as caught:
             calculate(
@@ -553,6 +580,11 @@ class MrCalculationStoreTests(unittest.TestCase):
         self.assertIsNone(analysis["acceptance_threshold"])
         self.assertEqual(analysis['status'], 'recorded_diagnostic')
         self.assertEqual(original, {p: p.read_bytes() for p in original})
+        run = Path(result["run_directory"])
+        config = self.assert_analysis_only_receipt(run, "single_center_timestep_convergence")
+        frozen_names = [Path(path).name for path in config["inputs"]["source_run_manifests"]]
+        self.assertEqual([(run / "inputs" / name).read_bytes() for name in frozen_names],
+                         [manifest.read_bytes() for manifest in manifests])
         frozen = Path(result['run_directory'])/'inputs/source/applications/mr_timestep_convergence.py'
         from msplatform.applications import mr_timestep_convergence as worker
         self.assertEqual(frozen.read_bytes(), Path(worker.__file__).read_bytes())

@@ -50,7 +50,7 @@
 | 已记录的 SIMION 探测计数 | `msplatform oa-simion-census`／[`SimionDetectorAnalysisRequest`](../../inputs/oa_simion_detector.py) | 读取同一批原生日志和 ION。CLI 输出 JSON 摘要，Python 同时返回粒子表 |
 | 按需 STEP 导出 | [公共 CAD 请求](docs/CAD.md) | 使用仓库解析几何，独立生成一个具名 STEP |
 | 已封存 COMSOL detector 数据分析 | `msplatform.applications.oa_historical_detector` | 使用显式历史清单与 Store，保留原失败状态和未确认探测 |
-| 中网格电压与传输比较 | `msplatform oa-midgrid-comparison`／[单点计算](../../compute/oa_midgrid.py) | 显式参数表、选点、布局登记及各独立计算的 Store 结果。封存结果保持原身份。 |
+| 中网格电压与传输比较 | `msplatform oa-midgrid-comparison`／[单点计算](../../applications/oa_midgrid.py) | 显式参数表、选点、布局登记及各独立计算的 Store 结果。封存结果保持原身份。 |
 | 历史资产证据 | `msplatform.execution.owner.publish_historical_release_evidence` | 显式选择历史资产记录并发布至 ArtifactStore；不授予新科学资格 |
 | 历史质量谱重分析 | `msplatform.applications.historical_mass_analysis.analyze_recorded_mass_spectrum` | 仅读取已成功封存的历史来源，通过 ArtifactStore 发布分析 |
 | 已导出场和轨迹的跨求解器重分析 | `msplatform oa-cross-solver-reanalysis` | 显式选择导出和原飞行两份 manifest、粒子 ID 与 Store 预算，消费原数据并发布新分析 |

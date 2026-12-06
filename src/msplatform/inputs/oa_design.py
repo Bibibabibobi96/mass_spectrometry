@@ -1,5 +1,8 @@
 """Capture the explicitly selected approved OA design author and its bound request."""
+from collections.abc import Mapping
+from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 from msplatform.contracts.machine_contracts import ContractError,load_json,sha256,validate_schema
 
 
@@ -47,3 +50,30 @@ def select_oa_design_sources(science_root: Path) -> dict[str,Path]:
         catalog=config/'design_variables.json',envelope=config/'optimization_envelope.json',
         numerics=config/'solver_numerics.json',mode=config/'modes/current_design.json',
         analysis_contract=config/'analysis_contract.json')
+
+
+@dataclass(frozen=True)
+class OaTwoZoneComsolRequest:
+    resolved_contract: Mapping[str, Any]
+    analysis_contract: Mapping[str, Any]
+    particle_source_record: Mapping[str, Any]
+    particle_source_validation_record: Mapping[str, Any]
+    particle_source_seed: int
+
+
+@dataclass(frozen=True)
+class OaTwoZoneSimionEvaluationRequest:
+    """Existing exact materials; this operation builds its own protected runtime.
+
+    File records preserve original byte authority, including the resolved
+    contract's baseline hash. No prior run plan or mutable runtime is accepted.
+    """
+
+    resolved_contract: Mapping[str, Any]
+    baseline: Mapping[str, Any]
+    source_ion: Mapping[str, Any]
+    source_validation: Mapping[str, Any]
+    layout_reference: Mapping[str, Any]
+    particle_seed: int
+    pa_producer_handoffs: tuple[tuple[Path, Path], ...] = ()
+    handoff_artifact_root: Path | None = None

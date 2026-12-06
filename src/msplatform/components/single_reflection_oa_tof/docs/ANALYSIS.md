@@ -74,7 +74,7 @@ shield边界和rebuild plan均由该函数一次性闭合。API严格拒绝profi
 ## 结构参数比较
 
 `msplatform oa-midgrid-comparison` 读取显式参数表和已登记的布局。获批变更由 `design_change.json` 绑定请求摘要，
-所选行的 `parameter_selection.json` 冻结原始种子和来源。`compute.oa_midgrid` 提交原生计算和结构验收。
+所选行的 `parameter_selection.json` 冻结原始种子和来源。`applications.oa_midgrid` 提交原生计算和结构验收。
 COMSOL、SIMION 与 CAD 产物分别由 Store 发布，选点收据绑定原产品与观察范围。
 
 Candidate source snapshots resolve executable Python and native resources only

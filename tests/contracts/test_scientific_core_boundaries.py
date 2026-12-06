@@ -116,11 +116,6 @@ OA_CALCULATION_EDGES = {
     "results.oa_two_zone_products": {
         "components.single_reflection_oa_tof.functional_acceptance": {"assess_functional_transport"},
     },
-    "compute.oa_midgrid": {
-        "execution.context": {"ExecutionContext"},
-        "execution.native_source_guard": {"guard_native_source"},
-        "execution.stage_policy": {"read_stage_policy"},
-    },
 }
 
 CLI_OPERATION_EDGES = {
@@ -142,6 +137,7 @@ CLI_OPERATION_EDGES = {
         "compare_recorded_full_flight_apertures", "compare_recorded_pre_pulse_apertures",
     },
     "applications.oa_design": {"prepare_oa_ion11_source"},
+    "applications.oa_midgrid": {"evaluate_midgrid_point"},
     "applications.oa_focus_model": {"prepare_focus_design"},
     "applications.tracing": {"inspect_results"},
     # The sole explicit export owns source custody, destination and publication.

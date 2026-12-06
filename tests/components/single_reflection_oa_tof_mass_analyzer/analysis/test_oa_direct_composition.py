@@ -16,13 +16,22 @@ from msplatform.compute.oa_two_zone_comsol import OaTwoZoneComsolRequest
 from msplatform.compute.oa_two_zone_simion import OaTwoZoneSimionEvaluationRequest
 from msplatform.io.manifest_records import file_record
 from msplatform.applications import oa_design as design_inputs
-from msplatform.compute import oa_midgrid as midgrid
+from msplatform.applications import oa_midgrid as midgrid
 from tests.components.single_reflection_oa_tof_mass_analyzer.analysis.test_support.candidate_fixtures import CandidateFixtures, REPO_ROOT
 
 
 class DirectOaCompositionTests(CandidateFixtures,unittest.TestCase):
     def test_retired_aggregate_entries_have_no_importable_module(self):
         self.assertIsNone(importlib.util.find_spec('msplatform.workflows'))
+        self.assertIsNone(importlib.util.find_spec('msplatform.compute.oa_midgrid'))
+
+    def test_scientific_public_request_and_acceptance_names_refer_to_the_same_owner(self):
+        from msplatform.inputs import oa_design
+        from msplatform.results import oa_two_zone_products
+        self.assertIs(OaTwoZoneComsolRequest, oa_design.OaTwoZoneComsolRequest)
+        self.assertIs(OaTwoZoneSimionEvaluationRequest, oa_design.OaTwoZoneSimionEvaluationRequest)
+        self.assertIs(TransportAcceptanceRequest, oa_two_zone_products.TransportAcceptanceRequest)
+        self.assertIs(assess_transport_files, oa_two_zone_products.assess_transport_files)
 
     def test_material_preparation_uses_same_source_and_refuses_seed_or_source_change_without_writes(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -86,18 +95,25 @@ class DirectOaCompositionTests(CandidateFixtures,unittest.TestCase):
                         if name=='source':
                             return other if mismatch and self.reference['fixture_product']=='comsol' else source
                         return {'transport_summary':summary,'particles':particles}[name]
-                def calculate(request,**kwargs):
-                    if isinstance(request,OaTwoZoneComsolRequest):
-                        calls.append('comsol');return Product('comsol')
-                    if isinstance(request,OaTwoZoneSimionEvaluationRequest):
-                        calls.append('simion');return Product('simion')
-                    self.assertIsInstance(request,TransportAcceptanceRequest)
-                    calls.append('acceptance');return assess_transport_files(request)
+                def solve_comsol(request, **kwargs):
+                    self.assertIsInstance(request, OaTwoZoneComsolRequest)
+                    calls.append('comsol')
+                    return Product('comsol')
+                def solve_simion(request, **kwargs):
+                    self.assertIsInstance(request, OaTwoZoneSimionEvaluationRequest)
+                    calls.append('simion')
+                    return Product('simion')
+                def assess(request):
+                    self.assertIsInstance(request, TransportAcceptanceRequest)
+                    calls.append('acceptance')
+                    return assess_transport_files(request)
                 context=SimpleNamespace(tools={})
                 with patch.object(midgrid,'prepare_design_materials',return_value=materials),\
                         patch.object(midgrid,'replace',return_value=context),\
                         patch.object(midgrid,'guard_native_source',side_effect=lambda *a,**k:nullcontext()),\
-                        patch.object(midgrid,'calculate',side_effect=calculate):
+                        patch('msplatform.applications.oa_two_zone_comsol.solve_two_zone_model',side_effect=solve_comsol),\
+                        patch('msplatform.applications.oa_two_zone_simion.evaluate_two_zone_simion',side_effect=solve_simion),\
+                        patch.object(midgrid,'assess_transport_files',side_effect=assess):
                     args=(root/'request.json','20261202_120000__test__cross__direct-evaluation')
                     kwargs=dict(simion_executable=Path(sys.executable),particle_source_seed=20260713,
                         science_root=REPO_ROOT,layout_reference_path=contract,
@@ -138,22 +154,20 @@ class DirectOaCompositionTests(CandidateFixtures,unittest.TestCase):
                 with patch.object(midgrid,'prepare_design_materials',return_value=materials),\
                         patch.object(midgrid,'replace',return_value=context),\
                         patch.object(midgrid,'guard_native_source',side_effect=lambda *a,**k:nullcontext()),\
-                        patch.object(midgrid,'calculate',return_value=published) as calculate:
+                        patch('msplatform.applications.oa_two_zone_comsol.solve_two_zone_model',return_value=published) as comsol,\
+                        patch('msplatform.applications.oa_two_zone_simion.evaluate_two_zone_simion',return_value=published) as simion:
                     with self.assertRaisesRegex(ValueError,actions[rejected]+' wall clock exceeds the midgrid cap'):
                         midgrid.evaluate_midgrid_point(root/'request.json','20261202_120000__test__cross__cap',
                             simion_executable=Path(sys.executable),particle_source_seed=7,science_root=REPO_ROOT,
                             layout_reference_path=contract,
                             artifact_store=SimpleNamespace(root=root),context=context)
-                self.assertEqual(calculate.call_count,0)
+                comsol.assert_not_called()
+                simion.assert_not_called()
                 self.assertEqual(source.read_bytes(),b'fixed source')
 
     def test_point_reuses_only_verified_existing_comsol_and_stops_before_new_actions_on_mismatch(self):
         from contextlib import nullcontext
         from types import SimpleNamespace
-
-        from msplatform.compute import oa_midgrid as midgrid
-        from msplatform.compute.oa_two_zone_comsol import OaTwoZoneComsolRequest
-        from msplatform.compute.oa_two_zone_simion import OaTwoZoneSimionEvaluationRequest
 
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -188,14 +202,16 @@ class DirectOaCompositionTests(CandidateFixtures,unittest.TestCase):
             with patch.object(midgrid, 'prepare_design_materials', return_value=materials), \
                     patch.object(midgrid, 'guard_native_source', side_effect=guard), \
                     patch.object(midgrid, 'replace', return_value=context), \
-                    patch.object(midgrid, 'calculate', side_effect=fail_simion) as calculate:
+                    patch('msplatform.applications.oa_two_zone_comsol.solve_two_zone_model') as solve_comsol, \
+                    patch('msplatform.applications.oa_two_zone_simion.evaluate_two_zone_simion', side_effect=fail_simion) as solve_simion:
                 with self.assertRaisesRegex(RuntimeError, 'controlled SIMION failure') as error:
                     midgrid.evaluate_midgrid_point(document, '20261202_120000__test__cross__reuse', **kwargs)
                 self.assertEqual(error.exception.published_products, {'comsol_solution': reference})
-                self.assertEqual(calculate.call_count, 1)
-                self.assertNotIsInstance(calculate.call_args.args[0], OaTwoZoneComsolRequest)
-                calculate.reset_mock()
+                solve_comsol.assert_not_called()
+                solve_simion.assert_called_once()
+                solve_simion.reset_mock()
                 frozen.data_records['source']['sha256'] = '0' * 64
                 with self.assertRaisesRegex(ValueError, 'different frozen material'):
                     midgrid.evaluate_midgrid_point(document, '20261202_120000__test__cross__reuse', **kwargs)
-                calculate.assert_not_called()
+                solve_comsol.assert_not_called()
+                solve_simion.assert_not_called()

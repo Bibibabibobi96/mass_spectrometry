@@ -1047,7 +1047,7 @@ def _run_oa_ideal_source(args) -> int:
 def _run_oa_midgrid_comparison(args) -> int:
     from functools import partial
     from msplatform.applications import oa_midgrid_comparison as comparison
-    from msplatform.compute.oa_midgrid import evaluate_midgrid_point
+    from msplatform.applications.oa_midgrid import evaluate_midgrid_point
     from msplatform.execution.context import execution_context_from_record
     from msplatform.io.strict_json import load_json_object
     from msplatform.results.simion_layout_registration import OA_LAYOUT_KIND, read_layout_registration

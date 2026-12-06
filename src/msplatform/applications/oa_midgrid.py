@@ -14,10 +14,8 @@ from msplatform.execution.stage_policy import read_stage_policy
 from msplatform.io.file_identity import guarded_file_identity
 from msplatform.io.manifest_records import verify_record
 
-from .api import calculate
-from .oa_acceptance import TransportAcceptanceRequest
-from .oa_two_zone_comsol import OaTwoZoneComsolRequest
-from .oa_two_zone_simion import OaTwoZoneSimionEvaluationRequest
+from msplatform.inputs.oa_design import OaTwoZoneComsolRequest, OaTwoZoneSimionEvaluationRequest
+from msplatform.results.oa_two_zone_products import TransportAcceptanceRequest, assess_transport_files
 
 if TYPE_CHECKING:
     from msplatform.execution.context import ExecutionContext
@@ -62,6 +60,9 @@ def evaluate_midgrid_point(request_path: Path, run_id: str, *, simion_executable
                     existing_products: Mapping[str, Any] | None = None,
                     artifact_store: ArtifactStore, context: ExecutionContext) -> dict[str,Any]:
     """Ordinary A/P/B composition; every native action has its own existing owner/product."""
+    from msplatform.applications.oa_two_zone_comsol import solve_two_zone_model
+    from msplatform.applications.oa_two_zone_simion import evaluate_two_zone_simion
+
     layout = load_json(layout_reference_path.resolve(strict=True))
     with ExitStack() as held, guard_native_source(layout, expected_kind="simion_layout_template",
                              expected_artifact_root=artifact_store.root, artifact_store=artifact_store):
@@ -87,17 +88,17 @@ def evaluate_midgrid_point(request_path: Path, run_id: str, *, simion_executable
                 policy,_=read_stage_policy(context,action)
                 if policy['limits']['wall_clock_seconds']>cap:
                     raise ValueError('deployed '+action+' wall clock exceeds the midgrid cap')
-        def submit(request, action):
+        def submit(operation, request, action):
             if cap is None:
-                return calculate(request,context=context,artifact_store=artifact_store)
+                return operation(request,context=context,artifact_store=artifact_store)
             policy,authority=read_stage_policy(context,action)
             if policy['limits']['wall_clock_seconds']>cap:
                 raise ValueError('deployed '+action+' wall clock exceeds the midgrid cap')
             with guarded_file_identity(authority['path'],expected_bytes=authority['bytes'],expected_sha256=authority['sha256']):
-                return calculate(request,context=context,artifact_store=artifact_store)
+                return operation(request,context=context,artifact_store=artifact_store)
         try:
             current_operation="comsol"
-            comsol = reused.get('comsol_solution') or submit(OaTwoZoneComsolRequest(load_json(Path(materials["resolved_contract"]["path"])),
+            comsol = reused.get('comsol_solution') or submit(solve_two_zone_model, OaTwoZoneComsolRequest(load_json(Path(materials["resolved_contract"]["path"])),
                 load_json(Path(materials["analysis_contract"]["path"])),materials["source_ion"],
                 materials["source_validation"],particle_source_seed),'solve_oa_two_zone')
             products["comsol_solution"] = comsol.reference
@@ -108,7 +109,7 @@ def evaluate_midgrid_point(request_path: Path, run_id: str, *, simion_executable
                     expected_artifact_root=artifact_store.root,artifact_store=artifact_store,
                     require_registered_stage=True):
                 current_operation="simion"
-                simion = reused.get('simion_transport') or submit(OaTwoZoneSimionEvaluationRequest(
+                simion = reused.get('simion_transport') or submit(evaluate_two_zone_simion, OaTwoZoneSimionEvaluationRequest(
                     **{name:materials[name] for name in ("resolved_contract","baseline","source_ion","source_validation")},
                     layout_reference=load_json(Path(materials["template_reference"]["path"])), particle_seed=particle_source_seed,
                     pa_producer_handoffs=tuple(pa_producer_handoffs or ()),
@@ -119,7 +120,7 @@ def evaluate_midgrid_point(request_path: Path, run_id: str, *, simion_executable
                         expected_artifact_root=artifact_store.root,artifact_store=artifact_store,
                         require_registered_stage=True):
                     current_operation="functional_acceptance"
-                    functional = calculate(TransportAcceptanceRequest(simion.data_path("transport_summary"),
+                    functional = assess_transport_files(TransportAcceptanceRequest(simion.data_path("transport_summary"),
                         simion.data_path("source"),simion.data_path("particles"),100,8,comsol.data_path("source")))
         except BaseException as error:
             error.published_products=dict(products)
