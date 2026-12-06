@@ -3,6 +3,7 @@ import csv
 import hashlib
 import json
 import os
+import re
 from dataclasses import replace
 from pathlib import Path
 import tempfile
@@ -109,7 +110,13 @@ class PublicSdsStoreTests(unittest.TestCase):
                         for rec in (original,actual):releases[rec['path']]=dict(rec,write_delete_guarded=False)
                     Path(selected['receipt_path']).write_text(json.dumps(dict(schema_version=1,role='payload_materialization',status='success',primary=None,secondary_errors=[],outputs=outputs,source_and_destination_releases=list(releases.values()))))
                 elif 'build_frontend_geometry.lua' in ' '.join(args):
-                    (solver/'dual_cone_tandem.pa#').write_bytes(b'inert');(solver/'dual_cone_tandem.pa-surf').write_bytes(b'inert');(solver/'dual_cone_surface.csv').write_text('0,0,0,0.25,nil,nil\n');out+='BUILD_GEOMETRY=PASS\n'
+                    task=Path(args[-1]).read_text(encoding='utf-8')
+                    wire=Path(json.loads(re.search(r'surface_witnesses=("(?:[^"\\]|\\.)*")', task)[1]))
+                    self.assertFalse(wire.is_relative_to(run))
+                    (solver/'dual_cone_tandem.pa#').write_bytes(b'inert')
+                    (solver/'dual_cone_tandem.pa-surf').write_bytes(b'inert')
+                    wire.write_text('0,0,0,0.25,nil,nil\n',encoding='ascii')
+                    out+='BUILD_GEOMETRY=PASS\n'
                 elif 'refine_rf_field_family.lua' in ' '.join(args):
                     for eid in (0,1,2,3,11,12,21,22):(solver/('dual_cone_tandem.pa'+str(eid))).write_bytes(b'inert')
                     out+='INDEPENDENT_RF_REFINE=PASS\n'
@@ -126,7 +133,12 @@ class PublicSdsStoreTests(unittest.TestCase):
                     source_rows=generate_release_states(json.loads(
                         (run/'transport/input/cylindrical_particle_source.json').read_text(encoding='utf-8')))
                     world,_=source_placement(plan['source'],device_placement(plan['resolved'],plan['numerics'],plan['placement']),source_to_device=plan['source_to_device'])
-                    projected=transform_source_rows(source_rows,world);output=run/'transport/results';lines=[]; samples=[];finals=[]
+                    projected=transform_source_rows(source_rows,world);lines=[]; samples=[];finals=[]
+                    config=Path(kw['environment']['DUAL_CONE_SIMION_RUN_CONFIG_LUA']).read_text(encoding='utf-8')
+                    trajectory=Path(re.search(r'trajectory_csv=\[\[(.*?)\]\]',config)[1])
+                    terminal=Path(re.search(r'final_state_csv=\[\[(.*?)\]\]',config)[1])
+                    self.assertFalse(trajectory.is_relative_to(run))
+                    self.assertFalse(terminal.is_relative_to(run))
                     for index,item in enumerate(projected,1):
                         xyz={axis+'_mm':float(item['position_'+axis+'_mm']) for axis in 'xyz'}
                         xyz.update({'v'+axis+'_mm_per_us':float(item['velocity_'+axis+'_m_s'])/1000 for axis in 'xyz'})
@@ -134,7 +146,7 @@ class PublicSdsStoreTests(unittest.TestCase):
                         lines.extend([wire(row('initialize',1,**common,raw_tof_us=0.,pipeline_clock_us=0.,instrument_time_us=0.)),wire(row('terminate',2,**common,raw_tof_us=2.,pipeline_clock_us=2.,instrument_time_us=2.))])
                         serialized={key:format(value,'.9g') for key,value in xyz.items()}
                         samples.append(dict(ion_number=item['particle_id'],time_us=1.,**serialized));finals.append(dict(ion_number=item['particle_id'],time_us=2.,splat=2,**serialized))
-                    for path,items in ((output/'trajectory_samples.csv',samples),(output/'particle_final_state.csv',finals)):
+                    for path,items in ((trajectory,samples),(terminal,finals)):
                         with path.open('w',newline='') as stream:
                             writer=csv.DictWriter(stream,fieldnames=list(items[0]));writer.writeheader();writer.writerows(items)
                     out+='\n'.join(lines)+f'\nstatus,Fly completed. {len(source_rows)} splats, 0.1 seconds\n'
@@ -157,7 +169,8 @@ class PublicSdsStoreTests(unittest.TestCase):
             self.assertEqual(result['run_state']['publication_status'],'ready')
             self.assertEqual(set(result['provenance']['stages']),{'geometry','model','fields','trace'})
             self.assertEqual(result['summary']['data_integrity']['detector_observation']['status'],'not_requested')
-            for name in ('cylindrical_particle_source.csv', 'trajectory_samples.csv', 'particle_final_state.csv'):
+            for name in ('cylindrical_particle_source.csv', 'trajectory_samples.csv', 'particle_final_state.csv',
+                         'dual_cone_surface_capture.csv', 'dual_cone_surface.csv'):
                 self.assertFalse(list((root/'store').rglob(name)), name)
             self.assertEqual(len(calls),first_calls)
             self.assertTrue(all(stage['reused'] for stage in repeated['provenance']['stages'].values()))

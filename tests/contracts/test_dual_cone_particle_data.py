@@ -41,11 +41,16 @@ class DualConeParticleDataTests(unittest.TestCase):
         self._check_cold_publication(1.23456789012345)
         self._check_cold_publication(1.23456789012345, early_sample=True)
 
-    def _check_cold_publication(self, birth_us, *, early_sample=False):
+    def test_tampered_callback_stdout_prevents_compact_and_typed_publication(self):
+        self._check_cold_publication(0., tampered_stdout=True)
+
+    def _check_cold_publication(self, birth_us, *, early_sample=False, tampered_stdout=False):
         from msplatform.adapters.simion.dual_cone_geometry import device_placement
         from msplatform.contracts.rigid_transform import RigidTransform
         from msplatform.applications.dual_cone_native import _collect_transport_result
         from msplatform.particle_release.source_rows import transform_source_rows
+        from msplatform.results.terminal_facts import UNITS, reconcile_terminal_evidence
+        from tests.contracts.test_terminal_evidence import row as callback, wire
 
         config = Path(__file__).resolve().parents[2] / "src/msplatform/components/dual_cone_tandem_quadrupole/config"
         load = lambda name: json.loads((config / name).read_text(encoding="utf-8"))
@@ -63,9 +68,11 @@ class DualConeParticleDataTests(unittest.TestCase):
         projected = transform_source_rows([row], world)[0]
         coords = {axis + "_mm": float(projected["position_" + axis + "_mm"]) for axis in "xyz"}
         coords.update({"v" + axis + "_mm_per_us": float(projected["velocity_" + axis + "_m_s"]) / 1000 for axis in "xyz"})
-        facts = dict(status="recorded_v1", particle_evidence=[dict(particle_id=7, raw=dict(status="recorded_v1", records=[
-            _terminal_callback("initialize", birth_us, birth_us, coords),
-            _terminal_callback("terminate", terminal_us, birth_us, coords)]))])
+        native_run = "inert:dual-cone"
+        callbacks = [callback(seq=index, native_run=native_run, raw_step_us=None,
+                              **_terminal_callback(event, time, birth_us, coords))
+                     for index, (event, time) in enumerate(
+                         (("initialize", birth_us), ("terminate", terminal_us)), 1)]
         # Use the actual format strings selected by the two Lua callback writers.
         writer_resource = config.parents[2] / "adapters/simion/resources/dual_cone_gas_assisted_transport.lua"
         writer_source = writer_resource.read_text(encoding="utf-8")
@@ -75,7 +82,7 @@ class DualConeParticleDataTests(unittest.TestCase):
             return match[1].replace(r"\n", "\n") % (7, timestamp, *coords.values(), *suffix)
 
         with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
+            root = Path(directory) / "20261104_120000__build__python__sds-test"
             prepared = root / "prepared"
             (prepared / "input").mkdir(parents=True)
             private = root / "store" / "work" / "private"
@@ -94,7 +101,18 @@ class DualConeParticleDataTests(unittest.TestCase):
                 def native_work_directory(self):
                     return private
             session = Session()
-            from msplatform.io.manifest_records import file_record
+            from msplatform.io.manifest_records import file_record, verify_record
+            from msplatform.adapters.simion.terminal_recording import collect_terminal_evidence
+            stdout = root / "logs/operation_0001.stdout.log"
+            stdout.parent.mkdir()
+            stdout.write_text("\n".join(map(wire, callbacks)) + "\n", encoding="utf-8")
+            source_stdout = file_record(stdout, "required_evidence")
+            native = collect_terminal_evidence([stdout], [{
+                "native_run": native_run, "expected_particle_ids": [7]}], require_v1=True)
+            facts = dict(schema_version=1, status="recorded_v1", units=dict(UNITS), classification_changed=False,
+                         native_run=native_run, source_stdout=source_stdout, expected_particle_ids=[7],
+                         particle_evidence=[dict(particle_id=7, raw=native[7],
+                                                 reconciliation=reconcile_terminal_evidence(native[7]["records"][-1]))])
             source_records = {"preparation_receipt": {},
                               "prepared_cylindrical_particle_source_receipt": file_record(receipt_path, "required_evidence")}
             for name, value in (("placement", world.to_contract()), ("source_to_device", registration)):
@@ -110,7 +128,13 @@ class DualConeParticleDataTests(unittest.TestCase):
                 (private / "trajectory_samples.csv").write_text(columns + "\n" +
                     wire_line("trajectory_stream", sample_us) +
                     wire_line("trajectory_stream", terminal_us), encoding="utf-8")
-                return {"terminal_evidence": facts}, []
+                if tampered_stdout:
+                    source_bytes = stdout.read_bytes()
+                    marker = b'"particle_id": 7'
+                    self.assertIn(marker, source_bytes)
+                    stdout.write_bytes(source_bytes.replace(marker, b'"particle_id": 8', 1))
+                    self.assertEqual(stdout.stat().st_size, len(source_bytes))
+                return {"terminal_code_counts": {"2": 1}, "terminal_evidence": facts}, []
             with patch("msplatform.applications.dual_cone_native.analyze_transport_flight", inert_track), \
                     patch("msplatform.applications.sds_preparation.read_sds_source_states", return_value=([row], source_receipt)), \
                     patch("msplatform.execution.executable_identity.windows_binary_version", return_value="inert"):
@@ -120,6 +144,12 @@ class DualConeParticleDataTests(unittest.TestCase):
                               "source_world": RigidTransform.from_contract(registration).then(world).to_contract()}, values=values, iob=root / "x.iob", native_guards=[], solver=root,
                         audit=audit, limits={}, canonical_result=dict(species=species,
                             frame_id=world.to_frame_id, clock={"clock_epoch_id": "inert"}))
+                if tampered_stdout:
+                    with self.assertRaisesRegex(AssertionError, "terminal callback stdout"):
+                        collect()
+                    self.assertFalse((session.result_dir / "terminal_plane_metrics.json").exists())
+                    self.assertFalse((session.result_dir / "particle_data/initial_states.parquet").exists())
+                    return
                 if early_sample:
                     with self.assertRaisesRegex(ValueError, "outside the native particle lifetime"):
                         collect()
@@ -129,7 +159,47 @@ class DualConeParticleDataTests(unittest.TestCase):
             product = result["manifest_extra_fields"]["products"]["trajectory"]
             self.assertEqual(product["schema_version"], 2)
             self.assertEqual(product["metadata"]["particle_tracer"], "simion")
+            metrics_path = Path(product["data"]["metrics"]["path"])
+            report = json.loads(metrics_path.read_text(encoding="utf-8"))
+            self.assertEqual(report["terminal_code_counts"], {"2": 1})
+            evidence = report["terminal_evidence"]
+            self.assertEqual((evidence["schema_version"], evidence["status"], evidence["native_run"]),
+                             (2, "recorded_v1", native_run))
+            self.assertEqual(evidence["source_stdout"], source_stdout)
+            self.assertIn(stdout, result["required_output_paths"])
+            self.assertNotIn(stdout, result["output_paths"])
+            verify_record("cold original callback log", evidence["source_stdout"])
+            self.assertEqual(evidence["units"], facts["units"])
+            self.assertFalse(evidence["classification_changed"])
+            expected = {key: value for key, value in facts["particle_evidence"][0]["reconciliation"].items() if key != "facts"}
+            self.assertEqual(evidence["particle_evidence"], [{"particle_id": 7, "reconciliation": expected}])
+            self.assertEqual(collect_terminal_evidence([stdout], [{
+                "native_run": evidence["native_run"], "expected_particle_ids": evidence["expected_particle_ids"]}],
+                require_v1=True), native)
             self.assertNotIn("backend", product["metadata"])
+            if not birth_us:
+                from msplatform.execution.retention import retention_api
+                from msplatform.execution.stage_publication import publish_stage_terminal
+                request_path, config, completion, capacity = (root/name for name in
+                    ("request.json", "run_config.json", "completion.json", "capacity.json"))
+                request_path.write_text(json.dumps(dict(schema_version=2, role="managed_stage_request",
+                    stage={"software": []}, action={"owner_kind": "managed_action"})), encoding="utf-8")
+                config.write_text(json.dumps(dict(schema_version=2, run_id=root.name,
+                    project="dual_cone_tandem_quadrupole", mode="trace", inputs={"execution_request": str(request_path)},
+                    artifact_retention=dict(policy_version=1, **{"class": "solver_review"}, reason="inert callback"))),
+                    encoding="utf-8")
+                for name, value in (("summary.json", {"status": "checkpoint"}),
+                                    ("run_manifest.json", {"status": "checkpoint"}),
+                                    ("retention_actions.json", {"removed": []}), ("capacity.json", {})):
+                    (root/name).write_text(json.dumps(value), encoding="utf-8")
+                completion.write_text(json.dumps(dict(result, schema_version=2, role="managed_stage_completion",
+                    run_config=file_record(config), runtime={}, summary=dict(result["summary"], status="success", run_id=root.name),
+                    output_paths=list(map(str, result["output_paths"])),
+                    required_output_paths=list(map(str, result["required_output_paths"])))), encoding="utf-8")
+                manifest = publish_stage_terminal(completion, capacity, None, retention_api=retention_api,
+                                                  additional_output_paths=[stdout])
+                self.assertEqual([row for row in manifest["outputs"] if Path(row["path"]) == stdout],
+                                 [source_stdout])
             self.assertIn("particle_data_execution_json", result["manifest_extra_fields"]["products"]["trajectory"]["data"])
             self.assertTrue((private / "particle_final_state.csv").is_file())
             self.assertTrue((private / "trajectory_samples.csv").is_file())

@@ -39,7 +39,8 @@ class CollisionPriorityTests(unittest.TestCase):
                 _priority_projection(self.model,binding,evidence)
             projected=_priority_projection(self.model,binding,evidence,priority_validator=compile_ip_mr_priority)
             self.assertEqual(projected['verified_priority']['analyzer_slot'],4)
-            self.assertEqual(projected['verified_priority']['evidence_records'],list(evidence.values()))
+            self.assertEqual(projected['verified_priority']['evidence_records'],
+                [dict(record, retention_role='required_evidence') for record in evidence.values()])
 
     def test_priority_and_negative_boundaries(self):
         with tempfile.TemporaryDirectory() as tmp:

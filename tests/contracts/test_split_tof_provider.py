@@ -66,22 +66,22 @@ class SplitTofProviderTests(unittest.TestCase):
                 self.assertEqual(expected[name][key], actual[name][key])
         self.assertEqual(tof.assembly_interface["vacuum_domains"][0]["radius_mm"], 350.0)
         self.assertEqual(tof.assembly_interface["ports"], {})
-        self.assertEqual(oa.assembly_interface["schema_version"], 4)
+        self.assertEqual(oa.assembly_interface["schema_version"], 5)
         def pose(frame):
             return {"schema_version": 1, "role": "rigid_transform", "from_frame_id": frame,
                     "to_frame_id": "oatof_global", "rotation": [[1, 0, 0], [0, 1, 0], [0, 0, 1]],
                     "translation_mm": [0, 0, 0]}
-        recipe = {"schema_version": 4, "role": "assembly_composition", "integration_id": "instrument_assembly", "assembly_frame_id": "oatof_global",
+        recipe = {"schema_version": 5, "role": "assembly_composition", "assembly_definition_id": "instrument_assembly", "assembly_frame_id": "oatof_global",
                   "position_tolerance_mm": 1e-8, "angular_tolerance_rad": 1e-10,
-                  "instances": [{"instance_id": "oa", "project_id": "orthogonal_accelerator",
+                  "instances": [{"instance_id": "oa", "component_id": "orthogonal_accelerator",
                                  "transform": pose(oa.assembly_interface["local_frame_id"])},
-                                {"instance_id": "tof", "project_id": "single_reflection_tof",
+                                {"instance_id": "tof", "component_id": "single_reflection_tof",
                                  "transform": pose(tof.assembly_interface["local_frame_id"])}],
                   "connections": [], "containments": [{"relation_id": "oa_inside_tof",
                       "container_instance_id": "tof", "contained_instance_id": "oa",
                       "domain_id": "flight_tube_cavity", "coupling_mode": "monolithic_joint_solve"}]}
         instrument = assembly.assemble(recipe, {"oa": oa, "tof": tof})
-        self.assertEqual(instrument.composition_plan["schema_version"], 8)
+        self.assertEqual(instrument.composition_plan["schema_version"], 9)
         self.assertEqual(instrument.composition_plan["scope"]["containment_ids"], ["oa_inside_tof"])
         # The original grounded detector overlaps the OA shield at this point.
         # Containment describes the enclosure, not absence of physical contact.

@@ -85,6 +85,9 @@ class ScalarMultiGridTests(unittest.TestCase):
         f.source.data_locations['projection'].write_text(json.dumps(f.projection),encoding='utf8')
         f.source.metadata={'backend':'comsol','scope':'single_stationary_workpoint','field_status':'solved','native_reopen_verified':True,'solution':f.solution}
         (f.root/'comsol').write_bytes(b'inert')
+        matlab = f.context.tools['matlab_root'] / 'bin' / 'matlab.exe'
+        matlab.parent.mkdir(exist_ok=True)
+        matlab.write_bytes(b'inert MATLAB fixture; never launched')
         base={key:value for key,value in f.grid.items() if key not in ('point_count','coordinate_sanity_mm')}
         grids={name:dict(base,origin_mm=[-2+i,-1,-1]) for i,name in enumerate(('one','two','three','four'))}
         stage={'limits':{'transient_run_directory_bytes':1000000,'compact_final_retained_bytes':1000000},'artifact_retention':{}}

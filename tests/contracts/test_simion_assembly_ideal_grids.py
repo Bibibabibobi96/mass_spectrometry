@@ -1,7 +1,5 @@
 """Field-only row projection of the real complete five-grid neutral Assembly."""
 import copy
-import hashlib
-import json
 import itertools
 import math
 from pathlib import Path
@@ -44,32 +42,49 @@ class PrimitiveProjectionTests(unittest.TestCase):
 
 
 class BackgroundIdealGridTests(unittest.TestCase):
+    # Independent physical identities and nearest rows for the packaged OA–TOF
+    # pair. Neither the GEM exporter nor its sheet parser supplies this oracle.
+    SHEETS = (
+        ('oa', 'grid1', -14.929186803411028, 43, 170),
+        ('oa', 'intermediate2', 41.170813196588995, 71, 282),
+        ('oa', 'exit', 278.07081319658903, 189, 756),
+        ('tof', 'reflectron_entry_grid', 600.0, 350, 1400),
+        ('tof', 'reflectron_midgrid', 720.0, 410, 1640),
+    )
+
     @classmethod
     def setUpClass(cls):
-        path = Path(__file__).resolve().parents[2].parent / 'artifacts/architecture-d-20261202/oa-shared-world-projection-v2/physical.json'
-        if not path.is_file():
-            raise unittest.SkipTest('frozen external five-grid physical source unavailable')
-        payload = path.read_bytes()
-        if hashlib.sha256(payload).hexdigest() != '843b86f6aa735672daab5bfe5c4ce06d70cd82b6e1cb27e57f9fd9df4a012eca':
-            raise AssertionError('external physical source identity differs')
-        physical = json.loads(payload)
-        instrument = assembly.assemble(physical['composition'], {
-            key: components.resolve_component(value) for key, value in physical['component_requests'].items()})
+        from msplatform.adapters.comsol.assembly_trace_inputs import compile_comsol_inputs
+        from msplatform.inputs.tracing_author import read_trace_author
+        from msplatform.particle_release import sample_release
+
+        examples = Path(__file__).resolve().parents[2] / 'src/msplatform/examples'
+        cls.physical_path = examples / 'oa_split_tof_native_small_v1.json'
+        cls.physical_bytes = cls.physical_path.read_bytes()
+        native = read_trace_author(cls.physical_path).to_dict()
+        paired = read_trace_author(examples / 'oa_split_tof_comsol_small_v1.json').to_dict()
+        for key in ('composition', 'component_requests', 'drive'):
+            if native[key] != paired[key]:
+                raise AssertionError(f'packaged OA–TOF physical authority differs: {key}')
+        instrument = assembly.assemble(native['composition'], {
+            key: components.resolve_component(value) for key, value in native['component_requests'].items()})
         cls.snapshot = dict(composition_plan=instrument.composition_plan,
                             components_resolved=instrument.components_resolved,
                             components_source=instrument.components_source)
-        cls.physical_path = path
-        cls.physical_bytes = payload
-        box = physical['physics']['field_domain']['outer_box_mm']
-        cls.domain = dict(frame_id=physical['composition']['assembly_frame_id'],
+        workpoints = compile_comsol_inputs(instrument, sample_release(paired['resolved_release']),
+            composition=paired['composition'], drive=paired['drive'], physics=paired['physics'],
+            numerics=paired['numerics'], release=paired['resolved_release'],
+            recording=paired['recording'], species=paired['species'])
+        box = workpoints['geometry']['outer_box_mm']
+        if box != {'min': [-400, -400, -100], 'max': [400, 400, 920]}:
+            raise AssertionError('packaged OA–TOF field box differs')
+        cls.domain = dict(frame_id=native['composition']['assembly_frame_id'],
                           minimum_mm=box['min'], maximum_mm=box['max'])
-        cls.rows = [dict(instance_id=m['instance_id'], member_id=m['member_id'], row_index=row)
-                    for m, row in zip((m for m in assembly_geometry_members(cls.snapshot)
-                                      if m['representation_role'] == 'ideal_surface'),
-                                     (43, 71, 189, 350, 410), strict=True)]
-        cls.static = [dict(instance_id=instance,electrode_group_id=group,voltage_v=drive['voltage_v'])
-                      for instance,groups in physical['drive']['groups'].items()
-                      for group,drive in groups.items() if drive['kind']=='static']
+        cls.rows = [dict(instance_id=instance, member_id=member, row_index=coarse)
+                    for instance, member, _, coarse, _ in cls.SHEETS]
+        cls.fine_rows = [dict(instance_id=instance, member_id=member, row_index=fine)
+                         for instance, member, _, _, fine in cls.SHEETS]
+        cls.static = workpoints['requests']['off']['group_voltages']
 
     def render(self, rows=None):
         return render_assembly_background_gem(self.snapshot, domain=self.domain, pitch_mm=2,
@@ -87,7 +102,8 @@ class BackgroundIdealGridTests(unittest.TestCase):
         projected = result['ideal_surface_projection']
         self.assertEqual(len(projected), 5)
         self.assertEqual([r['axis'] for r in projected], [2] * 5)
-        self.assertEqual([r['row_index'] for r in projected], [43, 71, 189, 350, 410])
+        self.assertEqual([(r['instance_id'], r['member_id'], r['world_coordinate_mm'], r['row_index'])
+                          for r in projected], [row[:4] for row in self.SHEETS])
         mapping = {(r['instance_id'], r['electrode_group_id']): r['native_id']
                    for r in result['electrode_mapping']}
         for row in projected:
@@ -117,7 +133,7 @@ class BackgroundIdealGridTests(unittest.TestCase):
                         ideal_surface_rows=self.rows)
         compiled = compile_assembly_background_geometry(SimpleNamespace(**self.snapshot),
             numerics=numerics,group_static_voltages=self.static)
-        plan = plan_assembly_background_geometry(compiled,run_directory=Path('C:/field-plan-test'))
+        plan = plan_assembly_background_geometry(compiled,run_directory=(Path.cwd() / 'field-plan-test'))
         self.assertEqual([row['operation_id'] for row in plan.operations],['geometry_background'])
         self.assertEqual(plan.input_copies,())
         self.assertFalse(any(path.endswith(('.iob','.fly2')) for path in plan.declared_outputs))
@@ -128,7 +144,7 @@ class BackgroundIdealGridTests(unittest.TestCase):
         forged = copy.deepcopy(compiled)
         forged['rendered']['ideal_surface_projection'][0]['native_id'] = 999
         with self.assertRaisesRegex(ValueError,'differs from canonical'):
-            plan_assembly_background_geometry(forged,run_directory=Path('C:/field-plan-test'))
+            plan_assembly_background_geometry(forged,run_directory=(Path.cwd() / 'field-plan-test'))
         with self.assertRaisesRegex(ValueError,'unique, known and finite'):
             compile_assembly_background_geometry(SimpleNamespace(**self.snapshot),
                 numerics=numerics,group_static_voltages=[*self.static,self.static[0]])
@@ -138,9 +154,7 @@ class BackgroundIdealGridTests(unittest.TestCase):
         from msplatform.adapters.simion.generic_geometry import compile_assembly_background_geometry
         from msplatform.adapters.simion.native_plans import plan_assembly_background_geometry
         pitch = [4, 4, 0.5]
-        rows = [dict(instance_id=m['instance_id'], member_id=m['member_id'],
-                     row_index=round((_sheet_bounds(m)[1][2]-self.domain['minimum_mm'][2])/0.5))
-                for m in assembly_geometry_members(self.snapshot) if m['representation_role']=='ideal_surface']
+        rows = self.fine_rows
         numerics = dict(domain=self.domain, pitch_mm=pitch, boundary='native_zero_neumann',
                         ideal_surface_rows=rows)
         compiled = compile_assembly_background_geometry(SimpleNamespace(**self.snapshot),
@@ -148,6 +162,9 @@ class BackgroundIdealGridTests(unittest.TestCase):
         result = compiled['rendered']
         self.assertEqual(result['pitch_mm'], pitch)
         self.assertEqual(result['dimensions'], [201, 201, 2041])
+        self.assertEqual([(r['instance_id'], r['member_id'], r['world_coordinate_mm'], r['row_index'])
+                          for r in result['ideal_surface_projection']],
+                         [(instance, member, z, fine) for instance, member, z, _, fine in self.SHEETS])
         self.assertEqual(result['physical_members'], assembly_geometry_members(self.snapshot))
         self.assertIn('electrostatic,,4,4,0.5,surface=fractional)', result['gem'])
         self.assertEqual(len(result['electrode_mapping']), len({
@@ -177,7 +194,7 @@ class BackgroundIdealGridTests(unittest.TestCase):
                            for row in result['ideal_surface_projection'])
         self.assertEqual(represented, {(row['instance_id'], row['electrode_group_id'])
                                       for row in result['electrode_mapping']})
-        plan = plan_assembly_background_geometry(compiled, run_directory=Path('C:/field-plan-test'))
+        plan = plan_assembly_background_geometry(compiled, run_directory=(Path.cwd() / 'field-plan-test'))
         spec = next(text for path, text in plan.materializations.items() if path.endswith('_build.lua'))
         self.assertIn('dx_mm=4', spec)
         self.assertIn('dy_mm=4', spec)
@@ -187,9 +204,7 @@ class BackgroundIdealGridTests(unittest.TestCase):
 
     def test_axis_pitch_rejects_bad_axes_and_does_not_change_collision_grid_api(self):
         from msplatform.adapters.simion.assembly_geometry import render_assembly_gem
-        rows = [dict(instance_id=m['instance_id'], member_id=m['member_id'],
-                     row_index=round((_sheet_bounds(m)[1][2]-self.domain['minimum_mm'][2])/0.5))
-                for m in assembly_geometry_members(self.snapshot) if m['representation_role']=='ideal_surface']
+        rows = self.fine_rows
         for pitch in ([4, 4], [4, 4, 0], [4, True, 0.5], [4, 4, float('nan')], [4, 4, 0.7], [0.5, 4, 4]):
             with self.subTest(pitch=pitch), self.assertRaises(ValueError):
                 render_assembly_background_gem(self.snapshot, domain=self.domain, pitch_mm=pitch,

@@ -17,6 +17,62 @@ from tests.contracts.test_support.oa_focus_native_input import make_focus_native
 
 
 class PublicOaFocusStoreTests(unittest.TestCase):
+    def test_inert_geometry_uses_selected_run_outputs_and_private_work(self):
+        import subprocess
+        from msplatform.adapters.simion.geometry_plan import plan_geometry_build
+        from msplatform.adapters.simion.lua_serialization import bind_native_wire_paths
+        from msplatform.adapters.simion.prepared_model import model_geometry
+        from msplatform.adapters.simion.resources import STRUCTURAL_SEEDS
+        from msplatform.adapters.simion.surface_wire import close_surface_capture
+        from msplatform.applications.oa_focus_model import build_focus_model
+        from msplatform.io.manifest_records import file_record
+        from msplatform.io.simion_surface_samples import read_surface_samples
+        from tests.contracts.test_support.oa_focus_inert import run_leaf
+
+        root = Path(__file__).resolve().parents[2] / 'src/msplatform/components/orthogonal_accelerator'
+        campaign = root / 'config/two_zone_component_focus_campaign.json'
+        contract = root / 'component_contract.json'
+        author, document = (json.loads(path.read_text(encoding='utf-8')) for path in (campaign, contract))
+        model = build_focus_model(author, component_contract=document, campaign_record=file_record(campaign),
+            contract_record=file_record(contract), geometry_profile=document['geometry_profiles'][author['geometry_profile_id']],
+            mesh_mm_per_gu=[.25, .25, .1], clock=dict(clock_epoch_id='focus_test', authority_sha256='A'*64,
+                                                      phase_reference_instrument_time_us=0.))['model']
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            run, scratch = root/'governed run', root/'private work'
+            run.mkdir()
+            scratch.mkdir()
+            size, sha = STRUCTURAL_SEEDS[1]
+            plan = plan_geometry_build(model_geometry(model), run_directory=run,
+                seed_record=dict(path=str(root/'seed.iob'), bytes=size, sha256=sha),
+                native_path_resource=root/'paths.lua')
+            operation = next(row for row in plan.operations if row['operation_id']=='geometry_oa')
+            raw, canonical, state = map(Path, operation['outputs'])
+            args = operation['arguments']
+            spec = Path(args[-1])
+            wire = scratch/"selected wire's path.csv"
+            for path in (raw, canonical, spec):
+                path.parent.mkdir(parents=True, exist_ok=True)
+            spec.write_text(bind_native_wire_paths(plan.materializations[str(spec)], {canonical: wire},
+                                                  field='surface_witnesses'), encoding='utf-8')
+
+            def inert_child(_context, **request):
+                self.assertEqual(request['run_directory'], run)
+                self.assertEqual(request['working_directory'], scratch)
+                return subprocess.run([request['executable'], *request['arguments']], cwd=scratch,
+                                      check=True, capture_output=True, text=True, timeout=20)
+
+            result = run_leaf(inert_child, None, arguments=args, working_directory=scratch, run_directory=run)
+            self.assertIn(operation['success_marker'], result.stdout)
+            self.assertEqual(raw.read_bytes(), b'INERT_RAW_NOT_PA')
+            observed = json.loads(state.read_text(encoding='utf-8'))
+            self.assertEqual((observed['mode'], observed['pitch'], observed['offset_nodes']), ('empty', [.25,.25,.1], 0))
+            self.assertFalse(canonical.exists())
+            close_surface_capture(wire, canonical)
+            self.assertEqual(read_surface_samples(canonical), [(0, 0, 0, None, None, None)])
+            self.assertEqual(list(scratch.iterdir()), [wire])
+            self.assertFalse(list(run.rglob('*.csv')))
+
     @patch.dict(os.environ, {'MASS_SPECTROMETRY_HOST_RESOURCE_TOKEN':''})
     def test_public_focus_store_owner_chain_and_cold_analysis(self):
         from tests.contracts.test_execution_runtime import NormalOwnerTests

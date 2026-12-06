@@ -1,5 +1,6 @@
 """One current Assembly compiler; historical numerical ABI/GEM parity is not claimed."""
 import copy
+from decimal import Decimal
 import hashlib
 import itertools
 import json
@@ -35,8 +36,18 @@ class BareFrontendGeometryTests(unittest.TestCase):
                 old = witness['historical_inputs']['guide']['rod_array']['rods']
                 current = instrument.components_resolved['multipole']['geometry_mm']
                 self.assertEqual(current['enclosure']['model'], 'bare')
-                self.assertEqual([{k:r[k] for k in fields} for r in current['rod_array']['rods']],
-                                 [{k:r[k] for k in fields} for r in old])
+                # Preserve the frozen witness, but the current exact 45-degree
+                # family deliberately no longer uses platform trigonometry.
+                # Project only the four analytic diagonals; all other historical
+                # dimensions and identifiers remain exact comparison inputs.
+                expected = [{k: rod[k] for k in fields} for rod in old]
+                radius = witness['historical_inputs']['guide']['rod_array']['rod_center_radius']
+                diagonal = radius * float(Decimal('0.5').sqrt())
+                for rod_id, signs in ((2, (1, 1)), (4, (-1, 1)), (6, (-1, -1)), (8, (1, -1))):
+                    rod = expected[rod_id - 1]
+                    self.assertEqual(rod['rod_id'], rod_id)
+                    rod['center_x_mm'], rod['center_y_mm'] = (sign * diagonal for sign in signs)
+                self.assertEqual([{k: rod[k] for k in fields} for rod in current['rod_array']['rods']], expected)
                 poses = {r['instance_id']:RigidTransform.from_contract(r['transform'])
                          for r in instrument.composition_plan['composition']['instances']}
                 port_face = list(case['old_world_geometry']['port']['center_mm'])

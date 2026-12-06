@@ -7,6 +7,59 @@ import sysconfig
 from importlib.resources import files
 
 
+def publish_inert_rf_state(path, particle_id=1):
+    """Write one scientific test row using the current typed RF state schema."""
+    from msplatform.io.rf_transport_observations import STATE_SCHEMA
+    from msplatform.io.scientific_parquet import publish_rows
+
+    row = {field.name: 0.0 for field in STATE_SCHEMA}
+    row.update(particle_id=particle_id, event="terminal", status="lost", terminal_reason="unknown",
+               acceptance_status=None, acceptance_reason=None)
+    publish_rows(path, STATE_SCHEMA, [row])
+
+
+def inert_prepared_field_binding(run, *, bind_input=None):
+    """Bind the fixture's inert bytes using the current prepared worker document."""
+    from msplatform.io.manifest_records import file_record
+
+    native = run / "simion"
+    native.mkdir(exist_ok=True)
+    family = tuple(native / f"quad_monolithic.pa{suffix}" for suffix in ("#", "0", "1", "-surf"))
+    iob, con = (native / f"workbench.{suffix}" for suffix in ("iob", "con"))
+    for path in (*family, iob, con):
+        if not path.exists():
+            path.write_bytes(("inert prepared layout: " + path.name).encode("ascii"))
+
+    def compact(path):
+        record = file_record(path)
+        return {key: record[key] for key in ("path", "bytes", "sha256")}
+
+    checkpoint = run / "results/simion_field_checkpoint.json"
+    checkpoint.write_text(json.dumps({
+        "role": "multipole_simion_field_checkpoint", "status": "prepared",
+        "producer_run_directory": str(run), "controller_path": str(family[1]),
+        "payload_paths": [str(path) for path in family], "field_identity": {"response_ids": [1]},
+    }), encoding="utf-8")
+    family_records = [compact(path) for path in family]
+    name = "simion_fly_pa_binding"
+    binding = run / "inputs" / (name + ".json")
+    binding.write_text(json.dumps({
+        "schema_version": 1, "role": "rf_prepared_fly_pa_binding", "run_id": run.name,
+        "layout_iob": compact(iob), "layout_con": compact(con), "checkpoint": compact(checkpoint),
+        "source_manifest": None,
+        "inventory": {Path(record["path"]).name: {key: record[key] for key in ("bytes", "sha256")}
+                      for record in family_records},
+    }), encoding="utf-8")
+    if bind_input is None:
+        config_path = run / "run_config.json"
+        config = json.loads(config_path.read_bytes())
+        config["inputs"][name] = str(binding)
+        config_path.write_text(json.dumps(config), encoding="utf-8")
+    else:
+        bind_input(name, file_record(binding, "required_evidence"))
+    return compact(binding)["sha256"], [*family, iob, con, checkpoint]
+
+
 def run(root, arm, timer, blocked_roots, installed_find_spec, context_settings):
     """Exercise actual installed direct and CLI routes; no SIMION is started."""
     from msplatform.adapters.simion import native_completion
@@ -19,6 +72,7 @@ def run(root, arm, timer, blocked_roots, installed_find_spec, context_settings):
     from msplatform.execution.context import ExecutionContext
     from msplatform.execution.resources import resource_path
     from msplatform.io.manifest_records import file_record
+    from msplatform.io.rf_transport_observations import TRANSPORT_TABLE_FORMAT, read_states
     from msplatform.storage import ArtifactStore
     from msplatform.io.strict_json import StrictJsonError
     from msplatform.results.rf_continuation import read_rf_ancestry
@@ -59,22 +113,38 @@ def run(root, arm, timer, blocked_roots, installed_find_spec, context_settings):
         inputs['simion_execution_batch_plan']=str(partition)
         if session is None:
             config={'schema_version':version,'run_id':run.name,'project':project,'mode':mode,'inputs':inputs}
+            if version == 2:
+                config['parameters'] = {'transport_table_format': TRANSPORT_TABLE_FORMAT}
             (run/'run_config.json').write_text(json.dumps(config),encoding='utf8')
         else:
             session.add_inputs((name,file_record(Path(path),'required_evidence')) for name,path in inputs.items())
     for child in (direct,cli,worker_child):
         configure(child)
-    def inert_outputs(run,indices):
+    def inert_outputs(run, indices, *, field_binding_sha256=None):
         """Explicit inert transport bytes; never claim an actual SIMION flight."""
-        outputs=[]
+        outputs = []
         for index in indices:
-            unit=[]
-            for relative in (Path(f'logs/batch_{index:02d}/simion_stdout.txt'),Path(f'results/particle_state__batch_{index:02d}.csv'),Path(f'results/solver_summary__batch_{index:02d}.json')):
-                target=run/relative;target.parent.mkdir(parents=True,exist_ok=True);target.write_text('INERT '+relative.name,encoding='utf8');unit.append(target)
-            receipt=run/f'results/simion_batch_completion__{case}__batch_{index:02d}.json'
-            receipt.write_text(json.dumps({'role':'multipole_simion_completed_batch','case':case,'batch_index':index,
-                'particle_id_min':index,'particle_id_max':index,'particle_count':1,
-                'outputs':[str(p.relative_to(run)) for p in unit]}),encoding='utf8');outputs.extend([*unit,receipt])
+            log = run / f'logs/batch_{index:02d}/simion_stdout.txt'
+            log.parent.mkdir(parents=True, exist_ok=True)
+            log.write_text('INERT: no native launch\n', encoding='utf-8')
+            suffix = 'parquet' if field_binding_sha256 else 'csv'
+            state = run / f'results/particle_state__batch_{index:02d}.{suffix}'
+            if field_binding_sha256:
+                publish_inert_rf_state(state, index)
+            else:
+                state.write_text('INERT historical state\n', encoding='utf-8')
+            summary = run / f'results/solver_summary__batch_{index:02d}.json'
+            summary.write_text(json.dumps({'inert': True, 'particle_count': 1}), encoding='utf-8')
+            unit = [log, state, summary]
+            receipt = run / f'results/simion_batch_completion__{case}__batch_{index:02d}.json'
+            fact = {'role': 'multipole_simion_completed_batch', 'case': case, 'batch_index': index,
+                    'particle_id_min': index, 'particle_id_max': index, 'particle_count': 1,
+                    'outputs': [p.relative_to(run).as_posix() for p in unit]}
+            if field_binding_sha256:
+                fact.update(schema_version=2, state_format=TRANSPORT_TABLE_FORMAT,
+                            field_binding_sha256=field_binding_sha256)
+            receipt.write_text(json.dumps(fact), encoding='utf-8')
+            outputs.extend([*unit, receipt])
         return outputs
     settings=context_settings
     context=ExecutionContext(workspace=base/'workspace',python_executable=Path(sys.executable),
@@ -86,13 +156,17 @@ def run(root, arm, timer, blocked_roots, installed_find_spec, context_settings):
     def managed_parent(label,indices):
         def inert_action(session):
             configure(session.artifact_run_dir,session=session)
-            outputs=inert_outputs(session.artifact_run_dir,indices)
+            field_digest, field_outputs = inert_prepared_field_binding(
+                session.artifact_run_dir, bind_input=session.add_input)
+            outputs = field_outputs + inert_outputs(session.artifact_run_dir, indices,
+                                                    field_binding_sha256=field_digest)
             for path in outputs:session.declare_file(path,"required_evidence")
             return dict(status='failed',summary=dict(scope='inert_contract_fixture_no_native_execution'),
                 output_paths=outputs,required_output_paths=outputs,retention_preserve_paths=[],manifest_extra_fields={})
         authority=file_record(Path(__file__).resolve(),'required_evidence')
         result=run_managed_stage(context,descriptor=dict(project=project,mode=mode,software=[]),
-            run_id='20261114_120000__sim__python__'+label,payload=dict(scope='inert_contract_fixture'),
+            run_id='20261114_120000__sim__python__'+label,
+            payload=dict(scope='inert_contract_fixture', transport_table_format=TRANSPORT_TABLE_FORMAT),
             committed_new_bytes=16*1024**2,commitment_inputs=[authority],
             retention=dict(policy_version=1,**{'class':'solver_review'},reason='Inert continuation contract only'),
             expected_operation_ids=[],operation_dependencies={},action=inert_action,action_record=authority,
@@ -155,9 +229,12 @@ runpy.run_module('msplatform.applications.rf_continuation',run_name='__main__')
             denied=invoke(changed)
             assert denied.returncode!=0,(denied.stdout,denied.stderr)
             assert written.read_bytes()==written_bytes,'rejected identity replaced current plan'
-        state=parent/'results/particle_state__batch_02.csv';old=state.read_bytes()
+        state=parent/'results/particle_state__batch_02.parquet';old=state.read_bytes()
+        assert [row['particle_id'] for row in read_states(state)] == [2]
+        assert result['prepared_reused_pa_inventory'] == json.loads(
+            (parent/'inputs/simion_fly_pa_binding.json').read_bytes())['inventory']
         try:
-            state.write_bytes(old+b'!')
+            state.write_bytes(old[:-1] + bytes([old[-1] ^ 1]))
             try: continuation.prepare_rf_continuation(direct,parent,[case],'compact',False,names,'prepared')
             except ContractError as error: assert 'hash differs' in str(error),str(error)
             else: raise AssertionError('tampered predecessor accepted')

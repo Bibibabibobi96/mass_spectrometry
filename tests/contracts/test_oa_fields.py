@@ -27,9 +27,11 @@ def produced_model(root: Path, *, component_kind='oa', fractional_witness=None):
     root.mkdir(parents=True, exist_ok=True)
     model, assets, seed, _ = model_plan(root/selection, independent_oa=component_kind=='oa', independent_rf=component_kind=='rf')
     if fractional_witness is not None:
+        from msplatform.io.simion_surface_samples import write_surface_samples
         for row in assets.values():
-            path=Path(row['witness_record']['path'])
-            path.write_text('0,0,0,'+str(fractional_witness)+',nil,nil\n',encoding='utf-8')
+            original=Path(row['witness_record']['path'])
+            path=original.with_name(original.stem+'_selected.parquet')
+            write_surface_samples(path, [(0, 0, 0, fractional_witness, None, None)])
             row['witness_record']=file_record(path,'required_evidence')
     producer = root/'artifacts'/(selection+'-geometry-producer')
     producer.mkdir(parents=True)

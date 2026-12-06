@@ -23,7 +23,7 @@ class MrReusableStripeTests(unittest.TestCase):
         self.temp=tempfile.TemporaryDirectory();self.addCleanup(self.temp.cleanup)
         self.root=Path(self.temp.name)
         self.store=ArtifactStore(self.root/'store',safety_bytes=0,high_water_bytes=50_000_000,low_water_bytes=40_000_000)
-        self.document=json.loads(CONFIG.read_text())
+        self.document=json.loads(CONFIG.read_text(encoding='utf-8-sig'))
         self.point=MrConditionPoint(self.document['nominal']['target_drift_period_ratio'],
             self.document['accelerator']['focus_y_anchor']['project_y_mm'])
         self.mirror=SimpleNamespace(nominal_energy_per_charge_v=1000.,nominal_reduced_period_mm_per_sqrt_v=12.,
@@ -35,13 +35,13 @@ class MrReusableStripeTests(unittest.TestCase):
             run=asset/'runs'/run_id;(run/'inputs').mkdir(parents=True);(run/'results').mkdir()
             contract=run/'inputs'/('simion_candidate_two_zone.json' if old_name else 'mr_physical_model_v2.json')
             doc=dict(self.document,schema_version=1) if old_author else self.document
-            contract.write_text(json.dumps(doc))
+            contract.write_text(json.dumps(doc),encoding='utf-8')
             inputs={'downstream_contract' if old_name else 'physical_model':file_record(contract,'required_evidence')}
             if mixed_names:
                 legacy=run/'inputs'/'simion_candidate_two_zone.json'
                 legacy.write_bytes(contract.read_bytes())
                 inputs['recorded_name']=file_record(legacy,'required_evidence')
-            config=run/'inputs/mirror_run_config.json';config.write_text('{"software_fact":true}')
+            config=run/'inputs/mirror_run_config.json';config.write_text('{"software_fact":true}',encoding='utf-8')
             facts=[]
             for name in ('fixed_grid_voltage_point.json','mirror_real_field_period_comparison.json',
                          'native_transverse_l1.json','native_transverse_l1_probe_contract.json'):
@@ -49,9 +49,9 @@ class MrReusableStripeTests(unittest.TestCase):
                 value={'software_fact':True}
                 if name=='fixed_grid_voltage_point.json':
                     value['source_contract_sha256']='0'*64 if bad_fixed_source else file_record(contract)['sha256']
-                path.write_text(json.dumps(value));facts.append(file_record(path,'required_evidence'))
+                path.write_text(json.dumps(value),encoding='utf-8');facts.append(file_record(path,'required_evidence'))
             parent=run/'inputs/parent_fixed_grid_run_manifest.json';parent.write_text(json.dumps(dict(
-                run_id='software-mirror',run_config=file_record(config,'required_evidence'),outputs=facts)))
+                run_id='software-mirror',run_config=file_record(config,'required_evidence'),outputs=facts)),encoding='utf-8')
             materialized=dict(stripe_biases_v=[1.,2.],source_slow_energy_per_charge_v=5.,
                 axial_energy_per_charge_v=1000.,continuous_oscillation_count=self.point.K)
             summary=dict(schema_version=3,role='mrtof_dual_stripe_paper_theory_instance_specific_operating_seed_family',
@@ -60,19 +60,19 @@ class MrReusableStripeTests(unittest.TestCase):
                     target_drift_period_ratio=self.point.K,predicted_continuous_oscillation_count=self.point.K,
                     stripe_biases_v=[1.,2.],native_spatial_return_materialization=materialized))
             if scientific_status is not None:summary['scientific_status']=scientific_status
-            output=run/'summary.json';output.write_text(json.dumps(summary))
+            output=run/'summary.json';output.write_text(json.dumps(summary),encoding='utf-8')
             manifest=dict(schema_version=2,project='multi_reflection_tof',mode='dual_stripe_fixed_grid_native_downstream_seed',
                 status=status,run_id=run_id,run_config=file_record(config,'required_evidence'),
                 inputs=dict(parent_fixed_grid_run_manifest=file_record(parent,'required_evidence'),**inputs),
                 outputs=[file_record(output,'required_evidence')])
-            path=run/'run_manifest.json';path.write_text(json.dumps(manifest));seal()
+            path=run/'run_manifest.json';path.write_text(json.dumps(manifest),encoding='utf-8');seal()
         return file_record(path,'required_evidence')
 
     @contextmanager
     def software_guard(self,store,record):
         # Real Store catalog/seal checks are performed by the production holder.
         # This seam supplies no native qualification: only exact held tiny facts.
-        path=Path(record['path']);manifest=json.loads(path.read_text())
+        path=Path(record['path']);manifest=json.loads(path.read_text(encoding='utf-8-sig'))
         records=[record,*manifest['inputs'].values(),*manifest['outputs']]
         with guarded_input_records(records):
             def hold(selected,**_):
@@ -116,7 +116,7 @@ class MrReusableStripeTests(unittest.TestCase):
         foreign=ArtifactStore(self.root/'foreign',safety_bytes=0)
         with self.assertRaises(ValueError):
             with terminal.hold_reusable_stripe(foreign,self.point,record):pass
-        summary=Path(record['path']).parent/'summary.json';summary.write_text('{}')
+        summary=Path(record['path']).parent/'summary.json';summary.write_text('{}',encoding='utf-8')
         with self.assertRaisesRegex((AssertionError, ValueError), "byte count"):
             with self.selected(record):pass
 

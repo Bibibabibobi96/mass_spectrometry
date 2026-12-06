@@ -72,7 +72,8 @@ class StoreAccountingBoundaryTests(unittest.TestCase):
         accounting = OSError('accounting failure')
         def fail(_path):
             raise accounting
-        session = SimpleNamespace(_store_managed=True, _store_stage_directory=Path.cwd(), _store_account=fail)
+        session = SimpleNamespace(_store_managed=True, _native_work_path=None,
+                                  _store_stage_directory=Path.cwd(), _store_account=fail)
         RunSession._account_store_growth(session, original)
         self.assertIn('accounting failure', original.__notes__[0])
         with self.assertRaises(OSError) as caught:

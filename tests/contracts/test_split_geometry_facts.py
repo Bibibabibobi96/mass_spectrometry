@@ -75,5 +75,8 @@ class SplitGeometryFactsTests(unittest.TestCase):
         independent, numerics, compiled, drive = oa_model_inputs()
         self.assertEqual(asdict(compile_assembly_geometry(independent, numerics=numerics)), asdict(compiled))
         from msplatform.adapters.simion.prepared_model import RF_PHYSICS
-        model = compile_prepared_model(compiled, independent.components_resolved, drive=drive, physics=RF_PHYSICS)
+        with self.assertRaisesRegex(ValueError, 'requires its admitted canonical plan'):
+            compile_prepared_model(compiled, independent.components_resolved, drive=drive, physics=RF_PHYSICS)
+        from msplatform.applications.prepared_model_admission import compile_admitted_prepared_model
+        model = compile_admitted_prepared_model(compiled, independent.components_resolved, drive=drive, physics=RF_PHYSICS)
         self.assertEqual(model.document['components_resolved'], independent.components_resolved)

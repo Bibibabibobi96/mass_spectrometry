@@ -3,7 +3,6 @@ import hashlib
 import json
 import math
 from pathlib import Path
-import re
 import tempfile
 import unittest
 
@@ -15,29 +14,43 @@ EXAMPLES = Path(__file__).resolve().parents[2]/'src/msplatform/examples'
 
 
 class SplitDetectorBudgetTests(unittest.TestCase):
-    def test_only_engineering_limit_and_study_digest_changed(self):
-        previous = {'oa_split_tof_native_small_v1':'71ec596ce5f1535dcccf9eac6f8577ba17ccfe9b7674c3ab842f5d3ea5c5e348',
-                    'rf_split_oatof_native_small_v1':'b060fb4454fc5cccffc463e8d8a014e4839b7950c7a6b1199b5394d3154626fb'}
-        for stem, old_hash in previous.items():
+    def test_only_engineering_limit_and_author_envelope_changed(self):
+        # Derived independently from c8479985da7d682cf406509fdd3c3428d6f51ea4.
+        # Its original 64 MiB author byte witnesses are respectively
+        # 71ec596ce5f1535dcccf9eac6f8577ba17ccfe9b7674c3ab842f5d3ea5c5e348 and
+        # b060fb4454fc5cccffc463e8d8a014e4839b7950c7a6b1199b5394d3154626fb.
+        frozen_science = {
+            'oa_split_tof_native_small_v1': '3064125a155cc46359206ff309156a3817c9de515b8eec2bafa32bec2b727cb0',
+            'rf_split_oatof_native_small_v1': 'd101801b2995722911b271a2ce1bf957e553c941a560a45873cf8f8256cd0137',
+        }
+        keys = ('component_requests', 'drive', 'model_input_sources', 'numerics', 'physics', 'release', 'composition')
+        for stem, expected_digest in frozen_science.items():
             with self.subTest(stem=stem):
-                actual=(EXAMPLES/(stem+'.json')).read_bytes()
-                self.assertEqual(actual.count(b'"max_mib": 128.0'),1)
-                # The separately approved public particle-release migration is
-                # normalized exactly before checking the original limit-only bytes.
-                current_release=b'"schema_version": 2,\n      "role": "repository_particle_release"'
-                prior_release=b'"schema_version": 1,\n      "role": "repository_ion_release"'
-                self.assertEqual(actual.count(current_release),1)
-                self.assertEqual(actual.count(b',\n        "species_kind": "ion"'),1)
-                prior=actual.replace(current_release,prior_release).replace(b',\n        "species_kind": "ion"',b'')
-                prior=prior.replace(b'"max_mib": 128.0',b'"max_mib": 64.0')
-                self.assertEqual(hashlib.sha256(prior).hexdigest(),old_hash)
-                recipe=read_trace_author(EXAMPLES/(stem+'.toml')).to_dict()
-                self.assertEqual(recipe['study']['snapshot']['sha256'].lower(),hashlib.sha256(actual).hexdigest())
-                self.assertEqual(recipe['study']['document']['numerics']['geometry']['geometry_build']['detector']['max_mib'],128.)
+                path = EXAMPLES / (stem + '.json')
+                actual = path.read_bytes()
+                author = read_trace_author(path)
+                self.assertEqual(author.source_bytes, actual)
+                document = json.loads(actual)
+                detector = document['numerics']['geometry']['geometry_build']['detector']
+                self.assertEqual(detector['max_mib'], 128.0)
+                detector['max_mib'] = 64.0
+                release = document['release']['release_spec']
+                self.assertEqual(release['schema_version'], 2)
+                self.assertEqual(release['role'], 'repository_particle_release')
+                self.assertEqual(release['species'].pop('species_kind'), 'ion')
+                release.update(schema_version=1, role='repository_ion_release')
+                # The historical author used recipe v2; its numerical/physical
+                # composition was projected with the canonical component IDs.
+                composition = document['composition']
+                self.assertEqual(composition.pop('schema_version'), 5)
+                self.assertEqual(composition.pop('role'), 'assembly_composition')
+                projection = {key: document[key] for key in keys}
+                encoded = json.dumps(projection, ensure_ascii=False, sort_keys=True,
+                                     separators=(',', ':'), allow_nan=False).encode('utf-8')
+                self.assertEqual(hashlib.sha256(encoded).hexdigest(), expected_digest)
 
-    def test_real_recipe_preflight_enforces_existing_lua_forecast(self):
+    def test_real_author_preflight_enforces_existing_lua_forecast(self):
         stem='oa_split_tof_native_small_v1'
-        raw=(EXAMPLES/(stem+'.toml')).read_text(encoding='utf8')
         original=json.loads((EXAMPLES/(stem+'.json')).read_text(encoding='utf8'))
         estimate=165*165*126*8*3.25/1024**2
         with tempfile.TemporaryDirectory() as folder:
@@ -46,11 +59,8 @@ class SplitDetectorBudgetTests(unittest.TestCase):
                 with self.subTest(limit=limit):
                     document=json.loads(json.dumps(original))
                     document['numerics']['geometry']['geometry_build']['detector']['max_mib']=limit
-                    body=json.dumps(document,ensure_ascii=False).encode('utf8')
-                    (root/(stem+'.json')).write_bytes(body)
-                    author=root/(stem+'.toml')
-                    author.write_text(re.sub(r'sha256 = "[a-fA-F0-9]{64}"',
-                        'sha256 = "'+hashlib.sha256(body).hexdigest()+'"',raw),encoding='utf8')
+                    author = root / (stem + '.json')
+                    author.write_text(json.dumps(document, ensure_ascii=False), encoding='utf8')
                     if accepted:
                         self.assertTrue(preflight_native(read_trace_author(author).to_dict())['implemented'])
                     else:

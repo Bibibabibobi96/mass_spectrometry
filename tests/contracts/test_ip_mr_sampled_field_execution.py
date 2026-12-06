@@ -222,7 +222,7 @@ class SampledFieldExecutionTests(unittest.TestCase):
                 admission=admit_ip_mr_tracing_fields(reused.reference)
             self.assertEqual(verify_producer.call_count,1)
             self.assertEqual(len(collision_reads),2)
-            original_small=tracing_admission._small_product
+            original_small=tracing_admission.read_metadata_product
             def mutated_reader(reference,kind,names):
                 owner,product,path=original_small(reference,kind,names)
                 if kind!='field_bundle' or reference!=derived_fields.reference:return owner,product,path
@@ -249,11 +249,11 @@ class SampledFieldExecutionTests(unittest.TestCase):
                         owner['inputs']={k:(record if row==prior else row) for k,row in owner['inputs'].items()}
                 return owner,product,path
             for mutation in ('status','model','clock','flattened','path','relative_wrong','bytes','hash','role','unbound'):
-                with self.subTest(collision_producer_mutation=mutation), patch.object(tracing_admission,'_small_product',side_effect=mutated_reader):
+                with self.subTest(collision_producer_mutation=mutation), patch.object(tracing_admission,'read_metadata_product',side_effect=mutated_reader):
                     with self.assertRaises((ValueError,AssertionError)):
                         tracing_admission._verify_original_collision_producer(reused,derived_fields.reference)
             mutation='equivalent'
-            with patch.object(tracing_admission,'_small_product',side_effect=mutated_reader):
+            with patch.object(tracing_admission,'read_metadata_product',side_effect=mutated_reader):
                 self.assertIsNone(tracing_admission._verify_original_collision_producer(reused,derived_fields.reference))
             self.assertEqual(admission['collision_reference'],derived_fields.reference)
             self.assertIn(str(derived_fields.manifest_location.resolve()),[str(Path(x['path']).resolve()) for x in admission['source_manifests']])

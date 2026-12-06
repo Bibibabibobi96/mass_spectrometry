@@ -53,15 +53,16 @@ class MrConditionSourcesTests(unittest.TestCase):
             if 'runtime_receipt_relative' in summary:
                 relative=summary.pop('runtime_receipt_relative');summary['runtime_receipt']=next(r for r in actual if Path(r['path'])==run/relative)
             summary_path=run/'summary.json';summary_path.write_text(json.dumps(summary))
+            failure = None if status == 'success' else dict(type='RuntimeError', message='software stop', notes=[])
             completion=dict(schema_version=2,role='managed_stage_completion',status=status,project=project,run_id=run_id,runtime={},
                 execution_request=inputs['execution_request'],run_config=file_record(config_path,'required_evidence'),
-                writer_completion=dict(operations=[],resource_releases=[]),exception=None if status=='success' else 'software stop')
+                writer_completion=dict(operations=[],resource_releases=[]),exception=failure)
             if completion_change is not None: completion_change(completion)
             completion_path=run/'results/execution_completion.json';completion_path.write_text(json.dumps(completion))
             manifest=dict(schema_version=2,role='simulation_run_manifest',status=status,project=project,mode=mode,run_id=run_id,
                 inputs=inputs,run_config=completion['run_config'],outputs=[*actual,file_record(summary_path,'required_evidence'),file_record(completion_path,'required_evidence')])
             path=run/'run_manifest.json';path.write_text(json.dumps(manifest))
-            seal(failure_reason=None if status=='success' else 'software stop')
+            seal(failure_reason=None if failure is None else json.dumps(failure, sort_keys=True))
         return file_record(path,'required_evidence'),{Path(r['path']).relative_to(run).as_posix():r for r in actual}
 
     def test_scientific_guard_cannot_admit_native_or_historical_claims(self):

@@ -4,12 +4,8 @@ from __future__ import annotations
 from collections.abc import Iterable
 from typing import TYPE_CHECKING, Any
 
-from .reference_trace import (
-    ReferenceFieldReference, ReferenceFieldRequest, ReferenceTraceRequest,
-    prepare_reference_field, run_reference_trace,
-)
-
 if TYPE_CHECKING:
+    from .reference_trace import ReferenceFieldReference, ReferenceFieldRequest, ReferenceTraceRequest
     from msplatform.inputs.native_trace_request import NativeTraceRequest
     from msplatform.inputs.ion_processor_records import IonProcessorRecordedAnalysisRequest
     from msplatform.inputs.mr_condition_grid import MrConditionGridRequest
@@ -78,6 +74,16 @@ if TYPE_CHECKING:
     from .wehnelt_model import WehneltBuildRequest
 
 
+def __getattr__(name: str) -> Any:
+    """Keep the reference exports lazy so CAD does not load tracing dependencies."""
+    if name in {"ReferenceFieldReference", "ReferenceFieldRequest", "ReferenceTraceRequest",
+                "prepare_reference_field", "run_reference_trace"}:
+        from . import reference_trace
+
+        return getattr(reference_trace, name)
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
+
 def calculate(request: OaDesignRequest | ReferenceTraceRequest | ReferenceFieldRequest
                        | TransportAcceptanceRequest | SimionInputsRequest | NativeTraceRequest
                        | GasFlowRequest | SDSCollisionSourceRequest | DetectorAnalysisRequest | WehneltBuildRequest
@@ -128,6 +134,8 @@ def calculate(request: OaDesignRequest | ReferenceTraceRequest | ReferenceFieldR
     if isinstance(request, TransverseFieldRequest):
         from msplatform.applications.oa_accelerator_field import calculate_transverse_field
         return calculate_transverse_field(request, **execution_options)
+    from .reference_trace import (ReferenceFieldRequest, ReferenceTraceRequest,
+                                  prepare_reference_field, run_reference_trace)
     if isinstance(request, ReferenceTraceRequest):
         return run_reference_trace(request, **execution_options)
     if isinstance(request, ReferenceFieldRequest):
@@ -522,6 +530,8 @@ def preview_oa_ideal_source(request: OaIdealSourceRequest) -> dict | list[dict]:
 
 def calculate_many(requests: Iterable[ReferenceTraceRequest], **execution_options: Any) -> list[dict]:
     """Submit an already validated reference expansion through the same calculation."""
+    from .reference_trace import ReferenceTraceRequest
+
     frozen = tuple(requests)
     if not frozen or any(not isinstance(request, ReferenceTraceRequest) for request in frozen):
         raise ValueError("expected a nonempty expansion of resolved reference requests")

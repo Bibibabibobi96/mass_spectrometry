@@ -1,6 +1,7 @@
 """Inert native-process leaf for OA focus; no solver accuracy is implied."""
 import json
 import math
+import re
 from pathlib import Path
 import subprocess
 import tempfile
@@ -9,15 +10,21 @@ import sys
 from msplatform.io.manifest_records import file_record
 
 
+def _geometry_spec(arguments):
+    script_index, = (i for i, value in enumerate(arguments) if Path(value).name == 'build_frontend_geometry.lua')
+    return Path(arguments[script_index + 1]).read_text(encoding='utf-8')
+
+
+def _geometry_path(spec, field):
+    matched = re.search(r'(?:[,{])'+re.escape(field)+r'=("(?:(?:\\.)|[^"\\])*")', spec)
+    if matched is None:
+        raise AssertionError(f'native geometry spec did not bind {field}')
+    return Path(json.loads(matched.group(1)))
+
+
 def geometry_capture_path(arguments, *, private_root=None):
     """Use the precise native spec/exchange path rather than inventing public CSV."""
-    import re
-    script_index, = (i for i, value in enumerate(arguments) if Path(value).name == 'build_frontend_geometry.lua')
-    spec = Path(arguments[script_index + 1]).read_text(encoding='utf-8')
-    matched = re.search(r'surface_witnesses=("(?:\\.|[^"\\])*")', spec)
-    if matched is None:
-        raise AssertionError('native geometry spec did not bind surface capture')
-    path = Path(json.loads(matched.group(1)))
+    path = _geometry_path(_geometry_spec(arguments), 'surface_witnesses')
     if path.suffix != '.csv':
         raise AssertionError('SIMION raw geometry must write private CSV wire')
     if private_root is not None:
@@ -34,14 +41,30 @@ def run_leaf(actual_process, context, **kwargs):
     joined = ' '.join(str(value) for value in args)
     output = 'INERT_NOT_SIMION\n'
     if 'build_frontend_geometry.lua' in joined:
-        geometry = json.loads((run/'inputs/compiled_geometry.json').read_text(encoding='utf-8'))['frontend_geometry']
-        domain = geometry['numerical_domains']['oa']
-        dims = [domain['dimensions']['n'+axis] for axis in 'xyz']
-        pitch = [domain['cell_mm_xyz'][axis] for axis in 'xyz']
-        (run/'simion/geometry/oa.pa#').write_bytes(b'INERT_RAW_NOT_PA')
-        geometry_capture_path(args).write_text('0,0,0,nil,nil,nil\n')
-        (run/'results/oa_surface_state.json').write_text(json.dumps(dict(schema_version=1,mode='empty',grid=dims,pitch=pitch,scanned_nodes=math.prod(dims),offset_nodes=0)))
-        output += 'BUILD_GEOMETRY=PASS ROLE=oa\n'
+        spec = _geometry_spec(args)
+        owner = Path(kwargs['run_directory']).resolve(strict=True)
+        raw, surface_state = (_geometry_path(spec, field) for field in ('output', 'surface_state'))
+        if not (raw.is_absolute() and raw.suffix == '.pa#'
+                and surface_state.is_absolute() and surface_state.suffix == '.json'
+                and all(path.resolve().is_relative_to(owner) for path in (raw, surface_state))):
+            raise AssertionError('OA geometry output or state escapes its governed run')
+        capture = geometry_capture_path(args, private_root=run)
+        if capture.is_relative_to(owner):
+            raise AssertionError('OA fractional capture overlaps its published run')
+        grid = re.search(r'(?:[,{])grid=\{([^{}]+)\}', spec)
+        if grid is None or 'mirror_x=true' not in spec:
+            raise AssertionError('OA inert geometry requires its explicit mirrored grid')
+        values = dict(item.split('=', 1) for item in grid.group(1).split(','))
+        dims = [int(values['n'+axis]) for axis in 'xyz']
+        pitch = [float(values['d'+axis+'_mm']) for axis in 'xyz']
+        state = dict(schema_version=1, mode='empty', grid=dims, pitch=pitch,
+                     scanned_nodes=math.prod(dims), offset_nodes=0)
+        code = ('from pathlib import Path\n'
+                f'Path({str(raw)!r}).write_bytes(b"INERT_RAW_NOT_PA")\n'
+                f'Path({str(capture)!r}).write_bytes(b"0,0,0,nil,nil,nil\\n")\n'
+                f'Path({str(surface_state)!r}).write_text({json.dumps(state)!r},encoding="utf-8")\n'
+                'print("INERT_NOT_SIMION\\nBUILD_GEOMETRY=PASS ROLE=oa")\n')
+        return actual_process(context, **dict(kwargs, executable=Path(sys.executable), arguments=['-I', '-c', code]))
     elif 'build_geometry_iob.lua' in joined:
         mode = args[-2]
         if mode == 'build_geometry':

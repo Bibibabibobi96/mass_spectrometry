@@ -64,8 +64,6 @@ class SplitScalarBindingTests(unittest.TestCase):
             return resolve_split_scalar_basis(model=self.model, geometry_artifact=self.geometry, samples=self.samples)
 
     def test_active_support_policy_requires_equipotential_v2(self):
-        from types import SimpleNamespace
-        from unittest.mock import patch
         from msplatform.applications import scalar_samples as binding
         self.helper.vectors=self.vectors
         reference=self.helper.make_sample('off')
@@ -77,13 +75,16 @@ class SplitScalarBindingTests(unittest.TestCase):
         records['conductor_support'] = file_record(support)
         metadata = dict(original.metadata, conductor_support_policy='equipotential_dirichlet_solid_interiors_v2')
         locations = dict(original.data_locations, conductor_support=support)
-        item = SimpleNamespace(metadata=metadata, producer=original.producer, reference=original.reference,
-            product_id=original.product_id, manifest_location=original.manifest_location, data_records=records,
-            data_locations=locations, data_path=lambda name:locations[name])
-        with patch.object(binding,'open_artifact',return_value=item):
+        from msplatform.results.artifacts import OpenedArtifact
+        def specimen(policy):
+            return OpenedArtifact(kind=original.kind, metadata=dict(metadata, conductor_support_policy=policy),
+                producer=original.producer, reference=original.reference, product_id=original.product_id,
+                manifest_location=original.manifest_location, records=records, paths=locations,
+                product_schema_version=original.product_schema_version)
+        with patch.object(binding, 'open_artifact', return_value=specimen('equipotential_dirichlet_solid_interiors_v2')):
             result = binding.verify_scalar_sample({}, self.helper.projection, check_workpoint=lambda _:None)
             self.assertEqual(result['records']['conductor_support']['sha256'],records['conductor_support']['sha256'])
-            metadata['conductor_support_policy']='unique_dirichlet_solid_interiors'
+        with patch.object(binding, 'open_artifact', return_value=specimen('unique_dirichlet_solid_interiors')):
             with self.assertRaisesRegex(ValueError,'unsupported conductor support policy'):
                 binding.verify_scalar_sample({}, self.helper.projection, check_workpoint=lambda _:None)
 

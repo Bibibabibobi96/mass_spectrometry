@@ -280,6 +280,7 @@ def run_focus_controller(session, *, operation_id: str, plan: dict, resources: d
     for module in (native_worker,oa_focus_identity):
         source=file_record(Path(module.__file__).resolve(),'required_evidence')
         target=session.declare_file(session.input_dir/'native_code'/Path(source['path']).name,'required_evidence')
+        target.parent.mkdir(parents=True, exist_ok=True)
         frozen=freeze_file(Path(source['path']),target,retention_role='required_evidence')
         if any(frozen[key]!=source[key] for key in ('bytes','sha256')):
             raise ValueError('focus native implementation changed while freezing')

@@ -63,7 +63,7 @@ class NeutralMultiDomainCompilerTests(unittest.TestCase):
         root=Path.cwd()/'neutral-codec-only';converted=[]
         for index,name in enumerate(geometry['domain_order'],1):
             target=root/(name+'.pa')
-            task=dict(role=name,source_records={'surface_witnesses':{'path':str(root/(name+'.csv'))},
+            task=dict(role=name,source_records={'surface_witnesses':{'path':str(root/(name+'.parquet'))},
                 'surface_state':{'path':str(root/(name+'.json'))}})
             converted.append((task,{'path':str(target),'bytes':index,'sha256':'a'*64},
                 {'path':str(target.with_suffix('.pa-surf')),'bytes':index,'sha256':'b'*64},target))
@@ -111,7 +111,7 @@ class NeutralMultiDomainCompilerTests(unittest.TestCase):
         bad_grid=copy.deepcopy(binding);bad_grid['grid']['dimensions'][0]=100
         with self.assertRaisesRegex(ValueError,'enclose'):neutral_multi_background_grid(model,bad_grid)
         root=Path.cwd()/'multi-track-plan'
-        tasks=[dict(role=name,source_records={'surface_witnesses':{'path':str(root/(name+'.csv'))},'surface_state':{'path':str(root/(name+'.json'))}}) for name in geo['domain_order']]
+        tasks=[dict(role=name,source_records={'surface_witnesses':{'path':str(root/(name+'.parquet'))},'surface_state':{'path':str(root/(name+'.json'))}}) for name in geo['domain_order']]
         keys=['background','collision_01','collision_02'];records={key:dict(path=str(root/(key+'.pa')),bytes=1,sha256='a'*64) for key in keys}
         field_source=SimpleNamespace(data_records=records,data_path=lambda key:Path(records[key]['path']),metadata={'collision_assets':{'left':{'collision':'collision_01'},'right':{'collision':'collision_02'}}})
         admission=dict(background_grid=neutral_multi_background_grid(model,binding),source=field_source,basis=binding,plan={'geometry_plan':{'tasks':tasks}},model=model)
@@ -125,7 +125,7 @@ class NeutralMultiDomainCompilerTests(unittest.TestCase):
         from msplatform.adapters.simion.resources import STRUCTURAL_SEEDS
         root=Path.cwd()/'multi-model-plan'; seed=dict(path=str(root/'seed.iob'),bytes=STRUCTURAL_SEEDS[2][0],sha256=STRUCTURAL_SEEDS[2][1])
         def record(name):return dict(path=str(root/name),bytes=1,sha256='a'*64)
-        assets={name:dict(raw_record=record(name+'.pa#'),surface_records=[],witness_record=record(name+'.csv'),state_record=record(name+'.json')) for name in geo['domain_order']}
+        assets={name:dict(raw_record=record(name+'.pa#'),surface_records=[],witness_record=record(name+'.parquet'),state_record=record(name+'.json')) for name in geo['domain_order']}
         from msplatform.adapters.simion.generic_geometry import validate_published_multi_domain_geometry
         from msplatform.adapters.simion.prepared_model import _compile_static_world_published_model
         from msplatform.applications.simion_operations import _seal_neutral_geometry_for_publication, multi_domain_source_paths
@@ -354,13 +354,18 @@ class NeutralMultiDomainCompilerTests(unittest.TestCase):
                 op=next(row for row in plan.operations if row['operation_id']==operation_id)
                 code='from pathlib import Path\n'
                 for path in op['outputs']:
+                    if path.endswith('_surface.parquet'):
+                        self.assertTrue(kwargs['run_in_native_work'])
+                        wire = session.native_work_directory()/Path(path).with_suffix('.csv').name
+                        code += f'Path({str(wire)!r}).write_text("0,0,0,nil,nil,nil\\n",encoding="ascii")\n'
+                        continue
                     if path.endswith('_surface_state.json'):
                         geometry=compiled.frontend_geometry['domains'][op['asset_id']];dims=geometry['dimensions'];pitch=geometry['pitch_mm']
                         state=dict(schema_version=1,mode='empty',grid=dims,pitch=[pitch]*3,scanned_nodes=dims[0]*dims[1]*dims[2],offset_nodes=0)
                         code+=f'Path({path!r}).write_text({json.dumps(state)!r},encoding="utf8")\n'
                     else:code+=f'Path({path!r}).write_bytes(b"INERT TEST BYTES")\n'
                 code+='print('+repr(op['success_marker'])+')\n'
-                return original(session,operation_id,executable=Path(sys.executable),arguments=['-I','-B','-c',code],role='GATE',stage='inert_geometry',limits=kwargs['limits'],immutable_input_records=kwargs.get('immutable_input_records',()))
+                return original(session,operation_id,executable=Path(sys.executable),arguments=['-I','-B','-c',code],role='GATE',stage='inert_geometry',limits=kwargs['limits'],immutable_input_records=kwargs.get('immutable_input_records',()),run_in_native_work=kwargs.get('run_in_native_work',False))
             store=ArtifactStore(Path(directory)/'store')
             with patch.object(RunSession,'run_process',new=inert):result=build_geometry(compiled,context=context,artifact_store=store)
             self.assertEqual(observed,['geometry_domain_01','geometry_domain_02','build_geometry','verify_geometry'])

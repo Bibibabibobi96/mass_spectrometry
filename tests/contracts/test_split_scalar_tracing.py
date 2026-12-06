@@ -25,9 +25,11 @@ class SplitScalarTracingTests(unittest.TestCase):
 
     def test_admission_fails_closed_without_real_world_background(self):
         from msplatform.applications.scalar_tracing_admission import resolve_scalar_basis
-        geometry = dict(role='simion_split_oa_tof_geometry', composition_plan=dict(schema_version=6,
-            scope=dict(instance_ids=['oa','tof']), components=dict(oa=dict(project_id='orthogonal_accelerator'),
-            tof=dict(project_id='single_reflection_tof'))))
+        from msplatform import assembly, components, examples
+        case = examples.load_example_document('oa_split_tof_native_small_v1')
+        instrument = assembly.assemble(case['composition'],
+            {name: components.resolve_component(request) for name, request in case['component_requests'].items()})
+        geometry = dict(role='simion_split_oa_tof_geometry', composition_plan=instrument.composition_plan)
         plan = dict(propagation=dict(scope='continuous_assembly'), rows=[{}], observations={})
         selection = dict(geometry_artifact={}, samples={'off': {}, 'on': {}})
         with patch('msplatform.applications.scalar_tracing_admission.model_geometry', return_value=SimpleNamespace(frontend_geometry=geometry)),\

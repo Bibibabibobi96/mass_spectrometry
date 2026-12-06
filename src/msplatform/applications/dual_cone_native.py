@@ -113,11 +113,14 @@ def _reconcile_dual_cone_terminal_evidence(metrics, stdout, final_state, *, nati
     """Require raw terminate facts equal to the existing scientific final CSV."""
     import csv
     from msplatform.adapters.simion.terminal_recording import collect_terminal_evidence
+    from msplatform.io.manifest_records import file_record, verify_record
     from msplatform.results.terminal_facts import COORDINATES, UNITS, reconcile_terminal_evidence
 
+    source_stdout = file_record(Path(stdout).resolve(strict=True), "required_evidence")
     recorded = collect_terminal_evidence(
         [stdout], [dict(native_run=native_run, expected_particle_ids=source_particle_ids)], require_v1=True
     )
+    verify_record("dual-cone terminal callback stdout", source_stdout)
     with final_state.open(encoding="utf-8-sig", newline="") as stream:
         rows = list(csv.DictReader(stream))
     actual_ids = [int(row["ion_number"]) for row in rows]
@@ -140,9 +143,22 @@ def _reconcile_dual_cone_terminal_evidence(metrics, stdout, final_state, *, nati
         facts.append(dict(particle_id=particle_id, raw=evidence, reconciliation=reconciliation))
     metrics["terminal_evidence"] = dict(
         schema_version=1, status="recorded_v1", units=dict(UNITS), particle_evidence=facts,
-        classification_changed=False,
+        classification_changed=False, native_run=native_run, source_stdout=source_stdout,
+        expected_particle_ids=list(source_particle_ids),
     )
     return metrics
+
+
+def _compact_dual_cone_terminal_metrics(metrics):
+    """Keep reconciliation, with raw callbacks bound to the existing stdout."""
+    evidence = metrics["terminal_evidence"]
+    rows = [
+        dict(particle_id=row["particle_id"], reconciliation={
+            key: value for key, value in row["reconciliation"].items() if key != "facts"
+        })
+        for row in evidence["particle_evidence"]
+    ]
+    return dict(metrics, terminal_evidence=dict(evidence, schema_version=2, particle_evidence=rows))
 
 
 def _analyze_original_particle_identities(
@@ -211,7 +227,7 @@ def _collect_transport_result(
 ):
     """Read complete final states and publish their small existing analysis closure."""
     import json
-    from msplatform.io.manifest_records import file_record
+    from msplatform.io.manifest_records import file_record, verify_record
 
     if not isinstance(canonical_result, dict) or set(canonical_result) != {"species", "frame_id", "clock"}:
         raise ValueError("dual-cone publication requires explicit species, frame and clock")
@@ -243,15 +259,6 @@ def _collect_transport_result(
         placement=plan.get("placement"),
         native_run=(plan.get("terminal_evidence") or {}).get("native_run"),
     )
-    metrics_path = session.declare_file(session.result_dir / "terminal_plane_metrics.json", "required_evidence")
-    with metrics_path.open("x", encoding="utf-8", newline="\n") as stream:
-        json.dump(metrics, stream, indent=2, allow_nan=False)
-        stream.write("\n")
-    data = dict(
-        metrics=file_record(session.canonical_path(metrics_path), "required_evidence"),
-        preparation_receipt=records["preparation_receipt"],
-        source_release_receipt=records["prepared_cylindrical_particle_source_receipt"],
-    )
     from msplatform.contracts.rigid_transform import RigidTransform
     from msplatform.particle_release.source_rows import transform_source_rows
     from msplatform.execution.executable_identity import windows_binary_version
@@ -273,7 +280,10 @@ def _collect_transport_result(
         finals = list(csv.DictReader(stream))
     with trajectory_samples.open(encoding="utf-8-sig", newline="") as stream:
         samples = list(csv.DictReader(stream))
-    result_si = adapt_dual_cone_results(source_rows, finals, samples, metrics["terminal_evidence"],
+    evidence = metrics["terminal_evidence"]
+    source_stdout = evidence["source_stdout"]
+    verify_record("dual-cone terminal callback stdout", source_stdout)
+    result_si = adapt_dual_cone_results(source_rows, finals, samples, evidence,
         species=canonical_result["species"], backend_version=windows_binary_version(session.context.tools["simion"]))
     particle_directory = session.result_dir / "particle_data"
     particle_directory.mkdir(parents=True, exist_ok=True)
@@ -281,6 +291,18 @@ def _collect_transport_result(
         initial_state_basis="native_birth_verified", frame_id=canonical_result["frame_id"],
         clock=canonical_result["clock"], species=[canonical_result["species"]]))
     read_particle_data(particle_directory)
+    # Raw callbacks are already held by the operation stdout record; retain the
+    # derived reconciliation without repeating either copy of its raw snapshots.
+    public_metrics = _compact_dual_cone_terminal_metrics(metrics)
+    metrics_path = session.declare_file(session.result_dir / "terminal_plane_metrics.json", "required_evidence")
+    with metrics_path.open("x", encoding="utf-8", newline="\n") as stream:
+        json.dump(public_metrics, stream, indent=2, allow_nan=False)
+        stream.write("\n")
+    data = dict(
+        metrics=file_record(session.canonical_path(metrics_path), "required_evidence"),
+        preparation_receipt=records["preparation_receipt"],
+        source_release_receipt=records["prepared_cylindrical_particle_source_receipt"],
+    )
     data.update({"particle_data_" + name.replace(".", "_"):
                  file_record(session.canonical_path(particle_directory / name), "required_evidence")
                  for name in canonical_names})
@@ -304,6 +326,9 @@ def _collect_transport_result(
         metadata["terminal_evidence"] = plan["terminal_evidence"]
     required_outputs = [metrics_path, *(session.result_dir / "particle_data" / name for name in canonical_names)]
     outputs = [session.canonical_path(path) for path in (*required_outputs, audit)]
+    # The stage owner already publishes observed logs; require this one without
+    # adding it to the action output list or moving it ahead of the other logs.
+    required_outputs.append(Path(source_stdout["path"]))
     outputs.extend(session.canonical_path(path) for path in prepared.rglob("*") if path.is_file())
     outputs = list(dict.fromkeys(outputs))
     return dict(

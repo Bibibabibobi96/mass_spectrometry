@@ -208,7 +208,7 @@ class SimionFieldReferenceTests(unittest.TestCase):
 
     def test_scientific_mismatch_and_unbound_member_fail_closed(self):
         for mutation, message in (('numerics','field numerics differ'),('design','working-point design'),('drive','physical inputs, drive or clock'),
-                                  ('clock','physical inputs, drive or clock'),('member','working-point members')):
+                                  ('clock','^field producer metadata differs from its compiled model or clock$'),('member','working-point members')):
             with self.subTest(mutation=mutation), tempfile.TemporaryDirectory() as directory:
                 recipe,model,numerics,_,_=fixture(Path(directory),mutation)
                 with self.assertRaisesRegex(ValueError,message):

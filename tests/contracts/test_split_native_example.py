@@ -41,7 +41,7 @@ class SplitNativeExampleTests(unittest.TestCase):
         small_spec = inputs["release"]["release_spec"]
         self.assertEqual(generate_release_states(small_spec), generate_release_states(original_spec)[:3])
         self.assertEqual(inputs["release"]["source_component_id"], "multipole")
-        self.assertEqual(loaded["assembly"]["name"], "rf_multipole__orthogonal_accelerator__single_reflection_tof")
+        self.assertEqual(loaded["assembly"]["name"], "rf_multipole_ion_optics__orthogonal_accelerator__single_reflection_tof")
         self.assertEqual(loaded["assembly"]["composition_plan"]["scope"]["containment_ids"], ["oa_in_flight_tube"])
 
     def test_both_examples_reach_field_plan_and_box_retains_ion11_inputs(self):

@@ -1761,10 +1761,12 @@ foreach ($entry in $invalid) {
                         not module.endswith('test_single_reflection_checkpoint_diagnostics')) or
                     module.rsplit('.', 1)[-1] in ('test_dependencies', 'test_native_path_consumers')}
         expected.add('tests.assembly.single_reflection.test_native_field_verifier')
-        source_expected = expected | {
-            'tests.assembly.rf_oa_compiler.test_rf_oa_compiler',
+        cross_root_native_plan_consumers = {
             'tests.contracts.test_simion_assembly_background_workpoints',
             'tests.contracts.test_simion_assembly_local_geometry',
+        }
+        source_expected = expected | cross_root_native_plan_consumers | {
+            'tests.assembly.rf_oa_compiler.test_rf_oa_compiler',
         }
         cases = [(('-ChangedPath', source), source_expected)]
         cases.extend((
@@ -1780,7 +1782,9 @@ foreach ($entry in $invalid) {
         # This is the retired module probe, not the current dependency freezer test.
         retired = 'tests/execution/test_native_completion.py'
         self.assertFalse((REPO_ROOT / retired).exists())
-        cases.append((('-ChangedPath', source, retired), full))
+        # The deleted test expands the ordinary roots without discarding the
+        # explicitly mapped native-plan consumers outside those roots.
+        cases.append((('-ChangedPath', source, retired), full | cross_root_native_plan_consumers))
         cases += [(('-Scope', 'Owner', '-Owner', 'instrument_assembly'), full),
                   (('-Scope', 'Repository'), full)]
         for arguments, wanted in cases:

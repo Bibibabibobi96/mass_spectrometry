@@ -60,15 +60,15 @@ class SplitTofTracingTests(unittest.TestCase):
 
     def test_split_birth_source_and_real_pose(self):
         from msplatform.applications.simion_tracing_plan import _birth_states, _validate_split_birth_instance
-        components = {'rf': dict(project_id='rf_multipole_ion_optics', local_frame_id='rf_frame'),
-                      'oa': dict(project_id='orthogonal_accelerator', local_frame_id='oa_frame'),
-                      'tof': dict(project_id='single_reflection_tof', local_frame_id='tof_frame')}
+        components = {'rf': dict(component_id='rf_multipole_ion_optics', local_frame_id='rf_frame'),
+                      'oa': dict(component_id='orthogonal_accelerator', local_frame_id='oa_frame'),
+                      'tof': dict(component_id='single_reflection_tof', local_frame_id='tof_frame')}
         transform = dict(schema_version=1, role='rigid_transform', from_frame_id='rf_frame', to_frame_id='world',
                          rotation=[[1,0,0],[0,1,0],[0,0,1]], translation_mm=[5., 0., 0.])
-        plan = dict(schema_version=6, scope=dict(instance_ids=['rf','oa','tof']), components=components,
-                    assembly_frame_id='world', recipe=dict(instances=[dict(instance_id='rf',transform=transform)],
+        plan = dict(schema_version=9, scope=dict(instance_ids=['rf','oa','tof']), components=components,
+                    assembly_frame_id='world', composition=dict(instances=[dict(instance_id='rf',transform=transform)],
                     connections=[dict(upstream=dict(instance_id='rf'), downstream=dict(instance_id='oa'))]))
-        geometry = dict(composition_plan=plan, native_frame_id='world')
+        geometry = dict(composition_plan=plan, native_frame_id='world', electrode_bindings={'rf': {}, 'oa': {}})
         row = dict(source_component_id='rf', frame_id='rf_frame', mass_amu=100., instrument_time_us=1.,
                    position_x_mm=2., position_y_mm=0., position_z_mm=0.,
                    velocity_x_m_s=100., velocity_y_m_s=0., velocity_z_m_s=0.)

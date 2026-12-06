@@ -92,6 +92,11 @@ class NeutralMultiDomainChainTests(unittest.TestCase):
                  if operation_id.startswith('geometry_domain_'):
                      plan=published_neutral_geometry_plan(session, slots=2);op=next(row for row in plan.operations if row['operation_id']==operation_id);domain=geo['domains'][op['asset_id']];d=domain['dimensions'];p=domain['pitch_mm'];state=dict(schema_version=1,mode='present',grid=d,pitch=[p]*3,scanned_nodes=None,offset_nodes=None)
                      for path in op['outputs']:
+                         if path.endswith('_surface.parquet'):
+                             self.assertTrue(kwargs['run_in_native_work'])
+                             wire = session.native_work_directory()/Path(path).with_suffix('.csv').name
+                             code += f'Path({str(wire)!r}).write_text("0,0,0,0.25,nil,nil\\n",encoding="ascii")\n'
+                             continue
                          code+=f'p=Path({path!r});p.parent.mkdir(parents=True,exist_ok=True);p.write_bytes('+repr(json.dumps(state).encode() if path.endswith('_surface_state.json') else b'INERT')+')\n'
                      code+=f'Path({op["optional_surface"]!r}).write_bytes(b"INERT")\nprint({op["success_marker"]!r})\n'
                  elif operation_id in ('build_geometry','verify_geometry','build_model','verify_model'):
@@ -118,7 +123,7 @@ class NeutralMultiDomainChainTests(unittest.TestCase):
                      code += inert_wire_source()+"native_run="+repr(native_run_from_program(run/"simion/tracing/instrument.lua"))+"\n"
                      code+='for ion,row in enumerate(rows,1):\n state=dict(event="source_release",reason="none",particle_id=row["particle_id"],ion=ion,instrument_time_us=row["instrument_time_us"],mass_amu=row["mass_amu"],charge_state=row["charge_state"],instance=1);state.update({a+"_mm":row["position_"+a+"_mm"] for a in "xyz"});state.update({"v"+a+"_mm_per_us":row["velocity_"+a+"_m_s"]/1000 for a in "xyz"});print("RF_NATIVE_STATE_V1: "+json.dumps(state));state.update(event="terminal",reason="unknown",instrument_time_us=2.);print("RF_NATIVE_STATE_V1: "+json.dumps(state));print("\\n".join(terminal_wire_lines(row,ion,native_run,2.,1)))\nprint("status,Fly completed. 2 splats")\n'
                  else:raise AssertionError('unexpected inert operation '+operation_id)
-                 return original(session,operation_id,executable=Path(sys.executable),arguments=['-I','-B','-c',code],role='GATE',stage='inert_model',limits=kwargs['limits'],immutable_input_records=immutable_input_records)
+                 return original(session,operation_id,executable=Path(sys.executable),arguments=['-I','-B','-c',code],role='GATE',stage='inert_model',limits=kwargs['limits'],immutable_input_records=immutable_input_records,run_in_native_work=kwargs.get('run_in_native_work',False))
              drive=dict(groups=groups,clock={'phase_reference_instrument_time_us':0.},clock_authority={'example_resource':'instrument_clock_authority_v1.json'})
              with patch.object(RunSession,'run_process',new=inert):
                  geometry=operations.build_geometry(compiled,context=context,artifact_store=store);model=operations.prepare_model(geometry,drive=drive,physics=RF_PHYSICS,context=context,artifact_store=store)

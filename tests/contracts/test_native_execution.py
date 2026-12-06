@@ -251,10 +251,8 @@ class NativeExecutionTests(unittest.TestCase):
 
     def test_application_requires_neutral_native_request_contract(self):
         from msplatform.applications.native_tracing import run_native_trace
-        from msplatform.compute.api import NativeTraceRequest as PublicNativeTraceRequest
 
         author = read_trace_author(EXAMPLES / "oa_split_tof_native_small_v1.json")
-        self.assertIs(PublicNativeTraceRequest, NativeTraceRequest)
         with tempfile.TemporaryDirectory() as directory:
             store = Path(directory) / "unopened"
             with self.assertRaisesRegex(TypeError, "NativeTraceRequest"):

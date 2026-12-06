@@ -27,6 +27,12 @@ class ManagedEmptyGeometryTests(unittest.TestCase):
     empty=role==next(iter(compiled.frontend_gems))
     state=dict(schema_version=1,mode='empty' if empty else 'present',grid=dims,pitch=pitch,scanned_nodes=dims[0]*dims[1]*dims[2] if empty else None,offset_nodes=0 if empty else None)
     for path in op['outputs']:
+     if path.endswith('_surface.parquet'):
+         self.assertTrue(kwargs['run_in_native_work'])
+         wire = session.native_work_directory()/Path(path).with_suffix('.csv').name
+         capture="0,0,0,nil,nil,nil\n" if empty else "0,0,0,0.25,nil,nil\n"
+         code += f'Path({str(wire)!r}).write_text({capture!r},encoding="ascii")\n'
+         continue
      payload=json.dumps(state) if str(path).endswith('_surface_state.json') else 'INERT_ONLY'
      code+='p=Path('+repr(path)+');p.parent.mkdir(parents=True,exist_ok=True);p.write_text('+repr(payload)+',encoding="utf8")\n'
     if not empty:code+='p=Path('+repr(op['optional_surface'])+');p.parent.mkdir(parents=True,exist_ok=True);p.write_bytes(b"INERT_ONLY")\n'
@@ -39,7 +45,7 @@ class ManagedEmptyGeometryTests(unittest.TestCase):
      code+='m=json.loads(Path('+repr(str(session.input_dir/'compiled_model.json'))+').read_text(encoding="utf8"));p=Path('+repr(str(run/'results/model_drive_readback.txt'))+');p.parent.mkdir(parents=True,exist_ok=True);p.write_text(json.dumps({"fixture":"INERT_ONLY","model_identity_sha256":m["model_identity_sha256"],"groups":m["native_drive_rows"],"clock":m["drive"]["clock"]}),encoding="utf8")\n'
     code+='print('+repr(('IP_MR_GEOMETRY_IOB' if 'geometry' in operation_id else 'IP_MR_MODEL')+('_REOPEN' if operation_id=='verify_geometry' else '_BUILD' if operation_id=='build_model' else '_READBACK' if operation_id=='verify_model' else '')+'=PASS')+')\n'
    else:raise AssertionError('unexpected native leaf '+operation_id)
-   return original(session,operation_id,executable=Path(sys.executable),arguments=['-I','-B','-c',code],role='GATE',stage='inert_geometry_model',limits=kwargs['limits'],immutable_input_records=immutable_input_records)
+   return original(session,operation_id,executable=Path(sys.executable),arguments=['-I','-B','-c',code],role='GATE',stage='inert_geometry_model',limits=kwargs['limits'],immutable_input_records=immutable_input_records,run_in_native_work=kwargs.get('run_in_native_work',False))
   with tempfile.TemporaryDirectory(prefix='empty-surface-owner-') as d,patch.dict(os.environ,{'MASS_SPECTROMETRY_HOST_RESOURCE_TOKEN':''}):
    context,_,_=make_context(Path(d))
    from msplatform.storage import ArtifactStore

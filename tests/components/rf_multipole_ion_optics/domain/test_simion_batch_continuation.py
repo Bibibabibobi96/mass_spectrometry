@@ -21,57 +21,17 @@ from msplatform.applications.rf_continuation import prepare_rf_continuation
 
 from msplatform.io.manifest_records import file_record
 from msplatform.io.rf_simion_observations import SCHEMA as TRAJECTORY_SCHEMA, read_trajectory
-from msplatform.io.rf_transport_observations import STATE_SCHEMA, TRANSPORT_TABLE_FORMAT, read_states
+from msplatform.io.rf_transport_observations import TRANSPORT_TABLE_FORMAT, read_states
 from msplatform.io.scientific_parquet import publish_rows
-
-
-def _write_state(path):
-    row = {field.name: 0.0 for field in STATE_SCHEMA}
-    row.update(particle_id=1, event="terminal", status="lost", terminal_reason="unknown",
-               acceptance_status=None, acceptance_reason=None)
-    publish_rows(path, STATE_SCHEMA, [row])
+from tests.contracts.test_support.installed_rf_continuation_probe import (
+    inert_prepared_field_binding as _prepared_field_binding, publish_inert_rf_state as _write_state,
+)
 
 
 def _write_trajectory(path):
     row = {field.name: 0.0 for field in TRAJECTORY_SCHEMA}
     row["particle_id"] = 1
     publish_rows(path, TRAJECTORY_SCHEMA, [row])
-
-
-def _prepared_field_binding(run):
-    """Seal the inert native family with the same compact records as the worker."""
-    native = run / "simion"
-    native.mkdir(exist_ok=True)
-    family = tuple(native / f"quad_monolithic.pa{suffix}" for suffix in ("#", "0", "1", "-surf"))
-    iob, con = (native / f"workbench.{suffix}" for suffix in ("iob", "con"))
-    for path in (*family, iob, con):
-        if not path.exists():
-            path.write_bytes(("inert prepared layout: " + path.name).encode("ascii"))
-
-    def compact(path):
-        record = file_record(path)
-        return {key: record[key] for key in ("path", "bytes", "sha256")}
-
-    checkpoint = run / "results/simion_field_checkpoint.json"
-    checkpoint.write_text(json.dumps({
-        "role": "multipole_simion_field_checkpoint", "status": "prepared",
-        "producer_run_directory": str(run), "controller_path": str(family[1]),
-        "payload_paths": [str(path) for path in family], "field_identity": {"response_ids": [1]},
-    }), encoding="utf-8")
-    family_records = [compact(path) for path in family]
-    binding = run / "inputs/simion_fly_pa_binding.json"
-    binding.write_text(json.dumps({
-        "schema_version": 1, "role": "rf_prepared_fly_pa_binding", "run_id": run.name,
-        "layout_iob": compact(iob), "layout_con": compact(con), "checkpoint": compact(checkpoint),
-        "source_manifest": None,
-        "inventory": {Path(record["path"]).name: {key: record[key] for key in ("bytes", "sha256")}
-                      for record in family_records},
-    }), encoding="utf-8")
-    config_path = run / "run_config.json"
-    config = json.loads(config_path.read_bytes())
-    config["inputs"]["simion_fly_pa_binding"] = str(binding)
-    config_path.write_text(json.dumps(config), encoding="utf-8")
-    return compact(binding)["sha256"], [*family, iob, con, checkpoint]
 
 
 class RfContinuationTests(unittest.TestCase):

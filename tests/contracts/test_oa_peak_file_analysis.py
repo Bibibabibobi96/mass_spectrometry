@@ -220,7 +220,24 @@ class OaPeakFileAnalysisTests(unittest.TestCase):
             cli = json.loads(result.stdout)
             library_report=json.loads((Path(library['store_run_path'])/'comparison_metrics.json').read_text())
             cli_run=Path(cli['store_run_path']);report=json.loads((cli_run/'comparison_metrics.json').read_text())
-            self.assertEqual(report, library_report)
+            # Each runtime must identify its actual executable and contract path.
+            # The interpreter and checkout/install locations can differ, but the
+            # loaded contract content and all scientific results must be identical.
+            cli_runtime = json.loads(subprocess.check_output(
+                [sys.executable, '-I', '-B', '-c',
+                 'import json, sys; from msplatform.applications.oa_peak_analysis import DEFAULT_CONTRACT; '
+                 'print(json.dumps(dict(python_executable=sys.executable, '
+                 'analysis_contract=str(DEFAULT_CONTRACT.resolve()))))'],
+                cwd=root, timeout=30))
+            library_runtime = dict(python_executable=sys.executable,
+                                   analysis_contract=str(peak.DEFAULT_CONTRACT.resolve()))
+            for document, actual in ((report, cli_runtime), (library_report, library_runtime)):
+                self.assertEqual({key: document['runtime'][key] for key in actual}, actual)
+
+            def without_runtime_paths(document):
+                return dict(document, runtime={key: value for key, value in document['runtime'].items()
+                                               if key not in cli_runtime})
+            self.assertEqual(without_runtime_paths(report), without_runtime_paths(library_report))
             self.assertEqual(report['role'], 'oa_recorded_peak_comparison')
             self.assertAlmostEqual(report['comparison']['paired_tof_difference']['mean_right_minus_left_ns'], .1)
             self.assertEqual(report['comparison']['sample_relationship'], 'paired_fixed_particles')

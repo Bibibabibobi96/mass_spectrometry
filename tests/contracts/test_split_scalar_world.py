@@ -357,6 +357,7 @@ class SplitScalarWorldTests(SplitScalarBindingTests):
         import sys
         from msplatform.applications.split_scalar_fields import execute_split_scalar_world
         from msplatform.io.manifest_records import file_record
+        from msplatform.results.artifacts import OpenedArtifact
         base = self.helper.root
         binding = self.resolve()
         manifest = base / "inert-manifest.json"
@@ -369,8 +370,10 @@ class SplitScalarWorldTests(SplitScalarBindingTests):
         data = base / "inert-data.json"
         data.write_text("inert", encoding="utf-8")
         record = file_record(data)
-        source = SimpleNamespace(reference=reference, manifest_location=manifest, metadata={"backend": "simion", "ground_source_reference": reference},
-                                 data_records={"compiled_model": record}, data_locations={"compiled_model": data})
+        source = OpenedArtifact(kind="field_bundle", product_id="field", producer={},
+            reference=reference, manifest_location=manifest,
+            metadata={"backend": "simion", "ground_source_reference": reference},
+            records={"compiled_model": record}, paths={"compiled_model": data})
         carriers = {}
         for role in ("flight_tube", "reflectron", "accelerator", "detector"):
             path = base / (role + ".pa")

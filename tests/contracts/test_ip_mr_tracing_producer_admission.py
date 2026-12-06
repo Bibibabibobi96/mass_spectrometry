@@ -157,14 +157,14 @@ class SampledTracingProducerTests(unittest.TestCase):
             original_project = admission_module._ip_mr_bindings
             original_verify = admission_module.verify_record
             checked = []
-            def with_duplicate(document, basis):
-                projection, records = original_project(document, basis)
+            def with_duplicate(document, basis, *, native_paths):
+                projection, records = original_project(document, basis, native_paths=native_paths)
                 return projection, [*records, dict(records[0])]
-            def with_other_role(document, basis):
-                projection, records = original_project(document, basis)
+            def with_other_role(document, basis, *, native_paths):
+                projection, records = original_project(document, basis, native_paths=native_paths)
                 return projection, [*records, dict(records[0], retention_role='other_role')]
-            def with_conflict(document, basis):
-                projection, records = original_project(document, basis)
+            def with_conflict(document, basis, *, native_paths):
+                projection, records = original_project(document, basis, native_paths=native_paths)
                 return projection, [*records, dict(records[0], sha256='0'*64)]
             def record_verify(name, record, **kwargs):
                 checked.append((name, dict(record)))

@@ -66,11 +66,12 @@ class FocusSurfacePlanTests(unittest.TestCase):
             def record(name):
                 return dict(path=str(temp / name), bytes=1, sha256='A' * 64)
             assets = {'oa': dict(raw_record=record('oa.pa#'), surface_records=[],
-                                 witness_record=record('witness.csv'), state_record=record('state.json'))}
+                                 witness_record=record('witness.parquet'), state_record=record('state.json'))}
             model_plan = plan_model_preparation(projection['model'], geometry_assets=assets,
                 run_directory=temp, seed_record=seed, native_path_resource=temp / 'native.lua')
             destinations = [item['destination'] for item in model_plan.input_copies]
             self.assertTrue(any(path.endswith('_surface_state.json') for path in destinations))
+            self.assertTrue(any(path.endswith('_surface.parquet') for path in destinations))
             self.assertFalse(any(path.endswith('.pa-surf') for path in destinations))
 
 

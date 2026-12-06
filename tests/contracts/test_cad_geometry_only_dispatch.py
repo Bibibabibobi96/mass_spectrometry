@@ -41,3 +41,28 @@ for method, request in (
                 cwd=outside, capture_output=True, text=True, timeout=60,
             )
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_reference_api_remains_available_when_requested(self):
+        code = """
+import sys
+sys.path.insert(0, sys.argv[1])
+from msplatform.compute.api import calculate
+assert 'msplatform.compute.reference_trace' not in sys.modules
+from msplatform.compute.api import ReferenceFieldReference, ReferenceFieldRequest, prepare_reference_field
+from msplatform.compute import reference_trace
+assert ReferenceFieldRequest is reference_trace.ReferenceFieldRequest
+assert ReferenceFieldReference is reference_trace.ReferenceFieldReference
+assert prepare_reference_field is reference_trace.prepare_reference_field
+request = ReferenceFieldRequest('laboratory', dict(kind='uniform', time_dependence='static',
+    electric_field_v_m=[2000.0, 0.0, 0.0], magnetic_field_t=[0.0, 0.0, 0.0]))
+result = calculate(request, artifact_root=sys.argv[2])
+assert isinstance(result, ReferenceFieldReference)
+assert result == prepare_reference_field(request, artifact_root=sys.argv[2])
+"""
+        with TemporaryDirectory() as outside:
+            result = subprocess.run(
+                [sys.executable, "-I", "-c", code, str(Path(msplatform.__file__).resolve().parents[1]),
+                 str(Path(outside) / "store")],
+                cwd=outside, capture_output=True, text=True, timeout=60,
+            )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
