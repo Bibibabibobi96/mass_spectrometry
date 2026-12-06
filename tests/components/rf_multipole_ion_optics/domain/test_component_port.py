@@ -219,7 +219,7 @@ print(json.dumps(report,allow_nan=False))
             plan = dict(mechanical_exit_z_mm=89.0, aperture_radius_mm=1.0)
             result = validate_exit_observations(state, source, plan)
             from msplatform.io.rf_transport_observations import TRANSPORT_TABLE_FORMAT, publish_state_wire
-            from msplatform.particle_release.state_table import RELEASE_STATE_TABLE_FORMAT, write_release_state_table
+            from msplatform.io.release_state_table import RELEASE_STATE_TABLE_FORMAT, write_release_state_table
 
             typed_source, typed_state = root / "source.parquet", root / "states.parquet"
             source_record = write_release_state_table(typed_source, [

@@ -37,7 +37,7 @@ class OriginalRFEventWitnessTests(unittest.TestCase):
             sources = event_table.read_canonical_rf_source_expectations(root / "source.csv")
             from msplatform.applications.rf_event_validation import _bound_source_expectations
             from msplatform.io.file_identity import file_sha256
-            from msplatform.particle_release.state_table import write_release_state_table, RELEASE_STATE_TABLE_FORMAT
+            from msplatform.io.release_state_table import write_release_state_table, RELEASE_STATE_TABLE_FORMAT
 
             source = root / "release.parquet"
             with (root / "source.csv").open(newline="", encoding="utf-8-sig") as stream:

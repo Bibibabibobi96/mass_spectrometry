@@ -266,6 +266,16 @@ def present_sealed_manifest_record(manifest_path: Path, path: Path, *, indexes: 
     return record
 
 
+def reject_input_output_aliases(sources, output_paths) -> None:
+    """Refuse output paths that name or link to a canonical input path."""
+    sources = tuple(sources)
+    for target in output_paths:
+        target = Path(target)
+        for source in sources:
+            if target.resolve() == source or (target.exists() and target.samefile(source)):
+                raise ValueError('Output aliases an original input: ' + str(target))
+
+
 @contextmanager
 def guarded_input_records(records, *, output_paths=()):
     """Protect selected reads and reject output aliases before any publication.
@@ -283,11 +293,7 @@ def guarded_input_records(records, *, output_paths=()):
             for record in records:
                 held.enter_context(guarded_file_identity(Path(record['path']),
                     expected_bytes=record['bytes'], expected_sha256=record['sha256']))
-        for target in output_paths:
-            target = Path(target)
-            for source in sources:
-                if target.resolve() == source or (target.exists() and target.samefile(source)):
-                    raise ValueError('Output aliases an original input: ' + str(target))
+        reject_input_output_aliases(sources, output_paths)
         verify_inputs()
         yield verify_inputs
         verify_inputs()

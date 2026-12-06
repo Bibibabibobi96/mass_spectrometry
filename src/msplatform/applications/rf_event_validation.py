@@ -43,7 +43,7 @@ def _require_distinct_output(output: Path|None, inputs: tuple[Path|None,...]) ->
 
 
 def _bound_source_expectations(path: Path, mass_amu: float | None, metadata_path: Path):
-    from msplatform.particle_release.rf_transport_source import read_bound_rf_transport_source
+    from msplatform.io.rf_transport_source import read_bound_rf_transport_source
 
     metadata = json.loads(metadata_path.read_text(encoding="utf-8-sig"))
     if (not isinstance(metadata, dict) or type(metadata.get("schema_version")) is not int

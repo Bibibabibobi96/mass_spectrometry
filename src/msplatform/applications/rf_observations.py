@@ -54,7 +54,7 @@ def validate_exit_observations(
     """Validate all original mothers using the selected release and observation format."""
     if state_format is not None:
         from msplatform.io.rf_transport_observations import TRANSPORT_TABLE_FORMAT, read_states
-        from msplatform.particle_release.rf_transport_source import read_bound_rf_transport_source
+        from msplatform.io.rf_transport_source import read_bound_rf_transport_source
 
         if state_format != TRANSPORT_TABLE_FORMAT or state_path.suffix != ".parquet":
             raise ContractError("mechanical exit state requires the explicit RF transport Parquet format")

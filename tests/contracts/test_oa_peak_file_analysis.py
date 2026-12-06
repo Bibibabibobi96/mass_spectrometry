@@ -42,7 +42,7 @@ class OaPeakFileAnalysisTests(unittest.TestCase):
             exported = subprocess.run([*command, '--output', str(root/'bins.csv')], cwd=root,
                                       capture_output=True, timeout=30, check=False)
             self.assertEqual(exported.returncode, 0, exported.stderr)
-            self.assertEqual((root/'bins.csv').read_bytes(), table.to_pandas().to_csv(index=False).encode())
+            self.assertEqual((root/'bins.csv').read_bytes(), table.to_pandas().to_csv(index=False, lineterminator='\r\n').encode())
             alias = root/'alias.csv'; alias.hardlink_to(product_path)
             for output in (root/'analysis/forbidden.csv', alias):
                 refused = subprocess.run([*command, '--output', str(output)], cwd=root,
@@ -88,6 +88,106 @@ class OaPeakFileAnalysisTests(unittest.TestCase):
             self.assertEqual(store.run_status(note.removeprefix('Store run_id: '))['execution_status'], 'failed')
             self.assertEqual(report.read_bytes(), snapshot)
             self.assertEqual(source.read_bytes(), before)
+
+    def test_store_single_reuses_bound_authority_and_exact_hash_checkpoints(self):
+        from msplatform.inputs.oa_peak_single import OaPeakSingleRequest
+        from msplatform.io import file_identity, manifest_records
+        from msplatform.storage import ArtifactStore
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            source = root / 'source.csv'
+            source.write_bytes(b'Ion,TofUs\n1,71.9\n2,72.0\n3,72.1\n')
+            before = source.read_bytes()
+            baseline = peak._write_single(source, root / 'baseline', 524.)
+            real_hash = file_identity.file_sha256
+            counted = []
+
+            def observed_hash(path):
+                if Path(path) == source:
+                    counted.append(path)
+                return real_hash(path)
+
+            store = ArtifactStore(root / 'store')
+            with (patch.object(peak, 'file_sha256', side_effect=observed_hash),
+                  patch.object(file_identity, 'file_sha256', side_effect=observed_hash),
+                  patch.object(manifest_records, 'file_sha256', side_effect=observed_hash),
+                  patch.object(peak, 'read_particle_table', wraps=peak.read_particle_table) as reader):
+                receipt = peak.calculate_peak_single(OaPeakSingleRequest(source, 524.),
+                    artifact_store=store, budget_bytes=20_000_000)
+            self.assertEqual(len(counted), 8 if sys.platform == 'win32' else 7)
+            reader.assert_called_once()
+            report_path = Path(receipt['metrics']['path'])
+            self.assertEqual(json.loads(report_path.read_text(encoding='utf-8')), baseline)
+            for name in ('spectra.parquet', 'peak_overview.png'):
+                self.assertEqual((report_path.parent / name).read_bytes(), (root / 'baseline' / name).read_bytes())
+            self.assertEqual(source.read_bytes(), before)
+
+    def test_store_single_rejects_same_length_mutations_or_holds_win32_lock(self):
+        from msplatform.inputs.oa_peak_single import OaPeakSingleRequest
+        from msplatform.storage import ArtifactStore
+
+        original = b'Ion,TofUs\n1,71.9\n2,72.0\n3,72.1\n'
+        modified = original.replace(b'71.9', b'71.8')
+        self.assertEqual(len(modified), len(original))
+        self.assertNotEqual(modified, original)
+        for checkpoint in ('read_particle_table', 'analyze_peak_frame', '_plot_single'):
+            with self.subTest(checkpoint=checkpoint), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                source = root / 'source.csv'
+                source.write_bytes(original)
+                store = ArtifactStore(root / 'store')
+                original_action = getattr(peak, checkpoint)
+
+                def mutate_after(*args, **kwargs):
+                    result = original_action(*args, **kwargs)
+                    if sys.platform == 'win32':
+                        with self.assertRaises(PermissionError):
+                            source.write_bytes(modified)
+                    else:
+                        source.write_bytes(modified)
+                    return result
+
+                with patch.object(peak, checkpoint, side_effect=mutate_after):
+                    request = OaPeakSingleRequest(source, 524.)
+                    if sys.platform == 'win32':
+                        receipt = peak.calculate_peak_single(request, artifact_store=store, budget_bytes=20_000_000)
+                        self.assertEqual(receipt['status'], 'PASS')
+                        self.assertEqual(source.read_bytes(), original)
+                    else:
+                        with self.assertRaisesRegex(AssertionError, r'guarded input SHA-256 changed') as error:
+                            peak.calculate_peak_single(request, artifact_store=store, budget_bytes=20_000_000)
+                        note = next(note for note in error.exception.__notes__ if note.startswith('Store run_id: '))
+                        run_id = note.removeprefix('Store run_id: ')
+                        self.assertEqual(store.run_status(run_id)['execution_status'], 'failed')
+                        self.assertEqual(source.read_bytes(), modified)
+
+    def test_store_single_refuses_output_links_before_particle_read(self):
+        from msplatform.inputs.oa_peak_single import OaPeakSingleRequest
+        from msplatform.storage import ArtifactStore
+
+        for link_method in ('hardlink_to', 'symlink_to'):
+            with self.subTest(link_method=link_method), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                source = root / 'source.csv'
+                source.write_bytes(b'Ion,TofUs\n1,71.9\n2,72.0\n3,72.1\n')
+                before = source.read_bytes()
+                store = ArtifactStore(root / 'store')
+                request = OaPeakSingleRequest(source, 524.)
+                run_id, work = store.begin_run()
+                output = work / 'metrics.json'
+                try:
+                    getattr(output, link_method)(source)
+                except OSError as error:
+                    if link_method == 'symlink_to' and sys.platform == 'win32' and error.winerror == 1314:
+                        self.skipTest("Windows test host does not grant symlink creation")
+                    raise
+                with (patch.object(store, 'begin_run', return_value=(run_id, work)),
+                      patch.object(peak, 'read_particle_table', wraps=peak.read_particle_table) as reader):
+                    with self.assertRaisesRegex(ValueError, 'Output aliases an original input'):
+                        peak.calculate_peak_single(request, artifact_store=store, budget_bytes=20_000_000)
+                reader.assert_not_called()
+                self.assertEqual(source.read_bytes(), before)
 
     def test_existing_bin_writer_preserves_exact_columns_and_csv_bytes(self):
         arrays = {'z_bin_center_mm': np.array([-.25, .25]), 'z_bin_particle_count': np.array([3, 5]),

@@ -6,7 +6,7 @@ Store asset. The caller owns run registration, input protection and publication.
 """
 from __future__ import annotations
 
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from importlib.resources import files
 import json
 from pathlib import Path
@@ -26,7 +26,9 @@ from msplatform.analysis.single_reflection_plotting import (
     plot_single as _plot_single, plot_source_mapping as _plot_source_mapping,
     _plot_source_mapping_comparison, _plot_comparison, _plot_detector_comparison)
 from msplatform.io.file_identity import file_sha256
-from msplatform.io.manifest_records import file_record, guarded_input_records
+from msplatform.io.manifest_records import (
+    file_record, guarded_input_records, reject_input_output_aliases, verify_record,
+)
 from msplatform.results import single_reflection_particle_table as particle_table
 from msplatform.results.peak_spectrum import write_peak_spectrum, write_source_mapping_bins
 from msplatform.results.paired_source_mapping import write_paired_source_mapping
@@ -69,7 +71,7 @@ def load_contract(path: Path = DEFAULT_CONTRACT) -> tuple[dict[str, Any], Analys
     return contract, settings
 
 
-def runtime_provenance(contract_path: Path) -> dict[str, Any]:
+def runtime_provenance(contract_path: Path, *, contract_sha256: str | None = None) -> dict[str, Any]:
     return {
         "python_version": python_runtime_version(),
         "python_executable": sys.executable,
@@ -78,7 +80,7 @@ def runtime_provenance(contract_path: Path) -> dict[str, Any]:
         "pandas_version": pd.__version__,
         "matplotlib_version": matplotlib.__version__,
         "analysis_contract": str(contract_path.resolve()),
-        "analysis_contract_sha256": file_sha256(contract_path),
+        "analysis_contract_sha256": file_sha256(contract_path) if contract_sha256 is None else contract_sha256,
     }
 
 
@@ -137,6 +139,7 @@ def _write_single(
     *,
     result_schema_version: int = 3,
     export_detected_observations: bool = False,
+    _store_input_records: dict[str, dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Write protocol 3 (legacy) or 4 (strict nominal-mass) results.
 
@@ -147,9 +150,28 @@ def _write_single(
         raise ValueError("export_detected_observations must be an explicit boolean")
     if type(result_schema_version) is not int or result_schema_version not in (3, 4):
         raise ValueError("unsupported peak result schema_version")
-    with _held_peak_inputs((input_path, contract_path), output_dir=output_dir, output_names=_SINGLE_OUTPUTS) as verify_inputs:
+    if _store_input_records is None:
+        input_scope = _held_peak_inputs((input_path, contract_path), output_dir=output_dir, output_names=_SINGLE_OUTPUTS)
+    else:
+        # The Store's owner holds these same records before invoking its build
+        # callback and through publication; don't rebind or reacquire them.
+        particle_record = _store_input_records['particle_source']
+        contract_record = _store_input_records['analysis_contract']
+        sources = (Path(particle_record['path']), Path(contract_record['path']))
+        if sources != (input_path, contract_path):
+            raise ValueError('peak analysis paths differ from the Store input records')
+        reject_input_output_aliases(sources, (output_dir / name for name in _SINGLE_OUTPUTS))
+        input_scope = nullcontext()
+    with input_scope as verify_held:
+        def verify_at(*record_names):
+            if verify_held is not None:
+                verify_held()
+            else:
+                for name in record_names:
+                    verify_record('guarded input', _store_input_records[name])
+
         contract, settings = load_contract(contract_path)
-        verify_inputs()
+        verify_at('analysis_contract')
         frame, import_metadata = read_particle_table(
             input_path,
             detector_center_x_mm,
@@ -157,28 +179,36 @@ def _write_single(
             column_overrides=column_overrides,
             declared_event=declared_event,
         )
-        verify_inputs()
+        verify_at('particle_source')
         metrics, spectra, source_arrays = analyze_peak_frame(
             frame, nominal_mass_Da, settings, result_schema_version=result_schema_version,
         )
 
+        if _store_input_records is None:
+            input_identity = {
+                "path": str(input_path.resolve()),
+                "bytes": input_path.stat().st_size,
+                "sha256": file_sha256(input_path),
+            }
+            contract_digest = None
+        else:
+            input_identity = {key: particle_record[key] for key in ("path", "bytes", "sha256")}
+            contract_digest = contract_record["sha256"]
         result = {
             "schema_version": result_schema_version,
             "status": "PASS",
             "label": label or input_path.stem,
             "input": {
-                "path": str(input_path.resolve()),
-                "bytes": input_path.stat().st_size,
-                "sha256": file_sha256(input_path),
+                **input_identity,
                 **import_metadata,
             },
             "settings": settings.to_dict(),
-            "runtime": runtime_provenance(contract_path),
+            "runtime": runtime_provenance(contract_path, contract_sha256=contract_digest),
             "metrics": metrics,
         }
         if result_schema_version == 4:
             result["analysis_contract_schema_version"] = int(contract["schema_version"])
-        verify_inputs()
+        verify_at('particle_source', 'analysis_contract')
         output_dir.mkdir(parents=True, exist_ok=True)
         result["spectrum_product"] = write_peak_spectrum(
             output_dir, spectra, analysis_metadata=metrics["analysis_metadata"])
@@ -294,7 +324,8 @@ def _publish_single_request(request, *, artifact_store, budget_bytes, recording)
             return _write_simion_recording(input_path, work, request.nominal_mass_da, request.expected_particles,
                 request.expected_pa_instance, request.expected_detector_z_mm, request.detector_radius_mm,
                 x, y, program_state=request.program_state, **options)
-        return _write_single(input_path, work, request.nominal_mass_da, request.label, x, y, **options)
+        return _write_single(input_path, work, request.nominal_mass_da, request.label, x, y,
+            _store_input_records=inputs, **options)
 
     result, run_id, published = publish_recorded_analysis(artifact_store, budget_bytes=budget_bytes,
         request=dict(schema_version=1, role='oa_peak_recording_request' if recording else 'oa_peak_single_request',
