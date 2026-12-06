@@ -136,6 +136,27 @@ def _publish(store, budget, records, build):
                 raise
 
 
+def _source_census(mother_count, eligibility, *, time_series_sample_index):
+    observed = len(eligibility)
+    explicit = time_series_sample_index is None
+    eligible = int(np.count_nonzero(eligibility)) if explicit else None
+    return dict(
+        count=mother_count,
+        screened_count=mother_count,
+        observed_pre_pulse_count=observed,
+        not_observed_pre_pulse_count=mother_count - observed,
+        observed_pre_pulse_fraction=observed / mother_count,
+        pulse_eligibility=dict(
+            basis="explicit_particle_flags" if explicit else "alive_at_selected_checkpoint_only",
+            explicit_eligible_count=eligible,
+            explicit_ineligible_count=observed - eligible if explicit else None,
+            explicit_denominator_count=observed if explicit else None,
+            explicit_fraction_among_observed=eligible / observed if explicit else None,
+            observed_alive_count=None if explicit else observed,
+        ),
+    )
+
+
 def assess_source(request: OaSourceAssessmentRequest, *, artifact_store, budget_bytes):
     with guarded_input_records(_implementation().values()):
         if type(request) is not OaSourceAssessmentRequest:
@@ -177,7 +198,6 @@ def assess_source(request: OaSourceAssessmentRequest, *, artifact_store, budget_
                 validation_state=source.state[validation],
                 condition_names=("z_mm",),
                 state_names=state_names,
-                pulse_eligible_fraction=float(source.particle_ids.size / mother_particle_count),
                 bootstrap_replicates=bootstrap_replicates,
                 bootstrap_seed=bootstrap_seed,
             )
@@ -188,7 +208,6 @@ def assess_source(request: OaSourceAssessmentRequest, *, artifact_store, budget_
                     effective_sample_count=model.effective_sample_count,
                     tail_fraction=model.tail_fraction,
                     residual_rms=model.residual_rms.tolist(),
-                    pulse_eligible_fraction=model.pulse_eligible_fraction,
                     transverse_emittance_x_mm_m_per_s=model.transverse_emittance_x_mm_m_per_s,
                     transverse_emittance_y_mm_m_per_s=model.transverse_emittance_y_mm_m_per_s,
                 ),
@@ -211,7 +230,7 @@ def assess_source(request: OaSourceAssessmentRequest, *, artifact_store, budget_
                 selected = dict(details["selected_model"])
                 selected.pop("residual_rms")
                 return dict(
-                    schema_version=2,
+                    schema_version=3,
                     role="oa_source_assessment",
                     status="complete",
                     qualification="DETECTOR_BLIND_SOURCE_ONLY",
@@ -223,11 +242,9 @@ def assess_source(request: OaSourceAssessmentRequest, *, artifact_store, budget_
                         instrument_time_us=source.instrument_time_us,
                         time_series_sample_index=request.time_series_sample_index,
                     ),
-                    mother_cohort=dict(
-                        count=mother_particle_count,
-                        screened_count=mother_particle_count,
-                        observed_pre_pulse_count=int(source.particle_ids.size),
-                        unobserved_or_lost_count=mother_particle_count - int(source.particle_ids.size),
+                    mother_cohort=_source_census(
+                        mother_particle_count, source.pulse_eligibility,
+                        time_series_sample_index=request.time_series_sample_index,
                     ),
                     cohort=dict(
                         salt=cohort_salt,
@@ -237,7 +254,6 @@ def assess_source(request: OaSourceAssessmentRequest, *, artifact_store, budget_
                     ),
                     selected_model=selected,
                     products=write_source_products(directory, source, roles, details),
-                    observed_fraction_basis="Original observed/mother ratio; does not certify fresh production or individual eligibility.",
                     bootstrap=dict(replicates=bootstrap_replicates, seed=bootstrap_seed),
                     claims_prohibited=[
                         "detector performance",
@@ -267,7 +283,7 @@ def hold_source_assessment(store, run_id):
         with guarded_input_records(records.values()):
             report = json.loads((root / "results/source_diagnostic_report.json").read_text())
             if (
-                report.get("schema_version") != 2
+                report.get("schema_version") != 3
                 or report.get("role") != "oa_source_assessment"
                 or report.get("status") != "complete"
                 or report.get("evidence_tier") != "DEVELOPMENT_ONLY"
@@ -281,8 +297,16 @@ def hold_source_assessment(store, run_id):
                 raise ValueError("source diagnostic products differ")
             state = tables["state"]
             roles = state["cohort_role"].to_pylist()
+            mother_count = report["mother_cohort"]["count"]
+            sample_index = report["anchor"]["time_series_sample_index"]
+            eligibility = state["pulse_eligibility"].to_pylist()
             if (
-                state.num_rows != report["mother_cohort"]["observed_pre_pulse_count"]
+                type(mother_count) is not int
+                or not 0 < state.num_rows <= mother_count
+                or (sample_index is not None and not all(eligibility))
+                or report["mother_cohort"] != _source_census(
+                    mother_count, eligibility, time_series_sample_index=sample_index
+                )
                 or {role: roles.count(role) for role in ROLES} != report["cohort"]["counts"]
                 or roles
                 != [

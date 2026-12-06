@@ -2216,7 +2216,7 @@ def _add_oa_peak_parsers(commands) -> None:
 
 
 def _run_oa_ion11_source(args) -> int:
-    from msplatform.compute.oa_design import prepare_oa_ion11_source
+    from msplatform.applications.oa_design import prepare_oa_ion11_source
 
     widths = tuple(args.half_width_mm if value is None else value for value in (
         args.half_width_x_mm, args.half_width_y_mm, args.half_width_z_mm))

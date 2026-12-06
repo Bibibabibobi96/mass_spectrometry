@@ -38,7 +38,6 @@ class SourceConditionModel:
     effective_sample_count: int
     tail_fraction: float
     residual_rms: NDArray[np.float64]
-    pulse_eligible_fraction: float
     transverse_emittance_x_mm_m_per_s: float | None
     transverse_emittance_y_mm_m_per_s: float | None
 
@@ -146,7 +145,6 @@ def fit_source_condition_model(
     condition_names: Sequence[str],
     state_names: Sequence[str],
     degree: int,
-    pulse_eligible_fraction: float = 1.0,
 ) -> SourceConditionModel:
     """Fit a detector-blind conditional source model with shrinkage covariance."""
 
@@ -156,8 +154,6 @@ def fit_source_condition_model(
         raise ValueError("condition and state must have the same row count")
     if len(condition_names) != condition_values.shape[1] or len(state_names) != state_values.shape[1]:
         raise ValueError("state or condition names do not match array columns")
-    if not math.isfinite(pulse_eligible_fraction) or not 0.0 < pulse_eligible_fraction <= 1.0:
-        raise ValueError("pulse_eligible_fraction must lie in (0, 1]")
     if condition_values.shape[0] <= _polynomial_features(condition_values[:1], degree).shape[1]:
         raise ValueError("source cohort is too small for the requested conditional model")
     center = np.mean(condition_values, axis=0)
@@ -194,7 +190,6 @@ def fit_source_condition_model(
         tuple(condition_names), tuple(state_names), degree, center, scale,
         coefficients, covariance, factor, state_values.shape[0],
         float(np.mean(mahalanobis > cutoff)), np.sqrt(np.mean(residual * residual, axis=0)),
-        pulse_eligible_fraction,
         emittance("x_mm", "vx_m_per_s"),
         emittance("y_mm", "vy_m_per_s"),
     )
@@ -208,7 +203,6 @@ def assess_source_condition(
     validation_state: NDArray[np.float64] | Sequence[Sequence[float]],
     condition_names: Sequence[str],
     state_names: Sequence[str],
-    pulse_eligible_fraction: float,
     covariance_bin_count: int = 4,
     bootstrap_replicates: int = 200,
     bootstrap_seed: int = 20260825,
@@ -235,7 +229,6 @@ def assess_source_condition(
             condition_names=condition_names,
             state_names=state_names,
             degree=degree,
-            pulse_eligible_fraction=pulse_eligible_fraction,
         )
         for degree in (1, 2)
     )

@@ -70,6 +70,12 @@ class SavedTransverseSamplingTests(unittest.TestCase):
         artifact=SimpleNamespace(producer=dict(status='success'),metadata=dict(sync_status='complete',model_save_state='gui_update_complete'),
             data_path=lambda name:dict(model=model,resolved_contract=contract,source=source,saved_context=context)[name])
         self.assertEqual(application.admit_saved_source(artifact),self.contract)
+        historical = dict(value, schema_version=1, role='oatof_saved_particle_solution', label='previous_label')
+        historical.pop('native_mode')
+        context.write_text(json.dumps(historical),encoding='utf-8')
+        with self.assertRaisesRegex(ValueError, 'fresh two-zone native context identity'):
+            application.admit_saved_source(artifact)
+        context.write_text(json.dumps(value),encoding='utf-8')
         before=model.read_bytes()
         artifact.metadata['sync_status']='not_run'
         with self.assertRaises(ValueError):application.admit_saved_source(artifact)

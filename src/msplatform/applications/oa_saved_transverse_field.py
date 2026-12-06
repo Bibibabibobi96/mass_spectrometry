@@ -10,7 +10,7 @@ from uuid import uuid4
 
 from msplatform.adapters.comsol.native_execution import freeze_native_sources
 from msplatform.adapters.comsol.oa_transverse_sampling import sample_saved_field, sampling_points, EXPORTER
-from msplatform.adapters.comsol.oa_two_zone_model import validate_sealed_saved_context
+from msplatform.adapters.comsol.oa_two_zone_model import validate_saved_context
 from msplatform.adapters.comsol.tool_paths import comsol_tool_paths
 from msplatform.execution.completion import no_particle_batch_completion_api
 from msplatform.execution.native_source_guard import guard_native_source
@@ -59,7 +59,7 @@ def admit_saved_source(source):
     if (source.producer['status']!='success' or source.metadata['sync_status']!='complete'
             or source.metadata['model_save_state']!='gui_update_complete'):
         raise ValueError('transverse sampling requires a successful cold-synchronized current saved OA model')
-    validate_sealed_saved_context(source.data_path('model'),source.data_path('saved_context'),
+    validate_saved_context(source.data_path('model'),source.data_path('saved_context'),
         source.data_path('resolved_contract'),source.data_path('source'),writer_stopped=True)
     contract=json.loads(source.data_path('resolved_contract').read_text(encoding='utf-8-sig'))
     if (type(contract.get('schema_version')) is not int or contract['schema_version']!=1 or contract.get('role')!='oa_tof_resolved_contract_do_not_edit'

@@ -37,19 +37,33 @@ def _materialize_oa_ion11_source(parameters, *, validate_existing):
     return write_particle_source(**parameters, validator=validate_particle_source)
 
 
-def publish_standalone_oa_ion11_source(parameters, *, validation_report: Path | None):
-    """Generate an exclusive source or verify it and atomically publish a report."""
+def prepare_oa_ion11_source(
+    *, source_path: Path, particle_count: int, mass_amu: float, charge: int,
+    energy_mean_ev: float, energy_std_ev: float, half_width_xyz_mm: tuple[float, float, float],
+    center_xyz_mm: tuple[float, float, float], seed: int,
+    allow_nonstandard_diagnostic_count: bool = False, validate_existing: bool = False,
+    validation_report: Path | None = None,
+) -> dict[str, Any]:
+    """Admit an explicit standalone OA source generation or read-only validation."""
+    if particle_count not in (100, 1000) and not allow_nonstandard_diagnostic_count:
+        raise ValueError("Standard particle count must be N=100 or N=1000; use the explicit diagnostic override otherwise")
+    if validate_existing and validation_report is None:
+        raise ValueError("--validate-existing requires --validation-report")
+    if not validate_existing and validation_report is not None:
+        raise ValueError("--validation-report requires --validate-existing")
+    parameters = dict(source_path=source_path, particle_count=particle_count, mass_amu=mass_amu,
+        charge=charge, energy_mean_ev=energy_mean_ev, energy_std_ev=energy_std_ev,
+        half_width_xyz_mm=half_width_xyz_mm, center_xyz_mm=center_xyz_mm, seed=seed)
     if validation_report is None:
         return _materialize_oa_ion11_source(parameters, validate_existing=False)
 
     from msplatform.execution.recorded_file_removal import write_json_atomic
     from msplatform.io.file_identity import guarded_file_identity
 
-    source = parameters["source_path"]
-    if validation_report.resolve() == source.resolve() or (validation_report.exists() and source.exists()
-            and validation_report.samefile(source)):
+    if validation_report.resolve() == source_path.resolve() or (validation_report.exists() and source_path.exists()
+            and validation_report.samefile(source_path)):
         raise ValueError("validation report aliases the original ION11 source")
-    with guarded_file_identity(source):
+    with guarded_file_identity(source_path):
         result = _materialize_oa_ion11_source(parameters, validate_existing=True)
         write_json_atomic(validation_report, dict(sorted(result.items())), allow_nan=False)
     return result

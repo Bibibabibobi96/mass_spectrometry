@@ -111,6 +111,27 @@ class GenerateIonSourceTest(unittest.TestCase):
             self.assertFalse(fresh.exists())
             self.assertFalse((root/'invalid.json').exists())
 
+    def test_installed_public_source_has_one_owner_and_explicit_nonstandard_count(self):
+        from msplatform.applications import oa_design as owner
+        from msplatform.compute import oa_design as design
+
+        self.assertFalse(hasattr(design, "prepare_oa_ion11_source"))
+        self.assertFalse(hasattr(owner, "publish_standalone_oa_ion11_source"))
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "diagnostic.ion"
+            command = [sys.executable, "-I", "-B", "-m", "msplatform", "oa-ion11-source",
+                       "--output", str(source), "--particle-count", "3"]
+            result = subprocess.run(command, cwd=root, capture_output=True, timeout=30, check=False)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn(b"Standard particle count must be N=100 or N=1000", result.stderr)
+            self.assertEqual(list(root.iterdir()), [])
+            result = subprocess.run(command + ["--allow-nonstandard-diagnostic-count"], cwd=root,
+                                    capture_output=True, timeout=30, check=False)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertEqual(len(source.read_bytes().splitlines()), 3)
+            self.assertEqual(list(root.iterdir()), [source])
+
     def test_old_source_module_has_no_import_or_executable_entry(self):
         retired = 'msplatform.workflows.oa_tof_design.particle_source'
         self.assertTrue(module_is_retired(retired))

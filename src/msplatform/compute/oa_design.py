@@ -3,7 +3,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from hashlib import sha256
-from pathlib import Path
 from typing import Any
 
 from msplatform.components.single_reflection_oa_tof.design_compilation import compile_design_overrides
@@ -53,26 +52,3 @@ def compile_oa_design(request: OaDesignRequest) -> OaDesignProduct:
     resolved = resolve_oatof_contract_documents(
         baseline, request.mode, request.numerics, input_identity=identity)
     return OaDesignProduct(baseline, resolved, changes)
-
-
-
-def prepare_oa_ion11_source(
-    *, source_path: Path, particle_count: int, mass_amu: float, charge: int,
-    energy_mean_ev: float, energy_std_ev: float, half_width_xyz_mm: tuple[float, float, float],
-    center_xyz_mm: tuple[float, float, float], seed: int,
-    allow_nonstandard_diagnostic_count: bool = False, validate_existing: bool = False,
-    validation_report: Path | None = None,
-) -> dict[str, Any]:
-    """Admit an explicit standalone OA source generation or read-only validation."""
-    from msplatform.applications.oa_design import publish_standalone_oa_ion11_source
-
-    if particle_count not in (100, 1000) and not allow_nonstandard_diagnostic_count:
-        raise ValueError("Standard particle count must be N=100 or N=1000; use the explicit diagnostic override otherwise")
-    if validate_existing and validation_report is None:
-        raise ValueError("--validate-existing requires --validation-report")
-    if not validate_existing and validation_report is not None:
-        raise ValueError("--validation-report requires --validate-existing")
-    parameters = dict(source_path=source_path, particle_count=particle_count, mass_amu=mass_amu,
-        charge=charge, energy_mean_ev=energy_mean_ev, energy_std_ev=energy_std_ev,
-        half_width_xyz_mm=half_width_xyz_mm, center_xyz_mm=center_xyz_mm, seed=seed)
-    return publish_standalone_oa_ion11_source(parameters, validation_report=validation_report)

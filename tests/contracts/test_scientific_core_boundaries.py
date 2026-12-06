@@ -141,6 +141,7 @@ CLI_OPERATION_EDGES = {
     "applications.oa_recorded_aperture": {
         "compare_recorded_full_flight_apertures", "compare_recorded_pre_pulse_apertures",
     },
+    "applications.oa_design": {"prepare_oa_ion11_source"},
     "applications.oa_focus_model": {"prepare_focus_design"},
     "applications.tracing": {"inspect_results"},
     # The sole explicit export owns source custody, destination and publication.

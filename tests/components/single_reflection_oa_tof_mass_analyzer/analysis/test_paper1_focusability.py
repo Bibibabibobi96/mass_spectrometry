@@ -149,7 +149,6 @@ class Paper1FocusabilityTest(unittest.TestCase):
             validation_state=state[32:],
             condition_names=("z_mm",),
             state_names=("x_mm", "vx_m_per_s", "y_mm", "vy_m_per_s"),
-            pulse_eligible_fraction=0.8,
             covariance_bin_count=4,
             bootstrap_replicates=20,
             bootstrap_seed=11,
@@ -157,7 +156,6 @@ class Paper1FocusabilityTest(unittest.TestCase):
         self.assertEqual(len(assessment.covariance_bins), 4)
         self.assertEqual(assessment.residual_mode_variance.shape, (4,))
         self.assertGreaterEqual(float(np.min(assessment.residual_mode_bootstrap_alignment)), 0.0)
-        self.assertAlmostEqual(assessment.selected_model.pulse_eligible_fraction, 0.8)
         self.assertIsNotNone(assessment.selected_model.transverse_emittance_x_mm_m_per_s)
 
     def test_projector_respects_constraint_and_bound(self) -> None:
@@ -383,6 +381,103 @@ class Paper1FocusabilityTest(unittest.TestCase):
             self.assertEqual(sum(result["cohort"]["counts"].values()), 160)
             self.assertEqual(result["cohort"]["model_selection_roles"], ["development", "validation"])
             self.assertIn("locked-test model selection", result["claims_prohibited"])
+
+    def test_c1_observations_and_explicit_pulse_eligibility_are_distinct(self) -> None:
+        from msplatform.applications.oa_source_assessment import hold_source_assessment
+        from msplatform.cli import main
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            path = root / "source.csv"
+            fields = (
+                "particle_id event instrument_time_us x_mm y_mm z_mm "
+                "vx_m_per_s vy_m_per_s vz_m_per_s"
+            ).split()
+            models = []
+            for label, explicit_count in (
+                ("mixed", 80), ("none", 0), ("alive", None), ("omitted", None), ("blank", None)
+            ):
+                with self.subTest(label=label):
+                    is_series = label == "alive"
+                    extra_fields = (
+                        ["sample_index", "survival_status"] if is_series
+                        else [] if label == "omitted" else ["pulse_eligibility"]
+                    )
+                    with path.open("w", encoding="utf-8", newline="") as handle:
+                        writer = csv.writer(handle)
+                        writer.writerow([*fields, *extra_fields])
+                        for identifier in range(1, 161):
+                            extra = (
+                                [1, "alive"] if is_series else [] if label == "omitted" else
+                                [""] if label == "blank" else
+                                ["eligible" if identifier <= explicit_count else "ineligible"]
+                            )
+                            writer.writerow([
+                                identifier, "pre_pulse_time_series_state" if is_series else "pre_pulse_state",
+                                1.0, identifier / 100.0, 0.0, identifier / 80.0, identifier * 2.0,
+                                identifier / 10.0, 500.0 + identifier, *extra,
+                            ])
+                    store_root = root / label
+                    args = [
+                        "oa-source-assess", "--state-table", str(path), "--source-id", "test",
+                        "--cohort-salt", "c1-test", "--mother-particle-count", "200",
+                        "--bootstrap-replicates", "10", "--bootstrap-seed", "7",
+                        "--artifact-root", str(store_root), "--reserve-bytes", "8000000",
+                        *(["--time-series-sample-index", "1"] if is_series else []),
+                    ]
+                    from contextlib import redirect_stderr, redirect_stdout
+                    from io import StringIO
+                    stdout, stderr = StringIO(), StringIO()
+                    with redirect_stdout(stdout), redirect_stderr(stderr):
+                        try:
+                            status = main(args)
+                        except SystemExit as error:
+                            status = error.code
+                    if label in ("omitted", "blank"):
+                        self.assertEqual(status, 2)
+                        self.assertIn(
+                            "lacks pulse eligibility" if label == "omitted" else "must be eligible or ineligible",
+                            stderr.getvalue(),
+                        )
+                        self.assertEqual(stdout.getvalue(), "")
+                        continue
+
+                    self.assertEqual(status, 0, stderr.getvalue())
+                    published = json.loads(stdout.getvalue())
+                    with hold_source_assessment(
+                        ArtifactStore(store_root), published["store_run_id"]
+                    ) as (result, tables, _):
+                        self.assertEqual(result["schema_version"], 3)
+                        self.assertEqual(result["qualification"], "DETECTOR_BLIND_SOURCE_ONLY")
+                        self.assertEqual(result["evidence_tier"], "DEVELOPMENT_ONLY")
+                        self.assertEqual(sum(result["cohort"]["counts"].values()), 160)
+                        self.assertEqual(result["cohort"]["model_selection_roles"], ["development", "validation"])
+                        self.assertIn("locked-test model selection", result["claims_prohibited"])
+                        self.assertEqual(result["mother_cohort"]["observed_pre_pulse_fraction"], 0.8)
+                        self.assertEqual(result["mother_cohort"]["not_observed_pre_pulse_count"], 40)
+                        self.assertEqual(result["mother_cohort"]["pulse_eligibility"], dict(
+                            basis="alive_at_selected_checkpoint_only" if is_series else "explicit_particle_flags",
+                            explicit_eligible_count=explicit_count,
+                            explicit_ineligible_count=None if is_series else 160 - explicit_count,
+                            explicit_denominator_count=None if is_series else 160,
+                            explicit_fraction_among_observed=None if is_series else explicit_count / 160,
+                            observed_alive_count=160 if is_series else None,
+                        ))
+                        self.assertEqual(tables["state"]["particle_id"].to_pylist(), list(range(1, 161)))
+                        self.assertEqual(
+                            tables["state"]["pulse_eligibility"].to_pylist(),
+                            [is_series or identifier <= explicit_count for identifier in range(1, 161)],
+                        )
+                        models.append((result["selected_model"], {
+                            kind: tables[kind].to_pylist() for kind in ("model", "covariance", "modes")
+                        }))
+                    self.assertEqual(
+                        (Path(published["store_run_path"]) / "inputs" / "source.csv").read_bytes(),
+                        path.read_bytes(),
+                    )
+            self.assertEqual(len(models), 3)
+            self.assertEqual(models[0], models[1])
+            self.assertEqual(models[0], models[2])
 
     def test_c1_restart_input_requires_a_detector_blind_materialization_receipt(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
