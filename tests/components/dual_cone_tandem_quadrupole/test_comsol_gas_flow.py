@@ -45,6 +45,27 @@ def write_reader_sources(root):
     return inputs, csv_path, metadata_path
 
 
+def _gas_session(run):
+    from msplatform.storage import ArtifactStore
+
+    run.mkdir(exist_ok=True)
+    session = InertComsolSession(run, model_relative_paths=())
+    session._native_work_store = ArtifactStore(run.parent / (run.name + "-gas-store"))
+    session.artifact_root = session._native_work_store.root
+    session._store_managed = True
+    session.capacity_session["status"] = "active"
+    return session
+
+
+def _write_private_fixture(session):
+    output = session.run_dir / "comsol"
+    csv_path, metadata = _write_fixture(session.native_work_directory(),
+        science_path=session.input_dir / "science_resolved.json",
+        numerics_path=session.input_dir / "numerics.json", geometry_path=session.input_dir / "geometry.json")
+    metadata.replace(output / metadata.name)
+    return csv_path
+
+
 class GasFlowTests(unittest.TestCase):
     def test_request_uses_only_explicit_gas_contracts_and_original_freshness(self):
         request = gas_flow_request.resolve_gas_flow_request(*input_paths())
@@ -59,7 +80,7 @@ class GasFlowTests(unittest.TestCase):
     def test_actual_action_uses_frozen_launcher_explicit_paths_and_gas_validation(self):
         request = gas_flow_request.resolve_gas_flow_request(*input_paths())
         with tempfile.TemporaryDirectory() as directory:
-            session = InertComsolSession(Path(directory), model_relative_paths=())
+            session = _gas_session(Path(directory)/"run")
             session.expected_operation_ids = ("solve_gas_flow",)
             calls = []
 
@@ -71,8 +92,7 @@ class GasFlowTests(unittest.TestCase):
                     return args[args.index(name) + 1]
 
                 output = session.run_dir / "comsol"
-                _write_fixture(output, science_path=session.input_dir / "science_resolved.json",
-                               numerics_path=session.input_dir / "numerics.json", geometry_path=session.input_dir / "geometry.json")
+                _write_private_fixture(session)
                 (output / request["artifact_names"]["model"]).write_bytes(b"INERT_NOT_A_COMSOL_MODEL")
                 (output / "comsol_run_report.txt").write_text("STATUS=PASS\n", encoding="utf-8")
                 Path(value("-ReportPath")).write_text("STATUS=PASS\n", encoding="utf-8")
@@ -84,6 +104,7 @@ class GasFlowTests(unittest.TestCase):
                             run_id=session.run_id,
                             operations=[
                                 dict(
+                                    operation_id="comsol-fixture",
                                     observation=dict(
                                         exit_confirmed=True,
                                         returncode=0,
@@ -92,7 +113,7 @@ class GasFlowTests(unittest.TestCase):
                                     )
                                 )
                             ],
-                            host_release=dict(inherited=True, error=None),
+                            host_release=dict(inherited=True, token="fixture", result=None, error=None),
                         )
                     ),
                     encoding="utf-8",
@@ -124,7 +145,7 @@ class GasFlowTests(unittest.TestCase):
             original = {path: path.read_bytes() for path in (session.run_dir / "comsol").iterdir() if path.is_file()}
             observed = dict(inputs={name: row for name, row in product["data"].items()
                                    if name not in {"field_grid", "field_metadata"}}, model=model,
-                field_csv=session.run_dir / "comsol" / request["artifact_names"]["field_csv"],
+                field_csv=session.native_work_directory() / request["artifact_names"]["field_csv"],
                 field_metadata=Path(product["data"]["field_metadata"]["path"]),
                 report=session.run_dir / "comsol/comsol_run_report.txt")
             with patch.object(gas_flow, "_execute", return_value=observed), \
@@ -147,7 +168,7 @@ class GasFlowTests(unittest.TestCase):
             environment.write_bytes(environment.read_bytes() + b" ")
             run = root / "run"
             run.mkdir()
-            session = InertComsolSession(run, model_relative_paths=())
+            session = _gas_session(run)
             def stop_before_native(*args, **kwargs):
                 raise RuntimeError("stopped before native")
             session.run_process = stop_before_native
@@ -160,7 +181,7 @@ class GasFlowTests(unittest.TestCase):
             forged["author_snapshots"]["environment"] = base64.b64encode(b"{}").decode("ascii")
             second = root / "second"
             second.mkdir()
-            other_session = InertComsolSession(second, model_relative_paths=())
+            other_session = _gas_session(second)
             with self.assertRaisesRegex(ValueError, "captured author differs"):
                 gas_flow._execute(other_session, request=forged, limits={"explicit": True}, parent=None)
             self.assertEqual(other_session.calls, [])
@@ -169,7 +190,7 @@ class GasFlowTests(unittest.TestCase):
     def test_actual_action_uses_frozen_launcher_explicit_paths_and_gas_validation_current_contract(self):
         request = gas_flow_request.resolve_gas_flow_request(*input_paths())
         with tempfile.TemporaryDirectory() as directory:
-            session = InertComsolSession(Path(directory), model_relative_paths=())
+            session = _gas_session(Path(directory)/"run")
             session.expected_operation_ids = ("solve_gas_flow",)
             calls = []
 
@@ -181,7 +202,7 @@ class GasFlowTests(unittest.TestCase):
                     return args[args.index(name) + 1]
 
                 output = session.run_dir / "comsol"
-                _write_fixture(output)
+                _write_private_fixture(session)
                 (output / request["artifact_names"]["model"]).write_bytes(b"INERT_NOT_A_COMSOL_MODEL")
                 (output / "comsol_run_report.txt").write_text("STATUS=PASS\n", encoding="utf-8")
                 Path(value("-ReportPath")).write_text("STATUS=PASS\n", encoding="utf-8")
@@ -193,6 +214,7 @@ class GasFlowTests(unittest.TestCase):
                             run_id=session.run_id,
                             operations=[
                                 dict(
+                                    operation_id="comsol-fixture",
                                     observation=dict(
                                         exit_confirmed=True,
                                         returncode=0,
@@ -201,7 +223,7 @@ class GasFlowTests(unittest.TestCase):
                                     )
                                 )
                             ],
-                            host_release=dict(inherited=True, error=None),
+                            host_release=dict(inherited=True, token="fixture", result=None, error=None),
                         )
                     ),
                     encoding="utf-8",
@@ -487,7 +509,9 @@ print('COLD_GAS_READER=PASS')
                 model.write_bytes(b"INERT MODEL")
                 inputs = {name: record for name, record in product.data_records.items()
                           if name not in {"field_grid", "field_metadata"}}
-                observed = dict(inputs=inputs, model=model, field_csv=fixture["csv_path"],
+                wire = root / fixture["csv_path"].name
+                fixture["csv_path"].replace(wire)
+                observed = dict(inputs=inputs, model=model, field_csv=wire,
                                 field_metadata=product.data_path("field_metadata"), report=report)
                 fake_session = SimpleNamespace(declare_file=lambda path, role: path)
                 request = dict(model_id="inert", claim_scope="inert-software")
@@ -720,6 +744,98 @@ class GasFlowCapabilityTests(unittest.TestCase):
 
 
 class GasFlowOwnerTests(unittest.TestCase):
+    def test_native_wire_is_private_until_authenticated_stop(self):
+        from types import SimpleNamespace
+        from msplatform.execution.owner import _writer_completion
+        from msplatform.execution.processes import ProcessExecutionError
+        from msplatform.execution.run_session import RunSession
+        from msplatform.storage import ArtifactStore
+        from msplatform.contracts.gas_field import read_gas_field_data, read_gas_grid
+
+        request = gas_flow_request.resolve_gas_flow_request(*input_paths())
+        for outcome in ("success", "failed", "unknown", "bad_digest"):
+            with self.subTest(outcome=outcome), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                store = ArtifactStore(root / "store")
+                run = root / "run"
+                for kind in ("inputs", "logs", "results"):
+                    (run / kind).mkdir(parents=True, exist_ok=True)
+                context = SimpleNamespace(workspace=root, python_executable=root/"python",
+                    host_state_path=root/"host", policy_path=root/"policy", powershell_executable=root/"pwsh",
+                    tools=dict(comsol_launcher=root/"COMSOL", matlab_root=root/"MATLAB"))
+                session = RunSession(context, store.root, run.name, "dual_cone_tandem_quadrupole",
+                                     "axisymmetric_gas_flow_screening",
+                                     dict(run_dir=str(run), artifact_run_dir=str(run)),
+                                     {"status": "active"}, run/"request.json", run/"result.json",
+                                     expected_operation_ids=("solve_gas_flow",))
+                session._store_managed = True
+                session._native_work_store = store
+                session._store_account = lambda path: self.assertTrue(path.is_dir())
+                session.run_config.write_text('{"inputs": {}}', encoding="utf-8")
+                observed = {}
+
+                def inert_task(operation, *, arguments, run_in_native_work, **_):
+                    self.assertTrue(run_in_native_work)
+                    self.assertEqual(operation, "solve_gas_flow")
+                    work = session.native_work_directory()
+                    self.assertFalse(work.is_relative_to(run))
+                    native = run/"comsol"
+                    source_paths = [run/"inputs"/name for name in
+                                    ("science_resolved.json", "numerics.json", "geometry.json")]
+                    wire, wire_meta = _write_fixture(work, science_path=source_paths[0],
+                                                    numerics_path=source_paths[1], geometry_path=source_paths[2])
+                    self.assertIn(str(wire), (run/"inputs/gas_flow.m").read_text())
+                    metadata = native/wire_meta.name
+                    wire_meta.replace(metadata)
+                    observed.update(wire=wire, metadata=metadata, source_paths=source_paths)
+                    (native/request["artifact_names"]["model"]).write_bytes(b"INERT model")
+                    (native/"comsol_run_report.txt").write_text("STATUS=PASS")
+                    Path(arguments[arguments.index("-ReportPath")+1]).write_text("STATUS=PASS")
+                    code = 7 if outcome in {"failed", "unknown"} else 0
+                    outer = dict(observation=dict(exit_code=code, root_process_id=101,
+                                 root_process_started_at_utc_ticks=127),
+                                 host_release=dict(inherited=False, token="fixture", error=None,
+                                                   result=dict(status="released", token="fixture")))
+                    session._active.add(operation)
+                    session._record_process(operation, outer)
+                    if outcome != "unknown":
+                        launch = dict(schema_version=1, role="comsol_launcher_completion", run_id=run.name,
+                                      operations=[dict(operation_id="nested", observation=dict(exit_confirmed=True,
+                                                       returncode=code, process_id=102, process_started_at_utc_ticks=128))],
+                                      host_release=dict(inherited=True, token="fixture", result=None, error=None))
+                        Path(arguments[arguments.index("-CompletionPath")+1]).write_text(json.dumps(launch))
+                    if code:
+                        raise ProcessExecutionError("inert gas export stopped", outer)
+                    if outcome == "bad_digest":
+                        wire.write_bytes(wire.read_bytes()+b"\n")
+
+                with patch.object(session, "run_process", side_effect=inert_task):
+                    if outcome == "success":
+                        result = gas_application._execute(session, request=request, limits={}, parent=None)
+                        grid = Path(result["manifest_extra_fields"]["products"]["gas_field"]["data"]["field_grid"]["path"])
+                        source = read_gas_field_data(observed["wire"], observed["metadata"], *observed["source_paths"])
+                        cold = read_gas_grid(grid, observed["metadata"], *observed["source_paths"])
+                        self.assertEqual(source.fluid_mask, cold.fluid_mask)
+                        self.assertEqual({k:v.tobytes() for k,v in source.columns.items()},
+                                         {k:v.tobytes() for k,v in cold.columns.items()})
+                    else:
+                        with self.assertRaises((ProcessExecutionError, ValueError)) as caught:
+                            gas_application._execute(session, request=request, limits={}, parent=None)
+                        self.assertEqual(caught.exception.failure_output_paths,
+                                         [run/"comsol"/request["artifact_names"]["model"]])
+                        self.assertFalse((run/"comsol/gas_field_rz.h5").exists())
+                self.assertFalse(list(run.rglob("*.csv")))
+                if outcome == "unknown":
+                    with self.assertRaises(ValueError):
+                        _writer_completion(session)
+                    with self.assertRaisesRegex(ValueError, "unconfirmed"):
+                        session.discard_native_work()
+                    self.assertTrue(observed["wire"].is_file())
+                else:
+                    _writer_completion(session)
+                    session.discard_native_work()
+                    self.assertFalse(observed["wire"].exists())
+
     @patch.dict(os.environ, {"MASS_SPECTROMETRY_HOST_RESOURCE_TOKEN": ""})
     def test_public_operation_publishes_gas_data_and_failed_export_model_through_real_owner(self):
         import os
@@ -735,9 +851,10 @@ class GasFlowOwnerTests(unittest.TestCase):
         from contextlib import redirect_stdout
         import io
 
-        for entry, failure, author_change in ((entry, failure, changed) for entry in ("public", "application")
-                                              for failure, changed in ((False, False), (True, False), (False, True))):
-            with self.subTest(entry=entry, failure=failure, author_change=author_change), tempfile.TemporaryDirectory() as directory:
+        cases = [(entry, failure, changed, False) for entry in ("public", "application")
+                 for failure, changed in ((False, False), (True, False), (False, True))]
+        for entry, failure, author_change, unknown in [*cases, ("application", True, False, True)]:
+            with self.subTest(entry=entry, failure=failure, author_change=author_change, unknown=unknown), tempfile.TemporaryDirectory() as directory:
                 root = Path(directory)
                 author = root / "author inputs"
                 author.mkdir()
@@ -787,6 +904,7 @@ class GasFlowOwnerTests(unittest.TestCase):
                 from msplatform.storage import ArtifactStore
                 store = ArtifactStore(root / "store")
                 calls = []
+                wires = []
 
                 def observed(_context, **kwargs):
                     calls.append(kwargs)
@@ -820,10 +938,16 @@ class GasFlowOwnerTests(unittest.TestCase):
                             result=dict(status="released", token="inert-token"),
                         ),
                     )
-                    if failure:
+                    private = kwargs["working_directory"]
+                    self.assertIsNotNone(kwargs["_native_work_session"])
+                    self.assertFalse(private.is_relative_to(run))
+                    wire, metadata = _write_fixture(private, science_path=run / "inputs/science_resolved.json",
+                                                    numerics_path=run / "inputs/numerics.json", geometry_path=run / "inputs/geometry.json")
+                    self.assertIn(str(wire), task.read_text(encoding="utf-8"))
+                    wires.append(wire)
+                    metadata.replace(native / metadata.name)
+                    if unknown:
                         raise ProcessExecutionError("inert export failed after MPH save", receipt)
-                    _write_fixture(native, science_path=run / "inputs/science_resolved.json",
-                                   numerics_path=run / "inputs/numerics.json", geometry_path=run / "inputs/geometry.json")
                     if author_change:
                         paths[2].write_text("{}", encoding="utf-8")
                     Path(value("-ReportPath")).write_text("STATUS=PASS", encoding="utf-8")
@@ -835,19 +959,22 @@ class GasFlowOwnerTests(unittest.TestCase):
                                 run_id=value("-RunId"),
                                 operations=[
                                     dict(
+                                        operation_id="comsol-fixture",
                                         observation=dict(
                                             exit_confirmed=True,
-                                            returncode=0,
+                                            returncode=7 if failure else 0,
                                             process_id=123,
                                             process_started_at_utc_ticks=12345,
                                         )
                                     )
                                 ],
-                                host_release=dict(inherited=True, error=None),
+                                host_release=dict(inherited=True, token="fixture", result=None, error=None),
                             )
                         ),
                         encoding="utf-8",
                     )
+                    if failure:
+                        raise ProcessExecutionError("inert export failed after MPH save", receipt)
                     return receipt
 
                 from msplatform.execution.processes import run_observed_process as actual_observed
@@ -926,6 +1053,13 @@ class GasFlowOwnerTests(unittest.TestCase):
                             )
                 self.assertEqual(len(calls), 1)
                 locations = list(store.root.glob("assets/native_stage/*/*/runs/*/run_manifest.json"))
+                self.assertFalse(list((store.root / "assets").rglob("*.csv")))
+                if unknown:
+                    self.assertTrue(wires[0].is_file())
+                    self.assertFalse([path for path in locations
+                                      if json.loads(path.read_text(encoding="utf-8"))["status"] in {"success", "failed"}])
+                    continue
+                self.assertFalse(wires[0].exists())
                 self.assertEqual(len(locations), 1)
                 location = locations[0]
                 manifest = json.loads(location.read_text(encoding="utf-8"))

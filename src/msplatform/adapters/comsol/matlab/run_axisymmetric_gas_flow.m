@@ -1,10 +1,11 @@
-function result = run_axisymmetric_gas_flow(sciencePath, numericsPath, geometryPath, outputDir, resumeModelPath)
+function result = run_axisymmetric_gas_flow(sciencePath, numericsPath, geometryPath, outputDir, privateFieldCsv, resumeModelPath)
 %RUN_AXISYMMETRIC_GAS_FLOW Fail-closed explicit COMSOL gas-flow operation.
 arguments
     sciencePath (1, 1) string
     numericsPath (1, 1) string
     geometryPath (1, 1) string
     outputDir (1, 1) string
+    privateFieldCsv (1, 1) string
     resumeModelPath (1, 1) string = ""
 end
 if ~isfolder(outputDir)
@@ -14,9 +15,9 @@ reportPath = fullfile(outputDir, "comsol_run_report.txt");
 writeReport(reportPath, compose("STATUS=RUNNING\nTASK=axisymmetric_gas_flow\n"));
 try
     result = build_and_solve_axisymmetric_gas_flow( ...
-        sciencePath, numericsPath, geometryPath, outputDir, resumeModelPath);
-    report = compose("STATUS=PASS\nMODEL=%s\nFIELD=%s\nMETADATA=%s\n", ...
-        result.model_path, result.field_csv_path, result.field_metadata_path);
+        sciencePath, numericsPath, geometryPath, outputDir, privateFieldCsv, resumeModelPath);
+    report = compose("STATUS=PASS\nMODEL=%s\nNATIVE_EXCHANGE=private\nMETADATA=%s\n", ...
+        result.model_path, result.field_metadata_path);
     writeReport(reportPath, report);
 catch exception
     report = compose("STATUS=FAIL\nIDENTIFIER=%s\nMESSAGE=%s\n", ...

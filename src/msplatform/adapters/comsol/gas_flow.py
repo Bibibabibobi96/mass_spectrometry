@@ -5,6 +5,7 @@ from msplatform.contracts.stage_wire import stage_wire_version
 import json
 import base64
 import hashlib
+import sys
 from pathlib import Path
 from typing import Any, Mapping
 from msplatform.io.manifest_records import freeze_file
@@ -14,6 +15,7 @@ from .native_execution import (
     declare_runtime_files,
     freeze_native_sources,
     matlab_text,
+    observe_private_comsol_writer,
     require_launcher_completion,
 )
 
@@ -54,14 +56,14 @@ def _execute(session, *, request, limits, parent):
         session.add_input("resume_completion", parent["completion"])
     else:
         session.declare_file(model, "solver_native_binary")
-    csv_path = session.declare_file(native / request["artifact_names"]["field_csv"], "required_evidence")
+    csv_path = session.native_work_directory() / request["artifact_names"]["field_csv"]
     metadata_path = session.declare_file(native / request["artifact_names"]["field_metadata"], "required_evidence")
     report = session.declare_file(native / "comsol_run_report.txt", "required_evidence")
     bootstrap = session.declare_file(session.log_dir / "gas_flow.bootstrap.log", "required_evidence")
     completion = session.declare_file(session.log_dir / "gas_flow.launcher.json", "required_evidence")
     task = session.declare_file(session.input_dir / "gas_flow.m", "required_evidence")
     args = [Path(inputs[name]["path"]) for name in ("science", "numerics", "geometry")]
-    args += [native, "" if parent is None else model]
+    args += [native, csv_path, "" if parent is None else model]
     matlab = launcher.parent.parent / "matlab"
     task.write_text(
         "addpath("
@@ -109,7 +111,6 @@ def _execute(session, *, request, limits, parent):
     if parent is not None:
         guards.append(parent["model"])
     try:
-        primary = None
         try:
             session.run_process(
                 "solve_gas_flow",
@@ -119,11 +120,17 @@ def _execute(session, *, request, limits, parent):
                 stage="solver",
                 limits=limits,
                 immutable_input_records=guards,
+                run_in_native_work=True,
             )
-        except BaseException as error:
-            primary = error
-            raise
+        except BaseException:
+            with observe_private_comsol_writer(session, completion):
+                raise
+        else:
+            # The metered owner returned; authenticate its nested launcher before reading the wire.
+            with observe_private_comsol_writer(session, completion):
+                pass
         finally:
+            primary = sys.exception()
             try:
                 declare_runtime_files(session, runtime, bootstrap=bootstrap)
             except BaseException as secondary:

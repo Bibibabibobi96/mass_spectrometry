@@ -33,7 +33,7 @@ def _execute(session, *, request, limits, parent):
         sources = [Path(inputs[name]["path"]) for name in ("science", "numerics", "geometry")]
         native_grid = read_gas_field_data(csv_path, metadata_path, *sources)
         validation = validate_gas_field_data(native_grid)
-        grid_path = session.declare_file(csv_path.with_name("gas_field_rz.h5"), "required_evidence")
+        grid_path = session.declare_file(metadata_path.with_name("gas_field_rz.h5"), "required_evidence")
         write_gas_grid(grid_path, native_grid)
         retained_grid = read_gas_grid(grid_path, metadata_path, *sources)
         if (native_grid.fluid_mask != retained_grid.fluid_mask
@@ -45,8 +45,6 @@ def _execute(session, *, request, limits, parent):
             field_grid=file_record(grid_path, "required_evidence"),
             field_metadata=file_record(metadata_path, "required_evidence"),
         )
-        # The native writer has stopped. Do not publish its exchange file.
-        csv_path.unlink()
         metadata = dict(
             backend="comsol",
             model_id=request["model_id"],

@@ -1,4 +1,4 @@
-function result = build_and_solve_axisymmetric_gas_flow(sciencePath, numericsPath, geometryPath, outputDir, resumeModelPath)
+function result = build_and_solve_axisymmetric_gas_flow(sciencePath, numericsPath, geometryPath, outputDir, privateFieldCsv, resumeModelPath)
 %BUILD_AND_SOLVE_AXISYMMETRIC_GAS_FLOW Build the declared 2-D axisymmetric HNMF model.
 % This is intentionally fail-closed: an absent license, an unsupported COMSOL
 % feature/property, nonconvergence, or an invalid export raises an error.
@@ -8,6 +8,7 @@ arguments
     numericsPath (1, 1) string
     geometryPath (1, 1) string
     outputDir (1, 1) string
+    privateFieldCsv (1, 1) string
     resumeModelPath (1, 1) string = ""
 end
 
@@ -62,7 +63,7 @@ if strlength(resumeModelPath) > 0
         geometry.geometry_mm.downstream_aperture_plate.downstream_observation_end_z_mm + selectionPad], "boundary");
     assert(~isempty(inletBoundaries) && ~isempty(outletBoundaries), ...
         "GasFlow:ResumeModel", "Could not recover inlet or outlet boundary from the resumed model.");
-    result = exportRegularField(model, outputDir, science, numerics, geometry, ...
+    result = exportRegularField(model, outputDir, privateFieldCsv, science, numerics, geometry, ...
         inletBoundaries, outletBoundaries, sciencePath, numericsPath, geometryPath);
     result.model_path = char(resumeModelPath);
     return
@@ -284,7 +285,7 @@ end
 artifacts = n.artifact_names;
 modelPath = fullfile(outputDir, artifacts.model);
 mphsave(model, modelPath);
-result = exportRegularField(model, outputDir, science, numerics, geometry, ...
+result = exportRegularField(model, outputDir, privateFieldCsv, science, numerics, geometry, ...
     inletBoundaries, outletBoundaries, sciencePath, numericsPath, geometryPath);
 result.model_path = modelPath;
 end
@@ -309,7 +310,7 @@ lastValues = reshape(values(end - width + 1:end), 1, []);
 names = reshape(names, 1, []);
 end
 
-function result = exportRegularField(model, outputDir, science, numerics, geometry, inletIds, outletIds, sciencePath, numericsPath, geometryPath)
+function result = exportRegularField(model, outputDir, privateFieldCsv, science, numerics, geometry, inletIds, outletIds, sciencePath, numericsPath, geometryPath)
 g = geometry.geometry_mm;
 grid = numerics.export_grid;
 rValues = grid.radial_start_mm:grid.radial_step_mm:g.low_pressure_enclosure.radius_mm;
@@ -358,8 +359,7 @@ tableOut = table(zIndex, rIndex, reshape(zGrid.', [], 1), reshape(rGrid.', [], 1
     reshape(uR.', [], 1), reshape(rho.', [], 1), reshape(mach.', [], 1), ...
     reshape(knudsen.', [], 1), double(reshape(fluidMask.', [], 1)), ...
     VariableNames=cellstr(string(science.export_contract.columns)));
-csvPath = fullfile(outputDir, numerics.artifact_names.field_csv);
-writetable(tableOut, csvPath);
+writetable(tableOut, privateFieldCsv);
 
 try
     massIn = mphint2(model, "2*pi*r*(p*M_N2/(R_univ*T))*w", "line", ...
@@ -392,7 +392,7 @@ metadata.coordinate_order = science.export_contract.coordinate_order;
 metadata.row_count = height(tableOut);
 metadata.grid.r_values_mm = rValues;
 metadata.grid.z_values_mm = zValues;
-metadata.field_csv_sha256 = fileSha256(csvPath);
+metadata.field_csv_sha256 = fileSha256(privateFieldCsv);
 metadata.source_contract_sha256.gas_flow_science = fileSha256(sciencePath);
 metadata.source_contract_sha256.comsol_solver_numerics = fileSha256(numericsPath);
 metadata.source_contract_sha256.resolved_geometry = fileSha256(geometryPath);
@@ -406,7 +406,6 @@ metadata.solution_summary.maximum_mach = max(mach(fluidMask));
 metadata.solution_summary.maximum_knudsen_aperture = max(knudsen(fluidMask));
 metadataPath = fullfile(outputDir, numerics.artifact_names.field_metadata);
 writeJson(metadataPath, metadata);
-result.field_csv_path = csvPath;
 result.field_metadata_path = metadataPath;
 result.mass_balance_relative_error = massError;
 end
