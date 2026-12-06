@@ -1,0 +1,42 @@
+diff --git a/src/msplatform/applications/mr_field_execution.py b/src/msplatform/applications/mr_field_execution.py
+index 26e552cf39ed5e309d93363a41e41b1947256996..92f41adda438768d921e36e2270642402e2b0857 100644
+--- a/src/msplatform/applications/mr_field_execution.py
++++ b/src/msplatform/applications/mr_field_execution.py
+@@ -63,7 +63,11 @@ def _read_crop_samples(wire, receipt):
+     for start in (106, 162 + surfaces):
+         if [row[3:] for row in rows[start:start + 56]] != [row[3:] for row in rows[50:106]]:
+             raise ValueError("MR crop before/after/reload probe differs")
+-    if [row[3:] for row in rows[162:162 + surfaces]] != [row[3:] for row in rows[218 + surfaces:]]:
++    # Native fractional witnesses assert retained grid coordinates and surface
++    # fractions; their separately recorded node potential/flag aren't that check.
++    cropped_surface = [row[3:6] + row[12:15] for row in rows[162:162 + surfaces]]
++    reloaded_surface = [row[3:6] + row[12:15] for row in rows[218 + surfaces:]]
++    if cropped_surface != reloaded_surface:
+         raise ValueError("MR crop after/reload fractional witness differs")
+     types = (pa.string(), pa.string(), *(pa.int64() for _ in range(4)), pa.float64(), pa.bool_(),
+              *(pa.float64() for _ in range(7)))
+diff --git a/tests/components/multi_reflection_tof/analysis/test_native_static_field_provider_runner.py b/tests/components/multi_reflection_tof/analysis/test_native_static_field_provider_runner.py
+index 3665b7fbc4d7d326f36bd8efc6ae5be2bdb0fde2..57b7b470bdb21804227949f3b988e33d289a3540 100644
+--- a/tests/components/multi_reflection_tof/analysis/test_native_static_field_provider_runner.py
++++ b/tests/components/multi_reflection_tof/analysis/test_native_static_field_provider_runner.py
+@@ -506,6 +506,20 @@ assert(opens==2 and crops==1)
+                 self.assertTrue(any(row['surface_x'] == 0.5 and row['surface_y'] is None for row in ordered))
+                 wire = root / 'samples.csv'
+                 lines = wire.read_text().splitlines()
++                cropped_fraction = next(i for i, line in enumerate(lines)
++                                        if line.startswith('after_crop,fractional_witness,'))
++                observed_node = lines[cropped_fraction].split(',')
++                observed_node[6] = str(float(observed_node[6]) + 0.5)
++                amended = lines.copy()
++                amended[cropped_fraction] = ','.join(observed_node)
++                wire.write_text('\n'.join(amended) + '\n')
++                self.assertEqual(_read_crop_samples(wire, receipt)['node_potential_v'][cropped_fraction - 1].as_py(),
++                                 float(observed_node[6]))
++                observed_node[12] = '0.75'
++                amended[cropped_fraction] = ','.join(observed_node)
++                wire.write_text('\n'.join(amended) + '\n')
++                with self.assertRaisesRegex(ValueError, 'after/reload fractional witness differs'):
++                    _read_crop_samples(wire, receipt)
+                 changed = lines[107].split(',')
+                 changed[6] = str(float(changed[6]) + 0.5)
+                 lines[107] = ','.join(changed)
