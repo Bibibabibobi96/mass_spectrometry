@@ -14,7 +14,7 @@ from msplatform.inputs.rf_runtime import resolve_runtime_profile
 from msplatform.inputs.tracing_author import read_trace_author
 from msplatform.io.file_identity import file_sha256
 from msplatform.particle_release.release import validate_release_spec
-from tools.repository.build_project_registry import query_capabilities
+from tools.repository.owner_contracts import query_capabilities
 from tools.repository.repository_root import REPO_ROOT
 
 PROJECT="rf_multipole_ion_optics"
@@ -23,28 +23,43 @@ PROFILE="quadrupole_no_acceleration_full_length"
 
 class DirectSourceDiagnosticTests(unittest.TestCase):
     def test_current_descriptor_query_has_only_real_owners_and_no_execution_authority(self):
-        registry=json.loads((REPO_ROOT/"config/project_registry.json").read_bytes())
-        values=query_capabilities(registry)
+        from tools.repository import owner_contracts as reporter
+
+        actual_load = reporter.load_json
+
+        def guarded_load(path):
+            if Path(path).name == "project_registry.json":
+                self.fail("capability reporting must not open the generated index")
+            return actual_load(path)
+
+        with patch.object(reporter, "load_json", side_effect=guarded_load):
+            values = query_capabilities()
         self.assertEqual(len(values),8)
         self.assertTrue(all(x["owner_kind"]=="project" for x in values))
         self.assertTrue(all("safe_to_execute" not in x for x in values))
-        selected=query_capabilities(registry,owner="ion_processor")
+        selected=query_capabilities(owner="ion_processor")
         self.assertEqual([x["owner_id"] for x in selected],["ion_processor"])
         self.assertTrue(selected[0]["capabilities"])
         for owner in ("instrument_assembly","missing"):
             with self.subTest(owner=owner),self.assertRaisesRegex(ValueError,"Unknown capability owner"):
-                query_capabilities(registry,owner=owner)
+                query_capabilities(owner=owner)
 
-    def test_existing_registry_query_cli_does_not_create_context_outside_checkout(self):
+    def test_source_capability_cli_does_not_create_context_outside_checkout(self):
         environment=dict(os.environ,PYTHONPATH=os.pathsep.join((str(REPO_ROOT/"src"),str(REPO_ROOT))))
         with tempfile.TemporaryDirectory() as directory:
             root=Path(directory)
-            result=subprocess.run([sys.executable,"-B","-X","utf8","-m","tools.repository.build_project_registry",
+            result=subprocess.run([sys.executable,"-B","-X","utf8","-m","tools.repository.owner_contracts",
                 "--list-capabilities","--owner","ion_processor"],cwd=root,env=environment,
                 capture_output=True,text=True,encoding="utf-8",timeout=15)
             self.assertEqual(result.returncode,0,result.stdout+result.stderr)
             self.assertEqual([x["owner_id"] for x in json.loads(result.stdout)],["ion_processor"])
             self.assertEqual(list(root.iterdir()),[])
+            rejected = subprocess.run([sys.executable, "-B", "-m", "tools.repository.owner_contracts",
+                "--list-capabilities", "--output", str(root / "retired-index.json")], cwd=root,
+                env=environment, capture_output=True, text=True, encoding="utf-8", timeout=15)
+            self.assertEqual(rejected.returncode, 2)
+            self.assertIn("unrecognized arguments: --output", rejected.stderr)
+            self.assertEqual(list(root.iterdir()), [])
 
     def test_direct_runtime_validator_preserves_actual_rf_design_and_mother_source_without_gem(self):
         with patch("msplatform.adapters.simion.rf_geometry.render_physical_gem",side_effect=AssertionError("no GEM")), \

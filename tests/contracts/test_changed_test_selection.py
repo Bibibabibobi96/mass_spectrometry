@@ -2499,7 +2499,7 @@ ConvertTo-Json -InputObject $results -Depth 16 -Compress
         with tempfile.TemporaryDirectory(prefix="changed_existing_imports_") as directory:
             root = Path(directory)
             modules = ["test_artifact_naming.py", "test_artifact_project.py",
-                       "test_particle_state.py", "test_project_registry.py"]
+                       "test_particle_state.py", "test_owner_contracts.py"]
             request = root / "request.json"
             write_planned_request(REPO_ROOT, request, ["tests/contracts/" + name for name in modules])
             log = root / "stage.log"
@@ -2813,7 +2813,7 @@ $reports|ConvertTo-Json -Depth 100|Set-Content -LiteralPath (Join-Path $Root 'pl
                 owner_script = ("tools/repository/mr_verify.ps1" if prefix == MR
                                 else "tools/repository/verify_rf_multipole.ps1")
                 (root / owner_script).write_text(
-                    "param($Level,$PythonExe,$StructuralVariant,$FreshnessPrevalidated,$PowerShellSyntaxPrevalidated,$RegistryPrevalidated,"
+                    "param($Level,$PythonExe,$StructuralVariant,$FreshnessPrevalidated,$PowerShellSyntaxPrevalidated,$OwnerContractsPrevalidated,"
                     "[string[]]$ChangedTestModules)\n"
                     "& $PythonExe -m unittest @ChangedTestModules\n"
                     "if ($LASTEXITCODE -ne 0) { throw 'OWNER_TEST_FAILURE' }\n",

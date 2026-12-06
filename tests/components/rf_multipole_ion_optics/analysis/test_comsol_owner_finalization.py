@@ -43,7 +43,6 @@ class ComsolOwnerFinalizationTests(unittest.TestCase):
                             and not path.name.startswith("test_")
                             and not any(part in excluded for part in relative.parts)):
                         selected.add(relative.as_posix())
-            selected.add("config/project_registry.json")
             selected.add("src/msplatform/components/rf_multipole/family_contract.json")
             # Keep the project's explicitly bound retired identities without
             # copying historical implementations or unrelated scientific assets.

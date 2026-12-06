@@ -16,13 +16,12 @@ def capacity_fixture_source(repository: Path, destination: Path) -> Path:
     """
     if destination.exists():
         return destination
-    for relative in ("config", "src/msplatform/components/rf_multipole"):
-        shutil.copytree(repository / relative, destination / relative,
-                        ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "*.mph", "*.pa0", "*.pa#"))
+    relative = "src/msplatform/components/rf_multipole"
+    shutil.copytree(repository / relative, destination / relative,
+                    ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "*.mph", "*.pa0", "*.pa#"))
     copy_scientific_core(repository, destination)
-    registry = json.loads((repository / "config/project_registry.json").read_text(encoding="utf-8"))
-    project = next(row for row in registry["projects"] if row["project_id"] == "rf_multipole_ion_optics")
-    for record in project["retired_project_descriptors"]:
+    owner = repository / relative / "config/project.json"
+    for record in json.loads(owner.read_text(encoding="utf-8"))["retired_project_descriptors"]:
         target = destination / record["path"]
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(repository / record["path"], target)

@@ -215,12 +215,8 @@ if(-not$ownerState.writer_unknown){throw 'unknown writer failed to retain protec
                 if path and Path(path).name == 'site-packages' and Path(path).is_dir())
             (site / 'fixture-provider.pth').write_text('\n'.join([str(facade/'src'), *dependencies])+'\n',
                                                        encoding='utf-8')
-            registry = json.loads((repo / "config/project_registry.json").read_text(encoding="utf-8"))
-            registry_path = facade / "config/project_registry.json"
-            registry_path.parent.mkdir(parents=True)
-            registry_path.write_text(json.dumps(registry), encoding="utf-8")
-            project = next(p for p in registry["projects"] if p["project_id"] == "rf_multipole_ion_optics")
-            for descriptor in project["retired_project_descriptors"]:
+            owner = repo / "src/msplatform/components/rf_multipole/config/project.json"
+            for descriptor in json.loads(owner.read_text(encoding="utf-8"))["retired_project_descriptors"]:
                 destination = facade / descriptor["path"]
                 destination.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(repo / descriptor["path"], destination)

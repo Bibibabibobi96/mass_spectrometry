@@ -18,6 +18,7 @@ D0_COMMIT = "6457c4744909284b3c85a4cc6cac443d2d352bf5"
 D0_SHA256 = "ee8a45ae542f5e3b9b5a6f4fc80903bb3eb5a3d18f78837dc2d958cc46acfdb9"
 CODE_SUFFIXES = {".py", ".ps1", ".lua", ".m", ".gem", ".fly2"}
 AUTHOR_ROOTS = ("research/", "presets/")
+OBSERVED_SOURCE_PATHS = ("src", "tools", "tests", "research", "presets", "pyproject.toml")
 REQUIRED_FIELDS = {
     "path", "entry", "responsibility", "consumers", "scientific_owner", "execution_owner",
     "data_owner", "target", "disposition", "exception", "verification", "relation", "review",
@@ -34,7 +35,7 @@ def read_source(path: Path) -> str:
 def tracked_files(root: Path) -> list[str]:
     result = subprocess.run([
         "git", "ls-files", "--cached", "--others", "--exclude-standard", "-z", "--",
-        "src", "tools", "tests", "research", "presets", "config", "pyproject.toml",
+        *OBSERVED_SOURCE_PATHS,
     ], cwd=root, check=True, capture_output=True, timeout=60).stdout
     return sorted(item.decode("utf-8") for item in result.split(b"\0")
                   if item and (root / item.decode("utf-8")).is_file())
@@ -52,7 +53,7 @@ def source_observation(root: Path, tracked: list[str]) -> dict[str, Any]:
         digest.update(encoded)
         digest.update(content_hash)
     status = git("status", "--porcelain=v1", "-z", "--untracked-files=all", "--",
-                 "src", "tools", "tests", "research", "presets", "config", "pyproject.toml")
+                 *OBSERVED_SOURCE_PATHS)
     return {"head_sha": git("rev-parse", "HEAD").decode().strip(),
             "head_tree_sha": git("rev-parse", "HEAD^{tree}").decode().strip(),
             "input_files_sha256": digest.hexdigest(),
@@ -191,7 +192,7 @@ def selected_paths(root: Path, tracked: list[str]) -> list[str]:
             selected.add(path)
         if path.startswith(AUTHOR_ROOTS) and path.endswith((".toml", ".json")):
             selected.add(path)
-        if path == "pyproject.toml" or path == "config/project_registry.json":
+        if path == "pyproject.toml":
             selected.add(path)
         if path.startswith("tests/") and (
                 PurePosixPath(path).name.startswith(("run_", "verify_"))
@@ -257,8 +258,6 @@ def workflow_owner(path: str) -> str:
 def owners(path: str) -> tuple[str, str, str, str]:
     if path == "pyproject.toml":
         return "not_applicable_packaging", "Python build backend", "package and dependency identity", "pyproject.toml"
-    if path == "config/project_registry.json":
-        return "component descriptors", "build_project_registry", "generated discovery view, not execution authority", "config/project_registry.json"
     component = component_id(path)
     if component:
         return component, "msplatform.execution for admitted native actions", component + " scientific inputs; ArtifactStore for runs", "components/" + component

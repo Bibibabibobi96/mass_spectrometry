@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from tools.repository.build_project_registry import validate_descriptor
+from tools.repository.owner_contracts import validate_descriptor
 
 
 PROJECT = Path(__file__).resolve().parents[3] / "src/msplatform/components/ion_processor"

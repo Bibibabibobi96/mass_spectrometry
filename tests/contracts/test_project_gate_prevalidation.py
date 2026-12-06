@@ -58,7 +58,7 @@ class ProjectGatePrevalidationTests(unittest.TestCase):
         module += "code=(7 if name=='gate_unittest' else 9) if os.environ.get('GATE_FAIL')==name else 0\n"
         module += "if code: print('GATE_FIXTURE_EXIT='+str(code), file=sys.stderr)\nraise SystemExit(code)\n"
         for name in ("ruff.py", "tools/repository/gate_unittest.py",
-                     "tools/repository/build_project_registry.py"):
+                     "tools/repository/owner_contracts.py"):
             target = self.root / name
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_text(module, encoding="utf-8")
@@ -259,20 +259,21 @@ class ProjectGatePrevalidationTests(unittest.TestCase):
                 self.assertNotIn("PROJECT_GATE=PASS", failed.stdout)
                 self.assertFalse(any(row[0] == "ruff" for row in self.calls()))
 
-    def test_mr_registry_default_skip_and_failure_preserve_real_preflight(self):
+    def test_mr_owner_contracts_default_skip_and_failure_preserve_real_preflight(self):
         direct = self.run_gate(MR, "-PreflightOnly")
         self.assertEqual(direct.returncode, 0, direct.stdout + direct.stderr)
-        self.assertEqual(sum(row[0] == "build_project_registry" for row in self.calls()), 1)
+        self.assertEqual(sum(row[0] == "owner_contracts" for row in self.calls()), 1)
+        self.assertIn(["owner_contracts", "--validate-owners"], self.calls())
         self.log.unlink()
-        delegated = self.run_gate(MR, "-PreflightOnly", "-RegistryPrevalidated", fail="build_project_registry")
+        delegated = self.run_gate(MR, "-PreflightOnly", "-OwnerContractsPrevalidated", fail="owner_contracts")
         self.assertEqual(delegated.returncode, 0, delegated.stdout + delegated.stderr)
-        self.assertIn("PROJECT_REGISTRY=PREVALIDATED", delegated.stdout)
-        self.assertFalse(any(row[0] == "build_project_registry" for row in self.calls()))
-        failed = self.run_gate(MR, "-PreflightOnly", fail="build_project_registry")
+        self.assertIn("OWNER_CONTRACTS=PREVALIDATED", delegated.stdout)
+        self.assertFalse(any(row[0] == "owner_contracts" for row in self.calls()))
+        failed = self.run_gate(MR, "-PreflightOnly", fail="owner_contracts")
         self.assertNotEqual(failed.returncode, 0)
-        self.assertIn("registration is stale or invalid", failed.stderr)
+        self.assertIn("owner source contracts are invalid", failed.stderr)
         (self.root / "tools/repository/mr_verify.ps1").write_text("function incomplete {\n", encoding="utf-8")
-        syntax = self.run_gate(MR, "-PreflightOnly", "-RegistryPrevalidated")
+        syntax = self.run_gate(MR, "-PreflightOnly", "-OwnerContractsPrevalidated")
         self.assertNotEqual(syntax.returncode, 0)
         self.assertIn("ParserError", syntax.stderr)
         self.assertIn("mr_verify.ps1", syntax.stderr)
@@ -318,7 +319,7 @@ class ProjectGatePrevalidationTests(unittest.TestCase):
         lua_temporary = self.root / "private_lua_outputs"
         lua_temporary.mkdir()
         for project in (MR, OA):
-            args = ("-PreflightOnly", "-RegistryPrevalidated") if project == MR else ()
+            args = ("-PreflightOnly", "-OwnerContractsPrevalidated") if project == MR else ()
             with self.subTest(project=project, case="path"):
                 result = self.run_gate(project, *args, automatic_lua=True, lua_directory=lua.parent, lua_temporary=lua_temporary)
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)

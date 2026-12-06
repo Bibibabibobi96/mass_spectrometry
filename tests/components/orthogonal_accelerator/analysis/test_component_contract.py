@@ -8,7 +8,7 @@ import tempfile
 from pathlib import Path
 import unittest
 
-from tools.repository.build_project_registry import validate_descriptor
+from tools.repository.owner_contracts import validate_descriptor
 from msplatform.components.orthogonal_accelerator.component_contract import load_accelerator_dependency, load_component_contract
 
 

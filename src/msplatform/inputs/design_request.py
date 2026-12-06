@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from datetime import date
 from typing import Any
 
@@ -36,7 +37,7 @@ def _constraint_conflicts(constraints: list[dict[str, Any]]) -> list[str]:
     return conflicts
 
 
-def validate_request(request: dict[str, Any], registry: dict[str, Any]) -> dict[str, Any]:
+def validate_request(request: dict[str, Any], descriptors: Sequence[dict[str, Any]]) -> dict[str, Any]:
     try:
         validate_schema(request, "design_request.schema.json")
     except ContractError as exc:
@@ -68,13 +69,13 @@ def validate_request(request: dict[str, Any], registry: dict[str, Any]) -> dict[
         return _result("NEEDS_CLARIFICATION", request, conflicts)
 
     target = request["target"]
-    family_projects = [p for p in registry["projects"] if p["family_id"] == target["family_id"]]
+    family_projects = [p for p in descriptors if p["family_id"] == target["family_id"]]
     if not family_projects:
         return _result("UNSUPPORTED", request, [f"Unknown design family: {target['family_id']}"])
 
     preferred = target["preferred_project_id"]
     if preferred:
-        matches = [p for p in registry["projects"] if p["project_id"] == preferred]
+        matches = [p for p in descriptors if p["project_id"] == preferred]
         if not matches:
             return _result("NEEDS_NEW_PROJECT", request, [f"Preferred project does not exist: {preferred}"])
         project = matches[0]

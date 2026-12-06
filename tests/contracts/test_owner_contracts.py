@@ -12,14 +12,14 @@ from msplatform.execution.artifact_identity_archive import (
     legacy_artifact_location,
     load_retired_project_descriptors,
 )
-from tools.repository.build_project_registry import (
+from tools.repository.owner_contracts import (
     ContractError,
     REPO_ROOT,
-    build_registry,
     consistent_profile_identity,
     descriptor_paths,
     validate_descriptor,
     validate_legacy_identity_mappings,
+    validate_owner_descriptors,
 )
 from msplatform.contracts.machine_contracts import load_json, validate_schema
 from msplatform.io.file_identity import repository_text_sha256
@@ -46,7 +46,7 @@ def pending_location(current: str, retired: str, suffix: str) -> dict:
     }
 
 
-class ProjectRegistryTests(unittest.TestCase):
+class OwnerContractTests(unittest.TestCase):
     def test_nonmultipole_profiles_register_without_pole_counts_or_rf_geometry(self) -> None:
         descriptor = load_json(REPO_ROOT / "src/msplatform/components/orthogonal_accelerator/config/project.json")
         descriptor["contracts"]["interface"] = None
@@ -85,8 +85,14 @@ class ProjectRegistryTests(unittest.TestCase):
                 capability["design_variables"] = ["gap"]
             (config / "project.json").write_text(json.dumps(descriptor), encoding="utf-8")
             (config / "design_profiles.json").write_text(json.dumps(profiles), encoding="utf-8")
-            registered = build_registry(root)
-            self.assertEqual(registered["projects"], [descriptor])
+            self.assertEqual(validate_owner_descriptors(root), ((config / "project.json", descriptor),))
+            self.assertFalse((root / "config/project_registry.json").exists())
+            profile_path = config / "design_profiles.json"
+            bad_profiles = copy.deepcopy(profiles)
+            bad_profiles["profiles"][0]["sha256"]["design_request"] = "0" * 64
+            profile_path.write_text(json.dumps(bad_profiles), encoding="utf-8")
+            with self.assertRaisesRegex(ContractError, "stale design profile source 'design_request'"):
+                validate_owner_descriptors(root)
             self.assertNotIn("radial_order_n", json.dumps(profiles))
             self.assertNotIn("electrode_count", json.dumps(profiles))
             self.assertTrue(all(set(profile["identity"]) == {"project_id", "family_id"} for profile in profiles["profiles"]))
@@ -116,7 +122,7 @@ class ProjectRegistryTests(unittest.TestCase):
         with self.assertRaises(ContractError):
             validate_schema(descriptor, "project.schema.json")
 
-    def test_registry_algorithm_orders_inputs_normalizes_eol_and_rejects_invalid_inventory(self):
+    def test_owner_census_orders_inputs_normalizes_eol_and_rejects_invalid_inventory(self):
         # Descriptor/schema contracts are tested separately; this isolates the
         # registry algorithm without copying a real project and its history.
         with tempfile.TemporaryDirectory() as directory:
@@ -127,20 +133,20 @@ class ProjectRegistryTests(unittest.TestCase):
                 path.parent.mkdir(parents=True)
                 path.write_text(json.dumps({"project_id": project_id}, indent=2) + "\n", encoding="utf-8", newline="\n")
                 paths.append(path)
-            with patch("tools.repository.build_project_registry.validate_descriptor"), patch(
-                "tools.repository.build_project_registry.validate_legacy_identity_mappings"
-            ), patch("tools.repository.build_project_registry.validate_schema"):
-                lf = build_registry(root)
-                self.assertEqual([item["project_id"] for item in lf["projects"]], ["alpha", "beta"])
+            with patch("tools.repository.owner_contracts.validate_descriptor"), patch(
+                "tools.repository.owner_contracts.validate_legacy_identity_mappings"
+            ):
+                lf = validate_owner_descriptors(root)
+                self.assertEqual([item["project_id"] for _, item in lf], ["alpha", "beta"])
                 for path in paths:
                     path.write_bytes(path.read_bytes().replace(b"\n", b"\r\n"))
-                self.assertEqual(build_registry(root), lf)
+                self.assertEqual(validate_owner_descriptors(root), lf)
                 paths[0].write_text('{"project_id":"alpha"}', encoding="utf-8")
                 with self.assertRaisesRegex(ContractError, "duplicate project_id"):
-                    build_registry(root)
+                    validate_owner_descriptors(root)
                 (root / "src/msplatform/components/missing/config").mkdir(parents=True)
                 with self.assertRaisesRegex(ContractError, "missing config/project.json"):
-                    build_registry(root)
+                    validate_owner_descriptors(root)
 
     def test_multipole_registration_uses_one_consistent_profile_identity(self) -> None:
         identities = [
@@ -180,15 +186,15 @@ class ProjectRegistryTests(unittest.TestCase):
                 self.assertIsNone(previous["contracts"]["baseline"])
                 validate_schema(previous, "project_v1.schema.json")
 
-        registry = load_json(REPO_ROOT / "config/project_registry.json")
-        active = {item["project_id"]: item for item in registry["projects"]}
+        owners = validate_owner_descriptors()
+        active = {item["project_id"]: item for _, item in owners}
         historical_ids = {
             identity.project_id for identity in historical_project_identities(descriptor, REPO_ROOT)
         }
         self.assertTrue(historical_ids.isdisjoint(active))
         self.assertEqual(active[MULTIPOLE_PROJECT_ID]["capabilities"], descriptor["capabilities"])
         self.assertEqual(
-            sum(item["family_id"] == MULTIPOLE_PROJECT_ID for item in registry["projects"]),
+            sum(item["family_id"] == MULTIPOLE_PROJECT_ID for _, item in owners),
             1,
         )
 
@@ -247,7 +253,7 @@ class ProjectRegistryTests(unittest.TestCase):
         def changed_load(path):
             return execution if Path(path) == execution_path else load_json(path)
 
-        with patch("tools.repository.build_project_registry.load_json", side_effect=changed_load):
+        with patch("tools.repository.owner_contracts.load_json", side_effect=changed_load):
             with self.assertRaisesRegex(ContractError, "runtime_binding"):
                 validate_descriptor(descriptor, descriptor_path, REPO_ROOT)
 
@@ -396,7 +402,7 @@ class ProjectRegistryTests(unittest.TestCase):
             validate_legacy_identity_mappings(descriptors)
 
 
-class RetiredProjectRegistryTests(unittest.TestCase):
+class RetiredOwnerContractTests(unittest.TestCase):
     def test_phase_c_component_names_have_no_executable_aliases(self) -> None:
         from importlib.util import find_spec
         from msplatform.execution.artifact_identity_archive import assert_new_run_project_allowed
@@ -406,8 +412,7 @@ class RetiredProjectRegistryTests(unittest.TestCase):
             "dual_pressure_rectilinear_ion_processor": "ion_processor",
             "dual_cone_tandem_quadrupole_ion_interface": "dual_cone_tandem_quadrupole",
         }
-        registry = build_registry()
-        active = {row["project_id"] for row in registry["projects"]}
+        active = {row["project_id"] for _, row in validate_owner_descriptors()}
         for old, current in names.items():
             with self.subTest(component=current):
                 self.assertIn(current, active)

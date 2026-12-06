@@ -21,7 +21,7 @@ Mass Spectrometer Design and Simulation Platform
 
 ## 项目导航
 
-项目身份和能力发现的机器权威是[生成注册表](config/project_registry.json)，来源为各项目`config/project.json`。
+项目身份和能力来自各组件的 `config/project.json`；[仓库工具](tools/repository/README.md#项目发现)直接读取并校验这些源合同。
 下表提供稳定导航；同一项目中的结构变体分别保存配置、能力和资格，不能相互继承验证结论。
 
 | 设计项目 | 入口与可见变体 |

@@ -9,16 +9,24 @@ from msplatform.inputs.design_request import validate_request
 
 
 HERE = Path(__file__).resolve().parent / "fixtures"
+OWNER_ROOT = REPO_ROOT / "src/msplatform/components"
 
 
 class DesignRequestTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.registry = load_json(REPO_ROOT / "config" / "project_registry.json")
+        cls.rf_owner = load_json(OWNER_ROOT / "rf_multipole/config/project.json")
+        cls.descriptors = (
+            load_json(OWNER_ROOT / "apertured_tube_electron_impact_ion_source/config/project.json"),
+            load_json(OWNER_ROOT / "orthogonal_accelerator/config/project.json"),
+            cls.rf_owner,
+            load_json(OWNER_ROOT / "single_reflection_oa_tof/config/project.json"),
+        )
         cls.request = load_json(HERE / "oa_tof_500da_r30000.example.json")
+        cls.request["target"]["mode"] = "current_design"
 
     def status(self, request):
-        return validate_request(request, self.registry)["status"]
+        return validate_request(request, self.descriptors)["status"]
 
     def multipole_request(self, variant=None):
         request = load_json(HERE / "rf_quadrupole_transport.example.json")
@@ -32,6 +40,13 @@ class DesignRequestTests(unittest.TestCase):
         request["design_variables"] = []
         return request
 
+    def test_retired_mass_spectrum_mode_is_not_admitted(self):
+        request = load_json(HERE / "oa_tof_500da_r30000.example.json")
+        result = validate_request(request, self.descriptors)
+        self.assertEqual(result["status"], "NEEDS_PROJECT_COMPLETION")
+        self.assertIsNone(result["selected_capability_id"])
+        self.assertIn("Mode is not implemented for the selected structure: mass_spectrum", result["messages"])
+
     def test_examples_are_ready(self):
         self.assertEqual(self.status(self.request), "READY")
         rf = load_json(HERE / "rf_quadrupole_transport.example.json")
@@ -44,7 +59,7 @@ class DesignRequestTests(unittest.TestCase):
         validate_schema(recorded, "design_request_v1.schema.json")
         with self.assertRaises(ContractError):
             validate_schema(recorded, "design_request.schema.json")
-        self.assertEqual(validate_request(recorded, self.registry)["status"], "NEEDS_CLARIFICATION")
+        self.assertEqual(validate_request(recorded, self.descriptors)["status"], "NEEDS_CLARIFICATION")
 
     def accelerator_request(self, variant=None, metric="axial_flight_time"):
         request = copy.deepcopy(self.request)
@@ -61,7 +76,7 @@ class DesignRequestTests(unittest.TestCase):
         return request
 
     def test_accelerator_requires_structure_even_when_metric_exists_only_in_three_zone(self):
-        result = validate_request(self.accelerator_request(), self.registry)
+        result = validate_request(self.accelerator_request(), self.descriptors)
         self.assertEqual(result["status"], "NEEDS_CLARIFICATION")
         self.assertIsNone(result["selected_capability_id"])
         self.assertIn("structural_variant_id", result["messages"][0])
@@ -70,10 +85,10 @@ class DesignRequestTests(unittest.TestCase):
         for variant, metric in (("two_zone", "first_time_focus_distance"), ("three_zone", "axial_flight_time")):
             with self.subTest(variant=variant):
                 request = self.accelerator_request(variant, metric)
-                result = validate_request(request, self.registry)
+                result = validate_request(request, self.descriptors)
                 self.assertEqual(result["status"], "READY")
                 self.assertEqual(result["selected_capability_id"], variant + "_orthogonal_acceleration")
-        result = validate_request(self.accelerator_request("two_zone"), self.registry)
+        result = validate_request(self.accelerator_request("two_zone"), self.descriptors)
         self.assertEqual(result["status"], "NEEDS_PROJECT_COMPLETION")
         self.assertIn("Unsupported metrics: axial_flight_time", result["messages"])
         self.assertEqual(self.status(self.accelerator_request("four_zone")), "UNSUPPORTED")
@@ -128,10 +143,10 @@ class DesignRequestTests(unittest.TestCase):
         self.assertEqual(self.status(request), "NEEDS_PROJECT_COMPLETION")
 
     def test_explicit_four_six_and_eight_poles_select_only_owned_capabilities(self):
-        project = next(p for p in self.registry["projects"] if p["project_id"] == "rf_multipole_ion_optics")
+        project = self.rf_owner
         for variant in project["structural_variants"]:
             with self.subTest(variant=variant["variant_id"]):
-                result = validate_request(self.multipole_request(variant["variant_id"]), self.registry)
+                result = validate_request(self.multipole_request(variant["variant_id"]), self.descriptors)
                 self.assertEqual(result["status"], "READY")
                 self.assertEqual(result["selected_project_id"], project["project_id"])
                 self.assertIn(result["selected_capability_id"], variant["capability_ids"])
@@ -144,13 +159,13 @@ class DesignRequestTests(unittest.TestCase):
                     request["target"]["preferred_project_id"] = preferred
                     if unset == "null":
                         request["target"]["structural_variant_id"] = None
-                    result = validate_request(request, self.registry)
+                    result = validate_request(request, self.descriptors)
                     self.assertEqual(result["status"], "NEEDS_CLARIFICATION")
                     self.assertIsNone(result["selected_capability_id"])
                     self.assertIn("structural_variant_id", result["messages"][0])
 
     def test_unknown_structure_does_not_fall_back_to_a_mature_pole(self):
-        result = validate_request(self.multipole_request("decapole"), self.registry)
+        result = validate_request(self.multipole_request("decapole"), self.descriptors)
         self.assertEqual(result["status"], "UNSUPPORTED")
         self.assertIsNone(result["selected_project_id"])
         self.assertIsNone(result["selected_capability_id"])
@@ -160,21 +175,21 @@ class DesignRequestTests(unittest.TestCase):
             with self.subTest(variant=variant):
                 request = self.multipole_request(variant)
                 request["objectives"][0]["metric"] = "rms_beam_radius"
-                result = validate_request(request, self.registry)
+                result = validate_request(request, self.descriptors)
                 self.assertEqual(result["status"], "NEEDS_PROJECT_COMPLETION")
                 self.assertIn("Unsupported metrics: rms_beam_radius", result["messages"])
 
     def test_structure_does_not_inherit_another_poles_function(self):
         request = self.multipole_request("octupole")
         request["target"]["function"] = "collision_cooling"
-        result = validate_request(request, self.registry)
+        result = validate_request(request, self.descriptors)
         self.assertEqual(result["status"], "NEEDS_NEW_PROJECT")
         self.assertIsNone(result["selected_capability_id"])
 
     def test_unambiguous_structured_function_does_not_require_variant(self):
         request = self.multipole_request()
         request["target"]["function"] = "mass_filtering"
-        result = validate_request(request, self.registry)
+        result = validate_request(request, self.descriptors)
         self.assertEqual(result["status"], "READY")
         self.assertEqual(result["selected_capability_id"], "quadrupole_mass_filter_reference")
 
@@ -183,11 +198,11 @@ class DesignRequestTests(unittest.TestCase):
             with self.subTest(variant=variant):
                 request = self.multipole_request(variant)
                 request["target"]["mode"] = variant + "_finite_3d_no_collision"
-                result = validate_request(request, self.registry)
+                result = validate_request(request, self.descriptors)
                 self.assertEqual(result["status"], "READY")
                 self.assertEqual(result["selected_capability_id"], variant + "_finite_3d_transport")
                 request["target"]["mode"] = "quadrupole_transport_no_collision"
-                rejected = validate_request(request, self.registry)
+                rejected = validate_request(request, self.descriptors)
                 self.assertEqual(rejected["status"], "NEEDS_PROJECT_COMPLETION")
                 self.assertIsNone(rejected["selected_capability_id"])
 

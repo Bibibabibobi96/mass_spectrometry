@@ -52,7 +52,7 @@ class ArchitectureInventoryTests(unittest.TestCase):
             suffix = PurePosixPath(name).suffix
             if ((name.startswith(("src/msplatform/", "tools/repository/")) and suffix in code | {".json"})
                     or (name.startswith(("research/", "presets/")) and suffix in {".json", ".toml"})
-                    or name in {"pyproject.toml", "config/project_registry.json"}):
+                    or name == "pyproject.toml"):
                 expected.add(name)
         self.assertTrue(expected <= set(paths), sorted(expected - set(paths)))
         self.assertEqual(document["role"], "current_architecture_ownership_inventory")
@@ -145,17 +145,21 @@ class ArchitectureInventoryTests(unittest.TestCase):
             tracked = paths + ["src/msplatform/producer.py", "tests/support/payload.py"]
             self.assertIn("tests/support/payload.py", selected_paths(root, tracked))
 
-    def test_project_registry_is_generated_and_not_an_oa_execution_input(self) -> None:
-        items = {item["path"]: item for item in _observed_repository_inventory()["items"]}
-        entry = items["config/project_registry.json"]
-        consumers = set(entry["consumers"])
-        self.assertIn("tools/repository/build_project_registry.py", consumers)
-        self.assertNotIn("src/msplatform/inputs/oa_design.py", consumers)
-        self.assertNotIn("src/msplatform/applications/oa_design.py", consumers)
+    def test_current_owner_descriptors_are_in_scope_without_generated_index(self) -> None:
+        from tools.repository.owner_contracts import descriptor_paths
+
+        root = Path(__file__).resolve().parents[2]
+        document = _observed_repository_inventory()
+        items = {item["path"]: item for item in document["items"]}
+        descriptors = {path.relative_to(root).as_posix() for path in descriptor_paths(root)}
+        self.assertTrue(descriptors)
+        for path in descriptors:
+            with self.subTest(path=path):
+                self.assertEqual(items[path]["scientific_owner"], PurePosixPath(path).parts[3])
+        self.assertIn("tools/repository/owner_contracts.py", items)
+        self.assertNotIn("config/project_registry.json", items)
         self.assertIn("src/msplatform/applications/rf_round_rod_field.py", items)
         self.assertNotIn("run_round_rod_field_screen.ps1", {Path(path).name for path in items})
-        self.assertTrue(consumers.isdisjoint({"tools/repository/compile_execution_plan.py",
-                                             "tools/repository/plan_design_request.py"}))
 
     def test_binary_package_members_and_historical_costs_are_explicit(self) -> None:
         document = _observed_repository_inventory()

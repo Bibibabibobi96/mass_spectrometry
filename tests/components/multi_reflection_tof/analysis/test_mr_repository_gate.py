@@ -44,7 +44,7 @@ class MrRepositoryGateTests(unittest.TestCase):
             "with Path(os.environ['MR_GATE_CALLS']).open('a') as f: f.write(json.dumps([name,*sys.argv[1:]])+'\\n')\n"
             "raise SystemExit(7 if os.environ.get('MR_GATE_FAIL')==name else 0)\n"
         )
-        for name in ("gate_unittest.py", "build_project_registry.py"):
+        for name in ("gate_unittest.py", "owner_contracts.py"):
             (self.gate.parent / name).write_text(module)
         runner_section = GATE.read_text(encoding="utf-8").split("$runnerPaths = @(", 1)[1].split(
             "$runnerPaths |", 1)[0]
@@ -77,7 +77,7 @@ class MrRepositoryGateTests(unittest.TestCase):
         self.calls_path.unlink(missing_ok=True)
         quote = lambda value: "'" + str(value).replace("'", "''") + "'"
         command = f"& {quote(self.gate)} -PythonExe {quote(sys.executable)} -LuaExe {quote(self.lua)} -Level {quote(level)}"
-        for name, enabled in (("PreflightOnly", preflight), ("PreflightValidated", validated), ("RegistryPrevalidated", registry)):
+        for name, enabled in (("PreflightOnly", preflight), ("PreflightValidated", validated), ("OwnerContractsPrevalidated", registry)):
             if enabled:
                 command += " -" + name
         for name, modules in (("SelectedTestModules", selected), ("ChangedTestModules", changed)):
@@ -125,14 +125,14 @@ class MrRepositoryGateTests(unittest.TestCase):
         result, calls = self.run_gate(selected=(module,), validated=True)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertEqual([call for call in calls if call[0] == "gate_unittest"], [["gate_unittest", module]])
-        self.assertFalse(any(call[0] in {"lua", "build_project_registry"} for call in calls))
+        self.assertFalse(any(call[0] in {"lua", "owner_contracts"} for call in calls))
         self.assertIn("FULL_PROJECT_GATE=False", result.stdout)
         self.assertNotIn("PROJECT_GATE=PASS", result.stdout)
 
     def test_preflight_syntax_and_failures_are_not_success_claims(self):
         result, calls = self.run_gate(preflight=True, registry=True)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertFalse(any(call[0] in {"gate_unittest", "build_project_registry"} for call in calls))
+        self.assertFalse(any(call[0] in {"gate_unittest", "owner_contracts"} for call in calls))
         self.assertIn("MRTOF_STATIC_PREFLIGHT=PASS PYTHON_TESTS=DEFERRED", result.stdout)
         self.assertNotIn("PROJECT_GATE=PASS", result.stdout)
         self.runner.write_text("function incomplete {\n")
@@ -141,7 +141,7 @@ class MrRepositoryGateTests(unittest.TestCase):
         self.assertIn("PowerShell syntax gate failed", result.stderr)
         self.assertEqual(calls[-1], ["exit"])
         self.runner.write_text("# Inert syntax fixture.\n")
-        for failed, message in (("build_project_registry", "registration is stale"), ("gate_unittest", "core contract tests failed"), ("lua", "plain-Lua regression failed")):
+        for failed, message in (("owner_contracts", "owner source contracts are invalid"), ("gate_unittest", "core contract tests failed"), ("lua", "plain-Lua regression failed")):
             result, calls = self.run_gate(level="Core", fail=failed)
             self.assertNotEqual(result.returncode, 0)
             self.assertIn(message, result.stderr)

@@ -622,12 +622,11 @@ Euler顺序或器件参数反写到公共刚体语义。供应商局部坐标映
 
 ## 项目发现
 
-项目身份和能力的权威源是各项目`config/project.json`。根`config/project_registry.json`是生成索引，
-禁止手改：
+当前 owner 合同以各组件的源描述为准。门禁和能力查询直接校验这些源合同（含审批、配置摘要及历史身份），
+不读取生成的根索引：
 
 ```powershell
-.\.venv\Scripts\python.exe tools\repository\build_project_registry.py
-.\.venv\Scripts\python.exe tools\repository\build_project_registry.py --check
+.\.venv\Scripts\python.exe -m tools.repository.owner_contracts --validate-owners
 ```
 
 项目合并通过`retired_project_descriptors`绑定原字节冻结的旧描述符：仓库相对路径、字节数、SHA-256及
@@ -651,8 +650,8 @@ Euler顺序或器件参数反写到公共刚体语义。供应商局部坐标映
 开发时可用只读查询查看项目的结构变体、指标和现行入口。
 
 ```powershell
-.\.venv\Scripts\python.exe -m tools.repository.build_project_registry --list-capabilities
-.\.venv\Scripts\python.exe -m tools.repository.build_project_registry --list-capabilities --owner ion_processor
+.\.venv\Scripts\python.exe -m tools.repository.owner_contracts --list-capabilities
+.\.venv\Scripts\python.exe -m tools.repository.owner_contracts --list-capabilities --owner ion_processor
 ```
 
 请求明确指定物理结构、参数、工具能力与来源。原生执行、结果和复用见具体计算的实际 Store 记录。

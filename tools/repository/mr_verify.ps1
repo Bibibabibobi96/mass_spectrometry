@@ -7,7 +7,7 @@ param(
   [string[]]$SelectedTestModules = @(),
   [switch]$PreflightOnly,
   [switch]$PreflightValidated,
-  [switch]$RegistryPrevalidated
+  [switch]$OwnerContractsPrevalidated
 )
 
 Set-StrictMode -Version Latest
@@ -51,11 +51,11 @@ try {
   try {
     & $python -c "import sys; raise SystemExit(0 if sys.version_info[:2] == (3, 11) else 1)"
     if ($LASTEXITCODE -ne 0) { throw 'MR-TOF requires Python 3.11.' }
-    if (-not ($PreflightValidated -or $RegistryPrevalidated)) {
-      & $python -m tools.repository.build_project_registry --check
-      if ($LASTEXITCODE -ne 0) { throw 'MR-TOF project registration is stale or invalid.' }
-    } elseif ($RegistryPrevalidated) {
-      'PROJECT_REGISTRY=PREVALIDATED'
+    if (-not ($PreflightValidated -or $OwnerContractsPrevalidated)) {
+      & $python -m tools.repository.owner_contracts --validate-owners
+      if ($LASTEXITCODE -ne 0) { throw 'MR-TOF owner source contracts are invalid.' }
+    } elseif ($OwnerContractsPrevalidated) {
+      'OWNER_CONTRACTS=PREVALIDATED'
     }
 
     if ($PreflightOnly) {

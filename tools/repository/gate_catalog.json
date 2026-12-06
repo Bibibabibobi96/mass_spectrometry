@@ -483,21 +483,22 @@
       "owner": "tools/repository/documentation"
     },
     {
-      "stage": "contracts_registry",
+      "stage": "owner_contracts",
       "dependency_profile": "locked",
       "repository_gate_group": "fast",
       "matches": [
         {
-          "exact": "config/project_registry.json",
-          "reason": "project_registry_changed"
-        }
+          "regex": "^src/msplatform/components/[a-z0-9_]+/config/project\\.json$",
+          "reason": "owner_source_contract_changed"
+        },
+        {"exact": "tools/repository/owner_contracts.py", "reason": "owner_contract_validator_changed"}
       ],
       "command": {
         "runner": "python",
         "arguments": [
           "-m",
-          "tools.repository.build_project_registry",
-          "--check"
+          "tools.repository.owner_contracts",
+          "--validate-owners"
         ]
       },
       "owner": "machine_contracts"
@@ -3633,7 +3634,7 @@
           "test_particle_physics": 0.000373,
           "test_particle_state": 0.329797,
           "test_project_gate_prevalidation": 31.510927,
-          "test_project_registry": 0.949738,
+          "test_owner_contracts": 0.949738,
           "test_python_dependency_contract": 0.005071,
           "test_recorded_file_removal": 0.041908,
           "test_report_cloc_delta": 10.873041,
@@ -6820,7 +6821,7 @@
           }
         ]
       },
-      "uses_project_registry": true,
+      "uses_owner_contracts": true,
       "owner": "multi_reflection_tof"
     },
     {

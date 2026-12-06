@@ -9,7 +9,7 @@ import sys
 import tempfile
 import unittest
 
-from tools.repository.build_project_registry import query_capabilities
+from tools.repository.owner_contracts import query_capabilities
 from tools.repository.repository_root import REPO_ROOT
 
 
@@ -18,17 +18,16 @@ class AssemblyWorkflowRetirementTests(unittest.TestCase):
         self.assertFalse((REPO_ROOT/'src/msplatform/workflows/config/assembly_registry.json').exists())
         self.assertFalse((REPO_ROOT/'src/msplatform/contracts/schemas/assembly_registry.schema.json').exists())
         self.assertFalse((REPO_ROOT/'tools/repository/compile_execution_plan.py').exists())
-        registry = json.loads((REPO_ROOT/'config/project_registry.json').read_bytes())
         with self.assertRaisesRegex(ValueError, 'Unknown capability owner'):
-            query_capabilities(registry, owner='instrument_assembly')
-        rows = query_capabilities(registry, owner='ion_processor')
+            query_capabilities(owner='instrument_assembly')
+        rows = query_capabilities(owner='ion_processor')
         self.assertEqual([(r['owner_kind'], r['owner_id']) for r in rows], [('project', 'ion_processor')])
 
     def test_old_workflow_run_options_are_argparse_errors(self):
-        for arguments in [('--owner', 'instrument_assembly', '--workflow', 'oa_mr_flight'),
+        for arguments in [('--list-capabilities', '--owner', 'instrument_assembly', '--workflow', 'oa_mr_flight'),
                           ('--list-capabilities', '--run-id', 'retired-run')]:
             with self.subTest(arguments=arguments):
-                result = subprocess.run([sys.executable, '-m', 'tools.repository.build_project_registry', *arguments],
+                result = subprocess.run([sys.executable, '-m', 'tools.repository.owner_contracts', *arguments],
                     cwd=REPO_ROOT, capture_output=True, text=True, encoding='utf8', timeout=15, check=False)
                 self.assertEqual(result.returncode, 2)
                 self.assertIn('unrecognized arguments', result.stderr)

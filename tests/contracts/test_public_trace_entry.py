@@ -1,12 +1,13 @@
 """Current public dispatch and component namespaces; no commercial solver."""
 import importlib
 import importlib.util
-import json
 from pathlib import Path
 import tempfile
 import unittest
 
 from msplatform.components import PROVIDER_DEPENDENCIES
+from msplatform.contracts.machine_contracts import load_json
+from msplatform.execution.artifact_identity_archive import historical_project_identities
 from msplatform.inputs.tracing_author import read_trace_author, validate_trace_input
 from tests.test_support.retirement import module_is_retired
 
@@ -44,8 +45,6 @@ class PublicTraceEntryTests(unittest.TestCase):
             validate_trace_input({"schema_version": 4})
 
     def test_components_have_one_active_namespace_and_packaged_resources(self):
-        registry = json.loads((ROOT / 'config/project_registry.json').read_text(encoding='utf-8'))
-        registry_text = json.dumps(registry)
         pairs = (('ion_processor', 'dual_pressure_rectilinear_ion_processor'),
                  ('multi_reflection_tof', 'parallel_mirror_dual_stripe_mr_tof'),
                  ('dual_cone_tandem_quadrupole', 'dual_cone_tandem_quadrupole_ion_interface'))
@@ -59,8 +58,14 @@ class PublicTraceEntryTests(unittest.TestCase):
                 self.assertIn(current, PROVIDER_DEPENDENCIES)
                 self.assertNotIn(historical, PROVIDER_DEPENDENCIES)
                 self.assertIn(name, package_data)
-                self.assertIn('src/msplatform/components/' + current + '/config/project.json', registry_text)
-                self.assertIn('docs/history/projects/' + current + '/retired_projects/' + historical, registry_text)
+                descriptor = load_json(ROOT / 'src/msplatform/components' / current / 'config/project.json')
+                self.assertEqual(descriptor['project_id'], current)
+                archive, = (row for row in historical_project_identities(descriptor, ROOT)
+                            if row.project_id == historical)
+                self.assertEqual(archive.policy['path'],
+                    f'docs/history/projects/{current}/retired_projects/{historical}/config/project.json')
+                self.assertEqual(archive.artifact_owner_project_id, historical)
+                self.assertFalse(archive.policy['new_runs_allowed'])
 
     def test_migrated_assembly_geometry_has_no_legacy_module(self):
         for name in ('msplatform.assembly.ip_mr_connection', 'msplatform.assembly.geometry_primitives',

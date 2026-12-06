@@ -4,7 +4,7 @@ from __future__ import annotations
 import json
 import unittest
 from pathlib import Path
-from tools.repository.build_project_registry import validate_descriptor
+from tools.repository.owner_contracts import validate_descriptor
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 PROJECT_ROOT = REPO_ROOT / "src/msplatform/components/apertured_tube_electron_impact_ion_source"

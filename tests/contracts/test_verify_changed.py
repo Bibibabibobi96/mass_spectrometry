@@ -779,7 +779,7 @@ foreach($case in $cases){{
 
     def test_owner_group_and_stage_alias_bind_the_actual_source_owner(self):
         contracts,_=self.plan("-Scope","Owner","-Owner","machine_contracts")
-        self.assertIn("contracts_registry", {row["name"] for row in contracts["stages"]})
+        self.assertIn("owner_contracts", {row["name"] for row in contracts["stages"]})
         actual = [module for row in contracts["stages"]
                   for module in row["command"].get("arguments", [])[2:]
                   if module.startswith("tests.contracts.")]
@@ -1541,13 +1541,13 @@ exit 0
                              for row in plan['stages']))
 
     def test_routes_project_config_to_its_own_static_gate(self) -> None:
-        registry = json.loads((REPO_ROOT / "config/project_registry.json").read_text(encoding="utf-8"))
-        descriptors = {
-            project["project_id"]: descriptor
-            for project, descriptor in zip(
-                registry["projects"], registry["generated_from"], strict=True
-            )
-        }
+        from msplatform.contracts.machine_contracts import load_json
+        from tools.repository.owner_contracts import descriptor_paths
+
+        paths = descriptor_paths(REPO_ROOT)
+        descriptors = {load_json(path)["project_id"]: path.relative_to(REPO_ROOT).as_posix()
+                       for path in paths}
+        self.assertEqual(len(descriptors), len(paths))
         project_routes = [route for route in self.routes if "project_id" in route]
         self.assertEqual({route["project_id"] for route in project_routes}, set(descriptors))
         self.assertEqual(
@@ -1557,11 +1557,13 @@ exit 0
         for route in project_routes:
             project_id = route["project_id"]
             self.assertTrue((REPO_ROOT / route["command"]["script"]).is_file())
-            selected = self.routed_stages(descriptors[project_id]["descriptor"])
+            selected = self.routed_stages(descriptors[project_id])
             self.assertIn(route["stage"], selected)
+            self.assertIn("owner_contracts", selected)
 
     def test_retired_root_paths_do_not_match_the_current_catalog(self) -> None:
         retired_paths = (
+            "config/project_registry.json",
             "projects/example/config/project.json",
             "projects/example/docs/history/retired_projects/former/config/project.json",
             "common/ion_release/test_release.py",
@@ -1577,7 +1579,7 @@ exit 0
         self.assertEqual(self.route_contract["schema_version"], 2)
         self.assertEqual(self.route_contract["role"], "repository_gate_catalog")
         self.assertTrue({
-            "contracts_registry", "machine_contracts", "simion_backend",
+            "owner_contracts", "machine_contracts", "simion_backend",
             "assembly_contracts", "instrument_assembly", "solidworks_exporter",
         } <= {route["stage"] for route in self.routes})
         for route in self.routes:
@@ -2023,7 +2025,8 @@ $full.parameters.PSObject.Properties.Remove('PreflightOnly')
                ("src/msplatform/components/rf_multipole/README.md","stdlib"),("tools/repository/README.md","stdlib")]
         cases += [(path,"locked") for path in ("tools/repository/gate_catalog_support.ps1","tools/repository/verify.ps1",
                   "tests/contracts/test_verify_changed.py",".github/workflows/lightweight-gate.yml",
-                  "pyproject.toml","config/project_registry.json","src/msplatform/components/rf_multipole/config/project.json")]
+                  "pyproject.toml","src/msplatform/components/orthogonal_accelerator/config/project.json",
+                  "src/msplatform/components/rf_multipole/config/project.json")]
         outputs=self.batch_plan_outputs([((path,),False) for path,_ in cases])
         for (path,expected),output in zip(cases,outputs):
             with self.subTest(path=path):

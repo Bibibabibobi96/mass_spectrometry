@@ -155,7 +155,7 @@ def compile_approved_design(proposal_path: Path, *, science_root: Path) -> tuple
     owner = load_json(PROJECT_ROOT / "config/project.json")
     if owner.get("project_id") != OA_DESIGN_PROJECT_ID:
         raise ValueError("installed OA design capability owner differs")
-    selection = validate_request(request, {"projects": [owner]})
+    selection = validate_request(request, (owner,))
     if (selection["status"] == "READY" and request["target"]["preferred_project_id"] is None
             and request["target"]["mode"] is None):
         raise ValueError("design request is not ready for " + OA_DESIGN_PROJECT_ID + ": NEEDS_CLARIFICATION")

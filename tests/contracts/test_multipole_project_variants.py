@@ -12,7 +12,7 @@ import sys
 import tempfile
 import unittest
 
-from tools.repository.build_project_registry import validate_descriptor, validate_structural_variants
+from tools.repository.owner_contracts import validate_descriptor, validate_structural_variants
 from msplatform.contracts.machine_contracts import ContractError
 from msplatform.components.rf_multipole.design_request_files import (
     compile_governed_design_request_file,

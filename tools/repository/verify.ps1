@@ -586,19 +586,19 @@ while ($prerequisitesAdded) {
     }
 }
 
-$registryConsumers = @($routes | Where-Object {
-    $null -ne $_.PSObject.Properties['uses_project_registry'] -and $_.uses_project_registry -and
+$ownerContractConsumers = @($routes | Where-Object {
+    $null -ne $_.PSObject.Properties['uses_owner_contracts'] -and $_.uses_owner_contracts -and
     $stageItems[[string]$_.stage].Run -and $stageItems[[string]$_.stage].Command.runner -eq 'powershell'
 } | ForEach-Object { [string]$_.stage })
-if ($registryConsumers.Count) {
-    $registryRoute = $routes | Where-Object stage -eq 'contracts_registry' | Select-Object -First 1
-    if (-not $stageItems['contracts_registry'].Run) {
-        $command = ConvertTo-GateExecutionCommand -Command $registryRoute.command
-        Add-ChangedStageItem 'contracts_registry' $true 'selected_owner_registry_prerequisite' 'locked'
-        $stageItems['contracts_registry'].Command = $command
+if ($ownerContractConsumers.Count) {
+    $ownerContractRoute = $routes | Where-Object stage -eq 'owner_contracts' | Select-Object -First 1
+    if (-not $stageItems['owner_contracts'].Run) {
+        $command = ConvertTo-GateExecutionCommand -Command $ownerContractRoute.command
+        Add-ChangedStageItem 'owner_contracts' $true 'selected_owner_contract_prerequisite' 'locked'
+        $stageItems['owner_contracts'].Command = $command
     }
-    foreach ($name in $registryConsumers) {
-        $stageItems[$name].Command.parameters | Add-Member -NotePropertyName RegistryPrevalidated -NotePropertyValue $true -Force
+    foreach ($name in $ownerContractConsumers) {
+        $stageItems[$name].Command.parameters | Add-Member -NotePropertyName OwnerContractsPrevalidated -NotePropertyValue $true -Force
     }
 }
 
@@ -613,8 +613,8 @@ foreach ($route in $routes) {
         @()
     }
     $item.RequiresStages = $requiredStages
-    if ([string]$route.stage -in $registryConsumers) {
-        $item.RequiresStages = @($requiredStages + 'contracts_registry' | Sort-Object -Unique)
+    if ([string]$route.stage -in $ownerContractConsumers) {
+        $item.RequiresStages = @($requiredStages + 'owner_contracts' | Sort-Object -Unique)
     }
     foreach ($requiredStage in $requiredStages) {
         if (-not $stageItems[[string]$requiredStage].Run) {
@@ -707,7 +707,7 @@ foreach ($item in $stageItems.Values) {
 $priorityStages = @(
     'development_standards',
     'ruff_changed_python',
-    'contracts_registry',
+    'owner_contracts',
     'rf_multipole_generated_publications'
 )
 $partitionPriority = @($routes | ForEach-Object {

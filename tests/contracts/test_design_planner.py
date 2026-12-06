@@ -16,15 +16,17 @@ from tools.repository.repository_root import REPO_ROOT
 class DesignPlannerRetirementTests(unittest.TestCase):
     def test_existing_requirement_validator_selects_capability_without_plan_or_context(self):
         request=json.loads((Path(__file__).with_name("fixtures")/"oa_tof_500da_r30000.example.json").read_bytes())
-        registry=json.loads((REPO_ROOT/"config/project_registry.json").read_bytes())
-        before=copy.deepcopy((request,registry))
+        request["target"]["mode"]="current_design"
+        owner_path=REPO_ROOT/"src/msplatform/components/single_reflection_oa_tof/config/project.json"
+        descriptors=(json.loads(owner_path.read_bytes()),)
+        before=copy.deepcopy((request,descriptors))
         with patch.object(Path,"write_text",side_effect=AssertionError("no generated Plan/context")), \
              patch("subprocess.Popen",side_effect=AssertionError("no launch")):
-            result=validate_request(request,registry)
+            result=validate_request(request,descriptors)
         self.assertEqual(result["status"],"READY")
         self.assertEqual(result["selected_project_id"],"single_reflection_oa_tof_mass_analyzer")
         self.assertEqual(result["selected_capability_id"],"single_reflection_mass_analysis")
-        self.assertEqual((request,registry),before)
+        self.assertEqual((request,descriptors),before)
         self.assertNotIn("run_id",result)
         self.assertNotIn("safe_to_execute",result)
 

@@ -257,11 +257,11 @@ simulation_repo/
 独立组件可通过显式版本化接口向多个仪器设计提供领域实现，不复制到另一职责域。
 `src/msplatform/`按上表的科学、应用、技术和执行职责保留唯一实现；仓库级门禁与维护工具归`tools/repository/`，不建立双份权威。
 
-项目发现见根[README](../README.md#项目导航)和[生成注册表](../config/project_registry.json)。
+项目发现见根[README](../README.md#项目导航)和[owner 合同工具](../tools/repository/README.md#项目发现)。
 
 每个组件用`config/project.json`声明稳定项目身份、设计族、可选择能力及其真实成熟度；
-`tools/repository/build_project_registry.py`据此生成根`config/project_registry.json`。根注册表只用于
-项目发现和自动选择，不取代项目`PROJECT.md`、baseline/resolved参数合同或Roadmap，也不得手改。
+`tools/repository/owner_contracts.py`直接校验并查询源合同，不另生成索引。科学权威仍以对应的
+`PROJECT.md`、baseline/resolved 参数合同及实际资格证据为准。
 发生行政改名时，活动源码、新run和新artifact只使用当前`project_id`。描述符`legacy_identities`保留
 旧项目身份及唯一artifact位置合同：未迁移时`source_pending_relocation`只读旧根，完成逐文件身份复核
 后原子切为`archived_verified`且只指向当前项目的具名`archive/`载荷；不得长期回退或搜索旧顶层路径。

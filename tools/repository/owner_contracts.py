@@ -1,4 +1,4 @@
-"""Validate project capability descriptors and build their deterministic registry."""
+"""Validate and report current repository owner source contracts."""
 
 from __future__ import annotations
 
@@ -7,32 +7,12 @@ import json
 from pathlib import Path
 from typing import Any
 
-if __package__:
-    from msplatform.execution.artifact_identity_archive import historical_project_identities
-    from msplatform.io.file_identity import repository_text_sha256
-    from tools.repository.repository_root import REPO_ROOT
-    from msplatform.contracts.machine_contracts import ContractError, load_json, pointer_value, validate_schema
-else:
-    from msplatform.execution.artifact_identity_archive import historical_project_identities
-    from msplatform.io.file_identity import repository_text_sha256
-    from tools.repository.repository_root import REPO_ROOT
-    from msplatform.contracts.machine_contracts import ContractError, load_json, pointer_value, validate_schema
+from msplatform.execution.artifact_identity_archive import historical_project_identities
+from msplatform.io.file_identity import repository_text_sha256
+from msplatform.contracts.machine_contracts import ContractError, load_json, pointer_value, validate_schema
+from tools.repository.repository_root import REPO_ROOT
 
-
-DEFAULT_OUTPUT = REPO_ROOT / "config" / "project_registry.json"
 DESCRIPTOR_ROOTS = (Path("src/msplatform/components"),)
-
-
-def resolve_project_root(project_id: str, repo_root: Path = REPO_ROOT) -> Path:
-    """Resolve the sole component descriptor carrying this scientific project ID."""
-    existing = [path for root in DESCRIPTOR_ROOTS
-                for path in (repo_root / root).glob("*/config/project.json")
-                if load_json(path).get("project_id") == project_id]
-    if not existing:
-        raise ContractError(f"project descriptor is missing: {project_id}")
-    if len(existing) != 1:
-        raise ContractError(f"project descriptor exists in multiple roots: {project_id}")
-    return existing[0].parents[1]
 
 
 def descriptor_paths(repo_root: Path) -> list[Path]:
@@ -408,7 +388,8 @@ def validate_descriptor(descriptor: dict[str, Any], path: Path, repo_root: Path)
         raise ContractError(f"{path}: referenced asset types require an identity contract")
 
 
-def build_registry(repo_root: Path = REPO_ROOT) -> dict[str, Any]:
+def validate_owner_descriptors(repo_root: Path = REPO_ROOT) -> tuple[tuple[Path, dict[str, Any]], ...]:
+    """Validate current owner contracts directly, without reading or writing a generated index."""
     paths = descriptor_paths(repo_root)
     described_roots = {path.parents[1] for path in paths}
     for root in DESCRIPTOR_ROOTS:
@@ -420,8 +401,7 @@ def build_registry(repo_root: Path = REPO_ROOT) -> dict[str, Any]:
         if missing:
             raise ContractError(f"components missing config/project.json: {', '.join(missing)}")
 
-    descriptors: list[dict[str, Any]] = []
-    source_records = []
+    owners: list[tuple[Path, dict[str, Any]]] = []
     project_ids: set[str] = set()
     for path in paths:
         descriptor = load_json(path)
@@ -430,40 +410,22 @@ def build_registry(repo_root: Path = REPO_ROOT) -> dict[str, Any]:
         if project_id in project_ids:
             raise ContractError(f"duplicate project_id: {project_id}")
         project_ids.add(project_id)
-        descriptors.append(descriptor)
-        source_records.append(
-            {
-                "descriptor": path.relative_to(repo_root).as_posix(),
-                "sha256": repository_text_sha256(path),
-            }
-        )
-    validate_legacy_identity_mappings(descriptors, repo_root)
-    registry = {
-        "schema_version": 2,
-        "role": "generated_project_capability_registry_do_not_edit",
-        "generated_from": source_records,
-        "projects": descriptors,
-    }
-    validate_schema(registry, "project_registry.schema.json")
-    return registry
+        owners.append((path, descriptor))
+    validate_legacy_identity_mappings([descriptor for _, descriptor in owners], repo_root)
+    return tuple(owners)
 
 
-def serialized(registry: dict[str, Any]) -> str:
-    return json.dumps(registry, indent=2, ensure_ascii=False) + "\n"
-
-
-def query_capabilities(registry: dict[str, Any], *, repo_root: Path = REPO_ROOT,
-                       owner: str | None = None) -> list[dict[str, Any]]:
-    """Derive the capability view from current project descriptors and profiles."""
+def query_capabilities(repo_root: Path = REPO_ROOT, *, owner: str | None = None) -> list[dict[str, Any]]:
+    """Read the repository's validated owner contracts, without a generated index."""
     result = []
-    for project in registry["projects"]:
+    for path, project in validate_owner_descriptors(repo_root):
         identity = project["project_id"]
         if owner is not None and owner != identity:
             continue
         contract = project["contracts"]["execution"]
         profiles = []
         if contract is not None:
-            document = load_json(resolve_project_root(identity, repo_root) / contract)
+            document = load_json(path.parents[1] / contract)
             validate_schema(document, "execution_profiles.schema.json")
             profiles = document["profiles"]
         capabilities = [{**capability, "execution_profiles": [profile["profile_id"] for profile in profiles
@@ -480,34 +442,28 @@ def query_capabilities(registry: dict[str, Any], *, repo_root: Path = REPO_ROOT,
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT)
-    operation = parser.add_mutually_exclusive_group()
-    operation.add_argument("--check", action="store_true")
+    operation = parser.add_mutually_exclusive_group(required=True)
+    operation.add_argument("--validate-owners", action="store_true",
+                           help="validate tracked descriptor contracts without a generated index")
     operation.add_argument("--list-capabilities", action="store_true")
     parser.add_argument("--owner", help="select one exact component in the capability listing")
     args = parser.parse_args()
     if args.owner is not None and not args.list_capabilities:
         parser.error("--owner requires --list-capabilities")
+    if args.validate_owners:
+        try:
+            owners = validate_owner_descriptors()
+        except (ContractError, OSError, ValueError) as error:
+            parser.exit(2, f"{error}\n")
+        print(f"OWNER_CONTRACTS=PASS OWNERS={len(owners)}")
+        return
     if args.list_capabilities:
         try:
-            registry = load_json(args.output)
-            validate_schema(registry, "project_registry.schema.json")
-            result = query_capabilities(registry, owner=args.owner)
+            result = query_capabilities(owner=args.owner)
         except (ContractError, OSError, ValueError) as error:
             parser.exit(2, f"{error}\n")
         print(json.dumps(result, indent=2, ensure_ascii=False))
         return
-    registry = build_registry()
-    expected = serialized(registry)
-    output = args.output.resolve()
-    if args.check:
-        if not output.is_file() or output.read_text(encoding="utf-8-sig") != expected:
-            raise SystemExit(f"PROJECT_REGISTRY=FAIL stale_or_missing={output}")
-        print(f"PROJECT_REGISTRY=PASS PROJECTS={len(registry['projects'])} PATH={output}")
-        return
-    output.parent.mkdir(parents=True, exist_ok=True)
-    output.write_bytes(expected.encode("utf-8"))
-    print(f"PROJECT_REGISTRY=BUILT PROJECTS={len(registry['projects'])} PATH={output}")
 
 
 if __name__ == "__main__":

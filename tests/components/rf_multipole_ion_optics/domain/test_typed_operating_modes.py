@@ -43,7 +43,6 @@ class TypedOperatingModeTests(unittest.TestCase):
         config = project_root / "config"
         requests = config / "requests"
         requests.mkdir(parents=True)
-        (root / "config").mkdir()
         descriptor = json.loads(
             (
                 REPO_ROOT / "src/msplatform/components/rf_multipole" / "config" / "project.json"
@@ -67,20 +66,6 @@ class TypedOperatingModeTests(unittest.TestCase):
         (config / "project.json").write_text(
             json.dumps(descriptor), encoding="utf-8"
         )
-        (root / "config" / "project_registry.json").write_text(
-            json.dumps(
-                {
-                    "projects": [
-                        {
-                            "project_id": PROJECT_ID,
-                            "family_id": "rf_multipole_ion_optics",
-                        }
-                    ]
-                }
-            ),
-            encoding="utf-8",
-        )
-
         base = json.loads(
             (
                 REPO_ROOT

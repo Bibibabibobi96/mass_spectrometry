@@ -870,7 +870,7 @@ function Exit-HostResourceStage {param($Lease)}
                     " if time.monotonic() >= deadline: raise RuntimeError('registry start missing')\n"
                     " time.sleep(.01)\n"
                     "started = json.loads(ready.read_text(encoding='utf-8'))\n"
-                    "assert started['stage'] == 'contracts_registry'\n"
+                    "assert started['stage'] == 'owner_contracts'\n"
                     "assert type(started['pid']) is int and started['pid'] > 0\n"
                     "print('REGISTRY_START_OBSERVED=' + json.dumps(started), flush=True)\n"
                 ) if concurrency == 2 else ''
@@ -881,14 +881,14 @@ function Exit-HostResourceStage {param($Lease)}
                     rendezvous +
                     "print('SCOPED_STANDARD_PATHS_OK')\nraise SystemExit(7)\n", encoding='utf-8')
                 routes = []
-                for name in ('contracts_registry', 'rf_multipole_generated_publications', 'fixture_regression'):
+                for name in ('owner_contracts', 'rf_multipole_generated_publications', 'fixture_regression'):
                     program = "print('STAGE_DONE')\n"
-                    if name == 'contracts_registry':
+                    if name == 'owner_contracts':
                         program = (
                             "import json, os, pathlib, time\n"
                             "ready = pathlib.Path(__file__).with_name('registry-started.json')\n"
                             "candidate = ready.with_suffix('.candidate')\n"
-                            "candidate.write_text(json.dumps(dict(stage='contracts_registry', pid=os.getpid())), encoding='utf-8')\n"
+                            "candidate.write_text(json.dumps(dict(stage='owner_contracts', pid=os.getpid())), encoding='utf-8')\n"
                             "candidate.replace(ready)\n"
                             "print('REGISTRY_STARTED=' + ready.read_text(encoding='utf-8'), flush=True)\n"
                             "signal = pathlib.Path(__file__).with_name('failure-collected.json')\n"
@@ -933,14 +933,14 @@ function Exit-HostResourceStage {param($Lease)}
                 if concurrency == 2:
                     self.assertIn('REGISTRY_START_OBSERVED=', completed.stdout)
                     started = json.loads((common / 'registry-started.json').read_text(encoding='utf-8'))
-                    self.assertEqual(started['stage'], 'contracts_registry')
+                    self.assertEqual(started['stage'], 'owner_contracts')
                     self.assertGreater(started['pid'], 0)
                     self.assertIn('REGISTRY_STARTED=' + json.dumps(started), completed.stdout)
                     self.assertIn('REGISTRY_START_OBSERVED=' + json.dumps(started), completed.stdout)
                     self.assertIn('FAILURE_COLLECTION_OBSERVED', completed.stdout)
-                    self.assertEqual(records['contracts_registry']['status'], 'PASS')
+                    self.assertEqual(records['owner_contracts']['status'], 'PASS')
                 else:
-                    self.assertNotIn('START NAME=contracts_registry', completed.stdout)
+                    self.assertNotIn('START NAME=owner_contracts', completed.stdout)
                     self.assertFalse((common / 'registry-started.json').exists())
                     self.assertNotIn('REGISTRY_START_OBSERVED=', completed.stdout)
 
