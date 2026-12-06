@@ -35,8 +35,8 @@ class ProjectGatePrevalidationTests(unittest.TestCase):
         self.log = self.root / "calls.jsonl"
         copy_workspace_path_support(REPO, self.root)
         self.gate_scripts = {
-            RUFF_PROJECTS[0]: "ei_verify.ps1",
-            RUFF_PROJECTS[1]: "wehnelt_verify.ps1",
+            RUFF_PROJECTS[0]: "electron_source_verify.ps1",
+            RUFF_PROJECTS[1]: "electron_source_verify.ps1",
             RUFF_PROJECTS[2]: "dual_cone_verify.ps1",
             OA: "oa_verify.ps1",
             MR: "mr_verify.ps1",
@@ -112,6 +112,8 @@ class ProjectGatePrevalidationTests(unittest.TestCase):
             (lua / name).write_text("-- inert plain-Lua dispatch fixture\n", encoding="utf-8")
 
     def run_gate(self, project, *arguments, fail="", automatic_lua=False, lua_directory=None, lua_temporary=None):
+        if project in RUFF_PROJECTS[:2]:
+            arguments = ("-Component", project, *arguments)
         if project == OA and not automatic_lua:
             arguments = (*arguments, "-LuaExe", str(self.root/"lua_probe.ps1"))
         relative = "tools/repository" if project in (*RUFF_PROJECTS, IP, OA, MR) else "src/msplatform/workflows/resources"
@@ -148,12 +150,31 @@ class ProjectGatePrevalidationTests(unittest.TestCase):
                 self.assertNotEqual(rejected.returncode, 0)
                 self.assertIn("Level", rejected.stderr)
                 self.assertEqual(self.calls(), [])
-                old = REPO / "src/msplatform/workflows/resources" / self.gate_scripts[project]
-                self.assertFalse(old.exists())
-                absent = subprocess.run([PWSH, "-NoProfile", "-File", str(old)],
-                                        cwd=self.root, capture_output=True, text=True, timeout=30)
-                self.assertNotEqual(absent.returncode, 0)
+                old_name = "ei_verify.ps1" if project == RUFF_PROJECTS[0] else "wehnelt_verify.ps1"
+                for directory in ("src/msplatform/workflows/resources", "tools/repository"):
+                    old = REPO / directory / old_name
+                    self.assertFalse(old.exists())
+                    absent = subprocess.run([PWSH, "-NoProfile", "-File", str(old)],
+                                            cwd=self.root, capture_output=True, text=True, timeout=30)
+                    self.assertNotEqual(absent.returncode, 0)
                 self.assertEqual(self.calls(), [])
+                retired = self.root / "projects" / project
+                retired.mkdir(parents=True)
+                rejected = self.run_gate(project)
+                self.assertNotEqual(rejected.returncode, 0)
+                self.assertIn("project tree remains active", rejected.stderr)
+                self.assertNotIn("PROJECT_GATE=PASS", rejected.stdout)
+                self.assertFalse(any(row[0] in {"gate_unittest", "ruff"} for row in self.calls()))
+                retired.rmdir()
+
+    def test_electron_source_gate_rejects_an_unregistered_component_before_dispatch(self):
+        launcher = self.root / "tools/repository/electron_source_verify.ps1"
+        rejected = subprocess.run(
+            [PWSH, "-NoProfile", "-File", str(launcher), "-Component", "not_a_component"],
+            cwd=self.root, capture_output=True, timeout=30)
+        self.assertNotEqual(rejected.returncode, 0)
+        self.assertIn(b"not_a_component", rejected.stderr)
+        self.assertEqual(self.calls(), [])
 
     def test_relocated_oa_gate_keeps_discovery_and_rejects_retired_entry(self):
         direct = self.run_gate(OA)

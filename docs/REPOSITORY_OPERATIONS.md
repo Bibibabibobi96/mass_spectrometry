@@ -968,21 +968,10 @@ COMSOL公共入口已支持准备、求解和后处理边界，具体调用见
 父申请不会自动缩减其全程预算。当前接入不表示所有项目或内部求解阶段都已经完成资源细分。
 
 Python重阶段通过[`host_resource_python.py`](../src/msplatform/execution/host_resource_python.py)现有request/result通道执行；规范PowerShell资源位于同包`execution/resources/`，HostContext随显式worker环境或owner请求运输，不从安装目录猜workspace；
-`run_heavy_function`的成功值仍使用原Path/tuple编码，失败仍向父调用者抛`RuntimeError`，同时保留worker的
-异常类型、消息、notes及其明确提供的`observed_process_exit_confirmed`/`observed_process_returncode`。
-缺失、损坏的结果或成功结果后的bridge非零退出均标为退出未确认，不能据此封存科学输出。
-父进程通信异常不会主动杀死健康的PowerShell owner；它关闭请求输入、排空输出并等待同一进程句柄自然退出，
-再抛原异常。二次中断或等待故障保留未确认状态及必要IPC目录；清理次错只附加说明，不覆盖主错。
-`bridge_process_exit_confirmed`只证明直接bridge根进程；worker携带的观测状态也只覆盖它原来声明的进程，
-均不替代既有主机owner对后代退出的判据，不构成求解成功或物理资格。尚未确认停止的写入者不得进入retention或终态封存。
-`Exit-HostResourceStage -PassThru`原样返回本次释放事务；默认控制台输出与环境恢复不变，继承调用不返回
-释放结果。bridge在同一个call结果中附加`host_release`，保留`inherited`、token、原事务`result`及释放
-`error`；只有非继承、无释放错误且同token的`released`响应才确认owner释放，仍保留的预约不能报告成功。
-`run_heavy_function(..., completion_receipt=空字典)`将本次bridge根退出和host释放事实写入调用者提供的
-独立容器，正常返回值类型不变；失败异常也带`host_release`与`host_release_confirmed`，释放次错不替换worker主错。
-继承的直接调用只报告继承身份，没有owner释放证明；每次调用须使用新的空容器，避免复用旧证明。
-host释放不能覆盖worker明确报告的原生退出未知，也不替代局部PA guard所需的实际写入进程退出证据。
-CLI reentry在原前台输出流报告释放结果，释放未确认时非零退出，不另建结果文件。
+重阶段 CLI 使用 `ensure_heavy_entry` 进入或核验现有租约；前台子进程保留原始输出和退出码。父进程通信异常
+不会主动杀死健康的 PowerShell owner，而是等待同一进程句柄；等待无法确认时，不得清理该进程可能仍写入的产物。
+`Exit-HostResourceStage -PassThru` 提供真实释放事务：非继承、无错误且同 token 的 `released` 响应才是释放确认；
+CLI reentry 释放未确认时以非零退出，不另建结果文件。退出与释放都不是科学成功或物理资格。
 
 受控Python helper使用`msplatform.execution.host_resource_python.await_managed_process_start()`作为首个操作，随后才能
 导入项目或启动native工作。公共`Invoke-RepositoryManagedPythonProcess`以同一stdio完成nonce、实际worker

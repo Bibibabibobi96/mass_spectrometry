@@ -9065,7 +9065,7 @@
       "owner_kind": "component",
       "matches": [
         {
-          "exact": "tools/repository/wehnelt_verify.ps1",
+          "exact": "tools/repository/electron_source_verify.ps1",
           "reason": "wehnelt_verify_dispatch_changed"
         },
         {
@@ -9103,8 +9103,9 @@
       ],
       "command": {
         "runner": "powershell",
-        "script": "tools/repository/wehnelt_verify.ps1",
+        "script": "tools/repository/electron_source_verify.ps1",
         "parameters": {
+          "Component": "transverse_helical_filament_wehnelt_electron_gun",
           "PythonExe": "{python}",
           "RuffHandledByParent": true
         }
@@ -9122,7 +9123,7 @@
       "owner_kind": "component",
       "matches": [
         {
-          "exact": "tools/repository/ei_verify.ps1",
+          "exact": "tools/repository/electron_source_verify.ps1",
           "reason": "ei_verify_dispatch_changed"
         },
         {
@@ -9148,8 +9149,9 @@
       ],
       "command": {
         "runner": "powershell",
-        "script": "tools/repository/ei_verify.ps1",
+        "script": "tools/repository/electron_source_verify.ps1",
         "parameters": {
+          "Component": "apertured_tube_electron_impact_ion_source",
           "PythonExe": "{python}",
           "RuffHandledByParent": true
         }

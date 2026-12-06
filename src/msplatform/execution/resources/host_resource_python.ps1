@@ -10,7 +10,7 @@ $request = $null
 try {
     if ($PSVersionTable.PSVersion.Major -lt 7) { throw 'PowerShell 7 is required.' }
     $request = [Console]::In.ReadToEnd() | ConvertFrom-Json -AsHashtable
-    if ($request.schema_version -ne 1 -or $request.operation -notin @('enter','assert','call','managed_process')) {
+    if ($request.schema_version -ne 1 -or $request.operation -notin @('enter','assert','managed_process')) {
         throw 'Unsupported Python host resource request.'
     }
     $python = [string]$request.python
@@ -27,12 +27,12 @@ try {
             -StandardErrorPath $request.stderr_path -Environment $request.environment
         [Console]::Out.WriteLine('HOST_RESOURCE_PYTHON_RESULT=' + (@{completion=$completion;error=$null}|ConvertTo-Json -Depth 100 -Compress))
         $pythonExit=0
-    } elseif ($request.operation -in @('enter','call')) {
+    } elseif ($request.operation -eq 'enter') {
         if ($env:MASS_SPECTROMETRY_PYTHON_HEAVY_REENTRY) { throw 'Duplicate Python heavy reentry.' }
         if ($request.module -notmatch '^[A-Za-z_]\w*(\.[A-Za-z_]\w*)*$' -or $request.module -eq '__main__') {
             throw 'An importable Python module name is required.'
         }
-        if ($request.operation -eq 'enter' -and ($request.argv -isnot [array] -or @($request.argv | Where-Object { $_ -isnot [string] }).Count)) {
+        if ($request.argv -isnot [array] -or @($request.argv | Where-Object { $_ -isnot [string] }).Count) {
             throw 'Python arguments must be a JSON string array.'
         }
         if ($request.role -notin @('GATE','SIMION','COMSOL') -or $request.stage -notmatch '^[A-Za-z_]\w*$') {
@@ -44,13 +44,8 @@ try {
         $env:MASS_SPECTROMETRY_PYTHON_HEAVY_REENTRY = '1'
         # A synchronous foreground child retains ordinary output and exit
         # semantics; its CLI reentry verifies ownership before doing any work.
-        if ($request.operation -eq 'call') {
-            if ($request.function -notmatch '^[A-Za-z_]\w*$') { throw 'A simple function name is required.' }
-            $request | ConvertTo-Json -Depth 100 -Compress | & $python -c 'from msplatform.execution.host_resource_python import _execute_call; _execute_call()'
-        } else {
-            $arguments = @('-m', [string]$request.module) + @($request.argv)
-            & $python @arguments
-        }
+        $arguments = @('-m', [string]$request.module) + @($request.argv)
+        & $python @arguments
         $pythonExit = $LASTEXITCODE
     } else {
         Assert-HostResourceHeavyStage
@@ -83,13 +78,7 @@ try {
             if ($pythonExit -eq 0) { $pythonExit = 1 }
         }
         try {
-            if ($request.operation -eq 'call') {
-                @{result_path=$request.result_path;host_release=$hostRelease} | ConvertTo-Json -Depth 100 -Compress |
-                    & $python -c 'from msplatform.execution.host_resource_python import _attach_host_release; _attach_host_release()'
-                if ($LASTEXITCODE -ne 0) { throw 'Host release receipt publication failed.' }
-            } else {
-                [Console]::Out.WriteLine('HOST_RESOURCE_PYTHON_RELEASE=' + ($hostRelease | ConvertTo-Json -Depth 100 -Compress))
-            }
+            [Console]::Out.WriteLine('HOST_RESOURCE_PYTHON_RELEASE=' + ($hostRelease | ConvertTo-Json -Depth 100 -Compress))
         } catch {
             [Console]::Error.WriteLine('HOST_RESOURCE_PYTHON_RELEASE_RECEIPT_ERROR=' + $_.Exception.Message)
             if ($pythonExit -eq 0) { $pythonExit = 1 }

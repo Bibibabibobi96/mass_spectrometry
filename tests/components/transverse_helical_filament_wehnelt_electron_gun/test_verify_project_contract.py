@@ -3,7 +3,7 @@ import unittest
 
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
-VERIFIER = REPO_ROOT / "tools/repository/wehnelt_verify.ps1"
+VERIFIER = REPO_ROOT / "tools/repository/electron_source_verify.ps1"
 
 
 class VerifyProjectContractTests(unittest.TestCase):
@@ -17,6 +17,6 @@ class VerifyProjectContractTests(unittest.TestCase):
 
     def test_retired_tree_is_rejected(self) -> None:
         source = VERIFIER.read_text(encoding="utf-8")
-        self.assertIn("projects/transverse_helical_filament_wehnelt_electron_gun", source)
-        self.assertIn("Retired Wehnelt project tree remains active", source)
-        self.assertIn("tests/components/transverse_helical_filament_wehnelt_electron_gun", source)
+        self.assertIn('Join-Path $repoRoot "projects/$Component"', source)
+        self.assertIn("Retired $label project tree remains active", source)
+        self.assertIn('$testRoot = "tests/components/$Component"', source)

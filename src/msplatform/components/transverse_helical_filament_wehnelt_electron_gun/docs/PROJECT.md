@@ -166,7 +166,7 @@ ArtifactStore，其run布局、来源保护、保留和恢复遵循[生命周期
 组件 resolver 负责科学合同，模型通过受管 Store 发布。科学输入不包含仓库测试和门禁工具。
 
 实际native资源继续由`model_execution`的现有freezer从所选安装包取得，由run owner登记和保护。
-`wehnelt_verify.ps1` 独立验证软件。受管软件替身覆盖成功产品和原生异常后的失败 manifest。
+`electron_source_verify.ps1 -Component transverse_helical_filament_wehnelt_electron_gun` 独立验证软件。受管软件替身覆盖成功产品和原生异常后的失败 manifest。
 实际商业构建、求解、GUI 或科学资格应查看各自的原生证据。
 
 ## 机器能力与解析输入

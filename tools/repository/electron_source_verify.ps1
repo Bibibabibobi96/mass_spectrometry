@@ -1,12 +1,19 @@
 [CmdletBinding()]
 param(
+  [Parameter(Mandatory)][ValidateSet('apertured_tube_electron_impact_ion_source', 'transverse_helical_filament_wehnelt_electron_gun', IgnoreCase = $false)][string]$Component,
   [string]$PythonExe = '',
   [switch]$RuffHandledByParent
 )
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
-$componentRoot = 'src/msplatform/components/transverse_helical_filament_wehnelt_electron_gun'
+$componentRoot = "src/msplatform/components/$Component"
+$testRoot = "tests/components/$Component"
+$label, $model = if ($Component -ceq 'apertured_tube_electron_impact_ion_source') {
+  'EI-source', 'ei_model.py'
+} else {
+  'Wehnelt', 'wehnelt_model.py'
+}
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
 $executionResources = Join-Path $repoRoot 'src/msplatform/execution/resources'
 . (Join-Path $executionResources 'require_powershell7.ps1')
@@ -22,36 +29,36 @@ $hostExecutionLease = Enter-HostExecutionLease -Role GATE
 try {
   Push-Location $repoRoot
   try {
-    & $PythonExe -m msplatform.components.transverse_helical_filament_wehnelt_electron_gun.resolve_contract `
+    & $PythonExe -m "msplatform.components.$Component.resolve_contract" `
       --baseline "$componentRoot/config/baseline.json" `
       --modes "$componentRoot/config/numerical_modes.json" `
       --mode build_only_smoke `
       --evidence-particle-count 1 `
       --check "$componentRoot/config/resolved_model.json"
     if ($LASTEXITCODE -ne 0) {
-      throw 'Wehnelt resolved contract is invalid or stale.'
+      throw "$label resolved contract is invalid or stale."
     }
 
-    $legacyProjectRoot = Join-Path $repoRoot 'projects/transverse_helical_filament_wehnelt_electron_gun'
+    $legacyProjectRoot = Join-Path $repoRoot "projects/$Component"
     if (Test-Path -LiteralPath $legacyProjectRoot) {
-      throw "Retired Wehnelt project tree remains active: $legacyProjectRoot"
+      throw "Retired $label project tree remains active: $legacyProjectRoot"
     }
 
     & $PythonExe -m tools.repository.gate_unittest discover `
-      -s tests/components/transverse_helical_filament_wehnelt_electron_gun -p 'test_*.py'
+      -s $testRoot -p 'test_*.py'
     if ($LASTEXITCODE -ne 0) {
-      throw 'Wehnelt static tests failed.'
+      throw "$label static tests failed."
     }
 
     if ($RuffHandledByParent) {
-      'RUFF=HANDLED_BY_PARENT PROJECT=transverse_helical_filament_wehnelt_electron_gun'
+      "RUFF=HANDLED_BY_PARENT PROJECT=$Component"
     } else {
       & $PythonExe -m ruff check `
         $componentRoot `
-        src/msplatform/adapters/comsol/wehnelt_model.py `
-        tests/components/transverse_helical_filament_wehnelt_electron_gun
+        "src/msplatform/adapters/comsol/$model" `
+        $testRoot
       if ($LASTEXITCODE -ne 0) {
-        throw 'Wehnelt Ruff checks failed.'
+        throw "$label Ruff checks failed."
       }
     }
 
@@ -59,7 +66,7 @@ try {
     Pop-Location
   }
 
-  Write-Output 'PROJECT_GATE=PASS PROJECT=transverse_helical_filament_wehnelt_electron_gun LEVEL=Static'
+  Write-Output "PROJECT_GATE=PASS PROJECT=$Component LEVEL=Static"
 } finally {
   if ($null -ne $hostExecutionLease) {
     Exit-HostExecutionLease -Lease $hostExecutionLease

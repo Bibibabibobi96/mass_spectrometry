@@ -3,7 +3,7 @@ import unittest
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
-VERIFIER = PROJECT_ROOT / "tools/repository/ei_verify.ps1"
+VERIFIER = PROJECT_ROOT / "tools/repository/electron_source_verify.ps1"
 
 
 class VerifyProjectContractTests(unittest.TestCase):

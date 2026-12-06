@@ -12,7 +12,7 @@
 | 物理输入与数值模式 | [baseline](config/baseline.json)、[numerical_modes](config/numerical_modes.json) |
 | 生成唯一 MATLAB 输入 | [resolve_contract.py](resolve_contract.py) → [resolved_model.json](config/resolved_model.json) |
 | 组件发现与可执行能力 | [project.json](config/project.json) |
-| 静态检查 | [wehnelt_verify.ps1](../../../../tools/repository/wehnelt_verify.ps1) |
+| 静态检查 | [`electron_source_verify.ps1`](../../../../tools/repository/electron_source_verify.ps1)（`-Component transverse_helical_filament_wehnelt_electron_gun`） |
 | 选型及旧谱系 | [历史索引](../../../../docs/history/projects/transverse_helical_filament_wehnelt_electron_gun/README.md) |
 
 ## 执行与产物

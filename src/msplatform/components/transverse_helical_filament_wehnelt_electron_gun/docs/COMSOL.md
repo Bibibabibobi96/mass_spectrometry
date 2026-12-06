@@ -13,7 +13,7 @@
 - 合同绑定：[`apply_wehnelt_contract_parameters.m`](../../../../../src/msplatform/adapters/comsol/matlab/apply_wehnelt_contract_parameters.m)
 - Run paths: each canonical stage requires `(resolvedContractPath, runDirectory)` from the existing owner; no environment or checkout discovery.
 - Read-only cold verification: [`verify_wehnelt_model.m`](../../../../../src/msplatform/adapters/comsol/matlab/verify_wehnelt_model.m) targets only the final unsolved phase4 MPH and never sets parameters, Compute or saves it.
-- 组件门禁由仓库工具 [`wehnelt_verify.ps1`](../../../../../tools/repository/wehnelt_verify.ps1) 执行。
+- 组件门禁由仓库工具 [`electron_source_verify.ps1`](../../../../../tools/repository/electron_source_verify.ps1)（`-Component transverse_helical_filament_wehnelt_electron_gun`） 执行。
 
 版本与启动见[操作指南](../../../../../docs/OPERATIONS.md)。三阶段脚本不包含COMSOL安装路径或`mphstart`，只能由仓库统一
 LiveLink入口调用。
