@@ -4,10 +4,10 @@
 
 ## 当前批次 D 检查点
 
-- 任务分支：`task/architecture-migration-20261202`。最近核验的正式源码为 [59ff6a47][d-current]，当时 Windows 本机与 GitHub 一致；D 开始前对照为 [d904f3a5][d-base]。这个锚点只标记下述证据的核验版本。下一次先取实际 HEAD，再复核目录、入口和结果。
+- 任务分支：`task/architecture-migration-20261202`。此页固定的软件核查锚点为 [51dd6a6c][d-current]，对应 Windows 本机与 GitHub 同一干净检出；D 开始前对照为 [d904f3a5][d-base]。两者统计不含未提交的工作。取证时先解析实际 HEAD，不能把本页锚点当自动更新的版本。
 - 旧 `src/msplatform/workflows/`、`backends/`、`recipes/` 已无跟踪文件，原 59 条静态诊断已归零。旧目录不存在不等于所有旧名称、动态执行和反向依赖已退役。
-- MR Corridor 主场及窗口已按规范发布 HDF5；RF N100 与 OA 探测器两条链已用 Parquet；MR 已删无消费者的旧 CSV 前置模块，OA 源诊断已区分未观测和适格。归并的软件和离仓窄测只证明各自覆盖范围，不是原生或完整两路验收。
-- **D 未完成，本机 Repository 未放行。** [累计 Changed][d-changed] 明确以 D0 为基线，核查时尚无结果；[推送检查][d-push]只覆盖本次增量。[45271a16 的两路离仓安装][d-previous]已完成，不能替代后续提交。最终在同一干净 SHA 上核对现行入口、累计 Changed、完整两路离仓安装、适用原生及失败恢复；本机 Repository 须经审核才放行。
+- MR Corridor 主场及窗口已按规范发布 HDF5；RF N100 与 OA 探测器两条链已用 Parquet；MR 已删无消费者的旧 CSV 前置模块，OA 源诊断已区分未观测和适格。本页锚点已实测普通 wheel 离仓的 HDF5 失败续跑，只补缺失单元、已完成不重跑；不代表完整两路或原生验收。
+- **D 未完成，本机 Repository 未放行。** [51dd6a6c 的推送检查][d-push]仅是增量；它不替代以 D0 作对照的累计 Changed。[旧累计 Changed][d-changed]是 59ff6a47 的文档阶段失败，不是该锚点的新结果。[旧版两路离仓安装][d-previous]也不能替代后续提交。最终在同一干净 SHA 上核现行入口、累计 Changed、两路完整离仓、失败恢复及适用原生；本机 Repository 只在独立审核放行后执行。
 - 同一实验的几何、位姿、边界和物理输入必须一致。SIMION 和 COMSOL 可以使用不同网格及算法。只判断已提交证据的范围，不把旧五栅的调查结果当现行装配已经贯通。
 
 ### D0–D6 状态
@@ -57,7 +57,7 @@
 
 正式采样及结果表用 Parquet，完整场网格用 HDF5，小型合同及索引用 JSON；厂商要求的 CSV 只在本次运行私有区，CSV 公开出口按需。见[生命周期](../LIFECYCLE.md)。
 
-仍须核对真实发布与恢复；通用 SIMION 的默认 `collection.json` 仍内嵌整批事件和终态，轨迹分析与配对脉冲准入仍读取。先验证规范表能无损保留时间、行序、状态和相位，再同时切换生产、分析与恢复。厂商必需的私有 CSV 或 PA 不按扩展名删除，需有停止回执且不能成为正式结果。
+在本页核查锚点上，通用 SIMION 的 RF 与单飞事实已移出 `collection.json`，分析、脉冲先导及配对恢复经绑定的规范 Parquet 读取；COMSOL RF 质量筛选的厂商状态 CSV 已退出正式发布，摘要不复制原始群体与终态；RF 检查点复用原记录，不再默认发重复坐标 CSV。上述是软件定向证据。仍需沿实际入口核查默认发布、同场恢复和原生验收；厂商需要的私有 CSV 或 PA 不按扩展名删除，也不能直接登记为正式结果。
 
 ### 尚未关闭的工作
 
@@ -75,9 +75,9 @@
 - [Kimi 交接][d-handoff]及 [0fe2e04d 的 Changed 早期失败][d-early-changed]都只对应当时版本，不代表当前结果。
 - [迁移详细历史及本机原证据索引][d-detail]。旧目录计数、旧工作区和历史运行只对应记录自身的 SHA，不能作为现行任务状态。
 
-[d-current]: https://github.com/Bibibabibobi96/mass_spectrometry/commit/59ff6a472e0cfbc9b78f06ba3990e57b020103a6
+[d-current]: https://github.com/Bibibabibobi96/mass_spectrometry/commit/51dd6a6c31e77f296528e58491def2bcc9767ada
 [d-changed]: https://github.com/Bibibabibobi96/mass_spectrometry/actions/runs/47707210076
-[d-push]: https://github.com/Bibibabibobi96/mass_spectrometry/actions/runs/47705689353
+[d-push]: https://github.com/Bibibabibobi96/mass_spectrometry/actions/runs/47718463764
 [d-previous]: https://github.com/Bibibabibobi96/mass_spectrometry/commit/45271a166d05102dbd463cf3aaa4b6cb0d1981f0
 [d-early-changed]: https://github.com/Bibibabibobi96/mass_spectrometry/actions/runs/47627866971/job/146013362602
 [d-base]: https://github.com/Bibibabibobi96/mass_spectrometry/blob/d904f3a56fcc0191838a639eab54d9f9cfc80026/docs/development/architecture-migration.md
