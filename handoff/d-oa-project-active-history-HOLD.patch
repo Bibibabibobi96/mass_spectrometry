@@ -1,0 +1,96 @@
+diff --git a/src/msplatform/components/single_reflection_oa_tof/docs/PROJECT.md b/src/msplatform/components/single_reflection_oa_tof/docs/PROJECT.md
+--- a/src/msplatform/components/single_reflection_oa_tof/docs/PROJECT.md
++++ b/src/msplatform/components/single_reflection_oa_tof/docs/PROJECT.md
+@@ -5,10 +5,11 @@
+ 其 PA 构建和飞行接线的最新进度见[仓库迁移记录](../../../../../docs/development/architecture-migration.md#当前批次-d-检查点)。
+ 
+ `msplatform oa-longitudinal-closure` 用已记录的两份轴场和粒子配对汇总发布 Store 诊断。
+-工作区的 `oa-cross-solver-reanalyze` 消费封存飞行、五份原生导出及已发布的粒子映射表，
+-计算轴场、轨迹及矢量对照。原生保存资产的五项再采样仍待迁入具名执行入口。
++`msplatform oa-cross-solver-reanalysis` 消费显式指定的已发布导出清单与原飞行清单，生成跨求解器对照，
++不重新启动求解器。
+ 
+-以下保留各阶段实际变更和相应验证的记录。
++本文也保留旧版本的验证记录。带日期、轮次或旧 Candidate／Study／Recipe 名称的迁移记录只说明当时的实现；
++其中的模块名、命令、恢复参数和旧资格不是现行支持承诺。现行命令只以[活动入口](../README.md#活动入口)为准。
+ 
+ ## 理想接受度的结果表
+ 
+@@ -212,14 +213,9 @@ surface modes, response IDs and cache keys.
+ 
+ ## Installed OA-TOF SIMION input renderer
+ 
+-`msplatform.backends.simion.oatof_inputs` now solely owns pure resolved-contract
+-validation, Lua/number serialization, resolved Lua, generated adjustables, Program
+-and Fly2 rendering. It uses the installed physical-geometry resolver and accepts
+-Program source text explicitly, without project file access. The project sync
+-entry retains Formal paths, frozen-seed and authority updates as thin delegates;
+-candidate preparation and reflectron compensation call the installed renderer.
+-Generated Formal bytes and scientific inputs are unchanged. This is a pure
+-software migration, not native execution or scientific qualification.
++`msplatform.adapters.simion.oatof_inputs` renders resolved-contract inputs, including
++Lua, adjustable arrays, Program and Fly2 definitions. Rendering is input preparation,
++not native execution or scientific qualification.
+ 
+ ## Installed MATLAB resource roots
+ 
+@@ -1026,8 +1022,8 @@ instrument clock仅用于调度与诊断，禁止作为分辨率声明；集成
+ 辅助摘要现对全部状态发布`analysis_metadata`，明确样本sigma为`ddof=1`、等ID单位权重及各自样本数／
+ 权重和／有效数；命中峰宽、全部实录穿面宽度与非命中源统计有独立群范围。方法、单位、实际穿面选择和
+ 出生相对时间随同保留，原Gaussian proxy标量不变，不补造脉冲epoch或质量分辨率资格。
+-SIMION ION表读取与电荷的精确整数校验由`msplatform.backends.simion.ion_table`唯一拥有；
+-诊断、五质量CSV／mode、反射器补偿及Formal源准备消费该实现。电荷文本按十进制解析，允许正负非零整数及
++SIMION ION表读取与电荷的精确整数校验由`msplatform.adapters.simion.ion_table`负责。
++电荷文本按十进制解析，允许正负非零整数及
+ 整数小数／指数编码，拒绝分数、布尔、零和非有限值；不会先经浮点截断把`1.5`改成`1`。ION仍按ASCII读取，
+ 保留物理行编号与既有错误语义；此归属变更不增加原生或科学资格。
+ 
+@@ -1353,9 +1349,10 @@ profile 分别声明 purpose/action/tools；本次 release 物种由项目 bindi
+ 
+ ### 已知旧 Candidate 阶段的派生复用
+ 
+-当前 Candidate COMSOL 复用按实际 native／export／analysis／sync owner 的冻结输入、输出和完成证据判断。缺少可比较 phase 事实的旧内联三阶段父任务明确拒绝：当前场生成器要求显式 Electrostatics 初始化，不能用旧命令形状或今日默认值追认科学等价。充分封存的 detector CSV 仍可经原 `--postprocess-from` 创建仅分析的后继，不启动 COMSOL；父终态保持只读。
++以下记录旧 Candidate COMSOL 的复用规则，不是现行执行或恢复说明。
++当时按实际 native／export／analysis／sync owner 的冻结输入、输出和完成证据判断。缺少可比较 phase 事实的旧内联三阶段父任务明确拒绝：当前场生成器要求显式 Electrostatics 初始化，不能用旧命令形状或今日默认值追认科学等价。充分封存的 detector CSV 仍可经原 `--postprocess-from` 创建仅分析的后继，不启动 COMSOL；父终态保持只读。
+ 
+-`derive_candidate_source_closure(..., embedded_candidate_plan=True)` 的有界容器派生能力仍保留，核对原 manifest 绑定的 `candidate_workflow_plan.json.execution_source_closure`、容器 role／身份、原 run／project／root 与源码证据。当前 Candidate 正式入口没有调用该分支，不能将能力存在表述为已接入旧 native 阶段复用。默认独立 closure 派生仍由反射器补偿入口实际消费；普通 strict verifier 与损坏、无绑定、未知 extra 拒绝保持。
++`derive_candidate_source_closure(..., embedded_candidate_plan=True)` 的有界容器派生能力仍保留，核对原 manifest 绑定的 `candidate_workflow_plan.json.execution_source_closure`、容器 role／身份、原 run／project／root 与源码证据。当时的正式入口没有调用该分支，不能据此认定已接入旧 native 阶段复用。旧反射器补偿入口当时只消费默认独立 closure 派生；普通 strict verifier 与损坏、无绑定、未知 extra 拒绝保持。
+ 
+ 此前对旧 producer 的三阶段软件转换记录只支持当时实现，不证明当前 Electrostatics 生成器等价，也不授予当前 Candidate／Formal 或任意历史结果的复用资格。未来接入 embedded 容器必须有真实消费者及充分科学依赖证据，本轮不为保留旧测试补造 phase 或修改父记录。
+ 
+@@ -1367,13 +1364,15 @@ profile 分别声明 purpose/action/tools；本次 release 物种由项目 bindi
+ 
+ ## 反射器补偿公开支路的所有者
+ 
+-公共 `msplatform.workflows.reflectron_compensation` 接受经原owner保护的独立反射器响应，
+-以显式正则化拟合固定端点环电压；新Study冻结原配方、轴样本、拟合与驱动身份，
+-通过公共Recipe与ArtifactStore执行。三臂为原始场、补偿场与全矢量理想反射器；
+-三者必须共享完整母群、坐标与时钟。无有效峰宽时返回不可用而不伪造增益。
+-旧独立controller、PowerShell适配与拟合CLI不再是活动入口。
++现行 `msplatform reflectron-compensate` 使用已发布的轴响应、显式作者输入和目标反射器实例，
++通过 `msplatform.applications.reflectron_compensation` 生成固定端点的校正驱动。
++`msplatform reflectron-compare` 比较明确选中的两次已发布运行，核对模型、母群和仪器时钟；
++命中样本不足时保留不可用状态。两条命令都不启动求解，也不接续粒子飞行。
++运行与受管结果恢复见[分析API](ANALYSIS.md#反射器电压补偿运行与恢复)。
++
++以下为已退役的三臂 Study／Recipe 执行链及其历史验证。旧独立控制器、PowerShell 入口和拟合 CLI
++均不是现行入口。
+ 
+-独立Store中断恢复只对显式native stage调用现有owner；Store发布恢复按既有管理合同执行。
+ 合成轴样本、惰性进程与小网格导出只证明各自软件或机制范围，不能代替新三臂的真实SIMION验收。
+ 旧实现曾以版本化作者资源提供默认正则化，并对省略、零、默认值和非默认值比较合成拟合
+ JSON/Lua；相关安装和软件夹具曾通过。旧公共响应适配曾完成37项controller与21项PowerShell
+@@ -1399,11 +1398,10 @@ JSON/Lua；相关安装和软件夹具曾通过。旧公共响应适配曾完成
+ 首次全复用检查因父代码目录多出17个生产子进程生成的CPython缓存而失败；严格验证器保持拒绝extra。
+ 后继run只对manifest已绑定且与冻结源码静态编译字段一致的缓存生成独立父闭包派生证据，不执行字节码、
+ 不删除父文件或覆盖本次源码；未来子进程禁写字节码。缺失或不一致证据继续拒绝。
+-运行和恢复命令见[分析API](ANALYSIS.md#反射器电压补偿运行与恢复)。
+ 
+-本次公共路径、异常和跨根Result修订以软件行为验收：首轮44项联合运行保留FAIL（52.841秒），其中未受夹具修订影响的28项通过；修正临时仓库Python绑定及旧路径夹具后，两模块16项补验通过（66.344秒）。释放失败保留对象形式的主异常和独立次错，原CLI按原Result定位冻结根恢复，不重飞。上述20261030原生记录仅支持各自冻结实现，不自动变成本次新源码的原生或科学资格。
++本次旧公共路径、异常和跨根Result修订以软件行为验收：首轮44项联合运行保留FAIL（52.841秒），其中未受夹具修订影响的28项通过；修正临时仓库Python绑定及旧路径夹具后，两模块16项补验通过（66.344秒）。释放失败保留对象形式的主异常和独立次错，原CLI按原Result定位冻结根恢复，不重飞。上述20261030原生记录仅支持各自冻结实现，不自动变成本次新源码的原生或科学资格。
+ 
+-旧理想比较的reference-only恢复仅写入公共路径上下文选定的`projects/<本项目>`受管目录；`MASS_SPECTROMETRY_ARTIFACT_ROOT`可选择非默认短根。每个新run冻结本次实际paths，运行内不重读环境默认。此新legacy分支不把任意Python API输出目录自动当容量owner；未受管目标在租约/CSV读取前明确拒绝，普通非legacy API行为不变。跨根来源仍要求公共SourceReferences已有充分冻结capacity-owner证据；无该证据的旧源不按目录猜根。
++历史上的旧理想比较 reference-only 恢复仅写入公共路径上下文选定的`projects/<本项目>`受管目录；`MASS_SPECTROMETRY_ARTIFACT_ROOT`可选择非默认短根。每个新run冻结本次实际paths，运行内不重读环境默认。此新legacy分支不把任意Python API输出目录自动当容量owner；未受管目标在租约/CSV读取前明确拒绝，普通非legacy API行为不变。跨根来源仍要求公共SourceReferences已有充分冻结capacity-owner证据；无该证据的旧源不按目录猜根。
+ 
+ ## 局部理想场诊断与重分析（历史记录）
+ 
