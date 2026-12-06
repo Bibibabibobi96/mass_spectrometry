@@ -1,0 +1,271 @@
+diff --git a/tests/assembly/paired_accelerator/test_paired_pulse_source_table.py b/tests/assembly/paired_accelerator/test_paired_pulse_source_table.py
+index 290faa3..25fad2c 100644
+--- a/tests/assembly/paired_accelerator/test_paired_pulse_source_table.py
++++ b/tests/assembly/paired_accelerator/test_paired_pulse_source_table.py
+@@ -1,6 +1,5 @@
+ """Software-only proof for the paired-pulse typed birth authority."""
+ 
+-import csv
+ import json
+ from pathlib import Path
+ import struct
+diff --git a/tests/components/rf_multipole_ion_optics/analysis/test_comsol_finite_request.py b/tests/components/rf_multipole_ion_optics/analysis/test_comsol_finite_request.py
+index 06837c2..6f977f7 100644
+--- a/tests/components/rf_multipole_ion_optics/analysis/test_comsol_finite_request.py
++++ b/tests/components/rf_multipole_ion_optics/analysis/test_comsol_finite_request.py
+@@ -47,7 +47,7 @@ def named_authors(repo, cases):
+         pilot['scope'] = dict(project_id='rf_multipole_ion_optics', runtime_profile_id=case['runtime_profile_id'],
+             stop_stage=case.get('stop_stage', 'transport'), design_profile_id=resolved['design_profile_id'],
+             particle_source_profile_id=resolved['particle_source']['profile_id'],
+-            particle_count=runtime._particle_count(Path(resolved['particle_source']['path'])),
++            particle_count=resolved['particle_source']['particle_count'],
+             solver_numerics_profile_ids={solver: resolved['solver_numerics'][solver]['profile_id'] for solver in ('comsol','simion')},
+             allowed_solvers=[case['solver']], retention_class='solver_review', authorized_run_id=case['run_id'],
+             expected_run_parent_resolved_design_sha256=resolved['design_profile_resolution']['resolved_design']['resolved_sha256'])
+diff --git a/tests/components/rf_multipole_ion_optics/analysis/test_simion_transport_runner_source.py b/tests/components/rf_multipole_ion_optics/analysis/test_simion_transport_runner_source.py
+index 8a862dc..05daa56 100644
+--- a/tests/components/rf_multipole_ion_optics/analysis/test_simion_transport_runner_source.py
++++ b/tests/components/rf_multipole_ion_optics/analysis/test_simion_transport_runner_source.py
+@@ -5,7 +5,6 @@ import hashlib
+ import json
+ import math
+ import os
+-import re
+ import shutil
+ import subprocess
+ import sys
+diff --git a/tests/contracts/test_execution_compiler.py b/tests/contracts/test_execution_compiler.py
+index 6df5ebe..0ede172 100644
+--- a/tests/contracts/test_execution_compiler.py
++++ b/tests/contracts/test_execution_compiler.py
+@@ -1,6 +1,5 @@
+ """Direct capability/source diagnostics remain without the retired Plan compiler."""
+ import copy
+-import csv
+ import json
+ import os
+ from pathlib import Path
+@@ -13,6 +12,7 @@ from unittest.mock import patch
+ from msplatform.inputs.rf_runtime import resolve_runtime_profile
+ from msplatform.inputs.tracing_author import read_trace_author
+ from msplatform.io.file_identity import file_sha256
++from msplatform.io.rf_transport_source import read_recorded_rf_source
+ from msplatform.particle_release.release import validate_release_spec
+ from tools.repository.owner_contracts import query_capabilities
+ from tools.repository.repository_root import REPO_ROOT
+@@ -73,11 +73,13 @@ class DirectSourceDiagnosticTests(unittest.TestCase):
+         self.assertEqual(design["drive"]["frequency_Hz"],1100000.)
+         source=value["particle_source"]
+         self.assertEqual(source["profile_id"],"family_mother_sample_v1_n100")
+-        self.assertEqual(file_sha256(Path(source["path"])).upper(),source["sha256"])
+-        with Path(source["path"]).open(newline="",encoding="utf-8") as stream:
+-            rows=list(csv.DictReader(stream))
+-        self.assertEqual([int(row["particle_id"]) for row in rows],list(range(1,101)))
+-        self.assertTrue(all(float(row["mass_amu"])==100. and int(row["charge_state"])==1 for row in rows))
++        path = Path(source["path"])
++        self.assertEqual(file_sha256(path).upper(), source["sha256"])
++        binding = source["recorded_source_receipt"]
++        _, rows = read_recorded_rf_source(
++            path, Path(binding["path"]), expected_receipt_sha256=binding["sha256"])
++        self.assertEqual([row["particle_id"] for row in rows], list(range(1, 101)))
++        self.assertTrue(all(row["mass_amu"] == 100. and row["charge_state"] == 1 for row in rows))
+ 
+     def test_direct_runtime_profile_rejects_missing_unknown_and_foreign_profiles(self):
+         for profile in ("", "missing"):
+diff --git a/tests/contracts/test_historical_comsol_managed.py b/tests/contracts/test_historical_comsol_managed.py
+index 384219b..0b8cc91 100644
+--- a/tests/contracts/test_historical_comsol_managed.py
++++ b/tests/contracts/test_historical_comsol_managed.py
+@@ -100,9 +100,12 @@ if sys.argv[5] == '0':
+  (l/'cold_extraction.launcher.json').write_text(json.dumps(dict(schema_version=1,role='comsol_launcher_completion',run_id=sys.argv[4],operations=[dict(operation_id='inert-launcher',observation=dict(exit_confirmed=True,returncode=int(sys.argv[3]),process_id=111,process_started_at_utc_ticks=222))],host_release=dict(inherited=True,token='fixture',result=None,error=None))))
+ sys.exit(int(sys.argv[3]))
+ """
++            native_fixture = {}
+             def transport(session, operation, **kwargs):
++                private = session.native_work_directory()
++                native_fixture.update(session=session, private=private)
+                 return original(session, operation, executable=Path(sys.executable),
+-                    arguments=['-c', script, str(session.run_dir), str(model), '7' if fail else '0', session.run_id, '1' if missing_launcher else '0', str(session.native_work_directory())], role='GATE',
++                    arguments=['-c', script, str(session.run_dir), str(model), '7' if fail else '0', session.run_id, '1' if missing_launcher else '0', str(private)], role='GATE',
+                     stage='inert_cold_fixture', limits=kwargs['limits'],
+                     immutable_input_records=kwargs['immutable_input_records'])
+             with (patch.object(RunSession, 'run_process', transport),
+@@ -120,12 +123,24 @@ sys.exit(int(sys.argv[3]))
+                         geometry_input='geometry', analysis_contract_input='analysis_contract', context=context, store=store,
+                         source_status='failed' if source_failed else 'success')
+             if fail and missing_launcher:
+-                with store._db() as db:
+-                    active = db.execute("SELECT COUNT(*) FROM native_bindings WHERE state='active'").fetchone()[0]
+-                self.assertEqual(active, 1)
++                # The outer process stopped; the separate nested writer proof is missing.
++                self.assertTrue(caught.exception.observed_process_exit_confirmed)
++                self.assertEqual(caught.exception.observed_process_returncode, 7)
++                session = native_fixture['session']
++                self.assertFalse(session.writers_stopped)
++                result = json.loads(session.result_path.read_bytes())
++                self.assertEqual((result['status'], result['stage'], result['writers_confirmed'], result['resume_action']),
++                                 ('failed', 'writer_completion', False, 'inspect_writer_completion'))
++                private = native_fixture['private']
++                self.assertTrue(private.is_relative_to(store.root / 'work'))
++                wire = private / 'comsol_detector_events_test.csv'
++                self.assertEqual(len(wire.read_bytes().splitlines()), 101)
++                self.assertTrue((private / 'comsol_detector_events_test.analysis_request.json').is_file())
++                self.assertFalse((session.log_dir / 'cold_extraction.launcher.json').exists())
+                 native_scope = store.root / "assets" / "native_stage"
+                 self.assertFalse(any(native_scope.rglob("run_manifest.json")))
+                 self.assertFalse(any(native_scope.rglob("*.csv")))
++                self.assertFalse(any(native_scope.rglob('comsol_detector_events_test.parquet')))
+                 self.assertTrue(any("Private COMSOL writer unconfirmed" in note
+                                     for note in getattr(caught.exception, "__notes__", [])))
+                 return
+diff --git a/tests/contracts/test_multipole_project_variants.py b/tests/contracts/test_multipole_project_variants.py
+index fa1351b..bc40bcd 100644
+--- a/tests/contracts/test_multipole_project_variants.py
++++ b/tests/contracts/test_multipole_project_variants.py
+@@ -186,14 +186,34 @@ class MultipoleStructuralVariantTests(unittest.TestCase):
+         with self.assertRaisesRegex(ValueError, "unknown runtime profile"):
+             resolve_runtime_profile(REPO_ROOT, PROJECT_ID, "no_acceleration_full_length")
+ 
+-    def test_shared_source_identity_and_csv_bytes_are_not_duplicated_or_relabelled(self) -> None:
++    def test_shared_source_identity_and_recorded_lineage_are_not_duplicated_or_relabelled(self) -> None:
++        from msplatform.io.rf_transport_source import read_recorded_rf_source
++
++        migrated = {"family_mother_sample_v1_n100", "family_mother_sample_v1_n1000"}
+         fixture = load(Path(__file__).with_name("fixtures") / "multipole_structural_variant_migration.json")
+         registry = load(PROJECT_ROOT / "config/particle_source_profiles.json")["profiles"]
+         for source in fixture["shared_particle_sources"]:
+             name = source["profile_id"]
+             self.assertIn(name, registry)
+             self.assertFalse(any(f"{variant}_{name}" in registry for variant in ("quadrupole", "hexapole", "octupole")))
+-            self.assertEqual(hashlib.sha256((REPO_ROOT / registry[name]["path"]).read_bytes()).hexdigest().upper(), source["bytes_sha256"])
++            profile = registry[name]
++            path = REPO_ROOT / profile["path"]
++            if name in migrated:
++                reference = profile["recorded_source_receipt"]
++                receipt, rows = read_recorded_rf_source(
++                    path, REPO_ROOT / reference["path"], expected_receipt_sha256=reference["sha256"],
++                )
++                for key in ("sha256", "canonical_table_format", "particle_count", "canonical_states_sha256",
++                            "ordered_particle_ids_sha256"):
++                    self.assertEqual(receipt["particle_source"][key], profile[key])
++                self.assertEqual(len(rows), profile["particle_count"])
++                self.assertEqual(receipt["recorded_origin"]["source_path"], Path(source["original_path"]).name)
++                self.assertEqual(receipt["recorded_origin"]["source_sha256"], source["bytes_sha256"])
++            else:
++                self.assertEqual(path.suffix, ".csv")
++                actual = hashlib.sha256(path.read_bytes()).hexdigest().upper()
++                self.assertEqual(actual, profile["sha256"])
++                self.assertEqual(actual, source["bytes_sha256"])
+ 
+ 
+ if __name__ == "__main__":
+diff --git a/tests/contracts/test_rf_transport_requests.py b/tests/contracts/test_rf_transport_requests.py
+index 5ea5565..1757d6e 100644
+--- a/tests/contracts/test_rf_transport_requests.py
++++ b/tests/contracts/test_rf_transport_requests.py
+@@ -1,4 +1,5 @@
+ """Typed RF admission and current layout consumption; no native execution."""
++from importlib.resources import files
+ import json
+ import os
+ from pathlib import Path
+@@ -281,6 +282,9 @@ class RFTransportRequestTests(unittest.TestCase):
+     def fixture(self, root):
+         store = ArtifactStore(root/"store")
+         reference = registered_layout_fixture(root, store)
++        numerics = files("msplatform").joinpath(
++            "components/rf_multipole/variants/quadrupole/config/simion_solver_numerics.json")
++        (root/"numerics.json").write_bytes(numerics.read_bytes())
+         policy = root/"policy.json"; policy.write_text("{}")
+         context = ExecutionContext(workspace=root/"workspace", python_executable=Path(sys.executable),
+             powershell_executable=Path(sys.executable), tools={}, host_state_path=root/"host.sqlite3",
+diff --git a/tests/contracts/test_simion_assembly_local_geometry.py b/tests/contracts/test_simion_assembly_local_geometry.py
+index 202ac15..153e353 100644
+--- a/tests/contracts/test_simion_assembly_local_geometry.py
++++ b/tests/contracts/test_simion_assembly_local_geometry.py
+@@ -45,35 +45,70 @@ class LocalGeometryFixture:
+ class LocalGeometryTests(LocalGeometryFixture, unittest.TestCase):
+     def test_real_background_and_local_reject_forged_source_layout(self):
+         from types import SimpleNamespace
+-        from tests.contracts.test_simion_assembly_ideal_grids import BackgroundIdealGridTests
++        from msplatform import assembly, components
++        from msplatform.components.registry import ProviderDescriptor, register_provider
++        from msplatform.contracts.machine_contracts import ContractError
++        from tests.contracts.test_support import registered_component as toy
+         from msplatform.adapters.simion.generic_geometry import (
+             compile_assembly_background_geometry, compile_assembly_local_geometry,
+-            validate_assembly_background_geometry,
++            validate_assembly_background_geometry, validate_assembly_local_geometry,
+         )
+-        BackgroundIdealGridTests.setUpClass()
+-        fixture = BackgroundIdealGridTests
+-        numerics = dict(domain=fixture.domain, pitch_mm=2, boundary='native_zero_neumann',
+-                        ideal_surface_rows=fixture.rows)
+-        compiled = compile_assembly_background_geometry(SimpleNamespace(**fixture.snapshot),
+-            numerics=numerics, group_static_voltages=fixture.static)
++
++        provider = 'toy_local_field_layout'
++
++        def resolve(source, profile):
++            resolved, interface = toy.resolve(source, profile)
++            return resolved, dict(interface, component_id=provider)
++
++        def validate(source, resolved, interface):
++            if resolve(source, interface.get('geometry_profile_id')) != (resolved, interface):
++                raise ContractError('local field fixture source or interface mismatch')
++
++        def members(resolved, interface):
++            width = resolved['width_mm']
++            return [*toy.members(resolved, interface), dict(member_id='sheet', electrode_group_id='body',
++                         shape=dict(kind='box', center_mm=[0, 0, 2], size_mm=[width, width, 0]),
++                         source_refs=['/width_mm'], local_frame_id='toy_local', length_unit='mm',
++                         representation_role='ideal_surface')]
++
++        register_provider(ProviderDescriptor(provider, provider, resolve, validate, members, (__name__,)))
++        component = components.resolve_component(dict(provider_id=provider, design=dict(width_mm=2)))
++        transform = self.members[0]['transform'] | {'from_frame_id': 'toy_local'}
++        design = assembly.assemble(dict(schema_version=5, role='assembly_composition',
++            assembly_definition_id='local_field_layout', assembly_frame_id='world',
++            position_tolerance_mm=1e-6, angular_tolerance_rad=1e-6, connections=[], containments=[],
++            instances=[dict(instance_id='part', component_id=provider, transform=transform)]),
++            {'part': component})
++        snapshot = {name: getattr(design, name) for name in
++                    ('composition_plan', 'components_resolved', 'components_source')}
++        static = [dict(instance_id='part', electrode_group_id='body', voltage_v=0)]
++        numerics = dict(domain=self.domain, pitch_mm=2, boundary='native_zero_neumann',
++                        ideal_surface_rows=[dict(instance_id='part', member_id='sheet', row_index=3)])
++        compiled = compile_assembly_background_geometry(design, numerics=numerics, group_static_voltages=static)
+         validate_assembly_background_geometry(compiled)
+         forged = copy.deepcopy(compiled)
+         forged['source_snapshot']['composition_plan']['composition']['instances'][0]['transform']['translation_mm'][0] += 1
+         with self.assertRaises(ValueError):
+             validate_assembly_background_geometry(forged)
+-        bad_provider = copy.deepcopy(fixture.snapshot)
++        bad_provider = copy.deepcopy(snapshot)
+         instance = next(iter(bad_provider['components_source']))
+         bad_provider['components_source'][instance]['unexpected_geometry_authority'] = True
+         with self.assertRaises(ValueError):
+             compile_assembly_background_geometry(SimpleNamespace(**bad_provider),
+-                numerics=numerics, group_static_voltages=fixture.static)
+-        altered = copy.deepcopy(fixture.snapshot)
+-        altered['composition_plan']['composition']['instances'][0]['transform']['translation_mm'][0] += 1
++                numerics=numerics, group_static_voltages=static)
++        altered = copy.deepcopy(snapshot)
++        altered['composition_plan']['composition']['instances'][0]['transform']['translation_mm'][2] += 1
+         local = dict(domain=self.domain, pitch_mm=[1., 1., 1.], dimensions=[9, 9, 9],
+-                     active_window=self.window, ideal_surface_rows=[])
+-        with self.assertRaises(ValueError):
++                     active_window=self.window,
++                     ideal_surface_rows=[dict(instance_id='part', member_id='sheet', row_index=6)])
++        original = compile_assembly_local_geometry(design, numerics=local, group_static_voltages=static)
++        validate_assembly_local_geometry(original)
++        original['source_snapshot']['composition_plan']['composition']['instances'][0]['transform']['translation_mm'][0] += 1
++        with self.assertRaisesRegex(ValueError, 'differs from canonical source projection'):
++            validate_assembly_local_geometry(original)
++        with self.assertRaisesRegex(ValueError, 'align exactly'):
+             compile_assembly_local_geometry(SimpleNamespace(**altered), numerics=local,
+-                group_static_voltages=fixture.static)
++                group_static_voltages=static)
+ 
+     def test_cross_component_csg_retained_clipping_declared_and_source_unchanged(self):
+         before = copy.deepcopy((self.assembly, self.members, self.options))
