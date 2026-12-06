@@ -1,0 +1,41 @@
+diff --git a/tests/contracts/test_simion_model_execution.py b/tests/contracts/test_simion_model_execution.py
+index 51b9ba8f61bccc63d6091ccbc02716f038186fa2..ddafad261d4635ddeb457ec3bfabb6f0e7f606a5 100644
+--- a/tests/contracts/test_simion_model_execution.py
++++ b/tests/contracts/test_simion_model_execution.py
+@@ -476,6 +476,9 @@ class ModelExecutionTests(unittest.TestCase):
+ 
+     @unittest.skipUnless(LUA.is_file(), 'standalone Lua interpreter unavailable')
+     def test_real_model_wrapper_consumer_and_preload_guards_with_indexed_userdata(self):
++        from msplatform.adapters.simion.lua_serialization import bind_native_wire_paths
++        from msplatform.adapters.simion.surface_wire import write_private_surface_wire
++
+         with tempfile.TemporaryDirectory() as directory:
+             root = Path(directory)
+             profiles = [(oa, False, None, fail) for oa in (False, True)
+@@ -489,13 +492,23 @@ class ModelExecutionTests(unittest.TestCase):
+                 if independent_rf:
+                     self.assertEqual({row['native_targets'][0]['domain'] for row in model.document['native_drive_rows']},
+                                      {rf_instance_id or 'first', 'second'})
+-                for path, text in plan.materializations.items():
+-                    Path(path).parent.mkdir(parents=True, exist_ok=True)
+-                    Path(path).write_text(text, encoding='utf-8')
++                session = _InertModelSession(case/'run', None)
++                surface_wires = {}
+                 for row in plan.input_copies:
+                     path = Path(row['destination'])
+                     path.parent.mkdir(parents=True, exist_ok=True)
+                     path.write_bytes(Path(row['source_record']['path']).read_bytes())
++                    if path.name.endswith('_surface.parquet'):
++                        self.assertTrue(path.read_bytes().startswith(b'PAR1'))
++                        wire = write_private_surface_wire(
++                            session, row['source_record'], name=path.with_suffix('.csv').name)
++                        self.assertEqual(wire.read_bytes(), b'0,0,0,nil,nil,nil\n')
++                        surface_wires[str(path)] = wire
++                self.assertEqual(bool(surface_wires), independent_oa or independent_rf)
++                for path, text in plan.materializations.items():
++                    Path(path).parent.mkdir(parents=True, exist_ok=True)
++                    content = bind_native_wire_paths(text, surface_wires, field='surface_witnesses')
++                    Path(path).write_text(content, encoding='utf-8', newline='\n')
+                 frozen = case/'run/inputs/native_sources'
+                 frozen.mkdir()
+                 for name in ('model_drive.lua', 'rf_drive.lua', 'pulse_timing_hook.lua', 'voltage_waveforms.lua'):
