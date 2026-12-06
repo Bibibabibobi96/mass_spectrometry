@@ -1,0 +1,11 @@
+--- a/tests/contracts/test_simion_tracing_units.py
++++ b/tests/contracts/test_simion_tracing_units.py
+@@ -121,7 +121,7 @@
+             before=tracing_applicability(plan)
+             with patch.object(Path,'read_bytes',new=changed_collector):
+                 self.assertNotEqual(tracing_applicability(plan),before)
+-            package = Path(__file__).resolve().parents[2] / 'src/msplatform'
++            package = Path(tracing_applicability.__code__.co_filename).resolve().parents[1]
+             for relative in ('applications/tracing_recovery.py', 'applications/simion_tracing_execution.py',
+                              'applications/simion_tracing_plan.py',
+                              'execution/resources/native_run_path.lua',
