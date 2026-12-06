@@ -41,7 +41,7 @@ class SimionRunnerContractTests(unittest.TestCase):
     def test_applied_design_sidecar_preserves_author_input_and_rejects_old_or_wrong_identity(self):
         source = RUNNER.read_text(encoding='utf-8-sig')
         start = source.index('  $appliedDesignRequest=$null')
-        block = source[start:source.index("  $particleSource=", start)]
+        block = source[start:source.index("  $sourceExtension=", start)]
         author = dict(identity=dict(project_id='rf_multipole_ion_optics'),
                       drive=dict(rf_amplitude_V=153.799712, frequency_Hz=1210000.))
         with tempfile.TemporaryDirectory() as temporary:
@@ -577,7 +577,7 @@ Invoke-IsolatedFrozenPythonModule -Python @@PYTHON@@ -Package $package -Module m
     if($null-eq$resolver-or$null-eq$parameters){throw 'Actual deployment projection missing'}
     $env:COMSOL_64_ROOT=Join-Path '@@CODE@@' 'TEST_ONLY_COMSOL';$env:MATLAB_R2025B_ROOT=Join-Path '@@CODE@@' 'TEST_ONLY_MATLAB'
     $script:HostResourceExecutionContext=@{workspace='@@CODE@@';python_executable='@@PYTHON@@';host_state_path=(Join-Path '@@CODE@@' host.sqlite3);policy_path='@@POLICY@@'}
-    $python='selected-python';$codeRoot='@@CODE@@';$expectedPythonPath=(@((Join-Path $codeRoot 'src'),$codeRoot)-join[IO.Path]::PathSeparator);$resolvedBudget=@{limits=@{}};$runDir='.';$resourceUsage='unused';$pwsh='unused';$task='unused';$report='unused';$RunId='fixture';$workerState=@{launcher_receipt='unused'}
+    $python='selected-python';$codeRoot='@@CODE@@';$expectedPythonPath=(@((Join-Path $codeRoot 'src'),$codeRoot)-join[IO.Path]::PathSeparator);$resolvedBudget=@{limits=@{}};$runDir='.';$resourceUsage='unused';$pwsh='unused';$task='unused';$report='unused';$RunId='fixture';$workerState=@{launcher_receipt='unused';artifact_run_dir='.';native_work='.'}
     function Invoke-ResourceBudgetedProcess {
      param($Limits,$RunDir,$UsagePath,$FilePath,$ArgumentList)
      if($env:SIMULATION_PYTHON_EXE-cne$python-or$env:PYTHONPATH-cne$expectedPythonPath){throw 'Native child did not inherit selected interpreter/frozen source'}
@@ -619,7 +619,8 @@ Invoke-IsolatedFrozenPythonModule -Python @@PYTHON@@ -Package $package -Module m
                 runtime = root / (label + ".json")
                 runtime.write_text(json.dumps(dict(schema_version=1, role="multipole_resolved_runtime_profile",
                     project_id=project, runtime_profile_id="profile", design_profile_id="design",
-                    particle_source=dict(path=str(particle)), engineering_budget=dict(path=str(budget)))), encoding="utf-8")
+                    particle_source=dict(path=str(particle)), engineering_budget=dict(path=str(budget)),
+                    design_profile_resolution=dict(resolved_design={}))), encoding="utf-8")
                 def quote(value):
                     return "'" + str(value).replace("'", "''") + "'"
                 script = root / (label + ".ps1")
@@ -1501,27 +1502,32 @@ exit 0
         self.assertIn("--output $stateReport|Out-Null", source)
         self.assertIn("return Get-Content -LiteralPath $caseSummary", source)
 
-    def test_reference_comsol_run_is_verified_before_simion(self) -> None:
-        source = RUNNER.read_text(encoding="utf-8")
-        for token in (
-            "msplatform.execution.manifest_verification",
-            "--require-status success",
-            "--require-local-run-config",
-            "--require-run-id $ReferenceComsolRunId",
-            "--require-project $ProjectId",
-            "--require-mode resolved_design_transport",
-            "--require-design-profile-id $DesignProfileId",
-            "--require-parent-resolved-design-sha256 $resolvedHash",
-            "--require-particle-source-sha256",
-            "reference_comsol_run_manifest.json",
-            "reference_comsol_run_manifest_sha256",
-            "reference_comsol_source_run_id",
-        ):
-            self.assertIn(token, source)
-        self.assertLess(
-            source.index("msplatform.execution.manifest_verification"),
-            source.index("Invoke-SimionStep 'gem2pa'"),
-        )
+    @unittest.skipUnless(shutil.which("pwsh"), "PowerShell 7 required")
+    def test_finite_simion_refuses_retired_comsol_predecessor_parameter(self) -> None:
+        # Finite calculations are independent; the separate comparison owner
+        # validates both selected manifests after calculation.
+        # Compare PowerShell's structured binding error, not localized console prose.
+        script = """
+$ErrorActionPreference = 'Stop'
+try {
+    & $env:MSPLATFORM_RF_RETIRED_COMMAND -ReferenceComsolRunId retired
+} catch {
+    [pscustomobject]@{
+        error_id = $_.FullyQualifiedErrorId.Split(',')[0]
+        parameter = $_.Exception.ParameterName
+    } | ConvertTo-Json -Compress
+    exit 1
+}
+"""
+        with tempfile.TemporaryDirectory() as directory:
+            result = subprocess.run([shutil.which("pwsh"), "-NoProfile", "-NonInteractive",
+                "-Command", script], cwd=directory, capture_output=True, text=True,
+                encoding="utf-8", errors="replace", timeout=30,
+                env={**os.environ, "MSPLATFORM_RF_RETIRED_COMMAND": str(RUNNER)})
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertEqual(json.loads(result.stdout), {
+            "error_id": "NamedParameterNotFound", "parameter": "ReferenceComsolRunId",
+        })
 
     def test_project_wrappers_are_thin_profile_consumers(self) -> None:
         wrapper_path = REPO_ROOT / "src/msplatform/applications/resources/run_simion_finite_3d_transport.ps1"

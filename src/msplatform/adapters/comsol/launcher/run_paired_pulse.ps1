@@ -4,6 +4,10 @@ $ErrorActionPreference='Stop'
 $started=(Get-Process -Id $PID).StartTime.ToUniversalTime().Ticks
 & $Python -I -B -c 'import sys;from pathlib import Path;from msplatform.execution.paired_pulse_worker import authenticate_phase;s=authenticate_phase(Path(sys.argv[1]),int(sys.argv[2]),int(sys.argv[3]));assert s["phase"]==sys.argv[4] and not s["adopt"]' $PhaseSpec $PID $started 'comsol'
 if($LASTEXITCODE-ne0){throw 'Native pulse leaf requires its exact active managed phase.'}
+      $pulsePrivateWork=$env:MSPLATFORM_COMSOL_PULSE_NATIVE_WORK
+      if(-not $pulsePrivateWork-or-not [IO.Path]::IsPathFullyQualified($pulsePrivateWork)-or-not(Test-Path -LiteralPath $pulsePrivateWork -PathType Container)){
+        throw 'COMSOL pulse requires this managed native work directory.'
+      }
       Set-PairedStage 'verify_native_model'
       $model=if($savedParticle){$completed.particle_model}else{$plan.model}
       $null=Invoke-PulsePython 'from msplatform.execution.retention import verify_record; verify_record("native pulse model",json.loads(sys.argv[1]));print("{}")' `
@@ -33,13 +37,9 @@ if($LASTEXITCODE-ne0){throw 'Native pulse leaf requires its exact active managed
       if(-not$writerUnknown-and$writersStopped){
         try{
           if(-not$comsolFailure-and$nativeExit-eq0){
-            $null=Invoke-PulsePython 'from msplatform.adapters.comsol.paired_pulse import publish_comsol_observations;print(json.dumps(publish_comsol_observations(*map(Path,sys.argv[1:]))))' @($planPath,$tasks.observation_wire,$tasks.output_dir)
+            $null=Invoke-PulsePython 'from msplatform.adapters.comsol.paired_pulse import publish_comsol_observations;print(json.dumps(publish_comsol_observations(*map(Path,sys.argv[1:5]),sys.argv[5])))' @($planPath,$pulsePrivateWork,$tasks.output_dir,$comsolCompletion,$RunId)
           }
         }catch{if($comsolFailure){$comsolFailure.Exception.Data['comsol_closeout_error']=$_}else{$comsolFailure=$_}}
-        finally{
-          try{if(Test-Path -LiteralPath $tasks.observation_wire){Remove-Item -LiteralPath $tasks.observation_wire -ErrorAction Stop}}
-          catch{if($comsolFailure){$comsolFailure.Exception.Data['comsol_closeout_error']=$_}else{$comsolFailure=$_}}
-        }
       }
       if($comsolFailure){throw $comsolFailure}
       if($nativeExit-ne0){throw 'COMSOL particle execution/export failed; raw saved particle model and native facts are retained.'}

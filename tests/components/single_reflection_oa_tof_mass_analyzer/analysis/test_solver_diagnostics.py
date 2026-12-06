@@ -3,7 +3,6 @@ from __future__ import annotations
 import json
 import math
 import os
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -100,49 +99,31 @@ class SolverDiagnosticsTest(unittest.TestCase):
             self.assertIn("charge_state must be a finite nonzero integer", result.stderr)
             self.assertFalse(output.exists())
 
-    def test_powershell_wrapper_resolves_relative_inputs_from_callers_directory(self) -> None:
-        repo = Path(__file__).resolve().parents[4]
-        if not shutil.which("pwsh"):
-            self.skipTest("PowerShell wrapper requires pwsh")
-        from msplatform.execution.oa_source_closure import (
-            freeze_oa_source_closure, verify_oa_source_closure,
-        )
-        source_id = "src/msplatform/adapters/simion/resources/analyze_ideal_field_log.ps1"
+    def test_installed_census_uses_callers_relative_inputs_not_pythonpath(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            (root / "particles.ion").write_text("0,524,1,0,0,0,0,0,5,1,0\n", encoding="ascii")
-            (root / "simion.log").write_text("", encoding="utf-8")
-            code = root / "frozen code"
-            closure = freeze_oa_source_closure(code, root / "artifacts", Path(sys.executable),
-                science_root=Path(__file__).resolve().parents[4], extra_source_ids=(source_id,))
-            verify_oa_source_closure(closure)
-            frozen_source = (code / source_id).read_text(encoding="utf-8")
-            self.assertEqual(frozen_source, (repo / source_id).read_text(encoding="utf-8"))
-            self.assertIn("[string]$PythonExe", frozen_source)
-            self.assertNotIn("Join-Path $repoRoot '.venv", frozen_source)
-            evil = root / "untrusted" / "msplatform"
-            evil.mkdir(parents=True)
-            (evil / "__init__.py").write_text("raise RuntimeError('untrusted package selected')", encoding="utf-8")
-            for label, wrapper, selected_python, conflicting_python in (
-                ("live", repo / source_id, sys.executable, str(root / "unavailable-python.exe")),
-                ("frozen", code / source_id, sys.executable, str(root / "unavailable-python.exe")),
-            ):
-                with self.subTest(label=label):
-                    quoted_wrapper = str(wrapper).replace("'", "''")
-                    command = (
-                        f"& '{quoted_wrapper}' -Log simion.log -IonFile particles.ion "
-                        f"-Mode test -Distribution fixed -AllowIncompleteCensus "
-                        f"-PythonExe '{selected_python}' | ConvertTo-Json -Depth 5"
-                    )
-                    result = subprocess.run(
-                        ["pwsh", "-NoProfile", "-Command", command], cwd=root, check=True,
-                        env={**os.environ, "SIMULATION_PYTHON_EXE": conflicting_python, "PYTHONPATH": str(evil.parent), "PYTHONOPTIMIZE": "1"},
-                        capture_output=True, text=True, encoding="utf-8", timeout=60,
-                    )
-                    report = json.loads(result.stdout)
-                    self.assertEqual(report["PeakStatus"], "no_hits")
-                    self.assertEqual(report["UnobservedParticleIds"], [1])
-                    self.assertFalse((root / f"{label}.csv").exists())
+            ion = root / "particles.ion"
+            log = root / "simion.log"
+            ion.write_text("0,524,1,0,0,0,0,0,5,1,0\n", encoding="ascii")
+            log.write_text("", encoding="utf-8")
+            before = {item: item.read_bytes() for item in (ion, log)}
+            shadow = root / "untrusted" / "msplatform"
+            shadow.mkdir(parents=True)
+            (shadow / "__init__.py").write_text(
+                "raise RuntimeError('untrusted package selected')", encoding="utf-8")
+            result = subprocess.run(
+                [sys.executable, "-I", "-B", "-m", "msplatform.cli", "oa-simion-census",
+                 "--log", log.name, "--ion-file", ion.name, "--mode", "test",
+                 "--distribution", "fixed", "--allow-incomplete-census"],
+                cwd=root, check=True,
+                env={**os.environ, "PYTHONPATH": str(shadow.parent), "PYTHONOPTIMIZE": "1"},
+                capture_output=True, text=True, encoding="utf-8", timeout=60,
+            )
+            report = json.loads(result.stdout)
+            self.assertEqual(report["PeakStatus"], "no_hits")
+            self.assertEqual(report["UnobservedParticleIds"], [1])
+            self.assertEqual({item: item.read_bytes() for item in before}, before)
+            self.assertEqual(set(root.iterdir()), {ion, log, shadow.parent})
 
     def _analyze_events(
         self,

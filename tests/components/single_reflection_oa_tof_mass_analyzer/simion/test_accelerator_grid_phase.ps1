@@ -36,7 +36,6 @@ $builder = Join-Path $simionRoot 'build_two_zone_pa.lua'
 $gem = Join-Path $simionRoot 'two_zone_accelerator.gem'
 $program = Join-Path $simionRoot 'oatof_ideal_grounded.lua'
 $fieldExporter = Join-Path $PSScriptRoot 'test_support\export_accelerator_grid_phase_field.lua'
-$logAnalyzer = Join-Path $simionRoot 'analyze_ideal_field_log.ps1'
 $pythonAnalyzer = Join-Path $repoRoot 'src\msplatform\applications\oa_accelerator_field.py'
 $fixedN100 = Join-Path $formalDir 'oatof_comsol_524amu_gaussian_N100.ion'
 $contract = Get-Content -LiteralPath (Join-Path $projectRoot 'config\resolved_geometry.json') -Raw -Encoding UTF8 | ConvertFrom-Json
@@ -44,7 +43,7 @@ $geometry = $contract.geometry_mm
 $accelerator = $contract.geometry_derivation.accelerator
 $build = $contract.simion_geometry_build.accelerator
 
-foreach ($path in @($SimionExe,$builder,$gem,$program,$fieldExporter,$logAnalyzer,$pythonAnalyzer,$pythonExe,$fixedN100)) {
+foreach ($path in @($SimionExe,$builder,$gem,$program,$fieldExporter,$pythonAnalyzer,$pythonExe,$fixedN100)) {
   if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "Required file is missing: $path" }
 }
 New-Item -ItemType Directory -Force -Path $modelScratch,$runDir,$resultDir,$workbenchDir | Out-Null
@@ -156,7 +155,9 @@ foreach ($case in $cases) {
         if (($receipt.identity | ConvertTo-Json -Depth 8 -Compress) -ne ($identity | ConvertTo-Json -Depth 8 -Compress) -or
             ($receipt.log.sha256 -ne (Get-GridPhaseFileRecord $stdout).sha256) -or
             ([long]$receipt.log.bytes -ne (Get-GridPhaseFileRecord $stdout).bytes)) { throw 'Recorded grid-phase flight identity differs; reuse refused.' }
-        & $logAnalyzer -Log $stdout -IonFile $run.Ion -Mode $case.Name -Distribution $run.Name | Out-Null
+        & $pythonExe -I -B -m msplatform.cli oa-simion-census `
+          --log $stdout --ion-file $run.Ion --mode $case.Name --distribution $run.Name | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw 'Grid-phase log analysis failed.' }
       } else {
         if ((Test-Path -LiteralPath $stdout) -or (Test-Path -LiteralPath $stderr) -or (Test-Path -LiteralPath $receiptPath)) { throw 'Existing grid-phase flight evidence cannot be overwritten; use a new run identity.' }
         Write-Host ("Flying {0} / {1}" -f $case.Name,$run.Name)
@@ -169,7 +170,9 @@ foreach ($case in $cases) {
           $args = @('--default-num-particles',[string]$run.N) + $args
         }
         Invoke-SimionProcess $args $workbenchDir $stdout $stderr
-        & $logAnalyzer -Log $stdout -IonFile $run.Ion -Mode $case.Name -Distribution $run.Name | Out-Null
+        & $pythonExe -I -B -m msplatform.cli oa-simion-census `
+          --log $stdout --ion-file $run.Ion --mode $case.Name --distribution $run.Name | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw 'Grid-phase log analysis failed.' }
         [ordered]@{schema_version=1; identity=$identity; log=(Get-GridPhaseFileRecord $stdout)} | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $receiptPath -Encoding UTF8
       }
     }

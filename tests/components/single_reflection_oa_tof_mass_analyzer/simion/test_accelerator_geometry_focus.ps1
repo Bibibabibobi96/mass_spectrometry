@@ -32,7 +32,6 @@ $gem = Join-Path $simionRoot 'two_zone_accelerator.gem'
 $program = Join-Path $simionRoot 'oatof_ideal_grounded.lua'
 $fly2 = Join-Path $simionRoot 'oatof_ideal_grounded.fly2'
 $iobBuilder = Join-Path $simionRoot 'build_oatof_iob.lua'
-$logAnalyzer = Join-Path $simionRoot 'analyze_ideal_field_log.ps1'
 
 New-Item -ItemType Directory -Force -Path $scratchDir,$runDir,$resultDir,$logDir | Out-Null
 Push-Location $repoRoot
@@ -150,9 +149,10 @@ try {
     '--adjustable',("accelerator_grid2_z_mm={0:R}" -f $grid2Z),
     '--adjustable',("accelerator_instance_z_mm={0:R}" -f $instanceZ),$focusIob)
   Invoke-Simion $args $stdout $stderr
-  $summary = & $logAnalyzer -Log $stdout -IonFile $ionPath -Mode 'strict_focus_geometry' `
-    -Distribution 'fixedN100'
+  $summaryJson = & $PythonExe -I -B -m msplatform.cli oa-simion-census `
+    --log $stdout --ion-file $ionPath --mode strict_focus_geometry --distribution fixedN100
   if ($LASTEXITCODE -ne 0) { throw 'Focus log analysis failed.' }
+  $summary = ($summaryJson -join "`n") | ConvertFrom-Json
   $summary | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $resultDir 'solver_summary.json') -Encoding UTF8
   if ([int]$summary.Hit -ne 100) { throw "Focus hit count is $($summary.Hit), expected 100." }
 } finally {

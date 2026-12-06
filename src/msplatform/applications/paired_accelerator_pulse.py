@@ -127,13 +127,6 @@ def _budget(path: Path, committed_new_bytes: int) -> dict[str, Any]:
     return budget
 
 
-def _remove_private_source_wire(log_dir: Path, *, writer_unknown: bool, host_unknown: bool) -> None:
-    """Remove only the private native source wire after its writer has stopped."""
-    path = log_dir / 'pulse-source-wire.csv'
-    if not writer_unknown and not host_unknown and not path.is_symlink():
-        path.unlink(missing_ok=True)
-
-
 def load_completed_pulse_stages(plan_path, predecessor_manifest, snapshot_manifest):
     """Compose published neutral bindings with the actual SIMION evidence decoder."""
     from types import SimpleNamespace
@@ -226,10 +219,13 @@ def _execute(session: RunSession, *, request_path, request_record, resource_reco
              predecessor_record, committed_new_bytes, caller_record) -> dict:
     import time
     started=time.monotonic();failure=None;active='prepare';phase_receipts={};completed={}
+    private_work = None
+    private_writer_uncertain = False
     scope=current_native_artifact_scope()
     resource=next(row for row in resource_records if Path(row['path']).name=='paired_pulse_phase.ps1')
     phases=['prepare'] if dry_run else ['prepare','baseline','replay','comsol','comparison']
     def phase(name, *, adopt=False):
+        nonlocal private_writer_uncertain
         role='GATE' if name in {'prepare','comparison'} or adopt else ('COMSOL' if name=='comsol' else 'SIMION')
         stage='prepare' if name=='prepare' else ('postprocess' if role=='GATE' else ('solver' if name=='comsol' else 'flight'))
         spec=dict(schema_version=1,role_name='paired_pulse_managed_phase',phase=name,
@@ -243,11 +239,45 @@ def _execute(session: RunSession, *, request_path, request_record, resource_reco
         credential=file_record(path,'required_evidence');session.add_input('pulse_'+name+'_phase',credential)
         immutable=[credential,*resource_records,request_record,*([execution_budget_record] if execution_budget_record else [])]
         if predecessor_record:immutable.append(predecessor_record)
-        session.run_process('pulse_'+name, executable=session.context.powershell_executable,
+        launch = dict(executable=session.context.powershell_executable,
             arguments=['-NoLogo','-NoProfile','-NonInteractive','-File',resource['path'],
                        '-PhaseSpec',str(path),'-Python',str(session.context.python_executable)],
             role=role,stage=stage,limits={'transient_run_directory_bytes':committed_new_bytes},
             immutable_input_records=immutable)
+        if name != 'comsol' or adopt:
+            session.run_process('pulse_'+name, **launch)
+            return
+        from msplatform.adapters.comsol.paired_pulse import PRIVATE_WORK_ENV, validate_stopped_pulse_writer
+        from msplatform.execution.processes import ProcessExecutionError
+
+        assert private_work is not None
+        primary = None
+        try:
+            session.run_process('pulse_'+name, **launch,
+                environment={PRIVATE_WORK_ENV: str(private_work)}, run_in_native_work=True)
+        except BaseException as error:
+            primary = error
+            raise
+        finally:
+            # Outer monitoring accounts for this Store's scratch. The delegated
+            # launcher and phase must additionally prove their own release.
+            if not isinstance(primary, ProcessExecutionError) or primary.receipt.get("not_started") is not True:
+                private_writer_uncertain = True
+                session.mark_native_work_writer_uncertain(True)
+                try:
+                    closeout = _read(session.result_dir/'paired_pulse_comsol_native_completion.json')
+                    if (closeout.get('writer_completion_unknown') is not False
+                            or closeout.get('host_release_unknown') is not False):
+                        raise ValueError('COMSOL pulse phase closeout is unconfirmed')
+                    validate_stopped_pulse_writer(session.artifact_run_dir/'logs/comsol_completion.json',
+                                                  session.run_id)
+                except Exception as status:
+                    if primary is None:
+                        raise
+                    primary.add_note(f'Private COMSOL pulse writer unconfirmed: {status}')
+                else:
+                    session.mark_native_work_writer_uncertain(False)
+                    private_writer_uncertain = False
     try:
         session.add_input('paired_pulse_request',_copy(request_record,session.input_dir/'store_request.json'))
         session.add_input('paired_pulse_calculation',caller_record)
@@ -276,8 +306,9 @@ def _execute(session: RunSession, *, request_path, request_record, resource_reco
                     from msplatform.adapters.comsol.paired_pulse import materialize_comsol_task
                     frozen=_read(session.input_dir/'pulse_frozen_context.json')
                     saved=record_path(completed['particle_model']) if completed.get('particle_model') else None
+                    private_work = session.native_work_directory()
                     task=materialize_comsol_task(plan,session.artifact_run_dir/'comsol',
-                        Path(frozen['execution_root']),saved_particle_model=saved)
+                        Path(frozen['execution_root']),saved_particle_model=saved,private_work=private_work)
                     _write(session.input_dir/'pulse_comsol_task.json',task)
             else:
                 key={'baseline':'simion_baseline','replay':'simion_replay','comsol':'particle_exports'}.get(name)
@@ -299,7 +330,7 @@ def _execute(session: RunSession, *, request_path, request_record, resource_reco
                 if path.is_file():phase_receipts[name]=_read(path)
             native=[row for receipt in phase_receipts.values() for row in receipt['operations']]
             releases=[row for receipt in phase_receipts.values() for row in receipt['resource_releases']]
-            unknown=any(row['writer_completion_unknown'] for row in phase_receipts.values())
+            unknown=private_writer_uncertain or any(row['writer_completion_unknown'] for row in phase_receipts.values())
             if active == 'comsol' and 'comsol' not in phase_receipts:
                 unknown = True
             host_unknown=any(row['host_release_unknown'] for row in phase_receipts.values())
@@ -324,9 +355,6 @@ def _execute(session: RunSession, *, request_path, request_record, resource_reco
                 native_path_preparation={key:sum(row['native_path_preparation'][key] for row in phase_receipts.values()) for key in ('calls','elapsed_seconds','transport_bytes')})
             _write(session.result_dir/'paired_pulse_summary.json',summary)
             _write(session.result_dir/'paired_pulse_native_completion.json',dict(operations=native,resource_releases=releases))
-            # Native writer has drained (or never started); this is a private
-            # solver input wire and is not a published scientific payload.
-            _remove_private_source_wire(session.log_dir, writer_unknown=unknown, host_unknown=host_unknown)
             outputs=declare_stage_payload(session)
             if failure is not None:
                 failure.failure_output_paths=outputs

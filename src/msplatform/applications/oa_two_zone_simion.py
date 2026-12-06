@@ -69,7 +69,7 @@ def _fly_n100(inputs: TwoZoneNativeInputs, runtime_receipt: Path, run: Callable)
         if not path.is_file():
             raise RuntimeError(f'Required SIMION transport input is missing: {path}')
     for path in (logs/'simion_n100.log', logs/'simion_n100.stderr.log',
-                 logs/'simion_flight_completion.json', root/'results/simion_particles.csv',
+                 logs/'simion_flight_completion.json', root/'results/simion_particles.parquet',
                  root/'results/simion_transport_diagnostics.json', root/'results/simion_transport_summary.json',
                  logs/'two_zone_flight_request.json'):
         if path.exists():

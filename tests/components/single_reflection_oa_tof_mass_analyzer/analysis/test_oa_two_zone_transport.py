@@ -92,6 +92,23 @@ class OaTwoZoneTransportTests(unittest.TestCase):
             self.assertEqual(request['run_id'],inputs.run_id)
             self.assertFalse((root/'results/simion_particles.csv').exists())
 
+    def test_existing_canonical_particles_stop_before_starting_flight(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            ion, log = source(root)
+            log.unlink()
+            inputs, receipt = self._native_inputs(root, ion)
+            particles = root / 'results' / 'simion_particles.parquet'
+            particles.parent.mkdir(exist_ok=True)
+            sentry = b'pre-existing canonical artifact'
+            particles.write_bytes(sentry)
+            managed = mock.Mock()
+            with self.assertRaisesRegex(RuntimeError, r'Refusing to overwrite.+simion_particles[.]parquet'):
+                _fly_n100(inputs, receipt, managed)
+            managed.assert_not_called()
+            self.assertEqual(particles.read_bytes(), sentry)
+            self.assertFalse((root / 'logs' / 'two_zone_flight_request.json').exists())
+
     def test_native_request_uses_public_execution_projection_without_resolving_alias(self):
         with tempfile.TemporaryDirectory() as directory:
             root=Path(directory);ion,log=source(root);log.unlink()

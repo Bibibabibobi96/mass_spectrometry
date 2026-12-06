@@ -68,8 +68,12 @@ class PairedPulsePreparationTests(unittest.TestCase):
                 plan=self.run_prepare(root,author,root/'out')
                 plan_path=root/'out/paired_accelerator_pulse_plan.json'
                 rows=read_source_table(plan['source_table'],frame_id=plan['frame_id'],clock_epoch_id=plan['clock_epoch_id'],source_time_us=plan['source_time_us'],expected_particle_ids=ids)
-                task=materialize_comsol_task(plan_path,root/'native/comsol',ROOT)
-                with Path(task['source_wire']).open(newline='',encoding='utf8') as stream:
+                private=(root/'native-work');private.mkdir()
+                task=materialize_comsol_task(plan_path,root/'native/comsol',ROOT,private_work=private)
+                self.assertNotIn(str(private), Path(task['matlab']).read_text())
+                self.assertNotIn(str(private), json.dumps(task))
+                self.assertEqual(list((root/'native').rglob('*.csv')), [])
+                with (private/'pulse-source-wire.csv').open(newline='',encoding='utf8') as stream:
                     wire=list(csv.DictReader(stream))
                 self.assertEqual([int(row['particle_id']) for row in wire],ids)
                 for expected,actual in zip(rows,wire,strict=True):
@@ -88,18 +92,6 @@ class PairedPulsePreparationTests(unittest.TestCase):
                 self.assertEqual(tasks[0]['clock_epoch_id'],plan['clock_epoch_id'])
                 self.assertFalse((root/'out/source.csv').exists())
                 self.assertNotIn('source_csv',plan)
-
-    def test_private_source_wire_cleanup_requires_stopped_writer(self):
-        from msplatform.applications.paired_accelerator_pulse import _remove_private_source_wire
-        with tempfile.TemporaryDirectory() as directory:
-            root=Path(directory); wire=root/'pulse-source-wire.csv'
-            for writer_unknown, host_unknown in ((True,False),(False,True)):
-                wire.write_text('private native wire')
-                _remove_private_source_wire(root,writer_unknown=writer_unknown,host_unknown=host_unknown)
-                self.assertTrue(wire.exists())
-            _remove_private_source_wire(root,writer_unknown=False,host_unknown=False)
-            self.assertFalse(wire.exists())
-            _remove_private_source_wire(root,writer_unknown=False,host_unknown=False)
 
     def test_strict_json_bom_and_numeric_controls(self):
         with tempfile.TemporaryDirectory() as directory:

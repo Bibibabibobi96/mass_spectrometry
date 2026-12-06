@@ -23,22 +23,23 @@ class SimionCensusTests(unittest.TestCase):
             with self.assertRaises(ValueError):analyze_simion_census(request)
             self.assertEqual(log.read_bytes(),changed);self.assertEqual(ion.read_bytes(),before[ion])
 
-    def test_powershell_summary_uses_same_read_only_census(self):
-        import shutil, subprocess, sys
-        if not shutil.which('pwsh'): self.skipTest('PowerShell unavailable')
-        repo=Path(__file__).resolve().parents[2]
-        script=repo/'src/msplatform/adapters/simion/resources/analyze_ideal_field_log.ps1'
+    def test_public_cli_counts_hits_without_writing_files(self):
+        import json, subprocess, sys
+        import msplatform
+        retired = Path(msplatform.__file__).resolve().parent / 'adapters/simion/resources/analyze_ideal_field_log.ps1'
+        self.assertFalse(retired.exists())
         with tempfile.TemporaryDirectory() as temp:
             root=Path(temp);ion=root/'ions.ion';log=root/'simion.log'
             ion.write_text('0,524,1,0,0,0,0,0,5,1,0\n'*3,encoding='ascii')
             log.write_text(''.join(f'TRACE: detector_crossing ion={i} t={10+i} x=0 y=0 z=0 r=0 zmax=4\n' for i in range(1,4)),encoding='utf8')
             before={p:p.read_bytes() for p in (ion,log)}
-            command=[shutil.which('pwsh'),'-NoProfile','-File',str(script),'-Log',str(log),'-IonFile',str(ion),'-Mode','test','-Distribution','fixed','-PythonExe',sys.executable]
-            result=subprocess.run(command,cwd=repo,capture_output=True,text=True,encoding='utf-8',errors='replace',timeout=30)
+            command=[sys.executable,'-I','-B','-m','msplatform.cli','oa-simion-census',
+                     '--log',str(log),'--ion-file',str(ion),'--mode','test','--distribution','fixed']
+            result=subprocess.run(command,cwd=root,capture_output=True,text=True,encoding='utf-8',errors='replace',timeout=30)
             self.assertEqual(result.returncode,0,result.stdout+result.stderr)
-            self.assertIn('Hit',result.stdout)
+            self.assertEqual(json.loads(result.stdout)['Hit'],3)
             self.assertEqual(before,{p:p.read_bytes() for p in before});self.assertEqual(set(root.iterdir()),{ion,log})
-            bad=subprocess.run([*command,'-ParticleCsv',str(ion)],cwd=repo,capture_output=True,text=True,encoding='utf-8',errors='replace',timeout=30)
+            bad=subprocess.run([*command,'--particle-csv',str(ion)],cwd=root,capture_output=True,text=True,encoding='utf-8',errors='replace',timeout=30)
             self.assertNotEqual(bad.returncode,0)
             self.assertEqual(before,{p:p.read_bytes() for p in before})
 

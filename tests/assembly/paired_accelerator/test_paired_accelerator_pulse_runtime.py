@@ -425,7 +425,9 @@ class PairedPulseRuntimeTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             root=Path(temp);plan,_,_=fixture(root)
             saved=root/"saved particle.mph"
-            tasks=materialize_comsol_task(plan,root/"comsol",ROOT,saved_particle_model=saved)
+            with tempfile.TemporaryDirectory() as work:
+                tasks=materialize_comsol_task(plan,root/"comsol",ROOT,saved_particle_model=saved,
+                    private_work=Path(work).resolve())
             text=Path(tasks["matlab"]).read_text()
             self.assertIn(saved.resolve().as_posix(),text)
             self.assertIn("run_paired_accelerator_pulse(",text)
@@ -703,26 +705,40 @@ class PairedPulseRuntimeTests(unittest.TestCase):
         from msplatform.adapters.comsol.paired_pulse import publish_comsol_observations
         from msplatform.io.paired_pulse_comsol_table import COLUMNS, FILENAME
 
-        with tempfile.TemporaryDirectory() as temp:
+        with tempfile.TemporaryDirectory() as temp, tempfile.TemporaryDirectory() as work:
             root = Path(temp)
             plan_path, _, _ = fixture(root)
             plan = json.loads(plan_path.read_text())
             model = self.saved_particle(root, plan_path)
             (root/'logs').mkdir(exist_ok=True)
-            tasks = materialize_comsol_task(plan_path, root/'comsol', ROOT, saved_particle_model=model)
-            wire = Path(tasks['observation_wire'])
+            output=root/'comsol'
+            scratch=Path(work).resolve()
+            materialize_comsol_task(plan_path, output, ROOT, saved_particle_model=model, private_work=scratch)
+            wire = scratch/'pulse-cpt-wire.csv'
             with wire.open('w', newline='', encoding='utf-8') as stream:
                 writer = csv.writer(stream)
                 writer.writerow(COLUMNS)
                 for idx,pid in enumerate(plan['selected_particle_ids'], 1):
                     for time in plan['observation_times_us']:
                         writer.writerow([pid,idx,time,0,0,0,1250,-500,2000,1,1,'NaN'])
-            facts_path = root/'comsol/paired_pulse_native_facts.json'
+            facts_path = output/'paired_pulse_native_facts.json'
             facts_path.write_text(json.dumps(dict(schema_version=1, role='paired_accelerator_pulse_native_facts',
                 plan_path=str(plan_path), model_path=str(model), initial_complete=True, particle_count=2,
                 observation_count=4, actual_observation_times_us=plan['observation_times_us'])), encoding='utf-8')
-            published = publish_comsol_observations(plan_path,wire,root/'comsol')
-            wire.unlink()  # The stopped-owner PowerShell operation removes this private wire.
+            completion=root/'launcher.json'
+            receipt=dict(role='comsol_launcher_completion',schema_version=1,run_id='case',
+                operations=[dict(operation_id='launcher-attempt-1',observation=dict(exit_confirmed=False,
+                    returncode=0,process_id=321,process_started_at_utc_ticks=12345678))],
+                host_release=dict(inherited=False,token='lease',result=dict(status='released',token='lease'),error=None))
+            completion.write_text(json.dumps(receipt), encoding='utf-8')
+            with self.assertRaisesRegex(ValueError,'observation lacks'):
+                publish_comsol_observations(plan_path,scratch,output,completion,'case')
+            self.assertTrue(wire.is_file())
+            self.assertFalse((output/FILENAME).exists())
+            receipt['operations'][0]['observation']['exit_confirmed']=True
+            completion.write_text(json.dumps(receipt), encoding='utf-8')
+            published = publish_comsol_observations(plan_path,scratch,output,completion,'case')
+            self.assertTrue(wire.is_file())  # Store, not the native leaf, owns disposal.
             self.assertEqual(Path(published['path']).name, FILENAME)
             self.assertEqual(list((root/'comsol').glob('*.csv')), [])
             manifest,snapshot = self.publish(root,plan_path)

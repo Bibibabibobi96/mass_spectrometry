@@ -23,7 +23,7 @@ class PairedPulseCompositionTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             PairedAcceleratorPulseRequest({},'prepare',{})
 
-    def scenario(self, root, completed, fail_phase=None):
+    def scenario(self, root, completed, fail_phase=None, *, interrupted=False):
         run=root/'run';run.mkdir();inputs=run/'inputs';inputs.mkdir();results=run/'results';results.mkdir();logs=run/'logs';logs.mkdir()
         plan_root=root/'plan';plan_root.mkdir();plan,*_=fixture(plan_root)
         plan_value=json.loads(plan.read_text())
@@ -31,6 +31,8 @@ class PairedPulseCompositionTests(unittest.TestCase):
         predecessor=root/'predecessor.json';predecessor.write_text('{}')
         config=run/'run_config.json';config.write_text('{"inputs":{}}')
         captured=[]
+        scratch=root/'private';scratch.mkdir()
+        uncertain=[]
         def add_input(name,record):
             value=json.loads(config.read_text());value['inputs'][name]=record;application._write(config,value)
         def process(operation_id,**kwargs):
@@ -44,27 +46,44 @@ class PairedPulseCompositionTests(unittest.TestCase):
                 # Real canonical task generator has already run, before the first Fly boundary.
                 task=json.loads((inputs/'pulse_comsol_task.json').read_text())
                 self.assertIn('run_paired_accelerator_pulse(',Path(task['matlab']).read_text())
-            if spec['phase']==fail_phase:
+            if spec['phase']=='comsol' and not spec['adopt']:
+                self.assertTrue(kwargs['run_in_native_work'])
+                self.assertEqual(kwargs['environment'], {'MSPLATFORM_COMSOL_PULSE_NATIVE_WORK': str(scratch)})
+                self.assertTrue((scratch/'pulse-source-wire.csv').is_file())
+                (scratch/'pulse-cpt-wire.csv').write_text('private observation bytes')
+                if not interrupted:
+                    application._write(logs/'comsol_completion.json',dict(role='comsol_launcher_completion',schema_version=1,
+                        run_id='run',operations=[dict(operation_id='launcher-attempt-1',observation=dict(
+                            exit_confirmed=True,returncode=0,process_id=321,process_started_at_utc_ticks=12345678))],
+                            host_release=dict(inherited=False,token='lease',result=dict(status='released',token='lease'),error=None)))
+            if spec['phase']==fail_phase and (interrupted or fail_phase!='comsol'):
                 raise RuntimeError('ORIGINAL_PULSE_FAILURE')
             application._write(results/('paired_pulse_'+spec['phase']+'_native_completion.json'),dict(
                 operations=[],resource_releases=[],writer_completion_unknown=False,host_release_unknown=False,
                 failure_reason=None,elapsed_seconds=0.,native_path_preparation=dict(calls=0,elapsed_seconds=0.,transport_bytes=0)))
+            if spec['phase']==fail_phase:
+                raise RuntimeError('ORIGINAL_PULSE_FAILURE')
         session=SimpleNamespace(input_dir=inputs,result_dir=results,log_dir=logs,run_config=config,
             artifact_run_dir=run,run_id='run',context=SimpleNamespace(workspace=root,tools={'simion':root/'never.exe'},
             powershell_executable=root/'never-pwsh.exe',python_executable=root/'never-python.exe'),
-            add_input=add_input,run_process=process)
+            add_input=add_input,run_process=process,native_work_directory=lambda:scratch,
+            mark_native_work_writer_uncertain=uncertain.append,file_roles={},
+            declare_file=lambda path, role: path)
         scope=dict(store=SimpleNamespace(root=root/'store'),run_id='parent')
         options=dict(request_path=author,request_record=file_record(author),resource_records=application._resource_records(),
             dry_run=False,execution_budget_path=None,execution_budget_record=None,predecessor_manifest=predecessor,
             predecessor_record=file_record(predecessor),committed_new_bytes=1024,caller_record=file_record(Path(__file__)))
         with patch.object(application,'current_native_artifact_scope',return_value=scope), \
-             patch.object(application,'load_completed_pulse_stages',return_value=completed), \
-             patch.object(application,'declare_stage_payload',return_value=[]):
+             patch.object(application,'load_completed_pulse_stages',return_value=completed):
             if fail_phase:
                 with self.assertRaisesRegex(RuntimeError,'ORIGINAL_PULSE_FAILURE'):
                     application._execute(session,**options)
             else:
                 application._execute(session,**options)
+        self.assertEqual(list(run.rglob('*.csv')), [])
+        if fail_phase=='comsol':
+            self.assertTrue((scratch/'pulse-cpt-wire.csv').is_file())
+            self.assertEqual(uncertain,[True] if interrupted else [True,False])
         return captured,json.loads((results/'paired_pulse_summary.json').read_text())
 
     def test_phase_roles_adoption_and_original_task_before_fly(self):
@@ -88,6 +107,14 @@ class PairedPulseCompositionTests(unittest.TestCase):
             self.assertEqual(summary['failure_reason'],'ORIGINAL_PULSE_FAILURE')
             self.assertEqual(summary['scientific_result'],'NOT_EVALUATED')
             self.assertEqual(summary['failure_stage'],'baseline')
+
+    def test_comsol_failure_never_publishes_private_wires(self):
+        for interrupted in (False,True):
+            with self.subTest(interrupted=interrupted),tempfile.TemporaryDirectory() as temporary:
+                completed={key:None for key in ('particle_model','particle_exports','simion_baseline','simion_replay')}
+                _,summary=self.scenario(Path(temporary),completed,fail_phase='comsol',interrupted=interrupted)
+                self.assertEqual(summary['failure_reason'],'ORIGINAL_PULSE_FAILURE')
+                self.assertEqual(summary['execution_status'],'writer_completion_unknown' if interrupted else 'failed')
 
     def test_private_renderer_rejects_direct_unmanaged_execution(self):
         from msplatform.applications.paired_accelerator_pulse import main

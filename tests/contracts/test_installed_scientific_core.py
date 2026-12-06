@@ -3685,12 +3685,17 @@ for name in paired_native_resources:
     frozen_native = native_matlab/name
     freeze_file(installed_native, frozen_native, retention_classifier=lambda _path, **_options: 'required_evidence')
     assert frozen_native.read_bytes() == installed_native.read_bytes()
-task = materialize_comsol_task(pathlib.Path(paired_fixture['prepared_plan']), paired_output/'native', native_code)
+pulse_private_work = paired_output.with_name(paired_output.name + '-private-work').resolve()
+pulse_private_work.mkdir()
+task = materialize_comsol_task(pathlib.Path(paired_fixture['prepared_plan']), paired_output/'native', native_code,
+    private_work=pulse_private_work)
 task_source = pathlib.Path(task['matlab']).read_text(encoding='utf-8')
 assert task_source.startswith("addpath('" + native_matlab.as_posix().replace("'", "''") + "');\n")
 assert 'run_paired_accelerator_pulse(' in task_source
 import csv
-with pathlib.Path(task['source_wire']).open(newline='',encoding='utf-8') as stream:
+assert str(pulse_private_work) not in task_source and str(pulse_private_work) not in json.dumps(task)
+assert not list((paired_output/'native').rglob('*.csv'))
+with (pulse_private_work/'pulse-source-wire.csv').open(newline='',encoding='utf-8') as stream:
     private_wire = list(csv.DictReader(stream))
 assert [int(row['particle_id']) for row in private_wire] == [41, 7]
 for expected, actual in zip(prepared_rows, private_wire, strict=True):
