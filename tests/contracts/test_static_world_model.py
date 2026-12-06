@@ -121,7 +121,7 @@ class StaticWorldModelTests(unittest.TestCase):
         base=Path.cwd()/'world-plan-only'
         seed=dict(path=str(base/'seed.iob'),bytes=STRUCTURAL_SEEDS[1][0],sha256=STRUCTURAL_SEEDS[1][1])
         def rec(name):return dict(path=str(base/name),bytes=1,sha256='a'*64)
-        assets={'world':dict(raw_record=rec('world.pa#'),surface_records=[rec('world.pa-surf')],witness_record=rec('world.csv'))}
+        assets={'world':dict(raw_record=rec('world.pa#'),surface_records=[rec('world.pa-surf')],witness_record=rec('world.parquet'))}
         plan=plan_model_preparation(model,geometry_assets=assets,run_directory=base,seed_record=seed,native_path_resource=base/'native.lua',canonical_neutral_layout=layout)
         self.assertEqual([r['operation_id'] for r in plan.operations],['materialize_geometry','build_model','verify_model'])
         self.assertIn('neutral_world_model_iob_build',plan.materializations[str(base/'inputs/geometry_iob.lua')])
@@ -139,15 +139,15 @@ class StaticWorldModelTests(unittest.TestCase):
         geometry=plan_geometry_build(sealed,run_directory=root,seed_record=seed,native_path_resource=root/'path.lua',canonical_neutral_layout=layout)
         op=geometry.operations[0]
         self.assertTrue(op['optional_surface'].endswith('world.pa-surf'))
-        self.assertEqual([Path(x).name for x in op['outputs']],['world.pa#','world_surface.csv','world_surface_state.json'])
+        self.assertEqual([Path(x).name for x in op['outputs']],['world.pa#','world_surface.parquet','world_surface_state.json'])
         self.assertIn('surface_state',geometry.materializations[str(root/'inputs/geometry_iob.lua')])
         def record(name):return dict(path=str(root/name),bytes=1,sha256='a'*64)
-        empty={'world':dict(raw_record=record('raw.pa#'),surface_records=[],witness_record=record('w.csv'),state_record=record('state.json'))}
+        empty={'world':dict(raw_record=record('raw.pa#'),surface_records=[],witness_record=record('w.parquet'),state_record=record('state.json'))}
         plan=plan_model_preparation(model,geometry_assets=empty,run_directory=root,seed_record=seed,native_path_resource=root/'path.lua',canonical_neutral_layout=layout)
         self.assertEqual({Path(row['destination']).name for row in plan.input_copies},
-                         {'1_instance_seed.iob','world.pa#','world_surface.csv','world_surface_state.json'})
+                         {'1_instance_seed.iob','world.pa#','world_surface.parquet','world_surface_state.json'})
         self.assertIn('surface_state',plan.materializations[str(root/'inputs/geometry_iob.lua')])
-        old={'world':dict(raw_record=record('raw.pa#'),surface_records=[record('raw.pa-surf')],witness_record=record('w.csv'))}
+        old={'world':dict(raw_record=record('raw.pa#'),surface_records=[record('raw.pa-surf')],witness_record=record('w.parquet'))}
         plan=plan_model_preparation(model,geometry_assets=old,run_directory=root,seed_record=seed,native_path_resource=root/'path.lua',canonical_neutral_layout=layout)
         self.assertIn('spec.instances[1].surface_state=nil',plan.materializations[str(root/'inputs/geometry_iob.lua')])
         invalid=copy.deepcopy(empty);invalid['world']['surface_records']=[record('a.pa-surf'),record('b.pa-surf')]
@@ -158,14 +158,19 @@ class StaticWorldModelTests(unittest.TestCase):
         import json, tempfile
         from pathlib import Path
         from unittest.mock import patch
+        from types import SimpleNamespace
+        from msplatform.adapters.simion.lua_serialization import bind_native_wire_paths, lua_value
+        from msplatform.adapters.simion.surface_wire import write_private_surface_wire
         from msplatform.adapters.simion.tracing_workbench import plan_rf_tracing_workbench
         from msplatform.io.manifest_records import file_record
+        from msplatform.io.simion_surface_samples import write_surface_samples
         sealed,layout,_=self._published_projection()
         labels=sorted(row['native_id'] for row in self.compiled.frontend_geometry['electrode_mapping'])
         grid=self.compiled.frontend_geometry
         with tempfile.TemporaryDirectory() as directory:
             root=Path(directory); carrier=root/'world.pa';carrier.write_bytes(b'fixture')
-            witness=root/'world.csv';witness.write_text('1,1,1,nil,nil,nil\n')
+            witness=root/'operating_surface.parquet'
+            write_surface_samples(witness, [(1, 1, 1, None, None, None)])
             dims=grid['dimensions'];pitch=grid['pitch_mm']
             state=root/'state.json';state.write_text(json.dumps(dict(schema_version=1,mode='empty',grid=dims,pitch=[pitch]*3,
                 scanned_nodes=dims[0]*dims[1]*dims[2],offset_nodes=0)))
@@ -178,6 +183,17 @@ class StaticWorldModelTests(unittest.TestCase):
             spec=plan.materializations[str(root/'inputs/tracing_iob.lua')]
             self.assertIn('.surface_state=',spec);self.assertIn(str(state).replace('\\','\\\\'),spec)
             self.assertIn('.fractional_surface=',spec)
+            self.assertEqual(spec.count('surface_witnesses='), 1)
+            self.assertNotIn(lua_value(str(root/'results/world_surface.parquet')),spec)
+            private=root/'private'
+            private.mkdir()
+            wire=write_private_surface_wire(SimpleNamespace(native_work_directory=lambda: private),
+                                           assets['world']['witness_record'])
+            bound=bind_native_wire_paths(spec,{str(witness): wire},field='surface_witnesses')
+            self.assertIn('surface_witnesses='+lua_value(str(wire)),bound)
+            self.assertEqual(wire.read_bytes(),b'1,1,1,nil,nil,nil\n')
+            with self.assertRaisesRegex(ValueError,'not bound'):
+                bind_native_wire_paths(spec,{},field='surface_witnesses')
             state.write_text('tampered')
             with self.assertRaises((ValueError,AssertionError)):
                 plan_rf_tracing_workbench(sealed,canonical_neutral_layout=layout,**args)

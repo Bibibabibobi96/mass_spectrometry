@@ -44,7 +44,8 @@ class PublicRfIpStoreTests(unittest.TestCase):
                 if 'build_frontend_geometry.lua' in joined:
                     (run/'simion/geometry/parent.pa#').write_bytes(b'inert')
                     (run/'simion/geometry/parent.pa-surf').write_bytes(b'inert')
-                    (run/'results/parent_surface.csv').write_text('0,0,0,0.25,nil,nil\n')
+                    from tests.contracts.test_support.oa_focus_inert import geometry_capture_path
+                    geometry_capture_path(args).write_text('0,0,0,0.25,nil,nil\n')
                     out+='BUILD_GEOMETRY=PASS ROLE=parent\n'
                 elif 'build_geometry_iob.lua' in joined:
                     mode=args[-2]

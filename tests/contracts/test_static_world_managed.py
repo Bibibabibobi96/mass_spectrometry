@@ -72,9 +72,13 @@ class StaticWorldManagedTests(unittest.TestCase):
                         state=dict(schema_version=1,mode='empty' if empty_surface else 'present',grid=dims,pitch=[pitch]*3,
                                    scanned_nodes=dims[0]*dims[1]*dims[2] if empty_surface else None,offset_nodes=0 if empty_surface else None)
                         code+='p=Path('+repr(path)+');p.parent.mkdir(parents=True,exist_ok=True);p.write_text('+repr(json.dumps(state,separators=(',',':')))+'+"\\n",encoding="utf8")\n'
+                    elif path.endswith('_surface.parquet'):
+                        from tests.contracts.test_support.oa_focus_inert import geometry_capture_path
+                        value=b'1,1,1,nil,nil,nil\n' if empty_surface else b'1,1,1,0.25,nil,nil\n'
+                        wire = geometry_capture_path(kwargs['arguments'])
+                        code+='Path('+repr(str(wire))+').write_bytes('+repr(value)+')\n'
                     else:
-                        value=b'1,1,1,nil,nil,nil\n' if path.endswith('_surface.csv') and empty_surface else b'INERT_ONLY'
-                        code+='p=Path('+repr(path)+');p.parent.mkdir(parents=True,exist_ok=True);p.write_bytes('+repr(value)+')\n'
+                        code+='p=Path('+repr(path)+');p.parent.mkdir(parents=True,exist_ok=True);p.write_bytes(b"INERT_ONLY")\n'
                 if not empty_surface:
                     code+='p=Path('+repr(op['optional_surface'])+');p.parent.mkdir(parents=True,exist_ok=True);p.write_bytes(b"INERT_SURFACE")\n'
                 code+='print('+repr(op['success_marker'])+')\n'

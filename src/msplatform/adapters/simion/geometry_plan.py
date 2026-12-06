@@ -22,7 +22,8 @@ def geometry_plan_source_paths() -> dict[str, Path]:
 def plan_geometry_build(compiled: CompiledSimionGeometry, *, run_directory: Path,
                         seed_record: Mapping[str, Any], native_path_resource: Path,
                         canonical_neutral_layout: Mapping[str, Any] | None = None,
-                        admitted_neutral_members: tuple[dict[str, Any], ...] | None = None) -> NativeStagePlan:
+                        admitted_neutral_members: tuple[dict[str, Any], ...] | None = None,
+                        instance_surface_witnesses: Mapping[str, str] | None = None) -> NativeStagePlan:
     """Plan actual raw builds and source-free IOB save/reopen, without writing.
 
     The supplied structural seed is copied by the admitted owner. Only the
@@ -30,22 +31,31 @@ def plan_geometry_build(compiled: CompiledSimionGeometry, *, run_directory: Path
     author PA is bundled. Tiny neutral placeholders are made privately by Lua.
     Native validation of those seeds remains an explicit subsequent action.
     Raw admitted members are application facts, not a publication proof.
+    A solved-field consumer may bind one admitted surface witness per slot;
+    raw geometry writes still use their own declared native destinations.
     """
     root = native_plan_primitives.native_ascii_path(run_directory)
     path_resource = native_plan_primitives.native_ascii_path(native_path_resource)
     role = compiled.frontend_geometry.get("role")
+    witnesses = {} if instance_surface_witnesses is None else dict(instance_surface_witnesses)
+    if instance_surface_witnesses is not None and (
+            set(witnesses) != set(compiled.frontend_gems)
+            or any(not isinstance(path, str) or not Path(path).is_absolute() for path in witnesses.values())):
+        raise ValueError("IOB surface witnesses must bind the exact named geometry slots")
     if role in {"simion_neutral_world_collision_geometry", "simion_neutral_multi_domain_collision_geometry"}:
         multi = role == "simion_neutral_multi_domain_collision_geometry"
         _validate_neutral_build(compiled, multi=multi, canonical_neutral_layout=canonical_neutral_layout,
                                 admitted_neutral_members=admitted_neutral_members)
         planner = _plan_neutral_multi_build if multi else _plan_neutral_world_build
-        return planner(compiled, root, seed_record, path_resource)
+        return planner(compiled, root, seed_record, path_resource, witnesses)
     if compiled.frontend_geometry.get("role") in {"simion_rf_ip_geometry", "simion_oa_mr_complete_geometry", "simion_ip_mr_complete_geometry", "simion_rf_oa_geometry"}:
-        return _plan_joint_geometry_build(compiled, root, seed_record, path_resource)
+        return _plan_joint_geometry_build(compiled, root, seed_record, path_resource, witnesses)
     if compiled.frontend_geometry.get("role") in {"simion_independent_rf_geometry", "simion_independent_oa_geometry"}:
-        return _plan_rf_geometry_build(compiled, root, seed_record, path_resource)
+        return _plan_rf_geometry_build(compiled, root, seed_record, path_resource, witnesses)
     if compiled.frontend_geometry.get("role") != "simion_split_oa_tof_geometry":
         raise ValueError("geometry build requires a current supported assembly or component")
+    if witnesses:
+        raise ValueError("split geometry slots do not use fractional surface witnesses")
     domains = compiled.frontend_geometry["numerical_domains"]
     names = [name for name in ("parent", "entrance_refinement") if name in domains]
     if "parent" not in domains or set(domains) != set(names):
@@ -146,7 +156,7 @@ def _validate_neutral_build(compiled, *, multi, canonical_neutral_layout, admitt
                          else 'neutral geometry differs from its canonical source snapshot')
 
 
-def _plan_neutral_multi_build(compiled, root, seed_record, path_resource):
+def _plan_neutral_multi_build(compiled, root, seed_record, path_resource, instance_witnesses):
     """Build each complete collision domain in its own N-slot geometry IOB."""
     geometry=compiled.frontend_geometry; names=geometry['domain_order']; count=len(names)
     if count not in STRUCTURAL_SEEDS:
@@ -159,11 +169,11 @@ def _plan_neutral_multi_build(compiled, root, seed_record, path_resource):
     for index,name in enumerate(names,1):
         role=f'domain_{index:02d}';geo=geometry['domains'][name];dims=geo['dimensions'];pitch=geo['pitch_mm'];origin=geo['domain']['minimum_mm']
         grid=dict(zip(('nx','ny','nz'),dims,strict=True),dx_mm=pitch,dy_mm=pitch,dz_mm=pitch)
-        raw=root/'simion/geometry'/(role+'.pa#');surface=raw.with_suffix('.pa-surf');witness=root/'results'/(role+'_surface.csv');state=root/'results'/(role+'_surface_state.json')
+        raw=root/'simion/geometry'/(role+'.pa#');surface=raw.with_suffix('.pa-surf');witness=root/'results'/(role+'_surface.parquet');state=root/'results'/(role+'_surface_state.json')
         gem=root/'inputs'/(role+'.gem');audit=root/'inputs'/(role+'_build.lua');samples=copy.deepcopy(geo['physical_samples'])
         materializations[str(gem)]=compiled.frontend_gems[name]
         materializations[str(audit)]='return '+lua_value(dict(schema_version=1,role='simion_frontend_raw_geometry',domain_id=role,gem=str(gem),output=str(raw),grid=grid,physical_samples=samples,electrode_witness_ids=geo['electrode_witness_ids'],fractional_surface=str(surface),surface_witnesses=str(witness),surface_state=str(state)))+'\n'
-        rows.append(dict(role=role,instance_index=index,priority_number=index,path=str(raw),fractional_surface=str(surface),surface_witnesses=str(witness),surface_state=str(state),grid=grid,physical_samples=samples,electrode_witness_ids=geo['electrode_witness_ids'],rotation=[[1,0,0],[0,1,0],[0,0,1]],placement=dict(x_mm=origin[0],y_mm=origin[1],z_mm=origin[2],az_deg=0.,el_deg=0.,rt_deg=0.,scale=1.)))
+        rows.append(dict(role=role,instance_index=index,priority_number=index,path=str(raw),fractional_surface=str(surface),surface_witnesses=instance_witnesses.get(name, str(witness)),surface_state=str(state),grid=grid,physical_samples=samples,electrode_witness_ids=geo['electrode_witness_ids'],rotation=[[1,0,0],[0,1,0],[0,0,1]],placement=dict(x_mm=origin[0],y_mm=origin[1],z_mm=origin[2],az_deg=0.,el_deg=0.,rt_deg=0.,scale=1.)))
         operation=native_plan_primitives.operation('geometry_'+role,'prepare',['lua',str(native_resource_path('build_frontend_geometry.lua')),str(audit)],[str(raw),str(witness),str(state)],'BUILD_GEOMETRY=PASS ROLE='+role)
         operation['optional_surface']=str(surface);operation['asset_id']=name;operations.append(operation)
     materializations[str(spec)]='return '+lua_value(dict(schema_version=1,role='neutral_multi_geometry_iob_build',instances=rows,seed_iob=str(seed),output_iob=str(iob),empty_particle_control=str(control),bootstrap_paths=[str(seed.parent/f'iob_seed_placeholder_{i:02d}.pa0') for i in range(1,count+1)]))+'\n'
@@ -173,7 +183,7 @@ def _plan_neutral_multi_build(compiled, root, seed_record, path_resource):
     return NativeStagePlan(materializations,(dict(source_record=dict(seed_record),destination=str(seed)),),tuple(operations),outputs)
 
 
-def _plan_neutral_world_build(compiled, root, seed_record, path_resource):
+def _plan_neutral_world_build(compiled, root, seed_record, path_resource, instance_witnesses):
     """Build and cold-reopen one explicitly positioned raw collision PA."""
     geometry = compiled.frontend_geometry
     if set(compiled.frontend_gems) != {'world'} or (seed_record.get('bytes'), str(seed_record.get('sha256', '')).lower()) != STRUCTURAL_SEEDS[1]:
@@ -181,13 +191,13 @@ def _plan_neutral_world_build(compiled, root, seed_record, path_resource):
     native_plan_primitives.absolute_path(Path(seed_record['path']))
     dims = geometry['dimensions']; pitch = geometry['pitch_mm']; origin = geometry['domain']['minimum_mm']
     grid = dict(zip(('nx','ny','nz'),dims,strict=True), dx_mm=pitch, dy_mm=pitch, dz_mm=pitch)
-    raw=root/'simion/geometry/world.pa#'; surface=raw.with_suffix('.pa-surf'); witnesses=root/'results/world_surface.csv'; state=root/'results/world_surface_state.json'
+    raw=root/'simion/geometry/world.pa#'; surface=raw.with_suffix('.pa-surf'); witnesses=root/'results/world_surface.parquet'; state=root/'results/world_surface_state.json'
     gem=root/'inputs/world.gem'; audit=root/'inputs/world_build.lua'; control=root/'inputs/no_particles.fly2'
     seed=root/'simion/geometry/iob_seed/1_instance_seed.iob'; iob=root/'simion/geometry/geometry.iob'; spec=root/'inputs/geometry_iob.lua'
     samples=copy.deepcopy(geometry['physical_samples'])
     materializations={str(gem):compiled.frontend_gems['world'], str(control):render_restart_fly2([]),
         str(audit):'return '+lua_value(dict(schema_version=1,role='simion_frontend_raw_geometry',domain_id='world',gem=str(gem),output=str(raw),grid=grid,physical_samples=samples,electrode_witness_ids=geometry['electrode_witness_ids'],fractional_surface=str(surface),surface_witnesses=str(witnesses),surface_state=str(state)))+'\n'}
-    row=dict(role='world',instance_index=1,priority_number=1,path=str(raw),fractional_surface=str(surface),surface_witnesses=str(witnesses),surface_state=str(state),grid=grid,physical_samples=samples,electrode_witness_ids=geometry['electrode_witness_ids'],rotation=[[1,0,0],[0,1,0],[0,0,1]],placement=dict(x_mm=origin[0],y_mm=origin[1],z_mm=origin[2],az_deg=0.,el_deg=0.,rt_deg=0.,scale=1.))
+    row=dict(role='world',instance_index=1,priority_number=1,path=str(raw),fractional_surface=str(surface),surface_witnesses=instance_witnesses.get('world', str(witnesses)),surface_state=str(state),grid=grid,physical_samples=samples,electrode_witness_ids=geometry['electrode_witness_ids'],rotation=[[1,0,0],[0,1,0],[0,0,1]],placement=dict(x_mm=origin[0],y_mm=origin[1],z_mm=origin[2],az_deg=0.,el_deg=0.,rt_deg=0.,scale=1.))
     materializations[str(spec)]='return '+lua_value(dict(schema_version=1,role='neutral_world_geometry_iob_build',instances=[row],seed_iob=str(seed),output_iob=str(iob),empty_particle_control=str(control),bootstrap_paths=[str(seed.parent/'iob_seed_placeholder_01.pa0')]))+'\n'
     operation=native_plan_primitives.operation('geometry_world','prepare',['lua',str(native_resource_path('build_frontend_geometry.lua')),str(audit)],[str(raw),str(witnesses),str(state)],'BUILD_GEOMETRY=PASS ROLE=world')
     operation['optional_surface']=str(surface)
@@ -198,7 +208,7 @@ def _plan_neutral_world_build(compiled, root, seed_record, path_resource):
     return NativeStagePlan(materializations,(dict(source_record=dict(seed_record),destination=str(seed)),),tuple(operations),outputs)
 
 
-def _plan_joint_geometry_build(compiled, root, seed_record, path_resource):
+def _plan_joint_geometry_build(compiled, root, seed_record, path_resource, instance_witnesses):
     """Use the existing geometry owner for explicit joint physical assets."""
     geometry = compiled.frontend_geometry
     rf_ip = geometry["role"] == "simion_rf_ip_geometry"
@@ -271,7 +281,7 @@ def _plan_joint_geometry_build(compiled, root, seed_record, path_resource):
             raise ValueError("numeric zero is reserved for the explicit RF閳ユ彂P grounded PA face")
         grid = dict(domain["dimensions"], **{"d"+a+"_mm":domain["cell_mm_xyz"][a] for a in "xyz"})
         raw = root/"simion/geometry"/(name+".pa#")
-        surface, witnesses = raw.with_suffix(".pa-surf"), root/"results"/(name+"_surface.csv")
+        surface, witnesses = raw.with_suffix(".pa-surf"), root/"results"/(name+"_surface.parquet")
         gem, audit = root/"inputs"/(name+".gem"), root/"inputs"/(name+"_build.lua")
         materializations[str(gem)] = compiled.frontend_gems[name]
         state = root/"results"/(name+"_surface_state.json") if ip_mr else None
@@ -294,7 +304,7 @@ def _plan_joint_geometry_build(compiled, root, seed_record, path_resource):
             rotation = transform["rotation"]
             placement = iob_placement.rigid_iob_placement(transform, origin_mm=[domain["instance_origin_mm"][a] for a in "xyz"])
         instance=dict(role=name, instance_index=index, priority_number=index, path=str(raw),
-            fractional_surface=str(surface), surface_witnesses=str(witnesses), grid=grid,
+            fractional_surface=str(surface), surface_witnesses=instance_witnesses.get(name, str(witnesses)), grid=grid,
             physical_samples=rows, rotation=rotation, placement=placement)
         if state is not None: instance['surface_state']=str(state)
         instances.append(instance)
@@ -315,7 +325,7 @@ def _plan_joint_geometry_build(compiled, root, seed_record, path_resource):
     return NativeStagePlan(materializations,(dict(source_record=dict(seed_record),destination=str(seed)),),tuple(operations),outputs)
 
 
-def _plan_rf_geometry_build(compiled, root, seed_record, path_resource):
+def _plan_rf_geometry_build(compiled, root, seed_record, path_resource, instance_witnesses):
     """Use the same native owner and IOB transport for independent RF arrays."""
     geometry = compiled.frontend_geometry
     names = geometry['composition_plan']['scope']['instance_ids']
@@ -329,7 +339,7 @@ def _plan_rf_geometry_build(compiled, root, seed_record, path_resource):
         domain = geometry['numerical_domains'][name]
         grid = dict(domain['dimensions'], **{'d'+axis+'_mm': domain['cell_mm_xyz'][axis] for axis in 'xyz'})
         raw = root/'simion/geometry'/(name+'.pa#')
-        surface, witnesses = raw.with_suffix('.pa-surf'), root/'results'/(name+'_surface.csv')
+        surface, witnesses = raw.with_suffix('.pa-surf'), root/'results'/(name+'_surface.parquet')
         empty_surface = domain.get('symmetry') == 'mirror_x' and domain.get('surface') == 'none'
         state = root/'results'/(name+'_surface_state.json')
         gem, audit = root/'inputs'/(name+'.gem'), root/'inputs'/(name+'_build.lua')
@@ -351,7 +361,7 @@ def _plan_rf_geometry_build(compiled, root, seed_record, path_resource):
         rotation = transform['rotation']
         placement = iob_placement.rigid_iob_placement(transform, origin_mm=[domain['instance_origin_mm'][axis] for axis in 'xyz'])
         instances.append(dict(role=name, instance_index=index, priority_number=index, path=str(raw),
-            fractional_surface=str(surface), surface_witnesses=str(witnesses),grid=grid,
+            fractional_surface=str(surface), surface_witnesses=instance_witnesses.get(name, str(witnesses)),grid=grid,
             **({'surface_state': str(state)} if empty_surface else {}),
             physical_samples=samples, rotation=rotation,
             placement=placement))

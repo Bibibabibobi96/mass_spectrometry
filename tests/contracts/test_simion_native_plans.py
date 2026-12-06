@@ -369,7 +369,7 @@ class IndependentRFPlanTests(unittest.TestCase):
         self.assertEqual([row['operation_id'] for row in plan.operations],
                          ['geometry_first','geometry_second','build_geometry','verify_geometry'])
         for operation in plan.operations[:2]:
-            self.assertEqual([Path(x).suffix for x in operation['outputs']], ['.pa#','.pa-surf','.csv'])
+            self.assertEqual([Path(x).suffix for x in operation['outputs']], ['.pa#','.pa-surf','.parquet'])
         spec = plan.materializations[str(root/'inputs/geometry_iob.lua')]
         self.assertIn('independent_rf_geometry_iob_build', spec)
         self.assertNotIn('flight_tube', spec)
@@ -402,7 +402,7 @@ class IndependentRFPlanTests(unittest.TestCase):
             with self.subTest(fractional=fractional), tempfile.TemporaryDirectory() as temporary:
                 root=Path(temporary)
                 gem=root/'model.gem';gem.write_text('INERT_GEM_FOR_TRANSPORT_ONLY',encoding='ascii')
-                raw=root/'model.pa#';surface=raw.with_suffix('.pa-surf');witness=root/'surface.csv'
+                raw=root/'model.pa#';surface=raw.with_suffix('.pa-surf');witness=root/'surface.parquet'
                 spec=dict(schema_version=1,role='simion_frontend_raw_geometry',domain_id='actual-fixture',
                     gem=str(gem),output=str(raw),grid=dict(nx=4,ny=4,nz=4),fractional_surface=str(surface),
                     surface_witnesses=str(witness),physical_samples=[dict(label='metal',gu=[1,1,1],metal=True,electrode_id=7),

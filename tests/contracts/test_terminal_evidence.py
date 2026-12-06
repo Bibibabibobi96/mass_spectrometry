@@ -7,7 +7,6 @@ import unittest
 
 from msplatform.adapters.simion.terminal_recording import (
     attach_terminal_evidence, collect_terminal_evidence, parse_terminal_wire,
-    render_terminal_6d_rec,
 )
 from msplatform.results.terminal_facts import reconcile_terminal_evidence
 
@@ -73,23 +72,29 @@ class TerminalEvidenceTests(unittest.TestCase):
         self.assertFalse(any(partial['raw_clock_available'].values()))
         self.assertEqual(partial['physical_cause'],'unknown')
 
-    def test_rec_preserves_native_start_terminal_6d_without_cause_relabeling(self):
-        initial = row('initialize', 1, raw_tof_us=0., raw_step_us=None)
-        terminal = row(raw_tof_us=1.25, raw_step_us=None)
-        evidence = {'status': 'recorded_v1', 'particle_evidence': [
-            {'raw': {'records': [initial, terminal]},
-             'reconciliation': {'physical_cause': 'unknown'}}]}
-        actual = render_terminal_6d_rec(evidence).splitlines()
-        self.assertEqual(actual[0], 'Ion,Event,TOF,X,Y,Z,Vx,Vy,Vz')
-        self.assertEqual(actual[1], '1,Start,0,1,2,3,4,5,6')
-        self.assertEqual(actual[2], '1,Splat,1.25,1,2,3,4,5,6')
-        self.assertEqual(evidence['particle_evidence'][0]['reconciliation']['physical_cause'], 'unknown')
-        incomplete = copy.deepcopy(evidence)
-        incomplete['particle_evidence'][0]['raw']['records'][1]['vz_mm_per_us'] = None
-        with self.assertRaisesRegex(ValueError, 'finite native TOF and 6D'):
-            render_terminal_6d_rec(incomplete)
-        with self.assertRaisesRegex(ValueError, 'complete current terminal evidence'):
-            render_terminal_6d_rec({'status': 'legacy_absent'})
+    def test_collection_preserves_native_start_terminal_6d_without_rec_projection(self):
+        from msplatform.adapters.simion import terminal_recording
+        from msplatform.results.simion_trajectory import canonical_simion_collection, require_current_simion_collection
+
+        initial = row('initialize', 1, raw_tof_us=0., raw_step_us=None, x_mm=-1.125)
+        terminal = row(raw_tof_us=1.25, raw_step_us=None, x_mm=-0.875)
+        batch = dict(expected_particle_ids=[7], build_metadata=dict(
+            terminal_evidence=dict(schema_version=1, native_run='unit')))
+        mother = dict(mother_particle_ids=[7], mother_records=[{'particle_id': 7}], mother_fates={},
+                      clock_authority_sha256='0' * 64, clock_records={})
+        original = dict(native_terminals=[terminal], original_mother=mother, census=dict(unknown_is_loss=False))
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'native.log'
+            path.write_text('\n'.join(wire(r) for r in (initial, terminal)), encoding='utf8')
+            collection = attach_terminal_evidence(copy.deepcopy(original), [path], [batch])
+        published = json.loads(json.dumps(canonical_simion_collection(collection, mother), allow_nan=False))
+        require_current_simion_collection(published)
+        evidence = published['terminal_evidence']['particle_evidence'][0]
+        self.assertEqual(evidence['raw']['records'], [initial, terminal])
+        self.assertEqual(evidence['reconciliation']['physical_cause'], 'unknown')
+        self.assertEqual(published['native_terminals'], original['native_terminals'])
+        self.assertEqual(published['census'], original['census'])
+        self.assertFalse(hasattr(terminal_recording, 'render_terminal_6d_rec'))
 
     def test_own_stop_and_legacy_observations_do_not_replace_terminal(self):
         end=row();pre=row('other_actions_before',2,splat=0,x_mm=9.);post=row('other_actions_after',3,splat=1,x_mm=8.)

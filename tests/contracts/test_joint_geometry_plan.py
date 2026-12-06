@@ -45,7 +45,7 @@ class JointGeometryPlanTests(unittest.TestCase):
         self.assertIn("1_instance_seed.iob", spec)
         self.assertIn("RF_IP_GEOMETRY_IOB=PASS", plan.operations[1]["success_marker"])
         self.assertTrue(any(path.endswith("parent.pa-surf") for path in plan.declared_outputs))
-        self.assertTrue(any(path.endswith("parent_surface.csv") for path in plan.declared_outputs))
+        self.assertTrue(any(path.endswith("parent_surface.parquet") for path in plan.declared_outputs))
 
     def test_public_build_uses_existing_one_slot_owner(self):
         from unittest.mock import patch
@@ -66,6 +66,12 @@ class JointGeometryPlanTests(unittest.TestCase):
             self.assertEqual(request["payload"]["compiled_geometry"]["frontend_geometry"]["role"],"simion_rf_ip_geometry")
 
     def test_actual_geometry_owner_materializes_declared_assets_with_inert_process(self):
+        self._exercise_geometry_surface_capture(stopped=True)
+
+    def test_unstopped_native_geometry_never_publishes_surface_evidence(self):
+        self._exercise_geometry_surface_capture(stopped=False)
+
+    def _exercise_geometry_surface_capture(self, *, stopped):
         from msplatform.adapters.simion.geometry_execution import execute_geometry
         from msplatform.adapters.simion.resources import structural_seed_path
         from msplatform.io.manifest_records import file_record, verify_record
@@ -75,12 +81,18 @@ class JointGeometryPlanTests(unittest.TestCase):
             seed = file_record(structural_seed_path(1), "required_evidence")
             plan = plan_geometry_build(self.compiled, run_directory=root, seed_record=seed,
                 native_path_resource=root / "inputs/native_sources/native_run_path.lua")
+            private = root.with_name(root.name + '-private')
+            self.addCleanup(__import__('shutil').rmtree, private, True)
             class Session:
                 run_dir = artifact_run_dir = root
                 input_dir, log_dir = root / "inputs", root / "logs"
                 context = SimpleNamespace(tools={"simion": Path(__file__).resolve()})
                 expected_operation_ids = tuple(row["operation_id"] for row in plan.operations)
                 calls = []
+                writers_stopped = stopped
+                def native_work_directory(self):
+                    private.mkdir(exist_ok=True)
+                    return private
                 def canonical_path(self, path): return Path(path).resolve()
                 def declare_file(self, path, role): pass
                 def add_input(self, name, record): verify_record(name, record)
@@ -89,8 +101,27 @@ class JointGeometryPlanTests(unittest.TestCase):
                     operation = plan.operations[len(self.calls)-1]
                     self.log_dir.mkdir(parents=True,exist_ok=True)
                     (self.log_dir / f"operation_{len(self.calls):04d}.stdout.log").write_text(operation["success_marker"])
-                    for path in operation["outputs"]: Path(path).write_bytes(b"INERT TEST OUTPUT")
+                    for path in map(Path, operation["outputs"]):
+                        if path.name.endswith('_surface.parquet'):
+                            spec = Path(operation['arguments'][-1]).read_text()
+                            if not options["run_in_native_work"]:
+                                raise AssertionError('Native surface capture must meter private work')
+                            import json
+                            wire = private/path.with_suffix('.csv').name
+                            self_wire = 'surface_witnesses=' + json.dumps(str(wire))
+                            if self_wire not in spec:
+                                raise AssertionError('Lua was not bound to the private capture')
+                            wire.write_text('1,2,3,nil,-0,0.125\n')
+                        else:
+                            path.write_bytes(b"INERT TEST OUTPUT")
             session = Session()
+            if not stopped:
+                with self.assertRaisesRegex(ValueError, 'writer has not stopped'):
+                    execute_geometry(session, compiled=self.compiled, seed_record=seed, limits={})
+                self.assertEqual(session.calls, [session.expected_operation_ids[0]])
+                self.assertTrue(list(private.glob('*_surface.csv')))
+                self.assertFalse(list(root.rglob('*_surface.parquet')))
+                return
             result = execute_geometry(session, compiled=self.compiled, seed_record=seed, limits={})
             self.assertEqual(session.calls, list(session.expected_operation_ids))
             product = result["manifest_extra_fields"]["products"]["geometry"]
@@ -98,7 +129,20 @@ class JointGeometryPlanTests(unittest.TestCase):
             self.assertEqual(product["metadata"]["source_status"], "not_requested")
             self.assertEqual(product["metadata"]["sampled_particles"], 0)
             self.assertEqual(set(product["metadata"]["native_assets"]), {"parent"})
+            from msplatform.io.simion_surface_samples import read_surface_samples
+            rows = read_surface_samples(root/'results/parent_surface.parquet')
+            self.assertEqual(rows, [(1, 2, 3, None, -0.0, 0.125)])
+            self.assertEqual(__import__('math').copysign(1, rows[0][4]), -1)
+            self.assertFalse(list(root.rglob('*_surface.csv')))
             for record in product["data"].values(): verify_record("inert geometry product", record)
+
+    def test_surface_wire_projection_fails_before_native_if_unbound(self):
+        from msplatform.adapters.simion.lua_serialization import bind_native_wire_paths
+        text = 'return {surface_witnesses="world_surface.parquet", model="world_surface.parquet"}'
+        with self.assertRaisesRegex(ValueError, 'not bound'):
+            bind_native_wire_paths(text, {}, field='surface_witnesses')
+        self.assertEqual(bind_native_wire_paths(text, {'world_surface.parquet': 'scratch.csv'}, field='surface_witnesses'),
+                         'return {surface_witnesses="scratch.csv", model="world_surface.parquet"}')
 
     def test_missing_and_undeclared_samples_are_refused(self):
         for change in (lambda rows: rows.clear(),
@@ -141,7 +185,7 @@ class OaMrJointPlanTests(unittest.TestCase):
         self.assertIn("3_instance_seed.iob", spec)
         for asset in compiled.frontend_gems:
             self.assertTrue(any(asset+".pa#" in path for path in native_plan.declared_outputs))
-            self.assertTrue(any(asset+"_surface.csv" in path for path in native_plan.declared_outputs))
+            self.assertTrue(any(asset+"_surface.parquet" in path for path in native_plan.declared_outputs))
         invalid=copy.deepcopy(compiled)
         del invalid.frontend_geometry["raw_physical_samples"][next(iter(compiled.frontend_gems))]
         with self.assertRaisesRegex(ValueError,"samples"):

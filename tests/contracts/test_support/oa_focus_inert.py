@@ -9,6 +9,19 @@ import sys
 from msplatform.io.manifest_records import file_record
 
 
+def geometry_capture_path(arguments):
+    """Use the precise native spec/exchange path rather than inventing public CSV."""
+    import re
+    spec = Path(arguments[-1]).read_text(encoding='utf-8')
+    matched = re.search(r'surface_witnesses=("(?:\\.|[^"\\])*")', spec)
+    if matched is None:
+        raise AssertionError('native geometry spec did not bind surface capture')
+    path = Path(json.loads(matched.group(1)))
+    if path.suffix != '.csv':
+        raise AssertionError('SIMION raw geometry must write private CSV wire')
+    return path
+
+
 def run_leaf(actual_process, context, **kwargs):
     """Use actual monitored Python process, replacing only proprietary output format."""
     run = kwargs['working_directory']
@@ -21,7 +34,7 @@ def run_leaf(actual_process, context, **kwargs):
         dims = [domain['dimensions']['n'+axis] for axis in 'xyz']
         pitch = [domain['cell_mm_xyz'][axis] for axis in 'xyz']
         (run/'simion/geometry/oa.pa#').write_bytes(b'INERT_RAW_NOT_PA')
-        (run/'results/oa_surface.csv').write_text('0,0,0,0.25,nil,nil\n')
+        geometry_capture_path(args).write_text('0,0,0,nil,nil,nil\n')
         (run/'results/oa_surface_state.json').write_text(json.dumps(dict(schema_version=1,mode='empty',grid=dims,pitch=pitch,scanned_nodes=math.prod(dims),offset_nodes=0)))
         output += 'BUILD_GEOMETRY=PASS ROLE=oa\n'
     elif 'build_geometry_iob.lua' in joined:

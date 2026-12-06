@@ -214,6 +214,8 @@ def _execute_tracing_units(session, *, applicability_sha256, model, plan, design
     from msplatform.io.manifest_records import file_record,verify_record
     from msplatform.execution.recorded_file_removal import write_json_atomic
     from msplatform.execution.simion_dispatch import plan_simion_dispatch,prepare_fixed_partition_dispatch
+    from msplatform.adapters.simion.lua_serialization import bind_native_wire_paths
+    from msplatform.adapters.simion.surface_wire import write_private_surface_wire
     from msplatform.adapters.simion.tracing_units import slice_tracing_plan,_validate_completed_unit
 
     from msplatform.applications.simion_operations import admit_published_neutral_layout
@@ -233,6 +235,7 @@ def _execute_tracing_units(session, *, applicability_sha256, model, plan, design
     write_json_atomic(index_path,index)
     batches, stdout_keys, fly_specs, prepared = [],[],[],[]
     native_calls = 0
+    projected_surfaces = {}
     reused = {row['key']:row for row in recovery['index']['units'] if row['complete']} if recovery else {}
     for unit,row in zip(plan['units'],index['units'],strict=True):
         key = unit['key']
@@ -265,10 +268,23 @@ def _execute_tracing_units(session, *, applicability_sha256, model, plan, design
         row['build_metadata'] = controls['build_metadata']
         batches.append(dict(source_row_range=unit['source_row_range'],expected_particle_ids=unit['expected_particle_ids'],
                             build_metadata=row['build_metadata']))
+        surface_wires = {}
+        admission_inputs = [
+            record for admission in (ip_mr_admission, neutral_admission) if admission is not None
+            for record in admission.get('immutable_input_records', ())
+        ]
+        for record in _unique_inputs([*borrowed, *controls['immutable_input_records'], *admission_inputs]):
+            path = record['path']
+            if not Path(path).name.endswith('_surface.parquet'):
+                continue
+            if path not in projected_surfaces:
+                wire = write_private_surface_wire(session, record, name=f'trace_surface_{len(projected_surfaces)+1}.csv')
+                projected_surfaces[path] = (wire, file_record(wire, 'required_evidence'))
+            surface_wires[path] = projected_surfaces[path][0]
         control_records = {}
         for number,(path,text) in enumerate(native_plan.materializations.items(),1):
             name = 'tracing_control_'+str(number) if plan['unit_size'] is None else 'tracing_control__'+key+'_'+str(number)
-            control_records[path] = small(name,Path(path),text=text)
+            control_records[path] = small(name,Path(path),text=bind_native_wire_paths(text, surface_wires, field='surface_witnesses'))
         seed_records=[]
         for number,copy_row in enumerate(native_plan.input_copies,1):
             verify_record('tracing structural container',copy_row['source_record'])
@@ -278,7 +294,8 @@ def _execute_tracing_units(session, *, applicability_sha256, model, plan, design
         for generated in native_plan.declared_outputs[1:]:
             session.declare_file(generated,'solver_native_binary')
         control_guards = [control_records[str(path)] for path in tracing_control_guard_paths(plan,root)]
-        immutable = _unique_inputs([*borrowed,*controls['immutable_input_records'],*seed_records,*frozen.values(),native_path,*control_guards])
+        immutable = _unique_inputs([*borrowed,*controls['immutable_input_records'],*seed_records,*frozen.values(),native_path,*control_guards,
+                                     *(projected_surfaces[path][1] for path in surface_wires)])
         for operation,name in zip(native_plan.operations,unit['operation_ids'][:2],strict=True):
             argv = tracing_prepare_arguments(operation,native_source_directory=session.input_dir/'native_sources',
                 resource_names=resource_names,executable=session.context.tools['simion'],allow_asynchronous_io=allow_asynchronous_io)
@@ -1244,12 +1261,6 @@ def _execute_tracing_bound_source(session,*,source,model,document,compiled,geome
                     or [row.get('particle_id') for row in provenance.get('mother_records', [])] != ids):
                 raise ValueError('SI publication requires the complete original birth cohort')
         result, version = _publish_split_particle_data(session, plan, collection, geometry, document, executable_identity, records, recovery=recovery)
-    if collection.get('terminal_evidence',{}).get('status') == 'recorded_v1':
-        from msplatform.adapters.simion.terminal_recording import render_terminal_6d_rec
-        terminal_rec = session.declare_file(session.result_dir/'terminal-6d.rec','required_evidence')
-        with terminal_rec.open('x',encoding='utf-8',newline='\n') as stream:
-            stream.write(render_terminal_6d_rec(collection['terminal_evidence']))
-        records['terminal_6d_rec'] = file_record(session.canonical_path(terminal_rec),'required_evidence')
     from msplatform.results.simion_trajectory import canonical_simion_collection
     publication = canonical_simion_collection(collection, plan['source_provenance'])
     with output.open('x',encoding='utf-8',newline='\n') as stream:

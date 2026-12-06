@@ -50,9 +50,13 @@ def assets_at(root, compiled):
     root.mkdir(parents=True)
     for name in compiled.frontend_gems:
         entries = {}
-        for label, suffix in [('raw_geometry','.pa#'),('fractional_surface','.pa-surf'),('surface_witnesses','.csv')]:
+        for label, suffix in [('raw_geometry','.pa#'),('fractional_surface','.pa-surf'),('surface_witnesses','_surface.parquet')]:
             path = root / (name+suffix)
-            path.write_bytes(('INERT_NOT_NATIVE_'+label).encode())
+            if label == 'surface_witnesses':
+                from msplatform.io.simion_surface_samples import write_surface_samples
+                write_surface_samples(path, [(0, 0, 0, 0.25, None, None)])
+            else:
+                path.write_bytes(('INERT_NOT_NATIVE_'+label).encode())
             entries[label] = file_record(path, 'required_evidence' if label=='surface_witnesses' else 'solver_native_binary')
         result[name] = dict(raw_record=entries['raw_geometry'],surface_records=[entries['fractional_surface']],witness_record=entries['surface_witnesses'])
     return result
@@ -163,7 +167,7 @@ class RfPreparedModelTests(unittest.TestCase):
             plan=plan_model_preparation(model,geometry_assets=assets,run_directory=root/'run',seed_record=seed,native_path_resource=resource_path('native_run_path.lua'))
             self.assertEqual([op['operation_id'] for op in plan.operations],['materialize_geometry','build_model','verify_model'])
             self.assertEqual(len(plan.input_copies),7)
-            self.assertEqual(sum(row['destination'].endswith('.csv') for row in plan.input_copies),2)
+            self.assertEqual(sum(row['destination'].endswith('_surface.parquet') for row in plan.input_copies),2)
             self.assertTrue(all('refine' not in op['arguments'] and 'fly' not in op['arguments'] for op in plan.operations[1:]))
             spec=plan.materializations[str(root/'run/inputs/geometry_iob.lua')]
             self.assertIn('independent_rf_geometry_iob_build',spec)
@@ -221,7 +225,13 @@ class RfPreparedModelTests(unittest.TestCase):
                 self.assertEqual(set(row),{'raw_geometry','fractional_surface','surface_witnesses'})
                 witness=product['data'][row['surface_witnesses']]
                 self.assertEqual(witness['retention_role'],'required_evidence')
-                self.assertIn('INERT_NOT_NATIVE',Path(witness['path']).read_text())
+                from msplatform.io.simion_surface_samples import read_surface_samples
+                self.assertEqual(read_surface_samples(witness['path']), [(0, 0, 0, 0.25, None, None)])
+            self.assertFalse(list(session.run_dir.rglob('*_surface.csv')))
+            spec = (session.input_dir/'geometry_iob.lua').read_text(encoding='utf8')
+            for wire in session.native_work_directory().glob('*_surface.csv'):
+                self.assertIn(json.dumps(str(wire)), spec)
+                self.assertEqual(wire.read_text(encoding='ascii'), '0,0,0,0.25,nil,nil\n')
             self.assertEqual([row['operation_id'] for row in session.operations],['materialize_geometry','build_model','verify_model'])
 
     def test_published_geometry_requires_real_rf_surface_and_witness_bindings(self):

@@ -1,8 +1,7 @@
-"""Private SIMION terminal callback wire, recorder installation and REC export."""
+"""Private SIMION terminal callback wire and recorder installation."""
 from __future__ import annotations
 
 import json
-import math
 from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
 
@@ -83,24 +82,6 @@ def attach_terminal_evidence(result: dict, log_paths: Sequence[str | Path],
                 for item, batch in zip(declarations, batches, strict=True)]
     recorded = collect_terminal_evidence(log_paths, bindings, require_v1=True)
     return attach_terminal_facts(result, recorded)
-
-
-def render_terminal_6d_rec(evidence: Mapping) -> str:
-    """Serialize verified native start/terminal states without assigning a cause."""
-    if not isinstance(evidence, Mapping) or evidence.get('status') != 'recorded_v1':
-        raise ValueError('REC requires complete current terminal evidence')
-    lines = ['Ion,Event,TOF,X,Y,Z,Vx,Vy,Vz']
-    for particle in evidence['particle_evidence']:
-        phases = {row['event']: row for row in particle['raw']['records']}
-        for phase, label in (('initialize', 'Start'), ('terminate', 'Splat')):
-            row = phases[phase]
-            values = (row['raw_tof_us'], *(row[key] for key in COORDINATES))
-            if any(type(value) not in (int, float) or not math.isfinite(value) for value in values):
-                raise ValueError('REC requires finite native TOF and 6D')
-            lines.append(','.join((str(row['ion']), label,
-                *(format(value, '.17g') for value in values))))
-    return '\n'.join(lines) + '\n'
-
 
 
 def _finalize_records(rows):

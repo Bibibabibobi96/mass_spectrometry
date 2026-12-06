@@ -393,7 +393,10 @@ simion={wb={instances={item}},pas={open=function() return {close=function()end} 
             self.assertTrue(projected.input_copies[0]['source_record']['path'].endswith('.iob'))
             self.assertEqual([op['operation_id'] for op in projected.operations],['build_tracing_iob','verify_tracing_iob'])
             text=projected.materializations[str(root/'run/inputs/tracing_iob.lua')]
-            for asset in assets.values():self.assertIn(lua_value(asset['carrier_record']['path']),text)
+            for asset in assets.values():
+                self.assertIn(lua_value(asset['carrier_record']['path']),text)
+                self.assertIn('surface_witnesses='+lua_value(asset['witness_record']['path']),text)
+            self.assertEqual(text.count('surface_witnesses='),len(assets))
             self.assertNotIn('refine',str([op['arguments'] for op in projected.operations]).lower())
     @unittest.skipUnless(LUA.is_file(),'plain Lua interpreter unavailable')
     def test_rf_program_plane_recrossing_cap_and_cut_keep_accepted_endpoint(self):

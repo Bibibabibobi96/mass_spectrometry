@@ -10,6 +10,7 @@ from msplatform.io.manifest_records import freeze_file
 from msplatform.io.file_identity import file_sha256, guarded_file_identity
 from msplatform.io.manifest_records import file_record
 
+from msplatform.adapters.simion.surface_wire import write_private_surface_wire
 from msplatform.adapters.simion.prepared_model import model_geometry, require_prepared_model
 from msplatform.adapters.simion.model_execution import _clock_reference, _require_materializer
 from msplatform.adapters.simion.resources import native_resource_path
@@ -113,7 +114,7 @@ def execute_rf_fields(session, *, source, numerics, limits, materialize_geometry
             for record, destination in [(row['raw_record'],target),
                     *([] if mirror else [(row['surface_records'][0],target.with_suffix('.pa-surf'))])]:
                 copies.append(dict(source_record=record, destination=str(destination)))
-            small(name+'_surface_witnesses', session.run_dir/'results'/(name+'_surface.csv'), source_path=row['witness_record']['path'])
+            small(name+'_surface_witnesses', session.run_dir/'results'/(name+'_surface.parquet'), source_path=row['witness_record']['path'])
             if mirror:
                 grid = _field_domains(geometry)[name]
                 native_grid = dict(grid['dimensions'], **{'d'+axis+'_mm': grid['cell_mm_xyz'][axis] for axis in 'xyz'})
@@ -176,11 +177,13 @@ def execute_rf_fields(session, *, source, numerics, limits, materialize_geometry
             records[state_key] = asset['state_record']
             native_assets[name]['surface_state'] = state_key
             guards.append(asset['state_record'])
+        wire = write_private_surface_wire(session, asset['witness_record'], name=name + '_surface.csv')
+        guards.append(file_record(wire, 'required_evidence'))
         audits.append(dict(domain_id=name, carrier_path=asset['carrier_record']['path'],
             family_paths=[row['path'] for row in asset['family_records']],
             response_ids=_domain_labels(geometry, name),
             grid=dict(grid['dimensions'], **{'d'+axis+'_mm':grid['cell_mm_xyz'][axis] for axis in 'xyz'}),
-            physical_samples=(geometry['physical_samples'] if geometry.get('role') == 'simion_neutral_world_collision_geometry' else geometry['raw_physical_samples'][name]), surface_witnesses=asset['witness_record']['path'],
+            physical_samples=(geometry['physical_samples'] if geometry.get('role') == 'simion_neutral_world_collision_geometry' else geometry['raw_physical_samples'][name]), surface_witnesses=str(wire),
             **({'surface_mode':'empty', 'mirror_x':True} if mirror else {})))
     spec = small('field_audit_spec', session.input_dir/'rf_field_audit.lua', text='return '+lua_value(dict(assets=audits, output=str(audit_path)))+'\n')
     run_rf_field_lua(session, operation_id='audit_fields', script=auditor, arguments=[spec],
@@ -356,7 +359,7 @@ def _execute_static_world_fields_inner(session, *, source, numerics, limits, mat
         original_witness = source_asset['witness_record']
         with guarded_file_identity(original_witness['path'], expected_bytes=original_witness['bytes'],
                                    expected_sha256=original_witness['sha256']):
-            witness = small('world_surface_witnesses', session.run_dir/'results/world_surface.csv',
+            witness = small('world_surface_witnesses', session.run_dir/'results/world_surface.parquet',
                             source_path=original_witness['path'])
             from msplatform.io.manifest_records import verify_record
             verify_record('frozen original surface witness',
@@ -381,13 +384,14 @@ def _execute_static_world_fields_inner(session, *, source, numerics, limits, mat
         grid = _field_domains(geometry)['world']
         grid = dict(grid['dimensions'], **{'d'+axis+'_mm': grid['cell_mm_xyz'][axis] for axis in 'xyz'})
         family_output = session.declare_file(session.run_dir/'results/static_family_audit.json', 'required_evidence')
+        family_wire = write_private_surface_wire(session, records['world_surface_witnesses'], name='world_family_surface.csv')
         family_spec = dict(assets=[dict(domain_id='world', carrier_path=str(paths[1]),
             family_paths=[str(path) for path in paths], response_ids=labels, grid=grid,
-            physical_samples=geometry['physical_samples'], surface_witnesses=str(witness), surface_mode=surface_mode)], output=str(family_output))
+            physical_samples=geometry['physical_samples'], surface_witnesses=str(family_wire), surface_mode=surface_mode)], output=str(family_output))
         family_input = small('family_audit_spec', session.input_dir/'family_audit.lua',
                              text='return '+lua_value(family_spec)+'\n')
         if b'INDEPENDENT_RF_FIELDS_READBACK=PASS' not in run('audit_family', resources['family_auditor'],
-                [family_input], family+[records['world_surface_witnesses'], records['world_surface_state'],
+                [family_input], family+[file_record(family_wire, 'required_evidence'), records['world_surface_witnesses'], records['world_surface_state'],
                                        records['family_auditor'], records['family_audit_spec']]):
             raise ValueError('static family audit completion marker is absent')
         report = json.loads(family_output.read_text(encoding='utf-8'))
@@ -421,13 +425,14 @@ def _execute_static_world_fields_inner(session, *, source, numerics, limits, mat
     audit_path = session.declare_file(session.run_dir/'results/static_operating_audit.json', 'required_evidence')
     surface = asset.get('surface_record')
     surface_mode = _static_surface_mode(asset.get('state_record'), surface, grid)
+    operating_wire = write_private_surface_wire(session, asset['witness_record'], name='world_operating_surface.csv')
     audit = dict(assets=[dict(domain_id='world', carrier_path=asset['carrier_record']['path'],
         surface_path=str(Path(asset['carrier_record']['path']).with_suffix('.pa-surf')), surface_mode=surface_mode, grid=grid, physical_samples=samples,
-        surface_witnesses=asset['witness_record']['path'], sample_points_gu=[[0.5, 0.5, 0.5]])], output=str(audit_path))
+        surface_witnesses=str(operating_wire), sample_points_gu=[[0.5, 0.5, 0.5]])], output=str(audit_path))
     audit_spec = small('operating_audit_spec', session.input_dir/'operating_audit.lua',
                        text='return '+lua_value(audit)+'\n')
     if b'STATIC_OPERATING_FIELDS_READBACK=PASS' not in run('audit_fields', resources['operating_auditor'],
-                                                           [audit_spec], [*asset.values(), records['operating_auditor'],
+                                                           [audit_spec], [*asset.values(), file_record(operating_wire, 'required_evidence'), records['operating_auditor'],
                                                                           records['operating_audit_spec']]):
         raise ValueError('static operating cold audit marker is absent')
     report = json.loads(audit_path.read_text(encoding='utf-8'))

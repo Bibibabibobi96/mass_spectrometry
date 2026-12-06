@@ -79,7 +79,8 @@ def plan_rf_tracing_workbench(compiled,*,carriers,run_directory,program,native_s
         raise ValueError('RF tracing workbench needs its nonempty source and exact field domains')
     seed=file_record(structural_seed_path(len(names)),'required_evidence')
     projection=plan_geometry_build(compiled,run_directory=root,seed_record=seed,native_path_resource=native_path_resource,
-        canonical_neutral_layout=canonical_neutral_layout)
+        canonical_neutral_layout=canonical_neutral_layout,
+        instance_surface_witnesses={name: carriers[name]['witness_record']['path'] for name in names})
     output=root/'simion/tracing/instrument.iob'
     spec=root/'inputs/tracing_iob.lua'
     original=projection.materializations[str(root/'inputs/geometry_iob.lua')]
@@ -130,7 +131,6 @@ def plan_rf_tracing_workbench(compiled,*,carriers,run_directory,program,native_s
         text+='spec.instances['+str(index)+'].fractional_surface='+lua_value(surface_path)+'\n'
         if static_world or mirror_oa:
             text+='spec.instances['+str(index)+'].surface_state='+lua_value(asset['state_record']['path'] if 'state_record' in asset else None)+'\n'
-        text+='spec.instances['+str(index)+'].surface_witnesses='+lua_value(asset['witness_record']['path'])+'\n'
         mappings=compiled.frontend_geometry.get('electrode_bindings', {})
         labels=sorted(row['native_id'] for row in compiled.frontend_geometry['electrode_mapping']) if static_world else sorted({value for group in mappings.values() for value in group.values()}) if joint else sorted(set(mappings[name].values()))
         text+='spec.instances['+str(index)+'].response_ids='+lua_value(labels)+'\n'

@@ -89,9 +89,20 @@ def lua_value(value: object) -> str:
         return "{" + ",".join(items) + "}"
     raise ValueError(f"unsupported Lua contract value: {type(value).__name__}")
 
-def bind_native_wire_paths(text, paths):
+def bind_native_wire_paths(text, paths, *, field=None):
     """Render native-only paths in an existing Lua projection of canonical records."""
-    # Process exact Lua string literals, not path fragments or bare basenames.
-    for canonical, private in paths.items():
-        text = text.replace(lua_value(str(canonical)), lua_value(str(private)))
-    return text
+    paths = {lua_value(str(canonical)): lua_value(str(private)) for canonical, private in paths.items()}
+    if field is None:
+        # Process exact Lua string literals, not path fragments or bare basenames.
+        for canonical, private in paths.items():
+            text = text.replace(canonical, private)
+        return text
+    if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", field) is None:
+        raise ValueError("native wire field must be one Lua identifier")
+
+    def project(match):
+        if match[2] not in paths:
+            raise ValueError(f"SIMION {field} is not bound to a private native wire")
+        return match[1] + paths[match[2]]
+
+    return re.sub(r'(?<![\w])(' + re.escape(field) + r'\s*=\s*)("(?:\\.|[^"\\])*")', project, text)

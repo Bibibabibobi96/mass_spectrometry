@@ -37,6 +37,8 @@ def execute_geometry(session: RunSession, *, compiled: CompiledSimionGeometry,
     that qualification is deliberately recorded separately.
     """
     from msplatform.io.manifest_records import verify_record
+    from msplatform.adapters.simion.lua_serialization import bind_native_wire_paths
+    from msplatform.adapters.simion.surface_wire import close_surface_capture
 
     if not isinstance(compiled, CompiledSimionGeometry):
         raise TypeError("SIMION geometry requires a compiled scientific geometry")
@@ -90,7 +92,7 @@ def execute_geometry(session: RunSession, *, compiled: CompiledSimionGeometry,
               for row in plan.input_copies]
     controls = {Path(row["outputs"][1]) for row in plan.operations
                 if row["operation_id"] == "build_geometry" and len(row["outputs"]) == 2}
-    outputs = [owned(path, "required_evidence" if Path(path) in controls or str(path).endswith(("_surface.csv", "_surface_state.json")) else "solver_native_binary")
+    outputs = [owned(path, "required_evidence" if Path(path) in controls or str(path).endswith(("_surface.parquet", "_surface_state.json")) else "solver_native_binary")
                for path in plan.declared_outputs]
     optional_surfaces = {row["operation_id"]: owned(row["optional_surface"], "solver_native_binary")
                          for row in plan.operations if "optional_surface" in row}
@@ -100,6 +102,10 @@ def execute_geometry(session: RunSession, *, compiled: CompiledSimionGeometry,
             # declare their roles also for interrupted/failed materialization.
             owned(path.with_suffix(".source.gem"), "required_evidence")
             owned(path.with_suffix(".source.processed.gem"), "required_evidence")
+    witnesses = [path for path in outputs if path.name.endswith('_surface.parquet')]
+    surface_wires = {path: session.native_work_directory() / path.with_suffix('.csv').name for path in witnesses}
+    if any(path.exists() for path in surface_wires.values()):
+        raise FileExistsError('Geometry action refuses existing private surface wires')
     compiled_path = owned(session.input_dir / "compiled_geometry.json", "required_evidence")
     destinations = [*materializations, *(path for _, path in copies), compiled_path,
                     *(frozen_dir / name for name in sources)]
@@ -159,7 +165,7 @@ def execute_geometry(session: RunSession, *, compiled: CompiledSimionGeometry,
     for ordinal, (path, content) in enumerate(materializations.items(), 1):
         path.parent.mkdir(parents=True, exist_ok=True)
         with path.open("x", encoding="utf-8", newline="\n") as stream:
-            stream.write(content)
+            stream.write(bind_native_wire_paths(content, surface_wires, field="surface_witnesses") if path.suffix == ".lua" else content)
         bind("geometry_spec_" + str(ordinal), path)
     for path in outputs:
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -173,12 +179,17 @@ def execute_geometry(session: RunSession, *, compiled: CompiledSimionGeometry,
             [str(session.context.tools["simion"]),
              *(frozen_sources.get(value, value) for value in operation["arguments"])],
             allow_asynchronous_io=allow_asynchronous_io)[1:]
+        captures = [path for path in map(Path, operation["outputs"]) if path in surface_wires]
         session.run_process(operation["operation_id"], executable=session.context.tools["simion"],
             arguments=arguments, role=operation["role"], stage=operation["stage"], limits=limits,
-            immutable_input_records=source_guards)
+            immutable_input_records=source_guards, run_in_native_work=bool(captures))
         stdout = session.log_dir / f"operation_{ordinal:04d}.stdout.log"
         if operation["success_marker"].encode("ascii") not in stdout.read_bytes():
             raise ValueError("Native geometry completion marker is missing: " + operation["operation_id"])
+        if captures and not session.writers_stopped:
+            raise ValueError("Native geometry surface writer has not stopped")
+        for produced in captures:
+            close_surface_capture(surface_wires[produced], produced)
         if any(not Path(path).is_file() for path in operation["outputs"]):
             raise FileNotFoundError("Native geometry did not produce its declared outputs")
         if operation["operation_id"] in optional_surfaces:

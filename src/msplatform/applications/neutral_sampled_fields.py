@@ -194,6 +194,8 @@ def neutral_source_paths(model_value: Any) -> dict[str, Path]:
 def execute_neutral_sampled_fields(session: RunSession, *, model_reference: Mapping[str, Any], selection: Mapping[str, Any], limits: Mapping[str, Any], allow_asynchronous_io: bool | None = None) -> dict[str, Any]:
     """Use the existing owner to build and reopen world collision and background arrays."""
     import json
+    from msplatform.adapters.simion.lua_serialization import bind_native_wire_paths
+    from msplatform.adapters.simion.surface_wire import write_private_surface_wire
     from msplatform.io.manifest_records import freeze_file
     from msplatform.execution.resources import resource_path
     from msplatform.execution.run_paths import project_run_path
@@ -270,9 +272,11 @@ def execute_neutral_sampled_fields(session: RunSession, *, model_reference: Mapp
     for i in range(1,3):owned(seed.parent/f'iob_seed_placeholder_{i:02d}.pa0','solver_native_binary')
     instances = _native.single_world_instances(geo, grid, origin, bg, collision, task, target)
     spec = _native.collision_iob_spec(instances, seed=seed, iob=iob, control=control, multi=False)
-    spec_path=owned(session.input_dir/'collision_iob.lua','required_evidence');spec_path.write_text(_native.render_iob_spec(spec),encoding='utf8');spec_record=file_record(session.canonical_path(spec_path),'required_evidence');session.add_input('collision_iob_spec',spec_record)
+    witness = task['source_records']['surface_witnesses']
+    wire = write_private_surface_wire(session, witness)
+    spec_path=owned(session.input_dir/'collision_iob.lua','required_evidence');spec_path.write_text(bind_native_wire_paths(_native.render_iob_spec(spec), {witness['path']: wire}, field='surface_witnesses'),encoding='utf8');spec_record=file_record(session.canonical_path(spec_path),'required_evidence');session.add_input('collision_iob_spec',spec_record)
     tail=[project(spec_path),'build_geometry',project(frozen['native_run_path.lua']['path'])];wrapper=['lua',project(frozen['build_geometry_iob.lua']['path'])]
-    iob_guards=[seed_record,control_record,spec_record,bg,collision,*([surface] if surface else [])]
+    iob_guards=[seed_record,control_record,spec_record,bg,collision,file_record(wire, 'required_evidence'),*([surface] if surface else [])]
     run('collision_iob_build',[*wrapper,*tail],'NEUTRAL_SAMPLED_COLLISION_IOB=PASS',iob_guards)
     iob_record=file_record(session.canonical_path(iob),'solver_native_binary');tail[1]='verify_geometry'
     run('collision_iob_verify',[*wrapper,*tail],'NEUTRAL_SAMPLED_COLLISION_IOB_REOPEN=PASS',[*iob_guards,iob_record])
@@ -294,6 +298,8 @@ def neutral_multi_background_grid(model, binding):
 def _execute_neutral_multi(session, *, plan, owned, project, run, frozen):
     """Publish each verified collision PA and a scalar-grid background under one owner."""
     import json
+    from msplatform.adapters.simion.lua_serialization import bind_native_wire_paths
+    from msplatform.adapters.simion.surface_wire import write_private_surface_wire
     from msplatform.adapters.simion.resources import structural_seed_path
     from msplatform.adapters.simion.collision_conversion import collision_conversion_result
     from msplatform.adapters.simion.prepared_model import require_prepared_model
@@ -325,8 +331,14 @@ def _execute_neutral_multi(session, *, plan, owned, project, run, frozen):
     instances, assets, collision_records, collision_guards = _native.multi_world_instances(geometry, grid, origin, bg, converted)
     records = dict(plan['prepared_records'], **collision_records)
     guards = [seed_record, control_record, bg, *collision_guards]
+    surface_wires = {
+        task['source_records']['surface_witnesses']['path']: write_private_surface_wire(
+            session, task['source_records']['surface_witnesses'], name=f'domain_{index}_surface.csv')
+        for index, task in enumerate(tasks, 1)
+    }
+    guards.extend(file_record(path, 'required_evidence') for path in surface_wires.values())
     spec = _native.collision_iob_spec(instances, seed=seed, iob=iob, control=control, multi=True)
-    spec_path=owned(session.input_dir/'collision_iob.lua','required_evidence');spec_path.write_text(_native.render_iob_spec(spec),encoding='utf8');spec_record=file_record(session.canonical_path(spec_path),'required_evidence');session.add_input('collision_iob_spec',spec_record);guards.append(spec_record)
+    spec_path=owned(session.input_dir/'collision_iob.lua','required_evidence');spec_path.write_text(bind_native_wire_paths(_native.render_iob_spec(spec), surface_wires, field='surface_witnesses'),encoding='utf8');spec_record=file_record(session.canonical_path(spec_path),'required_evidence');session.add_input('collision_iob_spec',spec_record);guards.append(spec_record)
     tail=[project(spec_path),'build_geometry',project(frozen['native_run_path.lua']['path'])];wrapper=['lua',project(frozen['build_geometry_iob.lua']['path'])]
     run('collision_iob_build',[*wrapper,*tail],'NEUTRAL_SAMPLED_COLLISION_IOB=PASS',guards);iob_record=file_record(session.canonical_path(iob),'solver_native_binary');tail[1]='verify_geometry'
     run('collision_iob_verify',[*wrapper,*tail],'NEUTRAL_SAMPLED_COLLISION_IOB_REOPEN=PASS',[*guards,iob_record])

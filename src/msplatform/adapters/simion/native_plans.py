@@ -271,7 +271,7 @@ def plan_model_preparation(model, *, geometry_assets: Mapping[str, dict], run_di
             raise ValueError('model geometry fractional surface closure differs')
         for record, destination in zip(records, destinations, strict=True):
             source = native_plan_primitives.absolute_path(Path(record['path']))
-            suffix = '.csv' if destination.endswith('.csv') else '.json' if destination.endswith('.json') else '.pa#' if destination.endswith('.pa#') else '.pa-surf'
+            suffix = Path(destination).suffix
             if not str(source).lower().endswith(suffix) or type(record.get('bytes')) is not int or record['bytes'] <= 0:
                 raise ValueError('model geometry must preserve positive raw/surface representation')
             _require_sha256(record.get('sha256'), 'model raw geometry')

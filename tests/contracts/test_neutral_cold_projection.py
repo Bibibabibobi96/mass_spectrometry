@@ -289,8 +289,10 @@ def _inert_simion_leaf(session, operation_id, *, immutable_input_records=(), **k
     run = session.run_dir
     code = 'from pathlib import Path\nimport json\n'
     if operation_id == 'geometry_world':
-        for path in (run/'simion/geometry/world.pa#', run/'simion/geometry/world.pa-surf',
-                     run/'results/world_surface.csv'):
+        from tests.contracts.test_support.oa_focus_inert import geometry_capture_path
+        wire = geometry_capture_path(kwargs['arguments'])
+        code += 'Path('+repr(str(wire))+').write_bytes(b"1,1,1,0.25,nil,nil\\n")\n'
+        for path in (run/'simion/geometry/world.pa#', run/'simion/geometry/world.pa-surf'):
             code += 'p=Path('+repr(str(path))+');p.parent.mkdir(parents=True,exist_ok=True);p.write_bytes(b"INERT_ONLY")\n'
         geometry = json.loads((session.input_dir/'compiled_geometry.json').read_text(encoding='utf-8'))['frontend_geometry']
         state = dict(schema_version=1, mode='present', grid=geometry['dimensions'],

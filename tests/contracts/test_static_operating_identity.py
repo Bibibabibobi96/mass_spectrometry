@@ -226,9 +226,9 @@ class StaticOperatingGuardRegressionTests(unittest.TestCase):
                  and isinstance(node.args[0], ast.Constant)}
         expected = {
             'refine_world': "[records['refiner'], records['world_refine_spec']]",
-            'audit_family': "family + [records['world_surface_witnesses'], records['world_surface_state'], records['family_auditor'], records['family_audit_spec']]",
+            'audit_family': "family + [file_record(family_wire, 'required_evidence'), records['world_surface_witnesses'], records['world_surface_state'], records['family_auditor'], records['family_audit_spec']]",
             'export_operating': "[records['static_workpoint'], records['exporter']]",
-            'audit_fields': "[*asset.values(), records['operating_auditor'], records['operating_audit_spec']]",
+            'audit_fields': "[*asset.values(), file_record(operating_wire, 'required_evidence'), records['operating_auditor'], records['operating_audit_spec']]",
         }
         self.assertEqual(set(calls), set(expected))
         for operation, guards in expected.items():
@@ -305,7 +305,7 @@ class StaticOperatingGuardRegressionTests(unittest.TestCase):
                         limits={'reserved_run_payload_bytes': 1}, materialize_geometry=object(),
                         materializer_record={}, allow_asynchronous_io=False, reuse_fields_reference=None,
                         surface_validator_record=validator)
-            self.assertFalse((Session.run_dir / 'results/world_surface.csv').exists())
+            self.assertFalse((Session.run_dir / 'results/world_surface.parquet').exists())
 
 
 class StaticSurfaceStateTests(unittest.TestCase):

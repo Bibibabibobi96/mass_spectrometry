@@ -227,6 +227,9 @@ def _execute_model_preparation(session: RunSession, *, model, assets: Mapping[st
         session.declare_file(value, role)
         return value
 
+    from msplatform.adapters.simion.lua_serialization import bind_native_wire_paths
+    from msplatform.adapters.simion.surface_wire import write_private_surface_wire
+
     sources = model_preparation_sources(document)
     from msplatform.adapters.simion import model_execution as technical_model
     sources['simion_model_execution.py'] = Path(__file__).resolve(strict=True)
@@ -241,9 +244,9 @@ def _execute_model_preparation(session: RunSession, *, model, assets: Mapping[st
         raise ValueError('model clock contract and epoch destinations collide')
     all_destinations = [model_path, provenance, callback_source, clock_contract, clock_epoch,
         *(owned(path, 'required_evidence') for path in plan.materializations),
-        *(owned(row['destination'], 'required_evidence' if index == 0 or str(row['destination']).endswith(('.csv', '_surface_state.json')) else 'solver_native_binary')
+        *(owned(row['destination'], 'required_evidence' if index == 0 or str(row['destination']).endswith(('_surface.parquet', '_surface_state.json')) else 'solver_native_binary')
           for index, row in enumerate(plan.input_copies)),
-        *(owned(path, 'required_evidence' if str(path).endswith(('.txt', '.fly2', '.csv', '_surface_state.json')) else 'solver_native_binary') for path in plan.declared_outputs),
+        *(owned(path, 'required_evidence' if str(path).endswith(('.txt', '.fly2', '_surface.parquet', '_surface_state.json')) else 'solver_native_binary') for path in plan.declared_outputs),
         *(owned(frozen/name, 'required_evidence') for name in sources)]
     # Copied raw files are also declared outputs; this is deliberate, not an
     # authorization to overwrite an already existing destination.
@@ -289,8 +292,14 @@ def _execute_model_preparation(session: RunSession, *, model, assets: Mapping[st
             if any(original[key] != copied[key] for key in ('bytes','sha256')):
                 raise ValueError('model execution source copy differs')
             provider_guards.extend((original,copied))
+    surface_wires = {
+        row['destination']: write_private_surface_wire(session, row['source_record'],
+            name=Path(row['destination']).with_suffix('.csv').name)
+        for row in plan.input_copies if row['destination'].endswith('_surface.parquet')
+    }
+    provider_guards.extend(file_record(path, 'required_evidence') for path in surface_wires.values())
     for index, (path, content) in enumerate(plan.materializations.items(), 1):
-        Path(path).write_text(content, encoding='utf-8', newline='\n')
+        Path(path).write_text(bind_native_wire_paths(content, surface_wires, field="surface_witnesses"), encoding='utf-8', newline='\n')
         label = model_materialization_label(path)
         records[label] = bind('model_spec_'+str(index), Path(path))
     seed = plan.input_copies[0]

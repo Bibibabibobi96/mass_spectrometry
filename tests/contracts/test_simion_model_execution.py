@@ -37,6 +37,11 @@ class _InertModelSession:
         self.context = SimpleNamespace(tools={'simion': Path('C:/inert/simion.exe')}, workspace=root.parent)
         self.operations, self.roles, self.inputs = [], {}, {}
 
+    def native_work_directory(self):
+        path = self.run_dir.with_name(self.run_dir.name + '-private-native')
+        path.mkdir(exist_ok=True)
+        return path
+
     def canonical_path(self, path):
         return Path(path).resolve()
 
@@ -144,8 +149,9 @@ def model_plan(root, *, independent_oa=False, independent_rf=False, rf_instance_
             surfaces.append(file_record(surface, 'solver_native_binary'))
         assets[domain] = dict(raw_record=file_record(path, 'solver_native_binary'), surface_records=surfaces)
         if independent_component:
-            witnesses = source/(domain+'_surface.csv')
-            witnesses.write_bytes(b'0,0,0,nil,nil,nil\n')
+            from msplatform.io.simion_surface_samples import write_surface_samples
+            witnesses = source/(domain+'_surface.parquet')
+            write_surface_samples(witnesses, [(0, 0, 0, None, None, None)])
             assets[domain]['witness_record'] = file_record(witnesses, 'required_evidence')
     seed = file_record(structural_seed_path(len(assets) if independent_component else 4), 'required_evidence')
     plan = plan_model_preparation(model, geometry_assets=assets, run_directory=root/'run', seed_record=seed,
@@ -470,6 +476,9 @@ class ModelExecutionTests(unittest.TestCase):
 
     @unittest.skipUnless(LUA.is_file(), 'standalone Lua interpreter unavailable')
     def test_real_model_wrapper_consumer_and_preload_guards_with_indexed_userdata(self):
+        from msplatform.adapters.simion.lua_serialization import bind_native_wire_paths
+        from msplatform.adapters.simion.surface_wire import write_private_surface_wire
+
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             profiles = [(oa, False, None, fail) for oa in (False, True)
@@ -483,13 +492,23 @@ class ModelExecutionTests(unittest.TestCase):
                 if independent_rf:
                     self.assertEqual({row['native_targets'][0]['domain'] for row in model.document['native_drive_rows']},
                                      {rf_instance_id or 'first', 'second'})
-                for path, text in plan.materializations.items():
-                    Path(path).parent.mkdir(parents=True, exist_ok=True)
-                    Path(path).write_text(text, encoding='utf-8')
+                session = _InertModelSession(case/'run', None)
+                surface_wires = {}
                 for row in plan.input_copies:
                     path = Path(row['destination'])
                     path.parent.mkdir(parents=True, exist_ok=True)
                     path.write_bytes(Path(row['source_record']['path']).read_bytes())
+                    if path.name.endswith('_surface.parquet'):
+                        self.assertTrue(path.read_bytes().startswith(b'PAR1'))
+                        wire = write_private_surface_wire(
+                            session, row['source_record'], name=path.with_suffix('.csv').name)
+                        self.assertEqual(wire.read_bytes(), b'0,0,0,nil,nil,nil\n')
+                        surface_wires[str(path)] = wire
+                self.assertEqual(bool(surface_wires), independent_oa or independent_rf)
+                for path, text in plan.materializations.items():
+                    Path(path).parent.mkdir(parents=True, exist_ok=True)
+                    content = bind_native_wire_paths(text, surface_wires, field='surface_witnesses')
+                    Path(path).write_text(content, encoding='utf-8', newline='\n')
                 frozen = case/'run/inputs/native_sources'
                 frozen.mkdir()
                 for name in ('model_drive.lua', 'rf_drive.lua', 'pulse_timing_hook.lua', 'voltage_waveforms.lua'):

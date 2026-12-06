@@ -172,7 +172,7 @@ class RfOaOwnerPlanTests(unittest.TestCase):
             )
             self.assertIn("RF_OA_GEOMETRY_IOB=PASS", plan.operations[1]["success_marker"])
             self.assertIn("rf_oa_geometry_iob_build", plan.materializations[str(root / "inputs/geometry_iob.lua")])
-            self.assertTrue(any(path.endswith("parent_surface.csv") for path in plan.declared_outputs))
+            self.assertTrue(any(path.endswith("parent_surface.parquet") for path in plan.declared_outputs))
             context = SimpleNamespace(tools={"simion": Path(__file__).resolve()}, execution_root=root)
             store = ArtifactStore(root / "store")
             stage = dict(limits={"transient_run_directory_bytes": 1}, artifact_retention={})

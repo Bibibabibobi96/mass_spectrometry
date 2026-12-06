@@ -157,9 +157,17 @@ def execute_ip_mr_collision_preparation(session, *, plan, priority_evidence, lim
     policy_path.write_text(json.dumps(selected_spec['policy'],allow_nan=False,indent=2)+'\n',encoding='utf8')
     policy_record=file_record(session.canonical_path(policy_path),'required_evidence');session.add_input('collision_priority',policy_record)
     spec=owned(session.input_dir/'collision_iob.lua','required_evidence')
-    spec.write_text('return '+lua_value(selected_spec['spec'])+'\n',encoding='utf8')
+    from msplatform.adapters.simion.lua_serialization import bind_native_wire_paths
+    from msplatform.adapters.simion.surface_wire import write_private_surface_wire
+    surface_wires = {
+        row['surface_witnesses']['path']: write_private_surface_wire(
+            session, row['surface_witnesses'], name=role + '_surface.csv')
+        for role, row in collision_records.items() if 'surface_witnesses' in row
+    }
+    spec.write_text(bind_native_wire_paths('return '+lua_value(selected_spec['spec'])+'\n', surface_wires, field='surface_witnesses'),encoding='utf8')
     spec_record=file_record(session.canonical_path(spec),'required_evidence');session.add_input('collision_iob_spec',spec_record)
-    guards=[spec_record,policy_record,*selected_spec['immutable_records'],resource_records['iob_core.lua'],resource_records['build_geometry_iob.lua'],resource_records['native_run_path.lua']]
+    guards=[spec_record, policy_record, *selected_spec['immutable_records'],
+        *(file_record(path, 'required_evidence') for path in surface_wires.values()),resource_records['iob_core.lua'],resource_records['build_geometry_iob.lua'],resource_records['native_run_path.lua']]
     wrapper=project(resource_records['build_geometry_iob.lua']['path']);spec_path=project(spec);path_resource=project(resource_records['native_run_path.lua']['path'])
     run('collision_iob_build',['lua',wrapper,spec_path,'build_geometry',path_resource],'IP_MR_COLLISION_IOB=PASS',guards)
     iob_record=file_record(session.canonical_path(iob),'solver_native_binary')

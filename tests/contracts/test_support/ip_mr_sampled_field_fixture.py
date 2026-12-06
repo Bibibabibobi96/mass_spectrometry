@@ -46,11 +46,15 @@ def geometry_action(session, *, compiled):
         if optional is not None: outputs.append(optional)
         for output in outputs:
             path=pathlib.Path(output)
-            session.declare_file(path,'required_evidence' if path.suffix in ('.csv','.fly2','.json') else 'solver_native_binary')
+            session.declare_file(path,'required_evidence' if path.suffix in ('.parquet','.fly2','.json') else 'solver_native_binary')
             path.parent.mkdir(parents=True,exist_ok=True)
         script='from pathlib import Path\n'
         for output in outputs:
             content=b"INERT_SYNTHETIC_NOT_NATIVE"
+            if output.endswith('_surface.parquet'):
+                from msplatform.io.simion_surface_samples import write_surface_samples
+                write_surface_samples(pathlib.Path(output), [(0, 0, 0, 0.25, None, None)])
+                continue
             if output.endswith('_surface_state.json'):
                 role=op['operation_id'].removeprefix('geometry_')
                 domain=compiled.frontend_geometry['numerical_domains'][role]
@@ -90,7 +94,7 @@ def model_action(session, *, model, geometry_reference):
     for role,keys in source.metadata['native_assets'].items():
         native[role]={}
         for label,key in keys.items():
-            suffix={'raw_geometry':'.pa#','fractional_surface':'.pa-surf','surface_witnesses':'_surface.csv','surface_state':'_surface_state.json'}[label]
+            suffix={'raw_geometry':'.pa#','fractional_surface':'.pa-surf','surface_witnesses':'_surface.parquet','surface_state':'_surface_state.json'}[label]
             record=write('geometry/'+role+suffix,source.data_path(key).read_bytes(),'required_evidence' if label in {'surface_witnesses','surface_state'} else 'solver_native_binary')
             product_key=role+'_'+label;records[product_key]=record;native[role][label]=product_key
     meta=dict(backend='simion',drive_configured=True,geometry_materialized=True,field_status='not_solved',source_status='not_requested',native_assets=native)
