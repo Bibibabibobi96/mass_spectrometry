@@ -1,0 +1,911 @@
+diff --git a/src/msplatform/applications/native_tracing.py b/src/msplatform/applications/native_tracing.py
+index c237afd..d677c33 100644
+--- a/src/msplatform/applications/native_tracing.py
++++ b/src/msplatform/applications/native_tracing.py
+@@ -1285,6 +1285,8 @@ def _execute(store, inputs, context, run_id, work, reservation, source_revision,
+                             (discovery_dir / (key + ".json")).write_bytes(pilot.data_path(key).read_bytes())
+                         (discovery_dir / "pilot_manifest.json").write_bytes(Path(pilot.reference["manifest"]["path"]).read_bytes())
+                         _write(discovery_dir / "pilot_reference.json", pilot.reference)
++                        from msplatform.io.simion_single_flight_facts import ROLE as pilot_facts_role
++                        _write(discovery_dir / "pilot_facts_reference.json", pilot.data_record(pilot_facts_role))
+                         account(work)
+                         observations["pulse_discovery"] = {"phase": "selected", "author": copy.deepcopy(author_pulse),
+                                                            "pilot": copy.deepcopy(pilot.reference)}
+diff --git a/src/msplatform/applications/native_tracing_admission.py b/src/msplatform/applications/native_tracing_admission.py
+index 59e4500..770f192 100644
+--- a/src/msplatform/applications/native_tracing_admission.py
++++ b/src/msplatform/applications/native_tracing_admission.py
+@@ -67,7 +67,10 @@ def resolve_discovery_selection(discovery, model, *, field_manifest_record=None,
+         raise ValueError('discovery pilot requires a SIMION tracing product')
+     def read(key):
+         return json.loads(pilot.data_path(key).read_text(encoding='utf-8-sig'))
+-    from msplatform.results.simion_trajectory import require_current_simion_collection
++    from msplatform.io.simion_single_flight_facts import FORMAT as FACTS_FORMAT, ROLE as FACTS_ROLE
++    from msplatform.results.simion_trajectory import (
++        read_single_flight_collection_facts, require_current_simion_collection,
++    )
+     collection, observations, source = read('collection'), read('observations'), read('source_provenance')
+     require_current_simion_collection(collection)
+     pilot_model = CompiledPreparedModel(pilot.data_path('compiled_model').read_text(encoding='utf-8-sig'))
+@@ -93,12 +96,15 @@ def resolve_discovery_selection(discovery, model, *, field_manifest_record=None,
+     keys = ('mother_particle_ids', 'mother_records', 'mother_fates', 'clock_authority_sha256')
+     if provenance is not None and any(source.get(k) != provenance.get(k) for k in keys):
+         raise ValueError('discovery pilot and selected tracing original mother or clock differ')
++    ids = source.get('mother_particle_ids')
++    if (pilot.product_schema_version != 2 or not isinstance(ids, list) or source.get('execution_particle_ids') != ids
++            or pilot.metadata.get('single_flight_facts_format') != FACTS_FORMAT):
++        raise ValueError('discovery pilot requires current typed single-flight facts for the original mother')
++    collection = read_single_flight_collection_facts(collection, ids, pilot.data_record(FACTS_ROLE))
+     birth_rows = [row for row in collection['canonical_events'] if row['event'] == 'source_release']
+     births = {row['particle_id']: row['instrument_time_us'] for row in birth_rows}
+     terminals = {row['particle_id']: row['instrument_time_us'] for row in collection['native_terminals']}
+-    ids = source.get('mother_particle_ids')
+-    if (not isinstance(ids, list) or len(ids) != len(set(ids)) or len(birth_rows) != len(ids)
+-            or source.get('execution_particle_ids') != ids or len(collection['native_terminals']) != len(ids)
++    if (len(birth_rows) != len(ids) or len(collection['native_terminals']) != len(ids)
+             or set(births) != set(ids) or set(terminals) != set(ids)):
+         raise ValueError('discovery pilot birth and terminal evidence must cover the original mother')
+     from msplatform.contracts.particle_state import binary64_serialization_close
+diff --git a/src/msplatform/applications/paired_accelerator_pulse.py b/src/msplatform/applications/paired_accelerator_pulse.py
+index 0b78cbc..ac7609d 100644
+--- a/src/msplatform/applications/paired_accelerator_pulse.py
++++ b/src/msplatform/applications/paired_accelerator_pulse.py
+@@ -521,30 +521,58 @@ def execute_paired_accelerator_pulse(author_request, mode, predecessor, *, conte
+ 
+ 
+ 
++def _read_frozen_pulse_collection(records, prefix):
++    """Admit one frozen compact collection and the exact declared typed member."""
++    from msplatform.contracts.particle_source_provenance import execution_particle_ids
++    from msplatform.io.manifest_records import guarded_input_records
++    from msplatform.io.simion_single_flight_facts import ROLE
++    from msplatform.results.simion_trajectory import (
++        read_single_flight_collection_facts, require_current_simion_collection,
++    )
++
++    names = tuple(prefix + "_" + item for item in ("collection", "source_provenance", ROLE))
++    if any(key not in records for key in names):
++        raise ValueError("frozen paired pulse collection lacks its single-flight facts")
++    collection_record, provenance_record, facts_record = (records[key] for key in names)
++    with guarded_input_records((collection_record, provenance_record, facts_record)):
++        collection = load_json_object(Path(collection_record["path"]))
++        require_current_simion_collection(collection)
++        provenance = load_json_object(Path(provenance_record["path"]))
++        if record_fingerprint(collection["source_provenance_record"]) != record_fingerprint(provenance_record):
++            raise ValueError("frozen pulse provenance differs from its collection")
++        if provenance.get("schema_version") != 2 or provenance.get("state_kind") != "source_birth":
++            raise ValueError("frozen paired pulse collection requires current original births")
++        ids = execution_particle_ids(provenance, 0)
++        if ids != provenance["mother_particle_ids"]:
++            raise ValueError("frozen pulse observations require the complete original birth cohort")
++        return read_single_flight_collection_facts(collection, ids, facts_record), provenance
++
++
+ def _read_pulse_source(plan: dict) -> tuple[dict, dict]:
+     """Cold-check the prepared wire against the frozen, originally observed states."""
+     records = plan['input_records']
+-    for key in ('trajectory_manifest', 'trajectory_collection', 'trajectory_canonical_source_states',
+-                'trajectory_source_provenance', 'trajectory_compiled_model', 'trajectory_clock_authority',
++    for key in ('trajectory_manifest', 'trajectory_canonical_source_states',
++                'trajectory_compiled_model', 'trajectory_clock_authority',
+                 'trajectory_instrument_epoch', 'trajectory_observations'):
+         verify_record(key, records[key])
+     verify_record('pulse Cartesian source', plan['source_table'])
+-    from msplatform.results.simion_trajectory import require_current_simion_collection
+-    collection = load_json_object(Path(records['trajectory_collection']['path']))
+-    require_current_simion_collection(collection)
++    collection, states = _read_frozen_pulse_collection(records, 'trajectory')
+     selected_ids = plan['selected_particle_ids']
+     observed = [row for row in collection['native_shared_states'] if row['candidate_time_us'] == plan['source_time_us']]
+     recorded = {row['particle_id']: row for row in observed}
+     discovery = collection.get('discovery_resolution')
+     if discovery is not None:
+-        for key in ('manifest', 'collection', 'observations', 'compiled_model', 'source_provenance'):
++        for key in ('manifest', 'observations', 'compiled_model'):
+             verify_record('discovery pilot ' + key, records['discovery_pilot_' + key])
++        _, pilot_states = _read_frozen_pulse_collection(records, 'discovery_pilot')
++        if any(pilot_states[key] != states[key] for key in
++               ('mother_particle_ids', 'mother_records', 'mother_fates', 'clock_authority_sha256')):
++            raise ValueError('frozen pulse discovery pilot mother or clock differs')
+         approved = discovery['decision']['selection']['selected']['eligible_ids']
+         if approved != selected_ids:
+             raise ValueError('frozen pulse discovery selection differs')
+     elif set(recorded) != set(selected_ids):
+         raise ValueError('frozen pulse observations do not cover the same original cohort')
+-    states = load_json_object(Path(records['trajectory_source_provenance']['path']))
+     mother = states['mother_particle_ids']
+     birth_times = {row['particle_id']: row['particle_birth_time_us'] for row in states['mother_records']}
+     if (len(recorded) != len(observed) or not set(selected_ids) <= recorded.keys() or mother != plan['original_mother_particle_ids']
+diff --git a/src/msplatform/applications/paired_accelerator_pulse_inputs.py b/src/msplatform/applications/paired_accelerator_pulse_inputs.py
+index aaa55c0..9fafbb3 100644
+--- a/src/msplatform/applications/paired_accelerator_pulse_inputs.py
++++ b/src/msplatform/applications/paired_accelerator_pulse_inputs.py
+@@ -69,9 +69,9 @@ def guard_current_static_field(store, manifest_record):
+         yield source
+ 
+ 
+-def _freeze(record: dict, destination: Path, base: Path) -> dict:
++def _freeze(record: dict, destination: Path, base: Path, *, retention_role: str | None = None) -> dict:
+     destination.parent.mkdir(parents=True, exist_ok=True)
+-    frozen = freeze_file(record_path(record, base_dir=base), destination)
++    frozen = freeze_file(record_path(record, base_dir=base), destination, retention_role=retention_role)
+     if any(frozen[key] != record.get(key) for key in ("bytes", "sha256")):
+         raise ValueError(f"selected input identity differs: {destination.name}")
+     return frozen
+@@ -89,6 +89,9 @@ def select_current_prepulse_states(source, *, static_plan: dict, capture_time_us
+     from msplatform.contracts.particle_state import binary64_serialization_close
+ 
+     from msplatform.io.component_particle_state_table import FORMAT
++    from msplatform.io.simion_single_flight_facts import ROLE
++    if ROLE not in source.data_records or (discovery_pilot is not None and ROLE not in discovery_pilot.data_records):
++        raise ValueError("paired pulse requires manifest-bound single-flight facts")
+     if source.product_schema_version != 2 or source.metadata.get("canonical_source_states_format") != FORMAT:
+         raise ValueError("paired pulse requires current typed SIMION trajectory source states")
+     loaded = load_simion_trajectory(source)
+@@ -257,6 +260,12 @@ def prepare(request_path: Path, output_dir: Path, *, trajectory_source, discover
+     records["trajectory_" + state_key] = _freeze(
+         dict(trajectory_source.data_records[state_key], path=str(trajectory_source.data_path(state_key))),
+         inputs / ("trajectory_" + state_key + ".parquet"), source_base_dir)
++    from msplatform.io.simion_single_flight_facts import ROLE
++    for prefix, producer in (("trajectory", trajectory_source), ("discovery_pilot", discovery_pilot)):
++        if producer is not None:
++            role_key = prefix + "_" + ROLE
++            records[role_key] = _freeze(dict(producer.data_records[ROLE], path=str(producer.data_path(ROLE))),
++                                        inputs / (role_key + ".parquet"), source_base_dir, retention_role="required_evidence")
+     if discovery_pilot is not None:
+         records["discovery_pilot_manifest"] = _freeze(dict(discovery_pilot.reference["manifest"], path=str(discovery_pilot.manifest_location)),
+                                                        inputs / "discovery_pilot_manifest.json", source_base_dir)
+diff --git a/src/msplatform/applications/simion_tracing_execution.py b/src/msplatform/applications/simion_tracing_execution.py
+index db4784c..0b58eda 100644
+--- a/src/msplatform/applications/simion_tracing_execution.py
++++ b/src/msplatform/applications/simion_tracing_execution.py
+@@ -616,22 +616,27 @@ def _publish_split_particle_data(session, plan, collection, geometry, document,
+     return result, version
+ 
+ 
+-def _publish_tracing_collection(session, publication, records, *, rf_execution_ids=None):
++def _publish_tracing_collection(session, publication, records, *, execution_ids=(), rf=False):
+     """Publish the collection and its exact, closed native table under one Store owner."""
+     from msplatform.execution.recorded_file_removal import write_json_atomic
+     from msplatform.io.manifest_records import file_record
+ 
+     metadata = {}
+-    if rf_execution_ids is not None:
+-        from msplatform.results.simion_trajectory import (
+-            RF_NATIVE_FACTS_FORMAT, RF_NATIVE_FACTS_ROLE, write_rf_collection_facts,
+-        )
+-
+-        facts = session.declare_file(session.result_dir/(RF_NATIVE_FACTS_ROLE+'.parquet'), 'required_evidence')
+-        publication, records[RF_NATIVE_FACTS_ROLE] = write_rf_collection_facts(
+-            facts, publication, rf_execution_ids, recorded_path=session.canonical_path(facts),
++    if execution_ids:
++        if rf:
++            from msplatform.results.simion_trajectory import (
++                RF_NATIVE_FACTS_FORMAT as table_format, RF_NATIVE_FACTS_ROLE as role,
++                write_rf_collection_facts as write_facts,
++            )
++        else:
++            from msplatform.io.simion_single_flight_facts import (
++                FORMAT as table_format, ROLE as role, write_single_flight_facts as write_facts,
++            )
++        facts = session.declare_file(session.result_dir/(role+'.parquet'), 'required_evidence')
++        publication, records[role] = write_facts(
++            facts, publication, execution_ids, recorded_path=session.canonical_path(facts),
+         )
+-        metadata['rf_native_facts_format'] = RF_NATIVE_FACTS_FORMAT
++        metadata[role+'_format'] = table_format
+     output = session.declare_file(session.result_dir/'collection.json', 'required_evidence')
+     write_json_atomic(output, publication, allow_nan=False, replace=False)
+     records['collection'] = file_record(session.canonical_path(output), 'required_evidence')
+@@ -852,7 +857,7 @@ def execute_assembly_pulse(session, *, plan, compiled, geometry, workpoints, dri
+                                              build_metadata=build_metadata)])
+     executable_identity = {key: binary[key] for key in ('bytes', 'sha256')}
+     result, version = _publish_split_particle_data(session, plan, collection, geometry, {'drive': drive}, executable_identity, records)
+-    collection_metadata = _publish_tracing_collection(session, collection, records, rf_execution_ids=list(rows))
++    collection_metadata = _publish_tracing_collection(session, collection, records, execution_ids=list(rows), rf=True)
+     data = {key: record for key, record in records.items() if not key.startswith(('resource_', 'tracing_control_', 'seed_'))}
+     paths = [record['path'] for record in data.values()]
+     metadata = dict(particle_tracer='simion', tracing_kind='assembly_pulse', execution_count=len(rows),
+@@ -1108,7 +1113,8 @@ def _execute_tracing_bound_source(session,*,source,model,document,compiled,geome
+         from msplatform.results.artifacts import open_artifact
+         pilot = open_artifact(plan['observations']['pulse_discovery']['pilot'], expected_kind='trajectory_result')
+         _protected_source(session, pilot.reference['manifest'], required_paths=[
+-            str(pilot.data_path(key)) for key in ('collection', 'observations', 'compiled_model', 'source_provenance')])
++            str(pilot.data_path(key)) for key in ('collection', 'observations', 'compiled_model', 'source_provenance',
++                                                 'single_flight_facts')])
+         checked = _require_admission(discovery_resolver, 'discovery pilot')(plan['observations']['pulse_discovery'], model,
+             field_manifest_record=source.reference['manifest'], field_product_id=source.reference['product_id'],
+             provenance=plan['source_provenance'])
+@@ -1325,9 +1331,10 @@ def _execute_tracing_bound_source(session,*,source,model,document,compiled,geome
+     publication = canonical_simion_collection(collection, plan['source_provenance'])
+     from msplatform.results.terminal_facts import compact_terminal_report
+     publication = compact_terminal_report(publication, records)
+-    rf_execution_ids = ([row['particle_id'] for row in plan['rows']]
+-                        if plan['rows'] and plan['flight'].get('tracing_kind') in _RF_FACT_TRACING_KINDS else None)
+-    collection_metadata = _publish_tracing_collection(session, publication, records, rf_execution_ids=rf_execution_ids)
++    collection_metadata = _publish_tracing_collection(
++        session, publication, records, execution_ids=[row['particle_id'] for row in plan['rows']],
++        rf=plan['flight'].get('tracing_kind') in _RF_FACT_TRACING_KINDS,
++    )
+     # PA/IOB execution dependencies are deliberately not mandatory analysis data.
+     data = {key:record for key,record in records.items() if not key.startswith('tracing_workbench') and not key.startswith('resource_')}
+     paths = [Path(record['path']) for record in records.values()]
+diff --git a/src/msplatform/io/simion_single_flight_facts.py b/src/msplatform/io/simion_single_flight_facts.py
+new file mode 100644
+index 0000000..208a059
+--- /dev/null
++++ b/src/msplatform/io/simion_single_flight_facts.py
+@@ -0,0 +1,146 @@
++"""Lossless typed scientific rows of the single-flight (non-RF) stdout collector."""
++from __future__ import annotations
++
++import math
++from collections.abc import Mapping
++from pathlib import Path
++
++import pyarrow as pa
++
++from msplatform.io.manifest_records import file_record
++from msplatform.io.scientific_parquet import iter_rows, publish_rows
++
++
++FORMAT = "simion_single_flight_facts_parquet_v1"
++ROLE = "single_flight_facts"
++ROLES = ("canonical_events", "native_terminals", "native_shared_states", "native_pulse_states")
++_POS = ("x_mm", "y_mm", "z_mm")
++_VEL = ("vx_mm_per_us", "vy_mm_per_us", "vz_mm_per_us")
++_STATE = ("instrument_time_us", *_POS, *_VEL)
++_BRACKET = ("step_start_instrument_time_us", "step_end_instrument_time_us", "step_start_x_mm", "step_end_x_mm")
++_COMMON = ("particle_id", *_STATE)
++_ENERGY = "kinetic_energy_eV"
++_ELAPSED = "pulse_effective_elapsed_us"
++_EVENT_EXTRAS = ("event", _ENERGY, "pulse_eligibility", _ELAPSED, "survival_status")
++_FIELDS = dict(zip(ROLES, (
++    (*_COMMON, *_EVENT_EXTRAS), (*_COMMON, "instance", "raw_line_number"),
++    (*_COMMON, "event", "instance", "raw_line_number", "candidate_time_us", _ENERGY),
++    (*_COMMON, "event"),
++), strict=True))
++_INT = ("particle_id", "instance", "raw_line_number")
++_TEXT = ("role", "event", "pulse_eligibility", "survival_status")
++_NUM = (*_STATE, _ENERGY, _ELAPSED, "candidate_time_us", *_BRACKET)
++_SCHEMA = pa.schema([
++    pa.field(key, kind, nullable=(key not in {"role", "particle_id", "instrument_time_us", *_POS}))
++    for fields, kind in ((_TEXT, pa.string()), (_INT, pa.int64()), (_NUM, pa.float64()))
++    for key in fields
++], metadata={b"msplatform.table": FORMAT.encode("ascii")})
++
++
++def _blanks(role: str, row: Mapping) -> frozenset[str]:
++    if role != "canonical_events":
++        return frozenset()
++    return frozenset((_ELAPSED, *_VEL, _ENERGY) if row["event"] == "detector_crossing" else (_ELAPSED,))
++
++
++def _validate(role: str, row: Mapping) -> None:
++    fields = set(_FIELDS[role])
++    if role == "canonical_events" and any(key in row for key in _BRACKET):
++        fields.update(_BRACKET)
++    if set(row) != fields:
++        raise ValueError(f"{role} fields differ from the committed single-flight row")
++    if (role == "canonical_events" and ((not isinstance(row["event"], str) or not row["event"])
++                                       or not isinstance(row["pulse_eligibility"], str)
++                                       or not isinstance(row["survival_status"], str)
++                                       or not row["survival_status"])
++            or role == "native_shared_states" and row["event"] != "native_shared_time"
++            or role == "native_pulse_states" and row["event"] != "handoff_pulse_on"):
++        raise ValueError(f"{role} has a different native event")
++    blanks = _blanks(role, row)
++    detector = role == "canonical_events" and row["event"] == "detector_crossing"
++    for key, value in row.items():
++        if key in _INT:
++            if key == "instance" and role == "native_terminals":
++                if (type(value) is not float or not value.is_integer()
++                        or value == 0. and math.copysign(1., value) < 0.):
++                    raise ValueError(f"{role} instance is not the native integral float")
++                value = int(value)
++            if type(value) is not int or not (0 if key == "instance" else 1) <= value < 2**63:
++                raise ValueError(f"{role} invalid integer {key}")
++        elif key in _NUM:
++            must_be_blank = detector and key in {*_VEL, _ENERGY}
++            if must_be_blank or value == "":
++                if value != "" or key not in blanks:
++                    raise ValueError(f"{role} invalid explicit blank {key}")
++                continue
++            if type(value) not in (int, float) or not math.isfinite(value) or float(value) != value:
++                raise ValueError(f"{role} invalid binary64 {key}")
++    if detector and any(key in row for key in _BRACKET):
++        raise ValueError("unbracketed detector callback cannot contain a checkpoint bracket")
++
++
++def _encode(role: str, row: Mapping) -> dict:
++    _validate(role, row)
++    return dict(role=role, **{key: (int(value) if key == "instance" else
++                                   None if key in _NUM and value == "" else value)
++                             for key, value in row.items()})
++
++
++def _decode(row: dict) -> tuple[str, dict]:
++    role = row["role"]
++    if role not in _FIELDS:
++        raise ValueError("unknown single-flight scientific row role")
++    blanks = _blanks(role, row)
++    ordered = {}
++    for key, value in row.items():
++        if key == "role":
++            continue
++        if value is not None:
++            ordered[key] = float(value) if role == "native_terminals" and key == "instance" else value
++        elif key in blanks:
++            ordered[key] = ""
++    _validate(role, ordered)
++    return role, ordered
++
++
++def _require_cohort(sections: Mapping, execution_ids) -> None:
++    ids = list(execution_ids)
++    if not ids or any(type(pid) is not int or not 1 <= pid < 2**63 for pid in ids) or len(set(ids)) != len(ids):
++        raise ValueError("single-flight facts require unique ordered execution IDs")
++    if [row["particle_id"] for row in sections["native_terminals"]] != ids:
++        raise ValueError("single-flight terminal order differs from exact execution IDs")
++    expected = set(ids)
++    for role, subkey in (("canonical_events", "event"), ("native_shared_states", "candidate_time_us"),
++                         ("native_pulse_states", None)):
++        keys = [(row["particle_id"], row[subkey] if subkey is not None else None) for row in sections[role]]
++        if any(pid not in expected for pid, _ in keys) or len(set(keys)) != len(keys):
++            raise ValueError(f"{role} has duplicate or foreign single-flight identities")
++
++
++def write_single_flight_facts(path: Path, collection: Mapping, execution_ids, *,
++                              recorded_path: Path | None = None) -> tuple[dict, dict]:
++    """Store the four explicit committed role lists and return compact metadata and its exact FileRecord."""
++    if ROLE in collection or any(type(collection.get(role)) is not list for role in ROLES):
++        raise ValueError("all four explicit committed single-flight lists are required")
++    encoded = (_encode(role, row) for role in ROLES for row in collection[role])
++    _require_cohort(collection, execution_ids)
++    publish_rows(path, _SCHEMA, encoded)
++    member = file_record(path, "required_evidence", recorded_path=recorded_path)
++    compact = {key: value for key, value in collection.items() if key not in ROLES}
++    compact[ROLE] = dict(format=FORMAT, bytes=member["bytes"], sha256=member["sha256"])
++    return compact, member
++
++
++def read_single_flight_facts(path: Path, execution_ids) -> dict:
++    """Restore the decoded shape from an already authenticated member path."""
++    sections = {role: [] for role in ROLES}
++    previous = 0
++    for encoded in iter_rows(path, _SCHEMA):
++        role, row = _decode(encoded)
++        index = ROLES.index(role)
++        if index < previous:
++            raise ValueError("single-flight table scientific roles differ from canonical order")
++        sections[role].append(row)
++        previous = index
++    _require_cohort(sections, execution_ids)
++    return sections
+diff --git a/src/msplatform/results/simion_trajectory.py b/src/msplatform/results/simion_trajectory.py
+index 8f5a71b..5063064 100644
+--- a/src/msplatform/results/simion_trajectory.py
++++ b/src/msplatform/results/simion_trajectory.py
+@@ -145,6 +145,23 @@ def read_rf_collection_facts(source: OpenedArtifact, compact, execution_ids):
+     return dict(compact, **_rf_fact_views(rows, execution_ids))
+ 
+ 
++def read_single_flight_collection_facts(compact, execution_ids, record):
++    """Hydrate a compact single flight from its exact held, recorded member."""
++    from pathlib import Path
++    from msplatform.io.manifest_records import verify_record
++    from msplatform.io.simion_single_flight_facts import FORMAT, ROLE, ROLES, read_single_flight_facts
++
++    binding = compact.get(ROLE)
++    if (not isinstance(binding, dict) or set(binding) != {"format", "bytes", "sha256"}
++            or binding["format"] != FORMAT or any(key in compact for key in ROLES)):
++        raise ValueError("explicit compact single-flight facts binding required")
++    if (binding["bytes"] != record["bytes"] or binding["sha256"] != record["sha256"]
++            or record.get("exists") is not True):
++        raise ValueError("compact single-flight facts identity differs from product member")
++    verify_record(ROLE, record)
++    return dict(compact, **read_single_flight_facts(Path(record["path"]), execution_ids))
++
++
+ def _read(source, key):
+     return json.loads(source.data_path(key).read_text(encoding="utf-8-sig"))
+ 
+@@ -269,6 +286,13 @@ def load_simion_trajectory(source: OpenedArtifact) -> dict:
+         if facts_format != RF_NATIVE_FACTS_FORMAT or source.product_schema_version != 2:
+             raise ValueError("current RF native facts format marker differs")
+         collection = read_rf_collection_facts(source, collection, executed)
++    from msplatform.io.simion_single_flight_facts import FORMAT as SINGLE_FORMAT, ROLE as SINGLE_ROLE
++    if (collection.get("census", {}).get("role") == "single_flight_canonical_census"
++            or SINGLE_ROLE in collection or SINGLE_ROLE in source.data_records
++            or "single_flight_facts_format" in source.metadata):
++        if source.metadata.get("single_flight_facts_format") != SINGLE_FORMAT or source.product_schema_version != 2:
++            raise ValueError("current single-flight facts format marker differs")
++        collection = read_single_flight_collection_facts(collection, executed, source.data_record(SINGLE_ROLE))
+     return dict(collection=collection, provenance=provenance, states=states, executed=executed,
+                 original=original, mother=mother, mother_contract=mother_contract, weights=weights, clock=clock)
+ 
+diff --git a/tests/assembly/paired_accelerator/test_paired_accelerator_pulse_runtime.py b/tests/assembly/paired_accelerator/test_paired_accelerator_pulse_runtime.py
+index 4091794..68700cc 100644
+--- a/tests/assembly/paired_accelerator/test_paired_accelerator_pulse_runtime.py
++++ b/tests/assembly/paired_accelerator/test_paired_accelerator_pulse_runtime.py
+@@ -48,17 +48,45 @@ def fixture(root: Path) -> tuple[Path, Path, Path]:
+         p=root/name;p.write_text(json.dumps(value),encoding="utf-8");return p
+     def record(path):
+         return file_record(path)
+-    rows=[dict(particle_id=pid,x_mm=0.,y_mm=0.,z_mm=0.,vx_mm_per_us=1.25,vy_mm_per_us=-.5,
+-               vz_mm_per_us=2.,kinetic_energy_eV=1.,candidate_time_us=10.,instrument_time_us=10.) for pid in (41,7)]
+-    collection=write('collection.json', dict(schema_version=2, role='simion_tracing_collection', native_shared_states=rows,
+-        discovery_resolution=dict(decision=dict(selection=dict(selected=dict(eligible_ids=[41,7]))))))
+-    provenance=write('source_provenance.json', dict(mother_particle_ids=[7,41],
+-        mother_records=[dict(particle_id=7,particle_birth_time_us=.007),dict(particle_id=41,particle_birth_time_us=.041)]))
+-    frozen=dict(trajectory_collection=record(collection),trajectory_source_provenance=record(provenance))
++    from msplatform.io.simion_single_flight_facts import ROLE, write_single_flight_facts
++
++    mother = [7, 41]
++    clocks = {key: record(write(key+".json", dict(inert_record_role=key)))
++              for key in ("clock_authority", "instrument_epoch")}
++    provenance = dict(
++        schema_version=2, role="single_reflection_canonical_source_provenance",
++        state_kind="source_birth", consumed_plane_events=[], particle_count=len(mother),
++        execution_particle_ids=mother, mother_particle_ids=mother,
++        mother_records=[dict(particle_id=pid, particle_birth_time_us=time)
++                        for pid, time in ((7, .007), (41, .041))],
++        mother_fates=[dict(particle_id=pid) for pid in mother], clock_records=clocks,
++        clock_authority_sha256=clocks["instrument_epoch"]["sha256"])
++
++    def state(pid, time):
++        return dict(particle_id=pid, instrument_time_us=time, x_mm=0., y_mm=0., z_mm=0.,
++                    vx_mm_per_us=1.25, vy_mm_per_us=-.5, vz_mm_per_us=2.)
++
++    def raw_facts(prefix, sample_time, **metadata):
++        provenance_record = record(write(prefix+"_source_provenance.json", provenance))
++        value = dict(schema_version=2, role="simion_tracing_collection",
++            source_provenance_record=provenance_record, canonical_events=[], native_pulse_states=[],
++            native_terminals=[dict(state(pid, 14.), instance=1., raw_line_number=i)
++                              for i, pid in enumerate(mother, 1)],
++            native_shared_states=[dict(state(pid, sample_time), event="native_shared_time", instance=1,
++                                       raw_line_number=i, kinetic_energy_eV=1., candidate_time_us=sample_time)
++                                  for i, pid in enumerate((41, 7), 1)],
++            **metadata)
++        compact, facts = write_single_flight_facts(root/(prefix+"_"+ROLE+".parquet"), value, mother)
++        return {prefix+"_collection": record(write(prefix+"_collection.json", compact)),
++                prefix+"_source_provenance": provenance_record, prefix+"_"+ROLE: facts}
++
++    frozen = raw_facts("trajectory", 10.,
++        discovery_resolution=dict(decision=dict(selection=dict(selected=dict(eligible_ids=[41,7])))))
++    frozen.update(raw_facts("discovery_pilot", 9.))
++    # Independent byte bindings; these files stand in for unrelated producer records.
+     for key in ('trajectory_manifest','trajectory_canonical_source_states','trajectory_compiled_model',
+                 'trajectory_clock_authority','trajectory_instrument_epoch','trajectory_observations',
+-                'discovery_pilot_manifest','discovery_pilot_collection','discovery_pilot_observations',
+-                'discovery_pilot_compiled_model','discovery_pilot_source_provenance'):
++                'discovery_pilot_manifest','discovery_pilot_observations','discovery_pilot_compiled_model'):
+         frozen[key]=record(write(f'{key}.json',dict(inert_record_role=key)))
+     grid=dict(dimensions=dict(nx=10,ny=11,nz=12),cell_mm_xyz=dict(x=.5,y=1.,z=.05),instance_origin_mm=dict(x=-1.,y=-5.,z=-2.))
+     static=write("static.json",dict(native_geometry_compilation=dict(grid=grid)))
+diff --git a/tests/assembly/paired_accelerator/test_paired_pulse_current_static_source.py b/tests/assembly/paired_accelerator/test_paired_pulse_current_static_source.py
+index 35e7f7d..1087fae 100644
+--- a/tests/assembly/paired_accelerator/test_paired_pulse_current_static_source.py
++++ b/tests/assembly/paired_accelerator/test_paired_pulse_current_static_source.py
+@@ -87,8 +87,10 @@ class PairedPulseCurrentStaticTests(unittest.TestCase):
+                 witness.provenance[key] = remap(witness.provenance[key])
+             witness.provenance.update(particle_count=len(particle_ids), execution_particle_ids=list(particle_ids),
+                                       mother_particle_ids=list(particle_ids))
+-            for key in ('native_terminals', 'native_shared_states'):
++            for key in ('native_terminals', 'native_shared_states', 'canonical_events'):
+                 witness.collection[key] = remap(witness.collection[key])
++            taxonomy = witness.collection['census']['terminal_taxonomy']
++            taxonomy['particle_outcomes'] = remap(taxonomy['particle_outcomes'])
+         trajectory=witness.publish_in_store(store)
+         static=root/'static';(static/'comsol').mkdir(parents=True);(static/'results').mkdir()
+         reference={'manifest':{'path':'inert-test-manifest','bytes':1,'sha256':'0'*64},'product_id':'model'}
+diff --git a/tests/assembly/paired_accelerator/test_paired_pulse_source_table.py b/tests/assembly/paired_accelerator/test_paired_pulse_source_table.py
+index 25fad2c..a9a09a6 100644
+--- a/tests/assembly/paired_accelerator/test_paired_pulse_source_table.py
++++ b/tests/assembly/paired_accelerator/test_paired_pulse_source_table.py
+@@ -6,6 +6,7 @@ import struct
+ import tempfile
+ import unittest
+ 
++from msplatform.applications.paired_accelerator_pulse import _read_frozen_pulse_collection
+ from msplatform.io.manifest_records import file_record
+ from msplatform.io.paired_pulse_source_table import read_source_table, write_source_table
+ from tests.assembly.paired_accelerator.test_paired_accelerator_pulse_runtime import fixture
+@@ -18,7 +19,7 @@ class PairedPulseSourceTableTests(unittest.TestCase):
+         rows = read_source_table(plan["source_table"], frame_id=plan["frame_id"],
+             clock_epoch_id=plan["clock_epoch_id"], source_time_us=plan["source_time_us"],
+             expected_particle_ids=plan["selected_particle_ids"])
+-        collected = json.loads(Path(plan["input_records"]["trajectory_collection"]["path"]).read_text(encoding="utf-8"))
++        collected, _ = _read_frozen_pulse_collection(plan["input_records"], "trajectory")
+         energy = {row["particle_id"]: row["kinetic_energy_eV"] for row in collected["native_shared_states"]
+                   if row["candidate_time_us"] == plan["source_time_us"]}
+         for row in rows:
+diff --git a/tests/contracts/test_discovery_tracing.py b/tests/contracts/test_discovery_tracing.py
+index df57652..d7fff26 100644
+--- a/tests/contracts/test_discovery_tracing.py
++++ b/tests/contracts/test_discovery_tracing.py
+@@ -6,6 +6,24 @@ import unittest
+ from unittest.mock import patch
+ 
+ from msplatform.applications.native_tracing_admission import resolve_discovery_selection
++from msplatform.io.simion_single_flight_facts import FORMAT, ROLE, write_single_flight_facts
++
++
++def seal_fixture_facts(run, collection, source, records):
++    """Publish the current native facts wire for the test pilot's measured-row fixture."""
++    zero = {axis + '_mm': 0. for axis in 'xyz'}
++    zero.update({'v' + axis + '_mm_per_us': 0. for axis in 'xyz'})
++    rows = dict(collection, native_pulse_states=[])
++    rows['canonical_events'] = [dict(zero, **row, kinetic_energy_eV=0.,
++        pulse_eligibility='', pulse_effective_elapsed_us='', survival_status='alive')
++        for row in collection['canonical_events']]
++    rows['native_terminals'] = [dict(zero, **row, instance=1., raw_line_number=90)
++        for row in collection['native_terminals']]
++    rows['native_shared_states'] = [
++        dict(row, event='native_shared_time', instance=1, raw_line_number=i+10, kinetic_energy_eV=0.)
++        for i, row in enumerate(collection['native_shared_states'])]
++    compact, records[ROLE] = write_single_flight_facts(run/(ROLE + '.parquet'), rows, source['execution_particle_ids'])
++    return compact
+ 
+ 
+ class DiscoverySelectionTests(unittest.TestCase):
+@@ -50,7 +68,7 @@ class DiscoverySelectionTests(unittest.TestCase):
+                 rows = [dict(particle_id=1, candidate_time_us=t, instrument_time_us=t,
+                     **{a+'_mm': bounds[a]['center_mm'] for a in 'xyz'},
+                     vx_mm_per_us=0., vy_mm_per_us=0., vz_mm_per_us=1.) for t in times]
+-                put('collection', dict(schema_version=version, role='simion_tracing_collection', native_complete=not incomplete,
++                payload = dict(schema_version=version, role='simion_tracing_collection', native_complete=not incomplete,
+                     pulse_discovery=phase, effective_flight={'pulse': {'mode': 'held_off'}},
+                     clock_epoch_id=doc['drive']['clock']['clock_epoch_id'],
+                     model_identity_sha256=doc['model_identity_sha256'],
+@@ -58,11 +76,12 @@ class DiscoverySelectionTests(unittest.TestCase):
+                     field_reference={'manifest': field, 'product_id': 'field'},
+                     canonical_events=[dict(event='source_release', particle_id=1, instrument_time_us=times[0]-1.)],
+                     native_terminals=[dict(particle_id=1, instrument_time_us=times[-1]+1.)],
+-                    native_shared_states=[] if missing else rows))
++                    native_shared_states=[] if missing else rows)
++                put('collection', seal_fixture_facts(run, payload, source, records))
+                 manifest = dict(schema_version=1,role='simulation_run_manifest',run_id=name,
+                     project='instrument_assembly',mode='fixture',status='success',inputs=records,outputs=[],
+-                    products={'trajectory':dict(schema_version=1,kind='trajectory_result',status='complete',
+-                        metadata={'backend':'simion'},data=records)})
++                    products={'trajectory':dict(schema_version=2,kind='trajectory_result',status='complete',
++                        metadata={'particle_tracer':'simion', 'single_flight_facts_format':FORMAT},data=records)})
+                 publish_terminal_state(run, {'status':'success'}, manifest)
+                 return {'manifest':file_record(run/'run_manifest.json'),'product_id':'trajectory'}, run
+             ref, run = publish('pilot')
+@@ -93,6 +112,12 @@ class DiscoverySelectionTests(unittest.TestCase):
+             with self.assertRaisesRegex(ValueError, 'current published tracing collection required'):
+                 resolve_discovery_selection(dict(selected, pilot=obsolete), model,
+                     field_manifest_record=field, field_product_id='field', provenance=source)
++            facts_path = run/(ROLE + '.parquet')
++            actual = facts_path.read_bytes()
++            facts_path.write_bytes(bytes([actual[0]^1])+actual[1:])
++            with self.assertRaises((AssertionError, ValueError)):
++                resolve_discovery_selection(selected, model, field_manifest_record=field, field_product_id='field', provenance=source)
++            facts_path.write_bytes(actual)
+             (run/'collection.json').write_text('{}', encoding='utf-8')
+             with self.assertRaises((AssertionError, ValueError)):
+                 resolve_discovery_selection(selected, model, field_manifest_record=field, field_product_id='field', provenance=source)
+@@ -132,11 +157,12 @@ class DiscoverySelectionTests(unittest.TestCase):
+                 put('compiled_model', document)
+                 put('source_provenance', source)
+                 put('observations', dict(pulse_discovery=pilot_author, observation_times_us=[10., 11.]))
+-                put('collection', dict(collection, source_provenance_record=records['source_provenance'], **changes))
++                payload = dict(collection, source_provenance_record=records['source_provenance'], **changes)
++                put('collection', seal_fixture_facts(run, payload, source, records))
+                 manifest = dict(schema_version=1, role='simulation_run_manifest', run_id=name,
+                     project='instrument_assembly', mode='fixture', status='success', inputs=records, outputs=[],
+                     products={'trajectory': dict(schema_version=2, kind='trajectory_result', status='complete',
+-                        metadata={'particle_tracer': 'simion'}, data=records)})
++                        metadata={'particle_tracer': 'simion', 'single_flight_facts_format':FORMAT}, data=records)})
+                 publish_terminal_state(run, {'status': 'success'}, manifest)
+                 return dict(phase='selected', author=author, pilot={
+                     'manifest': file_record(run / 'run_manifest.json'), 'product_id': 'trajectory'})
+diff --git a/tests/contracts/test_paired_current_pulse_observation.py b/tests/contracts/test_paired_current_pulse_observation.py
+index c6f7dfa..f00270c 100644
+--- a/tests/contracts/test_paired_current_pulse_observation.py
++++ b/tests/contracts/test_paired_current_pulse_observation.py
+@@ -5,6 +5,7 @@ from pathlib import Path
+ import shutil
+ import unittest
+ from msplatform.io.component_particle_state_table import FORMAT, write_component_particle_states
++from msplatform.io.simion_single_flight_facts import FORMAT as SINGLE_FACTS_FORMAT, ROLE, write_single_flight_facts
+ from msplatform.components.orthogonal_accelerator.finite_pulse import admitted_pulse_source_rows
+ from msplatform.io.paired_pulse_source_table import write_source_table, read_source_table
+ from msplatform.applications.paired_accelerator_pulse_inputs import select_current_prepulse_states
+@@ -45,19 +46,43 @@ class CurrentPairedPulseObservationTests(unittest.TestCase):
+             'oatof_instance_id':self.oa,'coordinate_frame':self.frame,
+             'accelerator_geometry':self.model['components_resolved'][self.oa]['geometry']}
+ 
++    def _compact(self, collection, path):
++        # The old test supplied only the fields pulse selection happened to use.
++        # Publish the full scientific wire now, without changing its test states.
++        complete = copy.deepcopy(collection)
++        xyz = dict(x_mm=0., y_mm=0., z_mm=0.)
++        velocity = dict(vx_mm_per_us=0., vy_mm_per_us=0., vz_mm_per_us=0.)
++        complete['native_terminals'] = [
++            dict(xyz | velocity, instance=1., raw_line_number=i, **row)
++            for i, row in enumerate(collection['native_terminals'], 1)]
++        complete['native_shared_states'] = [
++            dict(row, event='native_shared_time', raw_line_number=i)
++            for i, row in enumerate(collection['native_shared_states'], 1)]
++        complete['canonical_events'] = [
++            dict(xyz | (velocity if row['event'] != 'detector_crossing' else dict.fromkeys(velocity, '')),
++                 kinetic_energy_eV='' if row['event'] == 'detector_crossing' else 0.,
++                 pulse_effective_elapsed_us='', pulse_eligibility='not_evaluated',
++                 survival_status='observed', **row)
++            for row in collection['canonical_events']]
++        complete['native_pulse_states'] = []
++        return write_single_flight_facts(path, complete, self.provenance['execution_particle_ids'])
++
+     def opened(self):
+         f=self.f; f.write('source_provenance.json',self.provenance)
+-        state_path = f.root / ('canonical_source_states_' + str(len(list(f.root.glob('published_*')))) + '.parquet')
++        run=f.root/('published_'+str(len(list(f.root.glob('published_*')))));run.mkdir()
++        state_path = f.root / ('canonical_source_states_' + run.name + '.parquet')
+         write_component_particle_states(state_path, f.states)
+         self.collection['source_provenance_record']=file_record(f.root/'source_provenance.json')
+-        f.write('collection.json',self.collection);f.write('compiled_model.json',self.model)
++        compact, facts = self._compact(self.collection, state_path.with_name(state_path.stem+'_facts.parquet'))
++        f.write('collection.json',compact);f.write('compiled_model.json',self.model)
+         f.write('observations.json',dict(observation_times_us=[self.time]))
+         data={name:file_record(f.root/filename) for name,filename in [('collection','collection.json'),('source_provenance','source_provenance.json'),
+             ('canonical_source_states',state_path.name),('compiled_model','compiled_model.json'),('observations','observations.json')]}
++        data[ROLE] = facts
+         data.update(f.clock_records)
+-        run=f.root/('published_'+str(len(list(f.root.glob('published_*')))));run.mkdir()
+         manifest=dict(schema_version=2,role='simulation_run_manifest',status='success',inputs={},outputs=list(data.values()),
+             products={'trajectory':dict(schema_version=2,kind='trajectory_result',status='complete',metadata=dict(particle_tracer='simion',canonical_source_states_format=FORMAT,
++                single_flight_facts_format=SINGLE_FACTS_FORMAT,
+                 clock={'clock_epoch_id':f.clock.clock_epoch_id,'authority_sha256':f.clock.authority_sha256},
+                 model_identity_sha256=self.model['model_identity_sha256']),data=data)})
+         publish_terminal_state(run,{'status':'success'},manifest)
+@@ -73,7 +98,7 @@ class CurrentPairedPulseObservationTests(unittest.TestCase):
+                 original = source.data_path(name)
+                 destination = run / original.name
+                 shutil.copyfile(original, destination)
+-                data[name] = file_record(destination)
++                data[name] = file_record(destination, source.data_records[name].get('retention_role'))
+             config = run / 'run_config.json'
+             config.write_text(json.dumps(dict(run_id=run.name, project='instrument_assembly', mode='tracing')), encoding='utf8')
+             manifest = dict(schema_version=2, role='simulation_run_manifest', status='success', run_id=run.name,
+@@ -93,12 +118,15 @@ class CurrentPairedPulseObservationTests(unittest.TestCase):
+         collection=copy.deepcopy(collection);collection['source_provenance_record']=provenance
+         state_path = run / 'canonical_source_states.parquet'
+         write_component_particle_states(state_path, f.states)
++        compact, facts = self._compact(collection, run/'single_flight_facts.parquet')
+         data=dict(source_provenance=provenance, canonical_source_states=file_record(state_path),
+                   compiled_model=put('compiled_model',self.model), observations=put('observations',observations),
+-                  collection=put('collection',collection), field_reference=put('field_reference',collection['field_reference']),
++                  collection=put('collection',compact), field_reference=put('field_reference',collection['field_reference']),
+                   **f.clock_records)
++        data[ROLE] = facts
+         manifest=dict(schema_version=2,role='simulation_run_manifest',status='success',inputs={},outputs=list(data.values()),
+             products={'trajectory':dict(schema_version=2,kind='trajectory_result',status='complete',metadata=dict(particle_tracer='simion',canonical_source_states_format=FORMAT,
++                single_flight_facts_format=SINGLE_FACTS_FORMAT,
+                 clock={'clock_epoch_id':f.clock.clock_epoch_id,'authority_sha256':f.clock.authority_sha256},
+                 model_identity_sha256=self.model['model_identity_sha256']),data=data)})
+         publish_terminal_state(run,{'status':'success'},manifest)
+@@ -254,8 +282,28 @@ class CurrentPairedPulseObservationTests(unittest.TestCase):
+         self.assertEqual(result['uncontinued_mother_particle_ids'],[123])
+         self.assertEqual(result['selection_basis'],'detector_blind_discovery_winner')
+         self.assertEqual(result['pulse'],dict(on_us=times[1],off_us=off))
+-        for key in ('manifest','collection','observations','compiled_model','source_provenance'):
++        from msplatform.applications.paired_accelerator_pulse import _read_pulse_source
++        for key in ('manifest','collection','observations','compiled_model','source_provenance',ROLE):
+             self.assertIn('discovery_pilot_'+key,result['input_records'])
++        for prefix, producer in (('trajectory', source), ('discovery_pilot', pilot)):
++            frozen = result['input_records'][prefix+'_'+ROLE]
++            self.assertEqual(frozen['sha256'], producer.data_records[ROLE]['sha256'])
++            self.assertEqual(frozen['retention_role'], 'required_evidence')
++            self.assertNotEqual(Path(frozen['path']), producer.data_path(ROLE))
++        actual_selection, _ = _read_pulse_source(result)
++        self.assertEqual([row['particle_id'] for row in actual_selection['selected_rows']], [7,99])
++        for prefix in ('trajectory', 'discovery_pilot'):
++            key = prefix+'_'+ROLE
++            with self.subTest(prefix=prefix):
++                missing = copy.deepcopy(result)
++                missing['input_records'].pop(key)
++                with self.assertRaisesRegex(ValueError, 'lacks its single-flight facts'):
++                    _read_pulse_source(missing)
++                swapped = copy.deepcopy(result)
++                other = 'discovery_pilot' if prefix == 'trajectory' else 'trajectory'
++                swapped['input_records'][key] = result['input_records'][other+'_'+ROLE]
++                with self.assertRaisesRegex(ValueError, 'identity differs'):
++                    _read_pulse_source(swapped)
+         for mode in ('missing_pilot','wrong_time','bad_resolution','missing_winner_state','field_mismatch','winner_outside'):
+             bad=copy.deepcopy(selected);bad_pilot=pilot;time=times[1]
+             if mode=='missing_pilot':bad_pilot=None
+diff --git a/tests/contracts/test_simion_single_flight_facts.py b/tests/contracts/test_simion_single_flight_facts.py
+new file mode 100644
+index 0000000..75f097e
+--- /dev/null
++++ b/tests/contracts/test_simion_single_flight_facts.py
+@@ -0,0 +1,90 @@
++"""Use the native stdout decoder and actual canonical census, not a second solver."""
++from pathlib import Path
++import tempfile
++import unittest
++
++from msplatform.adapters.simion.tracing_collection import read_native_events, read_native_evidence
++from msplatform.io.manifest_records import verify_record
++from msplatform.io.simion_single_flight_facts import FORMAT, ROLE, read_single_flight_facts, write_single_flight_facts
++from msplatform.results.flight_census import canonical_census
++
++
++PIDS = [9007199254740993, 7]
++STATE = "x_mm=-0 y_mm=1e-300 z_mm=0 vx_mm_per_us=-0 vy_mm_per_us=0 vz_mm_per_us=0"
++
++
++class SimionSingleFlightFactsTests(unittest.TestCase):
++    def setUp(self):
++        temp = tempfile.TemporaryDirectory()
++        self.addCleanup(temp.cleanup)
++        self.root = Path(temp.name)
++
++    def stdout_collection(self, *, timed):
++        log = self.root / "actual-wire.log"
++        lines = []
++        for ion, pid in enumerate(PIDS, 1):
++            lines.extend((
++                f"TRACE: source_release ion={ion} particle_id={pid} instrument_time_us=1 {STATE}",
++                f"TRACE: accelerator_axis_forward ion={ion} particle_id={pid} instrument_time_us=2 {STATE} "
++                "step_start_instrument_time_us=1.5 step_end_instrument_time_us=2.5 step_start_x_mm=-1 step_end_x_mm=1",
++                f"TRACE: native_shared_time ion={ion} particle_id={pid} instance=4 "
++                f"instrument_time_us=2.0000000000000004 {STATE} candidate_time_us=2 kinetic_energy_eV=0",
++                f"TRACE: handoff_terminal_raw ion={ion} instance=4 instrument_time_us=4 {STATE}",
++                f"TRACE: detector_crossing ion={ion} t=3 x=-0 y=1e-300 z=0",
++            ))
++            if timed:
++                lines.append(f"TRACE: handoff_pulse_on ion={ion} instrument_time_us=2.5 {STATE}")
++        log.write_text("\n".join(lines)+"\nstatus,Fly completed. 2 splats\n", encoding="utf-8")
++        evidence = read_native_events([log], 100., PIDS)
++        terms, _, pulse, shared = read_native_evidence(log, dict.fromkeys(PIDS, {}),
++            {"pulse":{"mode":"timed" if timed else "held_off"}, "observation_times_us":[2.]})
++        census = canonical_census(evidence, PIDS, pulse_time_us=2.5 if timed else None)
++        return dict(canonical_events=evidence["rows"], native_terminals=[terms[pid] for pid in PIDS],
++            native_shared_states=shared, native_pulse_states=pulse, census=census)
++
++    def test_exact_parquet_preserves_domain_shapes_and_observation_clocks(self):
++        for timed in (False, True):
++            with self.subTest(timed=timed):
++                expected = self.stdout_collection(timed=timed)
++                path = self.root / f"{timed}.parquet"
++                compact, record = write_single_flight_facts(path, expected, PIDS)
++                verify_record(ROLE, record)
++                self.assertEqual(compact[ROLE], dict(format=FORMAT,bytes=record["bytes"],sha256=record["sha256"]))
++                self.assertEqual(compact["census"], expected["census"])
++                self.assertEqual(set(compact), {ROLE,"census"})
++                decoded = read_single_flight_facts(path, PIDS)
++                for role, rows in decoded.items():
++                    self.assertEqual(rows, expected[role])
++                    for actual, original in zip(rows, expected[role], strict=True):
++                        for key, value in original.items():
++                            if type(value) is float:
++                                self.assertEqual(actual[key].hex(), value.hex(), key)
++                crossing = next(r for r in decoded["canonical_events"] if r["event"]=="detector_crossing")
++                checkpoint = next(r for r in decoded["canonical_events"] if r["event"]=="accelerator_axis_forward")
++                self.assertEqual(crossing["instrument_time_us"],4.)
++                self.assertNotIn("solver_local_elapsed_us", crossing)
++                self.assertEqual(crossing["vx_mm_per_us"],"")
++                self.assertNotIn("step_start_x_mm", crossing)
++                self.assertEqual(checkpoint["step_start_x_mm"],-1.)
++                self.assertEqual(crossing["pulse_effective_elapsed_us"], 1.5 if timed else "")
++                self.assertEqual([r["particle_id"] for r in decoded["native_terminals"]],PIDS)
++                self.assertEqual(len(decoded["native_pulse_states"]), 2 if timed else 0)
++                self.assertTrue(all(r["candidate_time_us"] != r["instrument_time_us"]
++                                    for r in decoded["native_shared_states"]))
++                self.assertEqual([r["terminal_event"] for r in compact["census"]["terminal_taxonomy"]["particle_outcomes"]],
++                                 ["detector_crossing"]*2)
++
++    def test_shape_and_order_refuse_absence_wrong_fields_and_partial_brackets(self):
++        expected = self.stdout_collection(timed=False)
++        path = self.root / "malformed.parquet"
++        with self.assertRaisesRegex(ValueError,"four explicit"):
++            write_single_flight_facts(path,{k:v for k,v in expected.items() if k != "native_pulse_states"},PIDS)
++        with self.assertRaisesRegex(ValueError,"terminal order"):
++            write_single_flight_facts(path,dict(expected,native_terminals=expected["native_terminals"][::-1]),PIDS)
++        with self.assertRaisesRegex(ValueError,"duplicate"):
++            write_single_flight_facts(path,dict(expected, native_shared_states=expected["native_shared_states"]*2),PIDS)
++        event = next(r for r in expected["canonical_events"] if r["event"]=="accelerator_axis_forward")
++        del event["step_end_x_mm"]
++        with self.assertRaisesRegex(ValueError,"fields differ"):
++            write_single_flight_facts(path,expected,PIDS)
++        self.assertFalse(path.exists())
+diff --git a/tests/contracts/test_simion_tracing_execution.py b/tests/contracts/test_simion_tracing_execution.py
+index 1b9f522..dc6abcb 100644
+--- a/tests/contracts/test_simion_tracing_execution.py
++++ b/tests/contracts/test_simion_tracing_execution.py
+@@ -643,8 +643,12 @@ class TracingExecutionPlanTests(unittest.TestCase):
+             self.assertEqual(collection['source_provenance_record'], product['data']['source_provenance'])
+             self.assertEqual(collection['execution_profile'], 'explicit_one_complete_cohort_unit_v1')
+             self.assertTrue(collection['native_complete'])
+-            self.assertEqual(len(collection['native_terminals']),100)
+             provenance=json.loads(Path(product['data']['source_provenance']['path']).read_text())
++            from msplatform.results.simion_trajectory import read_single_flight_collection_facts
++            collection = read_single_flight_collection_facts(
++                collection, provenance['execution_particle_ids'], product['data']['single_flight_facts'],
++            )
++            self.assertEqual(len(collection['native_terminals']),100)
+             self.assertEqual(provenance['mother_particle_ids'],self.case['release']['particle_ids'])
+             self.assertEqual(collection['native_calls'],3)
+             self.assertTrue(all(row['kwargs']['role']=='SIMION' for row in session.calls))
+diff --git a/tests/contracts/test_simion_tracing_units.py b/tests/contracts/test_simion_tracing_units.py
+index 29575ef..3e52c2d 100644
+--- a/tests/contracts/test_simion_tracing_units.py
++++ b/tests/contracts/test_simion_tracing_units.py
+@@ -452,10 +452,14 @@ class TracingUnitOwnerTests(unittest.TestCase):
+                 resumed=run('resumed',reference,selected_tool=relocated_tool)
+                 child=Path(resumed['run_directory'])
+                 self.assertEqual(len([x for rid,x in calls if rid.endswith('resumed')]),6)
+-                collection=json.loads((child/'results/collection.json').read_text())
++                from msplatform.results.simion_trajectory import load_simion_trajectory
++                from msplatform.results.trajectory_product import read_trajectory_product
++                trajectory = read_trajectory_product(dict(
++                    manifest=file_record(child/'run_manifest.json','required_evidence'), product_id='trajectory'))
++                facts = load_simion_trajectory(trajectory)
++                collection, provenance = facts['collection'], facts['provenance']
+                 self.assertEqual(collection['native_calls'],6)
+                 self.assertEqual(len(collection['native_terminals']),100)
+-                provenance=json.loads((child/'inputs/source_provenance.json').read_text(encoding='utf-8'))
+                 self.assertNotIn('original_mother', collection)
+                 self.assertEqual(provenance['mother_particle_ids'],particle_ids)
+                 version_calls_before_reuse=version_lookup.call_count
+diff --git a/tools/repository/gate_catalog.json b/tools/repository/gate_catalog.json
+index 04b9dd7..1e7e39c 100644
+--- a/tools/repository/gate_catalog.json
++++ b/tools/repository/gate_catalog.json
+@@ -2085,6 +2085,14 @@
+             "modules": ["tests/contracts/test_native_mass_scan_example.py"],
+             "dependency_profile": "locked"
+           },
++          {
++            "matches": [
++              {"exact": "src/msplatform/applications/native_tracing_admission.py", "reason": "simion_discovery_facts_changed"},
++              {"exact": "src/msplatform/io/simion_single_flight_facts.py", "reason": "simion_discovery_facts_changed"}
++            ],
++            "modules": ["tests/contracts/test_discovery_tracing.py"],
++            "dependency_profile": "locked"
++          },
+           {
+             "matches": [
+               {"exact": "src/msplatform/adapters/simion/field_bank.py", "reason": "simion_field_bank_protocol_changed"},
+@@ -2150,8 +2158,9 @@
+             "dependency_profile": "locked"
+           },
+           {
+-            "matches": [{"regex": "^src/msplatform/(?:compute/trajectory_analysis|results/simion_trajectory|contracts/particle_source_provenance)\\.py$", "reason": "published_trajectory_consumer_changed"}],
++            "matches": [{"regex": "^src/msplatform/(?:compute/trajectory_analysis|results/simion_trajectory|contracts/particle_source_provenance|io/simion_single_flight_facts)\\.py$", "reason": "published_trajectory_consumer_changed"}],
+             "modules": [
++              "tests/contracts/test_simion_single_flight_facts.py",
+               "tests/contracts/test_simion_trajectory_analysis.py",
+               "tests/contracts/test_simion_trajectory_comparison.py",
+               "tests/contracts/test_simion_rf_tracing.py",
+@@ -4570,7 +4579,7 @@
+       "matches": [
+         {"regex": "^src/msplatform/(?:applications/(?:capability_planning|mr_geometry_admission)|adapters/simion/(?:geometry_compiler|ip_compiler|mr_compiler|rf_oa_compiler))\\.py$", "reason": "assembly_specific_simion_geometry_changed"},
+         {
+-          "regex": "^src/msplatform/(?:applications/(?:assembly_fields|native_tracing|simion_operations|simion_tracing_execution)\\.py|inputs/native_trace_(?:assets|contract)\\.py|adapters/simion/(?:assembly_geometry|generic_geometry|field_worker|tracing_workbench|tracing_program|rf_tracing_(?:program|collection)|tracing_collection|terminal_recording)\\.py|adapters/simion/resources/(?:build_tracing_iob|iob_core|build_dirichlet_patch_operating_pa|export_detached_standalone_pa|scalar_field_adapter|split_scalar_field|native_terminal_recording)\\.lua)$",
++          "regex": "^src/msplatform/(?:applications/(?:assembly_fields|native_tracing(?:_admission)?|simion_operations|simion_tracing_execution)\\.py|inputs/native_trace_(?:assets|contract)\\.py|adapters/simion/(?:assembly_geometry|generic_geometry|field_worker|tracing_workbench|tracing_program|rf_tracing_(?:program|collection)|tracing_collection|terminal_recording)\\.py|adapters/simion/resources/(?:build_tracing_iob|iob_core|build_dirichlet_patch_operating_pa|export_detached_standalone_pa|scalar_field_adapter|split_scalar_field|native_terminal_recording)\\.lua)$",
+           "reason": "native_assembly_workpoint_consumer_changed"
+         },
+         {
+@@ -4712,7 +4721,7 @@
+           "reason": "scientific_csv_reader_changed"
+         },
+         {
+-          "regex": "^src/msplatform/(?:analysis/paired_accelerator_pulse|components/orthogonal_accelerator/finite_pulse|results/paired_pulse_(?:differences|observations)|contracts/paired_pulse_identity|io/paired_pulse_(?:observation|source)_table)\\.py$",
++          "regex": "^src/msplatform/(?:analysis/paired_accelerator_pulse|components/orthogonal_accelerator/finite_pulse|results/(?:paired_pulse_(?:differences|observations)|simion_trajectory)|contracts/paired_pulse_identity|io/(?:paired_pulse_(?:observation|source)_table|simion_single_flight_facts))\\.py$",
+           "reason": "installed_paired_pulse_analysis_changed"
+         },
+         {
+@@ -5253,7 +5262,7 @@
+           {
+             "matches": [
+               {
+-                "regex": "^src/msplatform/(?:applications/paired_accelerator_pulse(?:_inputs)?|compute/paired_accelerator_pulse|execution/paired_pulse_worker|results/paired_pulse_stages|contracts/paired_pulse_identity|components/orthogonal_accelerator/finite_pulse|io/paired_pulse_source_table|adapters/(?:comsol|simion)/paired_pulse)\\.py$",
++                "regex": "^src/msplatform/(?:applications/paired_accelerator_pulse(?:_inputs)?|compute/paired_accelerator_pulse|execution/paired_pulse_worker|results/paired_pulse_stages|contracts/paired_pulse_identity|components/orthogonal_accelerator/finite_pulse|io/(?:paired_pulse_source_table|simion_single_flight_facts)|results/simion_trajectory|adapters/(?:comsol|simion)/paired_pulse)\\.py$",
+                 "reason": "paired_pulse_calculation_changed"
+               },
+               {
