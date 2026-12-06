@@ -1,0 +1,33 @@
+diff --git a/tests/repository/test_host_resource_python.py b/tests/repository/test_host_resource_python.py
+index 4939c7d4982032ebf22dc3940d137f4f25a9f237..12d92ea8dc9f6df7ded4ab02eac44f4e25e86f58 100644
+--- a/tests/repository/test_host_resource_python.py
++++ b/tests/repository/test_host_resource_python.py
+@@ -90,17 +90,25 @@ class PythonHeavyProtocolTests(unittest.TestCase):
+                         child.wait()
+ 
+     def test_bridge_preserves_cwd_without_an_extra_solver_deadline(self):
+-        for operation in ("enter", "call", "assert"):
++        from types import SimpleNamespace
++
++        windows = SimpleNamespace(name="nt", environ=os.environ)
++        for operation in ("enter", "managed_process", "assert"):
+             with self.subTest(operation=operation), \
+-                    patch.object(adapter.os, "name", "nt"), \
++                    patch.object(adapter, "os", windows), \
+                     patch.object(adapter.sys, "version_info", (3, 11)), \
+                     patch.object(adapter.subprocess, "Popen") as start:
+                 start.return_value.communicate.return_value = (b"", b"")
+                 start.return_value.returncode = 0
+                 adapter._bridge(operation)
+                 self.assertEqual(start.call_args.kwargs["cwd"], Path.cwd())
++                request = start.return_value.communicate.call_args.args[0]
++                self.assertEqual(json.loads(request)["operation"], operation)
+                 self.assertIsNone(start.return_value.communicate.call_args.kwargs["timeout"])
+-                self.assertEqual(start.call_args.kwargs["stdout"], subprocess.PIPE if operation == "assert" else None)
++                # The foreground entry keeps its console; both machine-receipt verbs capture.
++                expected_pipe = None if operation == "enter" else subprocess.PIPE
++                for stream in ("stdout", "stderr"):
++                    self.assertEqual(start.call_args.kwargs[stream], expected_pipe)
+ 
+     def test_secondary_wait_failure_is_explicitly_unconfirmed_without_killing(self):
+         for secondary in (KeyboardInterrupt("second interrupt"), OSError("wait unavailable")):
