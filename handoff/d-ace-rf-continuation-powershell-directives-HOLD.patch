@@ -1,0 +1,11 @@
+diff --git a/src/msplatform/applications/resources/rf_simion_continuation_support.ps1 b/src/msplatform/applications/resources/rf_simion_continuation_support.ps1
+index 1455aa16b7b52f83ddb07a7992d90eb436700e2b..fddd2f866c30674717549aa36bfd68f9d2550115 100644
+--- a/src/msplatform/applications/resources/rf_simion_continuation_support.ps1
++++ b/src/msplatform/applications/resources/rf_simion_continuation_support.ps1
+@@ -1,3 +1,6 @@
++Set-StrictMode -Version Latest
++$ErrorActionPreference = 'Stop'
++
+ function Initialize-RfStoreSimionPreparedContinuation {
+     param([Parameter(Mandatory)][string]$ManifestPath,[Parameter(Mandatory)][string]$RunDir,
+           [Parameter(Mandatory)][string]$PythonExe,[Parameter(Mandatory)][string]$RepositoryRoot,
