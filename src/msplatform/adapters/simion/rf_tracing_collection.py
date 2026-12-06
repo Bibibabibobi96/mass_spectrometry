@@ -116,6 +116,21 @@ def _collect_assembly_observations(raw, metadata, births, terminals):
                 order=order, raw_logs=list(dict.fromkeys(str(item[3]) for item in raw)))
 
 
+def _assembly_detector_read_options(metadata, source_provenance):
+    detector_ids = {row['observation_id'] for row in metadata.get('plane_observations') or ()
+                    if row.get('schema_version') == 2}
+    if not detector_ids:
+        return {}
+    authority = metadata.get('plane_observation_authority')
+    frame = source_provenance.get('target_frame_id')
+    if (not isinstance(frame, str) or not frame or not isinstance(authority, dict)
+            or set(authority) != detector_ids or any(
+                not isinstance(face, dict) or set(face) != {'frame_id', 'center_mm', 'normal', 'radius_mm'}
+                or face['frame_id'] != frame for face in authority.values())):
+        raise ValueError('Assembly detector observation lacks its frozen native surface authority and source frame')
+    return dict(plane_authority=authority, native_frame_id=frame)
+
+
 def read_rf_tracing_facts(log_paths,*,source_rows,source_provenance,flight,batches,cohort_scope='complete'):
     from msplatform.adapters.simion.tracing_observations import read_plane_observations,read_cut_stop_events
     if len(log_paths)!=len(batches) or not batches:raise ValueError('RF log/unit binding differs')
@@ -126,7 +141,10 @@ def read_rf_tracing_facts(log_paths,*,source_rows,source_provenance,flight,batch
     assembly = flight.get('tracing_kind') == 'assembly_pulse'
     assembly_raw = []
     assembly_metadata = batches[0]['build_metadata']
-    if assembly: _assembly_observation_contract(assembly_metadata)
+    detector_options = {}
+    if assembly:
+        _assembly_observation_contract(assembly_metadata)
+        detector_options = _assembly_detector_read_options(assembly_metadata, source_provenance)
     fields={'event','reason','particle_id','ion','instrument_time_us','x_mm','y_mm','z_mm',
         'vx_mm_per_us','vy_mm_per_us','vz_mm_per_us','mass_amu','charge_state','instance'}
     mothers={r['particle_id']:r for r in source_provenance['mother_records']}
@@ -159,7 +177,8 @@ def read_rf_tracing_facts(log_paths,*,source_rows,source_provenance,flight,batch
         metadata=case['build_metadata']
         if metadata.get('plane_observations')!=definitions or metadata.get('propagation_stop')!=policy:
             raise ValueError('RF units disagree on observations/stop')
-        if assembly and any(metadata.get(k) != assembly_metadata.get(k) for k in ('native_instance_observations', 'ideal_surface_observations')):
+        if assembly and any(metadata.get(k) != assembly_metadata.get(k) for k in (
+                'native_instance_observations', 'ideal_surface_observations', 'plane_observation_authority')):
             raise ValueError('Assembly units disagree on native observation metadata')
         clock=metadata['source_clock'];birth_values=clock['original_birth_times_us'];deadline_values=clock['absolute_deadlines_us']
         if birth_values!=[mothers[pid]['particle_birth_time_us'] for pid in ids] or len(deadline_values)!=len(ids):
@@ -249,7 +268,9 @@ def read_rf_tracing_facts(log_paths,*,source_rows,source_provenance,flight,batch
         dynamics.append(controls[0])
     if seen!=ordered or len(set(seen))!=len(seen) or set(births)!=set(ordered) or set(terminals)!=set(ordered):
         raise ValueError('RF logs omit/duplicate source cohort actual births or native terminals')
-    observation=(read_plane_observations(logs,ordered,counts,definitions,consumed_plane_events=consumed,allow_focus_boundary=focus) if definitions else None)
+    observation = (read_plane_observations(logs, ordered, counts, definitions, consumed_plane_events=consumed,
+                                          allow_focus_boundary=focus, **detector_options)
+                   if definitions else None)
     if focus:
         if observation is None or observation['status'] != 'complete':
             raise ValueError('OA focus requires complete plane evidence')

@@ -214,10 +214,12 @@ function segment.tstep_adjust()
 end
 '''
     definitions = plan['observations']['plane_observations']
+    plane_metadata = {}
     ids = [row['particle_id'] for row in plan['rows']]
     if definitions:
         program = _instrument_plane_observations(program, definitions, geometry, consumed_plane_events=[],
-            particle_ids=ids, start_times_us=[row['instrument_time_us'] for row in plan['rows']], propagation_stop=None)
+            particle_ids=ids, start_times_us=[row['instrument_time_us'] for row in plan['rows']],
+            propagation_stop=None, build_metadata=plane_metadata)
     # Both observers use only RF's terminal-reconciled accepted intervals.
     if definitions:
         program = _stage_rf_plane_observations(program)
@@ -326,6 +328,10 @@ end
         consumed_plane_events=[], propagation_stop=None,
         source_clock=dict(original_birth_times_us=[row['particle_birth_time_us'] for row in plan['rows']],
                           absolute_deadlines_us=[plan['absolute_deadlines_us_by_particle_id'][pid] for pid in ids]))
+    detector_ids = [row['observation_id'] for row in definitions or () if row['schema_version'] == 2]
+    if detector_ids:
+        metadata['plane_observation_authority'] = {
+            key: plane_metadata['plane_observation_authority'][key] for key in detector_ids}
     return program, metadata
 
 

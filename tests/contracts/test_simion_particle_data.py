@@ -6,6 +6,7 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 
+from msplatform.adapters.simion.particle_data import native_result_rows
 from msplatform.adapters.simion.tracing_collection import read_native_events
 from msplatform.applications.simion_tracing_execution import build_simion_trace_result
 from tests.contracts.test_support.species import fixture_ion_species, fixture_ion_species_from_amu
@@ -203,6 +204,53 @@ class SimionParticleDataTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 build_simion_trace_result(source, invalid, backend_version='SIMION 8.2',
                                      observation_bindings=bindings, observation_times_us=[1.5], constants=CONSTANTS, detector_instance=4)
+
+    def test_native_detector_taxonomy_does_not_make_an_unrequested_plane_missing(self):
+        source, collection, detector = self.collected_fixture()
+        port = dict(exit=dict(component_id='oa', surface_id='axial_exit', electrode_id=None, kind='observation'))
+        detector_row, = collection['plane_observations']['rows']
+        port_row = dict(detector_row, observation_id='exit', instrument_time_us=1.5, x_mm=0.5)
+        options = dict(backend_version='SIMION 8.2', observation_times_us=[1.5], constants=CONSTANTS,
+                       detector_instance=4)
+        unobserved = dict(collection, plane_observations=dict(status='complete', rows=[port_row]))
+        projected = native_result_rows(source, unobserved, observation_bindings=port, **options)
+        self.assertFalse(projected['detector_requested'])
+        self.assertEqual(projected['missing_detector'], [])
+        self.assertEqual(projected['terminal_rows'][0]['physical_outcome'], 'unknown')
+        self.assertIn('native_category=detector_crossing; native_instance=4', projected['terminal_rows'][0]['detail'])
+        self.assertEqual([(row['event_kind'], row['surface_id']) for row in projected['event_rows']],
+                         [('observation', 'axial_exit')])
+        port_only = build_simion_trace_result(source, unobserved, observation_bindings=port, **options)
+        self.assertEqual(port_only.data_integrity['status'], 'complete')
+        self.assertEqual(port_only.data_integrity['detector_observation']['status'], 'not_requested')
+
+        no_planes = dict(collection)
+        no_planes.pop('plane_observations')
+        result = build_simion_trace_result(source, no_planes, observation_bindings={}, **options)
+        self.assertEqual(result.data_integrity['detector_observation']['status'], 'not_requested')
+        self.assertEqual(result.data_integrity['missing_detector_observation_particle_ids'], [])
+        self.assertEqual(result.events, [])
+        self.assertEqual(result.terminal_states[0]['physical_outcome'], 'unknown')
+
+        bindings = port | detector
+        missing = build_simion_trace_result(source, unobserved, observation_bindings=bindings, **options)
+        self.assertEqual(missing.data_integrity['detector_observation']['status'], 'incomplete')
+        self.assertEqual(missing.data_integrity['missing_detector_observation_particle_ids'], [91])
+        mixed = dict(collection, plane_observations=dict(status='complete', rows=[port_row, detector_row]))
+        observed = build_simion_trace_result(source, mixed, observation_bindings=bindings, **options)
+        self.assertEqual(observed.data_integrity['detector_observation']['status'], 'complete')
+        self.assertEqual(observed.terminal_states[0]['physical_outcome'], 'detected')
+        self.assertEqual([(row['event_kind'], row['surface_id']) for row in observed.events],
+                         [('observation', 'axial_exit'), ('detector', 'detector')])
+
+        with self.assertRaisesRegex(ValueError, 'bound detector instance/event'):
+            native_result_rows(source, unobserved, observation_bindings=port, **dict(options, detector_instance=3))
+        with self.assertRaisesRegex(ValueError, 'bound detector instance/event'):
+            native_result_rows(source, dict(unobserved, canonical_events=[]), observation_bindings=port, **options)
+        conflicting = copy.deepcopy(unobserved)
+        conflicting['census']['terminal_taxonomy']['particle_outcomes'][0]['category'] = 'unknown_native_terminal'
+        with self.assertRaisesRegex(ValueError, 'conflicts with terminal taxonomy'):
+            native_result_rows(source, conflicting, observation_bindings=port, **options)
 
     def test_event_energy_uses_mass_of_each_original_particle_across_batches(self):
         with TemporaryDirectory() as folder:

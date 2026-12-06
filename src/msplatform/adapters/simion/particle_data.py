@@ -141,7 +141,7 @@ def native_result_rows(source_rows: Mapping[int, Mapping[str, Any]], collection:
         if native_detector:
             if pid not in detector_events or native_terminal['instance'] != detector_instance:
                 raise ValueError('native detector taxonomy lacks its bound detector instance/event')
-            if len(detection) != 1:
+            if detector_requested and len(detection) != 1:
                 missing_detector.append(pid)
         elif pid in detector_events:
             raise ValueError('native detector event conflicts with terminal taxonomy')

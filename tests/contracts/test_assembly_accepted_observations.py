@@ -7,7 +7,14 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+from msplatform.adapters.simion.rf_tracing_collection import read_rf_tracing_facts
 from msplatform.adapters.simion.rf_tracing_program import render_assembly_pulse_controls
+
+from msplatform.applications.simion_tracing_execution import (
+    _particle_observation_bindings,
+    build_simion_trace_result,
+)
+from msplatform.contracts.particle_physics import CONSTANTS
 
 RESOURCES = Path('src/msplatform/adapters/simion/resources')
 LUA = Path('C:/Program Files/SIMION-2020/lua.exe')
@@ -54,6 +61,76 @@ class AssemblyAcceptedObservationTests(unittest.TestCase):
             broken=copy.deepcopy(args);mutate(broken)
             with self.assertRaises((ValueError,KeyError)):
                 render(broken)
+
+    def test_v2_detector_binds_accepted_hit_and_requires_authority_even_without_a_hit(self):
+        def log(path, pid, crosses):
+            birth = dict(event='source_release', reason='none', particle_id=pid, ion=1, instance=2,
+                         instrument_time_us=4, x_mm=-1, y_mm=0, z_mm=0, vx_mm_per_us=1,
+                         vy_mm_per_us=0, vz_mm_per_us=0, mass_amu=100, charge_state=1)
+            terminal = dict(birth, event='terminal', reason='unknown', instrument_time_us=7,
+                            x_mm=3 if crosses else -0.5)
+            lines = ['RF_DYNAMICS_V1: {"grouped":0,"repulsion":"none","relativity":0,"segment_global":1}',
+                     'RF_NATIVE_STATE_V1: ' + json.dumps(birth)]
+            if crosses:
+                lines.append(
+                    f'PLANE_OBSERVATION_V1: observation_id=detector ion=1 particle_id={pid} '
+                    'direction=outward occurrence=1 instrument_time_us=4.5 x_mm=0 y_mm=0 z_mm=0 '
+                    'vx_mm_per_us=1 vy_mm_per_us=0 vz_mm_per_us=0 step_start_instrument_time_us=4 '
+                    'step_end_instrument_time_us=5 signed_distance_before_mm=-1 signed_distance_after_mm=1 '
+                    'step_start_x_mm=-1 step_start_y_mm=0 step_start_z_mm=0 '
+                    'step_end_x_mm=1 step_end_y_mm=0 step_end_z_mm=0 '
+                    'step_start_vx_mm_per_us=1 step_start_vy_mm_per_us=0 step_start_vz_mm_per_us=0 '
+                    'step_end_vx_mm_per_us=1 step_end_vy_mm_per_us=0 step_end_vz_mm_per_us=0 '
+                    'method=accepted_step_linear_interpolation')
+            lines.extend(('RF_NATIVE_STATE_V1: ' + json.dumps(terminal), 'status,Fly completed. 1 splats'))
+            path.write_text('\n'.join(lines) + '\n', encoding='utf-8')
+            return path
+
+        def collect(paths, ids, *metadata, frame='world'):
+            rows = {pid: dict(instrument_time_us=4, position_x_mm=-1, position_y_mm=0, position_z_mm=0,
+                              velocity_x_m_s=1000, velocity_y_m_s=0, velocity_z_m_s=0,
+                              mass_amu=100, charge_state=1) for pid in ids}
+            provenance = dict(state_kind='source_birth', execution_particle_ids=ids, mother_particle_ids=ids,
+                              mother_records=[dict(particle_id=pid, particle_birth_time_us=4) for pid in ids])
+            if frame is not None:
+                provenance['target_frame_id'] = frame
+            batches = [dict(source_row_range=[index, index], expected_particle_ids=[pid], build_metadata=data)
+                       for index, (pid, data) in enumerate(zip(ids, metadata, strict=True), 1)]
+            return read_rf_tracing_facts(paths, source_rows=rows, source_provenance=provenance,
+                flight=dict(tracing_kind='assembly_pulse'), batches=batches)['observation']
+
+        args = arguments()
+        _, metadata = render(args)
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            hit, zero = log(root/'hit.log', 91, True), log(root/'zero.log', 92, False)
+            observation = collect([hit, zero], [91, 92], metadata, metadata)
+            self.assertEqual(observation['status'], 'complete')
+            self.assertEqual([(row['particle_id'], row['instrument_time_us'], row['x_mm'])
+                              for row in observation['rows']], [(91, 4.5, 0.)])
+            zero_observation = collect([zero], [92], metadata)
+            self.assertEqual(zero_observation['status'], 'complete')
+            self.assertEqual(zero_observation['rows'], [])
+
+            missing = dict(metadata)
+            missing.pop('plane_observation_authority')
+            with self.assertRaisesRegex(ValueError, 'frozen native surface authority'):
+                collect([zero], [92], missing)
+            for frame in (None, 'other'):
+                with self.subTest(frame=frame), self.assertRaisesRegex(ValueError, 'source frame'):
+                    collect([zero], [92], metadata, frame=frame)
+
+            forged = copy.deepcopy(metadata)
+            forged['plane_observation_authority']['detector']['center_mm'][0] = 0.25
+            with self.assertRaisesRegex(ValueError, 'bracket differs from frozen surface'):
+                collect([hit], [91], forged)
+            with self.assertRaisesRegex(ValueError, 'units disagree'):
+                collect([hit, zero], [91, 92], metadata, forged)
+
+            args['plan']['observations']['plane_observations'] = []
+            _, not_requested = render(args)
+            self.assertNotIn('plane_observation_authority', not_requested)
+            self.assertIsNone(collect([zero], [92], not_requested))
 
     @unittest.skipUnless(LUA.is_file(),'standalone Lua unavailable')
     def test_committed_crossings_slots_aperture_duplicates_and_terminal(self):
@@ -133,6 +210,73 @@ begin();step(1,1);step(2,2);segment.terminate()
         rows=[json.loads(line.split(': ',1)[1]) for line in result.stdout.splitlines()
               if line.startswith('ASSEMBLY_IDEAL_SURFACE_CROSSING_V1: ')]
         self.assertEqual([(r['member_id'],r['occurrence']) for r in rows],[('sheet',1),('sheet',1)])
+
+
+PORT = dict(schema_version=1, observation_id='exit_plane', source_instance_id='oa',
+            port_id='axial_exit', max_records=2)
+FACE = dict(schema_version=2, observation_id='detector', source_instance_id='tof',
+            surface_id='detector_active_face', max_records=1)
+GEOMETRY = dict(detector_active_face=dict(instance_id='tof', surface_id='detector_active_face'))
+
+
+def plan(*definitions):
+    return dict(observations=dict(plane_observations=list(definitions)),
+                flight=dict(tracing_kind='assembly_pulse', detector_instance=4))
+
+
+def state(time, *, instance=1):
+    return dict(particle_id=91, instrument_time_us=time, instance=instance, splat=0,
+                x_mm=time, y_mm=0, z_mm=0, vx_mm_per_us=1, vy_mm_per_us=0, vz_mm_per_us=0)
+
+
+class AssemblyObservationPublicationTests(unittest.TestCase):
+    def result(self, *definitions, hit=False):
+        bindings = _particle_observation_bindings(plan(*definitions), GEOMETRY)
+        source = dict(particle_id=91, parent_particle_id=None, generation=0, species_id='ion',
+                      mass_amu=100, charge_state=1, particle_weight=1, instrument_time_us=0,
+                      position_x_mm=0, position_y_mm=0, position_z_mm=0,
+                      velocity_x_m_s=1000, velocity_y_m_s=0, velocity_z_m_s=0)
+        final = state(2, instance=4 if hit else 1)
+        category = 'detector_crossing' if hit else 'programmatic_deadline_stop'
+        evidence = dict(particle_id=91, raw=dict(status='recorded_v1', records=[
+            dict(state(0), event='initialize'), dict(final, event='terminate')]))
+        planes = [dict(state(1 if row['schema_version'] == 1 else 2),
+                       observation_id=row['observation_id'], direction='outward',
+                       method='accepted_step_linear_interpolation') for row in definitions]
+        collection = dict(native_complete=True, native_terminals=[final],
+            census=dict(terminal_taxonomy=dict(particle_outcomes=[dict(particle_id=91, category=category)])),
+            terminal_evidence=dict(status='recorded_v1', particle_evidence=[evidence]),
+            plane_observations=dict(status='complete', definitions=list(definitions), rows=planes),
+            canonical_events=[dict(particle_id=91, event='detector_crossing')] if hit else [])
+        return build_simion_trace_result({91: source}, collection, backend_version='fixture',
+            observation_bindings=bindings, observation_times_us=[], constants=CONSTANTS, detector_instance=4)
+
+    def test_generic_plane_only_not_a_detector(self):
+        result = self.result(PORT)
+        self.assertEqual(result.data_integrity['detector_observation']['status'], 'not_requested')
+        self.assertEqual(result.terminal_states[0]['physical_outcome'], 'unknown')
+        event, = result.events
+        self.assertEqual((event['particle_id'], event['event_kind'], event['component_id'], event['surface_id']),
+                         (91, 'observation', 'oa', 'exit_plane'))
+
+    def test_native_detector_stop_with_only_a_port_request_is_not_missing_observation(self):
+        result = self.result(PORT, hit=True)
+        self.assertEqual(result.data_integrity['detector_observation']['status'], 'not_requested')
+        self.assertEqual(result.terminal_states[0]['physical_outcome'], 'unknown')
+        self.assertEqual([row['event_kind'] for row in result.events], ['observation'])
+
+    def test_mixed_port_plane_and_real_detector(self):
+        result = self.result(PORT, FACE, hit=True)
+        self.assertEqual(result.data_integrity['detector_observation']['status'], 'complete')
+        self.assertEqual(result.terminal_states[0]['physical_outcome'], 'detected')
+        self.assertEqual([(r['event_kind'], r['surface_id']) for r in result.events],
+                         [('observation', 'exit_plane'), ('detector', 'detector_active_face')])
+
+    def test_unknown_version_wrong_face_and_duplicate_identity_rejected(self):
+        for definitions in ((dict(PORT, schema_version=3),), (dict(FACE, source_instance_id='oa'),),
+                            (dict(FACE, surface_id='axial_exit'),), (PORT, dict(FACE, observation_id='exit_plane'))):
+            with self.subTest(definitions=definitions), self.assertRaisesRegex(ValueError, 'Assembly particle observation'):
+                _particle_observation_bindings(plan(*definitions), GEOMETRY)
 
 
 if __name__=='__main__':

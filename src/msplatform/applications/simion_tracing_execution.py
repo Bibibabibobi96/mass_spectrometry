@@ -545,6 +545,33 @@ def build_simion_trace_result(source_rows, collection, *, backend_version, obser
     return _trace_result_from_recorded_si(**rows)
 
 
+def _particle_observation_bindings(plan, geometry):
+    definitions = plan['observations'].get('plane_observations', [])
+    focus = plan['flight'].get('oa_focus_runtime') is not None
+    if plan['flight'].get('tracing_kind') != 'assembly_pulse':
+        return {row['observation_id']: dict(component_id=row['source_instance_id'],
+                    surface_id=row['observation_id'] if focus else row['surface_id'], electrode_id=None,
+                    kind='observation' if focus else 'detector') for row in definitions}
+
+    bindings = {}
+    face = geometry['detector_active_face']
+    for row in definitions:
+        observation_id = row['observation_id']
+        instance = row['source_instance_id']
+        if observation_id in bindings:
+            raise ValueError('duplicate Assembly particle observation identity')
+        if type(row.get('schema_version')) is int and row['schema_version'] == 1 and 'port_id' in row:
+            # collection.json retains the actual port in the original definition.
+            kind, surface = 'observation', observation_id
+        elif (type(row.get('schema_version')) is int and row['schema_version'] == 2
+              and (instance, row.get('surface_id')) == (face['instance_id'], face['surface_id'])):
+            kind, surface = 'detector', face['surface_id']
+        else:
+            raise ValueError('Assembly particle observation does not bind a provider port or detector face')
+        bindings[observation_id] = dict(component_id=instance, surface_id=surface, electrode_id=None, kind=kind)
+    return bindings
+
+
 def _publish_split_particle_data(session, plan, collection, geometry, document, executable_identity, records, *, recovery=None):
     from msplatform.io.manifest_records import file_record
     from msplatform.contracts.particle_physics import CONSTANTS
@@ -564,11 +591,7 @@ def _publish_split_particle_data(session, plan, collection, geometry, document, 
                 or not candidate.strip() or candidate.strip().lower() == 'unavailable'):
             raise ValueError('complete tracing reuse requires authenticated predecessor SIMION version and binary identity')
         version = candidate
-    definitions = plan['observations'].get('plane_observations', [])
-    focus = plan['flight'].get('oa_focus_runtime') is not None
-    bindings = {row['observation_id']: dict(component_id=row['source_instance_id'],
-                surface_id=row['observation_id'] if focus else row['surface_id'], electrode_id=None,
-                kind='observation' if focus else 'detector') for row in definitions}
+    bindings = _particle_observation_bindings(plan, geometry)
     result = build_simion_trace_result({row['particle_id']: row for row in plan['rows']}, collection,
         backend_version=version, observation_bindings=bindings,
         observation_times_us=plan['observations'].get('observation_times_us', []), constants=CONSTANTS,
