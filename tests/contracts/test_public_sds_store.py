@@ -111,11 +111,11 @@ class PublicSdsStoreTests(unittest.TestCase):
                     Path(selected['receipt_path']).write_text(json.dumps(dict(schema_version=1,role='payload_materialization',status='success',primary=None,secondary_errors=[],outputs=outputs,source_and_destination_releases=list(releases.values()))))
                 elif 'build_frontend_geometry.lua' in ' '.join(args):
                     task=Path(args[-1]).read_text(encoding='utf-8')
-                    wire=Path(json.loads(re.search(r'surface_witnesses=("(?:[^"\\]|\\.)*")', task)[1]))
-                    self.assertFalse(wire.is_relative_to(run))
+                    surface_wire=Path(json.loads(re.search(r'surface_witnesses=("(?:[^"\\]|\\.)*")', task)[1]))
+                    self.assertFalse(surface_wire.is_relative_to(run))
                     (solver/'dual_cone_tandem.pa#').write_bytes(b'inert')
                     (solver/'dual_cone_tandem.pa-surf').write_bytes(b'inert')
-                    wire.write_text('0,0,0,0.25,nil,nil\n',encoding='ascii')
+                    surface_wire.write_text('0,0,0,0.25,nil,nil\n',encoding='ascii')
                     out+='BUILD_GEOMETRY=PASS\n'
                 elif 'refine_rf_field_family.lua' in ' '.join(args):
                     for eid in (0,1,2,3,11,12,21,22):(solver/('dual_cone_tandem.pa'+str(eid))).write_bytes(b'inert')

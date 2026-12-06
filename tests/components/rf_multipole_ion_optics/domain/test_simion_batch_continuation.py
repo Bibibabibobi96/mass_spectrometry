@@ -19,7 +19,6 @@ from tests.test_support.historical_capacity_witness import record_historical_obj
 from tests.test_support.historical_capacity_witness import register_writing
 from msplatform.applications.rf_continuation import prepare_rf_continuation
 
-from msplatform.io.manifest_records import file_record
 from msplatform.io.rf_simion_observations import SCHEMA as TRAJECTORY_SCHEMA, read_trajectory
 from msplatform.io.rf_transport_observations import TRANSPORT_TABLE_FORMAT, read_states
 from msplatform.io.scientific_parquet import publish_rows

@@ -5797,8 +5797,44 @@ for rfconv_solver in ('SIMION','COMSOL'):
         rfconv_hash=hashlib.sha256(pathlib.Path(rfconv_manifests[rfconv_idx]).read_bytes()).hexdigest().upper()
         assert rfconv_actual['inputs'][rfconv_key]==rfconv_hash
         rfconv_expected['inputs'][rfconv_key]=rfconv_hash
-    rfconv_expected['source_identity']['bundle_metadata_sha256']=rfconv_actual['source_identity']['bundle_metadata_sha256']
-    assert rfconv_actual==rfconv_expected
+    # The independent old witness fixes science/census and semantic source authority.
+    # Byte fingerprints come from the original author bundle, not this comparison.
+    rfconv_member_records=rfconv_probe['source_members']
+    rfconv_metadata_digests=[]
+    for rfconv_manifest_path in rfconv_manifests:
+        rfconv_inputs=json.loads(pathlib.Path(rfconv_manifest_path).read_text(encoding='utf-8-sig'))['inputs']
+        rfconv_metadata_record=rfconv_inputs['particle_bundle_metadata']
+        rfconv_metadata_path=pathlib.Path(rfconv_metadata_record['path'])
+        rfconv_metadata_bytes=rfconv_metadata_path.read_bytes()
+        rfconv_metadata_digest=hashlib.sha256(rfconv_metadata_bytes).hexdigest().upper()
+        assert len(rfconv_metadata_bytes)==rfconv_metadata_record['bytes'] and rfconv_metadata_digest==rfconv_metadata_record['sha256']
+        rfconv_metadata_digests.append(rfconv_metadata_digest)
+        for rfconv_member in rfconv_member_records.values():
+            rfconv_member_bytes=(rfconv_metadata_path.parent/rfconv_member['relative_path']).read_bytes()
+            assert len(rfconv_member_bytes)==rfconv_member['bytes']
+            assert hashlib.sha256(rfconv_member_bytes).hexdigest().upper()==rfconv_member['sha256']
+        rfconv_consumed_kind='canonical10' if rfconv_solver=='SIMION' else 'ion11'
+        for rfconv_role,rfconv_kind in (('particle_table',rfconv_consumed_kind),('source_ion11','ion11'),
+                                      ('source_canonical10','canonical10')):
+            rfconv_record=rfconv_inputs[rfconv_role]
+            rfconv_member=rfconv_member_records[rfconv_kind]
+            assert pathlib.Path(rfconv_record['path']).resolve()==(rfconv_metadata_path.parent/rfconv_member['relative_path']).resolve()
+            assert (rfconv_record['bytes'],rfconv_record['sha256'])==(rfconv_member['bytes'],rfconv_member['sha256'])
+    assert len(set(rfconv_metadata_digests))==1
+    rfconv_identity=rfconv_expected['source_identity']
+    rfconv_identity['bundle_metadata_sha256']=rfconv_metadata_digests[0]
+    assert rfconv_identity['ion11_sha256']==rfconv_member_records['ion11']['sha256']
+    for rfconv_kind in ('canonical10','ion11'):
+        rfconv_parent=rfconv_kind+'_n1000_parent'
+        assert rfconv_identity[rfconv_parent]['relative_path']==rfconv_member_records[rfconv_parent]['relative_path']
+        rfconv_identity[rfconv_parent]['sha256']=rfconv_member_records[rfconv_parent]['sha256']
+    rfconv_identity['canonical10_sha256']=rfconv_member_records['canonical10']['sha256']
+    if rfconv_solver=='SIMION':
+        rfconv_identity['consumed_sha256']=rfconv_member_records['canonical10']['sha256']
+        rfconv_expected['inputs']['particle_source_sha256']=rfconv_identity['consumed_sha256']
+        rfconv_expected['asset_identity']['pa_core_inventory']=rfconv_probe['pa_inventory']
+    assert rfconv_actual==rfconv_expected, sorted(key for key in set(rfconv_actual)|set(rfconv_expected)
+        if rfconv_actual.get(key)!=rfconv_expected.get(key))
     assert rfconv_census.read_bytes()==bytes.fromhex(rfconv_probe['oracle']['results'][rfconv_solver]['census_hex'])
 rfconv_manifest=json.loads(pathlib.Path(rfconv_manifests[0]).read_text(encoding='utf-8-sig'))
 rfconv_consumed=pathlib.Path(rfconv_manifest['inputs']['particle_table']['path']);rfconv_bytes=rfconv_consumed.read_bytes()
@@ -9447,6 +9483,29 @@ print("HOSTED_STDLIB_ALLOWED_AUTHOR_DENIED")
             rfconv_class.setUpClass()
             try:
                 rfconv_builder = rfconv_class()
+                rfconv_source_members = {}
+                rfconv_source_names = {
+                    'canonical10': 'official_100amu_2eV_n100_canonical.csv',
+                    'ion11': 'official_100amu_2eV_n100.ion',
+                }
+                for rfconv_kind, rfconv_name in rfconv_source_names.items():
+                    rfconv_parent_name = rfconv_name.replace('_n100', '_n1000', 1)
+                    rfconv_source_bytes = (rfconv_class.primary_bundle / rfconv_name).read_bytes()
+                    rfconv_parent_bytes = (rfconv_class.primary_bundle / rfconv_parent_name).read_bytes()
+                    rfconv_header = int(rfconv_kind == 'canonical10')
+                    self.assertEqual(len(rfconv_source_bytes.splitlines()), 100 + rfconv_header)
+                    self.assertEqual(len(rfconv_parent_bytes.splitlines()), 1000 + rfconv_header)
+                    self.assertEqual(rfconv_source_bytes, b''.join(rfconv_parent_bytes.splitlines(keepends=True)[:100 + rfconv_header]))
+                    for name, file_name, data in (
+                        (rfconv_kind, rfconv_name, rfconv_source_bytes),
+                        (rfconv_kind+'_n1000_parent', rfconv_parent_name, rfconv_parent_bytes),
+                    ):
+                        rfconv_source_members[name] = dict(relative_path=file_name, bytes=len(data),
+                            sha256=hashlib.sha256(data).hexdigest().upper())
+                rfconv_pa_inventory = {}
+                for length, suffix in enumerate(('.pa#', '.pa0', '.pa1', '.pa-surf'), start=10):
+                    rfconv_pa_inventory['quad_monolithic'+suffix] = dict(bytes=length,
+                        sha256=hashlib.sha256(b'A'*length).hexdigest().upper())
                 rfconv_manifests = {}
                 rfconv_input_roles = {
                     'SIMION': PORTABLE_INPUT_ROLES,
@@ -9467,6 +9526,11 @@ print("HOSTED_STDLIB_ALLOWED_AUTHOR_DENIED")
                         rfconv_id = ('baseline','refined')[rfconv_index]
                         rfconv_source = rfconv_builder.make_run(rfconv_fixture_root / ('raw-'+rfconv_solver), rfconv_id,
                             solver=rfconv_solver, steps=rfconv_step, handoff_ids=set(range(1,101)), bundle_root=rfconv_class.primary_bundle)
+                        if rfconv_solver == 'SIMION':
+                            rfconv_pa_files = {file.name: file.read_bytes()
+                                               for file in (rfconv_source.parent / 'simion').glob('quad_monolithic.pa*')}
+                            self.assertEqual(rfconv_pa_files, {name: b'A'*record['bytes']
+                                                              for name, record in rfconv_pa_inventory.items()})
                         rfconv_target = rfconv_fixture_root / ('portable-'+rfconv_solver) / rfconv_id
                         rfconv_inputs = rfconv_input_roles[rfconv_solver]
                         rfconv_outputs = rfconv_output_roles[rfconv_solver]
@@ -9492,7 +9556,8 @@ print("HOSTED_STDLIB_ALLOWED_AUTHOR_DENIED")
                 rfconv_copy_path = rfconv_fixture_root / (rfconv_key+'.json')
                 shutil.copyfile(rfconv_path,rfconv_copy_path)
                 rfconv_data[rfconv_key] = str(rfconv_copy_path)
-            rfconv_fixture = dict(manifests=rfconv_manifests,data=rfconv_data,oracle=rfconv_oracle)
+            rfconv_fixture = dict(manifests=rfconv_manifests,data=rfconv_data,oracle=rfconv_oracle,
+                                  source_members=rfconv_source_members,pa_inventory=rfconv_pa_inventory)
             from tests.components.multi_reflection_tof.analysis.test_static_field_binding import IonProcessorNativeBindingTest
             mr_operator_root = root / 'mr-prepared-field-operator'
             mr_operator_root.mkdir()
