@@ -1,0 +1,38 @@
+diff --git a/tests/components/rf_multipole_ion_optics/domain/test_simion_runner_contract.py b/tests/components/rf_multipole_ion_optics/domain/test_simion_runner_contract.py
+index 858a26e29954d6491812da25dc2aa8b3f5e5ea6a..0261fefab88877750ab2cbd20d0c1cd4ff873117 100644
+--- a/tests/components/rf_multipole_ion_optics/domain/test_simion_runner_contract.py
++++ b/tests/components/rf_multipole_ion_optics/domain/test_simion_runner_contract.py
+@@ -1506,13 +1506,28 @@ exit 0
+     def test_finite_simion_refuses_retired_comsol_predecessor_parameter(self) -> None:
+         # Finite calculations are independent; the separate comparison owner
+         # validates both selected manifests after calculation.
++        # Compare PowerShell's structured binding error, not localized console prose.
++        script = """
++$ErrorActionPreference = 'Stop'
++try {
++    & $env:MSPLATFORM_RF_RETIRED_COMMAND -ReferenceComsolRunId retired
++} catch {
++    [pscustomobject]@{
++        error_id = $_.FullyQualifiedErrorId.Split(',')[0]
++        parameter = $_.Exception.ParameterName
++    } | ConvertTo-Json -Compress
++    exit 1
++}
++"""
+         with tempfile.TemporaryDirectory() as directory:
+             result = subprocess.run([shutil.which("pwsh"), "-NoProfile", "-NonInteractive",
+-                "-File", str(RUNNER), "-ReferenceComsolRunId", "retired"],
+-                cwd=directory, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30)
+-        self.assertNotEqual(result.returncode, 0)
+-        self.assertIn("A parameter cannot be found", result.stderr)
+-        self.assertIn("ReferenceComsolRunId", result.stderr)
++                "-Command", script], cwd=directory, capture_output=True, text=True,
++                encoding="utf-8", errors="replace", timeout=30,
++                env={**os.environ, "MSPLATFORM_RF_RETIRED_COMMAND": str(RUNNER)})
++        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
++        self.assertEqual(json.loads(result.stdout), {
++            "error_id": "NamedParameterNotFound", "parameter": "ReferenceComsolRunId",
++        })
+ 
+     def test_project_wrappers_are_thin_profile_consumers(self) -> None:
+         wrapper_path = REPO_ROOT / "src/msplatform/applications/resources/run_simion_finite_3d_transport.ps1"
