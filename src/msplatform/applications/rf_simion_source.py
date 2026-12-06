@@ -16,6 +16,10 @@ def render_canonical_source(
     source_family_path: Path | None = None,
     operating_point_id: str | None = None,
     expected_source_family_sha256: str | None = None,
+    canonical_table_format: str | None = None,
+    expected_paired_table_sha256: str | None = None,
+    recorded_source_receipt_path: Path | None = None,
+    expected_recorded_receipt_sha256: str | None = None,
     expected_kinetic_energy_ev: float | None = None,
     volume_snapshot_receipt_path: Path | None = None,
     release_spec_path: Path | None = None,
@@ -32,6 +36,10 @@ def render_canonical_source(
         source_family_path=source_family_path,
         operating_point_id=operating_point_id,
         expected_source_family_sha256=expected_source_family_sha256,
+        canonical_table_format=canonical_table_format,
+        expected_paired_table_sha256=expected_paired_table_sha256,
+        recorded_source_receipt_path=recorded_source_receipt_path,
+        expected_recorded_receipt_sha256=expected_recorded_receipt_sha256,
         expected_kinetic_energy_ev=expected_kinetic_energy_ev,
         volume_snapshot_receipt_path=volume_snapshot_receipt_path,
         release_spec_path=release_spec_path,
@@ -57,6 +65,10 @@ def main() -> int:
     parser.add_argument("--source-family", type=Path)
     parser.add_argument("--operating-point")
     parser.add_argument("--expected-source-family-sha256")
+    parser.add_argument("--canonical-table-format")
+    parser.add_argument("--expected-paired-table-sha256")
+    parser.add_argument("--recorded-source-receipt", type=Path)
+    parser.add_argument("--expected-recorded-receipt-sha256")
     parser.add_argument("--expected-kinetic-energy-ev", type=float)
     parser.add_argument("--volume-snapshot-receipt", type=Path)
     parser.add_argument("--release-spec", type=Path)
@@ -67,8 +79,13 @@ def main() -> int:
     parser.add_argument("--fly2", required=True, type=Path)
     parser.add_argument("--source-states-lua", required=True, type=Path)
     args = parser.parse_args()
+    if args.ion_table is not None and any(value is not None for value in (
+        args.canonical_table_format, args.expected_paired_table_sha256,
+        args.recorded_source_receipt, args.expected_recorded_receipt_sha256,
+    )):
+        parser.error("--ion-table does not accept canonical table authority")
     sources = (args.particles, args.ion_table, args.resolved_design, args.source_family,
-               args.volume_snapshot_receipt, args.release_spec, args.release_receipt)
+               args.volume_snapshot_receipt, args.release_spec, args.release_receipt, args.recorded_source_receipt)
     for output, others in ((args.fly2, (*sources, args.source_states_lua)),
                            (args.source_states_lua, sources)):
         target = output.resolve()
@@ -93,6 +110,10 @@ def main() -> int:
         source_family_path=args.source_family,
         operating_point_id=args.operating_point,
         expected_source_family_sha256=args.expected_source_family_sha256,
+        canonical_table_format=args.canonical_table_format,
+        expected_paired_table_sha256=args.expected_paired_table_sha256,
+        recorded_source_receipt_path=args.recorded_source_receipt,
+        expected_recorded_receipt_sha256=args.expected_recorded_receipt_sha256,
         expected_kinetic_energy_ev=args.expected_kinetic_energy_ev,
         volume_snapshot_receipt_path=args.volume_snapshot_receipt,
         release_spec_path=args.release_spec,

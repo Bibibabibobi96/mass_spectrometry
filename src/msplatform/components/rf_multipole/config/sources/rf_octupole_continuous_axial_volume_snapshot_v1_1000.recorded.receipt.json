@@ -1,0 +1,22 @@
+{
+  "mode": "volume",
+  "particle_source": {
+    "bytes": 63997,
+    "canonical_states_sha256": "C3004E04C9D566630DF1F526B8EF5DD2CEDD8A568910C035521C13A30670F7D6",
+    "canonical_table_format": "release_state_parquet_v1",
+    "ordered_particle_ids_sha256": "0DE41D33D8E41EE4A69E898BCBCC42F7C9E65F7CDCE1239A00DEF95EF7DD206B",
+    "particle_count": 1000,
+    "path": "rf_octupole_continuous_axial_volume_snapshot_v1_1000.parquet",
+    "sha256": "F07C77A04B07E2EBD02F27184FE4C454FD04637229EBD305A95E783E33717DF9"
+  },
+  "recorded_origin": {
+    "source_path": "rf_octupole_continuous_axial_volume_snapshot_v1_1000.csv",
+    "source_sha256": "6FEC36E244C723148800E792EFA329B236A3AD8E188C75E055EE77E2F2D845A2",
+    "volume_snapshot_receipt": {
+      "path": "rf_octupole_continuous_axial_volume_snapshot_v1_1000.receipt.json",
+      "sha256": "F438FBB79586B71AFC69115FFDDEC8BBE164F5B1133CC3C9B95B09D92F492094"
+    }
+  },
+  "role": "rf_recorded_particle_source",
+  "schema_version": 1
+}

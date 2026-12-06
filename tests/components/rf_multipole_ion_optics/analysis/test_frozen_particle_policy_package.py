@@ -43,6 +43,7 @@ REQUIRED_MODULES = (
     "msplatform.contracts.particle_physics",
     "msplatform.contracts.particle_count_policy",
     "msplatform.io.file_identity",
+    "msplatform.io.release_state_table",
     "msplatform.particle_release",
     "msplatform.particle_release.mt19937_disk_cone_rf_phase",
     "msplatform.particle_release.numpy_box_cone",
@@ -51,7 +52,7 @@ REQUIRED_MODULES = (
     "msplatform.components.rf_multipole.interface_geometry",
     "msplatform.components.rf_multipole.source_validation",
 )
-GATE_VALIDATOR_RELATIVE_PATH = r"src\msplatform\components\rf_multipole\validate_release_construction_gate.py"
+GATE_VALIDATOR_RELATIVE_PATH = "src/msplatform/components/rf_multipole/validate_release_construction_gate.py"
 GATE_VALIDATOR_MODULE = "msplatform.components.rf_multipole.validate_release_construction_gate"
 
 
@@ -396,8 +397,8 @@ $execution=Invoke-IsolatedFrozenPythonModule -Python $python -Package $package `
  -Module 'msplatform.applications.rf_paired_source' `
  -Arguments @('--particle-count-policy',(Get-FrozenPythonPackageFile -Package $package -RelativePath 'src/msplatform/contracts/particle_count_policy.json'),'--source-family',{_ps(SOURCE_FAMILY)},'--distribution',{_ps(DISTRIBUTION)},
  '--resolved-design',{_ps(RESOLVED)},'--particle-count','4','--bundle-output-dir',{_ps(root / ('bundle-' + str(index)))}) `
- -DistributionNames @('numpy') `
- -RequiredModuleNames @('msplatform.components.rf_multipole.interface_particle_source') `
+ -DistributionNames @('numpy','pyarrow') `
+ -RequiredModuleNames @('msplatform.components.rf_multipole.interface_particle_source','msplatform.io.release_state_table') `
  -ForbiddenRoots @($repoRoot)
 $results+=@{{files=@($package.files.relative_path);paths=$paths;executed=$execution.module_invoked;
  bundle=(Get-Content -Raw -LiteralPath {_ps(root / ('bundle-' + str(index)) / 'paired_particle_bundle.json')}|ConvertFrom-Json)}}
@@ -416,6 +417,8 @@ $results+=@{{files=@($package.files.relative_path);paths=$paths;executed=$execut
                 self.assertTrue(result['executed'])
                 self.assertEqual(result['paths'], ['inputs/code/' + path for path in files])
                 self.assertIn('src/msplatform/components/rf_multipole/paired_particle_source_bundle.py', files)
+                self.assertIn('src/msplatform/io/release_state_table.py', files)
+                self.assertEqual(result['bundle']['canonical_table_format'], 'release_state_parquet_v1')
                 self.assertIn('src/msplatform/applications/rf_event_validation.py', files)
                 self.assertIn('src/msplatform/adapters/simion/rf_ion11_source.py', files)
                 self.assertIn('src/msplatform/analysis/__init__.py', files)
@@ -580,8 +583,8 @@ $env:PYTHONNOUSERSITE = 'restore-me'
 $env:PYTHONDONTWRITEBYTECODE = 'restore-bytecode'
 $startingDirectory = (Get-Location).Path
 $execution = Invoke-IsolatedFrozenPythonModule `
-    -Python {_ps(Path(sys.executable).resolve())} -Package $package `
-    -Module $module -Arguments $arguments -DistributionNames @('numpy') `
+    -Python {_ps(sys.executable)} -Package $package `
+    -Module $module -Arguments $arguments -DistributionNames @('numpy','pyarrow') `
     -RequiredModuleNames $requiredModules `
     -ForbiddenRoots @({_ps(REPO_ROOT)},{_ps(PROJECT_ROOT)})
 $restoredAfterSuccess = (
@@ -614,8 +617,8 @@ $generatorEntry.sha256 = Get-RunFileSha256 -Path $generator
 $failedClosed = $false
 try {{
     Invoke-IsolatedFrozenPythonModule `
-        -Python {_ps(Path(sys.executable).resolve())} -Package $package `
-        -Module $module -Arguments $arguments -DistributionNames @('numpy') `
+        -Python {_ps(sys.executable)} -Package $package `
+        -Module $module -Arguments $arguments -DistributionNames @('numpy','pyarrow') `
         -RequiredModuleNames $requiredModules `
         -ForbiddenRoots @({_ps(REPO_ROOT)},{_ps(PROJECT_ROOT)}) | Out-Null
 }} catch {{

@@ -5826,9 +5826,15 @@ for rfconv_solver in ('SIMION','COMSOL'):
     assert rfconv_identity['ion11_sha256']==rfconv_member_records['ion11']['sha256']
     for rfconv_kind in ('canonical10','ion11'):
         rfconv_parent=rfconv_kind+'_n1000_parent'
-        assert rfconv_identity[rfconv_parent]['relative_path']==rfconv_member_records[rfconv_parent]['relative_path']
+        rfconv_old_name=rfconv_identity[rfconv_parent]['relative_path']
+        if rfconv_kind=='canonical10':
+            assert rfconv_old_name.endswith('.csv')
+            rfconv_old_name=rfconv_old_name.removesuffix('.csv')+'.parquet'
+        assert rfconv_old_name==rfconv_member_records[rfconv_parent]['relative_path']
+        rfconv_identity[rfconv_parent]['relative_path']=rfconv_old_name
         rfconv_identity[rfconv_parent]['sha256']=rfconv_member_records[rfconv_parent]['sha256']
     rfconv_identity['canonical10_sha256']=rfconv_member_records['canonical10']['sha256']
+    rfconv_identity.update(rfconv_probe['typed_source_identity'])
     if rfconv_solver=='SIMION':
         rfconv_identity['consumed_sha256']=rfconv_member_records['canonical10']['sha256']
         rfconv_expected['inputs']['particle_source_sha256']=rfconv_identity['consumed_sha256']
@@ -9485,17 +9491,35 @@ print("HOSTED_STDLIB_ALLOWED_AUTHOR_DENIED")
                 rfconv_builder = rfconv_class()
                 rfconv_source_members = {}
                 rfconv_source_names = {
-                    'canonical10': 'official_100amu_2eV_n100_canonical.csv',
+                    'canonical10': 'official_100amu_2eV_n100_canonical.parquet',
                     'ion11': 'official_100amu_2eV_n100.ion',
                 }
                 for rfconv_kind, rfconv_name in rfconv_source_names.items():
                     rfconv_parent_name = rfconv_name.replace('_n100', '_n1000', 1)
                     rfconv_source_bytes = (rfconv_class.primary_bundle / rfconv_name).read_bytes()
                     rfconv_parent_bytes = (rfconv_class.primary_bundle / rfconv_parent_name).read_bytes()
-                    rfconv_header = int(rfconv_kind == 'canonical10')
-                    self.assertEqual(len(rfconv_source_bytes.splitlines()), 100 + rfconv_header)
-                    self.assertEqual(len(rfconv_parent_bytes.splitlines()), 1000 + rfconv_header)
-                    self.assertEqual(rfconv_source_bytes, b''.join(rfconv_parent_bytes.splitlines(keepends=True)[:100 + rfconv_header]))
+                    if rfconv_kind == 'canonical10':
+                        from msplatform.io.release_state_table import (
+                            CANONICAL_COLUMNS, RELEASE_STATE_TABLE_FORMAT, read_release_state_table,
+                        )
+                        rfconv_small_rows = read_release_state_table(rfconv_class.primary_bundle / rfconv_name)
+                        rfconv_large_rows = read_release_state_table(rfconv_class.primary_bundle / rfconv_parent_name)
+                        self.assertEqual(len(rfconv_small_rows), 100)
+                        self.assertEqual(len(rfconv_large_rows), 1000)
+                        self.assertEqual(rfconv_small_rows, rfconv_large_rows[:100])
+                        # Fingerprint source values before comparison, not from its output report.
+                        def source_digest(data):
+                            encoded = json.dumps(data, sort_keys=True, separators=(',', ':'), allow_nan=False).encode('utf-8')
+                            return hashlib.sha256(encoded).hexdigest().upper()
+                        self.assertEqual(list(rfconv_small_rows[0].keys()), list(CANONICAL_COLUMNS))
+                        self.assertEqual([row['particle_id'] for row in rfconv_small_rows], list(range(1,101)))
+                        rfconv_typed_identity = dict(canonical_table_format=RELEASE_STATE_TABLE_FORMAT,
+                            canonical_states_sha256=source_digest(rfconv_small_rows),
+                            ordered_particle_ids_sha256=source_digest([row['particle_id'] for row in rfconv_small_rows]))
+                    else:
+                        self.assertEqual(len(rfconv_source_bytes.splitlines()), 100)
+                        self.assertEqual(len(rfconv_parent_bytes.splitlines()), 1000)
+                        self.assertEqual(rfconv_source_bytes, b''.join(rfconv_parent_bytes.splitlines(keepends=True)[:100]))
                     for name, file_name, data in (
                         (rfconv_kind, rfconv_name, rfconv_source_bytes),
                         (rfconv_kind+'_n1000_parent', rfconv_parent_name, rfconv_parent_bytes),
@@ -9557,7 +9581,8 @@ print("HOSTED_STDLIB_ALLOWED_AUTHOR_DENIED")
                 shutil.copyfile(rfconv_path,rfconv_copy_path)
                 rfconv_data[rfconv_key] = str(rfconv_copy_path)
             rfconv_fixture = dict(manifests=rfconv_manifests,data=rfconv_data,oracle=rfconv_oracle,
-                                  source_members=rfconv_source_members,pa_inventory=rfconv_pa_inventory)
+                                  source_members=rfconv_source_members,pa_inventory=rfconv_pa_inventory,
+                                  typed_source_identity=rfconv_typed_identity)
             from tests.components.multi_reflection_tof.analysis.test_static_field_binding import IonProcessorNativeBindingTest
             mr_operator_root = root / 'mr-prepared-field-operator'
             mr_operator_root.mkdir()

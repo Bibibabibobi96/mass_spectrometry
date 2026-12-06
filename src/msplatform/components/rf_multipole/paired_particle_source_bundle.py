@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import csv
 import hashlib
 import io
 import json
@@ -21,10 +20,15 @@ from msplatform.contracts.particle_count_policy import (
     load_particle_count_policy,
 )
 from msplatform.particle_release.numpy_ion11_box import sample_numpy_ion11_box_latent
-from msplatform.components.rf_multipole.source_validation import COLUMNS, validate_source
+from msplatform.components.rf_multipole.source_validation import load_validated_source
+from msplatform.io.release_state_table import (
+    RELEASE_STATE_TABLE_FORMAT,
+    release_state_identity,
+    write_release_state_table,
+)
 
 
-BUNDLE_SCHEMA_VERSION = 1
+BUNDLE_SCHEMA_VERSION = 2
 SINGLE_TABLE_ROLE = "paired_particle_single_table"
 
 
@@ -227,15 +231,13 @@ def _render_ion(table: np.ndarray) -> bytes:
     return stream.getvalue().encode("ascii")
 
 
-def _render_canonical(
+def _canonical_states(
     point: dict[str, Any],
     distribution: dict[str, Any],
     latent: dict[str, np.ndarray],
     vectors: dict[str, np.ndarray],
-) -> bytes:
-    stream = io.StringIO(newline="")
-    writer = csv.DictWriter(stream, fieldnames=COLUMNS, lineterminator="\n")
-    writer.writeheader()
+) -> list[dict[str, int | float]]:
+    """Project the paired ION11 realization onto the ten governed state columns."""
     mass_amu = float(point["mass_amu"])
     speed = np.sqrt(
         2.0
@@ -243,22 +245,21 @@ def _render_canonical(
         * particle_physics.ELEMENTARY_CHARGE_C
         / (mass_amu * particle_physics.AMU_KG)
     )
-    for index in range(len(speed)):
-        writer.writerow(
-            {
-                "particle_id": str(index + 1),
-                "birth_time_s": format(latent["birth_time_us"][index] * 1e-6, ".17g"),
-                "x_mm": format(latent["transverse_2_mm"][index], ".17g"),
-                "y_mm": format(-latent["transverse_1_mm"][index], ".17g"),
-                "z_mm": format(float(distribution["position_mm"]["axial"]), ".17g"),
-                "vx_m_s": format(-speed[index] * vectors["v_transverse_1"][index], ".17g"),
-                "vy_m_s": format(-speed[index] * vectors["v_transverse_2"][index], ".17g"),
-                "vz_m_s": format(speed[index] * vectors["v_axial"][index], ".17g"),
-                "mass_amu": format(mass_amu, ".17g"),
-                "charge_state": str(int(point["charge_state"])),
-            }
-        )
-    return stream.getvalue().encode("ascii")
+    return [
+        {
+            "particle_id": index + 1,
+            "birth_time_s": float(latent["birth_time_us"][index] * 1e-6),
+            "x_mm": float(latent["transverse_2_mm"][index]),
+            "y_mm": float(-latent["transverse_1_mm"][index]),
+            "z_mm": float(distribution["position_mm"]["axial"]),
+            "vx_m_s": float(-speed[index] * vectors["v_transverse_1"][index]),
+            "vy_m_s": float(-speed[index] * vectors["v_transverse_2"][index]),
+            "vz_m_s": float(speed[index] * vectors["v_axial"][index]),
+            "mass_amu": mass_amu,
+            "charge_state": int(point["charge_state"]),
+        }
+        for index in range(len(speed))
+    ]
 
 
 def _generate_table_prefix(
@@ -332,16 +333,14 @@ def generate_bundle(
     for point_id in normalized_ids:
         point = normalized_specs[point_id]
         ion_master, vectors = _build_ion_table(point, distribution, latent)
-        canonical_master = _render_canonical(point, distribution, latent, vectors)
-        canonical_lines = canonical_master.decode("ascii").splitlines()
+        canonical_master = _canonical_states(point, distribution, latent, vectors)
         point_artifacts: dict[tuple[int, str], dict[str, Any]] = {}
         for count in selected_counts:
             ion_path = output_dir / f"{point_id}_n{count}.ion"
-            canonical_path = output_dir / f"{point_id}_n{count}_canonical.csv"
+            canonical_path = output_dir / f"{point_id}_n{count}_canonical.parquet"
             ion_path.write_bytes(_render_ion(ion_master[:count]))
-            canonical_path.write_bytes(
-                ("\n".join(canonical_lines[: count + 1]) + "\n").encode("ascii")
-            )
+            states = canonical_master[:count]
+            write_release_state_table(canonical_path, states)
             for representation, path in (
                 ("ion11", ion_path),
                 ("canonical10", canonical_path),
@@ -356,6 +355,8 @@ def generate_bundle(
                 entry = _artifact_entry(
                     path, output_dir, point_id, count, representation, parent
                 )
+                if representation == "canonical10":
+                    entry.update(release_state_identity(states))
                 artifacts.append(entry)
                 point_artifacts[(count, representation)] = entry
     latent_sha = _latent_sha256(latent)
@@ -371,6 +372,7 @@ def generate_bundle(
     }
     metadata = {
         "schema_version": BUNDLE_SCHEMA_VERSION,
+        "canonical_table_format": RELEASE_STATE_TABLE_FORMAT,
         "role": bundle_role,
         "algorithm_version": bundle_version,
         "seed": selected_seed,
@@ -429,7 +431,9 @@ def validate_bundle(
     metadata = json.loads(metadata_path.read_text(encoding="utf-8-sig"))
     if (
         metadata.get("role") != bundle_role
-        or metadata.get("schema_version") != BUNDLE_SCHEMA_VERSION
+        or type(metadata.get("schema_version")) is not int
+        or metadata["schema_version"] != BUNDLE_SCHEMA_VERSION
+        or metadata.get("canonical_table_format") != RELEASE_STATE_TABLE_FORMAT
     ):
         raise ValueError("paired particle bundle metadata identity is invalid")
     family, distribution = _load_inputs(source_family_path, distribution_path)
@@ -441,19 +445,15 @@ def validate_bundle(
         bundle_version,
     )
     policy, functional_count, statistical_count = _policy_counts(policy_path)
-    is_legacy_bundle = "particle_counts" not in metadata
-    selected_counts = _bundle_particle_counts(metadata.get("particle_counts"), policy_path)
+    if not isinstance(metadata.get("particle_counts"), list):
+        raise ValueError("paired particle bundle must declare current particle counts")
+    selected_counts = _bundle_particle_counts(metadata["particle_counts"], policy_path)
+    if metadata["particle_counts"] != selected_counts:
+        raise ValueError("paired particle bundle counts differ from normalized inventory")
     if metadata.get("algorithm_version") != bundle_version:
         raise ValueError("paired particle bundle algorithm version differs")
-    # Known bundle data keeps its original provenance label. All other policy
-    # fields and the unchanged policy bytes/SHA remain exact; new writes above
-    # always name the current canonical owner.
-    declared_policy = metadata.get("policy")
-    old_policy_label = (isinstance(declared_policy, dict) and
-                        declared_policy.get("source") == "common/contracts/particle_count_policy.json")
     expected_policy = {
-        "source": ("common/contracts/particle_count_policy.json" if old_policy_label else
-                   "src/msplatform/contracts/particle_count_policy.json"),
+        "source": "src/msplatform/contracts/particle_count_policy.json",
         "sha256": sha256(policy_path),
         "functional_count": functional_count,
         "statistical_count": statistical_count,
@@ -482,9 +482,8 @@ def validate_bundle(
         "distribution_sha256": expected_inputs["distribution_sha256"],
         "latent_sha256": latent_sha,
         "operating_point_ids": normalized_ids,
+        "particle_counts": selected_counts,
     }
-    if not is_legacy_bundle:
-        family_identity["particle_counts"] = selected_counts
     if metadata.get("latent_sha256") != latent_sha:
         raise ValueError("paired particle bundle latent identity differs")
     if metadata.get("sample_family_sha256") != _canonical_json_sha256(family_identity):
@@ -499,15 +498,16 @@ def validate_bundle(
     inventory: dict[tuple[str, int, str], dict[str, Any]] = {}
     for entry in entries:
         relative = Path(entry["relative_path"])
-        if relative.is_absolute() or ".." in relative.parts:
+        if (relative.is_absolute() or ".." in relative.parts
+                or not (root / relative).resolve().is_relative_to(root.resolve())):
             raise ValueError("paired particle bundle artifact path escapes its root")
         path = root / relative
         key = (
             entry["operating_point_id"],
-            int(entry["particle_count"]),
+            entry["particle_count"],
             entry["representation"],
         )
-        if key in inventory or not path.is_file():
+        if type(entry["particle_count"]) is not int or key in inventory or not path.is_file():
             raise ValueError("paired particle bundle artifact identity differs")
         inventory[key] = entry
     for point_id in normalized_ids:
@@ -515,9 +515,7 @@ def validate_bundle(
         expected_ion, expected_vectors = _build_ion_table(
             point, distribution, latent
         )
-        expected_canonical_lines = _render_canonical(
-            point, distribution, latent, expected_vectors
-        ).decode("ascii").splitlines()
+        expected_states = _canonical_states(point, distribution, latent, expected_vectors)
         for representation in ("ion11", "canonical10"):
             master = inventory[(point_id, selected_counts[0], representation)]
             if master["n1000_parent"] is not None:
@@ -529,27 +527,28 @@ def validate_bundle(
                     "sha256": master["sha256"],
                 }:
                     raise ValueError("paired particle bundle parent identity differs")
-                expected_bytes = (
-                    _render_ion(expected_ion[:count])
-                    if representation == "ion11"
-                    else (
-                        "\n".join(expected_canonical_lines[: count + 1]) + "\n"
-                    ).encode("ascii")
-                )
-                actual_bytes = (root / entry["relative_path"]).read_bytes()
-                if _sha256_bytes(actual_bytes) != entry["sha256"]:
-                    raise ValueError("paired particle bundle artifact identity differs")
-                if actual_bytes != expected_bytes:
-                    raise ValueError(
-                        "paired particle bundle artifact differs from frozen latent family"
+                table_path = root / entry["relative_path"]
+                if representation == "ion11":
+                    if table_path.suffix != ".ion":
+                        raise ValueError("paired native exchange artifact must be ION11")
+                    actual_bytes = table_path.read_bytes()
+                    if _sha256_bytes(actual_bytes) != entry["sha256"]:
+                        raise ValueError("paired particle bundle artifact identity differs")
+                    if actual_bytes != _render_ion(expected_ion[:count]):
+                        raise ValueError("paired particle bundle artifact differs from frozen latent family")
+                else:
+                    _, actual_states = load_validated_source(
+                        table_path,
+                        resolved,
+                        source_family_path=source_family_path,
+                        operating_point_id=point_id,
+                        canonical_table_format=RELEASE_STATE_TABLE_FORMAT,
+                        expected_paired_table_sha256=entry["sha256"],
                     )
-        for count in selected_counts:
-            validate_source(
-                root / inventory[(point_id, count, "canonical10")]["relative_path"],
-                resolved,
-                source_family_path=source_family_path,
-                operating_point_id=point_id,
-            )
+                    expected_identity = release_state_identity(expected_states[:count])
+                    if (release_state_identity(actual_states) != expected_identity
+                            or any(entry.get(name) != value for name, value in expected_identity.items())):
+                        raise ValueError("paired particle bundle artifact differs from frozen latent family")
     return metadata
 
 

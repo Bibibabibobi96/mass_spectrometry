@@ -188,6 +188,64 @@ def _research_path(repo_root: Path, recorded_path: str) -> Path:
     return (repo_root / relative).resolve()
 
 
+_TYPED_SOURCE_FIELDS = {
+    "canonical_table_format", "particle_count", "canonical_states_sha256", "ordered_particle_ids_sha256",
+}
+
+
+def _has_typed_particle_source(source: dict[str, Any]) -> bool:
+    # Removing a marker must not route a Parquet input to legacy text counting.
+    return ("recorded_source_receipt" in source or bool(_TYPED_SOURCE_FIELDS.intersection(source))
+            or Path(source["path"]).suffix.casefold() == ".parquet")
+
+
+def _source_receipt_record(value: Any, label: str) -> dict[str, str]:
+    if (not isinstance(value, dict) or set(value) != {"path", "sha256"}
+            or not isinstance(value["path"], str) or not value["path"]
+            or not isinstance(value["sha256"], str)
+            or len(value["sha256"]) != 64
+            or any(character not in "0123456789ABCDEF" for character in value["sha256"])):
+        raise ValueError(f"{label} receipt profile is invalid")
+    return value
+
+
+def _validated_typed_particle_count(path: Path, source: dict[str, Any]) -> int:
+    from msplatform.io.rf_transport_source import read_recorded_rf_source
+
+    binding = _source_receipt_record(source.get("recorded_source_receipt"), "recorded particle-source")
+    receipt_path = Path(binding["path"])
+    if not receipt_path.is_absolute():
+        raise ValueError("recorded particle-source receipt requires its resolved path")
+    receipt, rows = read_recorded_rf_source(path, receipt_path, expected_receipt_sha256=binding["sha256"])
+    recorded_table = receipt["particle_source"]
+    if path.name != recorded_table["path"]:
+        raise ValueError("finite RF typed particle-source basename differs from its receipt")
+    if type(source.get("particle_count")) is not int:
+        raise ValueError("finite RF typed particle-source count is invalid")
+    for key in ("sha256", *sorted(_TYPED_SOURCE_FIELDS)):
+        if source.get(key) != recorded_table[key]:
+            raise ValueError(f"finite RF typed particle-source {key} differs from its receipt")
+    if receipt["mode"] == "volume":
+        volume = _source_receipt_record(source.get("volume_snapshot_receipt"), "volume-source")
+        declared = receipt["recorded_origin"]["volume_snapshot_receipt"]
+        volume_path = Path(volume["path"])
+        if (not volume_path.is_absolute() or volume_path.name != declared["path"]
+                or volume["sha256"] != declared["sha256"]
+                or _sha256(volume_path) != volume["sha256"]):
+            raise ValueError("volume-source receipt differs from the recorded particle-source authority")
+    elif "volume_snapshot_receipt" in source:
+        raise ValueError("planar recorded particle source cannot name a volume-source receipt")
+    return len(rows)
+
+
+def _resolve_source_receipt_record(repo_root: Path, value: Any, label: str) -> dict[str, str]:
+    record = _source_receipt_record(value, label)
+    path = _research_path(repo_root, record["path"])
+    if not path.is_relative_to(repo_root.resolve()) or not path.is_file():
+        raise ValueError(f"{label} receipt profile escapes the repository")
+    return {"path": str(path), "sha256": record["sha256"]}
+
+
 def _resolve_particle_source(
     repo_root: Path,
     project_root: Path,
@@ -226,18 +284,26 @@ def _resolve_particle_source(
             "registry_path": str(registry_path.resolve()),
             "registry_sha256": _sha256(registry_path),
         }
-    if set(selected) not in (
-        {"path", "sha256"},
-        {"path", "sha256", "volume_snapshot_receipt"},
-        {"path", "sha256", "matched_source"},
-    ):
+    base_fields = {"path", "sha256"}
+    if not base_fields.issubset(selected):
+        raise ValueError("particle-source profile keys differ")
+    typed = _has_typed_particle_source(selected)
+    if typed:
+        typed_fields = base_fields | _TYPED_SOURCE_FIELDS | {"recorded_source_receipt"}
+        allowed_fields = (typed_fields, typed_fields | {"volume_snapshot_receipt"})
+    else:
+        allowed_fields = (base_fields, base_fields | {"volume_snapshot_receipt"}, base_fields | {"matched_source"})
+    if set(selected) not in allowed_fields:
         raise ValueError("particle-source profile keys differ")
     source_path = _research_path(repo_root, selected["path"])
     if not source_path.is_relative_to(repo_root.resolve()):
         raise ValueError("particle-source profile escapes the repository")
-    source_sha256 = _sha256(source_path)
-    if source_sha256 != str(selected["sha256"]).upper():
-        raise ValueError("particle-source SHA-256 differs from its profile")
+    if typed:
+        source_sha256 = selected["sha256"]
+    else:
+        source_sha256 = _sha256(source_path)
+        if source_sha256 != str(selected["sha256"]).upper():
+            raise ValueError("particle-source SHA-256 differs from its profile")
     result: dict[str, Any] = {
         "profile_id": source_id,
         "path": str(source_path),
@@ -245,6 +311,17 @@ def _resolve_particle_source(
         "registry_path": str(registry_path.resolve()),
         "registry_sha256": _sha256(registry_path),
     }
+    if typed:
+        result.update({name: selected[name] for name in sorted(_TYPED_SOURCE_FIELDS)})
+        result["recorded_source_receipt"] = _resolve_source_receipt_record(
+            repo_root, selected["recorded_source_receipt"], "recorded particle-source",
+        )
+        if "volume_snapshot_receipt" in selected:
+            result["volume_snapshot_receipt"] = _resolve_source_receipt_record(
+                repo_root, selected["volume_snapshot_receipt"], "volume-source",
+            )
+        _validated_typed_particle_count(source_path, result)
+        return result
     if "matched_source" in selected:
         from msplatform.components.rf_multipole.phase_matched_source import read_phase_matched_source
         from msplatform.io.manifest_records import file_record, validate_file_record

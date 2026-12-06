@@ -16,7 +16,9 @@ from msplatform.contracts.particle_count_policy import POLICY_PATH
 import numpy as np
 
 from msplatform.execution.inputs import enumerate_python_sources
-from msplatform.components.rf_multipole.event_table import read_canonical_rf_source_expectations as canonical_sources
+from msplatform.io.release_state_table import (
+    RELEASE_STATE_TABLE_FORMAT, read_release_state_table, release_state_identity, write_release_state_table,
+)
 from msplatform.adapters.simion.rf_ion11_source import (
     read_ion11_source_states as ion11_sources,
 )
@@ -51,28 +53,98 @@ RESOLVED = PROJECT_ROOT / "variants" / "quadrupole" / "config" / "resolved_desig
 
 
 class InterfaceParticleTableTests(unittest.TestCase):
-    def test_known_historical_policy_label_reads_without_rewriting_or_weakening_identity(self) -> None:
+    def test_paired_simion_projection_preserves_full_and_batch_source_bytes(self) -> None:
+        import csv
+        from msplatform.adapters.simion.rf_source_projection import render_canonical_rows
+        from msplatform.components.rf_multipole.interface_geometry import transport_numerical_domain
+        from msplatform.components.rf_multipole.particle_source_binding import resolve_binding
+        from msplatform.io.release_state_table import CANONICAL_COLUMNS
+
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            generate_bundle(SOURCE_FAMILY,DISTRIBUTION,RESOLVED,root, policy_path=POLICY_PATH)
+            bundle = generate_bundle(SOURCE_FAMILY, DISTRIBUTION, RESOLVED, root, policy_path=POLICY_PATH)
+            metadata = root / "paired_particle_bundle.json"
+            resolved = json.loads(RESOLVED.read_text(encoding="utf-8"))
+            domain = transport_numerical_domain(resolved)
+            rectangular = resolved["geometry_mm"]["enclosure"]["model"] == "rectangular_reference_enclosure_v1"
+            for artifact in bundle["artifacts"]:
+                if artifact["representation"] != "canonical10":
+                    continue
+                point, count = artifact["operating_point_id"], artifact["particle_count"]
+                with self.subTest(point=point, count=count):
+                    path = root / artifact["relative_path"]
+                    source = resolve_binding(metadata, SOURCE_FAMILY, DISTRIBUTION, RESOLVED, point,
+                                             count, "canonical10", path, policy_path=POLICY_PATH)
+                    before = path.read_bytes()
+                    rows = read_release_state_table(path)
+                    out = [root / "out.fly2", root / "source.lua"]
+                    prefix = [sys.executable, "-B", "-m", "msplatform.applications.rf_simion_source"]
+                    inputs = ["--resolved-design", str(RESOLVED), "--source-family", str(SOURCE_FAMILY),
+                              "--operating-point", point, "--expected-source-family-sha256",
+                              source["source_family_sha256"], "--fly2", str(out[0]), "--source-states-lua", str(out[1])]
+                    bound = ["--canonical-table-format", source["canonical_table_format"],
+                             "--expected-paired-table-sha256", source["canonical10_sha256"]]
+                    for batch in (False, True):
+                        limits = dict(particle_id_min=11, particle_id_max=17, simion_particle_id_offset=10) if batch else {}
+                        batch_args = [arg for name, value in limits.items() for arg in ("--"+name.replace("_", "-"), str(value))]
+                        expected = render_canonical_rows(rows, mass_amu=rows[0]["mass_amu"],
+                            charge=rows[0]["charge_state"], transverse_origin_mm=0.0 if rectangular else domain["radius_mm"],
+                            axial_shift_mm=0.0 if rectangular else -domain["z_min_mm"], **limits)
+                        child = subprocess.run([*prefix, "--particles", str(path), *inputs, *bound, *batch_args],
+                                               cwd=root, text=True, capture_output=True, timeout=30)
+                        self.assertEqual(child.returncode, 0, child.stderr)
+                        # Path.write_text uses platform-native newline projection; compare its exact readback.
+                        self.assertEqual([item.read_text(encoding="ascii") for item in out], list(expected[:2]))
+                        self.assertEqual(expected[2], 7 if batch else count)
+                        for item in out:
+                            item.unlink()
+                    csv_copy = root / "retired.csv"
+                    with csv_copy.open("w", encoding="utf-8", newline="") as stream:
+                        writer = csv.DictWriter(stream, fieldnames=CANONICAL_COLUMNS)
+                        writer.writeheader()
+                        writer.writerows(rows)
+                    tampered = root / "mutated.parquet"
+                    rows[0]["x_mm"] += .001
+                    write_release_state_table(tampered, rows)
+                    for candidate, authority, message in (
+                            (path, bound[:2], "explicit format, SHA-256"),
+                            (csv_copy, bound, "SHA-256 differs"),
+                            (tampered, bound, "SHA-256 differs"),
+                            (root / "missing.parquet", bound, "No such file")):
+                        child = subprocess.run([*prefix, "--particles", str(candidate), *inputs, *authority],
+                                               cwd=root, text=True, capture_output=True, timeout=30)
+                        self.assertNotEqual(child.returncode, 0, child.stdout)
+                        self.assertIn(message, child.stderr)
+                        self.assertFalse(any(item.exists() for item in out))
+                    self.assertEqual(path.read_bytes(), before)
+
+    def test_current_bundle_rejects_retired_schema_and_mutated_policy(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            generate_bundle(SOURCE_FAMILY, DISTRIBUTION, RESOLVED, root, policy_path=POLICY_PATH)
             path = root / "paired_particle_bundle.json"
-            data = json.loads(path.read_text())
-            self.assertEqual(data["policy"]["source"],"src/msplatform/contracts/particle_count_policy.json")
-            data["policy"]["source"] = "common/contracts/particle_count_policy.json"
-            path.write_text(json.dumps(data))
+            original = path.read_bytes()
+            data = json.loads(original)
+            self.assertEqual(data["policy"]["source"], "src/msplatform/contracts/particle_count_policy.json")
+            legacy = dict(data, schema_version=1)
+            legacy.pop("canonical_table_format")
+            path.write_text(json.dumps(legacy))
             before = path.read_bytes()
-            validate_bundle(path,SOURCE_FAMILY,DISTRIBUTION,RESOLVED, policy_path=POLICY_PATH)
-            self.assertEqual(path.read_bytes(),before)
-            for key,value in (("source","arbitrary/policy.json"),("sha256","0"*64),("functional_count",99)):
-                changed = json.loads(before)
+            with self.assertRaisesRegex(ValueError, "metadata identity"):
+                validate_bundle(path, SOURCE_FAMILY, DISTRIBUTION, RESOLVED, policy_path=POLICY_PATH)
+            self.assertEqual(path.read_bytes(), before)
+            for key, value in (("source", "common/contracts/particle_count_policy.json"),
+                               ("source", "arbitrary/policy.json"), ("sha256", "0" * 64), ("functional_count", 99)):
+                changed = json.loads(original)
                 changed["policy"][key] = value
                 path.write_text(json.dumps(changed))
-                with self.subTest(key=key), self.assertRaisesRegex(ValueError,"policy identity differs"):
-                    validate_bundle(path,SOURCE_FAMILY,DISTRIBUTION,RESOLVED, policy_path=POLICY_PATH)
-            missing = json.loads(before);del missing["policy"]["sha256"]
+                with self.subTest(key=key), self.assertRaisesRegex(ValueError, "policy identity differs"):
+                    validate_bundle(path, SOURCE_FAMILY, DISTRIBUTION, RESOLVED, policy_path=POLICY_PATH)
+            missing = json.loads(original)
+            del missing["policy"]["sha256"]
             path.write_text(json.dumps(missing))
-            with self.assertRaisesRegex(ValueError,"policy identity differs"):
-                validate_bundle(path,SOURCE_FAMILY,DISTRIBUTION,RESOLVED, policy_path=POLICY_PATH)
+            with self.assertRaisesRegex(ValueError, "policy identity differs"):
+                validate_bundle(path, SOURCE_FAMILY, DISTRIBUTION, RESOLVED, policy_path=POLICY_PATH)
 
     def test_fixed_and_uniform_energy_points_preserve_paired_phase_space(self) -> None:
         with tempfile.TemporaryDirectory() as root_text:
@@ -181,30 +253,31 @@ class InterfaceParticleTableTests(unittest.TestCase):
             )
             for point_id in metadata["operating_point_ids"]:
                 ion_path = root / f"{point_id}_n100.ion"
-                canonical_path = root / f"{point_id}_n100_canonical.csv"
+                canonical_path = root / f"{point_id}_n100_canonical.parquet"
                 self.assertNotIn(b"\r", ion_path.read_bytes())
-                self.assertNotIn(b"\r", canonical_path.read_bytes())
                 ion = ion11_sources(ion_path)
-                canonical = canonical_sources(canonical_path)
+                rows = read_release_state_table(canonical_path)
+                master = read_release_state_table(root / f"{point_id}_n1000_canonical.parquet")
+                self.assertEqual(rows, master[:100])
+                canonical = {row["particle_id"]: row for row in rows}
                 self.assertEqual(set(ion), set(canonical))
                 for particle_id in ion:
-                    for field in (
-                        "axial_z_mm",
-                        "transverse_x_mm",
-                        "transverse_y_mm",
-                        "velocity_axial_m_s",
-                        "velocity_x_m_s",
-                        "velocity_y_m_s",
+                    for native_field, table_field in (
+                        ("axial_z_mm", "z_mm"), ("transverse_x_mm", "x_mm"), ("transverse_y_mm", "y_mm"),
+                        ("velocity_axial_m_s", "vz_m_s"), ("velocity_x_m_s", "vx_m_s"),
+                        ("velocity_y_m_s", "vy_m_s"),
                     ):
                         self.assertTrue(
-                            math.isclose(
-                                ion[particle_id][field],
-                                canonical[particle_id][field],
-                                rel_tol=0.0,
-                                abs_tol=1e-5,
-                            ),
-                            f"{point_id} particle {particle_id} {field}",
+                            math.isclose(ion[particle_id][native_field], canonical[particle_id][table_field],
+                                         rel_tol=0.0, abs_tol=1e-5),
+                            f"{point_id} particle {particle_id} {native_field}",
                         )
+                entry = next(item for item in metadata["artifacts"] if item["relative_path"] == canonical_path.name)
+                for name, value in release_state_identity(rows).items():
+                    self.assertEqual(entry[name], value)
+            self.assertEqual(metadata["schema_version"], 2)
+            self.assertEqual(metadata["canonical_table_format"], RELEASE_STATE_TABLE_FORMAT)
+            self.assertFalse(any(root.glob("*.csv")))
             control = np.loadtxt(
                 root / "official_100amu_2eV_n100.ion", delimiter=","
             )
@@ -254,6 +327,71 @@ class InterfaceParticleTableTests(unittest.TestCase):
                     DISTRIBUTION,
                     RESOLVED,
                  policy_path=POLICY_PATH)
+
+    def test_frozen_binding_rejects_wrong_member_and_rehashed_state(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            generate_bundle(SOURCE_FAMILY, DISTRIBUTION, RESOLVED, root, policy_path=POLICY_PATH)
+            metadata_path = root / "paired_particle_bundle.json"
+            initial = json.loads(metadata_path.read_text(encoding="utf-8"))
+            point = POINT_IDS[0]
+            paths = {}
+            bindings = {}
+            for representation in ("ion11", "canonical10"):
+                recorded = next(
+                    item for item in initial["artifacts"]
+                    if item["representation"] == representation
+                    and item["operating_point_id"] == point
+                    and item["particle_count"] == 100
+                )
+                paths[representation] = root / recorded["relative_path"]
+                output = root / f"{representation}_binding.json"
+                arguments = [
+                    sys.executable, "-m",
+                    "msplatform.components.rf_multipole.particle_source_binding",
+                    "--particle-count-policy", str(POLICY_PATH), "--bundle-metadata", str(metadata_path),
+                    "--source-family", str(SOURCE_FAMILY), "--distribution", str(DISTRIBUTION),
+                    "--resolved-design", str(RESOLVED), "--operating-point", point,
+                    "--particle-count", "100", "--consumed-representation", representation,
+                    "--expected-consumed", str(paths[representation]), "--output", str(output),
+                ]
+                completed = subprocess.run(
+                    arguments, cwd=REPOSITORY_ROOT, capture_output=True,
+                    text=True, timeout=30, check=False,
+                )
+                self.assertEqual(completed.returncode, 0, completed.stderr)
+                bindings[representation] = json.loads(output.read_text(encoding="utf-8"))
+                self.assertEqual(bindings[representation]["consumed_sha256"], recorded["sha256"])
+            self.assertEqual(
+                bindings["canonical10"]["source_sample_family_sha256"],
+                bindings["ion11"]["source_sample_family_sha256"],
+            )
+            rejected = root / "rejected.json"
+            arguments[arguments.index("--output") + 1] = str(rejected)
+            arguments[arguments.index("--expected-consumed") + 1] = str(paths["ion11"])
+            wrong = subprocess.run(
+                arguments, cwd=REPOSITORY_ROOT, capture_output=True,
+                text=True, timeout=30, check=False,
+            )
+            self.assertNotEqual(wrong.returncode, 0)
+            self.assertIn("consumed particle table differs from its bundle artifact", wrong.stderr)
+            self.assertFalse(rejected.exists())
+
+            particle_file = paths["canonical10"]
+            rows = read_release_state_table(particle_file)
+            rows[0]["birth_time_s"] += 1e-10
+            write_release_state_table(particle_file, rows)
+            recorded["sha256"] = hashlib.sha256(particle_file.read_bytes()).hexdigest().upper()
+            recorded.update(release_state_identity(rows))
+            metadata_path.write_text(json.dumps(initial), encoding="utf-8")
+            arguments[arguments.index("--expected-consumed") + 1] = str(particle_file)
+            changed = subprocess.run(
+                arguments, cwd=REPOSITORY_ROOT, capture_output=True,
+                text=True, timeout=30, check=False,
+            )
+            self.assertNotEqual(changed.returncode, 0)
+            self.assertIn("paired particle bundle artifact differs from frozen latent family", changed.stderr)
+            self.assertFalse(rejected.exists())
 
     def test_retired_interface_workflow_cli_is_absent(self) -> None:
         environment = os.environ.copy()

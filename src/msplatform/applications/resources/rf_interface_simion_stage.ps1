@@ -56,7 +56,8 @@ $frozenPythonRelativePaths = Get-FrozenPythonPackageRelativePaths -SourceRoot $r
     -PythonModules @(
         'src/msplatform/applications/rf_paired_source.py',
         'src/msplatform/applications/rf_simion_source.py',
-        'src/msplatform/adapters/simion/rf_ion11_source.py'
+        'src/msplatform/adapters/simion/rf_ion11_source.py',
+        'src/msplatform/io/release_state_table.py'
     ) `
     -RelativePaths @(
         'src/msplatform/applications/resources/rf_simion_run_inputs.ps1',
@@ -179,11 +180,15 @@ Copy-VerifiedRunInput -Source $distributionInput -Destination $frozenDistributio
 $frozenCodeRoot = Join-Path $inputDir 'code'
 $frozenPythonPackage = New-FrozenPythonPackage -Python $python `
     -SourceRoot $repoRoot -CodeRoot $frozenCodeRoot -RelativePaths $frozenPythonRelativePaths
-$bundleDocument = Get-Content -LiteralPath $bundleMetadataInput -Raw -Encoding UTF8 |
-    ConvertFrom-Json
 $liveBundleRoot = [IO.Path]::GetFullPath((Split-Path -Parent $bundleMetadataInput))
 $frozenBundleRoot = Join-Path $inputDir 'paired_bundle'
 New-Item -ItemType Directory -Path $frozenBundleRoot -Force | Out-Null
+$frozenBundleMetadata = Join-Path $frozenBundleRoot 'paired_particle_bundle.json'
+Copy-VerifiedRunInput -Source $bundleMetadataInput -Destination $frozenBundleMetadata | Out-Null
+$bundleDocument = Get-Content -LiteralPath $frozenBundleMetadata -Raw -Encoding UTF8 | ConvertFrom-Json
+if ($bundleDocument.schema_version -ne 2 -or $bundleDocument.canonical_table_format -cne 'release_state_parquet_v1') {
+    throw 'Current paired particle bundle must declare a canonical Parquet table.'
+}
 foreach ($entry in $bundleDocument.artifacts) {
     $relativePath = [string]$entry.relative_path
     $sourceArtifact = [IO.Path]::GetFullPath((Join-Path $liveBundleRoot $relativePath))
@@ -193,39 +198,11 @@ foreach ($entry in $bundleDocument.artifacts) {
         throw "Paired particle artifact escapes its bundle root: $relativePath"
     }
     $frozenArtifact = Join-Path $frozenBundleRoot $relativePath
-    Copy-VerifiedRunInput -Source $sourceArtifact -Destination $frozenArtifact |
-        Out-Null
+    Copy-VerifiedRunInput -Source $sourceArtifact -Destination $frozenArtifact | Out-Null
 }
-$frozenBundleMetadata = Join-Path $frozenBundleRoot 'paired_particle_bundle.json'
-Copy-VerifiedRunInput -Source $bundleMetadataInput -Destination $frozenBundleMetadata |
-    Out-Null
 Assert-FrozenPythonPackage -Package $frozenPythonPackage
 $frozenCountPolicy = Get-FrozenPythonPackageFile -Package $frozenPythonPackage -RelativePath 'src/msplatform/contracts/particle_count_policy.json'
 . (Get-FrozenPythonPackageFile -Package $frozenPythonPackage -RelativePath 'src/msplatform/execution/resources/frozen_python_package.ps1')
-$frozenPythonExecution = Invoke-IsolatedFrozenPythonModule `
-    -Python $python -Package $frozenPythonPackage `
-    -Module `
-    'msplatform.applications.rf_paired_source' `
-    -Arguments @(
-        '--particle-count-policy',$frozenCountPolicy,
-        '--source-family',$frozenSourceFamily,
-        '--distribution',$frozenDistribution,
-        '--resolved-design',$frozenResolved,
-        '--validate-bundle',$frozenBundleMetadata
-    ) -DistributionNames @('numpy') -RequiredModuleNames @(
-        'msplatform.applications',
-        'msplatform.applications.rf_paired_source',
-        'msplatform.components.rf_multipole.interface_particle_source',
-        'msplatform.components.rf_multipole.paired_particle_source_bundle',
-        'msplatform.contracts.particle_physics',
-        'msplatform.contracts.particle_count_policy',
-        'msplatform.io.file_identity',
-        'msplatform.particle_release',
-        'msplatform.particle_release.numpy_ion11_box',
-        'msplatform.components.rf_multipole',
-        'msplatform.components.rf_multipole.interface_geometry',
-        'msplatform.components.rf_multipole.source_validation'
-    ) -ForbiddenRoots @($repoRoot,$projectRoot)
 $frozenParticlePolicy = Get-FrozenPythonPackageFile `
     -Package $frozenPythonPackage -RelativePath `
     'src/msplatform/components/rf_multipole/interface_particle_source.py'
@@ -253,40 +230,26 @@ $sourceMetadata = Join-Path $inputDir 'particle_source_metadata.json'
 Push-Location $repoRoot
 try {
     $sourceFamilySha = Get-RunFileSha256 -Path $frozenSourceFamily
-    $requestedParticles = @(Import-Csv -LiteralPath $sourceParticlePath).Count
-    $bindingArguments = @(
-        '--particle-count-policy',$frozenCountPolicy,
-        '--bundle-metadata',$bundleMetadataInput,
-        '--source-family',$frozenSourceFamily,
-        '--distribution',$frozenDistribution,
-        '--resolved-design',$frozenResolved,
-        '--operating-point',$OperatingPoint,
-        '--particle-count',$requestedParticles,
-        '--consumed-representation','canonical10',
-        '--expected-consumed',$sourceParticlePath,
-        '--output',$sourceBinding
-    )
-    try { Invoke-IsolatedFrozenPythonModule -Python $python -Package $frozenPythonPackage `
-        -Module 'msplatform.components.rf_multipole.particle_source_binding' -Arguments $bindingArguments `
-        -DistributionNames @('numpy') -ForbiddenRoots @($repoRoot,$projectRoot) | Out-Null }
-    catch { throw [InvalidOperationException]::new('Paired particle source bundle binding failed.', $_.Exception) }
-    $bindingDocument = Get-Content -LiteralPath $sourceBinding -Raw -Encoding UTF8 | ConvertFrom-Json
+    # Select by the user's exact live member in the copied bundle declaration;
+    # the single full frozen binding authenticates membership, row count and state.
     $canonicalEntry = @($bundleDocument.artifacts | Where-Object {
-        $_.operating_point_id -eq $OperatingPoint -and
-        [int]$_.particle_count -eq $requestedParticles -and
-        $_.representation -eq 'canonical10'
+        $_.operating_point_id -ceq $OperatingPoint -and $_.representation -ceq 'canonical10' -and
+        [IO.Path]::GetFullPath((Join-Path $liveBundleRoot ([string]$_.relative_path))) -eq $sourceParticlePath
     })
-    $ionEntry = @($bundleDocument.artifacts | Where-Object {
-        $_.operating_point_id -eq $OperatingPoint -and
-        [int]$_.particle_count -eq $requestedParticles -and
-        $_.representation -eq 'ion11'
-    })
-    if ($canonicalEntry.Count -ne 1 -or $ionEntry.Count -ne 1) {
-        throw 'Frozen paired bundle selection is not unique.'
+    if ($canonicalEntry.Count -ne 1 -or
+        ($canonicalEntry[0].particle_count -isnot [int] -and $canonicalEntry[0].particle_count -isnot [long]) -or
+        $canonicalEntry[0].particle_count -le 0) {
+        throw 'Explicit particle table is not one unique canonical10 bundle artifact.'
     }
+    $requestedParticles = [int]$canonicalEntry[0].particle_count
+    $ionEntry = @($bundleDocument.artifacts | Where-Object {
+        $_.operating_point_id -ceq $OperatingPoint -and
+        $_.particle_count -eq $requestedParticles -and $_.representation -ceq 'ion11'
+    })
+    if ($ionEntry.Count -ne 1) { throw 'Frozen paired bundle selection is not unique.' }
     $particlePath = Join-Path $frozenBundleRoot ([string]$canonicalEntry[0].relative_path)
     $frozenIonPath = Join-Path $frozenBundleRoot ([string]$ionEntry[0].relative_path)
-    $frozenBindingArguments = @(
+    $bindingArguments = @(
         '--particle-count-policy',$frozenCountPolicy,
         '--bundle-metadata',$frozenBundleMetadata,
         '--source-family',$frozenSourceFamily,
@@ -298,29 +261,41 @@ try {
         '--expected-consumed',$particlePath,
         '--output',$sourceBinding
     )
-    try { Invoke-IsolatedFrozenPythonModule -Python $python -Package $frozenPythonPackage `
-        -Module 'msplatform.components.rf_multipole.particle_source_binding' -Arguments $frozenBindingArguments `
-        -DistributionNames @('numpy') -ForbiddenRoots @($repoRoot,$projectRoot) | Out-Null }
+    try { $frozenPythonExecution = Invoke-IsolatedFrozenPythonModule -Python $python -Package $frozenPythonPackage `
+        -Module 'msplatform.components.rf_multipole.particle_source_binding' -Arguments $bindingArguments `
+        -DistributionNames @('numpy','pyarrow') -RequiredModuleNames @(
+            'msplatform.applications.rf_paired_source',
+            'msplatform.components.rf_multipole.particle_source_binding',
+            'msplatform.components.rf_multipole.paired_particle_source_bundle',
+            'msplatform.components.rf_multipole.source_validation',
+            'msplatform.io.release_state_table'
+        ) -ForbiddenRoots @($repoRoot,$projectRoot) }
     catch { throw [InvalidOperationException]::new('Frozen paired particle source bundle binding failed.', $_.Exception) }
     $bindingDocument = Get-Content -LiteralPath $sourceBinding -Raw -Encoding UTF8 | ConvertFrom-Json
+    $pairedSourceAuthorityArguments = @(
+        '--canonical-table-format',([string]$bindingDocument.canonical_table_format),
+        '--expected-paired-table-sha256',([string]$bindingDocument.canonical10_sha256)
+    )
+    $sourceValidationModules = @('msplatform.components.rf_multipole.source_validation','msplatform.io.release_state_table')
     $preflightArguments = @(
-        '-m','msplatform.components.rf_multipole.source_validation',
         '--source',$particlePath,
         '--resolved-design',$frozenResolved,
         '--source-family',$frozenSourceFamily,
         '--operating-point',$OperatingPoint,
         '--expected-source-family-sha256',$sourceFamilySha,
         '--output',$sourceMetadata
-    )
-    & $python @preflightArguments
-    if ($LASTEXITCODE -ne 0) { throw 'Canonical particle source preflight failed.' }
+    ) + $pairedSourceAuthorityArguments
+    Invoke-IsolatedFrozenPythonModule -Python $python -Package $frozenPythonPackage `
+        -Module 'msplatform.components.rf_multipole.source_validation' -Arguments $preflightArguments `
+        -DistributionNames @('numpy','pyarrow') -RequiredModuleNames $sourceValidationModules `
+        -ForbiddenRoots @($repoRoot,$projectRoot) | Out-Null
     $sourceMetadataDocument = Get-Content -LiteralPath $sourceMetadata -Raw -Encoding UTF8 | ConvertFrom-Json
     $expectedParticles = [int]$sourceMetadataDocument.particle_count
+    if ($expectedParticles -ne $requestedParticles) { throw 'Canonical preflight count differs from the frozen bundle.' }
     if (-not $Exploration -and $expectedParticles -lt $minimumParticles) {
         throw "Formal interface readiness requires at least $minimumParticles particles."
     }
     $sourceProjectionArguments = @(
-        '-m','msplatform.applications.rf_simion_source',
         '--particles',$particlePath,
         '--resolved-design',$frozenResolved,
         '--source-family',$frozenSourceFamily,
@@ -328,10 +303,12 @@ try {
         '--expected-source-family-sha256',$sourceFamilySha,
         '--fly2',$flyPath,
         '--source-states-lua',$sourceStatesLua
-    )
+    ) + $pairedSourceAuthorityArguments
+    $sourceProjectionModules = @('msplatform.applications.rf_simion_source') + $sourceValidationModules
     Invoke-IsolatedFrozenPythonModule -Python $python -Package $frozenPythonPackage `
-        -Module 'msplatform.applications.rf_simion_source' `
-        -Arguments @($sourceProjectionArguments|Select-Object -Skip 2) -ForbiddenRoots @($repoRoot,$projectRoot)|Out-Null
+        -Module 'msplatform.applications.rf_simion_source' -Arguments $sourceProjectionArguments `
+        -DistributionNames @('numpy','pyarrow') -RequiredModuleNames $sourceProjectionModules `
+        -ForbiddenRoots @($repoRoot,$projectRoot) | Out-Null
 } finally { Pop-Location }
 
 
@@ -475,6 +452,9 @@ $runConfig.provenance = [ordered]@{
     particle_source_sha256 = [string]$bindingDocument.consumed_sha256
     ion11_sha256 = [string]$bindingDocument.ion11_sha256
     canonical10_sha256 = [string]$bindingDocument.canonical10_sha256
+    canonical_table_format = [string]$bindingDocument.canonical_table_format
+    canonical_states_sha256 = [string]$bindingDocument.canonical_states_sha256
+    ordered_particle_ids_sha256 = [string]$bindingDocument.ordered_particle_ids_sha256
     n1000_parent = $bindingDocument.n1000_parent
     ion11_n1000_parent = $bindingDocument.ion11_n1000_parent
     canonical10_n1000_parent = $bindingDocument.canonical10_n1000_parent
@@ -505,7 +485,7 @@ Write-RfSimionPreparedFlyIdentity -CoreConfig $coreConfig -CaseName 'interface_r
     -NativeFlyArguments @(Get-RfSimionFlyArgumentIdentity -CoreConfig $coreConfig) `
     -SourceRelativePaths @('src/msplatform/applications/rf_simion_source.py',
         'src/msplatform/adapters/simion/rf_source_projection.py','src/msplatform/adapters/simion/rf_ion11_source.py',
-        'src/msplatform/components/rf_multipole/source_validation.py',
+        'src/msplatform/components/rf_multipole/source_validation.py','src/msplatform/io/release_state_table.py',
         'src/msplatform/components/rf_multipole/interface_geometry.py',
         'src/msplatform/adapters/simion/particle_source_wire.py','src/msplatform/contracts/particle_physics.py',
         'src/msplatform/contracts/particle_count_policy.py','src/msplatform/contracts/particle_count_policy.json')
@@ -599,7 +579,8 @@ function New-InterfaceBatchRuns {
         try {
             Invoke-IsolatedFrozenPythonModule -Python $python -Package $frozenPythonPackage `
                 -Module 'msplatform.applications.rf_simion_source' `
-                -Arguments @($batchArguments|Select-Object -Skip 2) -ForbiddenRoots @($repoRoot,$projectRoot)|Out-Null
+                -Arguments $batchArguments -DistributionNames @('numpy','pyarrow') `
+                -RequiredModuleNames $sourceProjectionModules -ForbiddenRoots @($repoRoot,$projectRoot) | Out-Null
         } finally { Pop-Location }
     }
     $batchConfig = New-RfSimionCoreRunConfig `

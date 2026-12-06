@@ -57,9 +57,13 @@ def resolve_binding(
     consumed_path = paths[consumed_representation]
     if consumed_path != expected_consumed_path.resolve():
         raise ValueError("consumed particle table differs from its bundle artifact")
+    canonical_entry = entries["canonical10"]
     return {
-        "schema_version": 1,
+        "schema_version": 2,
         "role": "rf_quadrupole_paired_particle_source_binding",
+        "canonical_table_format": metadata["canonical_table_format"],
+        "canonical_states_sha256": canonical_entry["canonical_states_sha256"],
+        "ordered_particle_ids_sha256": canonical_entry["ordered_particle_ids_sha256"],
         "bundle_metadata_path": str(metadata_path.resolve()),
         "bundle_metadata_sha256": sha256(metadata_path),
         "source_sample_family_sha256": metadata["sample_family_sha256"],

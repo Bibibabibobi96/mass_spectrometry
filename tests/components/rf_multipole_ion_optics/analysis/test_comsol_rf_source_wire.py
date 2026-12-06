@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import csv
+import json
+import struct
 
 import tempfile
 import unittest
@@ -11,7 +13,7 @@ from unittest.mock import patch
 
 from msplatform.adapters.comsol import rf_source_wire as wire
 from msplatform.io.file_identity import file_sha256
-from msplatform.io.release_state_table import write_release_state_table
+from msplatform.io.release_state_table import read_release_state_table, write_release_state_table
 
 
 def make_source(tmp_path):
@@ -47,6 +49,35 @@ class ComsolRfSourceWireTests(unittest.TestCase):
             wire.materialize_rf_source_wire(source, digest, target)
         assert {item.name for item in self.root.iterdir()} == {source.name, target.name}
 
+
+    def test_recorded_finite_sources_preserve_wire_order_and_float_bits(self):
+        from msplatform.components.rf_multipole import source_validation
+
+        directory = Path(source_validation.__file__).parent / "config" / "sources"
+        for name, mode in (
+            ("rf_multipole_family_mother_sample_v1_100", "planar"),
+            ("rf_multipole_family_mother_sample_v1_1000", "planar"),
+            ("rf_octupole_continuous_axial_volume_snapshot_v1_100", "volume"),
+            ("rf_octupole_continuous_axial_volume_snapshot_v1_1000", "volume"),
+        ):
+            with self.subTest(source=name):
+                receipt = json.loads((directory / f"{name}.recorded.receipt.json").read_bytes())
+                source = directory / receipt["particle_source"]["path"]
+                digest = receipt["particle_source"]["sha256"]
+                target = self.root / f"{name}.csv"
+                wire.materialize_rf_source_wire(source, digest, target)
+                with target.open(newline="") as stream:
+                    for original, row in zip(read_release_state_table(source), csv.DictReader(stream), strict=True):
+                        self.assertEqual(list(original), list(row))
+                        for column, value in original.items():
+                            if column in {"particle_id", "charge_state"}:
+                                self.assertEqual(int(row[column]), value)
+                            else:
+                                self.assertEqual(struct.pack("<d", float(row[column])), struct.pack("<d", value))
+                self.assertEqual(file_sha256(source), digest)
+                self.assertEqual(receipt["mode"], mode)
+                if mode == "planar":
+                    self.assertEqual(file_sha256(target), receipt["recorded_origin"]["source_sha256"])
 
     def test_wrong_hash_and_csv_authority_are_refused(self):
         source, _, digest = make_source(self.root)

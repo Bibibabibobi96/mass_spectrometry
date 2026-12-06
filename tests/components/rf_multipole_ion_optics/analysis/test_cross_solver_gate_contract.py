@@ -75,10 +75,10 @@ class ParticleTableIdentityTests(unittest.TestCase):
         consumed = (
             bundle / "official_100amu_2eV_n100.ion"
             if representation == "ion11"
-            else bundle / "official_100amu_2eV_n100_canonical.csv"
+            else bundle / "official_100amu_2eV_n100_canonical.parquet"
         )
         ion11 = bundle / "official_100amu_2eV_n100.ion"
-        canonical = bundle / "official_100amu_2eV_n100_canonical.csv"
+        canonical = bundle / "official_100amu_2eV_n100_canonical.parquet"
         metadata = bundle / "paired_particle_bundle.json"
         binding = resolve_binding(
             metadata,
@@ -105,6 +105,9 @@ class ParticleTableIdentityTests(unittest.TestCase):
                 "consumed_sha256",
                 "ion11_sha256",
                 "canonical10_sha256",
+                "canonical_table_format",
+                "canonical_states_sha256",
+                "ordered_particle_ids_sha256",
                 "n1000_parent",
                 "ion11_n1000_parent",
                 "canonical10_n1000_parent",
@@ -153,7 +156,8 @@ class ParticleTableIdentityTests(unittest.TestCase):
         import csv
         import math
         from msplatform.adapters.simion.rf_ion11_source import read_ion11_source_states
-        from msplatform.components.rf_multipole.event_table import PARTICLE_STATE_COLUMNS, read_canonical_rf_source_expectations
+        from msplatform.components.rf_multipole.event_table import PARTICLE_STATE_COLUMNS, canonical_rf_source_expectations_from_rows
+        from msplatform.io.release_state_table import read_release_state_table
         from msplatform.execution.context import load_environment
         from msplatform.execution.manifest_publication import build_run_manifest
         from msplatform.io.file_identity import file_sha256
@@ -173,7 +177,8 @@ class ParticleTableIdentityTests(unittest.TestCase):
                     config.update(run_id=run_id, project="rf_multipole_ion_optics", fixture="synthetic recorded rows; no native solve")
                     config_path.write_text(json.dumps(config))
                     expected = (read_ion11_source_states(self.primary/"official_100amu_2eV_n100.ion")
-                        if solver == "COMSOL" else read_canonical_rf_source_expectations(self.primary/"official_100amu_2eV_n100_canonical.csv"))
+                        if solver == "COMSOL" else canonical_rf_source_expectations_from_rows(
+                            read_release_state_table(self.primary/"official_100amu_2eV_n100_canonical.parquet")))
                     state = run/"results/particle_state.csv"
                     with state.open("w", encoding="utf-8", newline="") as handle:
                         writer = csv.DictWriter(handle, fieldnames=PARTICLE_STATE_COLUMNS)
@@ -269,6 +274,80 @@ class ParticleTableIdentityTests(unittest.TestCase):
                 identity["ion11_sha256"],
                 identity["canonical10_sha256"],
             )
+
+    def test_typed_peer_and_rehashed_source_provenance_cannot_be_substituted(self):
+        from msplatform.io.manifest_records import file_record, verify_record
+        from msplatform.io.release_state_table import RELEASE_STATE_TABLE_FORMAT
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            comsol = self.write_config(root, "COMSOL", self.primary)
+            simion = self.write_config(root, "SIMION", self.primary)
+            admitted = self.run_identity(comsol, simion, root)
+            for identity in admitted.values():
+                self.assertEqual(identity['schema_version'], 2)
+                self.assertEqual(identity['canonical_table_format'], RELEASE_STATE_TABLE_FORMAT)
+
+            original = json.loads(comsol.read_text(encoding="utf-8"))
+            for key, changed in (
+                ('canonical_table_format', 'canonical_csv_v1'),
+                ('canonical_states_sha256', '0'*64),
+                ('ordered_particle_ids_sha256', '0'*64),
+            ):
+                with self.subTest(key=key):
+                    forged = dict(original, provenance=dict(original['provenance'], **{key: changed}))
+                    comsol.write_text(json.dumps(forged), encoding="utf-8")
+                    verify_record('rehashed test config', file_record(comsol))
+                    with self.assertRaisesRegex(ValueError, key):
+                        self.run_identity(comsol, simion, root)
+
+            for key in ('source_canonical10', 'source_ion11'):
+                with self.subTest(peer=key):
+                    swapped = root / Path(original['inputs'][key]).name
+                    shutil.copyfile(original['inputs'][key], swapped)
+                    forged = dict(original, inputs=dict(original['inputs'], **{key: str(swapped)}))
+                    comsol.write_text(json.dumps(forged), encoding="utf-8")
+                    with self.assertRaisesRegex(ValueError, 'is not its declared paired source artifact'):
+                        self.run_identity(comsol, simion, root)
+
+    def test_installed_shape_births_require_the_exact_manifest_peer_and_ordered_states(self):
+        from msplatform.applications.rf_cross_solver import _paired_canonical_path, _paired_simion_expectations
+        from msplatform.io.manifest_records import file_record
+        from msplatform.io.release_state_table import write_release_state_table, release_state_identity
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            path = root/'canonical.parquet'
+            # Independent inert physical values and nonconsecutive IDs.
+            row = dict(particle_id=9, birth_time_s=2e-6, x_mm=1., y_mm=-2., z_mm=3.,
+                       vx_m_s=0., vy_m_s=5., vz_m_s=0., mass_amu=100., charge_state=1)
+            rows = [row, dict(row, particle_id=7)]
+            table = write_release_state_table(path, rows)
+            binding = dict(schema_version=2, canonical_table_format=table['format'], canonical10_path=str(path),
+                           canonical10_sha256=table['sha256'], particle_count=2, **release_state_identity(rows))
+            selected = {'source_canonical10': path}
+            source = dict(run=root, manifest={'inputs': {'source_canonical10': file_record(path)}})
+            canonical = _paired_canonical_path(source, selected, binding)
+            actual = _paired_simion_expectations(canonical, binding)
+            self.assertEqual(list(actual), [9, 7])
+            self.assertEqual(actual[9]['time_us'], 2.)
+            self.assertEqual(actual[9]['elapsed_time_us'], 0.)
+            self.assertEqual((actual[9]['transverse_x_mm'], actual[9]['transverse_y_mm'], actual[9]['axial_z_mm']),
+                             (1., -2., 3.))
+            self.assertEqual((actual[9]['velocity_x_m_s'], actual[9]['velocity_y_m_s'], actual[9]['velocity_axial_m_s']),
+                             (0., 5., 0.))
+
+            for busted in (dict(binding, schema_version=1), dict(binding, canonical_table_format='csv')):
+                with self.assertRaisesRegex(ValueError, 'current typed'):
+                    _paired_canonical_path(source, selected, busted)
+            sibling = root/'same-bytes.parquet'; shutil.copyfile(path, sibling)
+            forged = dict(source, manifest={'inputs': {'source_canonical10': file_record(sibling)}})
+            with self.assertRaisesRegex(ValueError, 'manifest binding'):
+                _paired_canonical_path(forged, selected, binding)
+            with self.assertRaisesRegex(ValueError, 'complete existing file record'):
+                _paired_canonical_path(dict(source, manifest={'inputs': {}}), selected, binding)
+            with self.assertRaisesRegex(ValueError, 'bound population or ordered IDs'):
+                _paired_simion_expectations(canonical, dict(binding, ordered_particle_ids_sha256='0'*64))
 
     def test_mass_filter_run_role_is_rejected_before_binding(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -443,7 +522,7 @@ class CrossSolverGateParameterContractTests(unittest.TestCase):
         self.assertIn("paired_binding_evidence(configs, selected", source)
         self.assertIn("session.add_input(solver.lower()+'_particle_source_binding'", source)
         self.assertIn("ion11_reader(Path(binding['ion11_path']), 0.0)", source)
-        self.assertIn("read_canonical_rf_source_expectations(Path(binding['canonical10_path']))", source)
+        self.assertIn("_paired_simion_expectations(canonical, binding)", source)
         self.assertFalse(CROSS_RUNNER.exists())
         self.assertFalse(LIFECYCLE_SUPPORT.exists())
         self.assertFalse(IDENTITY_HELPER.exists())

@@ -10,8 +10,10 @@ from msplatform.components.rf_multipole.design_request_files import resolved_des
 
 from msplatform.inputs.rf_budget import validate_budget_authorization, validate_resource_limits
 from msplatform.inputs.rf_runtime import (
+    _has_typed_particle_source,
     _load,
     _particle_count,
+    _validated_typed_particle_count,
     resolve_runtime_profile,
 )
 
@@ -59,17 +61,30 @@ def validate_pilot_budget(
         raise ValueError("engineering-budget path differs from runtime profile")
     scope, limits = validate_budget_authorization(budget, project_id)
     allowed_solvers = scope["allowed_solvers"]
+    particle_source = runtime["particle_source"]
+    release_source = "release_spec" in particle_source
+    typed_source = not release_source and _has_typed_particle_source(particle_source)
+    if release_source:
+        particle_count = particle_source["particle_count"]
+    elif typed_source:
+        selected_path = Path(particle_source["path"])
+        if particle_source_path is None or selected_path.resolve() != particle_source_path.resolve():
+            raise ValueError("particle source differs from authorized runtime profile")
+        # A freshly resolved profile already verified this table; a supplied
+        # frozen profile must establish the same binding before budgeting.
+        particle_count = (
+            _validated_typed_particle_count(selected_path, particle_source)
+            if resolved_runtime is not None else particle_source["particle_count"]
+        )
+    else:
+        particle_count = _particle_count(Path(particle_source["path"]))
     expected_scope = {
         "project_id": project_id,
         "runtime_profile_id": runtime_profile_id,
         "stop_stage": stop_stage,
         "design_profile_id": design_profile_id,
-        "particle_source_profile_id": runtime["particle_source"]["profile_id"],
-        "particle_count": (
-            runtime["particle_source"]["particle_count"]
-            if "release_spec" in runtime["particle_source"]
-            else _particle_count(Path(runtime["particle_source"]["path"]))
-        ),
+        "particle_source_profile_id": particle_source["profile_id"],
+        "particle_count": particle_count,
         "solver_numerics_profile_ids": {
             name: runtime["solver_numerics"][name]["profile_id"] for name in ("comsol", "simion")
         },
@@ -116,14 +131,14 @@ def validate_pilot_budget(
         raise ValueError("explicit run ID differs from authorized_run_id")
     if solver not in scope["allowed_solvers"]:
         raise ValueError(f"solver is not authorized: {solver}")
-    if "release_spec" in runtime["particle_source"]:
+    if release_source:
         if particle_source_path is not None:
             raise ValueError("release-spec runtime does not accept an external particle source")
         if solver != "simion":
             raise ValueError("release-spec materialization is currently implemented for SIMION only")
     elif (
         particle_source_path is None
-        or Path(runtime["particle_source"]["path"]).resolve() != particle_source_path.resolve()
+        or Path(particle_source["path"]).resolve() != particle_source_path.resolve()
     ):
         raise ValueError("particle source differs from authorized runtime profile")
     if "maximum_mesh_cells" in limits:
@@ -150,7 +165,7 @@ def validate_pilot_budget(
         "expected_run_parent_resolved_design_sha256": scope.get(design_key),
         "limits": {**limits, "wall_clock_seconds": wall_clock[solver]},
         "budget_path": str(expected_budget),
-        **({"particle_source": runtime["particle_source"]} if "release_spec" in runtime["particle_source"] else {}),
+        **({"particle_source": particle_source} if release_source or typed_source else {}),
     }
 
 
@@ -189,9 +204,14 @@ def main(argv=None) -> int:
         run_id=args.run_id,
         resolved_runtime=(_load(args.resolved_runtime_profile) if args.resolved_runtime_profile else None),
     )
-    release = result.get("particle_source", {}).get("release_spec")
-    release_path = Path(release["path"]) if isinstance(release, dict) and isinstance(release.get("path"), str) else None
-    _require_distinct_output(args.output, (args.budget, args.resolved_runtime_profile, args.particle_source, release_path))
+    source = result.get("particle_source", {})
+    authority_paths = (
+        Path(record["path"]) for name in ("release_spec", "recorded_source_receipt", "volume_snapshot_receipt")
+        if isinstance(record := source.get(name), dict) and isinstance(record.get("path"), str)
+    )
+    _require_distinct_output(
+        args.output, (args.budget, args.resolved_runtime_profile, args.particle_source, *authority_paths),
+    )
     args.output.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
     print(f"MULTIPOLE_RESOURCE_BUDGET=PASS PROJECT={args.project_id} SOLVER={args.solver}")
     return 0

@@ -1163,10 +1163,30 @@ $comsolRunFailure=$null
   $axialTopology=[string]$design.axial_drive.topology
   $sourceExtension=if([IO.Path]::GetExtension($particleSourceInput)-ieq'.parquet'){'.parquet'}else{'.csv'}
   $particleSource=Join-Path $inputDir ('particle_source'+$sourceExtension)
-  $phaseInputs=$null
+  $phaseInputs=$null;$recordedSource=$null;$recordedSourceReceipt=$null
   if($null-ne$compiledRuntime-and$compiledRuntime.particle_source.PSObject.Properties.Name-contains'matched_source'){
     $phaseInputs=Copy-RfMatchedSourceInputs -Binding $compiledRuntime.particle_source.matched_source -InputDirectory $inputDir
     $particleSource=$phaseInputs.source
+  }elseif($null-ne$compiledRuntime-and$compiledRuntime.particle_source.PSObject.Properties.Name-contains'recorded_source_receipt'){
+    $recordedSource=$compiledRuntime.particle_source
+    $receiptBinding=$recordedSource.recorded_source_receipt
+    if([string]$recordedSource.canonical_table_format-cne'release_state_parquet_v1'-or
+        [IO.Path]::GetFullPath([string]$recordedSource.path)-ne[IO.Path]::GetFullPath($particleSourceInput)-or
+        -not$receiptBinding.path-or-not$receiptBinding.sha256){
+      throw 'Resolved COMSOL recorded particle table or receipt binding differs.'
+    }
+    $particleSource=Join-Path $inputDir 'particle_source.parquet'
+    $sourceIdentity=$null
+    Copy-VerifiedRunInput -Source $particleSourceInput -Destination $particleSource -VerifiedIdentity ([ref]$sourceIdentity)|Out-Null
+    if([string]$sourceIdentity.sha256-ine[string]$recordedSource.sha256){
+      throw 'Resolved COMSOL recorded particle table differs from its frozen identity.'
+    }
+    $recordedSourceReceipt=Join-Path $inputDir 'particle_source_recorded_receipt.json'
+    $receiptIdentity=$null
+    Copy-VerifiedRunInput -Source ([string]$receiptBinding.path) -Destination $recordedSourceReceipt -VerifiedIdentity ([ref]$receiptIdentity)|Out-Null
+    if([string]$receiptIdentity.sha256-ine[string]$receiptBinding.sha256){
+      throw 'Resolved COMSOL recorded particle receipt differs from its frozen identity.'
+    }
   }else{
     Copy-Item -LiteralPath $particleSourceInput -Destination $particleSource
   }
@@ -1198,11 +1218,20 @@ $comsolRunFailure=$null
     if($phaseInputs){
       $preflightArguments+=$phaseInputs.preflight_arguments
     }
+    if($recordedSourceReceipt){
+      $preflightArguments+=@('--recorded-source-receipt',$recordedSourceReceipt,
+        '--expected-recorded-receipt-sha256',([string]$receiptIdentity.sha256))
+    }
     if($volumeSnapshotReceipt){$preflightArguments+=@('--volume-snapshot-receipt',$volumeSnapshotReceipt)}
     & $python @preflightArguments
     if($LASTEXITCODE-ne 0){throw 'Canonical particle source preflight failed.'}
   }finally{Remove-Item Env:PYTHONPATH -ErrorAction SilentlyContinue;Pop-Location}
   $sourceMeta=Get-Content -LiteralPath $sourceMetadata -Raw -Encoding UTF8|ConvertFrom-Json
+  if($null-ne$recordedSource-and([string]$sourceMeta.source_storage_format-cne[string]$recordedSource.canonical_table_format-or
+      [string]$sourceMeta.source_sha256-ine[string]$recordedSource.sha256-or
+      [int]$sourceMeta.particle_count-ne[int]$recordedSource.particle_count)){
+    throw 'COMSOL recorded particle table preflight differs from the frozen source binding.'
+  }
   if($sourceFamily){
     $binding=$sourceMeta.operating_point_binding
     if($null-eq$binding -or
@@ -1266,6 +1295,10 @@ $comsolRunFailure=$null
       operating_point_id=$(if($sourceFamily){$OperatingPointId}else{$null});mesh_convergence=$false;
       stop_stage=$StopStage}}
   if($StopStage-eq'transport'){$configDocument.parameters.transport_table_format='rf_transport_parquet_v1'}
+  if($recordedSourceReceipt){
+    $configDocument.inputs.particle_source_recorded_receipt=$recordedSourceReceipt
+    $configDocument.provenance.particle_source_recorded_receipt_sha256=[string]$receiptIdentity.sha256
+  }
   if($phaseInputs){
     $proof=$sourceMeta.phase_matched_source
     $configDocument.provenance.particle_source_authority_sha256=[string]$proof.baseline_source_sha256

@@ -16,6 +16,7 @@ from msplatform.contracts.particle_count import validate_positive_particle_count
 from msplatform.contracts.transport_interface import transport_observations, transport_numerical_domain
 from msplatform.contracts.particle_state import CANONICAL_SOURCE_COLUMNS
 from msplatform.io.file_identity import file_sha256
+from msplatform.io.rf_transport_source import read_recorded_rf_source
 from msplatform.io.release_state_table import RELEASE_STATE_TABLE_FORMAT, read_release_state_table
 
 COLUMNS = list(CANONICAL_SOURCE_COLUMNS)
@@ -121,7 +122,8 @@ def _validate_energy(
         raise ValueError(f"particle {particle_id} kinetic energy is outside the {authority}")
 
 
-def _load_volume_snapshot_receipt(path: Path | None, source_sha256: str) -> dict[str, Any] | None:
+def _load_volume_snapshot_receipt(path: Path | None, source_sha256: str, *,
+                                  expected_receipt_sha256: str | None = None) -> dict[str, Any] | None:
     """Validate the immutable authority for a non-planar ion-source snapshot.
 
     The legacy source contract is intentionally plane/mono-energy only.  A
@@ -132,7 +134,10 @@ def _load_volume_snapshot_receipt(path: Path | None, source_sha256: str) -> dict
     if path is None:
         return None
     try:
-        receipt = json.loads(path.read_text(encoding="utf-8-sig"))
+        raw = path.read_bytes()
+        if expected_receipt_sha256 is not None and hashlib.sha256(raw).hexdigest().upper() != expected_receipt_sha256:
+            raise ValueError("recorded RF physical volume receipt SHA-256 differs")
+        receipt = json.loads(raw.decode("utf-8-sig"))
     except (OSError, UnicodeError, json.JSONDecodeError) as exc:
         raise ValueError("volume-source receipt is not readable JSON") from exc
     # Earlier immutable volume receipts remain CSV evidence, never a second
@@ -207,6 +212,10 @@ def load_validated_source(
     release_spec_path: Path | None = None,
     release_receipt_path: Path | None = None,
     solver: str | None = None,
+    canonical_table_format: str | None = None,
+    expected_paired_table_sha256: str | None = None,
+    recorded_source_receipt_path: Path | None = None,
+    expected_recorded_receipt_sha256: str | None = None,
 ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     """Validate current release Parquet or a separately selected frozen source authority."""
     if solver not in (None, "comsol", "simion"):
@@ -214,6 +223,28 @@ def load_validated_source(
     if resolved.get("role") != "multipole_resolved_design_do_not_edit":
         raise ValueError("particle source requires a multipole resolved design")
     comsol_domain = _comsol_source_domain(resolved) if solver == "comsol" else None
+    paired_table = canonical_table_format is not None or expected_paired_table_sha256 is not None
+    if paired_table and (
+        canonical_table_format != RELEASE_STATE_TABLE_FORMAT
+        or not isinstance(expected_paired_table_sha256, str)
+        or len(expected_paired_table_sha256) != 64
+        or any(c not in "0123456789ABCDEF" for c in expected_paired_table_sha256.upper())
+        or source_family_path is None
+        or operating_point_id is None
+        or any(value is not None for value in (release_spec_path, release_receipt_path,
+               volume_snapshot_receipt_path, phase_proof_path, phase_baseline_path,
+               phase_reference_path, phase_reference_relationship, expected_kinetic_energy_ev))
+    ):
+        raise ValueError("paired state table requires an explicit format, SHA-256, and source-family authority")
+    recorded = recorded_source_receipt_path is not None or expected_recorded_receipt_sha256 is not None
+    if recorded and (
+        recorded_source_receipt_path is None or expected_recorded_receipt_sha256 is None
+        or paired_table or any(value is not None for value in (
+            release_spec_path, release_receipt_path, phase_proof_path, phase_baseline_path,
+            phase_reference_path, phase_reference_relationship,
+        ))
+    ):
+        raise ValueError("recorded RF source requires its exact receipt and cannot combine source authorities")
     phase_proof = None
     if (phase_proof_path is None) != (phase_baseline_path is None):
         raise ValueError('matched source requires both phase proof and baseline')
@@ -249,8 +280,16 @@ def load_validated_source(
         ):
             raise ValueError("release spec cannot be combined with another source authority or transform")
         release, spec_record = load_release_spec(release_spec_path, resolved)
-    source_bytes = path.read_bytes()
-    source_sha256 = hashlib.sha256(source_bytes).hexdigest().upper()
+    recorded_receipt = None
+    if recorded:
+        recorded_receipt, rows = read_recorded_rf_source(path, recorded_source_receipt_path,
+            expected_receipt_sha256=expected_recorded_receipt_sha256)
+        source_sha256 = recorded_receipt["particle_source"]["sha256"]
+    else:
+        source_bytes = path.read_bytes()
+        source_sha256 = hashlib.sha256(source_bytes).hexdigest().upper()
+    if paired_table and source_sha256 != expected_paired_table_sha256.upper():
+        raise ValueError("paired state-table SHA-256 differs from its frozen bundle")
     if release is not None:
         receipt = json.loads(release_receipt_path.read_text(encoding="utf-8-sig"))
         table = receipt.get("state_table", {})
@@ -267,7 +306,18 @@ def load_validated_source(
             or receipt.get("particle_count") != release["particle_count"]
         ):
             raise ValueError("release receipt does not bind the frozen spec and actual source table")
-    volume_receipt = _load_volume_snapshot_receipt(volume_snapshot_receipt_path, source_sha256)
+    if recorded:
+        origin = recorded_receipt["recorded_origin"]
+        physical_volume = origin.get("volume_snapshot_receipt")
+        if (physical_volume is None) != (volume_snapshot_receipt_path is None):
+            raise ValueError("recorded RF source requires its explicit physical volume receipt only for volume mode")
+        volume_receipt = _load_volume_snapshot_receipt(volume_snapshot_receipt_path, origin["source_sha256"],
+            expected_receipt_sha256=physical_volume["sha256"] if physical_volume is not None else None)
+        if volume_receipt is not None and (volume_receipt["schema_version"] != 1
+                or volume_receipt["particle_count"] != recorded_receipt["particle_source"]["particle_count"]):
+            raise ValueError("recorded RF physical volume authority differs from its original population")
+    else:
+        volume_receipt = _load_volume_snapshot_receipt(volume_snapshot_receipt_path, source_sha256)
     if volume_receipt is not None and (source_family_path is not None or expected_kinetic_energy_ev is not None):
         raise ValueError("volume-source receipt cannot be combined with an energy override")
     _, operating_point, source_family_sha256 = _load_operating_point(source_family_path, operating_point_id)
@@ -303,13 +353,14 @@ def load_validated_source(
     if operating_point is not None and int(operating_point["charge_state"]) != expected_charge:
         raise ValueError("source-family operating-point charge differs from resolved design")
     current_volume = volume_receipt is not None and volume_receipt["schema_version"] == 2
-    if release is not None or current_volume:
+    uses_typed_table = recorded or paired_table or release is not None or current_volume
+    if uses_typed_table and not recorded:
         rows = read_release_state_table(path)
         if file_sha256(path).upper() != source_sha256:
             raise ValueError("release receipt state table changed during validation")
-    else:
+    elif not uses_typed_table:
         if path.suffix == ".parquet":
-            raise ValueError("Parquet source requires an explicit current release or volume receipt")
+            raise ValueError("Parquet source requires an explicit current release, paired bundle or volume receipt")
         with io.StringIO(source_bytes.decode("utf-8-sig"), newline="") as stream:
             reader = csv.DictReader(stream)
             if reader.fieldnames != COLUMNS:
@@ -397,7 +448,7 @@ def load_validated_source(
         "schema_version": 1,
         "role": "multipole_canonical_particle_source_metadata",
         "source_sha256": source_sha256,
-        "source_storage_format": RELEASE_STATE_TABLE_FORMAT if release is not None or current_volume else "csv",
+        "source_storage_format": RELEASE_STATE_TABLE_FORMAT if uses_typed_table else "csv",
         "parent_resolved_design_sha256": resolved["resolved_sha256"],
         "particle_count": len(rows),
         "mass_amu": masses.pop(),
@@ -429,6 +480,9 @@ def load_validated_source(
         },
         "energy_validation_tolerance_eV": ENERGY_BOUND_TOLERANCE_EV,
     }
+    if recorded:
+        metadata["recorded_source_receipt_sha256"] = expected_recorded_receipt_sha256
+        metadata["recorded_origin"] = recorded_receipt["recorded_origin"]
     if phase_proof is not None:
         metadata['phase_matched_source'] = {
             'proof_sha256': hashlib.sha256(phase_proof_path.read_bytes()).hexdigest().upper(),
@@ -464,6 +518,10 @@ def main() -> int:
     parser.add_argument("--source-family", type=Path)
     parser.add_argument("--operating-point")
     parser.add_argument("--expected-source-family-sha256")
+    parser.add_argument("--canonical-table-format", choices=(RELEASE_STATE_TABLE_FORMAT,))
+    parser.add_argument("--expected-paired-table-sha256")
+    parser.add_argument("--recorded-source-receipt", type=Path)
+    parser.add_argument("--expected-recorded-receipt-sha256")
     parser.add_argument("--expected-kinetic-energy-ev", type=float)
     parser.add_argument("--volume-snapshot-receipt", type=Path)
     parser.add_argument("--phase-proof", type=Path)
@@ -485,6 +543,10 @@ def main() -> int:
                 args.source_family,
                 args.operating_point,
                 args.expected_source_family_sha256,
+                args.canonical_table_format,
+                args.expected_paired_table_sha256,
+                args.recorded_source_receipt,
+                args.expected_recorded_receipt_sha256,
                 args.expected_kinetic_energy_ev,
                 args.volume_snapshot_receipt,
                 args.phase_proof,
@@ -498,7 +560,7 @@ def main() -> int:
     from msplatform.io.manifest_records import file_record, guarded_input_records
     read_paths = [args.source, args.resolved_design, args.source_family, args.volume_snapshot_receipt,
                   args.release_spec, args.release_receipt, args.phase_proof, args.phase_baseline,
-                  args.phase_reference]
+                  args.phase_reference, args.recorded_source_receipt]
     with guarded_input_records([file_record(path) for path in read_paths if path is not None],
                                output_paths=(args.output,)):
         metadata = validate_source(
@@ -508,6 +570,10 @@ def main() -> int:
             source_family_path=args.source_family,
             operating_point_id=args.operating_point,
             expected_source_family_sha256=args.expected_source_family_sha256,
+            canonical_table_format=args.canonical_table_format,
+            expected_paired_table_sha256=args.expected_paired_table_sha256,
+            recorded_source_receipt_path=args.recorded_source_receipt,
+            expected_recorded_receipt_sha256=args.expected_recorded_receipt_sha256,
             expected_kinetic_energy_ev=args.expected_kinetic_energy_ev,
             volume_snapshot_receipt_path=args.volume_snapshot_receipt,
             phase_proof_path=args.phase_proof,

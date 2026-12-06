@@ -1131,7 +1131,7 @@ exit 0
         self.assertIn("$mode = 'transport_interface_readiness'", source)
         invocation = source[source.index("$sourceProjectionArguments = @(") :]
         for token in (
-            "'-m','msplatform.applications.rf_simion_source'",
+            "-Module 'msplatform.applications.rf_simion_source'",
             "'--particles',$particlePath",
             "'--resolved-design',$frozenResolved",
             "'--source-family',$frozenSourceFamily",
@@ -1139,7 +1139,8 @@ exit 0
             "'--expected-source-family-sha256',$sourceFamilySha",
             "'--fly2',$flyPath",
             "'--source-states-lua',$sourceStatesLua",
-            "-Arguments @($sourceProjectionArguments|Select-Object -Skip 2)",
+            "-Arguments $sourceProjectionArguments",
+            ") + $pairedSourceAuthorityArguments",
         ):
             self.assertIn(token, invocation)
         self.assertNotIn(
@@ -1148,18 +1149,25 @@ exit 0
         self.assertIn("particle_source_metadata.json", source)
         self.assertIn("'--source',$particlePath", source)
         self.assertIn("particle_source_sha256", source)
-        live_start = source.index("$bindingArguments = @(")
-        live_binding = source[live_start : source.index("$bindingDocument =", live_start)]
-        self.assertIn("'--bundle-metadata',$bundleMetadataInput", live_binding)
-        self.assertIn("'--expected-consumed',$sourceParticlePath", live_binding)
-        self.assertNotIn("$frozenBundleMetadata", live_binding)
-        self.assertIn("-Module 'msplatform.components.rf_multipole.particle_source_binding' -Arguments $bindingArguments", live_binding)
-        frozen_start = source.index("$frozenBindingArguments = @(")
-        frozen_binding = source[frozen_start : source.index("$bindingDocument =", frozen_start)]
+        self.assertNotIn("Import-Csv", source)
+        self.assertEqual(source.count("-Module 'msplatform.components.rf_multipole.particle_source_binding'"), 1)
+        self.assertNotIn("'--validate-bundle'", source)
+        selected = source[source.index("$canonicalEntry = @(") : source.index("$bindingArguments = @(")]
+        self.assertIn("GetFullPath((Join-Path $liveBundleRoot", selected)
+        self.assertIn("-eq $sourceParticlePath", selected)
+        self.assertIn("$canonicalEntry.Count -ne 1", selected)
+        self.assertIn("$requestedParticles = [int]$canonicalEntry[0].particle_count", selected)
+        start = source.index("$bindingArguments = @(")
+        frozen_binding = source[start : source.index("$bindingDocument =", start)]
         self.assertIn("'--bundle-metadata',$frozenBundleMetadata", frozen_binding)
         self.assertIn("'--expected-consumed',$particlePath", frozen_binding)
         self.assertNotIn("$bundleMetadataInput", frozen_binding)
-        self.assertIn("-Module 'msplatform.components.rf_multipole.particle_source_binding' -Arguments $frozenBindingArguments", frozen_binding)
+        self.assertIn("-DistributionNames @('numpy','pyarrow')", frozen_binding)
+        self.assertIn("'msplatform.io.release_state_table'", frozen_binding)
+        self.assertIn("'--canonical-table-format',([string]$bindingDocument.canonical_table_format)", source)
+        self.assertIn("'--expected-paired-table-sha256',([string]$bindingDocument.canonical10_sha256)", source)
+        self.assertIn("$batchArguments = @($sourceProjectionArguments) + @(", source)
+        self.assertIn("-Arguments $batchArguments", source)
         for field in (
             "source_ion11",
             "source_canonical10",
@@ -1170,6 +1178,9 @@ exit 0
             "coordinate_mapping_version",
             "ion11_sha256",
             "canonical10_sha256",
+            "canonical_table_format",
+            "canonical_states_sha256",
+            "ordered_particle_ids_sha256",
             "n1000_parent",
         ):
             self.assertIn(field, source)
@@ -1181,7 +1192,7 @@ exit 0
             metadata = generate_bundle(
                 SOURCE_FAMILY, distribution, RESOLVED, root
             , policy_path=POLICY_PATH)
-            canonical = root / "official_100amu_2eV_n100_canonical.csv"
+            canonical = root / "official_100amu_2eV_n100_canonical.parquet"
             result = resolve_binding(
                 root / "paired_particle_bundle.json",
                 SOURCE_FAMILY,
@@ -1201,6 +1212,9 @@ exit 0
             self.assertEqual(result["representation"], "canonical10")
             self.assertEqual(result["consumed_sha256"], entries["canonical10"]["sha256"])
             self.assertEqual(result["ion11_sha256"], entries["ion11"]["sha256"])
+            self.assertEqual(result["canonical_table_format"], "release_state_parquet_v1")
+            for name in ("canonical_states_sha256", "ordered_particle_ids_sha256"):
+                self.assertEqual(result[name], entries["canonical10"][name])
             self.assertEqual(
                 result["source_sample_family_sha256"],
                 metadata["sample_family_sha256"],
@@ -1215,7 +1229,7 @@ exit 0
                 "official_100amu_2eV",
                 1000,
                 "canonical10",
-                root / "official_100amu_2eV_n1000_canonical.csv",
+                root / "official_100amu_2eV_n1000_canonical.parquet",
              policy_path=POLICY_PATH)
             self.assertEqual(n1000["particle_count"], 1000)
             self.assertIsNone(n1000["n1000_parent"])
@@ -1242,7 +1256,7 @@ exit 0
             result = resolve_binding(
                 root / "paired_particle_bundle.json", SOURCE_FAMILY, distribution,
                 RESOLVED, "official_100amu_2eV", 3, "canonical10",
-                root / "official_100amu_2eV_n3_canonical.csv",
+                root / "official_100amu_2eV_n3_canonical.parquet",
              policy_path=POLICY_PATH)
             self.assertEqual(result["particle_count"], 3)
             self.assertIsNone(result["n1000_parent"])
@@ -1260,7 +1274,7 @@ exit 0
             frozen = root / "frozen"
             generate_bundle(SOURCE_FAMILY, distribution, RESOLVED, live, policy_path=POLICY_PATH)
             live_metadata = live / "paired_particle_bundle.json"
-            live_canonical = live / "official_100amu_2eV_n100_canonical.csv"
+            live_canonical = live / "official_100amu_2eV_n100_canonical.parquet"
             live_result = resolve_binding(
                 live_metadata,
                 SOURCE_FAMILY,
@@ -1274,7 +1288,7 @@ exit 0
             shutil.copytree(live, frozen)
             frozen_metadata = frozen / "paired_particle_bundle.json"
             frozen_canonical = (
-                frozen / "official_100amu_2eV_n100_canonical.csv"
+                frozen / "official_100amu_2eV_n100_canonical.parquet"
             )
             frozen_result = resolve_binding(
                 frozen_metadata,

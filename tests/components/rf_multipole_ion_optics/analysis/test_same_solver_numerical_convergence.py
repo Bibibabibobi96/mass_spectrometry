@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import csv
+import copy
 import hashlib
 import json
 import os
@@ -602,7 +603,7 @@ class SameSolverNumericalConvergenceTests(unittest.TestCase):
         )
         ion11 = bundle_root / "official_100amu_2eV_n100.ion"
         canonical10 = (
-            bundle_root / "official_100amu_2eV_n100_canonical.csv"
+            bundle_root / "official_100amu_2eV_n100_canonical.parquet"
         )
         consumed_representation = "canonical10" if solver == "SIMION" else "ion11"
         particles = canonical10 if solver == "SIMION" else ion11
@@ -781,6 +782,9 @@ class SameSolverNumericalConvergenceTests(unittest.TestCase):
                     "consumed_sha256",
                     "ion11_sha256",
                     "canonical10_sha256",
+                    "canonical_table_format",
+                    "canonical_states_sha256",
+                    "ordered_particle_ids_sha256",
                     "n1000_parent",
                     "ion11_n1000_parent",
                     "canonical10_n1000_parent",
@@ -996,6 +1000,29 @@ class SameSolverNumericalConvergenceTests(unittest.TestCase):
             "differ outside the preregistered numerical parameter",
             result.stderr,
         )
+
+    def test_paired_typed_provenance_and_source_authorities_fail_closed(self):
+        for solver, representation, steps in (("SIMION", "canonical10", 40), ("COMSOL", "ion11", 80)):
+            with self.subTest(solver=solver), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                self.make_run(root, "typed", solver=solver, steps=steps,
+                              handoff_ids=set(range(1, 101)), bundle_root=self.primary_bundle)
+                config = json.loads((root / "typed/run_config.json").read_text(encoding="utf-8"))
+                admitted = convergence._recompute_source_binding(config, representation, POLICY_PATH)
+                for field in ("canonical_table_format", "canonical_states_sha256", "ordered_particle_ids_sha256"):
+                    self.assertEqual(admitted[field], config["provenance"][field])
+                    wrong = copy.deepcopy(config)
+                    wrong["provenance"][field] = "wrong"
+                    with self.assertRaisesRegex(ValueError, "differs from recomputed " + field):
+                        convergence._recompute_source_binding(wrong, representation, POLICY_PATH)
+                unconsumed = "ion11" if solver == "SIMION" else "canonical10"
+                wrong = copy.deepcopy(config)
+                source = Path(config["inputs"]["source_" + unconsumed])
+                alias = root / source.name
+                shutil.copyfile(source, alias)
+                wrong["inputs"]["source_" + unconsumed] = str(alias)
+                with self.assertRaisesRegex(ValueError, unconsumed + " authority differs"):
+                    convergence._recompute_source_binding(wrong, representation, POLICY_PATH)
 
     def test_registered_comsol_80_to_160_passes(self) -> None:
         result, output, _ = self.run_case(

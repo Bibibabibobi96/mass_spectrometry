@@ -63,6 +63,9 @@ def _recompute_source_binding(
         consumed,
         policy_path=policy_path,
     )
+    for representation in ("ion11", "canonical10"):
+        if Path(binding[f"{representation}_path"]) != _config_input_path(config, f"source_{representation}"):
+            raise ValueError(f"run config {representation} authority differs from the paired bundle")
     if binding["representation_equivalence"] != "PASS":
         raise ValueError("paired particle representation equivalence failed")
     provenance = config.get("provenance", {})
@@ -78,6 +81,9 @@ def _recompute_source_binding(
         "consumed_sha256",
         "ion11_sha256",
         "canonical10_sha256",
+        "canonical_table_format",
+        "canonical_states_sha256",
+        "ordered_particle_ids_sha256",
         "representation_equivalence",
     )
     for field in scalar_fields:
@@ -138,7 +144,8 @@ def _action(session, *, solver, records, source_assets, contracts, package, limi
         "msplatform.applications.rf_numerical_convergence", "msplatform.results.rf_numerical_convergence",
         "msplatform.results.rf_particle_event_census", "msplatform.io.rf_transport_observations",
         "msplatform.results.rf_prepared_field_lineage",
-        "msplatform.io.scientific_parquet", "msplatform.contracts.rf_pa_identity",
+        "msplatform.io.scientific_parquet", "msplatform.io.release_state_table",
+        "msplatform.contracts.rf_pa_identity",
         "msplatform.execution.portable_run_inputs", "msplatform.io.manifest_records",
         "msplatform.components.rf_multipole.numerical_convergence", "msplatform.analysis.particle_state_comparison",
         "msplatform.components.rf_multipole.particle_source_binding",

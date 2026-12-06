@@ -1,0 +1,18 @@
+{
+  "mode": "planar",
+  "particle_source": {
+    "bytes": 9035,
+    "canonical_states_sha256": "07F579EC1E40A97CD1E9548792707E12B8C77C6956582BFECC704D6E244B4930",
+    "canonical_table_format": "release_state_parquet_v1",
+    "ordered_particle_ids_sha256": "F9E2DBDE0AE4640704FB66EE02C101CF84ABE35137363D62647622606DF61279",
+    "particle_count": 100,
+    "path": "rf_multipole_family_mother_sample_v1_100.parquet",
+    "sha256": "77A3CFE1B1F345F340C7209BA964F5F3D345B3B80CA90F6652FE526765BDAEB1"
+  },
+  "recorded_origin": {
+    "source_path": "rf_multipole_family_mother_sample_v1_100.csv",
+    "source_sha256": "0125C3AB02B2321EF26A3A913CF6EC04325FD0D48597D2CB439D0CE42411662F"
+  },
+  "role": "rf_recorded_particle_source",
+  "schema_version": 1
+}

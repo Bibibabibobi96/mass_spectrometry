@@ -12,7 +12,7 @@ from msplatform.adapters.simion.native_completion import retention_api
 from msplatform.adapters.simion.rf_ion11_source import read_ion11_source_states
 from msplatform.analysis.particle_state_comparison import load_event_table
 from msplatform.components.rf_multipole.event_table import (
-    read_canonical_rf_source_expectations, validate_rf_event_rows,
+    canonical_rf_source_expectations_from_rows, validate_rf_event_rows,
 )
 from msplatform.components.rf_multipole.transport_comparison import (
     evaluate_cross_solver, no_collision_identity, paired_binding_evidence, resolved_drive,
@@ -28,7 +28,8 @@ from msplatform.execution.recorded_file_removal import write_json_atomic
 from msplatform.execution.retention import classify_file
 from msplatform.execution.stage_policy import read_stage_policy
 from msplatform.io.file_identity import file_sha256, guarded_file_identity
-from msplatform.io.manifest_records import file_record
+from msplatform.io.manifest_records import file_record, record_path, validate_file_record, verify_record
+from msplatform.io.release_state_table import RELEASE_STATE_TABLE_FORMAT, read_release_state_table, release_state_identity
 from msplatform.results.rf_cross_solver import (
     config_input_path, load_json_object, read_comparison_source, validate_recorded_event_columns,
 )
@@ -55,6 +56,28 @@ def _selected_inputs(sources, mode):
 
 
 
+def _paired_canonical_path(source, selected, binding):
+    """Check the typed bundle member is the exact held input of the selected run."""
+    if (type(binding.get('schema_version')) is not int or binding['schema_version'] != 2
+            or binding.get('canonical_table_format') != RELEASE_STATE_TABLE_FORMAT):
+        raise ValueError('RF comparison requires a current typed paired birth table.')
+    path = selected['source_canonical10']
+    record = validate_file_record(source['manifest']['inputs'].get('source_canonical10'), 'canonical paired source')
+    if (Path(binding['canonical10_path']).resolve() != path
+            or record_path(record, base_dir=source['run']).resolve() != path
+            or record['sha256'].upper() != binding['canonical10_sha256'].upper()):
+        raise ValueError('RF comparison canonical paired source differs from its manifest binding.')
+    verify_record('RF comparison canonical paired source', record, base_dir=source['run'])
+    return path
+
+
+def _paired_simion_expectations(path, binding):
+    rows = read_release_state_table(path)
+    identity = release_state_identity(rows)
+    if len(rows) != binding['particle_count'] or any(binding.get(key) != value for key, value in identity.items()):
+        raise ValueError('RF comparison paired birth states differ from their bound population or ordered IDs.')
+    return canonical_rf_source_expectations_from_rows(rows)
+
 
 def _cross_solver_action(session, *, mode, records, source_assets, mode_path, policy_path,
                          interface_contract, particle_table, frequency_hz, phase_rad, ion11_reader):
@@ -78,7 +101,8 @@ def _cross_solver_action(session, *, mode, records, source_assets, mode_path, po
         dependencies = resolve_python_module_sources((
             'msplatform.contracts.particle_physics', 'msplatform.contracts.particle_events',
             'msplatform.contracts.particle_count', 'msplatform.contracts.particle_count_policy',
-            'msplatform.components.rf_multipole.source_validation', 'msplatform.particle_release.numpy_ion11_box'))
+            'msplatform.components.rf_multipole.source_validation', 'msplatform.particle_release.numpy_ion11_box',
+            'msplatform.io.release_state_table'))
         implementations = tuple(dict.fromkeys((*implementations, *dependencies.values())))
     authority_paths = [Path(__file__).resolve(), *implementations, mode_path, policy_path, *[path for paths in selected.values() for path in paths.values()],
         *[source['state'] for source in sources.values()]]
@@ -111,8 +135,9 @@ def _cross_solver_action(session, *, mode, records, source_assets, mode_path, po
             contract = load_json_object(interface_contract)
             for solver in ('COMSOL', 'SIMION'):
                 binding = bindings[solver]
+                canonical = _paired_canonical_path(sources[solver], selected[solver], binding)
                 expected = (ion11_reader(Path(binding['ion11_path']), 0.0) if solver == 'COMSOL' else
-                    read_canonical_rf_source_expectations(Path(binding['canonical10_path'])))
+                    _paired_simion_expectations(canonical, binding))
                 try:
                     validate_recorded_event_columns(tables[solver], contract['particle_state_columns'],
                         typed=uses_canonical_transport_tables(configs[solver]))

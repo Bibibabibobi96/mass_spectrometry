@@ -8,12 +8,28 @@
       "sha256": "3A04CFDD2A091F8CC979DD6180E5C7E072A5D96A87ED03768A606581D15D15C5"
     },
     "family_mother_sample_v1_n100": {
-      "path": "src/msplatform/components/rf_multipole/config/sources/rf_multipole_family_mother_sample_v1_100.csv",
-      "sha256": "0125C3AB02B2321EF26A3A913CF6EC04325FD0D48597D2CB439D0CE42411662F"
+      "path": "src/msplatform/components/rf_multipole/config/sources/rf_multipole_family_mother_sample_v1_100.parquet",
+      "sha256": "77A3CFE1B1F345F340C7209BA964F5F3D345B3B80CA90F6652FE526765BDAEB1",
+      "canonical_table_format": "release_state_parquet_v1",
+      "particle_count": 100,
+      "canonical_states_sha256": "07F579EC1E40A97CD1E9548792707E12B8C77C6956582BFECC704D6E244B4930",
+      "ordered_particle_ids_sha256": "F9E2DBDE0AE4640704FB66EE02C101CF84ABE35137363D62647622606DF61279",
+      "recorded_source_receipt": {
+        "path": "src/msplatform/components/rf_multipole/config/sources/rf_multipole_family_mother_sample_v1_100.recorded.receipt.json",
+        "sha256": "F17E9E4F9F93A3464353FD40EB7FDCCCE2AEE474E20D12BE276A18C3D6B08054"
+      }
     },
     "family_mother_sample_v1_n1000": {
-      "path": "src/msplatform/components/rf_multipole/config/sources/rf_multipole_family_mother_sample_v1_1000.csv",
-      "sha256": "CE68A6B47DC5726D9C45CBE28E4397A2321D782FAED265067824891AAF4D0FBF"
+      "path": "src/msplatform/components/rf_multipole/config/sources/rf_multipole_family_mother_sample_v1_1000.parquet",
+      "sha256": "090C119F132E50AE9376131D4843735DDAD2EEF5F920D182AA5D5AABE79D4A78",
+      "canonical_table_format": "release_state_parquet_v1",
+      "particle_count": 1000,
+      "canonical_states_sha256": "089BD8C6910229CE411C675D99C3923354622B8C617358416D5E2E5D51671E31",
+      "ordered_particle_ids_sha256": "0DE41D33D8E41EE4A69E898BCBCC42F7C9E65F7CDCE1239A00DEF95EF7DD206B",
+      "recorded_source_receipt": {
+        "path": "src/msplatform/components/rf_multipole/config/sources/rf_multipole_family_mother_sample_v1_1000.recorded.receipt.json",
+        "sha256": "50CD24E78E5093CEEEE31A9F73EFA826E8366CEB3432331542BBF969C92764AB"
+      }
     },
     "paper1_prospective_mother_sample_v1_n1000": {
       "path": "src/msplatform/components/rf_multipole/config/sources/rf_multipole_paper1_prospective_mother_sample_v1_1000.csv",
@@ -31,19 +47,35 @@
       "release_spec": "variants/octupole/config/sources/family_complete_mother_n100.json"
     },
     "octupole_continuous_axial_volume_snapshot_v1_n100": {
-      "path": "src/msplatform/components/rf_multipole/config/sources/rf_octupole_continuous_axial_volume_snapshot_v1_100.csv",
-      "sha256": "64580DDACB86B09104DC97C3446FF90FAF027978169B7CE0943600FE4270F09D",
+      "path": "src/msplatform/components/rf_multipole/config/sources/rf_octupole_continuous_axial_volume_snapshot_v1_100.parquet",
+      "sha256": "766CAB6B330474EF250DC4B5FCFDA6CFA40642961C971F8F027D7960D3D0FBD8",
       "volume_snapshot_receipt": {
         "path": "src/msplatform/components/rf_multipole/config/sources/rf_octupole_continuous_axial_volume_snapshot_v1_100.receipt.json",
         "sha256": "8D9D438AEAD86EFA70FD8BB4806272CB11A5A9EE6AD2B85B686FF87426D1F916"
+      },
+      "canonical_table_format": "release_state_parquet_v1",
+      "particle_count": 100,
+      "canonical_states_sha256": "A768E59287E1E91713194052E93934B01B2BFF1DBD2863D1A0D7EA9FDCCFB926",
+      "ordered_particle_ids_sha256": "F9E2DBDE0AE4640704FB66EE02C101CF84ABE35137363D62647622606DF61279",
+      "recorded_source_receipt": {
+        "path": "src/msplatform/components/rf_multipole/config/sources/rf_octupole_continuous_axial_volume_snapshot_v1_100.recorded.receipt.json",
+        "sha256": "1E535FD64B074D527D01EBCD9C51739A2FBE6817AA12F7A107AD798FF46265C6"
       }
     },
     "octupole_continuous_axial_volume_snapshot_v1_n1000": {
-      "path": "src/msplatform/components/rf_multipole/config/sources/rf_octupole_continuous_axial_volume_snapshot_v1_1000.csv",
-      "sha256": "6FEC36E244C723148800E792EFA329B236A3AD8E188C75E055EE77E2F2D845A2",
+      "path": "src/msplatform/components/rf_multipole/config/sources/rf_octupole_continuous_axial_volume_snapshot_v1_1000.parquet",
+      "sha256": "F07C77A04B07E2EBD02F27184FE4C454FD04637229EBD305A95E783E33717DF9",
       "volume_snapshot_receipt": {
         "path": "src/msplatform/components/rf_multipole/config/sources/rf_octupole_continuous_axial_volume_snapshot_v1_1000.receipt.json",
         "sha256": "F438FBB79586B71AFC69115FFDDEC8BBE164F5B1133CC3C9B95B09D92F492094"
+      },
+      "canonical_table_format": "release_state_parquet_v1",
+      "particle_count": 1000,
+      "canonical_states_sha256": "C3004E04C9D566630DF1F526B8EF5DD2CEDD8A568910C035521C13A30670F7D6",
+      "ordered_particle_ids_sha256": "0DE41D33D8E41EE4A69E898BCBCC42F7C9E65F7CDCE1239A00DEF95EF7DD206B",
+      "recorded_source_receipt": {
+        "path": "src/msplatform/components/rf_multipole/config/sources/rf_octupole_continuous_axial_volume_snapshot_v1_1000.recorded.receipt.json",
+        "sha256": "137B263FBB3B48E28B80830950A97ADF4F67C29AE31A897075A42F312C72AC7A"
       }
     },
     "octupole_planar_524da_2ev_n100": {

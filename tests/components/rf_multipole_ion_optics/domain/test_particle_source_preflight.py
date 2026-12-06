@@ -100,8 +100,11 @@ class ParticleSourcePreflightTest(unittest.TestCase):
         )
         resolved = runtime["design_profile_resolution"]["resolved_design"]
         old_runtime = resolve_runtime_profile(REPO_ROOT, "rf_multipole_ion_optics", 'octupole_no_acceleration_full_length')
-        with Path(old_runtime["particle_source"]["path"]).open(encoding="utf-8", newline="") as stream:
-            original = list(csv.DictReader(stream))
+        from msplatform.io.rf_transport_source import read_recorded_rf_source
+        old_source = old_runtime["particle_source"]
+        old_receipt = old_source["recorded_source_receipt"]
+        _, original = read_recorded_rf_source(Path(old_source["path"]), Path(old_receipt["path"]),
+                                              expected_receipt_sha256=old_receipt["sha256"])
         with tempfile.TemporaryDirectory(prefix="octupole-524da-release-") as directory:
             root = Path(directory)
             frozen = root / "release_spec.json"
@@ -433,7 +436,7 @@ print('DETACHED_RELEASE=PASS SAMPLES=1')
             spec_path.write_text(json.dumps(spec), encoding="utf-8")
             resolved_path.write_text(json.dumps(self.resolved), encoding="utf-8")
             materialize(spec_path, source_path, receipt_path)
-            with self.assertRaisesRegex(ValueError, "requires an explicit current release or volume receipt"):
+            with self.assertRaisesRegex(ValueError, "Parquet source requires an explicit"):
                 validate_source(source_path, self.resolved)
             from msplatform.io.release_state_table import read_release_state_table
             from tests.particle_release.frozen_tables import frozen_csv
@@ -669,6 +672,51 @@ print('DETACHED_RELEASE=PASS SAMPLES=1')
             hashlib.sha256(first_bytes).hexdigest().upper(),
         )
 
+
+    def test_registered_finite_recorded_sources_preserve_physics_and_fly_batches(self):
+        cases = ('quadrupole_no_acceleration_full_length', 'quadrupole_no_acceleration_full_length_n1000',
+                 'octupole_no_acceleration_full_length_volume_snapshot_n100',
+                 'octupole_no_acceleration_full_length_volume_snapshot_n1000')
+        with tempfile.TemporaryDirectory() as directory:
+            resolved = Path(directory) / 'resolved.json'
+            for profile in cases:
+                with self.subTest(profile=profile):
+                    runtime = resolve_runtime_profile(REPO_ROOT, 'rf_multipole_ion_optics', profile)
+                    design = runtime['design_profile_resolution']['resolved_design']
+                    source = runtime['particle_source']
+                    path = Path(source['path'])
+                    record = source['recorded_source_receipt']
+                    receipt = Path(record['path'])
+                    record_doc = json.loads(receipt.read_bytes())
+                    prior = path.with_name(record_doc['recorded_origin']['source_path'])
+                    self.assertEqual(hashlib.sha256(prior.read_bytes()).hexdigest().upper(),
+                                     record_doc['recorded_origin']['source_sha256'])
+                    volume = Path(source['volume_snapshot_receipt']['path']) if 'volume_snapshot_receipt' in source else None
+                    typed = dict(recorded_source_receipt_path=receipt,
+                                 expected_recorded_receipt_sha256=record['sha256'], volume_snapshot_receipt_path=volume)
+                    actual, rows = load_validated_source(path, design, solver='simion', **typed)
+                    legacy, legacy_rows = load_validated_source(prior, design, solver='simion', volume_snapshot_receipt_path=volume)
+                    self.assertEqual(actual['particle_count'], legacy['particle_count'])
+                    self.assertEqual(actual['source_storage_format'], 'release_state_parquet_v1')
+                    for row, old in zip(rows, legacy_rows, strict=True):
+                        self.assertEqual(row, {k: (int(old[k]) if k in ('particle_id', 'charge_state') else float(old[k])) for k in row})
+                    if volume is None:
+                        self.assertEqual(load_validated_source(path, design, solver='comsol', **typed)[1], rows)
+                    else:
+                        with self.assertRaisesRegex(ValueError, 'outside numerical_domain') as old_error:
+                            load_validated_source(prior, design, solver='comsol', volume_snapshot_receipt_path=volume)
+                        with self.assertRaisesRegex(ValueError, 'outside numerical_domain') as current_error:
+                            load_validated_source(path, design, solver='comsol', **typed)
+                        self.assertEqual(str(current_error.exception), str(old_error.exception))
+                    resolved.write_text(json.dumps(design), encoding='utf-8')
+                    for selection in ({}, dict(particle_id_min=11, particle_id_max=17, simion_particle_id_offset=10)):
+                        self.assertEqual(render_canonical_source(path, resolved, **typed, **selection),
+                            render_canonical_source(prior, resolved, volume_snapshot_receipt_path=volume, **selection))
+                    missing_reason = 'Parquet source requires' if volume is None else 'does not bind the source table'
+                    with self.assertRaisesRegex(ValueError, missing_reason):
+                        load_validated_source(path, design, volume_snapshot_receipt_path=volume)
+                    with self.assertRaisesRegex(ValueError, 'receipt SHA-256 differs'):
+                        load_validated_source(path, design, **dict(typed, expected_recorded_receipt_sha256='0'*64))
 
 if __name__ == "__main__":
     unittest.main()

@@ -210,14 +210,27 @@ Invoke-Expression $resolvedBlock.Extent.Text
             )
             for variant in VARIANTS
         ]
-        self.assertEqual(
-            {item["particle_source"]["sha256"] for item in resolved},
-            {"0125C3AB02B2321EF26A3A913CF6EC04325FD0D48597D2CB439D0CE42411662F"},
+        from msplatform.io.rf_transport_source import read_recorded_rf_source
+
+        sources = [item["particle_source"] for item in resolved]
+        self.assertEqual(sources, [sources[0]] * len(VARIANTS))
+        source = sources[0]
+        path = Path(source["path"])
+        self.assertEqual(path.name, "rf_multipole_family_mother_sample_v1_100.parquet")
+        self.assertEqual(source["canonical_table_format"], "release_state_parquet_v1")
+        self.assertEqual(source["particle_count"], 100)
+        binding = source["recorded_source_receipt"]
+        receipt, rows = read_recorded_rf_source(
+            path, Path(binding["path"]), expected_receipt_sha256=binding["sha256"],
         )
-        self.assertEqual(
-            {item["particle_source"]["path"] for item in resolved},
-            {str((REPO_ROOT / "src/msplatform/components/rf_multipole/config/sources/rf_multipole_family_mother_sample_v1_100.csv").resolve())},
-        )
+        self.assertEqual(receipt["mode"], "planar")
+        self.assertEqual(receipt["recorded_origin"]["source_sha256"],
+                         "0125C3AB02B2321EF26A3A913CF6EC04325FD0D48597D2CB439D0CE42411662F")
+        self.assertEqual([row["particle_id"] for row in rows], list(range(1, 101)))
+        self.assertEqual(source["canonical_states_sha256"],
+                         "07F579EC1E40A97CD1E9548792707E12B8C77C6956582BFECC704D6E244B4930")
+        for field in ("sha256", "canonical_states_sha256", "ordered_particle_ids_sha256"):
+            self.assertEqual(source[field], receipt["particle_source"][field])
 
     def test_registration_identity_comes_from_all_structural_variants(self) -> None:
         project_root = REPO_ROOT / "src/msplatform/components/rf_multipole"
@@ -260,18 +273,26 @@ Invoke-Expression $resolvedBlock.Extent.Text
                         resolve_runtime_profile(REPO_ROOT, project, "hexapole_no_acceleration_full_length")
                 self.assertEqual(len(calls), 1)
 
-    def test_particle_source_hash_is_read_once_and_stale_identity_is_rejected(self) -> None:
-        source = REPO_ROOT / "src/msplatform/components/rf_multipole/config/sources/rf_multipole_family_mother_sample_v1_100.csv"
-        original = runtime_profile._sha256
-        with patch.object(runtime_profile, "_sha256", wraps=original) as hashed:
-            resolved = resolve_runtime_profile(REPO_ROOT, "rf_multipole_ion_optics", "hexapole_no_acceleration_full_length")
-        self.assertEqual(sum(call.args[0] == source for call in hashed.call_args_list), 1)
-        self.assertEqual(resolved["particle_source"]["sha256"], original(source))
-        with patch.object(
-            runtime_profile, "_sha256", side_effect=lambda path: "0" * 64 if path == source else original(path)
+    def test_runtime_rejects_stale_particle_and_receipt_authorities(self) -> None:
+        registry = REPO_ROOT / "src/msplatform/components/rf_multipole/config/particle_source_profiles.json"
+        original_load = runtime_profile._load
+        for field, error in (
+            ("sha256", "particle-source sha256 differs from its receipt"),
+            ("recorded_source_receipt", "recorded RF source receipt SHA-256 differs"),
         ):
-            with self.assertRaisesRegex(ValueError, "particle-source SHA-256 differs"):
-                resolve_runtime_profile(REPO_ROOT, "rf_multipole_ion_optics", "hexapole_no_acceleration_full_length")
+            def load(path: Path) -> dict:
+                document = original_load(path)
+                if path == registry:
+                    entry = document["profiles"]["family_mother_sample_v1_n100"]
+                    if field == "recorded_source_receipt":
+                        entry[field]["sha256"] = "0" * 64
+                    else:
+                        entry[field] = "0" * 64
+                return document
+
+            with self.subTest(field=field), patch.object(runtime_profile, "_load", side_effect=load):
+                with self.assertRaisesRegex(ValueError, error):
+                    resolve_runtime_profile(REPO_ROOT, PROJECT_ID, "hexapole_no_acceleration_full_length")
 
     def test_unknown_runtime_profile_fails_closed(self) -> None:
         with self.assertRaisesRegex(ValueError, "unknown runtime profile"):
@@ -304,10 +325,8 @@ Invoke-Expression $resolvedBlock.Extent.Text
             resolved["design_profile_id"],
             "quadrupole_no_acceleration_full_length",
         )
-        self.assertEqual(
-            resolved["particle_source"]["sha256"],
-            "0125C3AB02B2321EF26A3A913CF6EC04325FD0D48597D2CB439D0CE42411662F",
-        )
+        self.assertEqual(resolved["particle_source"]["profile_id"], "family_mother_sample_v1_n100")
+        self.assertEqual(resolved["particle_source"]["canonical_table_format"], "release_state_parquet_v1")
 
     def test_hybrid_numerics_do_not_inherit_old_geometry_authorization(self) -> None:
         for variant in ("quadrupole", "octupole"):

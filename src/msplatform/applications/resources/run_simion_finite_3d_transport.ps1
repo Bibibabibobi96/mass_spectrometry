@@ -425,6 +425,8 @@ try{
   $sourceExtension=if($hasReleaseSpec-or[IO.Path]::GetExtension($particleSourceInput)-ieq'.parquet'){'.parquet'}else{'.csv'}
   $particleSource=Join-Path $inputDir ('particle_source'+$sourceExtension)
   $volumeSnapshotReceipt=$null
+  $recordedSourceReceipt=$null
+  $recordedArguments=@()
   $releaseSpec=$null;$releaseReceipt=$null
   if($hasReleaseSpec){
     $releaseSpecIdentity=$null
@@ -445,7 +447,36 @@ try{
     $phaseInputs=Copy-RfMatchedSourceInputs -Binding $resolvedRuntimeDocument.particle_source.matched_source -InputDirectory $inputDir
     $particleSource=$phaseInputs.source
   }elseif(-not$hasReleaseSpec){
-    Copy-Item -LiteralPath $particleSourceInput -Destination $particleSource
+    $frozenSourceIdentity=$null
+    $particleSource=Copy-VerifiedRunInput -Source $particleSourceInput -Destination $particleSource `
+      -VerifiedIdentity ([ref]$frozenSourceIdentity)
+    if($resolvedRuntimeDocument-and
+      [string]$frozenSourceIdentity.sha256-ne[string]$resolvedRuntimeDocument.particle_source.sha256){
+      throw 'Frozen particle table differs from the selected source authority.'
+    }
+  }
+  $hasRecordedReceipt=($resolvedRuntimeDocument-and
+    $resolvedRuntimeDocument.particle_source.PSObject.Properties.Name-contains'recorded_source_receipt')
+  $hasRecordedFormat=($resolvedRuntimeDocument-and
+    $resolvedRuntimeDocument.particle_source.PSObject.Properties.Name-contains'canonical_table_format')
+  if($hasRecordedReceipt-or$hasRecordedFormat-or$hasVolumeSnapshotReceipt){
+    if(-not$hasRecordedReceipt-or-not$hasRecordedFormat-or$hasReleaseSpec-or$phaseInputs-or
+      $sourceExtension-ne'.parquet'-or
+      [string]$resolvedRuntimeDocument.particle_source.canonical_table_format-cne'release_state_parquet_v1'){
+      throw 'Recorded finite RF requires the selected typed particle table and recorded receipt.'
+    }
+    $recordedBinding=$resolvedRuntimeDocument.particle_source.recorded_source_receipt
+    if(-not$recordedBinding.path-or[string]$recordedBinding.sha256-notmatch'^[0-9A-Fa-f]{64}$'){
+      throw 'Resolved recorded-source receipt binding is invalid.'
+    }
+    $recordedIdentity=$null
+    $recordedSourceReceipt=Copy-VerifiedRunInput -Source ([string]$recordedBinding.path) `
+      -Destination (Join-Path $inputDir 'particle_source_recorded_receipt.json') -VerifiedIdentity ([ref]$recordedIdentity)
+    if([string]$recordedIdentity.sha256-ne[string]$recordedBinding.sha256){
+      throw 'Frozen recorded-source receipt differs from the selected source authority.'
+    }
+    $recordedArguments=@('--recorded-source-receipt',$recordedSourceReceipt,
+      '--expected-recorded-receipt-sha256',([string]$recordedBinding.sha256))
   }
   if($hasVolumeSnapshotReceipt){
     $volumeBinding=$resolvedRuntimeDocument.particle_source.volume_snapshot_receipt
@@ -454,13 +485,12 @@ try{
       -not($volumeBinding.PSObject.Properties.Name-contains'sha256')){
       throw 'Resolved volume-source receipt binding is invalid.'
     }
-    $volumeSourcePath=(Resolve-Path -LiteralPath ([string]$volumeBinding.path)).Path
-    if((Get-FileHash -LiteralPath $volumeSourcePath -Algorithm SHA256).Hash-ne
-      [string]$volumeBinding.sha256){
-      throw 'Resolved volume-source receipt differs from its frozen hash.'
+    $volumeIdentity=$null
+    $volumeSnapshotReceipt=Copy-VerifiedRunInput -Source ([string]$volumeBinding.path) `
+      -Destination (Join-Path $inputDir 'particle_source_volume_snapshot_receipt.json') -VerifiedIdentity ([ref]$volumeIdentity)
+    if([string]$volumeIdentity.sha256-ne[string]$volumeBinding.sha256){
+      throw 'Frozen volume-source receipt differs from the selected source authority.'
     }
-    $volumeSnapshotReceipt=Join-Path $inputDir 'particle_source_volume_snapshot_receipt.json'
-    Copy-Item -LiteralPath $volumeSourcePath -Destination $volumeSnapshotReceipt
   }
   $sourceFamily=$null;$sourceFamilySha=$null
   if($sourceFamilyInput){
@@ -482,6 +512,7 @@ try{
     if($phaseInputs){
       $preflightArguments+=$phaseInputs.preflight_arguments
     }
+    $preflightArguments+=$recordedArguments
     if($volumeSnapshotReceipt){
       $preflightArguments+=@('--volume-snapshot-receipt',$volumeSnapshotReceipt)
     }
@@ -580,6 +611,7 @@ try{
     if($null-ne$sourceEnergyOverride){
       $sourceProjectionArguments+=@('--expected-kinetic-energy-ev',([string]$sourceEnergyOverride))
     }
+    $sourceProjectionArguments+=$recordedArguments
     if($volumeSnapshotReceipt){
       $sourceProjectionArguments+=@('--volume-snapshot-receipt',$volumeSnapshotReceipt)
     }
@@ -800,6 +832,7 @@ print(json.dumps(prepare_exit_observation_inputs(run,json.loads(resolved.read_te
     optimization_envelope=$envelope;operating_mode_registry=$modeRegistry;
     multipole_resolved_design=$resolved;particle_source=$particleSource;
     particle_source_metadata=$sourceMetadata;particle_source_family=$sourceFamily;
+    particle_source_recorded_receipt=$recordedSourceReceipt;particle_source_volume_snapshot_receipt=$volumeSnapshotReceipt;
     particle_source_release_spec=$releaseSpec;particle_source_release_receipt=$releaseReceipt;
     solver_numerics=$numerics;simion_grid_audit=$gridAudit;code_inventory=$codeInventory;
     simion_pa_basis_identity=$paBasisIdentityPath;

@@ -1,6 +1,7 @@
 """RF-specific cross-solver acceptance; recorded-event math stays neutral."""
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 from msplatform.analysis.particle_state_comparison import (
     aggregate_comparison, aggregate_handoff, pair_event_census, source_id_evidence,
@@ -114,6 +115,7 @@ def paired_binding_evidence(configs, paths, *, policy_path, explicit_ion11=None)
     if configs['COMSOL']['operating_point'] != configs['SIMION']['operating_point']:
         raise ValueError('COMSOL and SIMION operating points differ.')
     bindings = {}
+    typed_authority = ('canonical_table_format', 'canonical_states_sha256', 'ordered_particle_ids_sha256')
     provenance_fields = (
         'source_sample_family_sha256', 'source_family_sha256', 'distribution_sha256', 'latent_sha256',
         'coordinate_mapping_version', 'operating_point_id', 'particle_count', 'representation',
@@ -134,6 +136,13 @@ def paired_binding_evidence(configs, paths, *, policy_path, explicit_ion11=None)
             int(config['particles']), representation, selected['particle_table'], policy_path=policy_path)
         if binding['representation_equivalence'] != 'PASS' or binding['representation'] != representation:
             raise ValueError(f'{solver} paired representation equivalence is invalid.')
+        for key, bound in (('source_canonical10', 'canonical10_path'), ('source_ion11', 'ion11_path')):
+            if selected[key].resolve() != Path(binding[bound]):
+                raise ValueError(f'{solver} {key} is not its declared paired source artifact.')
+        provenance = config.get('provenance', {})
+        for field in typed_authority:
+            if provenance.get(field) != binding[field]:
+                raise ValueError(f'{solver} run provenance differs from recomputed {field}.')
         for field in provenance_fields:
             if field not in config.get('provenance', {}) or str(config['provenance'][field]) != str(binding[field]):
                 raise ValueError(f'{solver} run provenance differs from recomputed {field}.')
@@ -144,7 +153,7 @@ def paired_binding_evidence(configs, paths, *, policy_path, explicit_ion11=None)
     for field in ('bundle_metadata_sha256', 'source_sample_family_sha256', 'source_family_sha256',
         'distribution_sha256', 'latent_sha256', 'coordinate_mapping_version', 'operating_point_id',
         'particle_count', 'ion11_sha256', 'canonical10_sha256', 'representation_equivalence',
-        'ion11_n1000_parent', 'canonical10_n1000_parent'):
+        'ion11_n1000_parent', 'canonical10_n1000_parent', *typed_authority):
         if bindings['COMSOL'][field] != bindings['SIMION'][field]:
             raise ValueError(f'COMSOL and SIMION paired source identity differs at {field}.')
     if explicit_ion11 is not None and file_sha256(explicit_ion11).upper() != bindings['COMSOL']['ion11_sha256'].upper():
