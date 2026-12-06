@@ -25,6 +25,14 @@ from msplatform.storage.native_control_evidence import (
 from msplatform.execution.file_lock import process_file_lock
 
 
+# Alias c is the control linked to the asset's original in-place writer.
+# Marked bindings use exactly that writer claim; legacy bindings retain
+# their previous strict all-linked-claims interpretation.
+NATIVE_STAGE_WRITER_PREDICATE = """(c.kind='stage_writer' OR
+    (c.kind='claim' AND NOT EXISTS (SELECT 1 FROM native_binding_controls owner
+        WHERE owner.binding_id=c.binding_id AND owner.kind='stage_writer')))"""
+
+
 def _check_entry(path: Path) -> os.stat_result:
     info = path.lstat()
     if stat.S_ISLNK(info.st_mode) or getattr(info, "st_file_attributes", 0) & getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0):
@@ -546,7 +554,8 @@ class ArtifactStore:
 
     def bind_native_controls(self, run_id: str, *, host_state_path: Path, host_token: str,
                              host_owner: dict, operation_id: str, claim_ids: tuple[str, ...],
-                             reservation_ids: tuple[str, ...], job_requirement: dict | None = None) -> str:
+                             reservation_ids: tuple[str, ...], job_requirement: dict | None = None,
+                             stage_writer: tuple[str, str, Path] | None = None) -> str:
         """Bind held controls to an acquired host grant before permitting native launch."""
         host = validate_host_binding(host_state_path, host_token, host_owner)
         ids = [*claim_ids, *reservation_ids]
@@ -568,13 +577,22 @@ class ArtifactStore:
                     ON b.id=c.binding_id WHERE c.control_id=? AND b.state='active'""", (identity,)).fetchone()
                 if row != (kind, os.getpid()) or already:
                     raise ValueError("native control identity is missing, foreign or already bound")
+            writer_claim = None
+            if stage_writer is not None:
+                stage_run_id, writer_claim, directory = stage_writer
+                stage = db.execute("""SELECT a.path,a.state,a.work FROM native_run_ids n
+                    JOIN assets a ON a.id=n.asset_id WHERE n.run_id=?""", (stage_run_id,)).fetchone()
+                if (writer_claim not in claim_ids or stage is None
+                        or stage[1:] != ('publishing', 'inplace:' + writer_claim)
+                        or directory != self.root / stage[0] / 'runs' / stage_run_id):
+                    raise ValueError('native stage writer claim or run identity differs')
             db.execute("INSERT INTO native_bindings VALUES(?,?,?,?,?,?,?,?,?,?,NULL)",
                 (binding_id, run_id, host_token, host["host_state_path"], json.dumps(host["host_owner"], sort_keys=True),
                  json.dumps(host["host_file_id"]), operation_id, None, None, "active"))
             if job_requirement is not None:
                 db.execute("INSERT INTO native_job_requirements VALUES(?,?)", (binding_id, json.dumps(job_requirement, sort_keys=True)))
             db.executemany("INSERT INTO native_binding_controls VALUES(?,?,?)",
-                [(binding_id, value, "claim") for value in claim_ids]
+                [(binding_id, value, "stage_writer" if value == writer_claim else "claim") for value in claim_ids]
                 + [(binding_id, value, "reservation") for value in reservation_ids])
         return binding_id
 
@@ -597,13 +615,15 @@ class ArtifactStore:
 
     def bind_native_group_controls(self, run_id: str, *, host_state_path: Path, host_token: str,
                                    host_owner: dict, operation_ids: tuple[str, ...], claim_ids: tuple[str, ...],
-                                   reservation_ids: tuple[str, ...]) -> str:
+                                   reservation_ids: tuple[str, ...],
+                                   stage_writer: tuple[str, str, Path] | None = None) -> str:
         """Bind one shared control set to an explicit complete native operation set."""
         if not operation_ids or len(set(operation_ids)) != len(operation_ids) or any(
                 not isinstance(item, str) or not item for item in operation_ids):
             raise ValueError("native group operation identities must be unique and nonempty")
         binding = self.bind_native_controls(run_id, host_state_path=host_state_path, host_token=host_token,
-            host_owner=host_owner, operation_id="group", claim_ids=claim_ids, reservation_ids=reservation_ids)
+            host_owner=host_owner, operation_id="group", claim_ids=claim_ids,
+            reservation_ids=reservation_ids, stage_writer=stage_writer)
         with self._transaction() as db:
             db.executemany("INSERT INTO native_group_workers VALUES(?,?,NULL,NULL)",
                            [(binding, operation_id) for operation_id in operation_ids])

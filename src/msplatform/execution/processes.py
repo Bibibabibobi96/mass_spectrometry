@@ -179,10 +179,14 @@ def run_observed_process(
 
 def _invoke_process_owner(context, request, resource_name, interpret):
     """Use the same healthy-owner transport/drain for single and group calls."""
-    from msplatform.execution.native_artifact_controls import current_native_artifact_scope
+    from msplatform.execution.native_artifact_controls import (
+        current_native_artifact_scope, native_stage_writer_for_process,
+    )
     scope = current_native_artifact_scope()
     if scope is not None:
-        return _invoke_native_artifact_owner(context, request, scope, interpret, resource_name)
+        stage_writer = native_stage_writer_for_process(scope, run_id=request['run_id'],
+                                                       run_directory=Path(request['run_directory']))
+        return _invoke_native_artifact_owner(context, request, scope, interpret, resource_name, stage_writer=stage_writer)
     command = [str(context.powershell_executable), "-NoLogo", "-NoProfile", "-NonInteractive",
                "-File", str(resource_path(resource_name))]
     child_environment = dict(os.environ)
@@ -254,7 +258,7 @@ def _read_native_control_json(path):
             time.sleep(0.02)
 
 
-def _invoke_native_artifact_owner(context, request, scope, interpret, resource_name):
+def _invoke_native_artifact_owner(context, request, scope, interpret, resource_name, *, stage_writer=None):
     """Handshake with the existing process owner before permitting native launch."""
     from msplatform.storage.native_control_evidence import acquired_host_owner, reconcile_native_receipt
     work = Path(scope["work_directory"])
@@ -309,6 +313,8 @@ def _invoke_native_artifact_owner(context, request, scope, interpret, resource_n
                 owner = acquired_host_owner(context.host_state_path, host["token"])
                 common = dict(host_state_path=context.host_state_path, host_token=host["token"], host_owner=owner,
                               claim_ids=scope["claim_ids"], reservation_ids=scope["reservation_ids"])
+                if stage_writer is not None:
+                    common['stage_writer'] = stage_writer
                 if request.get('containment') == 'windows_job_v1':
                     common['job_requirement'] = dict(schema_version=1,kind='windows_job_v1',nonce=nonce)
                 if group:

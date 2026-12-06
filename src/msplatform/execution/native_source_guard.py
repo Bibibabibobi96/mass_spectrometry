@@ -155,6 +155,43 @@ def registered_store_stage(store, manifest_record):
     return path, parts[3], row
 
 
+def _group_binding_operations(db, bound, proof, *, expected_operation_ids=None):
+    """Validate the entire bound group and return only the final observed attempts."""
+    from msplatform.storage.native_control_evidence import validate_native_group_completion
+    members = db.execute(
+        'SELECT operation_id,worker_pid,worker_started FROM native_group_workers WHERE binding_id=?',
+        (bound[8],)).fetchall()
+    attempts = db.execute(
+        'SELECT operation_id,attempt,worker_pid,worker_started FROM native_group_attempts WHERE binding_id=?',
+        (bound[8],)).fetchall()
+    if expected_operation_ids is not None and not {item[0] for item in members} <= set(expected_operation_ids):
+        raise ValueError('native Store group contains an undeclared stage operation')
+    validate_native_group_completion(host_token=bound[5], host_state_path=bound[6],
+        host_file_id=json.loads(bound[7]), members=members, attempts=attempts, completion=proof)
+    by_name = {}
+    for item in proof['operations']:
+        name = item['operation_id']
+        if name not in by_name or item['attempt'] > by_name[name]['attempt']:
+            by_name[name] = item
+    return by_name.values()
+
+
+def _validate_bound_stage_operations(operations, releases, proven):
+    if {item['operation_id'] for item in operations} != set(proven):
+        raise ValueError('failed stage native binding proof differs: writer='
+                         + repr({item['operation_id'] for item in operations}) + ' bindings=' + repr(set(proven)))
+    for operation in operations:
+        proof_operation, proof = proven[operation['operation_id']]
+        if proof_operation.get('observation') != operation['observation']:
+            raise ValueError('failed stage native worker proof differs')
+        release = next(item for item in releases if item['release_id'] == operation['resource_release_id'])
+        proof_releases = [item for item in proof.get('resource_releases', [])
+                          if item.get('release_id') == proof_operation.get('resource_release_id')]
+        if (len(proof_releases) != 1 or proof_releases[0].get('completion_receipt', {}).get('host_release')
+                != release.get('completion_receipt', {}).get('host_release')):
+            raise ValueError('failed stage host release proof differs')
+
+
 @contextmanager
 def _guard_store_stage_evidence(store, manifest_record: Mapping[str, Any], *, ready: bool,
                                 scientific: bool = False, registered_stage=None,
@@ -167,7 +204,8 @@ def _guard_store_stage_evidence(store, manifest_record: Mapping[str, Any], *, re
     """
     from msplatform.contracts.native_process_receipt import validate_writer_completion
     from msplatform.execution.owner import native_stage_failure_reason
-    from msplatform.storage.native_control_evidence import validate_native_completion, validate_native_group_completion
+    from msplatform.storage.native_control_evidence import validate_native_completion
+    from msplatform.storage.store import NATIVE_STAGE_WRITER_PREDICATE
     manifest_record = validate_file_record(manifest_record, 'failed stage manifest')
     path = record_path(manifest_record).resolve(strict=True)
     if not path.is_relative_to(store.root / 'assets' / 'native_stage') or path.name != 'run_manifest.json':
@@ -315,14 +353,13 @@ def _guard_store_stage_evidence(store, manifest_record: Mapping[str, Any], *, re
             expected_operation_ids=expected_ids,
             operations=operations, resource_releases=writer['resource_releases'])
         with store._db() as db:
-            bindings = db.execute('''SELECT b.operation_id,b.state,b.worker_pid,b.worker_started,b.completion,
+            bindings = db.execute(f'''SELECT b.operation_id,b.state,b.worker_pid,b.worker_started,b.completion,
                 b.host_token,b.host_state_path,b.host_file_id,b.id FROM native_bindings b
-                JOIN native_binding_controls c ON c.binding_id=b.id WHERE c.control_id=?''', (row[3][8:],)).fetchall()
-        if scientific:
-            with store._db() as db:
-                any_binding = db.execute('SELECT 1 FROM native_binding_controls WHERE control_id=?', (row[3][8:],)).fetchone()
-            if any_binding:
-                raise ValueError('scientific stage claims a native binding')
+                JOIN native_binding_controls c ON c.binding_id=b.id
+                WHERE c.control_id=? AND (b.state='active' OR {NATIVE_STAGE_WRITER_PREDICATE})''',
+                (row[3][8:],)).fetchall()
+        if scientific and bindings:
+            raise ValueError('scientific stage claims a native binding')
         if not operations and bindings:
             raise ValueError('stopped stage has native bindings without observed operations')
         if any(item[1] != 'complete' or not item[4] for item in bindings):
@@ -332,15 +369,7 @@ def _guard_store_stage_evidence(store, manifest_record: Mapping[str, Any], *, re
             proof = json.loads(bound[4])
             if bound[0] == 'group':
                 with store._db() as db:
-                    members = db.execute('SELECT operation_id,worker_pid,worker_started FROM native_group_workers WHERE binding_id=?', (bound[8],)).fetchall()
-                    attempts = db.execute('SELECT operation_id,attempt,worker_pid,worker_started FROM native_group_attempts WHERE binding_id=?', (bound[8],)).fetchall()
-                validate_native_group_completion(host_token=bound[5],host_state_path=bound[6],
-                    host_file_id=json.loads(bound[7]),members=members,attempts=attempts,completion=proof)
-                by_name = {}
-                for item in proof['operations']:
-                    if item['operation_id'] not in by_name or item['attempt'] > by_name[item['operation_id']]['attempt']:
-                        by_name[item['operation_id']] = item
-                selected = list(by_name.values())
+                    selected = _group_binding_operations(db, bound, proof)
             else:
                 validate_native_completion({'operation_id': bound[0], 'worker_pid': bound[2], 'worker_started': bound[3],
                     'host_token': bound[5], 'host_state_path': bound[6], 'host_file_id': json.loads(bound[7])}, proof)
@@ -350,20 +379,7 @@ def _guard_store_stage_evidence(store, manifest_record: Mapping[str, Any], *, re
                 if name in proven:
                     raise ValueError('failed stage native operation has multiple bindings')
                 proven[name] = (item, proof)
-        if {item['operation_id'] for item in operations} != set(proven):
-            raise ValueError('failed stage native binding proof differs: writer='
-                             + repr({item['operation_id'] for item in operations}) + ' bindings=' + repr(set(proven)))
-        for operation in operations:
-            proof_operation, proof = proven[operation['operation_id']]
-            observation = operation['observation']
-            if proof_operation.get('observation') != observation:
-                raise ValueError('failed stage native worker proof differs')
-            release = next(item for item in writer['resource_releases'] if item['release_id'] == operation['resource_release_id'])
-            proof_releases = [item for item in proof.get('resource_releases', [])
-                              if item.get('release_id') == proof_operation.get('resource_release_id')]
-            if (len(proof_releases) != 1 or proof_releases[0].get('completion_receipt', {}).get('host_release')
-                    != release.get('completion_receipt', {}).get('host_release')):
-                raise ValueError('failed stage host release proof differs')
+        _validate_bound_stage_operations(operations, writer['resource_releases'], proven)
         if claim_id_sink is not None:
             claim_id_sink(claim_id)
         yield manifest, hold_records

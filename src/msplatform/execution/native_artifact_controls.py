@@ -7,6 +7,27 @@ from pathlib import Path
 
 
 _SCOPE = ContextVar("native_artifact_scope", default=None)
+_STAGE_WRITER = ContextVar("native_artifact_stage_writer", default=None)
+
+
+@contextmanager
+def protect_native_stage_writer(store, *, parent_run_id: str, stage_run_id: str, claim_id: str):
+    """Distinguish the current producer from inherited and borrowed controls."""
+    token = _STAGE_WRITER.set((store, parent_run_id, stage_run_id, claim_id))
+    try:
+        yield
+    finally:
+        _STAGE_WRITER.reset(token)
+
+
+def native_stage_writer_for_process(scope, *, run_id: str, run_directory: Path):
+    writer = _STAGE_WRITER.get()
+    if writer is None:
+        return None
+    store, parent, stage, claim = writer
+    if scope["store"] is not store or scope["run_id"] != parent or stage != run_id or claim not in scope["claim_ids"]:
+        raise ValueError("native process differs from its active stage writer")
+    return stage, claim, run_directory
 
 
 @contextmanager

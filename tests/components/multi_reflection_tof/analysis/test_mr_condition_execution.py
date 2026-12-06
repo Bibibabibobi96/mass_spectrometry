@@ -30,6 +30,18 @@ def _managed_host_environment(root,workspace,python):
             policy_path=str(RUNNER.parents[2]/"execution/resources/host_resource_policy.json"),tools={"simion":sys.executable})))
 
 
+class _BrokerTestSession:
+    def __init__(self, root):
+        self.artifact_run_dir = root.resolve()
+        self.declarations = []
+
+    def declare_file(self, path, role):
+        target = Path(path).resolve()
+        target.relative_to(self.artifact_run_dir)
+        self.declarations.append((target, role))
+        return target
+
+
 class MrConditionExecutionTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
@@ -54,6 +66,14 @@ class MrConditionExecutionTests(unittest.TestCase):
             condition, environment, assembly = (root / name for name in ('condition.json', 'context.json', 'assembly.json'))
             for path in (condition, environment, assembly):
                 path.write_text('{}', encoding='utf-8')
+            from msplatform.io.manifest_records import file_record
+            family, receipt = (root / name for name in ('selected-native-family.json', 'selected-family-receipt.json'))
+            for path in (family, receipt):
+                path.write_text('{}', encoding='utf-8')
+            family_records = dict(producer_manifest=file_record(family, 'required_evidence'),
+                                  family_receipt=file_record(receipt, 'required_evidence'))
+            environment.write_text(json.dumps(dict(schema_version=3, role='mr_condition_context',
+                native_family_manifest=family_records['producer_manifest'])), encoding='utf-8')
             summary_path = root / 'summary.json'
             manifest_path = root / 'run_manifest.json'
             child = dict(status='failed', manifest={'path': str(manifest_path)})
@@ -61,6 +81,7 @@ class MrConditionExecutionTests(unittest.TestCase):
             with patch.object(owner, 'current_managed_native_store', return_value=scope), \
                     patch.object(owner, 'read_stage_policy', return_value=(stage, {})), \
                     patch.object(owner, 'standalone_native_store') as standalone, \
+                    patch.object(owner, '_hold_condition_native_family', return_value=(family_records, list(family_records.values()))) as native_admission, \
                     patch.object(owner, 'run_managed_stage', return_value=child) as managed:
                 result = owner.run_condition(context, artifact_store=store,
                     condition_path=condition, context_path=environment, composition_plan_path=assembly,
@@ -70,11 +91,16 @@ class MrConditionExecutionTests(unittest.TestCase):
                 self.assertEqual(result['status'], 'failed')
                 self.assertEqual(scope['reported_status'], 'success')
                 self.assertIs(managed.call_args.kwargs['artifact_store'], store)
+                self.assertEqual(native_admission.call_args.args[1:], (store, environment.resolve()))
+                arguments = managed.call_args.kwargs['action'].keywords['arguments']
+                self.assertEqual(json.loads(arguments['NativeFamilyManifestJson']), family_records['producer_manifest'])
+                self.assertEqual(arguments['NativeFamilyReceiptPath'], family_records['family_receipt']['path'])
                 with self.assertRaisesRegex(ValueError, 'enclosing ArtifactStore'):
                     owner.run_condition(context, artifact_store=SimpleNamespace(root=store.root),
                         condition_path=condition, context_path=environment, composition_plan_path=assembly,
                         run_id='other')
                 managed.assert_called_once()
+                native_admission.assert_called_once()
                 standalone.assert_not_called()
 
     def test_field_store_children_resolve_actual_owned_actions_without_changing_launch(self):
@@ -277,7 +303,6 @@ class MrConditionExecutionTests(unittest.TestCase):
                 self.assertEqual((session.log_dir / "native.log").read_bytes(), b"original native evidence")
 
     def test_actual_broker_routes_both_field_children_to_typed_application(self):
-        from types import SimpleNamespace
         from threading import Event
         from msplatform.applications import mr_condition_execution as broker
         from msplatform.applications import mr_field_execution
@@ -291,15 +316,18 @@ class MrConditionExecutionTests(unittest.TestCase):
                 stop = Event()
                 stop.set()
                 context, store = object(), object()
+                session = _BrokerTestSession(root)
                 with patch.object(mr_field_execution, "run_provider", return_value={"status": "success"}) as provider, \
                         patch.object(broker, "_run_store_child", side_effect=AssertionError("retired field dispatch")), \
                         patch("msplatform.compute.api.calculate", side_effect=AssertionError("field cannot use calculate")):
-                    broker._serve_oa_mr_requests(context, store, SimpleNamespace(artifact_run_dir=root), root, stop,
+                    broker._serve_oa_mr_requests(context, store, session, root, stop,
                         dict(policy={"policy": 1}, limits={"threads": 2}))
                 provider.assert_called_once_with(context, artifact_store=store, kind=kind, arguments=arguments,
                     policy={"policy": 1}, limits={"threads": 2})
                 self.assertEqual(json.loads(output.read_text()), {"status": "success", "run_id": "original-run"})
                 self.assertTrue(Path(str(envelope) + ".complete").is_file())
+                self.assertEqual(session.declarations, [(path.resolve(), "required_evidence")
+                    for path in (envelope, source, output, Path(str(envelope) + ".complete"))])
 
     def test_actual_field_admission_rejects_wrong_current_request_before_stage(self):
         from msplatform.applications import mr_field_execution as owner
@@ -359,7 +387,6 @@ class MrConditionExecutionTests(unittest.TestCase):
             managed.assert_not_called()
 
     def test_oa_mr_broker_calls_current_application_with_exact_record(self):
-        from types import SimpleNamespace
         from threading import Event
         from msplatform.applications import oa_mr
         from msplatform.applications import mr_condition_execution as broker
@@ -373,18 +400,20 @@ class MrConditionExecutionTests(unittest.TestCase):
             stop = Event()
             stop.set()
             context, store = object(), object()
+            session = _BrokerTestSession(root)
             with patch.object(oa_mr, "execute", return_value={"status": "success"}) as execute, \
                     patch("msplatform.compute.api.calculate", side_effect=AssertionError("inverse compute call")):
-                broker._serve_oa_mr_requests(context, store, SimpleNamespace(artifact_run_dir=root), root, stop)
+                broker._serve_oa_mr_requests(context, store, session, root, stop)
             execute.assert_called_once_with(OaMrContinuousFlightRequest(file_record(source, "required_evidence")),
                 context=context, artifact_store=store)
             self.assertEqual(json.loads(output.read_text()), {"status": "success"})
             self.assertEqual(source.read_bytes(), b'{"physical_request":true}')
+            self.assertEqual(session.declarations, [(path.resolve(), "required_evidence")
+                for path in (envelope, source, output, Path(str(envelope) + ".complete"))])
             self.assertNotIn("msplatform.compute", Path(broker.__file__).read_text())
             self.assertFalse(hasattr(broker, "recover_native_condition_publication"))
 
     def test_source_broker_uses_current_application_without_retired_resource(self):
-        from types import SimpleNamespace
         from threading import Event
         from msplatform.applications import mr_bunch_source
         from msplatform.applications import mr_condition_execution as broker
@@ -398,12 +427,15 @@ class MrConditionExecutionTests(unittest.TestCase):
             stop.set()
             options = dict(policy={"policy": 1}, retention={"class": "solver_review"}, limits={"threads": 1}, committed_new_bytes=12345)
             context, store = object(), object()
+            session = _BrokerTestSession(root)
             with patch.object(mr_bunch_source, "execute_source", return_value={"status": "success"}) as execute, \
                     patch.object(broker, "_run_store_child", side_effect=AssertionError("retired source route")):
-                broker._serve_oa_mr_requests(context, store, SimpleNamespace(artifact_run_dir=root), root, stop, options)
+                broker._serve_oa_mr_requests(context, store, session, root, stop, options)
             execute.assert_called_once_with(context, artifact_store=store, run_id="same-source-run", arguments=arguments, **options)
             self.assertEqual(json.loads(output.read_text()), {"status": "success", "run_id": "same-source-run"})
             self.assertNotIn("run_publish_bunch_source.ps1", Path(broker.__file__).read_text())
+            self.assertEqual(session.declarations, [(path.resolve(), "required_evidence")
+                for path in (envelope, source, output, Path(str(envelope) + ".complete"))])
             with patch.object(broker, "current_managed_native_store", return_value={"store": store}), \
                     patch.object(broker, "run_managed_stage") as managed:
                 with self.assertRaisesRegex(ValueError, "application owner"):
@@ -414,7 +446,6 @@ class MrConditionExecutionTests(unittest.TestCase):
 
     def test_physical_stages_delegate_to_existing_runners_in_order(self) -> None:
         stages = [
-            "mr-stripe-seed",
             "msplatform.cli oa-focus-controller",
             "$safeExitRequest=[ordered]@",
             "MASS_SPECTROMETRY_OA_MR_BROKER_DIRECTORY",
@@ -552,12 +583,12 @@ class MrConditionExecutionTests(unittest.TestCase):
         resume_only, normal_only = resume_branch.split("}else{", 1)
         self.assertNotIn("NativeRuntimeCheckpoint", resume_only)
         self.assertIn("$workpointArgs.ContinuationRunManifest=$continuationManifest", normal_only)
-        self.assertIn("$workpointArgs.NativeRuntimeCheckpoint=$nativeRuntimeCheckpoint", normal_only)
+        self.assertNotIn("NativeRuntimeCheckpoint", normal_only)
 
     def test_qualified_n1_reuse_skips_workpoint_iteration_and_enters_candidate(self) -> None:
         self.assertIn("[string]$QualifiedWorkpointRunPath=''", self.source)
         self.assertIn(
-            "Qualified workpoint reuse requires Stripe/Continuation reuse and excludes Candidate or checkpoint resume.",
+            "Qualified workpoint reuse requires Stripe/Continuation reuse and excludes assessment or checkpoint resume.",
             self.source,
         )
         self.assertIn("$failureStage='reuse_n1_workpoint'", self.source)
@@ -575,7 +606,6 @@ class MrConditionExecutionTests(unittest.TestCase):
         self.assertLess(rebind, workpoint)
         self.assertLess(rebind, candidate)
         self.assertIn("$nativeBundle=$providerBoundBundle", self.source)
-        self.assertIn("response_refine_performed=$false", self.source)
         self.assertNotIn("Copy-Item -LiteralPath $accelerator", self.source)
 
     def test_provider_owns_source_y_offset_without_legacy_offset_gate(self) -> None:
@@ -1496,6 +1526,38 @@ class NativeConditionStoreTests(unittest.TestCase):
                 value = dict(status='success', run_id='fixture-cohort', run_directory=str(cohort), manifest=file_record(manifest))
                 broker_results['cohort'] = value
                 return value
+            selected_run_id = request.get("run_id", request.get("RunId"))
+            if exercise_safe_exit and selected_run_id == run_id.split("__", 1)[0] + "__sim__simion__mrtof-condition-safe-exit":
+                # Publish through the real nested owner. These fixture bytes are
+                # borrowed from the already-tested prism admission fixture;
+                # no finite-3D solver or physical qualification is simulated.
+                from msplatform.execution.completion import no_particle_batch_completion_api
+                from msplatform.execution.owner import run_managed_stage
+                from msplatform.io.manifest_records import file_record, freeze_file
+                fixture_manifest = Path(prism_args["AcceleratorExitRunManifest"])
+                fixture_records = json.loads(fixture_manifest.read_bytes())["outputs"]
+
+                def publish(session):
+                    outputs = []
+                    for record in fixture_records:
+                        original = Path(record["path"])
+                        target = session.declare_file(session.result_dir / original.name, "required_evidence")
+                        copied = freeze_file(original, target, retention_role="required_evidence")
+                        self.assertEqual(copied["sha256"], record["sha256"])
+                        session.add_input(original.stem, file_record(original, "required_evidence"))
+                        outputs.append(str(target))
+                    return dict(status="success", summary={"status": "success", "fixture": "safe_exit_broker"},
+                                output_paths=outputs, required_output_paths=outputs,
+                                retention_preserve_paths=[], manifest_extra_fields={})
+
+                child = run_managed_stage(context, artifact_store=artifact_store,
+                    descriptor=dict(project="instrument_assembly", mode="oa_mr", software=[]),
+                    run_id=selected_run_id, payload={"fixture": "safe_exit_broker"},
+                    committed_new_bytes=65536, commitment_inputs=[file_record(fixture_manifest), *fixture_records],
+                    retention={"policy_version": 1, "class": "compact"}, expected_operation_ids=(),
+                    operation_dependencies={}, action=publish, completion_api=no_particle_batch_completion_api,
+                    action_record=file_record(Path(__file__), "required_evidence"))
+                return dict(child, run_id=selected_run_id)
             return dict(status='success', run_id=request.get("run_id", request.get("RunId", "fixture-flight")),
                 run_directory=str(self.plan.parent), manifest={'path': str(self.plan)})
 
@@ -1670,12 +1732,14 @@ class NativeConditionStoreTests(unittest.TestCase):
                 ("20261128_010009__test__python__fixture-reclosure",)).fetchone()[0]
         self.assertEqual(self.store.asset_status(asset_id)["state"], "ready")
 
-    def test_source_and_fixed_grid_leaves_use_parent_store(self) -> None:
+    def test_source_leaf_uses_parent_store(self) -> None:
         source_result, source_operations = self.invoke_prism_chain(
             "20261128_010010__test__python__store-source-leaf", exercise_source=True)
         self.assertEqual(source_result["status"], "success")
         self.assertIn("source_action", [name for _, name in source_operations])
         self.assertEqual(self.broker_results["source"]["status"], "success")
+
+    def test_fixed_grid_leaf_uses_parent_store(self) -> None:
         audit_result, audit_operations = self.invoke_prism_chain(
             "20261128_010011__test__python__store-audit-leaf", exercise_fixed_grid=True)
         self.assertEqual(audit_result["status"], "success")

@@ -271,7 +271,11 @@ class RfStationaryFieldSolveTests(unittest.TestCase):
                 (root/name).write_text('{}',encoding='utf-8')
             store = ArtifactStore(root/'store')
             (root/'plan.json').write_text(json.dumps(_sampling_plan()),encoding='utf-8')
-            runtime = {'design_profile_resolution':{'resolved_design':_resolved_design(),'profiles_path':str(root/'design.json')},
+            from msplatform.io.file_identity import file_sha256
+            design = _resolved_design()
+            (root/'design.json').write_text(json.dumps(design, sort_keys=True), encoding='utf-8')
+            design['resolved_sha256'] = file_sha256(root/'design.json')
+            runtime = {'design_profile_resolution':{'resolved_design':design,'profiles_path':str(root/'design.json')},
                 'particle_source':{'profile_id':'source','registry_path':str(root/'source.json')},
                 'runtime_profile_registry_path':str(root/'runtime.json'),'design_profile_id':'design','runtime_profile_id':'profile',
                 'solver_numerics':{'comsol':{'profile_id':'numerics'}},
@@ -302,11 +306,12 @@ class RfStationaryFieldSolveTests(unittest.TestCase):
                 return {'verification':verification,'solution_tags':['inert']}
             with (patch('msplatform.applications.rf_stationary._budget',return_value=({'limits':{'transient_run_directory_bytes':1048576}},file_record(root/'budget.json','required_evidence'))),
                   patch('msplatform.applications.rf_stationary._field_runtime',return_value=runtime),
-                  patch('msplatform.applications.rf_stationary.validate_preregistration',return_value={'field_sampling':{'expected_point_count':54}}),
+                  patch('msplatform.applications.rf_stationary.validate_preregistration',return_value={'field_sampling':{'expected_point_count':54}}) as validate_registration,
                   patch('msplatform.adapters.comsol.rf_stationary_field.run_field_operations',side_effect=inert)):
                 result=solve_comsol(resolved_runtime=root/'resolved.json',preregistration=root/'prereg.json',
                     science_task=root/'science.m',sampling_plan=root/'plan.json',budget=root/'budget.json',
                     run_id='20261127_120000__sim__comsol__rf-store-fixture',source_id='fixture',context=context,artifact_store=store)
+            self.assertEqual(validate_registration.call_args.kwargs['expected_resolved_sha256'], design['resolved_sha256'])
             manifest=Path(result['manifest']['path'])
             self.assertTrue(manifest.is_relative_to(store.root))
             document=json.loads(manifest.read_text(encoding='utf-8'))

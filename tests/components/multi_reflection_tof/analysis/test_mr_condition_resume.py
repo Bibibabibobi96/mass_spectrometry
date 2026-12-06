@@ -1,6 +1,7 @@
 """Focused MR resume metadata/lineage admission; no solver or job dispatch."""
 from contextlib import contextmanager, ExitStack
 import json
+import os
 from pathlib import Path
 from types import SimpleNamespace
 import tempfile
@@ -127,7 +128,14 @@ class ConditionResumeTests(unittest.TestCase):
         from msplatform.execution.owner import standalone_native_store
         from tests.components.multi_reflection_tof.analysis.test_mr_prism_model import context
         from msplatform.applications import mr_condition_terminal
-        with tempfile.TemporaryDirectory() as directory:
+        # The real observed fixture owns a private host ledger, not the gate's
+        # inherited grant. The native process bridge likewise starts a fresh grant.
+        inherited_lease = {
+            'MASS_SPECTROMETRY_HOST_RESOURCE_TOKEN': '',
+            'MASS_SPECTROMETRY_HOST_EXECUTION_LEASE_OWNER_PID': '',
+            'MASS_SPECTROMETRY_HOST_EXECUTION_LEASE_ROLE': '',
+        }
+        with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, inherited_lease):
             root=Path(directory);ctx,_=context(root);store=ArtifactStore(root/'store')
             model_path=Path(__file__).resolve().parents[4]/'src/msplatform/components/multi_reflection_tof/config/mr_physical_model_v2.json'
             model=json.loads(model_path.read_bytes())

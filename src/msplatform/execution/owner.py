@@ -30,6 +30,7 @@ from msplatform.execution.run_session import RunSession
 from msplatform.io.manifest_records import TERMINAL_JOURNAL_NAME
 from msplatform.execution.terminal_publication import TERMINAL_LOCK_NAME
 from msplatform.execution.stage_publication import publish_stage_terminal
+from msplatform.storage.store import NATIVE_STAGE_WRITER_PREDICATE
 
 
 _STORE_STAGE = ContextVar("managed_native_store_stage", default=None)
@@ -211,6 +212,7 @@ def standalone_native_store(store, *, task_key: str, budget: int, required_asset
 def recover_managed_native_store_stage(store, asset_id: str, *, context: ExecutionContext) -> bool:
     """Replay only an already terminal, fully proved Store stage after writer loss."""
     from contextlib import ExitStack
+    from msplatform.execution.native_source_guard import _group_binding_operations, _validate_bound_stage_operations
     from msplatform.io.file_identity import guarded_file_identity
     from msplatform.io.manifest_records import require_completed_terminal_publication, record_path
 
@@ -220,6 +222,9 @@ def recover_managed_native_store_stage(store, asset_id: str, *, context: Executi
         if len(candidates) != 1 or not candidates[0].is_dir():
             raise ValueError("native Store stage run identity is unavailable")
         root = candidates[0]
+        if (not stage_directory.is_relative_to(store.root / "assets" / "native_stage")
+                or stage_directory.name != asset_id or root.resolve(strict=True) != root):
+            raise ValueError("native Store stage recovery root differs")
         manifest_path = root / "run_manifest.json"
         require_completed_terminal_publication(manifest_path)
         manifest = _json(manifest_path)
@@ -249,10 +254,32 @@ def recover_managed_native_store_stage(store, asset_id: str, *, context: Executi
         with store._db() as db:
             row = db.execute("SELECT work FROM assets WHERE id=?", (asset_id,)).fetchone()
             token = row[0][len("inplace:"):]
-            bindings = db.execute("""SELECT b.operation_id,b.state FROM native_bindings b
-                JOIN native_binding_controls c ON c.binding_id=b.id WHERE c.control_id=?""", (token,)).fetchall()
-        bound_operations = {item[0] for item in bindings}
-        if (any(state != "complete" for _, state in bindings) or not operation_ids <= bound_operations
+            bindings = db.execute(f"""SELECT b.operation_id,b.state,b.worker_pid,b.worker_started,b.completion,
+                b.host_token,b.host_state_path,b.host_file_id,b.id FROM native_bindings b
+                JOIN native_binding_controls c ON c.binding_id=b.id
+                WHERE c.control_id=? AND {NATIVE_STAGE_WRITER_PREDICATE}""", (token,)).fetchall()
+            if any(bound[1] != "complete" for bound in bindings):
+                raise ValueError("native Store stage binding completion is unavailable")
+            bound_operations = set()
+            grouped = {}
+            for bound in bindings:
+                if bound[0] != "group":
+                    bound_operations.add(bound[0])
+                    continue
+                proof = json.loads(bound[4]) if bound[4] else {}
+                for item in _group_binding_operations(db, bound, proof, expected_operation_ids=expected):
+                    name = item["operation_id"]
+                    if name in grouped:
+                        raise ValueError("native Store stage group operation has multiple bindings")
+                    grouped[name] = (item, proof)
+        if bound_operations & grouped.keys():
+            raise ValueError("native Store stage group operation has multiple bindings")
+        group_writer = [item for item in operations if item["operation_id"] in grouped]
+        _validate_bound_stage_operations(group_writer, writer.get("resource_releases", []), grouped)
+        if terminal_status == "success" and any(item["observation"]["returncode"] != 0 for item in group_writer):
+            raise ValueError("successful native stage has a failed group operation")
+        bound_operations.update(grouped)
+        if (not operation_ids <= bound_operations
                 or (terminal_status == "success" and bound_operations != set(expected))):
             raise ValueError("native Store stage binding completion is unavailable")
         records = [*manifest.get("inputs", {}).values(), *manifest.get("outputs", [])]
@@ -279,10 +306,10 @@ def recover_managed_native_store_stage(store, asset_id: str, *, context: Executi
 
 def _native_stage_bindings(store: Any, asset_id: str) -> list[dict[str, str]]:
     with store._db() as db:
-        rows = db.execute("""SELECT b.run_id,b.operation_id,b.state FROM assets a
+        rows = db.execute(f"""SELECT b.run_id,b.operation_id,b.state FROM assets a
             JOIN native_binding_controls c ON c.control_id=substr(a.work,9)
             JOIN native_bindings b ON b.id=c.binding_id
-            WHERE a.id=? AND a.work LIKE 'inplace:%'""", (asset_id,)).fetchall()
+            WHERE a.id=? AND a.work LIKE 'inplace:%' AND {NATIVE_STAGE_WRITER_PREDICATE}""", (asset_id,)).fetchall()
     return [dict(run_id=row[0], operation_id=row[1], state=row[2]) for row in rows]
 
 
@@ -331,7 +358,12 @@ def _verify_recovery_stage(store: Any, asset_id: str, *, project: str,
                     or (manifest is not None and manifest.get("status") != completion.get("status"))
                     or writer.get("operations") != [] or writer.get("resource_releases") != []):
                 raise ValueError("Store recovery cannot prove the native stage run binding")
-        if any(binding["state"] == "active" for binding in bindings):
+        with store._db() as db:
+            active = db.execute("""SELECT 1 FROM assets a
+                JOIN native_binding_controls c ON c.control_id=substr(a.work,9)
+                JOIN native_bindings b ON b.id=c.binding_id
+                WHERE a.id=? AND a.work LIKE 'inplace:%' AND b.state='active'""", (asset_id,)).fetchone()
+        if active:
             raise ValueError("active native binding prevents Store recovery")
     return stage, bindings
 
@@ -419,9 +451,10 @@ def recover_store_stage(context: ExecutionContext | None, *, artifact_store: Any
     if status is not None:
         bound_parent_ids = {row["run_id"] for row in bindings}
         with artifact_store._db() as db:
-            rows = db.execute("""SELECT DISTINCT a.id FROM native_bindings b
+            rows = db.execute(f"""SELECT DISTINCT a.id FROM native_bindings b
                 JOIN native_binding_controls c ON c.binding_id=b.id
-                JOIN assets a ON a.work='inplace:'||c.control_id WHERE b.run_id=?""",
+                JOIN assets a ON a.work='inplace:'||c.control_id
+                WHERE b.run_id=? AND {NATIVE_STAGE_WRITER_PREDICATE}""",
                 (store_run_id,)).fetchall()
         child_ids = {row[0] for row in rows}
         if publication is not None:
@@ -786,10 +819,12 @@ def run_managed_stage(context: ExecutionContext, *, descriptor: Mapping[str, Any
             write_json_atomic(session.execution_request, updated_request)
             request = updated_request
             session.add_input("owner_authority_0", frozen_action_record)
-            from msplatform.execution.native_artifact_controls import protect_native_controls
+            from msplatform.execution.native_artifact_controls import protect_native_controls, protect_native_stage_writer
             with protect_native_controls(store, run_id=parent_scope["run_id"],
                     claim_ids=(*parent_scope["claim_ids"], stage_claim),
-                    reservation_ids=parent_scope["reservation_ids"], work_directory=parent_scope["work_directory"]):
+                    reservation_ids=parent_scope["reservation_ids"], work_directory=parent_scope["work_directory"]), \
+                 protect_native_stage_writer(store, parent_run_id=parent_scope["run_id"],
+                                             stage_run_id=run_id, claim_id=stage_claim):
                 result = dict(action(session))
         except BaseException as failure:
             primary = failure

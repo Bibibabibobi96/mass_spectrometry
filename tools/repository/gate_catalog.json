@@ -1167,6 +1167,12 @@
             "dependency_profile": "locked"
           },
           {
+            "matches": [{"regex": "^src/msplatform/(?:execution/(?:native_artifact_controls|native_source_guard|owner|processes)|storage/store)\\.py$", "reason": "store_stage_writer_attribution_changed"}],
+            "modules": ["tests/contracts/test_native_stage_writer_attribution.py"],
+            "additive": true,
+            "dependency_profile": "locked"
+          },
+          {
             "matches": [{"regex": "^src/msplatform/execution/(?:native_source_guard|file_lock)\\.py$", "reason": "sealed_store_reader_lock_changed"}],
             "modules": [
               "tests/contracts/test_execution_runtime.py",
