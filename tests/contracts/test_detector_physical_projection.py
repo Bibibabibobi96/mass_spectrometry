@@ -8,6 +8,7 @@ from pathlib import Path
 
 from tests.contracts.test_simion_geometry_compiler import compiler_inputs
 from msplatform.adapters.simion.geometry_compiler import compile_geometry
+from msplatform.assembly.models.oa_tof.split_geometry import admit_split_geometry_facts
 
 LUA = (os.environ["SIMION_LUA_EXE"] if "SIMION_LUA_EXE" in os.environ else
        shutil.which("lua") or shutil.which("lua5.1") or "C:/Program Files/SIMION-2020/lua.exe")
@@ -18,7 +19,7 @@ class DetectorPhysicalProjectionTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             assembly, numerics, _ = compiler_inputs(Path(directory))
             before = copy.deepcopy((assembly, numerics))
-            result = compile_geometry(assembly, numerics=numerics)
+            result = compile_geometry(admit_split_geometry_facts(assembly), numerics=numerics)
             detector = next(s for s in result.downstream_specs if s['role'] == 'detector')
             body = assembly['components_resolved']['tof']['geometry_mm']
             marker = numerics['detector_marker']
@@ -118,7 +119,7 @@ class DetectorNativePlanTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             assembly, numerics, _ = compiler_inputs(root / 'author')
-            compiled = compile_geometry(assembly, numerics=numerics)
+            compiled = compile_geometry(admit_split_geometry_facts(assembly), numerics=numerics)
             plan = plan_geometry_build(compiled, run_directory=root / 'plan', seed_record=SEED,
                                        native_path_resource=NATIVE_PATH)
             projection = plan.materializations[str(root / 'plan/inputs/downstream_projection.lua')]

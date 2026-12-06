@@ -17,7 +17,8 @@ class CliValidationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary) / "selected-store"
 
-            def admission(resolved, *, context, artifact_store):
+            def admission(resolved, *, context, artifact_store, check_host):
+                self.assertIs(check_host, False)
                 self.assertEqual(resolved["schema_version"], 4)
                 self.assertIsNone(context)
                 self.assertIsInstance(artifact_store, ArtifactStore)

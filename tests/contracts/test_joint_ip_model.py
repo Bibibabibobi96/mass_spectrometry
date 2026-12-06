@@ -21,8 +21,22 @@ from msplatform.adapters.simion.electrode_projection import scientific_multipole
 from msplatform.adapters.simion.prepared_model import RF_IP_PHYSICS, compile_prepared_model, require_prepared_model
 from msplatform.adapters.simion.rf_fields import _domain_labels, plan_rf_fields
 from msplatform.io.file_identity import file_sha256
+from msplatform.io.manifest_records import file_record
+from msplatform.results.artifacts import OpenedArtifact
 
 ROOT=Path(__file__).resolve().parents[2]
+
+
+def _opened_geometry_fixture(path):
+    record = file_record(path, 'required_evidence')
+    return OpenedArtifact(
+        kind='geometry_artifact', product_id='geometry', reference={'manifest': {}},
+        manifest_location=path.parent/'inert_geometry_manifest.json',
+        metadata={'backend': 'simion', 'geometry_materialized': True,
+                  'field_status': 'not_solved', 'source_status': 'not_requested'},
+        records={'compiled_geometry': record}, paths={'compiled_geometry': path},
+        producer={'status': 'success', 'mode': 'geometry_only', 'project': 'instrument_assembly'},
+    )
 
 
 class JointIpModelTests(unittest.TestCase):
@@ -67,7 +81,6 @@ class JointIpModelTests(unittest.TestCase):
         from tests.contracts.test_simion_rf_prepared_model import assets_at
         from msplatform.adapters.simion.native_plans import plan_model_preparation
         from msplatform.adapters.simion.resources import structural_seed_path
-        from msplatform.io.manifest_records import file_record
         model=compile_prepared_model(self.compiled,self.compiled.components_resolved,drive=self.drive,physics=RF_IP_PHYSICS)
         with tempfile.TemporaryDirectory() as directory:
             root=Path(directory).resolve();assets=assets_at(root/'source',self.compiled)
@@ -117,7 +130,6 @@ class JointIpModelTests(unittest.TestCase):
         from msplatform.applications import field_admission as field_closure
         from msplatform.execution.owner import standalone_native_store
         from msplatform.execution.terminal_publication import publish_terminal_state
-        from msplatform.io.manifest_records import file_record
         from msplatform.storage import ArtifactStore
 
         model=compile_prepared_model(self.compiled,self.compiled.components_resolved,drive=self.drive,physics=RF_IP_PHYSICS)
@@ -227,7 +239,6 @@ class JointIpModelTests(unittest.TestCase):
                                    physics=dict(field_model='external_electrostatic_linear',boundary_policy='native_zero_neumann'))
 
     def test_nonzero_verified_clock_authority_is_refused_before_owner(self):
-        from msplatform.io.manifest_records import file_record
         from msplatform.contracts.machine_contracts import ContractError
         with tempfile.TemporaryDirectory() as directory:
             root=Path(directory);geometry=root/'geometry.json';geometry.write_text(json.dumps(asdict(self.compiled)),encoding='utf-8')
@@ -238,7 +249,7 @@ class JointIpModelTests(unittest.TestCase):
             request=dict(groups=copy.deepcopy(self.drive['groups']),clock={'phase_reference_instrument_time_us':0.},
                 clock_authority=dict(contract=file_record(contract,'required_evidence'),data_root=str(root)),ip_schedule=copy.deepcopy(self.drive['ip_schedule']))
             request['ip_schedule']['clock']['authority_sha256']=file_sha256(epoch)
-            source=SimpleNamespace(data_path=lambda key:geometry,reference={'manifest':{}})
+            source=_opened_geometry_fixture(geometry)
             context=SimpleNamespace(tools={'simion':Path(__file__).resolve()},execution_root=root)
             stage=dict(limits={'transient_run_directory_bytes':1},artifact_retention={})
             with patch('msplatform.results.artifacts.open_artifact',return_value=source), \
@@ -251,7 +262,7 @@ class JointIpModelTests(unittest.TestCase):
     def test_public_prepare_consumes_shared_epoch_and_original_schedule(self):
         with tempfile.TemporaryDirectory() as directory:
             root=Path(directory);path=root/'geometry.json';path.write_text(json.dumps(asdict(self.compiled)),encoding='utf-8')
-            source=SimpleNamespace(data_path=lambda key:path, reference={'manifest':{}})
+            source=_opened_geometry_fixture(path)
             context=SimpleNamespace(tools={'simion':Path(__file__).resolve()},execution_root=root,workspace=root)
             request=dict(groups=copy.deepcopy(self.drive['groups']),clock={'phase_reference_instrument_time_us':0.},
                          clock_authority={'example_resource':'instrument_clock_authority_v1.json'},ip_schedule=copy.deepcopy(self.drive['ip_schedule']))

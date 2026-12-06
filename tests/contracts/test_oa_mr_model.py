@@ -17,6 +17,7 @@ from msplatform.io.manifest_records import file_record
 from tests.components.multi_reflection_tof.analysis.test_mr_provider_trial_transport import _plans
 from tests.components.multi_reflection_tof.test_support.mr_geometry_inputs import geometry_authority
 from tests.contracts.test_simion_rf_prepared_model import assets_at
+from tests.contracts.test_joint_ip_model import _opened_geometry_fixture
 
 
 class OaMrDriveTransportTests(unittest.TestCase):
@@ -47,10 +48,10 @@ class OaMrModelTests(unittest.TestCase):
             design=dict(requirements=a['accelerator_requirements'], geometry_profile=a['geometry_profile'])))
         mr = resolve_component(dict(provider_id='multi_reflection_tof', geometry_profile_id=a['geometry_profile_id'],
             design=dict(contract=contract, accelerator_requirements=a['accelerator_requirements'], geometry_profile=a['geometry_profile'])))
-        components = {name: oa if row['project_id'] == 'orthogonal_accelerator' else mr for name, row in plan['components'].items()}
-        cls.oa = next(k for k,v in plan['components'].items() if v['project_id'] == 'orthogonal_accelerator')
-        cls.mr = next(k for k,v in plan['components'].items() if v['project_id'] == 'multi_reflection_tof')
-        assembly = assemble(plan['recipe'], components)
+        components = {name: oa if row['component_id'] == 'orthogonal_accelerator' else mr for name, row in plan['components'].items()}
+        cls.oa = next(k for k,v in plan['components'].items() if v['component_id'] == 'orthogonal_accelerator')
+        cls.mr = next(k for k,v in plan['components'].items() if v['component_id'] == 'multi_reflection_tof')
+        assembly = assemble(plan['composition'], components)
         d = dict(cell_mm_xyz=dict.fromkeys('xyz', .1), pa_bounds_mm={axis+suffix: (-1000. if suffix == '_min' else 1000.) for axis in 'xyz' for suffix in ('_min','_max')})
         names = [r['electrode_group_id'] for r in mr.assembly_interface['component_electrodes']]
         permutation = dict(zip(names, reversed(range(1, len(names)+1)), strict=True))
@@ -177,7 +178,7 @@ class OaMrModelTests(unittest.TestCase):
         from unittest.mock import patch
         with tempfile.TemporaryDirectory() as directory:
             root=Path(directory); path=root/'geometry.json';path.write_text(json.dumps(asdict(self.compiled)),encoding='utf-8')
-            source=SimpleNamespace(data_path=lambda key:path,reference={'manifest':{}})
+            source=_opened_geometry_fixture(path)
             context=SimpleNamespace(tools={'simion':Path(__file__).resolve()},execution_root=root,workspace=root)
             request=dict(oa_groups=copy.deepcopy(self.drive['oa_groups']),mr_authority=copy.deepcopy(self.drive['mr_authority']),pulse=copy.deepcopy(self.drive['pulse']),clock={'phase_reference_instrument_time_us':0.},clock_authority={'example_resource':'instrument_clock_authority_v1.json'})
             stage=dict(limits={'transient_run_directory_bytes':1},artifact_retention={})

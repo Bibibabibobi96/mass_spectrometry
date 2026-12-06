@@ -7,6 +7,7 @@ import unittest
 from unittest.mock import patch
 
 from tests.contracts.test_simion_model_execution import model_plan
+from tests.contracts.test_support.split_rf_fixture import model_split_facts
 from msplatform.applications.assembly_fields import execute_fields
 from msplatform.applications.field_admission import load_field_model
 from msplatform.adapters.simion.prepared_model import compile_prepared_model, model_geometry
@@ -26,7 +27,7 @@ def published_model(root, mutation):
         drive = copy.deepcopy(document['drive'])
         drive['clock']['clock_epoch_id'] += '_other'
         model = compile_prepared_model(model_geometry(model), document['components_resolved'],
-            drive=drive, physics=document['physics'])
+            drive=drive, physics=document['physics'], split_facts=model_split_facts(model))
     producer = root/'producer'
     producer.mkdir()
     records, names = {}, {}
