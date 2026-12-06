@@ -114,8 +114,8 @@ class PairedPulseCompositionTests(unittest.TestCase):
                     ('parent','pulse_prepare',123,'active',str(root/'host.sqlite'),'token','{"pid":1,"started":"1"}',birth))
             db.close()
             with patch.dict('os.environ',{'MASS_SPECTROMETRY_RUN_DIRECTORY':str(run)}), \
-                    patch('msplatform.execution.native_artifact_controls.validate_host_binding',return_value={'record':{'role':'GATE','stage':'prepare'}}), \
-                    patch('msplatform.execution.native_artifact_controls.validate_host_worker') as proof:
+                    patch('msplatform.storage.native_control_evidence.validate_host_binding',return_value={'record':{'role':'GATE','stage':'prepare'}}), \
+                    patch('msplatform.storage.native_control_evidence.validate_host_worker') as proof:
                 self.assertEqual(worker.authenticate_phase(path,123,birth+7),spec)
                 self.assertEqual(proof.call_args.args[-1],birth)
                 with self.assertRaisesRegex(ValueError,'creation identity differs'):

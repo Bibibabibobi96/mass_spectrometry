@@ -110,7 +110,11 @@ if($failure){throw $failure}
                         from msplatform.execution.processes import ProcessExecutionError
                         expectation = self.assertRaises(ProcessExecutionError) if mode=='not_created' else self.assertRaisesRegex(ValueError,'inert ACK refusal') if mode=='ack_refused' else self.assertRaises(FileNotFoundError) if mode in ('no_completion','stopped_no_receipt') else nullcontext()
                         injection = mock.patch.object(store,'record_native_worker',side_effect=ValueError('inert ACK refusal')) if mode=='ack_refused' else nullcontext()
-                        with expectation, injection:
+                        # This fixture owns a private scheduler, not the enclosing GATE lease.
+                        private_host = dict(MASS_SPECTROMETRY_HOST_RESOURCE_TOKEN="",
+                            MASS_SPECTROMETRY_HOST_EXECUTION_LEASE_OWNER_PID="",
+                            MASS_SPECTROMETRY_HOST_EXECUTION_LEASE_ROLE="")
+                        with expectation, injection, mock.patch.dict(os.environ, private_host):
                             result=run_job_bound_worker(context,executable=context.powershell_executable,
                             arguments=['-NoProfile','-File',str(driver),str(resource_path('host_execution_lease.ps1')),
                                 str(resource_path('windows_job_support.ps1')),sys.executable,str(root),str(context.host_state_path),str(context.policy_path),mode],

@@ -200,11 +200,15 @@ class RfOaOwnerPlanTests(unittest.TestCase):
         from msplatform.adapters.simion.geometry_execution import execute_geometry
         from msplatform.adapters.simion.geometry_plan import plan_geometry_build
         from msplatform.adapters.simion.resources import structural_seed_path
+        from msplatform.io.simion_surface_samples import read_surface_samples
         from msplatform.io.manifest_records import file_record, verify_record
 
         compiled = check_variant("two")
         with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory).resolve()
+            root = Path(directory).resolve() / "run"
+            root.mkdir()
+            private = root.with_name("native-work")
+            private.mkdir()
             seed = file_record(structural_seed_path(1), "required_evidence")
             plan = plan_geometry_build(
                 compiled,
@@ -219,6 +223,10 @@ class RfOaOwnerPlanTests(unittest.TestCase):
                 context = SimpleNamespace(tools={"simion": Path(__file__).resolve()})
                 expected_operation_ids = tuple(row["operation_id"] for row in plan.operations)
                 calls = []
+                writers_stopped = True  # the inert operation returns only after its files close
+
+                def native_work_directory(self):
+                    return private
 
                 def canonical_path(self, path):
                     return Path(path).resolve()
@@ -236,12 +244,27 @@ class RfOaOwnerPlanTests(unittest.TestCase):
                     (self.log_dir / f"operation_{len(self.calls):04d}.stdout.log").write_text(
                         operation["success_marker"]
                     )
-                    for path in operation["outputs"]:
-                        Path(path).write_bytes(b"INERT TEST OUTPUT")
+                    outputs = [Path(path) for path in operation["outputs"]]
+                    surfaces = [path for path in outputs if path.name.endswith("_surface.parquet")]
+                    testcase.assertIs(options["run_in_native_work"], bool(surfaces))
+                    for path in outputs:
+                        if path in surfaces:
+                            (private / path.with_suffix(".csv").name).write_text(
+                                "0,0,0,0.5,nil,nil\n", encoding="ascii"
+                            )
+                        else:
+                            path.write_bytes(b"INERT TEST OUTPUT")
 
+
+            testcase = self
             session = Session()
             result = execute_geometry(session, compiled=compiled, seed_record=seed, limits={})
             self.assertEqual(session.calls, list(session.expected_operation_ids))
+            surfaces = [Path(path) for path in plan.declared_outputs if str(path).endswith("_surface.parquet")]
+            self.assertTrue(surfaces)
+            for path in surfaces:
+                self.assertEqual(read_surface_samples(path), [(0, 0, 0, 0.5, None, None)])
+            self.assertEqual(list(root.rglob("*_surface.csv")), [])
             from msplatform.adapters.simion.geometry_execution import native_resource_path
 
             for name in (
