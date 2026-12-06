@@ -1,0 +1,76 @@
+diff --git a/tests/contracts/test_simion_rf_fields.py b/tests/contracts/test_simion_rf_fields.py
+index 58c22cb809ed78c5f9b5dc1232bb4e9ff2d583a9..dc18fed1b30f20f18e213eb0b3492406405dcfb8 100644
+--- a/tests/contracts/test_simion_rf_fields.py
++++ b/tests/contracts/test_simion_rf_fields.py
+@@ -187,10 +187,10 @@ class RfFieldTests(unittest.TestCase):
+                     elif op=='audit_fields':
+                         protected={row['path'] for row in options['immutable_input_records']}
+                         expected={record['path'] for name,record in product['data'].items() if '_family_' in name or name.endswith('_surface_witnesses')}
+-                        self.assertTrue(expected <= protected)
+-                        wires = protected - expected
+-                        self.assertEqual(len(wires), len(session.domains))
+-                        self.assertTrue(all(Path(path).is_relative_to(session.native_work_directory()) for path in wires))
++                        wires = {session.native_work_directory()/f'{name}_surface.csv' for name in session.domains}
++                        self.assertEqual(protected, expected | {str(path) for path in wires})
++                        for path in wires:
++                            self.assertEqual(path.read_bytes(), b'0,0,0,0.25,nil,nil\n')
+                         self.assertTrue(all(Path(path).is_relative_to(session.run_dir) for path in expected))
+                         self.assertFalse(list(session.run_dir.rglob('*_surface.csv')))
+                 self.assertTrue(all('fly' not in op.lower() for op,_ in session.requests))
+@@ -236,8 +236,13 @@ class RfFieldTests(unittest.TestCase):
+                     self.assertFalse((current.run_dir/'simion/fields').exists())
+                     actual={r['path'] for r in current.requests[0][1]['immutable_input_records']}
+                     expected={record['path'] for name,record in original_data.items() if '_family_' in name or name.endswith('_surface_witnesses')}
+-                    self.assertEqual(actual,expected)
++                    wires = {current.native_work_directory()/f'{name}_surface.csv' for name in current.domains}
++                    self.assertEqual(actual,expected | {str(path) for path in wires})
++                    for path in wires:
++                        self.assertEqual(path.read_bytes(), b'0,0,0,0.25,nil,nil\n')
+                     selected=publish(current,result)
++                    self.assertTrue(all(not Path(record['path']).is_relative_to(current.native_work_directory())
++                                        for record in open_artifact(selected, expected_kind='field_bundle').data_records.values()))
+                 self.assertEqual(open_artifact(first_ref,expected_kind='field_bundle').data_records,original_data)
+ 
+     def test_spatial_identity_excludes_drive_clock_and_source_but_binds_numerics_and_raw(self):
+@@ -316,7 +321,7 @@ class RfFieldTests(unittest.TestCase):
+                 root=Path(directory);paths=[]
+                 for suffix in ['.pa#','.pa0','.pa1','.pa-surf']:
+                     path=root/('inert'+suffix);path.write_bytes(b'INERT_NOT_NATIVE');paths.append(str(path))
+-                witness=root/'surface.csv';witness.write_text('0,0,0,0.25,nil,nil\n')
++                witness=root/'surface.csv';witness.write_bytes(b'0,0,0,0.25,nil,nil\n')
+                 output=root/'audit.json'
+                 spec=dict(output=str(output),assets=[dict(domain_id='real_domain',carrier_path=paths[1],family_paths=paths,
+                     response_ids=[1],grid=dict(nx=3,ny=3,nz=3,dx_mm=.2,dy_mm=.3,dz_mm=.4),
+@@ -435,7 +440,16 @@ class RfFieldTests(unittest.TestCase):
+                     report=dict(role='simion_rf_fractional_field_audit',status='success',checked_domains=domains,fixture='INERT_ONLY')
+                     paths=[record['path'] for record in options['immutable_input_records']]
+                     self.assertTrue(paths)
+-                    observed.append(list(options['immutable_input_records']))
++                    wires = {Path(path) for path in paths if Path(path).suffix == '.csv'}
++                    self.assertEqual({path.name for path in wires}, {f'{name}_surface.csv' for name in domains})
++                    self.assertTrue(all(path.parent.parent == store.root/'work' for path in wires))
++                    self.assertEqual(len({path.parent for path in wires}), 1)
++                    for path in wires:
++                        self.assertEqual(path.read_bytes(), b'0,0,0,0.25,nil,nil\n')
++                        self.assertEqual(file_record(path, 'required_evidence'),
++                                         next(record for record in options['immutable_input_records']
++                                              if record['path'] == str(path)))
++                    observed.append((set(paths), wires))
+                     code="from pathlib import Path;import json\nfor p in "+repr(paths)+":\n try:\n  stream=open(p,'ab');stream.close()\n except PermissionError: pass\n else: raise AssertionError('original source lacks immutable OS guard')\nPath("+repr(str(run/'results/rf_field_audit.json'))+").write_text("+repr(json.dumps(report))+")\nprint('INDEPENDENT_RF_FIELDS_READBACK=PASS')"
+                 replaced=dict(options,executable=Path(sys.executable),arguments=['-I','-c',code],role='GATE',stage='inert_rf_field_native_observation')
+                 return actual_process(context,**replaced)
+@@ -468,8 +482,12 @@ class RfFieldTests(unittest.TestCase):
+                     selected=reread
+                 for path,before in original_bytes.items():self.assertEqual(Path(path).read_bytes(),before)
+                 self.assertEqual(len(observed),3)
+-                self.assertEqual({r['path'] for r in observed[1]},original_paths)
+-                self.assertEqual({r['path'] for r in observed[2]},original_paths)
++                private_roots = set()
++                for guarded, wires in observed[1:]:
++                    self.assertEqual(guarded, original_paths | {str(path) for path in wires})
++                    private_roots.update(path.parent for path in wires)
++                    self.assertTrue(all(not path.exists() for path in wires))
++                self.assertEqual(len(private_roots), 2)
+ 
+ 
+ if __name__=='__main__':unittest.main()
