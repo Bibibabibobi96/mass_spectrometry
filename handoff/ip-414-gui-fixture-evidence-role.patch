@@ -1,0 +1,26 @@
+diff --git a/tests/components/ion_processor/test_field_diagnostics.py b/tests/components/ion_processor/test_field_diagnostics.py
+index 85dd9474b09b2d56faa02917fdfae2dc7e0c2488..49a702d46daf89a35767dc88b60668e686d550d1 100644
+--- a/tests/components/ion_processor/test_field_diagnostics.py
++++ b/tests/components/ion_processor/test_field_diagnostics.py
+@@ -943,6 +943,9 @@ assert(loadfile(arg[1]))()
+             paths = [moved/"results"/name for name in (
+                 "native_field_observations.json", "native_field_samples.parquet", "native_potential_audit.parquet")]
+             outputs = [file_record(path, recorded_path=path.relative_to(moved)) for path in paths]
++            # Preserve the typed receipt's declared evidence role in the owner manifest,
++            # just as prepared GUI publication does.
++            outputs[0] = {**receipt, "path": paths[0].relative_to(moved).as_posix()}
+             document = {"project": "ion_processor", "run_id": moved.name, "status": "success",
+                         "inputs": {"model": committed["resolved_model"]}, "outputs": outputs[:-1]}
+             manifest.write_text(json.dumps(document), encoding="utf-8")
+@@ -954,6 +957,11 @@ assert(loadfile(arg[1]))()
+             self.assertFalse(derivative.exists())
+             document["outputs"] = outputs
+             manifest.write_text(json.dumps(document), encoding="utf-8")
++            from msplatform.applications.ip_gui_replay import _sealed_field_observations
++
++            gui_inputs = _sealed_field_observations(moved, document)
++            self.assertEqual(gui_inputs["receipt"], records["receipt"])
++            self.assertEqual(gui_inputs["model"], records["resolved_model"])
+             with (mock.patch.dict(os.environ, {"SOURCE_DATE_EPOCH": "0"}),
+                   matplotlib.rc_context({"svg.hashsalt": "ip-typed-parity"})):
+                 cold = application.export_current_field_diagnostics(
