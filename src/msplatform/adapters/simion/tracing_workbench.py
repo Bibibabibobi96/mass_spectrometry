@@ -170,9 +170,12 @@ def plan_ip_mr_tracing_workbench(compiled: Any, *, admission: Mapping[str, Any],
     roles = policy['roles']
     external_copies = []
     copy_paths = {}
-    def record(key):
+    def record(key, *, copy_asset=True):
         source_record = source.data_records[key]
         source_path = source.data_path(key)
+        if not copy_asset:
+            # Keep the admitted witness identity for managed private-wire lowering.
+            return dict(source_record, path=str(source_path))
         stem = key[:-len('_surface')]+'_collision' if key.endswith('_surface') else key
         destination = root/'inputs/native_fields'/(stem+source_path.suffix)
         external_copies.append(dict(source_record=source_record,destination=str(destination)))
@@ -180,7 +183,7 @@ def plan_ip_mr_tracing_workbench(compiled: Any, *, admission: Mapping[str, Any],
         return dict(source_record)
     assets = {roles['background']: {'pa': record('background')}}
     for name in (roles['rf'], roles['ip'], roles['analyzer'], roles['detector']):
-        assets[name] = {'pa': record(name + '_collision'), 'surface_witnesses': record(name + '_witness')}
+        assets[name] = {'pa': record(name + '_collision'), 'surface_witnesses': record(name + '_witness', copy_asset=False)}
         if name + '_surface' in source.data_records: assets[name]['fractional_surface'] = record(name + '_surface')
         if name + '_surface_state' in source.data_records: assets[name]['surface_state'] = record(name + '_surface_state')
         if 'fractional_surface' not in assets[name] and 'surface_state' not in assets[name]:

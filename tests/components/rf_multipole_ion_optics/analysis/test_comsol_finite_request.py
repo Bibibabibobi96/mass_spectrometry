@@ -47,7 +47,7 @@ def named_authors(repo, cases):
         pilot['scope'] = dict(project_id='rf_multipole_ion_optics', runtime_profile_id=case['runtime_profile_id'],
             stop_stage=case.get('stop_stage', 'transport'), design_profile_id=resolved['design_profile_id'],
             particle_source_profile_id=resolved['particle_source']['profile_id'],
-            particle_count=runtime._particle_count(Path(resolved['particle_source']['path'])),
+            particle_count=resolved['particle_source']['particle_count'],
             solver_numerics_profile_ids={solver: resolved['solver_numerics'][solver]['profile_id'] for solver in ('comsol','simion')},
             allowed_solvers=[case['solver']], retention_class='solver_review', authorized_run_id=case['run_id'],
             expected_run_parent_resolved_design_sha256=resolved['design_profile_resolution']['resolved_design']['resolved_sha256'])

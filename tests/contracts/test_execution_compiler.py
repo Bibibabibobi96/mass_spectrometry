@@ -1,6 +1,5 @@
 """Direct capability/source diagnostics remain without the retired Plan compiler."""
 import copy
-import csv
 import json
 import os
 from pathlib import Path
@@ -13,6 +12,7 @@ from unittest.mock import patch
 from msplatform.inputs.rf_runtime import resolve_runtime_profile
 from msplatform.inputs.tracing_author import read_trace_author
 from msplatform.io.file_identity import file_sha256
+from msplatform.io.rf_transport_source import read_recorded_rf_source
 from msplatform.particle_release.release import validate_release_spec
 from tools.repository.owner_contracts import query_capabilities
 from tools.repository.repository_root import REPO_ROOT
@@ -73,11 +73,13 @@ class DirectSourceDiagnosticTests(unittest.TestCase):
         self.assertEqual(design["drive"]["frequency_Hz"],1100000.)
         source=value["particle_source"]
         self.assertEqual(source["profile_id"],"family_mother_sample_v1_n100")
-        self.assertEqual(file_sha256(Path(source["path"])).upper(),source["sha256"])
-        with Path(source["path"]).open(newline="",encoding="utf-8") as stream:
-            rows=list(csv.DictReader(stream))
-        self.assertEqual([int(row["particle_id"]) for row in rows],list(range(1,101)))
-        self.assertTrue(all(float(row["mass_amu"])==100. and int(row["charge_state"])==1 for row in rows))
+        path = Path(source["path"])
+        self.assertEqual(file_sha256(path).upper(), source["sha256"])
+        binding = source["recorded_source_receipt"]
+        _, rows = read_recorded_rf_source(
+            path, Path(binding["path"]), expected_receipt_sha256=binding["sha256"])
+        self.assertEqual([row["particle_id"] for row in rows], list(range(1, 101)))
+        self.assertTrue(all(row["mass_amu"] == 100. and row["charge_state"] == 1 for row in rows))
 
     def test_direct_runtime_profile_rejects_missing_unknown_and_foreign_profiles(self):
         for profile in ("", "missing"):

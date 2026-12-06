@@ -1,6 +1,5 @@
 """Software-only proof for the paired-pulse typed birth authority."""
 
-import csv
 import json
 from pathlib import Path
 import struct

@@ -12,7 +12,7 @@ from unittest.mock import patch
 
 from msplatform.applications.paired_accelerator_pulse import _hold_pulse_sources
 from msplatform.applications.paired_accelerator_pulse_inputs import prepare, guard_current_static_field
-from msplatform.contracts.particle_physics import AMU_KG
+from msplatform.contracts.particle_physics import AMU_KG, mass_to_charge_th
 from msplatform.io.manifest_records import file_record
 from msplatform.io.strict_json import StrictJsonError
 from msplatform.results.single_reflection_source import select_timed_pre_pulse_states
@@ -225,7 +225,9 @@ class PairedPulsePreparationTests(unittest.TestCase):
                         manifest=file_record(manifest),source_stage='solved_saved',solution=file_record(receipt))
                     if mode=='clock':witness.collection['clock_epoch_id']='other'
                     elif mode=='charge':
-                        for row in witness.f.states+witness.provenance['mother_records']:row['charge_state']=0
+                        # Valid typed ion, but outside paired pulse's charge +1 admission.
+                        for row in witness.f.states+witness.provenance['mother_records']:
+                            row.update(charge_state=2, mass_to_charge_Th=mass_to_charge_th(row['mass_amu'], 2))
                     elif mode=='energy':witness.collection['native_shared_states'][0]['kinetic_energy_eV']+=10.
                     else:witness.collection['native_shared_states'][0]['z_mm']=witness.plan['accelerator_geometry']['grid1_z_mm']+1.
                     source=witness.opened();off=witness.time+witness.model['drive']['pulse']['width_us']
@@ -235,7 +237,9 @@ class PairedPulsePreparationTests(unittest.TestCase):
                             absolute_tolerance=1e-6,simion_trajectory_quality=10))
                     path=root/'pulse.json';path.write_text(json.dumps(author));output=root/'rejected'
                     with patch('msplatform.applications.paired_accelerator_pulse_inputs.read_current_paired_static_field_source',return_value=static_source):
-                        with self.assertRaises((ValueError,TypeError)):
+                        rejected = (self.assertRaisesRegex(ValueError, r'charge \+1') if mode == 'charge'
+                                    else self.assertRaises((ValueError, TypeError)))
+                        with rejected:
                             prepare(path,output,trajectory_source=source)
                     self.assertFalse((output/'source.parquet').exists());self.assertFalse((output/'source_metadata.json').exists())
                 finally:

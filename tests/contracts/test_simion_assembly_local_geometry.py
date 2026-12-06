@@ -45,35 +45,70 @@ class LocalGeometryFixture:
 class LocalGeometryTests(LocalGeometryFixture, unittest.TestCase):
     def test_real_background_and_local_reject_forged_source_layout(self):
         from types import SimpleNamespace
-        from tests.contracts.test_simion_assembly_ideal_grids import BackgroundIdealGridTests
+        from msplatform import assembly, components
+        from msplatform.components.registry import ProviderDescriptor, register_provider
+        from msplatform.contracts.machine_contracts import ContractError
+        from tests.contracts.test_support import registered_component as toy
         from msplatform.adapters.simion.generic_geometry import (
             compile_assembly_background_geometry, compile_assembly_local_geometry,
-            validate_assembly_background_geometry,
+            validate_assembly_background_geometry, validate_assembly_local_geometry,
         )
-        BackgroundIdealGridTests.setUpClass()
-        fixture = BackgroundIdealGridTests
-        numerics = dict(domain=fixture.domain, pitch_mm=2, boundary='native_zero_neumann',
-                        ideal_surface_rows=fixture.rows)
-        compiled = compile_assembly_background_geometry(SimpleNamespace(**fixture.snapshot),
-            numerics=numerics, group_static_voltages=fixture.static)
+
+        provider = 'toy_local_field_layout'
+
+        def resolve(source, profile):
+            resolved, interface = toy.resolve(source, profile)
+            return resolved, dict(interface, component_id=provider)
+
+        def validate(source, resolved, interface):
+            if resolve(source, interface.get('geometry_profile_id')) != (resolved, interface):
+                raise ContractError('local field fixture source or interface mismatch')
+
+        def members(resolved, interface):
+            width = resolved['width_mm']
+            return [*toy.members(resolved, interface), dict(member_id='sheet', electrode_group_id='body',
+                         shape=dict(kind='box', center_mm=[0, 0, 2], size_mm=[width, width, 0]),
+                         source_refs=['/width_mm'], local_frame_id='toy_local', length_unit='mm',
+                         representation_role='ideal_surface')]
+
+        register_provider(ProviderDescriptor(provider, provider, resolve, validate, members, (__name__,)))
+        component = components.resolve_component(dict(provider_id=provider, design=dict(width_mm=2)))
+        transform = self.members[0]['transform'] | {'from_frame_id': 'toy_local'}
+        design = assembly.assemble(dict(schema_version=5, role='assembly_composition',
+            assembly_definition_id='local_field_layout', assembly_frame_id='world',
+            position_tolerance_mm=1e-6, angular_tolerance_rad=1e-6, connections=[], containments=[],
+            instances=[dict(instance_id='part', component_id=provider, transform=transform)]),
+            {'part': component})
+        snapshot = {name: getattr(design, name) for name in
+                    ('composition_plan', 'components_resolved', 'components_source')}
+        static = [dict(instance_id='part', electrode_group_id='body', voltage_v=0)]
+        numerics = dict(domain=self.domain, pitch_mm=2, boundary='native_zero_neumann',
+                        ideal_surface_rows=[dict(instance_id='part', member_id='sheet', row_index=3)])
+        compiled = compile_assembly_background_geometry(design, numerics=numerics, group_static_voltages=static)
         validate_assembly_background_geometry(compiled)
         forged = copy.deepcopy(compiled)
         forged['source_snapshot']['composition_plan']['composition']['instances'][0]['transform']['translation_mm'][0] += 1
         with self.assertRaises(ValueError):
             validate_assembly_background_geometry(forged)
-        bad_provider = copy.deepcopy(fixture.snapshot)
+        bad_provider = copy.deepcopy(snapshot)
         instance = next(iter(bad_provider['components_source']))
         bad_provider['components_source'][instance]['unexpected_geometry_authority'] = True
         with self.assertRaises(ValueError):
             compile_assembly_background_geometry(SimpleNamespace(**bad_provider),
-                numerics=numerics, group_static_voltages=fixture.static)
-        altered = copy.deepcopy(fixture.snapshot)
-        altered['composition_plan']['composition']['instances'][0]['transform']['translation_mm'][0] += 1
+                numerics=numerics, group_static_voltages=static)
+        altered = copy.deepcopy(snapshot)
+        altered['composition_plan']['composition']['instances'][0]['transform']['translation_mm'][2] += 1
         local = dict(domain=self.domain, pitch_mm=[1., 1., 1.], dimensions=[9, 9, 9],
-                     active_window=self.window, ideal_surface_rows=[])
-        with self.assertRaises(ValueError):
+                     active_window=self.window,
+                     ideal_surface_rows=[dict(instance_id='part', member_id='sheet', row_index=6)])
+        original = compile_assembly_local_geometry(design, numerics=local, group_static_voltages=static)
+        validate_assembly_local_geometry(original)
+        original['source_snapshot']['composition_plan']['composition']['instances'][0]['transform']['translation_mm'][0] += 1
+        with self.assertRaisesRegex(ValueError, 'differs from canonical source projection'):
+            validate_assembly_local_geometry(original)
+        with self.assertRaisesRegex(ValueError, 'align exactly'):
             compile_assembly_local_geometry(SimpleNamespace(**altered), numerics=local,
-                group_static_voltages=fixture.static)
+                group_static_voltages=static)
 
     def test_cross_component_csg_retained_clipping_declared_and_source_unchanged(self):
         before = copy.deepcopy((self.assembly, self.members, self.options))

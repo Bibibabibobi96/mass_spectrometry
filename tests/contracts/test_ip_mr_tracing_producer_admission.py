@@ -62,6 +62,15 @@ def exercise_published_ip_mr_tracing(test, fields, context, tmp, store):
     def inert(session,operation_id,*,immutable_input_records,**kw):
      observed.append(operation_id);run=session.run_dir
      if operation_id=='build_tracing_iob':
+      from msplatform.adapters.simion.lua_serialization import lua_value
+      spec=(run/'inputs/tracing_iob.lua').read_text(encoding='utf8')
+      wire_dir=session.native_work_directory()
+      wires=sorted(wire_dir.rglob('trace_surface_*.csv'))
+      test.assertEqual(len(wires),4)
+      for wire in wires:
+       test.assertIn('surface_witnesses='+lua_value(str(wire)),spec)
+      test.assertNotIn('_surface.parquet',spec)
+      test.assertEqual(list((run/'inputs/native_fields').glob('*.parquet')),[])
       code="from pathlib import Path\n"+"Path("+repr(str(run/'simion/tracing/instrument.iob'))+").write_bytes(b'INERT_IOB')\n"
       for i in range(1,6):code+="Path("+repr(str(run/f'inputs/structural_seed/iob_seed_placeholder_{i:02d}.pa0'))+").write_bytes(b'INERT_BOOTSTRAP')\n"
       code+="print('IP_MR_SAMPLED_TRACING_IOB=PASS')"
@@ -230,8 +239,11 @@ class SampledTracingProducerTests(unittest.TestCase):
                 self.assertTrue(Path(copied['source_record']['path']).is_file())
                 self.assertTrue(Path(copied['destination']).is_relative_to(root/'inputs'))
             self.assertIn('native_fields',spec)
-            self.assertNotIn('/runs/',spec.split('native_fields',1)[1])
             from msplatform.adapters.simion.lua_serialization import lua_value
+            witness_paths = {str(fields.data_path(key)) for key in fields.data_records if key.endswith('_witness')}
+            self.assertEqual(len(witness_paths), 4)
+            self.assertTrue(all('surface_witnesses='+lua_value(path) in spec for path in witness_paths))
+            self.assertTrue(witness_paths.isdisjoint(row['source_record']['path'] for row in native.input_copies))
             for copied in native.input_copies:
                 if copied['source_record']['path'].endswith('.pa-surf'):
                     companion = Path(copied['destination'])

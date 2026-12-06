@@ -186,14 +186,34 @@ class MultipoleStructuralVariantTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "unknown runtime profile"):
             resolve_runtime_profile(REPO_ROOT, PROJECT_ID, "no_acceleration_full_length")
 
-    def test_shared_source_identity_and_csv_bytes_are_not_duplicated_or_relabelled(self) -> None:
+    def test_shared_source_identity_and_recorded_lineage_are_not_duplicated_or_relabelled(self) -> None:
+        from msplatform.io.rf_transport_source import read_recorded_rf_source
+
+        migrated = {"family_mother_sample_v1_n100", "family_mother_sample_v1_n1000"}
         fixture = load(Path(__file__).with_name("fixtures") / "multipole_structural_variant_migration.json")
         registry = load(PROJECT_ROOT / "config/particle_source_profiles.json")["profiles"]
         for source in fixture["shared_particle_sources"]:
             name = source["profile_id"]
             self.assertIn(name, registry)
             self.assertFalse(any(f"{variant}_{name}" in registry for variant in ("quadrupole", "hexapole", "octupole")))
-            self.assertEqual(hashlib.sha256((REPO_ROOT / registry[name]["path"]).read_bytes()).hexdigest().upper(), source["bytes_sha256"])
+            profile = registry[name]
+            path = REPO_ROOT / profile["path"]
+            if name in migrated:
+                reference = profile["recorded_source_receipt"]
+                receipt, rows = read_recorded_rf_source(
+                    path, REPO_ROOT / reference["path"], expected_receipt_sha256=reference["sha256"],
+                )
+                for key in ("sha256", "canonical_table_format", "particle_count", "canonical_states_sha256",
+                            "ordered_particle_ids_sha256"):
+                    self.assertEqual(receipt["particle_source"][key], profile[key])
+                self.assertEqual(len(rows), profile["particle_count"])
+                self.assertEqual(receipt["recorded_origin"]["source_path"], Path(source["original_path"]).name)
+                self.assertEqual(receipt["recorded_origin"]["source_sha256"], source["bytes_sha256"])
+            else:
+                self.assertEqual(path.suffix, ".csv")
+                actual = hashlib.sha256(path.read_bytes()).hexdigest().upper()
+                self.assertEqual(actual, profile["sha256"])
+                self.assertEqual(actual, source["bytes_sha256"])
 
 
 if __name__ == "__main__":

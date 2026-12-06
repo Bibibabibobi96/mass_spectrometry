@@ -100,9 +100,15 @@ if sys.argv[5] == '0':
  (l/'cold_extraction.launcher.json').write_text(json.dumps(dict(schema_version=1,role='comsol_launcher_completion',run_id=sys.argv[4],operations=[dict(operation_id='inert-launcher',observation=dict(exit_confirmed=True,returncode=int(sys.argv[3]),process_id=111,process_started_at_utc_ticks=222))],host_release=dict(inherited=True,token='fixture',result=None,error=None))))
 sys.exit(int(sys.argv[3]))
 """
+            native_fixture = {}
             def transport(session, operation, **kwargs):
+                private = session.native_work_directory()
+                native_fixture.update(session=session, private=private)
+                if missing_launcher:
+                    checkpoint = session.artifact_run_dir / 'run_manifest.json'
+                    native_fixture['checkpoint'] = checkpoint.read_bytes()
                 return original(session, operation, executable=Path(sys.executable),
-                    arguments=['-c', script, str(session.run_dir), str(model), '7' if fail else '0', session.run_id, '1' if missing_launcher else '0', str(session.native_work_directory())], role='GATE',
+                    arguments=['-c', script, str(session.run_dir), str(model), '7' if fail else '0', session.run_id, '1' if missing_launcher else '0', str(private)], role='GATE',
                     stage='inert_cold_fixture', limits=kwargs['limits'],
                     immutable_input_records=kwargs['immutable_input_records'])
             with (patch.object(RunSession, 'run_process', transport),
@@ -120,12 +126,32 @@ sys.exit(int(sys.argv[3]))
                         geometry_input='geometry', analysis_contract_input='analysis_contract', context=context, store=store,
                         source_status='failed' if source_failed else 'success')
             if fail and missing_launcher:
-                with store._db() as db:
-                    active = db.execute("SELECT COUNT(*) FROM native_bindings WHERE state='active'").fetchone()[0]
-                self.assertEqual(active, 1)
+                # The outer process stopped; the separate nested writer proof is missing.
+                self.assertTrue(caught.exception.observed_process_exit_confirmed)
+                self.assertEqual(caught.exception.observed_process_returncode, 7)
+                session = native_fixture['session']
+                self.assertFalse(session.writers_stopped)
+                result = json.loads(session.result_path.read_bytes())
+                self.assertEqual((result['status'], result['stage'], result['writers_confirmed'], result['resume_action']),
+                                 ('failed', 'writer_completion', False, 'inspect_writer_completion'))
+                private = native_fixture['private']
+                self.assertTrue(private.is_relative_to(store.root / 'work'))
+                wire = private / 'comsol_detector_events_test.csv'
+                self.assertEqual(len(wire.read_bytes().splitlines()), 101)
+                self.assertTrue((private / 'comsol_detector_events_test.analysis_request.json').is_file())
+                self.assertFalse((session.log_dir / 'cold_extraction.launcher.json').exists())
                 native_scope = store.root / "assets" / "native_stage"
-                self.assertFalse(any(native_scope.rglob("run_manifest.json")))
+                self.assertNotIn('manifest', result)
+                self.assertFalse((session.artifact_run_dir / 'results/execution_completion.json').exists())
+                checkpoint = session.artifact_run_dir / 'run_manifest.json'
+                self.assertEqual(list(native_scope.rglob('run_manifest.json')), [checkpoint])
+                self.assertEqual(checkpoint.read_bytes(), native_fixture['checkpoint'])
+                manifest = json.loads(native_fixture['checkpoint'])
+                self.assertEqual((manifest['role'], manifest['run_id'], manifest['status']),
+                                 ('simulation_run_manifest', session.run_id, 'checkpoint'))
+                self.assertEqual([Path(record['path']).name for record in manifest['outputs']], ['summary.json'])
                 self.assertFalse(any(native_scope.rglob("*.csv")))
+                self.assertFalse(any(native_scope.rglob('comsol_detector_events_test.parquet')))
                 self.assertTrue(any("Private COMSOL writer unconfirmed" in note
                                     for note in getattr(caught.exception, "__notes__", [])))
                 return

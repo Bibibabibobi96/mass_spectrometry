@@ -1,4 +1,5 @@
 """Typed RF admission and current layout consumption; no native execution."""
+from importlib.resources import files
 import json
 import os
 from pathlib import Path
@@ -281,6 +282,9 @@ class RFTransportRequestTests(unittest.TestCase):
     def fixture(self, root):
         store = ArtifactStore(root/"store")
         reference = registered_layout_fixture(root, store)
+        numerics = files("msplatform").joinpath(
+            "components/rf_multipole/variants/quadrupole/config/simion_solver_numerics.json")
+        (root/"numerics.json").write_bytes(numerics.read_bytes())
         policy = root/"policy.json"; policy.write_text("{}")
         context = ExecutionContext(workspace=root/"workspace", python_executable=Path(sys.executable),
             powershell_executable=Path(sys.executable), tools={}, host_state_path=root/"host.sqlite3",
