@@ -15,7 +15,8 @@ def plan_axis_sampling(binding: dict, *, expected_grid, maximum_x_mm, sampling_d
         raise ValueError("explicit sampling range must lie within the response grid")
     root, exporter = native_plan_primitives.native_ascii_path(sampling_directory), native_plan_primitives.native_ascii_path(exporter_resource)
     paths = [str(native_plan_primitives.native_ascii_path(Path(row['path']))) for row in binding['responses']]
-    spec, output = root/'response_axis.lua', root/'response_axis.csv'
+    # The managed operation resolves this wire name in its private working directory.
+    spec, output = root/'response_axis.lua', 'response_axis.csv'
     contents = 'return ' + lua_value(dict(responses=paths, output=str(output),
         maximum_x_mm=maximum_x_mm, grid=dict(expected_grid), symmetry=binding['symmetry'])) + '\n'
     operation = native_plan_primitives.operation('sample_reflectron_responses', 'prepare',

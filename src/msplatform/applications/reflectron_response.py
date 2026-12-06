@@ -117,6 +117,7 @@ def plan_response_axis_sampling(
 ) -> tuple[dict[str, Any], Any]:
     """Plan sampling authenticated standalone responses; the owner must hold all sources.
 
+    The declared wire is relative to the private operation working directory.
     The returned records are dependencies, not a lease. The existing managed
     stage owner must protect them and the field manifest until publication.
     """
@@ -237,20 +238,21 @@ def _sample_axis_action(session: Any, *, field_reference: Mapping[str, Any], exp
         record = file_record(session.canonical_path(target), "required_evidence")
         session.add_input("axis_spec", record)
         spec_records.append(record)
-    output = session.declare_file(plan.declared_outputs[0], "lightweight_optional")
+    output = session.native_work_directory() / plan.declared_outputs[0]
     operation = plan.operations[0]
     command = apply_native_io_mode([str(session.context.tools["simion"]), *operation["arguments"]],
                                    allow_asynchronous_io=False)
     session.run_process(operation["operation_id"], executable=session.context.tools["simion"],
-        arguments=command[1:], role="SIMION", stage="prepare", limits=limits,
+        arguments=command[1:], role="SIMION", stage="prepare", limits=limits, run_in_native_work=True,
         immutable_input_records=[*implementation_records, exporter_record, *spec_records, *[{k:v for k,v in r.items() if k != "response_id"}
                                                     for r in binding["responses"]]])
+    if not session.writers_stopped:
+        raise ValueError("native response axis writer stop is unconfirmed")
     if operation["success_marker"].encode() not in (session.log_dir / "operation_0001.stdout.log").read_bytes():
         raise ValueError("native response axis completion marker is absent")
     canonical = session.declare_file(session.result_dir / AXIS_FILENAME, "required_evidence")
     write_axis_response_samples(output, canonical, count=len(binding["responses"]))
     output_record = file_record(session.canonical_path(canonical), "required_evidence")
-    output.unlink()
     metadata = dict(binding=binding, maximum_x_mm=maximum_x_mm, samples_unit="V", position_unit="mm",
                     basis_normalization_v=10000.0)
     return dict(status="success", summary=dict(action="sample_reflectron_responses"),

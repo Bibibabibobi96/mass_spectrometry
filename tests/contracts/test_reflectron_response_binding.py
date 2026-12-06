@@ -220,43 +220,84 @@ class ReflectronResponseBindingTests(unittest.TestCase):
                 plan_compensated_reflectron(self.artifact(), **dict(options, regularization=0.2))
 
     def test_sampling_action_registers_immutable_inputs_and_axis_output(self):
+        import pyarrow.parquet as pq
         from msplatform.applications.reflectron_response import _sample_axis_action
+        from msplatform.execution.owner import _writer_completion
+        from msplatform.execution.run_session import RunSession
+        from msplatform.storage import ArtifactStore
+
         field = self.artifact()
-        root = self.root / "owner"
-        response_count = len(self.compile()["responses"])
-        class Session:
-            def __init__(self):
-                self.run_dir = root; self.input_dir = root / "inputs"; self.log_dir = root / "logs"; self.result_dir = root / "results"
-                self.context = SimpleNamespace(tools={"simion": root / "simion.exe"})
-                self.inputs = {}; self.roles = {}; self.calls = []
-                self.input_dir.mkdir(parents=True); self.log_dir.mkdir(parents=True); self.result_dir.mkdir(parents=True)
-            def declare_file(self, path, role):
-                path = Path(path); self.roles[str(path)] = role; return path
-            def canonical_path(self, path): return Path(path).resolve()
-            def add_input(self, name, record): self.inputs[name] = record
-            def run_process(self, operation_id, **kwargs):
-                self.calls.append((operation_id, kwargs))
-                axis = self.run_dir / "simion/axis/response_axis.csv"
-                axis.parent.mkdir(parents=True, exist_ok=True)
-                axis.write_text(','.join(['x_mm', *[f'basis_{i}_V' for i in range(1,response_count+1)]]) + '\n' +
-                    ','.join(['0', *['10000']*response_count]) + '\n' + ','.join(['1', *['5000']*response_count]) + '\n', encoding='utf-8')
-                (self.log_dir / "operation_0001.stdout.log").write_text("AXIS_BASIS_EXPORT=PASS\n", encoding="utf-8")
-        session = Session()
-        result = _sample_axis_action(session, field_reference=field.reference, expected_model=self.model,
-            expected_downstream_identity=self.spatial, expected_grid=self.grid, expected_frame_id="oatof_global",
-            regularization=0.0001, maximum_x_mm=1, limits={})
-        self.assertEqual(result["status"], "success")
-        self.assertEqual(result["manifest_extra_fields"]["products"]["axis"]["kind"], "axis_response_samples")
-        product=result["manifest_extra_fields"]["products"]["axis"]
-        self.assertEqual(product["schema_version"],2)
-        self.assertEqual(set(product["data"]),{"axis_parquet"})
-        self.assertFalse((root/"simion/axis/response_axis.csv").exists())
-        operation, call = session.calls[0]
-        self.assertEqual(operation, "sample_reflectron_responses")
-        immutable = {row["path"] for row in call["immutable_input_records"]}
-        self.assertEqual(immutable, {row["path"] for row in session.inputs.values()})
-        self.assertEqual(len([name for name in session.inputs if name.startswith("response_")]), len(self.paths) - 1)
-        self.assertEqual(session.roles[result["output_paths"][0]], "required_evidence")
+        count = len(self.compile()["responses"])
+        operation = "sample_reflectron_responses"
+        store = ArtifactStore(self.root/"store")
+        for outcome in ("success", "malformed", "unknown"):
+            with self.subTest(outcome=outcome):
+                root = self.root/outcome
+                for folder in ("inputs", "logs", "results"):
+                    (root/folder).mkdir(parents=True)
+                session = RunSession(SimpleNamespace(tools={"simion": root/"simion.exe"}), store.root, root.name,
+                    "instrument_assembly", "analysis", dict(run_dir=str(root), artifact_run_dir=str(root)),
+                    {"status": "active"}, root/"request.json", root/"result.json", expected_operation_ids=(operation,))
+                session.run_config.write_text('{"inputs": {}}', encoding="utf-8")
+                session._store_managed = True
+                session._native_work_store = store
+                session._store_account = lambda path: self.assertTrue(path.is_dir())
+
+                def inert(native_operation, **kwargs):
+                    self.assertEqual(native_operation, operation)
+                    self.assertIs(kwargs["run_in_native_work"], True)
+                    work = session.native_work_directory()
+                    header = ['x_mm', *[f'basis_{i}_V' for i in range(1, count+1)]]
+                    lines = [','.join(header), ','.join(['0', *['10000']*count]),
+                             ','.join(['1', *['5000']*count]) if outcome != "malformed" else '1,bad']
+                    (work/"response_axis.csv").write_text("\n".join(lines)+"\n", encoding="utf-8")
+                    (session.log_dir/"operation_0001.stdout.log").write_text("AXIS_BASIS_EXPORT=PASS\n", encoding="utf-8")
+                    session._active.add(operation)
+                    if outcome != "unknown":
+                        session._record_process(operation, dict(observation=dict(exit_code=0, root_process_id=101,
+                            root_process_started_at_utc_ticks=127), host_release=dict(inherited=False,
+                            token="fixture", error=None, result=dict(status="released", token="fixture"))))
+
+                args = dict(field_reference=field.reference, expected_model=self.model,
+                            expected_downstream_identity=self.spatial, expected_grid=self.grid,
+                            expected_frame_id="oatof_global", regularization=0.0001, maximum_x_mm=1, limits={})
+                with patch.object(session, "run_process", side_effect=inert) as native:
+                    if outcome == "success":
+                        result = _sample_axis_action(session, **args)
+                        product = result["manifest_extra_fields"]["products"]["axis"]
+                        self.assertEqual((result["status"], product["kind"], product["schema_version"]),
+                                         ("success", "axis_response_samples", 2))
+                        self.assertEqual(set(product["data"]), {"axis_parquet"})
+                        table = pq.read_table(result["output_paths"][0])
+                        self.assertEqual(table.column(0).to_pylist(), [0.0, 1.0])
+                        self.assertEqual([column.to_pylist() for column in table.columns[1:]], [[10000.0, 5000.0]] * count)
+                        self.assertEqual(session.file_roles[result["output_paths"][0]], "required_evidence")
+                    else:
+                        pattern = "stop is unconfirmed" if outcome == "unknown" else "axis samples"
+                        with self.assertRaisesRegex(ValueError, pattern):
+                            _sample_axis_action(session, **args)
+                        self.assertFalse(list(session.result_dir.iterdir()))
+
+                self.assertEqual(native.call_count, 1)
+                work = session.native_work_directory()
+                self.assertFalse(list(root.rglob("*.csv")))
+                self.assertTrue((work/"response_axis.csv").is_file())
+                spec = (root/"simion/axis/response_axis.lua").read_text(encoding="utf-8")
+                self.assertNotIn(str(work), spec)
+                self.assertIn('"response_axis.csv"', spec)
+                config = json.loads(session.run_config.read_text(encoding="utf-8"))["inputs"]
+                self.assertEqual({row["path"] for row in native.call_args.kwargs["immutable_input_records"]}, set(config.values()))
+                self.assertEqual(sum(name.startswith("response_") for name in config), len(self.paths) - 1)
+                if outcome == "unknown":
+                    with self.assertRaisesRegex(ValueError, "completion is unknown"):
+                        _writer_completion(session)
+                    with self.assertRaisesRegex(ValueError, "unconfirmed"):
+                        session.discard_native_work()
+                    self.assertTrue((work/"response_axis.csv").is_file())
+                else:
+                    _writer_completion(session)
+                    session.discard_native_work()
+                    self.assertFalse(work.exists())
 
     def test_sampling_refuses_changed_declared_implementation_before_native_leaf(self):
         from msplatform.applications.reflectron_response import _sample_axis_action
@@ -374,7 +415,8 @@ class ReflectronResponseBindingTests(unittest.TestCase):
         for row in binding["responses"]:
             self.assertIn(Path(row["path"]).name, spec)
         self.assertEqual(plan.operations[0]["operation_id"], "sample_reflectron_responses")
-        self.assertTrue(plan.declared_outputs[0].endswith("response_axis.csv"))
+        self.assertEqual(plan.declared_outputs, ("response_axis.csv",))
+        self.assertNotIn(str(kwargs["sampling_directory"]), spec)
         for invalid in (True, -1, float("nan"), float("inf"), self.grid["nx"] * self.grid["dx_mm"]):
             with self.subTest(invalid=invalid), self.assertRaises(ValueError):
                 plan_response_axis_sampling(self.artifact(), maximum_x_mm=invalid, **kwargs)

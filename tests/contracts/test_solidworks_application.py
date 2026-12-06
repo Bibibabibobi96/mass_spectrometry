@@ -109,7 +109,7 @@ def blocked(name, *args, **kwargs):
         raise AssertionError('optional COM host imported before an actual adapter operation')
     return original(name, *args, **kwargs)
 builtins.__import__ = blocked
-from msplatform.components.multi_reflection_tof import cad_parts, cad_pose, cad_semantics
+from msplatform.components.multi_reflection_tof import cad_parts, cad_pose
 from msplatform.adapters.solidworks import session
 assert importlib.util.find_spec('msplatform.applications.mr_cad_delivery') is None
 assert importlib.util.find_spec('msplatform.applications.mr_cad_worker') is None
