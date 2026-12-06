@@ -1,0 +1,1216 @@
+diff --git a/src/msplatform/compute/oa_midgrid.py b/src/msplatform/applications/oa_midgrid.py
+similarity index 90%
+rename from src/msplatform/compute/oa_midgrid.py
+rename to src/msplatform/applications/oa_midgrid.py
+index 28c0cb1..0561c11 100644
+--- a/src/msplatform/compute/oa_midgrid.py
++++ b/src/msplatform/applications/oa_midgrid.py
+@@ -14,10 +14,8 @@ from msplatform.execution.stage_policy import read_stage_policy
+ from msplatform.io.file_identity import guarded_file_identity
+ from msplatform.io.manifest_records import verify_record
+ 
+-from .api import calculate
+-from .oa_acceptance import TransportAcceptanceRequest
+-from .oa_two_zone_comsol import OaTwoZoneComsolRequest
+-from .oa_two_zone_simion import OaTwoZoneSimionEvaluationRequest
++from msplatform.inputs.oa_design import OaTwoZoneComsolRequest, OaTwoZoneSimionEvaluationRequest
++from msplatform.results.oa_two_zone_products import TransportAcceptanceRequest, assess_transport_files
+ 
+ if TYPE_CHECKING:
+     from msplatform.execution.context import ExecutionContext
+@@ -62,6 +60,9 @@ def evaluate_midgrid_point(request_path: Path, run_id: str, *, simion_executable
+                     existing_products: Mapping[str, Any] | None = None,
+                     artifact_store: ArtifactStore, context: ExecutionContext) -> dict[str,Any]:
+     """Ordinary A/P/B composition; every native action has its own existing owner/product."""
++    from msplatform.applications.oa_two_zone_comsol import solve_two_zone_model
++    from msplatform.applications.oa_two_zone_simion import evaluate_two_zone_simion
++
+     layout = load_json(layout_reference_path.resolve(strict=True))
+     with ExitStack() as held, guard_native_source(layout, expected_kind="simion_layout_template",
+                              expected_artifact_root=artifact_store.root, artifact_store=artifact_store):
+@@ -87,17 +88,17 @@ def evaluate_midgrid_point(request_path: Path, run_id: str, *, simion_executable
+                 policy,_=read_stage_policy(context,action)
+                 if policy['limits']['wall_clock_seconds']>cap:
+                     raise ValueError('deployed '+action+' wall clock exceeds the midgrid cap')
+-        def submit(request, action):
++        def submit(operation, request, action):
+             if cap is None:
+-                return calculate(request,context=context,artifact_store=artifact_store)
++                return operation(request,context=context,artifact_store=artifact_store)
+             policy,authority=read_stage_policy(context,action)
+             if policy['limits']['wall_clock_seconds']>cap:
+                 raise ValueError('deployed '+action+' wall clock exceeds the midgrid cap')
+             with guarded_file_identity(authority['path'],expected_bytes=authority['bytes'],expected_sha256=authority['sha256']):
+-                return calculate(request,context=context,artifact_store=artifact_store)
++                return operation(request,context=context,artifact_store=artifact_store)
+         try:
+             current_operation="comsol"
+-            comsol = reused.get('comsol_solution') or submit(OaTwoZoneComsolRequest(load_json(Path(materials["resolved_contract"]["path"])),
++            comsol = reused.get('comsol_solution') or submit(solve_two_zone_model, OaTwoZoneComsolRequest(load_json(Path(materials["resolved_contract"]["path"])),
+                 load_json(Path(materials["analysis_contract"]["path"])),materials["source_ion"],
+                 materials["source_validation"],particle_source_seed),'solve_oa_two_zone')
+             products["comsol_solution"] = comsol.reference
+@@ -108,7 +109,7 @@ def evaluate_midgrid_point(request_path: Path, run_id: str, *, simion_executable
+                     expected_artifact_root=artifact_store.root,artifact_store=artifact_store,
+                     require_registered_stage=True):
+                 current_operation="simion"
+-                simion = reused.get('simion_transport') or submit(OaTwoZoneSimionEvaluationRequest(
++                simion = reused.get('simion_transport') or submit(evaluate_two_zone_simion, OaTwoZoneSimionEvaluationRequest(
+                     **{name:materials[name] for name in ("resolved_contract","baseline","source_ion","source_validation")},
+                     layout_reference=load_json(Path(materials["template_reference"]["path"])), particle_seed=particle_source_seed,
+                     pa_producer_handoffs=tuple(pa_producer_handoffs or ()),
+@@ -119,7 +120,7 @@ def evaluate_midgrid_point(request_path: Path, run_id: str, *, simion_executable
+                         expected_artifact_root=artifact_store.root,artifact_store=artifact_store,
+                         require_registered_stage=True):
+                     current_operation="functional_acceptance"
+-                    functional = calculate(TransportAcceptanceRequest(simion.data_path("transport_summary"),
++                    functional = assess_transport_files(TransportAcceptanceRequest(simion.data_path("transport_summary"),
+                         simion.data_path("source"),simion.data_path("particles"),100,8,comsol.data_path("source")))
+         except BaseException as error:
+             error.published_products=dict(products)
+diff --git a/src/msplatform/cli.py b/src/msplatform/cli.py
+index 1040ddb..a124738 100644
+--- a/src/msplatform/cli.py
++++ b/src/msplatform/cli.py
+@@ -1047,7 +1047,7 @@ def _run_oa_ideal_source(args) -> int:
+ def _run_oa_midgrid_comparison(args) -> int:
+     from functools import partial
+     from msplatform.applications import oa_midgrid_comparison as comparison
+-    from msplatform.compute.oa_midgrid import evaluate_midgrid_point
++    from msplatform.applications.oa_midgrid import evaluate_midgrid_point
+     from msplatform.execution.context import execution_context_from_record
+     from msplatform.io.strict_json import load_json_object
+     from msplatform.results.simion_layout_registration import OA_LAYOUT_KIND, read_layout_registration
+diff --git a/src/msplatform/components/single_reflection_oa_tof/README.md b/src/msplatform/components/single_reflection_oa_tof/README.md
+index d75d1df..db7e6ee 100644
+--- a/src/msplatform/components/single_reflection_oa_tof/README.md
++++ b/src/msplatform/components/single_reflection_oa_tof/README.md
+@@ -50,7 +50,7 @@
+ | 已记录的 SIMION 探测计数 | `msplatform oa-simion-census`／[`SimionDetectorAnalysisRequest`](../../inputs/oa_simion_detector.py) | 读取同一批原生日志和 ION。CLI 输出 JSON 摘要，Python 同时返回粒子表 |
+ | 按需 STEP 导出 | [公共 CAD 请求](docs/CAD.md) | 使用仓库解析几何，独立生成一个具名 STEP |
+ | 已封存 COMSOL detector 数据分析 | `msplatform.applications.oa_historical_detector` | 使用显式历史清单与 Store，保留原失败状态和未确认探测 |
+-| 中网格电压与传输比较 | `msplatform oa-midgrid-comparison`／[单点计算](../../compute/oa_midgrid.py) | 显式参数表、选点、布局登记及各独立计算的 Store 结果。封存结果保持原身份。 |
++| 中网格电压与传输比较 | `msplatform oa-midgrid-comparison`／[单点计算](../../applications/oa_midgrid.py) | 显式参数表、选点、布局登记及各独立计算的 Store 结果。封存结果保持原身份。 |
+ | 历史资产证据 | `msplatform.execution.owner.publish_historical_release_evidence` | 显式选择历史资产记录并发布至 ArtifactStore；不授予新科学资格 |
+ | 历史质量谱重分析 | `msplatform.applications.historical_mass_analysis.analyze_recorded_mass_spectrum` | 仅读取已成功封存的历史来源，通过 ArtifactStore 发布分析 |
+ | 已导出场和轨迹的跨求解器重分析 | `msplatform oa-cross-solver-reanalysis` | 显式选择导出和原飞行两份 manifest、粒子 ID 与 Store 预算，消费原数据并发布新分析 |
+diff --git a/src/msplatform/components/single_reflection_oa_tof/docs/ANALYSIS.md b/src/msplatform/components/single_reflection_oa_tof/docs/ANALYSIS.md
+index 6e898f8..33ee3fb 100644
+--- a/src/msplatform/components/single_reflection_oa_tof/docs/ANALYSIS.md
++++ b/src/msplatform/components/single_reflection_oa_tof/docs/ANALYSIS.md
+@@ -74,7 +74,7 @@ shield边界和rebuild plan均由该函数一次性闭合。API严格拒绝profi
+ ## 结构参数比较
+ 
+ `msplatform oa-midgrid-comparison` 读取显式参数表和已登记的布局。获批变更由 `design_change.json` 绑定请求摘要，
+-所选行的 `parameter_selection.json` 冻结原始种子和来源。`compute.oa_midgrid` 提交原生计算和结构验收。
++所选行的 `parameter_selection.json` 冻结原始种子和来源。`applications.oa_midgrid` 提交原生计算和结构验收。
+ COMSOL、SIMION 与 CAD 产物分别由 Store 发布，选点收据绑定原产品与观察范围。
+ 
+ Candidate source snapshots resolve executable Python and native resources only
+diff --git a/src/msplatform/components/single_reflection_oa_tof/docs/PROJECT.md b/src/msplatform/components/single_reflection_oa_tof/docs/PROJECT.md
+index bc45ff6..35fef7e 100644
+--- a/src/msplatform/components/single_reflection_oa_tof/docs/PROJECT.md
++++ b/src/msplatform/components/single_reflection_oa_tof/docs/PROJECT.md
+@@ -1085,7 +1085,7 @@ ION分数电荷被截断。修后两求解器退化质心与真实CLI均在写
+ 场差接受阈值，成功只表示导出、坐标配对、分析和manifest闭合，不表示场或轨迹等价，也不改变Formal
+ 资格。精确采样数和差异只查run `20260801_011500__analysis__cross__recorded-release-diagnostics`。
+ 
+-当前结构比较用 `msplatform oa-midgrid-comparison` 选点。每个参数点由 `compute.oa_midgrid` 依次提交 COMSOL、
++当前结构比较用 `msplatform oa-midgrid-comparison` 选点。每个参数点由 `applications.oa_midgrid` 依次提交 COMSOL、
+ SIMION、已保存模型的 CAD 与结构验收。COMSOL 与 SIMION 以同一份 N=100 出生输入计算。
+ 选点收据逐项引用已发布产物，结构验收结论适用于该参数点及其输入合同。
+ 
+diff --git a/src/msplatform/compute/oa_acceptance.py b/src/msplatform/compute/oa_acceptance.py
+index e226085..cabb713 100644
+--- a/src/msplatform/compute/oa_acceptance.py
++++ b/src/msplatform/compute/oa_acceptance.py
+@@ -1,38 +1,6 @@
+ """Read explicit OA transport products and apply the sole functional validator."""
+-from __future__ import annotations
+ 
+-from dataclasses import dataclass
+-from hashlib import sha256
+-from pathlib import Path
+-from typing import Any
+-
+-from msplatform.components.single_reflection_oa_tof.functional_acceptance import assess_functional_transport
+-from msplatform.contracts.machine_contracts import load_json
+-from msplatform.io.file_identity import file_sha256
+-
+-
+-@dataclass(frozen=True)
+-class TransportAcceptanceRequest:
+-    """Existing product references and explicit finite acceptance criteria."""
+-
+-    transport_summary: Path
+-    source: Path
+-    particles: Path
+-    expected_particle_count: int
+-    expected_trajectory_quality: int
+-    reference_source: Path | None = None
+-
+-
+-def assess_transport_files(request: TransportAcceptanceRequest) -> dict[str, Any]:
+-    """Inspect without solver launch, product mutation or artifact publication."""
+-    source = Path(request.source)
+-    reference = Path(request.reference_source) if request.reference_source is not None else None
+-    source_bytes = source.read_bytes()
+-    particle_count = sum(1 for line in source_bytes.decode("utf-8").splitlines() if line.strip())
+-    return assess_functional_transport(
+-        load_json(Path(request.transport_summary)), particle_count=particle_count,
+-        expected_particle_count=request.expected_particle_count,
+-        expected_trajectory_quality=request.expected_trajectory_quality,
+-        source_sha256=sha256(source_bytes).hexdigest().upper(),
+-        particle_sha256=file_sha256(Path(request.particles)),
+-        reference_source_sha256=file_sha256(reference) if reference is not None else None)
++from msplatform.results.oa_two_zone_products import (
++    TransportAcceptanceRequest as TransportAcceptanceRequest,
++    assess_transport_files as assess_transport_files,
++)
+diff --git a/src/msplatform/compute/oa_two_zone_comsol.py b/src/msplatform/compute/oa_two_zone_comsol.py
+index 3385d3f..8ed40c3 100644
+--- a/src/msplatform/compute/oa_two_zone_comsol.py
++++ b/src/msplatform/compute/oa_two_zone_comsol.py
+@@ -1,15 +1,3 @@
+ """Direct original two-zone OA–TOF COMSOL particle calculation."""
+-from __future__ import annotations
+ 
+-from collections.abc import Mapping
+-from dataclasses import dataclass
+-from typing import Any
+-
+-
+-@dataclass(frozen=True)
+-class OaTwoZoneComsolRequest:
+-    resolved_contract: Mapping[str, Any]
+-    analysis_contract: Mapping[str, Any]
+-    particle_source_record: Mapping[str, Any]
+-    particle_source_validation_record: Mapping[str, Any]
+-    particle_source_seed: int
++from msplatform.inputs.oa_design import OaTwoZoneComsolRequest as OaTwoZoneComsolRequest
+diff --git a/src/msplatform/compute/oa_two_zone_simion.py b/src/msplatform/compute/oa_two_zone_simion.py
+index 6aca1e5..b9b8b99 100644
+--- a/src/msplatform/compute/oa_two_zone_simion.py
++++ b/src/msplatform/compute/oa_two_zone_simion.py
+@@ -1,24 +1,3 @@
+ """Request one independent managed two-zone OA SIMION N100/Q8 evaluation."""
+-from __future__ import annotations
+ 
+-from dataclasses import dataclass
+-from pathlib import Path
+-from typing import Any, Mapping
+-
+-
+-@dataclass(frozen=True)
+-class OaTwoZoneSimionEvaluationRequest:
+-    """Existing exact materials; this operation builds its own protected runtime.
+-
+-    File records preserve original byte authority, including the resolved
+-    contract's baseline hash. No prior run plan or mutable runtime is accepted.
+-    """
+-
+-    resolved_contract: Mapping[str, Any]
+-    baseline: Mapping[str, Any]
+-    source_ion: Mapping[str, Any]
+-    source_validation: Mapping[str, Any]
+-    layout_reference: Mapping[str, Any]
+-    particle_seed: int
+-    pa_producer_handoffs: tuple[tuple[Path, Path], ...] = ()
+-    handoff_artifact_root: Path | None = None
++from msplatform.inputs.oa_design import OaTwoZoneSimionEvaluationRequest as OaTwoZoneSimionEvaluationRequest
+diff --git a/src/msplatform/inputs/oa_design.py b/src/msplatform/inputs/oa_design.py
+index 0b52613..a00d3e3 100644
+--- a/src/msplatform/inputs/oa_design.py
++++ b/src/msplatform/inputs/oa_design.py
+@@ -1,5 +1,8 @@
+ """Capture the explicitly selected approved OA design author and its bound request."""
++from collections.abc import Mapping
++from dataclasses import dataclass
+ from pathlib import Path
++from typing import Any
+ from msplatform.contracts.machine_contracts import ContractError,load_json,sha256,validate_schema
+ 
+ 
+@@ -47,3 +50,30 @@ def select_oa_design_sources(science_root: Path) -> dict[str,Path]:
+         catalog=config/'design_variables.json',envelope=config/'optimization_envelope.json',
+         numerics=config/'solver_numerics.json',mode=config/'modes/current_design.json',
+         analysis_contract=config/'analysis_contract.json')
++
++
++@dataclass(frozen=True)
++class OaTwoZoneComsolRequest:
++    resolved_contract: Mapping[str, Any]
++    analysis_contract: Mapping[str, Any]
++    particle_source_record: Mapping[str, Any]
++    particle_source_validation_record: Mapping[str, Any]
++    particle_source_seed: int
++
++
++@dataclass(frozen=True)
++class OaTwoZoneSimionEvaluationRequest:
++    """Existing exact materials; this operation builds its own protected runtime.
++
++    File records preserve original byte authority, including the resolved
++    contract's baseline hash. No prior run plan or mutable runtime is accepted.
++    """
++
++    resolved_contract: Mapping[str, Any]
++    baseline: Mapping[str, Any]
++    source_ion: Mapping[str, Any]
++    source_validation: Mapping[str, Any]
++    layout_reference: Mapping[str, Any]
++    particle_seed: int
++    pa_producer_handoffs: tuple[tuple[Path, Path], ...] = ()
++    handoff_artifact_root: Path | None = None
+diff --git a/src/msplatform/results/oa_two_zone_products.py b/src/msplatform/results/oa_two_zone_products.py
+index 7e33d40..f67a78a 100644
+--- a/src/msplatform/results/oa_two_zone_products.py
++++ b/src/msplatform/results/oa_two_zone_products.py
+@@ -8,10 +8,46 @@ apply to these products; the enclosing run manifest does not impose them.
+ from __future__ import annotations
+ 
+ from contextlib import contextmanager
++from dataclasses import dataclass
++from hashlib import sha256
++from pathlib import Path
++from typing import Any
+ 
+ from msplatform.io.manifest_records import validate_file_record
+ 
+ 
++
++@dataclass(frozen=True)
++class TransportAcceptanceRequest:
++    """Existing product references and explicit finite acceptance criteria."""
++
++    transport_summary: Path
++    source: Path
++    particles: Path
++    expected_particle_count: int
++    expected_trajectory_quality: int
++    reference_source: Path | None = None
++
++
++def assess_transport_files(request: TransportAcceptanceRequest) -> dict[str, Any]:
++    """Inspect without solver launch, product mutation or artifact publication."""
++    from msplatform.components.single_reflection_oa_tof.functional_acceptance import assess_functional_transport
++    from msplatform.contracts.machine_contracts import load_json
++    from msplatform.io.file_identity import file_sha256
++
++    source = Path(request.source)
++    reference = Path(request.reference_source) if request.reference_source is not None else None
++    source_bytes = source.read_bytes()
++    particle_count = sum(1 for line in source_bytes.decode("utf-8").splitlines() if line.strip())
++    return assess_functional_transport(
++        load_json(Path(request.transport_summary)), particle_count=particle_count,
++        expected_particle_count=request.expected_particle_count,
++        expected_trajectory_quality=request.expected_trajectory_quality,
++        source_sha256=sha256(source_bytes).hexdigest().upper(),
++        particle_sha256=file_sha256(Path(request.particles)),
++        reference_source_sha256=file_sha256(reference) if reference is not None else None)
++
++
+ def validate_two_zone_saved_model(product: dict, execution_status: str) -> None:
+     metadata = product["metadata"]
+     fixed = {"field_solver": "comsol", "particle_tracer": "comsol", "accelerator_variant": "two_zone",
+diff --git a/tests/components/multi_reflection_tof/analysis/test_managed_analysis_runner_contracts.py b/tests/components/multi_reflection_tof/analysis/test_managed_analysis_runner_contracts.py
+index 9acf9fd..b1107e2 100644
+--- a/tests/components/multi_reflection_tof/analysis/test_managed_analysis_runner_contracts.py
++++ b/tests/components/multi_reflection_tof/analysis/test_managed_analysis_runner_contracts.py
+@@ -1,4 +1,4 @@
+-"""Table-driven source contracts for lightweight MR-TOF analysis runners."""
++"""Distinct PowerShell diagnostics and MR theory/assessment wiring contracts."""
+ 
+ from __future__ import annotations
+ 
+@@ -14,48 +14,6 @@ PROJECT = Path(__file__).resolve().parents[4] / "src/msplatform/components/multi
+ POWERSHELL_UTF8 = "[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false);\n"
+ 
+ 
+-CASES = {
+-    "freeze_bunch_schedule": {
+-        "path": "src/msplatform/applications/resources/freeze_bunch_pulse_schedule_action.ps1",
+-        "session": False,
+-        "required": (
+-            "[Parameter(Mandatory)][string]$PackagePath",
+-            "BunchSourceRunManifest",
+-            "StaticPilotRunManifest",
+-            "$GuardUs=[double]$actionInputs['GuardUs']",
+-            "PulseOffTimeUs",
+-            "--require-mode deterministic_bunch_source_materialization",
+-            "Get-VerifiedOutputRecord",
+-            "static pilot trial receipt",
+-            "static pilot log",
+-            "Copy-VerifiedRunInput",
+-            "pulse_off_time_us=$PulseOffTimeUs",
+-            "$actionInputs['PulseOffTimeUs']",
+-            "caller_common_envelope_verified_against_this_cohort",
+-            "mr_bunch_source",
+-            "'--package',$PackagePath",
+-            "bunch_global_pulse_schedule.json",
+-            "solver_execution='none'",
+-        ),
+-        "forbidden": ("simion.exe", "run_iob", "refine"),
+-    },
+-    "single_center_timestep": {
+-        "path": "src/msplatform/applications/resources/single_center_timestep_convergence_action.ps1",
+-        "session": False,
+-        "required": (
+-            "[Parameter(Mandatory)][string]$PackagePath",
+-            "RunManifestPaths",
+-            "msplatform.execution.manifest_verification",
+-            "--require-mode finite_3d_two_prism_voltage_trial",
+-            "Copy-VerifiedRunInput",
+-            "single_center_timestep_convergence",
+-            "acceptance_threshold=$null",
+-        ),
+-        "forbidden": ("SIMION.exe", "refine"),
+-    },
+-}
+-
+-
+ class ManagedAnalysisRunnerContractTests(unittest.TestCase):
+     def test_powershell_utf8_diagnostics_override_legacy_console_encoding(self) -> None:
+         shell = shutil.which("pwsh")
+@@ -144,42 +102,6 @@ class ManagedAnalysisRunnerContractTests(unittest.TestCase):
+         self.assertIn("$worker = 'msplatform.applications.mr_exact_k'", source)
+         self.assertIn("'--package', $PackagePath", source)
+ 
+-    def test_runners_require_explicit_context_and_use_isolated_installed_python(self) -> None:
+-        runners = [case["path"] for case in CASES.values() if case.get("session") is not False]
+-        for runner in runners:
+-            with self.subTest(runner=runner):
+-                source = (PROJECT.parents[3] / runner).read_text(encoding="utf-8-sig")
+-                for parameter in ("WorkspaceRoot", "ArtifactRoot", "PythonExe"):
+-                    self.assertIn(f"[Parameter(Mandatory)][string]${parameter}", source)
+-                for forbidden in (".venv", "PYTHONPATH", "SIMULATION_PYTHON_EXE", "Get-RunPythonImportRoots"):
+-                    self.assertNotIn(forbidden, source)
+-                self.assertIn("from pathlib import Path;import msplatform", source)
+-                self.assertIn("run_artifact_support.ps1", source)
+-
+-    def test_runner_contract_matrix(self) -> None:
+-        for name, case in CASES.items():
+-            with self.subTest(case=name):
+-                source = (PROJECT.parents[3] / case["path"]).read_text(encoding="utf-8-sig")
+-                for token in case["required"]:
+-                    self.assertIn(token, source, token)
+-                if name == "freeze_bunch_schedule":
+-                    application = (PROJECT.parents[3] / "src/msplatform/applications/mr_bunch_source.py").read_text(
+-                        encoding="utf-8-sig"
+-                    )
+-                    self.assertIn("pulse_off_time_us=params.get('PulseOffTimeUs')", application)
+-                    self.assertNotIn("--pulse-off-time-us", source)
+-                if case.get("session") is True:
+-                    for token in (
+-                        "Enter-ArtifactWorkflowCapacitySession",
+-                        "Update-ArtifactWorkflowCapacitySession",
+-                        "Exit-ArtifactWorkflowCapacitySession",
+-                        "-RemainingCommittedNewBytes 0",
+-                    ):
+-                        self.assertIn(token, source, token)
+-                lowered = source.lower()
+-                for token in case["forbidden"]:
+-                    haystack = lowered if token.lower() == token else source
+-                    self.assertNotIn(token, haystack, token)
+ 
+ if __name__ == "__main__":
+     unittest.main()
+diff --git a/tests/components/multi_reflection_tof/analysis/test_mr_calculations.py b/tests/components/multi_reflection_tof/analysis/test_mr_calculations.py
+index a29dc62..237390f 100644
+--- a/tests/components/multi_reflection_tof/analysis/test_mr_calculations.py
++++ b/tests/components/multi_reflection_tof/analysis/test_mr_calculations.py
+@@ -3,6 +3,8 @@
+ from __future__ import annotations
+ 
+ from contextlib import ExitStack
++from dataclasses import replace
++from hashlib import sha256
+ import importlib.util
+ import json
+ import os
+@@ -453,24 +455,49 @@ class MrCalculationStoreTests(unittest.TestCase):
+             guard_us=arguments["GuardUs"],
+         )
+ 
++    def assert_analysis_only_receipt(self, run: Path, operation: str) -> dict:
++        completion = json.loads((run / "results/execution_completion.json").read_text(encoding="utf-8-sig"))
++        self.assertEqual([row["operation_id"] for row in completion["writer_completion"]["operations"]], [operation])
++        config = json.loads((run / "run_config.json").read_text(encoding="utf-8-sig"))
++        self.assertEqual(config["parameters"]["solver_execution"], "none")
++        return config
++
+     def test_real_pulse_schedule_success_and_static_input_failure(self):
+         request = self.pulse_request(self._pulse_request())
+         run_id = "20261129_010002__analysis__python__mrtof-bunch-pulse-schedule"
+         originals = {p:p.read_bytes() for manifest in (request.bunch_source_manifest,request.static_pilot_manifest)
+                      for p in manifest.parent.rglob('*') if p.is_file()}
+-        result = calculate(request, context=self.context, artifact_store=self.store, run_id=run_id)
+-        schedule = json.loads(
+-            (Path(result["run_directory"]) / "results/bunch_global_pulse_schedule.json").read_text(encoding="utf-8-sig")
+-        )
+-        self.assertEqual(schedule["safe_exit_definition"]["event_count"], 100)
+-        self.assertAlmostEqual(schedule["pulse_off_time_us"], 1.803)
+-        self.assertEqual(originals,{p:p.read_bytes() for p in originals})
+-        repo = Path(__file__).resolve().parents[4]
+-        for relative in ('applications/mr_bunch_source.py','components/multi_reflection_tof/bunch_source.py',
+-                         'components/multi_reflection_tof/bunch_timing.py','results/mr_bunch_source.py',
+-                         'adapters/simion/particle_source_wire.py','contracts/source_phase_space.py'):
+-            self.assertEqual((Path(result['run_directory'])/'inputs/source'/relative).read_bytes(),
+-                             (repo/'src/msplatform'/relative).read_bytes())
++        for off_time, expected, authority in (
++            (None, 1.803, "cohort_last_safe_exit_plus_guard"),
++            (1.81, 1.81, "caller_common_envelope_verified_against_this_cohort"),
++        ):
++            with self.subTest(pulse_off_time_us=off_time):
++                store = self.store if off_time is None else ArtifactStore(self.root / "explicit-time-store")
++                result = calculate(replace(request, pulse_off_time_us=off_time), context=self.context,
++                                   artifact_store=store, run_id=run_id if off_time is None else run_id + "-explicit")
++                run = Path(result["run_directory"])
++                schedule = json.loads((run / "results/bunch_global_pulse_schedule.json").read_text(encoding="utf-8-sig"))
++                self.assertEqual(schedule["safe_exit_definition"]["event_count"], 100)
++                self.assertAlmostEqual(schedule["pulse_off_time_us"], expected)
++                self.assertEqual(schedule["pulse_off_authority"], authority)
++                self.assertEqual(schedule["guard"]["value_us"], request.guard_us)
++                self.assert_analysis_only_receipt(run, "freeze_bunch_pulse_schedule")
++                inputs = json.loads((run / "run_manifest.json").read_text(encoding="utf-8-sig"))["inputs"]
++                for key, original in (
++                    ("bunch_source_run_manifest", request.bunch_source_manifest),
++                    ("bunch_source_receipt", request.bunch_source_manifest.parent / "results/bunch_source_receipt.json"),
++                    ("static_pilot_run_manifest", request.static_pilot_manifest),
++                    ("static_pilot_trial_receipt", request.pilot_trial_receipt),
++                    ("static_pilot_log", request.pilot_log),
++                ):
++                    self.assertEqual(inputs[key]["sha256"], sha256(original.read_bytes()).hexdigest().upper())
++                self.assertEqual(originals, {p: p.read_bytes() for p in originals})
++                repo = Path(__file__).resolve().parents[4]
++                for relative in ('applications/mr_bunch_source.py','components/multi_reflection_tof/bunch_source.py',
++                                 'components/multi_reflection_tof/bunch_timing.py','results/mr_bunch_source.py',
++                                 'adapters/simion/particle_source_wire.py','contracts/source_phase_space.py'):
++                    self.assertEqual((run/'inputs/source'/relative).read_bytes(),
++                                     (repo/'src/msplatform'/relative).read_bytes())
+         failing_store = ArtifactStore(self.root / "failed-store")
+         with self.assertRaisesRegex(Exception, "Observed process failed") as caught:
+             calculate(
+@@ -553,6 +580,11 @@ class MrCalculationStoreTests(unittest.TestCase):
+         self.assertIsNone(analysis["acceptance_threshold"])
+         self.assertEqual(analysis['status'], 'recorded_diagnostic')
+         self.assertEqual(original, {p: p.read_bytes() for p in original})
++        run = Path(result["run_directory"])
++        config = self.assert_analysis_only_receipt(run, "single_center_timestep_convergence")
++        frozen_names = [Path(path).name for path in config["inputs"]["source_run_manifests"]]
++        self.assertEqual([(run / "inputs" / name).read_bytes() for name in frozen_names],
++                         [manifest.read_bytes() for manifest in manifests])
+         frozen = Path(result['run_directory'])/'inputs/source/applications/mr_timestep_convergence.py'
+         from msplatform.applications import mr_timestep_convergence as worker
+         self.assertEqual(frozen.read_bytes(), Path(worker.__file__).read_bytes())
+diff --git a/tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_midgrid_no_cad.py b/tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_midgrid_no_cad.py
+index 14505af..053e44c 100644
+--- a/tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_midgrid_no_cad.py
++++ b/tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_midgrid_no_cad.py
+@@ -6,7 +6,7 @@ from types import SimpleNamespace
+ from unittest import TestCase
+ from unittest.mock import patch
+ import json
+-from msplatform.compute import oa_midgrid as unit
++from msplatform.applications import oa_midgrid as unit
+ 
+ 
+ class PointDispatchTests(TestCase):
+@@ -39,7 +39,9 @@ class PointDispatchTests(TestCase):
+                 layout_reference_path=root/'layout.json', artifact_store=SimpleNamespace(root=root), context=context)
+             with patch.object(unit, 'prepare_design_materials', return_value=materials), \
+                  patch.object(unit, 'verify_record'), patch.object(unit, 'guard_native_source', guard), \
+-                 patch.object(unit, 'calculate', side_effect=dispatch):
++                 patch('msplatform.applications.oa_two_zone_comsol.solve_two_zone_model', side_effect=dispatch), \
++                 patch('msplatform.applications.oa_two_zone_simion.evaluate_two_zone_simion', side_effect=dispatch), \
++                 patch.object(unit, 'assess_transport_files', side_effect=dispatch):
+                 result = unit.evaluate_midgrid_point(root/'input.json', 'test', **args)
+                 self.assertEqual(calls, ['OaTwoZoneComsolRequest', 'OaTwoZoneSimionEvaluationRequest', 'TransportAcceptanceRequest'])
+                 self.assertEqual(set(result['products']), {'comsol_solution','simion_transport'})
+diff --git a/tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_oa_direct_composition.py b/tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_oa_direct_composition.py
+index 954a13c..00967b0 100644
+--- a/tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_oa_direct_composition.py
++++ b/tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_oa_direct_composition.py
+@@ -16,13 +16,22 @@ from msplatform.compute.oa_two_zone_comsol import OaTwoZoneComsolRequest
+ from msplatform.compute.oa_two_zone_simion import OaTwoZoneSimionEvaluationRequest
+ from msplatform.io.manifest_records import file_record
+ from msplatform.applications import oa_design as design_inputs
+-from msplatform.compute import oa_midgrid as midgrid
++from msplatform.applications import oa_midgrid as midgrid
+ from tests.components.single_reflection_oa_tof_mass_analyzer.analysis.test_support.candidate_fixtures import CandidateFixtures, REPO_ROOT
+ 
+ 
+ class DirectOaCompositionTests(CandidateFixtures,unittest.TestCase):
+     def test_retired_aggregate_entries_have_no_importable_module(self):
+         self.assertIsNone(importlib.util.find_spec('msplatform.workflows'))
++        self.assertIsNone(importlib.util.find_spec('msplatform.compute.oa_midgrid'))
++
++    def test_scientific_public_request_and_acceptance_names_refer_to_the_same_owner(self):
++        from msplatform.inputs import oa_design
++        from msplatform.results import oa_two_zone_products
++        self.assertIs(OaTwoZoneComsolRequest, oa_design.OaTwoZoneComsolRequest)
++        self.assertIs(OaTwoZoneSimionEvaluationRequest, oa_design.OaTwoZoneSimionEvaluationRequest)
++        self.assertIs(TransportAcceptanceRequest, oa_two_zone_products.TransportAcceptanceRequest)
++        self.assertIs(assess_transport_files, oa_two_zone_products.assess_transport_files)
+ 
+     def test_material_preparation_uses_same_source_and_refuses_seed_or_source_change_without_writes(self):
+         with tempfile.TemporaryDirectory() as directory:
+@@ -86,18 +95,25 @@ class DirectOaCompositionTests(CandidateFixtures,unittest.TestCase):
+                         if name=='source':
+                             return other if mismatch and self.reference['fixture_product']=='comsol' else source
+                         return {'transport_summary':summary,'particles':particles}[name]
+-                def calculate(request,**kwargs):
+-                    if isinstance(request,OaTwoZoneComsolRequest):
+-                        calls.append('comsol');return Product('comsol')
+-                    if isinstance(request,OaTwoZoneSimionEvaluationRequest):
+-                        calls.append('simion');return Product('simion')
+-                    self.assertIsInstance(request,TransportAcceptanceRequest)
+-                    calls.append('acceptance');return assess_transport_files(request)
++                def solve_comsol(request, **kwargs):
++                    self.assertIsInstance(request, OaTwoZoneComsolRequest)
++                    calls.append('comsol')
++                    return Product('comsol')
++                def solve_simion(request, **kwargs):
++                    self.assertIsInstance(request, OaTwoZoneSimionEvaluationRequest)
++                    calls.append('simion')
++                    return Product('simion')
++                def assess(request):
++                    self.assertIsInstance(request, TransportAcceptanceRequest)
++                    calls.append('acceptance')
++                    return assess_transport_files(request)
+                 context=SimpleNamespace(tools={})
+                 with patch.object(midgrid,'prepare_design_materials',return_value=materials),\
+                         patch.object(midgrid,'replace',return_value=context),\
+                         patch.object(midgrid,'guard_native_source',side_effect=lambda *a,**k:nullcontext()),\
+-                        patch.object(midgrid,'calculate',side_effect=calculate):
++                        patch('msplatform.applications.oa_two_zone_comsol.solve_two_zone_model',side_effect=solve_comsol),\
++                        patch('msplatform.applications.oa_two_zone_simion.evaluate_two_zone_simion',side_effect=solve_simion),\
++                        patch.object(midgrid,'assess_transport_files',side_effect=assess):
+                     args=(root/'request.json','20261202_120000__test__cross__direct-evaluation')
+                     kwargs=dict(simion_executable=Path(sys.executable),particle_source_seed=20260713,
+                         science_root=REPO_ROOT,layout_reference_path=contract,
+@@ -138,23 +154,21 @@ class DirectOaCompositionTests(CandidateFixtures,unittest.TestCase):
+                 with patch.object(midgrid,'prepare_design_materials',return_value=materials),\
+                         patch.object(midgrid,'replace',return_value=context),\
+                         patch.object(midgrid,'guard_native_source',side_effect=lambda *a,**k:nullcontext()),\
+-                        patch.object(midgrid,'calculate',return_value=published) as calculate:
++                        patch('msplatform.applications.oa_two_zone_comsol.solve_two_zone_model',return_value=published) as comsol,\
++                        patch('msplatform.applications.oa_two_zone_simion.evaluate_two_zone_simion',return_value=published) as simion:
+                     with self.assertRaisesRegex(ValueError,actions[rejected]+' wall clock exceeds the midgrid cap'):
+                         midgrid.evaluate_midgrid_point(root/'request.json','20261202_120000__test__cross__cap',
+                             simion_executable=Path(sys.executable),particle_source_seed=7,science_root=REPO_ROOT,
+                             layout_reference_path=contract,
+                             artifact_store=SimpleNamespace(root=root),context=context)
+-                self.assertEqual(calculate.call_count,0)
++                comsol.assert_not_called()
++                simion.assert_not_called()
+                 self.assertEqual(source.read_bytes(),b'fixed source')
+ 
+     def test_point_reuses_only_verified_existing_comsol_and_stops_before_new_actions_on_mismatch(self):
+         from contextlib import nullcontext
+         from types import SimpleNamespace
+ 
+-        from msplatform.compute import oa_midgrid as midgrid
+-        from msplatform.compute.oa_two_zone_comsol import OaTwoZoneComsolRequest
+-        from msplatform.compute.oa_two_zone_simion import OaTwoZoneSimionEvaluationRequest
+-
+         with tempfile.TemporaryDirectory() as directory:
+             root = Path(directory)
+             document = root / 'contract.json'
+@@ -188,14 +202,16 @@ class DirectOaCompositionTests(CandidateFixtures,unittest.TestCase):
+             with patch.object(midgrid, 'prepare_design_materials', return_value=materials), \
+                     patch.object(midgrid, 'guard_native_source', side_effect=guard), \
+                     patch.object(midgrid, 'replace', return_value=context), \
+-                    patch.object(midgrid, 'calculate', side_effect=fail_simion) as calculate:
++                    patch('msplatform.applications.oa_two_zone_comsol.solve_two_zone_model') as solve_comsol, \
++                    patch('msplatform.applications.oa_two_zone_simion.evaluate_two_zone_simion', side_effect=fail_simion) as solve_simion:
+                 with self.assertRaisesRegex(RuntimeError, 'controlled SIMION failure') as error:
+                     midgrid.evaluate_midgrid_point(document, '20261202_120000__test__cross__reuse', **kwargs)
+                 self.assertEqual(error.exception.published_products, {'comsol_solution': reference})
+-                self.assertEqual(calculate.call_count, 1)
+-                self.assertNotIsInstance(calculate.call_args.args[0], OaTwoZoneComsolRequest)
+-                calculate.reset_mock()
++                solve_comsol.assert_not_called()
++                solve_simion.assert_called_once()
++                solve_simion.reset_mock()
+                 frozen.data_records['source']['sha256'] = '0' * 64
+                 with self.assertRaisesRegex(ValueError, 'different frozen material'):
+                     midgrid.evaluate_midgrid_point(document, '20261202_120000__test__cross__reuse', **kwargs)
+-                calculate.assert_not_called()
++                solve_comsol.assert_not_called()
++                solve_simion.assert_not_called()
+diff --git a/tests/contracts/test_scientific_core_boundaries.py b/tests/contracts/test_scientific_core_boundaries.py
+index 25f9ed2..3ebc9e3 100644
+--- a/tests/contracts/test_scientific_core_boundaries.py
++++ b/tests/contracts/test_scientific_core_boundaries.py
+@@ -116,11 +116,6 @@ OA_CALCULATION_EDGES = {
+     "results.oa_two_zone_products": {
+         "components.single_reflection_oa_tof.functional_acceptance": {"assess_functional_transport"},
+     },
+-    "compute.oa_midgrid": {
+-        "execution.context": {"ExecutionContext"},
+-        "execution.native_source_guard": {"guard_native_source"},
+-        "execution.stage_policy": {"read_stage_policy"},
+-    },
+ }
+ 
+ CLI_OPERATION_EDGES = {
+@@ -142,6 +137,7 @@ CLI_OPERATION_EDGES = {
+         "compare_recorded_full_flight_apertures", "compare_recorded_pre_pulse_apertures",
+     },
+     "applications.oa_design": {"prepare_oa_ion11_source"},
++    "applications.oa_midgrid": {"evaluate_midgrid_point"},
+     "applications.oa_focus_model": {"prepare_focus_design"},
+     "applications.tracing": {"inspect_results"},
+     # The sole explicit export owns source custody, destination and publication.
+diff --git a/tools/repository/gate_catalog.json b/tools/repository/gate_catalog.json
+index 1e7e39c..2b6e8c1 100644
+--- a/tools/repository/gate_catalog.json
++++ b/tools/repository/gate_catalog.json
+@@ -1204,7 +1204,10 @@
+             "dependency_profile": "locked"
+           },
+           {
+-            "matches": [{"exact": "src/msplatform/adapters/comsol/gas_flow.py", "reason": "comsol_gas_model_evidence_reader_changed"}],
++            "matches": [
++              {"exact": "src/msplatform/adapters/comsol/gas_flow.py", "reason": "comsol_gas_model_evidence_reader_changed"},
++              {"regex": "^src/msplatform/(?:io/executable_files|adapters/comsol/tool_paths)\\.py$", "reason": "comsol_selected_livelink_gas_changed"}
++            ],
+             "modules": ["tests/components/dual_cone_tandem_quadrupole/test_comsol_gas_flow.py"],
+             "dependency_profile": "locked"
+           },
+@@ -2178,12 +2181,10 @@
+             "dependency_profile": "locked"
+           },
+           {
+-            "matches": [{"exact": "src/msplatform/applications/operations.py", "reason": "explicit_model_viewer_selection_changed"}],
+-            "modules": ["tests/contracts/test_platform_api.py"],
+-            "dependency_profile": "locked"
+-          },
+-          {
+-            "matches": [{"regex": "^src/msplatform/(?:adapters/simion/tool_paths|io/executable_files|applications/(?:simion|ion_processor|ip_gui_replay|ip_prism_replay))\\.py$", "reason": "explicit_simion_2020_executable_changed"}],
++            "matches": [
++              {"exact": "src/msplatform/applications/operations.py", "reason": "explicit_model_viewer_selection_changed"},
++              {"regex": "^src/msplatform/(?:adapters/simion/tool_paths|io/executable_files|applications/(?:simion|ion_processor|ip_gui_replay|ip_prism_replay))\\.py$", "reason": "explicit_simion_2020_executable_changed"}
++            ],
+             "modules": ["tests/contracts/test_platform_api.py"],
+             "dependency_profile": "locked"
+           },
+@@ -2210,11 +2211,6 @@
+             "modules": ["tests/contracts/test_comsol_ei_model.py"],
+             "dependency_profile": "locked"
+           },
+-          {
+-            "matches": [{"regex": "^src/msplatform/(?:io/executable_files|adapters/comsol/tool_paths)\\.py$", "reason": "comsol_selected_livelink_gas_changed"}],
+-            "modules": ["tests/components/dual_cone_tandem_quadrupole/test_comsol_gas_flow.py"],
+-            "dependency_profile": "locked"
+-          },
+           {
+             "matches": [{"regex": "^src/msplatform/(?:io/executable_files|adapters/comsol/tool_paths)\\.py$", "reason": "oa_selected_livelink_tools_changed"}],
+             "modules": ["tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_two_zone_comsol_calculation.py"],
+@@ -3928,18 +3924,11 @@
+           },
+           {
+             "matches": [
+-              {
+-                "exact": "src/msplatform/adapters/simion/workbench_seed.py",
+-                "reason": "workbench_seed_consumer_changed"
+-              },
+-              {
+-                "exact": "src/msplatform/adapters/simion/resources/1_instance_seed.iob",
+-                "reason": "workbench_seed_consumer_changed"
+-              }
+-            ],
+-            "modules": [
+-              "tests/simion/test_workbench_seed.py"
++              {"exact": "src/msplatform/adapters/simion/workbench_seed.py", "reason": "workbench_seed_consumer_changed"},
++              {"exact": "src/msplatform/adapters/simion/resources/1_instance_seed.iob", "reason": "workbench_seed_consumer_changed"},
++              {"exact": "src/msplatform/execution/inputs.py", "reason": "frozen_workbench_seed_dependency_changed"}
+             ],
++            "modules": ["tests/simion/test_workbench_seed.py"],
+             "dependency_profile": "stdlib"
+           },
+           {
+@@ -3958,22 +3947,6 @@
+             ],
+             "dependency_profile": "locked"
+           },
+-          {
+-            "matches": [
+-              {
+-                "exact": "src/msplatform/execution/inputs.py",
+-                "reason": "frozen_workbench_seed_dependency_changed"
+-              },
+-              {
+-                "exact": "src/msplatform/execution/inputs.py",
+-                "reason": "frozen_workbench_seed_dependency_changed"
+-              }
+-            ],
+-            "modules": [
+-              "tests/simion/test_workbench_seed.py"
+-            ],
+-            "dependency_profile": "stdlib"
+-          },
+           {
+             "matches": [
+               {
+@@ -4403,7 +4376,10 @@
+             "dependency_profile": "locked"
+           },
+           {
+-            "matches": [{"regex": "^src/msplatform/(?:applications/rf_exit_diagnostic|analysis/particles/rf_exit_(?:figures|state)|results/rf_exit_state)\\.py$", "reason": "rf_exit_diagnostics_changed"}],
++            "matches": [
++              {"regex": "^src/msplatform/(?:applications/rf_exit_diagnostic|analysis/particles/rf_exit_(?:figures|state)|results/rf_exit_state)\\.py$", "reason": "rf_exit_diagnostics_changed"},
++              {"exact": "src/msplatform/analysis/particle_styles.py", "reason": "migrated_actual_consumer_changed"}
++            ],
+             "modules": ["tests/components/rf_multipole_ion_optics/domain/test_exit_state_plot.py"],
+             "dependency_profile": "locked"
+           },
+@@ -4425,18 +4401,6 @@
+             ],
+             "dependency_profile": "locked"
+           },
+-          {
+-            "matches": [
+-              {
+-                "exact": "src/msplatform/analysis/particle_styles.py",
+-                "reason": "migrated_actual_consumer_changed"
+-              }
+-            ],
+-            "modules": [
+-              "tests/components/rf_multipole_ion_optics/domain/test_exit_state_plot.py"
+-            ],
+-            "dependency_profile": "locked"
+-          },
+           {
+             "matches": [
+               {
+@@ -5146,14 +5110,17 @@
+           },
+           {
+             "matches": [
+-              {
+-                "exact": "src/msplatform/analysis/cooling_diagnostics.py",
+-                "reason": "retained_velocity_diagnostics_snapshot_changed"
+-              }
+-            ],
+-            "modules": [
+-              "tests/execution/test_dependencies.py"
++              {"exact": "src/msplatform/analysis/cooling_diagnostics.py", "reason": "retained_velocity_diagnostics_snapshot_changed"},
++              {"exact": "src/msplatform/adapters/simion/resources/compose_standalone_pa.lua", "reason": "installed_standalone_pa_authority_changed"},
++              {"exact": "src/msplatform/adapters/comsol/matlab/add_comsol_size_feature.m", "reason": "installed_comsol_mesh_consumer_changed"},
++              {"exact": "src/msplatform/adapters/comsol/matlab/read_comsol_mesh_size_controls.m", "reason": "installed_comsol_mesh_consumer_changed"},
++              {"exact": "src/msplatform/analysis/vector_comparison.py", "reason": "vector_product_frozen_package_consumer_changed"},
++              {"exact": "src/msplatform/applications/vector_field_samples.py", "reason": "vector_product_frozen_package_consumer_changed"},
++              {"exact": "src/msplatform/visualization/vector_field_samples.py", "reason": "vector_product_frozen_package_consumer_changed"},
++              {"exact": "src/msplatform/results/vector_field_comparison.py", "reason": "vector_product_frozen_package_consumer_changed"},
++              {"regex": "^src/msplatform/(?:adapters/(?:comsol|simion)/paired_static_sample_facts|compute/paired_static_field|applications/(?:paired_static_field|paired_static_simion))\\.py$", "reason": "paired_static_decoder_closure_changed"}
+             ],
++            "modules": ["tests/execution/test_dependencies.py"],
+             "dependency_profile": "locked"
+           },
+           {
+@@ -5168,34 +5135,6 @@
+             ],
+             "dependency_profile": "locked"
+           },
+-          {
+-            "matches": [
+-              {
+-                "exact": "src/msplatform/adapters/simion/resources/compose_standalone_pa.lua",
+-                "reason": "installed_standalone_pa_authority_changed"
+-              }
+-            ],
+-            "modules": [
+-              "tests/execution/test_dependencies.py"
+-            ],
+-            "dependency_profile": "locked"
+-          },
+-          {
+-            "matches": [
+-              {
+-                "exact": "src/msplatform/adapters/comsol/matlab/add_comsol_size_feature.m",
+-                "reason": "installed_comsol_mesh_consumer_changed"
+-              },
+-              {
+-                "exact": "src/msplatform/adapters/comsol/matlab/read_comsol_mesh_size_controls.m",
+-                "reason": "installed_comsol_mesh_consumer_changed"
+-              }
+-            ],
+-            "modules": [
+-              "tests/execution/test_dependencies.py"
+-            ],
+-            "dependency_profile": "locked"
+-          },
+           {
+             "matches": [
+               {
+@@ -5221,30 +5160,6 @@
+             ],
+             "dependency_profile": "locked"
+           },
+-          {
+-            "matches": [
+-              {
+-                "exact": "src/msplatform/analysis/vector_comparison.py",
+-                "reason": "vector_product_frozen_package_consumer_changed"
+-              },
+-              {
+-                "exact": "src/msplatform/applications/vector_field_samples.py",
+-                "reason": "vector_product_frozen_package_consumer_changed"
+-              },
+-              {
+-                "exact": "src/msplatform/visualization/vector_field_samples.py",
+-                "reason": "vector_product_frozen_package_consumer_changed"
+-              },
+-              {
+-                "exact": "src/msplatform/results/vector_field_comparison.py",
+-                "reason": "vector_product_frozen_package_consumer_changed"
+-              }
+-            ],
+-            "modules": [
+-              "tests/execution/test_dependencies.py"
+-            ],
+-            "dependency_profile": "locked"
+-          },
+           {
+             "matches": [{"exact": "src/msplatform/adapters/simion/trajectory_quality.py", "reason": "simion_program_quality_changed"}],
+             "modules": ["tests/contracts/test_simion_trajectory_quality.py"],
+@@ -5329,16 +5244,6 @@
+             ],
+             "dependency_profile": "locked"
+           },
+-          {
+-            "matches": [
+-              {
+-                "regex": "^src/msplatform/(?:adapters/(?:comsol|simion)/paired_static_sample_facts|compute/paired_static_field|applications/(?:paired_static_field|paired_static_simion))\\.py$",
+-                "reason": "paired_static_decoder_closure_changed"
+-              }
+-            ],
+-            "modules": ["tests/execution/test_dependencies.py"],
+-            "dependency_profile": "locked"
+-          },
+           {
+             "matches": [
+               {
+@@ -5902,29 +5807,22 @@
+         "dependencies": [
+           {
+             "matches": [
+-              {
+-                "regex": "^src/msplatform/applications/mr_geometry_admission\\.py$",
+-                "reason": "mr_geometry_authority_projection_changed"
+-              }
+-            ],
+-            "modules": [
+-              "tests/components/multi_reflection_tof/analysis/test_mr_provider_trial_transport.py",
+-              "tests/components/multi_reflection_tof/analysis/test_mr_compiler.py"
++              {"regex": "^src/msplatform/applications/mr_geometry_admission\\.py$", "reason": "mr_geometry_authority_projection_changed"},
++              {"exact": "src/msplatform/adapters/simion/mr_compiler.py", "reason": "mr_joint_compiler_consumer_changed"},
++              {"exact": "src/msplatform/adapters/simion/mr_geometry.py", "reason": "mr_joint_compiler_consumer_changed"},
++              {"exact": "tests/components/multi_reflection_tof/analysis/fixtures/mr_legacy_analyzer.gem.txt", "reason": "mr_joint_compiler_consumer_changed"},
++              {"exact": "tests/components/multi_reflection_tof/analysis/test_mr_provider_trial_transport.py", "reason": "mr_joint_compiler_consumer_changed"},
++              {"exact": "tests/components/multi_reflection_tof/test_support/mr_geometry_inputs.py", "reason": "mr_joint_compiler_consumer_changed"}
+             ],
++            "modules": ["tests/components/multi_reflection_tof/analysis/test_mr_provider_trial_transport.py", "tests/components/multi_reflection_tof/analysis/test_mr_compiler.py"],
+             "dependency_profile": "locked"
+           },
+           {
+             "matches": [
+-              {
+-                "regex": "^src/msplatform/(?:applications/mr_native_field|adapters/simion/(?:mr_static_field|static_field_codec))\\.py$",
+-                "reason": "mr_native_static_field_current_admission_changed"
+-              }
+-            ],
+-            "modules": [
+-              "tests/components/multi_reflection_tof/analysis/test_native_static_field_provider.py",
+-              "tests/components/multi_reflection_tof/analysis/test_native_static_field_provider_runner.py",
+-              "tests/components/multi_reflection_tof/analysis/test_static_field_binding.py"
++              {"regex": "^src/msplatform/(?:applications/mr_native_field|adapters/simion/(?:mr_static_field|static_field_codec))\\.py$", "reason": "mr_native_static_field_current_admission_changed"},
++              {"exact": "src/msplatform/adapters/simion/collision_pa.py", "reason": "collision_overlay_binding_consumer_changed"}
+             ],
++            "modules": ["tests/components/multi_reflection_tof/analysis/test_native_static_field_provider.py", "tests/components/multi_reflection_tof/analysis/test_native_static_field_provider_runner.py", "tests/components/multi_reflection_tof/analysis/test_static_field_binding.py"],
+             "dependency_profile": "locked"
+           },
+           {
+@@ -5943,11 +5841,12 @@
+             "dependency_profile": "locked"
+           },
+           {
+-            "matches": [{"exact": "src/msplatform/results/mr_peak_output.py", "reason": "mr_detector_peak_typed_output_changed"}],
+-            "modules": [
+-              "tests/components/multi_reflection_tof/analysis/test_measured_component_analysis.py",
+-              "tests/components/multi_reflection_tof/analysis/test_recorded_joint_diagnostics.py"
++            "matches": [
++              {"exact": "src/msplatform/results/mr_peak_output.py", "reason": "mr_detector_peak_typed_output_changed"},
++              {"regex": "^src/msplatform/applications/(?:joint_analysis|mr_recorded_analysis|mr_analysis_contract)\\.py$", "reason": "recorded_joint_analysis_changed"},
++              {"exact": "src/msplatform/results/mr_peak_output.py", "reason": "mr_measured_component_peak_output_changed"}
+             ],
++            "modules": ["tests/components/multi_reflection_tof/analysis/test_measured_component_analysis.py", "tests/components/multi_reflection_tof/analysis/test_recorded_joint_diagnostics.py"],
+             "dependency_profile": "locked"
+           },
+           {
+@@ -5995,57 +5894,10 @@
+           },
+           {
+             "matches": [
+-              {
+-                "exact": "src/msplatform/adapters/simion/mr_compiler.py",
+-                "reason": "mr_joint_compiler_consumer_changed"
+-              },
+-              {
+-                "exact": "src/msplatform/adapters/simion/mr_geometry.py",
+-                "reason": "mr_joint_compiler_consumer_changed"
+-              },
+-              {
+-                "exact": "tests/components/multi_reflection_tof/analysis/fixtures/mr_legacy_analyzer.gem.txt",
+-                "reason": "mr_joint_compiler_consumer_changed"
+-              },
+-              {
+-                "exact": "tests/components/multi_reflection_tof/analysis/test_mr_provider_trial_transport.py",
+-                "reason": "mr_joint_compiler_consumer_changed"
+-              },
+-              {
+-                "exact": "tests/components/multi_reflection_tof/test_support/mr_geometry_inputs.py",
+-                "reason": "mr_joint_compiler_consumer_changed"
+-              }
+-            ],
+-            "modules": [
+-              "tests/components/multi_reflection_tof/analysis/test_mr_provider_trial_transport.py",
+-              "tests/components/multi_reflection_tof/analysis/test_mr_compiler.py"
+-            ],
+-            "dependency_profile": "locked"
+-          },
+-          {
+-            "matches": [
+-              {
+-                "exact": "src/msplatform/adapters/simion/collision_pa.py",
+-                "reason": "collision_overlay_binding_consumer_changed"
+-              }
+-            ],
+-            "modules": [
+-              "tests/components/multi_reflection_tof/analysis/test_native_static_field_provider.py",
+-              "tests/components/multi_reflection_tof/analysis/test_native_static_field_provider_runner.py",
+-              "tests/components/multi_reflection_tof/analysis/test_static_field_binding.py"
+-            ],
+-            "dependency_profile": "locked"
+-          },
+-          {
+-            "matches": [
+-              {
+-                "exact": "src/msplatform/execution/resources/frozen_python_package.ps1",
+-                "reason": "assembly_frozen_executor_changed"
+-              }
+-            ],
+-            "modules": [
+-              "tests/components/multi_reflection_tof/analysis/test_recorded_joint_trial.py"
++              {"exact": "src/msplatform/execution/resources/frozen_python_package.ps1", "reason": "assembly_frozen_executor_changed"},
++              {"exact": "src/msplatform/analysis/recorded_joint_trial.py", "reason": "recorded_joint_trial_changed"}
+             ],
++            "modules": ["tests/components/multi_reflection_tof/analysis/test_recorded_joint_trial.py"],
+             "dependency_profile": "locked"
+           },
+           {
+@@ -6069,23 +5921,6 @@
+             ],
+             "dependency_profile": "locked"
+           },
+-          {
+-            "matches": [
+-              {
+-                "regex": "^src/msplatform/applications/(?:joint_analysis|mr_recorded_analysis|mr_analysis_contract)\\.py$",
+-                "reason": "recorded_joint_analysis_changed"
+-              },
+-              {
+-                "exact": "src/msplatform/results/mr_peak_output.py",
+-                "reason": "mr_measured_component_peak_output_changed"
+-              }
+-            ],
+-            "modules": [
+-              "tests/components/multi_reflection_tof/analysis/test_measured_component_analysis.py",
+-              "tests/components/multi_reflection_tof/analysis/test_recorded_joint_diagnostics.py"
+-            ],
+-            "dependency_profile": "locked"
+-          },
+           {
+             "matches": [
+               {
+@@ -6356,18 +6191,6 @@
+             ],
+             "dependency_profile": "locked"
+           },
+-          {
+-            "matches": [
+-              {
+-                "exact": "src/msplatform/analysis/recorded_joint_trial.py",
+-                "reason": "recorded_joint_trial_changed"
+-              }
+-            ],
+-            "modules": [
+-              "tests/components/multi_reflection_tof/analysis/test_recorded_joint_trial.py"
+-            ],
+-            "dependency_profile": "locked"
+-          },
+           {
+             "matches": [
+               {
+@@ -6525,7 +6348,6 @@
+             ],
+             "dependency_profile": "locked"
+           },
+-
+           {
+             "matches": [
+               {
+@@ -6815,6 +6637,7 @@
+       "owner_components": ["orthogonal_accelerator", "single_reflection_tof"],
+       "owner_input_roots": ["tests/assembly/single_reflection_oa_tof_mass_analyzer/"],
+       "matches": [
++        {"regex": "^src/msplatform/(?:applications/oa_midgrid|inputs/oa_design|compute/oa_acceptance|results/oa_two_zone_products)\\.py$", "reason": "oa_midgrid_application_and_acceptance_changed"},
+         {
+           "exact": "src/msplatform/adapters/simion/resources/oatof_detector_ground.gem",
+           "reason": "oa_native_detector_geometry_resource_changed"
+@@ -7119,7 +6942,11 @@
+             "dependency_profile": "locked"
+           },
+           {
+-            "matches": [{"exact": "src/msplatform/results/pa_producer_handoffs.py", "reason": "pa_producer_result_reader_changed"}],
++            "matches": [
++              {"exact": "src/msplatform/results/pa_producer_handoffs.py", "reason": "pa_producer_result_reader_changed"},
++              {"exact": "tests/contracts/test_support/source_copy.py", "reason": "shared_lifecycle_test_fixture_changed"},
++              {"exact": "tests/contracts/test_support/__init__.py", "reason": "shared_lifecycle_test_fixture_changed"}
++            ],
+             "modules": ["tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_managed_oa_pa.py"],
+             "dependency_profile": "locked"
+           },
+@@ -7313,6 +7140,7 @@
+           },
+           {
+             "matches": [
++              {"regex": "^src/msplatform/(?:applications/oa_midgrid|inputs/oa_design|compute/oa_acceptance|results/oa_two_zone_products)\\.py$", "reason": "oa_midgrid_application_and_acceptance_changed"},
+               {
+                 "exact": "src/msplatform/applications/oa_midgrid_comparison.py",
+                 "reason": "midgrid_comparison_publication_changed"
+@@ -7332,24 +7160,12 @@
+             ],
+             "modules": [
+               "tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_midgrid_comparison.py",
++              "tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_midgrid_no_cad.py",
++              "tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_functional_acceptance.py",
+               "tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_oa_direct_composition.py"
+             ],
+             "dependency_profile": "locked"
+           },
+-          {
+-            "matches": [
+-              {
+-                "exact": "tests/contracts/test_support/source_copy.py",
+-                "reason": "shared_lifecycle_test_fixture_changed"
+-              },
+-              {
+-                "exact": "tests/contracts/test_support/__init__.py",
+-                "reason": "shared_lifecycle_test_fixture_changed"
+-              }
+-            ],
+-            "modules": ["tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_managed_oa_pa.py"],
+-            "dependency_profile": "locked"
+-          },
+           {
+             "matches": [
+               {
+@@ -7805,11 +7621,10 @@
+             "matches": [
+               {"exact": "src/msplatform/contracts/rf_pa_identity.py", "reason": "rf_recorded_prepared_convergence_changed"},
+               {"exact": "src/msplatform/results/rf_prepared_field_lineage.py", "reason": "rf_recorded_prepared_convergence_changed"},
+-              {"exact": "src/msplatform/io/rf_transport_observations.py", "reason": "rf_recorded_prepared_convergence_changed"}
+-            ],
+-            "modules": [
+-              "tests/components/rf_multipole_ion_optics/analysis/test_same_solver_numerical_convergence.py"
++              {"exact": "src/msplatform/io/rf_transport_observations.py", "reason": "rf_recorded_prepared_convergence_changed"},
++              {"exact": "src/msplatform/inputs/rf_recorded_comparison.py", "reason": "rf_recorded_comparison_calculate_requests_changed"}
+             ],
++            "modules": ["tests/components/rf_multipole_ion_optics/analysis/test_same_solver_numerical_convergence.py"],
+             "dependency_profile": "locked"
+           },
+           {
+@@ -7837,11 +7652,6 @@
+             "modules": ["tests/components/rf_multipole_ion_optics/domain/test_component_port.py"],
+             "dependency_profile": "locked"
+           },
+-          {
+-            "matches": [{"exact": "src/msplatform/inputs/rf_recorded_comparison.py", "reason": "rf_recorded_comparison_calculate_requests_changed"}],
+-            "modules": ["tests/components/rf_multipole_ion_optics/analysis/test_same_solver_numerical_convergence.py"],
+-            "dependency_profile": "locked"
+-          },
+           {
+             "matches": [{"regex": "^src/msplatform/(?:(?:applications/(?:rf_comparison_admission|rf_series_comparison|rf_source_comparison)|inputs/rf_recorded_comparison|results/rf_source_comparison|analysis/particles/(?:rf_transport_comparison|rf_source_comparison))\\.py)$", "reason": "rf_recorded_comparison_actual_consumer_changed"}],
+             "modules": ["tests/components/rf_multipole_ion_optics/analysis/test_rf_recorded_comparison_store.py"],
+@@ -8039,31 +7849,16 @@
+           },
+           {
+             "matches": [
+-              {
+-                "exact": "src/msplatform/adapters/comsol/matlab/configure_comsol_mesh.m",
+-                "reason": "shared_comsol_mesh_consumer_changed"
+-              },
+-              {
+-                "exact": "src/msplatform/adapters/comsol/matlab/add_comsol_size_feature.m",
+-                "reason": "shared_comsol_mesh_consumer_changed"
+-              },
+-              {
+-                "exact": "src/msplatform/adapters/comsol/matlab/read_comsol_mesh_size_controls.m",
+-                "reason": "shared_comsol_mesh_consumer_changed"
+-              },
+-              {
+-                "exact": "tests/comsol/matlab/ComsolMeshSizeTest.m",
+-                "reason": "shared_comsol_mesh_consumer_changed"
+-              },
+-              {
+-                "exact": "tests/comsol/matlab/test_support/MeshSizeRecorder.m",
+-                "reason": "shared_comsol_mesh_consumer_changed"
+-              }
+-            ],
+-            "modules": [
+-              "tests/components/rf_multipole_ion_optics/analysis/test_frozen_matlab_closure.py",
+-              "tests/components/rf_multipole_ion_optics/analysis/test_comsol_mesh_report.py"
++              {"exact": "src/msplatform/adapters/comsol/matlab/configure_comsol_mesh.m", "reason": "shared_comsol_mesh_consumer_changed"},
++              {"exact": "src/msplatform/adapters/comsol/matlab/add_comsol_size_feature.m", "reason": "shared_comsol_mesh_consumer_changed"},
++              {"exact": "src/msplatform/adapters/comsol/matlab/read_comsol_mesh_size_controls.m", "reason": "shared_comsol_mesh_consumer_changed"},
++              {"exact": "tests/comsol/matlab/ComsolMeshSizeTest.m", "reason": "shared_comsol_mesh_consumer_changed"},
++              {"exact": "tests/comsol/matlab/test_support/MeshSizeRecorder.m", "reason": "shared_comsol_mesh_consumer_changed"},
++              {"exact": "src/msplatform/adapters/comsol/matlab/configure_comsol_mesh.m", "reason": "installed_comsol_mesh_consumer_changed"},
++              {"exact": "src/msplatform/adapters/comsol/matlab/add_comsol_size_feature.m", "reason": "installed_comsol_mesh_consumer_changed"},
++              {"exact": "src/msplatform/adapters/comsol/matlab/read_comsol_mesh_size_controls.m", "reason": "installed_comsol_mesh_consumer_changed"}
+             ],
++            "modules": ["tests/components/rf_multipole_ion_optics/analysis/test_frozen_matlab_closure.py", "tests/components/rf_multipole_ion_optics/analysis/test_comsol_mesh_report.py"],
+             "dependency_profile": "locked"
+           },
+           {
+@@ -8186,27 +7981,6 @@
+               "tests/components/rf_multipole_ion_optics/analysis/test_workflow_architecture_contract.py"
+             ],
+             "dependency_profile": "locked"
+-          },
+-          {
+-            "matches": [
+-              {
+-                "exact": "src/msplatform/adapters/comsol/matlab/configure_comsol_mesh.m",
+-                "reason": "installed_comsol_mesh_consumer_changed"
+-              },
+-              {
+-                "exact": "src/msplatform/adapters/comsol/matlab/add_comsol_size_feature.m",
+-                "reason": "installed_comsol_mesh_consumer_changed"
+-              },
+-              {
+-                "exact": "src/msplatform/adapters/comsol/matlab/read_comsol_mesh_size_controls.m",
+-                "reason": "installed_comsol_mesh_consumer_changed"
+-              }
+-            ],
+-            "modules": [
+-              "tests/components/rf_multipole_ion_optics/analysis/test_frozen_matlab_closure.py",
+-              "tests/components/rf_multipole_ion_optics/analysis/test_comsol_mesh_report.py"
+-            ],
+-            "dependency_profile": "locked"
+           }
+         ]
+       },
