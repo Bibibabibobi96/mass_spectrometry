@@ -1472,9 +1472,16 @@ with section_timing('ip_general_diagnostics', sys.argv[2]):
     from msplatform.io.manifest_records import file_record, guarded_input_records
     import numpy as ipg_np
     ipg_canonical=ip_current_event_control(ipg_run,ipg_root/'current-control')
-    ipg_data=ipg_owner.prepare_data(ipg_run,canonical_state=ipg_canonical)
+    ipg_sample_record=file_record(ipg_owner.native_data_directory(ipg_run)/'samples.csv')
+    try:
+        ipg_owner.export_diagnostics(ipg_run,ipg_out,canonical_state=ipg_canonical)
+    except ValueError as ipg_error:
+        assert str(ipg_error)=='IP diagnostics require a selected typed or explicit historical sample record'
+    else: raise AssertionError('general diagnostics accepted unbound historical samples')
+    assert not ipg_out.exists()
+    ipg_data=ipg_owner.prepare_data(ipg_run,canonical_state=ipg_canonical,historical_sample_record=ipg_sample_record)
     with guarded_input_records([file_record(path) for path in ipg_run.rglob('*') if path.is_file()]):
-        ipg_summary=ipg_owner.export_diagnostics(ipg_run,ipg_out,canonical_state=ipg_canonical)
+        ipg_summary=ipg_owner.export_diagnostics(ipg_run,ipg_out,canonical_state=ipg_canonical,historical_sample_record=ipg_sample_record)
     ipg_scalars={key:value for key,value in ipg_summary.items() if key not in {'kind','tables','table_context'}}
     assert ipg_scalars.pop('schema_version')==2;ipg_scalars['schema_version']=1
     assert ipg_scalars==ipg_old['outcome']
@@ -1528,7 +1535,7 @@ with section_timing('ip_general_diagnostics', sys.argv[2]):
         print('IP_GENERAL_FIGURES_EQUAL='+json.dumps(dict(role=ipg_role,figures={k:v==ipg_expected['images'][k] for k,v in ipg_images.items()})),flush=True)
     for ipg_rel,ipg_record in ipg_old['inputs'].items(): assert hashlib.sha256((ipg_run/ipg_rel).read_bytes()).hexdigest()==ipg_record['sha256']
     assert {p.relative_to(ipg_run).as_posix() for p in ipg_run.rglob('*') if p.is_file()}==set(ipg_old['inputs'])
-    try: ipg_owner.export_diagnostics(ipg_run,ipg_out,canonical_state=ipg_canonical)
+    try: ipg_owner.export_diagnostics(ipg_run,ipg_out,canonical_state=ipg_canonical,historical_sample_record=ipg_sample_record)
     except FileExistsError as ipg_error:
         assert dict(type=f'{type(ipg_error).__module__}.{type(ipg_error).__qualname__}',message=str(ipg_error))==ipg_old['repeat_refusal']
     else: raise AssertionError('general diagnostics accepted existing output')

@@ -67,6 +67,17 @@ class ArchitectureInventoryTests(unittest.TestCase):
         self.assertEqual(document["scope"]["inventory_items"], 1424)
         self.assertEqual(document["source_observation"]["head_at_D0"], document["baseline_sha"])
 
+    def test_binary_scientific_resources_remain_inventory_records(self) -> None:
+        from tools.repository import build_architecture_inventory as inventory
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for suffix in (".parquet", ".h5", ".hdf5"):
+                with self.subTest(suffix=suffix):
+                    path = "calibration" + suffix
+                    (root / path).write_bytes(b"PAR1\x15\x04\x15\xc0")
+                    self.assertIn("binary scientific data", inventory.responsibility(root, path))
+                    self.assertTrue(inventory.responsibility(root, path).endswith(path))
+
     def test_explicit_report_detects_changed_source_and_consumer_without_touching_d0(self) -> None:
         import sys
         from tools.repository import build_architecture_inventory as inventory

@@ -214,6 +214,8 @@ def responsibility(root: Path, path: str) -> str:
     suffix = PurePosixPath(path).suffix
     if suffix in {".iob", ".pa0"}:
         return f"Versioned binary native resource; identity and package role only: {PurePosixPath(path).name}"
+    if suffix in {".parquet", ".h5", ".hdf5"}:
+        return f"Versioned binary scientific data; identity and package role only: {PurePosixPath(path).name}"
     if suffix == ".py":
         tree = ast.parse(read_source(root / path), filename=path)
         summary = (ast.get_docstring(tree) or "").splitlines()

@@ -90,7 +90,11 @@ class TransverseFieldUniformityTests(unittest.TestCase):
             self.assertEqual(before, (samples.read_bytes(), baseline.read_bytes()))
             product.write_bytes(publication[1] + b'tamper')
             forbidden = root/'bad.csv'
-            with self.assertRaisesRegex(AssertionError, "byte count changed"):
+            if os.name == "nt":
+                error, reason = ValueError, "guarded file byte count does not match the file record"
+            else:
+                error, reason = AssertionError, "manifest guarded input byte count changed"
+            with self.assertRaisesRegex(error, reason):
                 export_csv('oa-transverse-field-curve', report_path, forbidden)
             self.assertFalse(forbidden.exists())
 

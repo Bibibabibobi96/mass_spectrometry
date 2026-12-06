@@ -48,6 +48,21 @@ if($spec.phase-eq'prepare'){
  & $Python -B -c 'import sys,json;from pathlib import Path;from msplatform.applications.paired_accelerator_pulse import prepare_managed_pulse_phase;prepare_managed_pulse_phase(Path(sys.argv[1]),int(sys.argv[2]),int(sys.argv[3]),Path(sys.argv[4]));Path(sys.argv[5]).write_text(json.dumps({"execution_root":sys.argv[6]}))' $PhaseSpec $PID $started $request (Join-Path $run 'inputs/pulse_frozen_context.json') '__REPO__'
  if($LASTEXITCODE-ne0){throw 'inert fixture pure preparation failed'}
 }
+if($spec.phase-eq'comsol'){
+ $started=(Get-Process -Id $PID).StartTime.ToUniversalTime().Ticks
+ & $Python -B -c 'import sys;from pathlib import Path;from msplatform.execution.paired_pulse_worker import authenticate_phase;s=authenticate_phase(Path(sys.argv[1]),int(sys.argv[2]),int(sys.argv[3]));assert s["phase"]=="comsol" and not s["adopt"]' $PhaseSpec $PID $started
+ if($LASTEXITCODE-ne0){throw 'inert COMSOL phase could not authenticate'}
+ # Exercise a real harmless child and observe its birth and exit; no solver is launched.
+ $child=Start-Process -FilePath (Join-Path $PSHOME 'pwsh.exe') -ArgumentList '-NoProfile -NonInteractive -Command "Start-Sleep -Milliseconds 250; exit 0"' -WindowStyle Hidden -PassThru
+ $childBirth=$child.StartTime.ToUniversalTime().Ticks
+ if(-not$child.WaitForExit(30000)-or-not$child.HasExited-or$child.ExitCode-ne0){throw 'inert COMSOL child did not exit successfully'}
+ if(-not$env:INERT_OMIT_COMSOL_COMPLETION){
+  $completion=@{schema_version=1;role='comsol_launcher_completion';run_id=$spec.run_id;
+   operations=@(@{operation_id='launcher-attempt-1';observation=@{exit_confirmed=$child.HasExited;returncode=$child.ExitCode;process_id=$child.Id;process_started_at_utc_ticks=$childBirth}});
+   host_release=@{inherited=$true;token=$env:MASS_SPECTROMETRY_HOST_RESOURCE_TOKEN;result=$null;error=$null}}
+  [IO.File]::WriteAllText((Join-Path $run 'logs/comsol_completion.json'),($completion|ConvertTo-Json -Depth 20 -Compress))
+ }
+}
 $failure=if($env:INERT_FAILURE){'INERT_SCIENTIFIC_FAILURE'}else{$null}
 $receipt=@{operations=@();resource_releases=@();writer_completion_unknown=$false;host_release_unknown=$false;failure_reason=$failure;elapsed_seconds=0.;native_path_preparation=@{calls=0;elapsed_seconds=0.;transport_bytes=0}}
 [IO.File]::WriteAllText((Join-Path $run ('results/paired_pulse_'+$spec.phase+'_native_completion.json')),($receipt|ConvertTo-Json -Depth 20 -Compress))
@@ -64,7 +79,7 @@ if($env:INERT_FAILURE){exit 7}
         self.arguments = None
 
     def invoke(self, *, failure=False, interrupt_publication=False, tamper_request=False, native=False,
-               run_id=RUN_ID, predecessor=None):
+               run_id=RUN_ID, predecessor=None, omit_comsol_completion=False):
         real_run = RunSession.run_process
         def inert_process(session, operation_id, **kwargs):
             self.calls += 1
@@ -75,6 +90,8 @@ if($env:INERT_FAILURE){exit 7}
             environment = dict(kwargs.get("environment", {}))
             if failure:
                 environment["INERT_FAILURE"] = "1"
+            if omit_comsol_completion:
+                environment["INERT_OMIT_COMSOL_COMPLETION"] = "1"
             return real_run(session, operation_id, **dict(kwargs, environment=environment))
         clear_inherited_host = {name: "" for name in (
             "MASS_SPECTROMETRY_HOST_RESOURCE_TOKEN",
@@ -262,6 +279,24 @@ if($env:INERT_FAILURE){exit 7}
         self.assertEqual(spec['predecessor_manifest'],str(predecessor))
         self.assertEqual(spec['execution_budget'],str(self.root/'budget.json'))
         self.assertEqual(spec['mode'],'execute')
+
+    def test_missing_comsol_child_receipt_rejects_publication_without_mutating_predecessor(self) -> None:
+        from msplatform.io.strict_json import StrictJsonError
+
+        prior_id = '20261128_110000__test__simion__paired-pulse-store'
+        prior = self.invoke(run_id=prior_id)
+        asset = Path(self.store.asset_status(prior['native_stage_asset_ids'][0])['path'])
+        predecessor = asset / 'runs' / prior_id / 'run_manifest.json'
+        original = predecessor.read_bytes()
+        self.calls = 0
+        with self.assertRaisesRegex(StrictJsonError, r'cannot read .*comsol_completion\.json') as caught:
+            self.invoke(native=True, predecessor=predecessor, omit_comsol_completion=True)
+        self.assertIsInstance(caught.exception.__cause__, FileNotFoundError)
+        self.assertEqual(predecessor.read_bytes(), original)
+        self.assertEqual(self.calls, 4)  # Comparison must not start without observed child stop.
+        store_id = next(note.rsplit(': ', 1)[1] for note in caught.exception.__notes__
+                        if note.startswith('Paired pulse Store run_id: '))
+        self.assertNotEqual(self.store.run_status(store_id)['execution_status'], 'success')
 
     def test_request_tamper_after_admission_fails_closed(self) -> None:
         with self.assertRaises(PermissionError):

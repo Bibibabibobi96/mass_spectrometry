@@ -13,6 +13,12 @@ from msplatform.execution.retention import file_record
 REPO = Path(__file__).resolve().parents[3]
 RUNNER = REPO / "src/msplatform/applications/resources/oa_mr_continuous_stage.ps1"
 
+def private_scalar_mode(source):
+    """Run the same mode selection when a fixture extracts only the stage body."""
+    prefixes = ("$managedPrivateScalar=$staticFieldRequested", "$managedPrivateAffine=$managedPrivateScalar")
+    return "\n".join(next(line for line in source.splitlines() if line.startswith(prefix)) for prefix in prefixes)
+
+
 def selected_python(root, package_root):
     python_home = root / "python"
     subprocess.run([sys._base_executable, "-m", "venv", "--system-site-packages", str(python_home)],
@@ -578,6 +584,7 @@ $trial=Get-Content $checkpointConfig.inputs.trial_materialization -Raw|ConvertFr
 $staticFieldLocal=$checkpointConfig.inputs.static_field_binding;$FieldBindingPath=$staticFieldLocal
 $staticFieldBinding=Get-Content $Metadata -Raw|ConvertFrom-Json -Depth 100
 $staticFieldRequested=$true;$staticFieldMode='native_static_pa';$isBunchFlight=$true
+""" + private_scalar_mode(source) + r"""
 $BatchContinuationRunPath=if($Case-eq'fresh'){''}else{$Parent}
 $continuationParent=$Parent
 $batchPlanPath=Join-Path $resultDir simion_execution_batch_plan.json
@@ -909,6 +916,8 @@ foreach($record in @($first,$second)){
 # run; neither a native field nor an IOB is built.
 foreach($fixtureBunch in @($false,$true)){
 foreach($staticFieldRequested in @($false,$true)){
+ $staticFieldBinding=if($staticFieldRequested){[pscustomobject]@{}}else{$null}
+""" + private_scalar_mode(source) + r"""
  $fieldKind=if($staticFieldRequested){'static'}else{'native'}
  $solverDir=Join-Path $Root ($fieldKind+'_'+[string]$fixtureBunch)
  New-Item -ItemType Directory -Path $solverDir|Out-Null
@@ -1540,14 +1549,46 @@ if(Test-Path -LiteralPath $fixtureRoot){Remove-Item -LiteralPath $fixtureRoot -R
         self.assertNotIn("build_three_component_iob.lua", self.source)
 
     def test_dispatch_identity_reuses_verified_component_and_bank_receipts(self):
-        self.assertIn(
-            "frontend_pa0_sha256=$(if($staticFieldRequested){[string]$staticFieldBinding.records.scalar_pa.sha256}else{[string]$nativeBankCache.generation_sha256})",
-            self.source,
-        )
-        self.assertIn("accelerator_overlay_generation_sha256=[string]$providerAccelerator.pa_family.generation_sha256", self.source)
-        self.assertIn("reflectron_pa0_sha256=[string]$nativeSystemRuntimeRecords['detector'].sha256", self.source)
         self.assertNotIn("Get-FileHash -LiteralPath $sourceAccelerator", self.source)
         self.assertNotIn("Get-FileHash -LiteralPath $sourceDetector", self.source)
+
+    @unittest.skipUnless(shutil.which("pwsh"), "PowerShell 7 is required")
+    def test_dispatch_identity_selects_the_actual_field_authority(self):
+        names = ("frontend_pa0_sha256", "accelerator_overlay_generation_sha256", "reflectron_pa0_sha256")
+        identity = "\n".join(next(line for line in self.source.splitlines()
+                                  if line.strip().startswith(name + "=")) for name in names)
+        cases = {
+            "native": {"binding": None, "frontend": "bank"},
+            "untyped": {"binding": {"records": {"scalar_pa": {"sha256": "bound-pa"}}}, "frontend": "bound-pa"},
+            "typed": {"binding": {"scalar_grid_format": "hdf5"}, "frontend": "private-pa"},
+            "affine": {"binding": {"scalar_grid_format": "hdf5", "response_terms": []}, "frontend": None},
+        }
+        command = r"""
+$ErrorActionPreference='Stop';Set-StrictMode -Version Latest
+$nativeBankCache=@{generation_sha256='bank'}
+$providerAccelerator=@{pa_family=@{generation_sha256='component'}}
+$nativeSystemRuntimeRecords=@{detector=@{sha256='detector'}}
+$privateScalarDescriptor=@{levels=@(@{field_v=@{sha256='private-pa'}})}
+$cases=[Console]::In.ReadToEnd()|ConvertFrom-Json
+$result=[ordered]@{}
+foreach($case in $cases.PSObject.Properties){
+  $staticFieldBinding=$case.Value.binding
+  $staticFieldRequested=$null-ne$staticFieldBinding
+""" + private_scalar_mode(self.source) + r"""
+  $result[$case.Name]=[ordered]@{
+""" + identity + r"""
+  }
+}
+$result|ConvertTo-Json -Compress
+"""
+        completed = subprocess.run(["pwsh", "-NoProfile", "-NonInteractive", "-Command", command],
+                                   cwd=RUNNER.parent, input=json.dumps(cases), capture_output=True,
+                                   text=True, encoding="utf-8", timeout=30)
+        self.assertEqual(completed.returncode, 0, completed.stdout + completed.stderr)
+        self.assertEqual(json.loads(completed.stdout), {
+            key: dict(zip(names, (case["frontend"], "component", "detector"), strict=True))
+            for key, case in cases.items()
+        })
 
     def test_static_pa_assets_are_guarded_once_and_not_materialized_per_trial(self):
         self.assertNotIn("$nativeFamilyPeakBytes", self.source)
@@ -1654,7 +1695,7 @@ if(Test-Path -LiteralPath $fixtureRoot){Remove-Item -LiteralPath $fixtureRoot -R
                        "$staticFieldRequested=$true;$staticFieldMode='native_static_pa';$requiresNativeExecution=$true;"
                        "$config=@{provenance=@{upstream_manifest_verification=@{native_system_runtime='old'}}};"
                        f"$staticFieldBinding=Get-Content -Raw -LiteralPath {quote}|ConvertFrom-Json -Depth 100\n"
-                       + guard + gui + provenance +
+                       + private_scalar_mode(self.source) + "\n" + guard + gui + provenance +
                        "@{guard=@($guardPaths);gui=@($guiPaDependencies);provenance=$config.provenance}|ConvertTo-Json -Depth 30 -Compress")
             result = subprocess.run(["pwsh", "-NoProfile", "-Command", command], cwd=RUNNER.parent,
                                     capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30)
