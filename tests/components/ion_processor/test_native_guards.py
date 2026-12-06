@@ -416,6 +416,8 @@ if(@($result.pending).Count-ne1-or$result.pending[0].scheduler_batch.index-ne2-o
     def test_continuation_rechecks_frozen_science_before_reuse(self) -> None:
         import copy
         from msplatform.execution.retention import file_record
+        from msplatform.execution.terminal_publication import publish_terminal_state
+        from msplatform.results.ip_continuation import IP_FLIGHT_COMPLETION
         from msplatform.applications import ip_batch_continuation as continuation
         from msplatform.applications import ip_native_preparation as functional
         from tests.components.ion_processor.test_batching import BatchingTests
@@ -427,11 +429,17 @@ if(@($result.pending).Count-ne1-or$result.pending[0].scheduler_batch.index-ne2-o
             (fixture.run/"simion"/name).write_text("inert frozen "+name, encoding="utf-8")
         parent = Path(fixture.temp.name)/"parent"
         shutil.copytree(fixture.run, parent)
-        manifest = dict(project=functional.PROJECT, mode="native_electrode_functional",
-            run_id=parent.name, status="failed", run_config=file_record(parent/"run_config.json"),
-            inputs={}, outputs=[file_record(path) for path in parent.rglob("*")
-                if path.is_file() and path.name != "run_config.json"])
-        functional.write_json(parent/"run_manifest.json", manifest)
+        flight = parent / IP_FLIGHT_COMPLETION
+        functional.write_json(flight, dict(schema_version=1, role="ion_processor_flight_completion",
+            native_completed=False, writers_stopped=True))
+        profile = parent / "inputs/runtime_profiles.json"
+        run_config = parent / "run_config.json"
+        manifest = dict(schema_version=2, role="simulation_run_manifest", project=functional.PROJECT,
+            mode="native_electrode_functional", run_id=parent.name, status="failed",
+            run_config=file_record(run_config), inputs={"runtime_profiles": file_record(profile)},
+            outputs=[file_record(path) for path in parent.rglob("*")
+                     if path.is_file() and path not in {profile, run_config}])
+        publish_terminal_state(parent, {"status": "failed"}, manifest)
         before = {path: path.read_bytes() for path in parent.rglob("*") if path.is_file()}
         _, actual = continuation.validate_continuation_science(fixture.run, parent)
         self.assertEqual(actual, fixture.config)

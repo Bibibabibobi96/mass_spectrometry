@@ -74,27 +74,75 @@ class TerminalEvidenceTests(unittest.TestCase):
 
     def test_collection_preserves_native_start_terminal_6d_without_rec_projection(self):
         from msplatform.adapters.simion import terminal_recording
+        from msplatform.io.manifest_records import file_record, verify_record
         from msplatform.results.simion_trajectory import canonical_simion_collection, require_current_simion_collection
+        from msplatform.results.terminal_facts import compact_terminal_report
 
-        initial = row('initialize', 1, raw_tof_us=0., raw_step_us=None, x_mm=-1.125)
-        terminal = row(raw_tof_us=1.25, raw_step_us=None, x_mm=-0.875)
-        batch = dict(expected_particle_ids=[7], build_metadata=dict(
-            terminal_evidence=dict(schema_version=1, native_run='unit')))
-        mother = dict(mother_particle_ids=[7], mother_records=[{'particle_id': 7}], mother_fates={},
-                      clock_authority_sha256='0' * 64, clock_records={})
-        original = dict(native_terminals=[terminal], original_mother=mother, census=dict(unknown_is_loss=False))
-        with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory) / 'native.log'
-            path.write_text('\n'.join(wire(r) for r in (initial, terminal)), encoding='utf8')
-            collection = attach_terminal_evidence(copy.deepcopy(original), [path], [batch])
-        published = json.loads(json.dumps(canonical_simion_collection(collection, mother), allow_nan=False))
-        require_current_simion_collection(published)
-        evidence = published['terminal_evidence']['particle_evidence'][0]
-        self.assertEqual(evidence['raw']['records'], [initial, terminal])
-        self.assertEqual(evidence['reconciliation']['physical_cause'], 'unknown')
-        self.assertEqual(published['native_terminals'], original['native_terminals'])
-        self.assertEqual(published['census'], original['census'])
-        self.assertFalse(hasattr(terminal_recording, 'render_terminal_6d_rec'))
+        # The unit index, not dictionary insertion order or path suffix, owns
+        # the publication order. Reused stdout stays under its explicit holder.
+        ids = [7, 91]
+        original_rows = [[row('initialize', 1, raw_tof_us=0., raw_step_us=None, x_mm=-1.125,
+                              native_run=unit, particle_id=pid),
+                          row(raw_tof_us=1.25, raw_step_us=None, x_mm=-0.875,
+                              native_run=unit, particle_id=pid)]
+                         for pid, unit in zip(ids, ('unit_a', 'unit_b'), strict=True)]
+        mother = dict(mother_particle_ids=ids, mother_records=[{'particle_id': pid} for pid in ids],
+                      mother_fates={}, clock_authority_sha256='0' * 64, clock_records={})
+        original = dict(native_terminals=[r[-1] for r in original_rows], original_mother=mother, census=dict(unknown_is_loss=False))
+        for reuse in (set(), {'unit_b'}, {'unit_a', 'unit_b'}):
+            with self.subTest(reused=reuse), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                paths, units, log_records = [], [], {}
+                for callbacks in original_rows:
+                    unit = callbacks[0]['native_run']
+                    path = root / ('reused' if unit in reuse else 'logs') / unit / 'stdout.log'
+                    path.parent.mkdir(parents=True)
+                    path.write_text('\n'.join(wire(r) for r in callbacks), encoding='utf-8')
+                    paths.append(path)
+                    stdout = file_record(path, 'required_evidence')
+                    log_records['native_stdout__'+unit] = stdout
+                    units.append(dict(complete=True, expected_particle_ids=[callbacks[0]['particle_id']], stdout_record=stdout,
+                                      build_metadata={'terminal_evidence': {'schema_version': 1, 'native_run': unit}}))
+                index_path = root / 'tracing_units.json'
+                index = dict(schema_version=2, role='simion_tracing_units', units=units)
+                index_path.write_text(json.dumps(index), encoding='utf-8')
+                records = dict(reversed(list(log_records.items())))
+                records['tracing_units'] = file_record(index_path, 'required_evidence')
+                collection = attach_terminal_evidence(copy.deepcopy(original), paths, units)
+                slim = compact_terminal_report(canonical_simion_collection(collection, mother), records)
+                published = json.loads(json.dumps(slim, allow_nan=False))
+                require_current_simion_collection(published)
+                evidence = published['terminal_evidence']
+                self.assertEqual(evidence['schema_version'], 2)
+                self.assertEqual(evidence['source_stdout_data_keys'], list(log_records))
+                self.assertEqual([x['particle_id'] for x in evidence['particle_evidence']], ids)
+                for compact, full in zip(evidence['particle_evidence'], collection['terminal_evidence']['particle_evidence'], strict=True):
+                    self.assertNotIn('raw', compact)
+                    self.assertEqual(compact['callback_pair_complete'], full['raw']['callback_pair_complete'])
+                    self.assertEqual(compact['reconciliation'], {k: v for k, v in full['reconciliation'].items() if k != 'facts'})
+                self.assertEqual(published['native_terminals'], original['native_terminals'])
+                self.assertEqual(published['census'], original['census'])
+                self.assertFalse(hasattr(terminal_recording, 'render_terminal_6d_rec'))
+                index_authority = records[evidence['source_index']]
+                verify_record('terminal unit index', index_authority)
+                cold_units = json.loads(Path(index_authority['path']).read_text())['units']
+                cold_paths, bindings = [], []
+                for key, unit in zip(evidence['source_stdout_data_keys'], cold_units, strict=True):
+                    record = records[key]
+                    self.assertEqual(record, unit['stdout_record'])
+                    verify_record('raw original callback unit', record)
+                    cold_paths.append(record['path'])
+                    bindings.append(dict(native_run=unit['build_metadata']['terminal_evidence']['native_run'],
+                                         expected_particle_ids=unit['expected_particle_ids']))
+                cold = collect_terminal_evidence(cold_paths, bindings, require_v1=True)
+                self.assertEqual([row['records'] for row in cold.values()], original_rows)
+
+                with self.assertRaisesRegex(ValueError, 'unique completed source'):
+                    compact_terminal_report(collection, {key: value for key, value in records.items()
+                                                         if key != evidence['source_stdout_data_keys'][0]})
+                paths[0].write_text('tampered callback', encoding='utf-8')
+                with self.assertRaisesRegex(AssertionError, 'terminal callback source'):
+                    compact_terminal_report(collection, records)
 
     def test_own_stop_and_legacy_observations_do_not_replace_terminal(self):
         end=row();pre=row('other_actions_before',2,splat=0,x_mm=9.);post=row('other_actions_after',3,splat=1,x_mm=8.)

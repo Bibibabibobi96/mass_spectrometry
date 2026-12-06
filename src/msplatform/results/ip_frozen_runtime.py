@@ -6,17 +6,18 @@ from pathlib import Path
 from msplatform.io.strict_json import parse_json_object
 
 
-def read_frozen_runtime_profile(run: Path, *, allow_legacy: bool = False) -> dict:
-    """Select one private budget; legacy names are read only for historical replay."""
-    path = run / "inputs/runtime_profiles.json"
+RUNTIME_PROFILE_PATH = "inputs/runtime_profiles.json"
+
+
+def read_frozen_runtime_profile(run: Path) -> dict:
+    """Read the run's current private budget; never select a retired name."""
+    path = run / RUNTIME_PROFILE_PATH
     legacy = run / "inputs/execution_profiles.json"
     if path.is_file() and legacy.is_file():
         raise ValueError("ambiguous frozen runtime profile contracts")
-    role = "ion_processor_runtime_profiles"
-    if not path.is_file() and allow_legacy:
-        path, role = legacy, "ion_processor_execution_profiles"
     registry = parse_json_object(path.read_bytes(), source=str(path))
-    if (registry.get("schema_version") != 1 or registry.get("role") != role
+    if (type(registry.get("schema_version")) is not int or registry["schema_version"] != 1
+            or registry.get("role") != "ion_processor_runtime_profiles"
             or registry.get("project_id") != "ion_processor"):
         raise ValueError("frozen runtime profile identity differs")
     matches = [item for item in registry["profiles"] if item["profile_id"] == "native_functional"]

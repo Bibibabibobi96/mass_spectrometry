@@ -308,7 +308,7 @@ class BatchingTests(unittest.TestCase):
             read_frozen_runtime_profile(self.run)
         self.assertEqual(current.read_bytes(), payload)
 
-    def test_runtime_budget_identity_is_explicit_and_legacy_is_replay_only(self) -> None:
+    def test_runtime_budget_identity_is_explicit_and_legacy_is_rejected(self) -> None:
         current = self.run / "inputs/runtime_profiles.json"
         registry = functional.read_json(current)
         expected = registry["profiles"][0]
@@ -317,17 +317,79 @@ class BatchingTests(unittest.TestCase):
         registry["role"] = "ion_processor_execution_profiles"
         functional.write_json(legacy, registry)
         with self.assertRaisesRegex(ValueError, "ambiguous"):
-            ip_frozen_runtime.read_frozen_runtime_profile(self.run, allow_legacy=True)
+            ip_frozen_runtime.read_frozen_runtime_profile(self.run)
         current.unlink()
+        original = legacy.read_bytes()
         with self.assertRaises(FileNotFoundError):
             ip_frozen_runtime.read_frozen_runtime_profile(self.run)
-        original = legacy.read_bytes()
-        self.assertEqual(ip_frozen_runtime.read_frozen_runtime_profile(self.run, allow_legacy=True), expected)
         self.assertEqual(legacy.read_bytes(), original)
-        registry["role"] = "project_execution_profiles"
-        functional.write_json(legacy, registry)
-        with self.assertRaisesRegex(ValueError, "identity differs"):
-            ip_frozen_runtime.read_frozen_runtime_profile(self.run, allow_legacy=True)
+
+    def test_partial_replay_accepts_only_the_manifest_bound_current_profile(self) -> None:
+        from msplatform.execution.terminal_publication import publish_terminal_state
+
+        profile_name = "inputs/runtime_profiles.json"
+        registry = functional.read_json(self.run / profile_name)
+        old_role = "ion_processor_execution_profiles"
+        for case in ("bound", "missing", "unbound", "old_name", "shadow", "bad_role", "tampered", "policy"):
+            with self.subTest(case=case):
+                previous = self.run.parent / case
+                for folder in ("inputs", "simion", "results"):
+                    (previous / folder).mkdir(parents=True)
+                # Both owners have the actual current IP author and identical solver-input bytes.
+                prior_model = previous / "inputs/resolved_model.json"
+                shutil.copyfile(self.run / "inputs/resolved_model.json", prior_model)
+                inputs = {}
+                for name in ("processor.gem", "runtime.lua", "collision_hs1.lua", "gas_field.lua",
+                             "collision_hs1_gas.lua", "native_drive.lua", "simion_rf_drive.lua",
+                             "voltage_waveforms.lua", "extraction_force_audit.lua",
+                             "processor.fly2", "source_states.lua"):
+                    target = previous / "simion" / name
+                    target.write_bytes(name.encode())
+                    (self.run / "simion" / name).write_bytes(target.read_bytes())
+                    inputs[name] = file_record(target)
+                flight = previous / ip_continuation.IP_FLIGHT_COMPLETION
+                write(flight, dict(schema_version=1, role="ion_processor_flight_completion",
+                                   native_completed=False, writers_stopped=True))
+                run_config = previous / "run_config.json"
+                write(run_config, {})
+                profile = previous / profile_name
+                legacy = previous / "inputs/execution_profiles.json"
+                if case not in {"missing", "old_name"}:
+                    values = copy.deepcopy(registry)
+                    if case == "bad_role":
+                        values["role"] = old_role
+                    if case == "policy":
+                        values["profiles"][0]["retain_batch_trajectories"] = not values["profiles"][0]["retain_batch_trajectories"]
+                    write(profile, values)
+                if case not in {"missing", "unbound", "old_name"}:
+                    inputs["runtime_profiles"] = file_record(profile)
+                if case in {"old_name", "shadow"}:
+                    write(legacy, dict(registry, role=old_role))
+                publish_terminal_state(previous, {"status": "failed"}, dict(
+                    schema_version=2, role="simulation_run_manifest", project="ion_processor",
+                    mode="native_electrode_functional", status="failed", run_id=previous.name,
+                    run_config=file_record(run_config), inputs=inputs,
+                    outputs=[file_record(prior_model), file_record(flight)]))
+                if case == "tampered":
+                    data = profile.read_bytes()
+                    self.assertIn(bytes([10]), data)
+                    profile.write_bytes(data.replace(bytes([10]), b" ", 1))
+                if case == "bound":
+                    _, checked = continuation_app.validate_continuation_science(self.run, previous)
+                    self.assertEqual(checked, self.config)
+                    continue
+                expected = {
+                    "missing": "must uniquely bind inputs/runtime_profiles",
+                    "unbound": "must uniquely bind inputs/runtime_profiles",
+                    "old_name": "must uniquely bind inputs/runtime_profiles",
+                    "shadow": "ambiguous frozen runtime profile",
+                    "bad_role": "runtime profile identity differs",
+                    "tampered": "IP predecessor inputs/runtime_profiles",
+                    "policy": "trajectory output policy differs",
+                }
+                with self.assertRaisesRegex((ValueError, AssertionError), expected[case]):
+                    continuation_app.validate_continuation_science(self.run, previous)
+                self.assertFalse((self.run / "inputs/partial_batch_replay").exists())
 
     def publishable_config(self) -> None:
         functional.write_json(self.run/"run_config.json", dict(

@@ -2,7 +2,6 @@
 
 import copy
 from collections.abc import Mapping
-from functools import partial
 
 
 def compile_admitted_simion_geometry(instrument, *, numerics, split_facts=None):
@@ -83,29 +82,43 @@ def _plan_geometry_build(compiled, *, run_directory, seed_record, native_path_re
         admitted_neutral_members=members)
 
 
-def _field_planners():
+def plan_simion_geometry(assembly, *, numerics):
+    from msplatform.assembly.models.oa_tof.split_geometry import split_geometry_facts_if_selected
+
+    return compile_admitted_simion_geometry(assembly, numerics=numerics, split_facts=split_geometry_facts_if_selected(assembly))
+
+
+def plan_simion_model(compiled, components_resolved, *, drive, physics):
+    from msplatform.applications.prepared_model_admission import compile_admitted_prepared_model
+    from msplatform.assembly.models.oa_tof.split_geometry import split_geometry_facts_if_selected
+
+    facts = split_geometry_facts_if_selected(dict(composition_plan=compiled.frontend_geometry.get("composition_plan", {}),
+                                                 components_resolved=components_resolved))
+    return compile_admitted_prepared_model(compiled, components_resolved, drive=drive, physics=physics, split_facts=facts)
+
+
+def plan_simion_fields(model, *, numerics, **options):
     from msplatform.applications.assembly_fields import admit_split_field_facts
     from msplatform.adapters.simion.assembly_fields import plan_fields_execution
-    return admit_split_field_facts, plan_fields_execution
+
+    return plan_fields_execution(model, numerics=numerics, field_facts=admit_split_field_facts(
+        model, rf_reference_voltage_v=numerics.get("rf_reference_voltage_v")), **options)
 
 
-def select_native_capability_plan(operation: str, result: dict, *, compile_geometry, prepare_model, plan_fields):
+def select_native_capability_plan(operation: str, result: dict):
     """Select the producer-owned technical plan and the science it must admit."""
     if operation == "compile_assembly":
         from msplatform.assembly import assemble
         validator, scope = assemble, "complete_parent_mechanical_layout"
     elif operation == "compile_geometry":
-        from msplatform.assembly.models.oa_tof.split_geometry import split_geometry_facts_if_selected
-        validator = partial(compile_geometry, compile_admitted_simion_geometry, split_geometry_facts_if_selected)
+        validator = plan_simion_geometry
         scope = "native_geometry_specifications_not_built"
     elif operation == "prepare_model":
-        from msplatform.applications.prepared_model_admission import compile_admitted_prepared_model
-        from msplatform.assembly.models.oa_tof.split_geometry import split_geometry_facts_if_selected
-        validator = partial(prepare_model, compile_admitted_prepared_model, split_geometry_facts_if_selected)
+        validator = plan_simion_model
         scope = "pure_drive_physics_binding_not_native_preparation"
         result["execution_prerequisites"] = ["published_geometry", "verified_clock_records", "execution_owner_and_stage_policy", "explicit_SIMION"]
     elif operation == "solve_fields":
-        validator, scope = partial(plan_fields, _field_planners), "actual_field_operation_plan_not_solved"
+        validator, scope = plan_simion_fields, "actual_field_operation_plan_not_solved"
         result["execution_prerequisites"] = ["published_prepared_model", "verified_payload_records", "execution_owner_and_stage_policy", "explicit_SIMION"]
     elif operation == "trace":
         from msplatform.applications.simion_tracing_plan import plan_tracing_execution

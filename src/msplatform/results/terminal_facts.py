@@ -138,6 +138,64 @@ def attach_terminal_facts(result: dict, recorded: Mapping[int, Mapping]) -> dict
         particle_evidence=facts, classification_changed=classification_changed)
     return result
 
+def compact_terminal_report(collection, records):
+    """Retain reconciliation and bind its raw callbacks to the published unit index."""
+    import json
+    from pathlib import Path
+    from msplatform.io.manifest_records import verify_record
+
+    evidence = collection.get("terminal_evidence")
+    if evidence is None or evidence.get("status") == "legacy_absent":
+        return collection
+    if evidence.get("status") != "recorded_v1":
+        raise ValueError("unrecognized terminal observation status")
+    index_record = records.get("tracing_units")
+    if index_record is None:
+        raise ValueError("recorded terminal evidence requires its tracing unit authority")
+    verify_record("terminal tracing unit authority", index_record)
+    index = json.loads(Path(index_record["path"]).read_text(encoding="utf-8-sig"))
+    if index.get("schema_version") != 2 or index.get("role") != "simion_tracing_units":
+        raise ValueError("terminal tracing unit authority differs")
+    logs = {name: record for name, record in records.items()
+            if name == "native_stdout" or name.startswith("native_stdout__")}
+    by_path = {record["path"]: key for key, record in logs.items()}
+    keys, seen, expected = [], set(), []
+    if len(by_path) != len(logs):
+        raise ValueError("terminal callback source paths are ambiguous")
+    for unit in index["units"]:
+        stdout = unit.get("stdout_record")
+        key = by_path.get(stdout["path"]) if isinstance(stdout, Mapping) else None
+        declared = unit.get("build_metadata", {}).get("terminal_evidence")
+        ids = unit.get("expected_particle_ids")
+        if (unit.get("complete") is not True or key is None or key in seen or stdout != logs[key]
+                or not isinstance(declared, dict) or type(declared.get("schema_version")) is not int
+                or declared["schema_version"] != 1
+                or not isinstance(declared.get("native_run"), str) or not declared["native_run"]
+                or not isinstance(ids, list) or not ids or any(type(pid) is not int or pid < 1 for pid in ids)):
+            raise ValueError("terminal callback unit lacks a unique completed source")
+        verify_record("terminal callback source " + key, stdout)
+        seen.add(key)
+        keys.append(key)
+        expected.extend((pid, declared["native_run"]) for pid in ids)
+    if not keys or seen != set(logs):
+        raise ValueError("terminal callback sources differ from the traced units")
+    rows, actual = [], []
+    for item in evidence["particle_evidence"]:
+        raw = item["raw"]
+        reconcile = item["reconciliation"]
+        phases = {row["event"]: row for row in raw["records"]}
+        if reconcile["facts"] != dict(terminal=phases["terminate"], pre_action=phases.get("other_actions_before"),
+                                     post_action=phases.get("other_actions_after"), request=None, native_event=None):
+            raise ValueError("terminal reconciliation contains facts outside its recorded callbacks")
+        actual.append((item["particle_id"], phases["terminate"]["native_run"]))
+        rows.append(dict(particle_id=item["particle_id"], callback_pair_complete=raw["callback_pair_complete"],
+                         reconciliation={key: value for key, value in reconcile.items() if key != "facts"}))
+    if actual != expected or len({pid for pid, _ in actual}) != len(actual):
+        raise ValueError("terminal callback particle order differs from the traced units")
+    return dict(collection, terminal_evidence=dict(evidence, schema_version=2, source_index="tracing_units",
+                                                    source_stdout_data_keys=keys, particle_evidence=rows))
+
+
 
 def classify_tracing_terminals(ordered, *, births, terminals, focus_stops, cuts, ends,
                                deadlines, strict_birth_and_observations, contacts, observation):

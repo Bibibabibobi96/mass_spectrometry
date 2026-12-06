@@ -167,9 +167,7 @@ OA_IDEAL_ACCELERATOR_API = {
     },
 }
 CAPABILITY_ROOT_PLANNERS = {
-    "compute.capability_planning": {
-        "select_capability_plan", "_compile_admitted_geometry", "_prepare_admitted_model", "_plan_admitted_fields",
-    },
+    "compute.capability_planning": {"select_capability_plan"},
     "applications.capability_planning": {"select_native_capability_plan", "validate_native_trace_plan"},
 }
 
@@ -499,10 +497,10 @@ class ScientificCoreBoundaryTests(unittest.TestCase):
             return capabilities(dict(schema_version=1, operation=operation, arguments=arguments))
 
         for operation, name, missing in (
-            ("compile_geometry", "msplatform.compute.capability_planning._compile_admitted_geometry", ["assembly", "numerics"]),
-            ("prepare_model", "msplatform.compute.capability_planning._prepare_admitted_model",
+            ("compile_geometry", "msplatform.applications.capability_planning.plan_simion_geometry", ["assembly", "numerics"]),
+            ("prepare_model", "msplatform.applications.capability_planning.plan_simion_model",
              ["compiled", "components_resolved", "drive", "physics"]),
-            ("solve_fields", "msplatform.compute.capability_planning._plan_admitted_fields", ["model", "numerics"]),
+            ("solve_fields", "msplatform.applications.capability_planning.plan_simion_fields", ["model", "numerics"]),
             ("build_geometry", "msplatform.applications.capability_planning._plan_geometry_build",
              ["compiled", "run_directory", "seed_record", "native_path_resource"]),
         ):
@@ -553,7 +551,7 @@ class ScientificCoreBoundaryTests(unittest.TestCase):
             ("msplatform.capabilities", "from msplatform.tracing import ScipyParticleTracer"),
             ("msplatform.capabilities", "from msplatform.adapters.simion.tracing_execution import plan_tracing_execution"),
             ("msplatform.capabilities", "from msplatform.applications.native_tracing_admission import validate_birth_authority"),
-            ("msplatform.applications.capability_planning", "from msplatform.compute.capability_planning import _plan_admitted_fields"),
+            ("msplatform.applications.capability_planning", "from msplatform.compute.capability_planning import select_capability_plan"),
             ("msplatform.compute.capability_planning",
              "from msplatform.applications.native_tracing_admission import validate_birth_authority"),
             ("msplatform.compute.capability_planning",

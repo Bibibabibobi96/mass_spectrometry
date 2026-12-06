@@ -64,7 +64,11 @@ def validate_continuation_science(run: Path, predecessor: Path) -> tuple[dict, d
         previous = bound("simion/" + name)
         if file_sha256(previous) != file_sha256(run / "simion" / name):
             raise ValueError("IP predecessor native input differs: " + name)
-    old_profile = ip_frozen_runtime.read_frozen_runtime_profile(predecessor, allow_legacy=True)
+    profile_path = predecessor.resolve() / ip_frozen_runtime.RUNTIME_PROFILE_PATH
+    if profile_path.resolve() != profile_path:
+        raise ValueError("IP predecessor runtime profile is not at its canonical path")
+    bound(ip_frozen_runtime.RUNTIME_PROFILE_PATH)
+    old_profile = ip_frozen_runtime.read_frozen_runtime_profile(predecessor)
     new_profile = ip_frozen_runtime.read_frozen_runtime_profile(run)
     if old_profile["retain_batch_trajectories"] != new_profile["retain_batch_trajectories"]:
         raise ValueError("IP predecessor trajectory output policy differs")

@@ -317,9 +317,9 @@ loss_count／diagnostic_losses.csv语义明确为非出口终止，包含timeout
 后者不启动商业求解器。基线b5efb9d对照的600行IP状态、30行局部OA census及两组RF结果，
 全部原有字段精确相同；新增权重手算覆盖计数2/3与相对权重65/93。RF重复母ID由静默折叠改为拒绝。
 
-新run冻结`inputs/runtime_profiles.json`中的内部资源与保留预算；公开`execution_profiles.json`只供执行规划。
-历史GUI重放通过显式`allow_legacy`读取原冻结`inputs/execution_profiles.json`的旧预算格式，
-不改历史字节；两份预算并存或把新公开执行合同当预算均拒绝。普通新运行不走历史兼容入口。
+新运行冻结 `inputs/runtime_profiles.json` 作为内部资源与保留预算；公开 `config/execution_profiles.json` 仍只用于执行规划。
+接续当前批次时，前序运行清单必须唯一绑定该预算，且原始字节的大小和 SHA-256 必须一致。
+当前批次接续和 GUI 重放均拒绝旧预算格式或两个预算文件并存；已有历史文件不改写。
 
 ## 公共束流与图形诊断
 

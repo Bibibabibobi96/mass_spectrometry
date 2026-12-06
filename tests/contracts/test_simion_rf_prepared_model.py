@@ -151,7 +151,7 @@ class RfPreparedModelTests(unittest.TestCase):
         arguments=dict(compiled=compiled,components_resolved=components,drive=drive,physics=model_api.RF_PHYSICS)
         result=capabilities.capabilities(dict(schema_version=1,operation='prepare_model',arguments=arguments))
         self.assertEqual(result['contract_status'],'accepted')
-        self.assertEqual(result['validator'],'msplatform.compute.capability_planning._prepare_admitted_model')
+        self.assertEqual(result['validator'],'msplatform.applications.capability_planning.plan_simion_model')
         self.assertEqual(result['native_qualification'],'not_granted')
         arguments['drive']=dict(drive,pulse=dict(mode='held_off'))
         result=capabilities.capabilities(dict(schema_version=1,operation='prepare_model',arguments=arguments))

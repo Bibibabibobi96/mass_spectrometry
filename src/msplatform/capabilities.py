@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import copy
 from collections.abc import Mapping
-from functools import partial
 from typing import Any
 
 from msplatform.contracts.machine_contracts import ContractError
@@ -140,11 +139,7 @@ def capabilities(request: Mapping[str, Any], *, environment: Mapping[str, Any] |
     selected = select_capability_plan(operation, result)
     if selected is None:
         from msplatform.applications.capability_planning import select_native_capability_plan
-        from msplatform.compute.capability_planning import (
-            _compile_admitted_geometry, _prepare_admitted_model, _plan_admitted_fields,
-        )
-        selected = select_native_capability_plan(operation, result, compile_geometry=_compile_admitted_geometry,
-            prepare_model=_prepare_admitted_model, plan_fields=_plan_admitted_fields)
+        selected = select_native_capability_plan(operation, result)
     if selected is None:
         result["reason"] = "No pure planning adapter for this requested operation; no execution was attempted"
         return result
@@ -154,8 +149,7 @@ def capabilities(request: Mapping[str, Any], *, environment: Mapping[str, Any] |
                 if parameter.default is inspect.Parameter.empty
                 and parameter.kind not in (inspect.Parameter.VAR_POSITIONAL, inspect.Parameter.VAR_KEYWORD)]
     missing = [name for name in required if name not in arguments]
-    implementation = validator.func if isinstance(validator, partial) else validator
-    result["validator"] = implementation.__module__ + "." + implementation.__qualname__
+    result["validator"] = validator.__module__ + "." + validator.__qualname__
     if missing:
         result.update(contract_status="insufficient_request", missing_arguments=missing,
                       reason="Actual pure validator arguments are required; no records or paths were fabricated")

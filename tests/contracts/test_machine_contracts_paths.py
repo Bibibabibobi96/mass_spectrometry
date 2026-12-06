@@ -35,6 +35,19 @@ class MachineContractPathTests(unittest.TestCase):
         # rather than the unrelated lifecycle/process fault matrix.
         self.assertIsNotNone(schema_registry())
 
+    def test_retired_generated_project_registry_is_not_a_shared_schema(self) -> None:
+        name = "project_registry_v1.schema.json"
+        uri = "https://mass-spectrometry.local/schemas/" + name
+        registry = schema_registry()
+        self.assertNotIn(uri, registry)
+        self.assertIn("https://mass-spectrometry.local/schemas/project_v1.schema.json", registry)
+        # This used to validate an empty generated registry. Its public schema
+        # basename must no longer open or register the retired aggregate.
+        with self.assertRaises(FileNotFoundError):
+            validate_schema({"schema_version": 1,
+                             "role": "generated_project_capability_registry_do_not_edit",
+                             "generated_from": [], "projects": []}, name)
+
     def test_validates_explicit_schema_path_with_shared_references(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "owned.schema.json"

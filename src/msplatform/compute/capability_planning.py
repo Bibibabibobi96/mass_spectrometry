@@ -3,22 +3,6 @@
 from msplatform import components as component_catalog
 
 
-def _compile_admitted_geometry(compiler, split_facts_for, /, assembly, *, numerics):
-    return compiler(assembly, numerics=numerics, split_facts=split_facts_for(assembly))
-
-
-def _prepare_admitted_model(compiler, split_facts_for, /, compiled, components_resolved, *, drive, physics):
-    facts = split_facts_for(dict(composition_plan=compiled.frontend_geometry.get("composition_plan", {}),
-                                 components_resolved=components_resolved))
-    return compiler(compiled, components_resolved, drive=drive, physics=physics, split_facts=facts)
-
-
-def _plan_admitted_fields(resolve_planners, /, model, *, numerics, **options):
-    admit_split_field_facts, plan_fields_execution = resolve_planners()
-    return plan_fields_execution(model, numerics=numerics, field_facts=admit_split_field_facts(model,
-        rf_reference_voltage_v=numerics.get("rf_reference_voltage_v")), **options)
-
-
 def select_capability_plan(operation: str, result: dict):
     """Select the actual generic (non-native) capability planner."""
     if operation == "resolve_component":

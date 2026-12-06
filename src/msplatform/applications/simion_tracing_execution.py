@@ -1269,6 +1269,8 @@ def _execute_tracing_bound_source(session,*,source,model,document,compiled,geome
         result, version = _publish_split_particle_data(session, plan, collection, geometry, document, executable_identity, records, recovery=recovery)
     from msplatform.results.simion_trajectory import canonical_simion_collection
     publication = canonical_simion_collection(collection, plan['source_provenance'])
+    from msplatform.results.terminal_facts import compact_terminal_report
+    publication = compact_terminal_report(publication, records)
     with output.open('x',encoding='utf-8',newline='\n') as stream:
         stream.write(json.dumps(publication,ensure_ascii=False,allow_nan=False,indent=2)+'\n')
     records['collection'] = file_record(session.canonical_path(output),'required_evidence')
