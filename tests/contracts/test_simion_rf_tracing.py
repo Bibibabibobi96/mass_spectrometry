@@ -23,6 +23,7 @@ from msplatform.adapters.simion.tracing_workbench import plan_rf_tracing_workben
 from msplatform.adapters.simion.lua_serialization import lua_value
 from msplatform.execution.resources import resource_path
 from msplatform.io.manifest_records import file_record
+from msplatform.results.simion_trajectory import load_simion_trajectory
 
 
 def rf_tracing_case():
@@ -283,7 +284,7 @@ simion={wb={instances={item}},pas={open=function() return {close=function()end} 
             with patch.dict(os.environ,private),patch.object(run_session,'run_observed_process',side_effect=inert_native):
                 current=trace_particles(reference,packet,propagation=propagation,observations=dict(plane_observations=[]),numerics=numerics,context=context,artifact_store=store)
                 reread=open_artifact(current.reference,expected_kind='trajectory_result')
-                collection=json.loads(reread.data_path('collection').read_text())
+                collection = load_simion_trajectory(reread)['collection']
                 self.assertEqual(collection['native_calls'],3);self.assertEqual(len(observed),3)
                 self.assertEqual([r['particle_id'] for r in collection['native_terminals']],[7,91])
                 self.assertEqual([r['charge_state'] for r in collection['native_terminals']],[1,-2])

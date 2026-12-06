@@ -21,6 +21,7 @@ from tests.contracts.test_support.generic_scalar_owner_harness import published_
 from msplatform.execution.processes import ProcessExecutionError
 from msplatform.execution.run_session import RunSession
 from msplatform.results.artifacts import open_artifact
+from msplatform.results.simion_trajectory import read_rf_collection_facts
 
 @contextmanager
 def retained_on_failure():
@@ -194,8 +195,9 @@ class StaticWorldManagedTests(unittest.TestCase):
                 trajectory=operations.trace_particles(reused,packet,propagation=propagation,observations=dict(plane_observations=[]),numerics=numerics,context=context,artifact_store=store)
                 reopened=open_artifact(trajectory.reference,expected_kind='trajectory_result')
                 collection=json.loads(reopened.data_path('collection').read_text(encoding='utf-8'))
-                self.assertEqual([row['particle_id'] for row in collection['native_terminals']],[7,91])
                 provenance=json.loads(reopened.data_path('source_provenance').read_text(encoding='utf-8'))
+                collection = read_rf_collection_facts(reopened, collection, provenance['execution_particle_ids'])
+                self.assertEqual([row['particle_id'] for row in collection['native_terminals']],[7,91])
                 self.assertNotIn('original_mother', collection)
                 self.assertEqual(provenance['mother_records'],list(packet['mother']['records'].values()))
                 program=(trajectory.manifest_location.parent/'simion/tracing/instrument.lua').read_text(encoding='utf-8')

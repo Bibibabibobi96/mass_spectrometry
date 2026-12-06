@@ -19,6 +19,7 @@ from msplatform.adapters.simion.prepared_model import RF_PHYSICS
 from msplatform.adapters.simion.standalone_pa_composition import PaHeader
 from msplatform.execution.run_session import RunSession
 from msplatform.results.artifacts import open_artifact
+from msplatform.results.simion_trajectory import read_rf_collection_facts
 
 ROOT=Path(__file__).resolve().parents[2]
 
@@ -144,8 +145,9 @@ class CanonicalNeutralScheduleManagedTests(unittest.TestCase):
      hs1_trajectory=operations.trace_particles(field,packet,propagation=hs1_propagation,observations={'plane_observations':[]},numerics=dict(numerics,grouped=0),context=context,hs1_request=hs1)
      self.assertEqual(len(tracing_guards),6)
      hs1_collection=json.loads(hs1_trajectory.data_path('collection').read_text(encoding='utf8'))
-     self.assertEqual([r['particle_id'] for r in hs1_collection['native_terminals']],[7,91])
      provenance=json.loads(hs1_trajectory.data_path('source_provenance').read_text(encoding='utf-8'))
+     hs1_collection = read_rf_collection_facts(hs1_trajectory, hs1_collection, provenance['execution_particle_ids'])
+     self.assertEqual([r['particle_id'] for r in hs1_collection['native_terminals']],[7,91])
      self.assertNotIn('original_mother', hs1_collection)
      self.assertEqual(len(provenance['mother_records']),2)
      from msplatform.io.manifest_records import record_path
@@ -174,6 +176,7 @@ class CanonicalNeutralScheduleManagedTests(unittest.TestCase):
       failed_scope['reported_status']='failed'
     collection=json.loads(trajectory.data_path('collection').read_text(encoding='utf8'))
     provenance=json.loads(trajectory.data_path('source_provenance').read_text(encoding='utf-8'))
+    collection = read_rf_collection_facts(trajectory, collection, provenance['execution_particle_ids'])
     self.assertNotIn('original_mother', collection)
     self.assertEqual([r['particle_id'] for r in collection['native_terminals']],[7,91]);self.assertEqual(len(provenance['mother_records']),2)
     self.assertEqual(calls[-2:],['build_tracing_iob','verify_tracing_iob'])
@@ -197,6 +200,8 @@ class CanonicalNeutralScheduleManagedTests(unittest.TestCase):
      self.assertEqual(keyed_gas['identity'],gas['identity'])
      keyed_trajectory=operations.trace_particles(keyed_field,packet,propagation=hs1_propagation,observations={'plane_observations':[]},numerics=dict(numerics,grouped=0),context=context,hs1_request=hs1)
      keyed_collection=json.loads(keyed_trajectory.data_path('collection').read_text(encoding='utf8'))
+     provenance = json.loads(keyed_trajectory.data_path('source_provenance').read_text(encoding='utf-8'))
+     keyed_collection = read_rf_collection_facts(keyed_trajectory, keyed_collection, provenance['execution_particle_ids'])
      self.assertEqual([r['particle_id'] for r in keyed_collection['native_terminals']],[7,91])
     with guard_simion_native_source(keyed_field.reference, expected_kind='field_bundle',
                              expected_artifact_root=context.workspace/'artifacts', artifact_store=store) as held:

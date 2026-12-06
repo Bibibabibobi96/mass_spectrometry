@@ -17,6 +17,8 @@ def run(fixture, leaf):
     from msplatform.execution import run_session
     from msplatform.io.manifest_records import file_record
     from msplatform.applications import simion_operations as operations
+    from msplatform.applications.simion_source_admission import guard_simion_native_source
+    from msplatform.results.simion_trajectory import load_simion_trajectory
     from msplatform.execution.owner import standalone_native_store
     from msplatform.storage import ArtifactStore
 
@@ -81,11 +83,11 @@ def run(fixture, leaf):
         MASS_SPECTROMETRY_HOST_EXECUTION_LEASE_OWNER_PID="",
         MASS_SPECTROMETRY_HOST_EXECUTION_LEASE_ROLE="",
     )
+    store = ArtifactStore(Path(fixture["artifact_root"]))
     with (
         patch.dict(os.environ, private),
         patch.object(run_session, "run_observed_process", side_effect=callback),
-        standalone_native_store(ArtifactStore(Path(fixture["artifact_root"])),
-                                task_key="installed-rf-ip-inert", budget=512*1024**2),
+        standalone_native_store(store, task_key="installed-rf-ip-inert", budget=512*1024**2),
     ):
         result = operations.trace_particles(
             fixture["reference"],
@@ -101,9 +103,14 @@ def run(fixture, leaf):
         result.metadata["tracing_kind"] == "rf_ip"
         and result.metadata["collision_model"] == "hs1"
     )
-    collection = json.loads(result.data_path("collection").read_text(encoding="utf-8"))
-    assert [row["particle_id"] for row in collection["native_terminals"]] == [7, 91]
-    assert collection["census"]["role"] == "rf_ip_full_mother_census"
+    with guard_simion_native_source(result.reference, expected_kind="trajectory_result",
+                                    expected_artifact_root=context.workspace / "artifacts",
+                                    artifact_store=store) as held:
+        compact = json.loads(held.data_path("collection").read_text(encoding="utf-8"))
+        assert {"canonical_events", "native_terminals", "native_shared_states", "native_pulse_states"}.isdisjoint(compact)
+        collection = load_simion_trajectory(held)["collection"]
+        assert [row["particle_id"] for row in collection["native_terminals"]] == [7, 91]
+        assert collection["census"]["role"] == "rf_ip_full_mother_census"
     for _, actual, expected in observed:
         assert expected <= actual
     print("INSTALLED_RF_IP_TRACING_OWNER=PASS native=INERT ids=7,91", flush=True)

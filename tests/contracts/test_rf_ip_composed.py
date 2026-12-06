@@ -24,6 +24,7 @@ from msplatform.adapters.simion.lua_serialization import lua_value
 from msplatform.contracts.gas import BoxDomain
 from tests.contracts.test_support.ip_hs1_author import environment_record
 from msplatform.io.manifest_records import file_record
+from msplatform.results.simion_trajectory import read_rf_collection_facts
 
 
 @unittest.skipUnless(LUA.is_file(), 'plain Lua unavailable')
@@ -326,7 +327,10 @@ print('ACTUAL_PROGRAM_PLACED_GAS=PASS')
                 refused['reported_status']='failed'
             self.assertEqual(len(observed), before_missing)
             self.assertTrue((original_package/'resources/rf_ip_gas_selection.lua').is_file())
-        collection=json.loads(result.data_path('collection').read_text());self.assertEqual(collection['native_calls'],3)
+        collection=json.loads(result.data_path('collection').read_text())
+        provenance = json.loads(result.data_path('source_provenance').read_text(encoding='utf-8'))
+        collection = read_rf_collection_facts(result, collection, provenance['execution_particle_ids'])
+        self.assertEqual(collection['native_calls'],3)
         self.assertEqual(result.metadata['tracing_kind'],'rf_ip');self.assertEqual(result.metadata['collision_model'],'hs1')
         self.assertEqual([row['particle_id'] for row in collection['native_terminals']],[7,91]);self.assertEqual(len(observed),3)
         self.assertEqual(collection['census']['role'],'rf_ip_full_mother_census')

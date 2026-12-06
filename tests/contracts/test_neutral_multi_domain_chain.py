@@ -22,6 +22,7 @@ from tests.contracts.test_support.generic_scalar_owner_harness import published_
 from msplatform.adapters.simion.standalone_pa_composition import PaHeader
 from msplatform.execution.run_session import RunSession
 from msplatform.io.manifest_records import file_record
+from msplatform.results.simion_trajectory import read_rf_collection_facts
 
 
 @unittest.skipUnless(os.name=='nt','Windows owner process guard required')
@@ -155,7 +156,11 @@ class NeutralMultiDomainChainTests(unittest.TestCase):
                  finally:
                      if mask_path.read_bytes()!=original_mask:mask_path.write_bytes(original_mask)
                  result=operations.trace_particles(field_result,packet,propagation=propagation,observations=dict(plane_observations=[]),numerics=numerics,context=context,artifact_store=store)
-                 collection=json.loads(result.data_path('collection').read_text());self.assertEqual([r['particle_id'] for r in collection['native_terminals']],[7,91]);self.assertEqual(collection['clock_epoch_id'],packet['clock']['clock_epoch_id'])
+                 collection=json.loads(result.data_path('collection').read_text())
+                 provenance = json.loads(result.data_path('source_provenance').read_text(encoding='utf-8'))
+                 collection = read_rf_collection_facts(result, collection, provenance['execution_particle_ids'])
+                 self.assertEqual([r['particle_id'] for r in collection['native_terminals']],[7,91])
+                 self.assertEqual(collection['clock_epoch_id'],packet['clock']['clock_epoch_id'])
                  self.assertEqual(collection['terminal_evidence']['status'],'recorded_v1')
                  self.assertEqual([row['particle_id'] for row in collection['terminal_evidence']['particle_evidence']],[7,91])
                  self.assertFalse(collection['terminal_evidence']['classification_changed'])

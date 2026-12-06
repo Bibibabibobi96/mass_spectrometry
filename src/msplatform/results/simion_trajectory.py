@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import copy
 import json
+import math
+from collections.abc import Mapping
 from msplatform.contracts.particle_mother import ParticleMother, validate_mother
 from msplatform.contracts.clock import ClockIdentity, require_same_clock
 from msplatform.contracts.particle_source_provenance import execution_particle_ids
@@ -34,6 +36,113 @@ def require_current_simion_collection(collection):
             or collection["schema_version"] != COLLECTION_VERSION
             or collection.get("role") != "simion_tracing_collection" or "original_mother" in collection):
         raise ValueError("current published tracing collection required")
+
+
+RF_NATIVE_FACTS_FORMAT = "simion_rf_native_facts_parquet_v1"
+RF_NATIVE_FACTS_ROLE = "rf_native_facts"
+_RF_ALIASES = ("canonical_events", "native_terminals", "native_shared_states", "native_pulse_states")
+_RF_INTS = ("particle_id", "ion", "instance", "charge_state", "raw_line_number")
+_RF_FLOATS = ("instrument_time_us", "x_mm", "y_mm", "z_mm", "vx_mm_per_us", "vy_mm_per_us",
+              "vz_mm_per_us", "mass_amu")
+_RF_TEXT = ("event", "reason", "log")
+_RF_EVENTS = {"source_release", "shared", "terminal", "preaction_contact", "deadline_endpoint"}
+
+
+def _rf_native_facts_schema():
+    import pyarrow as pa
+    return pa.schema([
+        pa.field(key, kind, nullable=False)
+        for names, kind in ((_RF_INTS, pa.int64()), (_RF_FLOATS, pa.float64()), (_RF_TEXT, pa.string()))
+        for key in names
+    ], metadata={b"msplatform.table": RF_NATIVE_FACTS_FORMAT.encode("ascii")})
+
+
+def _rf_fact_key(row):
+    """Match native fact aliases exactly, including signed float zero."""
+    if not isinstance(row, Mapping) or set(row) != set((*_RF_INTS, *_RF_FLOATS, *_RF_TEXT)):
+        raise ValueError("RF native fact fields differ")
+    if any(type(row[key]) is not int or not -(2**63) <= row[key] < 2**63 for key in _RF_INTS):
+        raise ValueError("RF native fact identity must use int64")
+    if (min(row["particle_id"], row["ion"], row["raw_line_number"]) < 1
+            or row["instance"] < 0 or row["charge_state"] == 0):
+        raise ValueError("RF native fact identity has an invalid value")
+    if any(type(row[key]) not in (int, float) or not math.isfinite(row[key])
+           or float(row[key]) != row[key] for key in _RF_FLOATS):
+        raise ValueError("RF native fact values must be finite lossless binary64")
+    if (any(not isinstance(row[key], str) or not row[key] for key in _RF_TEXT)
+            or row["event"] not in _RF_EVENTS or row["mass_amu"] <= 0):
+        raise ValueError("RF native fact type or event differs")
+    return (*[row[k] for k in _RF_INTS], *[float(row[k]).hex() for k in _RF_FLOATS], *[row[k] for k in _RF_TEXT])
+
+
+def _rf_fact_views(rows, execution_ids):
+    expected = list(execution_ids)
+    if (not expected or any(type(pid) is not int or not 1 <= pid < 2**63 for pid in expected)
+            or len(set(expected)) != len(expected)):
+        raise ValueError("RF native facts require unique ordered execution IDs")
+    ids = set(expected)
+    terminals, births, shared, seen, callbacks = {}, {}, [], set(), set()
+    for row in rows:
+        _rf_fact_key(row)
+        pid, kind = row["particle_id"], row["event"]
+        origin = (row["log"], row["raw_line_number"])
+        if pid not in ids or origin in seen:
+            raise ValueError("RF native facts contain foreign IDs or duplicate original rows")
+        seen.add(origin)
+        if kind in {"source_release", "terminal"}:
+            records = births if kind == "source_release" else terminals
+            if pid in records:
+                raise ValueError("RF native facts repeat a birth or terminal")
+            records[pid] = row
+        elif kind == "shared":
+            key = (pid, row["instrument_time_us"])
+            if key in callbacks:
+                raise ValueError("RF native facts repeat a shared observation")
+            callbacks.add(key)
+            shared.append(row)
+    if set(births) != ids or set(terminals) != ids:
+        raise ValueError("RF native facts do not close the execution cohort")
+    return dict(canonical_events=rows, native_terminals=[terminals[pid] for pid in expected],
+                native_shared_states=shared, native_pulse_states=[])
+
+
+def write_rf_collection_facts(path, collection, execution_ids, *, recorded_path=None):
+    """Publish one RF native event table and its file record after alias parity."""
+    from msplatform.io.manifest_records import file_record
+    from msplatform.io.scientific_parquet import publish_rows
+
+    if RF_NATIVE_FACTS_ROLE in collection or any(type(collection.get(key)) is not list for key in _RF_ALIASES):
+        raise ValueError("explicit verified RF collection row family required")
+    rows = collection["canonical_events"]
+    views = _rf_fact_views(rows, execution_ids)
+    if collection["native_pulse_states"] or any(
+            [_rf_fact_key(row) for row in collection[role]] != [_rf_fact_key(row) for row in views[role]]
+            for role in ("native_terminals", "native_shared_states")):
+        raise ValueError("RF native fact aliases differ from the event authority")
+    publish_rows(path, _rf_native_facts_schema(), rows)
+    member = file_record(path, "required_evidence", recorded_path=recorded_path)
+    compact = {key: value for key, value in collection.items() if key not in _RF_ALIASES}
+    compact[RF_NATIVE_FACTS_ROLE] = dict(format=RF_NATIVE_FACTS_FORMAT, bytes=member["bytes"], sha256=member["sha256"])
+    return compact, member
+
+
+def read_rf_collection_facts(source: OpenedArtifact, compact, execution_ids):
+    """Read only the explicit manifest-bound RF facts member; no path or version fallback."""
+    from msplatform.io.scientific_parquet import iter_rows
+
+    if not isinstance(source, OpenedArtifact) or source.kind != "trajectory_result":
+        raise TypeError("opened trajectory result required for RF native facts")
+    binding = compact.get(RF_NATIVE_FACTS_ROLE)
+    if (not isinstance(binding, dict) or set(binding) != {"format", "bytes", "sha256"}
+            or binding["format"] != RF_NATIVE_FACTS_FORMAT
+            or any(key in compact for key in _RF_ALIASES)):
+        raise ValueError("explicit compact RF native facts binding required")
+    path = source.data_path(RF_NATIVE_FACTS_ROLE)
+    record = source.data_record(RF_NATIVE_FACTS_ROLE)
+    if binding["bytes"] != record["bytes"] or binding["sha256"] != record["sha256"]:
+        raise ValueError("compact RF native facts identity differs from product member")
+    rows = list(iter_rows(path, _rf_native_facts_schema()))
+    return dict(compact, **_rf_fact_views(rows, execution_ids))
 
 
 def _read(source, key):
@@ -154,6 +263,12 @@ def load_simion_trajectory(source: OpenedArtifact) -> dict:
     validate_mother(mother_contract)
     weights = {row["particle_id"]: row["particle_weight"] for row in records}
     clock = _clock(source, provenance, collection)
+    facts_format = source.metadata.get("rf_native_facts_format")
+    if ("native_dynamics" in collection or "rf_native_facts_format" in source.metadata
+            or RF_NATIVE_FACTS_ROLE in collection or RF_NATIVE_FACTS_ROLE in source.data_records):
+        if facts_format != RF_NATIVE_FACTS_FORMAT or source.product_schema_version != 2:
+            raise ValueError("current RF native facts format marker differs")
+        collection = read_rf_collection_facts(source, collection, executed)
     return dict(collection=collection, provenance=provenance, states=states, executed=executed,
                 original=original, mother=mother, mother_contract=mother_contract, weights=weights, clock=clock)
 

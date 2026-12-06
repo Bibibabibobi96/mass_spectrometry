@@ -19,6 +19,7 @@ from msplatform.execution.resources import resource_path
 from msplatform.execution.run_session import RunSession
 from msplatform.io.manifest_records import file_record
 from msplatform.results.artifacts import open_artifact
+from msplatform.results.simion_trajectory import read_rf_collection_facts
 
 
 @unittest.skipUnless(os.name == 'nt' and shutil.which('pwsh'), 'Windows PowerShell required')
@@ -232,8 +233,9 @@ class NeutralSampledRecoveryTests(unittest.TestCase):
                     track(predecessor)
                 self.assertEqual(len(calls), prior)
             collection = json.loads(result.data_path('collection').read_text(encoding='utf8'))
-            self.assertEqual([row['particle_id'] for row in collection['native_terminals']], [7,91])
             provenance=json.loads(result.data_path('source_provenance').read_text(encoding='utf-8'))
+            collection = read_rf_collection_facts(result, collection, provenance['execution_particle_ids'])
+            self.assertEqual([row['particle_id'] for row in collection['native_terminals']], [7,91])
             self.assertNotIn('original_mother', collection)
             self.assertEqual(provenance['mother_records'], list(packet['mother']['records'].values()))
             self.assertEqual(collection['clock_epoch_id'], packet['clock']['clock_epoch_id'])

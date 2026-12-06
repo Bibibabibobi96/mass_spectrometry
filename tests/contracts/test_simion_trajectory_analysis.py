@@ -59,7 +59,7 @@ class PublishedTrajectoryAnalysisTests(unittest.TestCase):
     def write(self, name, value):
         (self.root / name).write_text(json.dumps(value), encoding="utf-8")
 
-    def opened(self, *, product_version=1, old_json=False):
+    def opened(self, *, product_version=1, old_json=False, extra_data=None, extra_metadata=None):
         self.write("source_provenance.json", self.provenance)
         state_path = self.root / ("canonical_source_states_" + str(len(list(self.root.glob("published_*")))) + ".parquet")
         if old_json:
@@ -71,16 +71,124 @@ class PublishedTrajectoryAnalysisTests(unittest.TestCase):
         self.write("collection.json", self.collection)
         data = dict(collection=file_record(self.root / "collection.json"),
             source_provenance=file_record(self.root / "source_provenance.json"),
-            canonical_source_states=file_record(state_path), **self.clock_records)
+            canonical_source_states=file_record(state_path), **self.clock_records, **(extra_data or {}))
         manifest = dict(schema_version=2, role="simulation_run_manifest", status="failed",
             inputs={}, outputs=list(data.values()), products={"trajectory": dict(schema_version=product_version,
                 kind="trajectory_result", status="complete", metadata=dict(**{"backend" if product_version == 1 else "particle_tracer": "simion"}, clock={"clock_epoch_id": "epoch",
-                "authority_sha256": self.clock.authority_sha256}, model_identity_sha256="B" * 64, canonical_source_states_format=None if old_json else FORMAT), data=data)})
+                "authority_sha256": self.clock.authority_sha256}, model_identity_sha256="B" * 64, canonical_source_states_format=None if old_json else FORMAT, **(extra_metadata or {})), data=data)})
         run = self.root / ("published_" + str(len(list(self.root.glob("published_*")))))
         run.mkdir()
         publish_terminal_state(run, {"status": "failed"}, manifest)
         return open_artifact(dict(manifest=file_record(run / "run_manifest.json"), product_id="trajectory"),
                              expected_kind="trajectory_result")
+
+    def _rf_native_collection(self, *, shared=True):
+        from msplatform.adapters.simion.rf_tracing_collection import read_rf_tracing_facts
+
+        source = {row["particle_id"]: row for row in self.states}
+        ids = list(source)
+        rows = []
+        events = [("source_release", ids)]
+        if shared:
+            events.append(("shared", ids[::-1]))
+        events.append(("terminal", ids[::-1]))
+        for event, order in events:
+            for pid in order:
+                row = source[pid]
+                rows.append(dict(event=event, reason="unknown" if event == "terminal" else "none",
+                    particle_id=pid, ion=ids.index(pid)+1, instance=1,
+                    instrument_time_us=row["instrument_time_us"] if event == "source_release" else 60. if event == "shared" else 70.,
+                    x_mm=row["position_x_mm"] if event == "source_release" else -0.0,
+                    y_mm=row["position_y_mm"] if event == "source_release" else 1e-300, z_mm=row["position_z_mm"],
+                    vx_mm_per_us=row["velocity_x_m_s"]/1000., vy_mm_per_us=row["velocity_y_m_s"]/1000.,
+                    vz_mm_per_us=row["velocity_z_m_s"]/1000., mass_amu=row["mass_amu"], charge_state=row["charge_state"]))
+        log = self.root / "rf_native_stdout.log"
+        log.write_text("RF_DYNAMICS_V1: " + json.dumps(dict(grouped=1,repulsion="none",relativity=0,segment_global=1))
+            + "\n" + "\n".join("RF_NATIVE_STATE_V1: " + json.dumps(row) for row in rows)
+            + f"\nstatus,Fly completed. {len(ids)} splats\n", encoding="utf-8")
+        facts = read_rf_tracing_facts([log], source_rows=source,
+            source_provenance={"mother_records": self.provenance["mother_records"]},
+            flight={"tracing_kind": "independent_rf", "observation_times_us": [60.]},
+            batches=[dict(source_row_range=[1,len(ids)],expected_particle_ids=ids,build_metadata=dict(
+                source_clock=dict(original_birth_times_us=[row["particle_birth_time_us"] for row in source.values()],
+                                  absolute_deadlines_us=[70.]*len(ids))))])
+        return dict(self.collection, native_dynamics=facts["dynamics"], canonical_events=facts["events"],
+                    native_shared_states=facts["shared"],
+                    native_terminals=[facts["terminals"][pid] for pid in ids], native_pulse_states=[]), ids
+
+    def test_rf_native_facts_use_actual_stdout_event_order_and_original_terminal_order(self):
+        from msplatform.results.simion_trajectory import (
+            RF_NATIVE_FACTS_FORMAT, RF_NATIVE_FACTS_ROLE, load_simion_trajectory, write_rf_collection_facts,
+        )
+
+        collection, ids = self._rf_native_collection()
+        path = self.root / "scientific-facts-with-no-conventional-basename.parquet"
+        self.collection, member = write_rf_collection_facts(path, collection, ids)
+        self.assertNotIn("canonical_events", self.collection)
+        self.assertNotIn("native_terminals", self.collection)
+        source = self.opened(product_version=2,extra_data={RF_NATIVE_FACTS_ROLE:member},
+            extra_metadata={"rf_native_facts_format":RF_NATIVE_FACTS_FORMAT})
+        result = load_simion_trajectory(source)["collection"]
+        for role in ("canonical_events","native_shared_states","native_terminals","native_pulse_states"):
+            self.assertEqual(result[role],collection[role])
+        self.assertEqual([r["particle_id"] for r in result["native_shared_states"]],ids[::-1])
+        self.assertEqual([r["particle_id"] for r in result["native_terminals"]],ids)
+        self.assertEqual(result["native_terminals"][0]["x_mm"].hex(),"-0x0.0p+0")
+        self.assertEqual(result["native_terminals"][0]["y_mm"].hex(),float("1e-300").hex())
+
+    def test_inline_rf_fact_arrays_are_not_an_active_collection_format(self):
+        from msplatform.results.simion_trajectory import load_simion_trajectory
+
+        self.collection, _ = self._rf_native_collection()
+        with self.assertRaisesRegex(ValueError, "current RF native facts format marker differs"):
+            load_simion_trajectory(self.opened(product_version=2))
+
+    def test_rf_native_facts_require_alias_parity_and_cohort_before_publication(self):
+        from msplatform.results.simion_trajectory import write_rf_collection_facts
+        collection, ids = self._rf_native_collection(shared=False)
+        path = self.root / "typed.parquet"
+        for bad, message in (
+                (dict(collection,native_terminals=collection["native_terminals"][::-1]),"aliases differ"),
+                (dict(collection,canonical_events=collection["canonical_events"]+[collection["canonical_events"][0]]),"duplicate"),
+                ({k:v for k,v in collection.items() if k != "native_shared_states"},"explicit"),
+                (dict(collection,native_terminals=[dict(collection["native_terminals"][0],x_mm=0.0),
+                    *collection["native_terminals"][1:]]),"aliases differ")):
+            with self.subTest(message=message), self.assertRaisesRegex(ValueError,message):
+                write_rf_collection_facts(path,bad,ids)
+            self.assertFalse(path.exists())
+        self.assertFalse(collection["native_shared_states"])
+        self.assertIsNotNone(write_rf_collection_facts(path,collection,ids))
+
+    def test_rf_native_facts_refuse_missing_mismatched_and_changed_member(self):
+        from msplatform.results.simion_trajectory import (
+            RF_NATIVE_FACTS_FORMAT, RF_NATIVE_FACTS_ROLE, load_simion_trajectory, write_rf_collection_facts,
+        )
+        collection, ids = self._rf_native_collection()
+        metadata = {"rf_native_facts_format":RF_NATIVE_FACTS_FORMAT}
+        path = self.root / "rf_native_facts.parquet"
+        self.collection, _ = write_rf_collection_facts(path,collection,ids)
+        # Its path exists, but an absent product marker cannot authorize a sibling.
+        source = self.opened(product_version=2,extra_metadata=metadata)
+        with self.assertRaisesRegex(ValueError,"no declared data member"):
+            load_simion_trajectory(source)
+        source = self.opened(product_version=2,extra_data={RF_NATIVE_FACTS_ROLE:file_record(path)})
+        with self.assertRaisesRegex(ValueError,"format marker differs"):
+            load_simion_trajectory(source)
+        good = copy.deepcopy(self.collection)
+        self.collection[RF_NATIVE_FACTS_ROLE]["sha256"] = "D"*64
+        source = self.opened(product_version=2,extra_data={RF_NATIVE_FACTS_ROLE:file_record(path)},extra_metadata=metadata)
+        with self.assertRaisesRegex(ValueError,"identity differs"):
+            load_simion_trajectory(source)
+        self.collection = good
+        source = self.opened(product_version=2,extra_data={RF_NATIVE_FACTS_ROLE:file_record(path)},extra_metadata=metadata)
+        data = bytearray(path.read_bytes())
+        data[-8] ^= 1
+        path.write_bytes(data)
+        with self.assertRaisesRegex(AssertionError,"SHA-256 changed"):
+            load_simion_trajectory(source)
+        path.unlink()
+        with self.assertRaisesRegex(AssertionError,"is missing"):
+            load_simion_trajectory(source)
 
     def test_real_request_cold_admission_is_shared_and_execution_options_are_rejected(self):
         import importlib.util

@@ -15,6 +15,7 @@ from msplatform.execution.owner import run_managed_stage, standalone_native_stor
 from msplatform.execution.completion import no_particle_batch_completion_api
 from msplatform.io.manifest_records import file_record
 from msplatform.results.artifacts import open_artifact
+from msplatform.results.simion_trajectory import read_rf_collection_facts
 
 @contextmanager
 def retained_on_failure():
@@ -103,9 +104,10 @@ def exercise_published_ip_mr_tracing(test, fields, context, tmp, store):
     test.assertEqual((result.kind,result.product_id),('trajectory_result','trajectory'))
     test.assertEqual(observed,['build_tracing_iob','verify_tracing_iob','tracing_fly'])
     collection=json.loads(result.data_path('collection').read_text(encoding='utf8'))
+    provenance=json.loads(result.data_path('source_provenance').read_text(encoding='utf-8'))
+    collection = read_rf_collection_facts(result, collection, provenance['execution_particle_ids'])
     test.assertEqual(collection['census']['execution_particle_ids'],collection['census']['mother_particle_ids'])
     test.assertEqual(len(collection['native_terminals']),len(packet['rows']))
-    provenance=json.loads(result.data_path('source_provenance').read_text(encoding='utf-8'))
     test.assertNotIn('original_mother', collection)
     test.assertEqual(len(provenance['mother_records']),len(packet['rows']))
     test.assertEqual(collection['mr_observations']['status'],'not_recorded')

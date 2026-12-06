@@ -18,6 +18,7 @@ from msplatform.adapters.simion.prepared_model import RF_PHYSICS
 from tests.contracts.test_support.generic_scalar_owner_harness import published_neutral_geometry_plan
 from msplatform.execution.run_session import RunSession
 from msplatform.io.manifest_records import file_record
+from msplatform.results.simion_trajectory import read_rf_collection_facts
 from tests.contracts.test_support.oa_focus_inert import geometry_capture_path
 
 
@@ -374,8 +375,9 @@ class GenericScalarTracingManagedTests(unittest.TestCase):
                 self.assertEqual(trajectory.metadata['mother_count'], 2)
                 self.assertEqual(trajectory.metadata['execution_count'], 2)
                 collection = json.loads(trajectory.data_path('collection').read_text(encoding='utf8'))
-                self.assertEqual([row['particle_id'] for row in collection['native_terminals']], [7, 91])
                 provenance=json.loads(trajectory.data_path('source_provenance').read_text(encoding='utf-8'))
+                collection = read_rf_collection_facts(trajectory, collection, provenance['execution_particle_ids'])
+                self.assertEqual([row['particle_id'] for row in collection['native_terminals']], [7, 91])
                 self.assertNotIn('original_mother', collection)
                 self.assertEqual(provenance['mother_records'], list(packet['mother']['records'].values()))
                 self.assertEqual(collection['clock_epoch_id'], packet['clock']['clock_epoch_id'])

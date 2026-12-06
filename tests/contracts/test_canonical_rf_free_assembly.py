@@ -3,6 +3,7 @@ import copy,unittest
 from msplatform import assembly
 from msplatform.applications.capability_planning import compile_admitted_simion_geometry as compile_geometry
 from msplatform.assembly.geometry_primitives import world_bounds
+from msplatform.results.simion_trajectory import read_rf_collection_facts
 from tests.contracts.test_support.canonical_rf_fixture import make_assembly,compile_case
 
 class CanonicalFreeAssemblyTests(unittest.TestCase):
@@ -174,8 +175,9 @@ class CanonicalFreeAssemblyTests(unittest.TestCase):
                 trajectory=operations.trace_particles(field,packet,propagation=propagation,observations=dict(plane_observations=[]),numerics=numerics,context=context,artifact_store=store)
                 self.assertEqual(trajectory.metadata['mother_count'],2)
                 collection=json.loads(trajectory.data_path('collection').read_text(encoding='utf8'))
-                self.assertEqual([x['particle_id'] for x in collection['native_terminals']],[7,91])
                 provenance=json.loads(trajectory.data_path('source_provenance').read_text(encoding='utf-8'))
+                collection = read_rf_collection_facts(trajectory, collection, provenance['execution_particle_ids'])
+                self.assertEqual([x['particle_id'] for x in collection['native_terminals']],[7,91])
                 self.assertNotIn('original_mother', collection)
                 self.assertEqual(provenance['mother_records'],list(packet['mother']['records'].values()))
                 bad=copy.deepcopy(packet);bad['rows'][0]['position_x_mm']=1000.;bad['mother']['records'][7]['position_x_mm']=1000.
