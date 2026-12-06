@@ -1,0 +1,314 @@
+diff --git a/tests/contracts/test_simion_tracing_execution.py b/tests/contracts/test_simion_tracing_execution.py
+--- a/tests/contracts/test_simion_tracing_execution.py
++++ b/tests/contracts/test_simion_tracing_execution.py
+@@ -860,17 +860,17 @@
+  def setUp(self):
+   self.row=dict(source_component_id='source',frame_id='source_local',particle_id=77,instrument_time_us=12.5,mass_amu=100,position_x_mm=1,position_y_mm=0,position_z_mm=0,velocity_x_m_s=0,velocity_y_m_s=1,velocity_z_m_s=0)
+   source=pose('source_local',[[0,-1,0],[1,0,0],[0,0,1]],[10,0,0]);anchor=pose('native_local',[[1,0,0],[0,0,-1],[0,1,0]],[0,2,0])
+-  self.plan=dict(assembly_frame_id='world',scope=dict(instance_ids=['source','anchor']),components={'source':dict(local_frame_id='source_local'),'anchor':dict(local_frame_id='native_local')},recipe=dict(instances=[dict(instance_id='anchor',transform=anchor),dict(instance_id='source',transform=source)]))
++  self.plan=dict(assembly_frame_id='world',scope=dict(instance_ids=['source','anchor']),components={'source':dict(local_frame_id='source_local'),'anchor':dict(local_frame_id='native_local')},composition=dict(instances=[dict(instance_id='anchor',transform=anchor),dict(instance_id='source',transform=source)]))
+  def call(self,frame,plan=None):
+   with patch('msplatform.adapters.simion.tracing_execution._validate_birth_source',return_value=([self.row],object(),object())),patch('msplatform.adapters.simion.tracing_execution.validate_component_particle_state_rows'):
+    return _birth_states({},dict(composition_plan=plan or self.plan,native_frame_id=frame))[0][0]
+  def test_world_and_noncommuting_native_anchor(self):
+   world=self.call('world');self.assertEqual([world['position_'+a+'_mm'] for a in 'xyz'],[10,1,0]);self.assertEqual([world['velocity_'+a+'_m_s'] for a in 'xyz'],[-1,0,0]);self.assertEqual(world['instrument_time_us'],12.5)
+   native=self.call('native_local');self.assertEqual([native['position_'+a+'_mm'] for a in 'xyz'],[10,0,1]);self.assertEqual([native['velocity_'+a+'_m_s'] for a in 'xyz'],[-1,0,0]);self.assertEqual(native['instrument_time_us'],12.5)
+-  renamed=copy.deepcopy(self.plan);renamed['scope']['instance_ids']=['renamed','source'];renamed['components']['renamed']=renamed['components'].pop('anchor');renamed['recipe']['instances'][0]['instance_id']='renamed';self.assertEqual(self.call('native_local',renamed),native)
++  renamed=copy.deepcopy(self.plan);renamed['scope']['instance_ids']=['renamed','source'];renamed['components']['renamed']=renamed['components'].pop('anchor');renamed['composition']['instances'][0]['instance_id']='renamed';self.assertEqual(self.call('native_local',renamed),native)
+  def test_missing_and_ambiguous_anchor(self):
+   with self.assertRaisesRegex(ValueError,'missing or ambiguous'):self.call('missing')
+-  p=copy.deepcopy(self.plan);p['scope']['instance_ids'].append('other');p['components']['other']=dict(local_frame_id='native_local');row=copy.deepcopy(p['recipe']['instances'][0]);row['instance_id']='other';p['recipe']['instances'].append(row)
++  p=copy.deepcopy(self.plan);p['scope']['instance_ids'].append('other');p['components']['other']=dict(local_frame_id='native_local');row=copy.deepcopy(p['composition']['instances'][0]);row['instance_id']='other';p['composition']['instances'].append(row)
+   with self.assertRaisesRegex(ValueError,'missing or ambiguous'):self.call('native_local',p)
+ 
+ 
+--- a/tests/contracts/test_simion_tracing_units.py
++++ b/tests/contracts/test_simion_tracing_units.py
+@@ -280,7 +280,11 @@
+     def test_original_owner_four_units_out_of_order_partial_replay_then_zero_calls(self):
+         """Real owner/dispatcher/guards/children, controlled test-only role/CPU seams."""
+         case=base_fixture.TracingExecutionPlanTests();case.setUp()
+-        case.packet=base_fixture.particle_release_api.sample_release(dict(case.case.release,relative_weights={pid:1.+i/100 for i,pid in enumerate(case.case.release['particle_ids'])})).to_dict()
++        release = case.case['release']
++        particle_ids = release['particle_ids']
++        case.packet = base_fixture.particle_release_api.sample_release(
++            dict(release, relative_weights={pid: 1. + i / 100 for i, pid in enumerate(particle_ids)})
++        ).to_dict()
+         self.assertTrue(os.environ.get('MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH'),'shared GATE required')
+         with tempfile.TemporaryDirectory() as directory:
+             root=Path(directory)
+@@ -431,7 +435,7 @@
+                 self.assertEqual(len(collection['native_terminals']),100)
+                 provenance=json.loads((child/'inputs/source_provenance.json').read_text(encoding='utf-8'))
+                 self.assertNotIn('original_mother', collection)
+-                self.assertEqual(provenance['mother_particle_ids'],case.case.release['particle_ids'])
++                self.assertEqual(provenance['mother_particle_ids'],particle_ids)
+                 version_calls_before_reuse=version_lookup.call_count
+                 all_reused=run('all-reused',file_record(child/'run_manifest.json','required_evidence'))
+                 self.assertEqual(version_lookup.call_count,version_calls_before_reuse)
+@@ -460,7 +464,7 @@
+                 self.assertEqual(fresh_collection['native_calls'],12)
+                 completion=json.loads((child/'results/execution_completion.json').read_text())
+                 print('TRACING_F1_INERT_PROOF='+json.dumps(dict(native_qualification=False,
+-                    mother_count=100,execution_ids=case.case.release['particle_ids'],
++                    mother_count=100,execution_ids=particle_ids,
+                     failed_parent_complete=[row['complete'] for row in index['units']],
+                     failed_parent_attempt_order=[name for rid,name in calls if rid.endswith('failed') and name.startswith('tracing_fly')],
+                     fresh_calls=12,resumed_calls=6,all_reuse_calls=0,refine_calls=0,
+--- a/tests/contracts/test_carrier_rf_pulse_scalar_tracing.py
++++ b/tests/contracts/test_carrier_rf_pulse_scalar_tracing.py
+@@ -7,7 +7,7 @@
+ 
+ from tests.contracts import test_carrier_rf_pulse_scalar_binding as fixture
+ from msplatform.applications import tracing_recovery
+-from msplatform.adapters.simion import tracing_execution
++from msplatform.applications.scalar_tracing_admission import resolve_scalar_basis
+ 
+ 
+ class CarrierRfPulseScalarTracingTests(unittest.TestCase):
+@@ -33,7 +33,7 @@
+         with self.assertRaises(AssertionError):
+             admit(bad)
+         with self.assertRaisesRegex(ValueError, 'nonempty continuous'):
+-            tracing_execution._resolve_scalar_basis(source, c.model, dict(plan, rows=[]), selection)
++            resolve_scalar_basis(source, c.model, dict(plan, rows=[]), selection)
+ 
+     def test_scalar_identity_changes_recovery_and_resources(self):
+         basis = self.basis_case.resolve()
+--- a/tests/contracts/test_public_rf_ip_store.py
++++ b/tests/contracts/test_public_rf_ip_store.py
+@@ -35,7 +35,8 @@
+             policy=root/'stages.json';policy.write_text(json.dumps(dict(schema_version=1,role='execution_stage_policy',stages=stages)))
+             context=replace(context,capacity_policy_path=capacity,stage_policy_path=policy,tools={'simion':binary})
+             artifact_root=context.workspace/'artifacts';artifact_root.mkdir(parents=True);initialize_capacity_ledger(artifact_root,objects=[])
+-            loaded=read_trace_author(write_rf_ip_author_fixture(root/'author'));calls=[];fail_unit=[False];group_sizes=[]
++            author=write_rf_ip_author_fixture(root/'author')
++            loaded=read_trace_author(author);calls=[];fail_unit=[False];group_sizes=[]
+             from msplatform.execution import run_session
+             actual_process=run_session.run_observed_process
+             def observed(_context,**kw):
+@@ -140,11 +141,13 @@
+                 store=ArtifactStore(root/'store');field_id=result['provenance']['stages']['field']['asset_id']
+                 with store.claim_verified(field_id) as selected:
+                     field_reference=json.loads((selected/'reference.json').read_text(encoding='utf8'))
+-                author=root/'author/author.toml';manifest=Path(field_reference['manifest']['path'])
++                manifest=Path(field_reference['manifest']['path'])
+                 relative=os.path.relpath(manifest,author.parent).replace('\\','/')
+-                reference_toml=(f'[field_source.reference]\npath = "{relative}"\n'
+-                    f'sha256 = "{field_reference["manifest"]["sha256"]}"\nproduct_id = "fields"\n')
+-                external=author.with_name('reference.toml');external.write_text(author.read_text().replace('[recording]',reference_toml+'[recording]'),encoding='utf8')
++                external=author.with_name('reference.json')
++                authored=json.loads(author.read_text(encoding='utf-8'))
++                authored['field_source']['reference']=dict(path=relative,
++                    sha256=field_reference['manifest']['sha256'],product_id='fields')
++                external.write_text(json.dumps(authored),encoding='utf-8')
+                 selected_recipe=read_trace_author(external).to_dict()
+                 report=preflight_native(selected_recipe,context=context,artifact_store=store)
+                 self.assertTrue(report['implemented'])
+--- a/tests/contracts/test_generic_scalar_tracing_recovery.py
++++ b/tests/contracts/test_generic_scalar_tracing_recovery.py
+@@ -226,7 +226,7 @@
+     from msplatform.contracts.machine_contracts import ContractError
+     from msplatform.execution.context import ExecutionContext
+     from msplatform.storage import ArtifactStore
+-    from msplatform.components.registry import project_descriptor
++    from msplatform.components.registry import component_descriptor
+     import msplatform
+     root = Path(repo).resolve()
+     if not Path(msplatform.__file__).resolve().is_relative_to(root / 'src'):
+@@ -244,8 +244,8 @@
+                          observations=dict(plane_observations=[]), numerics=payload['numerics'],
+                          context=context, unit_size=1, artifact_store=ArtifactStore(Path(payload['directory'])/'store'))
+     except ContractError as error:
+-        if str(error) not in {'unsupported component project: toy_registered',
+-                              'unsupported component project: toy_other'}:
++        if str(error) not in {'unsupported component identity: toy_registered',
++                              'unsupported component identity: toy_other'}:
+             raise
+     else:
+         raise AssertionError('unregistered provider unexpectedly admitted')
+@@ -254,8 +254,8 @@
+     generic_other_provider.ensure_registered()
+     from msplatform.execution.inputs import resolve_python_module_sources
+     provider_paths = set()
+-    for project in ('toy_registered', 'toy_other'):
+-        descriptor = project_descriptor(project)
++    for component_id in ('toy_registered', 'toy_other'):
++        descriptor = component_descriptor(component_id)
+         if not descriptor.source_closure:
+             raise AssertionError('provider source closure missing')
+         provider_paths.update(str(path.resolve()) for path in resolve_python_module_sources(descriptor.source_closure).values())
+--- a/tests/contracts/test_platform_api.py
++++ b/tests/contracts/test_platform_api.py
+@@ -616,7 +616,7 @@
+         import hashlib
+ 
+         case = example_api.load_example_document("rf_split_oatof_native_small_v1")
+-        request = case['release']
++        request = copy.deepcopy(case['release'])
+         request["release_spec"]["particle_count"] = 100
+         request["particle_ids"] = [1000003 + 17 * index for index in range(100)]
+         before = copy.deepcopy(request)
+--- a/tests/contracts/test_generic_dynamic_model.py
++++ b/tests/contracts/test_generic_dynamic_model.py
+@@ -46,22 +46,23 @@
+             )
+ 
+         rows = [
+-            dict(instance_id=names[0], project_id="toy_registered", transform=pose(0)),
+-            dict(instance_id=names[1], project_id="toy_other", transform=pose(10)),
++            dict(instance_id=names[0], component_id="toy_registered", transform=pose(0)),
++            dict(instance_id=names[1], component_id="toy_other", transform=pose(10)),
+         ]
+         if rename:
+             rows.reverse()
+-        recipe = dict(
+-            schema_version=3,
++        composition = dict(
++            schema_version=5,
+             role="assembly_composition",
+-            integration_id="toy_integration",
++            assembly_definition_id="toy_assembly",
+             assembly_frame_id="world",
+             position_tolerance_mm=1e-6,
+             angular_tolerance_rad=1e-6,
+             instances=rows,
+             connections=[],
++            containments=[],
+         )
+-        obj = assembly.assemble(recipe, {names[0]: a, names[1]: b})
++        obj = assembly.assemble(composition, {names[0]: a, names[1]: b})
+         numerics = dict(
+             representation="neutral_world_collision",
+             domain=dict(
+--- a/tests/contracts/test_ip_mr_tracing_program.py
++++ b/tests/contracts/test_ip_mr_tracing_program.py
+@@ -371,10 +371,10 @@
+             # The same generated Program uses the canonical provider plane math.
+             from msplatform.contracts.rigid_transform import RigidTransform, PlaneSurface
+             composition=self.model.document['geometry']['frontend_geometry']['composition_plan']
+-            connection=next(item for item in composition['recipe']['connections'] if item['connection_id']=='ip_to_mr')
++            connection=next(item for item in composition['composition']['connections'] if item['connection_id']=='ip_to_mr')
+             provider=connection['upstream']['instance_id'];port_id=connection['upstream']['port_id']
+             component=composition['components'][provider]
+-            pose=next(item['transform'] for item in composition['recipe']['instances'] if item['instance_id']==provider)
++            pose=next(item['transform'] for item in composition['composition']['instances'] if item['instance_id']==provider)
+             port=component['ports'][port_id]
+             plane=RigidTransform.from_contract(pose).transform_plane(PlaneSurface(component['local_frame_id'],tuple(port['center_mm']),tuple(port['outward_normal'])))
+             center=list(plane.center_mm);normal=list(plane.normal)
+--- a/tests/contracts/test_canonical_rf_free_assembly.py
++++ b/tests/contracts/test_canonical_rf_free_assembly.py
+@@ -119,8 +119,11 @@
+                 owner.assert_called_once()
+                 with self.assertRaisesRegex(ValueError, 'successful published FieldBundle'):
+                     admit(artifact(sealed, status='failed'))
+-                with self.assertRaisesRegex(ValueError, 'producer lineage'):
+-                    admit(artifact(raw))
++                owner.reset_mock()
++                raw_field = artifact(raw)
++                with self.assertRaisesRegex(ValueError, '^neutral field model differs from its admitted producer lineage$'):
++                    admit(raw_field)
++                owner.assert_called_once_with(raw_field)
+ 
+     def test_public_inert_owner_chain_and_field_coverage(self):
+         import json,os
+@@ -158,7 +161,9 @@
+                 model=operations.prepare_model(geometry,drive=drive,physics=RF_PHYSICS,context=context,artifact_store=store)
+                 field=operations.solve_fields(model,numerics={},context=context,artifact_store=store,scalar_field_basis=dict(geometry_artifact=scalar_geometry,operator=operator,samples=samples))
+                 self.assertEqual(field.metadata['field_representation'],'neutral_sampled_basis_with_collision_geometry')
+-                self._verify_explicit_neutral_reference(field, obj, geometry_numerics, drive, context, store)
++                fork_root = Path(directory) / "unsealed-field-negative-fixtures"
++                fork_root.mkdir()
++                self._verify_explicit_neutral_reference(field, obj, geometry_numerics, drive, context, store, fork_root)
+                 _,_,packet,_,propagation,numerics=rf_tracing_case()
+                 clock=model.data_path('compiled_model');document=json.loads(clock.read_text(encoding='utf8'))
+                 packet['clock']={k:document['drive']['clock'][k] for k in ('clock_epoch_id','authority_sha256')}
+@@ -178,9 +183,10 @@
+                     operations.trace_particles(field,bad,propagation=propagation,observations=dict(plane_observations=[]),numerics=numerics,context=context,artifact_store=store)
+             self.assertEqual(calls[:5],['geometry_world','build_geometry','verify_geometry','build_model','verify_model'])
+ 
+-    def _verify_explicit_neutral_reference(self, field, instrument, geometry_numerics, drive, context, store):
++    def _verify_explicit_neutral_reference(self, field, instrument, geometry_numerics, drive, context, store, fork_root):
+         import json
+-        from msplatform.adapters.simion.prepared_model import RF_PHYSICS
++        from msplatform.adapters.simion.model_types import CompiledPreparedModel
++        from msplatform.adapters.simion.prepared_model import RF_PHYSICS, require_prepared_model
+         from msplatform.applications.prepared_model_admission import compile_admitted_prepared_model
+         from msplatform.applications.simion_source_admission import guard_simion_native_source
+         from msplatform.applications.tracing_field_selection import admit_simion_field_reference
+@@ -235,7 +241,7 @@
+             if terminal is not None:
+                 value['status'] = terminal
+             if replacement is not None:
+-                fake_model = field.manifest_location.with_name(label + '_model.json')
++                fake_model = fork_root / (label + '_model.json')
+                 fake_model.write_text(json.dumps(replacement), encoding='utf-8')
+                 item = file_record(fake_model, 'required_evidence')
+                 product = value['products'][field.reference['product_id']]
+@@ -244,7 +250,7 @@
+                 product['metadata']['model_identity_sha256'] = replacement['model_identity_sha256']
+                 value['inputs'] = {k: item if v == original else v for k, v in value['inputs'].items()}
+                 value['outputs'] = [item if v == original else v for v in value['outputs']]
+-            path = field.manifest_location.with_name(label + '_manifest.json')
++            path = fork_root / (label + '_manifest.json')
+             path.write_text(json.dumps(value), encoding='utf-8')
+             return dict(manifest=file_record(path, 'required_evidence'), product_id=field.reference['product_id'])
+ 
+@@ -258,9 +264,17 @@
+         for label, document in [('self_consistent_forged_proof', wrong), ('raw_missing_proof', raw)]:
+             with self.subTest(neutral_proof=label):
+                 reference = fork(label, replacement=document)
+-                # The new outer hash and coherent declared model ID alone are insufficient.
+-                open_artifact(reference, expected_kind='field_bundle')
+-                with self.assertRaisesRegex(ValueError, 'prepared record differs|producer lineage|member projection'):
++                forged = open_artifact(reference, expected_kind='field_bundle')
++                declared_model = require_prepared_model(CompiledPreparedModel(
++                    forged.data_path('compiled_model').read_text(encoding='utf-8-sig')))
++                # The new outer hash, coherent model ID, and original clock pass
++                # intrinsic validation. The proof contributes to model identity,
++                # so the first rejection is the authentic prepared-stage binding.
++                self.assertEqual(forged.metadata['clock'], declared_model['drive']['clock'])
++                self.assertEqual(declared_model['drive']['clock'], producer['drive']['clock'])
++                self.assertEqual(forged.metadata['model_identity_sha256'], declared_model['model_identity_sha256'])
++                self.assertNotEqual(declared_model['model_identity_sha256'], producer['model_identity_sha256'])
++                with self.assertRaisesRegex(ValueError, '^neutral sampled field model or clock differs$'):
+                     admit(inputs, reference)
+         self.assertEqual((field.manifest_location.read_bytes(),
+                           field.data_path('compiled_model').read_bytes()), before)
+--- a/tests/contracts/test_native_compute_request.py
++++ b/tests/contracts/test_native_compute_request.py
+@@ -34,6 +34,7 @@
+                          "results/simion_tracing_units.py", "results/terminal_facts.py", "results/comsol_field_source.py",
+                          "applications/scalar_world_tracing.py", "inputs/dual_cone_tracing.py",
+                          "applications/dual_cone_native.py", "assembly/dual_cone_source_placement.py",
++                         "io/dual_cone_surface_samples.py", "io/scientific_parquet.py",
+                          "applications/assembly_fields.py", "applications/rf_fields.py",
+                          "applications/ip_mr_scalar_sources.py", "applications/model_execution.py",
+                          "applications/field_admission.py", "applications/simion_operations.py",
+@@ -133,11 +134,24 @@
+                 changed = native_tracing._native_owner_sources(recipe)
+                 for stage in before:
+                     self.assertNotEqual(before[stage], changed[stage])
++                codec_name = "io/dual_cone_surface_samples.py"
++                codec = package / codec_name
++                self.assertEqual({manifest[codec_name] for manifest in changed.values()}, {file_sha256(codec)})
++                codec.write_bytes(codec.read_bytes() + b"\n# shared fractional surface codec mutation\n")
++                after_codec = native_tracing._native_owner_sources(recipe)
++                for stage in changed:
++                    self.assertEqual(
++                        {name for name, digest in changed[stage].items() if after_codec[stage][name] != digest},
++                        {codec_name},
++                    )
+                 resource = package / "execution/resources/native_run_path.lua"
+                 resource.write_bytes(resource.read_bytes() + b"\n-- native path transport mutation\n")
+                 after_resource = native_tracing._native_owner_sources(recipe)
+-                for stage in changed:
+-                    self.assertNotEqual(changed[stage], after_resource[stage])
++                for stage in after_codec:
++                    self.assertNotEqual(after_codec[stage], after_resource[stage])
++                codec.unlink()
++                with self.assertRaises(FileNotFoundError):
++                    native_tracing._native_owner_sources(recipe)
+ 
+     def test_comsol_and_scalar_bridge_sources_preserve_separate_owner_shape(self):
+         with tempfile.TemporaryDirectory() as directory:
