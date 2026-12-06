@@ -1,0 +1,94 @@
+diff --git a/src/msplatform/applications/ip_gui_replay.py b/src/msplatform/applications/ip_gui_replay.py
+index 14b7288..ed90103 100644
+--- a/src/msplatform/applications/ip_gui_replay.py
++++ b/src/msplatform/applications/ip_gui_replay.py
+@@ -4,7 +4,7 @@ from __future__ import annotations
+ from contextlib import ExitStack
+ from functools import partial
+ from importlib.resources import files
+-from typing import Mapping, Sequence
++from typing import Mapping
+ from msplatform.results.ip_frozen_runtime import read_frozen_runtime_profile
+ from msplatform.execution.context import ExecutionContext
+ from msplatform.io.manifest_records import freeze_file
+diff --git a/src/msplatform/applications/ip_population_analysis.py b/src/msplatform/applications/ip_population_analysis.py
+index 6d8219f..7d800f8 100644
+--- a/src/msplatform/applications/ip_population_analysis.py
++++ b/src/msplatform/applications/ip_population_analysis.py
+@@ -9,7 +9,9 @@ from typing import Any
+ from msplatform.contracts.machine_contracts import load_json
+ from msplatform.execution.recorded_file_removal import write_json_atomic
+ from msplatform.execution.native_source_guard import guard_store_manifests
+-from msplatform.io.manifest_records import file_record, record_path, verify_record, validate_file_record
++from msplatform.io.manifest_records import (
++    file_record, guarded_input_records, record_path, validate_file_record, verify_record,
++)
+ from msplatform.results.ip_source import frozen_release_states
+ from msplatform.results.ip_continuation import (
+     current_ip_sample_record, native_data_directory, open_ip_population_events,
+@@ -23,7 +25,6 @@ from msplatform.components.ion_processor.observation_contracts import validate_s
+ @contextmanager
+ def _native_population_field_source(run: Path):
+     """Select the field authority advertised by this run, not by file presence."""
+-    from msplatform.io.manifest_records import guarded_input_records
+     from msplatform.results.ip_continuation import continuation_protection_paths
+     from msplatform.results.ip_field_diagnostics import OBSERVATION_NAME
+ 
+@@ -196,7 +197,6 @@ def _analyze(run: Path, *, output_directory: Path | None, sample_record: dict |
+ 
+ def _bind_current_recorded_population(run, manifest):
+     """Reuse the exact published current state and summary without deriving another copy."""
+-    from msplatform.io.manifest_records import guarded_input_records
+     from msplatform.results.ip_particle_state import FORMAT, read_particle_state
+ 
+     run = Path(run).resolve(strict=True)
+diff --git a/tests/components/ion_processor/test_ip_recorded_analysis.py b/tests/components/ion_processor/test_ip_recorded_analysis.py
+index 5b122f6..7144187 100644
+--- a/tests/components/ion_processor/test_ip_recorded_analysis.py
++++ b/tests/components/ion_processor/test_ip_recorded_analysis.py
+@@ -48,6 +48,33 @@ def historical_source(root: Path, case="complete"):
+ 
+ 
+ class RecordedAnalysisStoreTests(unittest.TestCase):
++    def test_prepared_population_worker_requires_its_exact_code_inventory(self):
++        from msplatform.applications import ip_population_analysis
++
++        with tempfile.TemporaryDirectory() as directory:
++            run = Path(directory).resolve()
++            inputs = run / "inputs"
++            inputs.mkdir()
++            path = inputs / "analysis_code_inventory.json"
++            package = {"code_root": str(inputs / "code")}
++            path.write_text(json.dumps(package), encoding="utf-8")
++            digest = file_record(path)["sha256"]
++            arguments = [
++                "--run", str(run), "--native-event-work", str(run / "private"),
++                "--analysis-code-inventory", str(path), "--analysis-code-sha256", digest,
++            ]
++            with patch.object(ip_population_analysis, "analyze", return_value={"status": "success"}) as analyze:
++                with patch("builtins.print"):
++                    ip_population_analysis.main(arguments)
++                analyze.assert_called_once_with(run, native_work=run / "private", analysis_code_inventory=package)
++                analyze.reset_mock()
++                path.write_text(json.dumps({"code_root": str(inputs / "else")}), encoding="utf-8")
++                with self.assertRaisesRegex((ValueError, AssertionError), "SHA-256"):
++                    ip_population_analysis.main(arguments)
++                with self.assertRaisesRegex(ValueError, "exact prepared run"):
++                    ip_population_analysis.main([*arguments[:-1], file_record(path)["sha256"]])
++                analyze.assert_not_called()
++
+     def test_cold_analysis_reuses_actual_math_and_publishes_separate_identical_parquet(self):
+         from msplatform.applications.ip_population_analysis import analyze_population
+         from msplatform.results.ip_particle_state import FORMAT, read_particle_state, write_particle_state
+diff --git a/tests/components/ion_processor/test_post_extraction_diagnostics.py b/tests/components/ion_processor/test_post_extraction_diagnostics.py
+index 6af26e5..34e68a3 100644
+--- a/tests/components/ion_processor/test_post_extraction_diagnostics.py
++++ b/tests/components/ion_processor/test_post_extraction_diagnostics.py
+@@ -6,7 +6,6 @@ import shutil
+ from pathlib import Path
+ import tempfile
+ import unittest
+-from unittest.mock import patch
+ 
+ from msplatform.applications import ip_post_extraction_diagnostics as m
+ from msplatform.analysis import ip_post_extraction_diagnostics as pure
