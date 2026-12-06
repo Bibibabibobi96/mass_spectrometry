@@ -616,7 +616,7 @@ class PlatformApiTests(unittest.TestCase):
         import hashlib
 
         case = example_api.load_example_document("rf_split_oatof_native_small_v1")
-        request = case['release']
+        request = copy.deepcopy(case['release'])
         request["release_spec"]["particle_count"] = 100
         request["particle_ids"] = [1000003 + 17 * index for index in range(100)]
         before = copy.deepcopy(request)

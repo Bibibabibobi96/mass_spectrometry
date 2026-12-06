@@ -17,6 +17,7 @@ from unittest.mock import patch
 
 from tests.contracts import test_simion_tracing_execution as base_fixture
 from msplatform.adapters.simion.tracing_execution import plan_tracing_execution
+from msplatform.applications.field_admission import require_downstream_reuse
 from msplatform.applications.simion_tracing_execution import execute_tracing
 from msplatform.adapters.simion.tracing_units import partition_tracing_units, slice_tracing_plan, require_tracing_executable_identity
 from msplatform.applications.tracing_recovery import inspect_tracing_recovery
@@ -280,7 +281,11 @@ class TracingUnitOwnerTests(unittest.TestCase):
     def test_original_owner_four_units_out_of_order_partial_replay_then_zero_calls(self):
         """Real owner/dispatcher/guards/children, controlled test-only role/CPU seams."""
         case=base_fixture.TracingExecutionPlanTests();case.setUp()
-        case.packet=base_fixture.particle_release_api.sample_release(dict(case.case.release,relative_weights={pid:1.+i/100 for i,pid in enumerate(case.case.release['particle_ids'])})).to_dict()
+        release = case.case['release']
+        particle_ids = release['particle_ids']
+        case.packet = base_fixture.particle_release_api.sample_release(
+            dict(release, relative_weights={pid: 1. + i / 100 for i, pid in enumerate(particle_ids)})
+        ).to_dict()
         self.assertTrue(os.environ.get('MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH'),'shared GATE required')
         with tempfile.TemporaryDirectory() as directory:
             root=Path(directory)
@@ -348,7 +353,8 @@ class TracingUnitOwnerTests(unittest.TestCase):
                     graph=case.plan(unit_size=25,reused_unit_keys=inspected['reused_unit_keys'],field_manifest_record=artifact.reference['manifest'])
                 run_id='20261104_120000__test__python__tracing-'+label
                 action=partial(execute_tracing,tracing_identity=tracing_applicability,recovery_preparer=prepare_tracing_recovery_for_session,fields_reference=artifact,particles=case.packet,propagation=case.policy,
-                    observations=copy.deepcopy(case.observations),numerics=case.numerics,limits={},unit_size=25,recovery_reference=recovery)
+                    observations=copy.deepcopy(case.observations),numerics=case.numerics,limits={},unit_size=25,recovery_reference=recovery,
+                    downstream_reuse_validator=require_downstream_reuse)
                 if after_error:action=partial(fail_after_reuse,execute_action=action)
                 from dataclasses import replace
                 active_context=replace(context,tools={}) if label=='all-reused' or after_error else context
@@ -431,7 +437,7 @@ class TracingUnitOwnerTests(unittest.TestCase):
                 self.assertEqual(len(collection['native_terminals']),100)
                 provenance=json.loads((child/'inputs/source_provenance.json').read_text(encoding='utf-8'))
                 self.assertNotIn('original_mother', collection)
-                self.assertEqual(provenance['mother_particle_ids'],case.case.release['particle_ids'])
+                self.assertEqual(provenance['mother_particle_ids'],particle_ids)
                 version_calls_before_reuse=version_lookup.call_count
                 all_reused=run('all-reused',file_record(child/'run_manifest.json','required_evidence'))
                 self.assertEqual(version_lookup.call_count,version_calls_before_reuse)
@@ -460,7 +466,7 @@ class TracingUnitOwnerTests(unittest.TestCase):
                 self.assertEqual(fresh_collection['native_calls'],12)
                 completion=json.loads((child/'results/execution_completion.json').read_text())
                 print('TRACING_F1_INERT_PROOF='+json.dumps(dict(native_qualification=False,
-                    mother_count=100,execution_ids=case.case.release['particle_ids'],
+                    mother_count=100,execution_ids=particle_ids,
                     failed_parent_complete=[row['complete'] for row in index['units']],
                     failed_parent_attempt_order=[name for rid,name in calls if rid.endswith('failed') and name.startswith('tracing_fly')],
                     fresh_calls=12,resumed_calls=6,all_reuse_calls=0,refine_calls=0,

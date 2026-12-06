@@ -34,6 +34,7 @@ class NativeComputeRequestTests(unittest.TestCase):
                          "results/simion_tracing_units.py", "results/terminal_facts.py", "results/comsol_field_source.py",
                          "applications/scalar_world_tracing.py", "inputs/dual_cone_tracing.py",
                          "applications/dual_cone_native.py", "assembly/dual_cone_source_placement.py",
+                         "io/dual_cone_surface_samples.py", "io/scientific_parquet.py",
                          "applications/assembly_fields.py", "applications/rf_fields.py",
                          "applications/ip_mr_scalar_sources.py", "applications/model_execution.py",
                          "applications/field_admission.py", "applications/simion_operations.py",
@@ -133,11 +134,24 @@ class NativeComputeRequestTests(unittest.TestCase):
                 changed = native_tracing._native_owner_sources(recipe)
                 for stage in before:
                     self.assertNotEqual(before[stage], changed[stage])
+                codec_name = "io/dual_cone_surface_samples.py"
+                codec = package / codec_name
+                self.assertEqual({manifest[codec_name] for manifest in changed.values()}, {file_sha256(codec)})
+                codec.write_bytes(codec.read_bytes() + b"\n# shared fractional surface codec mutation\n")
+                after_codec = native_tracing._native_owner_sources(recipe)
+                for stage in changed:
+                    self.assertEqual(
+                        {name for name, digest in changed[stage].items() if after_codec[stage][name] != digest},
+                        {codec_name},
+                    )
                 resource = package / "execution/resources/native_run_path.lua"
                 resource.write_bytes(resource.read_bytes() + b"\n-- native path transport mutation\n")
                 after_resource = native_tracing._native_owner_sources(recipe)
-                for stage in changed:
-                    self.assertNotEqual(changed[stage], after_resource[stage])
+                for stage in after_codec:
+                    self.assertNotEqual(after_codec[stage], after_resource[stage])
+                codec.unlink()
+                with self.assertRaises(FileNotFoundError):
+                    native_tracing._native_owner_sources(recipe)
 
     def test_comsol_and_scalar_bridge_sources_preserve_separate_owner_shape(self):
         with tempfile.TemporaryDirectory() as directory:

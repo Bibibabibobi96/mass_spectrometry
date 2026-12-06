@@ -46,22 +46,23 @@ class DynamicWorldTests(unittest.TestCase):
             )
 
         rows = [
-            dict(instance_id=names[0], project_id="toy_registered", transform=pose(0)),
-            dict(instance_id=names[1], project_id="toy_other", transform=pose(10)),
+            dict(instance_id=names[0], component_id="toy_registered", transform=pose(0)),
+            dict(instance_id=names[1], component_id="toy_other", transform=pose(10)),
         ]
         if rename:
             rows.reverse()
-        recipe = dict(
-            schema_version=3,
+        composition = dict(
+            schema_version=5,
             role="assembly_composition",
-            integration_id="toy_integration",
+            assembly_definition_id="toy_assembly",
             assembly_frame_id="world",
             position_tolerance_mm=1e-6,
             angular_tolerance_rad=1e-6,
             instances=rows,
             connections=[],
+            containments=[],
         )
-        obj = assembly.assemble(recipe, {names[0]: a, names[1]: b})
+        obj = assembly.assemble(composition, {names[0]: a, names[1]: b})
         numerics = dict(
             representation="neutral_world_collision",
             domain=dict(

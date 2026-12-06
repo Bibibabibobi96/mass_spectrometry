@@ -226,7 +226,7 @@ def cold_recovery_child(transport, repo):
     from msplatform.contracts.machine_contracts import ContractError
     from msplatform.execution.context import ExecutionContext
     from msplatform.storage import ArtifactStore
-    from msplatform.components.registry import project_descriptor
+    from msplatform.components.registry import component_descriptor
     import msplatform
     root = Path(repo).resolve()
     if not Path(msplatform.__file__).resolve().is_relative_to(root / 'src'):
@@ -244,8 +244,8 @@ def cold_recovery_child(transport, repo):
                          observations=dict(plane_observations=[]), numerics=payload['numerics'],
                          context=context, unit_size=1, artifact_store=ArtifactStore(Path(payload['directory'])/'store'))
     except ContractError as error:
-        if str(error) not in {'unsupported component project: toy_registered',
-                              'unsupported component project: toy_other'}:
+        if str(error) not in {'unsupported component identity: toy_registered',
+                              'unsupported component identity: toy_other'}:
             raise
     else:
         raise AssertionError('unregistered provider unexpectedly admitted')
@@ -254,8 +254,8 @@ def cold_recovery_child(transport, repo):
     generic_other_provider.ensure_registered()
     from msplatform.execution.inputs import resolve_python_module_sources
     provider_paths = set()
-    for project in ('toy_registered', 'toy_other'):
-        descriptor = project_descriptor(project)
+    for component_id in ('toy_registered', 'toy_other'):
+        descriptor = component_descriptor(component_id)
         if not descriptor.source_closure:
             raise AssertionError('provider source closure missing')
         provider_paths.update(str(path.resolve()) for path in resolve_python_module_sources(descriptor.source_closure).values())

@@ -35,7 +35,8 @@ class PublicRfIpStoreTests(unittest.TestCase):
             policy=root/'stages.json';policy.write_text(json.dumps(dict(schema_version=1,role='execution_stage_policy',stages=stages)))
             context=replace(context,capacity_policy_path=capacity,stage_policy_path=policy,tools={'simion':binary})
             artifact_root=context.workspace/'artifacts';artifact_root.mkdir(parents=True);initialize_capacity_ledger(artifact_root,objects=[])
-            loaded=read_trace_author(write_rf_ip_author_fixture(root/'author'));calls=[];fail_unit=[False];group_sizes=[]
+            author=write_rf_ip_author_fixture(root/'author')
+            loaded=read_trace_author(author);calls=[];fail_unit=[False];group_sizes=[]
             from msplatform.execution import run_session
             actual_process=run_session.run_observed_process
             def observed(_context,**kw):
@@ -140,11 +141,13 @@ class PublicRfIpStoreTests(unittest.TestCase):
                 store=ArtifactStore(root/'store');field_id=result['provenance']['stages']['field']['asset_id']
                 with store.claim_verified(field_id) as selected:
                     field_reference=json.loads((selected/'reference.json').read_text(encoding='utf8'))
-                author=root/'author/author.toml';manifest=Path(field_reference['manifest']['path'])
+                manifest=Path(field_reference['manifest']['path'])
                 relative=os.path.relpath(manifest,author.parent).replace('\\','/')
-                reference_toml=(f'[field_source.reference]\npath = "{relative}"\n'
-                    f'sha256 = "{field_reference["manifest"]["sha256"]}"\nproduct_id = "fields"\n')
-                external=author.with_name('reference.toml');external.write_text(author.read_text().replace('[recording]',reference_toml+'[recording]'),encoding='utf8')
+                external=author.with_name('reference.json')
+                authored=json.loads(author.read_text(encoding='utf-8'))
+                authored['field_source']['reference']=dict(path=relative,
+                    sha256=field_reference['manifest']['sha256'],product_id='fields')
+                external.write_text(json.dumps(authored),encoding='utf-8')
                 selected_recipe=read_trace_author(external).to_dict()
                 report=preflight_native(selected_recipe,context=context,artifact_store=store)
                 self.assertTrue(report['implemented'])

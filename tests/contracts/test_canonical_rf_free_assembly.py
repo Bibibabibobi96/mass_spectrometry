@@ -119,8 +119,11 @@ class CanonicalFreeAssemblyTests(unittest.TestCase):
                 owner.assert_called_once()
                 with self.assertRaisesRegex(ValueError, 'successful published FieldBundle'):
                     admit(artifact(sealed, status='failed'))
-                with self.assertRaisesRegex(ValueError, 'producer lineage'):
-                    admit(artifact(raw))
+                owner.reset_mock()
+                raw_field = artifact(raw)
+                with self.assertRaisesRegex(ValueError, '^neutral field model differs from its admitted producer lineage$'):
+                    admit(raw_field)
+                owner.assert_called_once_with(raw_field)
 
     def test_public_inert_owner_chain_and_field_coverage(self):
         import json,os
@@ -158,7 +161,9 @@ class CanonicalFreeAssemblyTests(unittest.TestCase):
                 model=operations.prepare_model(geometry,drive=drive,physics=RF_PHYSICS,context=context,artifact_store=store)
                 field=operations.solve_fields(model,numerics={},context=context,artifact_store=store,scalar_field_basis=dict(geometry_artifact=scalar_geometry,operator=operator,samples=samples))
                 self.assertEqual(field.metadata['field_representation'],'neutral_sampled_basis_with_collision_geometry')
-                self._verify_explicit_neutral_reference(field, obj, geometry_numerics, drive, context, store)
+                fork_root = Path(directory) / "unsealed-field-negative-fixtures"
+                fork_root.mkdir()
+                self._verify_explicit_neutral_reference(field, obj, geometry_numerics, drive, context, store, fork_root)
                 _,_,packet,_,propagation,numerics=rf_tracing_case()
                 clock=model.data_path('compiled_model');document=json.loads(clock.read_text(encoding='utf8'))
                 packet['clock']={k:document['drive']['clock'][k] for k in ('clock_epoch_id','authority_sha256')}
@@ -178,9 +183,10 @@ class CanonicalFreeAssemblyTests(unittest.TestCase):
                     operations.trace_particles(field,bad,propagation=propagation,observations=dict(plane_observations=[]),numerics=numerics,context=context,artifact_store=store)
             self.assertEqual(calls[:5],['geometry_world','build_geometry','verify_geometry','build_model','verify_model'])
 
-    def _verify_explicit_neutral_reference(self, field, instrument, geometry_numerics, drive, context, store):
+    def _verify_explicit_neutral_reference(self, field, instrument, geometry_numerics, drive, context, store, fork_root):
         import json
-        from msplatform.adapters.simion.prepared_model import RF_PHYSICS
+        from msplatform.adapters.simion.model_types import CompiledPreparedModel
+        from msplatform.adapters.simion.prepared_model import RF_PHYSICS, require_prepared_model
         from msplatform.applications.prepared_model_admission import compile_admitted_prepared_model
         from msplatform.applications.simion_source_admission import guard_simion_native_source
         from msplatform.applications.tracing_field_selection import admit_simion_field_reference
@@ -235,7 +241,7 @@ class CanonicalFreeAssemblyTests(unittest.TestCase):
             if terminal is not None:
                 value['status'] = terminal
             if replacement is not None:
-                fake_model = field.manifest_location.with_name(label + '_model.json')
+                fake_model = fork_root / (label + '_model.json')
                 fake_model.write_text(json.dumps(replacement), encoding='utf-8')
                 item = file_record(fake_model, 'required_evidence')
                 product = value['products'][field.reference['product_id']]
@@ -244,7 +250,7 @@ class CanonicalFreeAssemblyTests(unittest.TestCase):
                 product['metadata']['model_identity_sha256'] = replacement['model_identity_sha256']
                 value['inputs'] = {k: item if v == original else v for k, v in value['inputs'].items()}
                 value['outputs'] = [item if v == original else v for v in value['outputs']]
-            path = field.manifest_location.with_name(label + '_manifest.json')
+            path = fork_root / (label + '_manifest.json')
             path.write_text(json.dumps(value), encoding='utf-8')
             return dict(manifest=file_record(path, 'required_evidence'), product_id=field.reference['product_id'])
 
@@ -258,9 +264,17 @@ class CanonicalFreeAssemblyTests(unittest.TestCase):
         for label, document in [('self_consistent_forged_proof', wrong), ('raw_missing_proof', raw)]:
             with self.subTest(neutral_proof=label):
                 reference = fork(label, replacement=document)
-                # The new outer hash and coherent declared model ID alone are insufficient.
-                open_artifact(reference, expected_kind='field_bundle')
-                with self.assertRaisesRegex(ValueError, 'prepared record differs|producer lineage|member projection'):
+                forged = open_artifact(reference, expected_kind='field_bundle')
+                declared_model = require_prepared_model(CompiledPreparedModel(
+                    forged.data_path('compiled_model').read_text(encoding='utf-8-sig')))
+                # The new outer hash, coherent model ID, and original clock pass
+                # intrinsic validation. The proof contributes to model identity,
+                # so the first rejection is the authentic prepared-stage binding.
+                self.assertEqual(forged.metadata['clock'], declared_model['drive']['clock'])
+                self.assertEqual(declared_model['drive']['clock'], producer['drive']['clock'])
+                self.assertEqual(forged.metadata['model_identity_sha256'], declared_model['model_identity_sha256'])
+                self.assertNotEqual(declared_model['model_identity_sha256'], producer['model_identity_sha256'])
+                with self.assertRaisesRegex(ValueError, '^neutral sampled field model or clock differs$'):
                     admit(inputs, reference)
         self.assertEqual((field.manifest_location.read_bytes(),
                           field.data_path('compiled_model').read_bytes()), before)

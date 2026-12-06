@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 from tests.contracts import test_carrier_rf_pulse_scalar_binding as fixture
 from msplatform.applications import tracing_recovery
-from msplatform.adapters.simion import tracing_execution
+from msplatform.applications.scalar_tracing_admission import resolve_scalar_basis
 
 
 class CarrierRfPulseScalarTracingTests(unittest.TestCase):
@@ -33,7 +33,7 @@ class CarrierRfPulseScalarTracingTests(unittest.TestCase):
         with self.assertRaises(AssertionError):
             admit(bad)
         with self.assertRaisesRegex(ValueError, 'nonempty continuous'):
-            tracing_execution._resolve_scalar_basis(source, c.model, dict(plan, rows=[]), selection)
+            resolve_scalar_basis(source, c.model, dict(plan, rows=[]), selection)
 
     def test_scalar_identity_changes_recovery_and_resources(self):
         basis = self.basis_case.resolve()
