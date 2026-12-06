@@ -1,7 +1,7 @@
 function result = export_corridor_scalar_field(model, geometry, authority, grid, outputDirectory)
 %EXPORT_CORRIDOR_SCALAR_FIELD Export native FEM scalar V with strict conductor fill.
 % Normalizes the successful 003000 export; mphinterp recover=off, ext=0.
-% PA writing uses the selected frozen SIMION-format writer on the path.
+% Binary transfer is private; the managed collector owns canonical HDF5.
 arguments
     model
     geometry (1,1) struct
@@ -33,11 +33,9 @@ fillMissing = @(coordinates) classify_corridor_conductor_voltage(coordinates, ..
 [potential,valid,finiteFEM,filledConductor,querySeconds] = ...
     sample_scalar_grid_blocks(grid,sampler,fillMissing);
 writeTimer = tic;
-simion_pa_save(fullfile(outputDirectory,'field_v.pa'),reshape(potential,dimensions), ...
-    '3dplanar','electric_',0,pitch(1),pitch(2),pitch(3));
+writeWire(fullfile(outputDirectory,'potential.f64'),potential);
 clear potential
-simion_pa_save(fullfile(outputDirectory,'field_valid.pa'),reshape(double(valid),dimensions), ...
-    '3dplanar','electric_',0,pitch(1),pitch(2),pitch(3));
+writeWire(fullfile(outputDirectory,'validity.f64'),double(valid));
 result = struct('status','success','field_qualification',false,'points',pointCount, ...
     'fem_valid',finiteFEM,'strict_conductor_filled',filledConductor, ...
     'remaining_invalid',pointCount-nnz(valid),'dimensions',dimensions, ...
@@ -47,4 +45,20 @@ result = struct('status','success','field_qualification',false,'points',pointCou
     'x_mapping','V(x,y,z)=V(abs(x),y,z) from native half-domain FEM', ...
     'invalid_policy','Unknown vacuum points remain invalid; no zero-field fallback.', ...
     'field_scope','Same frozen C0 geometry, candidate P/S voltages; no convergence or flight qualification.');
+end
+
+
+function writeWire(path,values)
+assert(~isfile(path),'MRTOF:OutputExists','Scalar wire already exists');
+fid = fopen(path,'w','ieee-le');
+assert(fid>=0,'MRTOF:EvidenceWrite','Cannot open scalar wire');
+try
+    assert(fwrite(fid,values,'double')==numel(values), ...
+        'MRTOF:EvidenceWrite','Cannot write full scalar wire');
+    status = fclose(fid); fid = -1;
+    assert(status==0,'MRTOF:EvidenceWrite','Cannot close scalar wire');
+catch errorInfo
+    if fid>=0, fclose(fid); end
+    rethrow(errorInfo)
+end
 end

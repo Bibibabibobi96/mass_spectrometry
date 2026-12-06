@@ -951,9 +951,17 @@ def load_binding(path: Path, *, _allow_responses: bool = True) -> dict[str, Any]
         return resolved
     if not _allow_responses and ("voltage_responses" in binding or "materialization_manifest" in binding):
         raise ValueError("nested voltage response bindings are forbidden")
+    typed = "scalar_grid_format" in binding
+    if typed:
+        from msplatform.io.cartesian_scalar_grid import CARTESIAN_SCALAR_GRID_FORMAT
+
+        if (type(binding.get("schema_version")) is not int or binding["schema_version"] != 2
+                or binding["scalar_grid_format"] != CARTESIAN_SCALAR_GRID_FORMAT
+                or {"voltage_responses", "materialization_manifest", "export_sources"} & binding.keys()):
+            raise ValueError("typed corridor grid requires a version-two ordinary binding")
     if (binding.get("schema_version") not in (1, 2)
             or binding.get("role") != "mrtof_static_comsol_field_binding"
-            or binding.get("schema_version") == 2 and "voltage_responses" not in binding):
+            or binding.get("schema_version") == 2 and not typed and "voltage_responses" not in binding):
         raise ValueError("unsupported static COMSOL field binding")
     if "materialization_manifest" in binding:
         return _load_materialized_response(binding)
@@ -969,7 +977,9 @@ def load_binding(path: Path, *, _allow_responses: bool = True) -> dict[str, Any]
             "schema_version", "baseline_binding", "voltage_responses",
             "target_stripe_voltages_v", "target_ps_voltages_v") if key in binding})
         return _resolve_voltage_responses(resolved, path)
-    export = _comsol_source.read_scalar_export(Path(binding["export_manifest"]), binding.get("export_sources"), record=_record, read=_read)
+    export = _comsol_source.read_scalar_export(
+        Path(binding["export_manifest"]), binding.get("export_sources"), record=_record, read=_read,
+        scalar_grid_format=binding.get("scalar_grid_format"))
     authority, geometry, grid = (export[n] for n in ("authority", "geometry", "grid"))
     if "native_collision_binding" in binding:
         if "assembly_manifest" in binding or "collision_manifest" in binding:
@@ -1068,14 +1078,18 @@ def _load_scalar_refinement_windows(binding: dict[str, Any], authority: dict, ge
                 raise ValueError("refinement window names must be nonempty and unique")
             if not isinstance(window["export_manifest"], str) or not window["export_manifest"]:
                 raise ValueError("refinement window requires an export_manifest path")
-            local = _comsol_source.read_scalar_export(Path(window["export_manifest"]), window.get("export_sources"), record=_record, read=_read)
+            local = _comsol_source.read_scalar_export(
+                Path(window["export_manifest"]), window.get("export_sources"), record=_record, read=_read,
+                scalar_grid_format=binding.get("scalar_grid_format"))
             if local["authority"] != authority or local["geometry"] != geometry:
                 raise ValueError(f"refinement window {name} voltage authority or geometry differs from base")
             active_box = _scalar_policy._validate_active_box_mm(window["active_box_mm"], local["grid"])
             resolved.append(dict(name=name, export_manifest=window["export_manifest"],
                                  active_box_mm=active_box, sources=local["sources"], records=local["records"],
                                  grid=local["grid"], ideal_sheet_projection=_scalar_policy.ideal_sheet_projection(
-                                     authority["assembly"], local["grid"])))
+                                     authority["assembly"], local["grid"]),
+                                 **{key: local[key] for key in ("scalar_grid_format", "scalar_grid_role", "mask_sha256")
+                                    if key in local}))
             names.add(name)
         binding["refinement_windows"] = resolved
 

@@ -23,6 +23,7 @@ param(
   [string]$NativeCorridorBankRunPath='',
   [string]$NativeSystemRuntimeBundlePath='',
   [string]$FieldBindingPath='',
+  [string]$PrivateScalarTransportSha256='',
   [switch]$PulseAcceleratorUntilInitialExit,
   [switch]$AcceleratorSafeExitOnly,
   [string]$AcceleratorPulseSchedulePath='',
@@ -191,6 +192,11 @@ if($null-ne$bunchSourceReceipt){
   }
 }
 $staticFieldBinding=$null
+$managedPrivateScalar=$false
+$managedPrivateAffine=$false
+$privateScalarDescriptor=$null
+$privateScalarDirectory=$null
+$Env:MSPLATFORM_OA_MR_PRIVATE_SCALAR_ROOT=$null
 $staticFieldMode='comsol_static_scalar_v'
 $staticFieldRequested=-not[string]::IsNullOrWhiteSpace($FieldBindingPath)
 if($staticFieldRequested){
@@ -204,6 +210,25 @@ if($staticFieldRequested){
 }else{
   if([string]::IsNullOrWhiteSpace($NativeCorridorBankRunPath)){throw 'NativeCorridorBankRunPath is required for a native flight.'}
   if([string]::IsNullOrWhiteSpace($NativeSystemRuntimeBundlePath)){throw 'NativeCorridorBankRunPath requires NativeSystemRuntimeBundlePath.'}
+}
+$managedPrivateScalar=$staticFieldRequested-and$null-ne$staticFieldBinding.PSObject.Properties['scalar_grid_format']
+$managedPrivateAffine=$managedPrivateScalar-and$null-ne$staticFieldBinding.PSObject.Properties['response_terms']
+$hasPrivateScalarArguments=$PrivateScalarTransportSha256-ne''
+if($hasPrivateScalarArguments-ne$managedPrivateScalar){throw 'OA–MR private scalar transport does not match the formal binding.'}
+if($managedPrivateScalar){
+  if($RetainGuiWorkbench){throw 'Typed OA–MR retained GUI reopen is not yet qualified.'}
+  $privateScalarDirectory=Join-Path (Get-Location).ProviderPath 'oa_mr_scalar'
+  $expectedDescriptor=Join-Path $privateScalarDirectory 'transport.json'
+  if($PrivateScalarTransportSha256-notmatch'^[0-9a-f]{64}$' -or
+      (Get-FileHash -LiteralPath $expectedDescriptor -Algorithm SHA256).Hash-ine$PrivateScalarTransportSha256){
+    throw 'OA–MR private scalar transport descriptor is not the admitted Store work input.'
+  }
+  $privateScalarDescriptor=Get-Content -LiteralPath $expectedDescriptor -Raw -Encoding UTF8|ConvertFrom-Json -Depth 20
+  if($privateScalarDescriptor.schema_version-ne1 -or $privateScalarDescriptor.role-cne'oa_mr_private_scalar_transport' -or
+      $privateScalarDescriptor.run_id-cne$RunId -or
+      (Get-FileHash -LiteralPath $FieldBindingPath -Algorithm SHA256).Hash-ine$privateScalarDescriptor.binding_sha256){
+    throw 'OA–MR private scalar transport does not bind the exact current field.'
+  }
 }
 $nativeCorridorRun=if($staticFieldRequested){$null}else{(Resolve-Path -LiteralPath $NativeCorridorBankRunPath).Path}
 $nativeFamilyBinding=$null
@@ -499,8 +524,36 @@ try{
   if(-not[string]::IsNullOrWhiteSpace($TrajectoryProfileId)){$materializeArguments+=@('--trajectory-profile-id',$TrajectoryProfileId)}
   if($staticFieldRequested){$materializeArguments+=@('--field-binding',$staticFieldLocal)}
   else{$materializeArguments+=@('--native-corridor-cache-manifest',(Join-Path $solverDir 'native_corridor_bank_cache_manifest.json'))}
+  if($managedPrivateScalar){$materializeArguments+='--managed-private-scalar'}
   Invoke-ProjectPython -Arguments $materializeArguments
   $trial=Get-Content -LiteralPath $trialReceipt -Raw -Encoding UTF8|ConvertFrom-Json
+  if($managedPrivateScalar){
+    $sealedSlots=@($trial.field_binding.private_scalar_slots)
+    if($sealedSlots.Count-lt1-or@($privateScalarDescriptor.levels).Count-ne$sealedSlots.Count){
+      throw 'OA–MR private scalar transport does not cover the sealed trial slots.'
+    }
+    for($n=0;$n-lt$sealedSlots.Count;$n++){
+      $sealed=$sealedSlots[$n];$supplied=$privateScalarDescriptor.levels[$n]
+      if($supplied.index-ne$n-or$sealed.index-ne$n-or$sealed.term_index-ne$supplied.term_index-or
+          $sealed.level_index-ne$supplied.level_index-or$sealed.coefficient-ne$supplied.coefficient-or
+          $sealed.source_sha256-cne$supplied.source_sha256-or$sealed.mask_sha256-cne$supplied.mask_sha256){
+        throw 'OA–MR private scalar transport slot does not bind the exact canonical term and grid.'
+      }
+      $levelFolder=Join-Path $privateScalarDirectory $n.ToString('000',[Globalization.CultureInfo]::InvariantCulture)
+      foreach($fileKey in @('field_v','field_valid')){
+        $projection=$supplied.$fileKey
+        $expectedPath=Join-Path $levelFolder ($fileKey+'.pa')
+        if(-not[string]::Equals([string]$projection.path,$expectedPath,[StringComparison]::OrdinalIgnoreCase) -or
+            $projection.sha256-notmatch'^[0-9a-f]{64}$' -or
+            ([IO.FileInfo]$expectedPath).Length-ne$projection.bytes){
+          throw 'OA–MR private scalar transport refuses an unexpected projected PA path or byte size.'
+        }
+      }
+    }
+    # The outer app guards the admitted descriptor and both exact PA FileRecords
+    # throughout the controller. Override, never consume an ambient locator.
+    $Env:MSPLATFORM_OA_MR_PRIVATE_SCALAR_ROOT=$privateScalarDirectory
+  }
   if($null-ne$bunchSourceContract){
     $expectedTrialCount=if($bunchSelectionRequested){$BunchParticleIdMax-$BunchParticleIdMin+1}else{[int]$bunchSourceContract.particle_count}
     $expectedTrialIds=if($bunchSelectionRequested){@($BunchParticleIdMin..$BunchParticleIdMax)}else{@($bunchSourceContract.expected_particle_ids)}
@@ -547,12 +600,12 @@ try{
       accelerator_overlay_cell_mm_xyz=$null;reflectron_cell_mm=$null
       trajectory_quality=[double]$trial.trajectory_profile.trajectory_quality;rf_steps_per_period=$null
       accelerator_field_profile_id='mrtof_two_zone_standalone_operating_pa'
-      frontend_pa0_sha256=$(if($staticFieldRequested){[string]$staticFieldBinding.records.scalar_pa.sha256}else{[string]$nativeBankCache.generation_sha256})
+      frontend_pa0_sha256=$(if($managedPrivateAffine){$null}elseif($managedPrivateScalar){[string]$privateScalarDescriptor.levels[0].field_v.sha256}elseif($staticFieldRequested){[string]$staticFieldBinding.records.scalar_pa.sha256}else{[string]$nativeBankCache.generation_sha256})
       accelerator_overlay_generation_sha256=[string]$providerAccelerator.pa_family.generation_sha256
       reflectron_pa0_sha256=[string]$nativeSystemRuntimeRecords['detector'].sha256
       case_input_sha256=[string]$trial.operating_point_lua_sha256
       workload_topology_id='mrtof_native_corridor_four_instance_two_prism_full_flight'
-      field_loading_policy_id=$(if($staticFieldRequested){if($staticFieldMode-eq'native_static_pa'){'native_static_pa__four_read_only_collision_instances'}else{'comsol_scalar_v__four_read_only_collision_instances'}}else{'shared_native_corridor_runtime__four_instances__no_refine'})
+      field_loading_policy_id=$(if($managedPrivateAffine){'comsol_scalar_v__managed_affine_group__four_read_only_collision_instances'}elseif($staticFieldRequested){if($staticFieldMode-eq'native_static_pa'){'native_static_pa__four_read_only_collision_instances'}else{'comsol_scalar_v__four_read_only_collision_instances'}}else{'shared_native_corridor_runtime__four_instances__no_refine'})
     })
     Invoke-ProjectPython -Arguments @('-m','msplatform.execution.simion_dispatch','--request',$dispatchRequestPath,'--profiles',$resourceProfilesPath,'--output',$runtimeDispatchPlanPath)
     Invoke-ProjectPython -Arguments @('-m','msplatform.execution.partitioning','--from-dispatch-plan',$runtimeDispatchPlanPath,'--output',$batchPlanPath)
@@ -714,14 +767,19 @@ try{
   $null=Protect-ImmutablePaSource -Source $sourceDetector `
     -ExpectedBytes ([int64]$detectorRecord.bytes) -ExpectedSha256 ([string]$detectorRecord.sha256)
   }else{
-    # Inherit existing sealed identities; guard actual consumed payloads against
-    # writes/deletion for all workers, without hashing or making private copies.
-    $guardPaths=@($staticFieldBinding.instances|ForEach-Object{$_.pa_path})+@($staticFieldBinding.sources.scalar_pa)
-    if($staticFieldMode-eq'native_static_pa'){if($null-ne$staticFieldBinding.sources.surface){$guardPaths+=@($staticFieldBinding.sources.surface)}}else{$guardPaths+=@($staticFieldBinding.sources.valid_pa)}
-    if($staticFieldBinding.PSObject.Properties['refinement_windows']){
-      foreach($window in $staticFieldBinding.refinement_windows){
-        $guardPaths+=@($window.sources.scalar_pa)
-        if($staticFieldMode-eq'native_static_pa'){if($null-ne$window.sources.surface){$guardPaths+=@($window.sources.surface)}}else{$guardPaths+=@($window.sources.valid_pa)}
+    $guardPaths=@($staticFieldBinding.instances|ForEach-Object{$_.pa_path})
+    if($managedPrivateScalar){
+      foreach($levelProjection in $privateScalarDescriptor.levels){
+        $guardPaths+=@($levelProjection.field_v.path,$levelProjection.field_valid.path)
+      }
+    }else{
+      $guardPaths+=@($staticFieldBinding.sources.scalar_pa)
+      if($staticFieldMode-eq'native_static_pa'){if($null-ne$staticFieldBinding.sources.surface){$guardPaths+=@($staticFieldBinding.sources.surface)}}else{$guardPaths+=@($staticFieldBinding.sources.valid_pa)}
+      if($staticFieldBinding.PSObject.Properties['refinement_windows']){
+        foreach($window in $staticFieldBinding.refinement_windows){
+          $guardPaths+=@($window.sources.scalar_pa)
+          if($staticFieldMode-eq'native_static_pa'){if($null-ne$window.sources.surface){$guardPaths+=@($window.sources.surface)}}else{$guardPaths+=@($window.sources.valid_pa)}
+        }
       }
     }
     foreach($path in @($guardPaths|Select-Object -Unique)){
@@ -1405,6 +1463,14 @@ return t
   # A retained host record is not a release. Unknown writers retain their
   # paths and capacity protection; exiting PowerShell does not preserve guards.
   $writersStopped=$writerCompletion.stopped-and(-not$hostReleaseRequired-or$hostReleased)
+  if($managedPrivateScalar-and$writersStopped){
+    try{
+      Write-RunJson -Path (Join-Path $privateScalarDirectory 'writers_stopped.json') -Value ([ordered]@{
+        schema_version=1;role='oa_mr_private_scalar_writers_stopped';run_id=$RunId;
+        transport_sha256=$PrivateScalarTransportSha256
+      })
+    }catch{$closeoutErrors.Add(@{stage='private_scalar_writer_completion';error=$_})}
+  }
   if($writersStopped){
   foreach($path in @($batchRuntimeRoot,$singleRuntimeRoot,$(if(-not$retainGuiWorkbenchFiles){$temporarySolverDir}))){
     if($null-ne$path){

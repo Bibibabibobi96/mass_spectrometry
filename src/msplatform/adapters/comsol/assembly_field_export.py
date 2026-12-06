@@ -286,14 +286,18 @@ def execute_export(session: Any, *, source: Any, manifest_record: Mapping[str, A
             session.add_input('prepared_support_' + key, record)
             support_guards.append(record)
     if typed:
-        codec = _typed_grid_codec_record()
-        target = session.declare_file(session.input_dir / 'scalar_hdf5_codec.py', 'required_evidence')
-        frozen_codec = freeze_file(Path(codec['path']), target, retention_role='required_evidence')
-        if any(frozen_codec[key] != codec[key] for key in ('bytes', 'sha256')):
-            raise ValueError('frozen scalar grid codec differs')
-        session.add_input('scalar_hdf5_codec_original', codec)
-        session.add_input('scalar_hdf5_codec_frozen', frozen_codec)
-        encoder_code = [codec, frozen_codec]
+        from msplatform.adapters.comsol import scalar_wire
+
+        encoder_code = []
+        for name, codec in (("scalar_hdf5_codec", _typed_grid_codec_record()),
+                            ("scalar_matlab_wire", file_record(Path(scalar_wire.__file__), "required_evidence"))):
+            target = session.declare_file(session.input_dir / (name + ".py"), "required_evidence")
+            frozen_codec = freeze_file(Path(codec["path"]), target, retention_role="required_evidence")
+            if any(frozen_codec[key] != codec[key] for key in ("bytes", "sha256")):
+                raise ValueError("frozen scalar grid codec differs: " + name)
+            session.add_input(name + "_original", codec)
+            session.add_input(name + "_frozen", frozen_codec)
+            encoder_code.extend((codec, frozen_codec))
     else:
         encoder_code = _freeze_pa_encoder_sources(session)
     output_dir = session.run_dir / 'scalar'; output_dir.mkdir()
@@ -987,10 +991,7 @@ def _stage_raw_scalar_hdf5(
     Only the caller owns the native scratch and may capture these wire records
     after the writer is stopped. Neither wire is rewritten or published here.
     """
-    from hashlib import sha256
-
-    import numpy as np
-
+    from msplatform.adapters.comsol.scalar_wire import scalar_wire_blocks
     from msplatform.io.cartesian_scalar_grid import MAX_BLOCK_POINTS, write_cartesian_scalar_grid
 
     require_launcher_completion(completion, run_id)
@@ -999,48 +1000,10 @@ def _stage_raw_scalar_hdf5(
     row = json.loads(report.read_text(encoding='utf-8-sig'))
     _check_report(row, grid=grid, baseline=baseline, solution_identity=solution_identity, model=model)
 
-    records = (potential_record, validity_record)
-    paths = tuple(Path(record["path"]) for record in records)
-    count = grid['point_count']
-    expected_size = HEADER.size + 8 * count
-    if any(not path.is_absolute() or path.is_symlink() or not path.is_file() or record.get('bytes') != expected_size
-           for path, record in zip(paths, records)):
-        raise ValueError('COMSOL scalar wire path or length differs')
-    if paths[0].samefile(paths[1]):
-        raise ValueError('COMSOL scalar wire files must be distinct')
-
-    def blocks():
-        digests = (sha256(), sha256())
-        valid_count = 0
-        with paths[0].open('rb') as voltage, paths[1].open('rb') as validity:
-            streams = (voltage, validity)
-            for stream, digest in zip(streams, digests):
-                prefix = stream.read(HEADER.size)
-                if prefix != bytes(HEADER.size):
-                    raise ValueError('COMSOL scalar wire header placeholder differs')
-                digest.update(prefix)
-            for offset in range(0, count, MAX_BLOCK_POINTS):
-                size = 8 * min(MAX_BLOCK_POINTS, count - offset)
-                payloads = tuple(stream.read(size) for stream in streams)
-                if any(len(payload) != size for payload in payloads):
-                    raise ValueError('COMSOL scalar wire is truncated')
-                for digest, payload in zip(digests, payloads):
-                    digest.update(payload)
-                values, mask = (np.frombuffer(payload, dtype='<f8') for payload in payloads)
-                if not ((mask == 0.0) | (mask == 1.0)).all():
-                    raise ValueError('COMSOL scalar wire validity must contain only zero or one')
-                valid_count += int(np.count_nonzero(mask))
-                yield values, mask.astype('u1')
-            if any(stream.read(1) for stream in streams):
-                raise ValueError('COMSOL scalar wire has trailing bytes')
-            for digest, record in zip(digests, records):
-                if digest.hexdigest().upper() != str(record.get('sha256', '')).upper():
-                    raise ValueError('COMSOL scalar wire SHA-256 differs')
-            if valid_count != row['fem_valid']:
-                raise ValueError('COMSOL scalar wire validity counts differ from the report')
-
+    blocks = scalar_wire_blocks(potential_record, validity_record, count=grid['point_count'],
+                                prefix_bytes=HEADER.size, expected_valid_count=row['fem_valid'])
     return write_cartesian_scalar_grid(destination, grid=grid, sample_role='raw',
-                                       blocks=blocks(), block_points=MAX_BLOCK_POINTS)
+                                       blocks=blocks, block_points=MAX_BLOCK_POINTS)
 
 
 def _freeze_support_sources(session: Any, classifier_factory: Callable[..., Any],

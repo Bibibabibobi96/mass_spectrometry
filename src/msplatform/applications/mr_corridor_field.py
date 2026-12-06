@@ -9,7 +9,7 @@ from typing import Any
 from msplatform.execution.artifact_retention import validate_retention
 from msplatform.execution.recorded_file_removal import write_json_atomic
 from msplatform.execution.terminal_publication import publish_terminal_state
-from msplatform.io.manifest_records import freeze_file
+from msplatform.io.manifest_records import file_record, freeze_file
 from msplatform.execution.retention import build_run_manifest
 from msplatform.applications.mr_field_authority import derive_reference_field_authority
 from msplatform.contracts.machine_contracts import ModelContractError
@@ -19,6 +19,8 @@ from msplatform.applications.static_field_binding import load_binding
 from msplatform.adapters.comsol import corridor_field as _technical
 from msplatform.adapters.comsol import resources as _resources
 from msplatform.io.strict_json import load_json_object
+from msplatform.io.file_identity import publish_new_file
+from msplatform.io.cartesian_scalar_grid import CARTESIAN_SCALAR_GRID_FORMAT
 
 def compile_request(request: dict[str, Any]) -> dict[str, Any]:
     """Read sealed small receipts and inherit large model identities by record/size."""
@@ -42,7 +44,6 @@ def compile_request(request: dict[str, Any]) -> dict[str, Any]:
     _record(manifest, dataset_path)
     if dataset["dataset_type"] != "Solution":
         raise ValueError("source dataset must consume a stored solution")
-    export_root = Path(binding["export_manifest"]).parent
     export_manifest = Path(binding["export_manifest"])
     export_plan_path, export_plan = _technical._sealed_export_plan(export_manifest, binding["grid"], model, dataset, record=_record, read=load_json_object)
     study_mesh_path = None
@@ -86,8 +87,6 @@ def compile_request(request: dict[str, Any]) -> dict[str, Any]:
         windows.append(dict(name=window["name"], active_box_mm=window["active_box_mm"],
                             export_manifest=str(local_manifest), source_export_plan=str(path),
                             export_grid=local_grid, receipt_directory=f"windows/window-{index:03d}"))
-    writer = export_root / "inputs" / "simion_pa_save.m"
-    _record(Path(binding["export_manifest"]), writer)
     return dict(request, source_mph=str(model), source_mph_record=model_record,
                 source_model_not_copied_or_rehashed=True, export_grid=grid, refinement_windows=windows,
                 active_mesh_tag=active_mesh_tag, source_export_plan=str(export_plan_path),
@@ -96,7 +95,7 @@ def compile_request(request: dict[str, Any]) -> dict[str, Any]:
                 expected_vacuum_domain_count=int(source_result["vacuum_domain_count"]),
                 voltage_authority=candidate, source_authority=source_authority,
                 mirror_reference_paths=mirror_paths,
-                geometry=source_geometry, source_dataset=dataset, writer=str(writer),
+                geometry=source_geometry, source_dataset=dataset,
                 assembly_manifest=binding["assembly_manifest"], collision_manifest=binding["collision_manifest"])
 
 
@@ -194,8 +193,7 @@ def prepare(
     sources = {"corridor_field.py": Path(_technical.__file__),
                "mr_corridor_field.py": Path(__file__), "request.json": request_path,
                "source_model_manifest.json": Path(plan["source_field_manifest"]),
-               "source_dataset_readback.json": Path(plan["source_field_manifest"]).parent / "results" / "dataset_readback.json",
-               "simion_pa_save.m": Path(plan["writer"])}
+               "source_dataset_readback.json": Path(plan["source_field_manifest"]).parent / "results" / "dataset_readback.json"}
     sources["source_export_plan.json"] = Path(plan["source_export_plan"])
     if plan["source_study_mesh_readback"]:
         sources["source_study_mesh_readback.json"] = Path(plan["source_study_mesh_readback"])
@@ -263,52 +261,97 @@ def prepare(
     return {"run_directory": str(run), "status": "prepared_not_executed"}
 
 
-def finalize(run: Path) -> dict[str, Any]:
-    """Write the provider summary and seal each nested scalar-window receipt."""
+def samples_product(result, path):
+    return dict(schema_version=2, kind="scalar_field_samples", status="complete",
+                data=dict(scalar_grid=file_record(path, "required_evidence")),
+                metadata={key: result[key] for key in ("scalar_grid_format", "scalar_grid_role", "mask_sha256")})
+
+
+def finalize(run: Path, *, private_work: Path) -> dict[str, Any]:
+    """Accept only the stopped same-mesh writer; stage every level before publishing any."""
+    from msplatform.adapters.comsol.native_execution import require_launcher_completion
+
     inputs = run / "inputs"
     plan = load_json_object(inputs / "plan.json")
     usage = load_json_object(inputs / "provider_usage.json")
     result = load_json_object(inputs / "result.json") if (inputs / "result.json").is_file() else None
-    success = (usage["outcome"] == "success" and result is not None and result.get("status") == "success"
-               and all((inputs / name).is_file() for name in ("field_v.pa", "field_valid.pa")))
-    windows = plan.get("refinement_windows", [])
-    authority, geometry = load_json_object(inputs / "frozen_input.json"), load_json_object(inputs / "resolved_geometry.json")
-    success = success and all(_technical._window_completed(run / w["receipt_directory"] / "inputs", w,
-                                               plan, authority, geometry, read=load_json_object) for w in windows)
-    status = "success" if success else "interrupted" if usage["outcome"] == "interrupted" else "failed"
+    windows = plan["refinement_windows"]
+    authority = load_json_object(inputs / "frozen_input.json")
+    geometry = load_json_object(inputs / "resolved_geometry.json")
     if (run / "run_manifest.json").exists():
         raise ValueError("terminal provider identity cannot be overwritten")
-    if success:
-        for name in ("field_v.pa", "field_valid.pa"):
-            (inputs / name).chmod(0o444)
-        binding = dict(schema_version=1,
-            role="mrtof_static_comsol_field_binding",export_manifest=str(run / "run_manifest.json"),
-            assembly_manifest=plan["assembly_manifest"],collision_manifest=plan["collision_manifest"])
+    if usage["outcome"] not in {"success", "failed", "interrupted"}:
+        raise ValueError("unknown corridor writer outcome")
+    status = usage["outcome"]
+    exposed = []
+    levels = [(inputs, plan["export_grid"], "parent", result)]
+    failure = None
+    if status == "success":
+        try:
+            require_launcher_completion(inputs / "corridor.launcher.json", plan["run_id"])
+            if "STATUS=PASS" not in (inputs / "bootstrap_report.txt").read_text(
+                    encoding="utf-8-sig").splitlines():
+                raise ValueError("COMSOL corridor bootstrap failed")
+            for index, window in enumerate(windows, start=1):
+                local = run / window["receipt_directory"] / "inputs"
+                if not _technical._window_completed(local, window, plan, authority, geometry, read=load_json_object):
+                    raise ValueError("corridor window receipt differs from the frozen authority: " + window["name"])
+                levels.append((local, window["export_grid"], f"window-{index:03d}", load_json_object(local / "result.json")))
+            pending = []
+            frame_id = geometry["frame_id"]
+            for local, grid, label, report in levels:
+                target = local / "field_samples.h5"
+                if target.exists() or target.is_symlink() or any((local / name).exists()
+                            for name in ("field_v.pa", "field_valid.pa")):
+                    raise ValueError("unexpected existing corridor scalar payload")
+                source = private_work / label
+                if source.is_symlink() or not source.is_dir():
+                    raise ValueError("corridor scalar wire directory is invalid")
+                staged = source / target.name
+                metadata = _technical.stage_completed_scalar(staged, wire_root=source, grid=grid,
+                    result=report or {}, frame_id=frame_id, active_mesh_tag=plan["active_mesh_tag"])
+                pending.append((staged, target, report, metadata))
+            for staged, target, _, _ in pending:
+                publish_new_file(staged, target)
+                exposed.append(target)
+            for _, target, report, metadata in pending:
+                report.update(metadata, frame_id=frame_id)
+                write_json_atomic(target.with_name("result.json"), report)
+        except (OSError, KeyError, ValueError) as error:
+            status = "failed"
+            failure = str(error)
+            for target in exposed:
+                target.unlink()
+    summary = dict(status=status, result=result, usage=usage, publication_failure=failure,
+                   field_binding=str(inputs / "field_binding.json") if status == "success" else None,
+                   source_mph=plan["source_mph"],source_mph_not_copied_or_rehashed=True,
+                   limitations=["Same-grid voltage synchronization, not field convergence or trajectory qualification."])
+    receipts = []
+    for window in windows:
+        receipt = run / window["receipt_directory"]
+        local = receipt / "inputs"
+        local_summary = dict(status=status, result=load_json_object(local / "result.json")
+                             if (local / "result.json").is_file() else None,
+                             parent_run=str(run))
+        extra = (dict(products=dict(samples=samples_product(local_summary["result"], local / "field_samples.h5")))
+                 if status == "success" else None)
+        local_manifest = build_run_manifest(receipt / "run_config.json", status,
+            software=["COMSOL=6.4", "MATLAB=R2025b"],
+            output_paths=[receipt / "summary.json", *[p for p in local.iterdir() if p.is_file()]],
+            virtual_documents={receipt / "summary.json":local_summary}, extra_fields=extra)
+        receipts.append((receipt, local_summary, local_manifest))
+    for receipt, local_summary, local_manifest in receipts:
+        publish_terminal_state(receipt, local_summary, local_manifest)
+        # A local receipt is only admitted for current use through the sealed parent.
+    if status == "success":
+        binding = dict(schema_version=2, scalar_grid_format=CARTESIAN_SCALAR_GRID_FORMAT,
+            role="mrtof_static_comsol_field_binding", export_manifest=str(run / "run_manifest.json"),
+            assembly_manifest=plan["assembly_manifest"], collision_manifest=plan["collision_manifest"])
         if windows:
             binding["refinement_windows"] = [dict(name=w["name"], active_box_mm=w["active_box_mm"],
                 export_manifest=str(run / w["receipt_directory"] / "run_manifest.json")) for w in windows]
         write_json_atomic(inputs / "field_binding.json", binding)
-    summary = dict(status=status,result=result,usage=usage,
-                   field_binding=str(inputs / "field_binding.json") if success else None,
-                   source_mph=plan["source_mph"],source_mph_not_copied_or_rehashed=True,
-                   limitations=["Same-grid voltage synchronization, not field convergence or trajectory qualification."])
     write_json_atomic(run / "summary.json", summary)
-    for window in windows:
-        receipt = run / window["receipt_directory"]
-        local = receipt / "inputs"
-        if success:
-            for name in ("field_v.pa", "field_valid.pa"):
-                (local / name).chmod(0o444)
-        local_summary = dict(status=status, result=load_json_object(local / "result.json")
-                             if (local / "result.json").is_file() else None,
-                             parent_run=str(run))
-        local_manifest = build_run_manifest(receipt / "run_config.json", status,
-            software=["COMSOL=6.4", "MATLAB=R2025b"],
-            output_paths=[receipt / "summary.json", *[p for p in local.iterdir() if p.is_file()]],
-            virtual_documents={receipt / "summary.json":local_summary})
-        publish_terminal_state(receipt, local_summary, local_manifest)
-        # The scientific window receipt is sealed before the parent Store includes
-        # that exact receipt and its payload in the outer native-stage manifest.
     return summary
 
 
@@ -318,13 +361,12 @@ def main() -> None:
     parser.add_argument("--run-directory",type=Path)
     parser.add_argument("--repository-root",type=Path)
     parser.add_argument("--runner-path",type=Path)
-    parser.add_argument("--finalize",action="store_true")
     parser.add_argument("--resolve-completed-request",type=Path)
     parser.add_argument("--completed-provider-manifest",type=Path)
     args = parser.parse_args()
     if args.resolve_completed_request is not None or args.completed_provider_manifest is not None:
         if (args.resolve_completed_request is None or args.completed_provider_manifest is None
-                or args.request is not None or args.run_directory is not None or args.finalize
+                or args.request is not None or args.run_directory is not None
                 or args.repository_root is not None or args.runner_path is not None):
             parser.error("completed resolution requires only --resolve-completed-request and --completed-provider-manifest")
         print(json.dumps({"binding": resolve_completed_provider(load_json_object(args.resolve_completed_request),
@@ -332,10 +374,10 @@ def main() -> None:
         return
     if args.run_directory is None:
         parser.error("prepare/finalize requires --run-directory")
-    if not args.finalize and (args.request is None or args.repository_root is None or args.runner_path is None):
+    if args.request is None or args.repository_root is None or args.runner_path is None:
         parser.error("prepare requires --request, --repository-root and --runner-path")
     print(json.dumps(
-        finalize(args.run_directory) if args.finalize else prepare(
+        prepare(
             args.request,
             args.run_directory,
             repository_root=args.repository_root,

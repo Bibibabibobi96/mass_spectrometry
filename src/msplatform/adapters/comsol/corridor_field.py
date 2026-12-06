@@ -26,7 +26,7 @@ def _sealed_export_plan(manifest: Path, grid: dict[str, Any], model: Path,
 def _window_completed(local: Path, window: dict[str, Any], plan: dict[str, Any],
                       authority: dict[str, Any], geometry: dict[str, Any], *, read: Callable) -> bool:
     """Require the corridor window's frozen identity and complete scalar export."""
-    required = ("result.json", "field_v.pa", "field_valid.pa", "frozen_input.json",
+    required = ("result.json", "frozen_input.json",
                 "resolved_geometry.json", "plan.json")
     if not all((local / name).is_file() for name in required):
         return False
@@ -45,3 +45,32 @@ def _window_completed(local: Path, window: dict[str, Any], plan: dict[str, Any],
 
 
 TASK_SOURCE = native_resource_text("solve_mr_corridor_field.m")
+
+
+def stage_completed_scalar(destination, *, wire_root, grid, result, frame_id, active_mesh_tag):
+    """Stage an exact filled grid after the owning application's stop check."""
+    from msplatform.adapters.comsol.scalar_wire import scalar_wire_blocks
+    from msplatform.io.cartesian_scalar_grid import (
+        CARTESIAN_SCALAR_GRID_FORMAT, MAX_BLOCK_POINTS, write_cartesian_scalar_grid,
+    )
+    from msplatform.io.manifest_records import file_record
+
+    count = grid["point_count"]
+    if (result.get("status") != "success" or result.get("field_units") != "V"
+            or result.get("field_qualification") is not False
+            or result.get("active_mesh_tag") != active_mesh_tag
+            or result.get("points") != count
+            or any(result.get(key) != grid[key] for key in (
+                "dimensions", "origin_mm", "pitch_mm", "dataset_tag", "solution_tag"))):
+        raise ValueError("COMSOL corridor scalar report differs from the frozen grid")
+    census = [result.get(key) for key in ("fem_valid", "strict_conductor_filled", "remaining_invalid")]
+    if any(type(n) is not int or n < 0 for n in census) or sum(census) != count:
+        raise ValueError("COMSOL corridor scalar report census differs")
+    wires = [wire_root / name for name in ("potential.f64", "validity.f64")]
+    if any(path.is_symlink() or not path.is_file() for path in wires):
+        raise ValueError("COMSOL corridor scalar wire is missing or not a local file")
+    potential, validity = (file_record(path, "required_evidence") for path in wires)
+    blocks = scalar_wire_blocks(potential, validity, count=count, prefix_bytes=0, expected_valid_count=sum(census[:2]))
+    mask = write_cartesian_scalar_grid(destination, grid=dict(grid, frame_id=frame_id), sample_role="filled",
+                                      blocks=blocks, block_points=MAX_BLOCK_POINTS)
+    return dict(scalar_grid_format=CARTESIAN_SCALAR_GRID_FORMAT, scalar_grid_role="filled", mask_sha256=mask)

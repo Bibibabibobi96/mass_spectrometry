@@ -140,6 +140,36 @@ def _crop_action(session, *, crop_labels, **action):
         session.discard_native_work()
 
 
+def _corridor_action(session, **action):
+    """Own the whole stopped-writer scalar transfer, including every local window."""
+    from msplatform.adapters.comsol.native_execution import observe_private_comsol_writer, validate_stopped_cold_launcher
+    from msplatform.applications import mr_corridor_field
+
+    work = session.native_work_directory()
+    completion = session.input_dir / "corridor.launcher.json"
+
+    def finish():
+        validate_stopped_cold_launcher(completion, session.run_id)
+        mr_corridor_field.finalize(session.artifact_run_dir, private_work=work)
+
+    try:
+        with observe_private_comsol_writer(session, completion):
+            summary = _powershell.invoke(session, **dict(action, arguments={
+                **action["arguments"], "PrivateScalarWork": str(work)
+            }, after_process=finish))
+        status = summary["status"]
+        value = _powershell.result(session, summary, status, include_all=True)
+        if status == "success":
+            target = session.input_dir / "field_samples.h5"
+            value["required_output_paths"].append(target)
+            value["manifest_extra_fields"] = dict(products=dict(samples=mr_corridor_field.samples_product(
+                summary["result"], target)))
+        return value
+    finally:
+        if session.writers_stopped:
+            session.discard_native_work()
+
+
 def run_provider(context: ExecutionContext, *, artifact_store: ArtifactStore,
                  kind: Literal['field_comsol', 'field_simion'], arguments: Mapping[str, Any],
                  policy: Mapping[str, Any], limits: Mapping[str, Any]) -> dict:
@@ -183,7 +213,12 @@ def run_provider(context: ExecutionContext, *, artifact_store: ArtifactStore,
             and ("crop" in plan["levels"][label] or plan["operation"] == "crop_view")
             and "reuse_source" not in plan["levels"][label]
         ]
-        invoke = partial(_crop_action, crop_labels=crop_labels) if crop_labels else partial(_powershell.action, include_all=True)
+        if kind == "field_comsol":
+            invoke = _corridor_action
+        elif crop_labels:
+            invoke = partial(_crop_action, crop_labels=crop_labels)
+        else:
+            invoke = partial(_powershell.action, include_all=True)
         return run_managed_stage(context,
             descriptor=dict(project='multi_reflection_tof', mode=mode, software=software),
             run_id=arguments['RunId'], payload=dict(store_managed=True, scientific_child=mode),

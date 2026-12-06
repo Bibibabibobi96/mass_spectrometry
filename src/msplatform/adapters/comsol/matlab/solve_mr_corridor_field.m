@@ -35,7 +35,9 @@ solveSeconds = toc(timer);
 after = solverReadback(model);
 saveJson(fullfile(task,'solver_after.json'),after);
 assert(isequaln(before,after),'MRTOF:SolverChanged','Corridor field solve changed reviewed solver controls');
-result = export_corridor_scalar_field(model,geometry,target,p.export_grid,string(task));
+wireRoot = getenv('MRTOF_COMSOL_PRIVATE_SCALAR_WIRE');
+assert(~isempty(wireRoot) && isfolder(wireRoot),'MRTOF:ResourcePath','Missing private scalar wire directory');
+result = export_corridor_scalar_field(model,geometry,target,p.export_grid,string(fullfile(wireRoot,'parent')));
 result.solve_seconds = solveSeconds;
 result.active_mesh_tag = char(after.active_mesh_tag);
 result.mesh_locked = logical(mesh.isLocked());
@@ -45,7 +47,7 @@ saveJson(fullfile(task,'result.json'),result);
 for k = 1:numel(p.refinement_windows)
     window = p.refinement_windows(k);
     localResult = export_corridor_scalar_field(model,geometry,target, ...
-        window.export_grid,string(window.output_directory));
+        window.export_grid,string(fullfile(wireRoot,sprintf('window-%03d',k))));
     localResult.active_mesh_tag = char(after.active_mesh_tag);
     saveJson(fullfile(window.output_directory,'result.json'),localResult);
 end

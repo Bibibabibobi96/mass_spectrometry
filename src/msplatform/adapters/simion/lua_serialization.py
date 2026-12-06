@@ -22,10 +22,63 @@ def _lua_vector(values: list[float]) -> str:
     return "{ " + ", ".join(f"{value:.17g}" for value in values) + " }"
 
 
-def _scalar_field_lua_fields(binding: dict[str, Any]) -> str:
+def managed_scalar_groups(binding: dict[str, Any]) -> list[tuple[float | None, tuple[dict[str, Any], ...]]]:
+    """Project the authoritative resolved term/window order; never read native files."""
+    from msplatform.io.cartesian_scalar_grid import CARTESIAN_SCALAR_GRID_FORMAT
+
+    terms = binding.get("response_terms")
+    if terms is None:
+        declared = [(None, binding)]
+    else:
+        if not isinstance(terms, list) or not 2 <= len(terms) <= 5:
+            raise ValueError("Managed scalar affine projection requires two to five resolved terms")
+        declared = []
+        for term in terms:
+            component, coefficient = term["binding"], term["coefficient"]
+            if (type(coefficient) not in (int, float) or not math.isfinite(coefficient)
+                    or "response_terms" in component):
+                raise ValueError("Managed scalar affine term is nested or has an invalid coefficient")
+            declared.append((float(coefficient), component))
+    groups = []
+    shared_support = None
+    for coefficient, component in declared:
+        levels = (component, *component.get("refinement_windows", []))
+        names = [window.get("name") for window in levels[1:]]
+        if (any(not isinstance(name, str) or not name.strip() for name in names)
+                or len(set(names)) != len(names)):
+            raise ValueError("Managed scalar window names must be nonempty and unique")
+        for level in levels:
+            if (level.get("scalar_grid_format") != CARTESIAN_SCALAR_GRID_FORMAT
+                    or level.get("scalar_grid_role") != "filled"):
+                raise ValueError("Managed scalar groups must use canonical filled HDF5 throughout")
+        support = [(level.get("name"), level.get("active_box_mm"), level["mask_sha256"])
+                   for level in levels]
+        if shared_support is not None and support != shared_support:
+            raise ValueError("Managed scalar groups differ in ordered window or mask support")
+        shared_support = support
+        groups.append((coefficient, levels))
+    if sum(len(levels) for _, levels in groups) > 1000:
+        raise ValueError("Too many managed private scalar slots")
+    return groups
+
+
+def managed_scalar_slots(groups) -> list[dict[str, Any]]:
+    """Stable content-only slots shared by the private writer and sealed Lua trial."""
+    slots = []
+    for term_index, (coefficient, levels) in enumerate(groups):
+        for level_index, level in enumerate(levels):
+            slots.append(dict(index=len(slots), term_index=term_index, level_index=level_index,
+                              coefficient=coefficient, source_sha256=level["records"]["scalar_grid"]["sha256"],
+                              mask_sha256=level["mask_sha256"]))
+    return slots
+
+
+def _scalar_field_lua_fields(binding: dict[str, Any], *, private_scalar_level: int | None = None) -> str:
     """Serialize one resolved scalar field without losing its numerical grid."""
     grid = binding["grid"]
     if binding.get("mode") == "native_static_pa":
+        if private_scalar_level is not None:
+            raise ValueError("Native PA cannot use a managed OA–MR private scalar level")
         return (f"mode = 'native_static_pa', scalar_pa = {json.dumps(binding['sources']['scalar_pa'])}, "
                 f"origin_mm = {_lua_vector(grid['origin_mm'])}, pitch_mm = {_lua_vector(grid['pitch_mm'])}, "
                 f"dimensions = {_lua_vector(grid['dimensions'])}, symmetry = 'x'"
@@ -35,9 +88,23 @@ def _scalar_field_lua_fields(binding: dict[str, Any]) -> str:
                          ("component_electrode_id", "i_min", "i_max", "j_min", "j_max", "k")) + " }"
         for sheet in binding["ideal_sheet_projection"]
     ) + " }"
+    if private_scalar_level is None:
+        scalar = json.dumps(binding["sources"]["scalar_pa"], ensure_ascii=False)
+        valid = json.dumps(binding["sources"]["valid_pa"], ensure_ascii=False)
+    else:
+        from msplatform.io.cartesian_scalar_grid import CARTESIAN_SCALAR_GRID_FORMAT
+
+        if (type(private_scalar_level) is not int or not 0 <= private_scalar_level <= 999
+                or binding.get("scalar_grid_format") != CARTESIAN_SCALAR_GRID_FORMAT
+                or binding.get("scalar_grid_role") != "filled"
+                or "response_terms" in binding):
+            raise ValueError("Invalid managed OA–MR private scalar level")
+        env = "(function(p) return assert(p and p ~= '' and p, 'Missing managed OA-MR scalar root') end)(os.getenv('MSPLATFORM_OA_MR_PRIVATE_SCALAR_ROOT'))"
+        stem = f"/{private_scalar_level:03d}/"
+        scalar = env + " .. " + json.dumps(stem + "field_v.pa")
+        valid = env + " .. " + json.dumps(stem + "field_valid.pa")
     fields = (
-        f"scalar_pa = {json.dumps(binding['sources']['scalar_pa'], ensure_ascii=False)}, "
-        f"valid_pa = {json.dumps(binding['sources']['valid_pa'], ensure_ascii=False)}, "
+        f"scalar_pa = {scalar}, valid_pa = {valid}, "
         f"origin_mm = {_lua_vector(grid['origin_mm'])}, "
         f"pitch_mm = {_lua_vector(grid['pitch_mm'])}, ideal_sheet_projection = {sheets}"
     )

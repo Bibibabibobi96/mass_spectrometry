@@ -216,7 +216,7 @@ def _hold_native_accelerator(stack: ExitStack, store, request, runtime_receipt, 
     return dict(schema_version=1, provider=outputs[0], checkpoint=checkpoint, members=members), original_asset_id
 
 
-def _guard_static_sources(stack: ExitStack, binding_path: Path) -> None:
+def _guard_static_sources(stack: ExitStack, binding_path: Path) -> dict[str, Any]:
     """Hold the same sealed static field and response layers used by the controller."""
     from msplatform.applications.static_field_binding import load_binding
     binding = load_binding(binding_path.resolve(strict=True))
@@ -251,6 +251,77 @@ def _guard_static_sources(stack: ExitStack, binding_path: Path) -> None:
         add_component(term["binding"])
     for path in sorted(paths, key=str):
         stack.enter_context(guarded_file_identity(path))
+    return binding
+
+
+def _typed_scalar_pa_budget(binding: Mapping[str, Any]) -> int:
+    """Count only live private SIMION projections, not the canonical field assets."""
+    from math import prod
+
+    from msplatform.adapters.simion.lua_serialization import managed_scalar_groups
+    from msplatform.adapters.simion.scalar_pa_payload import HEADER
+
+    if binding.get("scalar_grid_format") is None:
+        raise ValueError("OA–MR private scalar lowering requires the canonical HDF5 binding")
+    maximum = (1 << 63) - 1
+    total = 0
+    for _, levels in managed_scalar_groups(binding):
+        for level in levels:
+            dimensions = level["grid"]["dimensions"]
+            if (len(dimensions) != 3
+                    or any(type(value) is not int or not 1 <= value <= (1 << 31) - 1
+                           for value in dimensions)):
+                raise ValueError("OA–MR private scalar lowering dimensions must be positive exact PA integers")
+            pair_bytes = 2 * (HEADER.size + 8 * prod(dimensions))
+            if pair_bytes > maximum - total:
+                raise ValueError("OA–MR private scalar lowering byte budget exceeds signed int64")
+            total += pair_bytes
+    return total
+
+
+def _lower_typed_scalar_runtime(session: RunSession, binding: Mapping[str, Any], binding_path: Path):
+    from msplatform.adapters.simion.lua_serialization import managed_scalar_groups, managed_scalar_slots
+    from msplatform.adapters.simion.scalar_pa_payload import lower_scalar_grid_to_private_pa
+
+    _typed_scalar_pa_budget(binding)
+    groups = managed_scalar_groups(binding)
+    slots = managed_scalar_slots(groups)
+    root = session.native_work_directory() / "oa_mr_scalar"
+    root.mkdir()
+    levels = []
+    private_records = []
+    for slot in slots:
+        level = groups[slot["term_index"]][1][slot["level_index"]]
+        directory = root / f"{slot['index']:03d}"
+        directory.mkdir()
+        source = level["records"]["scalar_grid"]
+        records = lower_scalar_grid_to_private_pa(
+            source, grid=level["grid"], sample_role=level["scalar_grid_role"],
+            mask_sha256=level["mask_sha256"], directory=directory,
+        )
+        levels.append(dict(slot, **records))
+        private_records.extend(records.values())
+    descriptor = root / "transport.json"
+    payload = dict(schema_version=1, role="oa_mr_private_scalar_transport",
+                   run_id=session.run_id, binding_sha256=file_record(binding_path, "required_evidence")["sha256"],
+                   levels=levels)
+    with descriptor.open("x", encoding="utf-8", newline="\n") as stream:
+        json.dump(payload, stream, allow_nan=False)
+    descriptor_record = file_record(descriptor, "required_evidence")
+    return descriptor_record, tuple(private_records)
+
+
+def _confirm_private_scalar_stop(session: RunSession, descriptor: Mapping[str, Any]) -> None:
+    receipt = Path(descriptor["path"]).with_name("writers_stopped.json")
+    expected = dict(schema_version=1, role="oa_mr_private_scalar_writers_stopped",
+                    run_id=session.run_id, transport_sha256=descriptor["sha256"])
+    try:
+        if receipt.is_symlink() or _read(receipt) != expected or not session.writers_stopped:
+            raise ValueError("OA–MR private scalar stopped receipt does not match the launched controller")
+    except BaseException:
+        if session.writers_stopped:
+            session.mark_native_work_writer_uncertain(True)
+        raise
 
 
 def _guard_continuation(stack: ExitStack, parent: Path, *, native_family_manifest=None) -> None:
@@ -339,7 +410,8 @@ def _execute(session: RunSession, *, artifact_store: Any, request: Mapping[str, 
              request_record: Mapping[str, Any], controller_record: Mapping[str, Any],
              retention: Mapping[str, Any], committed_new_bytes: int,
              transport_record: Mapping[str, Any], wire_record: Mapping[str, Any], native_family_binding=None,
-             accelerator_admission=None, accelerator_claim_ids=(), accelerator_asset_id=None) -> dict[str, Any]:
+             accelerator_admission=None, accelerator_claim_ids=(), accelerator_asset_id=None,
+             typed_scalar_binding=None) -> dict[str, Any]:
     try:
         frozen_request = freeze_file(Path(request_record["path"]),
             session.input_dir / "oa_mr_request.json", retention_role="required_evidence")
@@ -384,16 +456,38 @@ def _execute(session: RunSession, *, artifact_store: Any, request: Mapping[str, 
             "MASS_SPECTROMETRY_OA_MR_ARTIFACT_STORE_ROOT": str(artifact_store.root),
             "MASS_SPECTROMETRY_OA_MR_RETENTION_JSON": json.dumps(retention),
         }
+        private_descriptor = None
+        private_records = ()
+        if typed_scalar_binding is not None:
+            private_descriptor, private_records = _lower_typed_scalar_runtime(
+                session, typed_scalar_binding, Path(request["field_binding_path"]).resolve(strict=True))
+            arguments.extend(("-PrivateScalarTransportSha256", private_descriptor["sha256"]))
         from msplatform.execution.native_artifact_controls import protect_native_source_claims
-        with protect_native_source_claims(artifact_store, accelerator_claim_ids):
-            receipt = session.run_process(OPERATION_ID,
-                executable=session.context.powershell_executable, arguments=arguments,
-                role="SIMION", stage="mrtof_flight",
-                limits={"transient_run_directory_bytes": committed_new_bytes},
-                environment=environment,
-                immutable_input_records=(request_record, controller_record, transport_record, wire_record,
-                    frozen_request, frozen_controller, frozen_transport, frozen_wire,
-                    *(record for record in (binding_record, admission_record) if record is not None)))
+        with ExitStack() as live_process_guards:
+            live_process_guards.enter_context(protect_native_source_claims(artifact_store, accelerator_claim_ids))
+            if private_descriptor is not None:
+                for private_record in (private_descriptor, *private_records):
+                    live_process_guards.enter_context(guarded_file_identity(Path(private_record["path"]),
+                        expected_bytes=private_record["bytes"], expected_sha256=private_record["sha256"]))
+            try:
+                receipt = session.run_process(OPERATION_ID,
+                    executable=session.context.powershell_executable, arguments=arguments,
+                    role="SIMION", stage="mrtof_flight",
+                    limits={"transient_run_directory_bytes": committed_new_bytes},
+                    environment=environment,
+                    **({"run_in_native_work": True} if private_descriptor is not None else {}),
+                    immutable_input_records=(request_record, controller_record, transport_record, wire_record,
+                        frozen_request, frozen_controller, frozen_transport, frozen_wire,
+                        *(record for record in (binding_record, admission_record) if record is not None)))
+            except BaseException as process_error:
+                if private_descriptor is not None:
+                    try:
+                        _confirm_private_scalar_stop(session, private_descriptor)
+                    except BaseException as stop_error:
+                        process_error.add_note("OA–MR private scalar work retained: " + repr(stop_error))
+                raise
+            if private_descriptor is not None:
+                _confirm_private_scalar_stop(session, private_descriptor)
         if receipt["observation"]["exit_code"] != 0:
             raise RuntimeError("OA–MR scientific controller failed; see its frozen summary and logs")
         summary_path = session.artifact_run_dir / "summary.json"
@@ -431,8 +525,13 @@ def _run_oa_mr(*, context: ExecutionContext, artifact_store: Any, request_path: 
             expected_bytes=request_record["bytes"], expected_sha256=request_record["sha256"]))
         request = _request(request_path)
         _guard_request_sources(guards, request)
+        typed_scalar_binding = None
         if request.get("field_binding_path"):
-            _guard_static_sources(guards, Path(request["field_binding_path"]))
+            field_binding = _guard_static_sources(guards, Path(request["field_binding_path"]))
+            if "scalar_grid_format" in field_binding:
+                if request.get("retain_gui_workbench"):
+                    raise ValueError("Retained GUI reopening for typed OA–MR static fields is not yet qualified")
+                typed_scalar_binding = field_binding
         if request.get("batch_continuation_run_path"):
             _guard_continuation(guards, Path(request["batch_continuation_run_path"]),
                 native_family_manifest=request.get("native_family_manifest"))
@@ -447,6 +546,10 @@ def _run_oa_mr(*, context: ExecutionContext, artifact_store: Any, request_path: 
         retention = {"policy_version": 1, "class": recording["retention_class"],
                      "reason": recording.get("reason") or None}
         committed = _native_peak(request, recording, read_document=_read)
+        if typed_scalar_binding is not None:
+            committed += _typed_scalar_pa_budget(typed_scalar_binding)
+            if committed > (1 << 63) - 1:
+                raise ValueError("OA–MR native and private scalar byte budget exceeds signed int64")
         controller = _controller_path()
         controller_record = file_record(controller, "required_evidence")
         transport_record = file_record(_native.transport_path(), "required_evidence")
@@ -509,7 +612,8 @@ def _run_oa_mr(*, context: ExecutionContext, artifact_store: Any, request_path: 
                             controller_record=controller_record, retention=retention,
                             committed_new_bytes=committed, transport_record=transport_record, wire_record=wire_record,
                             native_family_binding=native_family_binding, accelerator_admission=accelerator_admission,
-                            accelerator_claim_ids=tuple(accelerator_claim_ids), accelerator_asset_id=accelerator_asset_id),
+                            accelerator_claim_ids=tuple(accelerator_claim_ids), accelerator_asset_id=accelerator_asset_id,
+                            typed_scalar_binding=typed_scalar_binding),
                         action_record=file_record(Path(__file__).resolve(), "required_evidence"),
                         completion_api=_completion_policy, use_short_execution_path=True)
                     if parent is None:

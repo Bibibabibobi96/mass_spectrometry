@@ -5,6 +5,7 @@ import copy
 import json
 import os
 from pathlib import Path
+import struct
 import subprocess
 import sys
 import tempfile
@@ -13,13 +14,46 @@ from unittest.mock import patch
 
 from msplatform.adapters.comsol.corridor_field import TASK_SOURCE
 from msplatform.applications.mr_corridor_field import (
-    compile_request, prepare, finalize, resolve_completed_provider,
+    compile_request, prepare, finalize, resolve_completed_provider, samples_product,
 )
 from msplatform.applications.mr_field_authority import derive_reference_field_authority
 from msplatform.components.multi_reflection_tof.voltage_authority import resolve_voltage_authority
 from msplatform.applications.static_field_binding import load_binding
 from msplatform.execution.retention import build_run_manifest
 from msplatform.execution.terminal_publication import publish_terminal_state
+
+
+def _simulate_stopped_wire(run, plan, private):
+    """Emit tiny native-shaped fixtures without obtaining a real solver receipt."""
+    from msplatform.execution.recorded_file_removal import write_json_atomic
+    inputs = run / "inputs"
+    write_json_atomic(inputs / "provider_usage.json", {"outcome": "success", "test_fixture": True})
+    write_json_atomic(inputs / "corridor.launcher.json", {
+        "role": "comsol_launcher_completion", "schema_version": 1, "run_id": run.name,
+        "operations": [{"operation_id": "software-test", "observation": {
+            "exit_confirmed": True, "returncode": 0, "process_id": 123, "process_started_at_utc_ticks": 456}}],
+        "host_release": {"error": None, "inherited": False, "token": "software",
+                         "result": {"status": "released", "token": "software"}},
+    })
+    (inputs / "bootstrap_report.txt").write_text("STATUS=PASS\n", encoding="utf-8")
+    levels = [(inputs, plan["export_grid"], "parent")]
+    levels.extend((Path(window["output_directory"]), window["export_grid"], f"window-{i:03d}")
+                  for i, window in enumerate(plan["refinement_windows"], start=1))
+    for local, grid, name in levels:
+        count = grid["point_count"]
+        assert count < 10_000
+        target = private / name
+        target.mkdir(parents=True)
+        (target / "potential.f64").write_bytes(struct.pack("<d", 5.0) * count)
+        (target / "validity.f64").write_bytes(struct.pack("<d", 1.0) * count)
+        write_json_atomic(local / "result.json", dict(grid, status="success", field_units="V",
+            field_qualification=False, points=count, active_mesh_tag=plan["active_mesh_tag"],
+            fem_valid=count, strict_conductor_filled=0, remaining_invalid=0))
+
+
+def _typed_product(run, summary):
+    return (dict(products=dict(samples=samples_product(summary["result"], run / "inputs/field_samples.h5")))
+            if summary["status"] == "success" else None)
 
 
 class CandidateAuthorityTest(unittest.TestCase):
@@ -500,34 +534,23 @@ class SealedSourceCompileTest(unittest.TestCase):
             )
             self.assertEqual(prepared["status"],"prepared_not_executed")
             inputs = run / "inputs"
-            (inputs / "provider_usage.json").write_text(json.dumps({"outcome":"success","test_fixture":True}),encoding="utf-8")
-            frozen_grid = json.loads((inputs / "plan.json").read_text(encoding="utf-8"))["export_grid"]
-            (inputs / "result.json").write_text(json.dumps(dict(frozen_grid,status="success",field_units="V",test_fixture=True)),encoding="utf-8")
-            (inputs / "field_v.pa").write_bytes(b"test-only-scalar-bytes")
-            (inputs / "field_valid.pa").write_bytes(b"test-only-valid-bytes")
             plan = json.loads((inputs / "plan.json").read_text(encoding="utf-8"))
-            for window in plan["refinement_windows"]:
-                local = Path(window["output_directory"])
-                self.fixture.write(local / "result.json", dict(window["export_grid"],
-                    status="success", field_units="V", active_mesh_tag=plan["active_mesh_tag"]))
-                for name in ("field_v.pa", "field_valid.pa"):
-                    (local / name).write_bytes(b"fake")
-            summary = finalize(run)
+            private = base / "private"
+            _simulate_stopped_wire(run, plan, private)
+            summary = finalize(run, private_work=private)
+            self.assertEqual(summary["status"], "success", summary.get("publication_failure"))
             manifest = build_run_manifest(run / "run_config.json", "success",
                 software=["COMSOL=6.4", "MATLAB=R2025b"],
                 output_paths=[p for p in run.rglob("*") if p.is_file() and p != run / "run_manifest.json"],
-                virtual_documents={run / "summary.json": summary})
+                virtual_documents={run / "summary.json": summary}, extra_fields=_typed_product(run, summary))
             publish_terminal_state(run, summary, manifest)
             binding = load_binding(inputs / "field_binding.json")
             self.assertEqual(summary["status"],"success")
             self.assertEqual(binding["authority"]["analyzer_electrode_voltages_v"][10],-27.07)
             self.assertEqual(binding["instances"][1]["origin_mm"],[0,0,0])
-            self.assertEqual(Path(binding["sources"]["scalar_pa"]),inputs / "field_v.pa")
-            for name in ("field_v.pa","field_valid.pa"):
-                (inputs / name).chmod(0o666)
-            for window in plan["refinement_windows"]:
-                for name in ("field_v.pa", "field_valid.pa"):
-                    (Path(window["output_directory"]) / name).chmod(0o666)
+            self.assertTrue((inputs / "field_samples.h5").is_file())
+            self.assertEqual(manifest["products"]["samples"]["metadata"]["scalar_grid_role"], "filled")
+
 
 
 class RefinementWindowProviderTest(unittest.TestCase):
@@ -545,7 +568,7 @@ class RefinementWindowProviderTest(unittest.TestCase):
                 accelerator_resolved_electrodes=dict(local_to_pa_translation_mm=[0,0,0],
                     grounded_enclosure=dict(outer_box_mm=dict(z_min_mm=-1)),
                     repeller=dict(solid_box_mm=dict(z_min_mm=0)), grid_supports=[], rings=[])))
-        self.geometry = dict(detector=dict(box={}))
+        self.geometry = dict(detector=dict(box={}), frame_id="astral.xyz.reflection_z.drift_y.transverse_x.v2")
         assembly = self.runs / "20261007_000001__test__python__assembly-fixture"
         pa = assembly / "inputs/collision.pa0"
         gui = dict(pa_dependencies=[dict(role=role, path=str(pa), bytes=4,
@@ -632,12 +655,7 @@ class RefinementWindowProviderTest(unittest.TestCase):
             runner_path=repo / "src/msplatform/applications/resources/run_corridor_field_provider.ps1",
         )
         plan = json.loads((run / "inputs/plan.json").read_text())
-        self.write(run / "inputs/provider_usage.json", dict(outcome="success", test_fixture=True))
-        for local, grid in [(run / "inputs", plan["export_grid"]), *[
-                (Path(w["output_directory"]), w["export_grid"]) for w in plan["refinement_windows"]]]:
-            self.write(local / "result.json", dict(grid, status="success", field_units="V", active_mesh_tag="mesh3"))
-            for name in ("field_v.pa", "field_valid.pa"):
-                (local / name).write_bytes(b"fake")
+        _simulate_stopped_wire(run, plan, self.private_for(run))
         return run, plan
 
     def test_prepare_rejects_injected_derived_voltage_authority(self):
@@ -686,12 +704,15 @@ class RefinementWindowProviderTest(unittest.TestCase):
         window_config = json.loads((run / "windows/window-001/run_config.json").read_text(encoding="utf-8"))
         self.assertEqual(window_config["project"], "multi_reflection_tof")
 
+    def private_for(self, run):
+        return self.root / ("private-" + run.name)
+
     def publish(self, run):
-        summary = finalize(run)
+        summary = finalize(run, private_work=self.private_for(run))
         manifest = build_run_manifest(run / "run_config.json", summary["status"],
             software=["COMSOL=6.4", "MATLAB=R2025b"],
             output_paths=[p for p in run.rglob("*") if p.is_file() and p != run / "run_manifest.json"],
-            virtual_documents={run / "summary.json": summary})
+            virtual_documents={run / "summary.json": summary}, extra_fields=_typed_product(run, summary))
         publish_terminal_state(run, summary, manifest)
         return summary
 
@@ -765,29 +786,42 @@ class RefinementWindowProviderTest(unittest.TestCase):
             self.assertEqual(len(compile_request(self.request)["refinement_windows"]), 2)
         self.assertEqual(TASK_SOURCE.count(".runAll;"), 1)
         self.assertIn("for k = 1:numel(p.refinement_windows)", TASK_SOURCE)
-        self.assertIn("window.export_grid,string(window.output_directory)", TASK_SOURCE)
+        self.assertIn("window.export_grid,string(fullfile(wireRoot,", TASK_SOURCE)
 
-    def test_local_pa_is_hashed_for_window_receipt_and_parent_store_manifest(self):
+    def test_local_hdf5_is_hashed_for_window_receipt_and_parent_store_manifest(self):
         from msplatform.io.file_identity import file_sha256
         run, plan = self.candidate()
         with patch("msplatform.io.manifest_records.file_sha256", wraps=file_sha256) as hashing:
             self.assertEqual(self.publish(run)["status"], "success")
         paths = [Path(call.args[0]) for call in hashing.call_args_list]
+        outer = json.loads((run / "run_manifest.json").read_text())
         for window in plan["refinement_windows"]:
-            for name in ("field_v.pa", "field_valid.pa"):
-                self.assertEqual(paths.count(Path(window["output_directory"]) / name), 2)
-        config = json.loads((run / "run_config.json").read_text())
-        config["artifact_retention"] = dict(policy_version=1, **{"class":"compact"})
-        self.write(run / "run_config.json", config)
-        with self.assertRaises(ValueError):
-            build_run_manifest(run / "run_config.json", "success", output_paths=[])
+            local = run / window["receipt_directory"]
+            target = local / "inputs/field_samples.h5"
+            self.assertGreaterEqual(paths.count(target), 2)
+            receipt = json.loads((local / "run_manifest.json").read_text())
+            record = receipt["products"]["samples"]["data"]["scalar_grid"]
+            self.assertEqual((record["bytes"], record["sha256"]), (target.stat().st_size, file_sha256(target)))
+            self.assertIn(record, receipt["outputs"])
+            self.assertIn(record, outer["outputs"])
+        compact, _ = self.candidate(12)
+        cfg = compact / "run_config.json"
+        config = json.loads(cfg.read_text())
+        config["artifact_retention"] = dict(policy_version=1, **{"class": "compact"})
+        self.write(cfg, config)
+        self.assertEqual(self.publish(compact)["status"], "success")
+        manifest = json.loads((compact / "run_manifest.json").read_text())
+        self.assertEqual(manifest["artifact_retention"]["class"], "compact")
+        samples = manifest["products"]["samples"]["data"]["scalar_grid"]
+        self.assertEqual(samples["retention_role"], "required_evidence")
+        self.assertIn(samples, manifest["outputs"])
 
-    def test_local_missing_pa_and_wrong_dataset_are_failed_not_bindings(self):
+    def test_local_missing_wire_and_wrong_dataset_are_failed_not_bindings(self):
         for number, fault in ((10,"missing"),(11,"dataset")):
             run, plan = self.candidate(number)
             local = Path(plan["refinement_windows"][0]["output_directory"])
             if fault == "missing":
-                (local / "field_valid.pa").unlink()
+                (self.private_for(run) / "window-001/validity.f64").unlink()
             else:
                 result = json.loads((local / "result.json").read_text())
                 result["dataset_tag"] = "dset2"
@@ -802,7 +836,8 @@ class RefinementWindowProviderTest(unittest.TestCase):
         self.assertIn("awaiting natural completion", finalizer)
         self.assertIn("$process.WaitForExit()", finalizer)
         self.assertNotIn("$process.Kill($true)", finalizer)
-        self.assertIn("& $python -I -B -m msplatform.applications.mr_corridor_field --run-directory $RunDirectory --finalize", finalizer)
+        self.assertNotIn("--finalize", finalizer)
+        self.assertIn("corridor.launcher.json", runner)
         self.assertNotIn("Invoke-RunToolRootContext", finalizer)
 
     def test_run_finalizes_without_original_resources_or_installed_python_code(self):
@@ -828,15 +863,28 @@ class RefinementWindowProviderTest(unittest.TestCase):
             self.assertTrue((inputs / name).is_file())
             self.assertEqual((inputs / name).read_bytes(), resource_bytes[name])
         bootstrap = (
-            "import runpy,sys;"
+            "import json,sys;"
             "from pathlib import Path;"
             "root=Path(sys.argv[1]);sys.path.insert(0,str(root/'src'));"
-            "sys.argv=['corridor_field','--run-directory',sys.argv[2],'--finalize'];"
-            "runpy.run_module('msplatform.applications.mr_corridor_field',run_name='__main__')"
+            "from msplatform.applications.mr_corridor_field import finalize;"
+            "print(json.dumps(finalize(Path(sys.argv[2]), private_work=Path(sys.argv[3]))))"
         )
+        retired = subprocess.run(
+            [sys.executable, "-I", "-B", "-c",
+             "import runpy,sys; from pathlib import Path; "
+             "sys.path.insert(0,str(Path(sys.argv[1])/'src')); "
+             "sys.argv=['corridor_field','--run-directory',sys.argv[2],'--finalize']; "
+             "runpy.run_module('msplatform.applications.mr_corridor_field',run_name='__main__')",
+             str(inputs / "code"), str(run)],
+            cwd=self.root, capture_output=True, text=True, timeout=30,
+        )
+        self.assertNotEqual(retired.returncode, 0)
+        self.assertIn("unrecognized arguments: --finalize", retired.stderr)
+        self.assertFalse((inputs / "field_binding.json").exists())
+        self.assertFalse(list(run.rglob("*.h5")))
         result = subprocess.run(
             [sys.executable, "-I", "-B", "-c", bootstrap,
-             str(inputs / "code"), str(run)],
+             str(inputs / "code"), str(run), str(self.private_for(run))],
             cwd=self.root, capture_output=True, text=True, timeout=30,
         )
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
@@ -862,13 +910,19 @@ class RefinementWindowProviderTest(unittest.TestCase):
     def test_warning_artifact_observation_includes_nested_window_payload(self):
         repo = Path(__file__).resolve().parents[4]
         runner = (repo / "src/msplatform/applications/resources/run_corridor_field_provider.ps1").read_text(encoding="utf-8-sig")
-        self.assertIn("Get-ChildItem -LiteralPath $RunDirectory -File -Recurse", runner)
+        self.assertIn("Get-ChildItem -LiteralPath @($RunDirectory,$PrivateScalarWork) -File -Recurse", runner)
 
     def test_explicit_completed_provider_match_and_voltage_nonmatch_without_hash(self):
         run, _ = self.candidate()
         self.assertEqual(self.publish(run)["status"], "success")
         manifest = run / "run_manifest.json"
-        with patch("msplatform.io.file_identity.file_sha256", side_effect=AssertionError("No PA/MPH hash")):
+        from msplatform.io.file_identity import file_sha256
+
+        def no_vendor_payload_hash(path):
+            self.assertNotRegex(Path(path).suffix.lower(), r"^\.(mph|pa\d*)$")
+            return file_sha256(path)
+
+        with patch("msplatform.io.file_identity.file_sha256", side_effect=no_vendor_payload_hash):
             self.assertEqual(resolve_completed_provider(self.request, manifest),
                              str((run / "inputs/field_binding.json").resolve()))
             changed = copy.deepcopy(self.request)

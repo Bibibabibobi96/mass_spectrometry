@@ -1740,7 +1740,7 @@ if($errors.Count){throw ($errors|Out-String)}
 $ownerTry=@($ast.EndBlock.Statements|Where-Object{$_-is[Management.Automation.Language.TryStatementAst]})[-1]
 $tail=$ownerTry.CatchClauses[0].Extent.Text+'finally'+$ownerTry.Finally.Extent.Text
 function Invoke-Fixture {
- param($Fault,$Primary,$Stopped,$Owned,$Tail)
+ param($Fault,$Primary,$Stopped,$Owned,$Tail,[switch]$Typed)
  $script:fault=$Fault;$script:events=[Collections.Generic.List[string]]::new()
  $terminalPublicationAttempted=-not$Primary;$terminalPublicationClosed=-not$Primary
  $terminalStatus='success';$failureStage='science';$failureRecord=$null
@@ -1751,6 +1751,9 @@ function Invoke-Fixture {
  $temporarySolverDir=$null;$temporaryAcceleratorRuntimeSession=@{};$batchRuntimeRoot=[string]$PWD;$singleRuntimeRoot=$null
  $nativeFamilyExecutionAlias=@{execution_alias='borrowed-alias'};$nativeFamilyDirectory='canonical-family'
  $retainGuiWorkbenchFiles=$false;$runConfig=Join-Path $PWD 'README.md';$python='inert';$sourceRoot=[string]$PWD
+ $managedPrivateScalar=[bool]$Typed
+ $privateScalarDirectory=Join-Path $PWD 'fixture-private-scalar'
+ $PrivateScalarTransportSha256='a'*64
  $artifactRoot='inert';$artifactRun='inert';$projectId='instrument_assembly';$package=@{artifact_run_dir='inert'};$RunId='inert';$resultDir='inert'
  $trajectoryRetentionReason='fixture';$observed=@{status='inert'}
  $runClock=[Diagnostics.Stopwatch]::StartNew();$nativePhaseTimings=[ordered]@{};$runDir='inert';$owner=@{result_path='inert'};$ownerOutputs=@();$nativeOperations=[Collections.Generic.List[object]]::new();$resourceReleases=[Collections.Generic.List[object]]::new();$summary='inert'
@@ -1760,7 +1763,16 @@ function Invoke-Fixture {
  $guard2=[pscustomobject]@{};$guard2|Add-Member ScriptMethod Dispose {$script:events.Add('guard2')}
  $staticPaGuards=@($guard1,$guard2)
  $continuationEvidenceGuards=@()
- function Write-RunJson {param($Path,$Value,$Depth) if($Value.status-eq'unknown'){$script:events.Add('unknown_result')}elseif($Value.status-ne'failed'){$script:events.Add('observe')}}
+ function Write-RunJson {
+  param($Path,$Value,$Depth)
+  if($Value.Contains('role')-and$Value['role']-ceq'oa_mr_private_scalar_writers_stopped'){
+   if($Value.schema_version-ne1-or$Value.run_id-cne$RunId-or
+      $Value.transport_sha256-cne$PrivateScalarTransportSha256-or
+      $Path-cne(Join-Path $privateScalarDirectory 'writers_stopped.json')){throw 'Wrong private scalar stopped receipt'}
+   if($script:fault-eq'private_receipt'){throw 'private receipt write failed'}
+   $script:events.Add('private_scalar_stopped')
+  }elseif($Value.status-eq'unknown'){$script:events.Add('unknown_result')}elseif($Value.status-ne'failed'){$script:events.Add('observe')}
+ }
  function Get-Content {param($LiteralPath,[switch]$Raw) '{"status":"success"}'}
  function Get-ChildItem {param($LiteralPath,[switch]$Recurse,[switch]$File) @()}
  function Complete-RunArtifactPowerShellOwner {
@@ -1809,7 +1821,7 @@ function Invoke-Fixture {
   if($_.Exception.Data.Contains('oa_mr_closeout_errors')){$secondary=@($_.Exception.Data['oa_mr_closeout_errors'])}
  }
  @{fault=$Fault;primary=$Primary;stopped=$Stopped;owned=$Owned;error=$caught;secondary=$secondary;
-   calls=@($script:events);capacity_status=$capacitySession.status}
+   calls=@($script:events);capacity_status=$capacitySession.status;typed=[bool]$Typed}
 }
 $rows=@(foreach($fault in @('none','publish','guard','runtime','host','host_retained','temp','capacity','capacity_unreleased','seal','alias','multiple')){
  Invoke-Fixture $fault $true $true $true $tail
@@ -1820,6 +1832,10 @@ $rows+=@(Invoke-Fixture 'none' $true $false $true $tail)
 $rows+=@(Invoke-Fixture 'observation_unknown' $true $true $true $tail)
 $rows+=@(Invoke-Fixture 'wave_stopped' $true $false $true $tail)
 $rows+=@(Invoke-Fixture 'none' $true $true $false $tail)
+$rows+=@(Invoke-Fixture 'none' $false $true $true $tail -Typed)
+$rows+=@(Invoke-Fixture 'host_retained' $true $true $true $tail -Typed)
+$rows+=@(Invoke-Fixture 'observation_unknown' $true $true $true $tail -Typed)
+$rows+=@(Invoke-Fixture 'private_receipt' $true $true $true $tail -Typed)
 $rows|ConvertTo-Json -Depth 8 -Compress
 """
         result = subprocess.run(["pwsh", "-NoProfile", "-Command", command], cwd=REPO,
@@ -1827,8 +1843,12 @@ $rows|ConvertTo-Json -Depth 8 -Compress
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         rows = json.loads(result.stdout)
         for row in rows:
-            with self.subTest(**{key: row[key] for key in ("fault", "primary", "stopped", "owned")}):
+            with self.subTest(**{key: row[key] for key in ("fault", "primary", "stopped", "owned", "typed")}):
                 calls = row["calls"]
+                should_issue_receipt = row["typed"] and row["fault"] == "none"
+                self.assertEqual("private_scalar_stopped" in calls, should_issue_receipt)
+                if should_issue_receipt:
+                    self.assertLess(calls.index("host"), calls.index("private_scalar_stopped"))
                 if row["primary"]:
                     self.assertEqual(row["error"], "science failed")
                 elif row["fault"] == "none":
@@ -1857,7 +1877,10 @@ $rows|ConvertTo-Json -Depth 8 -Compress
                     self.assertNotIn("capacity", calls)
                     self.assertNotIn("alias", calls)
                     self.assertNotIn("seal", calls)
-                if row["fault"] in ("guard", "runtime", "host", "host_retained", "temp", "multiple"):
+                if row["fault"] == "private_receipt":
+                    self.assertEqual([item["stage"] for item in row["secondary"]], ["private_scalar_writer_completion"])
+                    self.assertIn("private receipt write failed", row["secondary"][0]["message"])
+                elif row["fault"] in ("guard", "runtime", "host", "host_retained", "temp", "multiple"):
                     self.assertTrue(row["secondary"])
                 else:
                     self.assertFalse(row["secondary"])

@@ -4,6 +4,7 @@ param(
     [Parameter(Mandatory=$true)][string]$WorkspaceRoot,
     [Parameter(Mandatory=$true)][string]$ArtifactRoot,
     [Parameter(Mandatory=$true)][string]$PythonExe,
+    [Parameter(Mandatory=$true)][string]$PrivateScalarWork,
     [switch]$Approved,
     [switch]$Child
 )
@@ -25,9 +26,12 @@ $artifactWorkspaceRoot=[string]$pathContext.artifact_root
 $hostContext=@{workspace=$repo;python_executable=$python;host_state_path=[string]$pathContext.host_resource_state_path;policy_path=(Join-Path $executionResources 'host_resource_policy.json')}
 . (Join-Path $executionResources 'host_execution_lease.ps1') -HostContext $hostContext
 if($RequestPath){$RequestPath=(Resolve-Path -LiteralPath $RequestPath).Path}
+$PrivateScalarWork=(Resolve-Path -LiteralPath $PrivateScalarWork).Path
+if(-not(Test-Path -LiteralPath $PrivateScalarWork -PathType Container)){throw 'Missing private scalar work.'}
 $preparedConfig=Join-Path $RunDirectory 'run_config.json'
 if($Child){
     $plan=Get-Content (Join-Path $PSScriptRoot 'plan.json') -Raw | ConvertFrom-Json
+    $env:MRTOF_COMSOL_PRIVATE_SCALAR_WIRE=$PrivateScalarWork
     $env:MRTOF_COMSOL_RESOURCE_DIRECTORY=[string]$plan.matlab_resource_directory
     if(-not(Test-Path -LiteralPath (Join-Path $env:MRTOF_COMSOL_RESOURCE_DIRECTORY 'update_corridor_workpoint_voltages.m'))){throw 'Installed COMSOL MATLAB resource closure is missing.'}
     . (Join-Path $executionResources 'resource_process_support.ps1')
@@ -43,6 +47,7 @@ if($Child){
     & $comsolLauncher @comsolLauncherParameters `
         -TaskScript (Join-Path $PSScriptRoot 'solve_mr_corridor_field.m') `
         -ReportPath (Join-Path $PSScriptRoot 'bootstrap_report.txt') `
+        -RunDir $PrivateScalarWork -CompletionPath (Join-Path $PSScriptRoot 'corridor.launcher.json') `
         -StartupAttempts 1 -StartupReportTimeoutAction warn `
         -ResourceBudgets @{solver=$budget} -RunId ([string]$plan.run_id) @launcherOptions
     return # Public PS entry returns on success and throws on failure, not LASTEXITCODE.
@@ -57,6 +62,10 @@ if(-not $Approved){return}
 $inputs=Join-Path $RunDirectory 'inputs'
 if((Test-Path (Join-Path $RunDirectory 'run_manifest.json')) -or (Test-Path (Join-Path $inputs 'provider.stdout.log'))){throw 'Existing attempt/terminal identity; no automatic retry.'}
 $plan=Get-Content (Join-Path $inputs 'plan.json') -Raw | ConvertFrom-Json
+$null=New-Item -ItemType Directory -Path (Join-Path $PrivateScalarWork 'parent')
+for($i=1;$i -le @($plan.refinement_windows).Count;$i++){
+    $null=New-Item -ItemType Directory -Path (Join-Path $PrivateScalarWork ('window-{0:D3}' -f $i))
+}
 . (Join-Path $executionResources 'resource_process_support.ps1')
 $process=$null
 $sourceGuard=$null
@@ -70,7 +79,7 @@ $rootTicks=@{}
 $warnings=@{wall=$false;memory=$false;artifact=$false}
 try{
     $sourceGuard=[IO.File]::Open([string]$plan.source_mph,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read)
-    $arguments='-NoProfile -File "'+(Join-Path $inputs 'run_corridor_field_provider.ps1')+'" -Child -PackagePath "'+$PackagePath+'" -WorkspaceRoot "'+$repo+'" -ArtifactRoot "'+$artifactWorkspaceRoot+'" -PythonExe "'+$python+'"'
+    $arguments='-NoProfile -File "'+(Join-Path $inputs 'run_corridor_field_provider.ps1')+'" -Child -PackagePath "'+$PackagePath+'" -WorkspaceRoot "'+$repo+'" -ArtifactRoot "'+$artifactWorkspaceRoot+'" -PythonExe "'+$python+'" -PrivateScalarWork "'+$PrivateScalarWork+'"'
     $process=Start-Process -FilePath (Get-Process -Id $PID).Path -ArgumentList $arguments `
         -WorkingDirectory $inputs -WindowStyle Hidden -PassThru `
         -RedirectStandardOutput (Join-Path $inputs 'provider.stdout.log') `
@@ -82,7 +91,7 @@ try{
         $tracked=$sample.tracked_process_ids
         $ticks=$sample.tracked_process_started_at_utc_ticks
         $peak=[Math]::Max($peak,[int64]$sample.managed_memory_bytes)
-        $bytes=[int64](Get-ChildItem -LiteralPath $RunDirectory -File -Recurse | Measure-Object Length -Sum).Sum
+        $bytes=[int64](Get-ChildItem -LiteralPath @($RunDirectory,$PrivateScalarWork) -File -Recurse | Measure-Object Length -Sum).Sum
         $exceeded=@{wall=($watch.Elapsed.TotalSeconds -gt $plan.solve_seconds);memory=($peak -gt $plan.solve_memory_bytes);artifact=($bytes -gt $plan.artifact_budget_bytes)}
         foreach($name in $exceeded.Keys){
             if($exceeded[$name] -and -not $warnings[$name]){Write-Warning "Field provider $name threshold exceeded; same process continues.";$warnings[$name]=$true}
@@ -105,6 +114,4 @@ try{
     @{outcome=$outcome;failure_message=$failure;wall_seconds=$watch.Elapsed.TotalSeconds;peak_managed_memory_bytes=$peak;resource_threshold_action='warn';resource_warnings=$warnings} |
         ConvertTo-Json | Set-Content -LiteralPath (Join-Path $inputs 'provider_usage.json') -Encoding utf8
     if($sourceGuard){$sourceGuard.Dispose();$sourceGuard=$null}
-    & $python -I -B -m msplatform.applications.mr_corridor_field --run-directory $RunDirectory --finalize
-    if($LASTEXITCODE -ne 0){throw 'Corridor field finalization failed. Retain the original run for Store recovery.'}
 }
