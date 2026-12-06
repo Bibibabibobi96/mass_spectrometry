@@ -359,17 +359,31 @@ New-Item -ItemType Directory -Force -Path (Join-Path $Root 'simion_batch_0001'),
 $csv=Join-Path $Root 'simion_batch_0001/events.csv';$archive=Join-Path $Root 'results/merged_worker_csv_batch_0001.zip'
 $sample=Join-Path $Root 'simion/native_field_samples.csv'
 $gas=Join-Path $Root 'simion/gas_field.lua';$binding=Join-Path $Root 'simion/collision_hs1_gas.lua'
-foreach($path in @($csv,$archive,$sample,$gas,$binding)){[IO.File]::WriteAllText($path,'inert')}
-[IO.File]::WriteAllText((Join-Path $Root 'run_config.json'),'{}')
-@{inputs=@{};outputs=@(@{path=$csv},@{path=$archive},@{path=$sample},@{path=$gas},@{path=$binding});run_config=@{path='run_config.json'}}|ConvertTo-Json -Depth 8|Set-Content (Join-Path $Root 'run_manifest.json')
+$typed=@('native_batch_events_0001.parquet','native_batch_samples_0001.parquet','native_batch_completion_0001.json') |
+ ForEach-Object {Join-Path $Root ('results/'+$_)}
+$evidence=@($csv,$sample,$gas,$binding)+$typed
+foreach($path in ($evidence+@($archive))){[IO.File]::WriteAllText($path,'inert')}
+$config=Join-Path $Root 'run_config.json';$manifest=Join-Path $Root 'run_manifest.json'
+[IO.File]::WriteAllText($config,'{}')
+$outputs=@(($evidence+@($archive))|ForEach-Object {@{path=$_}})
+@{inputs=@{};outputs=$outputs;run_config=@{path='run_config.json'}}|ConvertTo-Json -Depth 8|Set-Content $manifest
 $context=@{streams=[Collections.Generic.List[object]]::new()}
 Protect-IonProcessorContinuationInputs -Predecessor $Root -Context $context
-foreach($path in @($csv,$archive,$sample,$gas,$binding,(Join-Path $Root 'run_manifest.json'))){
- $blocked=$false;try{$w=[IO.File]::Open($path,'Open','Write','ReadWrite');$w.Dispose()}catch{$blocked=$true}
- if(-not$blocked){throw 'continuation source remained writable'}
+$protected=$evidence+@($manifest,$config)
+try {
+ foreach($path in $protected){
+  $stream=@($context.streams|Where-Object Name -eq $path)
+  if($stream.Count-ne1-or-not$stream[0].CanRead-or$stream[0].CanWrite){throw 'continuation source is not held read-only'}
+  $blocked=$false
+  try{[IO.File]::Open($path,'Open','Write','ReadWrite').Dispose()}catch [IO.IOException]{$blocked=$true}
+  if(-not$blocked){throw 'continuation source remained writable'}
+ }
+ if(@($context.streams|Where-Object Name -eq $archive).Count){throw 'retired worker ZIP was held as current evidence'}
+ [IO.File]::Open($archive,'Open','Write','ReadWrite').Dispose()
+} finally {
+ foreach($stream in $context.streams){$stream.Dispose()}
 }
-foreach($stream in $context.streams){$stream.Dispose()}
-foreach($path in @($gas,$binding)){$w=[IO.File]::Open($path,'Open','Write','ReadWrite');$w.Dispose()}
+foreach($path in $protected){[IO.File]::Open($path,'Open','Write','ReadWrite').Dispose()}
 ''', encoding="utf-8")
             result = subprocess.run([pwsh, "-NoProfile", "-File", str(script), str(REPO/"src/msplatform/applications/resources/ion_processor_native_stage.ps1"), directory],
                                     cwd=REPO, timeout=30, capture_output=True, text=True, encoding="utf-8", errors="replace")

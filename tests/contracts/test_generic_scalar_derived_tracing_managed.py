@@ -4,7 +4,6 @@ from msplatform.assembly.scalar_interiors import InvalidNodeClassifier
 import copy
 import json
 import os
-import re
 import sys
 import tempfile
 import unittest
@@ -19,17 +18,7 @@ from msplatform.adapters.simion.prepared_model import RF_PHYSICS
 from tests.contracts.test_support.generic_scalar_owner_harness import published_neutral_geometry_plan
 from msplatform.execution.run_session import RunSession
 from msplatform.io.manifest_records import file_record
-
-
-def _inert_surface_path(native_args, private_root):
-    """The inert leaf writes the CSV requested by the actual rewritten Lua spec."""
-    script_index, = (i for i, value in enumerate(native_args) if Path(value).name == "build_frontend_geometry.lua")
-    spec = Path(native_args[script_index + 1]).read_text(encoding="utf-8")
-    binding, = re.findall(r'surface_witnesses=("(?:[^"\\]|\\.)*")', spec)
-    path = Path(json.loads(binding))
-    if path.suffix != ".csv" or not path.is_relative_to(private_root):
-        raise AssertionError("Native geometry fixture requires a Store-private surface wire")
-    return path
+from tests.contracts.test_support.oa_focus_inert import geometry_capture_path
 
 
 @unittest.skipUnless(os.name == "nt", "Windows process guard required")
@@ -85,7 +74,7 @@ class GenericScalarTracingManagedTests(unittest.TestCase):
                 for path in op["outputs"]:
                     if path.endswith("_surface.parquet"):
                         # The owner publishes Parquet after this child has stopped.
-                        wire = _inert_surface_path(kwargs["arguments"], session.native_work_directory())
+                        wire = geometry_capture_path(kwargs["arguments"], private_root=session.native_work_directory())
                         code += f'Path({str(wire)!r}).write_bytes(b"0,0,0,0.25,nil,nil\\n")\n'
                     elif path.endswith("_surface_state.json"):
                         dims = compiled.frontend_geometry["dimensions"]

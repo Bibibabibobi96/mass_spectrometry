@@ -2707,7 +2707,8 @@ $reports|ConvertTo-Json -Depth 100|Set-Content -LiteralPath (Join-Path $Root 'pl
                 self.assertEqual(outcome.returncode != 0, failed, outcome.stdout + outcome.stderr)
                 self.assertEqual(Path(environment["LEAF_EVENTS"]).read_text().splitlines(), ["preflight"])
                 summary = json.loads((root / (str(failed)+".json")).read_text(encoding="utf-8-sig"))
-                stages = [x for x in summary["stages"] if x["selected"] and x["name"].startswith("single_reflection")]
+                stages = [x for x in summary["stages"] if x["selected"]
+                          and x["name"] == "orthogonal_accelerator__single_reflection_tof_static"]
                 self.assertEqual(len(stages), 1)
                 self.assertEqual(stages[0]["status"], "FAIL" if failed else "PASS")
                 self.assertEqual(len(stages[0]["test_durations"]), len(modules))

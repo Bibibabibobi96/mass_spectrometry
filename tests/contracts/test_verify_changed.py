@@ -875,6 +875,8 @@ foreach($case in $cases){{
             "src/msplatform/analysis/rf_transport_metrics.py",
             "src/msplatform/components/rf_multipole/finite_extraction.py",
             "src/msplatform/adapters/comsol/rf_stationary_field.py",
+            "src/msplatform/contracts/rf_pa_identity.py",
+            "src/msplatform/results/rf_prepared_field_lineage.py",
             "src/msplatform/compute/rf_transport_metrics.py",
             "src/msplatform/adapters/simion/resources/rf_drive.lua",
             "src/msplatform/adapters/simion/resources/voltage_waveforms.lua",
@@ -1759,7 +1761,11 @@ foreach ($entry in $invalid) {
                         not module.endswith('test_single_reflection_checkpoint_diagnostics')) or
                     module.rsplit('.', 1)[-1] in ('test_dependencies', 'test_native_path_consumers')}
         expected.add('tests.assembly.single_reflection.test_native_field_verifier')
-        source_expected = expected | {'tests.assembly.rf_oa_compiler.test_rf_oa_compiler'}
+        source_expected = expected | {
+            'tests.assembly.rf_oa_compiler.test_rf_oa_compiler',
+            'tests.contracts.test_simion_assembly_background_workpoints',
+            'tests.contracts.test_simion_assembly_local_geometry',
+        }
         cases = [(('-ChangedPath', source), source_expected)]
         cases.extend((
             (('-ChangedPath', 'src/msplatform/adapters/simion/tracing_execution.py'), expected),
@@ -1813,7 +1819,11 @@ foreach ($entry in $invalid) {
                           if any(match.get('reason') == 'current_tracing_backend_changed'
                                  for match in row['matches']))
         expected = set(dependency['modules'])
-        expected.add('tests/assembly/rf_oa_compiler/test_rf_oa_compiler.py')
+        expected.update({
+            'tests/assembly/rf_oa_compiler/test_rf_oa_compiler.py',
+            'tests/contracts/test_simion_assembly_background_workpoints.py',
+            'tests/contracts/test_simion_assembly_local_geometry.py',
+        })
         with tempfile.TemporaryDirectory(prefix='native_plan_selection_') as directory:
             root = Path(directory)
             paths = {path.relative_to(REPO_ROOT).as_posix()
@@ -2477,7 +2487,7 @@ exit ([int]$env:CI_FIXTURE_EXIT)
         self.assertIn("rf_multipole_generated_publications", routed)
         self.assertIn("instrument_assembly", routed)
         for project_id in (
-            "single_reflection_oa_tof_mass_analyzer",
+            "orthogonal_accelerator__single_reflection_tof",
             "rf_multipole_quadrupole",
             "rf_multipole_hexapole",
             "rf_multipole_octupole",

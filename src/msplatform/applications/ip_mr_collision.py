@@ -53,7 +53,8 @@ def compile_ip_mr_priority(geometry: CompiledSimionGeometry, *, instances: Seque
     require_background_member_coverage(members,background_bounds_mm)
     return dict(role='ip_mr_collision_priority',roles=copy.deepcopy(dict(roles)),instances=copy.deepcopy(sorted(instances,key=lambda row:row['instance_index'])),analyzer_slot=by_role[analyzer]['instance_index'],
         ip_box=copy.deepcopy(boxes['assets'][ip]),background_bounds_mm=copy.deepcopy(list(background_bounds_mm)),
-        evidence_records=[dict(boxes_record),dict(clearance_record),dict(source_record)],
+        evidence_records=[dict(record,retention_role='required_evidence')
+                          for record in (boxes_record,clearance_record,source_record)],
         limitations=['no occupancy or aperture validation','no scalar support or collision qualification'])
 
 def project_ip_mr_collision_iob(geometry: CompiledSimionGeometry, *, instances: Sequence[Mapping[str, Any]],

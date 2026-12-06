@@ -42,10 +42,11 @@ class PublicRfIpStoreTests(unittest.TestCase):
             def observed(_context,**kw):
                 args=kw['arguments'];run=kw['working_directory'];joined=' '.join(args);out='INERT_NOT_SIMION\n'
                 if 'build_frontend_geometry.lua' in joined:
+                    run = kw['run_directory']
                     (run/'simion/geometry/parent.pa#').write_bytes(b'inert')
                     (run/'simion/geometry/parent.pa-surf').write_bytes(b'inert')
                     from tests.contracts.test_support.oa_focus_inert import geometry_capture_path
-                    geometry_capture_path(args).write_text('0,0,0,0.25,nil,nil\n')
+                    geometry_capture_path(args, private_root=kw['working_directory']).write_text('0,0,0,0.25,nil,nil\n')
                     out+='BUILD_GEOMETRY=PASS ROLE=parent\n'
                 elif 'build_geometry_iob.lua' in joined:
                     mode=args[-2]

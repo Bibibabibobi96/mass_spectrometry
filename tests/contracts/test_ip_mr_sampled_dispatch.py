@@ -5,7 +5,6 @@ import os
 from pathlib import Path
 import tempfile
 import unittest
-from types import SimpleNamespace
 from unittest.mock import patch
 from tests.contracts.test_support import ip_mr_sampled_field_fixture as fixture
 from tests.contracts.test_support.carrier_rf_pulse_scalar_owner_fixture import publish_fixture
@@ -91,11 +90,24 @@ class SampledDispatchTests(unittest.TestCase):
                 with self.subTest(limit=key),self.assertRaisesRegex(ContractError,'collision output lower bound'):subject.solve_fields(self.model,numerics={},context=self.context,scalar_field_basis=self.selection,artifact_store=self.selected['artifact_store'])
             owner.assert_not_called()
 
-    def test_original_branch_unchanged(self):
-        source=SimpleNamespace(artifact=open_artifact(self.model,expected_kind='prepared_model'),model=SimpleNamespace(document={'geometry':{'frontend_geometry':{'role':'simion_independent_rf_geometry'}}}))
-        graph=dict(expected_operation_ids=('existing_operation',),operation_dependencies={})
-        with patch('msplatform.applications.field_admission.load_field_model',return_value=source), patch('msplatform.adapters.simion.assembly_fields.plan_fields_execution',return_value=graph), patch('msplatform.execution.owner.run_managed_stage',side_effect=self.dispatch_owner) as owner, patch.object(subject.artifact_reader,'open_artifact',side_effect=self.opened_field):
-            subject.solve_fields(self.model,numerics={'existing':1},context=self.context,artifact_store=self.selected['artifact_store'])
-        self.assertEqual(owner.call_args.kwargs['payload']['numerics'],{'existing':1})
-        self.assertNotIn('scalar_field_basis',owner.call_args.kwargs['payload'])
-        self.assertEqual(owner.call_args.kwargs['action'].func.__name__,'execute_fields')
+    def test_collision_priority_evidence_has_same_owner_role_before_and_after_selection(self):
+        from msplatform.applications.ip_mr_fields import prepare_ip_mr_field_inputs
+
+        evidence = self.selected['priority_evidence']
+        self.assertTrue(all('retention_role' not in row for row in evidence.values()))
+        explicit = {name: dict(record, retention_role='required_evidence') for name, record in evidence.items()}
+        expected = self.selected['prepared']['priority_projection']['verified_priority']
+        plan = prepare_ip_mr_field_inputs(self.model, scalar_field_basis=self.selected['scalar_field_basis'],
+                                          priority_evidence=explicit, output_directory=self.root/'retention-role')
+        self.assertEqual(expected, plan['priority_projection']['verified_priority'])
+        self.assertEqual(expected['evidence_records'],
+                         [explicit['boxes_record'], explicit['clearance_record'], explicit['source_record']])
+
+    def test_complete_ip_mr_without_common_field_binding_never_reaches_dispatch(self):
+        with patch('msplatform.adapters.simion.assembly_fields.plan_fields_execution') as planner, \
+                patch('msplatform.execution.owner.run_managed_stage') as owner:
+            with self.assertRaisesRegex(ValueError, '^IP–MR field solve requires an implemented common-field binding$'):
+                subject.solve_fields(self.model, numerics={}, context=self.context,
+                                     artifact_store=self.selected['artifact_store'])
+            planner.assert_not_called()
+            owner.assert_not_called()

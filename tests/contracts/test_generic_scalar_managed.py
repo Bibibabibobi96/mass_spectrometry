@@ -17,6 +17,7 @@ from msplatform.adapters.simion.prepared_model import RF_PHYSICS
 from tests.contracts.test_support.generic_scalar_owner_harness import published_neutral_geometry_plan
 from msplatform.execution.run_session import RunSession
 from msplatform.io.manifest_records import file_record
+from tests.contracts.test_support.oa_focus_inert import geometry_capture_path
 
 
 @unittest.skipUnless(os.name == "nt", "Windows process guard required")
@@ -57,7 +58,10 @@ class GenericScalarManagedTests(unittest.TestCase):
                     if row["operation_id"] == operation_id
                 )
                 for path in op["outputs"]:
-                    if path.endswith("_surface_state.json"):
+                    if path.endswith("_surface.parquet"):
+                        wire = geometry_capture_path(kwargs["arguments"], private_root=session.native_work_directory())
+                        code += f'Path({str(wire)!r}).write_bytes(b"0,0,0,0.25,nil,nil\\n")\n'
+                    elif path.endswith("_surface_state.json"):
                         dims = compiled.frontend_geometry["dimensions"]
                         pitch = compiled.frontend_geometry["pitch_mm"]
                         state = dict(

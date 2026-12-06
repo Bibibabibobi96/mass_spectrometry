@@ -279,10 +279,8 @@ def prepare_reused_ip_mr_collisions(model_reference, *, scalar_field_basis, prio
     """Admit a fresh basis while borrowing one verified collision producer."""
     from msplatform.results.artifacts import open_artifact
     from msplatform.adapters.simion.prepared_model import require_prepared_model
-    normalized_evidence={name:dict(record,retention_role='required_evidence')
-                         for name,record in priority_evidence.items()}
     plan = prepare_ip_mr_field_inputs(model_reference, scalar_field_basis=scalar_field_basis,
-                                      priority_evidence=normalized_evidence, output_directory=output_directory)
+                                      priority_evidence=priority_evidence, output_directory=output_directory)
     previous = open_artifact(reuse_reference, expected_kind='field_bundle')
     previous_reference = previous.reference
     previous_reference['manifest']['path'] = str(previous.manifest_location)

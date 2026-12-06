@@ -4,10 +4,11 @@
 
 ## 当前批次 D 检查点
 
-- 任务分支：`task/architecture-migration-20261202`。本页证据锚点：[761dceb9][d-current]，Windows 正式树与 GitHub 一致；D 开始前对照为 [d904f3a5][d-base]。核对新进展时先取实际 HEAD，再按本页列的证据边界复核，不以历史快照代替当前目录或测试结果。
+- 任务分支：`task/architecture-migration-20261202`。本页证据锚点：[0fe2e04d][d-current]，该次核查时 Windows 正式树与 GitHub 一致；D 开始前对照为 [d904f3a5][d-base]。核对新进展时先取实际 HEAD，再按本页列的证据边界复核，不以历史快照代替当前目录或测试结果。
 - `src/msplatform/` 内旧 `workflows/`、`backends/`、`recipes/` 已无跟踪文件，原 59 条架构检查诊断已归零。旧目录不存在不等于所有旧名称、动态执行和反向依赖已退役。
 - **D 未完成，本机 Repository 未放行。** 依次核对现行入口和依赖、固定干净 SHA、Changed、两路离仓安装和适用原生证据；由 Dot 独立核对同一 SHA 后再放行本机 Repository。提交、选测计划、软件定向和原生飞行各自记账。
-- [761dceb9][d-current] 合并 EI 与 Wehnelt 的重复启动脚本，保留两个原能力及选测归属，移除旧宿主转接。Windows 定向 8 项通过，含真实短进程租约；这不是全仓门禁。
+- [0fe2e04d][d-current] 的 HDF5 续跑和 IP–MR 软件准入 3 项、已知 Changed 夹具 4 项 Windows 定向通过；这些不是原生验收。
+- 同一 SHA 的 [GitHub Changed][d-changed] 失败：普通 wheel 的 Installed Scientific 探针首先在 IP 当前分析处失败，夹具未提供私有类型化事件输入。已执行的参考及历史探针不是两路完整离仓结果；第二路未取得完整结果，远端 Repository 未执行。独立交接 `70cf` 及其定向结果不计入正式树或同版门禁。
 - 同一实验的几何、位姿、边界和物理输入必须一致。SIMION 和 COMSOL 可以使用不同网格及算法。只判断已提交证据的范围，不把旧五栅的调查结果当现行装配已经贯通。
 
 ### D0–D6 状态
@@ -18,7 +19,7 @@
 | D1 科学合同 | 公共常量、气体、物种和连续出生有定向证据 | 复核两路安装和适用原生行为；禁止以重释代替连续追踪 |
 | D2 装配与适配 | STEP 有独立出仓导出和冷读；分体外场、表面证明已切新机制 | 同源实际场、有效 PA 接缝和粒子终态的双求解器证据 |
 | D3 公共计算与退役 | 旧根清空，RF、IP 等具名入口和 Store 保存恢复有阶段证据 | 核动态执行、命名、反向依赖和旧入口负例；删除无语义重复转发，保留稳定 API |
-| D4 规范数据 | COMSOL→SIMION 分体场发布 HDF5；MR 场裁切、RF 结果、SIMION 表面表有 Parquet 正式软件证据 | 剩余默认 writer、同场恢复、旧读入隔离和真实原生消费 |
+| D4 规范数据 | COMSOL→SIMION 分体场发布 HDF5；MR 场裁切、RF 结果、SIMION 表面表有 Parquet 正式软件证据 | 仍需逐个核实其他现役默认入口，完成 MR Corridor 冷读与同场恢复、适用原生消费 |
 | D5 精确选测 | 多批 Changed PlanOnly 已验证受影响叶路径 | 验证跨语言正负例、同范围覆盖及反馈时间；最终 SHA 做实际 Changed |
 | D6 最终交付 | 有若干固定范围的局部软件、安装和历史原生证据 | 同一干净 SHA 完成两路安装、适用原生证据、门禁及交付对账 |
 
@@ -63,7 +64,7 @@
 
 1. 按实际调用复核余下反向依赖、旧执行和同义或重复实现，连同解决的独立证据记入问题与改进清单。
 2. 核对 RF 与 MR 的原生输入、场和恢复凭据；五栅需复核实际命中 PA、接缝和粒子终态，未抵达不等于该行为通过。
-3. 同一候选 SHA 做真实 Changed、两路完整离仓安装、适用原生及失败恢复；审批后才运行本机 Repository。不重复执行已知失败且未改变的 SHA。
+3. 同一候选 SHA 做真实 Changed、两路完整离仓安装、适用原生及失败恢复。涉及 Windows 原生运行时，按实际请求复核磁盘准入及受保护输入；不把腾出的空间、交接或排队当验收证据。审批后才运行本机 Repository；不重复执行已知失败且未改变的 SHA。
 
 ### 验证成本与范围
 
@@ -75,7 +76,8 @@
 - [Kimi 交接][d-handoff]。当时 Changed 失败，不代表当前提交；原失败仍按其记录追溯。
 - [迁移详细历史及本机原证据索引][d-detail]。旧目录计数、旧工作区和历史运行只对应记录自身的 SHA，不能作为现行任务状态。
 
-[d-current]: https://github.com/Bibibabibobi96/mass_spectrometry/commit/761dceb97b7fccbee5db5029627e9316df77e7f1
+[d-current]: https://github.com/Bibibabibobi96/mass_spectrometry/commit/0fe2e04d548fffe9c3703848ca5f9d21f5e7e7c3
+[d-changed]: https://github.com/Bibibabibobi96/mass_spectrometry/actions/runs/47627866971/job/146013362602
 [d-simion]: https://github.com/Bibibabibobi96/mass_spectrometry/commit/eb212e7b5fa3eba701bb866cfe44a4ded35f3db4
 [d-base]: https://github.com/Bibibabibobi96/mass_spectrometry/blob/d904f3a56fcc0191838a639eab54d9f9cfc80026/docs/development/architecture-migration.md
 [d-detail]: https://github.com/Bibibabibobi96/mass_spectrometry/blob/eb212e7b5fa3eba701bb866cfe44a4ded35f3db4/docs/development/architecture-migration.md

@@ -1104,7 +1104,31 @@ with section_timing('ip_legacy_analyzer', sys.argv[2]):
             (ipa_current/'inputs/resolved_model.json').write_text(
                 json.dumps(dict(ipa_config,particle_state_format=ipa_format)),encoding='utf-8')
             ipa_output=ipa_root/'current-parquet-result'
-            assert ipa_owner.analyze(ipa_current,output_directory=ipa_output)==ipa_value
+            from msplatform.io.ip_native_events import (
+                FORMAT as ipa_event_format, VALUES as ipa_event_values, publish_native_events as ipa_publish_events,
+            )
+            from msplatform.io.manifest_records import file_record as ipa_file_record
+            ipa_event_path=ipa_current/'results/native_events.parquet'
+            ipa_publish_events(ipa_event_path, (
+                dict(event=row['event'], particle_id=int(row['particle_id']), reason=row['reason'],
+                     **{key:float(row[key]) for key in ipa_event_values}) for row in ipa_raw))
+            # The schema-1 witness still needs its original birth facts; all other
+            # measured observations must come from the admitted Parquet above.
+            with (ipa_current/'simion/events.csv').open('w',encoding='utf-8',newline='') as ipa_birth_stream:
+                ipa_birth_writer=ipa_csv.DictWriter(ipa_birth_stream,fieldnames=tuple(ipa_raw[0]))
+                ipa_birth_writer.writeheader()
+                ipa_birth_writer.writerows(row for row in ipa_raw if row['event']=='source')
+            ipa_event_record=dict(ipa_file_record(ipa_event_path,'required_evidence'),format=ipa_event_format)
+            ipa_old_record=dict(ipa_event_record,path=str(ipa_run/'simion/events.csv'))
+            try:
+                ipa_owner.analyze_admitted_population(
+                    ipa_current,output_directory=ipa_output,sample_record=None,event_record=ipa_old_record)
+            except ValueError as ipa_error:
+                assert str(ipa_error)=='IP admitted manual event input must be its exact private typed result'
+            else:
+                raise AssertionError('the current IP analysis accepted archived CSV as private typed input')
+            assert ipa_owner.analyze_admitted_population(
+                ipa_current,output_directory=ipa_output,sample_record=None,event_record=ipa_event_record)==ipa_value
             assert {p.name for p in ipa_output.iterdir()}=={'particle_state.parquet','summary.json'}
             ipa_actual=ipa_read_states(ipa_output/'particle_state.parquet')
             assert len(ipa_actual)==len(ipa_rows)

@@ -9,16 +9,21 @@ import sys
 from msplatform.io.manifest_records import file_record
 
 
-def geometry_capture_path(arguments):
+def geometry_capture_path(arguments, *, private_root=None):
     """Use the precise native spec/exchange path rather than inventing public CSV."""
     import re
-    spec = Path(arguments[-1]).read_text(encoding='utf-8')
+    script_index, = (i for i, value in enumerate(arguments) if Path(value).name == 'build_frontend_geometry.lua')
+    spec = Path(arguments[script_index + 1]).read_text(encoding='utf-8')
     matched = re.search(r'surface_witnesses=("(?:\\.|[^"\\])*")', spec)
     if matched is None:
         raise AssertionError('native geometry spec did not bind surface capture')
     path = Path(json.loads(matched.group(1)))
     if path.suffix != '.csv':
         raise AssertionError('SIMION raw geometry must write private CSV wire')
+    if private_root is not None:
+        owner = Path(private_root).resolve(strict=True)
+        if not path.is_absolute() or path != path.resolve() or not path.is_relative_to(owner):
+            raise AssertionError('SIMION raw geometry must stay inside its Store-private work')
     return path
 
 
