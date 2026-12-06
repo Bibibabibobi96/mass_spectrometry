@@ -1,0 +1,1189 @@
+diff --git a/src/msplatform/adapters/comsol/launcher/rf_mass_filter_scan.ps1 b/src/msplatform/adapters/comsol/launcher/rf_mass_filter_scan.ps1
+index 53ba026..4638a80 100644
+--- a/src/msplatform/adapters/comsol/launcher/rf_mass_filter_scan.ps1
++++ b/src/msplatform/adapters/comsol/launcher/rf_mass_filter_scan.ps1
+@@ -12,17 +12,24 @@ function Invoke-RfMassFilterComsolScan {
+     [Parameter(Mandatory)][string]$RunId,
+     [Parameter(Mandatory)][string]$RunDir,
+     [Parameter(Mandatory)][string]$CompletionPath,
++    [Parameter(Mandatory)][string]$TrackedScratch,
++    [Parameter(Mandatory)][string]$MeterRunDir,
++    [Parameter(Mandatory)][pscustomobject]$Limits,
++    [Parameter(Mandatory)][string]$UsagePath,
+     [Parameter(Mandatory)][ref]$NativeAttempted
+   )
+-  $environment=Save-RunEnvironment -Names @('RFQUAD_SCAN_CONFIG','COMSOL_BOOTSTRAP_REPORT')
++  $names=@('RFQUAD_SCAN_CONFIG','COMSOL_BOOTSTRAP_REPORT','RFQUAD_MASS_FILTER_NATIVE_WORK')
++  $environment=Save-RunEnvironment -Names $names
+   try {
+     $env:RFQUAD_SCAN_CONFIG=$ScanConfig;$env:COMSOL_BOOTSTRAP_REPORT=$ReportPath
++    $env:RFQUAD_MASS_FILTER_NATIVE_WORK=$TrackedScratch
+     . (Join-Path $PackageRoot 'adapters/comsol/launcher/resolve_comsol_64.ps1')
+     $comsolLauncherParameters=Get-ComsolLauncherParameters -HostContext $HostContext -WorkingDirectory $HostContext.workspace
+     $NativeAttempted.Value=$true
+     & (Join-Path $PackageRoot 'adapters/comsol/launcher/run_comsol_r2025b.ps1') @comsolLauncherParameters `
+       -TaskScript $TaskScript -ReportPath $ReportPath -RunId $RunId -RunDir $RunDir -CompletionPath $CompletionPath `
++      -TrackedScratch $TrackedScratch -MeterRunDir $MeterRunDir -Limits $Limits -UsagePath $UsagePath `
+       -StartupAttempts 1 -StartupReportTimeoutSeconds 1200 -UseManagedJob
+     if($LASTEXITCODE-ne 0){throw 'COMSOL RF+DC mass-filter scan failed.'}
+-  } finally { Restore-RunEnvironment -Names @('RFQUAD_SCAN_CONFIG','COMSOL_BOOTSTRAP_REPORT') -Snapshot $environment }
++  } finally { Restore-RunEnvironment -Names $names -Snapshot $environment }
+ }
+diff --git a/src/msplatform/adapters/comsol/launcher/run_comsol_r2025b.ps1 b/src/msplatform/adapters/comsol/launcher/run_comsol_r2025b.ps1
+index 0601259..b308da5 100644
+--- a/src/msplatform/adapters/comsol/launcher/run_comsol_r2025b.ps1
++++ b/src/msplatform/adapters/comsol/launcher/run_comsol_r2025b.ps1
+@@ -38,6 +38,7 @@ param(
+     [string]$UsagePath = '',
+     [string]$CompletionPath = '',
+     [string]$TrackedScratch = '',
++    [string]$MeterRunDir = '',
+     [switch]$UseManagedJob
+ )
+ 
+@@ -248,7 +249,8 @@ try {
+         )
+         Update-HostResourceStage -Lease $resourceLease -Stage solver `
+             -Budget $stageBudgets.solver -RetainedMemoryBytes 0 | Out-Null
+-        $attemptObservation = New-RepositoryProcessObservation -Limits $Limits -RunDir $RunDir -UsagePath $UsagePath -TrackedScratch $TrackedScratch
++        $observedRunDir = if ($MeterRunDir) { $MeterRunDir } else { $RunDir }
++        $attemptObservation = New-RepositoryProcessObservation -Limits $Limits -RunDir $observedRunDir -UsagePath $UsagePath -TrackedScratch $TrackedScratch
+         $launcherProcess = Start-ComsolLauncherProcess -FilePath $launcher `
+             -Arguments $launcherArguments
+         $launcherCompletion = @{operation_id="launcher-attempt-$attempt";observation=@{exit_confirmed=$false;returncode=$null;
+@@ -408,7 +410,7 @@ try {
+                         $attemptObservation.usage.status = if ($launcherProcess.ExitCode -eq 0) { 'running' } else { 'process_failed' }
+                     }
+                     Write-ResourceUsage -Usage $attemptObservation.usage -Path $UsagePath
+-                    Complete-ResourceUsage -RunDir $RunDir -UsagePath $UsagePath | Out-Null
++                    Complete-ResourceUsage -RunDir $observedRunDir -UsagePath $UsagePath | Out-Null
+                 } catch {
+                     Write-Warning "RESOURCE_OBSERVATION_WARNING=finalization_failed ERROR=$($_.Exception.Message)" -WarningAction Continue
+                 }
+diff --git a/src/msplatform/adapters/comsol/matlab/mass_filter_reference/run_scan.m b/src/msplatform/adapters/comsol/matlab/mass_filter_reference/run_scan.m
+index fd19d61..6a150d7 100644
+--- a/src/msplatform/adapters/comsol/matlab/mass_filter_reference/run_scan.m
++++ b/src/msplatform/adapters/comsol/matlab/mass_filter_reference/run_scan.m
+@@ -3,6 +3,8 @@ addpath(fileparts(fileparts(mfilename('fullpath'))));
+ reportPath = getenv('COMSOL_BOOTSTRAP_REPORT');
+ scanConfigPath = getenv('RFQUAD_SCAN_CONFIG');
+ try
++    nativeWork = getenv('RFQUAD_MASS_FILTER_NATIVE_WORK');
++    assert(~isempty(nativeWork) && isfolder(nativeWork), 'Mass-filter requires managed private native work.');
+     scan = jsondecode(fileread(scanConfigPath));
+     assert(~isempty(scan.cases), 'Mass-filter scan contains no cases.');
+     for index = 1:numel(scan.cases)
+@@ -11,6 +13,10 @@ try
+         caseConfig=jsondecode(fileread(caseConfigPath));
+         assert(strcmp(caseConfig.workflow_id,'mass_filter_reference'), ...
+             'Mass-filter scan received a non-mass-filter case.');
++        % No invocation-local locator enters the frozen scan/case configs.
++        assert(~caseConfig.output_policy.write_detailed_outputs, 'Mass-filter must use compact native outputs.');
++        caseConfig.particle_state_wire=fullfile(nativeWork,sprintf('particle_state_wire_%04d.csv',index));
++        caseConfig.trajectory_wire=fullfile(nativeWork,sprintf('unused_trajectory_wire_%04d.csv',index));
+         solve_deterministic_rf_quadrupole_particles(caseConfig);
+     end
+     setenv('RFQUAD_RUN_CONFIG', '');
+diff --git a/src/msplatform/analysis/analyze_comsol_particle_state_metrics.py b/src/msplatform/analysis/analyze_comsol_particle_state_metrics.py
+index 4e1e1db..b731db7 100644
+--- a/src/msplatform/analysis/analyze_comsol_particle_state_metrics.py
++++ b/src/msplatform/analysis/analyze_comsol_particle_state_metrics.py
+@@ -12,6 +12,14 @@ from typing import Any
+ from msplatform.io.rf_transport_observations import read_state_rows
+ 
+ 
++# Keep solver-native cohort and terminal evidence only in the raw metadata.
++_RAW_ONLY_FIELDS = frozenset({
++    "release_files", "native_order", "source_ids", "release_group_count", "source_birth_s",
++    "source_weights", "source_color", "source_initial_position_mm",
++    "source_initial_velocity_m_s", "terminal_outcomes",
++})
++
++
+ def _finite(value: str | float) -> float | None:
+     try:
+         result = float(value)
+@@ -39,6 +47,16 @@ def derive(raw_metadata: dict[str, Any], state_rows: list[dict[str, Any]]) -> di
+     terminal = [row for row in state_rows if row["event"] == "terminal"]
+     if {row["particle_id"] for row in terminal} != source_ids or not source_ids:
+         raise ValueError("canonical terminal rows do not close the source cohort")
++    if "source_ids" in raw_metadata:
++        declared = raw_metadata["source_ids"]
++        # MATLAB JSON encodes a one-element column as a scalar.
++        if type(declared) is int:
++            declared = [declared]
++        if (not isinstance(declared, list) or not declared
++                or any(type(identity) is not int or identity <= 0 for identity in declared)
++                or len(set(declared)) != len(declared)
++                or {str(identity) for identity in declared} != {str(identity) for identity in source_ids}):
++            raise ValueError("raw COMSOL source IDs do not match the canonical state cohort")
+     transmitted = [row for row in terminal if row["status"] == "transmitted"]
+     radii = [_finite(row["radial_position_mm"]) for row in transmitted]
+     energies = [_finite(row["kinetic_energy_eV"]) for row in transmitted]
+@@ -46,8 +64,7 @@ def derive(raw_metadata: dict[str, Any], state_rows: list[dict[str, Any]]) -> di
+         raise ValueError("transmitted terminal state has non-finite radius or energy")
+     numeric_radii = [float(value) for value in radii]
+     numeric_energies = [float(value) for value in energies]
+-    summary = dict(raw_metadata)
+-    summary.pop("role", None)
++    summary = {key: value for key, value in raw_metadata.items() if key not in _RAW_ONLY_FIELDS}
+     summary.update(
+         {
+             "role": "rf_quadrupole_comsol_solver_summary",
+diff --git a/src/msplatform/applications/resources/rf_interface_comsol_stage.ps1 b/src/msplatform/applications/resources/rf_interface_comsol_stage.ps1
+index aa08871..65cb15b 100644
+--- a/src/msplatform/applications/resources/rf_interface_comsol_stage.ps1
++++ b/src/msplatform/applications/resources/rf_interface_comsol_stage.ps1
+@@ -246,6 +246,29 @@ function Read-InterfaceStoppedNativeReceipt {
+     return $receipt
+ }
+ 
++function Open-InterfaceRawSourceEvidence {
++    param([string]$ArtifactRunDir,[int]$ExpectedParticles)
++    $path=Join-Path $ArtifactRunDir 'results/solver_raw_metadata.json'
++    $hold=[IO.File]::Open($path,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read)
++    try {
++        $raw=Get-Content -LiteralPath $path -Raw -Encoding UTF8|ConvertFrom-Json -AsHashtable
++        if($raw.role-cne'rf_quadrupole_comsol_raw_solver_metadata'-or
++           -not$raw.Contains('source_ids')-or$null-eq$raw.source_ids){
++            throw 'RF interface raw source evidence is incomplete.'
++        }
++        $ids=@($raw.source_ids)
++        if($ids.Count-ne$ExpectedParticles-or
++           @($ids|Where-Object{($_-isnot[int]-and$_-isnot[long])-or$_-le0}).Count-or
++           @($ids|Sort-Object -Unique).Count-ne$ids.Count){
++            throw 'RF interface raw source IDs do not match the declared cohort.'
++        }
++        return @{record=(New-RfStoreFileRecord -Path $path);stream=$hold;source_ids=$ids}
++    } catch {
++        $hold.Dispose()
++        throw
++    }
++}
++
+ function Get-InterfaceBoundTypedState {
+     param([string]$Manifest,[string]$Root,[Collections.IDictionary]$Parameters)
+     if(-not$Parameters.Contains('transport_table_format')-or
+@@ -445,6 +468,7 @@ $environmentNames = @('SIMULATION_PYTHON_EXE','MASS_SPECTROMETRY_ARTIFACT_ROOT',
+     'RFQUAD_EXPECTED_PARTICLES','RFQUAD_EXPECTED_HITS',
+     'RFQUAD_EXPECTED_RF_PEAK_V','RFQUAD_EXPECTED_FREQUENCY_HZ')
+ $environmentSnapshot = Save-RunEnvironment -Names $environmentNames
++$rawSourceEvidence=$null
+ $failureStage = 'freeze_inputs'
+ 
+ try {
+@@ -935,9 +959,10 @@ $frozenCountPolicy = Get-FrozenPythonPackageFile -Package $frozenPythonPackage -
+     [IO.File]::Move($pendingTrajectory,$trajectoryPath)
+ 
+     $failureStage = 'python_particle_state_metrics'
++    $rawSourceEvidence=Open-InterfaceRawSourceEvidence -ArtifactRunDir $package.artifact_run_dir -ExpectedParticles $expectedParticles
+     $metricsExecution=Invoke-IsolatedFrozenPythonModule -Python $python -Package $frozenPythonPackage `
+         -Module 'msplatform.analysis.analyze_comsol_particle_state_metrics' `
+-        -Arguments @('--raw-metadata',$rawMetadataPath,'--particle-state',$particleStatePath,'--output',$summaryPath) `
++        -Arguments @('--raw-metadata',$rawSourceEvidence.record.path,'--particle-state',$particleStatePath,'--output',$summaryPath) `
+         -DistributionNames @('pyarrow') -RequiredModuleNames @('msplatform.analysis.analyze_comsol_particle_state_metrics') -ForbiddenRoots @($repoRoot)
+     $runConfig.frozen_python.metrics_analysis=$metricsExecution
+     Write-RunJson -Value $runConfig -Path $package.run_config
+@@ -950,14 +975,14 @@ $frozenCountPolicy = Get-FrozenPythonPackageFile -Package $frozenPythonPackage -
+     $env:RFQUAD_GUI_RUN_ROOT = [string]$package.artifact_run_dir
+     $env:RFQUAD_GUI_OBSERVATION_ROOT=Join-Path $package.artifact_run_dir 'results'
+     $env:RFQUAD_COMSOL_MODEL_PATH = Join-Path $env:RFQUAD_GUI_RUN_ROOT 'comsol/rf_multipole_ion_optics__model.mph'
+-    $env:RFQUAD_SOLVER_RAW_METADATA_PATH = Join-Path $env:RFQUAD_GUI_RUN_ROOT 'results/solver_raw_metadata.json'
++    $env:RFQUAD_SOLVER_RAW_METADATA_PATH = [string]$rawSourceEvidence.record.path
+     $env:RFQUAD_EXPECTED_PARTICLES = [string]$expectedParticles
+     $env:RFQUAD_EXPECTED_HITS = [string]$solverSummary.hits
+     $env:RFQUAD_EXPECTED_RF_PEAK_V = [string]$resolved.drive.rf_amplitude_V_zero_to_peak_per_group
+     $env:RFQUAD_EXPECTED_FREQUENCY_HZ = [string]$resolved.drive.frequency_Hz
+     Invoke-InterfaceComsolTask -Task (Join-Path $frozenCodeRoot 'src/msplatform/adapters/comsol/matlab/interface_readiness/verify_nocollision_comsol.m') -Report $guiVerifyReport -Stage gui -State $ownerState
+     $failureStage='comsol_gui_observed_parity_report'
+-    $guiParity=Read-InterfaceGuiParityReport -Path $guiVerifyReport -ExpectedParticleIds @($solverSummary.source_ids) -ObservationRoot (Join-Path $package.artifact_run_dir 'results') -ExpectedHits ([int]$solverSummary.hits)
++    $guiParity=Read-InterfaceGuiParityReport -Path $guiVerifyReport -ExpectedParticleIds @($rawSourceEvidence.source_ids) -ObservationRoot (Join-Path $package.artifact_run_dir 'results') -ExpectedHits ([int]$solverSummary.hits)
+     foreach ($name in $environmentNames | Where-Object {
+         $_ -ne 'RFQUAD_RUN_CONFIG'
+     }) {
+@@ -984,7 +1009,7 @@ $frozenCountPolicy = Get-FrozenPythonPackageFile -Package $frozenPythonPackage -
+     })
+     $runConfig.parameters.lifecycle_stage = 'complete'
+     Write-RunJson -Value $runConfig -Path $package.run_config
+-    $outputs = @((Join-Path $resultDir 'gui_verification.json'),(Join-Path $resultDir 'gui_source_binding.json'),(Join-Path $resultDir 'gui_observations_saved.mat'),(Join-Path $resultDir 'gui_observations_computed.mat'),(Join-Path $resultDir 'release_source_mapping.json'),$modelPath,$rawMetadataPath,$summaryPath,$trajectoryPath,$particleStatePath,
++    $outputs = @((Join-Path $resultDir 'gui_verification.json'),(Join-Path $resultDir 'gui_source_binding.json'),(Join-Path $resultDir 'gui_observations_saved.mat'),(Join-Path $resultDir 'gui_observations_computed.mat'),(Join-Path $resultDir 'release_source_mapping.json'),$modelPath,$rawSourceEvidence.record.path,$summaryPath,$trajectoryPath,$particleStatePath,
+         $bootstrapReport,$guiVerifyReport,$stateContractReport,
+         $package.summary)
+     $publicSummary=Get-Content $package.summary -Raw -Encoding UTF8|ConvertFrom-Json -AsHashtable
+@@ -1004,5 +1029,6 @@ $frozenCountPolicy = Get-FrozenPythonPackageFile -Package $frozenPythonPackage -
+     }
+     throw $interfaceFailure
+ } finally {
++    if($null-ne$rawSourceEvidence){$rawSourceEvidence.stream.Dispose()}
+     Restore-RunEnvironment -Names $environmentNames -Snapshot $environmentSnapshot
+ }
+diff --git a/src/msplatform/applications/resources/rf_mass_filter_comsol_stage.ps1 b/src/msplatform/applications/resources/rf_mass_filter_comsol_stage.ps1
+index 5fdcdae..252696e 100644
+--- a/src/msplatform/applications/resources/rf_mass_filter_comsol_stage.ps1
++++ b/src/msplatform/applications/resources/rf_mass_filter_comsol_stage.ps1
+@@ -26,6 +26,10 @@ $package=New-RfStoreWorkerPackage -Request $storeRequest
+ $artifactRoot=[string]$package.path_context.artifact_root
+ $ResultPath=[string]$storeRequest.result_path
+ $software=@('COMSOL 6.4','MATLAB R2025b','Python 3.11')
++$nativeScratch=[string]$package.native_work
++if(-not$nativeScratch-or-not(Test-Path -LiteralPath $nativeScratch -PathType Container)){
++  throw 'COMSOL mass-filter requires managed private native work.'
++}
+ $runDir=$package.run_dir;$inputDir=$package.input_dir;$resultDir=$package.result_dir;$logDir=$package.log_dir
+ New-Item -ItemType Directory -Force -Path (Join-Path $runDir 'comsol'),(Join-Path $runDir 'runtime')|Out-Null
+ $report=Join-Path $logDir 'comsol_mass_filter_scan.txt'
+@@ -38,12 +42,17 @@ $script:HostResourceExecutionContext=@{workspace=[string]$pathContext.workspace;
+   host_state_path=[string]$pathContext.host_resource_state_path;policy_path=(Join-Path $packageRoot 'execution/resources/host_resource_policy.json')}
+ 
+ function Get-MassFilterComsolWriterCompletion {
+-  if(-not$nativeAttempted){return @{operations=@();resource_releases=@()}}
++  param([switch]$ForPublication)
++  if(-not$nativeAttempted){
++    if($ForPublication){throw 'COMSOL mass-filter native writer was never started.'}
++    return @{operations=@();resource_releases=@()}
++  }
+   if(-not(Test-Path -LiteralPath $launcherCompletion -PathType Leaf)){throw 'COMSOL mass-filter launcher completion is unknown.'}
+   $receipt=Get-Content -LiteralPath $launcherCompletion -Raw -Encoding UTF8|ConvertFrom-Json -AsHashtable
+   if($receipt.role-cne'comsol_launcher_completion'-or$receipt.run_id-cne$RunId){throw 'COMSOL mass-filter launcher identity differs.'}
+   if($null-ne$receipt.host_release.error){throw "COMSOL mass-filter host release failed: $($receipt.host_release.error)"}
+   if($receipt.ContainsKey('job')-and$receipt.job.state-ceq'not_created'){
++    if($ForPublication){throw 'COMSOL mass-filter native writer was never started.'}
+     . (Join-Path $packageRoot 'execution/resources/windows_job_support.ps1')
+     $native=$env:MASS_SPECTROMETRY_NATIVE_JOB_CONTROL|ConvertFrom-Json -AsHashtable
+     $binding=Get-Content -LiteralPath $native.ack -Raw|ConvertFrom-Json -AsHashtable
+@@ -55,6 +64,29 @@ function Get-MassFilterComsolWriterCompletion {
+     # launcher and native Store receipts; do not invent an operation to use it.
+     return @{operations=@();resource_releases=@()}
+   }
++  if($ForPublication){
++    . (Join-Path $packageRoot 'execution/resources/windows_job_support.ps1')
++    $native=$env:MASS_SPECTROMETRY_NATIVE_JOB_CONTROL|ConvertFrom-Json -AsHashtable
++    $binding=Get-Content -LiteralPath $native.ack -Raw|ConvertFrom-Json -AsHashtable
++    if(-not$receipt.ContainsKey('job')-or
++       -not(Test-RepositoryJobStopProof -Job $receipt.job -Native $native -Binding $binding)-or
++       $receipt.host_release.inherited-or$receipt.host_release.result.status-cne'released'-or
++       $receipt.host_release.result.token-cne$receipt.host_release.token){
++      throw 'COMSOL mass-filter native Job stop and Host release are unconfirmed.'
++    }
++    $operations=@($receipt.operations)
++    if(-not$operations.Count-or$operations[-1].observation.returncode-ne0){
++      throw 'COMSOL mass-filter final native operation did not succeed.'
++    }
++    foreach($operation in $operations){
++      $observation=$operation.observation
++      if($observation.exit_confirmed-isnot[bool]-or-not$observation.exit_confirmed-or
++         $null-eq$observation.returncode-or$observation.process_id-le0-or
++         $observation.process_started_at_utc_ticks-le0){
++        throw 'COMSOL mass-filter native writer exit is unconfirmed.'
++      }
++    }
++  }
+   $releases=[Collections.Generic.List[object]]::new()
+   Add-RfStoreResourceRelease -ResourceReleases $releases -ReleaseId 'comsol' -Receipt @{host_release=$receipt.host_release}
+   $operations=@($receipt.operations|ForEach-Object{
+@@ -64,6 +96,16 @@ function Get-MassFilterComsolWriterCompletion {
+ }
+ 
+ try {
++  $execution=Get-Content -LiteralPath $package.request_path -Raw -Encoding UTF8|ConvertFrom-Json
++  if($execution.role-cne'managed_stage_request'-or$execution.stage.run_id-cne$RunId-or
++     $execution.payload.capability-cne'mass_filter_reference'-or$execution.payload.solver-cne'comsol'){
++    throw 'COMSOL mass-filter execution limits are not bound to this run.'
++  }
++  $nativeLimits=$execution.payload.native_execution_limits
++  if($nativeLimits.transient_run_directory_bytes-le0-or
++     $nativeLimits.transient_run_directory_bytes-ne$execution.capacity.committed_new_bytes){
++    throw 'COMSOL mass-filter native storage limit differs from the managed commitment.'
++  }
+   $officialNumerics=Join-Path $projectRoot 'variants\quadrupole\config\comsol_solver_numerics.json'
+   $requestedNumerics=if([IO.Path]::IsPathRooted($SolverNumericsContractPath)){
+     [IO.Path]::GetFullPath($SolverNumericsContractPath)
+@@ -132,7 +174,7 @@ try {
+       'msplatform.results.rf_mass_filter_response',
+       'msplatform.analysis.mass_response',
+       'msplatform.particle_release.paired_mass_scan',
+-      'msplatform.io.file_identity','msplatform.analysis.peak_metrics')
++      'msplatform.io.file_identity','msplatform.io.rf_transport_observations','msplatform.analysis.peak_metrics')
+   $analysisDistributions = @('matplotlib','numpy','scipy','pyarrow')
+   Assert-FrozenPythonPackage -Package $frozenAnalysisPackage
+   . (Get-FrozenPythonPackageFile -Package $frozenAnalysisPackage -RelativePath 'src/msplatform/execution/resources/frozen_python_package.ps1')
+@@ -217,7 +259,7 @@ try {
+       }
+     }
+     Write-RunJson -Value $caseConfig -Path $caseConfigPath
+-    $cases+=,[ordered]@{mass_Th=$mass;run_config=$caseConfigPath;solver_summary=(Join-Path $caseResultDir 'solver_summary.json');raw_metadata=(Join-Path $caseResultDir 'solver_raw_metadata.json');particle_state=(Join-Path $caseResultDir 'particle_state.csv');release_source_mapping=(Join-Path $caseResultDir 'release_source_mapping.json')}
++    $cases+=,[ordered]@{mass_Th=$mass;run_config=$caseConfigPath;solver_summary=(Join-Path $caseResultDir 'solver_summary.json');raw_metadata=(Join-Path $caseResultDir 'solver_raw_metadata.json');particle_state=(Join-Path $caseResultDir 'particle_state.parquet');release_source_mapping=(Join-Path $caseResultDir 'release_source_mapping.json')}
+   }
+   Write-RunJson -Value ([ordered]@{schema_version=1;role='rf_quadrupole_comsol_mass_filter_scan_execution';cases=$cases}) -Path $scanConfig
+   $runConfiguration=[ordered]@{
+@@ -239,20 +281,35 @@ try {
+     solver_numerics_contract_logical_sha256=$compiledNumerics.authority.logical_sha256
+     solver_numerics_profile_id=$compiledNumerics.selection.profile_id
+     numerical_experiment_id=$compiledNumerics.selection.numerical_experiment_id
+-    parameters=[ordered]@{particles_per_mass=$particlesPerMass;masses=$massCount;total_particles=$totalParticles;rf_steps_per_period=$compiledNumerics.trajectory.rf_steps_per_period;mesh_auto_level=$compiledNumerics.mesh.global_auto_level;compact_outputs=$true;saved_model_mass_Th=$centerMass;lifecycle_stage='inputs_frozen'}
++    parameters=[ordered]@{particles_per_mass=$particlesPerMass;masses=$massCount;transport_table_format='rf_transport_parquet_v1';total_particles=$totalParticles;rf_steps_per_period=$compiledNumerics.trajectory.rf_steps_per_period;mesh_auto_level=$compiledNumerics.mesh.global_auto_level;compact_outputs=$true;saved_model_mass_Th=$centerMass;lifecycle_stage='inputs_frozen'}
+   }
+   Write-RunJson -Atomic -Value $runConfiguration -Path $package.configuration_contribution -Depth 100
+ 
+   $massScanTask=Join-Path $frozenAnalysisPackage.code_root 'src/msplatform/adapters/comsol/matlab/mass_filter_reference/run_scan.m'
+   . (Get-FrozenPythonPackageFile -Package $frozenAnalysisPackage -RelativePath 'src/msplatform/adapters/comsol/launcher/rf_mass_filter_scan.ps1')
+   Invoke-RfMassFilterComsolScan -PackageRoot $packageRoot -HostContext $script:HostResourceExecutionContext `
+-    -ScanConfig $scanConfig -TaskScript $massScanTask -ReportPath $report -RunId $RunId -RunDir $runDir `
+-    -CompletionPath $launcherCompletion -NativeAttempted ([ref]$nativeAttempted)
++    -ScanConfig $scanConfig -TaskScript $massScanTask -ReportPath $report -RunId $RunId -RunDir $runDir -MeterRunDir $package.artifact_run_dir `
++    -CompletionPath $launcherCompletion -NativeAttempted ([ref]$nativeAttempted) -TrackedScratch $nativeScratch `
++    -Limits $nativeLimits -UsagePath (Join-Path $logDir 'comsol_mass_scan_resource_usage.json')
+ 
+-  foreach($case in $cases){
+-    foreach($path in @($case.raw_metadata,$case.particle_state)){
++  $writerCompletion=Get-MassFilterComsolWriterCompletion -ForPublication
++  $pendingRoot=Join-Path $nativeScratch 'publish'
++  $null=New-Item -ItemType Directory -Path $pendingRoot
++  for($index=0;$index-lt$cases.Count;$index++){
++    $case=$cases[$index]
++    $wire=Join-Path $nativeScratch ('particle_state_wire_{0:D4}.csv' -f ($index+1))
++    foreach($path in @($case.raw_metadata,$wire)){
+       if(-not(Test-Path -LiteralPath $path -PathType Leaf)){throw "Mass-case output is missing: $path"}
+     }
++    $pendingState=Join-Path $pendingRoot ('particle_state_{0:D4}.parquet' -f ($index+1))
++    Invoke-IsolatedFrozenPythonModule -Python $python -Package $frozenAnalysisPackage `
++      -Module 'msplatform.io.rf_transport_observations' `
++      -Arguments @('state','--solver','COMSOL','--wire',$wire,'--output',$pendingState,
++        '--prepared-count',[string]$prepared.cases[$index].particles) -DistributionNames @('pyarrow') `
++      -RequiredModuleNames @('msplatform.io.rf_transport_observations') -ForbiddenRoots @($repoRoot,$projectRoot) | Out-Null
++    [IO.File]::Move($pendingState,$case.particle_state)
++  }
++  foreach($case in $cases){
+     Invoke-IsolatedFrozenPythonModule `
+       -Python $python -Package $frozenAnalysisPackage `
+       -Module 'msplatform.analysis.analyze_comsol_particle_state_metrics' `
+@@ -286,7 +343,6 @@ try {
+   $centerModel=Join-Path $runDir "comsol\mass_$centerToken`_Th\rf_multipole_ion_optics__model.mph"
+   if(Test-Path -LiteralPath $centerModel -PathType Leaf){$outputs+=$centerModel}
+   $summaryDocument=Get-Content -LiteralPath $package.summary -Raw -Encoding UTF8|ConvertFrom-Json -AsHashtable
+-  $writerCompletion=Get-MassFilterComsolWriterCompletion
+   Write-RfStoreWorkerCompletion -Request $storeRequest -Status success -Summary $summaryDocument `
+     -OutputPaths $outputs -RequiredOutputPaths @($response,$metrics,$package.summary) `
+     -WriterCompletion $writerCompletion -WritersStopped $true
+diff --git a/src/msplatform/applications/resources/run_finite_3d_transport.ps1 b/src/msplatform/applications/resources/run_finite_3d_transport.ps1
+index 779ad69..75271c8 100644
+--- a/src/msplatform/applications/resources/run_finite_3d_transport.ps1
++++ b/src/msplatform/applications/resources/run_finite_3d_transport.ps1
+@@ -188,7 +188,7 @@ function Invoke-FiniteComsolAnalysis {
+     [string]$RepoRoot,[string]$CodeRoot,[string]$Resolved,[string]$Numerics,
+     [string]$ParticleSource,[string]$SourceMetadata,[string]$Events,[string]$PrimaryState,[string]$ControlState,[string]$Evidence,
+     [string]$AxialTopology,[string]$ResolvedHash,[string]$ResultDir,[string]$Summary,
+-    [string[]]$NativeOutputs=@(),[string[]]$Required=@(),[pscustomobject]$AnalysisLimits=$null)
++    [string[]]$NativeOutputs=@(),[string[]]$Required=@(),[pscustomobject]$AnalysisLimits=$null,[switch]$RecordedCsv)
+   $workerPackage=$OwnerContext;$workerState=$OwnerState
+   $workerState.phase='analysis';$analysisStart=$workerState.timer.Elapsed.TotalSeconds;$workerState.analysis_started_at=$analysisStart
+   Write-Output "MULTIPOLE_COMSOL_WORKFLOW_RESULT=$($workerPackage.result_path)"
+@@ -208,9 +208,11 @@ function Invoke-FiniteComsolAnalysis {
+   Push-Location $codeRoot
+   try{
+     $env:PYTHONPATH=(@(Get-RunPythonImportRoots -RepoRoot $codeRoot)-join[IO.Path]::PathSeparator)
+-    $exit=& $invokePython 'metrics' @('-B','-m','msplatform.compute.rf_transport_metrics',
++    $metricArguments=@('-B','-m','msplatform.applications.rf_transport_analysis',
+       '--events',$events,'--primary-state',$primaryState,'--control-state',$controlState,'--particle-source',$ParticleSource,
+       '--particle-source-metadata',$SourceMetadata,'--resolved-design',$resolved,'--numerics',$numerics,'--output',$metrics)
++    if($RecordedCsv){$metricArguments+='--recorded-csv'}
++    $exit=& $invokePython 'metrics' $metricArguments
+     if($exit-ne 0){throw 'Python COMSOL transport metrics analysis failed.'}
+   }finally{Remove-Item Env:PYTHONPATH -ErrorAction SilentlyContinue;Pop-Location}
+   if(-not(Test-Path -LiteralPath $metrics -PathType Leaf)){
+@@ -468,7 +470,7 @@ def admit(path,reextract,allow_cold=True,require_native_payload=True):
+             exports={name:bound_output('results/'+filename) for name,filename in (('events','particle_events.csv'),('primary_state','particle_state__primary.csv'),('control_state','particle_state__control.csv'))}
+             for name, output in (('events','events'),('primary_state','primary_canonical'),('control_state','control_canonical')):
+                 if Path(request['context']['outputs'][output]).resolve()!=Path(exports[name]['path']).resolve():raise ValueError('Cold child exported path differs from frozen request')
+-        return dict(manifest_record=file_record(path),config_record=owner['run_config'],config=config,inputs=inputs,exports=exports,completion=completion,
++        return dict(manifest_record=file_record(path),config_record=owner['run_config'],config=config,inputs=inputs,exports=exports,completion=completion,recorded_csv=not table_format,
+             stage_evidence=dict(basis='completed_saved_extraction_child_bound_task_report_and_original_native_owner',native_report_record=report_record,task_record=task_record,original_native_stage=native['stage_evidence']),
+             ancestor_references=[dict(manifest_record=native['manifest_record'],protected_paths=[record['path'] for record in native['inputs'].values()])],ancestor_completion=native['completion'])
+     inputs={name:bound_input(name) for name in ('multipole_resolved_design','solver_numerics','particle_source','particle_source_metadata','engineering_budget')}
+@@ -558,7 +560,8 @@ def admit(path,reextract,allow_cold=True,require_native_payload=True):
+     _entry_relative,entry_record=frozen_entrypoint(inventory)
+     stage_evidence['workflow_entrypoint_record']=entry_record
+     return dict(manifest_record=file_record(path),config_record=owner['run_config'],config=config,
+-        inputs=inputs,exports=exports,completion=completion,stage_evidence=stage_evidence)
++        inputs=inputs,exports=exports,completion=completion,stage_evidence=stage_evidence,
++        recorded_csv=not table_format and not reextract)
+ print(json.dumps(admit(Path(sys.argv[1]),sys.argv[2]=='1')))
+ '@
+   $text=Invoke-RunToolRootContext -RepoRoot $RepoRoot -Operation {
+@@ -922,7 +925,8 @@ function Invoke-FiniteComsolAnalysisChild {
+       -DesignProfileId $config.parameters.design_profile_id -Python $Python -RepoRoot $RepoRoot -CodeRoot $analysisCodeRoot `
+       -Resolved $frozen.multipole_resolved_design -Numerics $frozen.solver_numerics -ParticleSource $source.inputs.particle_source.path -SourceMetadata $frozen.particle_source_metadata -Events $analysisExports.events.path `
+       -PrimaryState $analysisExports.primary_state.path -ControlState $analysisExports.control_state.path -Evidence $evidence `
+-      -AxialTopology $axial -ResolvedHash $design.resolved_sha256 -ResultDir $package.result_dir -Summary $package.summary -NativeOutputs $nativeOutputs -Required $nativeRequired -AnalysisLimits ([pscustomobject]$analysisBudget.limits)
++      -AxialTopology $axial -ResolvedHash $design.resolved_sha256 -ResultDir $package.result_dir -Summary $package.summary -NativeOutputs $nativeOutputs -Required $nativeRequired -AnalysisLimits ([pscustomobject]$analysisBudget.limits) `
++      -RecordedCsv:(!$ReextractFromModel -and [bool]$source.recorded_csv)
+   }catch{
+     $failure=$_
+     if($state.phase-eq'analysis'){$state.phase_timings.analysis=$state.timer.Elapsed.TotalSeconds-$state.analysis_started_at}
+diff --git a/src/msplatform/applications/rf_transport.py b/src/msplatform/applications/rf_transport.py
+index 48ff5e7..99dc6ec 100644
+--- a/src/msplatform/applications/rf_transport.py
++++ b/src/msplatform/applications/rf_transport.py
+@@ -332,9 +332,12 @@ def _run_native(workflow: str, arguments: _NativeArguments, *, context: Executio
+              for name, value in arguments.items() if value is not None}
+             if isinstance(arguments, Mapping) else list(arguments)
+         )
++        payload = dict(capability=selected["mode"], solver=selected["role"].lower(), arguments=recorded_arguments)
++        if workflow == "mass-filter-comsol":
++            payload["native_execution_limits"] = limits
+         return run_managed_stage(context, artifact_store=artifact_store,
+         descriptor=dict(project="rf_multipole_ion_optics", mode=mode, software=selected["software"]),
+-        run_id=run_id, payload=dict(capability=selected["mode"], solver=selected["role"].lower(), arguments=recorded_arguments),
++        run_id=run_id, payload=payload,
+         committed_new_bytes=limits["transient_run_directory_bytes"], commitment_inputs=commitments,
+         retention=retention, expected_operation_ids=(), operation_dependencies={},
+         action=partial(_execute_worker, script=script, arguments=arguments, run_id=run_id, input_paths=paths,
+diff --git a/src/msplatform/applications/rf_transport_analysis.py b/src/msplatform/applications/rf_transport_analysis.py
+index 5915fc4..db75048 100644
+--- a/src/msplatform/applications/rf_transport_analysis.py
++++ b/src/msplatform/applications/rf_transport_analysis.py
+@@ -99,3 +99,52 @@ def reanalyze_interface_transport(parent_manifest: Path, limits: Path, *, contex
+         options, context=context, artifact_store=artifact_store, run_id=run_id, limits=selected_limits,
+         retention=dict(policy_version=1, **{"class": "compact"}, reason=None),
+         source_mode="transport_interface_readiness", stopped_receipt=stopped_receipt)
++
++
++def read_recorded_tables(events: Path, primary: Path, control: Path, *, recorded_csv: bool = False) -> tuple[list[dict], ...]:
++    from msplatform.io.rf_transport_observations import read_states
++    from msplatform.results.rf_transport import read_rf_transport_rows
++
++    if type(recorded_csv) is not bool:
++        raise TypeError("recorded CSV selection must be explicit")
++    suffixes = {path.suffix for path in (events, primary, control)}
++    if not recorded_csv and suffixes == {".parquet"}:
++        from msplatform.io.comsol_finite_observations import read_events
++        return list(read_events(events)), list(read_states(primary)), list(read_states(control))
++    if recorded_csv and suffixes == {".csv"}:
++        return tuple(read_rf_transport_rows(path) for path in (events, primary, control))
++    raise ValueError("RF transport metrics require one consistent complete table format: current Parquet or explicitly recorded CSV")
++
++
++def _finite_comsol_metrics_main() -> None:
++    """Read the selected finite COMSOL worker inputs and publish its metrics view."""
++    import argparse
++    import json
++    from msplatform.components.rf_multipole.transport_metrics import derive
++    from msplatform.io.rf_transport_source import read_bound_rf_transport_source
++
++    parser = argparse.ArgumentParser(description="Internal finite COMSOL transport metrics worker.")
++    parser.add_argument("--particle-source", type=Path, required=True)
++    parser.add_argument("--particle-source-metadata", type=Path, required=True)
++    parser.add_argument("--events", type=Path, required=True)
++    parser.add_argument("--primary-state", type=Path, required=True)
++    parser.add_argument("--control-state", type=Path, required=True)
++    parser.add_argument("--resolved-design", type=Path, required=True)
++    parser.add_argument("--numerics", type=Path, required=True)
++    parser.add_argument("--output", type=Path, required=True)
++    parser.add_argument("--recorded-csv", action="store_true")
++    args = parser.parse_args()
++    metadata = json.loads(args.particle_source_metadata.read_text(encoding="utf-8-sig"))
++    result = derive(
++        *read_recorded_tables(args.events, args.primary_state, args.control_state, recorded_csv=args.recorded_csv),
++        json.loads(args.resolved_design.read_text(encoding="utf-8-sig")),
++        json.loads(args.numerics.read_text(encoding="utf-8-sig")),
++        particle_source=read_bound_rf_transport_source(args.particle_source, metadata),
++        source_metadata=metadata,
++    )
++    args.output.parent.mkdir(parents=True, exist_ok=True)
++    args.output.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
++
++
++if __name__ == "__main__":
++    _finite_comsol_metrics_main()
+diff --git a/src/msplatform/compute/rf_transport_metrics.py b/src/msplatform/compute/rf_transport_metrics.py
+deleted file mode 100644
+index 4afc313..0000000
+--- a/src/msplatform/compute/rf_transport_metrics.py
++++ /dev/null
+@@ -1,52 +0,0 @@
+-"""Compose RF transport metrics from explicitly selected canonical source and native records.
+-
+-The existing native/analysis worker owns immutable inputs and publication receipts;
+-this CLI decodes those paths, calls RF domain policy and writes its small JSON view.
+-"""
+-from __future__ import annotations
+-
+-import argparse
+-import json
+-from pathlib import Path
+-
+-from msplatform.components.rf_multipole.transport_metrics import derive
+-from msplatform.io.rf_transport_source import read_bound_rf_transport_source
+-from msplatform.io.rf_transport_observations import read_states
+-from msplatform.results.rf_transport import read_rf_transport_rows
+-
+-
+-def read_recorded_tables(events: Path, primary: Path, control: Path) -> tuple[list[dict], ...]:
+-    suffixes = {path.suffix for path in (events, primary, control)}
+-    if suffixes == {".parquet"}:
+-        from msplatform.io.comsol_finite_observations import read_events
+-        return list(read_events(events)), list(read_states(primary)), list(read_states(control))
+-    if suffixes == {".csv"}:
+-        return tuple(read_rf_transport_rows(path) for path in (events, primary, control))
+-    raise ValueError("RF transport metrics require one consistent complete table format")
+-
+-
+-def main() -> None:
+-    parser = argparse.ArgumentParser(description=__doc__)
+-    parser.add_argument("--particle-source", type=Path, required=True)
+-    parser.add_argument("--particle-source-metadata", type=Path, required=True)
+-    parser.add_argument("--events", type=Path, required=True)
+-    parser.add_argument("--primary-state", type=Path, required=True)
+-    parser.add_argument("--control-state", type=Path, required=True)
+-    parser.add_argument("--resolved-design", type=Path, required=True)
+-    parser.add_argument("--numerics", type=Path, required=True)
+-    parser.add_argument("--output", type=Path, required=True)
+-    args = parser.parse_args()
+-    metadata = json.loads(args.particle_source_metadata.read_text(encoding="utf-8-sig"))
+-    result = derive(
+-        *read_recorded_tables(args.events, args.primary_state, args.control_state),
+-        json.loads(args.resolved_design.read_text(encoding="utf-8-sig")),
+-        json.loads(args.numerics.read_text(encoding="utf-8-sig")),
+-        particle_source=read_bound_rf_transport_source(args.particle_source, metadata),
+-        source_metadata=metadata,
+-    )
+-    args.output.parent.mkdir(parents=True, exist_ok=True)
+-    args.output.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
+-
+-
+-if __name__ == "__main__":
+-    main()
+diff --git a/tests/components/rf_multipole_ion_optics/analysis/test_analyze_comsol_particle_state_metrics.py b/tests/components/rf_multipole_ion_optics/analysis/test_analyze_comsol_particle_state_metrics.py
+index 7c5046c..4127275 100644
+--- a/tests/components/rf_multipole_ion_optics/analysis/test_analyze_comsol_particle_state_metrics.py
++++ b/tests/components/rf_multipole_ion_optics/analysis/test_analyze_comsol_particle_state_metrics.py
+@@ -1,11 +1,125 @@
+ from __future__ import annotations
+ 
++import csv
++import hashlib
++import json
++from pathlib import Path
++import shutil
++import subprocess
++import sys
++import tempfile
+ import unittest
+ 
+ from msplatform.analysis.analyze_comsol_particle_state_metrics import derive
+ 
+ 
+ class ComsolParticleStateMetricsTests(unittest.TestCase):
++    def test_interface_and_mass_compact_summaries_keep_native_evidence_unchanged(self):
++        from msplatform.io.rf_transport_observations import STATE_SCHEMA, publish_state_wire
++
++        with tempfile.TemporaryDirectory() as temporary:
++            directory = Path(temporary)
++            wire = directory / "private" / "wire.csv"
++            wire.parent.mkdir()
++            state = directory / "results" / "particle_state.parquet"
++            state.parent.mkdir()
++            with wire.open("w", newline="", encoding="utf-8") as stream:
++                writer = csv.writer(stream)
++                writer.writerow(STATE_SCHEMA.names[:-2])
++                writer.writerows([[identity, event, status, "none", *([0.] * 9), 2., .1, 0., .1]
++                                  for identity, event, status in (
++                                      (2, "source", "alive"), (2, "terminal", "unknown"),
++                                      (1, "source", "alive"), (1, "terminal", "transmitted"))])
++            publish_state_wire(wire, state, solver="COMSOL", prepared_count=2)
++            raw = dict(role="rf_quadrupole_comsol_raw_solver_metadata", native_order=[2, 1],
++                       source_ids=[1, 2], source_birth_s=[0.00001, 0.00002], release_group_count=2,
++                       source_initial_position_mm=[[0., 0., 0.], [1., 0., 0.]],
++                       source_initial_velocity_m_s=[[1., 0., 0.], [2., 0., 0.]],
++                       source_weights=[1., 1.], source_color=[2, 1],
++                       release_files=[dict(relative_path="runtime/particle_001.txt", source_rows=[2])],
++                       terminal_outcomes=[dict(particle_id=2, reason="ended_without_loss_evidence",
++                                               acceptance_status="rejected", acceptance_reason="radial_escape")],
++                       mass_Th=101.5, mesh_elements_total=9037)
++            source = directory / "solver_raw_metadata.json"
++            summary = directory / "solver_summary.json"
++            call = [sys.executable, "-m", "msplatform.analysis.analyze_comsol_particle_state_metrics",
++                    "--raw-metadata", str(source), "--particle-state", str(state), "--output", str(summary)]
++            for mode in ("interface_readiness", "mass_filter_reference"):
++                raw["mode"] = mode
++                original = (json.dumps(raw, indent=2) + "\n").encode()
++                source.write_bytes(original)
++                completed = subprocess.run(call, capture_output=True, text=True, timeout=30)
++                self.assertEqual(completed.returncode, 0, completed.stderr)
++                result = json.loads(summary.read_bytes())
++                self.assertEqual(result, dict(
++                    role="rf_quadrupole_comsol_solver_summary", mode=mode,
++                    mass_Th=101.5, mesh_elements_total=9037,
++                    metrics_authority="python_canonical_particle_state", particles=2, hits=1,
++                    terminal_status_counts=dict(transmitted=1, lost=0, timeout=0, unknown=1),
++                    transmission=.5, exit_rms_radius_mm=.1, mean_output_energy_eV=2.,
++                    output_energy_standard_deviation_eV=None,
++                ))
++                self.assertEqual(source.read_bytes(), original)
++                self.assertEqual(json.loads(source.read_bytes())["terminal_outcomes"], raw["terminal_outcomes"])
++            for wrong in ([1], [1, 1], [2, 3], [True, 2]):
++                summary.unlink(missing_ok=True)
++                source.write_text(json.dumps({**raw, "source_ids": wrong}), encoding="utf-8")
++                completed = subprocess.run(call, capture_output=True, text=True, timeout=30)
++                self.assertNotEqual(completed.returncode, 0)
++                self.assertIn("raw COMSOL source IDs do not match", completed.stderr)
++                self.assertFalse(summary.exists())
++
++    @unittest.skipUnless(shutil.which("pwsh"), "PowerShell 7 required")
++    def test_interface_passes_gui_ids_from_held_official_raw_output(self):
++        package = Path(__file__).resolve().parents[4] / "src/msplatform"
++        with tempfile.TemporaryDirectory() as temporary:
++            root = Path(temporary)
++            results = root / "results"
++            results.mkdir()
++            source = results / "solver_raw_metadata.json"
++            original = b'{"role":"rf_quadrupole_comsol_raw_solver_metadata","source_ids":[9,3]}'
++            source.write_bytes(original)
++            script = root / "probe.ps1"
++            script.write_text(r"""param($Package,$Root)
++Set-StrictMode -Version Latest
++$ErrorActionPreference='Stop'
++. (Join-Path $Package 'execution/resources/rf_store_worker.ps1')
++$t=$null;$e=$null
++$ast=[Management.Automation.Language.Parser]::ParseFile((Join-Path $Package 'applications/resources/rf_interface_comsol_stage.ps1'),[ref]$t,[ref]$e)
++if($e.Count){throw 'Actual interface runner did not parse.'}
++$helper=$ast.Find({param($n)$n-is[Management.Automation.Language.FunctionDefinitionAst]-and$n.Name-ceq'Open-InterfaceRawSourceEvidence'},$true)
++. ([scriptblock]::Create($helper.Extent.Text))
++$rawSourceEvidence=Open-InterfaceRawSourceEvidence -ArtifactRunDir $Root -ExpectedParticles 2
++try{
++  $solverSummary=@{hits=0;source_ids=@(1,2)}
++  function Read-InterfaceGuiParityReport {param($Path,$ExpectedParticleIds,$ObservationRoot,$ExpectedHits) return $ExpectedParticleIds -join ','}
++  $guiVerifyReport='irrelevant';$package=@{artifact_run_dir=$Root}
++  $guiCall=@($ast.FindAll({param($n)$n-is[Management.Automation.Language.AssignmentStatementAst]-and$n.Left.Extent.Text-ceq'$guiParity'},$true))
++  if($guiCall.Count-ne1){throw 'Actual live GUI ID binding is not unique.'}
++  . ([scriptblock]::Create($guiCall[0].Extent.Text))
++  if($guiParity-cne'9,3'){throw 'GUI did not receive protected native ids in original order.'}
++  if($IsWindows){
++    try{$other=[IO.File]::Open($rawSourceEvidence.record.path,[IO.FileMode]::Open,[IO.FileAccess]::Write,[IO.FileShare]::ReadWrite);$other.Dispose();throw 'Writer lock absent'}
++    catch{if($_.Exception.InnerException-isnot[IO.IOException]){throw}}
++  }
++  $rawSourceEvidence.record|ConvertTo-Json -Compress
++}finally{$rawSourceEvidence.stream.Dispose()}
++foreach($invalid in @('{"role":"wrong","source_ids":[9,3]}','{"role":"rf_quadrupole_comsol_raw_solver_metadata"}','{"role":"rf_quadrupole_comsol_raw_solver_metadata","source_ids":[9,9]}')){
++  [IO.File]::WriteAllText($rawSourceEvidence.record.path,$invalid)
++  try{$bad=Open-InterfaceRawSourceEvidence -ArtifactRunDir $Root -ExpectedParticles 2;$bad.stream.Dispose();throw 'Invalid native cohort was accepted'}
++  catch{if($_.Exception.Message-ceq'Invalid native cohort was accepted'){throw}}
++}
++""", encoding="utf-8")
++            completed = subprocess.run(
++                ["pwsh", "-NoProfile", "-File", str(script), str(package), str(root)],
++                capture_output=True, text=True, timeout=30,
++            )
++            self.assertEqual(completed.returncode, 0, completed.stdout + completed.stderr)
++            record = json.loads(completed.stdout)
++            self.assertEqual(Path(record["path"]), source)
++            self.assertEqual(record["bytes"], len(original))
++            self.assertEqual(record["sha256"].lower(), hashlib.sha256(original).hexdigest())
++
+     def test_derives_transmission_rms_and_energy_from_terminal_state(self) -> None:
+         rows = [
+             {"particle_id": "1", "event": "source", "status": "alive", "radial_position_mm": "0", "kinetic_energy_eV": "2"},
+diff --git a/tests/components/rf_multipole_ion_optics/analysis/test_comsol_mass_filter_contract.py b/tests/components/rf_multipole_ion_optics/analysis/test_comsol_mass_filter_contract.py
+index 578914d..1cb81d9 100644
+--- a/tests/components/rf_multipole_ion_optics/analysis/test_comsol_mass_filter_contract.py
++++ b/tests/components/rf_multipole_ion_optics/analysis/test_comsol_mass_filter_contract.py
+@@ -2,6 +2,7 @@ from __future__ import annotations
+ 
+ import csv
+ import json
++import math
+ import tempfile
+ import unittest
+ from pathlib import Path
+@@ -58,6 +59,57 @@ if($outputs.Count-ne8){throw 'Existing three outputs and mapping must remain for
+             document = json.loads(result.stdout)
+             self.assertEqual(len(document["cases"]), 2)
+             self.assertEqual(len(document["outputs"]), 8)
++            self.assertFalse(any(Path(output).suffix == ".csv" for output in document["outputs"]))
++            for case in document["cases"]:
++                self.assertIn(case["particle_state"], document["outputs"])
++                self.assertEqual(Path(case["particle_state"]).name, "particle_state.parquet")
++
++    def test_existing_typed_codec_preserves_mass_filter_metrics_and_rejects_bad_cohort(self):
++        from msplatform.analysis.analyze_comsol_particle_state_metrics import derive, _load_state
++        from msplatform.io.rf_transport_observations import STATE_SCHEMA, publish_state_wire, read_states
++
++        with tempfile.TemporaryDirectory() as temporary:
++            root = Path(temporary)
++            wire = root / "private" / "particle_state_wire_0001.csv"
++            wire.parent.mkdir()
++            results = root / "results"
++            results.mkdir()
++            typed = results / "particle_state.parquet"
++            header = STATE_SCHEMA.names[:-2]
++            fields = ["-0.0", "1.25", "2.5", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12"]
++            rows = [
++                [1, "source", "alive", "none", *fields],
++                [1, "rod_exit", "alive", "none", *fields],
++                [1, "handoff", "transmitted", "none", *fields],
++                [1, "terminal", "transmitted", "none", *fields],
++                [2, "source", "alive", "none", *fields],
++                [2, "terminal", "unknown", "not_recorded", *fields[:-4], "NaN", *fields[-3:]],
++            ]
++
++            def write(rows):
++                with wire.open("w", encoding="utf-8", newline="") as stream:
++                    csv.writer(stream).writerows([header, *rows])
++
++            write(rows)
++            raw = {"role": "rf_quadrupole_comsol_raw_solver_metadata", "mass_amu": 101.5}
++            expected = derive(raw, _load_state(wire))
++            publish_state_wire(wire, typed, solver="COMSOL", prepared_count=2)
++            self.assertEqual(derive(raw, _load_state(typed)), expected)
++            self.assertEqual((expected["particles"], expected["hits"], expected["transmission"]), (2, 1, .5))
++            decoded = list(read_states(typed))
++            self.assertEqual([(r["particle_id"], r["event"], r["status"], r["terminal_reason"]) for r in decoded],
++                             [tuple(r[:4]) for r in rows])
++            self.assertEqual(decoded[0]["time_us"].hex(), float("-0.0").hex())
++            self.assertTrue(math.isnan(decoded[-1]["kinetic_energy_eV"]))
++            self.assertTrue(all(r["acceptance_status"] is None for r in decoded))
++            self.assertEqual(list(results.iterdir()), [typed])
++            bad = results / "malformed.parquet"
++            for invalid in (rows[:-1], [*rows, rows[-1]], [*rows[:-1], [3, *rows[-1][1:]]]):
++                write(invalid)
++                with self.assertRaises(ValueError):
++                    publish_state_wire(wire, bad, solver="COMSOL", prepared_count=2)
++                self.assertFalse(bad.exists())
++                self.assertTrue(wire.is_file())
+ 
+     def test_paired_case_tables_preserve_source_and_change_only_mass(self) -> None:
+         source = PROJECT_ROOT / "variants" / "quadrupole" / "config" / "particles" / "official_fixed_100.ion"
+diff --git a/tests/components/rf_multipole_ion_optics/analysis/test_frozen_particle_policy_package.py b/tests/components/rf_multipole_ion_optics/analysis/test_frozen_particle_policy_package.py
+index 856706d..38d1264 100644
+--- a/tests/components/rf_multipole_ion_optics/analysis/test_frozen_particle_policy_package.py
++++ b/tests/components/rf_multipole_ion_optics/analysis/test_frozen_particle_policy_package.py
+@@ -222,6 +222,8 @@ $execution=Invoke-IsolatedFrozenPythonModule -Python $python -Package $package `
+                     self.assertFalse(any(Path(path).parts[2] in retired_roots for path in document['files']))
+ 
+     def test_comsol_canonical_state_to_response_uses_one_frozen_analysis_package(self) -> None:
++        from msplatform.io.rf_transport_observations import STATE_SCHEMA, publish_state_wire
++
+         runner = REPO_ROOT / "src/msplatform/applications/resources/rf_mass_filter_comsol_stage.ps1"
+         source = runner.read_text(encoding="utf-8")
+         start = source.index("  foreach($case in $cases){", source.index("Invoke-RfMassFilterComsolScan -PackageRoot"))
+@@ -259,19 +261,23 @@ $execution=Invoke-IsolatedFrozenPythonModule -Python $python -Package $package `
+             results.mkdir()
+             frozen_mode = inputs / "mode.json"
+             shutil.copy2(mode_path, frozen_mode)
++            private = root / "native_work"
++            private.mkdir()
+             cases = []
+             for index, mass in enumerate(masses):
+-                state, raw, summary = (results / f"case_{index}_{name}" for name in ("state.csv", "raw.json", "summary.json"))
++                state, raw, summary = (results / f"case_{index}_{name}" for name in ("state.parquet", "raw.json", "summary.json"))
+                 raw.write_text(json.dumps(dict(role="rf_quadrupole_comsol_raw_solver_metadata",
+                                                mode="mass_filter_reference", mass_Th=mass)), encoding="utf-8")
+-                with state.open("w", newline="", encoding="utf-8") as stream:
+-                    writer = csv.DictWriter(stream, fieldnames=("particle_id", "event", "status", "radial_position_mm", "kinetic_energy_eV"))
+-                    writer.writeheader()
+-                    writer.writerows(dict(particle_id=pid, event=event,
+-                                          status="alive" if event == "source" else (
+-                                              "transmitted" if mass == center else "lost"),
+-                                          radial_position_mm=.1, kinetic_energy_eV=2.)
+-                                     for pid in range(1, 5) for event in ("source", "terminal"))
++                wire = private / f"case_{index}_state_wire.csv"
++                with wire.open("w", newline="", encoding="utf-8") as stream:
++                    writer = csv.writer(stream)
++                    writer.writerow(STATE_SCHEMA.names[:-2])
++                    writer.writerows([pid, event, "alive" if event == "source" else (
++                        "transmitted" if mass == center else "lost"), "none",
++                        *([1.] * 9), 2., .1, 0., .1]
++                        for pid in range(1, 5) for event in ("source", "terminal"))
++                publish_state_wire(wire, state, solver="COMSOL", prepared_count=4)
++                wire.unlink()
+                 cases.append(dict(mass_Th=mass, raw_metadata=str(raw), particle_state=str(state), solver_summary=str(summary)))
+             scan = inputs / "scan.json"
+             scan.write_text(json.dumps(dict(cases=cases)), encoding="utf-8")
+@@ -281,7 +287,7 @@ $execution=Invoke-IsolatedFrozenPythonModule -Python $python -Package $package `
+ Set-StrictMode -Version Latest
+ $ErrorActionPreference = 'Stop'
+ . {_ps(SUPPORT)}
+-$python = {_ps(Path(sys.executable).resolve())}
++$python = {_ps(Path(sys.executable).absolute())}
+ $package = @{{python=$python}}
+ $repoRoot = {_ps(active)}
+ $packageRoot = Join-Path $repoRoot 'src/msplatform'
+diff --git a/tests/components/rf_multipole_ion_optics/analysis/test_rf_mass_filter_comsol_worker.py b/tests/components/rf_multipole_ion_optics/analysis/test_rf_mass_filter_comsol_worker.py
+index ab3b719..35da659 100644
+--- a/tests/components/rf_multipole_ion_optics/analysis/test_rf_mass_filter_comsol_worker.py
++++ b/tests/components/rf_multipole_ion_optics/analysis/test_rf_mass_filter_comsol_worker.py
+@@ -42,8 +42,8 @@ class MassFilterComsolWorkerTests(unittest.TestCase):
+  return @{HostContextJson=($HostContext|ConvertTo-Json -Compress);WorkingDirectory=$WorkingDirectory}
+ }
+ """, encoding='utf-8')
+-            (launcher/'run_comsol_r2025b.ps1').write_text("""param($HostContextJson,$WorkingDirectory,$TaskScript,$ReportPath,$RunId,$RunDir,$CompletionPath,$StartupAttempts,$StartupReportTimeoutSeconds)
+-@{host=($HostContextJson|ConvertFrom-Json);working_directory=$WorkingDirectory;task=$TaskScript;report=$ReportPath;run_id=$RunId;run_dir=$RunDir;completion=$CompletionPath;attempts=$StartupAttempts;timeout=$StartupReportTimeoutSeconds;scan=$env:RFQUAD_SCAN_CONFIG;bootstrap=$env:COMSOL_BOOTSTRAP_REPORT}|ConvertTo-Json -Depth 10 -Compress|Set-Content -LiteralPath $env:RF_INERT_ARGS
++            (launcher/'run_comsol_r2025b.ps1').write_text("""param($HostContextJson,$WorkingDirectory,$TaskScript,$ReportPath,$RunId,$RunDir,$CompletionPath,$StartupAttempts,$StartupReportTimeoutSeconds,$TrackedScratch,$MeterRunDir,$Limits,$UsagePath,[switch]$UseManagedJob)
++@{host=($HostContextJson|ConvertFrom-Json);working_directory=$WorkingDirectory;task=$TaskScript;report=$ReportPath;run_id=$RunId;run_dir=$RunDir;completion=$CompletionPath;attempts=$StartupAttempts;timeout=$StartupReportTimeoutSeconds;scan=$env:RFQUAD_SCAN_CONFIG;bootstrap=$env:COMSOL_BOOTSTRAP_REPORT;native_work=$env:RFQUAD_MASS_FILTER_NATIVE_WORK;meter=$TrackedScratch;meter_run=$MeterRunDir;usage=$UsagePath;limit=$Limits.transient_run_directory_bytes}|ConvertTo-Json -Depth 10 -Compress|Set-Content -LiteralPath $env:RF_INERT_ARGS
+ $global:LASTEXITCODE=[int]$env:RF_INERT_EXIT
+ """, encoding='utf-8')
+             for code, resolver in ((0, 0), (17, 0), (0, 1), (0, 2)):
+@@ -53,11 +53,11 @@ $global:LASTEXITCODE=[int]$env:RF_INERT_EXIT
+                     command = """$ErrorActionPreference='Stop';Set-StrictMode -Version Latest
+ . SUPPORT
+ . LEAF
+-$env:RFQUAD_SCAN_CONFIG='original-scan';$env:COMSOL_BOOTSTRAP_REPORT='original-report'
++$env:RFQUAD_SCAN_CONFIG='original-scan';$env:COMSOL_BOOTSTRAP_REPORT='original-report';$env:RFQUAD_MASS_FILTER_NATIVE_WORK='original-work'
+ $env:RF_INERT_ARGS=ARGS;$env:RF_INERT_EXIT='EXIT';$env:RF_INERT_RESOLVER_FAIL='RESOLVER'
+ $attempted=$false;$failure=$null
+-try{Invoke-RfMassFilterComsolScan -PackageRoot ROOT -HostContext @{workspace=ROOT} -ScanConfig 'frozen-scan.json' -TaskScript 'frozen-run_scan.m' -ReportPath 'scan-report.txt' -RunId 'original-id' -RunDir ROOT -CompletionPath 'original-completion.json' -NativeAttempted ([ref]$attempted)}catch{$failure=$_.Exception.Message}
+-@{attempted=$attempted;failure=$failure;scan=$env:RFQUAD_SCAN_CONFIG;bootstrap=$env:COMSOL_BOOTSTRAP_REPORT}|ConvertTo-Json -Compress
++try{Invoke-RfMassFilterComsolScan -PackageRoot ROOT -HostContext @{workspace=ROOT} -ScanConfig 'frozen-scan.json' -TaskScript 'frozen-run_scan.m' -ReportPath 'scan-report.txt' -RunId 'original-id' -RunDir ROOT -CompletionPath 'original-completion.json' -NativeAttempted ([ref]$attempted) -MeterRunDir (Join-Path ROOT 'physical_run') -TrackedScratch (Join-Path ROOT 'private_work') -Limits ([pscustomobject]@{transient_run_directory_bytes=4096}) -UsagePath (Join-Path ROOT 'usage.json')}catch{$failure=$_.Exception.Message}
++@{attempted=$attempted;failure=$failure;scan=$env:RFQUAD_SCAN_CONFIG;bootstrap=$env:COMSOL_BOOTSTRAP_REPORT;native_work=$env:RFQUAD_MASS_FILTER_NATIVE_WORK}|ConvertTo-Json -Compress
+ """
+                     for key, value in {'SUPPORT':literal(PACKAGE/'execution/resources/run_artifact_support.ps1'),
+                         'LEAF':literal(LAUNCHER), 'ARGS':literal(arguments), 'ROOT':literal(root),
+@@ -68,6 +68,7 @@ try{Invoke-RfMassFilterComsolScan -PackageRoot ROOT -HostContext @{workspace=ROO
+                     self.assertEqual(result.returncode, 0, result.stdout+result.stderr)
+                     receipt = json.loads(result.stdout)
+                     self.assertEqual((receipt['scan'],receipt['bootstrap']),('original-scan','original-report'))
++                    self.assertEqual(receipt['native_work'], 'original-work')
+                     self.assertEqual(receipt['attempted'], not resolver)
+                     self.assertEqual(receipt['failure'], ('inert resolver failure' if resolver == 1 else 'inert nonterminating resolver failure') if resolver else
+                         'COMSOL RF+DC mass-filter scan failed.' if code else None)
+@@ -76,7 +77,8 @@ try{Invoke-RfMassFilterComsolScan -PackageRoot ROOT -HostContext @{workspace=ROO
+                         self.assertEqual(value, dict(host=dict(workspace=str(root)),working_directory=str(root),
+                             task='frozen-run_scan.m',report='scan-report.txt',run_id='original-id',run_dir=str(root),
+                             completion='original-completion.json',attempts=1,timeout=1200,
+-                            scan='frozen-scan.json',bootstrap='scan-report.txt'))
++                            scan='frozen-scan.json',bootstrap='scan-report.txt',native_work=str(root/'private_work'),
++                            meter=str(root/'private_work'),meter_run=str(root/'physical_run'),usage=str(root/'usage.json'),limit=4096))
+                     else:
+                         self.assertFalse(arguments.exists())
+ 
+@@ -97,6 +99,7 @@ try{Invoke-RfMassFilterComsolScan -PackageRoot ROOT -HostContext @{workspace=ROO
+                     run_id='20261203_120001__test__python__mass-filter-worker')
+             call = owner.call_args.kwargs
+             action = call['action'].keywords
++            self.assertEqual(call['payload']['native_execution_limits'], policy['limits'])
+             self.assertEqual(action['script'],WORKER)
+             argv = action['arguments']
+             self.assertEqual(argv[argv.index('-PythonExe')+1],str(context.python_executable))
+@@ -115,6 +118,61 @@ try{Invoke-RfMassFilterComsolScan -PackageRoot ROOT -HostContext @{workspace=ROO
+                         run_id='20261203_120002__test__python__missing-mass-launcher')
+                 owner.assert_not_called()
+ 
++    def test_shared_meter_uses_physical_override_and_preserves_old_default(self):
++        with tempfile.TemporaryDirectory() as directory:
++            root = Path(directory)
++            script = root / 'meter.ps1'
++            script.write_text("""param($Root,$Launcher,$Support)
++$ErrorActionPreference='Stop'
++. $Support
++$t=$null;$e=$null;$ast=[Management.Automation.Language.Parser]::ParseFile($Launcher,[ref]$t,[ref]$e)
++if($e.Count){throw 'Launcher syntax invalid'}
++$pick=@($ast.FindAll({param($n)$n-is[Management.Automation.Language.AssignmentStatementAst]-and$n.Left.Extent.Text-ceq'$observedRunDir'},$true))
++if($pick.Count-ne1){throw 'Launcher meter selector is not unique'}
++$choice=[scriptblock]::Create($pick[0].Extent.Text)
++$close=$ast.Find({param($n)$n-is[Management.Automation.Language.CommandAst]-and$n.GetCommandName()-ceq'Complete-ResourceUsage'},$true)
++if($null-eq$close){throw 'Launcher usage closeout absent'}
++$finish=[scriptblock]::Create($close.Extent.Text)
++$UsagePath=Join-Path $Root 'usage.json'
++$RunDir=Join-Path $Root 'native'
++$physical=Join-Path $Root 'physical'
++$scratch=Join-Path $Root 'scratch'
++$null=New-Item -ItemType Directory -Path $RunDir,$physical,$scratch
++[IO.File]::WriteAllBytes((Join-Path $RunDir 'retained'),[byte[]]@(1,2))
++[IO.File]::WriteAllBytes((Join-Path $physical 'retained'),[byte[]]@(1,2,3))
++[IO.File]::WriteAllBytes((Join-Path $scratch 'wire'),[byte[]]@(1,2,3,4))
++foreach($test in @(@{root='';bytes=6;retained=2},@{root=$physical;bytes=7;retained=3})){
++  $MeterRunDir=$test.root
++  . $choice
++  $meter=New-RepositoryScratchMeter -RunDir $observedRunDir -TrackedScratch $scratch
++  $bytes=Measure-RepositoryScratchMeter -Meter $meter -Now ([DateTimeOffset]::UtcNow) -IntervalSeconds 30 -Force
++  if($bytes-ne$test.bytes){throw 'Measured byte custody differs'}
++  Write-ResourceUsage -Path $UsagePath -Usage @{peak_run_directory_measurement_scope='run_directory_and_tracked_scratch';peak_run_directory_bytes=$bytes;status='running'}
++  $null=& $finish
++  $final=(Get-Content -LiteralPath $UsagePath -Raw|ConvertFrom-Json)
++  if($final.final_retained_bytes-ne$test.retained-or$final.peak_run_directory_bytes-ne$test.bytes){throw 'Final physical custody differs'}
++}
++foreach($test in @(@{root=$scratch;message='must not overlap'},@{root=(Join-Path $Root 'missing');message='does not exist|Cannot find path'})){
++  $MeterRunDir=$test.root
++  . $choice
++  try{$null=New-RepositoryScratchMeter -RunDir $observedRunDir -TrackedScratch $scratch;throw 'Unsafe path accepted'}
++  catch{if($_.Exception.Message-notmatch$test.message){throw}}
++}
++if(-not$IsWindows-and(Test-Path -LiteralPath '/dev/shm')) {
++  $foreign='/dev/shm/not-an-authorized-run'
++  if((Get-RepositoryMeterVolume -Path $foreign)-cne(Get-RepositoryMeterVolume -Path $RunDir)){
++    try{$null=New-RepositoryScratchMeter -RunDir $foreign -TrackedScratch $scratch;throw 'Cross-volume path accepted'}
++    catch{if($_.Exception.Message-notlike '*same volume*'){throw}}
++  }
++}
++""", encoding='utf-8')
++            result = subprocess.run(
++                ['pwsh', '-NoProfile', '-NonInteractive', '-File', str(script), '-Root', str(root),
++                 '-Launcher', str(LAUNCHER.parent/'run_comsol_r2025b.ps1'),
++                 '-Support', str(PACKAGE/'execution/resources/resource_process_support.ps1')],
++                cwd=root, capture_output=True, text=True, encoding='utf-8', timeout=20)
++            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
++
+     def test_retired_resource_is_absent_and_attempted_worker_needs_original_completion(self):
+         old = PACKAGE/'workflows/resources/run_mass_filter_comsol.ps1'
+         self.assertFalse(old.exists())
+@@ -128,6 +186,11 @@ $t=$null;$e=$null;$ast=[Management.Automation.Language.Parser]::ParseFile(WORKER
+ $definition=$ast.Find({param($n)$n-is[Management.Automation.Language.FunctionDefinitionAst]-and$n.Name-eq'Get-MassFilterComsolWriterCompletion'},$true)
+ . ([scriptblock]::Create($definition.Extent.Text))
+ $nativeAttempted=$true;$RunId='original-id';$launcherCompletion=MISSING
++$privateWire=Join-Path (Split-Path $launcherCompletion) 'native-work/particle_state_wire_0001.csv'
++$null=New-Item -ItemType Directory -Path (Split-Path $privateWire)
++[IO.File]::WriteAllText($privateWire,'native incomplete')
++try{$null=Get-MassFilterComsolWriterCompletion -ForPublication;throw 'missing original receipt accepted for conversion'}catch{if($_.Exception.Message-cne'COMSOL mass-filter launcher completion is unknown.'){throw}}
++if([IO.File]::ReadAllText($privateWire)-cne'native incomplete'){throw 'Unconfirmed writer evidence was altered.'}
+ try{$null=Get-MassFilterComsolWriterCompletion;throw 'missing original receipt accepted'}catch{if($_.Exception.Message-cne'COMSOL mass-filter launcher completion is unknown.'){throw}}
+ $nativeAttempted=$false;$r=Get-MassFilterComsolWriterCompletion
+ if($r.operations.Count-ne0-or$r.resource_releases.Count-ne0){throw 'unstarted native operation invented'}
+diff --git a/tests/contracts/test_rf_transport_metrics.py b/tests/contracts/test_rf_transport_metrics.py
+index 6a8812a..15bae62 100644
+--- a/tests/contracts/test_rf_transport_metrics.py
++++ b/tests/contracts/test_rf_transport_metrics.py
+@@ -9,7 +9,9 @@ import tempfile
+ import unittest
+ 
+ from msplatform.components.rf_multipole.transport_metrics import derive
++from msplatform.io.comsol_finite_observations import EVENT_SCHEMA, TABLES, TRAJECTORY_SCHEMA, publish_finite_tables
+ from msplatform.io.file_identity import file_sha256
++from msplatform.io.rf_transport_observations import STATE_SCHEMA
+ from msplatform.io.release_state_table import RELEASE_STATE_TABLE_FORMAT, write_release_state_table
+ from msplatform.io.rf_transport_source import read_bound_rf_transport_source
+ from msplatform.results.rf_transport import read_rf_transport_rows
+@@ -17,8 +19,12 @@ from tests.components.rf_multipole_ion_optics.domain.test_analyze_comsol_transpo
+ from tests.test_support.retirement import module_is_retired
+ 
+ 
+-def _write_rows(path, rows):
+-    fields = list(dict.fromkeys(name for row in rows for name in row))
++def _write_rows(path, rows, schema=None):
++    if schema is not None:
++        fields = schema.names
++        rows = [dict.fromkeys(fields, 0.) | row for row in rows]
++    else:
++        fields = list(dict.fromkeys(name for row in rows for name in row))
+     with path.open("w", encoding="utf-8-sig", newline="") as stream:
+         writer = csv.DictWriter(stream, fieldnames=fields)
+         writer.writeheader()
+@@ -29,6 +35,7 @@ class RfTransportMetricsCliTests(unittest.TestCase):
+     def test_retired_backend_modules_have_no_active_aliases(self):
+         for retired in (
+             "msplatform.backends.comsol.rf_transport_metrics",
++            "msplatform.compute.rf_transport_metrics",
+             "msplatform.backends.simion.transport_result",
+             "msplatform.particle_release.rf_transport_source",
+         ):
+@@ -44,6 +51,13 @@ class RfTransportMetricsCliTests(unittest.TestCase):
+             (9007199254740993, "transmitted", "acceptance_surface", "accepted", "none"),
+             (17, "unknown", "time_window_end", "rejected", "usable_radius_exceeded"),
+         ])
++        for row in state:
++            row.setdefault("terminal_reason", "none")
++            row.setdefault("acceptance_status", "unresolved")
++            row.setdefault("acceptance_reason", "none")
++        for row in events:
++            row.update(status="observed", terminal_reason="none", acceptance_status="unresolved",
++                       acceptance_reason="none", exit_port_radius_mm="NaN")
+         source = [dict(particle_id="9007199254740993"), dict(particle_id="17")]
+         metadata = dict(particle_count=2, schema_version=1, role="multipole_canonical_particle_source_metadata",
+                         source_storage_format=RELEASE_STATE_TABLE_FORMAT)
+@@ -72,16 +86,41 @@ class RfTransportMetricsCliTests(unittest.TestCase):
+             output = root / "results" / "metrics.json"
+             working = root / "external-working-directory"
+             working.mkdir()
+-            arguments = [sys.executable, "-I", "-m", "msplatform.compute.rf_transport_metrics"]
++            arguments = [sys.executable, "-I", "-m", "msplatform.applications.rf_transport_analysis"]
+             for name, path in records.items():
+                 arguments += ["--" + name, str(path)]
+-            result = subprocess.run(arguments + ["--output", str(output)], cwd=working,
++            rejected = subprocess.run(arguments + ["--output", str(output)], cwd=working,
++                                      capture_output=True, text=True, timeout=30)
++            self.assertNotEqual(rejected.returncode, 0)
++            self.assertIn("current Parquet or explicitly recorded CSV", rejected.stderr)
++            self.assertFalse(output.exists())
++            result = subprocess.run(arguments + ["--recorded-csv", "--output", str(output)], cwd=working,
+                                     capture_output=True, text=True, timeout=30)
+             self.assertEqual(result.returncode, 0, result.stderr)
+             self.assertEqual(json.loads(output.read_text(encoding="utf-8")), expected)
+             self.assertEqual(output.read_text(encoding="utf-8"), json.dumps(expected, indent=2) + "\n")
+             self.assertEqual(before, {path: path.read_bytes() for path in records.values()})
+ 
++            private = root / "work" / ("b" * 32)
++            private.mkdir(parents=True)
++            wires = {key: private / (key + ".csv") for key in TABLES}
++            _write_rows(wires["events"], events, EVENT_SCHEMA)
++            _write_rows(wires["trajectories"], [], TRAJECTORY_SCHEMA)
++            for key in ("primary_canonical", "control_canonical"):
++                _write_rows(wires[key], state, STATE_SCHEMA)
++            typed_directory = root / "current" / "results"
++            typed_directory.mkdir(parents=True)
++            publish_finite_tables(wires, typed_directory)
++            for argument, key in (("events", "events"), ("primary-state", "primary_canonical"),
++                                  ("control-state", "control_canonical")):
++                arguments[arguments.index("--" + argument) + 1] = str(typed_directory / TABLES[key])
++            typed_path = root / "typed-metrics.json"
++            result = subprocess.run(arguments + ["--output", str(typed_path)], cwd=working,
++                                    capture_output=True, text=True, timeout=30)
++            self.assertEqual(result.returncode, 0, result.stderr)
++            # Both paths have the same independently derived scientific JSON.
++            self.assertEqual(typed_path.read_bytes(), output.read_bytes())
++
+     def test_old_source_read_is_hash_bound_and_never_typed_fallback(self):
+         with tempfile.TemporaryDirectory() as temporary:
+             path = Path(temporary) / "recorded-source.csv"
+diff --git a/tests/contracts/test_rf_typed_state_consumers.py b/tests/contracts/test_rf_typed_state_consumers.py
+index c6302d6..03e2c8f 100644
+--- a/tests/contracts/test_rf_typed_state_consumers.py
++++ b/tests/contracts/test_rf_typed_state_consumers.py
+@@ -58,7 +58,7 @@ class RfTypedStateConsumersTests(unittest.TestCase):
+         import json
+ 
+         from msplatform.components.rf_multipole.transport_metrics import derive
+-        from msplatform.compute.rf_transport_metrics import read_recorded_tables
++        from msplatform.applications.rf_transport_analysis import read_recorded_tables
+         from msplatform.io.comsol_finite_observations import (
+             EVENT_SCHEMA, TABLES, TRAJECTORY_SCHEMA, publish_finite_tables,
+         )
+@@ -97,11 +97,15 @@ class RfTypedStateConsumersTests(unittest.TestCase):
+             results.mkdir(parents=True)
+             publish_finite_tables(wires, results)
+             keys = ("events", "primary_canonical", "control_canonical")
+-            old = read_recorded_tables(*(wires[key] for key in keys))
++            old = read_recorded_tables(*(wires[key] for key in keys), recorded_csv=True)
+             new = read_recorded_tables(*(results / TABLES[key] for key in keys))
+             self.assertEqual(json.dumps(derive(*old, resolved, numerics)), json.dumps(derive(*new, resolved, numerics)))
+             with self.assertRaisesRegex(ValueError, "one consistent complete table format"):
+                 read_recorded_tables(wires["events"], *(results / TABLES[key] for key in keys[1:]))
++            with self.assertRaisesRegex(ValueError, "explicitly recorded CSV"):
++                read_recorded_tables(*(wires[key] for key in keys))
++            with self.assertRaisesRegex(ValueError, "explicitly recorded CSV"):
++                read_recorded_tables(*(results / TABLES[key] for key in keys), recorded_csv=True)
+ 
+ 
+     def test_prepared_cross_solver_selects_authenticated_typed_state_only(self):
+diff --git a/tests/contracts/test_verify_changed.py b/tests/contracts/test_verify_changed.py
+index ef1f808..3d3bc0f 100644
+--- a/tests/contracts/test_verify_changed.py
++++ b/tests/contracts/test_verify_changed.py
+@@ -571,7 +571,7 @@ class ChangedGateContractTests(unittest.TestCase):
+     def test_installed_rf_transport_metrics_selects_original_domain_owner(self):
+         for path in ("src/msplatform/components/rf_multipole/transport_metrics.py",
+                      "src/msplatform/results/rf_transport.py", "src/msplatform/io/rf_transport_source.py",
+-                     "src/msplatform/compute/rf_transport_metrics.py",
++                     "src/msplatform/applications/rf_transport_analysis.py",
+                      "src/msplatform/io/scientific_parquet.py",
+                      "src/msplatform/io/rf_transport_observations.py",
+                      "src/msplatform/io/rf_simion_observations.py",
+@@ -877,7 +877,7 @@ foreach($case in $cases){{
+             "src/msplatform/adapters/comsol/rf_stationary_field.py",
+             "src/msplatform/contracts/rf_pa_identity.py",
+             "src/msplatform/results/rf_prepared_field_lineage.py",
+-            "src/msplatform/compute/rf_transport_metrics.py",
++            "src/msplatform/applications/rf_transport_analysis.py",
+             "src/msplatform/adapters/simion/resources/rf_drive.lua",
+             "src/msplatform/adapters/simion/resources/voltage_waveforms.lua",
+             "src/msplatform/adapters/simion/rf_observations.py",
+diff --git a/tools/repository/gate_catalog.json b/tools/repository/gate_catalog.json
+index 2b6e8c1..282b8c7 100644
+--- a/tools/repository/gate_catalog.json
++++ b/tools/repository/gate_catalog.json
+@@ -581,7 +581,7 @@
+           "reason": "installed_rf_configuration_or_analysis_changed"
+         },
+         {
+-          "regex": "^src/msplatform/(?:compute/rf_transport_metrics|components/rf_multipole/transport_metrics|results/rf_transport|analysis/particles/transport|io/(?:rf_transport_observations|rf_simion_observations|comsol_finite_observations|scientific_parquet))\\.py$",
++          "regex": "^src/msplatform/(?:applications/rf_transport_analysis|components/rf_multipole/transport_metrics|results/rf_transport|analysis/particles/transport|io/(?:rf_transport_observations|rf_simion_observations|comsol_finite_observations|scientific_parquet))\\.py$",
+           "reason": "installed_rf_configuration_or_analysis_changed"
+         },
+         {
+@@ -2031,6 +2031,8 @@
+             "matches": [
+               {"exact": "tests/test_support/retirement.py", "reason": "retired_module_assertion_changed"},
+               {"exact": "src/msplatform/results/rf_transport.py", "reason": "rf_transport_records_changed"},
++              {"exact": "src/msplatform/applications/rf_transport_analysis.py", "reason": "rf_transport_analysis_worker_changed"},
++              {"exact": "src/msplatform/applications/resources/run_finite_3d_transport.ps1", "reason": "rf_transport_analysis_worker_changed"},
+               {"exact": "src/msplatform/io/rf_transport_source.py", "reason": "rf_transport_records_changed"},
+               {"exact": "src/msplatform/execution/rf_worker.py", "reason": "rf_worker_private_work_changed"},
+               {"regex": "^src/msplatform/io/(?:rf_transport_observations|rf_simion_observations|comsol_finite_observations|scientific_parquet)\\.py$", "reason": "rf_typed_tables_changed"}
+@@ -4125,7 +4127,7 @@
+           "reason": "installed_rf_configuration_or_analysis_changed"
+         },
+         {
+-          "regex": "^src/msplatform/(?:compute/rf_transport_metrics|components/rf_multipole/transport_metrics|results/rf_transport|analysis/particles/transport|io/(?:rf_transport_observations|rf_simion_observations|comsol_finite_observations|scientific_parquet))\\.py$",
++          "regex": "^src/msplatform/(?:applications/rf_transport_analysis|components/rf_multipole/transport_metrics|results/rf_transport|analysis/particles/transport|io/(?:rf_transport_observations|rf_simion_observations|comsol_finite_observations|scientific_parquet))\\.py$",
+           "reason": "installed_rf_configuration_or_analysis_changed"
+         },
+         {
+@@ -4575,7 +4577,7 @@
+           "reason": "installed_rf_configuration_or_analysis_changed"
+         },
+         {
+-          "regex": "^src/msplatform/(?:compute/rf_transport_metrics|components/rf_multipole/transport_metrics|results/rf_transport|analysis/particles/transport|io/(?:rf_transport_observations|rf_simion_observations|comsol_finite_observations|scientific_parquet))\\.py$",
++          "regex": "^src/msplatform/(?:applications/rf_transport_analysis|components/rf_multipole/transport_metrics|results/rf_transport|analysis/particles/transport|io/(?:rf_transport_observations|rf_simion_observations|comsol_finite_observations|scientific_parquet))\\.py$",
+           "reason": "installed_rf_configuration_or_analysis_changed"
+         },
+         {
+@@ -7375,6 +7377,7 @@
+           "regex": "^src/msplatform/(?:applications/resources/rf_(?:mass_filter_(?:comsol|simion)_stage|simion_run_inputs)|adapters/comsol/launcher/rf_mass_filter_scan|adapters/simion/resources/rf_run_config)\\.ps1$",
+           "reason": "rf_mass_filter_native_resource_changed"
+         },
++        {"regex": "^src/msplatform/(?:analysis/analyze_comsol_particle_state_metrics\\.py|adapters/comsol/matlab/mass_filter_reference/run_scan\\.m|adapters/comsol/launcher/run_comsol_r2025b\\.ps1)$", "reason": "rf_comsol_mass_and_state_publication_changed"},
+         {
+           "exact": "tools/repository/verify_rf_multipole.ps1",
+           "reason": "rf_gate_actual_consumer_changed"
+@@ -7396,7 +7399,7 @@
+           "reason": "installed_rf_configuration_or_analysis_changed"
+         },
+         {
+-          "regex": "^src/msplatform/(?:compute/rf_transport_metrics|components/rf_multipole/transport_metrics|results/rf_transport|analysis/particles/transport|io/(?:rf_transport_observations|rf_simion_observations|comsol_finite_observations|scientific_parquet))\\.py$",
++          "regex": "^src/msplatform/(?:applications/rf_transport_analysis|components/rf_multipole/transport_metrics|results/rf_transport|analysis/particles/transport|io/(?:rf_transport_observations|rf_simion_observations|comsol_finite_observations|scientific_parquet))\\.py$",
+           "reason": "installed_rf_configuration_or_analysis_changed"
+         },
+         {
+@@ -7664,6 +7667,7 @@
+               "tests/components/rf_multipole_ion_optics/analysis/test_comsol_prepared_typed_state.py",
+               "tests/components/rf_multipole_ion_optics/analysis/test_interface_installed_bootstrap.py",
+               "tests/components/rf_multipole_ion_optics/analysis/test_interface_postprocess_child.py",
++              "tests/components/rf_multipole_ion_optics/analysis/test_analyze_comsol_particle_state_metrics.py",
+               "tests/components/rf_multipole_ion_optics/analysis/test_interface_public_owner.py",
+               "tests/components/rf_multipole_ion_optics/analysis/test_rf_finite_run_authorization.py"
+             ],
+@@ -7835,6 +7839,7 @@
+                 "regex": "^src/msplatform/(?:applications/resources/rf_mass_filter_comsol_stage|adapters/comsol/launcher/rf_mass_filter_scan)\\.ps1$",
+                 "reason": "rf_mass_filter_comsol_resource_changed"
+               },
++              {"regex": "^src/msplatform/(?:analysis/analyze_comsol_particle_state_metrics\\.py|adapters/comsol/matlab/mass_filter_reference/run_scan\\.m|adapters/comsol/launcher/run_comsol_r2025b\\.ps1)$", "reason": "rf_comsol_mass_and_state_publication_changed"},
+               {
+                 "exact": "src/msplatform/components/rf_multipole/variants/quadrupole/config/comsol_solver_numerics.json",
+                 "reason": "quadrupole_comsol_numerics_changed"
+@@ -7843,7 +7848,9 @@
+             "modules": [
+               "tests/components/rf_multipole_ion_optics/analysis/test_comsol_workflow_architecture_contract.py",
+               "tests/components/rf_multipole_ion_optics/analysis/test_comsol_mass_filter_contract.py",
+-              "tests/components/rf_multipole_ion_optics/analysis/test_rf_mass_filter_comsol_worker.py"
++              "tests/components/rf_multipole_ion_optics/analysis/test_rf_mass_filter_comsol_worker.py",
++              "tests/components/rf_multipole_ion_optics/analysis/test_analyze_comsol_particle_state_metrics.py",
++              "tests/components/rf_multipole_ion_optics/analysis/test_frozen_particle_policy_package.py"
+             ],
+             "dependency_profile": "locked"
+           },
+@@ -8059,7 +8066,7 @@
+           "reason": "installed_rf_configuration_or_analysis_changed"
+         },
+         {
+-          "regex": "^src/msplatform/(?:compute/rf_transport_metrics|components/rf_multipole/transport_metrics|results/rf_transport|analysis/particles/transport|io/(?:rf_transport_observations|rf_simion_observations|comsol_finite_observations|scientific_parquet))\\.py$",
++          "regex": "^src/msplatform/(?:applications/rf_transport_analysis|components/rf_multipole/transport_metrics|results/rf_transport|analysis/particles/transport|io/(?:rf_transport_observations|rf_simion_observations|comsol_finite_observations|scientific_parquet))\\.py$",
+           "reason": "installed_rf_configuration_or_analysis_changed"
+         },
+         {
+@@ -8205,7 +8212,7 @@
+           "reason": "installed_rf_configuration_or_analysis_changed"
+         },
+         {
+-          "regex": "^src/msplatform/(?:compute/rf_transport_metrics|components/rf_multipole/transport_metrics|results/rf_transport|analysis/particles/transport|io/(?:rf_transport_observations|rf_simion_observations|comsol_finite_observations|scientific_parquet))\\.py$",
++          "regex": "^src/msplatform/(?:applications/rf_transport_analysis|components/rf_multipole/transport_metrics|results/rf_transport|analysis/particles/transport|io/(?:rf_transport_observations|rf_simion_observations|comsol_finite_observations|scientific_parquet))\\.py$",
+           "reason": "installed_rf_configuration_or_analysis_changed"
+         },
+         {
