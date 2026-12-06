@@ -1,0 +1,16 @@
+diff --git a/tests/contracts/test_project_gate_prevalidation.py b/tests/contracts/test_project_gate_prevalidation.py
+index 376018b1134b60066234d861a271002b47ceb7eb..b51d032b97746c0a7f4c8a4915930b388533d319 100644
+--- a/tests/contracts/test_project_gate_prevalidation.py
++++ b/tests/contracts/test_project_gate_prevalidation.py
+@@ -171,9 +171,9 @@ class ProjectGatePrevalidationTests(unittest.TestCase):
+         launcher = self.root / "tools/repository/electron_source_verify.ps1"
+         rejected = subprocess.run(
+             [PWSH, "-NoProfile", "-File", str(launcher), "-Component", "not_a_component"],
+-            cwd=self.root, capture_output=True, text=True, timeout=30)
++            cwd=self.root, capture_output=True, timeout=30)
+         self.assertNotEqual(rejected.returncode, 0)
+-        self.assertIn("not_a_component", rejected.stderr)
++        self.assertIn(b"not_a_component", rejected.stderr)
+         self.assertEqual(self.calls(), [])
+ 
+     def test_relocated_oa_gate_keeps_discovery_and_rejects_retired_entry(self):
