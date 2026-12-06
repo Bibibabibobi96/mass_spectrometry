@@ -316,9 +316,14 @@ def write_checkpoint_evolution_outputs(
     checkpoints_path: Path, figure_path: Path, metadata_path: Path, data_path: Path,
     *, frame_id: str = "oatof_global_cartesian", checkpoint_axes: dict[str, str] | None = None,
 ) -> None:
-    """Write detector-blind diagnostics in the explicitly declared native frame."""
-
-    checkpoints = pd.read_csv(checkpoints_path)
+    """Read recorded checkpoints and publish the comparison table as Parquet."""
+    if Path(data_path).suffix.casefold() != ".parquet":
+        raise ValueError("checkpoint diagnostics require a .parquet table destination")
+    if Path(checkpoints_path).suffix.casefold() != ".parquet":
+        raise ValueError("recorded checkpoint input must be Parquet")
+    if Path(data_path).exists():
+        raise FileExistsError(data_path)
+    checkpoints = pd.read_parquet(checkpoints_path)
     summaries = []
     for event in _CHECKPOINT_AXIAL_AXIS:
         rows = checkpoints.loc[checkpoints["event"].eq(event)]
@@ -432,7 +437,7 @@ def write_checkpoint_evolution_outputs(
     figure_path.parent.mkdir(parents=True, exist_ok=True)
     figure.savefig(figure_path, dpi=190)
     plt.close(figure)
-    table.to_csv(data_path, index=False, lineterminator="\n")
+    _write_checkpoint_table(table, data_path)
     metadata_path.write_text(
         json.dumps(
             {
@@ -455,3 +460,20 @@ def write_checkpoint_evolution_outputs(
             }, indent=2,
         ) + "\n", encoding="utf-8", newline="\n",
     )
+
+
+def _write_checkpoint_table(table: pd.DataFrame, path: Path) -> None:
+    import pyarrow as pa
+
+    from msplatform.io.scientific_parquet import publish_rows
+
+    labels = {"event", "local_propagation_axis"}
+    fields = [
+        pa.field(name, pa.string(), nullable=False) if name in labels
+        else pa.field(name, pa.int64(), nullable=False) if name == "particle_count"
+        else pa.field(name, pa.float64())
+        for name in table.columns
+    ]
+    schema = pa.schema(fields, metadata={b"role": b"checkpoint_evolution_metrics", b"schema_version": b"1"})
+    rows = table.astype(object).where(table.notna(), None).to_dict(orient="records")
+    publish_rows(path, schema, rows)

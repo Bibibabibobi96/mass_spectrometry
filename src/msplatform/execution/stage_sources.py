@@ -65,27 +65,53 @@ def guard_source_output(stack: ExitStack, manifest_path: Path, relative: str) ->
     return guard_source_output_path(stack, manifest_path, manifest_path.parent / relative)
 
 
-def declare_stage_payload(session: RunSession) -> list[Path]:
+def _declare_stage_roles(session: RunSession) -> None:
     for path in session.artifact_run_dir.rglob("*"):
         if path.is_file() and path.name != "run_manifest.json" and str(path) not in session.file_roles:
             session.declare_file(path, classify_file(path))
-    config = read_stage_json(session.run_config)
-    inputs = set()
-    for value in config.get("inputs", {}).values():
-        if isinstance(value, Mapping) and "path" in value:
-            inputs.add(record_path(value, base_dir=session.artifact_run_dir))
-        elif isinstance(value, str):
-            path = Path(value)
-            inputs.add(path.resolve() if path.is_absolute() else (session.artifact_run_dir / value).resolve())
-        elif isinstance(value, list):
-            for item in value:
-                if isinstance(item, Mapping) and "path" in item:
-                    inputs.add(record_path(item, base_dir=session.artifact_run_dir))
-                elif isinstance(item, str):
-                    path = Path(item)
-                    inputs.add(path.resolve() if path.is_absolute() else (session.artifact_run_dir / path).resolve())
+
+
+def _stage_inventory(root: Path) -> list[Path]:
+    # Role declaration can create logs/file_roles.json; take the inventory after it.
     return [
-        path
-        for path in session.artifact_run_dir.rglob("*")
-        if path.is_file() and path.name not in {"run_config.json", "run_manifest.json"} and path.resolve() not in inputs
+        path for path in root.rglob("*")
+        if path.is_file() and path.name not in {"run_config.json", "run_manifest.json"}
     ]
+
+
+def declare_stage_inventory(session: RunSession) -> list[Path]:
+    """Record file roles and list payload members, excluding the two owner documents."""
+    _declare_stage_roles(session)
+    return _stage_inventory(session.artifact_run_dir)
+
+
+def _stage_input_path(root: Path, value: Any) -> Path | None:
+    if isinstance(value, Mapping) and "path" in value:
+        return record_path(value, base_dir=root)
+    if isinstance(value, str):
+        path = Path(value)
+        return path if path.is_absolute() else root / path
+    return None
+
+
+def declare_stage_payload(session: RunSession, *, declare_path_inputs: bool = False) -> list[Path]:
+    """Declare stage files and exclude bound inputs from the published outputs.
+
+    Some native stages supply direct path inputs that still need retention roles;
+    already-declared roles always win. Record inputs already carry their own roles.
+    """
+    _declare_stage_roles(session)
+    config = read_stage_json(session.run_config)
+    if not isinstance(config, Mapping):
+        raise ValueError(f"Stage run config must be a JSON object: {session.run_config}")
+    inputs = set()
+    root = session.artifact_run_dir
+    for value in config.get("inputs", {}).values():
+        for item in value if isinstance(value, list) else (value,):
+            path = _stage_input_path(root, item)
+            if path is None:
+                continue
+            if declare_path_inputs and isinstance(value, str) and path.is_file() and str(path) not in session.file_roles:
+                session.declare_file(path, classify_file(path))
+            inputs.add(path.resolve())
+    return [path for path in _stage_inventory(root) if path.resolve() not in inputs]

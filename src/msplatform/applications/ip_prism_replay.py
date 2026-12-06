@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any
 from msplatform.execution.context import ExecutionContext
 from msplatform.execution.run_session import RunSession
+from msplatform.execution.stage_sources import declare_stage_inventory
 import hashlib
 import json
 import math
@@ -230,16 +231,6 @@ def _source_records(author: dict) -> list[dict]:
     return list(records.values())
 
 
-def _declare_payload(session: RunSession) -> list[Path]:
-    outputs = []
-    for path in session.artifact_run_dir.rglob("*"):
-        if path.is_file() and path.name not in {"run_config.json", "run_manifest.json"}:
-            if str(path) not in session.file_roles:
-                session.declare_file(path, classify_file(path))
-            outputs.append(path)
-    return outputs
-
-
 def _assemble_action(session: RunSession, *, contract_path: Path, code_records: list[dict]) -> dict:
     try:
         run = session.artifact_run_dir
@@ -262,13 +253,13 @@ def _assemble_action(session: RunSession, *, contract_path: Path, code_records: 
             immutable_input_records=immutable)
         summary = analyze_replay_package(run)
         write_json(run/"summary.json", summary)
-        outputs = _declare_payload(session)
+        outputs = declare_stage_inventory(session)
         return dict(status="success", summary=summary, output_paths=outputs,
             required_output_paths=[run/"summary.json", *[Path(c["directory"])/"local.iob" for c in resolved["cases"]]],
             retention_preserve_paths=[], manifest_extra_fields={})
     except BaseException as failure:
         try:
-            failure.failure_output_paths = _declare_payload(session)
+            failure.failure_output_paths = declare_stage_inventory(session)
         except BaseException as secondary:
             failure.add_note("replay failure evidence selection: " + repr(secondary))
         raise

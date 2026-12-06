@@ -22,8 +22,8 @@ from msplatform.io.manifest_records import record_path
 from msplatform.io.strict_json import load_json_object
 from msplatform.io.manifest_records import freeze_file
 from msplatform.execution.owner import run_managed_stage, standalone_native_store
-from msplatform.execution.retention import classify_file
 from msplatform.execution.run_session import RunSession
+from msplatform.execution.stage_sources import declare_stage_payload
 from msplatform.io.file_identity import canonical_json_sha256, guarded_file_identity
 from msplatform.io.manifest_records import file_record, verify_record
 from msplatform.execution.recovery import WholeUnitReplayUnit, build_whole_unit_replay_plan
@@ -132,24 +132,6 @@ def _remove_private_source_wire(log_dir: Path, *, writer_unknown: bool, host_unk
     path = log_dir / 'pulse-source-wire.csv'
     if not writer_unknown and not host_unknown and not path.is_symlink():
         path.unlink(missing_ok=True)
-
-
-def _declare_payload(session: RunSession) -> list[Path]:
-    for path in session.artifact_run_dir.rglob("*"):
-        if path.is_file() and path.name != "run_manifest.json" and str(path) not in session.file_roles:
-            session.declare_file(path, classify_file(path))
-    config = _read(session.run_config)
-    inputs = set()
-    from msplatform.io.manifest_records import record_path
-    for value in config.get("inputs", {}).values():
-        if isinstance(value, Mapping) and "path" in value:
-            inputs.add(record_path(value, base_dir=session.artifact_run_dir))
-        elif isinstance(value, str):
-            path = Path(value)
-            inputs.add(path.resolve() if path.is_absolute() else (session.artifact_run_dir / path).resolve())
-    return [path for path in session.artifact_run_dir.rglob("*")
-            if path.is_file() and path.name not in {"run_config.json", "run_manifest.json"}
-            and path.resolve() not in inputs]
 
 
 def load_completed_pulse_stages(plan_path, predecessor_manifest, snapshot_manifest):
@@ -345,7 +327,7 @@ def _execute(session: RunSession, *, request_path, request_record, resource_reco
             # Native writer has drained (or never started); this is a private
             # solver input wire and is not a published scientific payload.
             _remove_private_source_wire(session.log_dir, writer_unknown=unknown, host_unknown=host_unknown)
-            outputs=_declare_payload(session)
+            outputs=declare_stage_payload(session)
             if failure is not None:
                 failure.failure_output_paths=outputs
                 actual=phase_receipts.get(active,{})

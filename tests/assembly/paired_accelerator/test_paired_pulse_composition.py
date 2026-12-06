@@ -59,7 +59,7 @@ class PairedPulseCompositionTests(unittest.TestCase):
             predecessor_record=file_record(predecessor),committed_new_bytes=1024,caller_record=file_record(Path(__file__)))
         with patch.object(application,'current_native_artifact_scope',return_value=scope), \
              patch.object(application,'load_completed_pulse_stages',return_value=completed), \
-             patch.object(application,'_declare_payload',return_value=[]):
+             patch.object(application,'declare_stage_payload',return_value=[]):
             if fail_phase:
                 with self.assertRaisesRegex(RuntimeError,'ORIGINAL_PULSE_FAILURE'):
                     application._execute(session,**options)

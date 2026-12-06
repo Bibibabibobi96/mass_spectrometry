@@ -18,8 +18,8 @@ from msplatform.execution.owner import (
     run_managed_stage,
     standalone_native_store,
 )
-from msplatform.execution.retention import classify_file
 from msplatform.execution.run_session import RunSession
+from msplatform.execution.stage_sources import declare_stage_payload
 from msplatform.io.file_identity import guarded_file_identity
 from msplatform.io.manifest_records import file_record, validate_file_record
 from msplatform.results.mr_batch_continuation import continuation_protection_projection
@@ -335,31 +335,6 @@ def _retain_native_gui_sources(session, request, store, accelerator_admission, a
     scope['required_source_assets'].update(asset_ids)
 
 
-def _declare_payload(session: RunSession) -> list[Path]:
-    for path in session.artifact_run_dir.rglob("*"):
-        if path.is_file() and path.name != "run_manifest.json" and str(path) not in session.file_roles:
-            session.declare_file(path, classify_file(path))
-    config = _read(session.run_config)
-    for value in config.get("inputs", {}).values():
-        if isinstance(value, str):
-            path = Path(value)
-            if not path.is_absolute():
-                path = session.artifact_run_dir / path
-            if path.is_file() and str(path) not in session.file_roles:
-                session.declare_file(path, classify_file(path))
-    inputs = set()
-    from msplatform.io.manifest_records import record_path
-    for value in config.get("inputs", {}).values():
-        if isinstance(value, Mapping) and "path" in value:
-            inputs.add(record_path(value, base_dir=session.artifact_run_dir))
-        elif isinstance(value, str):
-            path = Path(value)
-            inputs.add(path.resolve() if path.is_absolute() else (session.artifact_run_dir / value).resolve())
-    return [path for path in session.artifact_run_dir.rglob("*")
-            if path.is_file() and path.name not in {"run_config.json", "run_manifest.json"}
-            and path.resolve() not in inputs]
-
-
 def _execute(session: RunSession, *, artifact_store: Any, request: Mapping[str, Any],
              request_record: Mapping[str, Any], controller_record: Mapping[str, Any],
              retention: Mapping[str, Any], committed_new_bytes: int,
@@ -425,7 +400,7 @@ def _execute(session: RunSession, *, artifact_store: Any, request: Mapping[str, 
         summary = _read(summary_path)
         if summary.get("role") != "mrtof_finite_3d_two_prism_voltage_trial" or summary.get("status") != "success":
             raise ValueError("OA–MR controller did not publish its scientific success summary")
-        outputs = _declare_payload(session)
+        outputs = declare_stage_payload(session, declare_path_inputs=True)
         _retain_native_gui_sources(session, request, artifact_store, accelerator_admission,
                                    accelerator_asset_id, native_family_binding)
         return dict(status="success", summary=summary,
@@ -433,7 +408,7 @@ def _execute(session: RunSession, *, artifact_store: Any, request: Mapping[str, 
             retention_preserve_paths=[], manifest_extra_fields={})
     except BaseException as failure:
         try:
-            failure.failure_output_paths = _declare_payload(session)
+            failure.failure_output_paths = declare_stage_payload(session, declare_path_inputs=True)
         except BaseException as secondary:
             failure.add_note(f"OA–MR failure evidence selection failed: {secondary!r}")
         raise

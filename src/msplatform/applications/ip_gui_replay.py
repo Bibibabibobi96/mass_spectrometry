@@ -11,8 +11,8 @@ from msplatform.io.manifest_records import freeze_file
 from msplatform.execution.owner import run_managed_stage, standalone_native_store
 from msplatform.execution.native_source_guard import guard_store_manifests
 from msplatform.execution.recorded_file_removal import write_json_atomic
-from msplatform.execution.retention import classify_file
 from msplatform.execution.run_session import RunSession
+from msplatform.execution.stage_sources import declare_stage_inventory
 from msplatform.io.file_identity import guarded_file_identity
 from msplatform.inputs.ip_gui_replay import IonProcessorGuiPrepareRequest, IonProcessorGuiFinalizeRequest
 from msplatform.adapters.simion.ip_gui_replay import native_preparation_arguments
@@ -598,14 +598,6 @@ def _guard_baseline(stack: ExitStack, baseline: Path) -> tuple[dict[str, Any], l
     return projection, records
 
 
-def _declare_payload(session: RunSession) -> list[Path]:
-    for path in session.artifact_run_dir.rglob("*"):
-        if path.is_file() and path.name != "run_manifest.json" and str(path) not in session.file_roles:
-            session.declare_file(path, classify_file(path))
-    return [path for path in session.artifact_run_dir.rglob("*")
-            if path.is_file() and path.name not in {"run_config.json", "run_manifest.json"}]
-
-
 def _publish_gui_prepared_fields(session, *, run, plan, limits, launcher, immutable):
     from msplatform.applications.ip_field_observation_publication import publish_stopped_field_observations
 
@@ -690,7 +682,7 @@ def _prepare_action(session: RunSession, *, baseline: Path, repeat_fly_count: in
             next_action="Pass this prepared Store run to the managed GUI replay command; click Fly in the owned window, then close it. Preparation did not execute Fly.",
             user_fly_trajectory_growth_reserved=False)
         write_json_atomic(run / "summary.json", summary)
-        outputs = _declare_payload(session)
+        outputs = declare_stage_inventory(session)
         return dict(status="success", summary=summary, output_paths=outputs,
             required_output_paths=[run / "summary.json", plan_path, run / "simion/processor.iob", *observation_paths],
             retention_preserve_paths=[], manifest_extra_fields={})
@@ -699,7 +691,7 @@ def _prepare_action(session: RunSession, *, baseline: Path, repeat_fly_count: in
             write_json_atomic(session.artifact_run_dir / "summary.json",
                 dict(schema_version=1, role="ion_processor_gui_replay_failed",
                      reason=str(failure), gui_fly_completed=False))
-            failure.failure_output_paths = _declare_payload(session)
+            failure.failure_output_paths = declare_stage_inventory(session)
         except BaseException as secondary:
             failure.add_note(f"IP GUI failure evidence selection failed: {secondary!r}")
         raise

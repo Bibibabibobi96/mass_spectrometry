@@ -2258,7 +2258,7 @@ ConvertTo-Json -InputObject $results -Depth 16 -Compress
     def test_recorded_rf_owners_select_existing_domain_tests(self) -> None:
         prefix = "tests/components/rf_multipole_ion_optics/domain/"
         cases = (
-            ("src/msplatform/results/rf_comparison_sources.py", "test_recorded_rf_analysis.py"),
+            ("src/msplatform/applications/rf_series_comparison.py", "test_recorded_rf_analysis.py"),
             ("src/msplatform/results/rf_run_status.py", "test_recorded_run_status.py"),
             ("src/msplatform/inputs/rf_runtime.py", "test_retired_rf_author_selection.py"),
         )

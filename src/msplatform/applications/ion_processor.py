@@ -18,8 +18,8 @@ from msplatform.execution.context import ExecutionContext
 from msplatform.io.manifest_records import freeze_file
 from msplatform.execution.native_source_guard import guard_store_manifests, store_manifest_asset
 from msplatform.execution.owner import run_managed_stage, current_managed_native_store
-from msplatform.execution.retention import classify_file
 from msplatform.execution.run_session import RunSession
+from msplatform.execution.stage_sources import declare_stage_payload
 from msplatform.execution.recorded_file_removal import write_json_atomic
 from msplatform.io.file_identity import guarded_file_identity
 from msplatform.io.manifest_records import (
@@ -313,35 +313,6 @@ def _replay_native_field_manifest(replay_source: Mapping[str, Any]) -> Path:
     return manifest
 
 
-def _declare_payload(session: RunSession) -> list[Path]:
-    for path in session.artifact_run_dir.rglob("*"):
-        if path.is_file() and path.name != "run_manifest.json" and str(path) not in session.file_roles:
-            session.declare_file(path, classify_file(path))
-    config = _read(session.run_config)
-    for value in config.get("inputs", {}).values():
-        if isinstance(value, str):
-            path = Path(value)
-            if not path.is_absolute():
-                path = session.artifact_run_dir / path
-            if path.is_file() and str(path) not in session.file_roles:
-                session.declare_file(path, classify_file(path))
-    inputs = {
-        record_path(record, base_dir=session.artifact_run_dir)
-        for record in config.get("inputs", {}).values()
-        if isinstance(record, Mapping) and "path" in record
-    }
-    inputs.update(
-        Path(value).resolve() if Path(value).is_absolute() else (session.artifact_run_dir / value).resolve()
-        for value in config.get("inputs", {}).values()
-        if isinstance(value, str)
-    )
-    return [
-        path
-        for path in session.artifact_run_dir.rglob("*")
-        if path.is_file() and path.name not in {"run_config.json", "run_manifest.json"} and path.resolve() not in inputs
-    ]
-
-
 def _execute(
     session: RunSession, *, inputs, profile, launcher_record, adapter_record, replay_source=None, field_source_asset=None
 ):
@@ -425,7 +396,7 @@ def _execute(
         summary = _read(summary_path)
         if summary.get("role") != "ion_processor_functional_summary":
             raise ValueError("Missing physical summary")
-        outputs = _declare_payload(session)
+        outputs = declare_stage_payload(session, declare_path_inputs=True)
         return dict(
             status="success",
             summary=summary,
@@ -436,7 +407,7 @@ def _execute(
         )
     except BaseException as failure:
         try:
-            failure.failure_output_paths = _declare_payload(session)
+            failure.failure_output_paths = declare_stage_payload(session, declare_path_inputs=True)
         except BaseException as secondary:
             failure.add_note(f"IP failure evidence selection failed: {secondary!r}")
         raise

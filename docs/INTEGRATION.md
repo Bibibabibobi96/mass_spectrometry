@@ -3052,8 +3052,9 @@ native qualification are separate scopes.
 ### Retained recorded checkpoint analysis
 
 The shared RF/OA/TOF checkpoint adapter belongs to
-`msplatform.analysis.flight_checkpoint_diagnostics`. It reads recorded data without
-launching a solver. The former workflow wrapper and unreferenced six-panel snapshot renderer
+`msplatform.analysis.flight_checkpoint_diagnostics`. It reads recorded Parquet without
+launching a solver and writes one typed Parquet comparison table alongside the
+figure and metadata. The current comparison entry does not read or write CSV. The former workflow wrapper and unreferenced six-panel snapshot renderer
 are retired. Existing plots and recorded checkpoints remain historical evidence, not native qualification.
 
 The installed single-reflection recorded-birth consumer accepts an explicit, complete saved FieldBundle and its prepared original-source manifest. It verifies the selected geometry, timed pulse and clock against the compiled model before public tracing; it records and freezes the producer authority for recovery. This software binding does not establish native flight or field qualification. The retained SFI component-level research scope is distinct from the withdrawn local frontend product.

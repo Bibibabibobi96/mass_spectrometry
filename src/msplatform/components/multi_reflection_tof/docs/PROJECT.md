@@ -541,7 +541,7 @@ LF／CRLF两臂均通过真实handoff→materializer入口，母群字节及身�
 
 镜周期诊断的数值比较与冻结探针解释归组件 `mirror_period_comparison.py`，
 SIMION 原生日志解码归适配器 `mirror_period_observations.py`；两者只读已有输入，不启动飞行。
-原独立 prepare/analyze CLI 及无生产消费者的 FLY2 writer 已删除，无兼容入口。
+原独立 prepare/analyze CLI、FLY2 writer 及无消费者的两套探针构建器已删除，无兼容入口。
 `results/mirror_real_field_period_comparison.json` 仍是历史记录名；工作点校验、条件和
 Stripe handoff 继续按原 manifest/哈希读取，不重写结果或因此授予工作点资格。
 

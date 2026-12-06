@@ -186,7 +186,7 @@ class IpFieldReferenceTests(unittest.TestCase):
                     raise failure
                 with patch.object(application, "_launch_native_evaluation", side_effect=failed_leaf), \
                         patch.object(application, "current_managed_native_store", return_value=scope), \
-                        patch.object(application, "_declare_payload", return_value=[consumption] if adopted else []), \
+                        patch.object(application, "declare_stage_payload", return_value=[consumption] if adopted else []), \
                         self.assertRaisesRegex(RuntimeError, "CONTROLLED native failure"):
                     application._execute(session, inputs={"configuration_directory": None},
                         profile={"source_path": str(profile)}, launcher_record={}, adapter_record={}, field_source_asset=asset)

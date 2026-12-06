@@ -38,6 +38,33 @@ class RunSessionInputBindingTests(unittest.TestCase):
         path.write_bytes(content)
         return file_record(path, "required_evidence")
 
+    def test_stage_inventory_distinguishes_bound_inputs_and_writable_outputs(self):
+        from msplatform.execution.stage_sources import declare_stage_inventory, declare_stage_payload
+
+        with tempfile.TemporaryDirectory() as directory:
+            base = Path(directory)
+            run = base / "run"
+            run.mkdir()
+            (run / "logs").mkdir()
+            session = self._session(run)
+            source, second, result = (run / name for name in ("source.bin", "second.lua", "result.parquet"))
+            external = base / "vendor.lua"
+            manifest = run / "run_manifest.json"
+            for path in (source, second, result, external, manifest):
+                path.write_bytes(b"fixture")
+            session.declare_file(result, "required_evidence")
+            session.run_config.write_text(json.dumps({"inputs": {
+                "direct": source.name, "records": [{"path": second.name}], "external": str(external),
+            }}), encoding="utf-8")
+            self.assertEqual(set(declare_stage_inventory(session)), {source, second, result, run / "logs/file_roles.json"})
+            self.assertEqual(set(declare_stage_payload(session)), {result, run / "logs/file_roles.json"})
+            self.assertNotIn(str(external), session.file_roles)
+            self.assertEqual(set(declare_stage_payload(session, declare_path_inputs=True)),
+                             {result, run / "logs/file_roles.json"})
+            self.assertIn(str(external), session.file_roles)
+            self.assertEqual(session.file_roles[str(result)], "required_evidence")
+            self.assertNotIn(str(manifest), session.file_roles)
+
     @unittest.skipUnless(os.name == "nt", "Windows immutable handles required")
     def test_immutable_records_reuse_live_identity_and_release_on_close_or_failure(self):
         from msplatform.execution import run_session
