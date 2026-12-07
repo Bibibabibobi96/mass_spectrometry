@@ -1,0 +1,328 @@
+diff --git a/src/msplatform/adapters/simion/resources/simion_execution.ps1 b/src/msplatform/adapters/simion/resources/simion_execution.ps1
+index 423eb3f..edf1d4b 100644
+--- a/src/msplatform/adapters/simion/resources/simion_execution.ps1
++++ b/src/msplatform/adapters/simion/resources/simion_execution.ps1
+@@ -61,11 +61,10 @@ function Protect-RfSimionContinuationEvidence {
+ }
+ 
+ function Resolve-RfSimionPreparedFieldBinding {
+-    param([Parameter(Mandatory)]$BindingRecord,[Parameter(Mandatory)]$RunConfig,
+-          [Parameter(Mandatory)][string]$IobPath)
++    param([Parameter(Mandatory)]$BindingRecord,[Parameter(Mandatory)][string]$RunId,
++          [string]$DeclaredFieldBindingPath,[Parameter(Mandatory)][string]$IobPath)
+     $bindingPath=[IO.Path]::GetFullPath([string]$BindingRecord.path)
+-    $declared=$RunConfig['inputs']['simion_fly_pa_binding']
+-    if(-not$declared-or[IO.Path]::GetFullPath([string]$declared)-ine$bindingPath){
++    if(-not$DeclaredFieldBindingPath-or[IO.Path]::GetFullPath($DeclaredFieldBindingPath)-ine$bindingPath){
+         throw 'RF Fly field binding is not declared by this wave owner.'
+     }
+     # The application holds the checkpoint, PA, IOB and binding guards for the
+@@ -78,7 +77,7 @@ function Resolve-RfSimionPreparedFieldBinding {
+     $binding=[Text.Encoding]::UTF8.GetString($bindingBytes).TrimStart([char]0xFEFF)|ConvertFrom-Json
+     if(($binding.schema_version-isnot[int]-and$binding.schema_version-isnot[long])-or
+         $binding.schema_version-ne1-or$binding.role-cne'rf_prepared_fly_pa_binding'-or
+-        [string]$binding.run_id-cne[string]$RunConfig.run_id-or$null-eq$binding.layout_iob){
++        [string]$binding.run_id-cne$RunId-or$null-eq$binding.layout_iob){
+         throw 'RF Fly field binding owner or schema differs.'
+     }
+     $selected=[IO.Path]::GetFullPath($IobPath)
+@@ -550,7 +549,7 @@ function Update-RfSimionDispatchAfterInitialObservation {
+ }
+ 
+ function Invoke-RfSimionAdaptiveBatchWave {
+-    <# Preserve the initial observation batch across replanning; workflows own batch inputs. #>
++    <# Preserve the initial observation batch across replanning; applications own batch inputs and run configuration. #>
+     [CmdletBinding()]
+     param(
+         [Parameter(Mandatory)][hashtable]$WaveArguments,
+@@ -559,21 +558,21 @@ function Invoke-RfSimionAdaptiveBatchWave {
+         [Parameter(Mandatory)][string]$DispatchRequestPath,
+         [Parameter(Mandatory)][string]$ResourceProfilesPath,
+         [Parameter(Mandatory)][scriptblock]$PrepareReplannedBatches,
+-        [Parameter(Mandatory)]$RunConfig,
+-        [Parameter(Mandatory)][string]$RunConfigPath
++        [Parameter(Mandatory)][string]$RunId,
++        [string]$DeclaredFieldBindingPath
+     )
+     $arguments = $WaveArguments.Clone()
+     $continuing=$arguments.ContainsKey('ContinuationRequested')-and[bool]$arguments.ContinuationRequested
+     $arguments.Remove('ContinuationRequested')
+-    $declaredBinding=$RunConfig['inputs'] -and $RunConfig['inputs']['simion_fly_pa_binding']
+     if($arguments.ContainsKey('PreparedFieldBinding')){
+         if(-not$arguments.ContainsKey('Prepared')-or-not[bool]$arguments.Prepared){
+             throw 'RF Fly field authority must already be prepared before the wave.'
+         }
+-        $bindingArguments=@{BindingRecord=$arguments.PreparedFieldBinding;RunConfig=$RunConfig;IobPath=$arguments.IobPath}
++        $bindingArguments=@{BindingRecord=$arguments.PreparedFieldBinding;RunId=$RunId
++            DeclaredFieldBindingPath=$DeclaredFieldBindingPath;IobPath=$arguments.IobPath}
+         $arguments.PreparedFieldEvidence=Resolve-RfSimionPreparedFieldBinding @bindingArguments
+         [void]$arguments.Remove('PreparedFieldBinding')
+-    }elseif($declaredBinding){
++    }elseif($DeclaredFieldBindingPath){
+         throw 'RF Fly owner declared a field binding but did not pass it to the wave.'
+     }
+     $batchRunsRef = $BatchRuns
+@@ -622,10 +621,8 @@ function Invoke-RfSimionAdaptiveBatchWave {
+             -DispatchRequestPath $DispatchRequestPath -ResourceProfilesPath $ResourceProfilesPath `
+             -DispatchPlanPath $arguments.DispatchPlanPath -BatchPlanPath $arguments.BatchPlanPath `
+             -Observation $observation
+-        $replanState.batches = @(& $PrepareReplannedBatches $replanned.batches)
+-        $batchRunsRef.Value = $replanState.batches
+-        $RunConfig.execution_batch_count = [int]$replanned.batches.batch_count
+-        $RunConfig | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $RunConfigPath -Encoding UTF8
++        $null = & $PrepareReplannedBatches $replanned.batches $batchRunsRef
++        $replanState.batches = @($batchRunsRef.Value)
+         }
+         $arguments.FirstSpecification = $spec
+         $arguments.Replan = $replan
+@@ -652,7 +649,7 @@ function Invoke-RfSimionAdaptiveBatchWave {
+         $profile = Join-Path (Split-Path -Parent $arguments.UsagePath) 'simion_resource_profile.json'
+         Push-Location $arguments.RepositoryRoot
+         try {
+-            & $arguments.PythonExe -m msplatform.execution.resource_profile publish --run-id $RunConfig.run_id `
++            & $arguments.PythonExe -m msplatform.execution.resource_profile publish --run-id $RunId `
+                 --resource-usage $arguments.UsagePath --dispatch-plan $arguments.DispatchPlanPath --output $profile | Write-Host
+             if ($LASTEXITCODE -ne 0) { throw 'SIMION resource profile publication failed.' }
+         } finally { Pop-Location }
+diff --git a/src/msplatform/applications/resources/rf_interface_simion_stage.ps1 b/src/msplatform/applications/resources/rf_interface_simion_stage.ps1
+index e7dc176..329c4cd 100644
+--- a/src/msplatform/applications/resources/rf_interface_simion_stage.ps1
++++ b/src/msplatform/applications/resources/rf_interface_simion_stage.ps1
+@@ -634,8 +634,13 @@ if($null-ne$preparedFieldBinding){$waveArguments.PreparedFieldBinding=$preparedF
+ $wave = Invoke-RfSimionAdaptiveBatchWave -WaveArguments $waveArguments -BatchRuns ([ref]$batchRuns) `
+     -DispatchPlan $dispatchPlanDocument `
+     -DispatchRequestPath $dispatchRequest -ResourceProfilesPath $resourceProfiles `
+-    -RunConfig $runConfig -RunConfigPath $runConfigPath `
+-    -PrepareReplannedBatches { param($plan) New-InterfaceBatchRuns -PlanDocument $plan -ReuseFirst $true }
++    -RunId $runConfig.run_id -DeclaredFieldBindingPath $runConfig['inputs']['simion_fly_pa_binding'] `
++    -PrepareReplannedBatches {
++        param($plan, [ref]$batchInventory)
++        $batchInventory.Value = @(New-InterfaceBatchRuns -PlanDocument $plan -ReuseFirst $true)
++        $runConfig.execution_batch_count = [int]$plan.batch_count
++        $runConfig | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $runConfigPath -Encoding UTF8
++    }
+ $hostExecutionLease=$wave.lease; $batchRuns=@($wave.batches)
+ $waveReceipt=$wave.receipt; $resourceProfile=$wave.resource_profile
+ Set-RfSimionExecutionPhase -Context $execution -Name analysis
+diff --git a/src/msplatform/applications/resources/rf_mass_filter_simion_stage.ps1 b/src/msplatform/applications/resources/rf_mass_filter_simion_stage.ps1
+index 978c936..7328fea 100644
+--- a/src/msplatform/applications/resources/rf_mass_filter_simion_stage.ps1
++++ b/src/msplatform/applications/resources/rf_mass_filter_simion_stage.ps1
+@@ -539,8 +539,13 @@ $batchRuns=@(New-MassFilterBatchRuns -PlanDocument $batchPlanDocument)
+     $wave = Invoke-RfSimionAdaptiveBatchWave -WaveArguments $waveArguments -BatchRuns ([ref]$batchRuns) `
+         -DispatchPlan $dispatchPlanDocument `
+         -DispatchRequestPath $dispatchRequest -ResourceProfilesPath $resourceProfiles `
+-        -RunConfig $runConfig -RunConfigPath $runConfigPath `
+-        -PrepareReplannedBatches { param($plan) New-MassFilterBatchRuns -PlanDocument $plan -ReuseFirst $true }
++        -RunId $runConfig.run_id -DeclaredFieldBindingPath $runConfig['inputs']['simion_fly_pa_binding'] `
++        -PrepareReplannedBatches {
++            param($plan, [ref]$batchInventory)
++            $batchInventory.Value = @(New-MassFilterBatchRuns -PlanDocument $plan -ReuseFirst $true)
++            $runConfig.execution_batch_count = [int]$plan.batch_count
++            $runConfig | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $runConfigPath -Encoding UTF8
++        }
+     $hostExecutionLease=$wave.lease; $batchRuns=@($wave.batches)
+     $waveReceipt=$wave.receipt; $resourceProfile=$wave.resource_profile
+ Set-RfSimionExecutionPhase -Context $execution -Name analysis
+diff --git a/tests/components/rf_multipole_ion_optics/analysis/test_simion_transport_runner_source.py b/tests/components/rf_multipole_ion_optics/analysis/test_simion_transport_runner_source.py
+index 438fb40..6c4ffa6 100644
+--- a/tests/components/rf_multipole_ion_optics/analysis/test_simion_transport_runner_source.py
++++ b/tests/components/rf_multipole_ion_optics/analysis/test_simion_transport_runner_source.py
+@@ -482,11 +482,10 @@ foreach($case in @('valid','omitted','wrong-batch','wrong-completed','tampered',
+    InspectScript='unused';IobReport='unused';LogDir=$log;TrajectoryQuality=1;RfStepsPerPeriod=1;BatchRuns=$batches;
+    BatchPlanPath='unused';DispatchPlanPath='unused';UsagePath=(Join-Path $root 'usage.json');PythonExe=$env:RF_TEST_PYTHON;RepositoryRoot=$PWD}
+  if($case-eq'omitted'){$wave.Remove('PreparedFieldBinding')}
+- $config=@{run_id=$case;inputs=@{simion_fly_pa_binding=$binding}}
+  $script:launches=0;$failure=$null
+  $locks=@(@($layout,$con,$binding)|ForEach-Object{[IO.File]::Open($_,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read)})
+  try{
+-   $null=Invoke-RfSimionAdaptiveBatchWave -WaveArguments $wave -BatchRuns ([ref]$batches) -RunConfig $config -RunConfigPath 'unused' -DispatchPlan @{estimation=@{kind='initial_observation'}} -DispatchRequestPath 'unused' -ResourceProfilesPath 'unused' -PrepareReplannedBatches {throw 'inert fixture must not replan'}
++   $null=Invoke-RfSimionAdaptiveBatchWave -WaveArguments $wave -BatchRuns ([ref]$batches) -RunId $case -DeclaredFieldBindingPath $binding -DispatchPlan @{estimation=@{kind='initial_observation'}} -DispatchRequestPath 'unused' -ResourceProfilesPath 'unused' -PrepareReplannedBatches {throw 'inert fixture must not replan'}
+  }catch{$failure=$_.Exception.Message}finally{foreach($lock in $locks){$lock.Dispose()}}
+  $receipt=Join-Path $results 'simion_batch_completion__fixture__batch_01.json'
+  if($case-eq'valid'){
+@@ -553,7 +552,9 @@ function New-RfSimionFlyProcessSpecification { return @{name='first'} }
+ function Start-InitialObservationProcess {
+  param($ScratchMeter)
+  Assert-FixtureScratchMeter $ScratchMeter
+- $script:events+='observe'; return @{process_record=[pscustomobject]@{name='first';completed=$false};resource_budget_exceeded=$false}
++ $script:events+='observe'; return @{process_record=[pscustomobject]@{name='first';completed=$false};resource_budget_exceeded=$false;
++  available_memory_bytes=1024;total_physical_memory_bytes=2048;observed_peak_process_tree_working_set_bytes=8;
++  observed_process_cpu_percent=1;observed_background_cpu_percent=2;completed_naturally=$false}
+ }
+ function Invoke-ObservedPreparationFailureDrain {param($Failure) $script:events+='drain'; throw $Failure}
+ function Update-RfSimionDispatchAfterInitialObservation {
+@@ -563,9 +564,10 @@ function Update-RfSimionDispatchAfterInitialObservation {
+ }
+ function Invoke-RfSimionParticleBatchWave {
+  param($BatchRuns,$FirstSpecification,$Replan,$PrepareAfterObservation,[switch]$Prepared,$DispatchPlanPath,$RunDir,$UsagePath,$PhysicalRunDir,$TrackedScratch)
+- if($unknown-and(-not$Prepared-or$null-eq$FirstSpecification)){throw 'first batch lost'}
+- if(-not$unknown-and($null-ne$FirstSpecification-or([bool]$Prepared-ne[bool]$prebuilt))){throw 'unexpected observed batch'}
+- $prepare={param($observed) if($observed-and@(& $PrepareAfterObservation $observed).Count-ne2){throw 'replanned batch inventory lost'};[pscustomobject]@{pending=@('pending')}}
++ if($observes-and(-not$Prepared-or$null-eq$FirstSpecification)){throw 'first batch lost'}
++ if(-not$observes-and($null-ne$FirstSpecification-or([bool]$Prepared-ne[bool]$prebuilt))){throw 'unexpected observed batch'}
++ $expectedPending=if($mode-eq'fresh'){2}else{1}
++ $prepare={param($observed) if($observed-and@(& $PrepareAfterObservation $observed).Count-ne$expectedPending){throw 'replanned batch inventory lost'};[pscustomobject]@{pending=@('pending')}}
+  $null=Invoke-SimionBatchPhase -DispatchPlanPath $DispatchPlanPath -RunDir $PhysicalRunDir -TrackedScratch $TrackedScratch -UsagePath $UsagePath `
+   -PrepareRemaining $prepare -FirstSpecification $FirstSpecification -Replan $Replan
+  return @{ok=$true}
+@@ -574,7 +576,7 @@ function Invoke-ResourceBudgetedProcesses {
+  param($ExistingProcessRecords=@(),$ScratchMeter)
+  Assert-FixtureScratchMeter $ScratchMeter
+  $script:events+='wave'
+- if($unknown-and($ExistingProcessRecords.Count-ne1-or$ExistingProcessRecords[0].name-ne'first')){throw 'first batch lost'}
++ if($observes-and($ExistingProcessRecords.Count-ne1-or$ExistingProcessRecords[0].name-ne'first')){throw 'first batch lost'}
+  if($fail-eq'wave'){throw 'wave-failed'}
+  return @{resource_budget_exceeded=$false;processes=@()}
+ }
+@@ -585,13 +587,40 @@ function Complete-ResourceUsage {
+  if($RunDir-cne$physicalRun){throw 'Final meter used nonphysical directory'}
+  $script:events+='usage'
+ }
+-function Invoke-FixturePython { $script:events+='publish'; $global:LASTEXITCODE=0; 'profile publication diagnostics' }
++function Invoke-FixturePython {
++ $script:events+=if($args-contains'--recovered-missing-plan'){'calibrate'}else{'publish'}
++ $global:LASTEXITCODE=0
++ 'fixture Python diagnostics'
++}
++function New-FixtureReplannedBatches($PlanDocument,$ReuseFirst){
++ if($PlanDocument.batch_count-ne2-or-not$ReuseFirst){throw 'wrong plan'}
++ if($fail-eq'prepare'){throw 'prepare-failed'}
++ return @('first','second')
++}
++function New-InterfaceBatchRuns($PlanDocument,$ReuseFirst){New-FixtureReplannedBatches $PlanDocument $ReuseFirst}
++function New-MassFilterBatchRuns($PlanDocument,$ReuseFirst){New-FixtureReplannedBatches $PlanDocument $ReuseFirst}
++foreach($caller in @('rf_interface_simion_stage','rf_mass_filter_simion_stage')){
++ $file=Join-Path $PWD "src/msplatform/applications/resources/$caller.ps1"
++ $errors=$null
++ $ast=[Management.Automation.Language.Parser]::ParseFile($file,[ref]$null,[ref]$errors)
++ if($errors.Count){throw "Invalid caller: $file"}
++ $call=@($ast.FindAll({param($node) $node-is[Management.Automation.Language.CommandAst]-and
++    $node.GetCommandName()-eq'Invoke-RfSimionAdaptiveBatchWave'},$true))
++ if($call.Count-ne1){throw "Expected actual replan caller once: $file"}
++ $callback=@($call[0].CommandElements|Where-Object {$_-is[Management.Automation.Language.ScriptBlockExpressionAst]})
++ if($callback.Count-ne1){throw "Expected actual replan callback once: $file"}
++ $prepare=$callback[0].ScriptBlock.GetScriptBlock()
+ foreach($prebuilt in @($false,$true)){
+ foreach($unknown in @($false,$true)){
+- foreach($fail in @('none','wave','replan')){
+-  $script:events=@();$batches=@(@{name='first';config=@{iob='iob';fly2='fly';trajectory_quality=1;rf_steps_per_period=1};lua='lua';log_dir='log'});$caught=$null
++foreach($mode in @('fresh','resume','reuse')){
++ foreach($fail in @('none','wave','replan','prepare','write')){
++  $script:events=@();$batches=@(@{name='first';config=@{iob='iob';fly2='fly';trajectory_quality=1;rf_steps_per_period=1};lua='lua';log_dir='log';batch=@{index=1;particle_id_min=1;particle_id_max=1}});$caught=$null
++  $observes=$unknown-and$mode-ne'reuse'
+   $kind=if($unknown){'initial_observation'}else{'exact_resource_profile'}
+-  $run=@{run_id='fixture';execution_batch_count=1}
++  $runConfig=@{run_id='fixture';execution_batch_count=1;sentinel='original'}
++  $runConfigPath=Join-Path $env:RF_TEST_TEMP 'run_config.json'
++  $runConfig|ConvertTo-Json|Set-Content -LiteralPath $runConfigPath -Encoding UTF8
++  if($fail-eq'write'){$runConfigPath=Join-Path $env:RF_TEST_TEMP 'absent/run_config.json'}
+   $wave=@{BatchRuns=$batches;PythonExe='Invoke-FixturePython';RepositoryRoot=$PWD;
+    UsagePath=(Join-Path $env:RF_TEST_TEMP 'usage.json');RunDir=$solverRun;
+    PhysicalRunDir=$physicalRun;TrackedScratch=$privateScratch;
+@@ -599,28 +628,38 @@ foreach($unknown in @($false,$true)){
+    SimionExe='fixture';RunDirectory=$PWD;IobPath='iob';RootFly2Path='fly';IobBuilderScript='builder';
+    ProgramSourcePath='program';RootRunConfigLua='lua';InspectScript='inspect';IobReport='report';LogDir='log';RfDriveKernelPath='kernel'}
+   if($prebuilt){$wave.Prepared=$true}
++  $wave.CaseName='fixture'
++  if($mode-ne'fresh'){$wave.ContinuationRequested=$true;$wave.ContinuationUnits=@{}}
++  if($mode-eq'reuse'){$wave.ContinuationUnits['fixture.batch_01']=@{stopped=$true}}
+   try {
+    $result=Invoke-RfSimionAdaptiveBatchWave -WaveArguments $wave -BatchRuns ([ref]$batches) `
+     -DispatchPlan @{estimation=@{kind=$kind}} -DispatchRequestPath request -ResourceProfilesPath profiles `
+-    -RunConfig $run -RunConfigPath (Join-Path $env:RF_TEST_TEMP 'run_config.json') `
+-    -PrepareReplannedBatches {param($plan) if($plan.batch_count-ne2){throw 'wrong plan'}; @('first','second')}
++    -RunId $runConfig.run_id -PrepareReplannedBatches $prepare
+   } catch { $caught=$_.Exception.Message }
+-  $expected=if($fail-eq'wave'){'wave-failed'}elseif($unknown-and$fail-eq'replan'){'replan-failed'}else{$null}
+-  if($caught-ne$expected){throw "Unexpected error: $caught expected $expected"}
+-  if($unknown-and$fail-ne'replan'){
+-   if($batches.Count-ne2-or$run.execution_batch_count-ne2){throw 'failure inventory lost replanned batches'}
+-  }elseif($batches.Count-ne1){throw 'unobserved batch changed'}
+-  $events=@();if($unknown-or$prebuilt){$events+='flight'};if($unknown){$events+=@('observe','replan')}
+-  if($unknown-and$fail-eq'replan'){$events+='drain'}
+-  if(-not($unknown-and$fail-eq'replan')){$events+='wave'}
++  $preparationFailed=$observes-and$mode-eq'fresh'-and$fail-in@('replan','prepare','write')
++  $expected=if($fail-eq'wave'){'wave-failed'}elseif($preparationFailed){
++   if($fail-eq'write'){'absent'}else{"$fail-failed"}
++  }else{$null}
++  if(($expected-and$([string]$caught)-notmatch$expected)-or(-not$expected-and$caught)){throw "Unexpected error: $caught expected $expected"}
++  $materialized=$observes-and$mode-eq'fresh'-and$fail-notin@('replan','prepare')
++  $expectedCount=if($materialized){2}else{1}
++  if($batches.Count-ne$expectedCount-or$runConfig.execution_batch_count-ne$expectedCount){throw 'wrong retained batch inventory'}
++  $draft=Get-Content -Raw -LiteralPath (Join-Path $env:RF_TEST_TEMP 'run_config.json')|ConvertFrom-Json
++  $writtenCount=if($fail-eq'write'){1}else{$expectedCount}
++  if($draft.execution_batch_count-ne$writtenCount-or$draft.sentinel-cne'original'){throw 'owner draft changed at wrong time'}
++  $events=@();if($observes-or($prebuilt-and$mode-ne'reuse')){$events+='flight'}
++  if($observes){$events+='observe';$events+=if($mode-eq'fresh'){'replan'}else{'calibrate'}}
++  if($preparationFailed){$events+='drain'}else{$events+='wave'}
+   if(-not$expected){
+    if(@($result).Count-ne1-or-not$result.receipt.ok){throw 'diagnostics polluted return value'}
+-   $events+=@('postprocess','usage');if($unknown){$events+='publish'}
++   $events+='postprocess';if($mode-ne'reuse'){$events+='usage'};if($observes-and$mode-eq'fresh'){$events+='publish'}
+   }
+   if(($script:events-join ',')-ne($events-join ',')){throw "Wrong lifecycle: $script:events"}
+  }
+ }
+ }
++}
++}
+ """
+         with tempfile.TemporaryDirectory() as directory:
+             result = subprocess.run(
+diff --git a/tests/components/orthogonal_accelerator/analysis/test_component_focus_frozen_python.py b/tests/components/orthogonal_accelerator/analysis/test_component_focus_frozen_python.py
+index 0cef1e46836fbf4dc4ae91de92a8833d24d25a36..8545da2fbafefd3afdfcfb31dc43f99e7da37897 100644
+--- a/tests/components/orthogonal_accelerator/analysis/test_component_focus_frozen_python.py
++++ b/tests/components/orthogonal_accelerator/analysis/test_component_focus_frozen_python.py
+@@ -49,7 +49,9 @@
+  $OutputEncoding=[Text.Encoding]::ASCII
+  $savedEncoding=$OutputEncoding
+  New-Item -ItemType Directory -Path (Split-Path -Parent $sourceAlias) -Force|Out-Null
+- New-Item -ItemType Junction -Path $sourceAlias -Target (Join-Path $Repo 'src/msplatform')|Out-Null
++ $linkType=if($IsWindows){'Junction'}else{'SymbolicLink'}
++ $fixturePackage=Join-Path (Split-Path -Parent $Root) 'source-fixture/msplatform'
++ New-Item -ItemType $linkType -Path $sourceAlias -Target $fixturePackage|Out-Null
+  try{
+   $context=Initialize-FocusFrozenPython -PackageRoot $sourceAlias -RunConfig $config -Python $Python -CampaignPath (Join-Path $Root 'inputs/campaign.json') -InputNames @('campaign_template.json','campaign.json','component_focus_pa_plan.json','release_spec.json','resolved_projection.json')
+  }finally{Remove-Item -LiteralPath $sourceAlias -Force}
+@@ -106,13 +108,6 @@
+         self.assertIn('WorkspaceRoot=context.workspace',flight)
+         self.assertIn('ArtifactRoot=artifact_store.root',flight)
+ 
+-    def test_snapshot_helper_audits_only_installed_package_modules(self):
+-        source = (ENTRY.parent / "focus_python.ps1").read_text(encoding="utf-8")
+-        self.assertIn('if name.split(\'.\')[0] == "msplatform"', source)
+-        self.assertNotIn('"common","projects"', source)
+-        self.assertIn("enumerate_python_sources(root.parent,package_roots=['msplatform'])", source)
+-        self.assertIn("Copy-VerifiedRunInput (Join-Path $PackageRoot $relative.Substring('src/msplatform/'.Length))", source)
+-
+ 
+ @unittest.skipUnless(shutil.which("pwsh"), "PowerShell 7 required")
+ class FocusFrozenPythonTests(unittest.TestCase):
+@@ -151,6 +146,14 @@
+                     "inputs/release.parquet": fixture.state, "simion/source.fly2": fly, "simion/source.lua": source}
+ 
+     def invoke(self, base: Path, mode: str):
++        fixture_root = base / "source-fixture"
++        shutil.copytree(REPO / "src/msplatform", fixture_root / "msplatform",
++                        ignore=shutil.ignore_patterns("__pycache__"))
++        for name in ("common", "projects"):
++            unrelated = fixture_root / name
++            unrelated.mkdir()
++            (unrelated / "__init__.py").write_text("raise AssertionError('foreign package imported')\n",
++                                                     encoding="utf-8")
+         sources, expected, outputs = self.data(base)
+         request = base / "data.json"
+         request.write_text(json.dumps(sources), encoding="utf-8")
+@@ -180,7 +183,10 @@
+             copied = list(code.rglob("*.py")) + list(code.rglob("*.json"))
+             helper = code / "src/msplatform/applications/resources/focus_python.ps1"
+             copied.append(helper)
+-            self.assertEqual(helper.read_bytes(), (REPO / "src/msplatform/applications/resources/focus_python.ps1").read_bytes())
++            for copied_path in copied:
++                relative = copied_path.relative_to(code)
++                self.assertEqual(relative.parts[:2], ("src", "msplatform"))
++                self.assertEqual(copied_path.read_bytes(), (REPO / relative).read_bytes(), relative)
+             recorded = {Path(value) for key, value in config["inputs"].items() if key.startswith("python_code__")}
+             self.assertEqual(set(copied), recorded)
+             manifest = build_run_manifest(run / "run_config.json", "success",
