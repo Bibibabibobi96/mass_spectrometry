@@ -90,7 +90,7 @@ class OwnerFinalizationRecoveryTests(unittest.TestCase):
             execution_root=self.root / "aliases")
         _write_inert_aggregate(self.root / "aggregate")
         self.script = self.root / "inert_native_stage.ps1"
-        self.script.write_text(r"""param($RunId,$PythonExe,$ResourceProfileStoreRoot,$SimionExe,$SourceProfile,$ConfigurationDirectory,$NativeFieldRun,$ContinuationPredecessorManifestPath,$Failure)
+        self.script.write_text(r"""param($RunId,$PythonExe,$ResourceProfileStoreRoot,$SimionExe,$SourceProfile,$ConfigurationDirectory,$NativeFieldRun,$WholeUnitReplayManifest,$NativeWorkDirectory,[switch]$Failure)
 $ErrorActionPreference='Stop'
 $run=$env:MASS_SPECTROMETRY_RUN_DIRECTORY
 $result=Join-Path $run 'results/science.json'
@@ -147,8 +147,13 @@ if($Failure){exit 7}
             for apply in patches:
                 apply.start()
                 started.append(apply)
-            return calculate(IonProcessorNativeRequest(),context=self.context,
-                artifact_store=self.store, run_id=RUN_ID)
+            # This deliberately independent fixture owns its temporary host state.
+            # Do not lend it the gate's token from a different host database.
+            with patch.dict(os.environ):
+                os.environ.pop("MASS_SPECTROMETRY_HOST_RESOURCE_TOKEN", None)
+                os.environ.pop("MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH", None)
+                return calculate(IonProcessorNativeRequest(), context=self.context,
+                    artifact_store=self.store, run_id=RUN_ID)
         finally:
             for apply in reversed(started):
                 apply.stop()

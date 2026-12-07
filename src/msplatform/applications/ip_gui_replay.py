@@ -1078,12 +1078,12 @@ def _finalize_action(session: RunSession, *, source: Path,
     if force_records is not None:
         comparison["force_observations"] = {"scope": "last_completed_manual_fly_only",
                                             "repeated_fly_force_comparisons": 0}
-    comparison_path = run / "results/gui_comparison.json"
-    write_json_atomic(comparison_path, comparison, allow_nan=False)
-    outputs = [run / "summary.json", comparison_path]
-    freeze_file(scratch / "summary.json", outputs[0], retention_role="required_evidence")
-    for name in ("particle_state.parquet", SAMPLE_NAME):
-        target = run / "results" / name
+    private_comparison = scratch / "results/gui_comparison.json"
+    write_json_atomic(private_comparison, comparison, allow_nan=False)
+    # The managed owner publishes the returned summary over its checkpoint.
+    outputs = []
+    for name in ("gui_comparison.json", "particle_state.parquet", SAMPLE_NAME):
+        target = session.declare_file(run / "results" / name, "required_evidence")
         freeze_file(scratch / "results" / name, target, retention_role="required_evidence")
         outputs.append(target)
     if (scratch / "inputs/diagnostics.json").is_file():

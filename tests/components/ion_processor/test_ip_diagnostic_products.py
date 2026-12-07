@@ -17,6 +17,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 
 from msplatform.applications import ip_diagnostics as application
+from msplatform.io.ip_sample_table import FORMAT, NAME, native_sample_rows, publish_samples
 from msplatform.io.manifest_records import file_record
 from msplatform.results import ip_diagnostics as product
 from tests.components.ion_processor import test_diagnostics as fixtures
@@ -55,8 +56,16 @@ class DiagnosticProductTests(unittest.TestCase):
             raw = list(csv.DictReader(stream))
         fixtures.DiagnosticsTests.write_canonical_events(SimpleNamespace(run=control), raw)
         canonical = control/"results/particle_state.parquet"
-        cls.data = application.prepare_data(cls.source, canonical_state=canonical)
-        cls.summary = application.export_diagnostics(cls.source, cls.output, canonical_state=canonical)
+        historical_samples = file_record(cls.source/"simion/samples.csv")
+        cls.data = application.prepare_data(cls.source, canonical_state=canonical,
+                                            historical_sample_record=historical_samples)
+        cls.summary = application.export_recorded_diagnostics(
+            cls.source, cls.output, canonical_state=canonical, historical_sample_record=historical_samples)
+        samples = control/"results"/NAME
+        publish_samples(samples, native_sample_rows(control/"simion/samples.csv"))
+        receipt = {"schema_version": 2, "role": "ion_processor_batch_merge", "all_ids_closed": True,
+                   "sampled_trajectory": {**file_record(samples, recorded_path=f"results/{NAME}"), "format": FORMAT}}
+        (control/"results/batch_merge_receipt.json").write_text(json.dumps(receipt), encoding="utf-8")
         cls.reference = file_record(cls.output/"diagnostics_summary.json")
 
     @classmethod
@@ -102,13 +111,10 @@ class DiagnosticProductTests(unittest.TestCase):
         self.assertEqual(self.witness_path.read_bytes(), self.witness_bytes)
 
     def test_actual_population_render_requires_and_uses_its_typed_sample(self):
-        from msplatform.io.ip_sample_table import FORMAT, NAME, native_sample_rows, publish_samples
-
         run = self.root / "current-typed-render"
         shutil.copytree(self.control, run)
         legacy_wire = run / "simion/samples.csv"
         typed_path = run / "results" / NAME
-        publish_samples(typed_path, native_sample_rows(legacy_wire))
         sample = dict(file_record(typed_path), format=FORMAT)
         # A stale conflicting raw file must never select inputs for current analysis.
         legacy_wire.write_text("invalid poisoned raw samples", encoding="utf-8")
@@ -186,6 +192,7 @@ class DiagnosticProductTests(unittest.TestCase):
         case = read_recorded_case(run, "current", include_samples=True)
         self.assertEqual(case["snapshots"], product.read_ip_diagnostic_table(self.reference,"snapshots").to_pylist())
         self.assertEqual(set(case["sources"]), {1,2,3})
+        self.assertEqual(case["sample_index_basis"], "one_based_parquet_data_row")
         summary_path=run/'results/diagnostics_summary.json'
         original_summary=summary_path.read_bytes()
         summary=json.loads(original_summary);summary['schema_version']=1

@@ -110,6 +110,13 @@ assert(loadfile(runtime_path))()
 assert(#plot_calls==0,'outline must not be drawn during module load')
 local config=dofile(directory..'frozen_config.lua')
 local sources=dofile(directory..'source_states.lua')
+if arg[2]=='missing-attempt' then
+  local ok,message=pcall(segment.initialize_run)
+  assert(not ok and tostring(message):match('scheduled IP observations require the admitted attempt directory'))
+  assert(not io.open(directory..'events.csv'),'missing attempt must not publish into the run directory')
+  print('RUNTIME_UNOWNED_ATTEMPT_REFUSED_PASS');return
+end
+local observation_directory=config.execution_batch and (assert(os.getenv('MSPLATFORM_IP_SAMPLE_WORK'))..'/') or directory
 local function project(x,y,z)
   if config.coordinate_transform then return -z,x,9.8-y end
   return x,y,z
@@ -157,7 +164,7 @@ if arg[2]=='gas-binding' then
   end
   assert(#gas_trace==2*#positions,'each actual HS1 callback sequence must query once')
   segment.terminate_run()
-  local seeds=contents(directory..'collision_rng_seeds.csv')
+  local seeds=contents(observation_directory..'collision_rng_seeds.csv')
   assert(seeds:match('7,7,48') and seeds:match('101,101,142'),'retain sparse original-ID streams')
   put_local(213,0,0,1,0,0)
   local ok,err=pcall(test_hs.pressure)
@@ -178,8 +185,8 @@ if arg[2]=='injected' then
     segment.terminate()
   end
   segment.terminate_run()
-  local events=contents(directory..'events.csv')
-  local seeds_csv=contents(directory..'collision_rng_seeds.csv')
+  local events=contents(observation_directory..'events.csv')
+  local seeds_csv=contents(observation_directory..'collision_rng_seeds.csv')
   for id,s in ipairs(sources) do
     local original=config.injected_source.particle_ids[id]
     assert(events:match('source,'..original..',none,'..tostring(s.t)),
@@ -223,7 +230,7 @@ if arg[2]=='upstream-source' then
     -- No synthetic terminate callback. The next ion must activate cleanly.
   end
   segment.terminate_run()
-  local _,count=contents(directory..'events.csv'):gsub('terminal,%d+,backward_escape,','')
+  local _,count=contents(observation_directory..'events.csv'):gsub('terminal,%d+,backward_escape,','')
   assert(count==sim_ions_count,'record one numerical backward escape per particle')
   print('RUNTIME_UPSTREAM_SOURCE_PASS');return
 end
@@ -318,7 +325,7 @@ local function fly_again(preinitialize)
     segment.terminate()
   end
   segment.terminate_run()
-  return contents(directory..'events.csv'),contents(directory..'samples.csv'),first_timestep
+  return contents(observation_directory..'events.csv'),contents(observation_directory..'samples.csv'),first_timestep
 end
 local events1,samples1,dt1=fly_again(true)
 ion_run=1
@@ -350,7 +357,7 @@ end
 assert(events1==events2,'repeat Fly must reset seen/done/previous and collision PRNG')
 assert(samples1==samples2,'repeat Fly must reset sample timeline')
 assert(dt1==dt2,'repeat Fly must reset HS1 private max_timestep')
-local receipt=contents(directory..'collision_rng_seeds.csv')
+local receipt=contents(observation_directory..'collision_rng_seeds.csv')
 local offset=config.execution_batch and config.execution_batch.particle_id_offset or 0
 assert(receipt:match(string.format('1,%d,%d',offset+1,config.numerics.seed+offset)),
  'seed audit must preserve the canonical global ID')
@@ -372,7 +379,7 @@ assert(ion_splat==1,'local radial escape must terminate after project rotation')
 local census_ok,census_message=pcall(segment.terminate_run)
 assert(not census_ok and tostring(census_message):match('lacks recorded terminal for particle 2'),
  'missing native terminal callbacks must fail closed, not fabricate a state')
-assert(contents(directory..'events.csv'):match('radial_escape'),'local boundary reason must survive rotation')
+assert(contents(observation_directory..'events.csv'):match('radial_escape'),'local boundary reason must survive rotation')
 segment.initialize_run()
 for id=1,sim_ions_count do
  ion_number=id;ion_time_of_flight=0;ion_splat=0
@@ -388,9 +395,9 @@ for id=1,sim_ions_count do
  assert(ion_splat==1,'downstream numerical escape must be recorded before leaving the PA')
 end
 segment.terminate_run()
-assert(contents(directory..'events.csv'):match('downstream_domain_exit'),'domain escape is not a metal collision')
+assert(contents(observation_directory..'events.csv'):match('downstream_domain_exit'),'domain escape is not a metal collision')
 local domain_terminal_count=0
-for line in contents(directory..'events.csv'):gmatch('[^\n]+') do
+for line in contents(observation_directory..'events.csv'):gmatch('[^\n]+') do
  if line:match('^terminal,%d+,downstream_domain_exit,') then
   local fields={};for value in line:gmatch('[^,]+') do fields[#fields+1]=value end
   local axis=config.coordinate_transform and 6 or 5
@@ -436,7 +443,7 @@ class RuntimeReplayTests(unittest.TestCase):
             config["injected_source"] = dict(particle_ids=[2, 42])
         if mode == "gas-binding":
             config["injected_source"] = dict(particle_ids=[7, 101])
-        if mode in {"offset", "csv-batch"}:
+        if mode in {"offset", "csv-batch", "missing-attempt"}:
             config["source"]["particle_count"] = 100
             config["execution_batch"] = {"particle_id_offset": 50, "particle_id_min": 51, "particle_id_max": 52, "retain_trajectories": mode != "csv-batch"}
         config["native_projection"] = native_projection(config["baseline"], config["numerics"])
@@ -486,9 +493,17 @@ class RuntimeReplayTests(unittest.TestCase):
             (folder / "replay.lua").write_text(LUA_HARNESS, encoding="utf-8")
             unrelated = folder / "unrelated_gui_cwd"
             unrelated.mkdir()
+            environment = dict(os.environ)
+            environment.pop("MSPLATFORM_IP_SAMPLE_WORK", None)
+            if config.get("execution_batch") and mode != "missing-attempt":
+                attempt = folder / "private-work/ip_batch_0002/attempt-0123456789abcdef0123456789abcdef"
+                attempt.mkdir(parents=True)
+                environment["MSPLATFORM_IP_SAMPLE_WORK"] = str(attempt)
             result = subprocess.run([executable, str(folder / "replay.lua"), str(folder / "runtime.lua"), mode], cwd=unrelated,
                                     capture_output=True, text=True, encoding="utf-8", timeout=30,
-                                    check=False)
+                                    check=False, env=environment)
+            if config.get("execution_batch"):
+                self.assertFalse(any(folder.glob("*.csv")), "scheduled wires escaped into the run directory")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         return result.stdout
 
@@ -521,6 +536,9 @@ class RuntimeReplayTests(unittest.TestCase):
 
     def test_csv_batch_suppresses_only_vendor_dense_trajectory_output(self) -> None:
         self.assertIn("RUNTIME_REPLAY_PASS", self.run_runtime_fixture("csv-batch"))
+
+    def test_scheduled_runtime_without_admitted_attempt_refuses_writes(self) -> None:
+        self.assertIn("RUNTIME_UNOWNED_ATTEMPT_REFUSED_PASS", self.run_runtime_fixture("missing-attempt"))
 
     def test_actual_hs1_readback_mismatch_refuses_integration(self) -> None:
         self.assertIn("RUNTIME_HS1_MISMATCH_REFUSED_PASS", self.run_runtime_fixture("bound-mismatch"))

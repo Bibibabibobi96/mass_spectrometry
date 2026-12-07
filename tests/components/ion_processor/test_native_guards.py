@@ -113,7 +113,7 @@ if($null-eq$preparation-or$null-eq$template-or$null-eq$owner.Finally){throw 'pro
 function Get-HostResourceBudget {param($Role,$Stage) @{}}
 function Update-HostResourceStage {param($Lease,$Stage,$Budget,$RetainedMemoryBytes) $Lease}
 function Set-IonProcessorRunStage {param($Context,$Stage)}
-function Exit-HostExecutionLease {$script:forbiddenClosures++;throw 'unknown host owner released'}
+function Exit-HostResourceStage {$script:forbiddenClosures++;throw 'unknown host owner released'}
 function Exit-ArtifactWorkflowCapacitySession {$script:forbiddenClosures++;throw 'unknown capacity owner released'}
 function Apply-RunArtifactRetention {$script:forbiddenClosures++;throw 'unknown outputs terminalized'}
 function Invoke-ResourceBudgetedProcess {
@@ -137,7 +137,7 @@ $pa=Join-Path $Root 'processor.pa0';[IO.File]::WriteAllText($pa,'inert native fi
 $paRecord=@{path=$pa;bytes=(Get-Item $pa).Length;sha256=(Get-FileHash $pa -Algorithm SHA256).Hash}
 $iobPreparation=@{requires_vendor_templates=$true;native_pa0_record=$paRecord;script=(Join-Path $Root 'inert-template.lua')}
 foreach($kind in @('prepare','template')){foreach($script:mode in @('success','nonzero','confirmed','unknown','missing')){
- $writersStopped=$true;$caught=$null;$script:forbiddenClosures=0;$lease=@{};$capacity=@{}
+ $writersStopped=$true;$nativeCompleted=$false;$analysisCodeGuard=$null;$caught=$null;$script:forbiddenClosures=0;$lease=@{token='inert-lease';inherited=$false};$capacity=@{}
  $nativeOperations=[Collections.Generic.List[object]]::new();$ownerContext=$null
  $runObservation=@{stage='native_preparation';timer=[Diagnostics.Stopwatch]::StartNew()}
  $continuationReadGuards=@{streams=@()};$continuationFieldGuards=@{records=[Collections.Generic.List[object]]::new()}
@@ -158,6 +158,9 @@ foreach($kind in @('prepare','template')){foreach($script:mode in @('success','n
    Push-Location .
    . ([scriptblock]::Create('try {} finally '+$owner.Finally.Extent.Text))
    if($script:forbiddenClosures){throw 'unknown preparation writer reached owner closure'}
+   $completion=Get-Content (Join-Path $package.result_dir 'native_flight_completion.json') -Raw|ConvertFrom-Json
+   if($completion.native_completed-or$completion.writers_stopped){throw 'unknown preparation writer published completion'}
+   if(-not$global:MassSpectrometryImmutablePaSourceGuards.ContainsKey($pa)){throw 'unknown preparation writer lost its owner guard'}
    $blocked=$false;try{$writer=[IO.File]::Open($pa,'Open','Write','ReadWrite');$writer.Dispose()}catch{$blocked=$true}
    if(-not$blocked){throw 'unknown preparation writer lost its real PA protection'}
    if($primaryRunFailure.Exception.Message-ne'ORIGINAL_NATIVE_OBSERVATION_FAILURE'){throw 'owner closure replaced primary error'}
@@ -326,7 +329,7 @@ function Set-IonProcessorRunObservation {param($Summary,$Context,$Run,$NativeCom
 $runObservation=@{stage='finalization';timer=[Diagnostics.Stopwatch]::StartNew()};$failureStage='';$failureReason=''
 $configPath=Join-Path $Root 'run_config.json';Set-Content $configPath '{"inputs":{}}'
 $summaryPath=Join-Path $Root 'summary.json';Set-Content $summaryPath '{"status":"failed"}'
-$writersStopped=$true;$lease=$null;$package=[pscustomobject]@{run_config=$configPath;run_dir=$Root;artifact_run_dir=$Root;summary=$summaryPath;execution_alias=$null;execution_path_capacity=$null;native_path_preparation=@{calls=0;elapsed_seconds=0.0;transport_bytes=0}};$capacity=$null;$runSucceeded=$false;$nativeCompleted=$false
+$writersStopped=$true;$lease=$null;$analysisCodeGuard=$null;$package=[pscustomobject]@{result_dir=$Root;run_config=$configPath;run_dir=$Root;artifact_run_dir=$Root;summary=$summaryPath;execution_alias=$null;execution_path_capacity=$null;native_path_preparation=@{calls=0;elapsed_seconds=0.0;transport_bytes=0}};$capacity=$null;$runSucceeded=$false;$nativeCompleted=$false
 $nativeOperations=[Collections.Generic.List[object]]::new();$ownerContext=@{result_path=(Join-Path $Root 'result.json')};$run=$Root
 $continuationReadGuards=@{streams=@()};$continuationFieldGuards=@{records=@();manifest_stream=$null}
 $savedPythonPath=$env:PYTHONPATH;$python='fixture';$repoRoot=$Root
@@ -489,7 +492,7 @@ if(@($result.pending).Count-ne1-or$result.pending[0].scheduler_batch.index-ne2-o
             available_memory_bytes=10*GIB, total_physical_memory_bytes=20*GIB, logical_processors=8)
         initial['limits']['launch_stagger_seconds'] = 1
         with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
+            root = Path(directory) / 'run'
             (root/'inputs/partial_batch_replay').mkdir(parents=True)
             (root/'results').mkdir()
             fixed = dict(role='simion_single_wave_particle_batch_plan', coverage='complete_population',
@@ -504,7 +507,8 @@ if(@($result.pending).Count-ne1-or$result.pending[0].scheduler_batch.index-ne2-o
 $ErrorActionPreference='Stop';Set-StrictMode -Version Latest
 $errors=$null;$ast=[Management.Automation.Language.Parser]::ParseFile($Runner,[ref]$null,[ref]$errors)
 if($errors.Count){throw ($errors|Out-String)}
-$run=$Root;$dispatchPath=Join-Path $Root 'results/dispatch.json';$batchPlanPath=Join-Path $Root 'results/batches.json';$profilesPath=Join-Path $Root 'results/profiles.json'
+$run=$Root;$ipWorkRoot=Join-Path (Split-Path -Parent $Root) 'native-work';New-Item -ItemType Directory -Path $ipWorkRoot|Out-Null
+$dispatchPath=Join-Path $Root 'results/dispatch.json';$batchPlanPath=Join-Path $Root 'results/batches.json';$profilesPath=Join-Path $Root 'results/profiles.json'
 $wholeUnitReplay=$true;$partialPlan=@{units=@(1..8|ForEach-Object{
  @{key=('batch_{0:D4}'-f$_);action=$(if($_-in@(2,4,8)){'replay'}else{'reuse'})}
 })}
@@ -539,7 +543,7 @@ Write-Output "$Index,$First,$Last"
 '@|Set-Content $worker
 function New-IonProcessorProcessSpecification {param($Batch)
  return [pscustomobject]@{name=('batch_{0:D4}'-f[int]$Batch.index);scheduler_batch=$Batch;
-  file_path=(Join-Path $PSHOME 'pwsh.exe');working_directory=$Root;environment=@{};
+  file_path=(Get-Process -Id $PID).Path;working_directory=$Root;environment=@{};
   argument_list=@('-NoProfile','-File',$worker,[string]$Batch.index,[string]$Batch.particle_id_min,[string]$Batch.particle_id_max);
   stdout=(Join-Path $Root "$scenario.$($Batch.index).out");stderr=(Join-Path $Root "$scenario.$($Batch.index).err")}
 }
@@ -594,7 +598,7 @@ Write-Output "IP_FIXED_RECOVERY=PASS SCENARIO=$scenario PEAK_CONCURRENCY=$peak R
 exit 0
 ''', encoding='utf-8')
             result = subprocess.run(['pwsh', '-NoProfile', '-File', str(script),
-                str(REPO/'src/msplatform/applications/resources/ion_processor_native_stage.ps1'), str(REPO), directory, sys.executable],
+                str(REPO/'src/msplatform/applications/resources/ion_processor_native_stage.ps1'), str(REPO), str(root), sys.executable],
                 cwd=REPO, capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=60)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertIn('SCENARIO=ample', result.stdout)
@@ -620,8 +624,9 @@ if($errors.Count){throw ($errors|Out-String)}
 $node=$ast.Find({param($a)$a-is[Management.Automation.Language.IfStatementAst]-and$a.Extent.Text.StartsWith('if($wholeUnitReplay-and$partialReplayCount-eq0)')},$true)
 if($null-eq$node){throw 'missing continuation branch'}
 $run=$Root;$repoRoot=$Root;$python='pythonFixture';$wholeUnitReplay=$true;$partialReplayCount=0
+$NativeWorkDirectory=Join-Path $Root 'native-work'
 $predecessor='parent';$package=[pscustomobject]@{result_dir=(Join-Path $Root 'results');artifact_run_dir=$Root;run_dir=$Root;execution_alias=$null;execution_path_capacity=$null;python=$PythonRuntime};$partialPlan=@{units=@(@{action='reuse'},@{action='reuse'})}
-New-Item -ItemType Directory -Force -Path $package.result_dir,(Join-Path $Root 'inputs/partial_batch_replay')|Out-Null
+New-Item -ItemType Directory -Force -Path $NativeWorkDirectory,$package.result_dir,(Join-Path $Root 'inputs/partial_batch_replay')|Out-Null
 Set-Content (Join-Path $Root 'inputs/partial_batch_replay/batch_plan.json') '{}'
 function pythonFixture {$global:LASTEXITCODE=0;$script:called=@($args)}
 function Enter-HostExecutionLease {param($Role,$Stage,$StatePath) if($Role-ne'SIMION'-or$Stage-ne'postprocess'){throw 'heavy admission'};return @{stage=$Stage}}
@@ -630,6 +635,8 @@ function Invoke-SimionBatchPhase {throw 'native wave started'}
 function Write-RunJson {param($Path,$Value) $Value|ConvertTo-Json -Depth 20|Set-Content -LiteralPath $Path}
 Invoke-Expression $node.Extent.Text
 if(-not$nativeCompleted-or$lease.stage-ne'postprocess'-or$script:called-notcontains'msplatform.applications.ip_batch_merge'){throw 'all-reuse owner branch failed'}
+$workIndex=[Array]::IndexOf($script:called,'--native-work')
+if($workIndex-lt0-or$script:called[$workIndex+1]-cne$NativeWorkDirectory){throw 'merge did not receive admitted private work'}
 $usage=Get-Content (Join-Path $package.result_dir 'simion_batch_resource_usage.json') -Raw|ConvertFrom-Json
 if($usage.execution_wave.process_count-ne0-or$usage.execution_wave.reused_batch_count-ne2){throw 'reuse accounting differs'}
 ''', encoding="utf-8")
@@ -702,18 +709,32 @@ if(-not$caught){throw 'pending source journal accepted'}
 $ErrorActionPreference='Stop';$errors=$null
 $ast=[Management.Automation.Language.Parser]::ParseFile($Runner,[ref]$null,[ref]$errors)
 if($errors.Count){throw ($errors|Out-String)}
-$node=$ast.Find({param($a)$a-is[Management.Automation.Language.FunctionDefinitionAst]-and$a.Name-eq'Write-IonProcessorBatchCompletion'},$true)
+$node=$ast.Find({param($a)$a-is[Management.Automation.Language.AssignmentStatementAst]-and$a.Left.Extent.Text-eq'$checkpoint'},$true)
+if($null-eq$node){throw 'worker checkpoint missing'}
 Invoke-Expression $node.Extent.Text
-function Write-RunJson {param($Path,$Value) $Value|ConvertTo-Json -Depth 20|Set-Content -LiteralPath $Path -Encoding utf8}
-foreach($exit in @(0,7)){
- $batch=@{index=($exit+1);count=3};$record=@{specification=@{scheduler_batch=$batch};completed=$true;exit_code=$exit;name='worker'}
- Write-IonProcessorBatchCompletion -Record $record -ResultDirectory $Directory
- $actual=Get-Content (Join-Path $Directory ('native_batch_completion_{0:D4}.json'-f[int]$batch.index)) -Raw|ConvertFrom-Json
- if($actual.exit_code-ne$exit-or-not$actual.completed-or$actual.batch.count-ne3){throw 'wrong completion fact'}
-}
-$record.completed=$false;$caught=$false
-try {Write-IonProcessorBatchCompletion -Record $record -ResultDirectory $Directory}catch{$caught=$true}
+$run=$Directory;$ipWorkRoot=Join-Path $Directory 'native-work';$batchPlanPath=Join-Path $Directory 'batch-plan.json'
+$script:calls=[Collections.Generic.List[object]]::new()
+function Invoke-PreparedPython {param($Arguments)$script:calls.Add($Arguments)}
+$batch=@{index=2;count=3}
+$attempt=Join-Path $ipWorkRoot 'ip_batch_0002/attempt-0123456789abcdef0123456789abcdef'
+$identity=@{root_process_id=$PID;root_process_started_at_utc_ticks=(Get-Process -Id $PID).StartTime.ToUniversalTime().Ticks}
+$record=@{specification=@{scheduler_batch=$batch};completed=$true;exit_code=0;pressure_terminated=$false;ip_sample_work=$attempt;ip_registered_identity=$identity;root_process_id=$PID;root_process_started_at_utc_ticks=$identity.root_process_started_at_utc_ticks}
+& $checkpoint $record
+if($script:calls.Count-ne1){throw 'naturally stopped worker did not checkpoint'}
+$argsSeen=$script:calls[0]
+if(($argsSeen[0..9]-join '|')-cne(@('-m','msplatform.applications.ip_batch_merge','--run',$run,'--batch-plan',$batchPlanPath,'--native-work',$ipWorkRoot,'--checkpoint-attempt',$attempt)-join '|')-or$argsSeen[10]-cne'--worker-fact'){throw 'worker checkpoint dispatch differs'}
+$actual=$argsSeen[11]|ConvertFrom-Json
+if($actual.process.exit_code-ne0-or-not$actual.process.completed-or$actual.process.pressure_terminated-or$actual.batch.index-ne2-or$actual.batch.count-ne3-or
+ $actual.process.root_process_id-ne$identity.root_process_id-or$actual.process.root_process_started_at_utc_ticks-ne$identity.root_process_started_at_utc_ticks-or
+ $actual.registered.root_process_id-ne$identity.root_process_id-or$actual.registered.root_process_started_at_utc_ticks-ne$identity.root_process_started_at_utc_ticks){throw 'wrong completion fact'}
+$record.exit_code=7;& $checkpoint $record
+$record.exit_code=0;$record.pressure_terminated=$true;& $checkpoint $record
+$record.pressure_terminated=$false;$record.completed=$false;$caught=$false
+try {& $checkpoint $record}catch{$caught=$_.Exception.Message-match'lacks its native owner or batch exit fact'}
 if(-not$caught){throw 'uncompleted owner accepted'}
+$record.completed=$true;$record.ip_sample_work='';$caught=$false
+try {& $checkpoint $record}catch{$caught=$_.Exception.Message-match'lacks its registered private observation attempt'}
+if(-not$caught-or$script:calls.Count-ne1){throw 'failed, pressure-stopped or unowned worker authorized a checkpoint'}
 if($ast.Extent.Text-notmatch '-OnProcessCompleted \$checkpoint'){throw 'checkpoint not wired to public wave'}
 ''', encoding="utf-8")
             result = subprocess.run([pwsh, "-NoProfile", "-File", str(script), str(REPO / "src/msplatform/applications/resources/ion_processor_native_stage.ps1"), directory],
@@ -817,14 +838,18 @@ $ast=[Management.Automation.Language.Parser]::ParseFile($Runner,[ref]$null,[ref]
 if($errors.Count){throw ($errors|Out-String)}
 $node=$ast.Find({param($a)$a-is[Management.Automation.Language.TryStatementAst]-and$a.Finally-and$a.Finally.Extent.Text-match'ion_processor_observation_error'},$true)
 if($null-eq$node-or$null-eq$node.Finally){throw 'missing owner finally'}
-function Exit-HostExecutionLease {throw 'host release was called'}
+function Exit-HostResourceStage {throw 'host release was called'}
 function Exit-ArtifactWorkflowCapacitySession {throw 'capacity release was called'}
 function Apply-RunArtifactRetention {throw 'retention was called'}
 function Set-IonProcessorRunStage {param($Context,$Stage)}
 $runObservation=@{stage='finalization';timer=[Diagnostics.Stopwatch]::StartNew()};$failureStage='';$failureReason=''
-$writersStopped=$false;$lease=@{};$capacity=@{};$package=@{artifact_run_dir=$PSScriptRoot;summary=(Join-Path $PSScriptRoot 'unused_summary.json')};$ownerContext=$null;$primaryRunFailure=$null;$savedPythonPath=$env:PYTHONPATH
+$writersStopped=$false;$nativeCompleted=$false;$analysisCodeGuard=$null;$lease=@{token='inert-lease';inherited=$false};$capacity=@{};$package=@{result_dir=$PSScriptRoot;artifact_run_dir=$PSScriptRoot;summary=(Join-Path $PSScriptRoot 'unused_summary.json')};$ownerContext=$null;$primaryRunFailure=$null;$savedPythonPath=$env:PYTHONPATH
 Push-Location .
 Invoke-Expression ('try {} finally '+$node.Finally.Extent.Text)
+$completion=Get-Content (Join-Path $package.result_dir 'native_flight_completion.json') -Raw|ConvertFrom-Json
+if($completion.native_completed-or$completion.writers_stopped-or(Test-Path -LiteralPath $package.summary)){
+ throw 'unknown writer published completed science'
+}
 ''', encoding="utf-8")
             result = subprocess.run([pwsh, "-NoProfile", "-File", str(script), str(REPO / "src/msplatform/applications/resources/ion_processor_native_stage.ps1"),str(REPO)],
                                     cwd=REPO, timeout=30, capture_output=True, text=True, encoding="utf-8", errors="replace")

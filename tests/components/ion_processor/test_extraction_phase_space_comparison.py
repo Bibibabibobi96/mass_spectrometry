@@ -42,6 +42,30 @@ def cases_fixture() -> list[dict]:
 
 
 class ExtractionPhaseSpaceComparisonTests(unittest.TestCase):
+    def controlled_request(self, cases):
+        from msplatform.inputs.ip_extraction_response import (
+            IonProcessorExtractionCase, IonProcessorExtractionResponseRequest,
+        )
+        from msplatform.io.manifest_records import file_record
+
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        root = Path(temporary.name)
+        sources = []
+        birth_states = {row["particle_id"]: dict(row, t_us=0., vy_mm_us=0.)
+                        for row in cases[0]["states"] if row["stage"] == "birth"}
+        for index, case in enumerate(cases):
+            for row in case["states"]:
+                if row["stage"] == "birth":
+                    row.update(birth_states[row["particle_id"]])
+            manifest = root / str(index) / "run_manifest.json"
+            manifest.parent.mkdir()
+            manifest.write_text(json.dumps({"fixture_case": case["label"]}), encoding="utf-8")
+            sources.append(IonProcessorExtractionCase(f"cell-{index}", case["label"], file_record(manifest)))
+        return IonProcessorExtractionResponseRequest(
+            tuple(sources), "cell-0", (80., 61.5), (4000., 4480.), 3,
+        )
+
     def published_current_case(self, run):
         from tests.components.ion_processor.test_geometry_comparison import source_fixture
         from msplatform.applications import ip_recorded_comparison as recorded
@@ -151,8 +175,7 @@ class ExtractionPhaseSpaceComparisonTests(unittest.TestCase):
         from msplatform.components.ion_processor.native_geometry import select_physical_design
         from msplatform.components.ion_processor.native_geometry import represent_selected_ip_design
         cases = cases_fixture()
-        contract = dict(factor_A=dict(levels=[80., 61.5]), factor_B=dict(levels=[4000., 4480.]),
-                        execution=dict(particle_count=3), stages=cases[0]['stages'])
+        request = self.controlled_request(cases)
         configuration = Path(__file__).resolve().parents[3] / 'src/msplatform/components/ion_processor/config'
         for case in cases:
             config = {key:json.loads((configuration / f'{key}.json').read_text(encoding='utf-8'))
@@ -170,14 +193,14 @@ class ExtractionPhaseSpaceComparisonTests(unittest.TestCase):
             config['native_projection'] = represent_selected_ip_design(selected, baseline=config['baseline'], grid_mm=.2)
             config['numerical_boundaries'] = derive_numerical_boundaries(config['native_projection'])
             case['config'] = config
-        validate_controlled_cases(cases, contract)
+        validate_controlled_cases(cases, request)
         for mutation in (lambda c: c[0]['config']['native_projection']['electrodes'][4]['cutouts'][0]['min_mm'].__setitem__(1, 999),
                          lambda c: c[0]['config']['physical_design_selection'].__setitem__('baseline_sha256', '0'*64),
                          lambda c: c[0]['config']['physical_design_selection']['selection'].__setitem__('native_aux_segments', 61)):
             changed = copy.deepcopy(cases)
             mutation(changed)
             with self.assertRaises(ValueError):
-                validate_controlled_cases(changed, contract)
+                validate_controlled_cases(changed, request)
 
     def test_orphan_functional_entry_is_absent_and_old_comparison_actions_refuse(self):
         root = Path(__file__).resolve().parents[3]
@@ -190,10 +213,12 @@ class ExtractionPhaseSpaceComparisonTests(unittest.TestCase):
                     str(root/"src"), "functional", action, "--run", temporary],
                     cwd=temporary, capture_output=True, text=True, encoding="utf-8", timeout=30)
                 self.assertNotEqual(result.returncode, 0)
-                self.assertIn("No module named msplatform.workflows.ion_processor.functional", result.stderr)
+                self.assertRegex(result.stderr, r"No module named ['\"]?msplatform\.workflows(?:['\"]|\.|$)")
             self.assertEqual(list(Path(temporary).iterdir()), [])
 
     def test_spatial_crossings_respect_pulse_brackets_and_actual_exit(self):
+        from msplatform.io.manifest_records import file_record
+
         with tempfile.TemporaryDirectory() as temporary:
             run=Path(temporary);(run/"simion").mkdir()
             sample=run/"simion/samples.csv"
@@ -204,7 +229,8 @@ class ExtractionPhaseSpaceComparisonTests(unittest.TestCase):
                     writer.writerow(dict(zip(fields,[1,t,0,170,z,vx,0,-1])))
             exit_state=dict(zip(fields,[1,12,0,170,0,.4,0,-1]))
             case=dict(label="test",run=str(run),config=dict(native_timing=dict(pulse_start_us=10),diagnostics=dict(max_extraction_bracket_us=.02),source=dict(species=dict(mass_amu=524)),coordinate_transform=dict(to_frame_id="fixture_world"),baseline=dict(clock=dict(epoch_us=0.))),
-                      sources={1:{},2:{}},exits={1:exit_state},terminals={1:{"reason":"acceptance_surface"},2:{"reason":"solver_stop"}},source_records=[dict(path=str(sample))])
+                      sources={1:{},2:{}},exits={1:exit_state},terminals={1:{"reason":"acceptance_surface"},2:{"reason":"solver_stop"}},sample_record=file_record(sample), sample_index_basis="historical_csv_line_including_header",
+                      source_records=[file_record(sample)])
             result=prepare_spatial_crossings(case,[11,9,8,3,0])
             nine=next(r for r in result if r["particle_id"]==1 and r["plane_z_mm"]==9)
             self.assertAlmostEqual(nine["vx_mm_us"],.2)
@@ -233,7 +259,7 @@ class ExtractionPhaseSpaceComparisonTests(unittest.TestCase):
             self.assertTrue(all(r["status"] == "unknown" for r in prepare_spatial_crossings(case,[2,1])))
     def test_only_registered_physical_variables_may_change(self):
         cases = cases_fixture()
-        contract = dict(factor_A=dict(levels=[80.,61.5]), factor_B=dict(levels=[4000.,4480.]), execution=dict(particle_count=3), stages=cases[0]["stages"])
+        request = self.controlled_request(cases)
         configuration = Path(__file__).resolve().parents[3] / "src/msplatform/components/ion_processor/config"
         for case in cases:
             config = {key:json.loads((configuration / f"{key}.json").read_text(encoding="utf-8")) for key in ("baseline", "native_operating_point", "source", "numerics", "coordinate_transform", "diagnostics", "field_diagnostics", "acceptance")}
@@ -244,18 +270,19 @@ class ExtractionPhaseSpaceComparisonTests(unittest.TestCase):
             config["native_projection"] = native_projection(config["baseline"], config["numerics"])
             config["numerical_boundaries"] = derive_numerical_boundaries(config["native_projection"])
             case["config"] = config
-        validate_controlled_cases(cases,contract)
+        validate_controlled_cases(cases, request)
         for mutation, expected in ((lambda c:c[0]["config"]["numerics"].update(dt=.02),"undeclared"),
                                    (lambda c:c[0]["config"]["baseline"]["geometry"].update(lp_center_mm=169.),"projection|undeclared"),
                                    (lambda c:c[0]["config"]["native_operating_point"].update(lift_v=4001),"projection"),
                                    (lambda c:c[0].update(lp_length_mm=79.),"outside"),
                                    (lambda c:c[0]["config"]["numerical_boundaries"].update(downstream_exit_x_mm=999),"boundaries"),
                                    (lambda c:c[0]["config"]["native_projection"]["maximum_mm"].__setitem__(1,999),"projection"),
-                                   (lambda c:c[0]["sources"].pop(3),"source count")):
+                                   (lambda c:c[0]["sources"].pop(3),"source count"),
+                                   (lambda c:c[1]["states"][0].update(t_us=.1),"actual birth states")):
             bad = copy.deepcopy(cases)
             mutation(bad)
             with self.assertRaisesRegex(ValueError,expected):
-                validate_controlled_cases(bad,contract)
+                validate_controlled_cases(bad, request)
 
     def test_controlled_effects_have_declared_sign_and_interaction(self):
         cases = cases_fixture()
@@ -384,6 +411,8 @@ class SpatialCrossingSamplesTests(unittest.TestCase):
                        check=True, capture_output=True, text=True, timeout=30)
 
     def test_file_wrapper_equals_pure_rows_without_mutating_inputs(self):
+        from msplatform.io.manifest_records import file_record
+
         case = case_fixture()
         rows = [sample(1, 9.75, 6), sample(1, 10, 4),
                 sample(2, 10, 4), sample(1, 10.5, 2, x_mm=6, vx_mm_us=2)]
@@ -399,7 +428,9 @@ class SpatialCrossingSamplesTests(unittest.TestCase):
                 writer = csv.DictWriter(stream, fieldnames=list(rows[0]))
                 writer.writeheader()
                 writer.writerows(rows)
-            file_case = case | {"run": temporary, "source_records": [{"path": str(path)}]}
+            record = file_record(path)
+            file_case = case | {"run": temporary, "sample_record": record, "source_records": [record],
+                                "sample_index_basis": "historical_csv_line_including_header"}
             self.assertEqual(prepare_spatial_crossings(file_case, planes), pure)
 
         middle = next(row for row in pure if row["particle_id"] == 1 and row["plane_z_mm"] == 3)

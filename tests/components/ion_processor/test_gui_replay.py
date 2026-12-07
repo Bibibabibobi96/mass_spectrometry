@@ -45,14 +45,32 @@ class GuiReplayEntrypointTests(unittest.TestCase):
             owner.assert_not_called()
         self.assertEqual(list(self.source.iterdir()), [])
 
-    def test_finalize_missing_plan_rejected_before_allocation(self) -> None:
+    def test_finalize_external_replay_rejected_before_allocation(self) -> None:
         with patch.object(gui_replay, "standalone_native_store") as owner:
-            with self.assertRaisesRegex(ValueError, "plan is missing"):
+            with self.assertRaisesRegex(ValueError, "existing same-Store prepared stage"):
                 gui_replay.finalize_gui_replay(IonProcessorGuiFinalizeRequest(self.source),
                     context=self.context, artifact_store=self.store,
                     run_id="20261128_120000__test__simion__gui-final")
             owner.assert_not_called()
         self.assertEqual(list(self.source.iterdir()), [])
+
+    def test_registered_finalize_missing_plan_rejected_before_allocation(self) -> None:
+        prepared_id = "20261128_120000__test__simion__gui-prepared"
+        with self.store.inplace_asset("native_stage", "controlled-gui-missing-plan", run_id=prepared_id) as (
+                _, asset, _, seal):
+            source = asset / "runs" / prepared_id
+            source.mkdir(parents=True)
+            manifest = source / "run_manifest.json"
+            original = json.dumps(dict(project="ion_processor", status="success", outputs=[]))
+            manifest.write_text(original, encoding="utf-8")
+            seal()
+        with patch.object(gui_replay, "standalone_native_store") as owner:
+            with self.assertRaisesRegex(ValueError, "bound input: .*gui_replay_plan.json"):
+                gui_replay.finalize_gui_replay(IonProcessorGuiFinalizeRequest(source),
+                    context=self.context, artifact_store=self.store,
+                    run_id="20261128_120000__test__simion__gui-final")
+            owner.assert_not_called()
+        self.assertEqual(manifest.read_text(encoding="utf-8"), original)
 
     def test_foreign_or_incomplete_manifest_rejected_without_new_files(self) -> None:
         manifest = self.source / "run_manifest.json"

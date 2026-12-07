@@ -87,11 +87,17 @@ class IPParticleStateTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "schema"):
             read_particle_state(path)
 
-    def test_gui_comparison_consumes_typed_and_exact_historical_products(self):
-        from msplatform.applications.ip_gui_replay import _compare_tables
+    def test_gui_comparison_preserves_typed_canonical_state_and_exact_particle_identity(self):
+        from msplatform.analysis.ip_gui_replay import compare_replay_rows
+
         path = write_particle_state(self.run, [self.row], self.config)
-        historical = self.write_legacy()
-        self.assertTrue(_compare_tables(path, historical)["passed"])
+        recorded = read_particle_state(path)
+        fields = PARTICLE_STATE_COLUMNS
+        self.assertTrue(compare_replay_rows(fields, recorded, fields, [self.row])["passed"])
+        self.assertFalse(compare_replay_rows(fields, recorded, fields,
+            [dict(self.row, time_us=1.)])["passed"])
+        with self.assertRaisesRegex(ValueError, "identity/event order mismatch: particle_id"):
+            compare_replay_rows(fields, recorded, fields, [dict(self.row, particle_id=2**53)])
 
     def test_parquet_requires_frozen_declaration(self):
         write_particle_state(self.run, [self.row], self.config)

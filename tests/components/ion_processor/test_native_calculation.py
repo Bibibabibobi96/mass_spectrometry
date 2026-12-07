@@ -20,6 +20,7 @@ from msplatform.compute.ion_processor import (
     IonProcessorWholeUnitReplayRequest,
 )
 from msplatform.io.manifest_records import file_record
+from msplatform.results.ip_continuation import IP_FLIGHT_COMPLETION
 from msplatform.storage import ArtifactStore
 
 
@@ -91,12 +92,16 @@ class NativeCalculationTests(unittest.TestCase):
     def test_stage_freezes_actual_invoked_sources_and_passes_store_discovery(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            inputs = root / "inputs"
-            inputs.mkdir()
+            run = root / "run"
+            inputs = run / "inputs"
+            inputs.mkdir(parents=True)
             (inputs / "runtime_profiles.json").write_text("{}", encoding="utf-8")
             (inputs / "ion_processor_native_inputs.json").write_text("{}", encoding="utf-8")
+            native_work = root / "private-work"
+            native_work.mkdir()
             captured = []
             records = {}
+            declared = []
             context = SimpleNamespace(
                 python_executable=root / "python.exe",
                 powershell_executable=root / "pwsh.exe",
@@ -104,11 +109,22 @@ class NativeCalculationTests(unittest.TestCase):
             )
 
             def run_process(operation, **values):
+                from tests.components.ion_processor.test_owner_finalization_recovery import _write_inert_aggregate
+
                 captured.append((operation, values))
+                _write_inert_aggregate(run / "results")
+                (inputs / "resolved_model.json").write_text("{}", encoding="utf-8")
+                (run / IP_FLIGHT_COMPLETION).write_text(json.dumps(dict(
+                    schema_version=1, role="ion_processor_flight_completion",
+                    native_completed=True, writers_stopped=True)), encoding="utf-8")
                 return {"observation": {"exit_code": 0}}
 
             session = SimpleNamespace(
                 input_dir=inputs,
+                native_work_directory=lambda: native_work,
+                artifact_run_dir=run,
+                writers_stopped=True,
+                declare_file=lambda path, role: declared.append((path.name, role)),
                 context=context,
                 run_id="test",
                 run_process=run_process,
@@ -133,6 +149,7 @@ class NativeCalculationTests(unittest.TestCase):
             self.assertEqual(argv[argv.index("-File") + 1], admitted["path"])
             self.assertEqual(argv[argv.index("-ResourceProfileStoreRoot") + 1], str(root / "chosen-store"))
             self.assertNotIn("-ResourceProfileRunsRoot", argv)
+            self.assertEqual(argv[argv.index("-NativeWorkDirectory") + 1], str(native_work))
             self.assertEqual(
                 (inputs / "ion_processor_native_stage.ps1").read_bytes(), application._native_stage_resource().read_bytes()
             )
@@ -156,6 +173,8 @@ class NativeCalculationTests(unittest.TestCase):
                     adapter_record=dict(adapter, sha256="0" * 64),
                 )
             self.assertEqual(len(captured), 1)
+            self.assertIn(("native_flight_completion.json", "required_evidence"), declared)
+            self.assertIn(("batch_merge_receipt.json", "required_evidence"), declared)
 
     def test_current_replay_admission_refuses_archive_and_exact_record_tamper(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -181,7 +200,8 @@ class NativeCalculationTests(unittest.TestCase):
                     )
                 submit.assert_not_called()
 
-    def sealed_replay_source(self,store,index,*,native_completed=False,old_owner=False):
+    def sealed_replay_source(self, store, index, *, native_completed=False, old_owner=False,
+                             writers_stopped=True, bound_completion=True):
         run_id = f"20261202_12000{index}__test__simion__ip-unit-source"
         with store.inplace_asset("native_stage", "controlled-ip-source-" + str(index), run_id=run_id) as (
             asset,
@@ -213,6 +233,7 @@ class NativeCalculationTests(unittest.TestCase):
                 "native": run / "inputs/ion_processor_native_inputs.json",
                 "model": run / "inputs/resolved_model.json",
                 "plan": run / "results/simion_execution_batch_plan.json",
+                "completion": run / IP_FLIGHT_COMPLETION,
                 "field": run / "simion/native_field_samples.csv",
                 "summary": run / "summary.json",
             }
@@ -230,6 +251,9 @@ class NativeCalculationTests(unittest.TestCase):
             )
             files["model"].write_text("{}", encoding="utf-8")
             files["plan"].write_text("{}", encoding="utf-8")
+            files["completion"].write_text(json.dumps(dict(schema_version=1,
+                role="ion_processor_flight_completion", native_completed=native_completed,
+                writers_stopped=writers_stopped)), encoding="utf-8")
             files["field"].write_text("INERT ADMISSION FIXTURE; NOT FIELD DATA", encoding="utf-8")
             files["summary"].write_text(
                 json.dumps(
@@ -258,9 +282,10 @@ class NativeCalculationTests(unittest.TestCase):
                 inputs={
                     name: file_record(path)
                     for name, path in files.items()
-                    if name not in {"summary", "field", "plan"}
+                    if name not in {"summary", "field", "plan", "completion"}
                 },
-                outputs=[file_record(files[name]) for name in ("summary", "field", "plan")],
+                outputs=[file_record(files[name]) for name in ("summary", "field", "plan")]
+                    + ([file_record(files["completion"])] if bound_completion else []),
             )
             path = run / "run_manifest.json"
             path.write_text(json.dumps(manifest), encoding="utf-8")
@@ -271,15 +296,22 @@ class NativeCalculationTests(unittest.TestCase):
     def test_replay_requires_current_registered_producer_and_preserves_exact_source(self):
         with tempfile.TemporaryDirectory() as directory:
             store = ArtifactStore(Path(directory) / "store")
-            for index, options in enumerate(({}, dict(native_completed=True), dict(old_owner=True))):
+            cases = (
+                ({}, None),
+                (dict(native_completed=True), "read-only analysis"),
+                (dict(old_owner=True), "current managed native producer"),
+                (dict(writers_stopped=False), "writer completion is unknown"),
+                (dict(bound_completion=False), "lacks one consistent bound input"),
+            )
+            for index, (options, error) in enumerate(cases):
                 record, root = self.sealed_replay_source(store, index, **options)
                 before = {path: path.read_bytes() for path in root.rglob("*") if path.is_file()}
                 with patch.object(
                     application, "_evaluate", return_value={"status": "CONTROLLED_ADMISSION_ONLY"}
                 ) as submit:
                     request = IonProcessorWholeUnitReplayRequest(record)
-                    if options:
-                        with self.assertRaisesRegex(ValueError, "read-only analysis|current managed native producer"):
+                    if error:
+                        with self.assertRaisesRegex(ValueError, error):
                             calculate(request, context=object(), artifact_store=store, run_id="unused")
                         submit.assert_not_called()
                     else:

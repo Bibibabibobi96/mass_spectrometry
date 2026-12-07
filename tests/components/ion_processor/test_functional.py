@@ -44,8 +44,6 @@ from msplatform.components.ion_processor.timing import derive_native_timing
 
 
 PROJECT = Path(__file__).resolve().parents[3] / "src/msplatform/components/ion_processor"
-RAW_COLUMNS = ["particle_id", "event", "reason", "t_us", "x_mm", "y_mm", "z_mm",
-               "vx_mm_us", "vy_mm_us", "vz_mm_us"]
 HS1_SOURCE_FIXTURE = """-- Inert source-shape fixture; not the official collision algorithm.
 local HS1 = {segment={}}
 adjustable _gas_mass_amu = 4
@@ -128,13 +126,42 @@ class FunctionalContractTests(unittest.TestCase):
         for name in ("inputs", "simion", "results"):
             (self.run / name).mkdir(parents=True, exist_ok=True)
 
-    def write_events(self, rows: list[dict]) -> None:
-        """Materialize only the documented raw CSV boundary for the analyzer."""
-        functional.write_json(self.run / "inputs/resolved_model.json", self.config)
-        with (self.run / "simion/events.csv").open("w", encoding="utf-8", newline="") as handle:
-            writer = csv.DictWriter(handle, fieldnames=RAW_COLUMNS)
-            writer.writeheader()
-            writer.writerows(rows)
+    def write_events(self, rows: list[dict], *, malformed=False) -> Path:
+        from msplatform.io.ip_native_events import FORMAT, SCHEMA, VALUES, publish_native_events
+        from msplatform.io.manifest_records import file_record
+        from msplatform.io.scientific_parquet import publish_rows
+        from msplatform.results.ip_continuation import IP_POPULATION_EVENT_INPUT
+
+        model = self.run / "inputs/resolved_model.json"
+        functional.write_json(model, self.config)
+        work = Path(tempfile.mkdtemp(prefix="stopped-native-", dir=self.run.parent)).resolve()
+        target = work / "native_events.parquet"
+        typed = ({**row, **{key: float(row[key]) for key in VALUES}} for row in rows)
+        if malformed:
+            # One intentionally forged codec payload exercises the analyzer refusal.
+            publish_rows(target, SCHEMA, typed)
+        else:
+            publish_native_events(target, typed)
+        functional.write_json(work / IP_POPULATION_EVENT_INPUT, {
+            "schema_version": 1, "role": "ion_processor_population_event_input",
+            "run": str(self.run.resolve()), "resolved_model": file_record(model, "required_evidence"),
+            "batches": [{**file_record(target, "required_evidence"), "format": FORMAT}],
+        })
+        self.event_work = work
+        return target
+
+    def analyze_fixture(self):
+        return ip_analysis.analyze(self.run, native_work=self.event_work)
+
+    def private_analysis_arguments(self):
+        from msplatform.io.manifest_records import file_record
+
+        inventory = self.run / "inputs/analysis_code_inventory.json"
+        if not inventory.is_file():
+            functional.write_json(inventory, {"code_root": str((self.run / "inputs/code").resolve())})
+        return ["--run", str(self.run), "--native-event-work", str(self.event_work),
+                "--analysis-code-inventory", str(inventory),
+                "--analysis-code-sha256", file_record(inventory)["sha256"]]
 
     def test_validate_current_config(self) -> None:
         validate_native_config(self.config)
@@ -292,7 +319,7 @@ print('IP_ZERO_HS1_SOFTWARE_WITNESS=PASS')
             validate_native_config(self.config)
         self.write_events(event_fixture(self.config))
         with self.assertRaisesRegex(ValueError, "standard particle count"):
-            ip_analysis.analyze(self.run)
+            self.analyze_fixture()
 
     def test_exploration_is_exact_common_source_prefix(self) -> None:
         exploration = functional.read_json(PROJECT / "config/source_exploration.json")
@@ -310,7 +337,7 @@ print('IP_ZERO_HS1_SOFTWARE_WITNESS=PASS')
         validate_native_config(self.config)
         rows = event_fixture(self.config)
         self.write_events(rows)
-        result = ip_analysis.analyze(self.run)
+        result = self.analyze_fixture()
         self.assertEqual(result["functional_status"], "exploration_pass")
         self.assertEqual(result["status"], "success")
         self.assertEqual(result["source_profile"], "exploration")
@@ -320,7 +347,7 @@ print('IP_ZERO_HS1_SOFTWARE_WITNESS=PASS')
             if row["event"] in {"extraction_exit", "terminal"}:
                 row["vy_mm_us"] *= 0.9
         self.write_events(rows)
-        result = ip_analysis.analyze(self.run)
+        result = self.analyze_fixture()
         self.assertEqual(result["functional_status"], "exploration_incomplete")
         self.assertEqual(result["status"], "failed")
         self.assertFalse(result["checks"]["extraction_energy"])
@@ -774,7 +801,7 @@ print(json.dumps(dict(alpha=rows[0].interpolation_alpha, lower=rows[0].lower_anc
             vx, vy, vz = (row[k] for k in ("vx_mm_us", "vy_mm_us", "vz_mm_us"))
             row.update(x_mm=-z, y_mm=x, z_mm=9.8-y, vx_mm_us=-vz, vy_mm_us=vx, vz_mm_us=-vy)
         self.write_events(rows)
-        result = ip_analysis.analyze(self.run)
+        result = self.analyze_fixture()
         self.assertEqual(result["functional_status"], "functional_pass")
         self.assertEqual(result["status"], "success")
         self.assertTrue(result["checks"]["lp_occupation"])
@@ -799,7 +826,7 @@ print(json.dumps(dict(alpha=rows[0].interpolation_alpha, lower=rows[0].lower_anc
             if row["event"] == "capture":
                 row["y_mm"] = 170
         self.write_events(rows)
-        self.assertFalse(ip_analysis.analyze(self.run)["checks"]["capture_fraction"])
+        self.assertFalse(self.analyze_fixture()["checks"]["capture_fraction"])
 
     def test_frozen_closure_performs_actual_prepare_without_active_source_fallback(self) -> None:
         _, vendor = self.make_prepare_fixture()
@@ -882,21 +909,28 @@ print('FROZEN_ACTUAL_PREPARE=PASS NATIVE=0 TASKS=2 IOB=INERT_TEST_FIXTURE')
         self.assertTrue(support.is_file())
         self.assertEqual(frozen.read_bytes(), live.read_bytes())
         driver = Path(self.temporary.name) / "run_frozen_analyzer.ps1"
-        driver.write_text(r'''param($Support, $Closure, $Python, $Run)
+        driver.write_text(r'''param($Support, $Closure, $Python, $Run, $NativeWork, $Inventory, $Digest)
 . $Support
 Invoke-RunToolRootContext -RepoRoot $Closure -Operation {
-    & $Python -B -s -v -m msplatform.applications.ip_population_analysis --run $Run
+    & $Python -B -s -v -m msplatform.applications.ip_population_analysis --run $Run --native-event-work $NativeWork --analysis-code-inventory $Inventory --analysis-code-sha256 $Digest
     if ($LASTEXITCODE -ne 0) { throw "Prepared Python boundary failed: $LASTEXITCODE" }
 }
 ''', encoding="utf-8")
-        def run_analyzer(selected_run: Path | None = None) -> subprocess.CompletedProcess[str]:
+        from msplatform.io.manifest_records import file_record
+
+        missing_work = Path(self.temporary.name) / "no-native-observations"
+        missing_work.mkdir()
+
+        def run_analyzer(selected_run: Path | None = None, selected_work: Path | None = None) -> subprocess.CompletedProcess[str]:
+            selected_run = selected_run or self.run
+            inventory = selected_run / "inputs/analysis_code_inventory.json"
             return subprocess.run([pwsh, "-NoProfile", "-File", str(driver), str(support),
-                                   str(closure), sys.executable, str(selected_run or self.run)],
+                                   str(closure), sys.executable, str(selected_run), str(selected_work or missing_work),
+                                   str(inventory), file_record(inventory)["sha256"]],
                                   cwd=self.run, capture_output=True, text=True,
                                   encoding="utf-8", errors="replace", timeout=60)
-        # No events are fabricated: the unchanged prepared model must reach the
-        # selected data directory and fail at its absent events.csv boundary.
-        events = self.run / "simion/events.csv"
+        # A real prepared run has no sampled-trajectory merge receipt before native work.
+        events = self.run / "results/batch_merge_receipt.json"
         self.assertFalse(events.exists())
         present = run_analyzer()
         self.assertNotEqual(present.returncode, 0, present.stdout + present.stderr)
@@ -907,8 +941,8 @@ Invoke-RunToolRootContext -RepoRoot $Closure -Operation {
         # tolerate its repr escaping of Windows separators.
         self.assertIn(str(frozen.resolve()).replace("\\", "/").lower(),
                       present.stderr.replace("\\\\", "/").replace("\\", "/").lower())
-        # A separate synthetic fixture using the historical source protocol and
-        # declared current product proves this selected analyzer can succeed.
+        # A separate synthetic cohort binds a current private event receipt. Its
+        # analyzer still runs from the preceding real frozen code closure.
         prepared_run = self.run
         legacy = Path(self.temporary.name) / "legacy_synthetic_run"
         for folder in ("inputs", "simion", "results"):
@@ -916,9 +950,10 @@ Invoke-RunToolRootContext -RepoRoot $Closure -Operation {
         try:
             self.run = legacy
             self.write_events(event_fixture(self.config))
+            self.private_analysis_arguments()
         finally:
             self.run = prepared_run
-        success = run_analyzer(legacy)
+        success = run_analyzer(legacy, self.event_work)
         self.assertEqual(success.returncode, 0, success.stdout + success.stderr)
         self.assertEqual(json.loads((legacy / "summary.json").read_text(encoding="utf-8"))["functional_status"], "functional_pass")
         self.assertTrue((legacy / "results/particle_state.parquet").is_file())
@@ -965,7 +1000,7 @@ Invoke-RunToolRootContext -RepoRoot $Closure -Operation {
                 "assert Path(p.__file__).resolve().is_relative_to(Path('inputs/code/src').resolve()); "
                 "frozen = freeze_file(p.POLICY_PATH, Path('isolated_policy.json')); "
                 "assert frozen['source_path'] == str(p.POLICY_PATH.resolve()); "
-                "from msplatform.execution import resource_profile; from msplatform.execution import partitioning as particle_batching; from msplatform.execution import simion_dispatch as resource_scheduler;assert Path(batch_partition.__file__).resolve().is_relative_to(Path('inputs/code/src').resolve());"
+                "from msplatform.execution import resource_profile; from msplatform.execution import partitioning; from msplatform.execution import simion_dispatch;assert Path(partitioning.__file__).resolve().is_relative_to(Path('inputs/code/src').resolve());"
                 "assert resource_profile.PROFILE_ROLE == 'simion_resource_profile'; "
                 "from msplatform.adapters.simion import native_completion; "
                 "completion = native_completion.require_one_fly_completion(['status,Fly completed. 10 splats, 2.19 seconds']); "
@@ -1010,7 +1045,7 @@ Invoke-RunToolRootContext -RepoRoot $Closure -Operation {
             vx, vy, vz = (row[k] for k in ("vx_mm_us", "vy_mm_us", "vz_mm_us"))
             row.update(x_mm=-z, y_mm=x, z_mm=9.8-y, vx_mm_us=-vz, vy_mm_us=vx, vz_mm_us=-vy)
         self.write_events(rows)
-        result = ip_analysis.analyze(self.run)
+        result = self.analyze_fixture()
         self.assertEqual(result["terminal_reasons"]["downstream_domain_exit"], 1)
         self.assertEqual(result["identity_validation"]["status"], "PASS")
         self.assertNotIn("downstream_domain_exit", population_analysis.ENUMS["terminal_reason"])
@@ -1032,7 +1067,7 @@ Invoke-RunToolRootContext -RepoRoot $Closure -Operation {
                     rows[-1]["t_us"] = self.config["baseline"]["schedule"]["transfer_end_us"]
                 self.write_events(rows)
                 with self.assertRaisesRegex(ValueError, "downstream"):
-                    ip_analysis.analyze(self.run)
+                    self.analyze_fixture()
 
     def test_downstream_derivation_rejects_lens_outside_domain(self) -> None:
         projection = native_projection(self.config["baseline"], self.config["numerics"])
@@ -1075,10 +1110,10 @@ Invoke-RunToolRootContext -RepoRoot $Closure -Operation {
                     rows[-1]["t_us"]=self.config["baseline"]["schedule"]["transfer_end_us"]
                 self.write_events(rows)
                 if mutation is None:
-                    self.assertEqual(ip_analysis.analyze(self.run)["terminal_reasons"]["backward_escape"],1)
+                    self.assertEqual(self.analyze_fixture()["terminal_reasons"]["backward_escape"],1)
                 else:
                     with self.assertRaisesRegex(ValueError,"upstream"):
-                        ip_analysis.analyze(self.run)
+                        self.analyze_fixture()
 
     def test_prepare_exploration_freezes_selected_profile_and_source(self) -> None:
         project, vendor = self.make_prepare_fixture()
@@ -1100,12 +1135,11 @@ Invoke-RunToolRootContext -RepoRoot $Closure -Operation {
     def test_recorded_analysis_private_entry_preserves_output_and_old_route_refuses(self) -> None:
         from contextlib import redirect_stdout
         import io
-        self.write_events(event_fixture(self.config))
-        raw_path = self.run / "simion/events.csv"
+        raw_path = self.write_events(event_fixture(self.config))
         raw = raw_path.read_bytes()
         output = io.StringIO()
         with redirect_stdout(output):
-            ip_analysis.main(["--run", str(self.run)])
+            ip_analysis.main(self.private_analysis_arguments())
         measured = json.loads(output.getvalue())
         self.assertEqual(measured, functional.read_json(self.run / "summary.json"))
         self.assertEqual(measured["functional_status"], "functional_pass")
@@ -1117,7 +1151,8 @@ Invoke-RunToolRootContext -RepoRoot $Closure -Operation {
         self.assertNotEqual(refused.returncode, 0)
         self.assertIn("ModuleNotFoundError", refused.stderr)
         resource = _native_stage_resource().read_text(encoding="utf-8")
-        self.assertIn("-m msplatform.applications.ip_population_analysis --run $run", resource)
+        self.assertIn("msplatform.applications.ip_population_analysis", resource)
+        self.assertIn("--native-event-work", resource)
         self.assertNotIn("-m msplatform.workflows.ion_processor.functional analyze", resource)
 
     def test_recorded_analysis_private_entry_preserves_measured_failure(self) -> None:
@@ -1126,23 +1161,30 @@ Invoke-RunToolRootContext -RepoRoot $Closure -Operation {
         rows = [r for r in event_fixture(self.config) if r["event"] != "extraction_exit"]
         rows = [dict(r, reason="timeout", t_us=self.config["baseline"]["schedule"]["terminal_us"],
                      vx_mm_us=0, vy_mm_us=0, vz_mm_us=0) if r["event"] == "terminal" else r for r in rows]
-        self.write_events(rows)
-        raw = (self.run / "simion/events.csv").read_bytes()
+        raw_path = self.write_events(rows)
+        raw = raw_path.read_bytes()
         output = io.StringIO()
         with redirect_stdout(output), self.assertRaises(SystemExit) as failed:
-            ip_analysis.main(["--run", str(self.run)])
+            ip_analysis.main(self.private_analysis_arguments())
         self.assertEqual(failed.exception.code, 2)
         measured = json.loads(output.getvalue())
         self.assertEqual(measured, functional.read_json(self.run / "summary.json"))
         self.assertEqual(measured["status"], "failed")
         self.assertEqual(measured["extraction_fraction"], 0)
         self.assertEqual(measured["terminal_reasons"]["timeout"], self.config["source"]["particle_count"])
-        self.assertEqual((self.run / "simion/events.csv").read_bytes(), raw)
+        self.assertEqual(raw_path.read_bytes(), raw)
         self.assertTrue(particle_state_path(self.run).is_file())
+
+    def test_active_analysis_refuses_unbound_csv_even_when_present(self) -> None:
+        self.write_events(event_fixture(self.config))
+        (self.run / "simion/events.csv").write_bytes(b"retired implicit source\n")
+        with self.assertRaisesRegex(ValueError, "current private event input"):
+            ip_analysis.analyze(self.run)
+        self.assertFalse((self.run / "results/particle_state.parquet").exists())
 
     def test_analyze_accepts_complete_synthetic_cohort(self) -> None:
         self.write_events(event_fixture(self.config))
-        result = ip_analysis.analyze(self.run)
+        result = self.analyze_fixture()
         self.assertEqual(result["identity_validation"]["status"], "PASS")
         self.assertEqual(result["actual_particle_count"], self.config["source"]["particle_count"])
         self.assertEqual(result["capture_fraction"], 1)
@@ -1169,7 +1211,7 @@ Invoke-RunToolRootContext -RepoRoot $Closure -Operation {
                        "z_mm": 0, "vx_mm_us": 0, "vy_mm_us": 0, "vz_mm_us": 0}
             selected.append(row)
         self.write_events(selected)
-        result = ip_analysis.analyze(self.run)
+        result = self.analyze_fixture()
         canonical = read_particle_state(particle_state_path(self.run))
         terminal = {int(row["particle_id"]): row for row in canonical if row["event"] == "terminal"}
         self.assertEqual([terminal[i]["status"] for i in range(1, 6)],
@@ -1188,21 +1230,21 @@ Invoke-RunToolRootContext -RepoRoot $Closure -Operation {
         rows.pop()
         self.write_events(rows)
         with self.assertRaisesRegex(AssertionError, "lacks source or terminal"):
-            ip_analysis.analyze(self.run)
+            self.analyze_fixture()
 
     def test_analyze_rejects_duplicate_particle_event(self) -> None:
         rows = event_fixture(self.config)
         rows.append(copy.deepcopy(rows[-1]))
         self.write_events(rows)
         with self.assertRaisesRegex(AssertionError, "duplicate event"):
-            ip_analysis.analyze(self.run)
+            self.analyze_fixture()
 
     def test_analyze_rejects_changed_source_identity(self) -> None:
         rows = event_fixture(self.config)
         rows[0]["x_mm"] += 0.01
         self.write_events(rows)
         with self.assertRaisesRegex(AssertionError, "source axial_z_mm"):
-            ip_analysis.analyze(self.run)
+            self.analyze_fixture()
 
     def test_analyze_rejects_foreign_particle_id(self) -> None:
         rows = event_fixture(self.config)
@@ -1211,28 +1253,28 @@ Invoke-RunToolRootContext -RepoRoot $Closure -Operation {
                 row["particle_id"] = 999999
         self.write_events(rows)
         with self.assertRaisesRegex(AssertionError, "particle IDs"):
-            ip_analysis.analyze(self.run)
+            self.analyze_fixture()
 
     def test_analyze_rejects_event_outside_stage_clock(self) -> None:
         rows = event_fixture(self.config)
         next(row for row in rows if row["event"] == "capture")["t_us"] = 0
         self.write_events(rows)
         with self.assertRaises((ValueError, AssertionError)):
-            ip_analysis.analyze(self.run)
+            self.analyze_fixture()
 
     def test_analyze_rejects_exit_off_acceptance_plane(self) -> None:
         rows = event_fixture(self.config)
         next(row for row in rows if row["event"] == "extraction_exit")["y_mm"] = 0
         self.write_events(rows)
         with self.assertRaises((ValueError, AssertionError)):
-            ip_analysis.analyze(self.run)
+            self.analyze_fixture()
 
     def test_analyze_rejects_nonfinite_raw_state(self) -> None:
         rows = event_fixture(self.config)
         next(row for row in rows if row["event"] == "capture")["x_mm"] = float("nan")
-        self.write_events(rows)
+        self.write_events(rows, malformed=True)
         with self.assertRaises((ValueError, AssertionError)):
-            ip_analysis.analyze(self.run)
+            self.analyze_fixture()
 
 
 class NativeFieldReferenceTests(unittest.TestCase):

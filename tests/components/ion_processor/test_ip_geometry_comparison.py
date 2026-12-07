@@ -213,15 +213,10 @@ class IndependentGeometryComparisonTests(unittest.TestCase):
                 application.compare_ion_processor_geometry(decoded, artifact_store=ArtifactStore(self.root/"report-store"), budget_bytes=64*1024**2)
             for path, data in before.items():
                 self.assertEqual(path.read_bytes(), data)
-        repo = Path(__file__).resolve().parents[3]
-        bootstrap = "import sys,runpy;sys.path.insert(0,sys.argv[1]);runpy.run_module(sys.argv[2],run_name='__main__')"
+        from tests.test_support.retirement import retired_module_execution_is_refused
         for name in ("geometry_comparison", "aperture_acceptance_diagnostics"):
             module = "msplatform.workflows.ion_processor."+name
-            result = subprocess.run([sys.executable, "-I", "-B", "-c", bootstrap, str(repo/"src"), module],
-                cwd=self.root, capture_output=True, text=True, encoding="utf-8", timeout=30)
-            self.assertNotEqual(result.returncode, 0)
-            self.assertTrue("No module named "+module in result.stderr or
-                            "No module named 'msplatform.workflows.ion_processor'" in result.stderr, result.stderr)
+            self.assertTrue(retired_module_execution_is_refused(module, cwd=self.root), module)
 
     def test_detached_frozen_typed_comparison_refuses_missing_evidence_decoder(self):
         from msplatform.execution.inputs import enumerate_python_sources, freeze_python_package
