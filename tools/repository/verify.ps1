@@ -639,6 +639,11 @@ foreach ($partName in $partitionParents.Keys) {
         else { @() })
 }
 
+if (Test-AssemblyContractsCoveredByIntegration -Items $stageItems -Routes $routes -PartitionParents $partitionParents -RepoRoot $repoRoot) {
+    $stageItems['assembly_contracts'].Run = $false
+    $stageItems['assembly_contracts'].Reason = 'executed_in_instrument_assembly'
+}
+
 # Logical analysis routes remain independently selected. Execute their short
 # unittest modules together, keeping stdlib-only work out of locked batches.
 foreach ($profile in @('stdlib', 'locked')) {

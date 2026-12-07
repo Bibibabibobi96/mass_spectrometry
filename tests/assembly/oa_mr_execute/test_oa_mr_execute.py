@@ -360,6 +360,11 @@ if(@($pendingSpecs).Count-ne1-or$pendingSpecs[0].index-ne3){{throw 'observed or 
         Capacity admission is inert; the public checkpoint writer and scientific
         input/terminal identity checks execute normally.
         """
+        from contextlib import ExitStack
+        from msplatform.execution import owner
+        from msplatform.execution.completion import no_particle_batch_completion_api
+        from msplatform.execution.stage_sources import declare_stage_payload
+        from tests.contracts.test_native_stage_writer_attribution import NativeStageWriterAttributionTests
         from tests.components.multi_reflection_tof.analysis.test_mrtof_batch_continuation import MrtofBatchContinuationTests
         from tests.components.multi_reflection_tof.analysis.test_static_field_binding import NativeStaticBindingTest
         from tests.components.multi_reflection_tof.analysis.test_bunch_source_and_schedule import _states, _focus_pair
@@ -393,11 +398,18 @@ foreach($name in @('Format-InvariantNumber','Invoke-ProjectPython')){
         for name in ("native_global_fallback_pa", "private_accelerator_controller_pa", "read_only_detector_pa"):
             self.assertNotIn(name + "=", final_inputs)
         for case in ("zero", "mixed", "fresh", "science_changed", "gui_missing", "mixed_missing"):
-            with self.subTest(case=case), TemporaryDirectory() as directory:
-                root = Path(directory).resolve()
+            with self.subTest(case=case), ExitStack() as held:
+                store_fixture = NativeStageWriterAttributionTests()
+                store_fixture.setUp()
+                held.callback(store_fixture.doCleanups)
+                root, store = store_fixture.root, store_fixture.store
                 fixture = MrtofBatchContinuationTests()
-                parent, config_path = fixture._fixture(root, static_mode="native_static_pa")
-                current = config_path.parent
+                current_id = "20261025_170000__sim__simion__oa-recovery-fixture"
+                parent_id = "20261025_165900__sim__simion__oa-predecessor-fixture"
+                _, asset, _, _ = held.enter_context(store.inplace_asset(
+                    "native_stage", "oa-mr-fixture-current", run_id=current_id))
+                current = asset / "runs" / current_id
+                config_path = current / "run_config.json"
                 fields = root / "fields"
                 fields.mkdir()
                 descriptor = NativeStaticBindingTest().fixture(fields)
@@ -406,64 +418,78 @@ foreach($name in @('Format-InvariantNumber','Invoke-ProjectPython')){
                 metadata = load_binding(binding_path)
                 metadata_path = root / "metadata.json"
                 metadata_path.write_text(json.dumps(metadata))
-                # Both runs bind the same actual sealed payload authority;
-                # only their tiny transported descriptor locators differ.
-                for run in (parent, current):
-                    config = json.loads((run / "run_config.json").read_text())
-                    Path(config["inputs"]["static_field_binding"]).write_bytes(binding_path.read_bytes())
-                    trial_path = Path(config["inputs"]["trial_materialization"])
-                    trial = json.loads(trial_path.read_text())
-                    trial["field_binding"] = dict(path=config["inputs"]["static_field_binding"], **metadata)
-                    trial["trajectory_recording"] = resolve_trajectory_recording({"simion": {}})
-                    trial_path.write_text(json.dumps(trial))
-                for index, count in ((1, 1), (2, 2)):
-                    if index == 2 and case in ("mixed", "mixed_missing"):
-                        continue
-                    (parent / "logs" / f"native_two_prism_flight__batch{index:02d}.log").write_text(
-                        "".join(f"MRTOF_EVENT terminal ion={i} splat=1 t_us=2 turns=0 x_mm=0 y_mm=0 z_mm=0 vx_mm_us=0 vy_mm_us=0 vz_mm_us=0 central_crossings=0\n" for i in range(1, count+1))
-                        + f"status,Fly completed. {count} splats\nIOB_FLIGHT: PASS iob=fixture.iob\n")
                 local_scope=(dict(instance_ids=['oa'],research_scope='inert publication fixture',
                     boundary_assumptions='upstream guide omitted') if case.startswith('mixed') else None)
                 selected=derive_assembly_scope(parent_assembly,local_scope=local_scope)
                 self.assertEqual(selected['scope']['kind'],'local' if local_scope else 'full')
                 if local_scope is None:
                     self.assertEqual(selected['scope']['instance_ids'],['guide','oa'])
-                for run in (parent,current):
-                    assembly_path=run/'inputs/oa_mr_composition_plan.json'
-                    assembly_path.write_text(json.dumps(parent_assembly),encoding='utf-8')
-                    if local_scope is not None:
-                        (run/'inputs/oa_mr_local_scope.json').write_text(json.dumps(local_scope),encoding='utf-8')
-                # Publish each inert completed predecessor through the current typed writer.
-                # Logs alone no longer qualify a batch for reuse.
-                typed_outputs = []
-                for index, count in ((1, 1), (2, 2)):
-                    if index == 2 and case in ("mixed", "mixed_missing"):
-                        continue
-                    batch = parent / "results" / "batches" / f"batch_{index:03d}"
-                    log = parent / "logs" / f"native_two_prism_flight__batch{index:02d}.log"
-                    wire = root / f"events_{index}.csv"
-                    wire.write_text("kind,ion,splat,t_us,turns,x_mm,y_mm,z_mm,vx_mm_us,vy_mm_us,vz_mm_us,central_crossings\n" +
-                        "".join(f"terminal,{ion},1,2,0,0,0,0,0,0,0,0\n" for ion in range(1, count+1)))
-                    events = batch / "events.parquet"
-                    declaration = root / f"declaration_{index}.json"
-                    subprocess.run([sys.executable, '-m', 'msplatform.applications.mr_batch_events', 'publish',
-                        '--log', str(log), '--wire', str(wire), '--output', str(events),
-                        '--declaration', str(declaration), '--offset', str(index-1), '--count', str(count)],
-                        check=True, cwd=REPO, timeout=30)
-                    owner_exit = batch / 'owner_exit.json'
-                    record = json.loads(owner_exit.read_text())
-                    record['scientific_event_output'] = json.loads(declaration.read_text())
-                    owner_exit.write_text(json.dumps(record))
-                    typed_outputs.append(events)
-                fixture._seal_oa_parent(parent)
-                manifest_path = parent / 'run_manifest.json'
-                manifest = json.loads(manifest_path.read_text())
-                manifest['outputs'].extend(file_record(path) for path in typed_outputs)
-                manifest_path.write_text(json.dumps(manifest) + '\n')
+                def publish_predecessor(session):
+                    parent, _ = fixture._fixture(root, static_mode="native_static_pa",
+                                                parent=session.artifact_run_dir, current=current)
+                    # Both runs bind the same actual sealed payload authority;
+                    # only their tiny transported descriptor locators differ.
+                    for run in (parent, current):
+                        config = json.loads((run / "run_config.json").read_text())
+                        Path(config["inputs"]["static_field_binding"]).write_bytes(binding_path.read_bytes())
+                        trial_path = Path(config["inputs"]["trial_materialization"])
+                        trial = json.loads(trial_path.read_text())
+                        trial["field_binding"] = dict(path=config["inputs"]["static_field_binding"], **metadata)
+                        trial["trajectory_recording"] = resolve_trajectory_recording({"simion": {}})
+                        trial_path.write_text(json.dumps(trial))
+                    for index, count in ((1, 1), (2, 2)):
+                        if index == 2 and case in ("mixed", "mixed_missing"):
+                            continue
+                        (parent / "logs" / f"native_two_prism_flight__batch{index:02d}.log").write_text(
+                            "".join(f"MRTOF_EVENT terminal ion={i} splat=1 t_us=2 turns=0 x_mm=0 y_mm=0 z_mm=0 vx_mm_us=0 vy_mm_us=0 vz_mm_us=0 central_crossings=0\n" for i in range(1, count+1))
+                            + f"status,Fly completed. {count} splats\nIOB_FLIGHT: PASS iob=fixture.iob\n")
+                    for run in (parent,current):
+                        assembly_path=run/'inputs/oa_mr_composition_plan.json'
+                        assembly_path.write_text(json.dumps(parent_assembly),encoding='utf-8')
+                        if local_scope is not None:
+                            (run/'inputs/oa_mr_local_scope.json').write_text(json.dumps(local_scope),encoding='utf-8')
+                    # Publish each inert completed predecessor through the current typed writer.
+                    # Logs alone no longer qualify a batch for reuse.
+                    for index, count in ((1, 1), (2, 2)):
+                        if index == 2 and case in ("mixed", "mixed_missing"):
+                            continue
+                        batch = parent / "results" / "batches" / f"batch_{index:03d}"
+                        log = parent / "logs" / f"native_two_prism_flight__batch{index:02d}.log"
+                        wire = root / f"events_{index}.csv"
+                        wire.write_text("kind,ion,splat,t_us,turns,x_mm,y_mm,z_mm,vx_mm_us,vy_mm_us,vz_mm_us,central_crossings\n" +
+                            "".join(f"terminal,{ion},1,2,0,0,0,0,0,0,0,0\n" for ion in range(1, count+1)))
+                        events = batch / "events.parquet"
+                        declaration = root / f"declaration_{index}.json"
+                        subprocess.run([sys.executable, '-m', 'msplatform.applications.mr_batch_events', 'publish',
+                            '--log', str(log), '--wire', str(wire), '--output', str(events),
+                            '--declaration', str(declaration), '--offset', str(index-1), '--count', str(count)],
+                            check=True, cwd=REPO, timeout=30)
+                        owner_exit = batch / 'owner_exit.json'
+                        record = json.loads(owner_exit.read_text())
+                        record['scientific_event_output'] = json.loads(declaration.read_text())
+                        owner_exit.write_text(json.dumps(record))
+                    outputs = declare_stage_payload(session, declare_path_inputs=True)
+                    return dict(store_fixture._result(), status="failed", output_paths=outputs,
+                                summary={"run_id": parent_id, "status": "failed", "reason": "inert predecessor"})
+
+                with unittest.mock.patch.dict(os.environ, {"MASS_SPECTROMETRY_HOST_RESOURCE_TOKEN": ""}), \
+                     unittest.mock.patch.object(owner, "path_capacity",
+                                                return_value={"legacy_windows_compatible": True}):
+                    staged = owner.run_managed_stage(store_fixture.context, artifact_store=store,
+                        descriptor=dict(project="instrument_assembly", mode="oa_mr", software=[]),
+                        run_id=parent_id, payload={}, committed_new_bytes=2**20,
+                        commitment_inputs=[file_record(store_fixture.capacity, "required_evidence")],
+                        retention={"policy_version": 1, "class": "compact", "reason": None},
+                        expected_operation_ids=(), operation_dependencies={}, action=publish_predecessor,
+                        action_record=file_record(Path(__file__), "required_evidence"),
+                        completion_api=no_particle_batch_completion_api)
+                self.assertEqual(staged["status"], "failed")
+                self.assertEqual(store.native_run_status(parent_id)["state"], "failed")
+                parent = Path(staged["manifest"]["path"]).parent
                 parent_before = {path: path.read_bytes() for path in parent.rglob("*") if path.is_file()}
                 config = json.loads(config_path.read_text())
-                config.update(run_id="20261025_170000__sim__simion__oa-recovery-fixture",
-                              project="instrument_assembly", mode="oa_mr")
+                config.update(run_id=current_id, project="instrument_assembly", mode="oa_mr",
+                              paths={"artifact_root": str(store.root)})
                 config_path.write_text(json.dumps(config))
                 if case == "science_changed":
                     path = Path(config["inputs"]["trial_materialization"])

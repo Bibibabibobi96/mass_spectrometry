@@ -1869,6 +1869,29 @@ $result|ConvertTo-Json -Compress
                 self.assertTrue(result[name])
             self.assertEqual(set(result['full']), paths)
 
+    def test_assembly_discovery_is_covered_only_by_complete_integration_execution(self):
+        owner, _ = self.plan('-Scope', 'Owner', '-Owner', 'assembly')
+        assembly = next(row for row in owner['stages'] if row['name'] == 'assembly_contracts')
+        self.assertTrue(assembly['selected'])
+        self.assertEqual(assembly['command']['arguments'][:3], ['-m', 'tools.repository.gate_unittest', 'discover'])
+
+        partial, _ = self.plan('-ChangedPath', 'tests/assembly/oa_mr_execute/test_oa_mr_execute.py')
+        self.assertTrue(next(row for row in partial['stages'] if row['name'] == 'assembly_contracts')['selected'])
+        required = {
+            '.'.join(path.relative_to(REPO_ROOT).with_suffix('').parts)
+            for path in (REPO_ROOT / 'tests/assembly').rglob('test_*.py')
+        }
+        self.assertTrue(required)
+        for args in (('-FullScope',), ('-Scope', 'Repository')):
+            with self.subTest(args=args):
+                plan, _ = self.plan(*args)
+                self.assertNotIn('assembly_contracts', {row['name'] for row in plan['stages'] if row['selected']})
+                modules = [module for row in plan['stages'] if row['selected']
+                           and row['name'].startswith('instrument_assembly__tests_')
+                           for module in row['command']['parameters']['SelectedTestModules']
+                           if module.startswith('tests.assembly.')]
+                self.assertCountEqual(modules, required)
+
     def test_direct_integration_gate_owns_only_its_tests(self) -> None:
         for path in ("tests/execution/test_dependencies.py",
                      "src/msplatform/execution/resources/runtime_dependencies.json",

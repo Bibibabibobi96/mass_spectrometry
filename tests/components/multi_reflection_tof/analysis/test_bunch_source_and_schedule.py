@@ -942,117 +942,62 @@ assert bunch_timing.solver_problem_identity_from_trial_receipt.__module__ == bun
                     output_path=root / "invalid_schedule.json",
                 )
 
-    def test_file_schedule_accepts_verified_contiguous_source_interval(self) -> None:
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            source_receipt_path = root / "source.json"
-            materialize_bunch_source(controlled_focus_pair=_focus_pair(),
-                states=_states(100), mother_particle_count=1000,
-                source_profile_id="interval_schedule_test",
-                frame_id="mrtof_workbench_v2",
-                state_table_path=root / "source.parquet",
-                fly2_path=root / "source.fly2",
-                receipt_path=source_receipt_path,
-            )
-            interval = resolve_bunch_source_interval(
-                receipt_path=source_receipt_path, particle_id_min=1, particle_id_max=25,
-            )
-            trial = {
-                "source_particle_count": 25,
-                "source_cohort": interval["source_cohort"],
-                "source_selection": interval["source_cohort"]["selection"],
-                "fly2_sha256": interval["fly2_sha256"],
-                "selected_axial_energy_per_charge_v": 4000.0,
-                "mirror_voltages_v": [0.0, 100.0, 200.0, 300.0, 4500.0],
-                "stripe_biases_v": [-25.0, 51.0],
-                "prism_voltages_v": [177.0, -179.0],
-                "accelerator_endpoint_voltages_v": [4000.0, 1000.0, 0.0],
-                "accelerator_ring_voltages_v": [3500.0, 3000.0, 2500.0, 2000.0, 1500.0],
-                "trajectory_profile": {"profile_id": "pilot", "maximum_step_us": 0.002},
-                "inputs": {"reviewed_contract_sha256": "a" * 64},
-                "flight_scope": "complete_three_dimensional_static_return",
-                "target_drift_period_ratio": 25.5,
-                "target_half_oscillation_count": 51,
-                "accelerator_pulse": {
-                    "mode": "static", "qualification": "static_accelerator",
-                    "fixed_global_time_applied": False,
-                },
-            }
-            trial_path = root / "trial.json"
-            trial_path.write_text(json.dumps(trial), encoding="utf-8")
-            log_path = root / "pilot.log"
-            log_path.write_text("".join(
-                "MRTOF_EVENT accelerator_safe_exit "
-                f"ion={particle_id} t_us={1.8 + particle_id * 1e-5:.12g} "
-                "from_instance=3 to_instance=1 x_mm=0 y_mm=-55 z_mm=-6 "
-                "vx_mm_us=0 vy_mm_us=1 vz_mm_us=-10\n"
-                for particle_id in range(1, 26)
-            ), encoding="utf-8")
-            schedule = freeze_bunch_pulse_schedule_from_files(
-                source_receipt_path=source_receipt_path,
-                pilot_log_path=log_path,
-                pilot_trial_receipt_path=trial_path,
-                guard_us=0.002,
-                output_path=root / "schedule.json",
-            )
-            self.assertEqual(schedule["source_cohort"], interval["source_cohort"])
-            self.assertEqual(schedule["safe_exit_definition"]["event_count"], 25)
-
-    def test_file_schedule_accepts_explicit_complete_source_interval(self) -> None:
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            source_receipt_path = root / "source.json"
-            materialize_bunch_source(controlled_focus_pair=_focus_pair(),
-                states=_states(100), mother_particle_count=1000,
-                source_profile_id="complete_interval_schedule_test",
-                frame_id="mrtof_workbench_v2",
-                state_table_path=root / "source.parquet",
-                fly2_path=root / "source.fly2",
-                receipt_path=source_receipt_path,
-            )
-            interval = resolve_bunch_source_interval(
-                receipt_path=source_receipt_path, particle_id_min=1, particle_id_max=100,
-            )
-            trial = {
-                "source_particle_count": 100,
-                "source_cohort": interval["source_cohort"],
-                "source_selection": interval["source_cohort"]["selection"],
-                "fly2_sha256": interval["fly2_sha256"],
-                "selected_axial_energy_per_charge_v": 4000.0,
-                "mirror_voltages_v": [0.0, 100.0, 200.0, 300.0, 4500.0],
-                "stripe_biases_v": [-25.0, 51.0],
-                "prism_voltages_v": [177.0, -179.0],
-                "accelerator_endpoint_voltages_v": [4000.0, 1000.0, 0.0],
-                "accelerator_ring_voltages_v": [3500.0, 3000.0, 2500.0, 2000.0, 1500.0],
-                "trajectory_profile": {"profile_id": "pilot", "maximum_step_us": 0.002},
-                "inputs": {"reviewed_contract_sha256": "a" * 64},
-                "flight_scope": "complete_three_dimensional_static_return",
-                "target_drift_period_ratio": 25.5,
-                "target_half_oscillation_count": 51,
-                "accelerator_pulse": {
-                    "mode": "static", "qualification": "static_accelerator",
-                    "fixed_global_time_applied": False,
-                },
-            }
-            trial_path = root / "trial.json"
-            trial_path.write_text(json.dumps(trial), encoding="utf-8")
-            log_path = root / "pilot.log"
-            log_path.write_text("".join(
-                "MRTOF_EVENT accelerator_safe_exit "
-                f"ion={particle_id} t_us={1.8 + particle_id * 1e-5:.12g} "
-                "from_instance=3 to_instance=1 x_mm=0 y_mm=-55 z_mm=-6 "
-                "vx_mm_us=0 vy_mm_us=1 vz_mm_us=-10\n"
-                for particle_id in range(1, 101)
-            ), encoding="utf-8")
-            schedule = freeze_bunch_pulse_schedule_from_files(
-                source_receipt_path=source_receipt_path,
-                pilot_log_path=log_path,
-                pilot_trial_receipt_path=trial_path,
-                guard_us=0.002,
-                output_path=root / "schedule.json",
-            )
-            self.assertEqual(schedule["source_cohort"], interval["source_cohort"])
-            self.assertEqual(schedule["safe_exit_definition"]["event_count"], 100)
+    def test_file_schedule_accepts_explicit_source_intervals(self) -> None:
+        for count, profile in ((25, "interval_schedule_test"), (100, "complete_interval_schedule_test")):
+            with self.subTest(count=count, profile=profile), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                source_receipt_path = root / "source.json"
+                materialize_bunch_source(controlled_focus_pair=_focus_pair(),
+                    states=_states(100), mother_particle_count=1000,
+                    source_profile_id=profile,
+                    frame_id="mrtof_workbench_v2",
+                    state_table_path=root / "source.parquet",
+                    fly2_path=root / "source.fly2",
+                    receipt_path=source_receipt_path,
+                )
+                interval = resolve_bunch_source_interval(
+                    receipt_path=source_receipt_path, particle_id_min=1, particle_id_max=count,
+                )
+                trial = {
+                    "source_particle_count": count,
+                    "source_cohort": interval["source_cohort"],
+                    "source_selection": interval["source_cohort"]["selection"],
+                    "fly2_sha256": interval["fly2_sha256"],
+                    "selected_axial_energy_per_charge_v": 4000.0,
+                    "mirror_voltages_v": [0.0, 100.0, 200.0, 300.0, 4500.0],
+                    "stripe_biases_v": [-25.0, 51.0],
+                    "prism_voltages_v": [177.0, -179.0],
+                    "accelerator_endpoint_voltages_v": [4000.0, 1000.0, 0.0],
+                    "accelerator_ring_voltages_v": [3500.0, 3000.0, 2500.0, 2000.0, 1500.0],
+                    "trajectory_profile": {"profile_id": "pilot", "maximum_step_us": 0.002},
+                    "inputs": {"reviewed_contract_sha256": "a" * 64},
+                    "flight_scope": "complete_three_dimensional_static_return",
+                    "target_drift_period_ratio": 25.5,
+                    "target_half_oscillation_count": 51,
+                    "accelerator_pulse": {
+                        "mode": "static", "qualification": "static_accelerator",
+                        "fixed_global_time_applied": False,
+                    },
+                }
+                trial_path = root / "trial.json"
+                trial_path.write_text(json.dumps(trial), encoding="utf-8")
+                log_path = root / "pilot.log"
+                log_path.write_text("".join(
+                    "MRTOF_EVENT accelerator_safe_exit "
+                    f"ion={particle_id} t_us={1.8 + particle_id * 1e-5:.12g} "
+                    "from_instance=3 to_instance=1 x_mm=0 y_mm=-55 z_mm=-6 "
+                    "vx_mm_us=0 vy_mm_us=1 vz_mm_us=-10\n"
+                    for particle_id in range(1, count + 1)
+                ), encoding="utf-8")
+                schedule = freeze_bunch_pulse_schedule_from_files(
+                    source_receipt_path=source_receipt_path,
+                    pilot_log_path=log_path,
+                    pilot_trial_receipt_path=trial_path,
+                    guard_us=0.002,
+                    output_path=root / "schedule.json",
+                )
+                self.assertEqual(schedule["source_cohort"], interval["source_cohort"])
+                self.assertEqual(schedule["safe_exit_definition"]["event_count"], count)
 
     def test_schedule_uses_last_unique_safe_exit_plus_explicit_guard(self) -> None:
         events = [

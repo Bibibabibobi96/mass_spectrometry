@@ -252,11 +252,12 @@ class MrtofBatchContinuationTests(unittest.TestCase):
                 self.assertEqual(plan["batches"][0]["action"], "replay")
 
     def _fixture(self, root: Path, *, static_mode: str | None = None,
-                 parent: Path | None = None) -> tuple[Path, Path]:
+                 parent: Path | None = None, current: Path | None = None) -> tuple[Path, Path]:
         managed = parent is not None
         if parent is None:
             parent = root / "parent"
-        current = root / "current"
+        if current is None:
+            current = root / "current"
         for run in (parent, current):
             (run / "inputs").mkdir(parents=True, exist_ok=True)
             (run / "logs").mkdir(exist_ok=True)

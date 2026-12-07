@@ -1534,6 +1534,7 @@ with section_timing('ip_general_diagnostics', sys.argv[2]):
         assert len(ipg_bytes)==ipg_record['size'] and hashlib.sha256(ipg_bytes).hexdigest()==ipg_record['sha256']
         ipg_file=ipg_run/ipg_rel;ipg_file.parent.mkdir(parents=True,exist_ok=True);ipg_file.write_bytes(ipg_bytes)
     from msplatform.results import ip_diagnostics as ipg_product
+    from msplatform.results.ip_particle_state import read_particle_state
     from msplatform.results.ip_post_extraction import read_ip_post_extraction_table
     from msplatform.io.manifest_records import file_record, guarded_input_records
     import numpy as ipg_np
@@ -1569,19 +1570,43 @@ with section_timing('ip_general_diagnostics', sys.argv[2]):
             else: raise AssertionError('derived loss subset became a default product')
         else:
             expected=[{key:str(value) if key=='electrode_id' else value for key,value in row.items()} for row in rows]
-            assert ipg_product.read_ip_diagnostic_table(file_record(ipg_out/'diagnostics_summary.json'),name).to_pylist()==expected
+            bound_rows=ipg_product.read_ip_diagnostic_table(file_record(ipg_out/'diagnostics_summary.json'),name).to_pylist()
+            assert bound_rows==expected
+            if name=='snapshots': ipg_bound_snapshots=bound_rows
     for name in ('plane_states','common_time_states'):
         table=read_ip_post_extraction_table(file_record(ipg_out/'post_extraction_statistics.json'),name)
         ip_assert_old_table_hash(table.to_pylist(),table.column_names,ipg_old['output_sha256']['post_extraction_'+name+'.csv'])
     for name,expected in ipg_old['jsons'].items():
         actual=json.loads((ipg_out/name).read_text(encoding='utf-8'))
         if name=='diagnostics_summary.json': actual=ipg_scalars
+        elif name=='cooling_distributions.json':
+            assert set(actual['stages'])==set(expected['stages'])
+            prior_stages={}
+            for stage,prior in expected['stages'].items():
+                assert 'alive_particle_ids' not in actual['stages'][stage],stage
+                alive=[row['particle_id'] for row in ipg_bound_snapshots
+                       if row['snapshot']==stage and row['status']=='alive']
+                assert alive==prior['alive_particle_ids'],stage
+                prior_stages[stage]={key:value for key,value in prior.items() if key!='alive_particle_ids'}
+            expected=dict(expected,stages=prior_stages)
         elif name=='post_extraction_statistics.json':
             actual={key:actual[key] for key in expected}
             assert pathlib.Path(actual['source_run']).resolve()==ipg_run.resolve();actual['source_run']='<OWNED_RUN>'
         assert actual==expected,name
+    ipg_summary_path=ipg_out/'diagnostics_summary.json'
+    ipg_summary_ref=file_record(ipg_summary_path,'required_evidence',recorded_path=ipg_summary_path.name)
+    with guarded_input_records([dict(ipg_summary_ref,path=str(ipg_summary_path)),file_record(ipg_canonical)]):
+        assert json.loads(ipg_summary_path.read_bytes())==ipg_summary
+        assert ipg_canonical.suffix=='.parquet'
+        ipg_source_ids=sorted(row['particle_id'] for row in read_particle_state(ipg_canonical) if row['event']=='source')
     for ipg_role,ipg_expected in ipg_old['roles'].items():
         ipg_meta=json.loads((ipg_out/(ipg_role+'.metadata.json')).read_text(encoding='utf-8'))
+        ipg_old_meta=dict(ipg_expected['metadata'])
+        assert (ipg_meta.pop('schema_version'),ipg_old_meta.pop('schema_version'))==(2,1)
+        assert 'displayed_particle_ids' not in ipg_meta and 'exit_efficiencies' not in ipg_meta
+        assert ipg_source_ids==ipg_old_meta.pop('displayed_particle_ids')
+        assert ipg_meta.pop('efficiency_summary')==ipg_summary_ref
+        assert ipg_summary['exit_efficiencies']==ipg_old_meta.pop('exit_efficiencies')
         assert pathlib.Path(ipg_meta.pop('source_run')).resolve()==ipg_run.resolve();ipg_records=[]
         ipg_sources=ipg_meta.pop('source_records')
         for ipg_row in ipg_sources:
@@ -1590,13 +1615,15 @@ with section_timing('ip_general_diagnostics', sys.argv[2]):
             ipg_records.append(dict(relative=ipg_rel,sha256=ipg_row['sha256'],bytes=ipg_row['bytes']))
         expected_sources={ipg_run/'inputs/resolved_model.json',ipg_run/'inputs/diagnostics.json',ipg_canonical,ipg_run/'simion/samples.csv',ipg_run/'inputs/source_context.json'}
         assert {pathlib.Path(row['path']).resolve() for row in ipg_sources}=={path.resolve() for path in expected_sources}
+        ipg_state,=[row for row in ipg_sources if pathlib.Path(row['path']).resolve()==ipg_canonical.resolve()]
+        assert ipg_meta.pop('displayed_cohort')==dict(particle_state=ipg_state,event='source',order='ascending_particle_id')
         assert pathlib.Path(ipg_meta.pop('code_source_path')).resolve()==ipg_path
         assert ipg_meta.pop('code_sha256')==hashlib.sha256(ipg_path.read_bytes()).hexdigest().upper();ipg_images={}
         for ipg_row in ipg_meta.pop('outputs'):
             ipg_file=pathlib.Path(ipg_row['path']).resolve();assert ipg_file.parent==ipg_out.resolve()
             ipg_sha=hashlib.sha256(ipg_file.read_bytes()).hexdigest().upper();assert ipg_sha==ipg_row['sha256'] and ipg_row['format']==ipg_file.suffix.lstrip('.')
             ipg_images[ipg_file.name]=ipg_sha
-        assert set(ipg_images)==set(ipg_expected['images']) and ipg_meta==ipg_expected['metadata']
+        assert set(ipg_images)==set(ipg_expected['images']) and ipg_meta==ipg_old_meta
         assert all(ipg_images[name]==digest for name,digest in ipg_expected['images'].items() if name.endswith('.png'))
         print('IP_GENERAL_FIGURES_EQUAL='+json.dumps(dict(role=ipg_role,figures={k:v==ipg_expected['images'][k] for k,v in ipg_images.items()})),flush=True)
     for ipg_rel,ipg_record in ipg_old['inputs'].items(): assert hashlib.sha256((ipg_run/ipg_rel).read_bytes()).hexdigest()==ipg_record['sha256']

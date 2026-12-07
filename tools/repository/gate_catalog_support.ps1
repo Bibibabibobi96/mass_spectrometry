@@ -595,6 +595,44 @@ function Get-GateChangedTests {
     }
 }
 
+function Test-AssemblyContractsCoveredByIntegration {
+    param($Items, $Routes, $PartitionParents, [string]$RepoRoot)
+    $assembly = $Items['assembly_contracts']
+    if (-not $assembly.Run -or $assembly.Command.runner -cne 'python' -or
+        ($assembly.Command.arguments -join '|') -cne '-m|tools.repository.gate_unittest|discover|-s|tests/assembly|-p|test_*.py' -or
+        @($Routes | Where-Object {
+            $null -ne $_.PSObject.Properties['requires_stages'] -and 'assembly_contracts' -in $_.requires_stages
+        }).Count) { return $false }
+
+    $root = Join-Path $RepoRoot 'tests/assembly'
+    # Package loaders can collect tests not named by file discovery. Retain the
+    # original discover command if a package is more than an empty/docstring marker.
+    if (-not (Test-Path -LiteralPath $root -PathType Container) -or
+        @(Get-ChildItem -LiteralPath $root -Filter '__init__.py' -File -Recurse | Where-Object {
+            [string](Get-Content -LiteralPath $_.FullName -Raw) -cnotmatch '(?s)\A\s*(?:"""[^"]*"""\s*)?\z'
+        }).Count) { return $false }
+    $discovery = [pscustomobject]@{dependency_profile=$assembly.DependencyProfile;
+        test_selection=[pscustomobject]@{roots=@('tests/assembly/')}}
+    $full = (Get-GateChangedTests -Route $discovery -ChangedPaths @() -KnownTestRoots @() -RepoRoot $RepoRoot -FullScope).Modules
+    $required = @($full |
+        ForEach-Object { $_.Substring(0, $_.Length - 3).Replace('/', '.') })
+    if (-not $required.Count) { return $false }
+
+    $covered = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    foreach ($item in $Items.Values) {
+        if (-not $item.Run -or $item.DependencyProfile -cne $assembly.DependencyProfile -or
+            ($item.Name -cne 'instrument_assembly' -and $PartitionParents[$item.Name] -cne 'instrument_assembly') -or
+            $item.Command.runner -cne 'powershell' -or $item.Command.script -cne 'tools/repository/verify_integration.ps1') { continue }
+        $parameters = $item.Command.parameters
+        if ($null -ne $parameters.PSObject.Properties['PreflightOnly'] -and $parameters.PreflightOnly) { continue }
+        # The owning script discovers both ordinary roots unless the
+        # replacement SelectedTestModules parameter is populated.
+        if ($null -eq $parameters.PSObject.Properties['SelectedTestModules'] -or -not @($parameters.SelectedTestModules).Count) { return $true }
+        foreach ($name in $parameters.SelectedTestModules) { [void]$covered.Add([string]$name) }
+    }
+    return $covered.IsSupersetOf([string[]]$required)
+}
+
 function Get-GateRepositoryTestPartitions {
     <# Enumerate the owner's complete test scope once; weights affect order only. #>
     param([Parameter(Mandatory)]$Route, [Parameter(Mandatory)][string]$RepoRoot,
