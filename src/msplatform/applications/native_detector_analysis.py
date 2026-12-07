@@ -1,6 +1,8 @@
 """Analyze an existing COMSOL trajectory product using its verified native detector events."""
 from __future__ import annotations
 
+from contextlib import contextmanager
+from functools import partial
 import json
 from pathlib import Path
 
@@ -12,6 +14,7 @@ from msplatform.analysis.peak_metrics import AnalysisSettings
 from msplatform.analysis.single_reflection_plotting import plot_single
 from msplatform.adapters.comsol.detector_facts import validate_comsol_particle_facts
 from msplatform.execution.native_source_guard import guard_native_source
+from msplatform.execution.owner import publish_guarded_analysis
 from msplatform.results.particle_data import read_particle_data
 from msplatform.results.trajectory_product import trajectory_particle_tracer
 from msplatform.results.peak_spectrum import write_peak_spectrum
@@ -25,6 +28,14 @@ def publish_native_detector_peak(reference, *, source_artifact_root: Path, store
         raise ValueError("reserve_bytes must be a positive integer")
     if not isinstance(settings, AnalysisSettings):
         raise ValueError("explicit peak analysis settings are required")
+    _, run_id, published = publish_guarded_analysis(store, reserve_bytes=reserve_bytes,
+        prepare=_prepare_native_detector(reference, source_artifact_root, store, species_id, surface_id,
+                                         nominal_mass_da, settings))
+    return run_id, published
+
+
+@contextmanager
+def _prepare_native_detector(reference, source_artifact_root, store, species_id, surface_id, nominal_mass_da, settings):
     asset_ids: set[str] = set()
     with guard_native_source(reference, expected_kind="trajectory_result",
             expected_artifact_root=Path(source_artifact_root), artifact_store=store, asset_ids=asset_ids) as source:
@@ -44,9 +55,10 @@ def publish_native_detector_peak(reference, *, source_artifact_root: Path, store
         _validate_native_source(data, plan, native_facts)
         result = analyze_native_detector_peak(data, species_id=species_id, surface_id=surface_id,
             nominal_mass_da=nominal_mass_da, settings=settings, declared_surface_ids=(detector["surface_id"],))
-        return _publish_analysis(store, reference, data, result, species_id=species_id, surface_id=surface_id,
-            nominal_mass_da=nominal_mass_da, settings=settings, reserve_bytes=reserve_bytes,
-            asset_ids=asset_ids, source_retention="required_store_assets" if asset_ids else "external_source_not_owned")
+        build = partial(_write_analysis, reference=reference, data=data, result=result, species_id=species_id,
+            surface_id=surface_id, nominal_mass_da=nominal_mass_da, settings=settings,
+            source_retention="required_store_assets" if asset_ids else "external_source_not_owned")
+        yield build, tuple(sorted(asset_ids))
 
 
 def _validate_native_source(data, plan, facts):
@@ -63,65 +75,58 @@ def _validate_native_source(data, plan, facts):
         raise ValueError("COMSOL native plan and particle frame differ")
 
 
-def _publish_analysis(store, reference, data, result, *, species_id, surface_id, nominal_mass_da, settings,
-                      reserve_bytes, asset_ids, source_retention):
-    run_id, work = store.begin_run()
-    with store.run_writer(run_id):
-        try:
-            with store.reserve(reserve_bytes):
-                store.mark_running(run_id)
-                inputs = work / "inputs"
-                inputs.mkdir()
-                (inputs / "source_reference.json").write_text(json.dumps(reference, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-                (inputs / "analysis_request.json").write_text(json.dumps({
-                    "schema_version": 1, "species_id": species_id, "surface_id": surface_id,
-                    "nominal_mass_da": nominal_mass_da, "settings": settings.to_dict(),
-                    "time_basis": "flight_time_from_verified_birth",
-                    "source_retention": source_retention,
-                }, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-                output = work / "results"
-                output.mkdir()
-                report = {key: value for key, value in result.items() if key != "spectra"}
-                report.update(schema_version=1, frame_id=data["metadata"]["frame_id"],
-                              clock=data["metadata"]["clock"], source_execution_status=data["execution_status"])
-                def convert(value):
-                    if isinstance(value, np.generic):
-                        return value.item()
-                    if isinstance(value, np.ndarray):
-                        return value.tolist()
-                    raise TypeError(f"Cannot serialize {type(value)!r}")
-                spectra = result["spectra"]
-                report["spectrum_product"] = (write_peak_spectrum(
-                    output, spectra, analysis_metadata=result["metrics"]["analysis_metadata"],
-                    time_reference={"kind": result["summary"]["time_basis"], "unit": "us",
-                                    "clock": data["metadata"]["clock"]})
-                    if spectra is not None else None)
-                (output / "metrics.json").write_text(json.dumps(report, ensure_ascii=False, indent=2,
-                    sort_keys=True, default=convert) + "\n", encoding="utf-8")
-                if spectra is not None:
-                    plot_single(pd.DataFrame({"tof_us": spectra["tof_us"]}), result["metrics"], spectra,
-                                species_id, output / "peak_overview.png", result_schema_version=4)
-                store.publish_run(work, run_id=run_id, required_assets=tuple(sorted(asset_ids)))
-        except Exception as error:
-            status = store.run_status(run_id)["execution_status"]
-            if status == "queued":
-                store.set_queued_reason(run_id, str(error))
-            elif status == "running":
-                store.finish_run(run_id, "failed", reason=str(error))
-            raise
-    return run_id, store.inspect_run(run_id)
+def _write_analysis(work, *, reference, data, result, species_id, surface_id, nominal_mass_da,
+                    settings, source_retention):
+    inputs = work / "inputs"
+    inputs.mkdir()
+    (inputs / "source_reference.json").write_text(json.dumps(reference, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    (inputs / "analysis_request.json").write_text(json.dumps({
+        "schema_version": 1, "species_id": species_id, "surface_id": surface_id,
+        "nominal_mass_da": nominal_mass_da, "settings": settings.to_dict(),
+        "time_basis": "flight_time_from_verified_birth",
+        "source_retention": source_retention,
+    }, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    output = work / "results"
+    output.mkdir()
+    report = {key: value for key, value in result.items() if key != "spectra"}
+    report.update(schema_version=1, frame_id=data["metadata"]["frame_id"],
+                  clock=data["metadata"]["clock"], source_execution_status=data["execution_status"])
+    def convert(value):
+        if isinstance(value, np.generic):
+            return value.item()
+        if isinstance(value, np.ndarray):
+            return value.tolist()
+        raise TypeError(f"Cannot serialize {type(value)!r}")
+    spectra = result["spectra"]
+    report["spectrum_product"] = (write_peak_spectrum(
+        output, spectra, analysis_metadata=result["metrics"]["analysis_metadata"],
+        time_reference={"kind": result["summary"]["time_basis"], "unit": "us",
+                        "clock": data["metadata"]["clock"]})
+        if spectra is not None else None)
+    (output / "metrics.json").write_text(json.dumps(report, ensure_ascii=False, indent=2,
+        sort_keys=True, default=convert) + "\n", encoding="utf-8")
+    if spectra is not None:
+        plot_single(pd.DataFrame({"tof_us": spectra["tof_us"]}), result["metrics"], spectra,
+                    species_id, output / "peak_overview.png", result_schema_version=4)
 
 
 def publish_public_run_detector_peak(source_run_id: str, *, store, species_id: str, surface_id: str,
                                      nominal_mass_da: float, settings: AnalysisSettings, reserve_bytes: int):
     """Analyze one published SCI run without relying on its evictable native cache."""
+    if type(reserve_bytes) is not int or reserve_bytes <= 0 or not isinstance(settings, AnalysisSettings):
+        raise ValueError("explicit positive reservation and peak settings are required")
+    _, run_id, published = publish_guarded_analysis(store, reserve_bytes=reserve_bytes,
+        prepare=_prepare_public_detector(source_run_id, store, species_id, surface_id, nominal_mass_da, settings))
+    return run_id, published
+
+
+@contextmanager
+def _prepare_public_detector(source_run_id, store, species_id, surface_id, nominal_mass_da, settings):
     from contextlib import ExitStack
     from msplatform.io.file_identity import guarded_file_identity
     from msplatform.io.manifest_records import file_record
     from msplatform.results.public_detector_contract import read_public_detector_contract
 
-    if type(reserve_bytes) is not int or reserve_bytes <= 0 or not isinstance(settings, AnalysisSettings):
-        raise ValueError("explicit positive reservation and peak settings are required")
     state = store.run_status(source_run_id)
     if state["publication_status"] != "ready" or state["execution_status"] != "succeeded":
         raise ValueError("detector analysis requires a published successful source run")
@@ -157,6 +162,6 @@ def publish_public_run_detector_peak(source_run_id: str, *, store, species_id: s
         reference = {"kind": "published_store_run", "run_id": source_run_id,
                      "run_manifest_sha256": manifest_record["sha256"],
                      "native_producer_reference": contract["source_reference"]}
-        return _publish_analysis(store, reference, data, result, species_id=species_id, surface_id=surface_id,
-            nominal_mass_da=nominal_mass_da, settings=settings, reserve_bytes=reserve_bytes,
-            asset_ids=set(), source_retention="published_store_run")
+        yield partial(_write_analysis, reference=reference, data=data, result=result,
+                      species_id=species_id, surface_id=surface_id, nominal_mass_da=nominal_mass_da,
+                      settings=settings, source_retention="published_store_run"), ()

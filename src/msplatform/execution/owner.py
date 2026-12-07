@@ -110,22 +110,52 @@ def publish_recorded_analysis(store, *, budget_bytes: int, request: Mapping[str,
         raise ValueError('budget_bytes must be a positive integer')
     document = copy.deepcopy(dict(request))
     document['code'] = [*document['code'], file_record(Path(__file__).resolve(strict=True), 'required_evidence')]
+    @contextmanager
+    def prepare():
+        with guarded_input_records([*document['inputs'].values(), *document['code']]) as verify:
+            def materialize(work, reservation):
+                account = store_growth_accountant(store, reservation, budget_bytes, work)
+                (work/'request.json').write_text(json.dumps(document, allow_nan=False, indent=2)+'\n', encoding='utf-8')
+                verify()
+                account(work)
+                result = build(work)
+                verify()
+                account(work)
+                return result
+            yield materialize, ()
+    return _publish_analysis_payload(store, budget_bytes, prepare())
+
+
+def publish_guarded_analysis(store, *, reserve_bytes: int, prepare) -> tuple[Any, str, Path]:
+    """Publish an existing analysis layout while its source context is active.
+
+    The context must do source admission before yielding its renderer and exact
+    required Store asset IDs. This uses a reservation, not the stricter growth
+    budget or request-file layout of publish_recorded_analysis.
+    """
+    from msplatform.storage import ArtifactStore
+
+    if not isinstance(store, ArtifactStore):
+        raise TypeError('guarded analysis requires an explicit ArtifactStore')
+    if type(reserve_bytes) is not int or reserve_bytes <= 0:
+        raise ValueError('reserve_bytes must be a positive integer')
+    with prepare as (build, required_assets):
+        result, run_id, _ = _publish_analysis_payload(store, reserve_bytes,
+            nullcontext((lambda work, _: build(work), required_assets)))
+        return result, run_id, store.inspect_run(run_id)
+
+
+def _publish_analysis_payload(store, reserve_bytes, prepared):
     primary = None
     try:
-        with guarded_input_records([*document['inputs'].values(), *document['code']]) as verify:
+        with prepared as (materialize, required_assets):
             run_id, work = store.begin_run()
             with store.run_writer(run_id):
                 try:
-                    with store.reserve(budget_bytes) as reservation:
+                    with store.reserve(reserve_bytes) as reservation:
                         store.mark_running(run_id)
-                        account = store_growth_accountant(store, reservation, budget_bytes, work)
-                        (work/'request.json').write_text(json.dumps(document, allow_nan=False, indent=2)+'\n', encoding='utf-8')
-                        verify()
-                        account(work)
-                        result = build(work)
-                        verify()
-                        account(work)
-                        _, published = store.publish_run(work, run_id=run_id)
+                        result = materialize(work, reservation)
+                        _, published = store.publish_run(work, run_id=run_id, required_assets=required_assets)
                     return result, run_id, published
                 except BaseException as failure:
                     primary = failure

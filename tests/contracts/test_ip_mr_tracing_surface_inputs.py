@@ -1,4 +1,4 @@
-"""The tracking execution retains real optional surface evidence."""
+"""The tracing field binding retains real optional surface evidence."""
 import tempfile
 import unittest
 from pathlib import Path
@@ -6,7 +6,8 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from msplatform.applications import tracing_field_binding
-from msplatform.io.manifest_records import file_record, verify_record
+from msplatform.io.manifest_records import file_record
+from msplatform.results.artifacts import OpenedArtifact
 
 
 class TracingSurfaceInputsTests(unittest.TestCase):
@@ -28,29 +29,27 @@ class TracingSurfaceInputsTests(unittest.TestCase):
                 path = root / key
                 path.write_text('clock', encoding='utf-8')
                 records[key] = file_record(path)
-            source = SimpleNamespace(reference={'manifest': 'fixture'}, data_records=records,
-                                     data_path=lambda key: Path(records[key]['path']))
+            def source():
+                return OpenedArtifact(kind='field_bundle', product_id='fixture',
+                    reference={'manifest': {'path': str(root / 'run_manifest.json')}, 'product_id': 'fixture'},
+                    metadata={}, records=records, paths={key: Path(row['path']) for key, row in records.items()},
+                    producer={})
             model = SimpleNamespace(document={'identity': 1})
             admission = dict(model=model, priority={'roles': roles}, immutable_input_records=[])
-
-            def admit(_):
-                if 'detector_surface_state' in records:
-                    verify_record('state', records['detector_surface_state'])
-                return admission
 
             compiled = SimpleNamespace(frontend_geometry={})
             with patch.object(tracing_field_binding, '_clock_reference', return_value={}),\
                  patch.object(tracing_field_binding, 'model_geometry', return_value=compiled):
-                result = tracing_field_binding.bind_ip_mr_tracing_fields(None, source=source, model=model,
-                    document={'native_frame_id': 'world'}, ip_mr_field_admission=admit)
+                result = tracing_field_binding.bind_ip_mr_tracing_fields(None, source=source(), model=model,
+                    document={'native_frame_id': 'world'}, ip_mr_field_admission=lambda _: admission)
                 family = result['frontend']['detector']['family_records']
                 self.assertEqual([r['path'] for r in family], [records['detector_collision']['path'], str(state)])
                 removed = records.pop('detector_surface_state')
                 with self.assertRaisesRegex(ValueError, 'surface evidence missing'):
-                    tracing_field_binding.bind_ip_mr_tracing_fields(None, source=source, model=model,
-                        document={'native_frame_id': 'world'}, ip_mr_field_admission=admit)
+                    tracing_field_binding.bind_ip_mr_tracing_fields(None, source=source(), model=model,
+                        document={'native_frame_id': 'world'}, ip_mr_field_admission=lambda _: admission)
                 records['detector_surface_state'] = removed
                 state.write_text('tampered', encoding='utf-8')
                 with self.assertRaisesRegex(AssertionError, 'changed'):
-                    tracing_field_binding.bind_ip_mr_tracing_fields(None, source=source, model=model,
-                        document={'native_frame_id': 'world'}, ip_mr_field_admission=admit)
+                    tracing_field_binding.bind_ip_mr_tracing_fields(None, source=source(), model=model,
+                        document={'native_frame_id': 'world'}, ip_mr_field_admission=lambda _: admission)

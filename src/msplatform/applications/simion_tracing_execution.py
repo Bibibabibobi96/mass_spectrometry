@@ -152,11 +152,6 @@ def collect_tracing_logs(log_paths, *, source_rows: dict, source_provenance: dic
     return attach_terminal_evidence(result, log_paths, batches)
 
 
-def _artifact_record(source, key):
-    """Use the reader's verified location, not a guessed author/generation path."""
-    return dict(source.data_records[key],path=str(source.data_path(key)))
-
-
 def _unique_inputs(records):
     result = {}
     for row in records:
@@ -268,7 +263,7 @@ def _execute_tracing_units(session, *, applicability_sha256, model, plan, design
         root = session.run_dir if plan['unit_size'] is None else session.run_dir/'units'/key
         controls,native_plan = prepare_tracing_unit(model,subset,
             field_design=design,stored_bank=stored_bank,frontend_records=frontend,downstream_assets=downstream,
-            downstream_receipt=None if plan['flight'].get('tracing_kind') in {'independent_rf','independent_oa','rf_ip','ip_mr','static_world','neutral_sampled'} else _artifact_record(source,'downstream_audit'),
+            downstream_receipt=None if plan['flight'].get('tracing_kind') in {'independent_rf','independent_oa','rf_ip','ip_mr','static_world','neutral_sampled'} else source.data_record('downstream_audit', recheck=True),
             native_sources=sources,discovery_resolver=discovery_resolver,split_facts=split_facts,field_facts=field_facts,
             terminal_recorder_source=Path(frozen['native_terminal_recording.lua']['path']).read_text(encoding='utf-8'),
             native_run=key,compiled=compiled,field_workbench_record=field_workbench,
@@ -396,7 +391,7 @@ def _execute_tracing_units(session, *, applicability_sha256, model, plan, design
         def render_unit(unit):
             subset=slice_tracing_plan(plan,unit)
             return _render_tracing_controls(model,subset,field_design=design,stored_bank=stored_bank,
-                frontend_records=frontend,downstream_assets=downstream,downstream_receipt=None if plan['flight'].get('tracing_kind') in {'independent_rf','independent_oa','rf_ip','ip_mr','static_world','neutral_sampled'} else _artifact_record(source,'downstream_audit'),
+                frontend_records=frontend,downstream_assets=downstream,downstream_receipt=None if plan['flight'].get('tracing_kind') in {'independent_rf','independent_oa','rf_ip','ip_mr','static_world','neutral_sampled'} else source.data_record('downstream_audit', recheck=True),
                 native_sources=sources, discovery_resolver=discovery_resolver,split_facts=split_facts,field_facts=field_facts)['build_metadata'].get('native_field_observation')
         observed=_collect_unit_field_observation(plan,batches,[Path(records[key]['path']) for key in stdout_keys],render_unit)
         collection['native_field_observation']=observed
@@ -498,23 +493,23 @@ def execute_tracing(session, *, fields_reference, particles, propagation, observ
     members = {working_point_member_id(row) for row in design['working_points']}
     if not isinstance(bindings,dict) or set(bindings)!=expected or any(set(rows)!=members for rows in bindings.values()):
         raise ValueError('FieldBundle owned frontend member bindings are incomplete')
-    frontend = {domain:{member:_artifact_record(source,row['data_key']) for member,row in rows.items()}
+    frontend = {domain:{member:source.data_record(row['data_key'], recheck=True) for member,row in rows.items()}
                 for domain,rows in bindings.items()}
     # Reject accidental old author-path consumption under a relocated resolver.
     for role,asset in downstream.items():
         keys = meta['native_assets'][role]
         for key,record in [(keys['carrier'],asset['carrier_record']),
                            *zip(keys['family'],asset['family_records'],strict=True)]:
-            actual = _artifact_record(source,key)
+            actual = source.data_record(key, recheck=True)
             if Path(actual['path']).resolve()!=Path(record['path']).resolve():
                 raise ValueError('native FieldBundle relocation is not qualified by this adapter')
-    original_clock = dict(contract=_artifact_record(source,'clock_authority'),authority=_artifact_record(source,'instrument_epoch'))
+    original_clock = dict(contract=source.data_record('clock_authority', recheck=True),authority=source.data_record('instrument_epoch', recheck=True))
     original_clock['data_root'] = str(Path(original_clock['contract']['path']).parent)
     relative_epoch = _clock_reference(document,original_clock)
     borrowed = [record for rows in frontend.values() for record in rows.values()]
     borrowed.extend(record for asset in downstream.values() for record in (asset['family_records'] or [asset['carrier_record']]))
-    field_workbench = _artifact_record(source,'workbench')
-    zero_control = _artifact_record(source,'zero_particle_format_control')
+    field_workbench = source.data_record('workbench', recheck=True)
+    zero_control = source.data_record('zero_particle_format_control', recheck=True)
     stem = Path(field_workbench['path']).with_suffix('')
     if Path(zero_control['path']).resolve() != Path(str(stem)+'.fly2').resolve():
         raise ValueError('field workbench zero-particle companion differs from its owned record')
@@ -527,7 +522,7 @@ def execute_tracing(session, *, fields_reference, particles, propagation, observ
             raise ValueError('split scalar world tracing requires its explicit OFF/ON scalar selection')
         _protected_source(session, meta['collision_source_reference']['manifest'],
                           required_paths=[row['path'] for row in borrowed if row not in (field_workbench, zero_control)])
-        borrowed.extend((_artifact_record(source, 'background'), _artifact_record(source, 'world_binding')))
+        borrowed.extend((source.data_record('background', recheck=True), source.data_record('world_binding', recheck=True)))
     _protected_source(session,source.reference['manifest'],required_paths=[row['path'] for row in borrowed])
     return _execute_tracing_bound_source(session,source=source,model=model,document=document,compiled=compiled,
         geometry=geometry,design=design,stored_bank=stored_bank,frontend=frontend,downstream=downstream,

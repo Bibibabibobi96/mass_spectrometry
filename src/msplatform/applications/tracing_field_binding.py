@@ -9,7 +9,6 @@ from msplatform.applications.field_admission import require_rf_reuse
 
 
 def bind_rf_tracing_fields(session,*,source,model,document):
-    from msplatform.applications.simion_tracing_execution import _artifact_record
     compiled=model_geometry(model)
     geometry=dict(compiled.frontend_geometry,native_frame_id=document['native_frame_id'])
     if geometry.get('role') == 'simion_neutral_world_collision_geometry':
@@ -31,7 +30,7 @@ def bind_rf_tracing_fields(session,*,source,model,document):
     from msplatform.applications.simion_source_admission import _protect_field_source
     for artifact in [selected,producer]:
         _protect_field_source(session,artifact,required_paths=[row['path'] for row in borrowed])
-    clocks=dict(contract=_artifact_record(source,'clock_authority'),authority=_artifact_record(source,'instrument_epoch'))
+    clocks=dict(contract=source.data_record('clock_authority', recheck=True),authority=source.data_record('instrument_epoch', recheck=True))
     clocks['data_root']=str(Path(clocks['contract']['path']).parent)
     relative=_clock_reference(document,clocks)
     return dict(source=source,model=model,document=document,compiled=compiled,
@@ -42,7 +41,6 @@ def bind_rf_tracing_fields(session,*,source,model,document):
 def bind_neutral_tracing_fields(session: Any, *, source: Any, model: CompiledPreparedModel,
                                      document: Mapping[str, Any], neutral_field_admission=None, source_records_protector=None) -> dict[str, Any]:
     """Rebind the published sampled field for the existing tracing owner."""
-    from msplatform.applications.simion_tracing_execution import _artifact_record
     if not callable(neutral_field_admission) or not callable(source_records_protector):
         raise ValueError('neutral tracing requires explicit field admission and source record protection')
     admission = neutral_field_admission(source.reference)
@@ -52,7 +50,7 @@ def bind_neutral_tracing_fields(session: Any, *, source: Any, model: CompiledPre
                             admission['immutable_input_records'])
     for index, record in enumerate(admission['immutable_input_records']):
         session.add_input('neutral_sampled_field_input_'+str(index), record)
-    clocks = dict(contract=_artifact_record(source, 'clock_authority'), authority=_artifact_record(source, 'instrument_epoch'))
+    clocks = dict(contract=source.data_record('clock_authority', recheck=True), authority=source.data_record('instrument_epoch', recheck=True))
     clocks['data_root'] = str(Path(clocks['contract']['path']).parent)
     relative = _clock_reference(document, clocks)
     compiled = model_geometry(model)
@@ -66,7 +64,6 @@ def bind_neutral_tracing_fields(session: Any, *, source: Any, model: CompiledPre
 def bind_ip_mr_tracing_fields(session: Any, *, source: Any, model: CompiledPreparedModel,
                          document: Mapping[str, Any], ip_mr_field_admission=None) -> dict[str, Any]:
     """Bind a published sampled bundle for the existing tracing-unit owner."""
-    from msplatform.applications.simion_tracing_execution import _artifact_record
     from msplatform.applications.simion_tracing_plan import _require_admission
     admission = _require_admission(ip_mr_field_admission, 'IP-MR field')(source.reference)
     if admission['model'].document != model.document:
@@ -74,16 +71,16 @@ def bind_ip_mr_tracing_fields(session: Any, *, source: Any, model: CompiledPrepa
     policy = admission['priority']; roles = policy['roles']
     assets = {}
     for name in (roles['rf'], roles['ip'], roles['analyzer'], roles['detector']):
-        pa = _artifact_record(source, name+'_collision')
-        witness = _artifact_record(source, name+'_witness')
+        pa = source.data_record(name+'_collision', recheck=True)
+        witness = source.data_record(name+'_witness', recheck=True)
         family = [pa]
         for suffix in ('_surface', '_surface_state'):
             if name + suffix in source.data_records:
-                family.append(_artifact_record(source, name + suffix))
+                family.append(source.data_record(name + suffix, recheck=True))
         if len(family) == 1:
             raise ValueError('collision surface evidence missing')
         assets[name] = dict(carrier_record=pa, family_records=family, witness_record=witness)
-    clocks = dict(contract=_artifact_record(source,'clock_authority'), authority=_artifact_record(source,'instrument_epoch'))
+    clocks = dict(contract=source.data_record('clock_authority', recheck=True), authority=source.data_record('instrument_epoch', recheck=True))
     clocks['data_root'] = str(Path(clocks['contract']['path']).parent)
     relative = _clock_reference(document,clocks)
     compiled = model_geometry(model)

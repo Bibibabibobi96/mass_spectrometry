@@ -73,6 +73,7 @@ class ArtifactReaderTests(unittest.TestCase):
         bound_record = result.data_record('observations')
         self.assertEqual(bound_record, dict(result.data_records['observations'],
                                             path=str(moved/self.data.name)))
+        self.assertEqual(result.data_record('observations', recheck=True), bound_record)
         bound_record['sha256'] = 'injected'
         with self.assertRaises(KeyError):
             result.data_record('missing')
@@ -204,8 +205,12 @@ assert not any(name == 'msplatform.execution' or name.startswith('msplatform.exe
         self.data.write_text("particle_id,time_us\n7,11\n42,12\n", encoding="utf-8", newline="\n")
         with self.assertRaisesRegex(AssertionError, "SHA-256 changed"):
             result.data_path("observations")
+        with self.assertRaisesRegex(AssertionError, "SHA-256 changed"):
+            result.data_record("observations", recheck=True)
         with self.assertRaisesRegex(ValueError, "no declared data member"):
             result.data_path("unrecorded")
+        with self.assertRaises(KeyError):
+            result.data_record("unrecorded", recheck=True)
 
     def oa_product_fixture(self, kind, product_id, status, metadata, members, *, version=1):
         root = self.root / kind

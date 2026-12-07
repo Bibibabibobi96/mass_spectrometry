@@ -4,6 +4,7 @@ import shutil
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
 import numpy as np
 
@@ -95,11 +96,34 @@ class NativeDetectorAnalysisTests(unittest.TestCase):
             self.assertEqual(spectrum.column_names, ["tof_grid_us"])
             self.assertEqual(spectrum.num_rows, AnalysisSettings().grid_points)
             self.assertFalse((path / "results/spectra.csv").exists())
+            self.assertFalse((path / "request.json").exists())
+            self.assertEqual(json.loads((path / "inputs/source_reference.json").read_text(encoding="utf-8")), reference)
+            request = json.loads((path / "inputs/analysis_request.json").read_text(encoding="utf-8"))
+            self.assertEqual(request["source_retention"], "required_store_assets")
+            self.assertEqual(request["time_basis"], "flight_time_from_verified_birth")
             self.assertEqual(path, store.inspect_run(run))
             store.collect(100_000_000)
             self.assertIsNotNone(store.find_asset("trajectory-complete4"))
             self.assertTrue((store.inspect_run(run) / "results/peak_overview.png").is_file())
             self.assertTrue(identity)
+
+    def test_renderer_failure_records_failure_without_publishing(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            store = ArtifactStore(root / "store", high_water_bytes=100_000_000, low_water_bytes=80_000_000, safety_bytes=0)
+            reference, _ = source(store, hits=4, observed="complete")
+            failure = RuntimeError("detector plot interrupted")
+            with patch("msplatform.applications.native_detector_analysis.plot_single", side_effect=failure):
+                with self.assertRaisesRegex(RuntimeError, "^detector plot interrupted$") as failed:
+                    publish_native_detector_peak(reference, source_artifact_root=root, store=store,
+                        species_id="ion", surface_id="detector_active_face", nominal_mass_da=524,
+                        settings=AnalysisSettings(), reserve_bytes=20_000_000)
+            self.assertIs(failed.exception, failure)
+            note, = [line for line in failure.__notes__ if line.startswith("Store run_id: ")]
+            run_id = note.removeprefix("Store run_id: ")
+            self.assertEqual(store.run_status(run_id)["execution_status"], "failed")
+            with self.assertRaises(KeyError):
+                store.inspect_run(run_id)
 
     def test_public_science_run_remains_analyzable_after_native_cache_gc(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -126,6 +150,11 @@ class NativeDetectorAnalysisTests(unittest.TestCase):
             self.assertEqual(result["status"], "complete")
             self.assertEqual(result["summary"]["detector_observed_count"], 4)
             self.assertEqual(store.inspect_run(analysis_run), path)
+            self.assertFalse((path / "request.json").exists())
+            request = json.loads((path / "inputs/analysis_request.json").read_text(encoding="utf-8"))
+            self.assertEqual(request["source_retention"], "published_store_run")
+            reference = json.loads((path / "inputs/source_reference.json").read_text(encoding="utf-8"))
+            self.assertEqual((reference["kind"], reference["run_id"]), ("published_store_run", run))
             # Recovery uses the sealed public copy after native cache collection;
             # a changed independent copy cannot fall back to the reclaimed source.
             contract_path = store.inspect_run(run) / "detector_contract.json"
