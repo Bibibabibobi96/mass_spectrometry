@@ -1,0 +1,541 @@
+diff --git a/src/msplatform/applications/native_detector_analysis.py b/src/msplatform/applications/native_detector_analysis.py
+index 1f9766c..f4d5d69 100644
+--- a/src/msplatform/applications/native_detector_analysis.py
++++ b/src/msplatform/applications/native_detector_analysis.py
+@@ -1,6 +1,8 @@
+ """Analyze an existing COMSOL trajectory product using its verified native detector events."""
+ from __future__ import annotations
+ 
++from contextlib import contextmanager
++from functools import partial
+ import json
+ from pathlib import Path
+ 
+@@ -12,6 +14,7 @@ from msplatform.analysis.peak_metrics import AnalysisSettings
+ from msplatform.analysis.single_reflection_plotting import plot_single
+ from msplatform.adapters.comsol.detector_facts import validate_comsol_particle_facts
+ from msplatform.execution.native_source_guard import guard_native_source
++from msplatform.execution.owner import publish_guarded_analysis
+ from msplatform.results.particle_data import read_particle_data
+ from msplatform.results.trajectory_product import trajectory_particle_tracer
+ from msplatform.results.peak_spectrum import write_peak_spectrum
+@@ -25,6 +28,14 @@ def publish_native_detector_peak(reference, *, source_artifact_root: Path, store
+         raise ValueError("reserve_bytes must be a positive integer")
+     if not isinstance(settings, AnalysisSettings):
+         raise ValueError("explicit peak analysis settings are required")
++    _, run_id, published = publish_guarded_analysis(store, reserve_bytes=reserve_bytes,
++        prepare=_prepare_native_detector(reference, source_artifact_root, store, species_id, surface_id,
++                                         nominal_mass_da, settings))
++    return run_id, published
++
++
++@contextmanager
++def _prepare_native_detector(reference, source_artifact_root, store, species_id, surface_id, nominal_mass_da, settings):
+     asset_ids: set[str] = set()
+     with guard_native_source(reference, expected_kind="trajectory_result",
+             expected_artifact_root=Path(source_artifact_root), artifact_store=store, asset_ids=asset_ids) as source:
+@@ -44,9 +55,10 @@ def publish_native_detector_peak(reference, *, source_artifact_root: Path, store
+         _validate_native_source(data, plan, native_facts)
+         result = analyze_native_detector_peak(data, species_id=species_id, surface_id=surface_id,
+             nominal_mass_da=nominal_mass_da, settings=settings, declared_surface_ids=(detector["surface_id"],))
+-        return _publish_analysis(store, reference, data, result, species_id=species_id, surface_id=surface_id,
+-            nominal_mass_da=nominal_mass_da, settings=settings, reserve_bytes=reserve_bytes,
+-            asset_ids=asset_ids, source_retention="required_store_assets" if asset_ids else "external_source_not_owned")
++        build = partial(_write_analysis, reference=reference, data=data, result=result, species_id=species_id,
++            surface_id=surface_id, nominal_mass_da=nominal_mass_da, settings=settings,
++            source_retention="required_store_assets" if asset_ids else "external_source_not_owned")
++        yield build, tuple(sorted(asset_ids))
+ 
+ 
+ def _validate_native_source(data, plan, facts):
+@@ -63,65 +75,58 @@ def _validate_native_source(data, plan, facts):
+         raise ValueError("COMSOL native plan and particle frame differ")
+ 
+ 
+-def _publish_analysis(store, reference, data, result, *, species_id, surface_id, nominal_mass_da, settings,
+-                      reserve_bytes, asset_ids, source_retention):
+-    run_id, work = store.begin_run()
+-    with store.run_writer(run_id):
+-        try:
+-            with store.reserve(reserve_bytes):
+-                store.mark_running(run_id)
+-                inputs = work / "inputs"
+-                inputs.mkdir()
+-                (inputs / "source_reference.json").write_text(json.dumps(reference, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+-                (inputs / "analysis_request.json").write_text(json.dumps({
+-                    "schema_version": 1, "species_id": species_id, "surface_id": surface_id,
+-                    "nominal_mass_da": nominal_mass_da, "settings": settings.to_dict(),
+-                    "time_basis": "flight_time_from_verified_birth",
+-                    "source_retention": source_retention,
+-                }, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+-                output = work / "results"
+-                output.mkdir()
+-                report = {key: value for key, value in result.items() if key != "spectra"}
+-                report.update(schema_version=1, frame_id=data["metadata"]["frame_id"],
+-                              clock=data["metadata"]["clock"], source_execution_status=data["execution_status"])
+-                def convert(value):
+-                    if isinstance(value, np.generic):
+-                        return value.item()
+-                    if isinstance(value, np.ndarray):
+-                        return value.tolist()
+-                    raise TypeError(f"Cannot serialize {type(value)!r}")
+-                spectra = result["spectra"]
+-                report["spectrum_product"] = (write_peak_spectrum(
+-                    output, spectra, analysis_metadata=result["metrics"]["analysis_metadata"],
+-                    time_reference={"kind": result["summary"]["time_basis"], "unit": "us",
+-                                    "clock": data["metadata"]["clock"]})
+-                    if spectra is not None else None)
+-                (output / "metrics.json").write_text(json.dumps(report, ensure_ascii=False, indent=2,
+-                    sort_keys=True, default=convert) + "\n", encoding="utf-8")
+-                if spectra is not None:
+-                    plot_single(pd.DataFrame({"tof_us": spectra["tof_us"]}), result["metrics"], spectra,
+-                                species_id, output / "peak_overview.png", result_schema_version=4)
+-                store.publish_run(work, run_id=run_id, required_assets=tuple(sorted(asset_ids)))
+-        except Exception as error:
+-            status = store.run_status(run_id)["execution_status"]
+-            if status == "queued":
+-                store.set_queued_reason(run_id, str(error))
+-            elif status == "running":
+-                store.finish_run(run_id, "failed", reason=str(error))
+-            raise
+-    return run_id, store.inspect_run(run_id)
++def _write_analysis(work, *, reference, data, result, species_id, surface_id, nominal_mass_da,
++                    settings, source_retention):
++    inputs = work / "inputs"
++    inputs.mkdir()
++    (inputs / "source_reference.json").write_text(json.dumps(reference, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
++    (inputs / "analysis_request.json").write_text(json.dumps({
++        "schema_version": 1, "species_id": species_id, "surface_id": surface_id,
++        "nominal_mass_da": nominal_mass_da, "settings": settings.to_dict(),
++        "time_basis": "flight_time_from_verified_birth",
++        "source_retention": source_retention,
++    }, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
++    output = work / "results"
++    output.mkdir()
++    report = {key: value for key, value in result.items() if key != "spectra"}
++    report.update(schema_version=1, frame_id=data["metadata"]["frame_id"],
++                  clock=data["metadata"]["clock"], source_execution_status=data["execution_status"])
++    def convert(value):
++        if isinstance(value, np.generic):
++            return value.item()
++        if isinstance(value, np.ndarray):
++            return value.tolist()
++        raise TypeError(f"Cannot serialize {type(value)!r}")
++    spectra = result["spectra"]
++    report["spectrum_product"] = (write_peak_spectrum(
++        output, spectra, analysis_metadata=result["metrics"]["analysis_metadata"],
++        time_reference={"kind": result["summary"]["time_basis"], "unit": "us",
++                        "clock": data["metadata"]["clock"]})
++        if spectra is not None else None)
++    (output / "metrics.json").write_text(json.dumps(report, ensure_ascii=False, indent=2,
++        sort_keys=True, default=convert) + "\n", encoding="utf-8")
++    if spectra is not None:
++        plot_single(pd.DataFrame({"tof_us": spectra["tof_us"]}), result["metrics"], spectra,
++                    species_id, output / "peak_overview.png", result_schema_version=4)
+ 
+ 
+ def publish_public_run_detector_peak(source_run_id: str, *, store, species_id: str, surface_id: str,
+                                      nominal_mass_da: float, settings: AnalysisSettings, reserve_bytes: int):
+     """Analyze one published SCI run without relying on its evictable native cache."""
++    if type(reserve_bytes) is not int or reserve_bytes <= 0 or not isinstance(settings, AnalysisSettings):
++        raise ValueError("explicit positive reservation and peak settings are required")
++    _, run_id, published = publish_guarded_analysis(store, reserve_bytes=reserve_bytes,
++        prepare=_prepare_public_detector(source_run_id, store, species_id, surface_id, nominal_mass_da, settings))
++    return run_id, published
++
++
++@contextmanager
++def _prepare_public_detector(source_run_id, store, species_id, surface_id, nominal_mass_da, settings):
+     from contextlib import ExitStack
+     from msplatform.io.file_identity import guarded_file_identity
+     from msplatform.io.manifest_records import file_record
+     from msplatform.results.public_detector_contract import read_public_detector_contract
+ 
+-    if type(reserve_bytes) is not int or reserve_bytes <= 0 or not isinstance(settings, AnalysisSettings):
+-        raise ValueError("explicit positive reservation and peak settings are required")
+     state = store.run_status(source_run_id)
+     if state["publication_status"] != "ready" or state["execution_status"] != "succeeded":
+         raise ValueError("detector analysis requires a published successful source run")
+@@ -157,6 +162,6 @@ def publish_public_run_detector_peak(source_run_id: str, *, store, species_id: s
+         reference = {"kind": "published_store_run", "run_id": source_run_id,
+                      "run_manifest_sha256": manifest_record["sha256"],
+                      "native_producer_reference": contract["source_reference"]}
+-        return _publish_analysis(store, reference, data, result, species_id=species_id, surface_id=surface_id,
+-            nominal_mass_da=nominal_mass_da, settings=settings, reserve_bytes=reserve_bytes,
+-            asset_ids=set(), source_retention="published_store_run")
++        yield partial(_write_analysis, reference=reference, data=data, result=result,
++                      species_id=species_id, surface_id=surface_id, nominal_mass_da=nominal_mass_da,
++                      settings=settings, source_retention="published_store_run"), ()
+diff --git a/src/msplatform/applications/simion_tracing_execution.py b/src/msplatform/applications/simion_tracing_execution.py
+index 0b58eda..c59367d 100644
+--- a/src/msplatform/applications/simion_tracing_execution.py
++++ b/src/msplatform/applications/simion_tracing_execution.py
+@@ -152,11 +152,6 @@ def collect_tracing_logs(log_paths, *, source_rows: dict, source_provenance: dic
+     return attach_terminal_evidence(result, log_paths, batches)
+ 
+ 
+-def _artifact_record(source, key):
+-    """Use the reader's verified location, not a guessed author/generation path."""
+-    return dict(source.data_records[key],path=str(source.data_path(key)))
+-
+-
+ def _unique_inputs(records):
+     result = {}
+     for row in records:
+@@ -268,7 +263,7 @@ def _execute_tracing_units(session, *, applicability_sha256, model, plan, design
+         root = session.run_dir if plan['unit_size'] is None else session.run_dir/'units'/key
+         controls,native_plan = prepare_tracing_unit(model,subset,
+             field_design=design,stored_bank=stored_bank,frontend_records=frontend,downstream_assets=downstream,
+-            downstream_receipt=None if plan['flight'].get('tracing_kind') in {'independent_rf','independent_oa','rf_ip','ip_mr','static_world','neutral_sampled'} else _artifact_record(source,'downstream_audit'),
++            downstream_receipt=None if plan['flight'].get('tracing_kind') in {'independent_rf','independent_oa','rf_ip','ip_mr','static_world','neutral_sampled'} else source.data_record('downstream_audit', recheck=True),
+             native_sources=sources,discovery_resolver=discovery_resolver,split_facts=split_facts,field_facts=field_facts,
+             terminal_recorder_source=Path(frozen['native_terminal_recording.lua']['path']).read_text(encoding='utf-8'),
+             native_run=key,compiled=compiled,field_workbench_record=field_workbench,
+@@ -396,7 +391,7 @@ def _execute_tracing_units(session, *, applicability_sha256, model, plan, design
+         def render_unit(unit):
+             subset=slice_tracing_plan(plan,unit)
+             return _render_tracing_controls(model,subset,field_design=design,stored_bank=stored_bank,
+-                frontend_records=frontend,downstream_assets=downstream,downstream_receipt=None if plan['flight'].get('tracing_kind') in {'independent_rf','independent_oa','rf_ip','ip_mr','static_world','neutral_sampled'} else _artifact_record(source,'downstream_audit'),
++                frontend_records=frontend,downstream_assets=downstream,downstream_receipt=None if plan['flight'].get('tracing_kind') in {'independent_rf','independent_oa','rf_ip','ip_mr','static_world','neutral_sampled'} else source.data_record('downstream_audit', recheck=True),
+                 native_sources=sources, discovery_resolver=discovery_resolver,split_facts=split_facts,field_facts=field_facts)['build_metadata'].get('native_field_observation')
+         observed=_collect_unit_field_observation(plan,batches,[Path(records[key]['path']) for key in stdout_keys],render_unit)
+         collection['native_field_observation']=observed
+@@ -498,23 +493,23 @@ def execute_tracing(session, *, fields_reference, particles, propagation, observ
+     members = {working_point_member_id(row) for row in design['working_points']}
+     if not isinstance(bindings,dict) or set(bindings)!=expected or any(set(rows)!=members for rows in bindings.values()):
+         raise ValueError('FieldBundle owned frontend member bindings are incomplete')
+-    frontend = {domain:{member:_artifact_record(source,row['data_key']) for member,row in rows.items()}
++    frontend = {domain:{member:source.data_record(row['data_key'], recheck=True) for member,row in rows.items()}
+                 for domain,rows in bindings.items()}
+     # Reject accidental old author-path consumption under a relocated resolver.
+     for role,asset in downstream.items():
+         keys = meta['native_assets'][role]
+         for key,record in [(keys['carrier'],asset['carrier_record']),
+                            *zip(keys['family'],asset['family_records'],strict=True)]:
+-            actual = _artifact_record(source,key)
++            actual = source.data_record(key, recheck=True)
+             if Path(actual['path']).resolve()!=Path(record['path']).resolve():
+                 raise ValueError('native FieldBundle relocation is not qualified by this adapter')
+-    original_clock = dict(contract=_artifact_record(source,'clock_authority'),authority=_artifact_record(source,'instrument_epoch'))
++    original_clock = dict(contract=source.data_record('clock_authority', recheck=True),authority=source.data_record('instrument_epoch', recheck=True))
+     original_clock['data_root'] = str(Path(original_clock['contract']['path']).parent)
+     relative_epoch = _clock_reference(document,original_clock)
+     borrowed = [record for rows in frontend.values() for record in rows.values()]
+     borrowed.extend(record for asset in downstream.values() for record in (asset['family_records'] or [asset['carrier_record']]))
+-    field_workbench = _artifact_record(source,'workbench')
+-    zero_control = _artifact_record(source,'zero_particle_format_control')
++    field_workbench = source.data_record('workbench', recheck=True)
++    zero_control = source.data_record('zero_particle_format_control', recheck=True)
+     stem = Path(field_workbench['path']).with_suffix('')
+     if Path(zero_control['path']).resolve() != Path(str(stem)+'.fly2').resolve():
+         raise ValueError('field workbench zero-particle companion differs from its owned record')
+@@ -527,7 +522,7 @@ def execute_tracing(session, *, fields_reference, particles, propagation, observ
+             raise ValueError('split scalar world tracing requires its explicit OFF/ON scalar selection')
+         _protected_source(session, meta['collision_source_reference']['manifest'],
+                           required_paths=[row['path'] for row in borrowed if row not in (field_workbench, zero_control)])
+-        borrowed.extend((_artifact_record(source, 'background'), _artifact_record(source, 'world_binding')))
++        borrowed.extend((source.data_record('background', recheck=True), source.data_record('world_binding', recheck=True)))
+     _protected_source(session,source.reference['manifest'],required_paths=[row['path'] for row in borrowed])
+     return _execute_tracing_bound_source(session,source=source,model=model,document=document,compiled=compiled,
+         geometry=geometry,design=design,stored_bank=stored_bank,frontend=frontend,downstream=downstream,
+diff --git a/src/msplatform/applications/tracing_field_binding.py b/src/msplatform/applications/tracing_field_binding.py
+index 4012bbe..0be4c2c 100644
+--- a/src/msplatform/applications/tracing_field_binding.py
++++ b/src/msplatform/applications/tracing_field_binding.py
+@@ -9,7 +9,6 @@ from msplatform.applications.field_admission import require_rf_reuse
+ 
+ 
+ def bind_rf_tracing_fields(session,*,source,model,document):
+-    from msplatform.applications.simion_tracing_execution import _artifact_record
+     compiled=model_geometry(model)
+     geometry=dict(compiled.frontend_geometry,native_frame_id=document['native_frame_id'])
+     if geometry.get('role') == 'simion_neutral_world_collision_geometry':
+@@ -31,7 +30,7 @@ def bind_rf_tracing_fields(session,*,source,model,document):
+     from msplatform.applications.simion_source_admission import _protect_field_source
+     for artifact in [selected,producer]:
+         _protect_field_source(session,artifact,required_paths=[row['path'] for row in borrowed])
+-    clocks=dict(contract=_artifact_record(source,'clock_authority'),authority=_artifact_record(source,'instrument_epoch'))
++    clocks=dict(contract=source.data_record('clock_authority', recheck=True),authority=source.data_record('instrument_epoch', recheck=True))
+     clocks['data_root']=str(Path(clocks['contract']['path']).parent)
+     relative=_clock_reference(document,clocks)
+     return dict(source=source,model=model,document=document,compiled=compiled,
+@@ -42,7 +41,6 @@ def bind_rf_tracing_fields(session,*,source,model,document):
+ def bind_neutral_tracing_fields(session: Any, *, source: Any, model: CompiledPreparedModel,
+                                      document: Mapping[str, Any], neutral_field_admission=None, source_records_protector=None) -> dict[str, Any]:
+     """Rebind the published sampled field for the existing tracing owner."""
+-    from msplatform.applications.simion_tracing_execution import _artifact_record
+     if not callable(neutral_field_admission) or not callable(source_records_protector):
+         raise ValueError('neutral tracing requires explicit field admission and source record protection')
+     admission = neutral_field_admission(source.reference)
+@@ -52,7 +50,7 @@ def bind_neutral_tracing_fields(session: Any, *, source: Any, model: CompiledPre
+                             admission['immutable_input_records'])
+     for index, record in enumerate(admission['immutable_input_records']):
+         session.add_input('neutral_sampled_field_input_'+str(index), record)
+-    clocks = dict(contract=_artifact_record(source, 'clock_authority'), authority=_artifact_record(source, 'instrument_epoch'))
++    clocks = dict(contract=source.data_record('clock_authority', recheck=True), authority=source.data_record('instrument_epoch', recheck=True))
+     clocks['data_root'] = str(Path(clocks['contract']['path']).parent)
+     relative = _clock_reference(document, clocks)
+     compiled = model_geometry(model)
+@@ -66,7 +64,6 @@ def bind_neutral_tracing_fields(session: Any, *, source: Any, model: CompiledPre
+ def bind_ip_mr_tracing_fields(session: Any, *, source: Any, model: CompiledPreparedModel,
+                          document: Mapping[str, Any], ip_mr_field_admission=None) -> dict[str, Any]:
+     """Bind a published sampled bundle for the existing tracing-unit owner."""
+-    from msplatform.applications.simion_tracing_execution import _artifact_record
+     from msplatform.applications.simion_tracing_plan import _require_admission
+     admission = _require_admission(ip_mr_field_admission, 'IP-MR field')(source.reference)
+     if admission['model'].document != model.document:
+@@ -74,16 +71,16 @@ def bind_ip_mr_tracing_fields(session: Any, *, source: Any, model: CompiledPrepa
+     policy = admission['priority']; roles = policy['roles']
+     assets = {}
+     for name in (roles['rf'], roles['ip'], roles['analyzer'], roles['detector']):
+-        pa = _artifact_record(source, name+'_collision')
+-        witness = _artifact_record(source, name+'_witness')
++        pa = source.data_record(name+'_collision', recheck=True)
++        witness = source.data_record(name+'_witness', recheck=True)
+         family = [pa]
+         for suffix in ('_surface', '_surface_state'):
+             if name + suffix in source.data_records:
+-                family.append(_artifact_record(source, name + suffix))
++                family.append(source.data_record(name + suffix, recheck=True))
+         if len(family) == 1:
+             raise ValueError('collision surface evidence missing')
+         assets[name] = dict(carrier_record=pa, family_records=family, witness_record=witness)
+-    clocks = dict(contract=_artifact_record(source,'clock_authority'), authority=_artifact_record(source,'instrument_epoch'))
++    clocks = dict(contract=source.data_record('clock_authority', recheck=True), authority=source.data_record('instrument_epoch', recheck=True))
+     clocks['data_root'] = str(Path(clocks['contract']['path']).parent)
+     relative = _clock_reference(document,clocks)
+     compiled = model_geometry(model)
+diff --git a/src/msplatform/execution/owner.py b/src/msplatform/execution/owner.py
+index 916d4b5..98ecbe8 100644
+--- a/src/msplatform/execution/owner.py
++++ b/src/msplatform/execution/owner.py
+@@ -110,22 +110,52 @@ def publish_recorded_analysis(store, *, budget_bytes: int, request: Mapping[str,
+         raise ValueError('budget_bytes must be a positive integer')
+     document = copy.deepcopy(dict(request))
+     document['code'] = [*document['code'], file_record(Path(__file__).resolve(strict=True), 'required_evidence')]
++    @contextmanager
++    def prepare():
++        with guarded_input_records([*document['inputs'].values(), *document['code']]) as verify:
++            def materialize(work, reservation):
++                account = store_growth_accountant(store, reservation, budget_bytes, work)
++                (work/'request.json').write_text(json.dumps(document, allow_nan=False, indent=2)+'\n', encoding='utf-8')
++                verify()
++                account(work)
++                result = build(work)
++                verify()
++                account(work)
++                return result
++            yield materialize, ()
++    return _publish_analysis_payload(store, budget_bytes, prepare())
++
++
++def publish_guarded_analysis(store, *, reserve_bytes: int, prepare) -> tuple[Any, str, Path]:
++    """Publish an existing analysis layout while its source context is active.
++
++    The context must do source admission before yielding its renderer and exact
++    required Store asset IDs. This uses a reservation, not the stricter growth
++    budget or request-file layout of publish_recorded_analysis.
++    """
++    from msplatform.storage import ArtifactStore
++
++    if not isinstance(store, ArtifactStore):
++        raise TypeError('guarded analysis requires an explicit ArtifactStore')
++    if type(reserve_bytes) is not int or reserve_bytes <= 0:
++        raise ValueError('reserve_bytes must be a positive integer')
++    with prepare as (build, required_assets):
++        result, run_id, _ = _publish_analysis_payload(store, reserve_bytes,
++            nullcontext((lambda work, _: build(work), required_assets)))
++        return result, run_id, store.inspect_run(run_id)
++
++
++def _publish_analysis_payload(store, reserve_bytes, prepared):
+     primary = None
+     try:
+-        with guarded_input_records([*document['inputs'].values(), *document['code']]) as verify:
++        with prepared as (materialize, required_assets):
+             run_id, work = store.begin_run()
+             with store.run_writer(run_id):
+                 try:
+-                    with store.reserve(budget_bytes) as reservation:
++                    with store.reserve(reserve_bytes) as reservation:
+                         store.mark_running(run_id)
+-                        account = store_growth_accountant(store, reservation, budget_bytes, work)
+-                        (work/'request.json').write_text(json.dumps(document, allow_nan=False, indent=2)+'\n', encoding='utf-8')
+-                        verify()
+-                        account(work)
+-                        result = build(work)
+-                        verify()
+-                        account(work)
+-                        _, published = store.publish_run(work, run_id=run_id)
++                        result = materialize(work, reservation)
++                        _, published = store.publish_run(work, run_id=run_id, required_assets=required_assets)
+                     return result, run_id, published
+                 except BaseException as failure:
+                     primary = failure
+diff --git a/src/msplatform/results/artifacts.py b/src/msplatform/results/artifacts.py
+index db9b383..e833a3c 100644
+--- a/src/msplatform/results/artifacts.py
++++ b/src/msplatform/results/artifacts.py
+@@ -107,13 +107,10 @@ class OpenedArtifact:
+     def data_records(self) -> dict[str, dict[str, Any]]:
+         return copy.deepcopy(self._records)
+ 
+-    def data_record(self, name: str) -> dict[str, Any]:
+-        """Copy one member record with its verified-at-open location.
+-
+-        Use data_path to recheck the selected bytes before reading them again.
+-        """
++    def data_record(self, name: str, *, recheck: bool = False) -> dict[str, Any]:
++        """Copy one member record, optionally rechecking the bytes at its resolved path."""
+         record = copy.deepcopy(self._records[name])
+-        record["path"] = str(self._paths[name])
++        record["path"] = str(self.data_path(name) if recheck else self._paths[name])
+         return record
+ 
+     @property
+diff --git a/tests/contracts/test_artifact_reader.py b/tests/contracts/test_artifact_reader.py
+index ff330ad..263f5e5 100644
+--- a/tests/contracts/test_artifact_reader.py
++++ b/tests/contracts/test_artifact_reader.py
+@@ -73,6 +73,7 @@ class ArtifactReaderTests(unittest.TestCase):
+         bound_record = result.data_record('observations')
+         self.assertEqual(bound_record, dict(result.data_records['observations'],
+                                             path=str(moved/self.data.name)))
++        self.assertEqual(result.data_record('observations', recheck=True), bound_record)
+         bound_record['sha256'] = 'injected'
+         with self.assertRaises(KeyError):
+             result.data_record('missing')
+@@ -204,8 +205,12 @@ assert not any(name == 'msplatform.execution' or name.startswith('msplatform.exe
+         self.data.write_text("particle_id,time_us\n7,11\n42,12\n", encoding="utf-8", newline="\n")
+         with self.assertRaisesRegex(AssertionError, "SHA-256 changed"):
+             result.data_path("observations")
++        with self.assertRaisesRegex(AssertionError, "SHA-256 changed"):
++            result.data_record("observations", recheck=True)
+         with self.assertRaisesRegex(ValueError, "no declared data member"):
+             result.data_path("unrecorded")
++        with self.assertRaises(KeyError):
++            result.data_record("unrecorded", recheck=True)
+ 
+     def oa_product_fixture(self, kind, product_id, status, metadata, members, *, version=1):
+         root = self.root / kind
+diff --git a/tests/contracts/test_ip_mr_tracing_surface_inputs.py b/tests/contracts/test_ip_mr_tracing_surface_inputs.py
+index 72839a2..c3f6ee2 100644
+--- a/tests/contracts/test_ip_mr_tracing_surface_inputs.py
++++ b/tests/contracts/test_ip_mr_tracing_surface_inputs.py
+@@ -1,4 +1,4 @@
+-"""The tracking execution retains real optional surface evidence."""
++"""The tracing field binding retains real optional surface evidence."""
+ import tempfile
+ import unittest
+ from pathlib import Path
+@@ -6,7 +6,8 @@ from types import SimpleNamespace
+ from unittest.mock import patch
+ 
+ from msplatform.applications import tracing_field_binding
+-from msplatform.io.manifest_records import file_record, verify_record
++from msplatform.io.manifest_records import file_record
++from msplatform.results.artifacts import OpenedArtifact
+ 
+ 
+ class TracingSurfaceInputsTests(unittest.TestCase):
+@@ -28,29 +29,27 @@ class TracingSurfaceInputsTests(unittest.TestCase):
+                 path = root / key
+                 path.write_text('clock', encoding='utf-8')
+                 records[key] = file_record(path)
+-            source = SimpleNamespace(reference={'manifest': 'fixture'}, data_records=records,
+-                                     data_path=lambda key: Path(records[key]['path']))
++            def source():
++                return OpenedArtifact(kind='field_bundle', product_id='fixture',
++                    reference={'manifest': {'path': str(root / 'run_manifest.json')}, 'product_id': 'fixture'},
++                    metadata={}, records=records, paths={key: Path(row['path']) for key, row in records.items()},
++                    producer={})
+             model = SimpleNamespace(document={'identity': 1})
+             admission = dict(model=model, priority={'roles': roles}, immutable_input_records=[])
+ 
+-            def admit(_):
+-                if 'detector_surface_state' in records:
+-                    verify_record('state', records['detector_surface_state'])
+-                return admission
+-
+             compiled = SimpleNamespace(frontend_geometry={})
+             with patch.object(tracing_field_binding, '_clock_reference', return_value={}),\
+                  patch.object(tracing_field_binding, 'model_geometry', return_value=compiled):
+-                result = tracing_field_binding.bind_ip_mr_tracing_fields(None, source=source, model=model,
+-                    document={'native_frame_id': 'world'}, ip_mr_field_admission=admit)
++                result = tracing_field_binding.bind_ip_mr_tracing_fields(None, source=source(), model=model,
++                    document={'native_frame_id': 'world'}, ip_mr_field_admission=lambda _: admission)
+                 family = result['frontend']['detector']['family_records']
+                 self.assertEqual([r['path'] for r in family], [records['detector_collision']['path'], str(state)])
+                 removed = records.pop('detector_surface_state')
+                 with self.assertRaisesRegex(ValueError, 'surface evidence missing'):
+-                    tracing_field_binding.bind_ip_mr_tracing_fields(None, source=source, model=model,
+-                        document={'native_frame_id': 'world'}, ip_mr_field_admission=admit)
++                    tracing_field_binding.bind_ip_mr_tracing_fields(None, source=source(), model=model,
++                        document={'native_frame_id': 'world'}, ip_mr_field_admission=lambda _: admission)
+                 records['detector_surface_state'] = removed
+                 state.write_text('tampered', encoding='utf-8')
+                 with self.assertRaisesRegex(AssertionError, 'changed'):
+-                    tracing_field_binding.bind_ip_mr_tracing_fields(None, source=source, model=model,
+-                        document={'native_frame_id': 'world'}, ip_mr_field_admission=admit)
++                    tracing_field_binding.bind_ip_mr_tracing_fields(None, source=source(), model=model,
++                        document={'native_frame_id': 'world'}, ip_mr_field_admission=lambda _: admission)
+diff --git a/tests/contracts/test_native_detector_analysis.py b/tests/contracts/test_native_detector_analysis.py
+index 19e574d..f866885 100644
+--- a/tests/contracts/test_native_detector_analysis.py
++++ b/tests/contracts/test_native_detector_analysis.py
+@@ -4,6 +4,7 @@ import shutil
+ from pathlib import Path
+ import tempfile
+ import unittest
++from unittest.mock import patch
+ 
+ import numpy as np
+ 
+@@ -95,12 +96,35 @@ class NativeDetectorAnalysisTests(unittest.TestCase):
+             self.assertEqual(spectrum.column_names, ["tof_grid_us"])
+             self.assertEqual(spectrum.num_rows, AnalysisSettings().grid_points)
+             self.assertFalse((path / "results/spectra.csv").exists())
++            self.assertFalse((path / "request.json").exists())
++            self.assertEqual(json.loads((path / "inputs/source_reference.json").read_text(encoding="utf-8")), reference)
++            request = json.loads((path / "inputs/analysis_request.json").read_text(encoding="utf-8"))
++            self.assertEqual(request["source_retention"], "required_store_assets")
++            self.assertEqual(request["time_basis"], "flight_time_from_verified_birth")
+             self.assertEqual(path, store.inspect_run(run))
+             store.collect(100_000_000)
+             self.assertIsNotNone(store.find_asset("trajectory-complete4"))
+             self.assertTrue((store.inspect_run(run) / "results/peak_overview.png").is_file())
+             self.assertTrue(identity)
+ 
++    def test_renderer_failure_records_failure_without_publishing(self):
++        with tempfile.TemporaryDirectory() as temporary:
++            root = Path(temporary)
++            store = ArtifactStore(root / "store", high_water_bytes=100_000_000, low_water_bytes=80_000_000, safety_bytes=0)
++            reference, _ = source(store, hits=4, observed="complete")
++            failure = RuntimeError("detector plot interrupted")
++            with patch("msplatform.applications.native_detector_analysis.plot_single", side_effect=failure):
++                with self.assertRaisesRegex(RuntimeError, "^detector plot interrupted$") as failed:
++                    publish_native_detector_peak(reference, source_artifact_root=root, store=store,
++                        species_id="ion", surface_id="detector_active_face", nominal_mass_da=524,
++                        settings=AnalysisSettings(), reserve_bytes=20_000_000)
++            self.assertIs(failed.exception, failure)
++            note, = [line for line in failure.__notes__ if line.startswith("Store run_id: ")]
++            run_id = note.removeprefix("Store run_id: ")
++            self.assertEqual(store.run_status(run_id)["execution_status"], "failed")
++            with self.assertRaises(KeyError):
++                store.inspect_run(run_id)
++
+     def test_public_science_run_remains_analyzable_after_native_cache_gc(self):
+         with tempfile.TemporaryDirectory() as temporary:
+             root = Path(temporary)
+@@ -126,6 +150,11 @@ class NativeDetectorAnalysisTests(unittest.TestCase):
+             self.assertEqual(result["status"], "complete")
+             self.assertEqual(result["summary"]["detector_observed_count"], 4)
+             self.assertEqual(store.inspect_run(analysis_run), path)
++            self.assertFalse((path / "request.json").exists())
++            request = json.loads((path / "inputs/analysis_request.json").read_text(encoding="utf-8"))
++            self.assertEqual(request["source_retention"], "published_store_run")
++            reference = json.loads((path / "inputs/source_reference.json").read_text(encoding="utf-8"))
++            self.assertEqual((reference["kind"], reference["run_id"]), ("published_store_run", run))
+             # Recovery uses the sealed public copy after native cache collection;
+             # a changed independent copy cannot fall back to the reclaimed source.
+             contract_path = store.inspect_run(run) / "detector_contract.json"

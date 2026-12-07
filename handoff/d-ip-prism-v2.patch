@@ -1,0 +1,368 @@
+diff --git a/src/msplatform/results/ip_prism_distance_observations.py b/src/msplatform/results/ip_prism_distance_observations.py
+index 87456d0..3343466 100644
+--- a/src/msplatform/results/ip_prism_distance_observations.py
++++ b/src/msplatform/results/ip_prism_distance_observations.py
+@@ -5,7 +5,7 @@ import json
+ from pathlib import Path
+ import pyarrow as pa
+ import pyarrow.parquet as pq
+-from msplatform.results.ip_prism_recorded_focus import FIELDS as FOCUS_FIELDS, _type
++from msplatform.results.ip_prism_recorded_focus import FIELDS as FOCUS_FIELDS, _publish_recorded_prism_table, _type
+ from msplatform.io.manifest_records import file_record, guarded_input_records
+ from msplatform.io.strict_json import load_json_object
+ 
+@@ -39,31 +39,15 @@ FIELDS["arrival_time_energy_correlations"] = (_fields("case_id plane cohort", "s
+ def table_schema(name: str) -> pa.Schema:
+     if name not in FIELDS:
+         raise ValueError("unknown distance observation table")
+-    # Shared recorded-source definitions may repeat a map declaration; a table has one field per name.
+-    fields = dict(FIELDS[name])
+-    return pa.schema([pa.field(key, _type(kind)) for key, kind in fields.items()], metadata={
++    return pa.schema([pa.field(key, _type(kind)) for key, kind in FIELDS[name]], metadata={
+         b"msplatform": json.dumps(dict(format=FORMAT, table_name=name,
+             units="mm, us, mm/us, V, eV, ns and population moments as named",
+             null_semantics="unavailable, never zero"), sort_keys=True).encode()})
+ 
+ 
+ def write_distance_table(path: Path, name: str, rows: list[dict]) -> dict:
+-    schema = table_schema(name)
+-    normalized = []
+-    for row in rows:
+-        extra = set(row) - set(schema.names)
+-        if extra and "recorded_source_attributes" not in schema.names:
+-            raise ValueError("unknown distance observation columns: " + str(sorted(extra)))
+-        value = {key: row.get(key) for key in schema.names}
+-        if "recorded_source_attributes" in schema.names:
+-            if any(not isinstance(row[key], str) for key in extra):
+-                raise ValueError("undeclared recorded source values must be original CSV text")
+-            value["recorded_source_attributes"] = [dict(name=key, value=row[key]) for key in sorted(extra)]
+-        normalized.append(value)
+-    table = pa.Table.from_pylist(normalized, schema=schema)
+-    with Path(path).open("xb") as stream:
+-        pq.write_table(table, stream)
+-    return dict(file_record(path), format=FORMAT, table_name=name, rows=table.num_rows)
++    return _publish_recorded_prism_table(path, name, rows, schema=table_schema(name), format_name=FORMAT,
++                                         label="distance observation", retain_text_error=True)
+ 
+ 
+ @contextmanager
+diff --git a/src/msplatform/results/ip_prism_recorded_aperture.py b/src/msplatform/results/ip_prism_recorded_aperture.py
+index 221223a..7b71cfb 100644
+--- a/src/msplatform/results/ip_prism_recorded_aperture.py
++++ b/src/msplatform/results/ip_prism_recorded_aperture.py
+@@ -8,6 +8,7 @@ import pyarrow as pa
+ import pyarrow.parquet as pq
+ from msplatform.io.manifest_records import file_record, guarded_input_records
+ from msplatform.io.strict_json import load_json_object
++from msplatform.results.ip_prism_recorded_focus import _publish_recorded_prism_table
+ 
+ FORMAT = "ip_prism_recorded_aperture_parquet_v1"
+ FIELDS = {
+@@ -283,22 +284,8 @@ def table_schema(name: str) -> pa.Schema:
+ 
+ def write_aperture_table(path: Path, name: str, rows: list[dict]) -> dict:
+     """Publish typed values, retaining unknown original CSV text as provenance."""
+-    schema = table_schema(name)
+-    normalized = []
+-    for row in rows:
+-        extra = set(row) - set(schema.names)
+-        if extra and (
+-            "recorded_source_attributes" not in schema.names or any(not isinstance(row[key], str) for key in extra)
+-        ):
+-            raise ValueError("unknown recorded aperture columns: " + str(sorted(extra)))
+-        value = {key: row.get(key) for key in schema.names}
+-        if "recorded_source_attributes" in schema.names:
+-            value["recorded_source_attributes"] = [dict(name=key, value=row[key]) for key in sorted(extra)]
+-        normalized.append(value)
+-    table = pa.Table.from_pylist(normalized, schema=schema)
+-    with Path(path).open("xb") as stream:
+-        pq.write_table(table, stream)
+-    return dict(file_record(path), format=FORMAT, table_name=name, rows=table.num_rows)
++    return _publish_recorded_prism_table(path, name, rows, schema=table_schema(name), format_name=FORMAT,
++                                         label="recorded aperture")
+ 
+ 
+ @contextmanager
+diff --git a/src/msplatform/results/ip_prism_recorded_focus.py b/src/msplatform/results/ip_prism_recorded_focus.py
+index f420fef..58fe837 100644
+--- a/src/msplatform/results/ip_prism_recorded_focus.py
++++ b/src/msplatform/results/ip_prism_recorded_focus.py
+@@ -8,8 +8,10 @@ import pyarrow as pa
+ import pyarrow.parquet as pq
+ from msplatform.io.manifest_records import file_record, guarded_input_records
+ from msplatform.io.strict_json import load_json_object
++from msplatform.io.scientific_parquet import publish_rows
+ 
+-FORMAT = "ip_prism_recorded_focus_parquet_v1"
++_ARCHIVED_FORMAT = "ip_prism_recorded_focus_parquet_v1"
++FORMAT = "ip_prism_recorded_focus_parquet_v2"
+ 
+ 
+ # Fields preserve engineering units in names; SD and intervals retain original population semantics.
+@@ -79,7 +81,7 @@ _MOTHER_CENSUS = (
+     + _fields("terminal_raw_path terminal_raw_sha256 ", "string")
+     + _fields("terminal_raw_line_number ", "int64")
+     + _fields("terminal_raw_line terminal_raw_line_sha256 ", "string")
+-    + [("recorded_source_attributes", ["map", "string"]), ("recorded_source_attributes", ["map", "string"])]
++    + [("recorded_source_attributes", ["map", "string"])]
+ )
+ _SOURCE_STATE = (
+     _fields("event ", "string")
+@@ -318,15 +320,23 @@ def _type(spec):
+ 
+ 
+ def table_schema(name: str) -> pa.Schema:
+-    """Return the complete schema even when no observations qualify for a table."""
++    """Return the complete current schema even when no observations qualify."""
++    return _table_schema(name, FORMAT)
++
++
++def _table_schema(name: str, table_format: str) -> pa.Schema:
+     if name not in FIELDS:
+         raise ValueError("unknown recorded focus table")
++    # Keep the exact duplicate field in the archived reader, never in new writes.
++    fields = FIELDS[name]
++    if table_format == _ARCHIVED_FORMAT and name in {"mother_census", "all_losses"}:
++        fields = [*fields, fields[-1]]
+     return pa.schema(
+-        [pa.field(key, _type(value)) for key, value in FIELDS[name]],
++        [pa.field(key, _type(value)) for key, value in fields],
+         metadata={
+             b"msplatform": json.dumps(
+                 dict(
+-                    format=FORMAT,
++                    format=table_format,
+                     table_name=name,
+                     units="mm, us, mm/us, eV, V, ns and population moments as named",
+                     null_semantics="unavailable, never zero",
+@@ -337,34 +347,48 @@ def table_schema(name: str) -> pa.Schema:
+     )
+ 
+ 
++def _publish_recorded_prism_table(path, name, rows, *, schema, format_name, label,
++                                  retain_text_error=False):
++    """Use the declared schema; normalize only the per-row provenance."""
++    names = schema.names
++    columns = set(names)
++    accepts_attributes = "recorded_source_attributes" in columns
++
++    def normalized():
++        for row in rows:
++            extra = sorted(set(row) - columns)
++            if extra and not accepts_attributes:
++                raise ValueError(f"unknown {label} columns: {extra}")
++            value = {key: row.get(key) for key in names}
++            if accepts_attributes:
++                if any(not isinstance(row[key], str) for key in extra):
++                    if retain_text_error:
++                        raise ValueError("undeclared recorded source values must be original CSV text")
++                    raise ValueError(f"unknown {label} columns: {extra}")
++                value["recorded_source_attributes"] = [dict(name=key, value=row[key]) for key in extra]
++            yield value
++
++    publish_rows(path, schema, normalized())
++    return dict(file_record(path), format=format_name, table_name=name, rows=len(rows))
++
++
+ def write_focus_table(path: Path, name: str, rows: list[dict]) -> dict:
+     """Write one canonical table, rejecting undeclared derived columns."""
+-    schema = table_schema(name)
+-    normalized = []
+-    for row in rows:
+-        extra = set(row) - set(schema.names)
+-        if extra and "recorded_source_attributes" not in schema.names:
+-            raise ValueError("unknown recorded focus columns: " + str(sorted(extra)))
+-        value = {key: row.get(key) for key in schema.names}
+-        if "recorded_source_attributes" in schema.names:
+-            if any(not isinstance(row[key], str) for key in extra):
+-                raise ValueError("undeclared recorded source values must be original CSV text")
+-            value["recorded_source_attributes"] = [dict(name=key, value=row[key]) for key in sorted(extra)]
+-        normalized.append(value)
+-    table = pa.Table.from_pylist(normalized, schema=schema)
+-    with Path(path).open("xb") as stream:
+-        pq.write_table(table, stream)
+-    return dict(file_record(path), format=FORMAT, table_name=name, rows=table.num_rows)
++    return _publish_recorded_prism_table(path, name, rows, schema=table_schema(name), format_name=FORMAT,
++                                         label="recorded focus", retain_text_error=True)
+ 
+ 
+ @contextmanager
+ def open_focus_table(metadata_record: dict, table_name: str, *, batch_size: int):
+     """Authenticate the metadata, original sources and all selected table batches."""
+-    schema = table_schema(table_name)
++    if table_name not in FIELDS:
++        raise ValueError("unknown recorded focus table")
+     with guarded_input_records([metadata_record]):
+         document = load_json_object(Path(metadata_record["path"]))
+-        if document.get("role") != "actual_local_field_focus_diagnostics" or document.get("format") != FORMAT:
++        table_format = document.get("format")
++        if document.get("role") != "actual_local_field_focus_diagnostics" or table_format not in (FORMAT, _ARCHIVED_FORMAT):
+             raise ValueError("unsupported recorded focus result")
++        schema = _table_schema(table_name, table_format)
+         sources = document.get("source_records")
+         if not isinstance(sources, list) or not sources:
+             raise ValueError("recorded focus source evidence missing")
+@@ -374,7 +398,7 @@ def open_focus_table(metadata_record: dict, table_name: str, *, batch_size: int)
+         record = dict(records[table_name])
+         if not Path(record["path"]).is_absolute():
+             record["path"] = str(Path(metadata_record["path"]).resolve().parent / record["path"])
+-        if record.get("format") != FORMAT or record.get("table_name") != table_name:
++        if record.get("format") != table_format or record.get("table_name") != table_name:
+             raise ValueError("recorded focus table identity differs")
+         parent = Path(metadata_record["path"]).resolve().parent
+         if Path(record["path"]).resolve() != parent / (table_name + ".parquet"):
+diff --git a/tests/components/multi_reflection_tof/analysis/test_ip_prism_focus_diagnostics.py b/tests/components/multi_reflection_tof/analysis/test_ip_prism_focus_diagnostics.py
+index 9f28803..b1bc4cb 100644
+--- a/tests/components/multi_reflection_tof/analysis/test_ip_prism_focus_diagnostics.py
++++ b/tests/components/multi_reflection_tof/analysis/test_ip_prism_focus_diagnostics.py
+@@ -67,6 +67,73 @@ class FocusDiagnosticsTests(unittest.TestCase):
+         self.result_store=store.root
+         return result["summary"]
+ 
++    def test_focus_versions_bind_exact_metadata_record_and_physical_schema(self):
++        import pyarrow as pa
++        import pyarrow.parquet as pq
++        from msplatform.results import ip_prism_recorded_focus as records
++
++        archive = "ip_prism_recorded_focus_parquet_v1"
++        current = "ip_prism_recorded_focus_parquet_v2"
++        with tempfile.TemporaryDirectory() as temporary:
++            root = Path(temporary)
++            metadata = root / "metadata.json"
++            authority = root / "original-source.txt"
++            authority.write_text("original evidence", encoding="utf-8")
++            table_name = "mother_census"
++            physical = root / (table_name + ".parquet")
++            rows = [{"particle_id": 2**53 + 1, "original_text": "  x  "},
++                    {"particle_id": 7, "original_text": ""}]
++            table_records = {name: records.write_focus_table(root / (name + ".parquet"), name,
++                                                            rows if name == table_name else [])
++                             for name in records.FIELDS}
++
++            def read(table_format, table_record):
++                all_records = dict(table_records, **{table_name: table_record})
++                metadata.write_text(json.dumps(dict(role="actual_local_field_focus_diagnostics",
++                                                    format=table_format, source_records=[file_record(authority)],
++                                                    tables=all_records)), encoding="utf-8")
++                return read_focus_table(file_record(metadata), table_name)
++
++            new_record = table_records[table_name]
++            self.assertEqual(new_record["format"], current)
++            new = read(current, new_record)
++            self.assertEqual(new.schema.names.count("recorded_source_attributes"), 1)
++            self.assertEqual(new.column("particle_id").to_pylist(), [2**53 + 1, 7])
++            self.assertEqual(new.column("recorded_source_attributes").to_pylist(),
++                             [[{"name": "original_text", "value": "  x  "}],
++                              [{"name": "original_text", "value": ""}]])
++            with self.assertRaisesRegex(ValueError, "identity differs"):
++                read(archive, new_record)
++            with self.assertRaisesRegex(ValueError, "schema or row count differs"):
++                read(archive, dict(new_record, format=archive))
++
++            # Independently reproduce the pre-v2 physical writer schema and its byte image.
++            for name, new_table_record in table_records.items():
++                target = root / (name + ".parquet")
++                typed = pq.read_table(target)
++                fields = list(typed.schema)
++                if name in {"mother_census", "all_losses"}:
++                    index = typed.schema.get_field_index("recorded_source_attributes")
++                    fields.insert(index, fields[index])
++                old_header = json.loads(typed.schema.metadata[b"msplatform"])
++                old_header["format"] = archive
++                old_schema = pa.schema(fields, metadata={b"msplatform":
++                                       json.dumps(old_header, sort_keys=True).encode()})
++                pq.write_table(pa.Table.from_pylist(typed.to_pylist(), schema=old_schema), target)
++                if name != table_name:
++                    table_records[name] = dict(file_record(target), format=archive,
++                                               table_name=name, rows=new_table_record["rows"])
++            frozen_image = physical.read_bytes()
++            old_record = dict(file_record(physical), format=archive, table_name=table_name, rows=len(rows))
++            old = read(archive, old_record)
++            self.assertEqual(old.schema.names.count("recorded_source_attributes"), 2)
++            self.assertEqual(old.to_pylist(), new.to_pylist())
++            self.assertEqual(physical.read_bytes(), frozen_image)
++            with self.assertRaisesRegex(ValueError, "identity differs"):
++                read(current, old_record)
++            with self.assertRaisesRegex(ValueError, "schema or row count differs"):
++                read(current, dict(old_record, format=current))
++
+     def _minimal_focus_fixture(self):
+         fixture=fixtures.LocalPrismDiagnosticsTests("test_empty_statistics_do_not_invent_fwhm")
+         fixture.setUp();self.addCleanup(fixture.doCleanups)
+@@ -103,6 +170,12 @@ class FocusDiagnosticsTests(unittest.TestCase):
+         exported=external/"hamiltonian.csv"
+         export_csv("ip-prism-focus",metadata,exported,table="hamiltonian_drift",artifact_root=self.result_store)
+         canonical=read_focus_table(metadata,"hamiltonian_drift").to_pylist()
++        self.assertEqual(json.loads((root/"metadata.json").read_text())["format"],
++                         "ip_prism_recorded_focus_parquet_v2")
++        mother_csv=external/"mother.csv"
++        export_csv("ip-prism-focus",metadata,mother_csv,table="mother_census",artifact_root=self.result_store)
++        with mother_csv.open(newline="",encoding="utf-8") as stream:
++            self.assertEqual(next(csv.reader(stream)).count("recorded_source_attributes"),1)
+         with exported.open(newline="",encoding="utf-8") as stream:exported_rows=list(csv.DictReader(stream))
+         self.assertEqual(len(exported_rows),len(canonical))
+         for original_row,csv_row in zip(canonical,exported_rows):
+@@ -748,5 +821,63 @@ class FocusDiagnosticsTests(unittest.TestCase):
+         self.assertEqual(len(case["overshoots"]), 1)
+ 
+ 
++class RecordedPrismWriterTests(unittest.TestCase):
++    def test_current_schema_provenance_empty_and_atomic_late_rejection(self):
++        import math
++        import pyarrow as pa
++        import pyarrow.parquet as pq
++        from msplatform.io import scientific_parquet
++        from msplatform.results import (
++            ip_prism_distance_observations as distance,
++            ip_prism_recorded_aperture as aperture,
++            ip_prism_recorded_focus as focus,
++        )
++
++        cases = (
++            (focus, focus.write_focus_table, "mother_census", 1),
++            (focus, focus.write_focus_table, "all_losses", 1),
++            (distance, distance.write_distance_table, "mother_census", 1),
++            (aperture, aperture.write_aperture_table, "mother_decisions", 1),
++        )
++        with tempfile.TemporaryDirectory() as temporary, patch.object(scientific_parquet, "_BLOCK_ROWS", 1):
++            root = Path(temporary)
++            for index, (owner, write, name, attribute_columns) in enumerate(cases):
++                with self.subTest(format=owner.FORMAT, table=name):
++                    schema = owner.table_schema(name)
++                    scalar = next(field.name for field in schema if pa.types.is_floating(field.type))
++                    rows = [{"particle_id": 2**53 + 1, scalar: -0.0, "source_z": "", "source_a": " untrimmed "},
++                            {"particle_id": 2, scalar: None}]
++                    path = root / f"{index}.parquet"
++                    receipt = write(path, name, rows)
++                    with pq.ParquetFile(path) as on_disk:
++                        self.assertTrue(on_disk.schema_arrow.equals(schema, check_metadata=True))
++                        self.assertEqual(on_disk.metadata.num_rows, receipt["rows"])
++                        self.assertEqual(on_disk.num_row_groups, 2)
++                        actual = on_disk.read().to_pylist()
++                        attrs = on_disk.schema_arrow.get_all_field_indices("recorded_source_attributes")
++                    self.assertEqual(len(attrs), attribute_columns)
++                    self.assertEqual([row["particle_id"] for row in actual], [2**53 + 1, 2])
++                    self.assertEqual(math.copysign(1, actual[0][scalar]), -1)
++                    self.assertIsNone(actual[1][scalar])
++                    self.assertEqual(actual[0]["recorded_source_attributes"], [
++                        {"name": "source_a", "value": " untrimmed "}, {"name": "source_z", "value": ""},
++                    ])
++                    self.assertEqual(actual[1]["recorded_source_attributes"], [])
++                    before = path.read_bytes()
++                    with self.assertRaises(FileExistsError):
++                        write(path, name, rows)
++                    self.assertEqual(path.read_bytes(), before)
++                    empty = root / f"{index}-empty.parquet"
++                    self.assertEqual(write(empty, name, [])["rows"], 0)
++                    with pq.ParquetFile(empty) as on_disk:
++                        self.assertTrue(on_disk.schema_arrow.equals(schema, check_metadata=True))
++                        self.assertEqual(on_disk.metadata.num_rows, 0)
++                    invalid = root / f"{index}-invalid.parquet"
++                    with self.assertRaisesRegex(ValueError, "original CSV text|unknown recorded aperture"):
++                        write(invalid, name, [rows[0], {"particle_id": 2, "arbitrary": 0}])
++                    self.assertFalse(invalid.exists())
++                    self.assertFalse(list(root.glob("*.partial")))
++
++
+ if __name__ == "__main__":
+     unittest.main()
