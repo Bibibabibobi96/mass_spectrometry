@@ -1,0 +1,568 @@
+diff --git a/README.md b/README.md
+index 09753f5..eea5f7f 100644
+--- a/README.md
++++ b/README.md
+@@ -4,7 +4,7 @@ Mass Spectrometer Design and Simulation Platform
+ 
+ 本仓库持续积累可复用的质谱部件与仿真能力，支持部件独立研究和仪器组合模拟。带电粒子轨道、
+ 电磁场、气压、分子流及所需耦合物理按实际需求与证据逐步扩展。部件设计由项目维护，
+-结构变体分别验证，实例与跨项目组装由配方表达，求解器承担各自适用的计算。
++结构变体分别验证。[装配作者合同](docs/ASSEMBLY.md#装配组成与计划)显式声明组件实例、位置与连接，求解器承担各自适用的计算。
+ 这是[建设定位](docs/VISION.md)，不表示任意组合或物理域已经可用；当前能力与资格查相应状态页。
+ 
+ ## 开始任务
+diff --git a/docs/ASSEMBLY.md b/docs/ASSEMBLY.md
+index 1533ea8..edef5a0 100644
+--- a/docs/ASSEMBLY.md
++++ b/docs/ASSEMBLY.md
+@@ -138,12 +138,14 @@ msplatform assembly-verify --source-root "<inputs>" `
+ 
+ 当前公共入口是 `msplatform run` 和 `compute.trace_input.calculate_trace_input`。显式输入确定组件、
+ 连接、场、原出生、时钟和数值。一次连续追踪保留同一母群，中间观测不触发重新释放。
+-完整配方、部署文件和逐项能力状态见[追踪合同](TRACING.md)。历史 `FullJoint`、分段重释放和
+-旧单反射脚本不再作为新执行入口；历史资产按原版本读取。
++原生执行提交 schema 4 JSON；安装包的 [OA–TOF 示例](../src/msplatform/examples/oa_split_tof_native_small_v1.json)
++可用于预检。部署文件、能力与适用范围见[追踪合同](TRACING.md#原生追踪与验证边界)。
++参考追踪的 schema 3 TOML 不用于原生装配。历史 `FullJoint`、分段重释放和旧单反射脚本
++不再作为新执行入口；历史资产按原版本读取。
+ 
+ ```powershell
+-python -m msplatform validate <recipe.toml> --execution-environment <environment.json> --profile <profile> --workspace <workspace>
+-python -m msplatform run <recipe.toml> --execution-environment <environment.json> --profile <profile> --workspace <workspace> --artifact-root <store> --reserve-bytes <bytes>
++python -m msplatform validate <author.json> --execution-environment <environment.json> --profile <profile> --workspace <workspace>
++python -m msplatform run <author.json> --execution-environment <environment.json> --profile <profile> --workspace <workspace> --artifact-root <store> --reserve-bytes <bytes>
+ python -m msplatform results inspect <run-id> --artifact-root <store>
+ ```
+ 
+diff --git a/docs/CONNECTIONS.md b/docs/CONNECTIONS.md
+index f025f79..8955f67 100644
+--- a/docs/CONNECTIONS.md
++++ b/docs/CONNECTIONS.md
+@@ -9,7 +9,8 @@
+ 
+ 已批准的多组件目标见[统一组装规范](COMPONENT_CONNECTION_ARCHITECTURE.md#统一组装目标)。
+ 多实例[装配组成与计划](ASSEMBLY.md#装配组成与计划)校验提供者机械接口和直接位姿。
+-现行 composition v3 生成 plan v7，带 enclosure 的 composition v4 生成 plan v8。两个结果均为 `layout_only`。
++现行 Assembly 组成 v5 引用 Component 接口 v5，生成 Assembly 计划 v9，结果只证明布局
++（`layout_only`），不等于已求场或连续追踪。历史 v3–v8 计划只按冻结版本读取，不作为新装配输入。
+ 使用完整父计划派生局部范围的入口、组件支持集和原生验证边界见[集成状态](INTEGRATION.md)。
+ 
+ ## Python API
+diff --git a/docs/TRACING.md b/docs/TRACING.md
+index aac315f..eee67c3 100644
+--- a/docs/TRACING.md
++++ b/docs/TRACING.md
+@@ -116,8 +116,10 @@ Store只拥有小原生引用缓存与完整科学结果；PA/MPH继续由原执
+ `native_worker_evidence.json` 是真实worker退出观察，均不冒充Compute/Fly次数。
+ 无回执或回执缺件时观察数明确不可用，不能从缓存标志推断原生调用数。
+ 
+-SIMION原生配方可在 `[field_source.reference]` 显式选择已发布的 `fields`：
+-`path` 为相对于作者TOML的manifest路径，`sha256` 为该manifest摘要，`product_id = "fields"`。
++SIMION 原生作者 JSON 可通过 `field_source.reference` 显式选择已发布的 `fields`：
++`{"path": "relative/run_manifest.json", "sha256": "<manifest SHA-256>", "product_id": "fields"}`。
++`path` 相对于作者 JSON 所在目录。分别绑定背景、OA 和 TOF 原生工作点的装配使用
++`field_source.assembly_workpoints`，不是此单引用的别名。
+ 预检从同一冻结输入重建模型，核对drive/clock、几何、数值配置、场设计与全部工作点成员；
+ 执行全程持有原owner保护并跳过几何构建、模型准备和求场。缺件或不匹配时明确拒绝，不回退求场。
+ 来源producer与当前tracer实现分别记入provenance；路径本身不决定科学身份。
+@@ -156,9 +158,9 @@ msplatform reflectron-compare .\comparison.json --artifact-root .\store
+ 
+ ## 区域轴向场诊断
+ 
+-SIMION split OA–TOF 的配方可以在 `[recording]` 明确声明单个
+-`field_intervention = {id = "base", selector = "real"}`，或声明非空的
+-`field_interventions = [{id = "base", selector = "real"}, {id = "drift", selector = "ideal:drift.ez"}]`。
++在 SIMION split OA–TOF 的原生作者 JSON 的 `recording` 对象中，可添加单个
++`"field_intervention": {"id": "base", "selector": "real"}`，或添加非空的
++`"field_interventions": [{"id": "base", "selector": "real"}, {"id": "drift", "selector": "ideal:drift.ez"}]`。
+ 两者不可同时出现，case ID 必须唯一。selector 支持 `real` 和 `ideal:` 后以 `+` 组合的
+ `accel.ez`、`drift.ez`、`stage1.ez`、`stage2.ez`、`reflectron.ez` 或 `all.ez`；
+ 不支持的分量会在运行前拒绝。COMSOL scalar-world 先应用完整采样场，再按所选区域替换轴向分量。轴向值取实际已编译输入 的电压与几何，其他方向的场保留原求解值。
+diff --git a/src/msplatform/adapters/simion/field_audit_queries.py b/src/msplatform/adapters/simion/field_audit_queries.py
+index a8b9732..d5d550c 100644
+--- a/src/msplatform/adapters/simion/field_audit_queries.py
++++ b/src/msplatform/adapters/simion/field_audit_queries.py
+@@ -26,80 +26,28 @@ def _lua(value: Any) -> str:
+     raise TypeError(f"Unsupported workbench contract value {type(value).__name__}")
+ 
+ 
+-INTERFACE_AUDIT_LUA = r'''-- Read-only field queries; no workbench Fly, PA save, or Refine.
++EVENT_AUDIT_LUA = r'''-- Read-only field queries; no workbench Fly, PA save, or Refine.
+ local offset=(arg[1]=='--') and 1 or 0
+ local r=assert(loadfile(assert(arg[1+offset])))()
+-if r.role=='mrtof_event_field_query' then
+- local sample=assert(loadfile(r.adapter))()(r.joint_level,'raw_sample')
+- local out=assert(io.open(r.output,'w'))
+- out:write('sample_id,phi_v,ex_v_mm,ey_v_mm,ez_v_mm\n')
+- for _,p in ipairs(r.points) do
+-  local values={sample(unpack(p.position_mm))}
+-  assert(#values==4,'complete actual scalar V/E required')
+-  out:write(p.sample_id)
+-  for _,value in ipairs(values) do
+-   assert(type(value)=='number' and value==value and math.abs(value)<math.huge,'nonfinite event field')
+-   out:write(string.format(',%.17g',value))
+-  end
+-  out:write('\n')
+- end
+- out:close()
+- print('MRTOF_EVENT_FIELD_AUDIT=PASS samples='..#r.points)
+- return
+-end
+-local c=assert(loadfile(r.config))()
+-local b=c.baseline
+-local waveforms=assert(loadfile(r.waveforms))()
+-local drive=assert(loadfile(r.drive))(waveforms)
+-local rf=assert(loadfile(r.kernel))().new{
+- waveform='cosine',frequency_hz=b.electric.rf_frequency_hz,
+- phase_rad=b.clock.rf_phase_rad,rf_amplitude_v=b.electric.rf_peak_to_peak_v/2,
+- rf_scale=1,common_mode_scale=1,group_dc_v={0,0},rf_steps_per_period=c.numerics.rf_steps_per_period,
+- electrodes={{electrode_id=1,electrode_group=1,polarity=1,common_mode_v=0}}}
+--- Same explicit native voltage basis APIs as frozen probe_native_field.lua.
+-local pa=simion.pas:open(r.source_pa0)
+-for a,key in ipairs({'nx','ny','nz'}) do
+- local expected=math.floor((c.native_projection.maximum_mm[a]-c.native_projection.origin_mm[a])/c.native_projection.grid_mm+0.5)+1
+- assert(pa[key]==expected,'native source basis dimensions differ from frozen projection')
+-end
++assert(r.role=='mrtof_event_field_query','event field query role required')
+ local sample=assert(loadfile(r.adapter))()(r.joint_level,'raw_sample')
+ local out=assert(io.open(r.output,'w'))
+-out:write('sample_id,source_phi_v,source_ex_local_v_mm,source_ey_local_v_mm,source_ez_local_v_mm,joint_phi_v,joint_ex_v_mm,joint_ey_v_mm,joint_ez_v_mm,source_elapsed_us,source_rf_differential_v')
+-for id=1,15 do out:write(',source_electrode_'..id..'_v') end
+-out:write('\n')
++out:write('sample_id,phi_v,ex_v_mm,ey_v_mm,ez_v_mm\n')
+ for _,p in ipairs(r.points) do
+- local t=p.instrument_time_us-b.clock.epoch_us
+- assert(t>=0,'source query precedes component epoch')
+- local rf_value=rf.differential_at(p.instrument_time_us)
+- local v=drive.voltages(c,t,rf_value)
+- assert(#v==15,'source voltage basis must contain 15 electrodes')
+- local q={}
+- for a=1,3 do q[a]=(p.local_mm[a]-c.native_projection.origin_mm[a])/c.native_projection.grid_mm end
+- for a,key in ipairs({'nx','ny','nz'}) do
+-  assert(math.floor(q[a])-1>=0 and math.ceil(q[a])+1<pa[key],'native source query lacks gradient halo')
+- end
+- assert(pa:inside_vc(unpack(q)),'native interface query outside source PA')
+- local phi=pa:potential_vc(q[1],q[2],q[3],v)
+- local ex,ey,ez=pa:field_vc(q[1],q[2],q[3],v)
+- local j,jx,jy,jz=sample(unpack(p.position_mm))
+- local values={phi,ex/c.native_projection.grid_mm,ey/c.native_projection.grid_mm,ez/c.native_projection.grid_mm,j,jx,jy,jz,t,rf_value}
+- for id=1,15 do values[#values+1]=v[id] end
+- for _,value in ipairs(values) do assert(type(value)=='number' and value==value and math.abs(value)<math.huge,'nonfinite interface field') end
++ local values={sample(unpack(p.position_mm))}
++ assert(#values==4,'complete actual scalar V/E required')
+  out:write(p.sample_id)
+- for _,value in ipairs(values) do out:write(string.format(',%.17g',value)) end
++ for _,value in ipairs(values) do
++  assert(type(value)=='number' and value==value and math.abs(value)<math.huge,'nonfinite event field')
++  out:write(string.format(',%.17g',value))
++ end
+  out:write('\n')
+ end
+ out:close()
+-print('MRTOF_INTERFACE_FIELD_AUDIT=PASS samples='..#r.points)
++print('MRTOF_EVENT_FIELD_AUDIT=PASS samples='..#r.points)
+ '''
+ 
+ 
+-def write_interface_field_query(audit: Path, execution: dict) -> None:
+-    """Emit the same-point actual-clock request and read-only native program."""
+-    (audit / "request.lua").write_text("return " + _lua(execution) + "\n", encoding="utf-8", newline="\n")
+-    (audit / "query.lua").write_text(INTERFACE_AUDIT_LUA, encoding="utf-8", newline="\n")
+-
+-
+ def route_event_field_queries(points: list[dict], binding: dict, *, mass: float, charge: int) -> dict:
+     """Select the actual first-match native level and preserve its gradient halo."""
+     levels = [*binding["refinement_windows"], binding]
+@@ -131,7 +79,7 @@ def route_event_field_queries(points: list[dict], binding: dict, *, mass: float,
+ 
+ def write_event_field_queries(jobs: dict, output_directory: Path, *, scalar_adapter_path: str) -> list[dict]:
+     """Emit only read-only scalar query jobs; never launch a native process."""
+-    (output_directory / "query.lua").write_text(INTERFACE_AUDIT_LUA,encoding="utf-8",newline="\n")
++    (output_directory / "query.lua").write_text(EVENT_AUDIT_LUA,encoding="utf-8",newline="\n")
+     compiled = []
+     for rank, job in jobs.items():
+         level = job["level"]
+diff --git a/src/msplatform/applications/simion_tracing_execution.py b/src/msplatform/applications/simion_tracing_execution.py
+index c59367d..18e3a65 100644
+--- a/src/msplatform/applications/simion_tracing_execution.py
++++ b/src/msplatform/applications/simion_tracing_execution.py
+@@ -866,6 +866,31 @@ def execute_assembly_pulse(session, *, plan, compiled, geometry, workpoints, dri
+             kind='trajectory_result', status='complete', metadata=metadata, data=data)}})
+ 
+ 
++def _source_realization_evidence(particles):
++    """Keep author-frame facts independent of transformed execution Parquet."""
++    mother = particles['mother']
++    rows = particles['rows']
++    records = mother['records']
++    # JSON object keys normalize int IDs to their exact decimal representation.
++    # Compare row serialization, not Python equality (-0.0 == 0.0, 1 == 1.0).
++    def encoded(row):
++        return json.dumps(row, ensure_ascii=False, allow_nan=False, separators=(',', ':'))
++
++    exact_duplicate = (
++        list(map(str, records)) == [str(row['particle_id']) for row in rows]
++        and tuple(mother) == ('records', 'fates')
++        and all(encoded(original) == encoded(dict(row,
++                    source_component_entry_time_us=row['particle_birth_time_us']))
++                for original, row in zip(records.values(), rows, strict=True))
++    )
++    packet = dict(particles)
++    if exact_duplicate:
++        packet['mother'] = {'fates': mother['fates']}
++    return dict(schema_version=1, role='simion_source_realization_evidence',
++                mother_record_encoding='source_rows_at_birth' if exact_duplicate else 'as_authored',
++                source_packet=packet)
++
++
+ def _execute_tracing_bound_source(session,*,source,model,document,compiled,geometry,design,stored_bank,
+         frontend,downstream,field_workbench,borrowed,original_clock,relative_epoch,particles,propagation,observations,
+         numerics,limits,allow_asynchronous_io,unit_size,recovery_reference,dispatch_profiles,birth_source_authority=None,hs1_request=None,expected_tracing_applicability=None,
+@@ -1237,7 +1262,7 @@ def _execute_tracing_bound_source(session,*,source,model,document,compiled,geome
+     executable_identity = require_tracing_executable_identity(plan,recovery,session.context.tools.get('simion'))
+     small('field_reference',session.input_dir/'field_reference.json',value=source.reference)
+     small('compiled_model',session.input_dir/'compiled_model.json',source_path=source.data_path('compiled_model'))
+-    small('source_realization',session.input_dir/'source_realization.json',value=particles)
++    small('source_realization',session.input_dir/'source_realization.json',value=_source_realization_evidence(particles))
+     from msplatform.io.component_particle_state_table import FILENAME as source_state_filename, FORMAT as source_state_format
+     from msplatform.io.component_particle_state_table import write_component_particle_states
+ 
+diff --git a/src/msplatform/execution/rf_worker.py b/src/msplatform/execution/rf_worker.py
+index c75e8cf..55ab3a7 100644
+--- a/src/msplatform/execution/rf_worker.py
++++ b/src/msplatform/execution/rf_worker.py
+@@ -230,15 +230,15 @@ def _execute_worker(session: RunSession, *, script: Path, arguments: _NativeArgu
+         failure = error
+     session._account_store_growth(failure)
+     try:
+-        if configuration_path is None:
+-            _restore_owner_bindings(session, original_config, request)
+         _declare_current_files(session)
+         completed = _read_worker_completion(session, receipt, run_id,
+             allow_configuration_contribution=configuration_path is not None)
+-        session.mark_native_work_writer_uncertain(False)
+         if failure is not None and completed["status"] == "success":
+             raise ValueError("RF worker failed after reporting success")
+-        if configuration_path is not None:
++        session.mark_native_work_writer_uncertain(False)
++        if configuration_path is None:
++            _restore_owner_bindings(session, original_config, request)
++        else:
+             _publish_worker_configuration(session, original_config, completed, configuration_path, configuration_role)
+     except BaseException as completion_error:
+         if failure is None:
+diff --git a/src/msplatform/results/ip_prism_distance_observations.py b/src/msplatform/results/ip_prism_distance_observations.py
+index 3343466..6dbc1bd 100644
+--- a/src/msplatform/results/ip_prism_distance_observations.py
++++ b/src/msplatform/results/ip_prism_distance_observations.py
+@@ -6,7 +6,7 @@ from pathlib import Path
+ import pyarrow as pa
+ import pyarrow.parquet as pq
+ from msplatform.results.ip_prism_recorded_focus import FIELDS as FOCUS_FIELDS, _publish_recorded_prism_table, _type
+-from msplatform.io.manifest_records import file_record, guarded_input_records
++from msplatform.io.manifest_records import guarded_input_records
+ from msplatform.io.strict_json import load_json_object
+ 
+ FORMAT = "ip_prism_distance_observations_parquet_v1"
+diff --git a/src/msplatform/results/ip_prism_recorded_aperture.py b/src/msplatform/results/ip_prism_recorded_aperture.py
+index 7b71cfb..9ed4c2d 100644
+--- a/src/msplatform/results/ip_prism_recorded_aperture.py
++++ b/src/msplatform/results/ip_prism_recorded_aperture.py
+@@ -6,7 +6,7 @@ import json
+ from pathlib import Path
+ import pyarrow as pa
+ import pyarrow.parquet as pq
+-from msplatform.io.manifest_records import file_record, guarded_input_records
++from msplatform.io.manifest_records import guarded_input_records
+ from msplatform.io.strict_json import load_json_object
+ from msplatform.results.ip_prism_recorded_focus import _publish_recorded_prism_table
+ 
+diff --git a/tests/assembly/paired_accelerator/test_paired_accelerator_pulse_runtime.py b/tests/assembly/paired_accelerator/test_paired_accelerator_pulse_runtime.py
+index 68700cc..f323318 100644
+--- a/tests/assembly/paired_accelerator/test_paired_accelerator_pulse_runtime.py
++++ b/tests/assembly/paired_accelerator/test_paired_accelerator_pulse_runtime.py
+@@ -43,11 +43,7 @@ LUA=Path(shutil.which("lua") or shutil.which("lua5.1") or "C:/Program Files/SIMI
+ ADAPTER=ROOT/"src/msplatform/adapters/simion/resources/paired_accelerator_pulse.lua"
+ 
+ 
+-def fixture(root: Path) -> tuple[Path, Path, Path]:
+-    def write(name, value):
+-        p=root/name;p.write_text(json.dumps(value),encoding="utf-8");return p
+-    def record(path):
+-        return file_record(path)
++def _fixture_trajectory_records(root, write, record):
+     from msplatform.io.simion_single_flight_facts import ROLE, write_single_flight_facts
+ 
+     mother = [7, 41]
+@@ -88,6 +84,27 @@ def fixture(root: Path) -> tuple[Path, Path, Path]:
+                 'trajectory_clock_authority','trajectory_instrument_epoch','trajectory_observations',
+                 'discovery_pilot_manifest','discovery_pilot_observations','discovery_pilot_compiled_model'):
+         frozen[key]=record(write(f'{key}.json',dict(inert_record_role=key)))
++    return frozen
++
++
++def fixture(root: Path, *, selected_trajectory: Path | None = None) -> tuple[Path, Path, Path]:
++    def write(name, value):
++        p=root/name;p.write_text(json.dumps(value),encoding="utf-8");return p
++    def record(path):
++        return file_record(path)
++    if selected_trajectory is None:
++        frozen = _fixture_trajectory_records(root, write, record)
++    else:
++        # Prepare freezes the exact selected producer bytes into each new run.
++        # Re-authoring JSON would change its embedded provenance FileRecords.
++        from msplatform.applications.paired_accelerator_pulse_inputs import _freeze
++        selected = json.loads(selected_trajectory.read_text(encoding="utf-8"))["input_records"]
++        frozen = {
++            key: _freeze(value, root / Path(value["path"]).name, selected_trajectory.parent,
++                         retention_role=value.get("retention_role"))
++            for key, value in selected.items()
++            if key.startswith(("trajectory_", "discovery_pilot_"))
++        }
+     grid=dict(dimensions=dict(nx=10,ny=11,nz=12),cell_mm_xyz=dict(x=.5,y=1.,z=.05),instance_origin_mm=dict(x=-1.,y=-5.,z=-2.))
+     static=write("static.json",dict(native_geometry_compilation=dict(grid=grid)))
+     (root/"published").mkdir()
+@@ -693,7 +710,7 @@ class PairedPulseRuntimeTests(unittest.TestCase):
+             plan,_,_=fixture(producer);model=self.saved_particle(producer,plan)
+             manifest,snapshot=self.publish(producer,plan)
+             first=load_completed_pulse_stages(plan,manifest,snapshot)
+-            consumer=root/"export_consumer";consumer.mkdir();current,_,_=fixture(consumer)
++            consumer=root/"export_consumer";consumer.mkdir();current,_,_=fixture(consumer, selected_trajectory=plan)
+             # Equal field/source science, different owned plan and result paths.
+             (consumer/"inputs").mkdir()
+             receipt=consumer/"inputs/completed_pulse_stages.json";receipt.write_text(json.dumps(first))
+@@ -714,7 +731,7 @@ class PairedPulseRuntimeTests(unittest.TestCase):
+             self.assertEqual(restored["particle_source"],first["particle_source"])
+             self.assertEqual(restored["particle_exports"]["particles"]["path"],str(particles))
+             # Another analysis-only consumer carries the original producer directly.
+-            analysis=root/"analysis_consumer";analysis.mkdir();third,_,_=fixture(analysis)
++            analysis=root/"analysis_consumer";analysis.mkdir();third,_,_=fixture(analysis, selected_trajectory=plan)
+             (analysis/"inputs").mkdir();carried=analysis/"inputs/completed_pulse_stages.json";carried.write_text(json.dumps(restored))
+             (analysis/"comsol").mkdir()
+             for item in (particles,initial,facts):shutil.copyfile(item,analysis/"comsol"/item.name)
+@@ -879,7 +896,14 @@ class PairedPulseRuntimeTests(unittest.TestCase):
+             document["logs"][0]=identity;comparison.write_text(json.dumps(document))
+             manifest,snapshot=self.publish(producer,plan)
+             first=load_completed_pulse_stages(plan,manifest,snapshot)
+-            consumer=root/"consumer";consumer.mkdir();current,_,_=fixture(consumer)
++            independent = root/"independently_authored"
++            independent.mkdir()
++            unrelated, _, _ = fixture(independent)
++            # Equal nominal science must not reuse a different sealed producer.
++            refused = load_completed_pulse_stages(unrelated, manifest, snapshot)
++            self.assertIsNone(refused["simion_baseline"])
++            self.assertIsNone(refused["simion_replay"])
++            consumer=root/"consumer";consumer.mkdir();current,_,_=fixture(consumer, selected_trajectory=plan)
+             (consumer/"results").mkdir()
+             for item in (producer/"results").iterdir():
+                 if item.is_file():shutil.copyfile(item,consumer/"results"/item.name)
+diff --git a/tests/components/multi_reflection_tof/analysis/test_ip_prism_aperture_diagnostics.py b/tests/components/multi_reflection_tof/analysis/test_ip_prism_aperture_diagnostics.py
+index 062c851..5bc4b8a 100644
+--- a/tests/components/multi_reflection_tof/analysis/test_ip_prism_aperture_diagnostics.py
++++ b/tests/components/multi_reflection_tof/analysis/test_ip_prism_aperture_diagnostics.py
+@@ -276,7 +276,9 @@ class ApertureDiagnosticsTests(unittest.TestCase):
+         import importlib
+         from msplatform.cli import main, _build_parser
+ 
+-        _build_parser()  # Discover installed scientific modules before forbidding execution.
++        _build_parser()
++        # h5py may query the OS on first import. Prohibit subprocesses during analysis itself.
++        importlib.import_module("h5py")
+ 
+         store = self.root / "store"
+         output = io.StringIO()
+diff --git a/tests/components/rf_multipole_ion_optics/analysis/test_rf_store_worker_lifecycle.py b/tests/components/rf_multipole_ion_optics/analysis/test_rf_store_worker_lifecycle.py
+index 79f602a..dbe1e1b 100644
+--- a/tests/components/rf_multipole_ion_optics/analysis/test_rf_store_worker_lifecycle.py
++++ b/tests/components/rf_multipole_ion_optics/analysis/test_rf_store_worker_lifecycle.py
+@@ -177,6 +177,94 @@ if ($Scenario -in @('failed_bound','failed_early','unconfirmed_writer')) {exit 1
+                     self.assertTrue((work/"rf_run_configuration.json").is_file())
+ 
+ 
++class RfWorkerStopOrderTests(unittest.TestCase):
++    def test_owner_bindings_are_restored_only_after_verified_consistent_stop(self):
++        from types import SimpleNamespace
++        from msplatform.execution import rf_worker
++        from msplatform.io.manifest_records import verify_record
++
++        script_source = """\
++import json
++from pathlib import Path
++import sys
++
++request = json.loads(Path(sys.argv[-1]).read_text(encoding="utf-8"))
++package = request["package"]
++scenario = sys.argv[1]
++config_path = Path(package["run_config"])
++config = json.loads(config_path.read_text(encoding="utf-8"))
++config["inputs"] = {"solver": "retained"}
++config["parameters"] = {"native_science": 42}
++config_path.write_text(json.dumps(config), encoding="utf-8")
++(Path(package["native_work"]) / "scratch").write_text("preserved", encoding="utf-8")
++if scenario != "missing":
++    status = "failed" if scenario == "failed" else "success"
++    receipt = dict(schema_version=1, role="rf_store_worker_completion", run_id=request["run_id"],
++        status=status, summary={"status": status}, output_paths=[], required_output_paths=[],
++        writer_completion={"operations": [], "resource_releases": []},
++        writers_stopped=scenario != "unknown", exception=None)
++    (Path(package["result_dir"]) / "store_worker_completion.json").write_text(
++        json.dumps(receipt), encoding="utf-8")
++sys.exit(0 if scenario == "success" else 19)
++"""
++        @contextmanager
++        def verify_bytes(path, *, expected_bytes, expected_sha256):
++            verify_record("inert worker source", dict(path=str(path), bytes=expected_bytes, sha256=expected_sha256))
++            yield
++            verify_record("inert worker source", dict(path=str(path), bytes=expected_bytes, sha256=expected_sha256))
++
++        observe = rf_worker.run_observed_process
++
++        def observe_inert(command, **kwargs):
++            return observe([command[0], *command[4:]], **kwargs)
++
++        for scenario in ("success", "failed", "missing", "unknown", "contradictory"):
++            with self.subTest(scenario=scenario), tempfile.TemporaryDirectory() as temporary:
++                run = Path(temporary).resolve()
++                for name in ("inputs", "logs", "results", "work"):
++                    (run / name).mkdir()
++                run_id = "20261207_210000__test__python__rf-stop-order"
++                config = run / "run_config.json"
++                request = run / "inputs/execution_request.json"
++                request.write_text("{}", encoding="utf-8")
++                original = dict(run_id=run_id, project="rf", mode="test", paths={}, inputs={},
++                    artifact_retention={"class": "solver_review"})
++                config.write_text(json.dumps(original), encoding="utf-8")
++                script = run / "inert.py"
++                script.write_text(script_source, encoding="utf-8")
++                uncertainty = []
++                session = SimpleNamespace(run_config=config, execution_request=request, project="rf", mode="test",
++                    artifact_run_dir=run, run_dir=run, input_dir=run/"inputs", result_dir=run/"results",
++                    log_dir=run/"logs", artifact_root=run, result_path=run/"result.json", file_roles={}, environment={},
++                    context=SimpleNamespace(powershell_executable=sys.executable, python_executable=sys.executable,
++                        workspace=run, execution_root=run, host_state_path=run/"host"),
++                    declare_file=lambda path, role: path, canonical_path=Path, add_input=lambda name, record: None,
++                    native_work_directory=lambda: run/"work", _account_store_growth=lambda failure: None,
++                    mark_native_work_writer_uncertain=uncertainty.append)
++                stopped = scenario in {"success", "failed"}
++                with (patch.object(rf_worker, "current_managed_native_store", return_value={"store": object()}),
++                      patch.object(rf_worker, "guarded_file_identity", side_effect=verify_bytes),
++                      patch.object(rf_worker, "run_observed_process", side_effect=observe_inert)):
++                    def execute():
++                        return rf_worker._execute_worker(session, script=script, arguments=[scenario],
++                            run_id=run_id, input_paths=[])
++                    if stopped:
++                        self.assertEqual(execute()["status"], scenario)
++                    else:
++                        with self.assertRaisesRegex(RuntimeError, "^RF worker failed with exit 19$"):
++                            execute()
++                expected = dict(original, inputs={"solver": "retained"}, parameters={"native_science": 42})
++                if stopped:
++                    expected["inputs"].update(execution_request=str(request),
++                        store_worker_request=str(run/"inputs/store_worker_request.json"))
++                    self.assertEqual(json.loads(config.read_text(encoding="utf-8")), expected)
++                    self.assertEqual(uncertainty, [True, False])
++                else:
++                    self.assertEqual(config.read_bytes(), json.dumps(expected).encode("utf-8"))
++                    self.assertEqual(uncertainty, [True])
++                    self.assertEqual((run/"work/scratch").read_text(encoding="utf-8"), "preserved")
++
++
+ @unittest.skipUnless(os.name == "nt" and shutil.which("pwsh"), "Windows process ownership required")
+ class RfStoreWorkerFixture(unittest.TestCase):
+     def setUp(self):
+@@ -366,8 +454,15 @@ class RfStoreWorkerLifecycleTests(RfStoreWorkerFixture):
+         run_id = "20261128_120002__sim__comsol__rf-store-worker-fail"
+         with self.assertRaisesRegex(RuntimeError, "RF worker failed with exit 1"):
+             self.run_worker(run_id, "-NoReceipt")
+-        asset, _run = self.asset_for(run_id)
+-        self.assertEqual(self.store.asset_status(asset)["state"], "failed")
++        asset, run = self.asset_for(run_id)
++        # A failed launcher without a stop receipt does not prove its writer
++        # stopped. Keep the unsealed evidence, but do not admit it for reuse.
++        self.assertEqual(self.store.asset_status(asset)["state"], "publishing")
++        self.assertTrue((run / "run_config.json").is_file())
++        self.assertFalse((run / "results" / "execution_completion.json").exists())
++        with self.assertRaises(KeyError):
++            with self.store.claim_verified(asset):
++                self.fail("unconfirmed writer evidence became reusable")
+         with self.assertRaises((FileExistsError, ValueError)):
+             self.run_worker(run_id)
+ 
+diff --git a/tests/contracts/test_simion_source_realization_evidence.py b/tests/contracts/test_simion_source_realization_evidence.py
+new file mode 100644
+index 0000000..3e257ed
+--- /dev/null
++++ b/tests/contracts/test_simion_source_realization_evidence.py
+@@ -0,0 +1,72 @@
++"""Original source evidence is lossless and separate from the projected execution table."""
++import copy
++import json
++import unittest
++
++from msplatform.applications.simion_tracing_execution import _source_realization_evidence
++from msplatform.contracts.clock import ClockIdentity
++from msplatform.particle_release.authoring import author_release
++from tests.particle_release.test_mt19937_disk_cone_rf_phase import _spec
++
++
++def _wire(packet):
++    return (json.dumps(packet, ensure_ascii=False, allow_nan=False, indent=2) + "\n").encode()
++
++
++def _author(count=3):
++    return author_release(_spec(count), clock=ClockIdentity("instrument", "a" * 64),
++                          instrument_origin_us=12.5, species_id="test_ion", source_component_id="rf",
++                          relative_weights=None, particle_ids=[11 + 1009 * i for i in range(count)])
++
++
++class SimionSourceRealizationEvidenceTests(unittest.TestCase):
++    def test_exact_author_packet_roundtrips_with_no_repeated_mother_rows(self):
++        for count in (3, 100):
++            with self.subTest(count=count):
++                original = _author(count)
++                before = _wire(original)
++                persisted = json.loads(_wire(_source_realization_evidence(original)))
++                self.assertEqual(persisted["role"], "simion_source_realization_evidence")
++                self.assertEqual(persisted["mother_record_encoding"], "source_rows_at_birth")
++                compact = persisted["source_packet"]
++                self.assertNotIn("records", compact["mother"])
++                self.assertEqual(len(compact["mother"]["fates"]), count)
++                self.assertEqual(compact["clock"], original["clock"])
++                self.assertEqual(compact["realization"], original["realization"])
++                restored = {**compact, "mother": {
++                    "records": {str(row["particle_id"]): dict(row,
++                                source_component_entry_time_us=row["particle_birth_time_us"])
++                                for row in compact["rows"]},
++                    "fates": compact["mother"]["fates"],
++                }}
++                self.assertEqual(_wire(restored), before)
++                self.assertEqual(_wire(original), before)
++                self.assertLess(len(_wire(persisted)), len(before))
++
++    def test_preserves_nonduplicated_native_frame_time_sign_and_order(self):
++        packet = _author()
++        first = packet["rows"][0]["particle_id"]
++        for reason in ("time", "numeric_sign", "order", "original_value"):
++            with self.subTest(reason=reason):
++                original = copy.deepcopy(packet)
++                records = original["mother"]["records"]
++                row = original["rows"][0]
++                mother = records[first]
++                if reason == "time":
++                    mother["source_component_entry_time_us"] += .25
++                elif reason == "numeric_sign":
++                    row["position_x_mm"] = -0.0
++                    mother["position_x_mm"] = 0.0
++                elif reason == "order":
++                    original["mother"]["records"] = dict(reversed(list(records.items())))
++                else:
++                    mother["position_x_mm"] += .25
++                frozen = _source_realization_evidence(original)
++                self.assertEqual(frozen["mother_record_encoding"], "as_authored")
++                self.assertEqual(_wire(frozen["source_packet"]), _wire(original))
++
++    def test_bad_nonfinite_row_is_not_written_as_a_compact_receipt(self):
++        original = _author()
++        original["mother"]["records"][11]["position_x_mm"] = float("nan")
++        with self.assertRaises(ValueError):
++            _source_realization_evidence(original)
