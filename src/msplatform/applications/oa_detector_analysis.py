@@ -30,7 +30,6 @@ def analyze_detector_events(request: DetectorAnalysisRequest) -> dict[str, Any]:
         output,
         float(request["nominal_mass_Da"]),
         label=str(request["label"]),
-        result_schema_version=4,
     )
     receipt = {
         "schema_version": 2,
@@ -58,7 +57,7 @@ def analyze_detector_handoff(request_path: Path, events: Path, output: Path) -> 
     output = output.resolve()
     _, request = read_detector_handoff(events, request_path)
     result = _write_single(events, output, request["nominal_mass_Da"],
-        label=request["label"], result_schema_version=4, detector_request_path=request_path)
+        label=request["label"], detector_request_path=request_path)
     receipt = {
         "schema_version": 3,
         "result_schema_version": 4,

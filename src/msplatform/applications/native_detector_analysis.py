@@ -107,7 +107,7 @@ def _write_analysis(work, *, reference, data, result, species_id, surface_id, no
         sort_keys=True, default=convert) + "\n", encoding="utf-8")
     if spectra is not None:
         plot_single(pd.DataFrame({"tof_us": spectra["tof_us"]}), result["metrics"], spectra,
-                    species_id, output / "peak_overview.png", result_schema_version=4)
+                    species_id, output / "peak_overview.png")
 
 
 def publish_public_run_detector_peak(source_run_id: str, *, store, species_id: str, surface_id: str,

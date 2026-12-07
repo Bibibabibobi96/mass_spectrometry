@@ -70,7 +70,7 @@ class HistoricalComsolReportTests(unittest.TestCase):
             self.assertTrue((published / "results/peak_overview.png").is_file())
             from msplatform.applications.oa_peak_analysis import _write_single
             original = _write_single(source / "results/events.csv", root / "baseline", 524,
-                                      label="sealed fixture", result_schema_version=4)
+                                      label="sealed fixture")
             self.assertEqual(metrics["metrics"], original["metrics"])
             self.assertEqual(metrics["input"], original["input"])
             self.assertEqual(metrics["runtime"]["analysis_contract_sha256"],

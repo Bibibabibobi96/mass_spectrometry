@@ -943,45 +943,39 @@ if __name__ == "__main__":
 
 
 class PeakResultProtocolTests(unittest.TestCase):
-    def test_unknown_result_version_rejected_before_read_or_write(self) -> None:
+    def test_current_request_does_not_offer_old_result_protocol(self) -> None:
+        from msplatform.inputs.oa_peak_single import OaPeakSingleRequest
+
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
-            for version in (True, 3.0, 2, 5, "4"):
-                with self.subTest(version=version), self.assertRaisesRegex(ValueError, "schema_version"):
-                    _write_single(root / "absent.csv", root / "output", 524.,
-                                   result_schema_version=version)
-                self.assertFalse((root / "output").exists())
+            with self.assertRaisesRegex(TypeError, 'result_schema_version'):
+                OaPeakSingleRequest(root / "absent.csv", 524., result_schema_version=3)
+            self.assertEqual(list(root.iterdir()), [])
 
-    def test_legacy_default_and_strict_writer_share_spectra_and_input(self) -> None:
-        from msplatform.analysis import peak_metrics as canonical
-        from msplatform.analysis import single_reflection_peak_analysis
+    def test_default_writes_only_current_protocol_and_preserves_spectrum_values(self) -> None:
+        from msplatform.results.peak_spectrum import read_peak_spectrum
+        from msplatform.applications.oa_peak_analysis import load_contract
 
-        self.assertIs(single_reflection_peak_analysis.compute_nominal_mass_peak_metrics,
-                      canonical.compute_nominal_mass_peak_metrics)
-        self.assertEqual(single_reflection_peak_analysis.compute_nominal_mass_peak_metrics.__module__,
-                         "msplatform.analysis.peak_metrics")
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             source = root / "events.csv"
             original = b"Ion,TofUs\n3,71.0000\n7,71.0001\n11,71.0002\n"
             source.write_bytes(original)
-            legacy = _write_single(source, root / "legacy", 524.)
-            strict = _write_single(source, root / "strict", 524., result_schema_version=4)
-            self.assertEqual(legacy["schema_version"], 3)
-            self.assertEqual(legacy["metrics"]["analysis_metadata"]["schema_version"], 1)
-            self.assertIn("mass_resolution", legacy["metrics"])
-            self.assertNotIn("nominal_mass_resolution_fwhm", legacy["metrics"])
+            strict = _write_single(source, root / "strict", 524.)
+            legacy_metrics, spectra = compute_peak_metrics(
+                np.array([71., 71.0001, 71.0002]), 524., load_contract()[1])
             self.assertEqual(strict["schema_version"], 4)
             self.assertEqual(strict["analysis_contract_schema_version"], 3)
             self.assertEqual(strict["metrics"]["analysis_metadata"]["schema_version"], 2)
             self.assertNotIn("mass_resolution", strict["metrics"])
-            self.assertEqual(strict["metrics"]["nominal_mass_resolution_fwhm"],
-                             legacy["metrics"]["mass_resolution"])
-            pd.testing.assert_frame_equal(pd.read_parquet(root / "legacy/spectra.parquet"),
-                                          pd.read_parquet(root / "strict/spectra.parquet"), check_exact=True)
-            self.assertFalse((root / "strict/spectra.csv").exists())
-            for directory in (root / "legacy", root / "strict"):
-                self.assertFalse((directory / "particles_normalized.csv").exists())
-                self.assertFalse((directory / "detected_observations.parquet").exists())
+            self.assertEqual(strict["metrics"]["nominal_mass_resolution_fwhm"], legacy_metrics["mass_resolution"])
+            self.assertEqual(strict["metrics"]["direct_fwhm_tof_ns"], legacy_metrics["direct_fwhm_tof_ns"])
+            table = read_peak_spectrum(root / "strict", strict["spectrum_product"])
+            for field, key in zip(table.column_names,
+                    ("time_grid_us", "time_density", "time_density_normalized", "mass_grid_Da",
+                     "mass_density", "mass_density_normalized"), strict=True):
+                np.testing.assert_array_equal(table[field].to_numpy(), spectra[key])
+            for old in ("spectra.csv", "particles_normalized.csv", "detected_observations.parquet"):
+                self.assertFalse((root / "strict" / old).exists())
             self.assertEqual(source.read_bytes(), original)
             self.assertTrue((root / "strict" / "peak_overview.png").read_bytes().startswith(b"\x89PNG"))

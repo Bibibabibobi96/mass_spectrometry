@@ -155,6 +155,28 @@ class HistoricalFieldDiagnosticTests(unittest.TestCase):
                 self.assertEqual(db.execute('SELECT COUNT(*) FROM reservations').fetchone()[0], 0)
             self.assertEqual(before, {str(p.relative_to(source)): p.read_bytes() for p in source.rglob('*') if p.is_file()})
 
+    def test_interrupted_and_failed_render_preserve_source_without_publication(self):
+        for error, status in ((KeyboardInterrupt('stop'), 'cancelled'), (RuntimeError('render failed'), 'failed')):
+            with self.subTest(status=status), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                source = sealed_sweep(root)
+                manifest = source/'run_manifest.json'
+                before = {p: p.read_bytes() for p in source.rglob('*') if p.is_file()}
+                store = ArtifactStore(root/'new-store')
+                with patch('msplatform.applications.oa_field_reanalysis.analyze_field_intervention', side_effect=error):
+                    with self.assertRaises(type(error)) as failure:
+                        reanalyze_oa_field_sweep(
+                            OaFieldSweepReanalysisRequest(file_record(manifest)),
+                            artifact_store=store, budget_bytes=4*1024*1024,
+                        )
+                self.assertIs(failure.exception, error)
+                self.assertTrue(any(note.startswith('Store run_id: ') for note in error.__notes__))
+                with store._db() as db:
+                    self.assertEqual(db.execute('SELECT status FROM run_execution').fetchone()[0], status)
+                    self.assertEqual(db.execute('SELECT COUNT(*) FROM runs').fetchone()[0], 0)
+                    self.assertEqual(db.execute('SELECT COUNT(*) FROM reservations').fetchone()[0], 0)
+                self.assertEqual(before, {p: p.read_bytes() for p in before})
+
     def test_unsealed_or_tampered_input_never_publishes(self):
         for condition in ('failed', 'interrupted', 'tampered', 'missing'):
             with self.subTest(condition=condition), tempfile.TemporaryDirectory() as directory:

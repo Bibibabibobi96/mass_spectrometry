@@ -29,7 +29,7 @@ from msplatform.components.single_reflection_oa_tof.source_cohorts import assign
 from msplatform.assembly.models.oa_tof.conditional_focusability import assess_source_condition
 from msplatform.assembly.models.oa_tof.axial_focusability import AxialFocusSource, evaluate_axial_focusability
 from msplatform.io.manifest_records import file_record, guarded_input_records, verify_record
-from msplatform.execution.owner import store_growth_accountant
+from msplatform.execution.owner import publish_guarded_analysis
 from msplatform.execution.recorded_file_removal import write_json_atomic
 from msplatform.execution.inputs import resolve_python_module_sources
 from msplatform.assembly.models.oa_tof.real_field_sensitivity import evaluate_paired_field_sensitivity
@@ -80,60 +80,54 @@ def _publish(store, budget, records, build):
     if type(budget) is not int or budget <= 0:
         raise ValueError("budget_bytes must be positive")
     code = _implementation()
-    with guarded_input_records((*records.values(), *code.values())):
-        run_id, work = store.begin_run()
-        with store.run_writer(run_id):
-            try:
-                with store.reserve(budget) as reservation:
-                    store.mark_running(run_id)
-                    account = store_growth_accountant(store, reservation, budget, work)
-                    inputs = {}
-                    for name, record in {
-                        **records,
-                        **{
-                            "implementation/" + name + (".py" if name.startswith("msplatform.") else ""): value
-                            for name, value in code.items()
-                        },
-                    }.items():
-                        target = work / "inputs" / name
-                        target.parent.mkdir(parents=True, exist_ok=True)
-                        shutil.copyfile(record["path"], target)
-                        verify_record("frozen source diagnostic", dict(record, path=str(target)))
-                        inputs[name] = file_record(target, recorded_path=Path("inputs") / name)
-                    result = work / "results"
-                    result.mkdir()
-                    report = build(result, inputs)
-                    write_json_atomic(result / "source_diagnostic_report.json", _safe(report), allow_nan=False)
-                    write_json_atomic(
-                        work / "summary.json",
-                        dict(
-                            schema_version=1,
-                            role="oa_source_diagnostic_publication",
-                            status="success",
-                            report=file_record(
-                                result / "source_diagnostic_report.json",
-                                recorded_path=Path("results/source_diagnostic_report.json"),
-                            ),
-                            research_authorization=False,
-                        ),
-                        allow_nan=False,
-                    )
-                    account(work)
-                    _, published = store.publish_run(work, run_id=run_id)
-                return dict(
-                    store_run_id=run_id,
-                    store_run_path=str(published),
-                    report_path=str(published / "results/source_diagnostic_report.json"),
-                    research_authorization=False,
-                    conclusion=report.get("conclusion"),
-                )
-            except BaseException as error:
-                if store.run_status(run_id)["execution_status"] == "running":
-                    store.finish_run(
-                        run_id, "cancelled" if isinstance(error, KeyboardInterrupt) else "failed", reason=str(error)
-                    )
-                error.add_note("Store run_id: " + run_id)
-                raise
+
+    def materialize(work, _final_path):
+        inputs = {}
+        for name, record in {
+            **records,
+            **{
+                "implementation/" + name + (".py" if name.startswith("msplatform.") else ""): value
+                for name, value in code.items()
+            },
+        }.items():
+            target = work / "inputs" / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(record["path"], target)
+            verify_record("frozen source diagnostic", dict(record, path=str(target)))
+            inputs[name] = file_record(target, recorded_path=Path("inputs") / name)
+        result = work / "results"
+        result.mkdir()
+        report = build(result, inputs)
+        write_json_atomic(result / "source_diagnostic_report.json", _safe(report), allow_nan=False)
+        write_json_atomic(
+            work / "summary.json",
+            dict(
+                schema_version=1,
+                role="oa_source_diagnostic_publication",
+                status="success",
+                report=file_record(
+                    result / "source_diagnostic_report.json",
+                    recorded_path=Path("results/source_diagnostic_report.json"),
+                ),
+                research_authorization=False,
+            ),
+            allow_nan=False,
+        )
+        return report
+
+    @contextmanager
+    def prepare():
+        with guarded_input_records((*records.values(), *code.values())):
+            yield materialize, ()
+
+    report, run_id, published = publish_guarded_analysis(store, reserve_bytes=budget, prepare=prepare(), enforce_budget=True)
+    return dict(
+        store_run_id=run_id,
+        store_run_path=str(published),
+        report_path=str(published / "results/source_diagnostic_report.json"),
+        research_authorization=False,
+        conclusion=report.get("conclusion"),
+    )
 
 
 def _source_census(mother_count, eligibility, *, time_series_sample_index):

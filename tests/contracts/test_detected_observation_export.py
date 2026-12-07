@@ -81,7 +81,7 @@ class DetectedObservationExportTests(unittest.TestCase):
             source.write_bytes(original)
             expected, imported = read_particle_table(source, 100., 20.)
             first = _write_single(source, root / "first", 524., label="same view",
-                detector_center_x_mm=100., detector_center_y_mm=20., result_schema_version=4,
+                detector_center_x_mm=100., detector_center_y_mm=20.,
                 export_detected_observations=True)
             reference = first["detected_observation_export"]
             exported, metadata = read_detected_observation_export(root / "first", reference)
@@ -96,7 +96,7 @@ class DetectedObservationExportTests(unittest.TestCase):
             path = root / "first" / reference["path"]
             reread, _ = read_particle_table(path, 999., -1000.)
             pd.testing.assert_frame_equal(reread, expected, check_exact=True)
-            second = _write_single(path, root / "second", 524., label="same view", result_schema_version=4)
+            second = _write_single(path, root / "second", 524., label="same view")
             self.assertEqual(second["metrics"], first["metrics"])
             self.assertEqual(second["input"]["source_provenance"]["sha256"], first["input"]["sha256"])
             self.assertNotEqual(second["input"]["sha256"], first["input"]["sha256"])

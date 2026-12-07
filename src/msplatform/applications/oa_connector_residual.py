@@ -1,6 +1,6 @@
 """Independent pair/triplet residual observations published by the one Store owner."""
 
-from contextlib import ExitStack
+from contextlib import ExitStack, nullcontext
 from pathlib import Path
 import shutil
 from msplatform.components.single_reflection_oa_tof.source_cohorts import assign_detector_blind_cohorts
@@ -14,59 +14,52 @@ from msplatform.results.oa_recorded_connector_source import read_recorded_connec
 from msplatform.results.oa_recorded_working_point import PROJECT, MODE
 from msplatform.execution.native_source_guard import guard_historical_run
 from msplatform.execution.inputs import resolve_python_module_sources
-from msplatform.execution.owner import store_growth_accountant
+from msplatform.execution.owner import _publish_analysis_payload, store_growth_accountant
 from msplatform.execution.recorded_file_removal import write_json_atomic
 from msplatform.io.manifest_records import file_record, guarded_input_records, verify_record
 
 
 def _publish(store, budget, report, records):
-    run_id, work = store.begin_run()
-    with store.run_writer(run_id):
-        try:
-            with store.reserve(budget) as reservation:
-                store.mark_running(run_id)
-                account = store_growth_accountant(store, reservation, budget, work)
-                frozen = {}
-                for name, record in records.items():
-                    path = work / "inputs" / name
-                    path.parent.mkdir(parents=True, exist_ok=True)
-                    shutil.copyfile(record["path"], path)
-                    verify_record("frozen connector residual input", dict(record, path=str(path)))
-                    frozen[name] = file_record(path, recorded_path=Path("inputs") / name)
-                    account(work)
-                report = dict(report, status="analysis_complete", frozen_inputs=frozen, research_authorization=False)
-                result = work / "results"
-                result.mkdir()
-                write_json_atomic(result / "connector_residual_metrics.json", report, allow_nan=False)
-                write_json_atomic(
-                    work / "summary.json",
-                    dict(
-                        schema_version=1,
-                        role="oa_connector_residual_publication",
-                        status="success",
-                        report=file_record(
-                            result / "connector_residual_metrics.json",
-                            recorded_path=Path("results/connector_residual_metrics.json"),
-                        ),
-                    ),
-                    allow_nan=False,
-                )
-                account(work)
-                _, published = store.publish_run(work, run_id=run_id)
-            return dict(
-                store_run_id=run_id,
-                store_run_path=str(published),
-                report_path=str(published / "results/connector_residual_metrics.json"),
-                scientific_checks_passed=report.get("scientific_checks_passed"),
-                research_authorization=False,
-            )
-        except BaseException as error:
-            if store.run_status(run_id)["execution_status"] == "running":
-                store.finish_run(
-                    run_id, "cancelled" if isinstance(error, KeyboardInterrupt) else "failed", reason=str(error)
-                )
-            error.add_note("Store run_id: " + run_id)
-            raise
+    def materialize(work, reservation, _run_id):
+        account = store_growth_accountant(store, reservation, budget, work)
+        frozen = {}
+        for name, record in records.items():
+            path = work / "inputs" / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(record["path"], path)
+            verify_record("frozen connector residual input", dict(record, path=str(path)))
+            frozen[name] = file_record(path, recorded_path=Path("inputs") / name)
+            account(work)
+        published_report = dict(report, status="analysis_complete", frozen_inputs=frozen, research_authorization=False)
+        result = work / "results"
+        result.mkdir()
+        write_json_atomic(result / "connector_residual_metrics.json", published_report, allow_nan=False)
+        write_json_atomic(
+            work / "summary.json",
+            dict(
+                schema_version=1,
+                role="oa_connector_residual_publication",
+                status="success",
+                report=file_record(
+                    result / "connector_residual_metrics.json",
+                    recorded_path=Path("results/connector_residual_metrics.json"),
+                ),
+            ),
+            allow_nan=False,
+        )
+        account(work)
+        return published_report
+
+    published_report, run_id, published = _publish_analysis_payload(
+        store, budget, nullcontext((materialize, ()))
+    )
+    return dict(
+        store_run_id=run_id,
+        store_run_path=str(published),
+        report_path=str(published / "results/connector_residual_metrics.json"),
+        scientific_checks_passed=published_report.get("scientific_checks_passed"),
+        research_authorization=False,
+    )
 
 
 def _compare(request, *, artifact_store, budget_bytes):

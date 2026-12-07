@@ -140,7 +140,7 @@ class ControlledSession:
                 from msplatform.applications.oa_peak_analysis import analyze_peak_frame, load_contract, read_particle_table
                 baseline, _ = read_particle_table(events)
                 _, settings = load_contract()
-                self.prior_csv_metrics, _, _ = analyze_peak_frame(baseline, 524., settings, result_schema_version=4)
+                self.prior_csv_metrics, _, _ = analyze_peak_frame(baseline, 524., settings)
             request=self.wire/'comsol_detector_events_OaTwoZoneN100.analysis_request.json'
             request.write_text(json.dumps(dict(schema_version=1,role='oatof_comsol_detector_events_analysis_request',
                 solver='COMSOL',label='OaTwoZoneN100',nominal_mass_Da=524,raw_events_csv=str(events),

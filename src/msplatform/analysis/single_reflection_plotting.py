@@ -16,10 +16,7 @@ def plot_single(
     spectra: dict[str, np.ndarray],
     label: str,
     output: Path,
-    *,
-    result_schema_version: int,
 ) -> None:
-    resolution_key = {3: "mass_resolution", 4: "nominal_mass_resolution_fwhm"}[result_schema_version]
     figure, axes = plt.subplots(2, 2, figsize=(12.5, 8.0), constrained_layout=True)
 
     time_axis = axes[0, 0]
@@ -42,7 +39,7 @@ def plot_single(
     mass_axis.set(
         xlabel="Nominal-relative apparent mass [Da]",
         ylabel="Normalized intensity",
-        title=f"Direct FWHM={metrics['direct_fwhm_mass_Da']:.8g} Da; R={metrics[resolution_key]:.1f}",
+        title=f"Direct FWHM={metrics['direct_fwhm_mass_Da']:.8g} Da; R={metrics['nominal_mass_resolution_fwhm']:.1f}",
     )
     mass_axis.grid(True, alpha=0.3)
 

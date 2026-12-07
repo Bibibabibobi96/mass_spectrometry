@@ -97,7 +97,7 @@ def _publish_records(records, manifest_record, *, store, reserve_bytes, extra_in
         metrics, spectra, source_arrays = None, None, None
     else:
         metrics, spectra, source_arrays = analyze_peak_frame(
-            frame, float(request["nominal_mass_Da"]), settings, result_schema_version=4)
+            frame, float(request["nominal_mass_Da"]), settings)
     run_id, work = store.begin_run()
     with store.run_writer(run_id):
         try:
@@ -157,7 +157,7 @@ def _publish_records(records, manifest_record, *, store, reserve_bytes, extra_in
                 (output / "metrics.json").write_text(json.dumps(result, ensure_ascii=False, indent=2,
                     sort_keys=True, default=convert) + "\n", encoding="utf-8")
                 if spectra is not None:
-                    plot_single(frame, metrics, spectra, request["label"], output / "peak_overview.png", result_schema_version=4)
+                    plot_single(frame, metrics, spectra, request["label"], output / "peak_overview.png")
                 if source_arrays is not None:
                     plot_source_mapping(frame, source_arrays, metrics["source_mapping"], output / "initial_z_tof_mapping.png")
                 store.publish_run(work, run_id=run_id)

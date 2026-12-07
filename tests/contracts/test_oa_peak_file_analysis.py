@@ -50,6 +50,15 @@ class OaPeakFileAnalysisTests(unittest.TestCase):
                 self.assertNotEqual(refused.returncode, 0)
             self.assertFalse((root/'analysis/forbidden.csv').exists())
             self.assertEqual(before, {path: path.read_bytes() for path in before})
+            archive = root/'archive'; archive.mkdir()
+            bare = archive/'metrics.json'
+            bare_bytes = b'{"schema_version":3,"metrics":{"mass_resolution":1234}}'
+            bare.write_bytes(bare_bytes)
+            refused = subprocess.run([*command[:-1], str(bare), '--output', str(root/'archive.csv')],
+                                     cwd=root, capture_output=True, timeout=30, check=False)
+            self.assertNotEqual(refused.returncode, 0)
+            self.assertFalse((root/'archive.csv').exists())
+            self.assertEqual(bare.read_bytes(), bare_bytes)
 
     def test_single_store_publication_preserves_existing_reports_and_original_source(self):
         from msplatform.inputs.oa_peak_single import OaPeakSingleRequest
@@ -333,6 +342,10 @@ class OaPeakFileAnalysisTests(unittest.TestCase):
                 self.assertEqual(result.returncode, expected, result.stdout + result.stderr)
                 report = json.loads(Path(json.loads(result.stdout)['metrics']['path']).read_text())
                 self.assertEqual(report['status'], 'PASS' if state == 'on' else 'FAIL')
+                self.assertEqual(report['schema_version'], 4)
+                self.assertEqual(report['metrics']['analysis_metadata']['schema_version'], 2)
+                self.assertIn('nominal_mass_resolution_fwhm', report['metrics'])
+                self.assertNotIn('mass_resolution', report['metrics'])
                 self.assertEqual(source.read_bytes(), original)
             old = root/'existing'; old.mkdir(); previous = old/'metrics.json'; previous.write_bytes(b'prior')
             refused = subprocess.run([sys.executable, '-I', '-B', '-m', 'msplatform.cli', 'oa-peak',

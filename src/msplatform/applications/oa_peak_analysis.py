@@ -138,21 +138,14 @@ def _write_single(
     column_overrides: dict[str, str] | None = None,
     declared_event: str | None = None,
     *,
-    result_schema_version: int = 3,
     export_detected_observations: bool = False,
     detector_request_path: Path | None = None,
     _store_input_records: dict[str, dict[str, Any]] | None = None,
     _recording_audit: Callable[[pd.DataFrame, dict[str, Any]], dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
-    """Write protocol 3 (legacy) or 4 (strict nominal-mass) results.
-
-    Protocol 4 requires metadata 2 and the explicit nominal-mass resolution key;
-    readers must select the protocol before consuming metrics.
-    """
+    """Write the current strict nominal-mass peak result."""
     if type(export_detected_observations) is not bool:
         raise ValueError("export_detected_observations must be an explicit boolean")
-    if type(result_schema_version) is not int or result_schema_version not in (3, 4):
-        raise ValueError("unsupported peak result schema_version")
     source_paths = (input_path, contract_path)
     source_roles = ('particle_source', 'analysis_contract')
     if detector_request_path is not None:
@@ -199,7 +192,7 @@ def _write_single(
                 column_overrides=column_overrides, declared_event=declared_event)
             verify_at('particle_source', 'detector_request')
         metrics, spectra, source_arrays = analyze_peak_frame(
-            frame, nominal_mass_Da, settings, result_schema_version=result_schema_version,
+            frame, nominal_mass_Da, settings,
         )
 
         if _store_input_records is None:
@@ -214,7 +207,7 @@ def _write_single(
             input_identity = {key: particle_record[key] for key in ("path", "bytes", "sha256")}
             contract_digest = _store_input_records["analysis_contract"]["sha256"]
         result = {
-            "schema_version": result_schema_version,
+            "schema_version": 4,
             "status": "PASS",
             "label": label or input_path.stem,
             "input": {
@@ -224,9 +217,8 @@ def _write_single(
             "settings": settings.to_dict(),
             "runtime": runtime_provenance(contract_path, contract_sha256=contract_digest),
             "metrics": metrics,
+            "analysis_contract_schema_version": int(contract["schema_version"]),
         }
-        if result_schema_version == 4:
-            result["analysis_contract_schema_version"] = int(contract["schema_version"])
         verify_at('particle_source', 'analysis_contract')
         output_dir.mkdir(parents=True, exist_ok=True)
         result["spectrum_product"] = write_peak_spectrum(
@@ -239,7 +231,6 @@ def _write_single(
             write_json(output_dir / "metrics.json", result)
         _plot_single(
             frame, metrics, spectra, result["label"], output_dir / "peak_overview.png",
-            result_schema_version=result_schema_version,
         )
         if source_arrays is not None:
             _plot_source_mapping(
@@ -273,7 +264,6 @@ def _write_simion_recording(
     program_state: str = "on",
     export_detected_observations: bool = False,
     contract_path: Path = DEFAULT_CONTRACT,
-    result_schema_version: int = 3,
     *,
     _store_input_records: dict[str, dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
@@ -282,7 +272,7 @@ def _write_simion_recording(
         detector_radius_mm=detector_radius_mm, program_state=program_state)
     return _write_single(input_path, output_dir, nominal_mass_Da, "SIMION GUI Data Recording",
         detector_center_x_mm, detector_center_y_mm, contract_path, column_overrides, declared_event,
-        result_schema_version=result_schema_version, export_detected_observations=export_detected_observations,
+        export_detected_observations=export_detected_observations,
         _store_input_records=_store_input_records, _recording_audit=audit)
 
 
@@ -305,7 +295,7 @@ def _publish_single_request(request, *, artifact_store, budget_bytes, recording)
     y = DEFAULT_DETECTOR_CENTER_Y_MM if request.detector_center_y_mm is None else request.detector_center_y_mm
     options = dict(column_overrides=None if request.column_overrides is None else dict(request.column_overrides),
         declared_event=request.declared_event, export_detected_observations=request.export_detected_observations,
-        contract_path=contract, result_schema_version=request.result_schema_version)
+        contract_path=contract)
     parameters = dict(nominal_mass_da=request.nominal_mass_da, label=request.label,
         detector_center_x_mm=x, detector_center_y_mm=y, **options)
     parameters['contract_path'] = str(contract)

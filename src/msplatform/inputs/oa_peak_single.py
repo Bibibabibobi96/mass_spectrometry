@@ -14,7 +14,6 @@ class OaPeakSingleRequest:
     detector_center_y_mm: float | None = None
     column_overrides: Mapping[str, str] | None = None
     declared_event: str | None = None
-    result_schema_version: int = 3
     export_detected_observations: bool = False
     contract: Path | None = None
 
@@ -29,8 +28,6 @@ class OaPeakSingleRequest:
         if self.column_overrides is not None and (not isinstance(self.column_overrides, Mapping) or any(
                 not isinstance(key, str) or not isinstance(value, str) or not value for key, value in self.column_overrides.items())):
             raise ValueError('column overrides must map names to nonempty column names')
-        if type(self.result_schema_version) is not int or self.result_schema_version not in (3, 4):
-            raise ValueError('unsupported peak result schema_version')
         if type(self.export_detected_observations) is not bool:
             raise ValueError('export_detected_observations must be an explicit boolean')
 
