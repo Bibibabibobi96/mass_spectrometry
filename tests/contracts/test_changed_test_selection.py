@@ -19,6 +19,13 @@ from tests.contracts.test_support.source_copy import copy_workspace_path_support
 REPO_ROOT = Path(__file__).resolve().parents[2]
 MR = "tests/components/multi_reflection_tof"
 RF = "tests/components/rf_multipole_ion_optics"
+RF_COMSOL_NUMERICS_CONSUMERS = (
+    "test_analyze_comsol_particle_state_metrics",
+    "test_comsol_mass_filter_contract",
+    "test_comsol_workflow_architecture_contract",
+    "test_frozen_particle_policy_package",
+    "test_rf_mass_filter_comsol_worker",
+)
 
 
 def copy_common_script(common: Path, name: str) -> None:
@@ -1986,9 +1993,7 @@ ConvertTo-Json -InputObject $result -Depth 12 -Compress
                                  capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30)
         self.assertEqual(outcome.returncode, 0, outcome.stdout + outcome.stderr)
         cases = {case["name"]: case for case in json.loads(outcome.stdout)}
-        expected = sorted([f"{RF}/analysis/test_comsol_workflow_architecture_contract.py",
-                           f"{RF}/analysis/test_comsol_mass_filter_contract.py",
-                           f"{RF}/analysis/test_rf_mass_filter_comsol_worker.py"])
+        expected = sorted(f"{RF}/analysis/{name}.py" for name in RF_COMSOL_NUMERICS_CONSUMERS)
         for name in ("four", "deleted"):
             with self.subTest(case=name):
                 selected = cases[name]["selected"]
@@ -2096,8 +2101,7 @@ ConvertTo-Json -InputObject $results -Depth 12 -Compress
 
     def test_mapped_numerics_modules_keep_real_dispatch_failure_propagation(self) -> None:
         self._assert_mapped_modules_keep_real_dispatch_failure_propagation(
-            ["test_comsol_workflow_architecture_contract", "test_comsol_mass_filter_contract",
-             "test_rf_mass_filter_comsol_worker"],
+            RF_COMSOL_NUMERICS_CONSUMERS,
             "src/msplatform/applications/resources/rf_comsol_numerics.ps1")
 
     def test_mesh_modules_keep_real_dispatch_failure_propagation(self) -> None:
