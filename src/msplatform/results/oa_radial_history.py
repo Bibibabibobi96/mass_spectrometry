@@ -2,8 +2,6 @@
 from __future__ import annotations
 from pathlib import Path
 from typing import Any
-from msplatform.contracts.machine_contracts import load_json
-from msplatform.io.manifest_records import require_completed_terminal_publication
 
 PROJECT_ID = "single_reflection_oa_tof_mass_analyzer"
 
@@ -65,49 +63,6 @@ def _same_flight_dependencies(current: dict[str, Any], parent: dict[str, Any]) -
     parent_sources = {name: value for name, value in parent["sources"].items()
                       if name not in ANALYSIS_ONLY_SOURCES | HISTORICAL_ANALYSIS_ONLY_SOURCES}
     return current_sources == parent_sources
-
-
-def _read_parent(parent: Path, *, validate_run_id, verify_record, verify_oa_source_closure) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
-    """Accept only a published predecessor, never a live or historical bare directory."""
-    parent = parent.resolve(strict=True)
-    require_completed_terminal_publication(parent / "run_manifest.json")
-    manifest = load_json(parent / "run_manifest.json")
-    config = load_json(parent / "run_config.json")
-    summary = load_json(parent / "summary.json")
-    if (
-        config.get("role") != RUN_ROLE or type(config.get("recovery_protocol_version")) is not int
-        or config["recovery_protocol_version"] not in (1, 2)
-        or config.get("project") != PROJECT_ID or config.get("run_id") != parent.name
-        or manifest.get("role") != "simulation_run_manifest"
-        or manifest.get("run_id") != parent.name or manifest.get("project") != PROJECT_ID
-        or manifest.get("status") not in {"success", "failed", "interrupted"}
-        or summary.get("role") != "oatof_radial_compaction_campaign_summary"
-        or summary.get("run_id") != parent.name
-        or summary.get("status") != manifest.get("status")
-        or summary.get("writers_stopped") is not True
-    ):
-        raise ValueError("predecessor is not a published radial campaign with stopped writers")
-    validate_run_id(parent.name)
-    if Path(manifest["run_config"]["path"]).resolve() != parent / "run_config.json":
-        raise ValueError("predecessor run_config path differs")
-    verify_record("predecessor run_config", manifest["run_config"])
-    bound = {Path(item["path"]).resolve(): item for item in manifest["outputs"]}
-    summary_record = bound.get(parent / "summary.json")
-    if summary_record is None:
-        raise ValueError("predecessor summary is not manifest-bound")
-    verify_record("predecessor summary", summary_record)
-    frozen_inputs = LEGACY_FROZEN_INPUTS if config['recovery_protocol_version'] == 1 else (*FROZEN_INPUTS, 'layout_reference')
-    for name in (*frozen_inputs, "recovery_context", "execution_source_closure"):
-        record = manifest.get("inputs", {}).get(name)
-        if not isinstance(record, dict) or Path(record["path"]).resolve() != Path(config["inputs"][name]).resolve():
-            raise ValueError(f"predecessor frozen input is not bound: {name}")
-        verify_record(f"predecessor {name}", record)
-    if config['recovery_protocol_version'] == 2:
-        if load_json(Path(config['inputs']['layout_reference'])) != config.get('layout_reference'):
-            raise ValueError('predecessor frozen layout reference differs')
-    verify_oa_source_closure(load_json(Path(config["inputs"]["execution_source_closure"])))
-    return config, summary, manifest
-
 
 
 CURRENT_INDEX_ROLE = 'oa_tof_radial_compaction_result_index'

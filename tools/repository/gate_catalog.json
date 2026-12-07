@@ -4662,7 +4662,7 @@
           "reason": "canonical_handoff_changed"
         },
         {
-          "regex": "^src/msplatform/results/(?:field_sources|single_reflection_source|single_reflection_continuation)\\.py$",
+          "regex": "^src/msplatform/results/(?:single_reflection_source|single_reflection_continuation)\\.py$",
           "reason": "single_reflection_result_adapter_changed"
         },
 

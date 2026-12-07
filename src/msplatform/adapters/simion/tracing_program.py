@@ -1072,65 +1072,6 @@ end
 """
 
 
-def _canonical_bare_runtime_projection(
-    frontend: Mapping[str, Any], *, acceleration_direction: int = 1,
-) -> dict[str, Any]:
-    """Validate actual bare-provider geometry for the zero-exit pulse API.
-
-    The Analyzer component supports uniformly spaced rings, zero ON exit and
-    uniform zero OFF voltage. More general PA+ models are not a flight claim.
-    """
-    local = frontend["accelerator_local_region"]
-    electrodes = frontend["electrodes"]
-    model = require_pa_plus_solution_model(local["pa_plus_solution_model"])
-    if model != frontend["pa_plus_solution_model"]:
-        raise ValueError("canonical frontend and local PA+ models differ")
-    planes = local["planes"]
-    three_zone = "accelerator_intermediate2_id" in electrodes
-    plane_names = ["repeller", "grid1"] + (["intermediate2"] if three_zone else []) + ["exit"]
-    if set(planes) != set(plane_names):
-        raise ValueError("canonical accelerator actual planes differ from its topology")
-    planes = {k: float(v) for k, v in planes.items()}
-    if (acceleration_direction not in (-1, 1) or not all(math.isfinite(v) for v in planes.values())
-            or any(acceleration_direction * planes[a] >= acceleration_direction * planes[b]
-                   for a, b in zip(plane_names, plane_names[1:]))):
-        raise ValueError("canonical accelerator planes are invalid")
-    ring_z = [float(v) for v in local["ring_z_mm"]]
-    ring_ids = electrodes["accelerator_ring_ids"]
-    if len(ring_z) != len(ring_ids) or any(not math.isfinite(v) for v in ring_z):
-        raise ValueError("canonical ring positions differ from physical IDs")
-    # The older two-zone Analyzer protocol derives ring voltages from index.
-    # Sectioned three-zone uses explicit positions and its PA+ interpolation;
-    # its physical rings need not be uniform within either interval.
-    if not three_zone:
-        for i, actual in enumerate(ring_z, 1):
-            expected = planes["grid1"] + (planes["exit"] - planes["grid1"]) * i / (len(ring_z) + 1)
-            if not math.isclose(actual, expected, rel_tol=0., abs_tol=1e-9):
-                raise ValueError("canonical accelerator requires uniform rings within each actual interval")
-    if any(not acceleration_direction * planes["grid1"] < acceleration_direction * z < acceleration_direction * planes["exit"]
-           or (three_zone and z == planes["intermediate2"]) for z in ring_z):
-        raise ValueError("canonical ring lies outside a physical drift interval")
-    on = {int(k): float(v) for k, v in local["operating_voltages_v"].items()}
-    off = {int(k): float(v) for k, v in local["off_voltages_v"].items()}
-    required = {electrodes[k] for k in ("grounded_shield_id", "accelerator_repeller_id", "accelerator_grid1_id", "accelerator_grid2_id")} | set(ring_ids)
-    if three_zone:
-        required.add(electrodes["accelerator_intermediate2_id"])
-    if set(on) != required or set(off) != required or any(not math.isfinite(v) for v in [*on.values(), *off.values()]):
-        raise ValueError("canonical accelerator requires complete finite ON/OFF voltages")
-    if local["pulse_voltage_policy_id"] != "all_accelerator_electrodes_zero_before_pulse_v1" or any(v != 0. for v in off.values()):
-        raise ValueError("existing two-zone Analyzer requires zero OFF voltages")
-    if on[electrodes["accelerator_grid2_id"]] != 0.:
-        raise ValueError("existing two-zone Analyzer requires zero ON exit voltage")
-    project_pa_plus_mode_voltages(model, {**on, **{i: 0. for i in ROD_ELECTRODE_IDS}})
-    translation = local["accelerator_component"]["transform"]["translation_mm"]
-    bounds = {k: float(v) for k, v in local["actual_bounds_mm"].items()}
-    if set(bounds) != {f"{a}_{side}" for a in "xyz" for side in ("min", "max")} or any(not math.isfinite(v) for v in bounds.values()):
-        raise ValueError("canonical actual bounds are invalid")
-    if len(translation) != 3 or any(not math.isfinite(float(v)) for v in translation):
-        raise ValueError("canonical axis translation is invalid")
-    return {"planes": planes, "bounds": bounds, "axis": [float(v) for v in translation], "on": on}
-
-
 def _native_field_analyzer_config(multipoles: dict[str, dict], design: dict, geometry: dict, oatof: dict, *, model_document: Mapping[str, Any]) -> tuple[dict, dict]:
     """Project the actual four-instance field design without legacy geometry."""
     from msplatform.adapters.simion.frontend import frontend_electrode_maps
