@@ -539,8 +539,13 @@ $batchRuns=@(New-MassFilterBatchRuns -PlanDocument $batchPlanDocument)
     $wave = Invoke-RfSimionAdaptiveBatchWave -WaveArguments $waveArguments -BatchRuns ([ref]$batchRuns) `
         -DispatchPlan $dispatchPlanDocument `
         -DispatchRequestPath $dispatchRequest -ResourceProfilesPath $resourceProfiles `
-        -RunConfig $runConfig -RunConfigPath $runConfigPath `
-        -PrepareReplannedBatches { param($plan) New-MassFilterBatchRuns -PlanDocument $plan -ReuseFirst $true }
+        -RunId $runConfig.run_id -DeclaredFieldBindingPath $runConfig['inputs']['simion_fly_pa_binding'] `
+        -PrepareReplannedBatches {
+            param($plan, [ref]$batchInventory)
+            $batchInventory.Value = @(New-MassFilterBatchRuns -PlanDocument $plan -ReuseFirst $true)
+            $runConfig.execution_batch_count = [int]$plan.batch_count
+            $runConfig | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $runConfigPath -Encoding UTF8
+        }
     $hostExecutionLease=$wave.lease; $batchRuns=@($wave.batches)
     $waveReceipt=$wave.receipt; $resourceProfile=$wave.resource_profile
 Set-RfSimionExecutionPhase -Context $execution -Name analysis

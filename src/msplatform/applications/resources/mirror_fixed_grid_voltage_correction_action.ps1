@@ -150,23 +150,19 @@ try {
     fixed_grid_mean_directional_trace_half = [double]$value.fixed_grid_mean_directional_trace_half
   })
   $config = Get-Content -LiteralPath $runConfig -Raw | ConvertFrom-Json -AsHashtable
-  $config.inputs = [ordered]@{
-    coarse_refinement_manifest = Join-Path $coarse 'run_manifest.json'
-    fixed_grid_validation_manifest = Join-Path $fixed 'run_manifest.json'
-    native_l1_manifest = if ($nativeL1) { Join-Path $nativeL1 'run_manifest.json' } else { $null }
-    gamma_gradient_source_manifest = if ($gradientSource) { Join-Path $gradientSource 'run_manifest.json' } else { $null }
-    source_correction_manifest = if ($sourceCorrection) { Join-Path $sourceCorrection 'run_manifest.json' } else { $null }
-    secant_fixed_grid_validation_manifest = if ($secantFixed) { Join-Path $secantFixed 'run_manifest.json' } else { $null }
-    physical_model = $contract
-  }
-  $config.parameters = [ordered]@{
-    correction_model = if ($sourceCorrection) { 'rank_one_fixed_minus_coarse_secant_discrepancy' } else { 'local_constant_fixed_minus_coarse_discrepancy' }
-    l0_equation_count = 3
-    mirror_voltage_coordinate_count = 4
-    family_nullity = 1
-    gamma_role = if ($nativeL1) { 'native_SIMION_L1_family_member_selector' } else { 'L1_family_member_selector' }
-  }
-  Write-RunJson -Path $runConfig -Depth 20 -Value $config
+  $config.inputs.coarse_refinement_manifest = Join-Path $coarse 'run_manifest.json'
+  $config.inputs.fixed_grid_validation_manifest = Join-Path $fixed 'run_manifest.json'
+  $config.inputs.native_l1_manifest = if ($nativeL1) { Join-Path $nativeL1 'run_manifest.json' } else { $null }
+  $config.inputs.gamma_gradient_source_manifest = if ($gradientSource) { Join-Path $gradientSource 'run_manifest.json' } else { $null }
+  $config.inputs.source_correction_manifest = if ($sourceCorrection) { Join-Path $sourceCorrection 'run_manifest.json' } else { $null }
+  $config.inputs.secant_fixed_grid_validation_manifest = if ($secantFixed) { Join-Path $secantFixed 'run_manifest.json' } else { $null }
+  $config.inputs.physical_model = $contract
+  $config.parameters.correction_model = if ($sourceCorrection) { 'rank_one_fixed_minus_coarse_secant_discrepancy' } else { 'local_constant_fixed_minus_coarse_discrepancy' }
+  $config.parameters.l0_equation_count = 3
+  $config.parameters.mirror_voltage_coordinate_count = 4
+  $config.parameters.family_nullity = 1
+  $config.parameters.gamma_role = if ($nativeL1) { 'native_SIMION_L1_family_member_selector' } else { 'L1_family_member_selector' }
+  Write-RunJson -Path $runConfig -Atomic -Depth 20 -Value $config
   Write-Host "MRTOF_FIXED_GRID_VOLTAGE_CORRECTION=PASS RUN_ID=$RunId"
 } catch {
   if ($null -ne $lease) {

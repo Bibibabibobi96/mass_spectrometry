@@ -78,22 +78,18 @@ try{
   $frozenPilotReceipt=Copy-VerifiedRunInput -Source $pilotReceipt -Destination (Join-Path $package['input_dir'] 'static_pilot_trial_receipt.json')
   $frozenPilotLog=Copy-VerifiedRunInput -Source $pilotLog -Destination (Join-Path $package['input_dir'] 'static_pilot.log')
   $configuration=Get-Content -LiteralPath $runConfig -Raw -Encoding UTF8|ConvertFrom-Json -AsHashtable
-  $configuration.inputs=[ordered]@{
-    bunch_source_run_manifest=$frozenSourceManifest
-    bunch_source_receipt=$frozenSourceReceipt
-    static_pilot_run_manifest=$frozenPilotManifest
-    static_pilot_trial_receipt=$frozenPilotReceipt
-    static_pilot_log=$frozenPilotLog
-  }
-  $configuration.parameters=[ordered]@{
-    lifecycle_stage='complete_bunch_safe_exit_schedule_freeze'
-    guard_us=$GuardUs
-    pulse_off_time_us=$PulseOffTimeUs
-    pulse_off_time_authority=$(if($null-eq$PulseOffTimeUs){'cohort_last_safe_exit_plus_guard'}else{'caller_common_envelope_verified_against_this_cohort'})
-    guard_authority='mandatory_cli_value_recorded_in_run_config_and_schedule'
-    solver_execution='none'
-  }
-  Write-RunJson -Path $runConfig -Value $configuration
+  $configuration.inputs.bunch_source_run_manifest=$frozenSourceManifest
+  $configuration.inputs.bunch_source_receipt=$frozenSourceReceipt
+  $configuration.inputs.static_pilot_run_manifest=$frozenPilotManifest
+  $configuration.inputs.static_pilot_trial_receipt=$frozenPilotReceipt
+  $configuration.inputs.static_pilot_log=$frozenPilotLog
+  $configuration.parameters.lifecycle_stage='complete_bunch_safe_exit_schedule_freeze'
+  $configuration.parameters.guard_us=$GuardUs
+  $configuration.parameters.pulse_off_time_us=$PulseOffTimeUs
+  $configuration.parameters.pulse_off_time_authority=$(if($null-eq$PulseOffTimeUs){'cohort_last_safe_exit_plus_guard'}else{'caller_common_envelope_verified_against_this_cohort'})
+  $configuration.parameters.guard_authority='mandatory_cli_value_recorded_in_run_config_and_schedule'
+  $configuration.parameters.solver_execution='none'
+  Write-RunJson -Path $runConfig -Atomic -Value $configuration
 
   $failureStage='freeze_schedule'
   $schedule=Join-Path $resultDir 'bunch_global_pulse_schedule.json'

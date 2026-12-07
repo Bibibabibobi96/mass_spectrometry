@@ -61,11 +61,10 @@ function Protect-RfSimionContinuationEvidence {
 }
 
 function Resolve-RfSimionPreparedFieldBinding {
-    param([Parameter(Mandatory)]$BindingRecord,[Parameter(Mandatory)]$RunConfig,
-          [Parameter(Mandatory)][string]$IobPath)
+    param([Parameter(Mandatory)]$BindingRecord,[Parameter(Mandatory)][string]$RunId,
+          [string]$DeclaredFieldBindingPath,[Parameter(Mandatory)][string]$IobPath)
     $bindingPath=[IO.Path]::GetFullPath([string]$BindingRecord.path)
-    $declared=$RunConfig['inputs']['simion_fly_pa_binding']
-    if(-not$declared-or[IO.Path]::GetFullPath([string]$declared)-ine$bindingPath){
+    if(-not$DeclaredFieldBindingPath-or[IO.Path]::GetFullPath($DeclaredFieldBindingPath)-ine$bindingPath){
         throw 'RF Fly field binding is not declared by this wave owner.'
     }
     # The application holds the checkpoint, PA, IOB and binding guards for the
@@ -78,7 +77,7 @@ function Resolve-RfSimionPreparedFieldBinding {
     $binding=[Text.Encoding]::UTF8.GetString($bindingBytes).TrimStart([char]0xFEFF)|ConvertFrom-Json
     if(($binding.schema_version-isnot[int]-and$binding.schema_version-isnot[long])-or
         $binding.schema_version-ne1-or$binding.role-cne'rf_prepared_fly_pa_binding'-or
-        [string]$binding.run_id-cne[string]$RunConfig.run_id-or$null-eq$binding.layout_iob){
+        [string]$binding.run_id-cne$RunId-or$null-eq$binding.layout_iob){
         throw 'RF Fly field binding owner or schema differs.'
     }
     $selected=[IO.Path]::GetFullPath($IobPath)
@@ -550,7 +549,7 @@ function Update-RfSimionDispatchAfterInitialObservation {
 }
 
 function Invoke-RfSimionAdaptiveBatchWave {
-    <# Preserve the initial observation batch across replanning; workflows own batch inputs. #>
+    <# Preserve the initial observation batch across replanning; applications own batch inputs and run configuration. #>
     [CmdletBinding()]
     param(
         [Parameter(Mandatory)][hashtable]$WaveArguments,
@@ -559,21 +558,21 @@ function Invoke-RfSimionAdaptiveBatchWave {
         [Parameter(Mandatory)][string]$DispatchRequestPath,
         [Parameter(Mandatory)][string]$ResourceProfilesPath,
         [Parameter(Mandatory)][scriptblock]$PrepareReplannedBatches,
-        [Parameter(Mandatory)]$RunConfig,
-        [Parameter(Mandatory)][string]$RunConfigPath
+        [Parameter(Mandatory)][string]$RunId,
+        [string]$DeclaredFieldBindingPath
     )
     $arguments = $WaveArguments.Clone()
     $continuing=$arguments.ContainsKey('ContinuationRequested')-and[bool]$arguments.ContinuationRequested
     $arguments.Remove('ContinuationRequested')
-    $declaredBinding=$RunConfig['inputs'] -and $RunConfig['inputs']['simion_fly_pa_binding']
     if($arguments.ContainsKey('PreparedFieldBinding')){
         if(-not$arguments.ContainsKey('Prepared')-or-not[bool]$arguments.Prepared){
             throw 'RF Fly field authority must already be prepared before the wave.'
         }
-        $bindingArguments=@{BindingRecord=$arguments.PreparedFieldBinding;RunConfig=$RunConfig;IobPath=$arguments.IobPath}
+        $bindingArguments=@{BindingRecord=$arguments.PreparedFieldBinding;RunId=$RunId
+            DeclaredFieldBindingPath=$DeclaredFieldBindingPath;IobPath=$arguments.IobPath}
         $arguments.PreparedFieldEvidence=Resolve-RfSimionPreparedFieldBinding @bindingArguments
         [void]$arguments.Remove('PreparedFieldBinding')
-    }elseif($declaredBinding){
+    }elseif($DeclaredFieldBindingPath){
         throw 'RF Fly owner declared a field binding but did not pass it to the wave.'
     }
     $batchRunsRef = $BatchRuns
@@ -622,10 +621,8 @@ function Invoke-RfSimionAdaptiveBatchWave {
             -DispatchRequestPath $DispatchRequestPath -ResourceProfilesPath $ResourceProfilesPath `
             -DispatchPlanPath $arguments.DispatchPlanPath -BatchPlanPath $arguments.BatchPlanPath `
             -Observation $observation
-        $replanState.batches = @(& $PrepareReplannedBatches $replanned.batches)
-        $batchRunsRef.Value = $replanState.batches
-        $RunConfig.execution_batch_count = [int]$replanned.batches.batch_count
-        $RunConfig | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $RunConfigPath -Encoding UTF8
+        $null = & $PrepareReplannedBatches $replanned.batches $batchRunsRef
+        $replanState.batches = @($batchRunsRef.Value)
         }
         $arguments.FirstSpecification = $spec
         $arguments.Replan = $replan
@@ -652,7 +649,7 @@ function Invoke-RfSimionAdaptiveBatchWave {
         $profile = Join-Path (Split-Path -Parent $arguments.UsagePath) 'simion_resource_profile.json'
         Push-Location $arguments.RepositoryRoot
         try {
-            & $arguments.PythonExe -m msplatform.execution.resource_profile publish --run-id $RunConfig.run_id `
+            & $arguments.PythonExe -m msplatform.execution.resource_profile publish --run-id $RunId `
                 --resource-usage $arguments.UsagePath --dispatch-plan $arguments.DispatchPlanPath --output $profile | Write-Host
             if ($LASTEXITCODE -ne 0) { throw 'SIMION resource profile publication failed.' }
         } finally { Pop-Location }

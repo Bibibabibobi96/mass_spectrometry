@@ -72,7 +72,6 @@ $summary = $package['summary']
 $failureStage = 'freeze_inputs'
 try {
   $configuration = Get-Content -LiteralPath $runConfig -Raw -Encoding UTF8 | ConvertFrom-Json -AsHashtable
-  $configuration.inputs = [ordered]@{}
   if (-not $authorityOnly) {
     $configuration.inputs.physical_model = Copy-VerifiedRunInput -Source $contract -Destination (Join-Path $inputDir 'mr_physical_model_v2.json')
   }
@@ -191,8 +190,8 @@ try {
     $configuration.inputs[('analytic_source_{0:D2}' -f ($index + 1))] = $frozen
     $sourceChecks += [pscustomobject]@{ source = $source; frozen = $frozen }
   }
-  $configuration.parameters = $parameters
-  Write-RunJson -Path $runConfig -Value $configuration
+  foreach ($key in $parameters.Keys) { $configuration.parameters[$key] = $parameters[$key] }
+  Write-RunJson -Path $runConfig -Atomic -Value $configuration
   foreach ($pair in $sourceChecks) {
     if (-not (Test-RunFilesIdentical -Left $pair.source -Right $pair.frozen)) { throw "Frozen analytic source differs before execution: $($pair.source)" }
   }

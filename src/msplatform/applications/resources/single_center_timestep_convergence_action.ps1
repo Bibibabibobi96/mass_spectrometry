@@ -40,14 +40,12 @@ try{
       -Destination (Join-Path $package['input_dir'] ('source_run_manifest_{0}.json'-f($index+1)))
   }
   $configuration=Get-Content -LiteralPath $runConfig -Raw -Encoding UTF8|ConvertFrom-Json -AsHashtable
-  $configuration.inputs=[ordered]@{source_run_manifests=$frozen}
-  $configuration.parameters=[ordered]@{
-    lifecycle_stage='three_level_single_center_timestep_comparison'
-    source_run_directories=$sourceRuns
-    acceptance_threshold=$null
-    solver_execution='none'
-  }
-  Write-RunJson -Path $runConfig -Depth 12 -Value $configuration
+  $configuration.inputs.source_run_manifests=$frozen
+  $configuration.parameters.lifecycle_stage='three_level_single_center_timestep_comparison'
+  $configuration.parameters.source_run_directories=$sourceRuns
+  $configuration.parameters.acceptance_threshold=$null
+  $configuration.parameters.solver_execution='none'
+  Write-RunJson -Path $runConfig -Atomic -Depth 12 -Value $configuration
 
   $failureStage='analyze'
   $result=Join-Path $resultDir 'single_center_timestep_convergence.json'

@@ -482,11 +482,10 @@ foreach($case in @('valid','omitted','wrong-batch','wrong-completed','tampered',
    InspectScript='unused';IobReport='unused';LogDir=$log;TrajectoryQuality=1;RfStepsPerPeriod=1;BatchRuns=$batches;
    BatchPlanPath='unused';DispatchPlanPath='unused';UsagePath=(Join-Path $root 'usage.json');PythonExe=$env:RF_TEST_PYTHON;RepositoryRoot=$PWD}
  if($case-eq'omitted'){$wave.Remove('PreparedFieldBinding')}
- $config=@{run_id=$case;inputs=@{simion_fly_pa_binding=$binding}}
  $script:launches=0;$failure=$null
  $locks=@(@($layout,$con,$binding)|ForEach-Object{[IO.File]::Open($_,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read)})
  try{
-   $null=Invoke-RfSimionAdaptiveBatchWave -WaveArguments $wave -BatchRuns ([ref]$batches) -RunConfig $config -RunConfigPath 'unused' -DispatchPlan @{estimation=@{kind='initial_observation'}} -DispatchRequestPath 'unused' -ResourceProfilesPath 'unused' -PrepareReplannedBatches {throw 'inert fixture must not replan'}
+   $null=Invoke-RfSimionAdaptiveBatchWave -WaveArguments $wave -BatchRuns ([ref]$batches) -RunId $case -DeclaredFieldBindingPath $binding -DispatchPlan @{estimation=@{kind='initial_observation'}} -DispatchRequestPath 'unused' -ResourceProfilesPath 'unused' -PrepareReplannedBatches {throw 'inert fixture must not replan'}
  }catch{$failure=$_.Exception.Message}finally{foreach($lock in $locks){$lock.Dispose()}}
  $receipt=Join-Path $results 'simion_batch_completion__fixture__batch_01.json'
  if($case-eq'valid'){
@@ -553,7 +552,9 @@ function New-RfSimionFlyProcessSpecification { return @{name='first'} }
 function Start-InitialObservationProcess {
  param($ScratchMeter)
  Assert-FixtureScratchMeter $ScratchMeter
- $script:events+='observe'; return @{process_record=[pscustomobject]@{name='first';completed=$false};resource_budget_exceeded=$false}
+ $script:events+='observe'; return @{process_record=[pscustomobject]@{name='first';completed=$false};resource_budget_exceeded=$false;
+  available_memory_bytes=1024;total_physical_memory_bytes=2048;observed_peak_process_tree_working_set_bytes=8;
+  observed_process_cpu_percent=1;observed_background_cpu_percent=2;completed_naturally=$false}
 }
 function Invoke-ObservedPreparationFailureDrain {param($Failure) $script:events+='drain'; throw $Failure}
 function Update-RfSimionDispatchAfterInitialObservation {
@@ -563,9 +564,10 @@ function Update-RfSimionDispatchAfterInitialObservation {
 }
 function Invoke-RfSimionParticleBatchWave {
  param($BatchRuns,$FirstSpecification,$Replan,$PrepareAfterObservation,[switch]$Prepared,$DispatchPlanPath,$RunDir,$UsagePath,$PhysicalRunDir,$TrackedScratch)
- if($unknown-and(-not$Prepared-or$null-eq$FirstSpecification)){throw 'first batch lost'}
- if(-not$unknown-and($null-ne$FirstSpecification-or([bool]$Prepared-ne[bool]$prebuilt))){throw 'unexpected observed batch'}
- $prepare={param($observed) if($observed-and@(& $PrepareAfterObservation $observed).Count-ne2){throw 'replanned batch inventory lost'};[pscustomobject]@{pending=@('pending')}}
+ if($observes-and(-not$Prepared-or$null-eq$FirstSpecification)){throw 'first batch lost'}
+ if(-not$observes-and($null-ne$FirstSpecification-or([bool]$Prepared-ne[bool]$prebuilt))){throw 'unexpected observed batch'}
+ $expectedPending=if($mode-eq'fresh'){2}else{1}
+ $prepare={param($observed) if($observed-and@(& $PrepareAfterObservation $observed).Count-ne$expectedPending){throw 'replanned batch inventory lost'};[pscustomobject]@{pending=@('pending')}}
  $null=Invoke-SimionBatchPhase -DispatchPlanPath $DispatchPlanPath -RunDir $PhysicalRunDir -TrackedScratch $TrackedScratch -UsagePath $UsagePath `
   -PrepareRemaining $prepare -FirstSpecification $FirstSpecification -Replan $Replan
  return @{ok=$true}
@@ -574,7 +576,7 @@ function Invoke-ResourceBudgetedProcesses {
  param($ExistingProcessRecords=@(),$ScratchMeter)
  Assert-FixtureScratchMeter $ScratchMeter
  $script:events+='wave'
- if($unknown-and($ExistingProcessRecords.Count-ne1-or$ExistingProcessRecords[0].name-ne'first')){throw 'first batch lost'}
+ if($observes-and($ExistingProcessRecords.Count-ne1-or$ExistingProcessRecords[0].name-ne'first')){throw 'first batch lost'}
  if($fail-eq'wave'){throw 'wave-failed'}
  return @{resource_budget_exceeded=$false;processes=@()}
 }
@@ -585,13 +587,40 @@ function Complete-ResourceUsage {
  if($RunDir-cne$physicalRun){throw 'Final meter used nonphysical directory'}
  $script:events+='usage'
 }
-function Invoke-FixturePython { $script:events+='publish'; $global:LASTEXITCODE=0; 'profile publication diagnostics' }
+function Invoke-FixturePython {
+ $script:events+=if($args-contains'--recovered-missing-plan'){'calibrate'}else{'publish'}
+ $global:LASTEXITCODE=0
+ 'fixture Python diagnostics'
+}
+function New-FixtureReplannedBatches($PlanDocument,$ReuseFirst){
+ if($PlanDocument.batch_count-ne2-or-not$ReuseFirst){throw 'wrong plan'}
+ if($fail-eq'prepare'){throw 'prepare-failed'}
+ return @('first','second')
+}
+function New-InterfaceBatchRuns($PlanDocument,$ReuseFirst){New-FixtureReplannedBatches $PlanDocument $ReuseFirst}
+function New-MassFilterBatchRuns($PlanDocument,$ReuseFirst){New-FixtureReplannedBatches $PlanDocument $ReuseFirst}
+foreach($caller in @('rf_interface_simion_stage','rf_mass_filter_simion_stage')){
+ $file=Join-Path $PWD "src/msplatform/applications/resources/$caller.ps1"
+ $errors=$null
+ $ast=[Management.Automation.Language.Parser]::ParseFile($file,[ref]$null,[ref]$errors)
+ if($errors.Count){throw "Invalid caller: $file"}
+ $call=@($ast.FindAll({param($node) $node-is[Management.Automation.Language.CommandAst]-and
+    $node.GetCommandName()-eq'Invoke-RfSimionAdaptiveBatchWave'},$true))
+ if($call.Count-ne1){throw "Expected actual replan caller once: $file"}
+ $callback=@($call[0].CommandElements|Where-Object {$_-is[Management.Automation.Language.ScriptBlockExpressionAst]})
+ if($callback.Count-ne1){throw "Expected actual replan callback once: $file"}
+ $prepare=$callback[0].ScriptBlock.GetScriptBlock()
 foreach($prebuilt in @($false,$true)){
 foreach($unknown in @($false,$true)){
- foreach($fail in @('none','wave','replan')){
-  $script:events=@();$batches=@(@{name='first';config=@{iob='iob';fly2='fly';trajectory_quality=1;rf_steps_per_period=1};lua='lua';log_dir='log'});$caught=$null
+foreach($mode in @('fresh','resume','reuse')){
+ foreach($fail in @('none','wave','replan','prepare','write')){
+  $script:events=@();$batches=@(@{name='first';config=@{iob='iob';fly2='fly';trajectory_quality=1;rf_steps_per_period=1};lua='lua';log_dir='log';batch=@{index=1;particle_id_min=1;particle_id_max=1}});$caught=$null
+  $observes=$unknown-and$mode-ne'reuse'
   $kind=if($unknown){'initial_observation'}else{'exact_resource_profile'}
-  $run=@{run_id='fixture';execution_batch_count=1}
+  $runConfig=@{run_id='fixture';execution_batch_count=1;sentinel='original'}
+  $runConfigPath=Join-Path $env:RF_TEST_TEMP 'run_config.json'
+  $runConfig|ConvertTo-Json|Set-Content -LiteralPath $runConfigPath -Encoding UTF8
+  if($fail-eq'write'){$runConfigPath=Join-Path $env:RF_TEST_TEMP 'absent/run_config.json'}
   $wave=@{BatchRuns=$batches;PythonExe='Invoke-FixturePython';RepositoryRoot=$PWD;
    UsagePath=(Join-Path $env:RF_TEST_TEMP 'usage.json');RunDir=$solverRun;
    PhysicalRunDir=$physicalRun;TrackedScratch=$privateScratch;
@@ -599,26 +628,36 @@ foreach($unknown in @($false,$true)){
    SimionExe='fixture';RunDirectory=$PWD;IobPath='iob';RootFly2Path='fly';IobBuilderScript='builder';
    ProgramSourcePath='program';RootRunConfigLua='lua';InspectScript='inspect';IobReport='report';LogDir='log';RfDriveKernelPath='kernel'}
   if($prebuilt){$wave.Prepared=$true}
+  $wave.CaseName='fixture'
+  if($mode-ne'fresh'){$wave.ContinuationRequested=$true;$wave.ContinuationUnits=@{}}
+  if($mode-eq'reuse'){$wave.ContinuationUnits['fixture.batch_01']=@{stopped=$true}}
   try {
    $result=Invoke-RfSimionAdaptiveBatchWave -WaveArguments $wave -BatchRuns ([ref]$batches) `
     -DispatchPlan @{estimation=@{kind=$kind}} -DispatchRequestPath request -ResourceProfilesPath profiles `
-    -RunConfig $run -RunConfigPath (Join-Path $env:RF_TEST_TEMP 'run_config.json') `
-    -PrepareReplannedBatches {param($plan) if($plan.batch_count-ne2){throw 'wrong plan'}; @('first','second')}
+    -RunId $runConfig.run_id -PrepareReplannedBatches $prepare
   } catch { $caught=$_.Exception.Message }
-  $expected=if($fail-eq'wave'){'wave-failed'}elseif($unknown-and$fail-eq'replan'){'replan-failed'}else{$null}
-  if($caught-ne$expected){throw "Unexpected error: $caught expected $expected"}
-  if($unknown-and$fail-ne'replan'){
-   if($batches.Count-ne2-or$run.execution_batch_count-ne2){throw 'failure inventory lost replanned batches'}
-  }elseif($batches.Count-ne1){throw 'unobserved batch changed'}
-  $events=@();if($unknown-or$prebuilt){$events+='flight'};if($unknown){$events+=@('observe','replan')}
-  if($unknown-and$fail-eq'replan'){$events+='drain'}
-  if(-not($unknown-and$fail-eq'replan')){$events+='wave'}
+  $preparationFailed=$observes-and$mode-eq'fresh'-and$fail-in@('replan','prepare','write')
+  $expected=if($fail-eq'wave'){'wave-failed'}elseif($preparationFailed){
+   if($fail-eq'write'){'absent'}else{"$fail-failed"}
+  }else{$null}
+  if(($expected-and$([string]$caught)-notmatch$expected)-or(-not$expected-and$caught)){throw "Unexpected error: $caught expected $expected"}
+  $materialized=$observes-and$mode-eq'fresh'-and$fail-notin@('replan','prepare')
+  $expectedCount=if($materialized){2}else{1}
+  if($batches.Count-ne$expectedCount-or$runConfig.execution_batch_count-ne$expectedCount){throw 'wrong retained batch inventory'}
+  $draft=Get-Content -Raw -LiteralPath (Join-Path $env:RF_TEST_TEMP 'run_config.json')|ConvertFrom-Json
+  $writtenCount=if($fail-eq'write'){1}else{$expectedCount}
+  if($draft.execution_batch_count-ne$writtenCount-or$draft.sentinel-cne'original'){throw 'owner draft changed at wrong time'}
+  $events=@();if($observes-or($prebuilt-and$mode-ne'reuse')){$events+='flight'}
+  if($observes){$events+='observe';$events+=if($mode-eq'fresh'){'replan'}else{'calibrate'}}
+  if($preparationFailed){$events+='drain'}else{$events+='wave'}
   if(-not$expected){
    if(@($result).Count-ne1-or-not$result.receipt.ok){throw 'diagnostics polluted return value'}
-   $events+=@('postprocess','usage');if($unknown){$events+='publish'}
+   $events+='postprocess';if($mode-ne'reuse'){$events+='usage'};if($observes-and$mode-eq'fresh'){$events+='publish'}
   }
   if(($script:events-join ',')-ne($events-join ',')){throw "Wrong lifecycle: $script:events"}
  }
+}
+}
 }
 }
 """

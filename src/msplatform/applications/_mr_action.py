@@ -32,19 +32,6 @@ def default_stage_policy() -> Path:
     ).resolve(strict=True)
 
 
-def _restore_owner_inputs(session: RunSession) -> None:
-    config = read_stage_json(session.run_config)
-    inputs = config.setdefault("inputs", {})
-    required = {
-        "execution_request": str(session.execution_request),
-        "capacity_policy": str(session.artifact_run_dir / "inputs/capacity_policy.json"),
-    }
-    if all(inputs.get(name) == value for name, value in required.items()):
-        return
-    inputs.update(required)
-    write_json_atomic(session.run_config, config)
-
-
 def hold_sources(stack: ExitStack, paths: Sequence[Path]) -> list[dict[str, Any]]:
     records = []
     seen = set()
@@ -120,13 +107,6 @@ def _execute(
         except BaseException as failure:
             process_failure = failure
             raise
-        finally:
-            try:
-                _restore_owner_inputs(session)
-            except BaseException as secondary:
-                if process_failure is None:
-                    raise
-                process_failure.add_note(f"MR owner input restoration failed: {secondary!r}")
         summary_path = session.artifact_run_dir / "summary.json"
         summary = read_stage_json(summary_path)
         if not isinstance(summary, dict) or not isinstance(summary.get("status"), str) or not summary["status"]:

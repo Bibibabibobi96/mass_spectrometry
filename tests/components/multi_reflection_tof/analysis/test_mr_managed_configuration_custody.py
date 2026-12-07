@@ -5,6 +5,7 @@ import json
 import os
 import re
 from pathlib import Path
+from tempfile import TemporaryDirectory
 import shutil
 import subprocess
 import unittest
@@ -161,3 +162,67 @@ class MrManagedConfigurationCustodyTests(unittest.TestCase):
                                 consumed_inputs=((name, Path(old["path"])),), retention_api=retention_api)
                         for name in source_names:
                             mr_condition_resume._input(manifest, hold, config, name, host_root)
+
+
+    def test_late_action_writes_keep_owner_inputs_before_worker_returns(self):
+        pwsh = os.environ.get("MSPLATFORM_TEST_PWSH") or shutil.which("pwsh")
+        if not pwsh:
+            self.skipTest("requires PowerShell 7")
+        temporary = TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        root = Path(__file__).resolve().parents[4]
+        resources = root / "src/msplatform/applications/resources"
+        support = root / "src/msplatform/execution/resources/run_artifact_support.ps1"
+        cases = (
+            ("mr_theory_action", "$configuration", "parent_mirror_run_manifest", "lifecycle_stage", "exact-k"),
+            ("mr_theory_action", "$configuration", "parent_operating_seed_run_manifest", "lifecycle_stage", "stripe"),
+            ("mirror_fixed_grid_voltage_correction_action", "$config", "physical_model", "l0_equation_count", 3),
+            ("single_center_timestep_convergence_action", "$configuration", "source_run_manifests", "solver_execution", "none"),
+            ("freeze_bunch_pulse_schedule_action", "$configuration", "static_pilot_log", "guard_us", 0.25),
+        )
+
+        def quote(value):
+            return "'" + str(value).replace("'", "''") + "'"
+
+        for index, (stem, variable, input_key, parameter_key, expected) in enumerate(cases):
+            with self.subTest(stage=stem, input=input_key):
+                base = Path(temporary.name) / str(index)
+                base.mkdir()
+                config = base / "run_config.json"
+                owner_inputs = {"execution_request": "owner-request", "capacity_policy": "owner-policy",
+                                "mr_action_inputs": "bound-package"}
+                owner_parameters = {"owner_payload": {"kept": True}}
+                config.write_text(json.dumps({"inputs": owner_inputs, "parameters": owner_parameters}),
+                                  encoding="utf-8")
+                document = (resources / (stem + ".ps1")).read_text(encoding="utf-8-sig")
+                start = re.search(re.escape(variable) + r"\s*=\s*Get-Content -LiteralPath \$runConfig", document).start()
+                end = re.search(r"Write-RunJson -Path \$runConfig[^\n]*", document[start:]).end() + start
+                theory = ""
+                if stem == "mr_theory_action":
+                    choice = "$true" if expected == "exact-k" else "$false"
+                    theory = (
+                        f"$authorityOnly={'$false' if expected == 'exact-k' else '$true'};"
+                        f"$parentInput={quote(input_key)};$parentManifest='bound-parent';$contract='fixture';"
+                        f"$inputDir=$packageRoot=$sourceDir={quote(base)};$isExactK={choice};"
+                        f"$parameters=@{{lifecycle_stage={quote(expected)}}}\n"
+                        "function Copy-VerifiedRunInput {param($Source,$Destination) $Source}\n"
+                    )
+                file = base / "probe.ps1"
+                file.write_text(
+                    "param([string]$runConfig)\nSet-StrictMode -Version Latest\n$ErrorActionPreference='Stop'\n"
+                    f". {quote(support)}\n"
+                    "$frozen=@('source-record');$sourceRuns=@('run');$GuardUs=0.25;$PulseOffTimeUs=$null\n"
+                    "$coarse=$fixed=$contract='fixture';$nativeL1=$gradientSource=$sourceCorrection=$secantFixed=$null\n"
+                    "$frozenSourceManifest=$frozenSourceReceipt=$frozenPilotManifest=$frozenPilotReceipt=$frozenPilotLog='fixture'\n"
+                    + theory + document[start:end] + "\nthrow 'intentional later worker failure'\n",
+                    encoding="utf-8",
+                )
+                result = subprocess.run([pwsh, "-NoProfile", "-File", str(file), str(config)],
+                                        cwd=base, text=True, capture_output=True, timeout=30, check=False)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("intentional later worker failure", result.stderr)
+                saved = json.loads(config.read_text(encoding="utf-8-sig"))
+                self.assertEqual({key: saved["inputs"].get(key) for key in owner_inputs}, owner_inputs)
+                self.assertEqual(saved["parameters"]["owner_payload"], owner_parameters["owner_payload"])
+                self.assertIn(input_key, saved["inputs"])
+                self.assertEqual(saved["parameters"][parameter_key], expected)
