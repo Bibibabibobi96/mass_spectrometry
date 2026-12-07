@@ -251,14 +251,23 @@ class RadialRecordedResultTests(unittest.TestCase):
                 "particle_count": 3, "trajectory_quality": 8, "native_returncode": 0, "native_splats": 3,
                 "stdout": str(log), "stderr": str(root / "native.stderr"), "ion": str(ion), "resource_profile": {},
             })
-            from contextlib import contextmanager
+            from msplatform.execution.oa_source_closure import freeze_oa_source_closure
 
             case_root = root / "cases/case"
             closure = root / "inputs/closure.json"
             closure.parent.mkdir()
             (root / "results").mkdir()
             (root / "store").mkdir()
-            radial._write_json(closure, {"schema_version": 3, "role": radial.SOURCE_CLOSURE_ROLE})
+            code = root / "inputs/code"
+            frozen = freeze_oa_source_closure(code, root / "artifacts", science_root=REPO_ROOT,
+                                              extra_source_ids=radial.EXTRA_SOURCE_IDS)
+            source_ids = {row["source_id"] for row in frozen["sources"]}
+            self.assertFalse({name for name in source_ids
+                              if name.startswith("src/msplatform/adapters/comsol/") and not name.endswith(".py")})
+            wrapper = "src/msplatform/applications/resources/run_oa_flight.ps1"
+            self.assertTrue({wrapper, "src/msplatform/adapters/simion/resources/short_pa_path_support.ps1",
+                             "src/msplatform/applications/oa_radial_analysis.py"} <= source_ids)
+            radial._write_json(closure, frozen)
             config = root / "run_config.json"
             radial._write_json(config, {"inputs": {"execution_source_closure": str(closure)}})
             source_manifest = radial.file_record(native)
@@ -269,24 +278,50 @@ class RadialRecordedResultTests(unittest.TestCase):
                 "payload": {"source_manifest": source_manifest, "context_sha256": "B" * 64,
                             "artifact_store_root": str(root / "store")},
             })
+            bootstrap = """
+from contextlib import contextmanager
+from pathlib import Path
+import sys
+from unittest.mock import patch
+code = Path(sys.argv[1]).resolve()
+sys.path[:0] = [str(code / 'src'), str(code)]
+from msplatform.applications import oa_radial as radial
+config = Path(sys.argv[2])
+root = config.parent
+native = root / 'predecessor_native.json'
 
-            @contextmanager
-            def held_source(record, *, artifact_store):
-                self.assertEqual(artifact_store.root, root / "store")
-                self.assertEqual(record, source_manifest)
-                radial.verify_record("replay receipt", record)
-                yield dict(case_id="case", mode="actual", unit=radial.load_json(native),
-                    unit_paths=[native], particle_count=3, trajectory_quality=8,
-                    source_execution_status="failed", native_manifest_record=source_manifest)
+@contextmanager
+def held_source(record, *, artifact_store):
+    assert artifact_store.root == root / 'store'
+    assert record == radial.file_record(native)
+    yield dict(case_id='case', mode='actual', unit=radial.load_json(native),
+               unit_paths=[native], particle_count=3, trajectory_quality=8,
+               source_execution_status='failed', native_manifest_record=record)
 
-            with patch.object(radial, "verify_oa_source_closure"), \
-                    patch.object(radial, "frozen_source_path", return_value=radial.__file__), \
-                    patch.object(radial, "guard_radial_whole_unit", side_effect=held_source), \
-                    patch.object(radial, "_fly") as fly, \
-                    patch("msplatform.execution.host_resource_python.run_managed_python_process") as managed:
-                radial._execute_radial_reanalysis(config)
-            fly.assert_not_called()
-            managed.assert_not_called()
+with patch.object(radial, 'guard_radial_whole_unit', side_effect=held_source), \\
+     patch.object(radial, '_fly') as fly, \\
+     patch('msplatform.execution.host_resource_python.run_managed_python_process') as managed:
+    radial._execute_radial_reanalysis(config)
+fly.assert_not_called()
+managed.assert_not_called()
+"""
+            command = [sys.executable, "-I", "-B", "-c", bootstrap, str(code), str(config)]
+            wrapper_path = code / wrapper
+            original = wrapper_path.read_bytes()
+            for replacement in (None, bytes([original[0] ^ 1]) + original[1:]):
+                if replacement is None:
+                    wrapper_path.unlink()
+                else:
+                    wrapper_path.write_bytes(replacement)
+                rejected = subprocess.run(command, cwd=root, capture_output=True, text=True, encoding="utf-8",
+                                          timeout=120, check=False)
+                self.assertNotEqual(rejected.returncode, 0)
+                self.assertIn("frozen OA source changed: " + wrapper, rejected.stderr)
+                self.assertFalse(case_root.exists())
+                self.assertFalse((root / "results/radial_reused_result.json").exists())
+                wrapper_path.write_bytes(original)
+            subprocess.run(command, cwd=root, capture_output=True, text=True, encoding="utf-8",
+                           timeout=120, check=True)
             result = radial.load_json(root / "results/radial_reused_result.json")
             self.assertEqual(result["native_fly_count"], 0)
             self.assertEqual(result["source_execution_status"], "failed")
