@@ -1,0 +1,16 @@
+diff --git a/tests/contracts/test_comsol_world_scalar_managed.py b/tests/contracts/test_comsol_world_scalar_managed.py
+index fd1c0c8..c4cc76b 100644
+--- a/tests/contracts/test_comsol_world_scalar_managed.py
++++ b/tests/contracts/test_comsol_world_scalar_managed.py
+@@ -137,8 +137,9 @@ class ManagedScalarOwnerTests(unittest.TestCase):
+                         if case=='late_failure':
+                             self.assertEqual(manifest['status'],'failed')
+                             self.assertTrue((run_dir/'results/export_world_scalar_world.json').is_file())
+-                            self.assertIn('scalar validity payload must contain only zero or one',owner_result['exception']['message'])
+-                            self.assertIn('scalar validity payload must contain only zero or one',str(caught.exception))
++                            expected_error = 'COMSOL scalar wire validity must contain only zero or one'
++                            self.assertIn(expected_error,owner_result['exception']['message'])
++                            self.assertIn(expected_error,str(caught.exception))
+                             self.assertFalse(list(run_dir.rglob('*.csv')))
+                         else:
+                             self.assertEqual(manifest['status'],'checkpoint')
