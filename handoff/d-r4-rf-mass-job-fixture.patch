@@ -1,0 +1,53 @@
+diff --git a/tests/execution/test_windows_job_mass.py b/tests/execution/test_windows_job_mass.py
+index cc0bba3b1847d1528efbf0acfd8bc820cd66d449..bec67ebeb8d809ce379821ee599d0e333f1b5255 100644
+--- a/tests/execution/test_windows_job_mass.py
++++ b/tests/execution/test_windows_job_mass.py
+@@ -45,9 +45,46 @@ foreach($variant in @('worker','nonce','release')){
+  if(-not$rejected){throw "accepted $variant"};Remove-Item $worker -ErrorAction SilentlyContinue
+ }
+ $legacy=@{role='comsol_launcher_completion';run_id='inert';host_release=$hostRelease;operations=@(@{operation_id='launch';observation=@{exit_confirmed=$true;returncode=0}})}
++function Assert-ReceiptRejected([string]$Expected){
++ try{$null=Get-MassFilterComsolWriterCompletion -ForPublication}
++ catch{if($_.Exception.Message-cne$Expected){throw};return}
++ throw "Accepted an invalid receipt; expected: $Expected"
++}
+ $legacy|ConvertTo-Json -Depth 20|Set-Content $launcherCompletion
+-$out=Get-MassFilterComsolWriterCompletion
+-if(@($out.operations).Count-ne1-or$out.operations[0].operation_id-cne'comsol-launch'-or$out.operations[0].observation.returncode-ne0-or@($out.resource_releases).Count-ne1-or$out.resource_releases[0].completion_receipt.host_release.token-cne'token'){throw 'started receipt differs'}
++$unconfirmed='COMSOL mass-filter native Job stop and Host release are unconfirmed.'
++Assert-ReceiptRejected $unconfirmed
++$startedTicks=[long]639005472000000000;$rootPid=421
++$drained=$job.Clone()
++$drained.state='resumed_drained';$drained.process_id=$rootPid
++$drained.started_at_utc_ticks=$startedTicks;$drained.root_exit_code=0
++$registered=@{nonce=$nonce;binding_id='binding';registration='registered';process_id=$rootPid;job_started_at_utc_ticks=$startedTicks}
++$operation=@{operation_id='launch';observation=@{
++ exit_confirmed=$true;returncode=0;process_id=$rootPid;process_started_at_utc_ticks=$startedTicks
++}}
++Save-Receipt $drained $hostRelease @($operation)
++foreach($key in @('nonce','binding_id','registration','process_id','job_started_at_utc_ticks')){
++ $wrong=$registered.Clone()
++ $wrong[$key]=if($key-in@('process_id','job_started_at_utc_ticks')){$wrong[$key]+1}else{'wrong'}
++ $wrong|ConvertTo-Json|Set-Content $worker
++ Assert-ReceiptRejected $unconfirmed
++}
++$registered|ConvertTo-Json|Set-Content $worker
++$wrongRelease=@{inherited=$false;token='token';error=$null;result=@{status='released';token='another'}}
++Save-Receipt $drained $wrongRelease @($operation)
++Assert-ReceiptRejected $unconfirmed
++foreach($key in @('process_id','process_started_at_utc_ticks')){
++ $unidentified=$operation.Clone();$unidentified.observation=$operation.observation.Clone()
++ $unidentified.observation[$key]=0
++ Save-Receipt $drained $hostRelease @($unidentified)
++ Assert-ReceiptRejected 'COMSOL mass-filter native writer exit is unconfirmed.'
++}
++Save-Receipt $drained $hostRelease @($operation)
++$out=Get-MassFilterComsolWriterCompletion -ForPublication
++if(@($out.operations).Count-ne1-or$out.operations[0].operation_id-cne'comsol-launch'-or
++   $out.operations[0].observation.returncode-ne0-or$out.operations[0].observation.process_id-ne$rootPid-or
++   $out.operations[0].observation.process_started_at_utc_ticks-ne$startedTicks-or
++   $out.operations[0].resource_release_id-cne'comsol'-or@($out.resource_releases).Count-ne1-or
++   $out.resource_releases[0].completion_receipt.host_release.token-cne'token'){throw 'started receipt differs'}
+ $UseManagedJob=$true;$WorkingDirectory=$Root;$resourceLease=@{token='inert'};$RunDir=$Root
+ function Start-RepositoryJobProcess {param($FilePath,$Arguments,$WorkingDirectory,$Lease,$RunDirectory)
+  if($FilePath-cne'inert.exe'-or$Arguments[0]-cne'arg'-or$WorkingDirectory-cne$Root-or$Lease.token-cne'inert'-or$RunDirectory-cne$Root){throw 'dispatch arguments differ'}
