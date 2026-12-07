@@ -54,7 +54,7 @@ if ($env:SFI_FAIL -eq 'geometry') { $global:LASTEXITCODE=19 }
         self.python.write_text(r"""
 Add-Content -LiteralPath $env:SFI_CALLS -Value ($args -join ' ')
 $global:LASTEXITCODE=0
-if (($env:SFI_FAIL -eq 'preflight' -and ($args -join ' ') -match 'applications.oa_design') -or
+if (($env:SFI_FAIL -eq 'preflight' -and ($args -contains 'msplatform.components.orthogonal_accelerator.accelerator_time_focus') -and ($args -contains '--self-test')) -or
     ($env:SFI_FAIL -eq 'sync' -and ($args -join ' ') -match 'applications.oa_geometry_publication') -or
     ($env:SFI_FAIL -eq 'tests' -and ($args -join ' ') -match 'tools.repository.gate_unittest')) {
  $global:LASTEXITCODE=19
@@ -86,7 +86,7 @@ if (($env:SFI_FAIL -eq 'preflight' -and ($args -join ' ') -match 'applications.o
     def test_actual_entry_preflight_once_and_selected_boundary(self):
         direct, calls = self.invoke(f"-SelectedTestModules @('{MODULE}')")
         self.assertEqual(direct.returncode, 0, direct.stdout + direct.stderr)
-        self.assertEqual(sum('applications.oa_design' in x for x in calls), 1)
+        self.assertEqual(sum('accelerator_time_focus --self-test' in x for x in calls), 1)
         self.assertEqual(sum('applications.oa_geometry_publication' in x for x in calls), 1)
         self.assertEqual(sum('verify_geometry_contract' in x for x in calls), 1)
         self.assertEqual(sum('tools.repository.gate_unittest' in x for x in calls), 1)
@@ -101,7 +101,7 @@ if (($env:SFI_FAIL -eq 'preflight' -and ($args -join ' ') -match 'applications.o
         self.assertEqual(sum('tools.repository.gate_unittest ' + theory in x for x in theory_calls), 1)
         parent, parent_calls = self.invoke('-PreflightOnly')
         self.assertEqual(parent.returncode, 0, parent.stdout + parent.stderr)
-        self.assertEqual(sum('applications.oa_design' in x for x in parent_calls), 1)
+        self.assertEqual(sum('accelerator_time_focus --self-test' in x for x in parent_calls), 1)
         self.assertFalse(any('tools.repository.gate_unittest' in x for x in parent_calls))
         self.assertEqual(sum('test_reflectron_derivatives_match_independent_finite_difference' in x
                              for x in parent_calls), 1)
@@ -112,7 +112,7 @@ if (($env:SFI_FAIL -eq 'preflight' -and ($args -join ' ') -match 'applications.o
     def test_preflight_and_selected_failure_propagate(self):
         result, calls = self.invoke(f"-SelectedTestModules @('{MODULE}')", fail='preflight')
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn('Resolved-geometry gate failed', result.stderr)
+        self.assertIn('Accelerator theory self-test failed', result.stderr)
         self.assertFalse(any('tools.repository.gate_unittest' in x for x in calls))
         result, calls = self.invoke(f"-SelectedTestModules @('{MODULE}')", fail='sync')
         self.assertNotEqual(result.returncode, 0)

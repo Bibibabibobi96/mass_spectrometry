@@ -821,13 +821,13 @@ do not establish native execution or final acceptance.
 ### Component-owner retirement
 
 The active scientific configuration and current documents now live beside the canonical component in
-`src/msplatform/components/ion_processor/`. The sole functional launcher and
-static verifier are installed workflow resources; tests and their unchanged witnesses live under
+`src/msplatform/components/ion_processor/`. The native stage launcher is a packaged application resource; the IP software gate uses the shared repository test runner. Tests and their
+unchanged witnesses live under
 `tests/components/ion_processor/`. The former
 `projects/ion_processor/` tree is absent. Complete 15-group geometry,
 LP=80 mm defaults, the translation-only IP–MR LP=60 mm requirement, HS1/SDS behavior, native failure and
 recovery, GUI replay, full mother cohorts and original source identities are unchanged. Existing artifact
 project/run identities and frozen historical snapshots retain their original paths and ownership.
-The migrated public `ip_verify.ps1` completed 388 parent tests with 642 successful records in
+The former IP static gate completed 388 parent tests with 642 successful records in
 431 seconds under PowerShell 7, including publication/seal/unknown-writer recovery. No new SIMION
 Refine, Fly, GUI confirmation or scientific qualification was performed.

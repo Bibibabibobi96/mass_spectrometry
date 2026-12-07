@@ -436,11 +436,11 @@ GUI 重载及正式资格属于不同验证层，不能互相替代。
 | N=1 或 N>1 OA→MR完整飞行 | `msplatform oa-mr-continuous` | 显式科学请求、ExecutionContext、ArtifactStore；冻结装配plan、几何、镜、Stripe、OA receipt、P1/P2电压及一种场消费输入；资格见集成状态 |
 | 束团源发布 | `applications.mr_bunch_source.execute_source` | 显式粒子束定义、几何合同及加速器 provider receipt。原 CSV、Fly2 与凭据由公共 Store 发布。 |
 | P/S 四列单步审计 | `applications.mr_workpoint_audit.execute_fixed_grid` | 基准和四个单轴扰动的 manifest，或已审计的 Jacobian 来源。共享 Store 发布有界电压提议。 |
-| P/S 自动重闭合 | `run_downstream_workpoint_iteration.ps1`（condition/candidate Store 作用域内的科学 action） | 唯一初始工作点、seed 或 continuation；子飞行经显式 JSON 请求在同一父 Store 内执行，控制器记录与 checkpoint 保留 |
+| P/S 自动重闭合 | `msplatform mr-condition-grid` 的原生工况阶段 | 同一 Store 内核对场、原始出生和工作点；可显式复用已合格工作点或从已绑定的检查点继续。不直接运行内部脚本。 |
 | 原生束团筛选 | [applications.mr_bunch_screening.execute_screening](../../../applications/mr_bunch_screening.py) | 在工况 Store 内选择原母群和电压，统一连续飞行入口开启 checkpoint。受控小样本不提供正式峰宽。 |
 | 中心工作点与探测器比较 | 由 [MR 工况执行](../../../applications/mr_condition_execution.py) 在同一 Store 调用 | 已接受中心工作点、common 源及同样本的基准与调焦比较 |
 | K/y 工况网格 | `msplatform mr-condition-grid` | 显式选择[工况表](../config/condition_grid.json)、装配和主机合同。对每项保留终态和来源，整批发布对比 |
-| 源 z／能量／末段时序分析 | Candidate action 内的 `Invoke-Diagnostic` | 完整 success flight；标准绑定输出直接复用，历史缺件在同一 Candidate Store stage 内只读分析，无新飞行或第二 run owner |
+| 源 z／能量／末段时序分析 | MR 工况的诊断阶段 | 完整 success flight；标准绑定输出直接复用，历史缺件在同一 Store 阶段 内只读分析，无新飞行或第二 run owner |
 | 固定关断时钟冻结 | `msplatform mr-bunch-pulse-schedule` 或 [`BunchPulseScheduleRequest`](../../../compute/mr_analysis.py) | 根据同源完整静态 pilot 发布 schedule。真实脉冲执行另行验证 |
 
 P/S 单步审计的五个 manifest 参数为 `-BaselineManifest`、`-Stripe1PerturbationManifest`、
@@ -449,15 +449,12 @@ P/S 单步审计的五个 manifest 参数为 `-BaselineManifest`、`-Stripe1Pert
 `downstream_fixed_grid_workpoint_profile` 派生，不从命令行另设一套数值。
 提议不是通过资格，必须真实飞行检验。
 
-自动迭代的 `-InitialWorkpointManifest`、`-SeedTrialManifest`、`-ContinuationRunManifest`
-三选一。native 模式使用 bank/bundle；COMSOL 模式使用 `-FieldProviderRequestPath` 和冻结
-`-CenterSourceReceiptPath`，不得混入 native family/checkpoint 或 OA pulse。
-同目标已完成场可通过 `-CompletedFieldProviderManifest` 显式复用；
-`-ResponseFieldBindingPath` 声明探索性 S 响应，不能据此外推其他未声明电压。
-静态 seed 分阶段提取 P 前闭合、同锚 S 响应及完整返回；阶段通过不等于整机通过，
+`mr-condition-grid` 的自动调节使用注册的 SIMION 场资产和工作台。内部同网格静态场复用、
+四轴响应及自动迭代逻辑不是该公开入口的可选参数；不要直接调用内部脚本来绕开 Store。
+可核读历史产物，也可通过上表的单步审计处理符合要求的场与轨迹。阶段通过不等于整机通过；
 下游缺事件不补零，不把旧轨迹 Jacobian 当新锚点已验证导数。
 
-native Candidate 链的受控焦点对及回退区间只供导数，不混入正式体积源峰宽。
+原生工作点调节的受控焦点对及回退区间只供导数，不混入正式体积源峰宽。
 实际 cohort、收集门槛和有限回退规则来自冻结合同；达到退出条件即停止该工况。
 同一母队列前缀比较收集率、TOF 和 FWHM，不删损失、不去趋势、不凭单次最佳结果晋升。
 活动任务的样本、TE1 范围及源参数见

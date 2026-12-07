@@ -22,7 +22,6 @@ RUFF_PROJECTS = (
 )
 OA = "orthogonal_accelerator"
 MR = "multi_reflection_tof"
-IP = "ion_processor"
 PWSH = shutil.which("pwsh")
 
 
@@ -40,10 +39,7 @@ class ProjectGatePrevalidationTests(unittest.TestCase):
             RUFF_PROJECTS[2]: "dual_cone_verify.ps1",
             OA: "oa_verify.ps1",
             MR: "mr_verify.ps1",
-            IP: "ip_verify.ps1",
         }
-        resources = self.root / "src/msplatform/workflows/resources"
-        resources.mkdir(parents=True, exist_ok=True)
         preflight = self.root / "src/msplatform/execution/resources/require_powershell7.ps1"
         preflight.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(REPO / "src/msplatform/execution/resources/require_powershell7.ps1", preflight)
@@ -65,11 +61,9 @@ class ProjectGatePrevalidationTests(unittest.TestCase):
         for project, script_name in self.gate_scripts.items():
             target = self.root / "src/msplatform/components" / project
             target.mkdir(parents=True, exist_ok=True)
-            repo_tool = project in (*RUFF_PROJECTS, IP, OA, MR)
-            relative = "tools/repository" if repo_tool else "src/msplatform/workflows/resources"
-            source_path = REPO / relative / script_name
+            source_path = REPO / "tools/repository" / script_name
             source = source_path.read_text(encoding="utf-8")
-            destination = self.root / relative / script_name
+            destination = self.root / "tools/repository" / script_name
             destination.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(source_path, destination)
             for resolver in ("resolve_contract", "resolve_geometry", "geometry"):
@@ -116,9 +110,8 @@ class ProjectGatePrevalidationTests(unittest.TestCase):
             arguments = ("-Component", project, *arguments)
         if project == OA and not automatic_lua:
             arguments = (*arguments, "-LuaExe", str(self.root/"lua_probe.ps1"))
-        relative = "tools/repository" if project in (*RUFF_PROJECTS, IP, OA, MR) else "src/msplatform/workflows/resources"
         return subprocess.run(
-            [PWSH, "-NoProfile", "-File", str(self.root / relative / self.gate_scripts[project]),
+            [PWSH, "-NoProfile", "-File", str(self.root / "tools/repository" / self.gate_scripts[project]),
              "-PythonExe", sys.executable, *arguments], cwd=self.root,
             env=dict(os.environ, GATE_CALLS=str(self.log), GATE_FAIL=fail,
                      ProgramFiles=str(self.root / "no_vendor"),
@@ -200,21 +193,49 @@ class ProjectGatePrevalidationTests(unittest.TestCase):
         self.assertNotEqual(absent.returncode, 0)
         self.assertEqual(self.calls(), [])
 
-    def test_relocated_dual_cone_and_ip_select_project_and_propagate_failure(self):
-        for project in (RUFF_PROJECTS[2], IP):
-            with self.subTest(project=project):
-                self.log.unlink(missing_ok=True)
-                args = ("-RuffHandledByParent",) if project == RUFF_PROJECTS[2] else ()
-                result = self.run_gate(project, *args)
-                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-                self.assertIn(f"PROJECT_GATE=PASS PROJECT={project} LEVEL=Static", result.stdout)
-                calls = [row for row in self.calls() if row[0] == "gate_unittest"]
-                self.assertEqual(len(calls), 1)
-                self.assertEqual(calls[0][1:], ["discover", "-s", f"tests/components/{project}", "-p", "test_*.py"])
-                self.log.unlink()
-                failed = self.run_gate(project, *args, fail="gate_unittest")
-                self.assertNotEqual(failed.returncode, 0)
-                self.assertNotIn("PROJECT_GATE=PASS", failed.stdout)
+    def test_relocated_dual_cone_selects_project_and_propagates_failure(self):
+        project = RUFF_PROJECTS[2]
+        result = self.run_gate(project, "-RuffHandledByParent")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn(f"PROJECT_GATE=PASS PROJECT={project} LEVEL=Static", result.stdout)
+        calls = [row for row in self.calls() if row[0] == "gate_unittest"]
+        self.assertEqual(calls, [["gate_unittest", "discover", "-s", f"tests/components/{project}", "-p", "test_*.py"]])
+        self.log.unlink()
+        failed = self.run_gate(project, "-RuffHandledByParent", fail="gate_unittest")
+        self.assertNotEqual(failed.returncode, 0)
+        self.assertNotIn("PROJECT_GATE=PASS", failed.stdout)
+
+    def test_ip_catalog_command_runs_real_discovery_and_propagates_failure(self):
+        support = REPO / "tools/repository/gate_catalog_support.ps1"
+        runner = "tools/repository/gate_unittest.py"
+        shutil.copyfile(REPO / runner, self.root / runner)
+        target = self.root / "tests/components/ion_processor/test_ip_dispatch_probe.py"
+        target.parent.mkdir(parents=True)
+        launcher = self.root / "ip_dispatch_probe.ps1"
+        launcher.write_text(
+            "param($Support,$Root,$PythonExe,$Catalog)\n"
+            "$ErrorActionPreference = 'Stop'\n"
+            ". $Support\n"
+            "$command = (Get-Content -Raw -LiteralPath $Catalog | ConvertFrom-Json).routes |\n"
+            "    Where-Object stage -eq 'ion_processor_static' | ForEach-Object command\n"
+            "Invoke-GateCatalogCommand -Command $command -RepoRoot $Root -PythonExe $PythonExe\n"
+            "exit $LASTEXITCODE\n", encoding="utf-8")
+        for should_pass in (True, False):
+            with self.subTest(should_pass=should_pass):
+                target.write_text(
+                    "import unittest\nclass Probe(unittest.TestCase):\n"
+                    "    def test_selected(self):\n"
+                    f"        self.assertTrue({should_pass!r}, 'IP_DISCOVERY_FAILURE')\n",
+                    encoding="utf-8")
+                result = subprocess.run(
+                    [PWSH, "-NoProfile", "-File", str(launcher), str(support), str(self.root),
+                     sys.executable, str(REPO / "tools/repository/gate_catalog.json")],
+                    cwd=self.root, capture_output=True, text=True, encoding="utf-8", timeout=30)
+                output = result.stdout + result.stderr
+                self.assertIn("Ran 1 test", output)
+                self.assertEqual(result.returncode, 0 if should_pass else 1, output)
+                if not should_pass:
+                    self.assertIn("IP_DISCOVERY_FAILURE", output)
 
     def calls(self):
         return [json.loads(line) for line in self.log.read_text().splitlines()] if self.log.exists() else []

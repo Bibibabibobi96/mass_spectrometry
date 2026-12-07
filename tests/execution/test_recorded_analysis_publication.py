@@ -151,6 +151,22 @@ class RecordedAnalysisPublicationTests(unittest.TestCase):
                          {"read": str(published / "result.json")})
         self.assertEqual(json.loads((published / "run_manifest.json").read_bytes())["required_assets"], [asset_id])
 
+    def test_interrupted_publication_keeps_the_sealed_result_recoverable(self):
+        def build(work, _final_path):
+            (work / "result.json").write_bytes(b'{"result":42}')
+
+        with patch("msplatform.storage.store.os.replace", side_effect=OSError("rename interrupted")):
+            with self.assertRaisesRegex(OSError, "rename interrupted") as observed:
+                owner.publish_guarded_analysis(self.store, reserve_bytes=65536,
+                    prepare=nullcontext((build, ())), enforce_budget=True)
+        run_id = next(note.split(": ", 1)[1] for note in observed.exception.__notes__ if note.startswith("Store run_id: "))
+        self.assertEqual(self.store.run_status(run_id)["execution_status"], "running")
+        self.assertEqual(self.store.run_status(run_id)["publication_status"], "publishing")
+        self.assertTrue(self.store.recover_run_publication(run_id))
+        self.assertFalse(self.store.recover_run_publication(run_id))
+        self.assertEqual(self.store.run_status(run_id)["execution_status"], "succeeded")
+        self.assertEqual((self.store.inspect_run(run_id) / "result.json").read_bytes(), b'{"result":42}')
+
     def test_existing_layout_failure_cancel_growth_capacity_and_secondary_error(self):
         begin = self.store.begin_run
         outcomes = (

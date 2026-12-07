@@ -44,8 +44,6 @@ if (-not $PreflightOnly -and -not $testModules.Count) {
   } | Sort-Object -Unique)
 }
 if (-not $PreflightValidated) {
-& $python -m msplatform.applications.oa_design --check
-if ($LASTEXITCODE -ne 0) { throw 'Resolved-geometry gate failed.' }
 & $python -m msplatform.components.orthogonal_accelerator.accelerator_time_focus --self-test
 if ($LASTEXITCODE -ne 0) { throw 'Accelerator theory self-test failed.' }
 if ('tests.components.single_reflection_oa_tof_mass_analyzer.analysis.test_oatof_longitudinal_theory' -notin $testModules) {

@@ -115,13 +115,14 @@ class ChangedGateContractTests(unittest.TestCase):
                 rows = [row for row in plan['stages'] if row['selected']]
                 modules = [(value[:-3].replace('/', '.') if value.endswith('.py') else value)
                     for row in rows for value in strings(row['command'])
-                    if value.startswith(('tests.', 'tests/')) and not value.endswith('/')]
+                    if value.startswith('tests.') or (value.startswith('tests/') and value.endswith('.py'))]
                 ip_route = next((row for row in rows if row['name'] == 'ion_processor_static'), None)
                 discovered = {ip+str(file.relative_to(REPO_ROOT/'tests/components/ion_processor').with_suffix('')).replace('\\', '.').replace('/', '.') for file in
                     (REPO_ROOT/'tests/components/ion_processor').rglob('test_*.py')}
                 if ip_route:
-                    modules.extend(discovered)
                     self.assertEqual(ip_route['dependency_profile'], 'locked')
+                    if ip_route['command']['arguments'][2:3] == ['discover']:
+                        modules.extend(discovered)
                 for module in required:
                     self.assertEqual(modules.count(module), 1)
                     self.assertTrue((ip_route is not None and module in discovered) or any(row['dependency_profile'] == 'locked'
@@ -129,9 +130,8 @@ class ChangedGateContractTests(unittest.TestCase):
                             for value in strings(row['command'])) for row in rows))
                 if path == 'results/ip_geometry_comparison.py':
                     route = next(row for row in rows if row['name'] == 'ion_processor_static')
-                    self.assertEqual(route['command']['script'], 'tools/repository/ip_verify.ps1')
-                    self.assertNotIn('PreflightOnly', route['command'].get('parameters', {}))
-                    self.assertIn("discover -s 'tests/components/ion_processor'", (REPO_ROOT/'tools/repository/ip_verify.ps1').read_text())
+                    self.assertEqual(route['command']['arguments'][2:],
+                                     ['discover', '-s', 'tests/components/ion_processor', '-p', 'test_*.py'])
 
     def test_current_named_product_dependency_rules_are_narrow_and_locked(self):
         route = next(row for row in self.route_contract['routes'] if row['stage'] == 'machine_contracts')
@@ -311,7 +311,9 @@ class ChangedGateContractTests(unittest.TestCase):
         request, _ = self.plan('-ChangedPath', 'src/msplatform/applications/ip_batch_continuation.py')
         selected = [row for row in request['stages'] if row['selected']]
         ip = next(row for row in selected if row['name'] == 'ion_processor_static')
-        self.assertEqual(Path(ip['command']['script']).name, 'ip_verify.ps1')
+        self.assertEqual(ip['command']['runner'], 'python')
+        self.assertEqual(ip['command']['arguments'][2:],
+                         ['discover', '-s', 'tests/components/ion_processor', '-p', 'test_*.py'])
 
     def test_shared_oa_physical_consumers_select_the_actual_oa_stage(self):
         for path in (
@@ -2559,9 +2561,8 @@ exit ([int]$env:CI_FIXTURE_EXIT)
                     self.assertCountEqual(selected_modules(request, owner), modules, owner)
                 ip = next(row for row in request["stages"] if row["name"] == "ion_processor_static")
                 self.assertTrue(ip["selected"])
-                self.assertEqual(ip["command"]["script"],
-                                 "tools/repository/ip_verify.ps1")
-                self.assertFalse({"SelectedTestModules", "ChangedTestModules"} & ip["command"]["parameters"].keys())
+                self.assertEqual(ip["command"]["arguments"][2:],
+                                 ["discover", "-s", "tests/components/ion_processor", "-p", "test_*.py"])
 
         request, _ = self.plan("-ChangedPath", "tests/contracts/test_support/unknown_fixture.py")
         for owner in expected:

@@ -5,7 +5,7 @@ import argparse
 from pathlib import Path
 from typing import Any
 import base64
-from contextlib import ExitStack,contextmanager
+from contextlib import ExitStack,contextmanager,nullcontext
 import hashlib
 import json
 
@@ -18,7 +18,7 @@ from msplatform.particle_release.release import validate_materialized_release
 from msplatform.io.release_state_table import read_release_state_table
 from msplatform.io.file_identity import file_sha256
 from msplatform.adapters.simion.oa_focus_events import _events, read_observation_wire
-from msplatform.execution.owner import store_growth_accountant
+from msplatform.execution.owner import publish_guarded_analysis
 from msplatform.io.file_identity import guarded_file_identity
 from msplatform.results.particle_data import read_particle_data
 from msplatform.results.oa_focus import guard_focus_analysis, read_focus_source_projection, write_focus_observations
@@ -118,33 +118,20 @@ def publish_focus_analysis(*, store, source_run_id: str, budget_bytes: int,
         # The selected scientific rows already live in the manifest-bound native event table.
         for key in ('selected_exit_states', 'selected_focus_states'):
             result['measurements'].pop(key)
-        run_id, work = store.begin_run()
-        with store.run_writer(run_id):
-            try:
-                with store.reserve(budget_bytes) as reservation:
-                    store.mark_running(run_id)
-                    account = store_growth_accountant(store, reservation, budget_bytes, work)
-                    (work / 'model_facts.json').write_text(json.dumps(facts, ensure_ascii=False, allow_nan=False,
-                        indent=2, sort_keys=True) + '\n', encoding='utf8')
-                    (work / 'analysis.json').write_text(json.dumps(result, ensure_ascii=False, allow_nan=False,
-                        indent=2, sort_keys=True) + '\n', encoding='utf8')
-                    (work / 'provenance.json').write_text(json.dumps(dict(schema_version=1,
-                        role='oa_focus_analysis_provenance', source_run_id=source_run_id,
-                        source_manifest_sha256=hashlib.sha256(manifest_path.read_bytes()).hexdigest(),
-                        exit_surface_id=exit_surface_id, focus_surface_id=focus_surface_id), indent=2) + '\n', encoding='utf8')
-                    account(work)
-                    _, published = store.publish_run(work, run_id=run_id)
-                return dict(run_id=run_id, path=str(published), source_run_id=source_run_id,
-                            analysis=json.loads((store.inspect_run(run_id) / 'analysis.json').read_text(encoding='utf8')))
-            except BaseException as failure:
-                state = store.run_status(run_id)
-                status = state['execution_status']
-                if status == 'running' and state['publication_status'] != 'publishing':
-                    store.finish_run(run_id, 'failed', reason=str(failure))
-                elif status == 'queued':
-                    store.set_queued_reason(run_id, str(failure))
-                failure.add_note('Store run_id: ' + run_id)
-                raise
+        def materialize(work, _final_path):
+            (work / 'model_facts.json').write_text(json.dumps(facts, ensure_ascii=False, allow_nan=False,
+                indent=2, sort_keys=True) + '\n', encoding='utf8')
+            (work / 'analysis.json').write_text(json.dumps(result, ensure_ascii=False, allow_nan=False,
+                indent=2, sort_keys=True) + '\n', encoding='utf8')
+            (work / 'provenance.json').write_text(json.dumps(dict(schema_version=1,
+                role='oa_focus_analysis_provenance', source_run_id=source_run_id,
+                source_manifest_sha256=hashlib.sha256(manifest_path.read_bytes()).hexdigest(),
+                exit_surface_id=exit_surface_id, focus_surface_id=focus_surface_id), indent=2) + '\n', encoding='utf8')
+
+        _, run_id, published = publish_guarded_analysis(store, reserve_bytes=budget_bytes,
+            prepare=nullcontext((materialize, ())), enforce_budget=True)
+        return dict(run_id=run_id, path=str(published), source_run_id=source_run_id,
+                    analysis=json.loads((store.inspect_run(run_id) / 'analysis.json').read_text(encoding='utf8')))
 
 
 @contextmanager

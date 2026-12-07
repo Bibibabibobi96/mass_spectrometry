@@ -1736,10 +1736,8 @@ $results|ConvertTo-Json -Depth 8 -Compress
                                           rf["ChangedTestModules"])
                         if path == rf_paths[0]:
                             ip = stages["ion_processor_static"]
-                            self.assertEqual(ip["command"]["script"],
-                                "tools/repository/ip_verify.ps1")
-                            ip_gate = (REPO_ROOT / ip["command"]["script"]).read_text(encoding="utf-8")
-                            self.assertIn("tools.repository.gate_unittest discover", ip_gate)
+                            self.assertEqual(ip["command"]["arguments"][2:],
+                                             ["discover", "-s", "tests/components/ion_processor", "-p", "test_*.py"])
                             self.assertTrue((REPO_ROOT / "tests/components/ion_processor/test_functional.py").is_file())
                             modules = set()
                             for name, stage in stages.items():
@@ -2736,16 +2734,17 @@ ConvertTo-Json -InputObject $results -Depth 16 -Compress
                         common / "oatof_verify.ps1")
         (common / "verify_oa_geometry.ps1").write_text(
             "# Inert geometry prerequisite for owner transport only.\n", encoding="utf-8")
-        for source in ("src/msplatform/applications/oa_design.py",
-                       "src/msplatform/applications/oa_geometry_publication.py",
+        for source in ("src/msplatform/applications/oa_geometry_publication.py",
                        "src/msplatform/components/single_reflection_tof/reflectron_theory.py",
                        "src/msplatform/assembly/models/oa_tof/accelerator_reflectron.py",
                        "src/msplatform/components/orthogonal_accelerator/accelerator_time_focus.py"):
             path = root / source
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text("# Inert theory prerequisite for owner transport only.\n", encoding="utf-8")
-        (root / "src/msplatform/applications/oa_design.py").write_text(
-            "import os\nfrom pathlib import Path\nPath(os.environ['LEAF_EVENTS']).write_text('preflight\\n')\n", encoding="utf-8")
+        (root / "src/msplatform/components/orthogonal_accelerator/accelerator_time_focus.py").write_text(
+            "import os, sys\nfrom pathlib import Path\n"
+            "if '--self-test' in sys.argv:\n"
+            "    Path(os.environ['LEAF_EVENTS']).write_text('preflight\\n')\n", encoding="utf-8")
         for package in ("src/msplatform",
                         "src/msplatform/components", "src/msplatform/components/single_reflection_oa_tof",
                         "src/msplatform/components/single_reflection_tof", "src/msplatform/components/orthogonal_accelerator",

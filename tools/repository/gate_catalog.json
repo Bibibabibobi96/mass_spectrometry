@@ -8319,10 +8319,6 @@
           "reason": "ion_processor_field_diagnostic_changed"
         },
         {
-          "exact": "tools/repository/ip_verify.ps1",
-          "reason": "ip_verify_dispatch_changed"
-        },
-        {
           "regex": "^src/msplatform/(?:inputs/ion_processor_records|compute/ion_processor|applications/(?:ion_processor|ip_diagnostics|ip_field_derivative_worker|ip_population_analysis)|results/(?:ip_diagnostics|ip_recorded_case)|analysis/ip_section_diagnostics)\\.py$",
           "reason": "ion_processor_typed_population_changed"
         },
@@ -8481,16 +8477,12 @@
         }
       ],
       "command": {
-        "runner": "powershell",
-        "script": "tools/repository/ip_verify.ps1",
-        "parameters": {
-          "PythonExe": "{python}"
-        }
+        "runner": "python",
+        "arguments": ["-m", "tools.repository.gate_unittest", "discover", "-s", "tests/components/ion_processor", "-p", "test_*.py"]
       },
       "test_selection": {
         "roots": ["tests/components/ion_processor/"],
         "scope": "tests/components/ion_processor/",
-        "module_parameter": "SelectedTestModules",
         "dependencies": [
           {
             "matches": [{"exact": "src/msplatform/io/ip_collision_observations.py", "reason": "ion_processor_collision_observation_codec_changed"}],

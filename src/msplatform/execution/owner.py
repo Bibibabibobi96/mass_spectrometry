@@ -176,8 +176,9 @@ def _publish_analysis_payload(store, reserve_bytes, prepared):
                 except BaseException as failure:
                     primary = failure
                     try:
-                        status = store.run_status(run_id)['execution_status']
-                        if status == 'running':
+                        state = store.run_status(run_id)
+                        status = state['execution_status']
+                        if status == 'running' and state['publication_status'] != 'publishing':
                             store.finish_run(run_id, 'cancelled' if isinstance(failure, KeyboardInterrupt) else 'failed', reason=str(failure))
                         elif status == 'queued':
                             store.set_queued_reason(run_id, str(failure))
