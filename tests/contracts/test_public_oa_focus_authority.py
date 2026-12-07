@@ -15,6 +15,37 @@ from tests.contracts.test_support.oa_focus_native_input import make_focus_native
 
 
 class PublicOaFocusAuthorityTests(unittest.TestCase):
+    def test_exact_focus_source_rejects_relative_and_tampered_records(self):
+        from msplatform.inputs.oa_focus import hold_focus_source
+        from msplatform.io.manifest_records import file_record
+
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory).resolve() / "campaign.json"
+            source.write_bytes(b'{"phase": 0}')
+            original = file_record(source)
+            with ExitStack() as held:
+                with self.assertRaisesRegex(ValueError, "requires an absolute recorded path"):
+                    hold_focus_source(held, dict(original, path=source.name))
+            source.write_bytes(b'{"phase": 1}')
+            with ExitStack() as held:
+                with self.assertRaisesRegex(AssertionError, "SHA-256 changed"):
+                    hold_focus_source(held, original)
+
+    @unittest.skipUnless(os.name == "nt", "Windows write exclusion required")
+    def test_exact_focus_source_is_held_until_the_callers_scope_closes(self):
+        from msplatform.inputs.oa_focus import hold_focus_source
+        from msplatform.io.manifest_records import file_record
+
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory).resolve() / "campaign.json"
+            source.write_bytes(b'{}')
+            original = file_record(source)
+            with ExitStack() as held:
+                self.assertEqual(hold_focus_source(held, original), source)
+                with self.assertRaises(PermissionError):
+                    source.write_bytes(b'should be blocked')
+            source.write_bytes(b'{"released": true}')
+
     def test_guarded_projection_binds_campaign_contract_and_model(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

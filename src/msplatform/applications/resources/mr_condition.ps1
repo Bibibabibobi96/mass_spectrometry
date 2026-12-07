@@ -695,9 +695,12 @@ try{
       $workpointManifestData=Get-Content -LiteralPath $workpointManifest -Raw -Encoding UTF8|ConvertFrom-Json -AsHashtable
       $workpointSummary=Get-Content -LiteralPath (Join-Path $workpointRun 'summary.json') -Raw -Encoding UTF8|ConvertFrom-Json -AsHashtable
       if($WorkpointStoreHandoff-and-not(Test-Path -LiteralPath (Join-Path $workpointRun 'results\best_physical_workpoint_handoff.json') -PathType Leaf)){
-        if($workpointManifestData.status-eq'success'-and$workpointSummary.role-eq'mrtof_downstream_workpoint_iteration_summary'-and
-           $workpointSummary.scientific_status-eq'checkpoint'-and$workpointSummary.workflow_outcome-eq'workpoint_incomplete_downstream_blocked'-and
-           $workpointSummary.external_interruption-eq$false){
+        if($workpointManifestData.status-eq'success'-and$workpointSummary.scientific_status-eq'checkpoint'){
+          $classify='import sys; from pathlib import Path; from msplatform.io.strict_json import load_json_object; from msplatform.applications.mr_workpoint_control import workpoint_checkpoint_outcome; print(workpoint_checkpoint_outcome(load_json_object(Path(sys.argv[1]))))'
+          $disposition=(& $python -I -B -c $classify (Join-Path $workpointRun 'summary.json')) -join "`n"
+          if($LASTEXITCODE-ne0-or$disposition-cne'nonqualified'){
+            throw 'N=1 iteration did not publish a qualified physical workpoint or a scientific nonqualification.'
+          }
           Complete-PhysicalConditionWarning -Package $package `
             -Outcome 'warning_n1_workpoint_not_qualified__continue_parameter_scan' `
             -Stage 'n1_workpoint' -Reason ([string]$workpointSummary.reason) `

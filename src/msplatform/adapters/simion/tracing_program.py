@@ -788,15 +788,6 @@ def _upstream_rod_drive(upstream: Mapping[str, Any]) -> dict[str, Any]:
     return {"drive": projected, "electrodes": rows, "common_potentials_v": common}
 
 
-def _rf_kernel_electrodes(rod_drive: Mapping[str, Any]) -> list[dict[str, Any]]:
-    """Use one physical-rod-to-common-RF-kernel projection in both scopes."""
-    rows = {int(row["electrode_id"]): row for row in rod_drive["electrodes"]}
-    return [{"electrode_id": eid, "electrode_group": int(rows[eid]["electrode_group"]),
-             "polarity": 1 if int(rows[eid]["electrode_group"]) == 1 else -1,
-             "common_mode_v": rod_drive["common_potentials_v"][eid]}
-            for eid in ROD_ELECTRODE_IDS]
-
-
 def resolve_standalone_dynamic_operating_coefficients(
     pa_plus_model: Mapping[str, Any],
     upstream: Mapping[str, Any],

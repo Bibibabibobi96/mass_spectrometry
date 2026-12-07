@@ -751,11 +751,25 @@ class MrConditionExecutionTests(unittest.TestCase):
             "warning_n1_workpoint_not_qualified__continue_parameter_scan",
             self.source,
         )
-        self.assertIn("workpoint_incomplete_downstream_blocked", self.source)
-        self.assertIn("$workpointSummary.external_interruption-eq$false", self.source)
         self.assertIn("failure_stage=$failureStage", self.source)
         self.assertNotIn("Complete-FailedRun", self.source)
         self.assertIn("run_managed_stage", STORE_OWNER.read_text(encoding="utf-8"))
+
+    def test_shared_checkpoint_classifier_preserves_science_and_interruption(self):
+        from msplatform.applications.mr_workpoint_control import (
+            WORKPOINT_SUMMARY_ROLE, workpoint_checkpoint_outcome,
+        )
+        base = dict(role=WORKPOINT_SUMMARY_ROLE, status='checkpoint', external_interruption=False,
+                    workflow_outcome='workpoint_incomplete_downstream_blocked')
+        self.assertEqual(workpoint_checkpoint_outcome(base), 'nonqualified')
+        sealed = dict(base, status='success', scientific_status='checkpoint')
+        self.assertEqual(workpoint_checkpoint_outcome(sealed), 'nonqualified')
+        self.assertEqual(workpoint_checkpoint_outcome(dict(sealed, status='interrupted',
+            external_interruption=True, workflow_outcome='something_else')), 'interrupted')
+        for change in (dict(role='other'), dict(scientific_status='success'),
+                       dict(external_interruption=0), dict(workflow_outcome='other')):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                workpoint_checkpoint_outcome(dict(base, **change))
 
     def test_native_family_is_passed_without_pa_materialization(self) -> None:
         self.assertNotIn("native_runtime_checkpoint_path", self.source)

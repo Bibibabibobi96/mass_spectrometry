@@ -6,12 +6,9 @@ from dataclasses import asdict
 import json
 from pathlib import Path
 from msplatform.inputs.ip_geometry_comparison import IonProcessorGeometryComparisonRequest
-from msplatform.io.manifest_records import record_path, validate_file_record
-from msplatform.io.file_identity import guarded_file_identity
+from msplatform.io.manifest_records import record_path
 from msplatform.execution.retention import file_record, verify_record, classify_file
-from msplatform.execution.native_source_guard import guard_historical_run, guard_stopped_store_evidence, store_manifest_asset
-from msplatform.contracts.native_process_receipt import validate_writer_completion
-from msplatform.results.historical_run import HistoricalRun, guard_historical_writer
+from msplatform.execution.native_source_guard import guard_historical_run, store_manifest_asset
 from msplatform.results import ip_geometry_evidence as evidence
 from msplatform.analysis import ip_geometry_comparison as science
 from msplatform.analysis import ip_geometry_figures as figures
@@ -20,7 +17,7 @@ from msplatform.analysis import ip_aperture_acceptance as aperture_acceptance_di
 from msplatform.analysis.ip_extraction_comparison import prepare_statistics
 from msplatform.analysis.ip_extraction_figures import COLORS, MARKERS
 from msplatform.analysis.ip_geometry_figures import LINESTYLES
-from msplatform.applications.ip_recorded_comparison import load_recorded_case, prepare_spatial_crossings
+from msplatform.applications.ip_recorded_comparison import hold_recorded_ip_source, load_recorded_case, prepare_spatial_crossings
 from msplatform.components.ion_processor.observation_contracts import validate_numerical_boundaries
 from msplatform.components.ion_processor.native_geometry import recorded_native_projection
 from msplatform.components.ion_processor import section_geometry
@@ -93,38 +90,6 @@ def prepare_geometry_sections(cases):
     return result
 
 
-def _source_view(held, record, artifact_store):
-    """Reuse actual successful/stopped authority, never infer writer death."""
-    record = validate_file_record(record, "geometry source manifest")
-    path = record_path(record)
-    held.enter_context(guarded_file_identity(path, expected_bytes=record["bytes"], expected_sha256=record["sha256"]))
-    manifest = _json(path)
-    if manifest.get("status") == "success":
-        return held.enter_context(guard_historical_run(record,
-            expected_project="ion_processor", expected_mode="native_electrode_functional"))
-    if manifest.get("status") != "failed":
-        raise ValueError("geometry comparison requires completed recorded observations")
-    if (artifact_store is not None and path.is_relative_to(artifact_store.root/"assets/native_stage")
-            and store_manifest_asset(artifact_store, path) is not None):
-        manifest, _ = held.enter_context(guard_stopped_store_evidence(artifact_store, record))
-        if (manifest.get("role") != "simulation_run_manifest" or type(manifest.get("schema_version")) is not int
-                or manifest["schema_version"] not in (1, 2)
-                or manifest.get("project") != "ion_processor" or manifest.get("mode") != "native_electrode_functional"
-                or manifest.get("run_id") != path.parent.name):
-            raise ValueError("failed geometry source identity differs")
-        config_record = validate_file_record(manifest["run_config"], "failed geometry source configuration")
-        config_path = record_path(config_record, base_dir=path.parent)
-        if config_path != path.parent/"run_config.json":
-            raise ValueError("failed geometry source configuration path differs")
-        held.enter_context(guarded_file_identity(config_path, expected_bytes=config_record["bytes"], expected_sha256=config_record["sha256"]))
-        config = _json(config_path)
-        if any(config.get(name) != manifest.get(name) for name in ("run_id", "project", "mode")):
-            raise ValueError("failed geometry source configuration identity differs")
-        return HistoricalRun(path.parent, manifest, config, held)
-    return held.enter_context(guard_historical_writer(record, project="ion_processor",
-        mode="native_electrode_functional", writer_validator=validate_writer_completion))
-
-
 def compare_ion_processor_geometry(request, *, artifact_store, budget_bytes: int):
     """Publish one independently owned recorded comparison; no native replay."""
     from msplatform.storage import ArtifactStore
@@ -146,7 +111,7 @@ def compare_ion_processor_geometry(request, *, artifact_store, budget_bytes: int
             if asset is not None and artifact_store.asset_status(asset)["state"] == "ready":
                 held.enter_context(artifact_store.claim_verified(asset))
                 assets.add(asset)
-            source = _source_view(held, case.source_manifest, artifact_store)
+            source = hold_recorded_ip_source(held, case.source_manifest, artifact_store)
             if any(destination.is_relative_to(source.root) or source.root.is_relative_to(destination)
                    for destination in ((artifact_store.root/"work").resolve(), (artifact_store.root/"runs").resolve())):
                 raise ValueError("geometry comparison requires a distinct nonnested Store publication owner")
@@ -289,9 +254,11 @@ def _implementation_sources():
     from msplatform.analysis import ip_spatial_crossings, ip_extraction_comparison
     from msplatform.components.ion_processor import native_geometry
     from msplatform.inputs import ip_geometry_comparison
-    return {name: file_record(Path(module.__file__)) for name, module in (
+    source_admission = file_record(Path(hold_recorded_ip_source.__code__.co_filename))
+    records = {name: file_record(Path(module.__file__)) for name, module in (
         ("criteria", science), ("rendering", figures), ("evidence", evidence),
         ("record_decoder", ip_recorded_case), ("crossings", ip_spatial_crossings),
         ("population", ip_extraction_comparison), ("physical_authority", native_geometry),
         ("sections", section_geometry), ("request", ip_geometry_comparison),
         ("table_codec", table_codec))}
+    return {**records, "source_admission": source_admission}

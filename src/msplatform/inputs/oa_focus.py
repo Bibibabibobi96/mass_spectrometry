@@ -7,7 +7,18 @@ from pathlib import Path
 
 from msplatform.components.orthogonal_accelerator.focus_design import FocusDesignError
 from msplatform.io.file_identity import guarded_file_identity
-from msplatform.io.manifest_records import file_record,verify_record
+from msplatform.io.manifest_records import file_record,record_path,validate_file_record,verify_record
+
+
+def hold_focus_source(stack, record):
+    """Hold an exact absolute file record through the caller’s existing source scope."""
+    record = validate_file_record(record, 'OA focus flight source')
+    if not Path(record['path']).is_absolute():
+        raise ValueError('OA focus source identity requires an absolute recorded path')
+    path = record_path(record).resolve(strict=True)
+    verify_record('OA focus flight source', record)
+    stack.enter_context(guarded_file_identity(path, expected_bytes=record['bytes'], expected_sha256=record['sha256']))
+    return path
 
 
 @contextmanager
@@ -40,8 +51,6 @@ def capture_focus_campaign(campaign_path):
 
 def current_focus_runtime_records(checkpoint, *, owner_run, cache_key, generation_sha256, electrode_count):
     """Interpret the current checkpoint only; historical size-only JSON is not flight input."""
-    from msplatform.io.manifest_records import validate_file_record
-
     if type(checkpoint.get('schema_version')) is not int or checkpoint['schema_version'] != 2:
         raise ValueError('current Focus runtime requires a version-2 checkpoint with member SHA-256')
     directory = Path(owner_run) / 'inputs/focus_runtime'

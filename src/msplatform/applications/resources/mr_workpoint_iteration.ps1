@@ -135,6 +135,14 @@ if ($ResumeParentCheckpoint -and -not $ResumeSuccessfulChildManifest -and -not $
 }
 
 
+function Get-WorkpointTrialMaterializationPath {
+  param([Parameter(Mandatory)][string]$ManifestPath,[switch]$AllowColdHistorical)
+  $historical=if($AllowColdHistorical){'1'}else{'0'}
+  $path=& $python -I -B -X utf8 -c 'import sys; from pathlib import Path; from msplatform.applications.mr_workpoint_observation import read_trial_materialization; print(read_trial_materialization(Path(sys.argv[1]), allow_cold_historical=sys.argv[2]=="1")[0])' $ManifestPath $historical
+  if($LASTEXITCODE-ne0-or[string]::IsNullOrWhiteSpace([string]$path)){throw "Trial materialization verification failed: $ManifestPath"}
+  return [string]$path
+}
+
 function New-InitialGroupedWorkpointDecision {
   param(
     [Parameter(Mandatory)][Collections.IDictionary]$Proposal,
@@ -145,7 +153,7 @@ function New-InitialGroupedWorkpointDecision {
   )
   $baselineManifest = (Resolve-Path -LiteralPath ([string]$Proposal.baseline_manifest)).Path
   $baselineObservation = Get-ManifestOutputPath -ManifestPath $baselineManifest -FileName 'two_prism_trial_observation.json'
-  $baselineMaterialization = Get-ManifestOutputPath -ManifestPath $baselineManifest -FileName 'two_prism_trial_materialization.json'
+  $baselineMaterialization = Get-WorkpointTrialMaterializationPath -ManifestPath $baselineManifest -AllowColdHistorical
   & {
     & $python -I -B -c "from msplatform.applications.mr_workpoint_observation import decide_recorded_flight; decide_recorded_flight()" `
       --prior $ProposalPath --observation $baselineObservation --materialization $baselineMaterialization `
@@ -552,7 +560,7 @@ function Find-ContinuationTransportSeed {
     if($index-eq0-and$RetainBaselineGuiWorkbench){$arguments.RetainGuiWorkbench=$true}
     Invoke-CenterTrial -Arguments $arguments | Out-Host
     $manifest=[string]$script:lastOaMrResult.manifest.path
-    $materialization=Get-ManifestOutputPath -ManifestPath $manifest -FileName 'two_prism_trial_materialization.json'
+    $materialization=Get-WorkpointTrialMaterializationPath -ManifestPath $manifest
     $receipt=Get-Content -LiteralPath $materialization -Raw|ConvertFrom-Json
     $voltages=@(@($receipt.stripe_biases_v)+@($receipt.prism_voltages_v)|ForEach-Object{[double]$_})
     if($voltages.Count-ne4-or$voltages[2]-ne$prisms[0]-or$voltages[3]-ne$prisms[1]){
@@ -570,7 +578,7 @@ function Get-WorkpointBootstrapEvidence {
   & $python -I -B -c 'from msplatform.execution.manifest_verification import main; from msplatform.adapters.simion.native_completion import retention_api; main(retention_api=retention_api)' $Manifest --require-status success `
     --require-project instrument_assembly --require-mode oa_mr | Out-Host
   if($LASTEXITCODE-ne0){throw 'Centre trial manifest is not verified success.'}
-  $materialization=Get-ManifestOutputPath -ManifestPath $Manifest -FileName 'two_prism_trial_materialization.json'
+  $materialization=Get-WorkpointTrialMaterializationPath -ManifestPath $Manifest
   $observationPath=Get-ManifestOutputPath -ManifestPath $Manifest -FileName 'two_prism_trial_observation.json'
   $receipt=Get-Content -LiteralPath $materialization -Raw|ConvertFrom-Json -AsHashtable
   $observation=Get-Content -LiteralPath $observationPath -Raw|ConvertFrom-Json -AsHashtable
@@ -889,7 +897,7 @@ function Complete-StagedTrial {
   $child=[string]$Pending.child_manifest
   $childDocument=Get-Content -LiteralPath $child -Raw|ConvertFrom-Json
   if($childDocument.status-ne'success'-or$childDocument.run_id-ne$Pending.child_run_id){throw 'Pending stage child is not the declared successful run.'}
-  $materialization=Get-Content -LiteralPath (Get-ManifestOutputPath -ManifestPath $child -FileName 'two_prism_trial_materialization.json') -Raw|ConvertFrom-Json
+  $materialization=Get-Content -LiteralPath (Get-WorkpointTrialMaterializationPath -ManifestPath $child) -Raw|ConvertFrom-Json
   $actual=@($materialization.stripe_biases_v)+@($materialization.prism_voltages_v)
   if($actual.Count-ne4-or@((0..3)|Where-Object{-not[double]::IsFinite([double]$actual[$_])-or[double]$actual[$_]-ne[double]$Pending.voltages_v[$_]}).Count){throw 'Pending stage child voltages differ from the persisted trial.'}
   $identityCode="import sys; from pathlib import Path; from msplatform.applications.mr_workpoint_observation import read_stage_observation; a=read_stage_observation(Path(sys.argv[1])); c=read_stage_observation(Path(sys.argv[2])); assert a['frozen_problem']==c['frozen_problem'], 'Pending stage child frozen problem differs'"
@@ -946,7 +954,7 @@ function Update-StagedAnchorFieldProtection {
   }
   foreach($consumer in @($consumers|Select-Object -Unique)){
   if($consumer-in@($script:restoredAnchorFieldProtection.groups|ForEach-Object{$_.anchor_manifest})){continue}
-  $materializationPath=Get-ManifestOutputPath -ManifestPath $consumer -FileName 'two_prism_trial_materialization.json'
+  $materializationPath=Get-WorkpointTrialMaterializationPath -ManifestPath $consumer
   $materialization=Get-Content -LiteralPath $materializationPath -Raw|ConvertFrom-Json
   # Only the replayed live anchor needs payloads; historical columns remain
   # sealed metadata consumers even after their owner has retired the PA.
@@ -1024,7 +1032,7 @@ function Import-StagedStripeColumns {
   foreach($axis in $Columns.Keys){
     $child=[string]$Columns[$axis]
     $document=Get-Content -LiteralPath $child -Raw|ConvertFrom-Json
-    $material=Get-Content -LiteralPath (Get-ManifestOutputPath -ManifestPath $child -FileName 'two_prism_trial_materialization.json') -Raw|ConvertFrom-Json
+    $material=Get-Content -LiteralPath (Get-WorkpointTrialMaterializationPath -ManifestPath $child) -Raw|ConvertFrom-Json
     $actual=[double[]](@($material.stripe_biases_v)+@($material.prism_voltages_v))
     $anchor=[double[]]$empty.voltages_v
     $changed=@(0..3|Where-Object{$actual[$_]-ne$anchor[$_]})
@@ -1179,10 +1187,13 @@ function Find-AcceptedRecoveryAnchorEvidence {
     if(-not $child.observation-or-not $child.materialization-or-not(Test-Path -LiteralPath $child.observation)-or-not(Test-Path -LiteralPath $child.materialization)){continue}
     # A later rejected candidate retains the accepted workpoint in its decision.
     # Bind the recovery anchor to the child flight's own materialization instead.
-    $materialization=Get-Content -LiteralPath $child.materialization -Raw|ConvertFrom-Json -AsHashtable
+    if((Get-FileHash -LiteralPath $child.child_manifest -Algorithm SHA256).Hash-ne$child.child_manifest_sha256){throw 'Recovery anchor manifest identity differs from lineage.'}
+    $materializationPath=Get-WorkpointTrialMaterializationPath -ManifestPath $child.child_manifest
+    if((Get-Item -LiteralPath $child.materialization).FullName-ne(Get-Item -LiteralPath $materializationPath).FullName){throw 'Recovery anchor materialization differs from its trial input.'}
+    $materialization=Get-Content -LiteralPath $materializationPath -Raw|ConvertFrom-Json -AsHashtable
     $actual=@($materialization.stripe_biases_v+$materialization.prism_voltages_v|ForEach-Object{[double]$_})
     if($actual.Count-eq4-and@(0..3|Where-Object{[math]::Abs($actual[$_]-$anchorVoltages[$_])-gt1e-10}).Count-eq0){
-      return [ordered]@{observation=$child.observation;materialization=$child.materialization;child_manifest=$child.child_manifest;child_manifest_sha256=$child.child_manifest_sha256}
+      return [ordered]@{observation=$child.observation;materialization=$materializationPath;child_manifest=$child.child_manifest;child_manifest_sha256=$child.child_manifest_sha256}
     }
   }
   throw 'Recovery accepted anchor has no manifest-bound lineage evidence.'
@@ -1667,7 +1678,7 @@ try {
       $transportSeedAttempts=@($transportSeed.attempts)
       $initialChildren=@($seedManifest)
     }
-    $seedMaterialization=Get-ManifestOutputPath -ManifestPath $seedManifest -FileName 'two_prism_trial_materialization.json'
+    $seedMaterialization=Get-WorkpointTrialMaterializationPath -ManifestPath $seedManifest
     $seed=Get-Content -LiteralPath $seedMaterialization -Raw|ConvertFrom-Json
     $seedVoltages=@(@($seed.stripe_biases_v)+@($seed.prism_voltages_v)|ForEach-Object{[double]$_})
     if($seedVoltages.Count-ne4-or@($seedVoltages|Where-Object{-not[double]::IsFinite([double]$_)}).Count){
@@ -1683,18 +1694,24 @@ try {
     $seedManifest=(Resolve-Path -LiteralPath $SeedTrialManifest).Path
     $seedIdentity=Get-Content -LiteralPath $seedManifest -Raw|ConvertFrom-Json -AsHashtable
     if(-not(($seedIdentity.project-eq'instrument_assembly'-and$seedIdentity.mode-eq'oa_mr')-or
-      ($seedIdentity.project-eq$project-and$seedIdentity.mode-eq'finite_3d_two_prism_voltage_trial'))){
+      (-not$staticFieldMode-and$seedIdentity.project-eq$project-and$seedIdentity.mode-eq'finite_3d_two_prism_voltage_trial'))){
       throw 'Voltage seed has an unsupported flight owner/mode pair.'
     }
-    $seedMaterialization=Get-ManifestOutputPath -ManifestPath $seedManifest -FileName 'two_prism_trial_materialization.json'
+    $seedMaterialization=Get-WorkpointTrialMaterializationPath -ManifestPath $seedManifest -AllowColdHistorical:(-not$staticFieldMode)
     $seedProjection=[ordered]@{
       projection_id='mrtof_downstream_voltage_seed_v1';manifest=$seedManifest
-      consumed_output=$seedMaterialization
       assertion_scope='run_config_and_voltage_materialization_only__other_historical_records_not_asserted'
     }
-    & $python -I -B -c 'from msplatform.execution.manifest_verification import main; from msplatform.adapters.simion.native_completion import retention_api; main(retention_api=retention_api)' $seedManifest `
-      --require-status success --require-project $seedIdentity.project --require-mode $seedIdentity.mode `
-      --consumer-projection-id $seedProjection.projection_id --consumed-output $seedMaterialization
+    $seedProjectionArguments=@($seedManifest,'--require-status','success','--require-project',$seedIdentity.project,
+      '--require-mode',$seedIdentity.mode,'--consumer-projection-id',$seedProjection.projection_id)
+    if($seedIdentity.mode-ceq'oa_mr'){
+      $seedProjection['consumed_input']=@{name='trial_materialization';path=$seedMaterialization}
+      $seedProjectionArguments+=@('--consumed-input','trial_materialization',$seedMaterialization)
+    }else{
+      $seedProjection['consumed_output']=$seedMaterialization
+      $seedProjectionArguments+=@('--consumed-output',$seedMaterialization)
+    }
+    & $python -I -B -c 'from msplatform.execution.manifest_verification import main; from msplatform.adapters.simion.native_completion import retention_api; main(retention_api=retention_api)' @seedProjectionArguments
     if($LASTEXITCODE-ne0){throw 'Bootstrap voltage seed manifest is invalid.'}
     $seed=Get-Content -LiteralPath $seedMaterialization -Raw|ConvertFrom-Json
     $seedVoltages=@(@($seed.stripe_biases_v)+@($seed.prism_voltages_v)|ForEach-Object{[double]$_})
@@ -1795,10 +1812,13 @@ try {
     foreach($axis in $stripeSeedColumns.Keys){
       $child=[string]$stripeSeedColumns[$axis]
       $configuration.inputs['stripe_'+$axis+'_child_manifest']=Copy-VerifiedRunInput -Source $child -Destination (Join-Path $package.input_dir ('stripe_'+$axis+'_child_manifest.json'))
+      $materializationName='stripe_'+$axis+'_two_prism_trial_materialization.json'
+      $materializationPath=Get-WorkpointTrialMaterializationPath -ManifestPath $child
+      $configuration.inputs[$materializationName]=Copy-VerifiedRunInput -Source $materializationPath -Destination (Join-Path $package.input_dir $materializationName)
       $childDocument=Get-Content -LiteralPath $child -Raw|ConvertFrom-Json
       foreach($record in $childDocument.outputs){
         $name=[IO.Path]::GetFileName([string]$record.path)
-        if($name-in@('two_prism_trial_materialization.json','two_prism_trial_observation.json')-or[IO.Path]::GetExtension($name)-eq'.log'){
+        if($name-eq'two_prism_trial_observation.json'-or[IO.Path]::GetExtension($name)-eq'.log'){
           $source=Get-ManifestOutputPath -ManifestPath $child -FileName $name
           $configuration.inputs['stripe_'+$axis+'_'+$name]=Copy-VerifiedRunInput -Source $source -Destination (Join-Path $package.input_dir ('stripe_'+$axis+'_'+$name))
         }
@@ -1869,7 +1889,7 @@ try {
     throw 'Initial Jacobian was not measured on the selected native bank.'
   }
   }else{
-    $baselineMaterialization=Get-ManifestOutputPath -ManifestPath $proposal.baseline_manifest -FileName 'two_prism_trial_materialization.json'
+    $baselineMaterialization=Get-WorkpointTrialMaterializationPath -ManifestPath $proposal.baseline_manifest -AllowColdHistorical
     $baselineField=Get-Content -LiteralPath $baselineMaterialization -Raw|ConvertFrom-Json
     if($baselineField.field_binding.mode-ne$staticBindingMode){throw 'Static iteration requires a measured matching static-field Jacobian.'}
   }
@@ -2100,7 +2120,7 @@ try {
       break
     }
     $observation = Get-ManifestOutputPath -ManifestPath $childManifest -FileName 'two_prism_trial_observation.json'
-    $materialization = Get-ManifestOutputPath -ManifestPath $childManifest -FileName 'two_prism_trial_materialization.json'
+    $materialization = Get-WorkpointTrialMaterializationPath -ManifestPath $childManifest
     if($staticFieldMode){
       # The controller's existing assert_trial_matches_jacobian consumes the
       # independently sealed binding and the saved-mesh/numerics family below.
@@ -2126,7 +2146,7 @@ try {
     # controller's evidence binding.
     $childProjectionArgs=@($childManifest,'--require-status','success','--require-project','instrument_assembly',
       '--require-mode','oa_mr','--consumer-projection-id','mrtof_downstream_iteration_child_v1',
-      '--consumed-output',$observation,'--consumed-output',$materialization,
+      '--consumed-output',$observation,'--consumed-input','trial_materialization',$materialization,
       '--consumed-output',$cacheIdentity,'--consumed-output',$childProtectionPath)
     & $python -I -B -c 'from msplatform.execution.manifest_verification import main; from msplatform.adapters.simion.native_completion import retention_api; main(retention_api=retention_api)' @childProjectionArgs
     if ($LASTEXITCODE -ne 0) { throw "Child flight manifest projection is invalid: $childManifest" }

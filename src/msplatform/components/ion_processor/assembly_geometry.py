@@ -38,19 +38,6 @@ def transform_shape(shape: dict, rotation: list, translation: list) -> dict:
     return {"shape": "cylinder3d", "endpoints_mm": ends, "radius_mm": shape["radius_mm"]}
 
 
-def _transform_projection(projection: dict, rotation: list, translation: list) -> list:
-    return [
-        {
-            "namespace": "ion_processor",
-            "electrode_id": e["electrode_id"],
-            "assembly_id": 100 + e["electrode_id"],
-            "name": e["name"],
-            **{k: [transform_shape(s, rotation, translation) for s in e[k]] for k in ("solids", "cutouts")},
-        }
-        for e in projection["electrodes"]
-    ]
-
-
 def derive_lift_seed(source: dict, request: dict) -> float:
     """Apply the explicit voltage policy without rescaling measured trajectories."""
     lift = _finite(source["native_operating_point"]["lift_v"])

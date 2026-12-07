@@ -22,24 +22,6 @@ def _require_sha256(value: object, label: str) -> str:
     return value.upper()
 
 
-def _member_projection(identity: dict, member: dict, *, member_id: str) -> dict:
-    """Project explicit historical evidence onto one unchanged physical solve."""
-    result = dict(identity)
-    result['geometry'] = {key: value for key, value in identity['geometry'].items() if key != 'physical_samples'}
-    result['working_points'] = [member]
-    result['builder_identity'] = {key: identity['builder_identity'][key] for key in ('operating_builder', 'exporter')}
-    if member['kind'] != 'rf_reference':
-        result.pop('rf_reference_voltage_v', None)
-    boundary = identity['boundary_policy']
-    if isinstance(boundary, dict):
-        filename = 'frontend.' + member_id + '.pa'
-        parents = [row for row in boundary['parent_working_points'] if row['name'] == filename]
-        if len(parents) != 1:
-            raise ValueError('fine source does not bind its same-member parent')
-        result['boundary_policy'] = dict(boundary, parent_working_points=parents)
-    return result
-
-
 def _domain_inputs(design: dict, domain: dict, point: dict) -> dict:
     """Bind one linear SIMION PA solve, without source or member label."""
     kind = point['kind']

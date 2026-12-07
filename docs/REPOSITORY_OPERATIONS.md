@@ -1,8 +1,8 @@
 # 公共机制与维护入口
 
-本目录维护跨项目复用的运行、数据和软件机制。器件几何、物理参数、科学工作流及资格由所属项目或
-集成维护；执行命令与工具链先查[操作指南](../docs/OPERATIONS.md)，知识归属见
-[仓库架构](../docs/REPOSITORY_ARCHITECTURE.md)。本页导航公共实现，并说明根级门禁和资源调度的维护边界。
+本页用于定位公共运行、数据、验证及主机资源的实现。器件几何、物理参数与局部细化由 Component 声明，
+组合、放置与连接归 Assembly，具体执行走具名应用与适配器。命令先查[操作指南](OPERATIONS.md)；
+科学资格与交付只对相应固定版本和适用范围成立，D 轮关闭条件见[架构迁移执行记录](development/architecture-migration.md)。
 
 ## 按任务定位
 
@@ -11,13 +11,13 @@
 | 排查软件验证选了哪些阶段、失败退出或日志 | [门禁编排](#门禁编排)、[唯一目录](../tools/repository/gate_catalog.json)、[并行调用器](../tools/repository/parallel_gate_support.ps1) |
 | 排查资源等待、进程归属、阶段切换和释放 | [主机资源实现](#主机资源实现)、[PowerShell入口](../tools/repository/host_execution_lease.ps1)、[调度器](../src/msplatform/execution/host_resource_scheduler.py) |
 | 创建run、冻结输入、发布manifest、保护来源或恢复收尾 | [机器合同与生命周期API](../tools/repository/README.md#python工作流的公共生命周期owner)；小Result保存在run外，当前恢复使用 Store 的 run/stage 恢复接口 |
-| 发现项目、校验设计请求与预览执行计划 | [项目发现与规划](../tools/repository/README.md#项目发现) |
-| 连接组件、解析完整配方与局部范围 | [公共连接合同](../docs/CONNECTIONS.md) |
+| 检查 Component／Assembly 的能力、科学输入和执行范围 | [能力查询与输入诊断](../tools/repository/README.md#能力查询与输入诊断)、[操作指南](OPERATIONS.md#软件验证与科学证据) |
+| 连接组件、解析装配与局部范围 | [公共连接合同](../docs/CONNECTIONS.md) |
 | 构造母群、释放与粒子身份 | [离子释放](../docs/PARTICLE_RELEASE.md) |
 | 计算峰宽、比较场或配对粒子数据 | [公共分析](../tests/analysis/README.md) |
 | 维护COMSOL启动器与共享小模型 | [COMSOL实现](../docs/COMSOL_BACKEND.md) |
 | 维护SIMION执行、PA缓存、批次与恢复 | [SIMION实现](../docs/SIMION_ADAPTER.md)；批次协调使用 `Invoke-SimionBatchPhase`，科学物化和接受条件由调用方提供 |
-| 维护STEP导入、SolidWorks生成和引用检查 | [SolidWorks桥接](../docs/SOLIDWORKS.md) |
+| 按需导出或冷读 STEP | [独立 STEP 例子](#独立导出-step普通安装后的最短完整例子)；[SolidWorks 查看](SOLIDWORKS.md)是另行选择，不是安装、导出或模拟的前置 |
 | 定位源码、产物、执行表示与主机库 | [路径机制](../docs/PATHS.md#公共运行根与原生执行表示)；身份使用持久位置，原生参数使用本次执行表示 |
 
 新参考链的容量预留、保留与回收唯一执行入口为 `ArtifactStore.reserve/collect` 和 `msplatform gc`。
@@ -34,8 +34,9 @@ remain allowed; this is a dependency check, not a runtime reflection sandbox.
 
 ## 直接请求和产物记录
 
-`calculate` 接受独立领域请求。参考追踪可从同一已发布场引用或明确的计算输入取得场；
-公开 `run-batch` 使用相同追踪与 Store。科研目录只保存作者输入和结论。
+`msplatform.compute.api.calculate(request)` 是 Python 请求入口，不是命令名。通用追踪使用
+`msplatform validate`／`msplatform run`；参考 TOML 的参数展开另用 `msplatform run-batch`，共用参考追踪与 Store。
+科研目录保存作者输入与结论。
 重分析按显式适用产物读取，源或观测缺失时给出具体拒绝。气场、CAD 等操作的部署与物理输入分开传入。
 
 Run 表达实际提交或尝试。stage 表达执行与保护需要，独立产品通过已发布引用衔接。显式 Store 根有
@@ -45,16 +46,16 @@ Run 表达实际提交或尝试。stage 表达执行与保护需要，独立产�
 
 ## 科学核心发行与旧入口
 
-`mass-spectrometry-analysis` 0.4开发版的实现位于 `src/msplatform/`，使用 Python 3.11 与标准
-setuptools src 布局。正式 API 是 `msplatform.particle_release.release` 的请求校验、生成、物化和读回，
+发行名、版本及 `msplatform` console script 由 [pyproject.toml](../pyproject.toml) 声明；Python 3.11，源码在 `src/msplatform/`。
+公共 API 包括 `msplatform.particle_release.release` 的请求校验、生成、物化和读回，
 `msplatform.assembly.resolve_assembly` 的完整布局与局部范围派生，
 `msplatform.analysis.peak_metrics` 的 `AnalysisSettings`、`compute_time_peak_metrics`、`half_height_width`，
 以及 `msplatform.contracts` 的刚体变换、粒子物理和本地 schema 校验。
-0.3新增规范母群计数、中立转移状态、版本化电极绑定及强制方法元数据的名义质量峰入口；
-电极组公开字段使用`electrode_group_id`，component3/plan5/binding2显式升版，旧资源含义保持。
-普通文件摘要位于 `msplatform.io.file_identity`；P3开始实迁所选链的器件、SIMION编译和唯一执行机制，
-当前已验证范围及尚未闭合的原生／恢复出口只查[集成状态](../docs/INTEGRATION.md#当前边界)。
-参数、单位和资格边界查上述离子释放、连接和分析说明；安装不授予原生或科学资格。
+文件摘要位于 `msplatform.io.file_identity`。安装与实际作者输入见[追踪操作](TRACING.md#安装与运行)；
+不要以安装成功或旧版见证推断当前原生资格。旧版接口与科学证据从[集成历史](INTEGRATION.md#分批历史证据)追溯。
+历史 0.3 版增加规范母群计数、中立转移状态、版本化电极绑定及强制方法元数据的名义质量峰入口；
+该批电极组使用 `electrode_group_id`，当时的 component3／plan5／binding2 不用作当前作者模板。
+
 
 RF component reconstruction recompiles the explicit author request and compares
 the complete resolved design, preserving its explicit provenance records.

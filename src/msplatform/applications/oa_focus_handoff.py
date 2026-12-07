@@ -6,7 +6,8 @@ from functools import partial
 import json
 from pathlib import Path
 
-from msplatform.applications.oa_focus_flight import _admit,_bound,_hold,_flight_analysis
+from msplatform.applications.oa_focus_flight import _admit,_bound,_flight_analysis
+from msplatform.inputs.oa_focus import hold_focus_source
 from msplatform.applications.oa_mr_runtime import _store_response_bank_record,_private_runtime_record
 from msplatform.assembly.models.oa_mr import project_accepted_focus_to_mr,FocusHandoffError
 from msplatform.execution.completion import no_particle_batch_completion_api
@@ -72,7 +73,7 @@ def publish_focus_handoff(request, *, context, artifact_store, run_id):
         claimed=stack.enter_context(artifact_store.claim(asset_id))
         if claimed.resolve()!=generation:
             raise FocusHandoffError('OA-MR handoff response bank has another Store owner')
-        _hold(stack,result['store_response_bank_manifest'])
+        hold_focus_source(stack,result['store_response_bank_manifest'])
         bank,cache_manifest=_store_response_bank_record(artifact_store,generation,result['cache_key'],
             result['generation_sha256'],plan['electrode_count'],asset_id,result['store_response_bank_manifest'])
         runtime=_private_runtime_record(result,result['cache_key'],result['generation_sha256'],plan['electrode_count'])
@@ -89,8 +90,9 @@ def publish_focus_handoff(request, *, context, artifact_store, run_id):
         from msplatform.applications import oa_mr_runtime,oa_focus_flight
         from msplatform.assembly.models import oa_mr
         implementation_records=[file_record(p) for p in (Path(__file__).resolve(),Path(oa_mr_runtime.__file__).resolve(),
-            Path(oa_focus_flight.__file__).resolve(),Path(oa_mr.__file__).resolve())]
-        for record in implementation_records:_hold(stack,record)
+            Path(oa_focus_flight.__file__).resolve(),Path(oa_mr.__file__).resolve(),
+            Path(hold_focus_source.__code__.co_filename).resolve())]
+        for record in implementation_records:hold_focus_source(stack,record)
         records += [file_record(flight),file_record(analysis_path),file_record(cache_manifest)]
         result=run_managed_stage(context,descriptor=dict(project='orthogonal_accelerator',
             mode='component_focus_mr_handoff',software=['Python 3.11']),run_id=run_id,

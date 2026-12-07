@@ -21,6 +21,24 @@ def _bind_gate_fixture(root):
     (root/'run_manifest.json').write_text(json.dumps(dict(project='instrument_assembly', mode='oa_mr', status='success', outputs=outputs)), encoding='utf-8')
 
 
+def _write_current_screening_materialization(root, value):
+    from msplatform.io.manifest_records import file_record
+
+    result = root / "results"
+    result.mkdir(exist_ok=True)
+    materialization = result / "two_prism_trial_materialization.json"
+    materialization.write_text(json.dumps(dict(schema_version=1, role="mrtof_finite_3d_two_prism_voltage_trial",
+        status="materialized", **value)), encoding="utf-8")
+    config = root / "run_config.json"
+    identity = dict(schema_version=1, run_id=root.name, project="instrument_assembly", mode="oa_mr")
+    config.write_text(json.dumps(dict(**identity, inputs={}, parameters={})), encoding="utf-8")
+    manifest = root / "run_manifest.json"
+    manifest.write_text(json.dumps(dict(**identity, role="simulation_run_manifest", status="success",
+        run_config=file_record(config), inputs=dict(trial_materialization=file_record(materialization)),
+        outputs=[file_record(p) for p in result.glob("*.json") if p != materialization])), encoding="utf-8")
+    return materialization
+
+
 class MrWorkpointAssessmentTests(unittest.TestCase):
     def test_inherit_source_uses_verified_release_and_preserves_sampling(self):
         from msplatform.applications import mr_screening_admission as admission
@@ -34,12 +52,12 @@ class MrWorkpointAssessmentTests(unittest.TestCase):
         original = copy.deepcopy(definition)
         with TemporaryDirectory() as temporary:
             root = Path(temporary)
-            observation, material = root/'observation.json', root/'material.json'
-            material.write_text(json.dumps(materialization))
+            (root/'results').mkdir()
+            observation = root/'results/two_prism_trial_observation.json'
             observation.write_text(json.dumps(dict(source_release_state=release)))
+            _write_current_screening_materialization(root, materialization)
             with patch('msplatform.applications.mr_workpoint_observation.read_trial_observation',
-                       return_value=dict(frozen_problem={}, manifest_sha256='verified')) as verified, \
-                 patch.object(admission, 'manifest_output', side_effect=[observation, material]):
+                       return_value=dict(frozen_problem={}, manifest_sha256='verified')) as verified:
                 result = admission.inherit_center_source(dict(manifest=str(root/'run_manifest.json'), definition=definition))
                 verified.assert_called_once_with(root/'run_manifest.json')
             self.assertEqual(definition, original)
@@ -50,15 +68,14 @@ class MrWorkpointAssessmentTests(unittest.TestCase):
             with patch('msplatform.applications.mr_workpoint_observation.read_trial_observation',
                        return_value=dict(frozen_problem=dict(source_center_projection=dict(source_release_state=release)),
                                          manifest_sha256='verified')), \
-                 patch.object(admission, 'manifest_output', side_effect=[observation, material]), \
                  patch('msplatform.assembly.models.oa_mr_flight._single_center_source_state',
                        side_effect=AssertionError('selected centre must not be rederived')):
                 selected = admission.inherit_center_source(dict(manifest=str(root/'run_manifest.json'), definition=definition))
                 self.assertEqual(selected['source_release_state'], release)
             observation.write_text(json.dumps(dict(source_release_state=dict(release, time_us=8.))))
+            _write_current_screening_materialization(root, materialization)
             with patch('msplatform.applications.mr_workpoint_observation.read_trial_observation',
-                       return_value=dict(frozen_problem={}, manifest_sha256='verified')), \
-                 patch.object(admission, 'manifest_output', side_effect=[observation, material]):
+                       return_value=dict(frozen_problem={}, manifest_sha256='verified')):
                 with self.assertRaisesRegex(ValueError, 'release differs'):
                     admission.inherit_center_source(dict(manifest=str(root/'run_manifest.json'), definition=definition))
             with patch('msplatform.applications.mr_workpoint_observation.read_trial_observation',
@@ -153,6 +170,28 @@ class MrWorkpointAssessmentTests(unittest.TestCase):
                     if count != 3:
                         with self.assertRaisesRegex(ValueError, 'Focus.*N=3'):
                             admission.read_screening_evidence(dict(request, scope='focus'))
+
+    def test_static_screening_materialization_is_manifest_bound_not_a_conventional_path(self):
+        from msplatform.applications import mr_screening_admission as admission
+
+        with TemporaryDirectory() as temporary:
+            run = Path(temporary).resolve()
+            cohort = run / "cohort"
+            cohort.mkdir()
+            path = _write_current_screening_materialization(cohort, dict(field_binding=dict(path="admitted-field")))
+            (cohort / "summary.json").write_text(json.dumps(dict(source_particle_count=3)), encoding="utf-8")
+            manifest = cohort / "run_manifest.json"
+            result = dict(status="complete", purpose="focus_z", cohort_run_manifest=str(manifest))
+            request = dict(run=str(run), scope="focus", static_field_mode=True)
+            with (patch.object(admission, "read_screening_result", return_value=result),
+                  patch.object(admission, "validate_screening_evidence_binding")):
+                self.assertEqual(admission.read_screening_evidence(request)["field_binding"], "admitted-field")
+                self.assertTrue(path.is_file())
+                original = json.loads(manifest.read_bytes())
+                bad = dict(original, inputs={}, outputs=[original["inputs"]["trial_materialization"]])
+                manifest.write_text(json.dumps(bad), encoding="utf-8")
+                with self.assertRaisesRegex(ValueError, "inputs.trial_materialization"):
+                    admission.read_screening_evidence(request)
 
     @unittest.skipUnless(shutil.which("pwsh"), "PowerShell 7 is required")
     def test_off_checkout_launch_uses_installed_resources_and_fails_before_native_work(self):
@@ -519,10 +558,8 @@ if($caught-notlike'*frozen numerical contract*'){throw 'Centre projection omitte
             (root/'results').mkdir()
             observation = root/'results/two_prism_trial_observation.json'
             observation.write_text(json.dumps(dict(center_particle_workpoint_validation=dict(status='observed'))))
-            materialization = root/'results/two_prism_trial_materialization.json'
-            materialization.write_text(json.dumps(dict(prism_handoff_target=dict(
-                mode='converging_clean_phase_energy', slow_energy_reference_per_charge_v=6))))
-            _bind_gate_fixture(root)
+            materialization = _write_current_screening_materialization(root, dict(prism_handoff_target=dict(
+                mode='converging_clean_phase_energy', slow_energy_reference_per_charge_v=6)))
             request = dict(result=dict(cohort_run_manifest=str(root/'run_manifest.json')),
                 contract=dict(downstream_fixed_grid_workpoint_profile=dict(automatic_iteration=dict(acceptance_tolerances={})),
                     prism_transport=dict(handoff_target=dict(mode='converging_clean_phase_energy',
@@ -531,6 +568,10 @@ if($caught-notlike'*frozen numerical contract*'){throw 'Centre projection omitte
             with self.assertRaisesRegex(ValueError, 'handoff authority differs'):
                 admission.read_center_workpoint_gate(request)
             self.assertEqual({path: path.read_bytes() for path in before}, before)
+            materialization.write_text("{}")
+            with self.assertRaises((ValueError, AssertionError)):
+                admission.read_center_workpoint_gate(request)
+            materialization.write_bytes(before[materialization])
             observation.write_text('{}')
             changed = {path: path.read_bytes() for path in before}
             with self.assertRaisesRegex(ValueError, 'missing or changed'):
@@ -1435,19 +1476,88 @@ if((Get-FileHash -LiteralPath (Join-Path $Run 'run_manifest.json') -Algorithm SH
         self.assertIn("@($value.stripe_biases_v)+@($value.prism_voltages_v)", source)
         self.assertIn("reclosure_exhausted=$reclosureExhausted", source)
 
+    def test_static_center_projection_reads_the_unique_current_materialization_input(self):
+        from msplatform.execution.manifest_publication import publish_run_manifest
+
+        shell = shutil.which("pwsh")
+        if shell is None:
+            self.skipTest("PowerShell 7 is required")
+        with TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            results = root / "results"
+            results.mkdir()
+            labels = ("trajectory_contract", "reviewed_geometry_contract", "mirror_summary", "stripe_summary",
+                "mirror_run_manifest", "stripe_run_manifest", "accelerator_run_manifest", "accelerator_provider_receipt",
+                "bunch_source_receipt", "static_field_binding", "trajectory_numerics_contract",
+                "fixed_mirror_stripe_downstream_authority")
+            counts = {name: root / f"{name}.json" for name in labels}
+            for path in counts.values():
+                path.write_text("{}", encoding="utf-8")
+            materialization = results / "two_prism_trial_materialization.json"
+            original = json.dumps(dict(schema_version=1, role="mrtof_finite_3d_two_prism_voltage_trial",
+                status="materialized", stripe_biases_v=[-25, 50], prism_voltages_v=[190, -190]))
+            materialization.write_text(original, encoding="utf-8")
+            observation = results / "two_prism_trial_observation.json"
+            observation.write_text("{}", encoding="utf-8")
+            config = root / "run_config.json"
+            config.write_text(json.dumps(dict(schema_version=2, run_id="20261207_000000__test__python__oa-mr",
+                project="instrument_assembly", mode="oa_mr",
+                artifact_retention={"policy_version": 1, "class": "compact"},
+                inputs={**{name: str(path) for name, path in counts.items()},
+                        "trial_materialization": str(materialization)})), encoding="utf-8")
+            published = publish_run_manifest(config, "success", output_paths=[observation])
+            self.assertEqual(len(published["outputs"]), 1)
+            manifest = root / "run_manifest.json"
+            harness = root / "fixture.ps1"
+            harness.write_text(r"""
+param($Runner,$Support,$Root,$python)
+Set-StrictMode -Version Latest
+$ErrorActionPreference='Stop'
+foreach($definition in @(@($Runner,'Get-WorkpointTrialMaterializationPath'),@($Runner,'Assert-Manifest'),@($Support,'Get-ManifestOutputPath'))){
+  $file=$definition[0];$name=$definition[1]
+  $ast=[Management.Automation.Language.Parser]::ParseFile($file,[ref]$null,[ref]$null)
+  $node=$ast.Find({param($n)$n-is[Management.Automation.Language.FunctionDefinitionAst]-and$n.Name-eq$name},$true)
+  if($node){Invoke-Expression $node.Extent.Text}
+}
+$verified=Assert-Manifest -RunPath $Root -Status success -Mode oa_mr -Owner instrument_assembly -StaticCenterSourceProjection
+Write-Output ("CURRENT_INPUT="+$verified)
+""", encoding="utf-8")
+
+            def invoke():
+                return subprocess.run([shell, "-NoProfile", "-NonInteractive", "-File", str(harness),
+                    str(RUNNER), str(ARTIFACT_SUPPORT), str(root), sys.executable],
+                    cwd=REPO_ROOT, capture_output=True, text=True, encoding="utf-8", timeout=30, check=False)
+
+            result = invoke()
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            # One concise manifest verifier now consumes thirteen inputs and the observation output.
+            self.assertIn("CURRENT_INPUT=" + str(manifest), result.stdout)
+            self.assertIn("CONSUMED_INPUTS=13 CONSUMED_OUTPUTS=1", result.stdout)
+            materialization.write_text(original.replace("190, -190", "191, -190"), encoding="utf-8")
+            result = invoke()
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("SHA-256", result.stderr)
+            materialization.write_text(original, encoding="utf-8")
+            published["outputs"].append(published["inputs"].pop("trial_materialization"))
+            manifest.write_text(json.dumps(published), encoding="utf-8")
+            result = invoke()
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("required input: trial_materialization", result.stderr)
+
     def test_te1_reclosure_inherits_the_sealed_seed_integration_profile(self) -> None:
         shell = shutil.which("pwsh")
         if shell is None:
             self.skipTest("PowerShell 7 is required for the reclosure argument regression")
         source = RUNNER.read_text(encoding="utf-8-sig")
-        support = ARTIFACT_SUPPORT.read_text(encoding="utf-8-sig")
-        resolver = support[support.index("function Get-ManifestOutputPath"):
-                           support.index("function Get-VerifiedRunManifestInputRecord")]
+        resolver = source[source.index("function Get-WorkpointTrialMaterializationPath"):
+                          source.index("function Assert-Manifest")]
         helper = source[source.index("function Invoke-Te1WorkpointReclosure"):
                         source.index("function Read-CompletedTe1WorkpointReclosure")]
         with TemporaryDirectory() as temporary:
             root = Path(temporary)
-            materialization = root / "two_prism_trial_materialization.json"
+            results = root / "results"
+            results.mkdir()
+            materialization = results / "two_prism_trial_materialization.json"
             manifest = root / "run_manifest.json"
             contract = root / "contract.json"
             contract.write_text(json.dumps({"simion": {"trajectory_profiles": {
@@ -1462,7 +1572,7 @@ if((Get-FileHash -LiteralPath (Join-Path $Run 'run_manifest.json') -Algorithm SH
                 "$StripeRunPath='stripe'; $AcceleratorProviderReceiptPath='oa'; "
                 "$oaComponentContractFrozen='frozen-oa-contract.json';$AcceleratorGeometryProfileId='closed_two_zone_compact_mr_axial_r3_gap1_4mm'; "
                 "$NativeFamilyManifestJson='';$NativeSystemRuntimeBundlePath=''; $AcceleratorYAnchorMm=-55; "
-                "$sourceYOffsetMm=-1; $python='python'; $SimionExe=''; "
+                f"$sourceYOffsetMm=-1; $python='{str(sys.executable).replace(chr(39), chr(39)*2)}'; $SimionExe=''; "
                 "$FieldProviderRequestPath='request'; $CenterSourceReceiptPath='source';$PrismControllerPolicyPath='';"
                 "$compositionPlan='frozen-plan';$localScope=$null;$workspaceRoot='workspace';$artifactWorkspaceRoot='artifacts'\n"
                 + "function Invoke-CandidateWorkpointChild {param($Arguments) "
@@ -1484,11 +1594,12 @@ if((Get-FileHash -LiteralPath (Join-Path $Run 'run_manifest.json') -Algorithm SH
                 trajectory = {"profile_id": "center_screening", "maximum_step_us": 0.002 * scale}
                 if scale != 1.0:
                     trajectory.update(base_profile_id="center_screening", profile_id=f"center_screening__step_scale_{scale}")
-                materialization.write_text(json.dumps({"trajectory_profile": trajectory}), encoding="utf-8")
-                manifest.write_text(json.dumps({"outputs": [{
-                    "path": str(materialization),
-                    "sha256": hashlib.sha256(materialization.read_bytes()).hexdigest(),
-                }]}), encoding="utf-8")
+                from msplatform.io.manifest_records import file_record
+                materialization.write_text(json.dumps(dict(schema_version=1, role="mrtof_finite_3d_two_prism_voltage_trial",
+                    status="materialized", trajectory_profile=trajectory)), encoding="utf-8")
+                manifest.write_text(json.dumps(dict(schema_version=1, role="simulation_run_manifest", status="success",
+                    project="instrument_assembly", mode="oa_mr",
+                    inputs={"trial_materialization": file_record(materialization)}, outputs=[])), encoding="utf-8")
                 completed = invoke()
                 self.assertEqual(completed.returncode, 0, completed.stdout + completed.stderr)
                 self.assertEqual(json.loads(completed.stdout), {"profile": "center_screening", "scale": scale})
@@ -1509,7 +1620,7 @@ if((Get-FileHash -LiteralPath (Join-Path $Run 'run_manifest.json') -Algorithm SH
             materialization.write_text("{}", encoding="utf-8")
             corrupted = invoke()
             self.assertNotEqual(corrupted.returncode, 0)
-            self.assertIn("Manifest output hash differs", corrupted.stderr)
+            self.assertIn("changed", corrupted.stderr)
 
     @unittest.skipUnless(shutil.which("pwsh"), "PowerShell 7 is required")
     def test_optional_prism_policy_is_frozen_validated_and_recorded(self):
@@ -1795,6 +1906,7 @@ $config|ConvertTo-Json -Compress
                 + function("Test-SameResolvedPath") + function("Test-SameVoltageVector")
                 + function("Resolve-ScreeningFieldBinding") + function("Invoke-Screening")
                 + "function Get-QualifiedCenterSeedManifest {param($WorkpointRun,$Handoff) return $centerManifest}\n"
+                + "function Get-WorkpointTrialMaterializationPath {param($ManifestPath) if($ManifestPath-ne$centerManifest){throw 'Wrong selected centre'}; Join-Path (Split-Path -Parent $centerManifest) 'results/two_prism_trial_materialization.json'}\n"
                 + "function New-StageRunId {param($Activity,$Scope,$Subject) return $Subject}\n"
                 + "function Read-ScreeningEvidence {param($RunPath,$Scope,$ExpectedWorkpointRun,$ExpectedSourceReceipt,$ExpectedNativeBankRun,$ExpectedVariation,$ExpectedFieldBindingPath) return @{} }\n"
                 + "function Write-RunJson {param($Path,$Depth,$Value) $Value|ConvertTo-Json -Depth $Depth|Set-Content $Path}\n"
@@ -1946,7 +2058,7 @@ $config|ConvertTo-Json -Compress
                 "status": "within_tolerance", "qualification": "workpoint_bunch_screening_authorized"}), encoding="utf-8")
             script = ("Set-StrictMode -Version Latest;$ErrorActionPreference='Stop';\n" + helper
                       + "function New-StageRunId {param($Activity,$Scope,$Subject) 'reclose'};"
-                      f"function Get-ManifestOutputPath {{param($ManifestPath,$FileName) '{materialization}'}};"
+                      f"function Get-WorkpointTrialMaterializationPath {{param($ManifestPath,[switch]$AllowColdHistorical) '{materialization}'}};"
                       "function Assert-WorkpointNativeFamily {param($ManifestPath)};function Assert-Manifest {param($RunPath,$Status,$Mode) if($Status-ne'success'){throw 'bad status'} 'manifest'};"
                       "function Read-CompletedTe1WorkpointReclosure {param($RunPath,$Variation) @{run=$RunPath}};"
                       "function Write-RunJson {param($Path,$Depth,$Value) $Value|ConvertTo-Json -Depth $Depth|Set-Content $Path};"

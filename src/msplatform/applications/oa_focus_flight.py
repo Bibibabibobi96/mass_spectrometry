@@ -19,6 +19,7 @@ from tempfile import mkdtemp
 
 from msplatform.adapters.simion.oa_focus_flight import flight_arguments
 from msplatform.applications.oa_focus_model import prepare_focus_plan
+from msplatform.inputs.oa_focus import hold_focus_source
 from msplatform.particle_release.release import validate_release_spec
 from msplatform.adapters.simion.native_completion import retention_api
 from msplatform.io.manifest_records import freeze_file
@@ -27,8 +28,8 @@ from msplatform.execution.manifest_verification import verify_run_manifest
 from msplatform.execution.native_source_guard import guard_store_manifests
 from msplatform.execution.owner import run_managed_stage
 from msplatform.execution.stage_policy import read_stage_policy
-from msplatform.io.file_identity import guarded_file_identity,file_sha256
-from msplatform.io.manifest_records import file_record, record_path, verify_record, validate_file_record
+from msplatform.io.file_identity import file_sha256
+from msplatform.io.manifest_records import file_record, record_path
 from msplatform.execution.recorded_file_removal import write_json_atomic
 
 
@@ -36,26 +37,16 @@ def _read(path):
     return json.loads(path.read_text(encoding='utf-8-sig'))
 
 
-def _hold(stack, record):
-    record = validate_file_record(record, 'OA focus flight source')
-    if not Path(record['path']).is_absolute():
-        raise ValueError('OA focus source identity requires an absolute recorded path')
-    path = record_path(record).resolve(strict=True)
-    verify_record('OA focus flight source', record)
-    stack.enter_context(guarded_file_identity(path, expected_bytes=record['bytes'], expected_sha256=record['sha256']))
-    return path
-
-
 def _bound(stack, manifest, root, path):
     path = path.resolve(strict=True)
     matches = [r for r in manifest['outputs'] if record_path(r, base_dir=root) == path]
     if len(matches) != 1:
         raise ValueError('Focus PA source output is not uniquely manifest-bound: '+str(path))
-    return _hold(stack, dict(matches[0], path=str(path)))
+    return hold_focus_source(stack, dict(matches[0], path=str(path)))
 
 
 def _admit(stack, request):
-    parent = _hold(stack, request.pa_build_manifest)
+    parent = hold_focus_source(stack, request.pa_build_manifest)
     if parent.name != 'run_manifest.json':
         raise ValueError('Focus flight requires the exact PA producer manifest')
     manifest = _read(parent)
@@ -89,13 +80,13 @@ def _admit(stack, request):
         raise ValueError('Focus private runtime inventory differs from its checkpoint')
     if any((controller.parent/r['name']).stat().st_size != r['bytes'] for r in members):
         raise ValueError('Focus private runtime size differs from its checkpoint')
-    campaign = _hold(stack, request.campaign)
-    release = _hold(stack, request.release_spec)
+    campaign = hold_focus_source(stack, request.campaign)
+    release = hold_focus_source(stack, request.release_spec)
     release_value = _read(release)
     validate_release_spec(release_value)
     if release_value['particle_count'] != 100 or release_value['frame_id'] != 'orthogonal_accelerator_exit_origin_v1':
         raise ValueError('Focus flight requires the original N=100 exit-origin release')
-    contract_path = _hold(stack, dict(manifest['inputs']['component_contract'],
+    contract_path = hold_focus_source(stack, dict(manifest['inputs']['component_contract'],
         path=str(record_path(manifest['inputs']['component_contract'], base_dir=root))))
     campaign_value = _read(campaign)
     campaign_value['release_spec'] = release_value
@@ -223,15 +214,16 @@ def fly_focus(request, *, context, artifact_store, run_id):
         script = Path(str(files('msplatform.applications').joinpath(
             'resources/component_focus_flight_action.ps1'))).resolve(strict=True)
         launcher_record = file_record(script, 'required_evidence')
-        _hold(stack, launcher_record)
+        hold_focus_source(stack, launcher_record)
         from msplatform.adapters.simion import oa_focus_flight as native_flight
         implementation_records = [file_record(path, 'required_evidence') for path in
             (Path(__file__).resolve(), Path(native_flight.__file__).resolve(),
              script.with_name('focus_python.ps1').resolve(strict=True),
+             Path(hold_focus_source.__code__.co_filename).resolve(),
              Path(str(files('msplatform.execution').joinpath(
                  'resources/resource_process_support.ps1'))).resolve(strict=True))]
         for record in implementation_records:
-            _hold(stack, record)
+            hold_focus_source(stack, record)
         arguments = dict(RunId=run_id, PABuildRunPath=parent.parent,
             CampaignPath=campaign, ReleaseSpecPath=release, FieldMode=request.field_mode,
             WorkspaceRoot=context.workspace, ArtifactRoot=artifact_store.root,
@@ -255,7 +247,7 @@ def fly_focus(request, *, context, artifact_store, run_id):
 
 
 def _flight_analysis(stack, manifest_record, *, campaign_record, release_record, plan_record, pa_manifest_record, expected_field_mode="native"):
-    manifest_path = _hold(stack, manifest_record)
+    manifest_path = hold_focus_source(stack, manifest_record)
     verify_run_manifest(manifest_path, require_project='orthogonal_accelerator',
         require_mode='component_focus_flight', retention_api=retention_api)
     manifest = _read(manifest_path)

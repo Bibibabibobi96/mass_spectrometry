@@ -7,7 +7,8 @@ from typing import Any
 import json
 from pathlib import Path
 
-from msplatform.applications.oa_focus_flight import _admit, _hold, _flight_analysis, flight_context_before_deadline
+from msplatform.applications.oa_focus_flight import _admit, _flight_analysis, flight_context_before_deadline
+from msplatform.inputs.oa_focus import hold_focus_source
 from msplatform.components.orthogonal_accelerator.focus_campaign import ComponentFocusError, validate_campaign, geometry_profile_identity
 from msplatform.components.orthogonal_accelerator.focus_voltage_adjustment import (
     ComponentFocusFastAdjustError, _parameters, _candidate_campaign, advance_adjustment_state,
@@ -215,10 +216,10 @@ def adjust_focus(request, *, context, artifact_store, run_id, trial_run_prefix=N
         from msplatform.inputs import oa_focus_request
         implementation_records = [
             file_record(Path(owner).resolve()) for owner in
-            (__file__, focus_voltage_adjustment.__file__, oa_focus_flight.__file__, oa_focus_request.__file__)
+            (__file__, focus_voltage_adjustment.__file__, oa_focus_flight.__file__, oa_focus_request.__file__, hold_focus_source.__code__.co_filename)
         ]
         for record in implementation_records:
-            _hold(stack, record)
+            hold_focus_source(stack, record)
         records += [file_record(initial_manifest), file_record(analysis), *implementation_records]
         def action(session):
             return _execute_adjustment(session, request=request, campaign_path=campaign, release_path=release,

@@ -539,6 +539,66 @@ function Set-GateStageResult {
                         self.assertEqual(set(starts), set("abcde"))
                         self.assertEqual(sum(len(p["test_durations"]) for p in parts), 5)
 
+    @unittest.skipUnless(os.name == "nt", "Windows gate subprocess dispatch is required")
+    def test_installed_core_waits_for_selected_source_guards(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="installed_source_guard_") as directory:
+            scratch = Path(directory)
+            root = scratch / "checkout"
+            leaf, _ = self.partial_python_partition_fixture(root)
+            common = root / "tools/repository"
+            gate = common / "verify.ps1"
+            target = "tests/contracts/test_installed_scientific_core.py"
+            (root / target).write_text(
+                "import os, unittest\nfrom pathlib import Path\n"
+                "class Probe(unittest.TestCase):\n"
+                "    def test_smoke(self):\n"
+                "        events = Path(os.environ['SOURCE_GUARD_EVENTS'])\n"
+                "        (events / 'install-start').touch()\n"
+                "        self.assertTrue((events / 'standards').is_file())\n", encoding="utf-8")
+            (common / "verify_development_standards.py").write_text(
+                "import os, sys\nfrom pathlib import Path\n"
+                "Path(os.environ['SOURCE_GUARD_EVENTS'], 'standards').touch()\n"
+                "if os.environ['SOURCE_GUARD_RED'] == 'True': sys.exit('REJECT_SOURCE')\n", encoding="utf-8")
+            catalog_path = common / "gate_catalog.json"
+            catalog = json.loads(catalog_path.read_text(encoding="utf-8"))
+            route = next(row for row in catalog["routes"] if row["stage"] == "machine_contracts")
+            route["test_selection"]["dependencies"][0]["modules"] = [target]
+            catalog_path.write_text(json.dumps(catalog), encoding="utf-8")
+
+            def git(*args):
+                subprocess.run(["git", *args], cwd=root, check=True, capture_output=True, timeout=30)
+
+            git("init", "--quiet")
+            git("add", ".")
+            git("-c", "user.name=Gate Test", "-c", "user.email=gate-test@example.invalid", "commit", "-qm", "fixture")
+            (root / leaf).write_text("# Changed source selects the same installed test.\n", encoding="utf-8")
+            args = ["pwsh", "-NoProfile", "-File", str(gate), "-PythonExe", sys.executable, "-MaxConcurrency", "4"]
+            request = scratch / "plan.json"
+            planned = subprocess.run([*args, "-PlanOnly", "-InternalRequestPath", str(request)], cwd=root,
+                                     capture_output=True, encoding="utf-8", errors="strict", timeout=45)
+            self.assertEqual(planned.returncode, 0, planned.stdout + planned.stderr)
+            stages = {row["name"]: row for row in json.loads(request.read_text(encoding="utf-8-sig"))["stages"]}
+            self.assertEqual(stages["machine_contracts"]["command"]["arguments"][2:], [target])
+            self.assertIn("development_standards", stages["machine_contracts"]["requires_stages"])
+            for red in (True, False):
+                with self.subTest(red=red):
+                    events = scratch / str(red)
+                    events.mkdir()
+                    summary = events / "summary.json"
+                    env = dict(os.environ, SOURCE_GUARD_EVENTS=str(events), PARTIAL_EVENTS=str(events),
+                               SOURCE_GUARD_RED=str(red))
+                    env.pop("MASS_SPECTROMETRY_HOST_RESOURCE_TOKEN", None)
+                    result = subprocess.run([*args, "-InternalRequestPath", str(request), "-SummaryPath", str(summary)],
+                                            cwd=root, env=env, capture_output=True, encoding="utf-8", errors="strict", timeout=45)
+                    output = result.stdout + result.stderr
+                    self.assertEqual(result.returncode != 0, red, output)
+                    self.assertTrue((events / "standards").is_file(), output)
+                    self.assertEqual((events / "install-start").is_file(), not red, output)
+                    actual = {row["name"]: row for row in json.loads(summary.read_text(encoding="utf-8-sig"))["stages"]}
+                    self.assertEqual(actual["machine_contracts"]["status"], "BLOCKED" if red else "PASS", output)
+                    if red:
+                        self.assertEqual(actual["machine_contracts"]["reason_code"], "PREREQUISITE_NOT_PASSED", output)
+
     def test_partial_python_partition_cost_guards_and_complete_owner_remain_distinct(self) -> None:
         with tempfile.TemporaryDirectory(prefix="partial_partition_plans_") as directory:
             root = Path(directory)

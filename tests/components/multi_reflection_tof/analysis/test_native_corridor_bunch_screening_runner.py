@@ -67,10 +67,8 @@ class NativeCorridorBunchScreeningRunnerTest(unittest.TestCase):
 
 
     def _selected_static_center(self, *, mismatch=False, duplicate=False, manifest_only=False):
-        shell = shutil.which("pwsh")
-        if shell is None:
-            self.skipTest("PowerShell 7 is required for selected-centre fixtures")
         from msplatform.applications import mr_screening_admission as admission
+        from msplatform.io.manifest_records import file_record
         with TemporaryDirectory() as temporary:
             root = Path(temporary)
             (root / "results").mkdir()
@@ -84,32 +82,36 @@ class NativeCorridorBunchScreeningRunnerTest(unittest.TestCase):
                 bindings.append(binding)
                 materialization = child / "results" / "two_prism_trial_materialization.json"
                 materialization.write_text(json.dumps({
+                    "schema_version": 1, "role": "mrtof_finite_3d_two_prism_voltage_trial", "status": "materialized",
                     "field_binding": {"mode": "native_static_pa" if manifest_only else "comsol_static_scalar_v", "path": str(binding)},
                     "stripe_biases_v": [-27, 54], "prism_voltages_v": [191 + index, -190],
                 }), encoding="utf-8")
-                (child / "run_config.json").write_text(json.dumps({"selected_child": index}),
-                                                       encoding="utf-8")
-                (child / "run_manifest.json").write_text(json.dumps({"project": "instrument_assembly", "mode": "oa_mr"}), encoding="utf-8")
-                children.append({"child_manifest": str(child / "run_manifest.json")})
+                config = child / "run_config.json"
+                identity = dict(schema_version=1, run_id=child.name, project="instrument_assembly", mode="oa_mr")
+                config.write_text(json.dumps(dict(**identity, selected_child=index, inputs={}, parameters={})),
+                                  encoding="utf-8")
+                manifest = child / "run_manifest.json"
+                manifest.write_text(json.dumps(dict(**identity, role="simulation_run_manifest", status="success",
+                    run_config=file_record(config), inputs=dict(trial_materialization=file_record(materialization)),
+                    outputs=[])), encoding="utf-8")
+                children.append(dict(child_manifest=str(manifest), child_manifest_sha256=file_record(manifest)["sha256"]))
                 if not manifest_only:
                     children[-1]["materialization"] = str(materialization)
             if duplicate:
                 children.append(children[0])
-            (root / "results" / "iteration_lineage.json").write_text(
-                json.dumps({"children": children}), encoding="utf-8")
+            lineage = root / "results" / "iteration_lineage.json"
+            lineage.write_text(json.dumps({"children": children}), encoding="utf-8")
+            (root / "run_manifest.json").write_text(json.dumps(dict(outputs=[file_record(lineage)])), encoding="utf-8")
             handoff = root / "handoff.json"
             handoff.write_text(json.dumps({"selected_history_ordinal": 1,
                 "selected_workpoint": {
                     "field_binding": {"mode": "native_static_pa" if manifest_only else "comsol_static_scalar_v", "path": str(bindings[0])},
                     "voltages_v": [-27, 54, 999 if mismatch else 192, -190]}}), encoding="utf-8")
-            def output(manifest, name):
-                return manifest.parent / 'results' / name
-            with patch.object(admission, 'manifest_output', side_effect=output), patch.object(admission, 'verify_run_manifest'):
-                try:
-                    selected = admission.selected_static_center(root, json.loads(handoff.read_text()))
-                    return {"caught": "", "child": selected['config']['selected_child']}
-                except ValueError as error:
-                    return {"caught": str(error), "child": 0}
+            try:
+                selected = admission.selected_static_center(root, json.loads(handoff.read_text()))
+                return {"caught": "", "child": selected['config']['selected_child']}
+            except ValueError as error:
+                return {"caught": str(error), "child": 0}
 
     def test_static_handoff_selects_actual_earlier_center_not_latest_field(self):
         self.assertEqual(self._selected_static_center(), {"caught": "", "child": 1})
@@ -438,37 +440,62 @@ class ScreeningAdmissionAuthorityTests(unittest.TestCase):
     def test_exact_manifest_selection_rejects_tamper_and_drive_mismatch(self):
         from msplatform.applications.mr_screening_admission import selected_static_center
         from msplatform.io.manifest_records import file_record
-        with TemporaryDirectory() as temporary:
-            root = Path(temporary)
-            child = root / 'child'
-            child.mkdir()
-            materialization = child / 'two_prism_trial_materialization.json'
-            binding = child / 'binding.json'
-            binding.write_text('{}')
-            value = {'stripe_biases_v': [-27, 54], 'prism_voltages_v': [192, -190],
-                     'field_binding': {'mode': 'comsol_static_scalar_v', 'path': str(binding)}}
-            materialization.write_text(json.dumps(value))
-            config = child / 'run_config.json'
-            config.write_text(json.dumps({'schema_version': 1, 'run_id': 'center',
-                'project': 'instrument_assembly', 'mode': 'oa_mr', 'inputs': {}, 'parameters': {}}))
-            manifest = child / 'run_manifest.json'
-            manifest.write_text(json.dumps({'schema_version': 1, 'run_id': 'center', 'status': 'success',
-                'project': 'instrument_assembly', 'mode': 'oa_mr', 'run_config': file_record(config),
-                'inputs': {}, 'outputs': [file_record(materialization)]}))
-            lineage = root / 'iteration_lineage.json'
-            lineage.write_text(json.dumps({'children': [{'child_manifest': str(manifest)}]}))
-            (root / 'run_manifest.json').write_text(json.dumps({'outputs': [file_record(lineage)]}))
-            handoff = {'selected_workpoint': {'field_binding': value['field_binding'],
-                       'voltages_v': [-27, 54, 192, -190]}}
-            before = {path: path.read_bytes() for path in root.rglob('*') if path.is_file()}
-            self.assertEqual(selected_static_center(root, handoff)['manifest'], str(manifest))
-            handoff['selected_workpoint']['voltages_v'][2] = 999
-            with self.assertRaisesRegex(ValueError, 'different P/S'):
-                selected_static_center(root, handoff)
-            self.assertTrue(all(path.read_bytes() == data for path, data in before.items()))
-            materialization.write_text(json.dumps(dict(value, stripe_biases_v=[0, 0])))
-            with self.assertRaises((ValueError, AssertionError)):
-                selected_static_center(root, handoff)
+        for current in (True, False):
+            with self.subTest(current=current), TemporaryDirectory() as temporary:
+                root = Path(temporary).resolve()
+                child = root / 'child'
+                (child / 'results').mkdir(parents=True)
+                materialization = child / 'results/two_prism_trial_materialization.json'
+                binding = child / 'binding.json'
+                binding.write_text('{}')
+                value = dict(schema_version=1, role='mrtof_finite_3d_two_prism_voltage_trial',
+                    status='materialized', stripe_biases_v=[-27, 54], prism_voltages_v=[192, -190],
+                    field_binding=dict(mode='comsol_static_scalar_v', path=str(binding)))
+                materialization.write_text(json.dumps(value))
+                config = child / 'run_config.json'
+                project, mode = (('instrument_assembly', 'oa_mr') if current else
+                    ('multi_reflection_tof', 'finite_3d_two_prism_voltage_trial'))
+                identity = dict(schema_version=1, run_id=child.name, project=project, mode=mode)
+                config.write_text(json.dumps(dict(**identity, inputs={}, parameters={})))
+                manifest = child / 'run_manifest.json'
+                record = file_record(materialization)
+                document = dict(**identity, role='simulation_run_manifest', status='success',
+                    run_config=file_record(config), inputs=dict(trial_materialization=record) if current else {},
+                    outputs=[] if current else [record])
+                lineage = root / 'iteration_lineage.json'
+                def seal():
+                    manifest.write_text(json.dumps(document))
+                    lineage.write_text(json.dumps(dict(children=[dict(child_manifest=str(manifest),
+                        child_manifest_sha256=file_record(manifest)['sha256'])])))
+                    (root / 'run_manifest.json').write_text(json.dumps(dict(outputs=[file_record(lineage)])))
+
+                seal()
+                handoff = dict(selected_workpoint=dict(field_binding=value['field_binding'],
+                    voltages_v=[-27, 54, 192, -190]))
+                before = {path: path.read_bytes() for path in root.rglob('*') if path.is_file()}
+                self.assertEqual(selected_static_center(root, handoff)['manifest'], str(manifest))
+                handoff['selected_workpoint']['voltages_v'][2] = 999
+                with self.assertRaisesRegex(ValueError, 'different P/S'):
+                    selected_static_center(root, handoff)
+                handoff['selected_workpoint']['voltages_v'][2] = 192
+                self.assertTrue(all(path.read_bytes() == data for path, data in before.items()))
+                materialization.write_text(json.dumps(dict(value, stripe_biases_v=[0, 0])))
+                with self.assertRaises((ValueError, AssertionError)):
+                    selected_static_center(root, handoff)
+                materialization.write_bytes(before[materialization])
+                if current:
+                    document['outputs'] = [record]
+                    seal()
+                    with self.assertRaisesRegex(ValueError, 'more than one manifest binding'):
+                        selected_static_center(root, handoff)
+                    document['inputs'] = {}
+                    seal()
+                    with self.assertRaisesRegex(ValueError, 'inputs.trial_materialization'):
+                        selected_static_center(root, handoff)
+                document['mode'] = 'another_owner'
+                seal()
+                with self.assertRaisesRegex(ValueError, 'not a successful downstream trial'):
+                    selected_static_center(root, handoff)
 
     def test_lower_field_api_rejects_invalid_voltages_before_reading_any_field(self):
         from msplatform.applications.mr_screening_admission import validate_static_field

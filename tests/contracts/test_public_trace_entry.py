@@ -70,10 +70,10 @@ class PublicTraceEntryTests(unittest.TestCase):
     def test_migrated_assembly_geometry_has_no_legacy_module(self):
         for name in ('msplatform.assembly.ip_mr_connection', 'msplatform.assembly.geometry_primitives',
                      'msplatform.components.ion_processor.assembly_geometry',
-                     'msplatform.components.multi_reflection_tof.interface_clearance',
                      'msplatform.results.component_exit_history'):
             self.assertIsNotNone(importlib.util.find_spec(name), name)
         for name in ('msplatform.assembly.ip_mr_geometry',
+                     'msplatform.components.multi_reflection_tof.interface_clearance',
                      'msplatform.backends.simion.ip_mr_geometry',
                      'msplatform.workflows.prepared_joint',
                      'msplatform.workflows.single_reflection_flight',

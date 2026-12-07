@@ -1,14 +1,24 @@
 # 统一装配实施状态
 
-本页记录装配能力、已封存见证与原生验收边界。当前公开操作见
-[ASSEMBLY](ASSEMBLY.md) 和 [TRACING](TRACING.md)，生命周期见
-[ARTIFACT_STORE](ARTIFACT_STORE.md)，本轮验收见[架构迁移记录](development/architecture-migration.md)。
-下文旧批次的运行、接口和测试数字是历史证据，不是现行入口、默认设置或新 SHA 的验收结果。
-原始输入和终态仍以各run的manifest为准。早期阶段见
-[迁移证据](history/integrations/20261026__assembly-migration-execution-evidence.md)，后续重试和门禁过程可从
-[收口前固定版本](https://github.com/Bibibabibobi96/mass_spectrometry/blob/09d7dec5a6802f47df791a3239ed75e5b73321fd/integrations/docs/INTEGRATION.md)追溯；不复制另一套全文快照。
-
 ## 当前边界
+
+| 需要判断什么 | 从哪里开始 |
+|---|---|
+| 建立或修改装配、检查组件与局部范围 | [装配入口](ASSEMBLY.md)与[公共连接合同](CONNECTIONS.md) |
+| 预检／开始实际粒子追踪 | [原生追踪与验证边界](TRACING.md#原生追踪与验证边界)：以当前作者 JSON 先 `msplatform validate`，再按需 `msplatform run`；参考追踪 TOML 与 `run-batch` 另见[参考操作](TRACING.md#安装与运行) |
+| 冷读或恢复已有结果 | [ArtifactStore 恢复边界](ARTIFACT_STORE.md#恢复和未实现边界)：使用明确绑定的来源、运行记录与受支持的恢复入口，不从旧出口状态重建出生母群 |
+| 判断 D 轮是否已验收、哪些还缺证据 | [架构迁移执行记录](development/architecture-migration.md)：先核实际提交，再看同版软件、离仓安装、失败恢复和适用原生证据；本页不另维护验收状态 |
+
+记录中的测试、接口和运行名称只证明各自冻结的输入、代码版本和实测范围。
+例如旧 N100 终态记录中的 `not_recorded` 表示没有采到对应观测，不是到达数为零，也不建立现行路径的原生资格。
+软件门禁通过或已有场可冷读都不能证明实际粒子已完整通过同源装配。
+
+## 分批历史证据
+
+保留原始科学数据、限制和结果。原始输入与终态以对应运行的 manifest 为准；
+早期过程见[迁移证据](history/integrations/20261026__assembly-migration-execution-evidence.md)，后续重试和门禁过程见
+[收口前固定版本](https://github.com/Bibibabibobi96/mass_spectrometry/blob/09d7dec5a6802f47df791a3239ed75e5b73321fd/integrations/docs/INTEGRATION.md)。
+以下段落中的“当前”相对于该段所记的批次，不是今日操作说明。
 
 2026-12-01：历史联合分析的`instrument_assembly/prepared_joint`与
 `dual_pressure_rectilinear_ion_processor/native_electrode_functional`固定身份读取现由
@@ -1256,7 +1266,7 @@ software fixtures. Evidence is retained in
 at the workspace root. Native execution of this observer, coupled-field
 qualification, complete Repository and the original performance target remain open.
 
-当前公共运行从[粒子 tracing](TRACING.md)的 Recipe／`msplatform run` 进入，组件、Assembly、原始出生、
+现行通用追踪按[粒子 tracing](TRACING.md#原生追踪与验证边界)由作者输入经 `msplatform validate` 预检，可用 `msplatform run` 提交，组件、Assembly、原始出生、
 场与观察均沿显式冻结输入和实际端口传递。ArtifactStore 负责资产、终态发布、保护和恢复；缺件、篡改、
 未知 writer 或未确认释放必须失败关闭，不搜索 latest、不读取旧生产路径。公开结果读取与适用恢复入口见
 [ArtifactStore](ARTIFACT_STORE.md)及[操作指南](OPERATIONS.md)，不保留已退役的 `run.ps1` 或独立收尾参数。
@@ -1265,7 +1275,7 @@ qualification, complete Repository and the original performance target remain op
 
 The retired historical owner accepted `-Request -ExecutionBudgetPath` and separate
 limited-stage switches. Its historical author format is preserved by the read-only
-[request 10](../src/msplatform/results/historical_schemas/flight_request_v10.schema.json) witness。当前公共 Recipe 引用实际 component 与组合计划，
+[request 10](../src/msplatform/results/historical_schemas/flight_request_v10.schema.json) witness。现行原生作者 JSON 引用实际组件与已解析装配计划，
 由提供者独立确定实际前端域，再用明确 binding 绑定该域的完整科学组；不以标签顺序定义组或角色。
 旧[request 9](../src/msplatform/results/historical_schemas/flight_request_v9.schema.json)见证保留原plan3／native-view身份；
 它只供历史读取，不再启动旧协议的软件准备或执行。历史 request 继续引用其冻结父plan、逐实例提供者、显式数值域与场来源。

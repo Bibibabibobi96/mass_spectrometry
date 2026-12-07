@@ -324,31 +324,6 @@ def _resume_removals(
     return action_path
 
 
-def _publish_removal_preflight(
-    run_dir: Path, retention: Retention, removed: list[dict[str, Any]],
-) -> Path:
-    """Win removal authority without hashing or deleting payload bytes."""
-
-    action_path = run_dir / "retention_actions.json"
-    if action_path.exists():
-        raise ValueError("run already has a retention reconciliation receipt")
-    planned = [
-        {"path": item["path"], "bytes": int(item["bytes"])} for item in removed
-    ]
-    write_json_atomic(
-        action_path,
-        {
-            "schema_version": 1,
-            "role": "artifact_retention_actions",
-            "retention_class": retention.class_id,
-            "status": "preflight_pending",
-            "planned": planned,
-            "planned_bytes": sum(item["bytes"] for item in planned),
-        },
-    )
-    return action_path
-
-
 def apply_retention(
     run_config_path: Path, *, classifier: Callable[..., str],
     completion_api: Callable[[], Any] | None = None, preserve_paths: Iterable[Path] = (),

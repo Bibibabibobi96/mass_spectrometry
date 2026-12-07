@@ -12,7 +12,10 @@ from typing import Any, Mapping, Sequence
 
 from msplatform.results.oa_mr_runtime import native_bank_identity
 from msplatform.io.file_identity import file_sha256
-from msplatform.io.manifest_records import record_path
+from msplatform.io.manifest_records import (
+    guarded_input_records, named_manifest_record, record_path, require_completed_terminal_publication,
+    validate_file_record,
+)
 from msplatform.execution.retention import verify_record
 from msplatform.contracts.machine_contracts import ModelContractError
 from msplatform.components.multi_reflection_tof.operating_authority import load_object as _load_object, finite as _finite
@@ -68,22 +71,95 @@ def trajectory_physics_identity(
     return hashlib.sha256(encoded).hexdigest()
 
 
+_CURRENT_TRIAL = ("instrument_assembly", "oa_mr")
+_HISTORICAL_TRIAL = ("multi_reflection_tof", "finite_3d_two_prism_voltage_trial")
+_MATERIALIZATION = "two_prism_trial_materialization.json"
+_OBSERVATION = "two_prism_trial_observation.json"
+
+
+def _trial_manifest(manifest_path: Path) -> tuple[dict[str, Any], bool]:
+    manifest = _load(manifest_path, "trial manifest")
+    owner = manifest.get("project"), manifest.get("mode")
+    if manifest.get("status") != "success" or owner not in {_CURRENT_TRIAL, _HISTORICAL_TRIAL}:
+        raise ModelContractError(f"not a successful downstream trial: {manifest_path}")
+    current = owner == _CURRENT_TRIAL
+    if current:
+        require_completed_terminal_publication(manifest_path)
+        if manifest.get("role") != "simulation_run_manifest" or manifest.get("schema_version") not in {1, 2}:
+            raise ModelContractError("OA–MR trial manifest role or schema differs")
+    return manifest, current
+
+
+def _trial_materialization_record(
+    manifest_path: Path, manifest: Mapping[str, Any], *, current: bool,
+) -> Mapping[str, Any]:
+    if not current:
+        # Only the explicitly retired MR producer published this receipt as an
+        # output. It remains readable evidence, never authority for a new Fly.
+        return named_manifest_record(manifest.get("outputs"), _MATERIALIZATION, error_type=ModelContractError)
+    inputs = manifest.get("inputs")
+    try:
+        record = validate_file_record(
+            inputs.get("trial_materialization") if isinstance(inputs, Mapping) else None,
+            "OA–MR inputs.trial_materialization",
+        )
+    except ValueError as exc:
+        raise ModelContractError(str(exc)) from exc
+    root = manifest_path.resolve().parent
+    expected = root / "results" / _MATERIALIZATION
+    if record_path(record, base_dir=root) != expected:
+        raise ModelContractError("OA–MR trial materialization is not the canonical run-local input")
+    for other in [*(value for name, value in inputs.items() if name != "trial_materialization"),
+                  *manifest.get("outputs", [])]:
+        if (isinstance(other, Mapping) and isinstance(other.get("path"), str)
+                and (Path(other["path"]).name == _MATERIALIZATION or record_path(other, base_dir=root) == expected)):
+            raise ModelContractError("OA–MR trial materialization has more than one manifest binding")
+    return record
+
+
+def _verified_trial_document(
+    manifest_path: Path, name: str, record: Mapping[str, Any], *, current_materialization: bool = False,
+) -> tuple[Path, dict[str, Any]]:
+    root = manifest_path.resolve().parent
+    path = record_path(record, base_dir=root)
+    if current_materialization:
+        with guarded_input_records(({**record, "path": str(path)},)):
+            value = _load(path, name)
+            if (value.get("schema_version") != 1
+                    or value.get("role") != "mrtof_finite_3d_two_prism_voltage_trial"
+                    or value.get("status") != "materialized"):
+                raise ModelContractError("OA–MR trial materialization role, schema, or state differs")
+    else:
+        verify_record(name, record, base_dir=root)
+        value = _load(path, name)
+    return path, value
+
+
+def read_trial_materialization(
+    manifest_path: Path, *, allow_cold_historical: bool = False,
+) -> tuple[Path, dict[str, Any]]:
+    """Read the exact materialized input; explicit retired MR evidence stays cold."""
+    manifest, current = _trial_manifest(manifest_path)
+    if not current and not allow_cold_historical:
+        raise ModelContractError("current OA–MR trial materialization required")
+    record = _trial_materialization_record(manifest_path, manifest, current=current)
+    return _verified_trial_document(manifest_path, _MATERIALIZATION, record, current_materialization=current)
+
+
+def trial_materialization_path(manifest_path: Path) -> Path:
+    """Return the verified current path, without transferring a held handle."""
+    path, _ = read_trial_materialization(manifest_path)
+    return path
+
+
 def read_trial_observation(manifest_path: Path, freeze_dir: Path | None = None, *, require_target_phase: bool = True) -> dict[str, Any]:
     """Read the named observation projection; do not rehash unused PA payloads."""
-    manifest = _load_object(manifest_path)
-    if (manifest.get("status") != "success"
-            or (manifest.get("project"), manifest.get("mode")) not in {
-                ("instrument_assembly", "oa_mr"),
-                ("multi_reflection_tof", "finite_3d_two_prism_voltage_trial"),
-            }):
-        raise ModelContractError(f"not a successful downstream trial: {manifest_path}")
-    records = {"run_config": manifest["run_config"]}
-    for filename in ("two_prism_trial_observation.json", "two_prism_trial_materialization.json"):
-        matches = [record for record in manifest["outputs"]
-                   if record_path(record, base_dir=manifest_path.parent).name == filename]
-        if len(matches) != 1:
-            raise ModelContractError(f"trial must bind exactly one {filename}")
-        records[filename] = matches[0]
+    manifest, current = _trial_manifest(manifest_path)
+    records = {
+        "run_config": manifest["run_config"],
+        _OBSERVATION: named_manifest_record(manifest.get("outputs"), _OBSERVATION, error_type=ModelContractError),
+        _MATERIALIZATION: _trial_materialization_record(manifest_path, manifest, current=current),
+    }
     native_records = [record for record in manifest["outputs"]
                       if record_path(record, base_dir=manifest_path.parent).name == "native_corridor_runtime_family.json"]
     if len(native_records) > 1:
@@ -91,25 +167,25 @@ def read_trial_observation(manifest_path: Path, freeze_dir: Path | None = None, 
     if native_records:
         records["native_corridor_runtime_family.json"] = native_records[0]
     documents = {}
+    paths = {}
     for name, record in records.items():
-        path = record_path(record, base_dir=manifest_path.parent)
-        if freeze_dir is not None:
-            freeze_dir.mkdir(parents=True, exist_ok=True)
-            destination = freeze_dir / path.name
-            shutil.copyfile(path, destination)
-            record = {**record, "path": str(destination)}
-            path = destination
-        verify_record(name, record, base_dir=manifest_path.parent)
-        documents[name] = _load_object(path)
+        paths[name], documents[name] = _verified_trial_document(
+            manifest_path, name, record, current_materialization=current and name == _MATERIALIZATION,
+        )
     if freeze_dir is not None:
+        freeze_dir.mkdir(parents=True, exist_ok=True)
+        for name, path in paths.items():
+            destination = (freeze_dir / path.name).absolute()
+            shutil.copyfile(path, destination)
+            verify_record(name, {**records[name], "path": str(destination)})
         shutil.copyfile(manifest_path, freeze_dir / "run_manifest.json")
     parameters = documents["run_config"].get("parameters", {})
     native_mode = parameters.get("pa_binding_mode") == "native_corridor_private_fast_adjust_family__four_instances__n1"
     if native_mode != bool(native_records):
         raise ModelContractError("native corridor binding mode and receipt disagree")
     bank_identity = native_bank_identity(documents["native_corridor_runtime_family.json"]) if native_mode else None
-    observation = documents["two_prism_trial_observation.json"]
-    materialization = documents["two_prism_trial_materialization.json"]
+    observation = documents[_OBSERVATION]
+    materialization = documents[_MATERIALIZATION]
     if require_target_phase and observation.get("status") not in {"full_drift_observed", "target_phase_observed", "detected"}:
         raise ModelContractError("downstream workpoint trial must observe the target drift phase")
     stripes = materialization.get("stripe_biases_v")
@@ -171,7 +247,8 @@ def read_trial_observation(manifest_path: Path, freeze_dir: Path | None = None, 
         "consumer_projection": {
             "id": "mrtof_downstream_workpoint_observation",
             "records": records,
-            "scope": "run_config_and_two_trial_json_outputs__not_full_PA_verification",
+            "scope": ("run_config_and_two_trial_json_records__not_full_PA_verification" if current
+                      else "run_config_and_two_trial_json_outputs__not_full_PA_verification"),
             "fly2_sha256": materialization["fly2_sha256"],
             **({"field_source": field_source} if field_source else {}),
         },
@@ -367,9 +444,8 @@ def read_stage_observation(manifest_path: Path, replay_path: Path | None = None)
     """Overlay only registered stage evidence from one published log reanalysis."""
     trial = read_trial_observation(manifest_path, require_target_phase=False)
     records = trial["consumer_projection"]["records"]
-    for key, filename in (("observation", "two_prism_trial_observation.json"),
-                          ("materialization", "two_prism_trial_materialization.json")):
-        trial[key] = _load(record_path(records[filename], base_dir=manifest_path.parent), key)
+    for key, filename in (("observation", _OBSERVATION), ("materialization", _MATERIALIZATION)):
+        _, trial[key] = _verified_trial_document(manifest_path, key, records[filename])
     if replay_path is None:
         return _derive_saved_slow_signature(trial, manifest_path)
     replay = _load(replay_path, "P handoff replay manifest")
@@ -388,7 +464,7 @@ def read_stage_observation(manifest_path: Path, replay_path: Path | None = None)
         raise ModelContractError("P replay must identify exactly one original trial")
     label = labels[0]
     for suffix, expected in (("manifest", trial["manifest_sha256"]),
-                             ("materialization", records["two_prism_trial_materialization.json"]["sha256"])):
+                             ("materialization", records[_MATERIALIZATION]["sha256"])):
         record = replay["inputs"][f"{label}_{suffix}"]
         verify_record(f"{label}_{suffix}", record, base_dir=replay_path.parent)
         if str(record["sha256"]).lower() != str(expected).lower():
@@ -705,8 +781,7 @@ def decide_recorded_flight(argv: Sequence[str] | None = None) -> int:
     prior = _load(args.prior, "prior workpoint")
     child = assert_trial_matches_jacobian(prior, args.child_manifest)
     records = child["consumer_projection"]["records"]
-    for name, path in (("two_prism_trial_observation.json", args.observation),
-                       ("two_prism_trial_materialization.json", args.materialization)):
+    for name, path in ((_OBSERVATION, args.observation), (_MATERIALIZATION, args.materialization)):
         if file_sha256(path).lower() != str(records[name]["sha256"]).lower():
             raise ModelContractError(f"decision input differs from child manifest: {name}")
     observation = _load(args.observation, "real-flight observation")

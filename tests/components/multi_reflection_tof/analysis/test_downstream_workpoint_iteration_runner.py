@@ -613,7 +613,7 @@ $pending=Get-Content (Join-Path $Root 'pending.json') -Raw|ConvertFrom-Json -AsH
 $pending.child_manifest=$child;$pending.anchor_manifest=$anchor
 $state=@{stage='stripe_preclosure';anchor_manifest=$anchor;flight_count=18;candidate_count=5;columns=@{};attempts=@();step_factor=.5;completion_attempted=$false;pending_trial=$pending}
 $history=@{decisions=@()};$lineage=@{children=@()}
-function Get-ManifestOutputPath {param($ManifestPath,$FileName)$mat}
+function Get-WorkpointTrialMaterializationPath {param($ManifestPath)$mat}
 function Write-RunJson {param($Path,$Depth,$Value)$Value|ConvertTo-Json -Depth $Depth|Set-Content -LiteralPath $Path -Encoding UTF8}
 function Invoke-RunToolRootContext {param($RepoRoot,$Operation)&$Operation}
 function Invoke-PreclosureDecision {param($Stage,$Anchor,$Columns,$OutputPath,$Context)@{status='needs_stencil';next_action='measure_stencil';full_workpoint_qualified=$false;maximum_scaled_abs_residual=2.}}
@@ -755,7 +755,7 @@ foreach($name in @('Invoke-PreclosureDecision','Assert-StagedComposeProviderRefe
 }
 $child=Join-Path $Root 'child.json';@{status='success';run_id='parent-stage-003'}|ConvertTo-Json|Set-Content $child
 $mat=Join-Path $Root 'mat.json';@{stripe_biases_v=@(-27.,0.);prism_voltages_v=@(190.,-190.)}|ConvertTo-Json|Set-Content $mat
-function Get-ManifestOutputPath {param($ManifestPath,$FileName)$mat}
+function Get-WorkpointTrialMaterializationPath {param($ManifestPath)$mat}
 function Invoke-RunToolRootContext {param($RepoRoot,$Operation)& $Operation}
 function Invoke-MockPython {
  param([switch]$I,[switch]$B,[Parameter(ValueFromRemainingArguments=$true)][object[]]$Arguments)
@@ -1007,6 +1007,7 @@ $sourceLineage=$lineage|ConvertTo-Json -Depth 100|ConvertFrom-Json -Depth 100
 $script:saves=0;$script:flights=@();$script:consumptions=0;$script:futurePolicies=@()
 function Save-WorkpointBootstrap {param($Bootstrap,$BootstrapPath) $script:saves++}
 function Write-RunJson {param($Path,$Depth,$Value) $Value|ConvertTo-Json -Depth $Depth|Set-Content $Path}
+function Get-WorkpointTrialMaterializationPath {param($ManifestPath,[switch]$AllowColdHistorical) Get-ManifestOutputPath $ManifestPath 'two_prism_trial_materialization.json'}
 function Get-ManifestOutputPath {param($ManifestPath,$FileName)
  $path=Join-Path (Split-Path $ManifestPath) $FileName
  if(-not(Test-Path $path)){throw 'Saved model or child output is missing'}
@@ -1169,8 +1170,8 @@ $child=Join-Path $Root 'foreign-child';$null=New-Item -ItemType Directory $child
 $anchor=Join-Path $child 'run_manifest.json'
 $materialization=Join-Path $Root 'materialization.json'
 @{field_binding=@{path=$binding}}|ConvertTo-Json -Depth 10|Set-Content $materialization
-function Get-ManifestOutputPath {param($ManifestPath,$FileName)
- if($ManifestPath-ne$anchor-or$FileName-ne'two_prism_trial_materialization.json'){throw 'Wrong anchor'}
+function Get-WorkpointTrialMaterializationPath {param($ManifestPath)
+ if($ManifestPath-ne$anchor){throw 'Wrong anchor'}
  return $materialization
 }
 function Invoke-RunToolRootContext {param($RepoRoot,$Operation) & $Operation}
@@ -1235,7 +1236,7 @@ foreach($id in @('003','006')){
  @{status=$(if($id-eq'006'){$PendingStatus}else{'success'})}|ConvertTo-Json|Set-Content $manifest
  @{field_binding=@{path=$id}}|ConvertTo-Json -Depth 10|Set-Content (Join-Path $dir 'materialization.json')
 }
-function Get-ManifestOutputPath {param($ManifestPath,$FileName) Join-Path (Split-Path $ManifestPath) 'materialization.json'}
+function Get-WorkpointTrialMaterializationPath {param($ManifestPath) Join-Path (Split-Path $ManifestPath) 'materialization.json'}
 function Invoke-RunToolRootContext {param($RepoRoot,$Operation) & $Operation}
 function Read-BindingMock {
  param([switch]$I,[switch]$B,[Parameter(ValueFromRemainingArguments=$true)][object[]]$Arguments)
@@ -2081,6 +2082,7 @@ function Request-MeasuredPrismModel {
  return Join-Path $Root ('measured-model-'+$script:models.Count+'/run_manifest.json')
 }
 function New-CenterTrialArguments {param($Voltages,$ChildRunId)@{Voltages=@($Voltages);ChildRunId=$ChildRunId}}
+function Get-WorkpointTrialMaterializationPath {param($ManifestPath,[switch]$AllowColdHistorical) Get-ManifestOutputPath $ManifestPath 'two_prism_trial_materialization.json'}
 function Get-ManifestOutputPath {param($ManifestPath,$FileName)Join-Path (Split-Path $ManifestPath) $FileName}
 function Invoke-CenterTrial {
  param($Arguments,$StagedPending,$Bootstrap,$BootstrapPath)
@@ -2831,6 +2833,7 @@ $node=$ast.Find({param($n)$n-is[Management.Automation.Language.FunctionDefinitio
 Invoke-Expression $node.Extent.Text
 $repoRoot=$Root;$python='Invoke-MockController'
 function Invoke-RunToolRootContext {param($RepoRoot,[scriptblock]$Operation)& $Operation}
+function Get-WorkpointTrialMaterializationPath {param($ManifestPath,[switch]$AllowColdHistorical) Get-ManifestOutputPath $ManifestPath 'two_prism_trial_materialization.json'}
 function Get-ManifestOutputPath {
   param($ManifestPath,$FileName)
   return Join-Path $Root $FileName
@@ -2932,7 +2935,7 @@ $RunId='auto';$RetainBaselineGuiWorkbench=$false;$artifactRoot=$Root;$script:fli
 $trialArtifactRoot=$artifactRoot
 function New-CenterTrialArguments {param($PrismVoltages,$ChildRunId)@{PrismVoltages=$PrismVoltages;ChildRunId=$ChildRunId}}
 function Invoke-MockTrial {param($PrismVoltages,$ChildRunId)$script:flights+=,@($PrismVoltages);$d=Join-Path $artifactRoot ('runs/'+$ChildRunId);New-Item -ItemType Directory -Path $d -Force|Out-Null;@{stripe_biases_v=@(-25.,50.);prism_voltages_v=@($PrismVoltages)}|ConvertTo-Json|Set-Content (Join-Path $d 'm.json');$script:lastOaMrResult=@{manifest=@{path=(Join-Path $d 'run_manifest.json')}}}
-function Get-ManifestOutputPath {param($ManifestPath,$FileName)Join-Path (Split-Path $ManifestPath) 'm.json'}
+function Get-WorkpointTrialMaterializationPath {param($ManifestPath)Join-Path (Split-Path $ManifestPath) 'm.json'}
 function Get-WorkpointBootstrapEvidence {param($Manifest,$Voltages)@{passed=([math]::Abs($Voltages[2]-221.253125)-lt1e-9);reasons=@('incomplete')}}
 $trialRunner='Invoke-MockTrial';$seed=[pscustomobject]@{prism_voltages_v=@(219.0625,-173.75);prism_voltage_bounds_v=@(@(120.,280.),@(-200.,400.))};$profile=[pscustomobject]@{jacobian_relative_step_tiers=[pscustomobject]@{coarse=.01;medium=.0025;fine=.0005}}
 $result=Find-ContinuationTransportSeed $seed $profile
@@ -3043,17 +3046,31 @@ try{$null=Assert-ContinuationPairIdentity $continuation $contract $stripeDir;thr
 
     def test_recovery_anchor_binds_the_matching_child_materialization(self):
         script = r"""
-param($Source,$Root)
+param($Source,$Root,$python)
 $ErrorActionPreference='Stop';Set-StrictMode -Version Latest
 $ast=[System.Management.Automation.Language.Parser]::ParseFile($Source,[ref]$null,[ref]$null)
-$node=$ast.Find({param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name-eq'Find-AcceptedRecoveryAnchorEvidence'},$true)
-Invoke-Expression $node.Extent.Text
+foreach($name in @('Get-WorkpointTrialMaterializationPath','Find-AcceptedRecoveryAnchorEvidence')){
+  $node=$ast.Find({param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name-eq$name},$true)
+  Invoke-Expression $node.Extent.Text
+}
 function Write-Json($Path,$Value){$Value|ConvertTo-Json -Depth 10|Set-Content -LiteralPath $Path}
+function File-Record($Path){
+  return @{path=$Path;exists=$true;bytes=(Get-Item -LiteralPath $Path).Length;sha256=(Get-FileHash -LiteralPath $Path).Hash}
+}
 function New-Child($Name,$Voltages){
-  $dir=Join-Path $Root $Name;New-Item -ItemType Directory -Path $dir|Out-Null
-  $observation=Join-Path $dir 'observation.json';$materialization=Join-Path $dir 'materialization.json'
-  Write-Json $observation @{residuals=@{}};Write-Json $materialization @{stripe_biases_v=@($Voltages[0],$Voltages[1]);prism_voltages_v=@($Voltages[2],$Voltages[3])}
-  return @{observation=$observation;materialization=$materialization;child_manifest=(Join-Path $dir 'run_manifest.json');child_manifest_sha256='identity';decision=(Join-Path $dir 'decision.json')}
+  $dir=Join-Path $Root $Name
+  $results=Join-Path $dir 'results'
+  New-Item -ItemType Directory -Path $results -Force|Out-Null
+  $observation=Join-Path $results 'two_prism_trial_observation.json'
+  $materialization=Join-Path $results 'two_prism_trial_materialization.json'
+  $manifest=Join-Path $dir 'run_manifest.json'
+  Write-Json $observation @{residuals=@{}}
+  Write-Json $materialization @{schema_version=1;role='mrtof_finite_3d_two_prism_voltage_trial';status='materialized';
+    stripe_biases_v=@($Voltages[0],$Voltages[1]);prism_voltages_v=@($Voltages[2],$Voltages[3])}
+  Write-Json $manifest @{schema_version=1;role='simulation_run_manifest';project='instrument_assembly';mode='oa_mr';status='success';
+    inputs=@{trial_materialization=(File-Record $materialization)};outputs=@((File-Record $observation))}
+  return @{observation=$observation;materialization=$materialization;child_manifest=$manifest;
+    child_manifest_sha256=(Get-FileHash -LiteralPath $manifest).Hash;decision=(Join-Path $dir 'decision.json')}
 }
 $anchor=@(-1.,2.,3.,4.);$accepted=New-Child 'accepted' $anchor;$rejected=New-Child 'rejected' @(-1.1,2.,3.,4.)
 # A later rejected decision still carries the accepted workpoint.  It must not
@@ -3062,6 +3079,25 @@ Write-Json $accepted.decision @{observation_record=@{voltages_v=$anchor}}
 Write-Json $rejected.decision @{accepted_workpoint=@{voltages_v=$anchor};observation_record=@{voltages_v=@(-1.1,2.,3.,4.)}}
 $result=Find-AcceptedRecoveryAnchorEvidence -History @{} -Lineage @{children=@($accepted,$rejected)} -Anchor @{voltages_v=$anchor}
 if($result.materialization-ne$accepted.materialization){throw 'Recovery anchor was rebound to a rejected child'}
+# Equal-byte sidecar is not the selected FileRecord's physical path.
+$decoy=Join-Path $Root 'decoy.json';Copy-Item -LiteralPath $accepted.materialization -Destination $decoy
+$wrong=@{}+$accepted;$wrong.materialization=$decoy
+try{
+  $null=Find-AcceptedRecoveryAnchorEvidence -History @{} -Lineage @{children=@($wrong)} -Anchor @{voltages_v=$anchor}
+  throw 'Decoy materialization unexpectedly accepted.'
+}catch{if($_.Exception.Message-notlike'*differs from its trial input*'){throw}}
+# Only the explicit old producer can have an output binding, and cannot have
+# that binding admitted as a current continuation.
+$legacy=New-Child 'cold-history' $anchor
+$old=Get-Content -LiteralPath $legacy.child_manifest -Raw|ConvertFrom-Json -AsHashtable
+$old['project']='multi_reflection_tof';$old['mode']='finite_3d_two_prism_voltage_trial'
+$old['outputs']+=,$old['inputs']['trial_materialization'];$old['inputs'].Clear()
+Write-Json $legacy.child_manifest $old
+if((Get-WorkpointTrialMaterializationPath -ManifestPath $legacy.child_manifest -AllowColdHistorical)-ne$legacy.materialization){throw 'Cold evidence was not read.'}
+try{
+  $null=Get-WorkpointTrialMaterializationPath -ManifestPath $legacy.child_manifest
+  throw 'Historical materialization unexpectedly accepted as current.'
+}catch{if($_.Exception.Message-notlike'*Trial materialization verification failed*'){throw}}
 Write-Output 'RECOVERY_ANCHOR_BINDING=PASS'
 """
         with TemporaryDirectory() as temporary:
@@ -3069,7 +3105,7 @@ Write-Output 'RECOVERY_ANCHOR_BINDING=PASS'
             fixture.write_text(script, encoding='utf-8')
             result = subprocess.run(
                 ['pwsh', '-NoProfile', '-File', str(fixture),
-                 str(PROJECT.parents[3] / 'src/msplatform/applications/resources/mr_workpoint_iteration.ps1'), temporary],
+                 str(PROJECT.parents[3] / 'src/msplatform/applications/resources/mr_workpoint_iteration.ps1'), temporary, sys.executable],
                 cwd=PROJECT, capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=40,
             )
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
@@ -3112,6 +3148,7 @@ function Invoke-MockPython {
   $script:verificationCalls++
   $global:LASTEXITCODE=0
 }
+function Get-WorkpointTrialMaterializationPath {param($ManifestPath,[switch]$AllowColdHistorical) Get-ManifestOutputPath $ManifestPath 'two_prism_trial_materialization.json'}
 function Get-ManifestOutputPath {param($ManifestPath,$FileName) return (Join-Path (Split-Path $ManifestPath) $FileName)}
 function Write-RunJson {param($Path,$Depth,$Value) $Value|ConvertTo-Json -Depth 30|Set-Content -LiteralPath $Path}
 function Save-NativeWorkflowCheckpoint {param($Reason,$WorkflowOutcome) $script:checkpoints++}
@@ -3259,7 +3296,7 @@ function Invoke-MockPython {
   $script:checks++;$global:LASTEXITCODE=0
 }
 function Get-WorkpointBootstrapEvidence {param($Manifest,$Voltages) $script:checks++;return @{passed=$true;reasons=@();observation_sha256='A';materialization_sha256='B';child_manifest_sha256='C';child_manifest=$Manifest}}
-function Get-ManifestOutputPath {param($ManifestPath,$FileName) return (Join-Path $Root 'materialization.json')}
+function Get-WorkpointTrialMaterializationPath {param($ManifestPath) return (Join-Path $Root 'materialization.json')}
 [IO.File]::WriteAllText((Join-Path $Root 'materialization.json'),' {"stripe_biases_v":[1,2],"prism_voltages_v":[3,4]} ')
 function New-CenterTrialArguments {param($Voltages,$ChildRunId) return @{Voltages=$Voltages;ChildRunId=$ChildRunId}}
 function Invoke-MockTrial {param($Voltages,$ChildRunId) $script:flights+=,$ChildRunId;$script:lastOaMrResult=@{manifest=@{path=(Join-Path $artifactRoot ('runs/'+$ChildRunId+'/run_manifest.json'))}}}
@@ -3313,7 +3350,10 @@ param($Source,$repoRoot,$python,$SeedTrialManifest,$Inputs)
 $ErrorActionPreference='Stop'
 Set-StrictMode -Version Latest
 . (Join-Path $repoRoot 'src/msplatform/execution/resources/run_artifact_support.ps1')
-$project='multi_reflection_tof'
+$project='multi_reflection_tof';$staticFieldMode=$false
+$ast=[Management.Automation.Language.Parser]::ParseFile($Source,[ref]$null,[ref]$null)
+$helper=$ast.Find({param($n)$n-is[Management.Automation.Language.FunctionDefinitionAst]-and$n.Name-eq'Get-WorkpointTrialMaterializationPath'},$true)
+if($helper){Invoke-Expression $helper.Extent.Text}
 $package=@{input_dir=$Inputs}
 $sourceText=Get-Content -LiteralPath $Source -Raw
 $start=$sourceText.IndexOf('$seedManifest=(Resolve-Path')
@@ -3330,16 +3370,19 @@ Write-Output 'SEED_PROJECTION=PASS'
             config = root / "run_config.json"
             config.write_text(json.dumps({"schema_version": 1, "project": "multi_reflection_tof",
                                           "mode": "finite_3d_two_prism_voltage_trial"}))
-            receipt = root / "two_prism_trial_materialization.json"
-            receipt.write_text(json.dumps({"stripe_biases_v": [-24, 51], "prism_voltages_v": [196, -195]}))
+            results = root / "results"
+            results.mkdir()
+            receipt = results / "two_prism_trial_materialization.json"
+            receipt.write_text(json.dumps(dict(schema_version=1, role="mrtof_finite_3d_two_prism_voltage_trial",
+                status="materialized", stripe_biases_v=[-24, 51], prism_voltages_v=[196, -195])), encoding="utf-8")
 
             def record(path):
-                return {"path": str(path), "bytes": path.stat().st_size,
+                return {"path": str(path), "exists": True, "bytes": path.stat().st_size,
                         "sha256": hashlib.sha256(path.read_bytes()).hexdigest().upper()}
 
             manifest = root / "run_manifest.json"
             manifest.write_text(json.dumps({
-                "schema_version": 1, "status": "success", "project": "multi_reflection_tof",
+                "schema_version": 1, "role": "simulation_run_manifest", "status": "success", "project": "multi_reflection_tof",
                 "mode": "finite_3d_two_prism_voltage_trial", "run_config": record(config),
                 "inputs": {"read_only_analyzer_pa": {"path": str(root / "missing_old.pa"), "bytes": 100, "sha256": "A" * 64}},
                 "outputs": [record(receipt)],
@@ -3354,6 +3397,7 @@ Write-Output 'SEED_PROJECTION=PASS'
             self.assertIn("SEED_PROJECTION=PASS", good.stdout)
             document = json.loads(manifest.read_text(encoding='utf-8'))
             old_owner, old_mode = document["project"], document["mode"]
+            old_outputs = document["outputs"].copy()
             for owner, mode, accepted in (
                 ("instrument_assembly", "oa_mr", True),
                 (old_owner, "oa_mr", False),
@@ -3362,6 +3406,9 @@ Write-Output 'SEED_PROJECTION=PASS'
                 with self.subTest(owner=owner, mode=mode):
                     config.write_text(json.dumps({"schema_version": 1, "project": owner, "mode": mode}))
                     document.update(project=owner, mode=mode, run_config=record(config))
+                    if accepted:
+                        document["inputs"]["trial_materialization"] = record(receipt)
+                        document["outputs"] = []
                     manifest.write_text(json.dumps(document))
                     checked = subprocess.run(command, cwd=PROJECT, capture_output=True,
                                              text=True, encoding="utf-8", timeout=40)
@@ -3369,7 +3416,8 @@ Write-Output 'SEED_PROJECTION=PASS'
                     if not accepted:
                         self.assertIn("unsupported flight owner/mode pair", checked.stderr)
             config.write_text(json.dumps({"schema_version": 1, "project": old_owner, "mode": old_mode}))
-            document.update(project=old_owner, mode=old_mode, run_config=record(config))
+            document.update(project=old_owner, mode=old_mode, run_config=record(config), outputs=old_outputs)
+            document["inputs"].pop("trial_materialization")
             manifest.write_text(json.dumps(document))
             receipt.write_text("{}")
             bad = subprocess.run(
@@ -3383,7 +3431,7 @@ Write-Output 'SEED_PROJECTION=PASS'
                 timeout=40,
             )
             self.assertNotEqual(bad.returncode, 0)
-            self.assertIn("Manifest output hash differs", bad.stdout)
+            self.assertIn("byte count changed", bad.stdout)
         source = (PROJECT.parents[3] / "src/msplatform/applications/resources/mr_workpoint_iteration.ps1").read_text(encoding='utf-8')
         self.assertIn("$configuration.parameters.voltage_seed_consumer_projection=$seedProjection", source)
         self.assertIn("$configuration.inputs.voltage_seed_materialization=$frozenSeedMaterialization", source)

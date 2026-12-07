@@ -20,13 +20,12 @@ from msplatform.execution.recorded_file_removal import write_json_atomic
 from msplatform.adapters.simion.resources import native_resource_path
 from msplatform.io.manifest_records import freeze_file
 from contextlib import ExitStack
-from msplatform.applications.oa_focus_flight import _hold
 from msplatform.execution.completion import no_particle_batch_completion_api
 from msplatform.execution.owner import run_managed_stage
 from msplatform.execution.stage_policy import read_stage_policy
 from msplatform.io.manifest_records import file_record
 from msplatform.io.strict_json import load_json_object
-from msplatform.inputs.oa_focus import current_focus_runtime_records
+from msplatform.inputs.oa_focus import current_focus_runtime_records, hold_focus_source
 
 _RESOURCES = {'builder':'build_component_focus_pa.lua', 'exporter':'export_standalone_pa.lua',
               'verifier':'verify_component_focus_pa.lua'}
@@ -195,9 +194,9 @@ def build_focus_controller(request, *, context, artifact_store, run_id, committe
     contract_path=Path(str(files('msplatform.components.orthogonal_accelerator').joinpath('component_contract.json'))).resolve(strict=True)
     contract_record=file_record(contract_path,'required_evidence')
     with ExitStack() as stack:
-        path=_hold(stack,request.campaign)
-        _hold(stack,contract_record)
-        checkpoint=None if request.runtime_checkpoint is None else _hold(stack,request.runtime_checkpoint)
+        path=hold_focus_source(stack,request.campaign)
+        hold_focus_source(stack,contract_record)
+        checkpoint=None if request.runtime_checkpoint is None else hold_focus_source(stack,request.runtime_checkpoint)
         campaign_bytes=path.read_bytes();contract_bytes=contract_path.read_bytes()
         campaign=json.loads(campaign_bytes.decode('utf-8-sig'))
         contract=json.loads(contract_bytes.decode('utf-8-sig'))
@@ -215,9 +214,10 @@ def build_focus_controller(request, *, context, artifact_store, run_id, committe
                 electrode_count=plan['electrode_count']))
             reused_runtime = dict(path=original, members=members, cache_key=cache_key, generation_sha256=generation)
         records=[request.campaign,contract_record,policy]
-        for module in (native_worker,oa_focus_identity,oa_focus_runtime):
-            record=file_record(Path(module.__file__).resolve(),'required_evidence')
-            _hold(stack,record)
+        for source in (native_worker.__file__,oa_focus_identity.__file__,oa_focus_runtime.__file__,
+                       hold_focus_source.__code__.co_filename):
+            record=file_record(Path(source).resolve(),'required_evidence')
+            hold_focus_source(stack,record)
             records.append(record)
         if request.runtime_checkpoint is not None:records.append(request.runtime_checkpoint)
         result=run_managed_stage(context,descriptor=dict(project='orthogonal_accelerator',

@@ -19,6 +19,7 @@ from msplatform.applications.static_field_binding import load_binding, native_wo
 from msplatform.adapters.simion.refine_numerics import resolve_native_refine_numerics
 from msplatform.results.static_field_lineage import _record
 from msplatform.applications.mr_field_authority import derive_reference_field_authority
+from msplatform.applications.mr_workpoint_observation import read_trial_materialization
 from msplatform.components.multi_reflection_tof.voltage_authority import resolve_voltage_authority
 
 read = load_json_object
@@ -40,8 +41,7 @@ def selected_static_center(workpoint_run: Path, handoff: dict) -> dict:
         manifest = Path(child['child_manifest'])
         if file_sha256(manifest).lower() != child['child_manifest_sha256'].lower():
             raise ValueError('Static lineage child manifest identity differs.')
-        materialization_path = manifest_output(manifest, 'two_prism_trial_materialization.json')
-        materialization = read(Path(materialization_path))
+        materialization_path, materialization = read_trial_materialization(manifest, allow_cold_historical=True)
         field = materialization.get('field_binding')
         if field and Path(field['path']).resolve() == binding:
             matches.append((manifest, materialization_path, materialization))
@@ -54,9 +54,13 @@ def selected_static_center(workpoint_run: Path, handoff: dict) -> dict:
         ('multi_reflection_tof', 'finite_3d_two_prism_voltage_trial'),
     ):
         raise ValueError('Read-only flight evidence has an unsupported owner/mode pair.')
+    if (identity['project'], identity['mode']) == ('instrument_assembly', 'oa_mr'):
+        projection = dict(consumed_inputs=(('trial_materialization', materialization_path),))
+    else:
+        projection = dict(consumed_outputs=(materialization_path,))
     verify_run_manifest(manifest, require_status='success', require_project=identity['project'],
         require_mode=identity['mode'], consumer_projection_id='mrtof_static_screening_center_v1',
-        consumed_outputs=(materialization_path,), retention_api=retention_api)
+        retention_api=retention_api, **projection)
     actual = [*materialization['stripe_biases_v'], *materialization['prism_voltages_v']]
     expected = selected['voltages_v']
     if (len(actual) != 4 or len(expected) != 4 or
@@ -299,7 +303,7 @@ def inherit_center_source(request: dict) -> dict:
     manifest = Path(request['manifest'])
     trial = read_trial_observation(manifest)
     observation_path = manifest_output(manifest, 'two_prism_trial_observation.json')
-    materialization = read(manifest_output(manifest, 'two_prism_trial_materialization.json'))
+    _, materialization = read_trial_materialization(manifest, allow_cold_historical=True)
     if materialization.get('source_particle_count') != 1:
         raise ValueError('Qualified source inheritance requires an actually flown N=1 centre.')
     projection = trial['frozen_problem'].get('source_center_projection')
@@ -449,7 +453,10 @@ def read_screening_evidence(request: dict) -> dict:
         raise ValueError('Screening evidence does not use the current frozen source sequence.')
     variation = cohort/'simion/terminal_time_mirror_voltage_variation.json'
     coordinate = require_number(read(variation)['coordinate'], 'Screening TE1 coordinate') if variation.is_file() else 0.0
-    field = read(cohort/'results/two_prism_trial_materialization.json')['field_binding']['path'] if request['static_field_mode'] else ''
+    field = ''
+    if request['static_field_mode']:
+        _, materialization = read_trial_materialization(cohort_manifest, allow_cold_historical=True)
+        field = materialization['field_binding']['path']
     return dict(run=str(run), result=result, particle_count=count, purpose=purpose,
         evidence_scope=scope, envelope_available=count in {13, 100}, te1_coordinate=coordinate,
         variation_path=str(variation) if variation.is_file() else '', field_binding=field)
@@ -494,7 +501,8 @@ def read_center_workpoint_gate(request: dict) -> dict:
              'Stripe_slow_turn_y_minus_L_mm', 'Stripe_target_phase_y_minus_origin_mm']
     authored = contract.get('prism_transport', {}).get('handoff_target')
     if authored is not None:
-        target = read(_cohort_output(manifest, 'two_prism_trial_materialization.json'))['prism_handoff_target']
+        _, materialization = read_trial_materialization(manifest, allow_cold_historical=True)
+        target = materialization['prism_handoff_target']
         if authored['mode'] != 'converging_clean_phase_energy' or target['mode'] != authored['mode']:
             raise ValueError('Centre gate Prism handoff target differs from its frozen contract.')
         if any(key not in target or target[key] != value for key, value in authored.items()):

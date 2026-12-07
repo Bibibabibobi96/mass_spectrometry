@@ -691,6 +691,22 @@ if ($stageItems['ruff_changed_python'].Run) {
         $item.RequiresStages = @(@($item.RequiresStages) + @('ruff_changed_python') | Sort-Object -Unique)
     }
 }
+# Source-wide discovery and explicit/partitioned InstalledCore both build
+# packages. Let already-selected, cheap source guards reject before that work.
+# Do not request extra checks or change Repository's keep-going policy.
+if (-not $repositoryScope) {
+    $sourceChecks = @(@('development_standards', 'ruff_changed_python') | Where-Object { $stageItems[$_].Run })
+    foreach ($item in $stageItems.Values) {
+        if (-not $item.Run -or -not (Test-GateItemUnittestCommand -Item $item)) { continue }
+        $modules = @($item.Command.arguments | Select-Object -Skip 2)
+        $ownsInstalledCore = 'tests/contracts/test_installed_scientific_core.py' -in $modules -or
+            'tests.contracts.test_installed_scientific_core' -in $modules -or
+            ($item.Name -eq 'machine_contracts' -and $modules -contains 'discover')
+        if ($ownsInstalledCore) {
+            $item.RequiresStages = @(@($item.RequiresStages) + $sourceChecks | Sort-Object -Unique)
+        }
+    }
+}
 $stageItems['ruff_changed_python'].Command = @{
     runner = 'python'
     arguments = @('-m', 'ruff', 'check') + $(if ($FullScope) {

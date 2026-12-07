@@ -6,6 +6,11 @@ from pathlib import Path
 from contextlib import ExitStack
 from dataclasses import asdict
 from msplatform.execution.retention import file_record, classify_file
+from msplatform.execution.native_source_guard import guard_historical_run, guard_stopped_store_evidence, store_manifest_asset
+from msplatform.contracts.native_process_receipt import validate_writer_completion
+from msplatform.io.file_identity import guarded_file_identity
+from msplatform.io.manifest_records import record_path, validate_file_record
+from msplatform.results.historical_run import HistoricalRun, guard_historical_writer
 from msplatform.results.ip_recorded_case import read_recorded_case, read_recorded_spatial_samples
 from msplatform.analysis.ip_extraction_comparison import prepare_recorded_states, prepare_statistics, factorial_effects, prepare_velocity_changes
 from msplatform.analysis.ip_spatial_crossings import prepare_spatial_crossings_from_samples
@@ -18,6 +23,38 @@ from matplotlib import pyplot as plt
 PROJECT = "ion_processor"
 PRESENTATION_SOURCE = Path(build_comparison_figures.__code__.co_filename)
 PHYSICAL_AUTHORITY_SOURCE = Path(recorded_native_projection.__code__.co_filename)
+
+
+def hold_recorded_ip_source(held, record, artifact_store):
+    """Reuse actual successful/stopped authority, never infer writer death."""
+    record = validate_file_record(record, "geometry source manifest")
+    path = record_path(record)
+    held.enter_context(guarded_file_identity(path, expected_bytes=record["bytes"], expected_sha256=record["sha256"]))
+    manifest = json.loads(path.read_text(encoding="utf-8-sig"))
+    if manifest.get("status") == "success":
+        return held.enter_context(guard_historical_run(record,
+            expected_project="ion_processor", expected_mode="native_electrode_functional"))
+    if manifest.get("status") != "failed":
+        raise ValueError("geometry comparison requires completed recorded observations")
+    if (artifact_store is not None and path.is_relative_to(artifact_store.root/"assets/native_stage")
+            and store_manifest_asset(artifact_store, path) is not None):
+        manifest, _ = held.enter_context(guard_stopped_store_evidence(artifact_store, record))
+        if (manifest.get("role") != "simulation_run_manifest" or type(manifest.get("schema_version")) is not int
+                or manifest["schema_version"] not in (1, 2)
+                or manifest.get("project") != "ion_processor" or manifest.get("mode") != "native_electrode_functional"
+                or manifest.get("run_id") != path.parent.name):
+            raise ValueError("failed geometry source identity differs")
+        config_record = validate_file_record(manifest["run_config"], "failed geometry source configuration")
+        config_path = record_path(config_record, base_dir=path.parent)
+        if config_path != path.parent/"run_config.json":
+            raise ValueError("failed geometry source configuration path differs")
+        held.enter_context(guarded_file_identity(config_path, expected_bytes=config_record["bytes"], expected_sha256=config_record["sha256"]))
+        config = json.loads(config_path.read_text(encoding="utf-8-sig"))
+        if any(config.get(name) != manifest.get(name) for name in ("run_id", "project", "mode")):
+            raise ValueError("failed geometry source configuration identity differs")
+        return HistoricalRun(path.parent, manifest, config, held)
+    return held.enter_context(guard_historical_writer(record, project="ion_processor",
+        mode="native_electrode_functional", writer_validator=validate_writer_completion))
 
 
 def load_recorded_case(run, label, *, include_samples=False, allow_failed=False,
@@ -167,9 +204,7 @@ def calculate_extraction_response(request, *, artifact_store, budget_bytes):
     """Compare explicitly selected recorded conditions; never replay a solver."""
     from msplatform.inputs.ip_extraction_response import IonProcessorExtractionResponseRequest
     from msplatform.storage import ArtifactStore
-    from msplatform.applications.ip_geometry_comparison import _source_view
     from msplatform.execution.owner import store_growth_accountant
-    from msplatform.execution.native_source_guard import store_manifest_asset
     if not isinstance(request, IonProcessorExtractionResponseRequest):
         raise TypeError("extraction response requires a typed request, not an archived study")
     if not isinstance(artifact_store, ArtifactStore):
@@ -186,7 +221,7 @@ def calculate_extraction_response(request, *, artifact_store, budget_bytes):
             if asset is not None and artifact_store.asset_status(asset)["state"] == "ready":
                 held.enter_context(artifact_store.claim_verified(asset))
                 assets.add(asset)
-            source = _source_view(held, selected.source_manifest, artifact_store)
+            source = hold_recorded_ip_source(held, selected.source_manifest, artifact_store)
             if any(destination.is_relative_to(source.root) or source.root.is_relative_to(destination)
                    for destination in ((artifact_store.root/"work").resolve(), (artifact_store.root/"runs").resolve())):
                 raise ValueError("extraction response requires a distinct nonnested Store publication owner")

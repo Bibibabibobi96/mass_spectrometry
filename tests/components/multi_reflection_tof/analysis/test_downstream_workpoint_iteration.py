@@ -502,7 +502,7 @@ class DownstreamWorkpointIterationTests(unittest.TestCase):
                     self.assertEqual(signature["first_slow_turn"]["y_mm"], slow_y)
                     self.assertEqual(observation_path.read_bytes(), original_bytes)
                     stage["residuals"]["Stripe_slow_turn_y_minus_L_mm"] += 1.
-                    save("observation.json", obs)
+                    records["two_prism_trial_observation.json"] = file_record(save("observation.json", obs))
                     with self.assertRaisesRegex(ValueError, "value differs"):
                         read_stage_observation(manifest)
 
@@ -553,13 +553,15 @@ class DownstreamWorkpointIterationTests(unittest.TestCase):
                 with patch("msplatform.applications.mr_workpoint_observation.verify_record", wraps=__import__("msplatform.applications.mr_workpoint_observation", fromlist=["verify_record"]).verify_record) as verify:
                     result = read_stage_observation(root / "s2_manifest.json", replay)
                     self.assertNotIn("center_particle_stripe_stage_validation", result["observation"])
-                    self.assertEqual(verify.call_count, 1)  # Only the replay's source-list authority.
+                    self.assertEqual(verify.call_count, 3)  # Two original records and the replay source list.
                 originals[root / "s1_manifest.json"]["manifest_sha256"] = "0" * 64
                 with self.assertRaisesRegex(ValueError, "original trial evidence"):
                     read_stage_observation(root / "s1_manifest.json", replay)
                 originals[root / "s1_manifest.json"]["manifest_sha256"] = inputs["s1_manifest"]["sha256"]
-                originals[root / "s1_manifest.json"]["consumer_projection"]["records"][
-                    "two_prism_trial_materialization.json"]["sha256"] = "0" * 64
+                inputs["s1_materialization"] = inputs["anchor_materialization"]
+                save("replay.json", {"status": "success", "project": "multi_reflection_tof",
+                    "mode": "prism_handoff_log_reanalysis", "run_config": file_record(config),
+                    "inputs": inputs, "outputs": outputs})
                 with self.assertRaisesRegex(ValueError, "original trial evidence"):
                     read_stage_observation(root / "s1_manifest.json", replay)
 

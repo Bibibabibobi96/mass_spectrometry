@@ -250,6 +250,8 @@ class IndependentGeometryComparisonTests(unittest.TestCase):
         self.assertEqual({k:v for k,v in payload.items() if k != "path"}, {"status": "success", "common": [1, 2], "losses": 2})
         metadata = json.loads((Path(payload["path"])/"results/geometry_comparison/figure_manifest.json").read_text())
         self.assertTrue(all(Path(record["path"]).is_relative_to(code) for record in metadata["implementation_sources"].values()))
+        admission = code / "src/msplatform/applications/ip_recorded_comparison.py"
+        self.assertEqual(metadata["implementation_sources"]["source_admission"], file_record(admission))
         (code/"src/msplatform/results/ip_geometry_evidence.py").unlink()
         refused = invoke("refused-report")
         self.assertNotEqual(refused.returncode, 0)

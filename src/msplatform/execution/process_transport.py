@@ -103,10 +103,3 @@ def _host_release(receipt: dict[str, Any]) -> dict[str, Any]:
                 or (transaction["status"] == "released" and set(transaction) != {"status", "token"})):
             raise ValueError("host release transaction identity differs")
     return release
-
-
-def _record_host_completion(receipt: dict[str, Any], completion: dict[str, Any]) -> None:
-    release = _host_release(receipt)
-    completion["host_release"] = release
-    completion["host_release_confirmed"] = (not release["inherited"] and release["error"] is None
-                                            and (release["result"] or {}).get("status") == "released")

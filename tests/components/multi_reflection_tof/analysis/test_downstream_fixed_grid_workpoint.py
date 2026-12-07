@@ -10,7 +10,8 @@ from unittest.mock import patch
 import numpy as np
 
 from msplatform.applications.mr_workpoint_observation import (
-    read_trial_observation, trajectory_physics_identity, assert_trial_matches_jacobian,
+    read_stage_observation, read_trial_observation, trial_materialization_path,
+    trajectory_physics_identity, assert_trial_matches_jacobian,
 )
 from msplatform.applications.mr_workpoint_audit import audit
 from msplatform.assembly.models.oa_mr_flight import selected_center_source_projection
@@ -1038,8 +1039,8 @@ class DownstreamFixedGridWorkpointTests(unittest.TestCase):
             path.write_text(json.dumps(content), encoding="utf-8")
             return {"path": str(path), "exists": True, "bytes": path.stat().st_size, "sha256": file_sha256(path)}
         manifest = {
-            "status": "success", "project": "instrument_assembly",
-            "mode": "oa_mr",
+            "status": "success", "project": "multi_reflection_tof",
+            "mode": "finite_3d_two_prism_voltage_trial",
             "run_config": record("run_config.json", {"parameters": {}}),
             "outputs": [record("two_prism_trial_observation.json", observation),
                         record("two_prism_trial_materialization.json", materialization),
@@ -1048,6 +1049,106 @@ class DownstreamFixedGridWorkpointTests(unittest.TestCase):
         path = folder / "run_manifest.json"
         path.write_text(json.dumps(manifest), encoding="utf-8")
         return path
+
+    def _publish_current_trial(self, folder, trial):
+        # Use the same input-vs-output inventory and terminal publisher as OA–MR.
+        from msplatform.execution.manifest_publication import publish_run_manifest
+        from msplatform.execution.run_session import RunSession
+        from msplatform.execution.stage_sources import declare_stage_payload
+
+        manifest = self._write_trial(folder, trial)
+        manifest.unlink()
+        results = folder / "results"
+        results.mkdir()
+        materialization = results / "two_prism_trial_materialization.json"
+        data = json.loads((folder / materialization.name).read_text(encoding="utf-8"))
+        (folder / materialization.name).unlink()
+        materialization.write_text(json.dumps(dict(data, schema_version=1,
+            role="mrtof_finite_3d_two_prism_voltage_trial", status="materialized")), encoding="utf-8")
+        observation = results / "two_prism_trial_observation.json"
+        (folder / observation.name).rename(observation)
+        run_config = folder / "run_config.json"
+        run_id = "20261207_000000__test__python__current-oa-mr"
+        run_config.write_text(json.dumps(dict(schema_version=2, run_id=run_id, project="instrument_assembly",
+            mode="oa_mr", inputs={"trial_materialization": str(materialization)}, parameters={},
+            artifact_retention={"policy_version": 1, "class": "compact"})), encoding="utf-8")
+        session = RunSession(context=None, artifact_root=folder.parent, run_id=run_id,
+            project="instrument_assembly", mode="oa_mr",
+            package={"artifact_run_dir": str(folder), "run_dir": str(folder)},
+            capacity_session={}, execution_request=folder / "request.json", result_path=folder / "summary.json")
+        outputs = declare_stage_payload(session, declare_path_inputs=True)
+        self.assertIn(observation, outputs)
+        self.assertNotIn(materialization, outputs)
+        publish_run_manifest(run_config, "success", output_paths=outputs)
+        return manifest, materialization, observation
+
+    def test_current_oa_mr_reads_the_single_bound_input_for_audit_stage_and_freeze(self):
+        baseline, _, _ = self._fixture()
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            manifest, materialization, observation = self._publish_current_trial(root / "current", baseline)
+            history = self._write_trial(root / "history", baseline)
+            trial = read_trial_observation(manifest, root / "frozen")
+            self.assertEqual(trial_materialization_path(manifest), materialization)
+            self.assertEqual(trial["frozen_problem"], read_trial_observation(history)["frozen_problem"])
+            self.assertEqual(trial["voltages_v"], baseline["voltages_v"])
+            self.assertEqual(trial["residual_vector"], baseline["residual_vector"])
+            stage = read_stage_observation(manifest)
+            self.assertEqual(stage["materialization"], json.loads(materialization.read_bytes()))
+            self.assertEqual(stage["observation"], json.loads(observation.read_bytes()))
+            for original in (materialization, observation, manifest, manifest.parent / "run_config.json"):
+                self.assertEqual((root / "frozen" / original.name).read_bytes(), original.read_bytes())
+            with self.assertRaisesRegex(ModelContractError, "current OA–MR"):
+                trial_materialization_path(history)
+
+    def test_current_oa_mr_never_uses_an_output_decoy_and_rejects_bad_materialization(self):
+        from msplatform.io.manifest_records import TERMINAL_JOURNAL_NAME, file_record
+
+        baseline, _, _ = self._fixture()
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            manifest, materialization, _ = self._publish_current_trial(root / "current", baseline)
+            original = json.loads(manifest.read_bytes())
+            raw = materialization.read_bytes()
+            decoy = root / materialization.name
+            decoy.write_bytes(raw)
+            for problem, expected in (("output_only", "inputs.trial_materialization"),
+                    ("wrong_path", "canonical run-local"), ("duplicate", "more than one"),
+                    ("output_decoy", "more than one"),
+                    ("wrong_role", "role, schema, or state"), ("same_size_tamper", "SHA-256"),
+                    ("missing_payload", "two_prism_trial_materialization.json"),
+                    ("pending", "terminal publication is incomplete")):
+                with self.subTest(problem=problem):
+                    current = copy.deepcopy(original)
+                    materialization.write_bytes(raw)
+                    journal = manifest.parent / TERMINAL_JOURNAL_NAME
+                    if journal.exists():
+                        journal.unlink()
+                    if problem == "output_only":
+                        current["outputs"].append(current["inputs"].pop("trial_materialization"))
+                    elif problem == "wrong_path":
+                        current["inputs"]["trial_materialization"] = file_record(decoy)
+                    elif problem == "duplicate":
+                        current["outputs"].append(current["inputs"]["trial_materialization"])
+                    elif problem == "output_decoy":
+                        current["outputs"].append(file_record(decoy))
+                    elif problem == "wrong_role":
+                        materialization.write_text(json.dumps(dict(json.loads(raw), role="forged")), encoding="utf-8")
+                        current["inputs"]["trial_materialization"] = file_record(materialization)
+                    elif problem == "same_size_tamper":
+                        materialization.write_bytes(raw.replace(b"4372.0", b"4373.0", 1))
+                        self.assertEqual(materialization.stat().st_size, len(raw))
+                    elif problem == "missing_payload":
+                        materialization.unlink()
+                    else:
+                        journal.write_text("{}", encoding="utf-8")
+                    manifest.write_text(json.dumps(current), encoding="utf-8")
+                    with self.assertRaisesRegex((AssertionError, OSError, ValueError), expected):
+                        trial_materialization_path(manifest)
+                    freeze = root / problem
+                    with self.assertRaisesRegex((AssertionError, OSError, ValueError), expected):
+                        read_trial_observation(manifest, freeze)
+                    self.assertFalse(freeze.exists())
 
     def test_sealed_trial_contract_projection_preserves_science_not_controller_policy(self):
         baseline, _, _ = self._fixture()

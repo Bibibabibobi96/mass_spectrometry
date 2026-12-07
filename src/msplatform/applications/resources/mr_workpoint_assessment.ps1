@@ -101,6 +101,14 @@ if($staticFieldMode){
   if(-not$NativeCorridorBankRunPath-or-not$NativeSystemRuntimeBundlePath-or-not$NativeFamilyManifestJson){throw 'Native candidate chain requires its bank, system bundle, and explicit family producer.'}
 }
 
+function Get-WorkpointTrialMaterializationPath {
+  param([Parameter(Mandatory)][string]$ManifestPath,[switch]$AllowColdHistorical)
+  $historical=if($AllowColdHistorical){'1'}else{'0'}
+  $path=& $python -I -B -X utf8 -c 'import sys; from pathlib import Path; from msplatform.applications.mr_workpoint_observation import read_trial_materialization; print(read_trial_materialization(Path(sys.argv[1]), allow_cold_historical=sys.argv[2]=="1")[0])' $ManifestPath $historical
+  if($LASTEXITCODE-ne0-or[string]::IsNullOrWhiteSpace([string]$path)){throw "Trial materialization verification failed: $ManifestPath"}
+  return [string]$path
+}
+
 function Assert-Manifest {
   param([Parameter(Mandatory)][string]$RunPath,[Parameter(Mandatory)][string]$Status,[Parameter(Mandatory)][string]$Mode,[string]$Owner=$project,[switch]$StaticCenterSourceProjection)
   $manifest=Join-Path $RunPath 'run_manifest.json'
@@ -113,13 +121,13 @@ function Assert-Manifest {
       'bunch_source_receipt','static_field_binding','trajectory_numerics_contract','trial_materialization',
       'fixed_mirror_stripe_downstream_authority')){
       if(-not$document.inputs.Contains($name)){throw "Centre source projection lacks required input: $name"}
-      $arguments+=@('--consumed-input',$name,[string]$document.inputs[$name].path)
+      $source=if($name-ceq'trial_materialization'){Get-WorkpointTrialMaterializationPath -ManifestPath $manifest}else{[string]$document.inputs[$name].path}
+      $arguments+=@('--consumed-input',$name,$source)
     }
     if($document.inputs.Contains('terminal_time_mirror_voltage_variation')){
       $arguments+=@('--consumed-input','terminal_time_mirror_voltage_variation',[string]$document.inputs.terminal_time_mirror_voltage_variation.path)
     }
     $arguments+=@('--consumed-output',(Get-ManifestOutputPath -ManifestPath $manifest -FileName 'two_prism_trial_observation.json'))
-    $arguments+=@('--consumed-output',(Get-ManifestOutputPath -ManifestPath $manifest -FileName 'two_prism_trial_materialization.json'))
   }
   & $python -I -B -c 'from msplatform.execution.manifest_verification import main; from msplatform.adapters.simion.native_completion import retention_api; main(retention_api=retention_api)' @arguments|Out-Host
   if($LASTEXITCODE-ne0){throw "Run manifest verification failed: $manifest"}
@@ -294,7 +302,7 @@ function Resolve-ScreeningFieldBinding {
   if($null-eq$Handoff){$Handoff=Get-Content -LiteralPath (Join-Path $WorkpointRun 'results/best_physical_workpoint_handoff.json') -Raw|ConvertFrom-Json -AsHashtable}
   $handoff=$Handoff
   $centerManifest=Get-QualifiedCenterSeedManifest -WorkpointRun $WorkpointRun -Handoff $handoff
-  $centerMaterializationPath=Join-Path (Split-Path -Parent $centerManifest) 'results/two_prism_trial_materialization.json'
+  $centerMaterializationPath=Get-WorkpointTrialMaterializationPath -ManifestPath $centerManifest
   $center=Get-Content -LiteralPath $centerMaterializationPath -Raw|ConvertFrom-Json -AsHashtable
   $centerBinding=Get-Content -LiteralPath $center.field_binding.path -Raw|ConvertFrom-Json -AsHashtable
   if($center.field_binding.mode-ne$staticFieldRepresentation-or-not$handoff.selected_workpoint.ContainsKey('field_binding')){throw 'Selected static centre must bind its actually flown field.'}
@@ -563,7 +571,9 @@ function Get-QualifiedCenterSeedManifest {
   $matches=@($lineage.children|Where-Object{
     $materialization=[string]$_.materialization
     if(-not(Test-Path -LiteralPath $materialization -PathType Leaf)){return $false}
-    $value=Get-Content -LiteralPath $materialization -Raw|ConvertFrom-Json -AsHashtable
+    $bound=Get-WorkpointTrialMaterializationPath -ManifestPath ([string]$_.child_manifest) -AllowColdHistorical
+    if((Get-Item -LiteralPath $materialization).FullName-ne(Get-Item -LiteralPath $bound).FullName){throw 'Workpoint lineage materialization differs from its trial binding.'}
+    $value=Get-Content -LiteralPath $bound -Raw|ConvertFrom-Json -AsHashtable
     $actual=@($value.stripe_biases_v)+@($value.prism_voltages_v)
     if($target.Count-ne4-or$actual.Count-ne4){return $false}
     for($index=0;$index-lt4;$index++){
@@ -650,7 +660,7 @@ function Invoke-Te1WorkpointReclosure {
     [Parameter(Mandatory)][string]$CurrentContractPath
   )
   $childId=New-StageRunId -Activity sim -Scope simion -Subject ('mrtof-te1-reclose-{0:D2}'-f$Attempt)
-  $seedMaterializationPath=Get-ManifestOutputPath -ManifestPath $SeedManifest -FileName 'two_prism_trial_materialization.json'
+  $seedMaterializationPath=Get-WorkpointTrialMaterializationPath -ManifestPath $SeedManifest -AllowColdHistorical:(-not$staticFieldMode)
   $seedMaterialization=Get-Content -LiteralPath $seedMaterializationPath -Raw|ConvertFrom-Json -AsHashtable
   $trajectory=$seedMaterialization.trajectory_profile
   $profileId=if($trajectory.ContainsKey('base_profile_id')){[string]$trajectory.base_profile_id}else{[string]$trajectory.profile_id}
@@ -732,8 +742,7 @@ function Read-CompletedTe1WorkpointReclosure {
     throw 'Completed TE1 workpoint reclosure did not satisfy every centre tolerance.'
   }
   $centerManifest=Get-QualifiedCenterSeedManifest -WorkpointRun $childRun -Handoff $handoff
-  $centerMaterialization=Get-Content -LiteralPath (Get-ManifestOutputPath -ManifestPath $centerManifest `
-    -FileName 'two_prism_trial_materialization.json') -Raw|ConvertFrom-Json -AsHashtable
+  $centerMaterialization=Get-Content -LiteralPath (Get-WorkpointTrialMaterializationPath -ManifestPath $centerManifest) -Raw|ConvertFrom-Json -AsHashtable
   $variationData=Get-Content -LiteralPath $Variation -Raw|ConvertFrom-Json -AsHashtable
   $expectedMirror=@($variationData.target_mirror_voltages_v|ForEach-Object{[double]$_})
   $actualMirror=@($centerMaterialization.mirror_voltages_v|ForEach-Object{[double]$_})

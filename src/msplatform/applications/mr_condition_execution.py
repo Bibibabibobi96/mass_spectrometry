@@ -10,6 +10,7 @@ from pathlib import Path
 from threading import Event, Thread
 from typing import Any, Iterable, Mapping
 
+from msplatform.applications import mr_workpoint_control
 from msplatform.execution.completion import no_particle_batch_completion_api
 from msplatform.execution.context import ExecutionContext
 from msplatform.execution.owner import (
@@ -251,7 +252,7 @@ def _powershell_action(session, *, operation_id: str, script: Path, arguments: M
         except (ValueError, OSError) as malformed:
             failure.add_note('Workpoint scientific summary is unreadable: '+str(malformed))
             raise failure
-        if (summary.get('role') != 'mrtof_downstream_workpoint_iteration_summary'
+        if (summary.get('role') != mr_workpoint_control.WORKPOINT_SUMMARY_ROLE
                 or summary.get('status') != 'checkpoint'):
             raise
         # Keep the actual scientific bytes when the generic owner publishes a
@@ -262,11 +263,12 @@ def _powershell_action(session, *, operation_id: str, script: Path, arguments: M
         if summary.get('external_interruption') is not True:
             raise
         process_failure = failure
-    if summary.get('role') == 'mrtof_downstream_workpoint_iteration_summary' and summary.get('status') == 'checkpoint':
-        if not owned_workpoint or type(summary.get('external_interruption')) is not bool:
+    if summary.get('role') == mr_workpoint_control.WORKPOINT_SUMMARY_ROLE and summary.get('status') == 'checkpoint':
+        if not owned_workpoint:
             raise ValueError('Workpoint scientific checkpoint has a different owner or interruption identity')
+        disposition = mr_workpoint_control.workpoint_checkpoint_outcome(summary)
         summary = dict(summary, scientific_status='checkpoint')
-        if summary['external_interruption']:
+        if disposition == 'interrupted':
             try:
                 _writer_completion(session)
                 observed = [row for row in session.operations if row['operation_id'] == operation_id]
@@ -283,8 +285,6 @@ def _powershell_action(session, *, operation_id: str, script: Path, arguments: M
                 summary['process_failure'] = dict(type=type(process_failure).__name__, message=str(process_failure),
                     observed_returncode=process_failure.observed_process_returncode)
             return _powershell.result(session, summary, 'interrupted')
-        if summary.get('workflow_outcome') != 'workpoint_incomplete_downstream_blocked':
-            raise ValueError('Workpoint checkpoint is not a scientific nonqualification')
     elif owned_workpoint:
         summary = dict(summary, scientific_status=summary.get('status'))
     return _powershell.result(session, summary, 'failed' if summary.get('status') == 'failed' else 'success')
@@ -323,7 +323,7 @@ def _run_store_child(context: ExecutionContext, *, artifact_store: ArtifactStore
         from msplatform.results import mr_prism_model as prism_model_records
 
         records.extend(file_record(Path(module.__file__), 'required_evidence')
-                       for module in (mr_prism_model, mr_workpoint_trial, prism_model_records))
+                       for module in (mr_prism_model, mr_workpoint_trial, prism_model_records, mr_workpoint_control))
     return run_managed_stage(context, descriptor=dict(project=_PROJECT, mode=mode,
         software=software), run_id=run_id,
         payload=dict(store_managed=True, scientific_child=mode), committed_new_bytes=committed_new_bytes,
@@ -461,14 +461,14 @@ def _condition_action(session, *, context: ExecutionContext, artifact_store: Art
                         raise ValueError('Workpoint child lacks its uniquely bound scientific summary')
                     hold_records(selected, outputs_only=True)
                     science = load_json_object(root/'summary.json')
-                    if (science.get('role') != 'mrtof_downstream_workpoint_iteration_summary'
+                    if (science.get('role') != mr_workpoint_control.WORKPOINT_SUMMARY_ROLE
                             or science.get('run_id') != workpoint_arguments['RunId']
                             or science.get('scientific_status') not in {'success', 'checkpoint'}):
                         raise ValueError('Workpoint scientific status or source differs')
+                    disposition = (mr_workpoint_control.workpoint_checkpoint_outcome(science)
+                                   if science['scientific_status'] == 'checkpoint' else None)
                     if workpoint['status'] == 'interrupted':
-                        if (science['scientific_status'] != 'checkpoint'
-                                or science.get('external_interruption') is not True
-                                or manifest.get('status') != 'interrupted'):
+                        if disposition != 'interrupted' or manifest.get('status') != 'interrupted':
                             raise ValueError('Workpoint is not an authenticated external scientific interruption')
                         summary = dict(schema_version=1, role='mr_condition_summary',
                             status='interrupted', scientific_status='interrupted', failure_stage='n1_workpoint',
@@ -476,9 +476,7 @@ def _condition_action(session, *, context: ExecutionContext, artifact_store: Art
                             workpoint_manifest=workpoint['manifest'])
                         write_json_atomic(session.artifact_run_dir/'summary.json', summary)
                         return _powershell.result(session, summary, 'interrupted')
-                    if science['scientific_status'] == 'checkpoint' and (
-                            science.get('external_interruption') is not False
-                            or science.get('workflow_outcome') != 'workpoint_incomplete_downstream_blocked'):
+                    if science['scientific_status'] == 'checkpoint' and disposition != 'nonqualified':
                         raise ValueError('Only scientific nonqualification can be a successful workpoint checkpoint')
             if workpoint['status'] != 'success':
                 summary = dict(schema_version=1, role='mr_condition_summary',
@@ -547,6 +545,7 @@ def run_condition(context: ExecutionContext, *, artifact_store: ArtifactStore,
     reuse_paths = [Path(value) for value in reuse.values() if isinstance(value, (str, Path)) and value]
     protected = _unique_paths([*primary, *context_values, *reuse_paths])
     records = [file_record(path, 'required_evidence') for path in primary]
+    records.append(file_record(Path(mr_workpoint_control.__file__).resolve(), 'required_evidence'))
     budget = _condition_store_budget(Path(context_path).resolve(strict=True),
         stage['limits']['transient_run_directory_bytes'])
     enclosing_scope = current_managed_native_store()
