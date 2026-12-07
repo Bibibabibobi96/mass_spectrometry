@@ -529,7 +529,7 @@ if($AnalyzeOnly){
 $workerPackage=$package
 $ownerState=@{calls=[Collections.Generic.List[object]]::new();writer_unknown=$false;finalization_started=$false;prepare_seconds=0.;timer=[Diagnostics.Stopwatch]::StartNew()}
 
-$workflowId = 'transport_interface_readiness'
+$modeId = 'transport_interface_readiness'
 $software = @('COMSOL 6.4','MATLAB R2025b','Python 3.11')
 $runDir,$inputDir,$resultDir,$logDir = $package.run_dir,$package.input_dir,
     $package.result_dir,$package.log_dir
@@ -717,7 +717,7 @@ $frozenCountPolicy = Get-FrozenPythonPackageFile -Package $frozenPythonPackage -
        $mode.PSObject.Properties['candidate_acceptance_targets']){
         throw 'Current RF transport mode author schema2 required.'
     }
-    if([string]$mode.mode-cne$workflowId -or
+    if([string]$mode.mode-cne$modeId -or
        [string]$mode.physics.collision_model-cne'none' -or
        [bool]$mode.physics.mass_filter_dc -or [bool]$mode.physics.space_charge){
         throw 'Frozen interface scientific mode is not RF-only no-collision transport.'
@@ -787,7 +787,7 @@ $frozenCountPolicy = Get-FrozenPythonPackageFile -Package $frozenPythonPackage -
         throw 'Frozen paired source receipt does not bind the selected typed canonical peer.'
     }
     $compiledScientificSpec = [ordered]@{
-        role='rf_quadrupole_comsol_interface_scientific_spec';workflow_id=$workflowId
+        role='rf_quadrupole_comsol_interface_scientific_spec'
         claim = 'RF-only no-collision interface transport and canonical state export'
         collision_model='none';mass_filter_dc=$false;space_charge=$false
         source_axial_offset_mm=0.0;minimum_transmission=[double]$minimumTransmission
@@ -798,8 +798,8 @@ $frozenCountPolicy = Get-FrozenPythonPackageFile -Package $frozenPythonPackage -
     }
     $runConfig = [ordered]@{
         schema_version=$packageOwnedConfig.schema_version;role='rf_quadrupole_comsol_run_config';run_id=$RunId
-        project='rf_multipole_ion_optics';workflow_id=$workflowId
-        mode=$workflowId;project_root=$repoRoot;artifact_retention=$packageOwnedConfig.artifact_retention
+        project='rf_multipole_ion_optics'
+        mode=$modeId;project_root=$repoRoot;artifact_retention=$packageOwnedConfig.artifact_retention
         inputs = [ordered]@{
             published_design_freshness=$publishedDesignFreshnessPath;resolved_design=$frozenResolved;scientific_mode=$frozenScientificMode
             interface_contract=$frozenInterface;comsol_solver_numerics=$frozenNumerics
@@ -987,7 +987,7 @@ $frozenCountPolicy = Get-FrozenPythonPackageFile -Package $frozenPythonPackage -
             throw 'Frozen release-construction validator did not close Gate A artifacts.'}
         Write-RunJson -Path $package.summary -Value ([ordered]@{
             schema_version=1;role=$summaryRole;status='success'
-            workflow_id=$workflowId;execution_stage='release_construction_gate'
+            mode=$modeId;execution_stage='release_construction_gate'
             particles=100;release_tags=$groupCount;release_files=$groupCount
             unique_birth_times=$gateResult.unique_birth_time_count;unique_release_time_expressions=$gateResult.unique_release_time_expression_count
             particle_study_present=$false;particle_solver_present=$false
@@ -1107,7 +1107,7 @@ $frozenCountPolicy = Get-FrozenPythonPackageFile -Package $frozenPythonPackage -
     $failureStage = 'success_manifest'
     Write-RunJson -Path $package.summary -Value ([ordered]@{
         schema_version=1;role='rf_quadrupole_transport_summary';status='success'
-        workflow_id=$workflowId;particles=$expectedParticles;hits=$solverSummary.hits
+        mode=$modeId;particles=$expectedParticles;hits=$solverSummary.hits
         transmission=$solverSummary.transmission
         mean_output_energy_eV=$solverSummary.mean_output_energy_eV
         solver_summary='results/solver_summary.json'

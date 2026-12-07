@@ -218,6 +218,11 @@ if ($Scenario -ne 'failed_early') {
     }
     if ($Scenario -eq 'invalid_analysis_parameters') {$science.parameters.analysis_only=1}
     if ($Scenario -eq 'invalid_comsol_interface_parameters') {$science.parameters.runtime_private_field='forged'}
+    if ($Scenario -eq 'legacy_mode_alias') {
+        $science.workflow_id=$science.mode
+        $science.Remove('mode')
+    }
+    if ($Scenario -eq 'wrong_canonical_mode') {$science.mode='mass_filter_reference'}
     if ($Scenario -eq 'leaked_private_path') {$science.release_mapping_wire='private-work-must-not-publish'}
     if ($Scenario -eq 'forged_owner_fields') {$science.paths=@{artifact_root='wrong'}}
     if ($Scenario -eq 'symlink') {
@@ -273,6 +278,8 @@ if ($Scenario -in @('failed_bound','failed_early','unconfirmed_writer')) {exit 1
             "invalid_interface_parameters": (ValueError, "^RF SIMION interface configuration parameters differ$"),
             "invalid_finite_simion_parameters": (ValueError, "^RF finite SIMION configuration parameters differ$"),
             "invalid_analysis_parameters": (ValueError, "^RF finite analysis configuration parameters differ$"),
+            "legacy_mode_alias": (ValueError, "^RF worker configuration contribution identity differs$"),
+            "wrong_canonical_mode": (ValueError, "^RF worker configuration contribution identity differs$"),
             "leaked_private_path": (ValueError, "^RF worker configuration contribution identity differs$"),
             "invalid_comsol_interface_parameters": (ValueError, "^RF COMSOL interface( postprocess)? configuration parameters differ$"),
             "outside": (ValueError, "^RF worker configuration contribution path differs$"),
@@ -292,6 +299,8 @@ if ($Scenario -in @('failed_bound','failed_early','unconfirmed_writer')) {exit 1
         if comsol_interface:
             scenarios = ("success", "failed_bound", "failed_early", "missing_receipt", "unconfirmed_writer",
                          "tampered", "collision", "leaked_private_path", "invalid_comsol_interface_parameters")
+        if comsol_interface in {"full", "gate"}:
+            scenarios += ("legacy_mode_alias", "wrong_canonical_mode")
         if os.name != "nt":  # Windows symlinks require optional developer-mode privilege.
             scenarios += ("symlink",)
         mode = ("transport_interface_postprocess" if comsol_interface == "saved" else
@@ -344,7 +353,7 @@ if ($Scenario -in @('failed_bound','failed_early','unconfirmed_writer')) {exit 1
                         scientific.update(inputs=dict(native_execution_limits=str(science_path),
                                                       native_host_budgets=str(policy_path)), parameters={})
                     else:
-                        scientific.update(workflow_id=mode, project_root=str(root/"component"),
+                        scientific.update(project_root=str(root/"component"),
                             compiled_scientific_spec={}, compiled_solver_numerics={},
                             solver_numerics_contract_id="fixture", solver_numerics_contract_logical_sha256="fixture",
                             solver_numerics_profile_id="fixture", numerical_experiment_id=None,

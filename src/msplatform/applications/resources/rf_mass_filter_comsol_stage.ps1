@@ -233,7 +233,7 @@ try {
     $caseConfig=[ordered]@{
       schema_version=1;role='rf_quadrupole_comsol_mass_filter_case';run_id="${RunId}--mass-${token}-Th"
       project='rf_multipole_ion_optics';mode='mass_filter_reference'
-      workflow_id='mass_filter_reference';operating_point="mass_$token`_Th"
+      operating_point="mass_$token`_Th"
       inputs=[ordered]@{
         resolved_design=$sources.resolved_design
         scientific_mode=$sources.mode
@@ -243,7 +243,6 @@ try {
       }
       compiled_scientific_spec=[ordered]@{
         role='rf_quadrupole_comsol_mass_filter_scientific_spec'
-        workflow_id='mass_filter_reference'
         source_axial_offset_mm=0.0
       }
       compiled_solver_numerics=$compiledNumerics

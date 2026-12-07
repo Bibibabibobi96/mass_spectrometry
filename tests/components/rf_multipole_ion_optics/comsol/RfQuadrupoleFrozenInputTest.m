@@ -2,14 +2,16 @@ classdef RfQuadrupoleFrozenInputTest < matlab.unittest.TestCase
  properties (TestParameter)
   invalid=struct('legacy1','schema1','legacy2','schema2','future','schema99', ...
    'role','role','identity','identity','rods','rods','rodRadius','radius','exitFace','face','census','census');
-  missingGui=struct('noConfig','config','noDesign','design','noInterface','interface');
+  missingGui=struct('noConfig','config','noDesign','design','noInterface','interface', ...
+   'legacyMode','legacyMode','wrongMode','wrongMode','missingMode','missingMode');
  end
  methods (TestClassSetup)
   function publicInputs(testCase)
-   root=fileparts(fileparts(fileparts(mfilename('fullpath'))));
+   repo=fileparts(fileparts(fileparts(fileparts(mfilename('fullpath')))));
+   root=fullfile(repo,'src','msplatform','adapters','comsol','matlab');
    testCase.applyFixture(matlab.unittest.fixtures.PathFixture(root));
    folder=testCase.applyFixture(matlab.unittest.fixtures.TemporaryFolderFixture);
-   gui=fileread(fullfile(root,'workflows','interface_readiness','comsol','verify_nocollision_comsol.m'));
+   gui=fileread(fullfile(root,'interface_readiness','verify_nocollision_comsol.m'));
    stop=strfind(gui,'g = contract.geometry_mm;');assert(isscalar(stop));
    helper=['function [contract,interface]=readFrozenGuiInputs()' newline gui(1:stop-1) newline 'end' newline];
    writeText(fullfile(folder.Folder,'readFrozenGuiInputs.m'),helper);
@@ -52,7 +54,7 @@ path=fullfile(fileparts(mfilename('fullpath')),'fixtures',name);
 end
 function request=guiRequest()
 request=struct('role','rf_quadrupole_comsol_run_config','project','rf_multipole_ion_optics', ...
- 'workflow_id','transport_interface_readiness','inputs',struct( ...
+ 'mode','transport_interface_readiness','inputs',struct( ...
  'resolved_design',fixturePath('interface_resolved_schema3.json'),'interface_contract',fixturePath('interface_contract.json')));
 end
 function path=missingGuiRequest(folder,kind)
@@ -61,6 +63,9 @@ switch kind
  case 'config',path=fullfile(folder,'absent.json');return
  case 'design',request.inputs.resolved_design=fullfile(folder,'absent_design.json');
  case 'interface',request.inputs.interface_contract=fullfile(folder,'absent_interface.json');
+ case 'legacyMode',request.workflow_id=request.mode;request=rmfield(request,'mode');
+ case 'wrongMode',request.mode='mass_filter_reference';
+ case 'missingMode',request=rmfield(request,'mode');
 end
 writeText(path,jsonencode(request));
 end

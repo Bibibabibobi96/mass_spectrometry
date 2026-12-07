@@ -202,7 +202,7 @@ if($outputs.Count-ne8){throw 'Existing three outputs and mapping must remain for
         self.assertIn("-d(Vdiff,x))-axial_scale*d(Vstatic,x)", builder)
         self.assertIn("p.set('axial_scale','1')", builder)
         self.assertIn("staticElectrodes=resolved.static_electrodes_V", builder)
-        self.assertIn("caseConfig.workflow_id,'mass_filter_reference'", mass_task)
+        self.assertIn("caseConfig.mode,'mass_filter_reference'", mass_task)
         self.assertIn(
             "solve_deterministic_rf_quadrupole_particles(caseConfig)", mass_task
         )

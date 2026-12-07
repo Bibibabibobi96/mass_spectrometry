@@ -282,7 +282,7 @@ class ComsolWorkflowArchitectureContractTests(unittest.TestCase):
             "%SOLVE_DETERMINISTIC_RF_QUADRUPOLE_PARTICLES Solve one compiled no-collision case.",
         )
         self.assertIn(
-            "Dedicated interface entry rejects other workflows.",
+            "Dedicated interface entry rejects other modes.",
             dedicated,
         )
         self.assertIn("transport_interface_readiness", dedicated)
@@ -296,7 +296,7 @@ class ComsolWorkflowArchitectureContractTests(unittest.TestCase):
         self.assertNotRegex(
             shared,
             r"(?im)^\s*(?:if|elseif|switch)\b[^\r\n]*"
-            r"(?:workflowId|runConfig\.(?:mode|role))",
+            r"(?:modeId|runConfig\.(?:mode|role))",
         )
 
     def test_release_construction_gate_stops_before_particle_study(self) -> None:

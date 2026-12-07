@@ -11,7 +11,7 @@ try
         caseConfigPath=scan.cases(index).run_config;
         setenv('RFQUAD_RUN_CONFIG',caseConfigPath);
         caseConfig=jsondecode(fileread(caseConfigPath));
-        assert(strcmp(caseConfig.workflow_id,'mass_filter_reference'), ...
+        assert(isfield(caseConfig,'mode') && strcmp(caseConfig.mode,'mass_filter_reference'), ...
             'Mass-filter scan received a non-mass-filter case.');
         % No invocation-local locator enters the frozen scan/case configs.
         assert(~caseConfig.output_policy.write_detailed_outputs, 'Mass-filter must use compact native outputs.');
