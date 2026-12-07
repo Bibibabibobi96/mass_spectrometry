@@ -1,0 +1,5 @@
+# Single-flight actual consumer scope
+
+The older 9d4b GitHub change check failed exactly when a testing dependency mapping chose RF consumers for a single-flight parser. Current parent 463626b32672244766c490d669ac4887913353dd still has that grouping. Exact expected tree cca5622b2c88b28a6613305ec946477d14e5fa6f. Patch SHA-256 b333f6e03b419a89d3cf0baa795743f95023134cd0d8ada9e52c38fa5a0444d2.
+
+Two files only. The neutral evidence and typed native-event parser tests remain for singleflight. The RF Assembly tests remain selected for shared recorder, RF collection, and particle-data consumers; neither calls the singleflight parser. Ten actual PowerShell owner/leaf comparisons confirmed only the singleflight input changed (16 into 14), nine controls remained exact including mixed RF+singleflight, and no duplicates or weakened matching. Staged standards zero errors. Pending one exact Windows public PlanOnly contract method; do not cancel or duplicate the current remote Changed, do not advance formal without coordination.
