@@ -115,6 +115,9 @@ def publish_focus_analysis(*, store, source_run_id: str, budget_bytes: int,
         result = analyze_focus_result(data, campaign=campaign, geometry_profile=authority['geometry_profile'],
             authority=authority, projected_birth_rows=calculated,
             exit_surface_id=exit_surface_id, focus_surface_id=focus_surface_id)
+        # The selected scientific rows already live in the manifest-bound native event table.
+        for key in ('selected_exit_states', 'selected_focus_states'):
+            result['measurements'].pop(key)
         run_id, work = store.begin_run()
         with store.run_writer(run_id):
             try:

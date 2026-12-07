@@ -281,8 +281,25 @@ class FocusStoreAnalysisTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError,'complete focus'):
                 advance_focus_adjustment(store=store,state=state,analysis_run_id=result['run_id'])
             complete_source=source(store,root/'complete',all_hits=True)
-            complete=publish_focus_analysis(store=store,source_run_id=complete_source,budget_bytes=10_000_000,
-                exit_surface_id='oa_focus_exit',focus_surface_id='oa_focus_plane')
+            from msplatform.applications import oa_focus_results
+
+            raw_reports = []
+            actual = oa_focus_results.analyze_focus_result
+
+            def capture(*args, **kwargs):
+                report = actual(*args, **kwargs)
+                raw_reports.append(copy.deepcopy(report))
+                return report
+
+            with patch.object(oa_focus_results, 'analyze_focus_result', side_effect=capture):
+                complete=publish_focus_analysis(store=store,source_run_id=complete_source,budget_bytes=10_000_000,
+                    exit_surface_id='oa_focus_exit',focus_surface_id='oa_focus_plane')
+            self.assertEqual(len(raw_reports), 1)
+            raw = raw_reports[0]
+            for name in ('selected_exit_states', 'selected_focus_states'):
+                self.assertEqual(len(raw['measurements'].pop(name)), 100)
+                self.assertNotIn(name, complete['analysis']['measurements'])
+            self.assertEqual(complete['analysis'], raw)
             complete_state=initialize_focus_adjustment(store=store,base_analysis_run_id=complete['run_id'],maximum_trials=4)
             decision=advance_focus_adjustment(store=store,state=complete_state,analysis_run_id=complete['run_id'])
             self.assertEqual(len(decision['state']['records']),1)
