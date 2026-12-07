@@ -1,0 +1,32 @@
+diff --git a/tests/assembly/oa_mr_execute/test_oa_mr_execute.py b/tests/assembly/oa_mr_execute/test_oa_mr_execute.py
+index e7729598c6786a65aef451671669a1ec0387bb26..d4baef2c98791e6f3f074afc125dc4d7e7fa6d5a 100644
+--- a/tests/assembly/oa_mr_execute/test_oa_mr_execute.py
++++ b/tests/assembly/oa_mr_execute/test_oa_mr_execute.py
+@@ -159,7 +159,8 @@ class TwoPrismTrialRunnerTest(unittest.TestCase):
+                 (run / "run_config.json").write_text('{"inputs":{}}', encoding="utf-8")
+                 session = SimpleNamespace(input_dir=inputs, artifact_run_dir=run,
+                     run_config=run / "run_config.json", run_id="inert-action", file_roles={}, capacity_session={},
+-                    context=SimpleNamespace(powershell_executable=Path("inert-pwsh"), python_executable=Path(sys.executable)))
++                    context=SimpleNamespace(powershell_executable=Path("inert-pwsh"),
++                        python_executable=Path(sys.executable), tools={}))
+                 admitted = {}
+                 session.add_input = lambda name, record: admitted.update({name: record})
+                 def declare(path, role):
+diff --git a/tests/assembly/oa_mr_execute/test_oa_mr_store_workflow.py b/tests/assembly/oa_mr_execute/test_oa_mr_store_workflow.py
+index d4dbda591ed1e6f5de34c47ed1c6f348506394ee..d6f6a3162ced32b014e6a944f9cc31385e1c7d22 100644
+--- a/tests/assembly/oa_mr_execute/test_oa_mr_store_workflow.py
++++ b/tests/assembly/oa_mr_execute/test_oa_mr_store_workflow.py
+@@ -166,8 +166,11 @@
+                                               "-RepoRoot", self.request["repository_root"]])
+             expected = transport._controller_arguments(self.request)
+             self.assertEqual(arguments[11:11+len(expected)], expected)
+-            self.assertEqual(arguments[11+len(expected)], '-NativeFamilyBindingPath')
+-            binding_path = Path(arguments[12+len(expected)])
++            options = arguments[11 + len(expected):]
++            tool_option, tool_path, binding_option, binding_file = options[:4]
++            self.assertEqual((tool_option, tool_path), ('-SimionExe', str(self.context.tools['simion'])))
++            self.assertEqual(binding_option, '-NativeFamilyBindingPath')
++            binding_path = Path(binding_file)
+             self.assertEqual(binding_path.resolve(), (session.input_dir/'native_family_binding.json').resolve())
+             binding = json.loads(binding_path.read_text())
+             self.assertEqual(binding['producer_manifest'], self.request['native_family_manifest'])
