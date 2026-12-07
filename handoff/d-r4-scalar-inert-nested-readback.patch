@@ -1,0 +1,13 @@
+diff --git a/tests/contracts/test_comsol_world_scalar_managed.py b/tests/contracts/test_comsol_world_scalar_managed.py
+index 53cbb9a..fd1c0c8 100644
+--- a/tests/contracts/test_comsol_world_scalar_managed.py
++++ b/tests/contracts/test_comsol_world_scalar_managed.py
+@@ -31,7 +31,7 @@ def prepared_action(session):
+ 
+ def source_action(session, *, prepared):
+     projection,request,_=fixture();projection['outer_box_mm']={'min':[-2,-2,-2],'max':[3,3,3]}
+-    values={'projection':projection,'request':request,'geometry_validation':{'position_mm':1e-6},'reopen_geometry':{'vacuum_domains':[1]},'reopen_solution':SOLUTION,'model':'synthetic model; no COMSOL'}
++    values={'projection':projection,'request':request,'geometry_validation':{'position_mm':1e-6},'reopen_geometry':{'vacuum_domains':[1]},'reopen_solution':{'solution':SOLUTION},'model':'synthetic model; no COMSOL'}
+     records={};paths=[]
+     for name,value in values.items():
+         target=session.declare_file(session.result_dir/(name+('.mph' if name=='model' else '.json')),'solver_native_binary' if name=='model' else 'required_evidence')
