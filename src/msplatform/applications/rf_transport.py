@@ -3,13 +3,13 @@ from __future__ import annotations
 from contextlib import ExitStack
 from functools import partial
 from pathlib import Path
-from typing import Any, Mapping, Sequence
+from typing import Any, Mapping
 from msplatform.contracts.artifact_naming import validate_run_id
 from msplatform.execution.completion import no_particle_batch_completion_api
 from msplatform.execution.context import ExecutionContext
 from msplatform.execution.owner import run_managed_stage
 from msplatform.execution.native_source_guard import guard_native_source, guard_store_manifests
-from msplatform.execution.rf_worker import _NativeArguments, _json, _option, _worker_paths, _execute_worker, _limits_from_interface, _project_options
+from msplatform.execution.rf_worker import _NativeOption, _json, _worker_paths, _execute_worker, _limits_from_interface
 from msplatform.io.file_identity import guarded_file_identity
 from msplatform.io.manifest_records import file_record, record_path, validate_file_record
 from msplatform.results.simion_layout_registration import read_layout_registration
@@ -20,6 +20,7 @@ _NATIVE_WORKERS = {
     'finite-comsol': {'script': 'applications/resources/run_finite_3d_transport.ps1',
         'dependencies': ('execution/resources/rf_store_worker.ps1',),
         'mode': 'resolved_design_transport', 'role': 'COMSOL', 'stage': 'solver',
+        'configuration_role': 'multipole_resolved_comsol_run_config',
         'software': ['COMSOL 6.4', 'MATLAB R2025b', 'Python 3.11']},
     'finite-simion': {'script': 'applications/resources/run_simion_finite_3d_transport.ps1',
         'dependencies': ('execution/resources/rf_store_worker.ps1', 'applications/resources/rf_simion_run_inputs.ps1',
@@ -54,8 +55,7 @@ _NATIVE_WORKERS = {
         'software': ['COMSOL 6.4', 'MATLAB R2025b', 'Python 3.11']},
 }
 
-def _matched_source_records(arguments: Sequence[str]) -> list[dict[str, Any]]:
-    runtime = _json(Path(_option(arguments, "-ResolvedRuntimeProfilePath") or ""))
+def _matched_source_records(arguments: Mapping[str, _NativeOption], runtime: dict) -> list[dict[str, Any]]:
     particle = runtime["particle_source"]
     binding = particle.get("matched_source")
     if binding is None:
@@ -63,13 +63,13 @@ def _matched_source_records(arguments: Sequence[str]) -> list[dict[str, Any]]:
             raise ValueError("finite RF requires a bound matched source profile with its frozen proof")
         return []
     if ("release_spec" in particle or "volume_snapshot_receipt" in particle
-            or _option(arguments, "-SourceFamilyPath") is not None):
+            or arguments.get("SourceFamilyPath") is not None):
         raise ValueError("finite RF requires one source authority for the frozen matched source")
     roles = ["source", "proof", "baseline_source"]
     if "n1000_reference" in binding:
         roles.append("n1000_reference")
     records = [validate_file_record(binding[role], f"matched RF {role}") for role in roles]
-    selected = _option(arguments, "-ParticleSourcePath")
+    selected = arguments.get("ParticleSourcePath")
     source = record_path(records[0]).resolve(strict=True)
     if (selected is None or Path(selected).resolve(strict=True) != source
             or Path(particle["path"]).resolve(strict=True) != source
@@ -78,38 +78,30 @@ def _matched_source_records(arguments: Sequence[str]) -> list[dict[str, Any]]:
     return records
 
 
-def _limits_from_runtime(arguments: Sequence[str], solver: str) -> tuple[dict[str, Any], dict[str, Any]]:
-    resolved = _option(arguments, "-ResolvedRuntimeProfilePath")
-    if resolved is None:
-        raise ValueError("Store finite transport requires its resolved runtime profile")
-    document = _json(Path(resolved))
+def _limits_from_runtime(runtime: dict, solver: str) -> dict[str, Any]:
     try:
-        budget = document["engineering_budget"]["inline_contract"]
+        budget = runtime["engineering_budget"]["inline_contract"]
         source = budget["pilot_authorization"]["limits"]
-        limits = dict(source, wall_clock_seconds=source["wall_clock_seconds_by_solver"][solver])
-        retention = dict(class_id=document.get("retention_class"),
-                         budget=budget, runtime=document)
+        return dict(source, wall_clock_seconds=source["wall_clock_seconds_by_solver"][solver])
     except (KeyError, TypeError) as error:
         raise ValueError("RF runtime does not contain its resolved engineering budget") from error
-    return limits, retention
 
 
-def _validate_finite_budget(arguments: Sequence[str], solver: str, run_id: str) -> dict[str, Any]:
+def _validate_finite_budget(arguments: Mapping[str, _NativeOption], solver: str, run_id: str, runtime: dict) -> dict[str, Any]:
     from msplatform.applications.rf_resource_budget import validate_pilot_budget
 
-    runtime = _json(Path(_option(arguments, "-ResolvedRuntimeProfilePath") or ""))
     if runtime.get("role") != "multipole_resolved_runtime_profile" or runtime.get("schema_version") != 1:
         raise ValueError("finite RF requires the current resolved runtime profile")
     if "campaign" in runtime:
         raise ValueError("finite RF requires explicit current design, source, numerical and budget input")
-    if solver == "comsol" and ("case_set" in runtime or _option(arguments, "-CaseSet") is not None):
+    if solver == "comsol" and ("case_set" in runtime or arguments.get("CaseSet") is not None):
         raise ValueError("RF case sets are supported only by SIMION")
     applied = runtime["design_profile_resolution"].get("applied_design_variables", {}).get("applied_values", {})
     if solver == "comsol" and set(applied) - {"vacuum_z_min"}:
         raise ValueError("COMSOL finite transport supports only the vacuum_z_min applied variable")
     particle = runtime["particle_source"]
-    source = _option(arguments, "-ParticleSourcePath") or particle.get("path")
-    retention = (_option(arguments, "-RetentionClass") or runtime.get("retention_class")
+    source = arguments.get("ParticleSourcePath") or particle.get("path")
+    retention = (arguments.get("RetentionClass") or runtime.get("retention_class")
                  or ("compact" if solver == "comsol" else "solver_review"))
     validate_pilot_budget(
         repo_root=Path(__file__).resolve().parents[2],
@@ -124,69 +116,45 @@ def _validate_finite_budget(arguments: Sequence[str], solver: str, run_id: str) 
     return runtime
 
 
-
-
-
-
 def _stage_policy(context: ExecutionContext, action: str) -> tuple[dict[str, Any], dict[str, Any]]:
     from msplatform.execution.stage_policy import read_stage_policy
     return read_stage_policy(context, action)
 
 
-def _retention(workflow: str, arguments: _NativeArguments,
-               context: ExecutionContext) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+def _retention(workflow: str, arguments: Mapping[str, _NativeOption], *,
+               runtime: dict | None = None, stage_policy: tuple[dict, dict] | None = None
+               ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     commitment = [file_record(Path(__file__).resolve(), "required_evidence")]
-    if workflow.startswith("finite-"):
+    if runtime is not None:
         solver = workflow.rsplit("-", 1)[1]
-        limits, selected = _limits_from_runtime(arguments, solver)
-        class_id = _option(arguments, "-RetentionClass") or selected["class_id"]
+        class_id = arguments.get("RetentionClass") or runtime.get("retention_class")
         if class_id is None:
             class_id = "compact" if solver == "comsol" else "solver_review"
-        reason = _option(arguments, "-RetentionReason")
-        if reason is None:
-            reason = ("Producer-owned fractional field/IOB and complete batch evidence retained for explicit stage reuse."
-                      if class_id != "compact" else None)
+        reason = arguments.get("RetentionReason")
+        if reason is None and class_id != "compact":
+            reason = "Producer-owned fractional field/IOB and complete batch evidence retained for explicit stage reuse."
         retention = dict(policy_version=1, **{"class": class_id}, reason=reason)
-        resolved = _option(arguments, "-ResolvedRuntimeProfilePath")
-        if resolved:
-            commitment.append(file_record(Path(resolved), "required_evidence"))
-        if selected["runtime"] is not None:
-            budget_path = selected["runtime"]["engineering_budget"].get("path")
-            if budget_path:
-                commitment.append(file_record(Path(budget_path), "required_evidence"))
+        commitment.append(file_record(Path(arguments["ResolvedRuntimeProfilePath"]), "required_evidence"))
+        budget_path = runtime["engineering_budget"].get("path")
+        if budget_path:
+            commitment.append(file_record(Path(budget_path), "required_evidence"))
         return retention, commitment
     if workflow == "interface-comsol":
         retention = dict(policy_version=1, **{"class": "solver_review"},
             reason="Retain completed native solution and GUI observations for review and zero-Compute analysis recovery.")
-        commitment.append(file_record(Path(_option(arguments, "-LimitsPath") or ""), "required_evidence"))
+        commitment.append(file_record(Path(arguments.get("LimitsPath") or ""), "required_evidence"))
         return retention, commitment
-    action = {"interface-simion": "rf_interface_simion", "mass-filter-simion": "rf_mass_filter_simion",
-              "mass-filter-comsol": "rf_mass_filter_comsol"}[workflow]
-    stage, record = _stage_policy(context, action)
+    assert stage_policy is not None
+    stage, record = stage_policy
     commitment.append(record)
     return stage["artifact_retention"], commitment
 
 
-def _finite_arguments(arguments: Sequence[str], solver: str,
-                      python_executable: Path | None = None) -> list[str]:
-    resolved = _option(arguments, "-ResolvedRuntimeProfilePath")
-    if resolved is None or _option(arguments, "-ProjectId") is not None:
-        return list(arguments)
-    runtime = _json(Path(resolved))
+def _finite_arguments(arguments: Mapping[str, _NativeOption], solver: str, runtime: dict,
+                      python_executable: Path | None = None) -> dict[str, _NativeOption]:
     numerics = runtime["solver_numerics"][solver]["values"]
-    projected = []
-    discarded = {"-pythonexe", "-artifactrootpath", "-resultpath"}
-    iterator = iter(range(len(arguments)))
-    skip = False
-    for index in iterator:
-        if skip:
-            skip = False
-            continue
-        value = arguments[index]
-        if value.lower() in discarded:
-            skip = True
-            continue
-        projected.append(value)
+    projected = {name: value for name, value in arguments.items()
+                 if value is not None and name not in {"PythonExe", "ArtifactRootPath", "ResultPath"}}
     for name, value in {
         "ProjectId": runtime["project_id"], "RuntimeProfileId": runtime["runtime_profile_id"],
         "DesignProfileId": runtime["design_profile_id"],
@@ -195,44 +163,39 @@ def _finite_arguments(arguments: Sequence[str], solver: str,
         "MaximumTimeUs": numerics["trajectory"]["maximum_global_time_us"],
         "StopStage": runtime["stop_stage"],
     }.items():
-        if _option(projected, f"-{name}") is None:
-            projected.extend([f"-{name}", str(value)])
+        projected.setdefault(name, value)
     particle = runtime["particle_source"]
-    if "release_spec" not in particle and _option(projected, "-ParticleSourcePath") is None:
-        projected.extend(["-ParticleSourcePath", particle["path"]])
+    if "release_spec" not in particle and "ParticleSourcePath" not in projected:
+        projected["ParticleSourcePath"] = particle["path"]
     retention_class = runtime.get("retention_class")
-    if retention_class and _option(projected, "-RetentionClass") is None:
-        projected.extend(["-RetentionClass", str(retention_class)])
-    if retention_class and retention_class != "compact" and _option(projected, "-RetentionReason") is None:
-        reason = "Producer-owned fractional field/IOB and complete batch evidence retained for explicit stage reuse."
-        projected.extend(["-RetentionReason", reason])
+    if retention_class:
+        projected.setdefault("RetentionClass", retention_class)
+        if retention_class != "compact":
+            projected.setdefault("RetentionReason",
+                "Producer-owned fractional field/IOB and complete batch evidence retained for explicit stage reuse.")
     if solver == "comsol":
         mesh = numerics["mesh"]
-        if _option(projected, "-MeshAutoLevel") is None:
-            projected.extend(["-MeshAutoLevel", str(mesh["global_auto_level"])])
-        if mesh.get("minimum_element_size_mm") is not None and _option(projected, "-MinimumElementSizeMm") is None:
-            projected.extend(["-MinimumElementSizeMm", str(mesh["minimum_element_size_mm"])])
-        if mesh.get("working_region_maximum_element_size_mm") is not None and _option(projected, "-WorkingRegionMaximumElementSizeMm") is None:
-            projected.extend(["-WorkingRegionMaximumElementSizeMm",
-                              str(mesh["working_region_maximum_element_size_mm"])])
+        projected.setdefault("MeshAutoLevel", mesh["global_auto_level"])
+        for option, name in (("MinimumElementSizeMm", "minimum_element_size_mm"),
+                ("WorkingRegionMaximumElementSizeMm", "working_region_maximum_element_size_mm")):
+            if mesh.get(name) is not None:
+                projected.setdefault(option, mesh[name])
     else:
         if runtime["stop_stage"] != "transport":
             raise ValueError("RF stationary field_solve uses rf-stationary, not the native transport worker")
         cell = numerics["cell_mm_xyz"]
         for axis in "xyz":
-            if _option(projected, f"-CellMm{axis.upper()}") is None:
-                projected.extend([f"-CellMm{axis.upper()}", str(cell[axis])])
-        if _option(projected, "-TrajectoryQuality") is None:
-            projected.extend(["-TrajectoryQuality", str(numerics["trajectory_quality"])])
+            projected.setdefault(f"CellMm{axis.upper()}", cell[axis])
+        projected.setdefault("TrajectoryQuality", numerics["trajectory_quality"])
         case_set = runtime.get("case_set")
-        if case_set and _option(projected, "-CaseSet") is None:
-            projected.extend(["-CaseSet", str(case_set)])
-    if python_executable is not None and _option(projected, "-PythonExe") is None:
-        projected.extend(["-PythonExe", str(python_executable)])
+        if case_set:
+            projected.setdefault("CaseSet", case_set)
+    if python_executable is not None:
+        projected["PythonExe"] = python_executable
     return projected
 
 
-def _run_native(workflow: str, arguments: _NativeArguments, *, context: ExecutionContext,
+def _run_native(workflow: str, arguments: Mapping[str, _NativeOption], *, context: ExecutionContext,
                  artifact_store: ArtifactStore, script_path: Path | None = None,
                  caller_record: dict | None = None) -> dict[str, Any]:
     """Run one existing RF science worker under the sole managed Store owner."""
@@ -241,30 +204,40 @@ def _run_native(workflow: str, arguments: _NativeArguments, *, context: Executio
     if not isinstance(context, ExecutionContext) or not isinstance(artifact_store, ArtifactStore):
         raise TypeError("RF transport requires an explicit ExecutionContext and ArtifactStore")
     if workflow in {"interface-simion", "mass-filter-simion"}:
-        numerical_contract = Path(_option(arguments, "-SolverNumericsContractPath") or "")
+        numerical_contract = Path(arguments.get("SolverNumericsContractPath") or "")
         request_contract.validate_simion_numerical_defaults(_json(numerical_contract))
     selected = _NATIVE_WORKERS[workflow]
+    solver = workflow.rsplit("-", 1)[1]
     if workflow.startswith("interface-"):
         arguments = dict(arguments, WorkspaceRoot=context.workspace,
                          ArtifactRootPath=artifact_store.root, PythonExe=context.python_executable)
-    if workflow in {"mass-filter-comsol", "mass-filter-simion"} and _option(arguments, "-PythonExe") is None:
-        arguments = [*arguments, "-PythonExe", str(context.python_executable)]
+    if workflow.startswith("mass-filter-") and arguments.get("PythonExe") is None:
+        arguments = dict(arguments, PythonExe=context.python_executable)
+    runtime = None
     if workflow.startswith("finite-"):
-        arguments = _finite_arguments(arguments, workflow.rsplit("-", 1)[1], context.python_executable)
-    run_id = _option(arguments, "-RunId")
+        resolved = arguments.get("ResolvedRuntimeProfilePath")
+        if resolved is None:
+            raise ValueError("Store finite transport requires its resolved runtime profile")
+        runtime = _json(Path(resolved))
+        arguments = _finite_arguments(arguments, solver, runtime, context.python_executable)
+    run_id = arguments.get("RunId")
     if run_id is None:
         raise ValueError("RF execution requires its explicit run_id")
     validate_run_id(run_id)
-    limits = (_limits_from_runtime(arguments, workflow.rsplit("-", 1)[1])[0]
-              if workflow.startswith("finite-") else
-              _limits_from_interface(arguments) if workflow == "interface-comsol" else
-              _stage_policy(context, {"interface-simion": "rf_interface_simion",
-                  "mass-filter-simion": "rf_mass_filter_simion", "mass-filter-comsol": "rf_mass_filter_comsol"}[workflow])[0]["limits"])
-    runtime = _validate_finite_budget(arguments, workflow.rsplit("-", 1)[1], run_id) if workflow.startswith("finite-") else None
-    retention, commitments = _retention(workflow, arguments, context)
+    stage_policy = None
+    if runtime is not None:
+        limits = _limits_from_runtime(runtime, solver)
+        _validate_finite_budget(arguments, solver, run_id, runtime)
+    elif workflow == "interface-comsol":
+        limits = _limits_from_interface(arguments)
+    else:
+        stage_policy = _stage_policy(context, {"interface-simion": "rf_interface_simion",
+            "mass-filter-simion": "rf_mass_filter_simion", "mass-filter-comsol": "rf_mass_filter_comsol"}[workflow])
+        limits = stage_policy[0]["limits"]
+    retention, commitments = _retention(workflow, arguments, runtime=runtime, stage_policy=stage_policy)
     paths = _worker_paths(arguments)
     if runtime is not None:
-        matched_source = _matched_source_records(arguments)
+        matched_source = _matched_source_records(arguments, runtime)
         commitments.extend(matched_source)
         paths.extend(record_path(record) for record in matched_source)
         if workflow == "finite-simion":
@@ -300,7 +273,7 @@ def _run_native(workflow: str, arguments: _NativeArguments, *, context: Executio
     with ExitStack() as source_guards:
         replay_sources = []
         for option in ("-ContinuationPredecessorManifestPath", "-NativeFieldRunPath"):
-            value = _option(arguments, option)
+            value = arguments.get(option.removeprefix("-"))
             if value is not None:
                 path = Path(value).resolve(strict=True)
                 manifest = path/"run_manifest.json" if path.is_dir() else path
@@ -316,7 +289,7 @@ def _run_native(workflow: str, arguments: _NativeArguments, *, context: Executio
         if replay_sources:
             source_guards.enter_context(guard_store_manifests(artifact_store, replay_sources))
         if workflow.endswith("simion"):
-            reference_path = Path(_option(arguments, "-LayoutTemplateReferencePath") or "").resolve(strict=True)
+            reference_path = Path(arguments.get("LayoutTemplateReferencePath") or "").resolve(strict=True)
             source_guards.enter_context(guarded_file_identity(reference_path))
             reference = _json(reference_path)
             if set(reference) != {"manifest", "product_id"}:
@@ -328,11 +301,8 @@ def _run_native(workflow: str, arguments: _NativeArguments, *, context: Executio
                 expected_artifact_root=artifact_store.root, artifact_store=artifact_store))
             read_layout_registration(source, expected_layout_kind="rf_multipole_single_pa")
             paths.append(manifest)
-        recorded_arguments = (
-            {name: str(value) if isinstance(value, Path) else value
-             for name, value in arguments.items() if value is not None}
-            if isinstance(arguments, Mapping) else list(arguments)
-        )
+        recorded_arguments = {name: str(value) if isinstance(value, Path) else value
+                              for name, value in arguments.items() if value is not None}
         payload = dict(capability=selected["mode"], solver=selected["role"].lower(), arguments=recorded_arguments)
         if workflow == "mass-filter-comsol":
             payload["native_execution_limits"] = limits
@@ -369,7 +339,7 @@ def execute_finite_transport(request, *, context, artifact_store, run_id: str,
         OperatingPointId=request.operating_point_id,
         ContinuationPredecessorManifestPath=request.continuation_predecessor,
         NativeFieldRunPath=request.native_field_manifest.parent if request.native_field_manifest is not None else None)
-    return _run_native("finite-" + request.solver, _project_options(options),
+    return _run_native("finite-" + request.solver, options,
                        context=context, artifact_store=artifact_store, caller_record=caller_record)
 
 
@@ -404,5 +374,5 @@ def execute_mass_filter(request, *, context, artifact_store, run_id: str,
         ContinuationPredecessorManifestPath=request.continuation_predecessor,
         NativeFieldRunPath=request.native_field_manifest.parent if request.native_field_manifest is not None else None,
         Exploration=request.exploration)
-    return _run_native("mass-filter-" + request.solver, _project_options(options),
+    return _run_native("mass-filter-" + request.solver, options,
                        context=context, artifact_store=artifact_store, caller_record=caller_record)

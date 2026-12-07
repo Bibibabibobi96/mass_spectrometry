@@ -933,7 +933,8 @@ class ArtifactStore:
         work = self._work(work_dir)
         if execution_status not in {"succeeded", "failed", "cancelled"}:
             raise ValueError("invalid terminal execution status")
-        if run_id is None:
+        implicit_run = run_id is None
+        if implicit_run:
             run_id = uuid4().hex
             relative = Path("runs") / datetime.now(timezone.utc).strftime("%Y/%m") / run_id
             with self._transaction() as db:
@@ -956,6 +957,14 @@ class ArtifactStore:
             json.dump(manifest, stream, sort_keys=True, allow_nan=False, indent=2)
             stream.write("\n")
         records = _records(work)
+        if "run_manifest.json" not in records or payload_records != {
+                key: value for key, value in records.items() if key != "run_manifest.json"}:
+            reason = "run payload changed while sealing publication"
+            # With an explicit run the writer/owner records terminal failure.
+            # The convenience path registered its own run and must not leave it running.
+            if implicit_run:
+                self.finish_run(run_id, "failed", reason=reason)
+            raise ValueError(reason)
         destination = self.root / relative
         destination.parent.mkdir(parents=True, exist_ok=True)
         with self._transaction() as db:
@@ -997,11 +1006,13 @@ class ArtifactStore:
         """Delete only unprotected cache assets, retaining failures for recovery.
 
         target_bytes is the number of bytes sought, not a guarantee. Passing zero
-        processes previously pending deletes only. Bytes are credited after removal.
+        processes previously pending deletes only. Bytes are credited after removal;
+        protected skips count only candidates actually considered in this pass.
         """
         if type(target_bytes) is not int or target_bytes < 0:
             raise ValueError("target_bytes must be a nonnegative integer")
         released = 0
+        protected = 0
         failures = []
         with self._gc_guard():
             # Freeze candidate identities for this pass: a failed pending delete
@@ -1020,10 +1031,14 @@ class ArtifactStore:
                             AND NOT EXISTS(SELECT 1 FROM claims c WHERE c.asset_id=assets.id)
                             AND NOT EXISTS(SELECT 1 FROM refs r WHERE r.asset_id=assets.id AND r.required=1)""",
                             (asset_id,))
-                    row = db.execute("SELECT path FROM assets WHERE id=? AND state='delete_pending'", (asset_id,)).fetchone()
+                    row = db.execute("SELECT path,state FROM assets WHERE id=? AND state IN ('delete_pending','ready')",
+                                     (asset_id,)).fetchone()
                 if row is None:
                     continue
-                relative = row[0]
+                relative, state = row
+                if state == "ready":
+                    protected += 1
+                    continue
                 path = self.root / relative
                 try:
                     removed_bytes = 0
@@ -1044,7 +1059,7 @@ class ArtifactStore:
                     with self._transaction() as db:
                         db.execute("UPDATE assets SET failure=? WHERE id=?", (str(exc), asset_id))
                     failures.append({"asset_id": asset_id, "reason": str(exc)})
-        return {"released_bytes": released, "failures": failures}
+        return {"released_bytes": released, "failures": failures, "protected_assets_skipped": protected}
 
     @contextmanager
     def reserve(self, peak_bytes: int) -> Iterator[str]:
@@ -1063,15 +1078,31 @@ class ArtifactStore:
         free = shutil.disk_usage(self.root).free
         with self._db() as db:
             remaining = db.execute("SELECT COALESCE(SUM(remaining),0) FROM reservations").fetchone()[0]
+        def capacity_facts(free_bytes, reserved_bytes):
+            return (f"free_bytes={free_bytes}, safety_bytes={self.safety}, "
+                    f"reserved_remaining_bytes={reserved_bytes}, requested_peak_bytes={peak_bytes}, "
+                    f"shortfall_bytes={self.safety + reserved_bytes + peak_bytes - free_bytes}")
+
         needed = self.safety + remaining + peak_bytes
+        collection = None
         if free < needed:
-            self.collect(needed - free)
+            try:
+                collection = self.collect(needed - free)
+            except TimeoutError as failure:
+                raise TimeoutError(f"{failure}; physical_gc=lock_busy, {capacity_facts(free, remaining)}") from failure
         reservation = uuid4().hex
         with self._control_lock(reservation):
             with self._transaction() as db:
                 remaining = db.execute("SELECT COALESCE(SUM(remaining),0) FROM reservations").fetchone()[0]
-                if shutil.disk_usage(self.root).free < self.safety + remaining + peak_bytes:
-                    raise OSError("insufficient physical capacity after cache collection")
+                free = shutil.disk_usage(self.root).free
+                if free < self.safety + remaining + peak_bytes:
+                    gc_facts = "physical_gc=not_run"
+                    if collection is not None:
+                        gc_facts = (f"gc_released_bytes={collection['released_bytes']}, "
+                                    f"gc_protected_assets_skipped={collection['protected_assets_skipped']}, "
+                                    f"gc_failed_assets={len(collection['failures'])}")
+                    raise OSError(f"insufficient physical capacity after cache collection; "
+                                  f"{capacity_facts(free, remaining)}, {gc_facts}")
                 db.execute("INSERT INTO reservations VALUES(?,?)", (reservation, peak_bytes))
                 db.execute("INSERT INTO controls VALUES(?,?,?)", (reservation, "reservation", os.getpid()))
             self._active_control_ids.add(reservation)

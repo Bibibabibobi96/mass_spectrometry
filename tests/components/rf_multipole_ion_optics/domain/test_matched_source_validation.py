@@ -73,11 +73,12 @@ class MatchedSourceValidationTests(unittest.TestCase):
         runtime.write_text(json.dumps({"particle_source": dict(path=str(self.source),
             sha256=binding["source"]["sha256"], matched_source=dict(binding, reference_relationship="prefix"))}),
             encoding="utf-8")
-        arguments = ["-ResolvedRuntimeProfilePath", str(runtime), "-ParticleSourcePath", str(self.source)]
-        self.assertEqual([record["sha256"] for record in _matched_source_records(arguments)],
+        arguments = dict(ResolvedRuntimeProfilePath=runtime, ParticleSourcePath=self.source)
+        profile = json.loads(runtime.read_bytes())
+        self.assertEqual([record["sha256"] for record in _matched_source_records(arguments, profile)],
                          [record["sha256"] for record in binding.values()])
         with self.assertRaisesRegex(ValueError, "selected RF particle source differs"):
-            _matched_source_records([*arguments[:-1], str(fixtures.SOURCE)])
+            _matched_source_records(dict(arguments, ParticleSourcePath=fixtures.SOURCE), profile)
 
         harness = root / "freeze.ps1"
         harness.write_text("""param($Runtime,$Destination,$CopyResources,$WorkerResources)

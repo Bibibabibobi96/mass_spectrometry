@@ -120,15 +120,18 @@ def _publish_worker_configuration(session: RunSession, original: dict[str, Any],
     with guarded_file_identity(path, expected_bytes=record["bytes"], expected_sha256=record["sha256"]):
         science = _json(path)
     identity = {"run_id"}
-    fields = {"role", "inputs", "parameters", "frozen_python"}
+    fields = {"role", "inputs", "parameters"}
     if role == "rf_quadrupole_simion_mass_filter_run_config":
         identity.update({"schema_version", "project", "mode", "artifact_retention"})
-        fields.update({"project_root", "provenance", "output_dir", "run_dir", "rf_steps_per_period",
+        fields.update({"frozen_python", "project_root", "provenance", "output_dir", "run_dir", "rf_steps_per_period",
             "trajectory_quality", "rf_peak_v", "dc_amplitude_v", "frequency_hz", "waveform",
             "parent_resolved_design_sha256", "particles", "execution_batch_count"})
     elif role == "rf_quadrupole_comsol_mass_filter_run_config":
-        fields.update({"compiled_solver_numerics", "solver_numerics_contract_id",
+        fields.update({"frozen_python", "compiled_solver_numerics", "solver_numerics_contract_id",
             "solver_numerics_contract_logical_sha256", "solver_numerics_profile_id", "numerical_experiment_id"})
+    elif role == "multipole_resolved_comsol_run_config":
+        identity.update({"schema_version", "project", "mode", "artifact_retention"})
+        fields.update({"project_root", "provenance"})
     else:
         raise ValueError("unsupported RF worker configuration role")
     if (set(science) != fields | identity or any(science[key] != original.get(key) for key in identity)

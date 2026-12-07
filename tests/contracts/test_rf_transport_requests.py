@@ -74,19 +74,48 @@ class RFTransportRequestTests(unittest.TestCase):
                             self.assertEqual(arguments["SolverNumericsProfileId"], "selected")
                         self.assertEqual(arguments["LayoutTemplateReferencePath"], layout)
                     else:
-                        projected = dict(zip(arguments[::2], arguments[1::2]))
+                        from msplatform.execution.rf_worker import _project_options
                         if isinstance(request, RFMassFilterRequest):
-                            self.assertEqual(projected["-SourceIonPath"], "source.ion")
-                            self.assertEqual(projected["-SolverNumericsContractPath"], "numerics")
+                            self.assertIs(arguments["SourceIonPath"], request.source_ion)
+                            self.assertIs(arguments["SolverNumericsContractPath"], request.solver_numerics_contract)
+                            self.assertIs(arguments["Exploration"], False)
                         else:
-                            self.assertEqual(projected["-ResolvedRuntimeProfilePath"], "runtime")
-                        if solver == "simion":
-                            self.assertEqual(projected["-LayoutTemplateReferencePath"], "layout")
-                        else:
-                            self.assertNotIn("-LayoutTemplateReferencePath", projected)
+                            self.assertIs(arguments["ResolvedRuntimeProfilePath"], request.resolved_runtime_profile)
+                        self.assertEqual(arguments["LayoutTemplateReferencePath"], layout)
+                        argv = _project_options(arguments)
+                        self.assertEqual("-LayoutTemplateReferencePath" in argv, solver == "simion")
+                        self.assertNotIn("-Exploration", argv)
                     for retired in ("HistoricalWorkspaceRoot", "LayoutTemplateRegistryPath"):
                         self.assertNotIn(retired, arguments)
                         self.assertNotIn("-"+retired, arguments)
+
+    def test_finite_and_mass_request_vectors_keep_paths_switches_and_omissions(self):
+        from msplatform.execution.rf_worker import _project_options
+
+        run = "20261202_120000__sim__python__typed-rf"
+        profile = Path("试验 目录") / "runtime profile.json"
+        layout = profile.with_name("layout.json")
+        source = profile.with_name("source ions.ion")
+        nums = profile.with_name("numerics.json")
+        for solver in ("comsol", "simion"):
+            finite = FiniteRFTransportRequest(solver, profile, layout if solver == "simion" else None)
+            mass = RFMassFilterRequest(solver, source, nums, layout if solver == "simion" else None,
+                solver_numerics_profile_id="requested" if solver == "comsol" else None, exploration=solver == "simion")
+            for handler, request, exact in (
+                (app.execute_finite_transport, finite, ["-ResolvedRuntimeProfilePath", str(profile)]),
+                (app.execute_mass_filter, mass, ["-SourceIonPath", str(source), "-SolverNumericsContractPath", str(nums)]
+                    + (["-Exploration"] if solver == "simion" else ["-SolverNumericsProfileId", "requested"])),
+            ):
+                with self.subTest(solver=solver, handler=handler.__name__), patch.object(app, "_run_native", return_value={}) as route:
+                    handler(request, context=None, artifact_store=None, run_id=run)
+                options = route.call_args.args[1]
+                expected = ["-RunId", run] + (["-LayoutTemplateReferencePath", str(layout)] if solver == "simion" else []) + exact
+                self.assertEqual(_project_options(options), expected)
+                self.assertEqual(_project_options(dict(options, zero_fixture=0, absent_fixture=None, false_fixture=False)),
+                                 [*expected, "-zero_fixture", "0"])
+                self.assertIsNone(options["ContinuationPredecessorManifestPath"])
+                if handler is app.execute_mass_filter:
+                    self.assertIs(options["Exploration"], solver == "simion")
 
     def test_interface_typed_parameters_are_projected_only_for_powershell(self):
         from dataclasses import replace
@@ -308,7 +337,7 @@ class RFTransportRequestTests(unittest.TestCase):
                 self.assertIn(file_record(contract_path, "required_evidence"), arguments["commitment_inputs"])
                 manifest = Path(json.loads(reference.read_text())["manifest"]["path"])
                 self.assertIn(manifest, action.keywords["input_paths"])
-                self.assertIn("-LayoutTemplateReferencePath", action.keywords["arguments"])
+                self.assertIs(action.keywords["arguments"]["LayoutTemplateReferencePath"], reference)
                 if os.name == "nt":
                     with self.assertRaises(PermissionError):
                         reference.unlink()

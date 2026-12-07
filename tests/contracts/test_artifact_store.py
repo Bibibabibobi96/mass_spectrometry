@@ -80,6 +80,74 @@ class ArtifactStoreTests(unittest.TestCase):
         (work / "data").write_bytes(content)
         return self.store.put_asset("field", key, work)
 
+    def test_publish_refuses_payload_changed_between_seal_and_registration(self) -> None:
+        from msplatform.storage import store as store_module
+
+        for case in ("overwrite", "replace", "add", "missing_manifest"):
+            with self.subTest(case=case):
+                run_id, work = self.store.begin_run()
+                payload = work / "payload"
+                payload.write_bytes(b"before")
+                nested = work / "nested"
+                nested.mkdir()
+                (nested / "data").write_bytes(b"stable")
+                original_records = store_module._records
+                calls = []
+                def inventory(root):
+                    calls.append(root)
+                    if len(calls) == 2:
+                        if case == "overwrite":
+                            stamp = payload.stat()
+                            payload.write_bytes(b"rewrit")
+                            os.utime(payload, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+                        elif case == "replace":
+                            replacement = work / "replacement"
+                            replacement.write_bytes(b"replac")
+                            os.replace(replacement, payload)
+                        elif case == "add":
+                            (work / "late").write_bytes(b"extra")
+                        else:
+                            (work / "run_manifest.json").unlink()
+                    return original_records(root)
+
+                with self.store.run_writer(run_id):
+                    self.store.mark_running(run_id)
+                    with patch.object(store_module, "_records", side_effect=inventory):
+                        with self.assertRaisesRegex(ValueError, "run payload changed while sealing publication"):
+                            self.store.publish_run(work, run_id=run_id)
+                    self.store.finish_run(run_id, "failed", reason="owner preserved seal failure")
+                self.assertEqual(calls, [work, work])
+                status = self.store.run_status(run_id)
+                self.assertEqual(status["publication_status"], "unpublished")
+                self.assertEqual(status["execution_status"], "failed")
+                self.assertTrue(work.is_dir())
+                self.assertFalse((self.store.root / status["run_path"]).exists())
+                self.assertEqual((nested / "data").read_bytes(), b"stable")
+                with self.assertRaises(KeyError):
+                    self.store.recover_run_publication(run_id)
+        self.assertEqual(self.store.recover_publications(), [])
+
+    def test_publish_convenience_path_records_its_own_seal_failure(self) -> None:
+        from msplatform.storage import store as store_module
+
+        work = self.store.new_work()
+        (work / "payload").write_bytes(b"before")
+        original_records = store_module._records
+        def inventory(root):
+            if (root / "run_manifest.json").exists():
+                (root / "payload").write_bytes(b"after")
+            return original_records(root)
+
+        with patch.object(store_module, "_records", side_effect=inventory):
+            with self.assertRaisesRegex(ValueError, "run payload changed while sealing publication"):
+                self.store.publish_run(work)
+        manifest = json.loads((work / "run_manifest.json").read_text(encoding="utf-8"))
+        status = self.store.run_status(manifest["run_id"])
+        self.assertEqual(status["execution_status"], "failed")
+        self.assertEqual(status["publication_status"], "unpublished")
+        self.assertEqual(status["reason"], "run payload changed while sealing publication")
+        self.assertEqual((work / "payload").read_bytes(), b"after")
+
     def test_one_run_publication_recovery_requires_dead_writer_and_is_idempotent(self) -> None:
         context = get_context('spawn')
         ready, release = context.Event(), context.Event()
@@ -376,6 +444,65 @@ class ArtifactStoreTests(unittest.TestCase):
         self.assertEqual(states[pinned], "ready")
         self.assertEqual(states[claimed], "ready")
         self.assertIn("locked", failure)
+
+    def test_capacity_refusal_reports_final_free_space_and_distinguishes_gc_outcomes(self) -> None:
+        from types import SimpleNamespace
+        from shutil import rmtree
+
+        self.store.safety = 5
+        blocked = self.asset("blocked", b"aaa")
+        pinned = self.asset("pinned", b"p")
+        claimed = self.asset("claimed", b"c")
+        removable = self.asset("removable", b"123456")
+        self.store.pin(pinned)
+        blocked_path = self.store.asset_status(blocked)["path"]
+
+        def remove(path):
+            if path == blocked_path:
+                raise PermissionError("locked")
+            rmtree(path)
+
+        with self.store.reserve(7), self.store.claim(claimed), \
+                patch.object(self.store, "collect", wraps=self.store.collect) as collect, \
+                patch("msplatform.storage.store.shutil.rmtree", side_effect=remove) as remove_tree, \
+                patch("msplatform.storage.store.shutil.disk_usage",
+                      side_effect=[SimpleNamespace(free=11), SimpleNamespace(free=12)]) as disk:
+            with self.assertRaisesRegex(OSError, "^insufficient physical capacity after cache collection") as caught:
+                with self.store.reserve(13):
+                    self.fail("failed admission cannot own a reservation")
+            self.assertEqual(str(caught.exception).split("; ", 1)[1],
+                "free_bytes=12, safety_bytes=5, reserved_remaining_bytes=7, requested_peak_bytes=13, "
+                "shortfall_bytes=13, gc_released_bytes=6, gc_protected_assets_skipped=2, gc_failed_assets=1")
+            collect.assert_called_once_with(14)
+            self.assertEqual((disk.call_count, remove_tree.call_count), (2, 2))
+            with self.store._db() as db:
+                self.assertEqual(db.execute("SELECT remaining FROM reservations").fetchall(), [(7,)])
+            self.assertEqual(self.store.asset_status(blocked)["state"], "delete_pending")
+            self.assertEqual(self.store.asset_status(removable)["state"], "deleted")
+            self.assertTrue(all(self.store.asset_status(asset)["state"] == "ready" for asset in (pinned, claimed)))
+
+    def test_gc_lock_capacity_refusal_distinguishes_lock_from_protected_asset(self) -> None:
+        from types import SimpleNamespace
+
+        self.store.safety = 5
+        pinned = self.asset("pinned")
+        self.store.pin(pinned)
+        with self.store.reserve(7), self.store._gc_guard(), \
+                patch.object(self.store, "collect", wraps=self.store.collect) as collect, \
+                patch("msplatform.storage.store.shutil.disk_usage", return_value=SimpleNamespace(free=11)) as disk:
+            with self.assertRaisesRegex(TimeoutError, "^process lock is held:") as caught:
+                with self.store.reserve(13):
+                    self.fail("a locked collection cannot own a reservation")
+            self.assertEqual(str(caught.exception).split("; ", 1)[1],
+                "physical_gc=lock_busy, free_bytes=11, safety_bytes=5, reserved_remaining_bytes=7, "
+                "requested_peak_bytes=13, shortfall_bytes=14")
+            collect.assert_called_once_with(14)
+            disk.assert_called_once_with(self.store.root)
+        self.assertEqual(self.store.asset_status(pinned)["state"], "ready")
+        self.assertEqual(self.store.collect(13),
+                         {"released_bytes": 0, "failures": [], "protected_assets_skipped": 1})
+        self.assertEqual(self.store.collect(),
+                         {"released_bytes": 0, "failures": [], "protected_assets_skipped": 0})
 
     def test_failed_candidates_are_attempted_once_per_pass(self) -> None:
         first = self.asset("first")

@@ -93,7 +93,7 @@ try{Invoke-RfMassFilterComsolScan -PackageRoot ROOT -HostContext @{workspace=ROO
             store = ArtifactStore(root/'store')
             policy = dict(limits=dict(transient_run_directory_bytes=4096),artifact_retention={})
             request = RFMassFilterRequest('comsol',source,numerics,solver_numerics_profile_id='baseline')
-            with patch.object(app,'_stage_policy',return_value=(policy,file_record(numerics))), \
+            with patch.object(app,'_stage_policy',return_value=(policy,file_record(numerics))) as read_policy, \
                     patch.object(app,'run_managed_stage',return_value={'status':'inert-admitted'}) as owner:
                 app.execute_mass_filter(request,context=context,artifact_store=store,
                     run_id='20261203_120001__test__python__mass-filter-worker')
@@ -101,8 +101,11 @@ try{Invoke-RfMassFilterComsolScan -PackageRoot ROOT -HostContext @{workspace=ROO
             action = call['action'].keywords
             self.assertEqual(call['payload']['native_execution_limits'], policy['limits'])
             self.assertEqual(action['script'],WORKER)
-            argv = action['arguments']
-            self.assertEqual(argv[argv.index('-PythonExe')+1],str(context.python_executable))
+            from msplatform.execution.rf_worker import _project_options
+            options = action['arguments']
+            self.assertIs(options['PythonExe'], context.python_executable)
+            self.assertEqual(_project_options(options)[-2:], ['-PythonExe', str(context.python_executable)])
+            read_policy.assert_called_once_with(context, 'rf_mass_filter_comsol')
             self.assertIn(LAUNCHER,action['input_paths'])
             self.assertIn(file_record(LAUNCHER,'required_evidence'),call['commitment_inputs'])
             fake = root/'incomplete-package';fake.mkdir()

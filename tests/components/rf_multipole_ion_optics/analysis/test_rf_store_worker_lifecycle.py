@@ -26,13 +26,17 @@ class RfMassFilterConfigurationTests(unittest.TestCase):
     def test_prepared_simion_mass_filter_configuration_is_published_only_after_verified_stop(self):
         self._exercise_configuration("simion")
 
-    def _exercise_configuration(self, solver):
+    def test_finite_comsol_configuration_is_published_only_after_verified_stop(self):
+        self._exercise_configuration("comsol", finite=True)
+
+    def _exercise_configuration(self, solver, *, finite=False):
         from types import SimpleNamespace
         from msplatform.execution import rf_worker
         from msplatform.execution.retention import build_run_manifest
         from msplatform.io.manifest_records import verify_record
 
-        role = f"rf_quadrupole_{solver}_mass_filter_run_config"
+        role = ("multipole_resolved_comsol_run_config" if finite
+                else f"rf_quadrupole_{solver}_mass_filter_run_config")
         run_id = "20261206_072500__test__python__mass-config"
         resources = Path(rf_worker.__file__).parent / "resources"
         support = resources / "rf_store_worker.ps1"
@@ -48,7 +52,9 @@ if ($Scenario -ne 'failed_early') {
     $science = Get-Content -Raw -LiteralPath (Join-Path $package.input_dir 'fixture.json') |
         ConvertFrom-Json -AsHashtable
     if ($Scenario -eq 'collision') {$science.inputs.OWNER_AUTHORITY_0='not-owner'}
-    if ($Scenario -eq 'forged_identity') {$science.role='not-mass-filter'}
+    if ($Scenario -eq 'forged_identity') {$science.role='another-producer'}
+    if ($Scenario -eq 'forged_retention') {$science.artifact_retention.class='compact'}
+    if ($Scenario -eq 'forged_owner_fields') {$science.paths=@{artifact_root='wrong'}}
     if ($Scenario -eq 'symlink') {
         $target=Join-Path $package.input_dir 'outside-owned-work.json'
         Write-RunJson -Atomic -Path $target -Value $science -Depth 100
@@ -97,12 +103,16 @@ if ($Scenario -in @('failed_bound','failed_early','unconfirmed_writer')) {exit 1
             "tampered": tampered_error,
             "collision": (ValueError, "^RF worker configuration contribution overwrites owner inputs$"),
             "forged_identity": (ValueError, "^RF worker configuration contribution identity differs$"),
+            "forged_retention": (ValueError, "^RF worker configuration contribution identity differs$"),
+            "forged_owner_fields": (ValueError, "^RF worker configuration contribution identity differs$"),
             "outside": (ValueError, "^RF worker configuration contribution path differs$"),
             "private_output": (ValueError, "^RF worker cannot publish private native work$"),
             "symlink": (ValueError, "^RF worker configuration contribution path differs$"),
         }
         scenarios = ("success", "failed_bound", "failed_early", "missing_receipt", "unconfirmed_writer",
                      "tampered", "collision", "forged_identity", "outside", "private_output")
+        if finite:
+            scenarios += ("forged_retention", "forged_owner_fields")
         if os.name != "nt":  # Windows symlinks require optional developer-mode privilege.
             scenarios += ("symlink",)
         for scenario in scenarios:
@@ -119,14 +129,20 @@ if ($Scenario -in @('failed_bound','failed_early','unconfirmed_writer')) {exit 1
                 for file in (request_path, science_path, authority_path, policy_path):
                     file.write_text("{}", encoding="utf-8")
                 original = dict(run_id=run_id, schema_version=2, project="rf_multipole_ion_optics",
-                    mode="mass_filter_reference", project_root=str(root), paths={},
+                    mode="resolved_design_transport" if finite else "mass_filter_reference", project_root=str(root), paths={},
                     artifact_retention={"policy_version": 1, "class": "solver_review", "reason": "test proof"},
                     inputs=dict(execution_request=str(request_path), owner_authority_0=str(authority_path),
                                 capacity_policy=str(policy_path)), parameters=dict(capability="original"))
                 config_path.write_text(json.dumps(original), encoding="utf-8")
                 scientific = dict(run_id=run_id, role=role, inputs=dict(baseline=str(science_path)),
                                   parameters=dict(lifecycle_stage="inputs_frozen"), frozen_python={})
-                if solver == "comsol":
+                if finite:
+                    del scientific["frozen_python"]
+                    scientific.update(schema_version=2, project=original["project"], mode=original["mode"],
+                        artifact_retention=original["artifact_retention"], project_root=str(root/"component"),
+                        provenance=dict(particle_source_sha256="fixture"))
+                    scientific["parameters"].update(model_level="L3", stop_stage="mesh_build")
+                elif solver == "comsol":
                     scientific.update(compiled_solver_numerics={}, solver_numerics_contract_id="fixture",
                         solver_numerics_contract_logical_sha256="fixture", solver_numerics_profile_id="fixture",
                         numerical_experiment_id=None)
@@ -159,7 +175,7 @@ if ($Scenario -in @('failed_bound','failed_early','unconfirmed_writer')) {exit 1
                       patch.object(rf_worker, "guarded_file_identity", side_effect=identity_guard),
                       patch("msplatform.execution.processes.run_job_bound_worker", side_effect=inert_job)):
                     params = dict(script=script, arguments=["-Scenario", scenario], run_id=run_id,
-                                  input_paths=[], use_job=solver == "comsol", configuration_role=role)
+                                  input_paths=[], use_job=solver == "comsol" and not finite, configuration_role=role)
                     if scenario in uncontrolled:
                         with self.assertRaisesRegex(RuntimeError, "RF worker failed"):
                             rf_worker._execute_worker(session, **params)
@@ -179,7 +195,13 @@ if ($Scenario -in @('failed_bound','failed_early','unconfirmed_writer')) {exit 1
                         self.assertEqual(current["artifact_retention"], original["artifact_retention"])
                         self.assertEqual(current["mode"], original["mode"])
                     self.assertEqual(current["inputs"]["baseline"], str(science_path))
-                    self.assertEqual(current["parameters"], dict(capability="original", lifecycle_stage="inputs_frozen"))
+                    expected_parameters = dict(capability="original", lifecycle_stage="inputs_frozen")
+                    if finite:
+                        expected_parameters.update(model_level="L3", stop_stage="mesh_build")
+                        self.assertEqual(current["paths"], original["paths"])
+                        self.assertEqual(current["artifact_retention"], original["artifact_retention"])
+                        self.assertEqual(current["provenance"], scientific["provenance"])
+                    self.assertEqual(current["parameters"], expected_parameters)
                     for name, value in original["inputs"].items():
                         self.assertEqual(current["inputs"][name], value)
                     manifest = build_run_manifest(config_path, result["status"], output_paths=result["output_paths"])
@@ -335,10 +357,7 @@ if($Fail){exit 1}
     def tearDown(self):
         self.temporary.cleanup()
 
-    def arguments(self, *extra):
-        return ["-ProjectId", "rf_multipole_ion_optics", "-ResolvedRuntimeProfilePath", str(self.runtime), *extra]
-
-    def run_worker(self, run_id, *extra):
+    def run_worker(self, run_id, **extra):
         if not self.runtime.exists():
             from tests.components.rf_multipole_ion_optics.analysis.test_comsol_finite_request import (
                 author, copy_rf_tree, named_authors,
@@ -347,7 +366,7 @@ if($Fail){exit 1}
             copy_rf_tree(source)
             _, _, resolved = named_authors(source, [dict(author(), run_id=run_id)])[0]
             self.runtime.write_text(json.dumps(resolved), encoding="utf-8")
-        return transport._run_native("finite-comsol", self.arguments("-RunId", run_id, *extra),
+        return transport._run_native("finite-comsol", dict(ResolvedRuntimeProfilePath=self.runtime, RunId=run_id, **extra),
             context=self.context, artifact_store=self.store, script_path=self.worker)
 
     def asset_for(self, run_id):
@@ -424,7 +443,7 @@ class RfStoreWorkerLifecycleTests(RfStoreWorkerFixture):
                 run_id="20261202_120000__analysis__python__recorded")
             self.assertEqual(owner.call_args.kwargs["retention"],
                 dict(policy_version=1, **{"class": "compact"}, reason=None))
-        native, commitments = transport._retention("interface-comsol", ["-LimitsPath", str(limits)], self.context)
+        native, commitments = transport._retention("interface-comsol", dict(LimitsPath=limits))
         self.assertEqual(native["class"], "solver_review")
         self.assertIsNotNone(native["reason"])
         self.assertEqual(commitments[-1]["path"], str(limits))
@@ -458,13 +477,13 @@ class RfStoreWorkerLifecycleTests(RfStoreWorkerFixture):
         source = self.root / "source.json"
         source.write_bytes(b"original-source")
         run_id = "20261128_120004__sim__comsol__rf-store-source-guard"
-        result = self.run_worker(run_id, "-EvidenceContractPath", str(source))
+        result = self.run_worker(run_id, EvidenceContractPath=source)
         self.assertEqual(result["status"], "success")
         self.assertEqual(source.read_bytes(), b"original-source")
 
     def test_functional_failure_is_failed_not_success(self):
         run_id = "20261128_120001__sim__comsol__rf-store-functional-fail"
-        result = self.run_worker(run_id, "-Fail")
+        result = self.run_worker(run_id, Fail=True)
         _asset, run = self.asset_for(run_id)
         self.assertEqual(result["status"], "failed")
         receipt = json.loads((run / "results/store_worker_completion.json").read_text(encoding="utf-8"))
@@ -473,7 +492,7 @@ class RfStoreWorkerLifecycleTests(RfStoreWorkerFixture):
     def test_worker_failure_preserves_original_process_error_and_rejects_reuse(self):
         run_id = "20261128_120002__sim__comsol__rf-store-worker-fail"
         with self.assertRaisesRegex(RuntimeError, "RF worker failed with exit 1"):
-            self.run_worker(run_id, "-NoReceipt")
+            self.run_worker(run_id, NoReceipt=True)
         asset, run = self.asset_for(run_id)
         # A failed launcher without a stop receipt does not prove its writer
         # stopped. Keep the unsealed evidence, but do not admit it for reuse.

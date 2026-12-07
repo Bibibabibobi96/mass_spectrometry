@@ -46,7 +46,7 @@ class DualNamedWorkerTests(unittest.TestCase):
         path = self.root/'resolved.json'
         path.write_text(json.dumps(resolved), encoding='utf-8')
         with self.assertRaisesRegex(ValueError, 'stationary'):
-            _finite_arguments(['-ResolvedRuntimeProfilePath', str(path)], 'simion')
+            _finite_arguments(dict(ResolvedRuntimeProfilePath=path), 'simion', json.loads(path.read_bytes()))
 
     def dispatch(self, data, snapshot=None, path=None, expected_error=None, minimum_override=None):
         resolved_rows = fixture.named_authors(self.tree, data) if snapshot is None else None

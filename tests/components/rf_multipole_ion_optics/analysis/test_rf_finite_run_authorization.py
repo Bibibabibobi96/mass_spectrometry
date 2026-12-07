@@ -30,7 +30,7 @@ class FiniteRunAuthorizationTests(unittest.TestCase):
             path = Path(directory) / 'runtime.json'
             budget_path = Path(directory) / 'budget.json'
             runtime['engineering_budget']['path'] = str(budget_path)
-            args = ['-ResolvedRuntimeProfilePath', str(path)]
+            args = dict(ResolvedRuntimeProfilePath=path)
             for expected, digest in (
                 ('requires its registry hash', None),
                 ('differs from the selected RF runtime', '0' * 64),
@@ -43,9 +43,9 @@ class FiniteRunAuthorizationTests(unittest.TestCase):
                     budget_path.write_text(json.dumps(budget), encoding='utf-8')
                     if expected is not None:
                         with self.assertRaisesRegex(ValueError, expected):
-                            transport._validate_finite_budget(args, 'simion', run_id)
+                            transport._validate_finite_budget(args, 'simion', run_id, json.loads(path.read_bytes()))
                     else:
-                        self.assertEqual(transport._validate_finite_budget(args, 'simion', run_id), runtime)
+                        self.assertEqual(transport._validate_finite_budget(args, 'simion', run_id, json.loads(path.read_bytes())), runtime)
 
     def test_retired_runtime_and_unimplemented_comsol_variable_refuse_before_budget_admission(self):
         repo = Path(__file__).resolve().parents[4]
@@ -64,8 +64,8 @@ class FiniteRunAuthorizationTests(unittest.TestCase):
                     path.write_text(json.dumps(request), encoding='utf-8')
                     with patch('msplatform.applications.rf_resource_budget.validate_pilot_budget') as admitted:
                         with self.assertRaisesRegex(ValueError, expected):
-                            transport._validate_finite_budget(['-ResolvedRuntimeProfilePath', str(path)], 'comsol',
-                                                              '20261204_120000__test__comsol__rejected')
+                            transport._validate_finite_budget(dict(ResolvedRuntimeProfilePath=path), 'comsol',
+                                                              '20261204_120000__test__comsol__rejected', json.loads(path.read_bytes()))
                         admitted.assert_not_called()
 
     def test_both_solvers_bind_authorized_run_before_dispatch(self):
@@ -86,16 +86,26 @@ class FiniteRunAuthorizationTests(unittest.TestCase):
                 runtime['engineering_budget']['path'] = str(budget_file)
                 runtime_file = fixture.root / (solver+'-runtime.json')
                 runtime_file.write_text(json.dumps(runtime), encoding='utf-8')
-                args = ['-ResolvedRuntimeProfilePath', str(runtime_file), '-RunId', '20261204_120000__sim__simion__approved-fixture']
+                args = dict(ResolvedRuntimeProfilePath=runtime_file, RunId='20261204_120000__sim__simion__approved-fixture')
                 # _retention is the first step after the real budget preflight.
-                with patch.object(transport, '_retention', side_effect=RuntimeError('SOFTWARE_STOP_AFTER_AUTHORIZATION')) as admitted, patch.object(transport, 'run_managed_stage') as dispatch:
+                with (patch.object(transport, '_retention', side_effect=RuntimeError('SOFTWARE_STOP_AFTER_AUTHORIZATION')) as admitted,
+                      patch.object(transport, 'run_managed_stage') as dispatch,
+                      patch.object(transport, '_json', wraps=transport._json) as reads):
                     with self.assertRaisesRegex(RuntimeError, 'SOFTWARE_STOP_AFTER_AUTHORIZATION'):
                         transport._run_native('finite-'+solver, args, context=fixture.context, artifact_store=fixture.store)
                     admitted.assert_called_once()
+                    reads.assert_called_once_with(runtime_file)
                     dispatch.assert_not_called()
+                if solver == "comsol":
+                    with patch.object(transport, 'run_managed_stage', return_value={"status": "inert"}) as dispatch:
+                        self.assertEqual(transport._run_native('finite-comsol', args, context=fixture.context,
+                            artifact_store=fixture.store), {"status": "inert"})
+                    action = dispatch.call_args.kwargs["action"]
+                    self.assertEqual(action.keywords["configuration_role"], "multipole_resolved_comsol_run_config")
+                    self.assertFalse(action.keywords["use_job"])
                 for requested_solver, run_id, error in ((solver, '20261204_120001__sim__simion__unapproved-fixture', 'authorized_run_id'), ('simion' if solver=='comsol' else 'comsol', '20261204_120000__sim__simion__approved-fixture', 'solver is not authorized')):
                     with self.subTest(requested_solver=requested_solver, run_id=run_id), patch.object(transport, '_retention') as admitted, patch.object(transport, 'run_managed_stage') as dispatch:
                         with self.assertRaisesRegex(ValueError, error):
-                            transport._run_native('finite-'+requested_solver, ['-ResolvedRuntimeProfilePath',str(runtime_file),'-RunId',run_id],context=fixture.context,artifact_store=fixture.store)
+                            transport._run_native('finite-'+requested_solver, dict(ResolvedRuntimeProfilePath=runtime_file, RunId=run_id),context=fixture.context,artifact_store=fixture.store)
                         admitted.assert_not_called()
                         dispatch.assert_not_called()

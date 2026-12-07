@@ -1,16 +1,18 @@
 """Canonical recorded aperture comparison tables with exact source authentication."""
 
 from __future__ import annotations
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 import json
-from pathlib import Path
+from pathlib import Path, PurePosixPath
+import stat
 import pyarrow as pa
 import pyarrow.parquet as pq
-from msplatform.io.manifest_records import guarded_input_records
+from msplatform.io.manifest_records import file_record, guarded_input_records, record_path, validate_file_record
 from msplatform.io.strict_json import load_json_object
 from msplatform.results.ip_prism_recorded_focus import _publish_recorded_prism_table
 
-FORMAT = "ip_prism_recorded_aperture_parquet_v1"
+_ARCHIVED_FORMAT = "ip_prism_recorded_aperture_parquet_v1"
+FORMAT = "ip_prism_recorded_aperture_parquet_v2"
 FIELDS = {
     "population_statistics": [
         ("comparison_id", "string"),
@@ -253,7 +255,7 @@ FIELDS = {
 }
 
 
-def table_schema(name: str) -> pa.Schema:
+def table_schema(name: str, *, table_format: str = FORMAT) -> pa.Schema:
     if name not in FIELDS:
         raise ValueError("unknown recorded aperture table")
     types = dict(
@@ -271,7 +273,7 @@ def table_schema(name: str) -> pa.Schema:
         metadata={
             b"msplatform": json.dumps(
                 dict(
-                    format=FORMAT,
+                    format=table_format,
                     table_name=name,
                     units="mm, us, mm/us, eV, V, ns and population moments as named",
                     null_semantics="unavailable, never zero",
@@ -288,15 +290,86 @@ def write_aperture_table(path: Path, name: str, rows: list[dict]) -> dict:
                                          label="recorded aperture")
 
 
+def _unlinked_entry(path: Path, *, directory: bool = False) -> None:
+    info = path.lstat()
+    correct_kind = stat.S_ISDIR(info.st_mode) if directory else stat.S_ISREG(info.st_mode) and info.st_nlink == 1
+    if not correct_kind or getattr(info, "st_file_attributes", 0) & getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0):
+        raise ValueError("recorded aperture member is linked or not an ordinary entry")
+
+
+def _bound_members(root: Path, manifest: dict, records, *, checked_dirs: set[Path]) -> list[dict]:
+    selected = {}
+    for value in records:
+        record = validate_file_record(value, "recorded aperture publication member")
+        name = record["path"]
+        relative = PurePosixPath(name)
+        if (relative.is_absolute() or "\\" in name or ":" in name or ".." in relative.parts
+                or name != relative.as_posix()):
+            raise ValueError("recorded aperture path must be canonical run-relative")
+        path = root.joinpath(*relative.parts)
+        if record_path(record, base_dir=root) != path:
+            raise ValueError("recorded aperture member path escapes or aliases its publication")
+        for entry in path.relative_to(root).parents:
+            directory = root / entry
+            if directory in checked_dirs:
+                continue
+            _unlinked_entry(directory, directory=True)
+            checked_dirs.add(directory)
+        _unlinked_entry(path)
+        bound = manifest.get(name)
+        if (not isinstance(bound, dict) or type(bound.get("bytes")) is not int
+                or bound["bytes"] != record["bytes"]
+                or str(bound.get("sha256", "")).upper() != str(record["sha256"]).upper()):
+            raise ValueError("recorded aperture member differs from its Store manifest")
+        selected[name] = dict(record, path=str(path))
+    return list(selected.values())
+
+
+@contextmanager
+def _portable_members(metadata_record: dict, document: dict, table: dict, table_name: str):
+    metadata = Path(metadata_record["path"]).absolute()
+    root = metadata.parents[2]
+    metadata_key = "results/aperture_comparison/metadata.json"
+    if metadata != root / metadata_key or root.resolve() != root:
+        raise ValueError("recorded aperture metadata is outside its canonical publication")
+    manifest_path = root / "run_manifest.json"
+    _unlinked_entry(manifest_path)
+    manifest_record = file_record(manifest_path)
+    checked_dirs = set()
+    with guarded_input_records([manifest_record]):
+        manifest = load_json_object(manifest_path)
+        files = manifest.get("files")
+        if (type(manifest.get("schema_version")) is not int or manifest["schema_version"] != 1
+                or manifest.get("run_id") != root.name or manifest.get("execution_status") != "succeeded"
+                or not isinstance(files, dict)):
+            raise ValueError("recorded aperture requires its exact successful Store manifest")
+        case_files = {name for name in files if name.startswith("inputs/sources/")}
+        expected = case_files | {"inputs/experiment_contract.json", "inputs/resolved_aperture.json", "run_config.json"}
+        sources = document["source_records"]
+        if (not case_files or any(not isinstance(item, dict) or not isinstance(item.get("path"), str) for item in sources)
+                or {item["path"] for item in sources} != expected):
+            raise ValueError("recorded aperture source closure differs from its Store manifest")
+        if table.get("path") != table_name + ".parquet":
+            raise ValueError("recorded aperture table path differs from its canonical name")
+        # The outer guard already holds the metadata. Bind it to the Store
+        # manifest, but don't acquire/hash it a second time.
+        _bound_members(root, files, [dict(metadata_record, path=metadata_key)], checked_dirs=checked_dirs)
+        table_key = "results/aperture_comparison/" + table["path"]
+        members = _bound_members(root, files, [*sources, dict(table, path=table_key)], checked_dirs=checked_dirs)
+        yield members, metadata.parent / table["path"]
+
+
 @contextmanager
 def open_aperture_table(metadata_record: dict, table_name: str, *, batch_size: int):
     """Cold-read an authenticated complete scientific table without solver execution."""
-    schema = table_schema(table_name)
     with guarded_input_records([metadata_record]):
         metadata = Path(metadata_record["path"]).resolve()
         document = load_json_object(metadata)
-        if document.get("role") != "ip_prism_recorded_aperture_comparison_summary" or document.get("format") != FORMAT:
+        table_format = document.get("format")
+        if (document.get("role") != "ip_prism_recorded_aperture_comparison_summary"
+                or table_format not in (FORMAT, _ARCHIVED_FORMAT)):
             raise ValueError("unsupported recorded aperture result")
+        schema = table_schema(table_name, table_format=table_format)
         sources = document.get("source_records")
         if not isinstance(sources, list) or not sources:
             raise ValueError("recorded aperture source evidence missing")
@@ -304,16 +377,22 @@ def open_aperture_table(metadata_record: dict, table_name: str, *, batch_size: i
         if not isinstance(tables, dict) or set(tables) != set(FIELDS):
             raise ValueError("incomplete recorded aperture tables")
         record = dict(tables[table_name])
-        if not Path(record["path"]).is_absolute():
-            record["path"] = str(metadata.parent / record["path"])
-        if (
-            record.get("format") != FORMAT
-            or record.get("table_name") != table_name
-            or Path(record["path"]).resolve() != metadata.parent / (table_name + ".parquet")
-        ):
+        if record.get("format") != table_format or record.get("table_name") != table_name:
             raise ValueError("recorded aperture table identity differs")
-        with guarded_input_records([*sources, record]):
-            parquet = pq.ParquetFile(record["path"])
+        if table_format == _ARCHIVED_FORMAT:
+            config = validate_file_record(document.get("run_config"), "archived aperture run configuration")
+            if (metadata.parent != record_path(config).parent / "results/aperture_comparison"
+                    or any(not Path(validate_file_record(source, "archived aperture source")["path"]).is_absolute()
+                           for source in sources)):
+                raise ValueError("archived aperture requires its original publication location")
+            path = record_path(record, base_dir=metadata.parent)
+            if path != metadata.parent / (table_name + ".parquet"):
+                raise ValueError("recorded aperture table identity differs")
+            source_scope = nullcontext(([*sources, dict(record, path=str(path))], path))
+        else:
+            source_scope = _portable_members(metadata_record, document, record, table_name)
+        with source_scope as (selected, path), guarded_input_records(selected):
+            parquet = pq.ParquetFile(path)
             if (
                 not parquet.schema_arrow.equals(schema, check_metadata=True)
                 or parquet.metadata.num_rows != record["rows"]

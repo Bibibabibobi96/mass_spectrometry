@@ -447,7 +447,7 @@ def _write_aperture_result(run: Path, final_run: Path | None = None) -> dict:
         format=records.FORMAT,
         tables=table_records,
         source_records=[
-            dict(record, path=str(final_run / Path(record["path"]).relative_to(run))) for record in frozen_records
+            dict(record, path=Path(record["path"]).relative_to(run).as_posix()) for record in frozen_records
         ],
     )
     metadata.pop("downstream_statistics")

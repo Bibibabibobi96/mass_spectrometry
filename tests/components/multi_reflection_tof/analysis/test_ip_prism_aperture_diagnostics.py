@@ -378,6 +378,100 @@ class ApertureDiagnosticsTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 RecordedPrismApertureRequest(self.author)
 
+    def test_closed_publication_reads_elsewhere_and_rejects_bad_source_closure(self):
+        import os
+        import shutil
+        from msplatform.applications.results_export import export_csv
+
+        store = ArtifactStore(self.root / "store")
+        result = d.analyze_recorded_aperture(
+            RecordedPrismApertureRequest(self.author), artifact_store=store, budget_bytes=100_000_000)
+        original = Path(result["metadata"])
+        expected = read_aperture_table(file_record(original), "population_statistics")
+        restored = self.root / "restored"
+        shutil.copytree(store.root, restored)
+        original_record = file_record(original)
+        restored_metadata = restored / original.relative_to(store.root)
+        store.root.rename(self.root / "offline-store")
+        self.baseline.rename(self.root / "offline-baseline")
+        self.physical.rename(self.root / "offline-physical")
+        reference = dict(original_record, path=str(restored_metadata))
+        self.assertTrue(read_aperture_table(reference, "population_statistics").equals(expected))
+        output = self.root / "portable.csv"
+        export_csv("ip-prism-aperture", reference, output, table="population_statistics", artifact_root=restored)
+        self.assertEqual(len(rows(output)), len(expected))
+        metadata_bytes = restored_metadata.read_bytes()
+        original_data = json.loads(metadata_bytes)
+        source_records = original_data["source_records"]
+        root = restored_metadata.parents[2]
+        manifest = root / "run_manifest.json"
+        manifest_bytes = manifest.read_bytes()
+        first_copy = next(item for item in source_records if item["path"].endswith("source_01/events.csv"))
+        second_copy = next(item for item in source_records if item["path"].endswith("source_02/events.csv"))
+        for case in ("traversal", "incomplete", "swapped"):
+            with self.subTest(case=case):
+                broken = copy.deepcopy(original_data)
+                if case == "incomplete":
+                    broken["source_records"] = [r for r in broken["source_records"] if r["path"] != first_copy["path"]]
+                elif case == "traversal":
+                    broken["source_records"][0]["path"] = "../outside/inputs/events.csv"
+                else:
+                    for member in broken["source_records"]:
+                        for selected, other in ((first_copy, second_copy), (second_copy, first_copy)):
+                            if member["path"] == selected["path"]:
+                                member["bytes"], member["sha256"] = other["bytes"], other["sha256"]
+                                break
+                restored_metadata.write_text(json.dumps(broken), encoding="utf-8")
+                bad_reference = file_record(restored_metadata)
+                # Reach the source binding check rather than rejecting only
+                # the changed metadata bytes. No Store catalog is resealed.
+                malformed = json.loads(manifest_bytes)
+                metadata_key = restored_metadata.relative_to(root).as_posix()
+                malformed["files"][metadata_key] = {key: bad_reference[key] for key in ("bytes", "sha256")}
+                manifest.write_text(json.dumps(malformed), encoding="utf-8")
+                reason = "differs from its Store manifest" if case == "swapped" else "source closure differs"
+                with self.assertRaisesRegex(ValueError, reason):
+                    read_aperture_table(bad_reference, "population_statistics")
+        restored_metadata.write_bytes(metadata_bytes)
+        manifest.write_bytes(manifest_bytes)
+        target = root / first_copy["path"]
+        content = target.read_bytes()
+        target.write_bytes(content[:-1] + (b" " if content[-1:] != b" " else b"x"))
+        with self.assertRaisesRegex(AssertionError, "SHA-256 changed"):
+            read_aperture_table(reference, "population_statistics")
+        target.write_bytes(content)
+        other = self.root / "same-bytes.csv"
+        other.write_bytes(content)
+        target.unlink()
+        os.link(other, target)
+        with self.assertRaisesRegex(ValueError, "linked"):
+            read_aperture_table(reference, "population_statistics")
+
+    def test_archived_v1_requires_original_location_even_if_original_bytes_still_exist(self):
+        import shutil
+        from msplatform.results import ip_prism_recorded_aperture as codec
+
+        root = self.root / "archive"
+        directory = root / "results/aperture_comparison"
+        directory.mkdir(parents=True)
+        config = root / "run_config.json"
+        config.write_bytes(b"{}")
+        name = "mother_decisions"
+        record = codec._publish_recorded_prism_table(directory / (name+".parquet"), name, [{"particle_id": 7}],
+            schema=codec.table_schema(name, table_format=codec._ARCHIVED_FORMAT),
+            format_name=codec._ARCHIVED_FORMAT, label="archived test fixture")
+        table_records = {key: {} for key in codec.FIELDS}
+        table_records[name] = dict(record, path=name+".parquet")
+        metadata = directory / "metadata.json"
+        metadata.write_text(json.dumps(dict(role="ip_prism_recorded_aperture_comparison_summary",
+            format=codec._ARCHIVED_FORMAT, run_config=file_record(config), source_records=[file_record(config)],
+            tables=table_records)), encoding="utf-8")
+        self.assertEqual(read_aperture_table(file_record(metadata), name)["particle_id"].to_pylist(), [7])
+        copied = self.root / "archived-copy"
+        shutil.copytree(root, copied)
+        with self.assertRaisesRegex(ValueError, "original publication location"):
+            read_aperture_table(file_record(copied / metadata.relative_to(root)), name)
+
     def test_cold_table_wrong_selection_and_tamper_refused(self) -> None:
         store = ArtifactStore(self.root / "store")
         result = d.analyze_recorded_aperture(

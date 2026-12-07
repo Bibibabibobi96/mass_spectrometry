@@ -129,13 +129,19 @@ class ComsolNamedRequestTests(unittest.TestCase):
         _, resolved = self.resolve(); snapshot = self.root/'resolved.json'
         snapshot.write_text(json.dumps(resolved), encoding='utf-8')
         from msplatform.applications.rf_transport import _finite_arguments
-        args = _finite_arguments(['-ResolvedRuntimeProfilePath',str(snapshot)], 'comsol')
-        value = lambda name: args[args.index(name)+1]
-        self.assertEqual(value('-RuntimeProfileId'), resolved['runtime_profile_id'])
-        self.assertEqual(float(value('-MaximumTimeUs')), 8)
-        self.assertEqual(int(value('-MeshAutoLevel')), 9)
-        self.assertEqual(float(value('-MinimumElementSizeMm')), .2)
-        self.assertEqual(value('-ParticleSourcePath'), resolved['particle_source']['path'])
+        from msplatform.execution.rf_worker import _project_options
+        typed = _finite_arguments(dict(ResolvedRuntimeProfilePath=snapshot), 'comsol', json.loads(snapshot.read_bytes()))
+        self.assertEqual(_project_options(typed), [
+            "-ResolvedRuntimeProfilePath", str(snapshot),
+            "-ProjectId", resolved["project_id"], "-RuntimeProfileId", resolved["runtime_profile_id"],
+            "-DesignProfileId", resolved["design_profile_id"], "-EngineeringBudgetPath", resolved["engineering_budget"]["path"],
+            "-RfStepsPerPeriod", str(resolved["solver_numerics"]["comsol"]["values"]["trajectory"]["rf_steps_per_period"]),
+            "-MaximumTimeUs", "8.0", "-StopStage", resolved["stop_stage"],
+            "-ParticleSourcePath", resolved["particle_source"]["path"], "-RetentionClass", resolved["retention_class"],
+            "-RetentionReason", "Producer-owned fractional field/IOB and complete batch evidence retained for explicit stage reuse.",
+            "-MeshAutoLevel", "9", "-MinimumElementSizeMm", "0.2", "-WorkingRegionMaximumElementSizeMm", "2.0",
+        ])
+
 
 
 if __name__ == '__main__': unittest.main()

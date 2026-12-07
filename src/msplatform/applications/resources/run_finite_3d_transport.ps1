@@ -1071,7 +1071,12 @@ $oldEnvironment=Save-RunEnvironment -Names $environmentNames
 $env:SIMULATION_PYTHON_EXE=$python
 try{
 $runDir=$package.run_dir;$inputDir=$package.input_dir;$resultDir=$package.result_dir
-$logDir=$package.log_dir;$runConfig=$package.run_config;$summary=$package.summary
+$logDir=$package.log_dir;$summary=$package.summary
+$workerState.native_work=Get-FiniteComsolPrivateWork $workerPackage
+if(-not$package.ContainsKey('configuration_contribution')-or
+   [string]$package.configuration_contribution-cne(Join-Path $workerState.native_work 'rf_run_configuration.json')){
+  throw 'COMSOL finite execution requires its Store-owned private configuration.'
+}
 $runtimeDir=Join-Path $logDir 'runtime'
 $solverProgressDir=Join-Path $logDir 'solver_progress'
 New-Item -ItemType Directory -Force -Path $runtimeDir|Out-Null
@@ -1269,7 +1274,6 @@ $comsolRunFailure=$null
     & $python -B -c $projectScience $resolved $numerics $sourceMetadata $extractionScience
     if($LASTEXITCODE-ne0){throw 'Frozen finite extraction science projection failed.'}
   }
-  $workerState.native_work=Get-FiniteComsolPrivateWork $workerPackage
   $workerState.artifact_run_dir=[string]$workerPackage.artifact_run_dir
   $sourceWirePath=Join-Path $workerState.native_work 'finite_source_wire.csv'
   $outputs=New-FiniteComsolWirePaths -Directory $workerState.native_work
@@ -1321,10 +1325,8 @@ $comsolRunFailure=$null
   foreach($key in @($configDocument.inputs.Keys)){
     if($configDocument.inputs[$key]-is[string]){$configDocument.inputs[$key]=Convert-RfStoreWorkerPath $workerPackage $configDocument.inputs[$key]}
   }
-  # Scientific metadata must retain the Store path authority created by the package.
-  $configDocument.paths=$package.path_context
-  $configDocument.inputs.execution_request=$workerPackage.request_path
-  Write-RunJson -Atomic -Path (Join-Path $workerPackage.run_directory 'run_config.json') -Value $configDocument -Depth 100
+  # The worker contributes science only; the Python owner retains paths and request inputs.
+  Write-RunJson -Atomic -Path $package.configuration_contribution -Value $configDocument -Depth 100
 
   $resourceUsage=Join-Path $resultDir 'resource_usage.json'
   $workerState.usage_path=$resourceUsage

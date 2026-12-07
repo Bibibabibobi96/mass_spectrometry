@@ -183,8 +183,11 @@ if(-not$oldRejected){throw 'Retired directory parameter unexpectedly accepted'}
                     simion_exe=Path('inert-simion.exe'),run_id='20261203_120001__test__python__mass-filter-simion')
             args=owner.call_args.kwargs;action=args['action'].keywords
             self.assertEqual(action['script'],WORKER)
-            argv=action['arguments'];self.assertEqual(argv[argv.index('-PythonExe')+1],str(context.python_executable))
-            self.assertEqual(argv[argv.index('-RunId')+1],'20261203_120001__test__python__mass-filter-simion')
+            from msplatform.execution.rf_worker import _project_options
+            options = action['arguments']
+            self.assertIs(options['PythonExe'], context.python_executable)
+            self.assertEqual(options['RunId'], '20261203_120001__test__python__mass-filter-simion')
+            self.assertEqual(_project_options(options)[-2:], ['-PythonExe', str(context.python_executable)])
             self.assertIn(reference,action['input_paths'])
             self.assertIn(ENGINE,action['input_paths'])
             self.assertIn(file_record(ENGINE,'required_evidence'),args['commitment_inputs'])

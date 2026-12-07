@@ -1771,7 +1771,7 @@ try {
                     trajectory=dict(rf_steps_per_period=80, maximum_global_time_us=1.0),
                     cell_mm_xyz=[0.4, 0.4, 0.4], trajectory_quality=10))))), encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "rf-stationary"):
-                _finite_arguments(["-ResolvedRuntimeProfilePath", str(runtime)], "simion")
+                _finite_arguments(dict(ResolvedRuntimeProfilePath=runtime), "simion", json.loads(runtime.read_bytes()))
 
 
 if __name__ == "__main__":
