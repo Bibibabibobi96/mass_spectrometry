@@ -1,0 +1,46 @@
+diff --git a/src/msplatform/applications/oa_focus_results.py b/src/msplatform/applications/oa_focus_results.py
+index 91dfd177563f565b1ebefffc36c8987f22a98200..ad4e99eb6456499c58c8f6030b219e5cf20d6499 100644
+--- a/src/msplatform/applications/oa_focus_results.py
++++ b/src/msplatform/applications/oa_focus_results.py
+@@ -115,6 +115,9 @@ def publish_focus_analysis(*, store, source_run_id: str, budget_bytes: int,
+         result = analyze_focus_result(data, campaign=campaign, geometry_profile=authority['geometry_profile'],
+             authority=authority, projected_birth_rows=calculated,
+             exit_surface_id=exit_surface_id, focus_surface_id=focus_surface_id)
++        # The selected scientific rows already live in the manifest-bound native event table.
++        for key in ('selected_exit_states', 'selected_focus_states'):
++            result['measurements'].pop(key)
+         run_id, work = store.begin_run()
+         with store.run_writer(run_id):
+             try:
+diff --git a/tests/contracts/test_oa_focus_store_analysis.py b/tests/contracts/test_oa_focus_store_analysis.py
+index 4820e736c1d55c7dc41b94ad5ba38a3c61f32647..db9f8ad7eb5d05b79dff2e90daaa3729fa229a41 100644
+--- a/tests/contracts/test_oa_focus_store_analysis.py
++++ b/tests/contracts/test_oa_focus_store_analysis.py
+@@ -281,8 +281,25 @@ class FocusStoreAnalysisTests(unittest.TestCase):
+             with self.assertRaisesRegex(ValueError,'complete focus'):
+                 advance_focus_adjustment(store=store,state=state,analysis_run_id=result['run_id'])
+             complete_source=source(store,root/'complete',all_hits=True)
+-            complete=publish_focus_analysis(store=store,source_run_id=complete_source,budget_bytes=10_000_000,
+-                exit_surface_id='oa_focus_exit',focus_surface_id='oa_focus_plane')
++            from msplatform.applications import oa_focus_results
++
++            raw_reports = []
++            actual = oa_focus_results.analyze_focus_result
++
++            def capture(*args, **kwargs):
++                report = actual(*args, **kwargs)
++                raw_reports.append(copy.deepcopy(report))
++                return report
++
++            with patch.object(oa_focus_results, 'analyze_focus_result', side_effect=capture):
++                complete=publish_focus_analysis(store=store,source_run_id=complete_source,budget_bytes=10_000_000,
++                    exit_surface_id='oa_focus_exit',focus_surface_id='oa_focus_plane')
++            self.assertEqual(len(raw_reports), 1)
++            raw = raw_reports[0]
++            for name in ('selected_exit_states', 'selected_focus_states'):
++                self.assertEqual(len(raw['measurements'].pop(name)), 100)
++                self.assertNotIn(name, complete['analysis']['measurements'])
++            self.assertEqual(complete['analysis'], raw)
+             complete_state=initialize_focus_adjustment(store=store,base_analysis_run_id=complete['run_id'],maximum_trials=4)
+             decision=advance_focus_adjustment(store=store,state=complete_state,analysis_run_id=complete['run_id'])
+             self.assertEqual(len(decision['state']['records']),1)
