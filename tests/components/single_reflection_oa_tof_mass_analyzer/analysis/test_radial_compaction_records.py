@@ -251,15 +251,48 @@ class RadialRecordedResultTests(unittest.TestCase):
                 "particle_count": 3, "trajectory_quality": 8, "native_returncode": 0, "native_splats": 3,
                 "stdout": str(log), "stderr": str(root / "native.stderr"), "ion": str(ion), "resource_profile": {},
             })
+            from contextlib import contextmanager
+
             case_root = root / "cases/case"
-            case = {"case_root": case_root, "simion_dir": case_root / "simion", "case_id": "case",
-                    "run_id": "software-fixture", "context_sha256": "A" * 64, "replay_units": {"actual": native}}
-            with patch.object(radial.analysis, "canonical_metrics", return_value={}), \
-                    patch.object(radial, "_run_guarded_flight") as fly, \
+            closure = root / "inputs/closure.json"
+            closure.parent.mkdir()
+            (root / "results").mkdir()
+            (root / "store").mkdir()
+            radial._write_json(closure, {"schema_version": 3, "role": radial.SOURCE_CLOSURE_ROLE})
+            config = root / "run_config.json"
+            radial._write_json(config, {"inputs": {"execution_source_closure": str(closure)}})
+            source_manifest = radial.file_record(native)
+            radial._write_json(root / "inputs/execution_request.json", {
+                "schema_version": 2, "role": "managed_stage_request", "action": {},
+                "stage": {"run_id": root.name, "project": radial.PROJECT_ID, "mode": "simion_radial_compaction"},
+                "expected_operation_ids": ["radial_analysis"],
+                "payload": {"source_manifest": source_manifest, "context_sha256": "B" * 64,
+                            "artifact_store_root": str(root / "store")},
+            })
+
+            @contextmanager
+            def held_source(record, *, artifact_store):
+                self.assertEqual(artifact_store.root, root / "store")
+                self.assertEqual(record, source_manifest)
+                radial.verify_record("replay receipt", record)
+                yield dict(case_id="case", mode="actual", unit=radial.load_json(native),
+                    unit_paths=[native], particle_count=3, trajectory_quality=8,
+                    source_execution_status="failed", native_manifest_record=source_manifest)
+
+            with patch.object(radial, "verify_oa_source_closure"), \
+                    patch.object(radial, "frozen_source_path", return_value=radial.__file__), \
+                    patch.object(radial, "guard_radial_whole_unit", side_effect=held_source), \
+                    patch.object(radial, "_fly") as fly, \
                     patch("msplatform.execution.host_resource_python.run_managed_python_process") as managed:
-                result = radial._fly(case, "actual", Path(sys.executable), 3, 8)
+                radial._execute_radial_reanalysis(config)
             fly.assert_not_called()
             managed.assert_not_called()
+            result = radial.load_json(root / "results/radial_reused_result.json")
+            self.assertEqual(result["native_fly_count"], 0)
+            self.assertEqual(result["source_execution_status"], "failed")
+            self.assertEqual(result["source_native_manifest"], source_manifest)
+            self.assertEqual(result["context_sha256"], "B" * 64)
+            self.assertEqual(radial.load_json(case_root / "results/actual_native.json")["reused_from_receipt"], str(native))
             cli = subprocess.run([
                 sys.executable, "-B", "-m", "msplatform.cli",
                 "oa-simion-census", "--log", str(log), "--ion-file", str(ion), "--mode", "actual",

@@ -231,5 +231,64 @@ class RadialCaseBoundaryTests(unittest.TestCase):
                             self.fail('invalid or incomplete unit cannot be reused')
 
 
+    def test_public_radial_reanalysis_admits_only_a_stopped_source_without_simion(self):
+        from contextlib import contextmanager
+        import sys
+        from msplatform.applications import oa_radial as radial
+        from msplatform.execution import owner
+        from msplatform.execution.context import ExecutionContext
+        from msplatform.storage import ArtifactStore
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            executable = Path(sys.executable).resolve()
+            context = ExecutionContext(workspace=root, python_executable=executable,
+                powershell_executable=root / "unavailable-pwsh.exe", tools={},
+                host_state_path=root / "host.sqlite3", policy_path=root / "not-accessed.json")
+            store = ArtifactStore(root / "store")
+            original = root / "failed-source.json"
+            original.write_text("stopped fixture", encoding="utf-8")
+            source = file_record(original)
+            run_id = "20261207_210000__test__python__radial-reanalysis"
+
+            @contextmanager
+            def admit(record, *, artifact_store):
+                self.assertIs(artifact_store, store)
+                self.assertEqual(record, source)
+                radial.verify_record("stopped source", record)
+                if not complete:
+                    raise radial.RadialIncompleteUnit("whole source missing its Fly")
+                yield dict(native_manifest_record=source, source_execution_status="failed", unit_records=[source])
+
+            def inspect_dispatch(selected, **stage):
+                self.assertIs(selected, context)
+                self.assertIs(owner.current_managed_native_store()["store"], store)
+                self.assertEqual(stage["descriptor"]["software"], ["Python 3.11"])
+                self.assertEqual(stage["expected_operation_ids"], ("radial_analysis",))
+                self.assertEqual(stage["payload"], dict(source_manifest=source,
+                    context_sha256="A" * 64, artifact_store_root=str(store.root)))
+                self.assertEqual(stage["source_references"], [{"manifest_record": source}])
+                self.assertIs(stage["action"].func, radial._radial_reanalysis_action)
+                return {"status": "failed", "fixture": "stopped before Windows worker dispatch"}
+
+            complete = True
+            with patch.object(radial, "guard_radial_whole_unit", side_effect=admit), \
+                    patch.object(owner, "run_managed_stage", side_effect=inspect_dispatch) as dispatch:
+                result = radial.reanalyze_radial_whole_unit(source, run_id=run_id, context=context,
+                    artifact_store=store, context_sha256="A" * 64)
+                self.assertEqual(result["fixture"], "stopped before Windows worker dispatch")
+                dispatch.assert_called_once()
+
+                complete = False
+                with self.assertRaisesRegex(radial.RadialIncompleteUnit, "missing its Fly"):
+                    radial.reanalyze_radial_whole_unit(source, run_id=run_id, context=context,
+                        artifact_store=store, context_sha256="A" * 64)
+                original.write_text("tamperd fixture", encoding="utf-8")
+                with self.assertRaisesRegex(AssertionError, "SHA-256 changed"):
+                    radial.reanalyze_radial_whole_unit(source, run_id=run_id, context=context,
+                        artifact_store=store, context_sha256="A" * 64)
+                dispatch.assert_called_once()
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -345,7 +345,7 @@ def _execute_recorded_radial_mode(config_path):
         (case_root/'logs').mkdir(parents=True);(case_root/'results').mkdir()
         case=dict(case_id=case_id,case_root=case_root,simion_dir=source['run_root']/'simion',
             flight_work_directory=root/'simion',run_id=root.name,
-            context_sha256=source['case_identity']['context_sha256'],replay_units={},
+            context_sha256=source['case_identity']['context_sha256'],
             runtime_receipt=source['runtime_record']['path'],source_runtime={
                 'manifest':payload['source_manifest'],'receipt':source['runtime_record']},
             resolved_path=source['run_root']/'cases'/case_id/'contracts/candidate_resolved_geometry.json',
@@ -449,11 +449,10 @@ def _execute_radial_reanalysis(config_path):
     with guard_radial_whole_unit(payload['source_manifest'],artifact_store=store) as source:
         case_id=source['case_id'];mode=source['mode'];case_root=root/'cases'/case_id
         (case_root/'logs').mkdir(parents=True);(case_root/'results').mkdir()
-        case=dict(case_id=case_id,case_root=case_root,simion_dir=Path(source['unit']['ion']).parent,
+        case=dict(case_id=case_id,case_root=case_root,
             run_id=root.name,context_sha256=payload['context_sha256'],
-            continuation_parent_context_sha256=source['unit']['context_sha256'],
-            replay_units={mode:source['unit_paths'][0]})
-        result=_fly(case,mode,Path(payload['simion_executable']['path']),source['particle_count'],source['trajectory_quality'])
+            continuation_parent_context_sha256=source['unit']['context_sha256'])
+        result=_reanalyze_radial_unit(case,mode,source['unit_paths'][0],source['particle_count'],source['trajectory_quality'])
         result.update(analysis_scope='recorded_whole_unit_reanalysis',native_fly_count=0,
             source_execution_status=source['source_execution_status'],source_native_manifest=source['native_manifest_record'])
         _write_json(root/'results/radial_reused_result.json',result)
@@ -471,7 +470,7 @@ def reanalyze_radial_whole_unit(source_manifest, *, run_id, context, artifact_st
             result=run_managed_stage(context,artifact_store=artifact_store,
                 descriptor=dict(project=PROJECT_ID,mode='simion_radial_compaction',software=['Python 3.11']),run_id=run_id,
                 payload=dict(source_manifest=original,context_sha256=context_sha256,
-                    simion_executable=file_record(context.tools['simion'],'required_evidence'),artifact_store_root=str(artifact_store.root)),
+                    artifact_store_root=str(artifact_store.root)),
                 committed_new_bytes=budget,commitment_inputs=[original,*source['unit_records']],
                 source_references=[{'manifest_record':dict(original)}],
                 retention=dict(policy_version=1,**{'class':'compact'},reason=None),
@@ -612,77 +611,11 @@ def _run_guarded_flight(
     return (receipt["native_returncode"], receipt["native_peak_working_set_bytes"],
             receipt["native_elapsed_seconds"])
 
-def _fly(case: dict[str, Any], mode: str, simion_exe: Path, particle_count: int,
-          trajectory_quality: int) -> dict[str, Any]:
-    accel, stage1, stage2 = MODE_FLAGS[mode]
-    logs = case["case_root"] / "logs"
+def _publish_radial_unit_analysis(case, mode, native, *, elapsed, reused=None):
     results = case["case_root"] / "results"
-    log = logs / f"{mode}.log"
-    error = logs / f"{mode}.stderr.log"
-    summary_path = results / f"{mode}_summary.json"
     native_path = results / f"{mode}_native.json"
-    if summary_path.exists() or native_path.exists():
+    if (results / f"{mode}_summary.json").exists() or native_path.exists():
         raise ValueError("native unit output already exists; continuation requires a new run")
-    reused = case.get("replay_units", {}).get(mode)
-    native = load_json(reused) if reused else None
-    ion = Path(native["ion"]) if native else case["simion_dir"] / f"oatof_comsol_524amu_gaussian_N{particle_count}.ion"
-    command = [
-        str(simion_exe), "--default-num-particles", str(particle_count),
-        "--nogui", "fly", "--trajectory-quality", str(trajectory_quality),
-        "--retain-trajectories", "0", "--particles", str(ion),
-        "--adjustable", f"trajectory_quality={trajectory_quality}",
-        "--adjustable", f"ideal_accel_enable={accel}",
-        "--adjustable", f"ideal_refl_stage1_enable={stage1}",
-        "--adjustable", f"ideal_refl_stage2_enable={stage2}",
-        "--adjustable", "trajectory_log_enable=1",
-        str(case["simion_dir"] / "oatof_ideal_grounded.iob"),
-    ]
-    if native:
-        if (
-            native.get("case_id") != case["case_id"] or native.get("mode") != mode
-            or native.get("context_sha256") != case.get("continuation_parent_context_sha256", case["context_sha256"])
-            or type(native.get("native_returncode")) is not int or native["native_returncode"] != 0
-            or native.get("role") != "oatof_radial_compaction_native_unit"
-            or native.get("particle_count") != particle_count
-            or native.get("native_splats") != particle_count
-            or native.get("trajectory_quality") != trajectory_quality
-        ):
-            raise ValueError("native unit does not match the frozen flight request")
-        log, error = Path(native["stdout"]), Path(native["stderr"])
-        elapsed = None
-        reused_flight = True
-        resource_profile = native["resource_profile"]
-    else:
-        if log.exists() or error.exists():
-            raise ValueError("partial native logs require a new run and whole-unit replay")
-        resource_identity = _case_resource_identity(case, ion, particle_count, trajectory_quality)
-        native_returncode, peak_working_set_bytes, elapsed = _run_guarded_flight(case, mode, command, log, error)
-        try:
-            if native_returncode != 0:
-                raise RuntimeError(f"command failed ({native_returncode}); see {error}")
-            with log.open("r", encoding="utf-8-sig") as stream:
-                completion = require_one_fly_completion(stream)
-            if completion.splats != particle_count:
-                raise ValueError("native Fly completion does not cover the frozen particle population")
-        except BaseException as failure:
-            failure.observed_process_exit_confirmed = True
-            failure.observed_process_returncode = native_returncode
-            raise
-        reused_flight = False
-        resource_profile = {
-            "resource_identity": resource_identity,
-            "per_batch_peak_working_set_bytes": peak_working_set_bytes,
-        }
-        native = {
-            "schema_version": 1, "role": "oatof_radial_compaction_native_unit",
-            "native_returncode": native_returncode,
-            "native_splats": completion.splats,
-            "case_id": case["case_id"], "mode": mode,
-            "context_sha256": case["context_sha256"],
-            "particle_count": particle_count, "trajectory_quality": trajectory_quality,
-            "stdout": str(log), "stderr": str(error), "ion": str(ion),
-            "flight_seconds": elapsed, "resource_profile": resource_profile,
-        }
     # Publish the native completion before analysis. A later analysis failure
     # can replay this whole unit only after the run manifest binds its bytes.
     try:
@@ -696,12 +629,83 @@ def _fly(case: dict[str, Any], mode: str, simion_exe: Path, particle_count: int,
         failure.observed_process_returncode = 0
         raise
     try:
-        return analysis.analyze_flight(case, mode, log, ion, particle_count, elapsed, reused_flight, resource_profile)
+        return analysis.analyze_flight(case, mode, Path(native["stdout"]), Path(native["ion"]),
+            native["particle_count"], elapsed, reused is not None, native["resource_profile"])
     except BaseException as failure:
         # Analysis is in-process; the native unit above is already complete.
         failure.observed_process_exit_confirmed = True
         failure.observed_process_returncode = native["native_returncode"]
         raise
+
+
+def _reanalyze_radial_unit(case, mode, receipt: Path, particle_count: int, trajectory_quality: int):
+    native = load_json(receipt)
+    if (
+        native.get("case_id") != case["case_id"] or native.get("mode") != mode
+        or native.get("context_sha256") != case["continuation_parent_context_sha256"]
+        or type(native.get("native_returncode")) is not int or native["native_returncode"] != 0
+        or native.get("role") != "oatof_radial_compaction_native_unit"
+        or native.get("particle_count") != particle_count
+        or native.get("native_splats") != particle_count
+        or native.get("trajectory_quality") != trajectory_quality
+    ):
+        raise ValueError("native unit does not match the frozen flight request")
+    return _publish_radial_unit_analysis(case, mode, native, elapsed=None, reused=receipt)
+
+
+def _fly(case: dict[str, Any], mode: str, simion_exe: Path, particle_count: int,
+          trajectory_quality: int) -> dict[str, Any]:
+    accel, stage1, stage2 = MODE_FLAGS[mode]
+    logs = case["case_root"] / "logs"
+    results = case["case_root"] / "results"
+    log = logs / f"{mode}.log"
+    error = logs / f"{mode}.stderr.log"
+    summary_path = results / f"{mode}_summary.json"
+    native_path = results / f"{mode}_native.json"
+    if summary_path.exists() or native_path.exists():
+        raise ValueError("native unit output already exists; continuation requires a new run")
+    ion = case["simion_dir"] / f"oatof_comsol_524amu_gaussian_N{particle_count}.ion"
+    command = [
+        str(simion_exe), "--default-num-particles", str(particle_count),
+        "--nogui", "fly", "--trajectory-quality", str(trajectory_quality),
+        "--retain-trajectories", "0", "--particles", str(ion),
+        "--adjustable", f"trajectory_quality={trajectory_quality}",
+        "--adjustable", f"ideal_accel_enable={accel}",
+        "--adjustable", f"ideal_refl_stage1_enable={stage1}",
+        "--adjustable", f"ideal_refl_stage2_enable={stage2}",
+        "--adjustable", "trajectory_log_enable=1",
+        str(case["simion_dir"] / "oatof_ideal_grounded.iob"),
+    ]
+    if log.exists() or error.exists():
+        raise ValueError("partial native logs require a new run and whole-unit replay")
+    resource_identity = _case_resource_identity(case, ion, particle_count, trajectory_quality)
+    native_returncode, peak_working_set_bytes, elapsed = _run_guarded_flight(case, mode, command, log, error)
+    try:
+        if native_returncode != 0:
+            raise RuntimeError(f"command failed ({native_returncode}); see {error}")
+        with log.open("r", encoding="utf-8-sig") as stream:
+            completion = require_one_fly_completion(stream)
+        if completion.splats != particle_count:
+            raise ValueError("native Fly completion does not cover the frozen particle population")
+    except BaseException as failure:
+        failure.observed_process_exit_confirmed = True
+        failure.observed_process_returncode = native_returncode
+        raise
+    resource_profile = {
+        "resource_identity": resource_identity,
+        "per_batch_peak_working_set_bytes": peak_working_set_bytes,
+    }
+    native = {
+        "schema_version": 1, "role": "oatof_radial_compaction_native_unit",
+        "native_returncode": native_returncode,
+        "native_splats": completion.splats,
+        "case_id": case["case_id"], "mode": mode,
+        "context_sha256": case["context_sha256"],
+        "particle_count": particle_count, "trajectory_quality": trajectory_quality,
+        "stdout": str(log), "stderr": str(error), "ion": str(ion),
+        "flight_seconds": elapsed, "resource_profile": resource_profile,
+    }
+    return _publish_radial_unit_analysis(case, mode, native, elapsed=elapsed)
 
 def _case_resource_identity(
     case: dict[str, Any], ion: Path, particle_count: int, trajectory_quality: int,
