@@ -1,4 +1,5 @@
 """Inert scalar batch owner; no COMSOL execution or qualification."""
+from contextlib import nullcontext
 import json
 import struct
 import unittest
@@ -8,12 +9,17 @@ from tests.contracts import test_assembly_scalar_owner_fill as fixtures
 from msplatform.adapters.comsol import assembly_field_export as subject
 from msplatform.adapters.simion.standalone_pa_composition import HEADER
 from msplatform.io.manifest_records import verify_record
+from msplatform.io.cartesian_scalar_grid import CARTESIAN_SCALAR_GRID_FORMAT, iter_cartesian_scalar_grid
 
 class ScalarMultiGridTests(unittest.TestCase):
     def prepare(self):
         f=fixtures.ScalarOwnerFillTests('test_false_keeps_raw_export');f.setUp();self.addCleanup(f.doCleanups)
         return f
     def run_batch(self,f,mode='normal'):
+        private=f.root/'native_work';private.mkdir()
+        f.session.native_work_directory=lambda: private
+        f.session.discard_native_work=lambda: None  # Store custody is independently tested by the managed fixture.
+        f.session.writers_stopped=True
         def native(operation,**kwargs):
             f.calls.append((operation,kwargs))
             for record in kwargs['immutable_input_records']: verify_record('inert native input',record)
@@ -33,8 +39,8 @@ class ScalarMultiGridTests(unittest.TestCase):
             (f.root/'results/export_world_scalar_batch.json').write_text(json.dumps({'status':'success','scope':'assembly_world_scalar_grid_batch','grid_count':3,'compute_calls':0}),encoding='utf8')
         f.session.run_process=native
         cleanup_error=ValueError('diagnostic preservation failed') if mode=='cleanup_failure' else None
-        with patch.object(subject,'freeze_native_sources',return_value=(f.root/'native/launcher.ps1',[])),patch.object(subject,'declare_runtime_files',side_effect=cleanup_error),patch.object(subject,'require_launcher_completion'):
-            return subject.execute_export(f.session,source=f.source,manifest_record={'path':'synthetic'},grid=f.grid,baseline={'vacuum_domains':[1]},solution_identity=f.solution,limits={},grids={name:dict(f.grid,origin_mm=[-2+index,-1,-1]) for index,name in enumerate(('one','two','three'))})
+        with patch.object(subject,'freeze_native_sources',return_value=(f.root/'native/launcher.ps1',[])),patch.object(subject,'declare_runtime_files',side_effect=cleanup_error),patch.object(subject,'require_launcher_completion'),patch.object(subject,'observe_private_comsol_writer',return_value=nullcontext()):
+            return subject.execute_export(f.session,source=f.source,manifest_record={'path':'synthetic'},grid=f.grid,baseline={'vacuum_domains':[1]},solution_identity=f.solution,limits={},grids={name:dict(f.grid,origin_mm=[-2+index,-1,-1]) for index,name in enumerate(('one','two','three'))},scalar_grid_format=CARTESIAN_SCALAR_GRID_FORMAT)
     def test_one_process_three_products_match_single(self):
         references=[]
         for index in range(3):
@@ -43,16 +49,21 @@ class ScalarMultiGridTests(unittest.TestCase):
         batch=self.prepare();result=self.run_batch(batch);products=result['manifest_extra_fields']['products']
         self.assertEqual(set(products),{'samples_one','samples_two','samples_three'});self.assertEqual(len(batch.calls),1)
         for product,reference in zip(products.values(),references,strict=True):
-            for key in ('field_v','field_valid'):
-                self.assertEqual(Path(product['data'][key]['path']).read_bytes(),Path(reference['data'][key]['path']).read_bytes())
+            grid=json.loads(Path(product['data']['grid']['path']).read_text())
+            blocks=list(iter_cartesian_scalar_grid(Path(product['data']['scalar_grid']['path']),grid=grid,
+                sample_role='raw',block_points=7,expected_mask_sha256=product['metadata']['mask_sha256']))
+            self.assertEqual(b''.join(v.tobytes() for v,_ in blocks),Path(reference['data']['field_v']['path']).read_bytes()[HEADER.size:])
+            self.assertEqual([int(x) for _,block in blocks for x in block],
+                list(struct.unpack('<45d',Path(reference['data']['field_valid']['path']).read_bytes()[HEADER.size:])))
             first=json.loads(Path(reference['data']['report']['path']).read_text());second=json.loads(Path(product['data']['report']['path']).read_text())
             first.pop('model_path');second.pop('model_path');self.assertEqual(first,second)
-        self.assertEqual(len({product['data']['field_v']['path'] for product in products.values()}),3)
+        self.assertEqual(len({product['data']['scalar_grid']['path'] for product in products.values()}),3)
     def test_second_failure_preserves_first_grid(self):
         f=self.prepare()
         with self.assertRaisesRegex(ValueError,'second grid failed') as caught:self.run_batch(f,mode='fail_second')
         names={Path(p).name for p in caught.exception.failure_output_paths}
-        self.assertIn('export_world_scalar_one.json',names);self.assertIn('field_v.pa',names)
+        self.assertIn('export_world_scalar_one.json',names);self.assertNotIn('field_v.pa',names)
+        self.assertFalse(list((f.root/'scalar').rglob('*.h5')))
     def test_completed_grids_preserved_when_diagnostic_cleanup_fails(self):
         f=self.prepare()
         with self.assertRaisesRegex(ValueError,'diagnostic preservation failed') as caught:
@@ -60,8 +71,7 @@ class ScalarMultiGridTests(unittest.TestCase):
         paths={str(p) for p in caught.exception.failure_output_paths}
         for name in ('one','two','three'):
             self.assertIn(str(f.root/'results'/('export_world_scalar_'+name+'.json')),paths)
-            self.assertIn(str(f.root/'scalar'/name/'field_v.pa'),paths)
-            self.assertIn(str(f.root/'scalar'/name/'field_valid.pa'),paths)
+        self.assertFalse(any(Path(p).suffix in {'.pa','.h5'} for p in paths))
     def test_tampered_grid_refuses_and_keeps_earlier_output(self):
         f=self.prepare()
         with self.assertRaisesRegex(AssertionError,'changed') as caught:self.run_batch(f,mode='tamper')
@@ -69,7 +79,7 @@ class ScalarMultiGridTests(unittest.TestCase):
     def test_bad_names_refuse_before_source_open(self):
         for value in ({}, {'Bad/name':{}}):
             with self.subTest(value=value),patch.object(subject,'open_artifact',side_effect=AssertionError('should not open')):
-                with self.assertRaises(ValueError):subject.export_world_scalar_grids({},grids=value,context=None)
+                with self.assertRaises(ValueError):subject.export_world_scalar_grids({},grids=value,context=None,scalar_grid_format=CARTESIAN_SCALAR_GRID_FORMAT)
 
     def test_duplicate_mapping_names_refused(self):
         from collections.abc import Mapping
@@ -79,7 +89,7 @@ class ScalarMultiGridTests(unittest.TestCase):
             def __getitem__(self,key):return {}
         with patch.object(subject,'open_artifact',side_effect=AssertionError('should not open')):
             with self.assertRaisesRegex(ValueError,'unique'):
-                subject.export_world_scalar_grids({},grids=Duplicate(),context=None)
+                subject.export_world_scalar_grids({},grids=Duplicate(),context=None,scalar_grid_format=CARTESIAN_SCALAR_GRID_FORMAT)
     def test_public_named_products_and_capacity_refusal(self):
         f=self.prepare();f.projection['outer_box_mm']={'min':[-10,-10,-10],'max':[10,10,10]}
         f.source.data_locations['projection'].write_text(json.dumps(f.projection),encoding='utf8')
@@ -102,7 +112,7 @@ class ScalarMultiGridTests(unittest.TestCase):
         common=[patch('msplatform.execution.native_source_guard.guard_native_source',new=source_guard),
                 patch('msplatform.execution.owner.current_managed_native_store',return_value={'store':store})]
         with common[0],common[1],patch.object(subject,'open_artifact',side_effect=[f.source,'one-product','two-product','three-product','four-product']),patch.object(subject,'read_stage_policy',return_value=(stage,{})),patch.object(subject.comsol_field_source,'resolve_model_source_manifests',return_value=({'path':'source'},None)),patch.object(subject,'run_managed_stage',return_value={'manifest':{}}) as owner:
-            actual=subject.export_world_scalar_grids({},grids=grids,context=f.context,artifact_store=store)
+            actual=subject.export_world_scalar_grids({},grids=grids,context=f.context,artifact_store=store,scalar_grid_format=CARTESIAN_SCALAR_GRID_FORMAT)
         self.assertEqual(actual,{'one':'one-product','two':'two-product','three':'three-product','four':'four-product'})
         self.assertEqual(owner.call_args.kwargs['expected_operation_ids'],('export_world_scalar',))
         self.assertIs(guard_calls[0][1]['artifact_store'],store)
@@ -110,5 +120,5 @@ class ScalarMultiGridTests(unittest.TestCase):
         self.assertEqual(list(owner.call_args.kwargs['payload']['grids']),['one','two','three','four'])
         stage['limits']['transient_run_directory_bytes']=1
         with common[0],common[1],patch.object(subject,'open_artifact',return_value=f.source),patch.object(subject,'read_stage_policy',return_value=(stage,{})),patch.object(subject,'run_managed_stage') as owner:
-            with self.assertRaisesRegex(ValueError,'minimum'):subject.export_world_scalar_grids({},grids=grids,context=f.context,artifact_store=store)
+            with self.assertRaisesRegex(ValueError,'minimum'):subject.export_world_scalar_grids({},grids=grids,context=f.context,artifact_store=store,scalar_grid_format=CARTESIAN_SCALAR_GRID_FORMAT)
             owner.assert_not_called()

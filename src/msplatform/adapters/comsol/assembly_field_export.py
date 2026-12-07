@@ -83,7 +83,7 @@ def export_world_scalar(solution: Any, *, grid: Mapping[str, Any], context: Any,
 
 def export_world_scalar_grids(solution: Any, *, grids: Mapping[str, Mapping[str, Any]],
                               context: Any, artifact_store=None, scalar_grid_format: str | None = None) -> dict[str, Any]:
-    """Export named raw grids without Compute; split callers may opt in to typed HDF5."""
+    """Export named raw grids as canonical HDF5 without Compute."""
     import re
     if not isinstance(grids, Mapping) or not grids:
         raise ValueError('at least one explicitly named scalar grid required')
@@ -187,8 +187,7 @@ def _export_world_scalar_guarded(solution: Any, *, grid: Mapping[str, Any], cont
         raise ContractError('COMSOL scalar export has no implicit runtime overrides')
     if resolved_grids is not None:
         minimum = sum(2 * (HEADER.size + 8 * value['point_count']) for value in resolved_grids.values())
-        limit_keys = ('transient_run_directory_bytes',) if typed else ('transient_run_directory_bytes', 'compact_final_retained_bytes')
-        if any(minimum > stage['limits'][key] for key in limit_keys):
+        if minimum > stage['limits']['transient_run_directory_bytes']:
             raise ValueError('named grid raw output minimum exceeds configured stage limits')
     reference, origin = comsol_field_source.resolve_model_source_manifests(source, writer_validator=validate_writer_completion)
     source_refs = [{'manifest_record': reference}]
@@ -320,8 +319,6 @@ def execute_export(session: Any, *, source: Any, manifest_record: Mapping[str, A
             write_json_atomic(gp, dict(value)); gr = file_record(gp, 'required_evidence')
             session.add_input('world_grid_' + name, gr); batch_guards.append(gr)
             paths = [subdir / n for n in ('field_v.pa', 'field_valid.pa')]
-            if not typed:
-                paths = [session.declare_file(path, 'solver_native_binary') for path in paths]
             rp = session.declare_file(session.result_dir / ('export_world_scalar_' + name + '.json'), 'required_evidence')
             batch[name] = dict(grid=value, grid_record=gr, outputs=paths, report=rp)
             entries.append(dict(grid_path=str(gp), output_directory=str(subdir), report_path=str(rp)))
@@ -390,33 +387,10 @@ def execute_export(session: Any, *, source: Any, manifest_record: Mapping[str, A
                     or type(summary.get('grid_count')) is not int or summary['grid_count'] != len(batch)
                     or type(summary.get('compute_calls')) is not int or summary['compute_calls'] != 0):
                 raise ValueError('named scalar grid batch completion differs')
-            if typed:
-                return _publish_named_typed_grids(
-                    session, batch=batch, output_dir=output_dir, report=report, baseline=baseline,
-                    solution_identity=solution_identity, source=source, frozen=frozen, manifest_record=manifest_record,
-                    completion=completion, bootstrap=bootstrap, encoder_code=encoder_code, scalar_grid_format=scalar_grid_format)
-            products = {}
-            result_paths = [report]
-            for name, item in batch.items():
-                row = json.loads(item['report'].read_text(encoding='utf-8-sig'))
-                _check_report(row, grid=item['grid'], baseline=baseline, solution_identity=solution_identity, model=Path(source.data_locations['model']))
-                _finalize_scalar_outputs(item['outputs'], item['grid'], encoder_code)
-                for path in item['outputs']: _validate_scalar_pa(path, item['grid'])
-                records = dict(field_v=file_record(item['outputs'][0], 'solver_native_binary'),
-                    field_valid=file_record(item['outputs'][1], 'solver_native_binary'), grid=item['grid_record'],
-                    field_solution_manifest=manifest_record,
-                    projection=frozen['projection'], request=frozen['request'], geometry_validation=frozen['geometry_validation'],
-                    reopen_geometry=frozen['reopen_geometry'], reopen_solution=frozen['reopen_solution'],
-                    report=file_record(item['report'], 'required_evidence'))
-                metadata = dict(backend='comsol', scope='assembly_world_scalar_samples', field_status='sampled',
-                    scientific_qualification='not_granted', frame_id=item['grid']['frame_id'], compute_calls_requested=0,
-                    field_solution_product_id=source.product_id)
-                products['samples_' + name] = dict(schema_version=1, kind='scalar_field_samples', status='complete', metadata=metadata, data=records)
-                result_paths.extend([*item['outputs'], item['report']])
-            return dict(status='success', summary=dict(backend='comsol', scope='assembly_world_scalar_grid_batch',
-                scientific_qualification='not_granted', compute_calls_requested=0), output_paths=list(map(str, result_paths)),
-                required_output_paths=list(map(str, result_paths)), retention_preserve_paths=[],
-                manifest_extra_fields=dict(products=products))
+            return _publish_named_typed_grids(
+                session, batch=batch, output_dir=output_dir, report=report, baseline=baseline,
+                solution_identity=solution_identity, source=source, frozen=frozen, manifest_record=manifest_record,
+                completion=completion, bootstrap=bootstrap, encoder_code=encoder_code, scalar_grid_format=scalar_grid_format)
         except BaseException as error:
             prior = list(getattr(error, 'failure_output_paths', ()))
             error.failure_output_paths = [*prior, *(path for path in failure_candidates if path.is_file())]
@@ -460,8 +434,8 @@ def execute_export(session: Any, *, source: Any, manifest_record: Mapping[str, A
 
 
 def _typed_named_raw_grids(grids, scalar_grid_format) -> bool:
-    if scalar_grid_format is None:
-        return False
+    if grids is None and scalar_grid_format is None:
+        return False  # The separate one-grid exporter retains its old contract.
     from msplatform.io.cartesian_scalar_grid import CARTESIAN_SCALAR_GRID_FORMAT
 
     if not grids or scalar_grid_format != CARTESIAN_SCALAR_GRID_FORMAT:

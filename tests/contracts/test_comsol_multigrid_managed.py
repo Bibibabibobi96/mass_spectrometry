@@ -8,7 +8,8 @@ from tests.contracts import test_comsol_world_scalar_managed as base
 from tests.contracts import test_execution_runtime as runtime_fixture
 from tests.contracts.test_assembly_scalar_fill import fixture
 from msplatform.adapters.comsol import assembly_field_export as subject
-from msplatform.adapters.simion.standalone_pa_composition import HEADER, PaHeader
+from msplatform.adapters.simion.standalone_pa_composition import HEADER
+from msplatform.io.cartesian_scalar_grid import CARTESIAN_SCALAR_GRID_FORMAT, iter_cartesian_scalar_grid
 from msplatform.execution.owner import run_managed_stage
 from msplatform.execution.run_session import RunSession
 from msplatform.io.manifest_records import freeze_file
@@ -35,7 +36,6 @@ class ScalarMultiGridManagedTests(unittest.TestCase):
    before={name:source.data_path(name).read_bytes() for name in ('projection','request','model')}
    _,_,grid=fixture();grid.update(block_points=7,study_tag='std1',solution_tag='sol1',dataset_tag='dset1');grid.pop('point_count')
    grids={n:dict(grid,origin_mm=[-2+0.5*i,-1,-1]) for i,n in enumerate(('one','two','three'))}
-   header=PaHeader(-2,1,1.,5,3,3,1<<28,1.,1.,1.).pack()
    potential=bytes(HEADER.size)+struct.pack('<45d',-0.,*([0.]*44));mask=bytes(HEADER.size)+struct.pack('<45d',1.,*([0.]*44))
    actual=RunSession.run_process;mode={'fail':False};observed=[]
    def transport(session,operation_id,**kw):
@@ -45,42 +45,46 @@ class ScalarMultiGridManagedTests(unittest.TestCase):
     observed.append(operation_id)
     return actual(session,operation_id,executable=Path(sys.executable),arguments=['-I','-B',str(leaf),str(control)],role='GATE',stage='inert_multigrid',limits=kw['limits'],immutable_input_records=[*kw['immutable_input_records'],leaf_record,control_record])
    with patch.object(RunSession,'run_process',new=transport):
-    products=subject.export_world_scalar_grids(source.reference,grids=grids,context=context,artifact_store=store)
+    products=subject.export_world_scalar_grids(source.reference,grids=grids,context=context,artifact_store=store,scalar_grid_format=CARTESIAN_SCALAR_GRID_FORMAT)
     self.assertEqual(set(products),set(grids));self.assertEqual(observed,['export_world_scalar'])
     for name,item in products.items():
      reopened=open_artifact(item.reference,expected_kind='scalar_field_samples');self.assertEqual(reopened.metadata['compute_calls_requested'],0)
-     self.assertEqual(reopened.data_path('field_v').read_bytes(),header+potential[HEADER.size:]);self.assertEqual(reopened.data_path('field_valid').read_bytes(),header+mask[HEADER.size:])
+     self.assertEqual(reopened.product_schema_version,2)
+     self.assertNotIn('field_v',reopened.data_records);self.assertNotIn('field_valid',reopened.data_records)
+     selected=json.loads(reopened.data_path('grid').read_text(encoding='utf8'))
+     blocks=list(iter_cartesian_scalar_grid(reopened.data_path('scalar_grid'),grid=selected,sample_role='raw',block_points=7,
+       expected_mask_sha256=reopened.metadata['mask_sha256']))
+     self.assertEqual(b''.join(v.tobytes() for v,_ in blocks),potential[HEADER.size:])
+     self.assertEqual([int(x) for _,block in blocks for x in block],list(struct.unpack('<45d',mask[HEADER.size:])))
      row=json.loads(reopened.data_path('report').read_text(encoding='utf8'));self.assertEqual(row['origin_mm'],grids[name]['origin_mm']);self.assertEqual(row['compute_calls'],0)
     mode['fail']=True
-    with self.assertRaises(ProcessExecutionError):subject.export_world_scalar_grids(source.reference,grids=grids,context=context,artifact_store=store)
+    with self.assertRaises(ProcessExecutionError):subject.export_world_scalar_grids(source.reference,grids=grids,context=context,artifact_store=store,scalar_grid_format=CARTESIAN_SCALAR_GRID_FORMAT)
     mode['fail']=False
     with patch.object(subject,'declare_runtime_files',side_effect=ValueError('injected diagnostic cleanup failure')):
      with self.assertRaisesRegex(ValueError,'injected diagnostic cleanup failure'):
-      subject.export_world_scalar_grids(source.reference,grids=grids,context=context,artifact_store=store)
-    calls=[];actual_finalize=subject.finalize_scalar_pair
+      subject.export_world_scalar_grids(source.reference,grids=grids,context=context,artifact_store=store,scalar_grid_format=CARTESIAN_SCALAR_GRID_FORMAT)
+    calls=[];actual_finalize=subject._stage_raw_scalar_hdf5
     def fail_second(*args,**kwargs):
      calls.append(True)
-     if len(calls)==2:raise OSError('injected second header finalization failure')
+     if len(calls)==2:raise OSError('injected second HDF5 finalization failure')
      return actual_finalize(*args,**kwargs)
-    with patch.object(subject,'finalize_scalar_pair',side_effect=fail_second):
-     with self.assertRaisesRegex(OSError,'injected second header finalization failure'):
-      subject.export_world_scalar_grids(source.reference,grids=grids,context=context,artifact_store=store)
+    with patch.object(subject,'_stage_raw_scalar_hdf5',side_effect=fail_second):
+     with self.assertRaisesRegex(OSError,'injected second HDF5 finalization failure'):
+      subject.export_world_scalar_grids(source.reference,grids=grids,context=context,artifact_store=store,scalar_grid_format=CARTESIAN_SCALAR_GRID_FORMAT)
     self.assertEqual(len(calls),2)
    runs=list(store.root.glob('assets/native_stage/*/*/runs/*assembly-scalar-*/run_manifest.json'));self.assertEqual(len(runs),4)
    docs=[json.loads(p.read_text(encoding='utf-8-sig')) for p in runs];self.assertCountEqual([x['status'] for x in docs],['success','failed','failed','failed'])
    for path,doc in zip(runs,docs,strict=True):
     completion=json.loads((path.parent/'results/execution_completion.json').read_text(encoding='utf-8-sig'))['writer_completion'];self.assertEqual(len(completion['operations']),1);self.assertTrue(completion['operations'][0]['observation']['exit_confirmed']);self.assertEqual(completion['resource_releases'][0]['completion_receipt']['host_release']['result']['status'],'released')
     if doc['status']=='failed':
-     self.assertFalse(doc.get('products'));self.assertTrue((path.parent/'results/export_world_scalar_one.json').is_file());self.assertTrue((path.parent/'scalar/one/field_v.pa').is_file())
+     self.assertFalse(doc.get('products'));self.assertTrue((path.parent/'results/export_world_scalar_one.json').is_file());self.assertFalse(list((path.parent/'scalar').rglob('*.pa')));self.assertFalse(list((path.parent/'scalar').rglob('*.h5')))
      second=(path.parent/'results/export_world_scalar_two.json').exists()
      if second:
       for name in ('one','two','three'):
        self.assertTrue((path.parent/'results'/('export_world_scalar_'+name+'.json')).is_file())
-       for leaf in ('field_v.pa','field_valid.pa'):self.assertTrue((path.parent/'scalar'/name/leaf).is_file())
       output_paths={str(Path(r['path']).resolve()) for r in doc['outputs']}
       for name in ('one','two','three'):
        self.assertIn(str((path.parent/'results'/('export_world_scalar_'+name+'.json')).resolve()),output_paths)
-       for leaf in ('field_v.pa','field_valid.pa'):self.assertIn(str((path.parent/'scalar'/name/leaf).resolve()),output_paths)
      else:self.assertFalse((path.parent/'results/export_world_scalar_three.json').exists())
    self.assertEqual(before,{name:source.data_path(name).read_bytes() for name in before});self.assertEqual(load_capacity_protection_leases(context.workspace/'artifacts')['audit'],[])
    print('MULTIGRID_MANAGED_RECEIPT='+json.dumps({'products':len(products),'real_child_operations':len(observed),'statuses':['success','failed','failed','failed'],'source_unchanged':True,'lease_audit':[],'native_solver':False}),flush=True)

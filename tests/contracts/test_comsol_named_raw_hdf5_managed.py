@@ -19,7 +19,7 @@ from msplatform.storage.store import ArtifactStore
 
 class ManagedNamedRawHdf5Tests(unittest.TestCase):
     def test_exact_named_products_and_failed_batch_has_no_public_grid(self):
-        for case in ('success', 'late_invalid_wire', 'unknown_writer', 'v1'):
+        for case in ('success', 'late_invalid_wire', 'unknown_writer', 'no_format'):
             with self.subTest(case=case), tempfile.TemporaryDirectory() as directory:
                 self._run_case(Path(directory), case)
 
@@ -85,9 +85,8 @@ class ManagedNamedRawHdf5Tests(unittest.TestCase):
                     batch = json.loads((session.input_dir / 'world-grid-batch.json').read_text(encoding='utf-8'))
                     for index, entry in enumerate(batch['entries']):
                         work = Path(entry['output_directory'])
-                        if case != 'v1':
-                            self.assertTrue(work.is_relative_to(session.native_work_directory()))
-                            self.assertFalse(work.is_relative_to(dest))
+                        self.assertTrue(work.is_relative_to(session.native_work_directory()))
+                        self.assertFalse(work.is_relative_to(dest))
                         values = np.full(27, float(index), dtype='<f8')
                         validity = np.ones(27, dtype='<f8')
                         values[7] = validity[7] = 0.0
@@ -116,7 +115,14 @@ class ManagedNamedRawHdf5Tests(unittest.TestCase):
                     def run():
                         return export.execute_export(session, source=source, manifest_record=manifest_record, grid=grid,
                             grids={'world': grid, 'refinement': grid}, baseline=baseline, solution_identity=solution, limits={},
-                            scalar_grid_format=None if case == 'v1' else CARTESIAN_SCALAR_GRID_FORMAT)
+                            scalar_grid_format=None if case == 'no_format' else CARTESIAN_SCALAR_GRID_FORMAT)
+                    if case == 'no_format':
+                        with self.assertRaisesRegex(ValueError, 'explicit canonical scalar grid format'):
+                            run()
+                        self.assertFalse(wire_paths)
+                        self.assertFalse(list(dest.rglob('*.pa')))
+                        self.assertFalse(list(dest.rglob('*.h5')))
+                        return
                     if case in ('late_invalid_wire', 'unknown_writer'):
                         with self.assertRaisesRegex(ValueError, 'validity must contain|observation lacks'):
                             run()
@@ -128,10 +134,9 @@ class ManagedNamedRawHdf5Tests(unittest.TestCase):
                     result = run()
                 products = result['manifest_extra_fields']['products']
                 self.assertEqual(set(products), {'samples_world', 'samples_refinement'})
-                if case != 'v1':
-                    self.assertTrue(accounted)
-                    self.assertFalse(any(path.exists() for path in wire_paths))
-                    self.assertFalse(list(dest.rglob('*.pa')))
+                self.assertTrue(accounted)
+                self.assertFalse(any(path.exists() for path in wire_paths))
+                self.assertFalse(list(dest.rglob('*.pa')))
                 inputs = dict(model_manifest=manifest_record)
                 inputs.update({f'source_{i}': data[key] for i, key in enumerate(data)})
                 output = [row for product in products.values() for row in product['data'].values()
@@ -145,18 +150,13 @@ class ManagedNamedRawHdf5Tests(unittest.TestCase):
                 for i, name in enumerate(('world', 'refinement')):
                     product = open_artifact(dict(manifest=ref, product_id='samples_' + name),
                                             expected_kind='scalar_field_samples')
-                    self.assertEqual(product.product_schema_version, 1 if case == 'v1' else 2)
-                    if case == 'v1':
-                        self.assertEqual(product.data_path('field_v').suffix, '.pa')
-                        self.assertNotIn('scalar_grid', product.data_records)
-                        continue
+                    self.assertEqual(product.product_schema_version, 2)
                     self.assertNotIn('field_v', product.data_records)
                     blocks = list(iter_cartesian_scalar_grid(product.data_path('scalar_grid'), grid=grid,
                         sample_role='raw', block_points=27, expected_mask_sha256=product.metadata['mask_sha256']))
                     self.assertEqual((blocks[0][0][0], blocks[0][1][7]), (i, 0))
-            if case != 'v1':
-                with product.data_path('scalar_grid').open('ab') as stream:
-                    stream.write(b'tampered after sealing')
-                with self.assertRaisesRegex(ValueError, 'published asset is incomplete or modified'):
-                    with store.claim_verified(asset):
-                        self.fail('modified typed asset remained claimable')
+            with product.data_path('scalar_grid').open('ab') as stream:
+                stream.write(b'tampered after sealing')
+            with self.assertRaisesRegex(ValueError, 'published asset is incomplete or modified'):
+                with store.claim_verified(asset):
+                    self.fail('modified typed asset remained claimable')

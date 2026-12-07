@@ -190,12 +190,15 @@ workpoint, not a dynamic response basis, collision geometry, continuous-flight
 FieldBundle or convergence qualification.
 
 `export_world_scalar_grids` accepts an explicit mapping of names to grids and
-samples them sequentially from one cold-loaded saved solution. Each named
-`samples_<name>` product has its own grid, raw PA pair and report; these remain
-ordinary scalar samples for the same offline support derivation. It performs
-no Compute and applies no implicit conductor fill. Normal stage storage and
-memory limits still apply. A failed grid or diagnostic cleanup publishes no
-products and retains completed grid payloads and reports as failure evidence.
+requires `scalar_grid_format=CARTESIAN_SCALAR_GRID_FORMAT` from
+`msplatform.io.cartesian_scalar_grid`. One process samples the grids sequentially
+from the same cold-loaded solution, with no Compute or implicit conductor fill.
+Each `samples_<name>` product binds one raw HDF5 grid and its report. The native
+potential/mask wires stay in the managed private work directory. All grids
+are validated before any is published. A failed batch has no grid product;
+reports can be retained as failure evidence, and unconfirmed writer stop
+preserves the private work. This does not change the separate single-grid
+export or the explicitly selected prepared-support path described below.
 
 The default remains a masked vacuum export. Explicit
 `fill_conductor_interiors=True` additionally fills only invalid nodes strictly

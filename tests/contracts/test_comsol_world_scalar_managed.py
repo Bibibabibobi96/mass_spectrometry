@@ -45,6 +45,7 @@ def source_action(session, *, prepared):
 class ManagedScalarOwnerTests(unittest.TestCase):
     @patch.dict(os.environ,{'MASS_SPECTROMETRY_HOST_RESOURCE_TOKEN':''})
     def test_real_owner_inert_export(self):
+        from msplatform.io.cartesian_scalar_grid import CARTESIAN_SCALAR_GRID_FORMAT
         for case in ('true','false','late_failure','tamper'):
             with self.subTest(case=case),tempfile.TemporaryDirectory(prefix='scalar-owner-managed-') as directory:
                 root=Path(directory);helper=execution_fixture.NormalOwnerTests();cap=root/'capacity.json';cap.write_text(json.dumps(helper._policy()),encoding='utf-8')
@@ -72,7 +73,7 @@ class ManagedScalarOwnerTests(unittest.TestCase):
                         (current_native_artifact_scope()['work_directory']/'probe.txt').write_text('grid probe',encoding='utf-8')
                         return sentinel
                     with patch.object(subject,'_export_world_scalar_guarded',side_effect=grid_probe) as invoke:
-                        self.assertIs(subject.export_world_scalar_grids(source,grids={'one':grid,'two':grid},context=context,artifact_store=store),sentinel)
+                        self.assertIs(subject.export_world_scalar_grids(source,grids={'one':grid,'two':grid},context=context,artifact_store=store,scalar_grid_format=CARTESIAN_SCALAR_GRID_FORMAT),sentinel)
                         self.assertEqual(set(invoke.call_args.kwargs['grids']),{'one','two'})
                 values=[0.]*45;values[0]=-0.;mask=[0.]*45;mask[0]=1.
                 if case=='late_failure':mask[-1]=.5
