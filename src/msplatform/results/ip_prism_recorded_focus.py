@@ -8,8 +8,10 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 from msplatform.io.manifest_records import file_record, guarded_input_records
 from msplatform.io.strict_json import load_json_object
+from msplatform.io.scientific_parquet import publish_rows
 
-FORMAT = "ip_prism_recorded_focus_parquet_v1"
+_ARCHIVED_FORMAT = "ip_prism_recorded_focus_parquet_v1"
+FORMAT = "ip_prism_recorded_focus_parquet_v2"
 
 
 # Fields preserve engineering units in names; SD and intervals retain original population semantics.
@@ -79,7 +81,7 @@ _MOTHER_CENSUS = (
     + _fields("terminal_raw_path terminal_raw_sha256 ", "string")
     + _fields("terminal_raw_line_number ", "int64")
     + _fields("terminal_raw_line terminal_raw_line_sha256 ", "string")
-    + [("recorded_source_attributes", ["map", "string"]), ("recorded_source_attributes", ["map", "string"])]
+    + [("recorded_source_attributes", ["map", "string"])]
 )
 _SOURCE_STATE = (
     _fields("event ", "string")
@@ -318,15 +320,23 @@ def _type(spec):
 
 
 def table_schema(name: str) -> pa.Schema:
-    """Return the complete schema even when no observations qualify for a table."""
+    """Return the complete current schema even when no observations qualify."""
+    return _table_schema(name, FORMAT)
+
+
+def _table_schema(name: str, table_format: str) -> pa.Schema:
     if name not in FIELDS:
         raise ValueError("unknown recorded focus table")
+    # Keep the exact duplicate field in the archived reader, never in new writes.
+    fields = FIELDS[name]
+    if table_format == _ARCHIVED_FORMAT and name in {"mother_census", "all_losses"}:
+        fields = [*fields, fields[-1]]
     return pa.schema(
-        [pa.field(key, _type(value)) for key, value in FIELDS[name]],
+        [pa.field(key, _type(value)) for key, value in fields],
         metadata={
             b"msplatform": json.dumps(
                 dict(
-                    format=FORMAT,
+                    format=table_format,
                     table_name=name,
                     units="mm, us, mm/us, eV, V, ns and population moments as named",
                     null_semantics="unavailable, never zero",
@@ -337,34 +347,48 @@ def table_schema(name: str) -> pa.Schema:
     )
 
 
+def _publish_recorded_prism_table(path, name, rows, *, schema, format_name, label,
+                                  retain_text_error=False):
+    """Use the declared schema; normalize only the per-row provenance."""
+    names = schema.names
+    columns = set(names)
+    accepts_attributes = "recorded_source_attributes" in columns
+
+    def normalized():
+        for row in rows:
+            extra = sorted(set(row) - columns)
+            if extra and not accepts_attributes:
+                raise ValueError(f"unknown {label} columns: {extra}")
+            value = {key: row.get(key) for key in names}
+            if accepts_attributes:
+                if any(not isinstance(row[key], str) for key in extra):
+                    if retain_text_error:
+                        raise ValueError("undeclared recorded source values must be original CSV text")
+                    raise ValueError(f"unknown {label} columns: {extra}")
+                value["recorded_source_attributes"] = [dict(name=key, value=row[key]) for key in extra]
+            yield value
+
+    publish_rows(path, schema, normalized())
+    return dict(file_record(path), format=format_name, table_name=name, rows=len(rows))
+
+
 def write_focus_table(path: Path, name: str, rows: list[dict]) -> dict:
     """Write one canonical table, rejecting undeclared derived columns."""
-    schema = table_schema(name)
-    normalized = []
-    for row in rows:
-        extra = set(row) - set(schema.names)
-        if extra and "recorded_source_attributes" not in schema.names:
-            raise ValueError("unknown recorded focus columns: " + str(sorted(extra)))
-        value = {key: row.get(key) for key in schema.names}
-        if "recorded_source_attributes" in schema.names:
-            if any(not isinstance(row[key], str) for key in extra):
-                raise ValueError("undeclared recorded source values must be original CSV text")
-            value["recorded_source_attributes"] = [dict(name=key, value=row[key]) for key in sorted(extra)]
-        normalized.append(value)
-    table = pa.Table.from_pylist(normalized, schema=schema)
-    with Path(path).open("xb") as stream:
-        pq.write_table(table, stream)
-    return dict(file_record(path), format=FORMAT, table_name=name, rows=table.num_rows)
+    return _publish_recorded_prism_table(path, name, rows, schema=table_schema(name), format_name=FORMAT,
+                                         label="recorded focus", retain_text_error=True)
 
 
 @contextmanager
 def open_focus_table(metadata_record: dict, table_name: str, *, batch_size: int):
     """Authenticate the metadata, original sources and all selected table batches."""
-    schema = table_schema(table_name)
+    if table_name not in FIELDS:
+        raise ValueError("unknown recorded focus table")
     with guarded_input_records([metadata_record]):
         document = load_json_object(Path(metadata_record["path"]))
-        if document.get("role") != "actual_local_field_focus_diagnostics" or document.get("format") != FORMAT:
+        table_format = document.get("format")
+        if document.get("role") != "actual_local_field_focus_diagnostics" or table_format not in (FORMAT, _ARCHIVED_FORMAT):
             raise ValueError("unsupported recorded focus result")
+        schema = _table_schema(table_name, table_format)
         sources = document.get("source_records")
         if not isinstance(sources, list) or not sources:
             raise ValueError("recorded focus source evidence missing")
@@ -374,7 +398,7 @@ def open_focus_table(metadata_record: dict, table_name: str, *, batch_size: int)
         record = dict(records[table_name])
         if not Path(record["path"]).is_absolute():
             record["path"] = str(Path(metadata_record["path"]).resolve().parent / record["path"])
-        if record.get("format") != FORMAT or record.get("table_name") != table_name:
+        if record.get("format") != table_format or record.get("table_name") != table_name:
             raise ValueError("recorded focus table identity differs")
         parent = Path(metadata_record["path"]).resolve().parent
         if Path(record["path"]).resolve() != parent / (table_name + ".parquet"):

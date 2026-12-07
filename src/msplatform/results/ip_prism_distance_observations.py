@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 import pyarrow as pa
 import pyarrow.parquet as pq
-from msplatform.results.ip_prism_recorded_focus import FIELDS as FOCUS_FIELDS, _type
+from msplatform.results.ip_prism_recorded_focus import FIELDS as FOCUS_FIELDS, _publish_recorded_prism_table, _type
 from msplatform.io.manifest_records import file_record, guarded_input_records
 from msplatform.io.strict_json import load_json_object
 
@@ -39,31 +39,15 @@ FIELDS["arrival_time_energy_correlations"] = (_fields("case_id plane cohort", "s
 def table_schema(name: str) -> pa.Schema:
     if name not in FIELDS:
         raise ValueError("unknown distance observation table")
-    # Shared recorded-source definitions may repeat a map declaration; a table has one field per name.
-    fields = dict(FIELDS[name])
-    return pa.schema([pa.field(key, _type(kind)) for key, kind in fields.items()], metadata={
+    return pa.schema([pa.field(key, _type(kind)) for key, kind in FIELDS[name]], metadata={
         b"msplatform": json.dumps(dict(format=FORMAT, table_name=name,
             units="mm, us, mm/us, V, eV, ns and population moments as named",
             null_semantics="unavailable, never zero"), sort_keys=True).encode()})
 
 
 def write_distance_table(path: Path, name: str, rows: list[dict]) -> dict:
-    schema = table_schema(name)
-    normalized = []
-    for row in rows:
-        extra = set(row) - set(schema.names)
-        if extra and "recorded_source_attributes" not in schema.names:
-            raise ValueError("unknown distance observation columns: " + str(sorted(extra)))
-        value = {key: row.get(key) for key in schema.names}
-        if "recorded_source_attributes" in schema.names:
-            if any(not isinstance(row[key], str) for key in extra):
-                raise ValueError("undeclared recorded source values must be original CSV text")
-            value["recorded_source_attributes"] = [dict(name=key, value=row[key]) for key in sorted(extra)]
-        normalized.append(value)
-    table = pa.Table.from_pylist(normalized, schema=schema)
-    with Path(path).open("xb") as stream:
-        pq.write_table(table, stream)
-    return dict(file_record(path), format=FORMAT, table_name=name, rows=table.num_rows)
+    return _publish_recorded_prism_table(path, name, rows, schema=table_schema(name), format_name=FORMAT,
+                                         label="distance observation", retain_text_error=True)
 
 
 @contextmanager

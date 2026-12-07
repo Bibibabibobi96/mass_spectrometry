@@ -8,6 +8,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 from msplatform.io.manifest_records import file_record, guarded_input_records
 from msplatform.io.strict_json import load_json_object
+from msplatform.results.ip_prism_recorded_focus import _publish_recorded_prism_table
 
 FORMAT = "ip_prism_recorded_aperture_parquet_v1"
 FIELDS = {
@@ -283,22 +284,8 @@ def table_schema(name: str) -> pa.Schema:
 
 def write_aperture_table(path: Path, name: str, rows: list[dict]) -> dict:
     """Publish typed values, retaining unknown original CSV text as provenance."""
-    schema = table_schema(name)
-    normalized = []
-    for row in rows:
-        extra = set(row) - set(schema.names)
-        if extra and (
-            "recorded_source_attributes" not in schema.names or any(not isinstance(row[key], str) for key in extra)
-        ):
-            raise ValueError("unknown recorded aperture columns: " + str(sorted(extra)))
-        value = {key: row.get(key) for key in schema.names}
-        if "recorded_source_attributes" in schema.names:
-            value["recorded_source_attributes"] = [dict(name=key, value=row[key]) for key in sorted(extra)]
-        normalized.append(value)
-    table = pa.Table.from_pylist(normalized, schema=schema)
-    with Path(path).open("xb") as stream:
-        pq.write_table(table, stream)
-    return dict(file_record(path), format=FORMAT, table_name=name, rows=table.num_rows)
+    return _publish_recorded_prism_table(path, name, rows, schema=table_schema(name), format_name=FORMAT,
+                                         label="recorded aperture")
 
 
 @contextmanager

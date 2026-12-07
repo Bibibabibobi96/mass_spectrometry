@@ -67,6 +67,73 @@ class FocusDiagnosticsTests(unittest.TestCase):
         self.result_store=store.root
         return result["summary"]
 
+    def test_focus_versions_bind_exact_metadata_record_and_physical_schema(self):
+        import pyarrow as pa
+        import pyarrow.parquet as pq
+        from msplatform.results import ip_prism_recorded_focus as records
+
+        archive = "ip_prism_recorded_focus_parquet_v1"
+        current = "ip_prism_recorded_focus_parquet_v2"
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            metadata = root / "metadata.json"
+            authority = root / "original-source.txt"
+            authority.write_text("original evidence", encoding="utf-8")
+            table_name = "mother_census"
+            physical = root / (table_name + ".parquet")
+            rows = [{"particle_id": 2**53 + 1, "original_text": "  x  "},
+                    {"particle_id": 7, "original_text": ""}]
+            table_records = {name: records.write_focus_table(root / (name + ".parquet"), name,
+                                                            rows if name == table_name else [])
+                             for name in records.FIELDS}
+
+            def read(table_format, table_record):
+                all_records = dict(table_records, **{table_name: table_record})
+                metadata.write_text(json.dumps(dict(role="actual_local_field_focus_diagnostics",
+                                                    format=table_format, source_records=[file_record(authority)],
+                                                    tables=all_records)), encoding="utf-8")
+                return read_focus_table(file_record(metadata), table_name)
+
+            new_record = table_records[table_name]
+            self.assertEqual(new_record["format"], current)
+            new = read(current, new_record)
+            self.assertEqual(new.schema.names.count("recorded_source_attributes"), 1)
+            self.assertEqual(new.column("particle_id").to_pylist(), [2**53 + 1, 7])
+            self.assertEqual(new.column("recorded_source_attributes").to_pylist(),
+                             [[{"name": "original_text", "value": "  x  "}],
+                              [{"name": "original_text", "value": ""}]])
+            with self.assertRaisesRegex(ValueError, "identity differs"):
+                read(archive, new_record)
+            with self.assertRaisesRegex(ValueError, "schema or row count differs"):
+                read(archive, dict(new_record, format=archive))
+
+            # Independently reproduce the pre-v2 physical writer schema and its byte image.
+            for name, new_table_record in table_records.items():
+                target = root / (name + ".parquet")
+                typed = pq.read_table(target)
+                fields = list(typed.schema)
+                if name in {"mother_census", "all_losses"}:
+                    index = typed.schema.get_field_index("recorded_source_attributes")
+                    fields.insert(index, fields[index])
+                old_header = json.loads(typed.schema.metadata[b"msplatform"])
+                old_header["format"] = archive
+                old_schema = pa.schema(fields, metadata={b"msplatform":
+                                       json.dumps(old_header, sort_keys=True).encode()})
+                pq.write_table(pa.Table.from_pylist(typed.to_pylist(), schema=old_schema), target)
+                if name != table_name:
+                    table_records[name] = dict(file_record(target), format=archive,
+                                               table_name=name, rows=new_table_record["rows"])
+            frozen_image = physical.read_bytes()
+            old_record = dict(file_record(physical), format=archive, table_name=table_name, rows=len(rows))
+            old = read(archive, old_record)
+            self.assertEqual(old.schema.names.count("recorded_source_attributes"), 2)
+            self.assertEqual(old.to_pylist(), new.to_pylist())
+            self.assertEqual(physical.read_bytes(), frozen_image)
+            with self.assertRaisesRegex(ValueError, "identity differs"):
+                read(current, old_record)
+            with self.assertRaisesRegex(ValueError, "schema or row count differs"):
+                read(current, dict(old_record, format=current))
+
     def _minimal_focus_fixture(self):
         fixture=fixtures.LocalPrismDiagnosticsTests("test_empty_statistics_do_not_invent_fwhm")
         fixture.setUp();self.addCleanup(fixture.doCleanups)
@@ -103,6 +170,12 @@ class FocusDiagnosticsTests(unittest.TestCase):
         exported=external/"hamiltonian.csv"
         export_csv("ip-prism-focus",metadata,exported,table="hamiltonian_drift",artifact_root=self.result_store)
         canonical=read_focus_table(metadata,"hamiltonian_drift").to_pylist()
+        self.assertEqual(json.loads((root/"metadata.json").read_text())["format"],
+                         "ip_prism_recorded_focus_parquet_v2")
+        mother_csv=external/"mother.csv"
+        export_csv("ip-prism-focus",metadata,mother_csv,table="mother_census",artifact_root=self.result_store)
+        with mother_csv.open(newline="",encoding="utf-8") as stream:
+            self.assertEqual(next(csv.reader(stream)).count("recorded_source_attributes"),1)
         with exported.open(newline="",encoding="utf-8") as stream:exported_rows=list(csv.DictReader(stream))
         self.assertEqual(len(exported_rows),len(canonical))
         for original_row,csv_row in zip(canonical,exported_rows):
@@ -746,6 +819,64 @@ class FocusDiagnosticsTests(unittest.TestCase):
         case = recorded._load_case(fixture.run, spec, planes)
         self.assertFalse(case["overshoots"][0]["bounded_interpolation_halo"])
         self.assertEqual(len(case["overshoots"]), 1)
+
+
+class RecordedPrismWriterTests(unittest.TestCase):
+    def test_current_schema_provenance_empty_and_atomic_late_rejection(self):
+        import math
+        import pyarrow as pa
+        import pyarrow.parquet as pq
+        from msplatform.io import scientific_parquet
+        from msplatform.results import (
+            ip_prism_distance_observations as distance,
+            ip_prism_recorded_aperture as aperture,
+            ip_prism_recorded_focus as focus,
+        )
+
+        cases = (
+            (focus, focus.write_focus_table, "mother_census", 1),
+            (focus, focus.write_focus_table, "all_losses", 1),
+            (distance, distance.write_distance_table, "mother_census", 1),
+            (aperture, aperture.write_aperture_table, "mother_decisions", 1),
+        )
+        with tempfile.TemporaryDirectory() as temporary, patch.object(scientific_parquet, "_BLOCK_ROWS", 1):
+            root = Path(temporary)
+            for index, (owner, write, name, attribute_columns) in enumerate(cases):
+                with self.subTest(format=owner.FORMAT, table=name):
+                    schema = owner.table_schema(name)
+                    scalar = next(field.name for field in schema if pa.types.is_floating(field.type))
+                    rows = [{"particle_id": 2**53 + 1, scalar: -0.0, "source_z": "", "source_a": " untrimmed "},
+                            {"particle_id": 2, scalar: None}]
+                    path = root / f"{index}.parquet"
+                    receipt = write(path, name, rows)
+                    with pq.ParquetFile(path) as on_disk:
+                        self.assertTrue(on_disk.schema_arrow.equals(schema, check_metadata=True))
+                        self.assertEqual(on_disk.metadata.num_rows, receipt["rows"])
+                        self.assertEqual(on_disk.num_row_groups, 2)
+                        actual = on_disk.read().to_pylist()
+                        attrs = on_disk.schema_arrow.get_all_field_indices("recorded_source_attributes")
+                    self.assertEqual(len(attrs), attribute_columns)
+                    self.assertEqual([row["particle_id"] for row in actual], [2**53 + 1, 2])
+                    self.assertEqual(math.copysign(1, actual[0][scalar]), -1)
+                    self.assertIsNone(actual[1][scalar])
+                    self.assertEqual(actual[0]["recorded_source_attributes"], [
+                        {"name": "source_a", "value": " untrimmed "}, {"name": "source_z", "value": ""},
+                    ])
+                    self.assertEqual(actual[1]["recorded_source_attributes"], [])
+                    before = path.read_bytes()
+                    with self.assertRaises(FileExistsError):
+                        write(path, name, rows)
+                    self.assertEqual(path.read_bytes(), before)
+                    empty = root / f"{index}-empty.parquet"
+                    self.assertEqual(write(empty, name, [])["rows"], 0)
+                    with pq.ParquetFile(empty) as on_disk:
+                        self.assertTrue(on_disk.schema_arrow.equals(schema, check_metadata=True))
+                        self.assertEqual(on_disk.metadata.num_rows, 0)
+                    invalid = root / f"{index}-invalid.parquet"
+                    with self.assertRaisesRegex(ValueError, "original CSV text|unknown recorded aperture"):
+                        write(invalid, name, [rows[0], {"particle_id": 2, "arbitrary": 0}])
+                    self.assertFalse(invalid.exists())
+                    self.assertFalse(list(root.glob("*.partial")))
 
 
 if __name__ == "__main__":
