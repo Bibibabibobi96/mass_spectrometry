@@ -159,7 +159,8 @@ class TwoPrismTrialRunnerTest(unittest.TestCase):
                 (run / "run_config.json").write_text('{"inputs":{}}', encoding="utf-8")
                 session = SimpleNamespace(input_dir=inputs, artifact_run_dir=run,
                     run_config=run / "run_config.json", run_id="inert-action", file_roles={}, capacity_session={},
-                    context=SimpleNamespace(powershell_executable=Path("inert-pwsh"), python_executable=Path(sys.executable)))
+                    context=SimpleNamespace(powershell_executable=Path("inert-pwsh"),
+                        python_executable=Path(sys.executable), tools={}))
                 admitted = {}
                 session.add_input = lambda name, record: admitted.update({name: record})
                 def declare(path, role):

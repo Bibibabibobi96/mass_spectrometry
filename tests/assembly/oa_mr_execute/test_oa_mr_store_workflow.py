@@ -166,8 +166,11 @@ if($env:INERT_FAILURE){exit 7}
                                               "-RepoRoot", self.request["repository_root"]])
             expected = transport._controller_arguments(self.request)
             self.assertEqual(arguments[11:11+len(expected)], expected)
-            self.assertEqual(arguments[11+len(expected)], '-NativeFamilyBindingPath')
-            binding_path = Path(arguments[12+len(expected)])
+            options = arguments[11 + len(expected):]
+            tool_option, tool_path, binding_option, binding_file = options[:4]
+            self.assertEqual((tool_option, tool_path), ('-SimionExe', str(self.context.tools['simion'])))
+            self.assertEqual(binding_option, '-NativeFamilyBindingPath')
+            binding_path = Path(binding_file)
             self.assertEqual(binding_path.resolve(), (session.input_dir/'native_family_binding.json').resolve())
             binding = json.loads(binding_path.read_text())
             self.assertEqual(binding['producer_manifest'], self.request['native_family_manifest'])
