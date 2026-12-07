@@ -168,7 +168,7 @@ sys.addaudithook(dependency_boundary)
             result = subprocess.run([str(interpreter), "-I", "-S", "-B", "-c", execution["code"], execution["root"],
                                      str(metadata), str(state), str(root / "metrics.json"), str(ions), str(contract),
                                      "1100000", "0", str(root / "report.json"), str(root / "origins.json"),
-                                     TRANSPORT_TABLE_FORMAT, json.dumps(file_record(state))],
+                                     TRANSPORT_TABLE_FORMAT, json.dumps(file_record(state)), 'null'],
                                     cwd=execution["root"], env=environment, capture_output=True, text=True,
                                     encoding="utf-8", errors="replace", timeout=20)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
@@ -180,6 +180,27 @@ sys.addaudithook(dependency_boundary)
                              (repo / 'src/msplatform/contracts/particle_physics.py').read_bytes())
             self.assertTrue(all(Path(path).is_relative_to(execution["root"]) for path in
                                 json.loads((root / "origins.json").read_text()).values()))
+
+            from msplatform.io.comsol_deterministic_release_mapping import FORMAT, publish_wire
+
+            expected_summary = (root / "metrics.json").read_bytes()
+            legacy = json.loads(metadata.read_bytes())
+            mapping_wire, mapping = root/'mapping.native.json', root/'mapping.parquet'
+            mapping_wire.write_text(json.dumps({key: legacy[key] for key in
+                ('source_ids','native_order','source_birth_s','source_weights','source_initial_position_mm',
+                 'source_initial_velocity_m_s')} | dict(native_scope='complete_cohort', source_color=[3],
+                    release_group_count=1, release_files=[dict(relative_path='runtime/particle_001.txt',
+                                                                   source_rows=1, birth_s=.25e-6)])))
+            publish_wire(mapping_wire, mapping)
+            mapping_wire.unlink()
+            metadata.write_text(json.dumps(dict(role=legacy["role"], source_axial_offset_mm=7.,
+                                               release_mapping_format=FORMAT)), encoding="utf-8")
+            command = result.args[:-1] + [json.dumps(file_record(mapping))]
+            current = subprocess.run(command, cwd=execution["root"], env=environment, capture_output=True,
+                                     text=True, encoding="utf-8", errors="replace", timeout=20)
+            self.assertEqual(current.returncode, 0, current.stdout + current.stderr)
+            self.assertEqual((root / "metrics.json").read_bytes(), expected_summary)
+            self.assertEqual(json.loads((root / "report.json").read_text())["status"], "PASS")
 
     def test_unknown_analysis_writer_does_not_release_the_existing_guard(self):
         # Only the project-to-public-owner boundary is substituted here; the

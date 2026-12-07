@@ -44,7 +44,7 @@ $outputs=@();Invoke-Expression $loop[0].Extent.Text
 foreach($case in $cases){
  if(-not$case.Contains('release_source_mapping')){throw 'Actual case omits release mapping.'}
  if(@($outputs|Where-Object{$_-eq$case.release_source_mapping}).Count-ne1){throw 'Mapping is absent or duplicated in actual manifest output array.'}
- if($case.release_source_mapping-ne(Join-Path (Split-Path $case.particle_state) 'release_source_mapping.json')){throw 'Mapping bound to another case.'}
+ if($case.release_source_mapping-ne(Join-Path (Split-Path $case.particle_state) 'release_source_mapping.parquet')){throw 'Mapping bound to another case.'}
 }
 if($outputs.Count-ne8){throw 'Existing three outputs and mapping must remain for both cases.'}
 @{cases=$cases;outputs=$outputs}|ConvertTo-Json -Depth 8

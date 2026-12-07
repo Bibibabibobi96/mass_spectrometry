@@ -36,13 +36,14 @@ $report=Join-Path $logDir 'comsol_mass_filter_scan.txt'
 $scanConfig=Join-Path $inputDir 'comsol_mass_scan_cases.json'
 $massScanTask=Join-Path $packageRoot 'adapters/comsol/matlab/mass_filter_reference/run_scan.m'
 $nativeAttempted=$false
+$cases=@()
 $launcherCompletion=Join-Path $logDir 'comsol_launcher_completion.json'
 $pathContext=$package.path_context
 $script:HostResourceExecutionContext=@{workspace=[string]$pathContext.workspace;python_executable=$python;
   host_state_path=[string]$pathContext.host_resource_state_path;policy_path=(Join-Path $packageRoot 'execution/resources/host_resource_policy.json')}
 
 function Get-MassFilterComsolWriterCompletion {
-  param([switch]$ForPublication)
+  param([switch]$ForPublication,[switch]$AllowFailed)
   if(-not$nativeAttempted){
     if($ForPublication){throw 'COMSOL mass-filter native writer was never started.'}
     return @{operations=@();resource_releases=@()}
@@ -64,27 +65,27 @@ function Get-MassFilterComsolWriterCompletion {
     # launcher and native Store receipts; do not invent an operation to use it.
     return @{operations=@();resource_releases=@()}
   }
-  if($ForPublication){
-    . (Join-Path $packageRoot 'execution/resources/windows_job_support.ps1')
-    $native=$env:MASS_SPECTROMETRY_NATIVE_JOB_CONTROL|ConvertFrom-Json -AsHashtable
-    $binding=Get-Content -LiteralPath $native.ack -Raw|ConvertFrom-Json -AsHashtable
-    if(-not$receipt.ContainsKey('job')-or
-       -not(Test-RepositoryJobStopProof -Job $receipt.job -Native $native -Binding $binding)-or
-       $receipt.host_release.inherited-or$receipt.host_release.result.status-cne'released'-or
-       $receipt.host_release.result.token-cne$receipt.host_release.token){
-      throw 'COMSOL mass-filter native Job stop and Host release are unconfirmed.'
-    }
-    $operations=@($receipt.operations)
-    if(-not$operations.Count-or$operations[-1].observation.returncode-ne0){
-      throw 'COMSOL mass-filter final native operation did not succeed.'
-    }
-    foreach($operation in $operations){
-      $observation=$operation.observation
-      if($observation.exit_confirmed-isnot[bool]-or-not$observation.exit_confirmed-or
-         $null-eq$observation.returncode-or$observation.process_id-le0-or
-         $observation.process_started_at_utc_ticks-le0){
-        throw 'COMSOL mass-filter native writer exit is unconfirmed.'
-      }
+  # Both normal publication and failed closeout require the same actual
+  # stopped Job and released Host. Only the expected exit status differs.
+  . (Join-Path $packageRoot 'execution/resources/windows_job_support.ps1')
+  $native=$env:MASS_SPECTROMETRY_NATIVE_JOB_CONTROL|ConvertFrom-Json -AsHashtable
+  $binding=Get-Content -LiteralPath $native.ack -Raw|ConvertFrom-Json -AsHashtable
+  if(-not$receipt.ContainsKey('job')-or
+     -not(Test-RepositoryJobStopProof -Job $receipt.job -Native $native -Binding $binding)-or
+     $receipt.host_release.inherited-or$receipt.host_release.result.status-cne'released'-or
+     $receipt.host_release.result.token-cne$receipt.host_release.token){
+    throw 'COMSOL mass-filter native Job stop and Host release are unconfirmed.'
+  }
+  $operations=@($receipt.operations)
+  if(-not$operations.Count-or(-not$AllowFailed-and$operations[-1].observation.returncode-ne0)){
+    throw 'COMSOL mass-filter final native operation did not succeed.'
+  }
+  foreach($operation in $operations){
+    $observation=$operation.observation
+    if($observation.exit_confirmed-isnot[bool]-or-not$observation.exit_confirmed-or
+       $null-eq$observation.returncode-or$observation.process_id-le0-or
+       $observation.process_started_at_utc_ticks-le0){
+      throw 'COMSOL mass-filter native writer exit is unconfirmed.'
     }
   }
   $releases=[Collections.Generic.List[object]]::new()
@@ -149,6 +150,7 @@ try {
           'src/msplatform/analysis',
           'src/msplatform/components/rf_multipole'
       ) `
+      -PythonModules @('src/msplatform/io/comsol_deterministic_release_mapping.py') `
       -RelativePaths @('src/msplatform/applications/resources/rf_comsol_numerics.ps1')
   $frozenMatlabRelativePaths=@(
       'src/msplatform/adapters/comsol/launcher/rf_mass_filter_scan.ps1',
@@ -174,7 +176,8 @@ try {
       'msplatform.results.rf_mass_filter_response',
       'msplatform.analysis.mass_response',
       'msplatform.particle_release.paired_mass_scan',
-      'msplatform.io.file_identity','msplatform.io.rf_transport_observations','msplatform.analysis.peak_metrics')
+      'msplatform.io.file_identity','msplatform.io.rf_transport_observations','msplatform.analysis.peak_metrics',
+      'msplatform.io.comsol_deterministic_release_mapping')
   $analysisDistributions = @('matplotlib','numpy','scipy','pyarrow')
   Assert-FrozenPythonPackage -Package $frozenAnalysisPackage
   . (Get-FrozenPythonPackageFile -Package $frozenAnalysisPackage -RelativePath 'src/msplatform/execution/resources/frozen_python_package.ps1')
@@ -259,7 +262,7 @@ try {
       }
     }
     Write-RunJson -Value $caseConfig -Path $caseConfigPath
-    $cases+=,[ordered]@{mass_Th=$mass;run_config=$caseConfigPath;solver_summary=(Join-Path $caseResultDir 'solver_summary.json');raw_metadata=(Join-Path $caseResultDir 'solver_raw_metadata.json');particle_state=(Join-Path $caseResultDir 'particle_state.parquet');release_source_mapping=(Join-Path $caseResultDir 'release_source_mapping.json')}
+    $cases+=,[ordered]@{mass_Th=$mass;run_config=$caseConfigPath;solver_summary=(Join-Path $caseResultDir 'solver_summary.json');raw_metadata=(Join-Path $caseResultDir 'solver_raw_metadata.json');particle_state=(Join-Path $caseResultDir 'particle_state.parquet');release_source_mapping=(Join-Path $caseResultDir 'release_source_mapping.parquet')}
   }
   Write-RunJson -Value ([ordered]@{schema_version=1;role='rf_quadrupole_comsol_mass_filter_scan_execution';cases=$cases}) -Path $scanConfig
   $runConfiguration=[ordered]@{
@@ -281,7 +284,7 @@ try {
     solver_numerics_contract_logical_sha256=$compiledNumerics.authority.logical_sha256
     solver_numerics_profile_id=$compiledNumerics.selection.profile_id
     numerical_experiment_id=$compiledNumerics.selection.numerical_experiment_id
-    parameters=[ordered]@{particles_per_mass=$particlesPerMass;masses=$massCount;transport_table_format='rf_transport_parquet_v1';total_particles=$totalParticles;rf_steps_per_period=$compiledNumerics.trajectory.rf_steps_per_period;mesh_auto_level=$compiledNumerics.mesh.global_auto_level;compact_outputs=$true;saved_model_mass_Th=$centerMass;lifecycle_stage='inputs_frozen'}
+    parameters=[ordered]@{particles_per_mass=$particlesPerMass;masses=$massCount;transport_table_format='rf_transport_parquet_v1';release_mapping_format='comsol_deterministic_release_mapping_parquet_v1';total_particles=$totalParticles;rf_steps_per_period=$compiledNumerics.trajectory.rf_steps_per_period;mesh_auto_level=$compiledNumerics.mesh.global_auto_level;compact_outputs=$true;saved_model_mass_Th=$centerMass;lifecycle_stage='inputs_frozen'}
   }
   Write-RunJson -Atomic -Value $runConfiguration -Path $package.configuration_contribution -Depth 100
 
@@ -298,7 +301,8 @@ try {
   for($index=0;$index-lt$cases.Count;$index++){
     $case=$cases[$index]
     $wire=Join-Path $nativeScratch ('particle_state_wire_{0:D4}.csv' -f ($index+1))
-    foreach($path in @($case.raw_metadata,$wire)){
+    $mappingWire=Join-Path $nativeScratch ('release_mapping_wire_{0:D4}.json' -f ($index+1))
+    foreach($path in @($case.raw_metadata,$wire,$mappingWire)){
       if(-not(Test-Path -LiteralPath $path -PathType Leaf)){throw "Mass-case output is missing: $path"}
     }
     $pendingState=Join-Path $pendingRoot ('particle_state_{0:D4}.parquet' -f ($index+1))
@@ -307,14 +311,21 @@ try {
       -Arguments @('state','--solver','COMSOL','--wire',$wire,'--output',$pendingState,
         '--prepared-count',[string]$prepared.cases[$index].particles) -DistributionNames @('pyarrow') `
       -RequiredModuleNames @('msplatform.io.rf_transport_observations') -ForbiddenRoots @($repoRoot,$projectRoot) | Out-Null
+    $pendingMapping=Join-Path $pendingRoot ('release_source_mapping_{0:D4}.parquet' -f ($index+1))
+    Invoke-IsolatedFrozenPythonModule -Python $python -Package $frozenAnalysisPackage `
+      -Module 'msplatform.io.comsol_deterministic_release_mapping' `
+      -Arguments @('publish','--wire',$mappingWire,'--output',$pendingMapping) -DistributionNames @('pyarrow') `
+      -RequiredModuleNames @('msplatform.io.comsol_deterministic_release_mapping') -ForbiddenRoots @($repoRoot,$projectRoot) | Out-Null
+    [IO.File]::Move($pendingMapping,$case.release_source_mapping)
     [IO.File]::Move($pendingState,$case.particle_state)
   }
   foreach($case in $cases){
+    $mapping=New-RfStoreFileRecord -Path $case.release_source_mapping
     Invoke-IsolatedFrozenPythonModule `
       -Python $python -Package $frozenAnalysisPackage `
       -Module 'msplatform.analysis.analyze_comsol_particle_state_metrics' `
       -Arguments @('--raw-metadata',$case.raw_metadata,'--particle-state',$case.particle_state,
-        '--output',$case.solver_summary) -DistributionNames $analysisDistributions `
+        '--output',$case.solver_summary,'--release-mapping',$mapping.path,'--release-mapping-sha256',$mapping.sha256) -DistributionNames $analysisDistributions `
       -RequiredModuleNames $analysisRequiredModules `
       -ForbiddenRoots @($repoRoot,$projectRoot) | Out-Null
     if(-not(Test-Path -LiteralPath $case.solver_summary -PathType Leaf)){
@@ -344,20 +355,35 @@ try {
   if(Test-Path -LiteralPath $centerModel -PathType Leaf){$outputs+=$centerModel}
   $summaryDocument=Get-Content -LiteralPath $package.summary -Raw -Encoding UTF8|ConvertFrom-Json -AsHashtable
   Write-RfStoreWorkerCompletion -Request $storeRequest -Status success -Summary $summaryDocument `
-    -OutputPaths $outputs -RequiredOutputPaths @($response,$metrics,$package.summary) `
+    -OutputPaths $outputs -RequiredOutputPaths (@($response,$metrics,$package.summary)+@($cases.release_source_mapping)) `
     -WriterCompletion $writerCompletion -WritersStopped $true
   "STATUS=PASS RUN_ID=$RunId FUNCTIONAL_GATE=$($metricDocument.status)"
 } catch {
   $failure=$_
   $failedSummary=@{schema_version=1;role='rf_quadrupole_comsol_mass_filter_summary';status='failed';
     execution_status='failed';failure_reason=$failure.Exception.Message}
-  try{$writerCompletion=Get-MassFilterComsolWriterCompletion}catch{
+  try{$writerCompletion=Get-MassFilterComsolWriterCompletion -AllowFailed}catch{
     $failure.Exception.Data['writer_completion_error']=$_.Exception.Message
     throw $failure
   }
+  if($writerCompletion.operations.Count-and$cases.Count){
+    for($index=0;$index-lt$cases.Count;$index++){
+      $case=$cases[$index]
+      $mappingWire=Join-Path $nativeScratch ('release_mapping_wire_{0:D4}.json' -f ($index+1))
+      if(-not(Test-Path -LiteralPath $mappingWire -PathType Leaf)-or(Test-Path -LiteralPath $case.release_source_mapping)){continue}
+      try{
+        Invoke-IsolatedFrozenPythonModule -Python $python -Package $frozenAnalysisPackage `
+          -Module 'msplatform.io.comsol_deterministic_release_mapping' `
+          -Arguments @('publish','--wire',$mappingWire,'--output',$case.release_source_mapping) `
+          -DistributionNames @('pyarrow') -RequiredModuleNames @('msplatform.io.comsol_deterministic_release_mapping') `
+          -ForbiddenRoots @($repoRoot,$projectRoot) | Out-Null
+      }catch{$failure.Exception.Data['release_mapping_closeout_'+($index+1)]=[string]$_}
+    }
+  }
   $failureOutputs=@((Get-ChildItem -LiteralPath $resultDir,$logDir -Recurse -File -ErrorAction SilentlyContinue|ForEach-Object FullName))
+  $closedMappingPaths=@($cases|ForEach-Object {$_.release_source_mapping}|Where-Object{$_-in$failureOutputs})
   Write-RfStoreWorkerCompletion -Request $storeRequest -Status failed -Summary $failedSummary `
-    -OutputPaths $failureOutputs -RequiredOutputPaths @() -WriterCompletion $writerCompletion `
+    -OutputPaths $failureOutputs -RequiredOutputPaths $closedMappingPaths -WriterCompletion $writerCompletion `
     -WritersStopped $true -OriginalFailure $failure
-  throw
+  throw $failure
 }

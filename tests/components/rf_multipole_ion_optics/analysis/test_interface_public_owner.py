@@ -99,6 +99,7 @@ if(-not$failure-or$state.calls.Count-ne3-or$state.calls[2].wrapper_returned-or$s
                     row.update(time_us=1.25, elapsed_time_us=1.)
                 row["rf_phase_rad"] = (2 * math.pi * 1.1e6 * row["time_us"] * 1e-6) % (2 * math.pi)
                 rows.append(row)
+            from msplatform.io.comsol_deterministic_release_mapping import FORMAT, publish_wire
             from msplatform.io.rf_transport_observations import publish_state_wire
 
             scratch = root / "work"
@@ -111,17 +112,26 @@ if(-not$failure-or$state.calls.Count-ne3-or$state.calls[2].wrapper_returned-or$s
             typed = root / "run/results/state.parquet"
             typed.parent.mkdir(parents=True)
             publish_state_wire(state, typed, solver="COMSOL", prepared_count=1)
-            (root / "raw.json").write_text('{"role":"rf_quadrupole_comsol_raw_solver_metadata"}', encoding="utf-8")
+            (root / "raw.json").write_text(json.dumps(dict(role='rf_quadrupole_comsol_raw_solver_metadata',
+                                                         release_mapping_format=FORMAT)), encoding='utf-8')
+            mapping_wire = scratch/'release_mapping_wire.json'
+            mapping_wire.write_text(json.dumps(dict(native_scope='complete_cohort', native_order=1, source_ids=1,
+                source_birth_s=.25e-6,source_weights=1.,source_color=3,release_group_count=1,
+                source_initial_position_mm=[0.,0.,0.],source_initial_velocity_m_s=[0.,0.,1.],
+                release_files=[dict(relative_path='runtime/particle_001.txt',source_rows=1,birth_s=.25e-6)])))
+            publish_wire(mapping_wire, typed.with_name('mapping.parquet'))
             command = r"""
 $ErrorActionPreference='Stop';Set-StrictMode -Version Latest
 $repoRoot=REPO;$python=PYTHON
 . (Join-Path $repoRoot 'src/msplatform/execution/resources/run_artifact_support.ps1')
 . (Join-Path $repoRoot 'src/msplatform/execution/resources/frozen_python_package.ps1')
+. (Join-Path $repoRoot 'src/msplatform/execution/resources/rf_store_worker.ps1')
 $t=$null;$e=$null;$ast=[Management.Automation.Language.Parser]::ParseFile(ENTRY,[ref]$t,[ref]$e)
 $list=$ast.Find({param($n)$n-is[Management.Automation.Language.AssignmentStatementAst]-and$n.Left.Extent.Text-eq'$frozenPythonRelativePaths'},$true)
 Invoke-Expression $list.Extent.Text
 $frozenPythonPackage=New-FrozenPythonPackage -Python $python -SourceRoot $repoRoot -CodeRoot (Join-Path ROOT 'frozen') -RelativePaths $frozenPythonRelativePaths
 $rawMetadataPath=Join-Path ROOT 'raw.json';$particleStatePath=Join-Path ROOT 'run/results/state.parquet';$summaryPath=Join-Path ROOT 'metrics.json'
+$rawSourceEvidence=@{record=(New-RfStoreFileRecord $rawMetadataPath);mapping=(New-RfStoreFileRecord (Join-Path ROOT 'run/results/mapping.parquet'))}
 $particleTable=Join-Path ROOT 'ions.ion';$stateContractReport=Join-Path ROOT 'contract.json';$frozenInterface=Join-Path $repoRoot 'src/msplatform/components/rf_multipole/variants/quadrupole/config/interface_contract.json'
 $resolved=@{drive=@{frequency_Hz=1100000.;phase_rad=0.}}
 foreach($name in @('metricsExecution','stateContractExecution')){
@@ -200,8 +210,11 @@ $manifest=Join-Path $root 'run_manifest.json'
 $receipt=Join-Path $root 'native_completion.json'
 $record=New-RfStoreFileRecord $state
 function SaveManifest($records){@{outputs=@($records)}|ConvertTo-Json -Depth 7|Set-Content $manifest}
-function SaveReceipt($operations,$errorValue=$null){
-  @{role='comsol_launcher_completion';run_id='original';operations=$operations;host_release=@{error=$errorValue}}|
+function SaveReceipt($operations,$errorValue=$null,[bool]$Inherited=$false){
+  $token='original-owner'
+  $released=if($Inherited){$null}else{@{status='released';token=$token}}
+  @{role='comsol_launcher_completion';run_id='original';operations=$operations;
+    host_release=@{error=$errorValue;inherited=$Inherited;token=$token;result=$released}}|
     ConvertTo-Json -Depth 7|Set-Content $receipt
 }
 $format=@{transport_table_format='rf_transport_parquet_v1'}
@@ -217,6 +230,12 @@ $obs=@{exit_confirmed=$true;returncode=0;process_id=17;process_started_at_utc_ti
 SaveReceipt @(@{observation=$obs})
 $null=Read-InterfaceStoppedNativeReceipt $receipt original
 Reject {Read-InterfaceStoppedNativeReceipt $receipt foreign} 'no stopped receipt'
+SaveReceipt @(@{observation=$obs}) -Inherited $true
+$null=Read-InterfaceStoppedNativeReceipt $receipt original
+$invalid=Get-Content -LiteralPath $receipt -Raw|ConvertFrom-Json -AsHashtable
+$invalid.host_release.result=@{status='released';token='original-owner'}
+$invalid|ConvertTo-Json -Depth 7|Set-Content $receipt
+Reject {Read-InterfaceStoppedNativeReceipt $receipt original} 'host release is unconfirmed'
 SaveReceipt @(@{observation=$obs}) 'unconfirmed release'
 Reject {Read-InterfaceStoppedNativeReceipt $receipt original} 'no stopped receipt'
 $obs.exit_confirmed=$false;SaveReceipt @(@{observation=$obs})

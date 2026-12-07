@@ -70,17 +70,30 @@ class ComsolParticleStateMetricsTests(unittest.TestCase):
                 self.assertFalse(summary.exists())
 
     @unittest.skipUnless(shutil.which("pwsh"), "PowerShell 7 required")
-    def test_interface_passes_gui_ids_from_held_official_raw_output(self):
+    def test_interface_passes_gui_ids_from_held_official_typed_mapping(self):
+        from msplatform.io.comsol_deterministic_release_mapping import FORMAT, publish_wire
+
         package = Path(__file__).resolve().parents[4] / "src/msplatform"
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             results = root / "results"
             results.mkdir()
             source = results / "solver_raw_metadata.json"
-            original = b'{"role":"rf_quadrupole_comsol_raw_solver_metadata","source_ids":[9,3]}'
+            original = json.dumps(dict(role='rf_quadrupole_comsol_raw_solver_metadata',
+                                       release_mapping_format=FORMAT)).encode()
             source.write_bytes(original)
+            private = root/'private'
+            private.mkdir()
+            wire = private/'release_wire.json'
+            wire.write_text(json.dumps(dict(native_scope='complete_cohort', native_order=[1, 2],
+                source_ids=[1, 2], source_birth_s=[0.0, 0.0], source_weights=[None, 0.0], source_color=[0, 1],
+                source_initial_position_mm=[[0., 0., 0.], [1., 0., 0.]],
+                source_initial_velocity_m_s=[[1., 0., 0.], [2., 0., 0.]], release_group_count=1,
+                release_files=[dict(relative_path='runtime/particle_001.txt', source_rows=[1, 2], birth_s=0.0)])))
+            mapping = results/'release_source_mapping.parquet'
+            publish_wire(wire, mapping)
             script = root / "probe.ps1"
-            script.write_text(r"""param($Package,$Root)
+            script.write_text(r"""param($Package,$Root,$python)
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
 . (Join-Path $Package 'execution/resources/rf_store_worker.ps1')
@@ -89,29 +102,44 @@ $ast=[Management.Automation.Language.Parser]::ParseFile((Join-Path $Package 'app
 if($e.Count){throw 'Actual interface runner did not parse.'}
 $helper=$ast.Find({param($n)$n-is[Management.Automation.Language.FunctionDefinitionAst]-and$n.Name-ceq'Open-InterfaceRawSourceEvidence'},$true)
 . ([scriptblock]::Create($helper.Extent.Text))
-$rawSourceEvidence=Open-InterfaceRawSourceEvidence -ArtifactRunDir $Root -ExpectedParticles 2
+$frozenPythonPackage=@{};$repoRoot=(Split-Path -Parent $Package)
+function Invoke-IsolatedFrozenPythonModule {
+  param($Python,$Package,$Module,$Arguments,$DistributionNames,$RequiredModuleNames,$ForbiddenRoots)
+  & $Python -B -m $Module @Arguments
+  if($LASTEXITCODE-ne0){throw 'typed release projection refused'}
+}
+$mapping=Join-Path $Root 'results/release_source_mapping.parquet'
+$gui=Join-Path $Root 'private/gui_mapping.json'
+$rawSourceEvidence=Open-InterfaceRawSourceEvidence -ArtifactRunDir $Root -ExpectedParticles 2 -MappingPath $mapping -GuiMapping $gui
 try{
-  $solverSummary=@{hits=0;source_ids=@(1,2)}
+  $solverSummary=@{hits=0;source_ids=@(2,1)}
   function Read-InterfaceGuiParityReport {param($Path,$ExpectedParticleIds,$ObservationRoot,$ExpectedHits) return $ExpectedParticleIds -join ','}
   $guiVerifyReport='irrelevant';$package=@{artifact_run_dir=$Root}
   $guiCall=@($ast.FindAll({param($n)$n-is[Management.Automation.Language.AssignmentStatementAst]-and$n.Left.Extent.Text-ceq'$guiParity'},$true))
   if($guiCall.Count-ne1){throw 'Actual live GUI ID binding is not unique.'}
   . ([scriptblock]::Create($guiCall[0].Extent.Text))
-  if($guiParity-cne'9,3'){throw 'GUI did not receive protected native ids in original order.'}
+  if($guiParity-cne'1,2'){throw 'GUI did not receive protected native ids in original order.'}
   if($IsWindows){
-    try{$other=[IO.File]::Open($rawSourceEvidence.record.path,[IO.FileMode]::Open,[IO.FileAccess]::Write,[IO.FileShare]::ReadWrite);$other.Dispose();throw 'Writer lock absent'}
-    catch{if($_.Exception.InnerException-isnot[IO.IOException]){throw}}
+    foreach($path in @($rawSourceEvidence.record.path,$rawSourceEvidence.mapping.path,$rawSourceEvidence.gui_mapping.path)){
+      try{$other=[IO.File]::Open($path,[IO.FileMode]::Open,[IO.FileAccess]::Write,[IO.FileShare]::ReadWrite);$other.Dispose();throw 'Writer lock absent'}
+      catch{if($_.Exception.InnerException-isnot[IO.IOException]){throw}}
+    }
   }
   $rawSourceEvidence.record|ConvertTo-Json -Compress
-}finally{$rawSourceEvidence.stream.Dispose()}
-foreach($invalid in @('{"role":"wrong","source_ids":[9,3]}','{"role":"rf_quadrupole_comsol_raw_solver_metadata"}','{"role":"rf_quadrupole_comsol_raw_solver_metadata","source_ids":[9,9]}')){
+}finally{$rawSourceEvidence.gui_stream.Dispose();$rawSourceEvidence.mapping_stream.Dispose();$rawSourceEvidence.stream.Dispose()}
+Remove-Item -LiteralPath $gui
+foreach($invalid in @('{"role":"wrong","release_mapping_format":"comsol_deterministic_release_mapping_parquet_v1"}',
+  '{"role":"rf_quadrupole_comsol_raw_solver_metadata"}',
+  '{"role":"rf_quadrupole_comsol_raw_solver_metadata","release_mapping_format":"comsol_deterministic_release_mapping_parquet_v1","source_ids":[1,1]}')){
   [IO.File]::WriteAllText($rawSourceEvidence.record.path,$invalid)
-  try{$bad=Open-InterfaceRawSourceEvidence -ArtifactRunDir $Root -ExpectedParticles 2;$bad.stream.Dispose();throw 'Invalid native cohort was accepted'}
+  try{$bad=Open-InterfaceRawSourceEvidence -ArtifactRunDir $Root -ExpectedParticles 2 -MappingPath $mapping -GuiMapping $gui;
+      $bad.gui_stream.Dispose();$bad.mapping_stream.Dispose();$bad.stream.Dispose();throw 'Invalid native cohort was accepted'}
   catch{if($_.Exception.Message-ceq'Invalid native cohort was accepted'){throw}}
+  if(Test-Path -LiteralPath $gui){throw 'Invalid record projected private mapping'}
 }
 """, encoding="utf-8")
             completed = subprocess.run(
-                ["pwsh", "-NoProfile", "-File", str(script), str(package), str(root)],
+                ["pwsh", "-NoProfile", "-File", str(script), str(package), str(root), sys.executable],
                 cwd=root, capture_output=True, text=True, timeout=30,
             )
             self.assertEqual(completed.returncode, 0, completed.stdout + completed.stderr)

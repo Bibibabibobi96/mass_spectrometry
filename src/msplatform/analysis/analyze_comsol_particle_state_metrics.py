@@ -16,7 +16,7 @@ from msplatform.io.rf_transport_observations import read_state_rows
 _RAW_ONLY_FIELDS = frozenset({
     "release_files", "native_order", "source_ids", "release_group_count", "source_birth_s",
     "source_weights", "source_color", "source_initial_position_mm",
-    "source_initial_velocity_m_s", "terminal_outcomes",
+    "source_initial_velocity_m_s", "terminal_outcomes", "release_mapping_format",
 })
 
 
@@ -39,7 +39,8 @@ def _load_state(path: Path) -> list[dict[str, Any]]:
     return rows
 
 
-def derive(raw_metadata: dict[str, Any], state_rows: list[dict[str, Any]]) -> dict[str, Any]:
+def derive(raw_metadata: dict[str, Any], state_rows: list[dict[str, Any]], *,
+           release_mapping: dict[str, Any] | None = None) -> dict[str, Any]:
     """Return the legacy solver-summary contract from raw COMSOL state only."""
     if raw_metadata.get("role") != "rf_quadrupole_comsol_raw_solver_metadata":
         raise ValueError("raw COMSOL metadata role differs")
@@ -47,8 +48,16 @@ def derive(raw_metadata: dict[str, Any], state_rows: list[dict[str, Any]]) -> di
     terminal = [row for row in state_rows if row["event"] == "terminal"]
     if {row["particle_id"] for row in terminal} != source_ids or not source_ids:
         raise ValueError("canonical terminal rows do not close the source cohort")
-    if "source_ids" in raw_metadata:
-        declared = raw_metadata["source_ids"]
+    from msplatform.io.comsol_deterministic_release_mapping import FORMAT
+
+    mapping_format = raw_metadata.get("release_mapping_format")
+    if mapping_format is not None and (mapping_format != FORMAT or release_mapping is None
+                                       or "source_ids" in raw_metadata):
+        raise ValueError("raw COMSOL metadata lacks its canonical release mapping")
+    if release_mapping is not None and mapping_format != FORMAT:
+        raise ValueError("raw COMSOL metadata does not admit a current release mapping")
+    if "source_ids" in raw_metadata or release_mapping is not None:
+        declared = (release_mapping if release_mapping is not None else raw_metadata)["source_ids"]
         # MATLAB JSON encodes a one-element column as a scalar.
         if type(declared) is int:
             declared = [declared]
@@ -93,10 +102,19 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--raw-metadata", type=Path, required=True)
     parser.add_argument("--particle-state", type=Path, required=True)
+    parser.add_argument("--release-mapping", type=Path)
+    parser.add_argument("--release-mapping-sha256")
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     raw = json.loads(args.raw_metadata.read_text(encoding="utf-8-sig"))
-    result = derive(raw, _load_state(args.particle_state))
+    release = None
+    if args.release_mapping is not None or args.release_mapping_sha256 is not None:
+        if args.release_mapping is None or args.release_mapping_sha256 is None:
+            parser.error("release mapping requires its path and SHA-256")
+        from msplatform.io.comsol_deterministic_release_mapping import read_mapping
+
+        release = read_mapping(args.release_mapping, expected_sha256=args.release_mapping_sha256)
+    result = derive(raw, _load_state(args.particle_state), release_mapping=release)
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
 

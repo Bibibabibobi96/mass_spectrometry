@@ -5,9 +5,9 @@ $ErrorActionPreference = 'Stop'
 function Invoke-InterfaceComsolTask {
     param([string]$Task,[string]$Report,[string]$Stage,[Collections.IDictionary]$State,[string]$TrackedScratch='')
     $nativePaths=@($Task,$Report,$package.run_config)
-    if($TrackedScratch){
+    if($TrackedScratch-and$Stage-eq'native'){
         # Preserve physical private work all the way through path admission.
-        $nativePaths+=@(Join-Path $TrackedScratch 'particle_state_wire.csv';Join-Path $TrackedScratch 'trajectory_wire.csv')
+        $nativePaths+=@(Join-Path $TrackedScratch 'particle_state_wire.csv';Join-Path $TrackedScratch 'trajectory_wire.csv';Join-Path $TrackedScratch 'release_mapping_wire.json')
     }
     $guiEnvironment=@('RFQUAD_COMSOL_MODEL_PATH','RFQUAD_SOLVER_RAW_METADATA_PATH','RFQUAD_GUI_RUN_ROOT','RFQUAD_GUI_OBSERVATION_ROOT')
     if($Stage-eq'gui'){

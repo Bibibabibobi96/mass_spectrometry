@@ -17,6 +17,7 @@ try
         assert(~caseConfig.output_policy.write_detailed_outputs, 'Mass-filter must use compact native outputs.');
         caseConfig.particle_state_wire=fullfile(nativeWork,sprintf('particle_state_wire_%04d.csv',index));
         caseConfig.trajectory_wire=fullfile(nativeWork,sprintf('unused_trajectory_wire_%04d.csv',index));
+        caseConfig.release_mapping_wire=fullfile(nativeWork,sprintf('release_mapping_wire_%04d.json',index));
         solve_deterministic_rf_quadrupole_particles(caseConfig);
     end
     setenv('RFQUAD_RUN_CONFIG', '');

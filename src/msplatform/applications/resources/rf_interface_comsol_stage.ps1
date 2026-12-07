@@ -74,6 +74,7 @@ $frozenPythonRelativePaths = Get-FrozenPythonPackageRelativePaths -SourceRoot $r
         'src/msplatform/io/release_state_table.py',
         'src/msplatform/io/rf_transport_observations.py',
         'src/msplatform/io/comsol_prepared_trajectory.py',
+        'src/msplatform/io/comsol_deterministic_release_mapping.py',
         'src/msplatform/applications/rf_event_validation.py',
         'src/msplatform/results/rf_event_validation.py',
         'src/msplatform/adapters/simion/rf_ion11_source.py'
@@ -180,7 +181,7 @@ function Write-InterfaceCompletion {
         # Keep actual execution observations unchanged as historical facts.
         $configPath=Join-Path $workerPackage.run_directory 'run_config.json'
         $persistentConfig=Get-Content -LiteralPath $configPath -Raw -Encoding UTF8|ConvertFrom-Json -AsHashtable
-        foreach($name in @('particle_state_wire','trajectory_wire')){if($persistentConfig.Contains($name)){$persistentConfig.Remove($name)}}
+        foreach($name in @('particle_state_wire','trajectory_wire','release_mapping_wire')){if($persistentConfig.Contains($name)){$persistentConfig.Remove($name)}}
         foreach($name in @('run_dir','results_dir','comsol_dir','runtime_dir','logs_dir')){
             if($persistentConfig.Contains($name)){$persistentConfig[$name]=Convert-RfStoreWorkerPath $workerPackage ([string]$persistentConfig[$name])}
         }
@@ -218,18 +219,20 @@ function Write-InterfaceCompletion {
     $Summary.total_elapsed_seconds=$ownerState.timer.Elapsed.TotalSeconds
     $ownerState.finalization_started=$true
     $actual=@($Outputs|Where-Object{Test-Path -LiteralPath $_ -PathType Leaf})
+    $required=@($actual|Where-Object{$ownerState.Contains('release_mapping_target')-and
+        $_-ceq$ownerState.release_mapping_target})
     # Native solutions follow the declared solver_review policy; SIMION trace
     # PreservePaths is not a native-model retention exception.
     if($confirmed){Write-RunJson -Atomic -Path (Join-Path $workerPackage.run_directory 'summary.json') -Value $Summary -Depth 64}
     if($confirmed){
       Write-RfStoreWorkerCompletion -Request $storeRequest -Status $Status -Summary $Summary `
-        -OutputPaths $actual -RequiredOutputPaths @() -WriterCompletion $completion `
+        -OutputPaths $actual -RequiredOutputPaths $required -WriterCompletion $completion `
         -WritersStopped $true -OriginalFailure $Failure
     }
     Write-Output "INTERFACE_WORKFLOW_RESULT=$($workerPackage.result_path)"
 }
 function Read-InterfaceStoppedNativeReceipt {
-    param([string]$Path,[string]$ExpectedRunId)
+    param([string]$Path,[string]$ExpectedRunId,[switch]$AllowFailed)
     $receipt=Get-Content -LiteralPath $Path -Raw -Encoding UTF8|ConvertFrom-Json -AsHashtable
     if($receipt.role-cne'comsol_launcher_completion'-or$receipt.run_id-cne$ExpectedRunId-or
        $null-ne$receipt.host_release.error-or-not@($receipt.operations).Count){
@@ -242,31 +245,62 @@ function Read-InterfaceStoppedNativeReceipt {
             throw 'COMSOL native interface writer exit identity is unconfirmed.'
         }
     }
-    if($receipt.operations[-1].observation.returncode-ne0){throw 'COMSOL native interface final operation failed.'}
+    $release=$receipt.host_release
+    if($release.inherited-isnot[bool]-or-not$release.token-or
+       ($release.inherited-and$null-ne$release.result)-or
+       (-not$release.inherited-and($null-eq$release.result-or$release.result.status-cne'released'-or
+        $release.result.token-cne$release.token))){throw 'COMSOL native interface host release is unconfirmed.'}
+    if(-not$AllowFailed-and$receipt.operations[-1].observation.returncode-ne0){throw 'COMSOL native interface final operation failed.'}
     return $receipt
 }
 
 function Open-InterfaceRawSourceEvidence {
-    param([string]$ArtifactRunDir,[int]$ExpectedParticles)
+    param([string]$ArtifactRunDir,[int]$ExpectedParticles,[string]$MappingPath,[string]$GuiMapping)
     $path=Join-Path $ArtifactRunDir 'results/solver_raw_metadata.json'
     $hold=[IO.File]::Open($path,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read)
+    $mappingHold=$null;$guiHold=$null
     try {
         $raw=Get-Content -LiteralPath $path -Raw -Encoding UTF8|ConvertFrom-Json -AsHashtable
         if($raw.role-cne'rf_quadrupole_comsol_raw_solver_metadata'-or
-           -not$raw.Contains('source_ids')-or$null-eq$raw.source_ids){
+           $raw['release_mapping_format']-cne'comsol_deterministic_release_mapping_parquet_v1'-or$raw.Contains('source_ids')){
             throw 'RF interface raw source evidence is incomplete.'
         }
-        $ids=@($raw.source_ids)
+        $mappingHold=[IO.File]::Open($MappingPath,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read)
+        $mapping=New-RfStoreFileRecord -Path $MappingPath
+        Invoke-IsolatedFrozenPythonModule -Python $python -Package $frozenPythonPackage `
+          -Module 'msplatform.io.comsol_deterministic_release_mapping' `
+          -Arguments @('project','--mapping',$mapping.path,'--expected-sha256',$mapping.sha256,'--output',$GuiMapping) `
+          -DistributionNames @('pyarrow') -RequiredModuleNames @('msplatform.io.comsol_deterministic_release_mapping') `
+          -ForbiddenRoots @($repoRoot)|Out-Null
+        $guiHold=[IO.File]::Open($GuiMapping,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read)
+        $guiRecord=New-RfStoreFileRecord -Path $GuiMapping
+        $ids=@((Get-Content -LiteralPath $GuiMapping -Raw -Encoding UTF8|ConvertFrom-Json).source_ids)
         if($ids.Count-ne$ExpectedParticles-or
            @($ids|Where-Object{($_-isnot[int]-and$_-isnot[long])-or$_-le0}).Count-or
            @($ids|Sort-Object -Unique).Count-ne$ids.Count){
             throw 'RF interface raw source IDs do not match the declared cohort.'
         }
-        return @{record=(New-RfStoreFileRecord -Path $path);stream=$hold;source_ids=$ids}
+        return @{record=(New-RfStoreFileRecord -Path $path);stream=$hold;mapping=$mapping;mapping_stream=$mappingHold;
+            gui_mapping=$guiRecord;gui_stream=$guiHold;gui_writer_unknown=$false;source_ids=$ids}
     } catch {
+        if($null-ne$guiHold){$guiHold.Dispose()}
+        if($null-ne$mappingHold){$mappingHold.Dispose()}
         $hold.Dispose()
         throw
     }
+}
+
+
+function Confirm-InterfaceGuiProjectionStopped {
+    param([Collections.IDictionary]$Evidence,[Collections.IDictionary]$State,[string]$Path,[string]$RunId)
+    try{
+        $null=Read-InterfaceStoppedNativeReceipt -Path $Path -ExpectedRunId $RunId -AllowFailed
+    }catch{
+        $Evidence.gui_writer_unknown=$true
+        $State.writer_unknown=$true
+        throw
+    }
+    Assert-RfStoreFileRecord $Evidence.gui_mapping
 }
 
 function Get-InterfaceBoundTypedState {
@@ -320,7 +354,23 @@ function Invoke-InterfacePostprocessChild {
         $stateRecord=Get-InterfaceBoundTypedState -Manifest $parent -Root $parentRoot -Parameters $config.parameters
         $state=[string]$stateRecord.path
         $stateFormat=$config.parameters.transport_table_format
-        $mapping=Join-Path $parentRoot 'results/release_source_mapping.json'
+        $mappingRecord=$null
+        if($config.parameters.Contains('release_mapping_format')){
+            if($config.parameters.release_mapping_format-cne'comsol_deterministic_release_mapping_parquet_v1'){
+                throw 'Parent deterministic COMSOL release mapping format differs.'
+            }
+            $mapping=Join-Path $parentRoot 'results/release_source_mapping.parquet'
+            $parentDocument=Get-Content -LiteralPath $parent -Raw -Encoding UTF8|ConvertFrom-Json -AsHashtable
+            $mappingRecords=@($parentDocument.outputs|Where-Object{[IO.Path]::GetFileName([string]$_.path)-ceq'release_source_mapping.parquet'})
+            if($mappingRecords.Count-ne1-or$mappingRecords[0].path-cne$mapping){throw 'Parent release mapping is not bound to its stopped manifest.'}
+            $mappingRecord=$mappingRecords[0]
+            Assert-RfStoreFileRecord $mappingRecord
+            $rawRecords=@($parentDocument.outputs|Where-Object{[IO.Path]::GetFileName([string]$_.path)-ceq'solver_raw_metadata.json'})
+            if($rawRecords.Count-ne1-or$rawRecords[0].path-cne$metadata){throw 'Parent solver metadata is not bound to its stopped manifest.'}
+            Assert-RfStoreFileRecord $rawRecords[0]
+        }else{
+            $mapping=Join-Path $parentRoot 'results/release_source_mapping.json'
+        }
         $model=Join-Path $parentRoot 'comsol/rf_multipole_ion_optics__model.mph'
         $nativeReport=Join-Path $parentRoot 'logs/comsol_bootstrap_report.txt'
         foreach($file in @($metadata,$state,$mapping,$model,$nativeReport,$config.inputs.particle_table,$config.inputs.interface_contract,$config.inputs.resolved_design)){
@@ -328,12 +378,19 @@ function Invoke-InterfacePostprocessChild {
         }
         if(-not(Select-String -LiteralPath $nativeReport -Pattern '^STATUS=PASS\s*$' -Quiet)){throw 'Parent native task did not report PASS.'}
         $raw=Get-Content $metadata -Raw -Encoding UTF8|ConvertFrom-Json -AsHashtable
-        $nativeMap=Get-Content $mapping -Raw -Encoding UTF8|ConvertFrom-Json -AsHashtable
         if($raw.role-cne'rf_quadrupole_comsol_raw_solver_metadata'-or$raw.raw_solution_persisted-isnot[bool]-or-not$raw.raw_solution_persisted){throw 'Parent has no persisted native solution fact.'}
-        if($nativeMap.native_scope-cne'complete_cohort'){throw 'Parent mapping is not the complete original cohort.'}
-        foreach($key in @('native_order','source_ids','source_birth_s','source_weights','source_initial_position_mm','source_initial_velocity_m_s')){
-            if(-not$nativeMap.Contains($key)-or-not$raw.Contains($key)-or
-              (ConvertTo-Json -InputObject $nativeMap[$key] -Compress -Depth 8)-cne(ConvertTo-Json -InputObject $raw[$key] -Compress -Depth 8)){throw "Saved native/source mapping differs: $key"}
+        if($null-ne$mappingRecord){
+            if($raw['release_mapping_format']-cne$config.parameters.release_mapping_format-or$raw.Contains('source_ids')){
+                throw 'Parent raw metadata does not bind the canonical mapping.'
+            }
+        }else{
+            if($raw.Contains('release_mapping_format')){throw 'Parent canonical mapping marker differs from its manifest.'}
+            $nativeMap=Get-Content $mapping -Raw -Encoding UTF8|ConvertFrom-Json -AsHashtable
+            if($nativeMap.native_scope-cne'complete_cohort'){throw 'Parent mapping is not the complete original cohort.'}
+            foreach($key in @('native_order','source_ids','source_birth_s','source_weights','source_initial_position_mm','source_initial_velocity_m_s')){
+                if(-not$nativeMap.Contains($key)-or-not$raw.Contains($key)-or
+                  (ConvertTo-Json -InputObject $nativeMap[$key] -Compress -Depth 8)-cne(ConvertTo-Json -InputObject $raw[$key] -Compress -Depth 8)){throw "Saved native/source mapping differs: $key"}
+            }
         }
         $design=Get-Content $config.inputs.resolved_design -Raw -Encoding UTF8|ConvertFrom-Json
         $phase='freeze_analysis'
@@ -369,7 +426,7 @@ for dependency_root in site.getsitepackages():
 sys.path[:0]=[str(root/'src'),str(root)]
 from msplatform.execution.inputs import python_import_roots
 sys.path[:0]=python_import_roots(root)
-metadata,state,summary,particles,contract,frequency,phase,report,origins,state_format,state_record=sys.argv[2:]
+metadata,state,summary,particles,contract,frequency,phase,report,origins,state_format,state_record,mapping_record=sys.argv[2:]
 modules=['msplatform.analysis.analyze_comsol_particle_state_metrics','msplatform.applications.rf_event_validation','msplatform.results.rf_event_validation','msplatform.components.rf_multipole.event_table','msplatform.adapters.simion.rf_ion11_source','msplatform.contracts.particle_physics']
 paths={name:str(pathlib.Path(importlib.import_module(name).__file__).resolve()) for name in modules}
 if any(not pathlib.Path(path).is_relative_to(root) for path in paths.values()): raise RuntimeError('analysis escaped frozen source: '+','.join(name+'='+path for name,path in paths.items() if not pathlib.Path(path).is_relative_to(root)))
@@ -377,20 +434,31 @@ pathlib.Path(origins).write_text(json.dumps(paths,indent=2)+'\n',encoding='utf-8
 from msplatform.adapters.simion.rf_ion11_source import read_ion11_source_states
 raw=json.loads(pathlib.Path(metadata).read_text(encoding='utf-8-sig'))
 source_ids=sorted(read_ion11_source_states(pathlib.Path(particles),float(raw['source_axial_offset_mm'])))
-if raw['source_ids'] != source_ids or sorted(raw['native_order']) != source_ids: raise ValueError('native mapping does not close frozen source cohort')
-if any(len(raw[key]) != len(source_ids) for key in ('source_birth_s','source_weights','source_initial_position_mm','source_initial_velocity_m_s')): raise ValueError('native mapping field length differs from source cohort')
+mapping_record=json.loads(mapping_record) if mapping_record else None
+recorded=mapping_record is None
+from msplatform.io.manifest_records import guarded_input_records
+records=[json.loads(state_record)] if recorded else [json.loads(state_record),mapping_record]
+with guarded_input_records(records):
+    if recorded:
+        mapping=raw
+    else:
+        from msplatform.io.comsol_deterministic_release_mapping import read_mapping
+        mapping=read_mapping(pathlib.Path(mapping_record['path']),expected_sha256=mapping_record['sha256'])
+    if mapping['source_ids'] != source_ids or sorted(mapping['native_order']) != source_ids: raise ValueError('native mapping does not close frozen source cohort')
+    if any(len(mapping[key]) != len(source_ids) for key in ('source_birth_s','source_weights','source_initial_position_mm','source_initial_velocity_m_s')): raise ValueError('native mapping field length differs from source cohort')
+    from msplatform.analysis.analyze_comsol_particle_state_metrics import derive,_load_state
+    summary_document=derive(raw,_load_state(pathlib.Path(state)),release_mapping=None if recorded else mapping)
+    pathlib.Path(summary).write_text(json.dumps(summary_document,indent=2)+'\n',encoding='utf-8')
+
 for name,module in tuple(sys.modules.items()):
     origin=getattr(module,'__file__',None)
     if name.startswith(('common.','projects.','msplatform')) and origin and not pathlib.Path(origin).resolve().is_relative_to(root):
         raise RuntimeError('analysis escaped frozen source: '+name)
-from msplatform.io.manifest_records import guarded_input_records
 with guarded_input_records([json.loads(state_record)]):
-    sys.argv=['metrics','--raw-metadata',metadata,'--particle-state',state,'--output',summary]
-    runpy.run_module(modules[0],run_name='__main__')
     sys.argv=['state','--state',state,'--state-format',state_format,'--particles',particles,'--source-format','ion11','--contract',contract,'--axial-offset-mm',str(raw['source_axial_offset_mm']),'--frequency-hz',frequency,'--phase-rad',phase,'--solver','COMSOL','--output',report]
     runpy.run_module(modules[1],run_name='__main__')
 '@
-        $arguments=@('-I','-S','-B','-c',$code,$frozen.code_root,$metadata,$state,$summary,$config.inputs.particle_table,$config.inputs.interface_contract,[string]$design.drive.frequency_Hz,[string]$design.drive.phase_rad,$contract,$origin,$stateFormat,(ConvertTo-Json -InputObject $stateRecord -Compress -Depth 8))
+        $arguments=@('-I','-S','-B','-c',$code,$frozen.code_root,$metadata,$state,$summary,$config.inputs.particle_table,$config.inputs.interface_contract,[string]$design.drive.frequency_Hz,[string]$design.drive.phase_rad,$contract,$origin,$stateFormat,(ConvertTo-Json -InputObject $stateRecord -Compress -Depth 8),(ConvertTo-Json -InputObject $mappingRecord -Compress -Depth 8))
         $quoted=@($arguments|ForEach-Object{'"'+([string]$_).Replace('"','\"')+'"'})
         try{
             $observed=Invoke-ResourceBudgetedProcess -Limits $Limits -RunDir $package.artifact_run_dir -UsagePath $usage -FilePath $python `
@@ -792,6 +860,10 @@ $frozenCountPolicy = Get-FrozenPythonPackageFile -Package $frozenPythonPackage -
         if(-not$nativeScratch-or-not(Test-Path -LiteralPath $nativeScratch -PathType Container)){throw 'COMSOL interface requires managed private native work.'}
         $runConfig.particle_state_wire=Join-Path $nativeScratch 'particle_state_wire.csv'
         $runConfig.trajectory_wire=Join-Path $nativeScratch 'trajectory_wire.csv'
+        $runConfig.release_mapping_wire=Join-Path $nativeScratch 'release_mapping_wire.json'
+        $ownerState.release_mapping_wire=$runConfig.release_mapping_wire
+        $ownerState.release_mapping_target=Join-Path $resultDir 'release_source_mapping.parquet'
+        $runConfig.parameters.release_mapping_format='comsol_deterministic_release_mapping_parquet_v1'
         $runConfig.parameters.transport_table_format='rf_transport_parquet_v1'
     }
     foreach($key in $packageOwnedConfig.Keys){if(-not$runConfig.Contains($key)){$runConfig[$key]=$packageOwnedConfig[$key]}}
@@ -930,11 +1002,14 @@ $frozenCountPolicy = Get-FrozenPythonPackageFile -Package $frozenPythonPackage -
     $rawMetadataPath=Join-Path $resultDir 'solver_raw_metadata.json'
     $trajectoryPath=Join-Path $resultDir 'rf_trajectory_samples.parquet'
     $particleStatePath=Join-Path $resultDir 'particle_state.parquet'
+    $releaseMappingPath=Join-Path $resultDir 'release_source_mapping.parquet'
+    $guiMappingPath=Join-Path $nativeScratch 'gui_release_mapping.json'
     foreach ($expected in @(
         $modelPath,
         $rawMetadataPath,
         $runConfig.trajectory_wire,
         $runConfig.particle_state_wire,
+        $runConfig.release_mapping_wire,
         $bootstrapReport
     )) {
         if(-not(Test-Path -LiteralPath $expected -PathType Leaf)){
@@ -946,6 +1021,12 @@ $frozenCountPolicy = Get-FrozenPythonPackageFile -Package $frozenPythonPackage -
     $null=New-Item -ItemType Directory -Path $pendingTables
     $pendingState=Join-Path $pendingTables 'particle_state.parquet'
     $pendingTrajectory=Join-Path $pendingTables 'rf_trajectory_samples.parquet'
+    $pendingMapping=Join-Path $pendingTables 'release_source_mapping.parquet'
+    Invoke-IsolatedFrozenPythonModule -Python $python -Package $frozenPythonPackage `
+      -Module 'msplatform.io.comsol_deterministic_release_mapping' `
+      -Arguments @('publish','--wire',$runConfig.release_mapping_wire,'--output',$pendingMapping) `
+      -DistributionNames @('pyarrow') -RequiredModuleNames @('msplatform.io.comsol_deterministic_release_mapping') `
+      -ForbiddenRoots @($repoRoot)|Out-Null
     foreach($table in @(
         @{module='msplatform.io.rf_transport_observations';arguments=@('state','--solver','COMSOL','--wire',$runConfig.particle_state_wire,'--output',$pendingState)},
         @{module='msplatform.io.comsol_prepared_trajectory';arguments=@('--wire',$runConfig.trajectory_wire,'--output',$pendingTrajectory)}
@@ -957,12 +1038,14 @@ $frozenCountPolicy = Get-FrozenPythonPackageFile -Package $frozenPythonPackage -
 
     [IO.File]::Move($pendingState,$particleStatePath)
     [IO.File]::Move($pendingTrajectory,$trajectoryPath)
+    [IO.File]::Move($pendingMapping,$releaseMappingPath)
 
     $failureStage = 'python_particle_state_metrics'
-    $rawSourceEvidence=Open-InterfaceRawSourceEvidence -ArtifactRunDir $package.artifact_run_dir -ExpectedParticles $expectedParticles
+    $rawSourceEvidence=Open-InterfaceRawSourceEvidence -ArtifactRunDir $package.artifact_run_dir -ExpectedParticles $expectedParticles -MappingPath $releaseMappingPath -GuiMapping $guiMappingPath
     $metricsExecution=Invoke-IsolatedFrozenPythonModule -Python $python -Package $frozenPythonPackage `
         -Module 'msplatform.analysis.analyze_comsol_particle_state_metrics' `
-        -Arguments @('--raw-metadata',$rawSourceEvidence.record.path,'--particle-state',$particleStatePath,'--output',$summaryPath) `
+        -Arguments @('--raw-metadata',$rawSourceEvidence.record.path,'--particle-state',$particleStatePath,'--output',$summaryPath,
+          '--release-mapping',$rawSourceEvidence.mapping.path,'--release-mapping-sha256',$rawSourceEvidence.mapping.sha256) `
         -DistributionNames @('pyarrow') -RequiredModuleNames @('msplatform.analysis.analyze_comsol_particle_state_metrics') -ForbiddenRoots @($repoRoot)
     $runConfig.frozen_python.metrics_analysis=$metricsExecution
     Write-RunJson -Value $runConfig -Path $package.run_config
@@ -975,12 +1058,23 @@ $frozenCountPolicy = Get-FrozenPythonPackageFile -Package $frozenPythonPackage -
     $env:RFQUAD_GUI_RUN_ROOT = [string]$package.artifact_run_dir
     $env:RFQUAD_GUI_OBSERVATION_ROOT=Join-Path $package.artifact_run_dir 'results'
     $env:RFQUAD_COMSOL_MODEL_PATH = Join-Path $env:RFQUAD_GUI_RUN_ROOT 'comsol/rf_multipole_ion_optics__model.mph'
-    $env:RFQUAD_SOLVER_RAW_METADATA_PATH = [string]$rawSourceEvidence.record.path
+    $env:RFQUAD_SOLVER_RAW_METADATA_PATH = $rawSourceEvidence.gui_mapping.path
     $env:RFQUAD_EXPECTED_PARTICLES = [string]$expectedParticles
     $env:RFQUAD_EXPECTED_HITS = [string]$solverSummary.hits
     $env:RFQUAD_EXPECTED_RF_PEAK_V = [string]$resolved.drive.rf_amplitude_V_zero_to_peak_per_group
     $env:RFQUAD_EXPECTED_FREQUENCY_HZ = [string]$resolved.drive.frequency_Hz
-    Invoke-InterfaceComsolTask -Task (Join-Path $frozenCodeRoot 'src/msplatform/adapters/comsol/matlab/interface_readiness/verify_nocollision_comsol.m') -Report $guiVerifyReport -Stage gui -State $ownerState
+    Assert-RfStoreFileRecord $rawSourceEvidence.gui_mapping
+    $guiFailure=$null
+    try{
+        Invoke-InterfaceComsolTask -Task (Join-Path $frozenCodeRoot 'src/msplatform/adapters/comsol/matlab/interface_readiness/verify_nocollision_comsol.m') -Report $guiVerifyReport -Stage gui -State $ownerState -TrackedScratch $nativeScratch
+    }catch{$guiFailure=$_}
+    try{
+        Confirm-InterfaceGuiProjectionStopped -Evidence $rawSourceEvidence -State $ownerState -Path (Join-Path $logDir 'gui_completion.json') -RunId $RunId
+    }catch{
+        if($null-eq$guiFailure){throw}
+        $guiFailure.Exception.Data['gui_projection_closeout_error']=[string]$_
+    }
+    if($null-ne$guiFailure){throw $guiFailure}
     $failureStage='comsol_gui_observed_parity_report'
     $guiParity=Read-InterfaceGuiParityReport -Path $guiVerifyReport -ExpectedParticleIds @($rawSourceEvidence.source_ids) -ObservationRoot (Join-Path $package.artifact_run_dir 'results') -ExpectedHits ([int]$solverSummary.hits)
     foreach ($name in $environmentNames | Where-Object {
@@ -1009,7 +1103,7 @@ $frozenCountPolicy = Get-FrozenPythonPackageFile -Package $frozenPythonPackage -
     })
     $runConfig.parameters.lifecycle_stage = 'complete'
     Write-RunJson -Value $runConfig -Path $package.run_config
-    $outputs = @((Join-Path $resultDir 'gui_verification.json'),(Join-Path $resultDir 'gui_source_binding.json'),(Join-Path $resultDir 'gui_observations_saved.mat'),(Join-Path $resultDir 'gui_observations_computed.mat'),(Join-Path $resultDir 'release_source_mapping.json'),$modelPath,$rawSourceEvidence.record.path,$summaryPath,$trajectoryPath,$particleStatePath,
+    $outputs = @((Join-Path $resultDir 'gui_verification.json'),(Join-Path $resultDir 'gui_source_binding.json'),(Join-Path $resultDir 'gui_observations_saved.mat'),(Join-Path $resultDir 'gui_observations_computed.mat'),$releaseMappingPath,$modelPath,$rawSourceEvidence.record.path,$summaryPath,$trajectoryPath,$particleStatePath,
         $bootstrapReport,$guiVerifyReport,$stateContractReport,
         $package.summary)
     $publicSummary=Get-Content $package.summary -Raw -Encoding UTF8|ConvertFrom-Json -AsHashtable
@@ -1023,12 +1117,30 @@ $frozenCountPolicy = Get-FrozenPythonPackageFile -Package $frozenPythonPackage -
     if(-not$ownerState.finalization_started){
         try{
             $failed=@{role=$summaryRole;execution_status='failed';data_validity='unknown';scientific_result='NOT_EVALUATED';failure_stage=$failureStage;failure_reason=$failureReason;recovery_action='inspect_failure'}
+            if($ownerState.Contains('release_mapping_wire')-and
+               (Test-Path -LiteralPath $ownerState.release_mapping_wire -PathType Leaf)-and
+               -not(Test-Path -LiteralPath $ownerState.release_mapping_target)){
+                try{
+                    $null=Read-InterfaceStoppedNativeReceipt -Path (Join-Path $logDir 'native_completion.json') -ExpectedRunId $RunId -AllowFailed
+                    if(Select-String -LiteralPath $bootstrapReport -Pattern '^TIMING_PERSIST_SECONDS=[0-9.eE+\-]+ RAW_SOLUTION_PERSISTED=1\s*$' -Quiet){
+                        Invoke-IsolatedFrozenPythonModule -Python $python -Package $frozenPythonPackage `
+                          -Module 'msplatform.io.comsol_deterministic_release_mapping' `
+                          -Arguments @('publish','--wire',$ownerState.release_mapping_wire,'--output',$ownerState.release_mapping_target) `
+                          -DistributionNames @('pyarrow') -RequiredModuleNames @('msplatform.io.comsol_deterministic_release_mapping') `
+                          -ForbiddenRoots @($repoRoot)|Out-Null
+                    }
+                }catch{$interfaceFailure.Exception.Data['release_mapping_closeout_error']=[string]$_}
+            }
             $failedOutputs=@(Get-ChildItem -LiteralPath $resultDir,$candidateDir,$logDir -File -ErrorAction SilentlyContinue|ForEach-Object FullName)
             Write-InterfaceCompletion -Status failed -Summary $failed -Outputs $failedOutputs -Failure $interfaceFailure
         }catch{$interfaceFailure.Exception.Data['failure_closure_error']=[string]$_;Write-Warning "Interface failure closure: $($_.Exception.Message)"}
     }
     throw $interfaceFailure
 } finally {
-    if($null-ne$rawSourceEvidence){$rawSourceEvidence.stream.Dispose()}
+    if($null-ne$rawSourceEvidence-and-not$rawSourceEvidence.gui_writer_unknown){
+        $rawSourceEvidence.gui_stream.Dispose()
+        $rawSourceEvidence.mapping_stream.Dispose()
+        $rawSourceEvidence.stream.Dispose()
+    }
     Restore-RunEnvironment -Names $environmentNames -Snapshot $environmentSnapshot
 }
