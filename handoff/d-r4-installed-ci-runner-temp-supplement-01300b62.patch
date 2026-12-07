@@ -1,0 +1,24 @@
+diff --git a/tests/contracts/test_installed_scientific_core.py b/tests/contracts/test_installed_scientific_core.py
+index 52c1330..0ef9710 100644
+--- a/tests/contracts/test_installed_scientific_core.py
++++ b/tests/contracts/test_installed_scientific_core.py
+@@ -111,15 +111,14 @@ def _publish_ci_installed_failure(root, directory, reference_only, error):
+ @contextmanager
+ def retained_installed_workspace(*, reference_only=False):
+     """Keep the complete installed tree after any incomplete acceptance."""
+-    directory = Path(tempfile.mkdtemp(prefix='installed-scientific-core-')).resolve()
++    failure_root = os.environ.get('MASS_SPECTROMETRY_INSTALLED_CORE_CI_FAILURE_ROOT')
++    root = Path(failure_root).resolve(strict=True) if failure_root else None
++    directory = Path(tempfile.mkdtemp(prefix='installed-scientific-core-', dir=root)).resolve()
+     try:
+         yield directory
+     except BaseException as error:
+-        if failure_root := os.environ.get('MASS_SPECTROMETRY_INSTALLED_CORE_CI_FAILURE_ROOT'):
++        if root is not None:
+             try:
+-                root = Path(failure_root).resolve(strict=True)
+-                if root != directory.parent:
+-                    raise ValueError('CI failure evidence requires runner-owned temp')
+                 _publish_ci_installed_failure(root, directory / 'ci-diagnostics', reference_only, error)
+             except Exception:
+                 print('INSTALLED_CI_DIAGNOSTICS_UNAVAILABLE', flush=True)
