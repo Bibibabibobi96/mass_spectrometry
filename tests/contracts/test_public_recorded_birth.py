@@ -24,7 +24,11 @@ class PublicRecordedBirthTests(unittest.TestCase):
         import sys
         import numpy as np
         from msplatform.physics import CONSTANTS
+        from msplatform.io.manifest_records import file_record
+        from msplatform.io.simion_single_flight_facts import ROLE, ROLES, read_single_flight_facts, write_single_flight_facts
+        from msplatform.results.artifacts import open_artifact
         from msplatform.results.model import TraceResult
+        from msplatform.storage.store import ArtifactStore
         from msplatform.results.detector_observation import detector_observation
         from msplatform.results.particle_data import write_particle_data
         from msplatform.compute.trace_input import calculate_trace_input
@@ -69,8 +73,16 @@ class PublicRecordedBirthTests(unittest.TestCase):
             def guard(*args,**kwargs): yield selected
             @contextmanager
             def protect(*args,**kwargs): yield
+            pilot = None
             def reference(store,stack,key,produce,*,kind,raw_root,claims,calls,account,**kwargs):
-                calls.append(key);return produce(),dict(asset_id=None,task_key=key,reused=False)
+                calls.append(key)
+                artifact = produce()
+                receipt = dict(asset_id=None, task_key=key, reused=False)
+                if pilot is not None and artifact is pilot:
+                    stack.enter_context(store.claim_verified(pilot_asset_id))
+                    receipt.update(asset_id=pilot_asset_id,
+                        producer_owner=dict(kind='artifact_store_native_stage', asset_id=pilot_asset_id))
+                return artifact, receipt
             def track(_field,particles,**kwargs):
                 self.assertEqual(particles['recorded_source']['species_kind'],'ion')
                 self.assertEqual([row['particle_id'] for row in particles['rows']],study['release']['particle_ids'])
@@ -97,13 +109,35 @@ class PublicRecordedBirthTests(unittest.TestCase):
                 study['drive']['pulse'] = {'mode': 'discover', 'width_us': pulse['width_us'],
                     'candidate_times_us': [pulse['time_us'], pulse['time_us'] + 5.0]}
                 author.write_text(json.dumps(study),encoding='utf8')
-                pilot_dir = root/'inert-pilot'; pilot_dir.mkdir()
-                for key in ('collection', 'observations', 'source_provenance', 'compiled_model'):
-                    (pilot_dir/(key+'.json')).write_text('{}', encoding='utf8')
-                manifest = pilot_dir/'run_manifest.json'; manifest.write_text('{}', encoding='utf8')
-                pilot = SimpleNamespace(reference={'manifest': {'path': str(manifest), 'bytes': 2,
-                    'sha256': hashlib.sha256(b'{}').hexdigest().upper()}, 'product_id': 'trajectory'},
-                    data_path=lambda key: pilot_dir/(key+'.json'))
+                store = ArtifactStore(root/'store')
+                pilot_run_id = 'inert-recorded-birth-pilot'
+                ids = study['release']['particle_ids']
+                facts = {role: [] for role in ROLES}
+                facts['native_terminals'] = [
+                    dict(particle_id=row['particle_id'], instrument_time_us=row['instrument_time_us'],
+                         instance=1.0, raw_line_number=index,
+                         **{axis+'_mm': row['position_'+axis+'_mm'] for axis in 'xyz'},
+                         **{'v'+axis+'_mm_per_us': row['velocity_'+axis+'_m_s']/1000 for axis in 'xyz'})
+                    for index, row in enumerate(packet['rows'], start=1)]
+                with store.inplace_asset('native_stage', pilot_run_id, run_id=pilot_run_id) as (pilot_asset_id, asset, _, seal):
+                    pilot_dir = asset/'runs'/pilot_run_id
+                    pilot_dir.mkdir(parents=True)
+                    facts_path = pilot_dir/'single_flight_facts.parquet'
+                    compact, facts_record = write_single_flight_facts(facts_path, facts, ids)
+                    records = {ROLE: facts_record}
+                    for key in ('collection', 'observations', 'source_provenance', 'compiled_model'):
+                        member = pilot_dir/(key+'.json')
+                        member.write_text(json.dumps(compact if key == 'collection' else {}), encoding='utf8')
+                        records[key] = file_record(member, 'required_evidence')
+                    manifest = pilot_dir/'run_manifest.json'
+                    manifest.write_text(json.dumps(dict(schema_version=1, role='simulation_run_manifest',
+                        status='success', inputs={}, outputs=list(records.values()),
+                        products={'trajectory': dict(schema_version=1, kind='trajectory_result',
+                            status='complete', metadata={}, data=records)})), encoding='utf8')
+                    seal()
+                with store.claim_verified(pilot_asset_id):
+                    pilot = open_artifact(dict(manifest=file_record(manifest, 'required_evidence'),
+                                               product_id='trajectory'), expected_kind='trajectory_result')
                 (trajectory_dir/'collection.json').write_text(json.dumps({'discovery_resolution':
                     {'decision': {'status': 'success'}, 'effective_pulse': {'mode': 'timed', 'time_us': pulse['time_us'], 'width_us': pulse['width_us']}}}), encoding='utf8')
                 trajectory.data_path = lambda key: trajectory_dir/('collection.json' if key == 'collection' else 'execution.json')
@@ -115,7 +149,21 @@ class PublicRecordedBirthTests(unittest.TestCase):
                 self.assertEqual([call.kwargs['observations']['pulse_discovery']['phase'] for call in fly.call_args_list], ['discovery', 'selected'])
                 self.assertIs(fly.call_args_list[0].args[1], fly.call_args_list[1].args[1])
                 self.assertEqual(fly.call_args_list[1].kwargs['observations']['pulse_discovery']['pilot'], pilot.reference)
-                self.assertTrue((Path(discovery['run_path'])/'discovery/0000/0000/selection.json').is_file())
+                published = store.inspect_run(discovery['run_id'])
+                selection = published/'discovery/0000/0000'
+                self.assertTrue((selection/'selection.json').is_file())
+                self.assertIn(pilot_asset_id, json.loads((published/'run_manifest.json').read_bytes())['required_assets'])
+                recorded = json.loads((selection/'pilot_facts_reference.json').read_bytes())
+                self.assertEqual(recorded, facts_record)
+                self.assertEqual(read_single_flight_facts(Path(recorded['path']), ids), facts)
+                raw = facts_path.read_bytes()
+                facts_path.unlink()
+                with self.assertRaisesRegex(AssertionError, 'is missing'):
+                    open_artifact(pilot.reference, expected_kind='trajectory_result')
+                facts_path.write_bytes(bytes([raw[0] ^ 1]) + raw[1:])
+                with self.assertRaisesRegex(AssertionError, 'SHA-256 changed'):
+                    open_artifact(pilot.reference, expected_kind='trajectory_result')
+                facts_path.write_bytes(raw)
             self.assertEqual(collection['summary']['role'], 'field_intervention_collection')
             self.assertEqual([case['id'] for case in collection['summary']['cases']], ['base', 'drift'])
             self.assertEqual(collection['summary']['cases'][0]['summary'], collection['summary']['cases'][1]['summary'])

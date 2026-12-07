@@ -6,8 +6,6 @@ inputs only; no execution workflow or qualification run consumes them.
 
 from __future__ import annotations
 
-from msplatform.adapters.simion.tof_geometry import derive_simion_geometry, resolve_physical_geometry
-
 def canonical_bare_assembly_fixture(case_id='two_zone_oatof'):
     """Use recorded physical facts through current component/Assembly authority.
 
@@ -71,23 +69,3 @@ def canonical_two_zone_frontend_contract() -> dict:
                 "source_exit_center_mm": {"x": -1.0, "y": 2.0, "z": -38.0},
                 "instance_origin_mm": {"x": -10.0, "y": -20.0, "z": -43.0}}
     return frontend
-
-
-from msplatform.components.single_reflection_oa_tof.layout import (
-    _derive_three_zone_ring_placement as _derive_three_zone_ring_placement,
-    _compile_three_zone_design as _canonical_compile_three_zone_design,
-    compile_geometry_and_port as _canonical_compile_geometry_and_port,
-)
-
-def _design_catalog():
-    from pathlib import Path
-    import json
-    return json.loads((Path(__file__).resolve().parents[3] / "src/msplatform/components/single_reflection_oa_tof/config/design_variables.json").read_text(encoding="utf-8"))
-
-def _compile_three_zone_design(base_geometry, profile, candidate, candidate_binding):
-    return _canonical_compile_three_zone_design(base_geometry, profile, candidate, candidate_binding, design_catalog=_design_catalog())
-
-def compile_geometry_and_port(base_geometry, base_port, profile, *, three_zone_design=None, three_zone_design_binding=None):
-    geometry, port, layout = _canonical_compile_geometry_and_port(base_geometry, base_port, profile, three_zone_design=three_zone_design, three_zone_design_binding=three_zone_design_binding, design_catalog=_design_catalog())
-    geometry["derived"] = derive_simion_geometry(geometry=geometry["geometry_mm"], coordinate=geometry["coordinate_convention"], build=geometry["simion_geometry_build"], marker=geometry["simion_detector_marker"], source=geometry["particle_source"], physical_detector=resolve_physical_geometry(geometry)["simion"]["detector_body"])
-    return geometry, port, layout

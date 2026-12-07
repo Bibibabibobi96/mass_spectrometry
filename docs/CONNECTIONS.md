@@ -100,6 +100,6 @@ msplatform connection-validate --source-root <root> --registry <registry.json> -
 msplatform connection-verify --source-root <root> --report <report.json>
 ```
 
-The current port schema is v3 and the current registry and profile schema is v2. Current FileRecords bind the original bytes.
-Use `--artifact-root` for sources stored under a separate explicit artifact root. An embedded assembly plan without `input_files`
-can be verified without a source root.
+成对端口验证使用端口 v4，以及登记表与 profile v3。它核验显式来源并绑定文件原始字节，
+只生成核验记录，不生成装配计划或启动求解。上方装配命令独立使用组成 v5 和计划 v9。
+源记录位于单独声明的产物根时使用 `--artifact-root`。没有 `input_files` 的内嵌装配计划可不传 source root 进行验证。
