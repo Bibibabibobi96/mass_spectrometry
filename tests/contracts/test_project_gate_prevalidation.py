@@ -12,6 +12,7 @@ import tempfile
 import unittest
 
 from tests.contracts.test_support.source_copy import copy_workspace_path_support
+from tests.test_support.standalone_lua import standalone_lua
 
 
 REPO = Path(__file__).resolve().parents[2]
@@ -98,6 +99,11 @@ class ProjectGatePrevalidationTests(unittest.TestCase):
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(source, target)
             self.assertEqual(target.read_bytes(), source.read_bytes())
+        # The real MR gate imports its software Lua selector from this checkout.
+        for relative in ("tests/__init__.py", "tests/test_support/standalone_lua.py"):
+            source, target = REPO / relative, self.root / relative
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(source, target)
         (self.root/"lua_probe.ps1").write_text("exit 0\n", encoding="utf-8")
         lua = self.root / "tests/components" / MR / "simion"
         lua.mkdir(parents=True)
@@ -110,10 +116,14 @@ class ProjectGatePrevalidationTests(unittest.TestCase):
             arguments = ("-Component", project, *arguments)
         if project == OA and not automatic_lua:
             arguments = (*arguments, "-LuaExe", str(self.root/"lua_probe.ps1"))
+        env = os.environ.copy()
+        if automatic_lua:
+            # Exercise PATH or the explicit CLI argument, not the caller's override.
+            env.pop("SIMION_LUA_EXE", None)
         return subprocess.run(
             [PWSH, "-NoProfile", "-File", str(self.root / "tools/repository" / self.gate_scripts[project]),
              "-PythonExe", sys.executable, *arguments], cwd=self.root,
-            env=dict(os.environ, GATE_CALLS=str(self.log), GATE_FAIL=fail,
+            env=dict(env, GATE_CALLS=str(self.log), GATE_FAIL=fail,
                      ProgramFiles=str(self.root / "no_vendor"),
                      PYTHONPATH=os.pathsep.join((str(self.root / "src"), str(self.root))),
                      TEMP=str(lua_temporary) if lua_temporary else os.environ.get("TEMP", ""),
@@ -331,9 +341,8 @@ class ProjectGatePrevalidationTests(unittest.TestCase):
 
 
     def test_actual_plain_lua_scripts_use_path_and_keep_explicit_authority_and_failure(self):
-        lua = Path(shutil.which("lua") or shutil.which("lua5.1") or
-                   "C:/Program Files/SIMION-2020/lua.exe")
-        self.assertTrue(lua.is_file(), "standalone Lua software-test dependency required")
+        lua = standalone_lua()
+        self.assertIsNotNone(lua, "standalone Lua software-test dependency required")
         print("PROJECT_GATE_SOFTWARE_LUA=" + str(lua.resolve()))
         resources = [
             *(f"tests/components/{MR}/simion/{name}" for name in (

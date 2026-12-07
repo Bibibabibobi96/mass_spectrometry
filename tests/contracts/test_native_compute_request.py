@@ -37,7 +37,7 @@ class NativeComputeRequestTests(unittest.TestCase):
                          "applications/dual_cone_native.py", "assembly/dual_cone_source_placement.py",
                          "io/simion_surface_samples.py", "io/scientific_parquet.py",
                          "applications/assembly_fields.py", "applications/rf_fields.py",
-                         "applications/ip_mr_scalar_sources.py", "applications/model_execution.py",
+                         "applications/ip_mr_scalar_sources.py", "applications/oa_focus_results.py",
                          "applications/field_admission.py", "applications/simion_operations.py",
                          "applications/capability_planning.py", "applications/prepared_model_admission.py",
                          "applications/scalar_tracing_admission.py", "applications/scalar_samples.py",
@@ -82,8 +82,8 @@ class NativeComputeRequestTests(unittest.TestCase):
                              implementation=implementation())
                 self.assertNotEqual(native_tracing._trace_cache_key(**trace), native_tracing._trace_cache_key(
                     **dict(trace, field_key=changed["field"])))
-                unrelated = package / "applications/model_execution.py"
-                unrelated.write_bytes(unrelated.read_bytes() + b"\n# GUI inspection only\n")
+                unrelated = package / "applications/oa_focus_results.py"
+                unrelated.write_bytes(unrelated.read_bytes() + b"\n# unrelated OA focus analysis\n")
                 self.assertEqual(changed, keys())
                 trace_source = package / "execution/native_worker_evidence.py"
                 trace_source.write_bytes(trace_source.read_bytes() + b"\n# trace publication mutation\n")

@@ -598,7 +598,7 @@ function Get-GateChangedTests {
 function Test-AssemblyContractsCoveredByIntegration {
     param($Items, $Routes, $PartitionParents, [string]$RepoRoot)
     $assembly = $Items['assembly_contracts']
-    if (-not $assembly.Run -or $assembly.Command.runner -cne 'python' -or
+    if ($null -eq $assembly -or -not $assembly.Run -or $assembly.Command.runner -cne 'python' -or
         ($assembly.Command.arguments -join '|') -cne '-m|tools.repository.gate_unittest|discover|-s|tests/assembly|-p|test_*.py' -or
         @($Routes | Where-Object {
             $null -ne $_.PSObject.Properties['requires_stages'] -and 'assembly_contracts' -in $_.requires_stages

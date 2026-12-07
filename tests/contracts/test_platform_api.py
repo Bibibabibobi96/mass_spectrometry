@@ -369,11 +369,11 @@ class PlatformApiTests(unittest.TestCase):
             other = ArtifactStore(Path(directory) / 'other')
             with patch('msplatform.execution.owner.run_managed_stage') as launch:
                 with self.assertRaisesRegex(ContractError, 'ArtifactStore'):
-                    applications_api.open_model({}, context=None)
+                    applications_api.open_model({}, application="simion", context=None)
                 with ExitStack() as lifetime, managed_native_store(
                         store, task_key='view-admission', lifetime=lifetime, account=lambda path: None):
                     with self.assertRaisesRegex(ContractError, 'parent Store'):
-                        applications_api.open_model({}, context=None, artifact_store=other)
+                        applications_api.open_model({}, application="simion", context=None, artifact_store=other)
                 launch.assert_not_called()
             self.assertEqual(list((store.root / 'work').iterdir()), [])
             self.assertEqual(list((other.root / 'work').iterdir()), [])

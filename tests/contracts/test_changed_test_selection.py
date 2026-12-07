@@ -100,8 +100,17 @@ class ChangedTestSelectionTests(unittest.TestCase):
             catalog = json.loads((root / "tools/repository/gate_catalog.json").read_text(encoding="utf-8"))
             for project, stage in (("ion_processor", "ion_processor_static"),
                                    (single, "orthogonal_accelerator__single_reflection_tof_static")):
-                owner_script = next(route["command"]["script"] for route in catalog["routes"] if route["stage"] == stage)
-                self.assertTrue((root / owner_script).is_file(), owner_script)
+                command = next(route["command"] for route in catalog["routes"] if route["stage"] == stage)
+                if project == single:
+                    self.assertEqual(command["runner"], "powershell")
+                    owner_script = root / command["script"]
+                    self.assertTrue(owner_script.is_file(), owner_script)
+                    arguments = ["pwsh", "-NoProfile", "-File", str(owner_script),
+                                 "-PythonExe", sys.executable, "-SelectedTestModules",
+                                 f"tests.components.{project}.test_probe", "-PreflightValidated"]
+                else:
+                    self.assertEqual(command["runner"], "python")
+                    arguments = [sys.executable, *command["arguments"]]
                 tests = root / "tests/components" / project
                 shutil.rmtree(tests)
                 tests.mkdir(parents=True)
@@ -111,12 +120,6 @@ class ChangedTestSelectionTests(unittest.TestCase):
                             "import unittest\nclass Probe(unittest.TestCase):\n"
                             f"    def test_probe(self): self.assertFalse({fails!r}, 'PROJECT_OWNER_PROBE')\n",
                             encoding="utf-8")
-                        arguments = ["pwsh", "-NoProfile", "-File",
-                                     str(root / owner_script),
-                                     "-PythonExe", sys.executable]
-                        if project == single:
-                            arguments += ["-SelectedTestModules", f"tests.components.{project}.test_probe",
-                                          "-PreflightValidated"]
                         result = subprocess.run(arguments, cwd=root, env=environment, capture_output=True, text=True,
                                                 encoding="utf-8", errors="replace", timeout=60)
                         output = result.stdout + result.stderr
@@ -129,13 +132,14 @@ class ChangedTestSelectionTests(unittest.TestCase):
                         elif project == single:
                             self.assertIn("OA_TEST_PARTITION=PASS", output)
                         else:
-                            self.assertIn("PROJECT_GATE=PASS", output)
+                            self.assertRegex(output, r"(?m)^OK\r?$")
 
     def test_integration_owner_reports_failure_and_per_test_duration(self) -> None:
         with tempfile.TemporaryDirectory(prefix="integration_gate_fixture_") as directory:
             root = Path(directory)
             for subdir in ("tools/repository", "tests/execution", "tests/assembly"):
                 (root / subdir).mkdir(parents=True)
+            (root / "tests/__init__.py").write_text("", encoding="utf-8")
             shutil.copyfile(REPO_ROOT / "tools/repository/verify_integration.ps1", root / "tools/repository/verify_integration.ps1")
             for name in ("require_powershell7.ps1", "gate_unittest.py"):
                 copy_common_script(root / "tools/repository", name)
@@ -224,6 +228,9 @@ class ChangedTestSelectionTests(unittest.TestCase):
             for path in (common, tests, root / "tests/assembly",
                          root / "temporary", root / "ruff", root / "src/msplatform/components"):
                 path.mkdir(parents=True)
+            # Match the checked-out test packages for dotted shard imports.
+            (root / "tests/__init__.py").write_text("", encoding="utf-8")
+            (tests / "__init__.py").write_text("", encoding="utf-8")
             for name in ("verify.ps1", "parallel_gate_support.ps1",
                          "gate_catalog_support.ps1", "require_powershell7.ps1", "gate_unittest.py"):
                 copy_common_script(common, name)
@@ -2206,6 +2213,7 @@ ConvertTo-Json -InputObject $results -Depth 12 -Compress
             shutil.copyfile(REPO_ROOT / "tools/repository/gate_unittest.py", common / "gate_unittest.py")
             tests = root / RF / "analysis"
             tests.mkdir(parents=True)
+            (root / "tests/__init__.py").write_text("", encoding="utf-8")
             for name in names:
                 (tests / (name + ".py")).write_text(
                     "import os,unittest\nclass Probe(unittest.TestCase):\n"
@@ -2457,12 +2465,13 @@ ConvertTo-Json -InputObject $results -Depth 16 -Compress
         }
         cases = [dict(stage="machine_contracts", paths=[path]) for path in modules]
         shared = [f"tests/contracts/test_{name}.py" for name in (
-            "architecture_inventory", "installed_scientific_core", "python_dependency_contract",
+            "installed_scientific_core", "python_dependency_contract",
             "scientific_core_boundaries")]
-        for expected, selection in zip(modules.values(), self.selections(REPO_ROOT, cases), strict=True):
-            self.assertIsNotNone(selection)
-            self.assertCountEqual(selection["Modules"], expected + shared)
-            self.assertTrue(all((REPO_ROOT / path).is_file() for path in selection["Modules"]))
+        for (path, expected), selection in zip(modules.items(), self.selections(REPO_ROOT, cases), strict=True):
+            with self.subTest(path=path):
+                self.assertIsNotNone(selection)
+                self.assertCountEqual(selection["Modules"], expected + shared)
+                self.assertTrue(all((REPO_ROOT / module).is_file() for module in selection["Modules"]))
 
     def test_independent_oa_and_downstream_field_select_actual_readers_and_workers(self) -> None:
         oa_owner = "orthogonal_accelerator__single_reflection_tof_static"
@@ -2733,7 +2742,9 @@ ConvertTo-Json -InputObject $results -Depth 16 -Compress
         shutil.copyfile(REPO_ROOT / "tools/repository/oatof_verify.ps1",
                         common / "oatof_verify.ps1")
         (common / "verify_oa_geometry.ps1").write_text(
-            "# Inert geometry prerequisite for owner transport only.\n", encoding="utf-8")
+            "param($PythonExe)\n"
+            "Add-Content -LiteralPath $env:LEAF_EVENTS -Value 'preflight' -Encoding utf8\n",
+            encoding="utf-8")
         for source in ("src/msplatform/applications/oa_geometry_publication.py",
                        "src/msplatform/components/single_reflection_tof/reflectron_theory.py",
                        "src/msplatform/assembly/models/oa_tof/accelerator_reflectron.py",
@@ -2741,10 +2752,6 @@ ConvertTo-Json -InputObject $results -Depth 16 -Compress
             path = root / source
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text("# Inert theory prerequisite for owner transport only.\n", encoding="utf-8")
-        (root / "src/msplatform/components/orthogonal_accelerator/accelerator_time_focus.py").write_text(
-            "import os, sys\nfrom pathlib import Path\n"
-            "if '--self-test' in sys.argv:\n"
-            "    Path(os.environ['LEAF_EVENTS']).write_text('preflight\\n')\n", encoding="utf-8")
         for package in ("src/msplatform",
                         "src/msplatform/components", "src/msplatform/components/single_reflection_oa_tof",
                         "src/msplatform/components/single_reflection_tof", "src/msplatform/components/orthogonal_accelerator",
@@ -2780,6 +2787,7 @@ ConvertTo-Json -InputObject $results -Depth 16 -Compress
         modules = dependency["modules"]
         unrelated = "tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_unrelated.py"
         (root / "tests/components/single_reflection_oa_tof_mass_analyzer/simion").mkdir(parents=True)
+        (root / "tests/__init__.py").write_text("", encoding="utf-8")
         for relative in [*modules, unrelated, "tests/contracts/test_cross_owner.py"]:
             path = root / relative
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -2897,7 +2905,9 @@ $reports|ConvertTo-Json -Depth 100|Set-Content -LiteralPath (Join-Path $Root 'pl
                 outcome = subprocess.run(command, cwd=root, env=environment, capture_output=True,
                                          text=True, encoding="utf-8", errors="replace", timeout=90)
                 self.assertEqual(outcome.returncode != 0, failed, outcome.stdout + outcome.stderr)
-                self.assertEqual(Path(environment["LEAF_EVENTS"]).read_text().splitlines(), ["preflight"])
+                events = Path(environment["LEAF_EVENTS"])
+                self.assertTrue(events.is_file(), outcome.stdout + outcome.stderr)
+                self.assertEqual(events.read_text(encoding="utf-8-sig").splitlines(), ["preflight"])
                 summary = json.loads((root / (str(failed)+".json")).read_text(encoding="utf-8-sig"))
                 stages = [x for x in summary["stages"] if x["selected"]
                           and x["name"] == "orthogonal_accelerator__single_reflection_tof_static"]

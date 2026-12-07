@@ -15,7 +15,7 @@ RF=ROOT/'src/msplatform/components/rf_multipole'
 class CompilerGovernedCatalogTests(unittest.TestCase):
     def test_current_catalogs_and_old_version_or_status_refusal(self):
         paths=[OA/'design_variables.json',*RF.glob('variants/*/config/design_variables*.json')]
-        self.assertEqual(len(paths),7)
+        self.assertEqual(len(paths),6)
         for path in paths:
             with self.subTest(path=path):
                 document=json.loads(path.read_bytes());validate_schema(document,'design_variable_catalog.schema.json')

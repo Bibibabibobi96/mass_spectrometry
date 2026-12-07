@@ -23,7 +23,6 @@ LIGHTWEIGHT_WORKFLOW = REPO_ROOT / ".github" / "workflows" / "lightweight-gate.y
 FROZEN_INPUT_CONTRACT_TESTS = {
     "tests/contracts/" + name for name in (
         "test_batch_processes.py",
-        "test_architecture_inventory.py",
         "test_execution_runtime.py", "test_frozen_inputs.py",
         "test_immutable_input_process.py", "test_installed_scientific_core.py",
         "test_process_family_identity.py", "test_python_dependency_contract.py",
@@ -1629,7 +1628,17 @@ exit 0
             self.assertEqual(assembly["owner_components"], ["orthogonal_accelerator", "single_reflection_tof"])
             self.assertEqual(assembly["owner"], assembly_name(assembly["owner_components"]))
             for route in typed:
-                self.assertTrue((REPO_ROOT / route["command"]["script"]).is_file())
+                command = route["command"]
+                if route["owner"] == "ion_processor":
+                    self.assertEqual(command["runner"], "python")
+                    self.assertEqual(command["arguments"], [
+                        "-m", "tools.repository.gate_unittest", "discover",
+                        "-s", "tests/components/ion_processor", "-p", "test_*.py",
+                    ])
+                    self.assertTrue((REPO_ROOT / command["arguments"][4]).is_dir())
+                else:
+                    self.assertEqual(command["runner"], "powershell")
+                    self.assertTrue((REPO_ROOT / command["script"]).is_file())
 
         check_complete_attribution(self.routes)
         for route in (route for route in self.routes if "owner_kind" in route):
