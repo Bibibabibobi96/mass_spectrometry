@@ -73,6 +73,80 @@ exit 0
             self.assertEqual(result.returncode, 0, result.stdout+result.stderr)
 
     @unittest.skipUnless(shutil.which("pwsh"), "PowerShell 7 required")
+    def test_finite_prelaunch_configuration_uses_only_the_private_worker_draft(self):
+        repo = Path(__file__).resolve().parents[4]
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            harness = root / "private_configuration.ps1"
+            harness.write_text(r'''
+param($Repo,$Root)
+$ErrorActionPreference='Stop';Set-StrictMode -Version Latest
+. (Join-Path $Repo 'src/msplatform/execution/resources/run_artifact_support.ps1')
+$errors=$null
+$ast=[Management.Automation.Language.Parser]::ParseFile(
+    (Join-Path $Repo 'src/msplatform/applications/resources/run_simion_finite_3d_transport.ps1'),[ref]$null,[ref]$errors)
+if($errors.Count){throw ($errors|Out-String)}
+function Find-Assignment($name){
+    $matches=@($ast.FindAll({param($n)
+        $n-is[Management.Automation.Language.AssignmentStatementAst]-and$n.Operator-eq"Equals"-and$n.Left.Extent.Text-ceq$name
+    },$true))
+    if($matches.Count-ne 1){throw "Missing or ambiguous real assignment: $name"}
+    $matches[0]
+}
+$binding=Find-Assignment '$runConfig'
+$guard=@($ast.FindAll({param($n)
+    $n-is[Management.Automation.Language.IfStatementAst]-and
+    $n.Extent.Text.Contains('RF finite SIMION requires the private Store configuration contribution.')
+},$true))
+if($guard.Count-ne 1){throw 'Missing private configuration guard'}
+$nativeWork=Join-Path $Root 'work';$physicalRunDir=Join-Path $Root 'run'
+New-Item -ItemType Directory -Path $nativeWork,$physicalRunDir|Out-Null
+$public=Join-Path $physicalRunDir 'run_config.json';$draft=Join-Path $nativeWork 'rf_run_configuration.json'
+Set-Content -LiteralPath $public -Value '{"owner":"unaltered"}'
+$original=Get-Content -LiteralPath $public -Raw
+foreach($invalid in @($null,$public)){
+    $package=@{run_config=$public;configuration_contribution=$invalid}
+    Invoke-Expression $binding.Extent.Text
+    $rejected=$false
+    try{Invoke-Expression $guard[0].Extent.Text}
+    catch{$rejected=$_.Exception.Message-ceq'RF finite SIMION requires the private Store configuration contribution.'}
+    if(-not$rejected){throw 'Invalid private configuration was accepted'}
+}
+$package=@{run_config=$public;configuration_contribution=$draft}
+Invoke-Expression $binding.Extent.Text
+Invoke-Expression $guard[0].Extent.Text
+$runDir='not-the-physical-run';$continuationPredecessor='admitted-parent'
+$ProjectId='rf_multipole_ion_optics';$RetentionClass='solver_review'
+Invoke-Expression (Find-Assignment '$planArguments').Extent.Text
+$expected=@('-m','msplatform.applications.rf_continuation','prepare',
+    '--predecessor',$continuationPredecessor,'--project',$ProjectId,'--mode','resolved_design_transport',
+    '--run-dir',$physicalRunDir,'--retention',$RetentionClass,'--output-layout','finite','--private-worker-configuration')
+if(($planArguments|ConvertTo-Json -Compress)-cne($expected|ConvertTo-Json -Compress)){
+    throw 'Finite continuation no longer invokes its actual private-draft reader'
+}
+$scientificConfig=@{run_id='synthetic';inputs=@{};parameters=@{}}
+$writes=@($ast.FindAll({param($n)
+    $n-is[Management.Automation.Language.CommandAst]-and
+    $n.GetCommandName()-ceq'Write-RunJson'-and$n.Extent.Text.Contains('-Path $runConfig')
+},$true))
+if($writes.Count-ne 4){throw 'Expected initial, continued, field and inherited-field snapshots'}
+for($index=0;$index-lt$writes.Count;$index++){
+    $scientificConfig.parameters.revision=$index
+    Invoke-Expression $writes[$index].Extent.Text
+    $saved=Get-Content -LiteralPath $draft -Raw|ConvertFrom-Json
+    if($saved.parameters.revision-ne$index){throw 'Actual snapshot lost scientific authority'}
+}
+if((Get-Content -LiteralPath $public -Raw)-cne$original){throw 'Worker modified owner configuration'}
+'FINITE_PRIVATE_DRAFT=PASS'
+''', encoding="utf-8")
+            result = subprocess.run(
+                ["pwsh", "-NoProfile", "-File", str(harness), str(repo), directory],
+                cwd=repo, capture_output=True, text=True, encoding="utf-8", timeout=30,
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertIn("FINITE_PRIVATE_DRAFT=PASS", result.stdout)
+
+    @unittest.skipUnless(shutil.which("pwsh"), "PowerShell 7 required")
     def test_finite_recovery_rechecks_each_case_actual_missing_unit(self):
         from msplatform.execution.simion_dispatch import plan_simion_dispatch
         from tests.simion.test_resource_scheduler import ResourceSchedulerTests, GIB
@@ -289,30 +363,27 @@ exit 0
                         "artifact_retention": {"policy_version":1,"class":"solver_review","reason":"inert continuation fixture; no native execution"}}), encoding="utf-8")
                 config_path = child / "run_config.json"
                 public_owner = config_path.read_bytes()
-                draft = config_path
-                if mode == "mass_filter_reference":
-                    # Store-shaped owned request provides the private draft address; the public
-                    # owner has not received any scientific contribution at launch.
-                    work = root.resolve() / "work" / "1a2b3c"
-                    work.mkdir(parents=True)
-                    draft = work / "rf_run_configuration.json"
-                    science = json.loads(public_owner)
-                    science["role"] = "rf_quadrupole_simion_mass_filter_run_config"
-                    draft.write_text(json.dumps(science), encoding="utf-8")
-                    request = child / "inputs/store_worker_request.json"
-                    identity = {key: science[key] for key in ("run_id", "project", "mode")}
-                    request.write_text(json.dumps(dict(schema_version=1, role="rf_store_worker_request", **identity,
-                        package=dict(artifact_run_dir=str(child), run_config=str(config_path),
-                            native_work=str(work), configuration_contribution=str(draft),
-                            path_context=dict(artifact_root=str(root))))), encoding="utf-8")
-                    config_path.write_text(json.dumps(dict(**identity, schema_version=2,
-                        artifact_retention=science["artifact_retention"],
-                        inputs=dict(store_worker_request=str(request.resolve())), parameters={})), encoding="utf-8")
-                    public_owner = config_path.read_bytes()
+                # Store-shaped owned request provides the private draft address; the public
+                # owner has not received any scientific contribution at launch.
+                work = root.resolve() / "work" / "1a2b3c"
+                work.mkdir(parents=True)
+                draft = work / "rf_run_configuration.json"
+                science = json.loads(public_owner)
+                science["role"] = ("rf_quadrupole_simion_mass_filter_run_config"
+                                   if mode == "mass_filter_reference" else "rf_quadrupole_simion_run_config")
+                draft.write_text(json.dumps(science), encoding="utf-8")
+                request = child / "inputs/store_worker_request.json"
+                identity = {key: science[key] for key in ("run_id", "project", "mode")}
+                request.write_text(json.dumps(dict(schema_version=1, role="rf_store_worker_request", **identity,
+                    package=dict(artifact_run_dir=str(child), run_config=str(config_path),
+                        native_work=str(work), configuration_contribution=str(draft),
+                        path_context=dict(artifact_root=str(root))))), encoding="utf-8")
+                config_path.write_text(json.dumps(dict(**identity, schema_version=2,
+                    artifact_retention=science["artifact_retention"],
+                    inputs=dict(store_worker_request=str(request.resolve())), parameters={})), encoding="utf-8")
+                public_owner = config_path.read_bytes()
 
                 def prepare():
-                    if draft == config_path:
-                        return prepare_rf_continuation(child, parent, [case], "compact", False, names, "prepared")
                     from contextlib import redirect_stdout
                     from io import StringIO
                     from msplatform.applications.rf_continuation import main
@@ -349,14 +420,21 @@ exit 0
                     (parent / "run_manifest.json").write_text(json.dumps(value), encoding="utf-8")
                 publish()
                 self.assertEqual(prepare()["replay"]["reusable_unit_count"], 0)
-                if draft != config_path:
-                    bound = request.read_bytes()
-                    foreign = json.loads(bound)
-                    foreign["package"]["configuration_contribution"] = str(config_path)
-                    request.write_text(json.dumps(foreign), encoding="utf-8")
-                    with self.assertRaisesRegex(ValueError, "does not match the current managed worker request"):
+                bound = request.read_bytes()
+                foreign = json.loads(bound)
+                foreign["package"]["configuration_contribution"] = str(config_path)
+                request.write_text(json.dumps(foreign), encoding="utf-8")
+                with self.assertRaisesRegex(ValueError, "does not match the current managed worker request"):
+                    prepare()
+                request.write_bytes(bound)
+                if mode == "transport_interface_readiness":
+                    typed = draft.read_bytes()
+                    foreign = json.loads(typed)
+                    foreign["role"] = "rf_quadrupole_simion_mass_filter_run_config"
+                    draft.write_text(json.dumps(foreign), encoding="utf-8")
+                    with self.assertRaisesRegex(ValueError, "changes managed identity"):
                         prepare()
-                    request.write_bytes(bound)
+                    draft.write_bytes(typed)
                 (child / "inputs/simion_whole_unit_replay_plan.json").unlink()
 
                 complete(2)
@@ -675,6 +753,43 @@ try{
             publish()
             full = prepare_rf_continuation(child, parent, ["rf_on"], "compact", False)
             self.assertEqual((full["replay"]["reusable_unit_count"], full["replay"]["replay_unit_count"]), (2, 0))
+            from contextlib import redirect_stdout
+            import io
+            from msplatform.applications.rf_continuation import main
+
+            owner_path = child / "run_config.json"
+            original = owner_path.read_bytes()
+            worker = child / "inputs/store_worker_request.json"
+            work = root / "work" / "finite-simion"
+            work.mkdir(parents=True)
+            draft = work / "rf_run_configuration.json"
+            current = json.loads(original)
+            identity = {key: current[key] for key in ("run_id", "project", "mode")}
+            request = dict(schema_version=1, role="rf_store_worker_request", **identity,
+                           package=dict(path_context=dict(artifact_root=str(root)), native_work=str(work),
+                               artifact_run_dir=str(child), run_config=str(owner_path),
+                               configuration_contribution=str(draft)))
+            worker.write_text(json.dumps(request), encoding="utf-8")
+            owner_path.write_text(json.dumps(dict(current, inputs=dict(store_worker_request=str(worker)),
+                                               parameters={})), encoding="utf-8")
+            owner_bytes = owner_path.read_bytes()
+            draft_content = dict(current, role="multipole_resolved_simion_run_config")
+            draft.write_text(json.dumps(draft_content), encoding="utf-8")
+            command = ["prepare", "--predecessor", str(parent), "--project", current["project"],
+                "--mode", current["mode"], "--run-dir", str(child), "--case", "rf_on", "--retention",
+                "compact", "--output-layout", "finite", "--private-worker-configuration"]
+            decoded = io.StringIO()
+            with redirect_stdout(decoded):
+                self.assertEqual(main(command), 0)
+            self.assertEqual(json.loads(decoded.getvalue())["replay"], full["replay"])
+            with self.assertRaisesRegex(ValueError, "current managed worker request"):
+                main(["prepared" if token == "finite" else token for token in command])
+            draft.write_text(json.dumps(dict(draft_content, role="multipole_resolved_comsol_run_config")),
+                             encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "changes managed identity"):
+                main(command)
+            self.assertEqual(owner_path.read_bytes(), owner_bytes)
+            owner_path.write_bytes(original)
             child_physics = child / "inputs/simion_fly_physics.json"
             unused_changed = json.loads(json.dumps(physics_document))
             unused_changed["cases"]["unused_case"]["rf"] = 3

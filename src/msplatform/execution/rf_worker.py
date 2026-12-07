@@ -121,15 +121,17 @@ def _publish_worker_configuration(session: RunSession, original: dict[str, Any],
         science = _json(path)
     identity = {"run_id"}
     fields = {"role", "inputs", "parameters"}
-    if role == "rf_quadrupole_simion_mass_filter_run_config":
+    if role in {"rf_quadrupole_simion_mass_filter_run_config", "rf_quadrupole_simion_run_config"}:
         identity.update({"schema_version", "project", "mode", "artifact_retention"})
         fields.update({"frozen_python", "project_root", "provenance", "output_dir", "run_dir", "rf_steps_per_period",
             "trajectory_quality", "rf_peak_v", "dc_amplitude_v", "frequency_hz", "waveform",
             "parent_resolved_design_sha256", "particles", "execution_batch_count"})
+        if role == "rf_quadrupole_simion_run_config":
+            fields.update({"source_axial_offset_mm", "operating_point"})
     elif role == "rf_quadrupole_comsol_mass_filter_run_config":
         fields.update({"frozen_python", "compiled_solver_numerics", "solver_numerics_contract_id",
             "solver_numerics_contract_logical_sha256", "solver_numerics_profile_id", "numerical_experiment_id"})
-    elif role == "multipole_resolved_comsol_run_config":
+    elif role in {"multipole_resolved_comsol_run_config", "multipole_resolved_simion_run_config"}:
         identity.update({"schema_version", "project", "mode", "artifact_retention"})
         fields.update({"project_root", "provenance"})
     elif role == "multipole_finite_comsol_analysis_config":
@@ -144,6 +146,17 @@ def _publish_worker_configuration(session: RunSession, original: dict[str, Any],
         owner_names = {key.casefold() for key in original[section]}
         if owner_names & {key.casefold() for key in science[section]}:
             raise ValueError(f"RF worker configuration contribution overwrites owner {section}")
+    if role == "rf_quadrupole_simion_run_config" and (
+            science["parameters"] != {"transport_table_format": "rf_transport_parquet_v1"}):
+        raise ValueError("RF SIMION interface configuration parameters differ")
+    if role == "multipole_resolved_simion_run_config":
+        parameters = science["parameters"]
+        parameter_fields = {"model_level", "transport_table_format", "runtime_profile_id", "design_profile_id",
+                  "case_set", "stop_stage", "operating_mode_id", "operating_point_id"}
+        if (parameters.keys() - {"continuation_predecessor"} != parameter_fields
+                or parameters["model_level"] != "L3" or parameters["stop_stage"] != "transport"
+                or parameters["transport_table_format"] != "rf_transport_parquet_v1"):
+            raise ValueError("RF finite SIMION configuration parameters differ")
     if role == "multipole_finite_comsol_analysis_config":
         parameters = science["parameters"]
         reextract = parameters.get("reextract_from_model")

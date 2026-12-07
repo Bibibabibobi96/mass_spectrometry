@@ -254,7 +254,9 @@ if((Get-Content $two -Raw)-ceq(Get-Content $three -Raw)){throw 'Physical phase c
 $ErrorActionPreference='Stop'
 $script:calls=0
 function Initialize-RfStoreSimionPreparedContinuation {
- param($ManifestPath,$RunDir,$CaseName,$InputNames,$BatchPlanPath,$DispatchPlanPath)
+ param($ManifestPath,$RunDir,$CaseName,$InputNames,$BatchPlanPath,$DispatchPlanPath,
+       $PythonExe,$RepositoryRoot,$RunConfig,$RunConfigPath,[switch]$PrivateWorkerConfiguration)
+ if(-not$PrivateWorkerConfiguration-or$RunConfigPath-cne$privateDraft){throw 'Continuation did not consume the private configuration'}
  if($ManifestPath-cne'parent/run_manifest.json'-or$RunDir-cne$env:RF_TEST_TEMP){throw 'Wrong predecessor or physical owner'}
  foreach($name in @('resolved_design','particle_table','simion_program_source','simion_rf_drive_kernel','simion_iob_builder','simion_gem','simion_fly2','source_states')){
   if($name-cnotin$InputNames){throw "Missing physical identity: $name"}
@@ -268,13 +270,22 @@ function Initialize-RfStoreSimionPreparedContinuation {
 }
 $ContinuationPredecessorManifestPath='parent/run_manifest.json';$package=@{artifact_run_dir=$env:RF_TEST_TEMP}
 $artifactRoot=Join-Path $env:RF_TEST_TEMP 'artifacts/components/rf_multipole_ion_optics'
-$python='unused';$repoRoot=$PWD;$runConfig=@{};$runConfigPath='unused';$runDir='alias'
+$privateDraft=Join-Path $env:RF_TEST_TEMP 'rf_run_configuration.json'
+$python='unused';$repoRoot=$PWD;$runConfig=@{};$runDir='alias'
+$package.configuration_contribution=$privateDraft
 $batchPlan=Join-Path $env:RF_TEST_TEMP 'batches.json';$dispatchPlan=Join-Path $env:RF_TEST_TEMP 'dispatch.json'
 foreach($runner in @('src/msplatform/applications/resources/rf_interface_simion_stage.ps1','src/msplatform/applications/resources/rf_mass_filter_simion_stage.ps1')){
  $path=Join-Path $PWD $runner
  $command=Get-Command $path
  if($null-eq$command.Parameters['ContinuationPredecessorManifestPath']){throw 'Missing public CLI predecessor'}
  $ast=[Management.Automation.Language.Parser]::ParseFile($path,[ref]$null,[ref]$null)
+ $config=@($ast.FindAll({
+  param($node)
+  $node-is[Management.Automation.Language.AssignmentStatementAst]-and$node.Left.Extent.Text-ceq'$runConfigPath'
+ },$true))
+ if($config.Count-ne1){throw 'Configuration has no unique path assignment'}
+ . ([scriptblock]::Create($config[0].Extent.Text))
+ if($runConfigPath-cne$privateDraft){throw 'Runner targets the owner configuration'}
  $bindings=@($ast.FindAll({param($n) $n-is[Management.Automation.Language.IfStatementAst]-and
   $n.Extent.Text.StartsWith('if($ContinuationPredecessorManifestPath)')},$true))
  if($bindings.Count-ne1){throw 'Recovery has no unique normal-entry binding'}

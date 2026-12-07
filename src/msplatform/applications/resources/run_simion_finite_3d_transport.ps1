@@ -97,6 +97,10 @@ $nativeWork=[string]$package.native_work
 if(-not$nativeWork-or-not(Test-Path -LiteralPath $nativeWork -PathType Container)){
   throw 'RF finite transport requires its private Store native work directory.'
 }
+$runConfig=[string]$package['configuration_contribution']
+if(-not $runConfig-or $runConfig-cne(Join-Path $nativeWork 'rf_run_configuration.json')){
+  throw 'RF finite SIMION requires the private Store configuration contribution.'
+}
 $workspacePaths=$storeRequest.package.path_context
 $workspaceRoot=[string]$workspacePaths.workspace
 $ResultPath=[string]$storeRequest.result_path
@@ -251,7 +255,7 @@ New-Item -ItemType Directory -Force -Path $solverDir|Out-Null
 $physicalRunDir=$package.artifact_run_dir
 $workerPackage=$package;$hostReleaseState=@{released=$false;completion=$null;unknown=$false}
 $fieldCheckpointGuard=$null;$fieldCheckpointOutputs=@();$layoutInspectionRequired=$false;$flightIobPath=Join-Path $physicalRunDir 'simion/quad_monolithic.iob'
-$runConfig=$package.run_config;$summary=$package.summary;$manifestRepoRoot=$repoRoot
+$summary=$package.summary;$manifestRepoRoot=$repoRoot
 $resourceBudgetExceeded=$false
 . (Join-Path $executionResources 'host_execution_lease.ps1') -HostContext $hostContext
 $hostExecutionOutcome='failed'
@@ -313,7 +317,6 @@ try{
   $ownerInventory=@($inventory|Where-Object{$_.path-ceq'src/msplatform/applications/resources/run_simion_finite_3d_transport.ps1'})
   if($ownerInventory.Count-ne1-or$ownerInventory[0].sha256-ine$entryScriptHash){throw 'Frozen PowerShell owner differs from the launched source.'}
   $executionCapacityPaths=@($inventory|ForEach-Object{'inputs/code/'+$_.path})
-  $workflowRequestPath=$workerPackage.request_path
   $manifestRepoRoot=$codeRoot
   . (Join-Path $codeRoot 'src/msplatform/adapters/simion/resources/simion_execution.ps1')
   . (Join-Path $codeRoot 'src/msplatform/adapters/simion/resources/simion_field_checkpoint_support.ps1')
@@ -826,7 +829,6 @@ print(json.dumps(prepare_exit_observation_inputs(run,json.loads(resolved.read_te
   $flyPhysicsPath=Join-Path $inputDir 'simion_fly_physics.json'
   Write-RunJson -Path $flyPhysicsPath -Value $flyPhysics -Depth 12
   $runInputs=[ordered]@{design_profiles=$profiles;
-    execution_request=$workflowRequestPath;
     engineering_budget=$engineeringBudget;
     design_profile_resolution=$profileResolution;design_request=$request;design_variables=$variables;
     optimization_envelope=$envelope;operating_mode_registry=$modeRegistry;
@@ -867,7 +869,7 @@ print(json.dumps(prepare_exit_observation_inputs(run,json.loads(resolved.read_te
       $runInputs[$key]=Join-Path $physicalRunDir ([IO.Path]::GetRelativePath($runDir,$value))
     }
   }
-  [ordered]@{schema_version=2;role='multipole_resolved_simion_run_config';run_id=$RunId;project=$ProjectId;
+  $scientificConfig=[ordered]@{schema_version=2;role='multipole_resolved_simion_run_config';run_id=$RunId;project=$ProjectId;
     mode='resolved_design_transport';project_root=$profile.project_root;
     artifact_retention=[ordered]@{policy_version=1;class=$RetentionClass;
       reason=$(if($RetentionClass-eq'compact'){$null}else{$RetentionReason})};
@@ -875,7 +877,8 @@ print(json.dumps(prepare_exit_observation_inputs(run,json.loads(resolved.read_te
     parameters=[ordered]@{model_level='L3';transport_table_format='rf_transport_parquet_v1';runtime_profile_id=$RuntimeProfileId;design_profile_id=$DesignProfileId;
       case_set=$CaseSet;stop_stage=$StopStage;
       operating_mode_id=$modeId;
-      operating_point_id=$(if($sourceFamily){$OperatingPointId}else{$null})}}|ConvertTo-Json -Depth 8|Set-Content -LiteralPath $runConfig -Encoding UTF8
+      operating_point_id=$(if($sourceFamily){$OperatingPointId}else{$null})}}
+  Write-RunJson -Atomic -Path $runConfig -Value $scientificConfig -Depth 100
 
   $continuationUnits=@{};$continuationAllReuse=$false
   if($continuationPredecessor){
@@ -884,7 +887,7 @@ print(json.dumps(prepare_exit_observation_inputs(run,json.loads(resolved.read_te
     }else{@('rf_on')+$(if($CaseSet-ne'primary_only'){@('zero_rf_control')}else{@()})}
     $planArguments=@('-m','msplatform.applications.rf_continuation','prepare',
       '--predecessor',$continuationPredecessor,'--project',$ProjectId,'--mode','resolved_design_transport',
-      '--run-dir',$runDir,'--retention',$RetentionClass,'--output-layout','finite')
+      '--run-dir',$physicalRunDir,'--retention',$RetentionClass,'--output-layout','finite','--private-worker-configuration')
     foreach($case in $continuationCases){$planArguments+=@('--case',$case)}
     if($mechanicalExitEnabled){$planArguments+='--mechanical'}
     Push-Location $codeRoot
@@ -901,11 +904,10 @@ print(json.dumps(prepare_exit_observation_inputs(run,json.loads(resolved.read_te
     if($continuationAllReuse){$resourceIdentityWasUnknown=$false}
     # Preserve the original partition. An unknown resource identity still
     # observes the first missing observation batch before dispatching the rest.
-    $configDocument=Get-Content -LiteralPath $runConfig -Raw -Encoding UTF8|ConvertFrom-Json -AsHashtable
-    $configDocument.inputs.continuation_predecessor_manifest=$ContinuationPredecessorManifestPath
-    $configDocument.inputs.continuation_plan=Join-Path $physicalRunDir 'inputs/simion_whole_unit_replay_plan.json'
-    $configDocument.parameters.continuation_predecessor=$continuationPredecessor
-    Write-RunJson -Path $runConfig -Value $configDocument -Depth 12
+    $scientificConfig.inputs.continuation_predecessor_manifest=$ContinuationPredecessorManifestPath
+    $scientificConfig.inputs.continuation_plan=Join-Path $physicalRunDir 'inputs/simion_whole_unit_replay_plan.json'
+    $scientificConfig.parameters.continuation_predecessor=$continuationPredecessor
+    Write-RunJson -Atomic -Path $runConfig -Value $scientificConfig -Depth 100
   }
 
   $resourceUsage=Join-Path $resultDir 'resource_usage.json'
@@ -941,9 +943,8 @@ print(json.dumps(prepare_exit_observation_inputs(run,json.loads(resolved.read_te
     -CellMm @($resolvedCellMmX,$resolvedCellMmY,$resolvedCellMmZ) -ResponseIds @($paBasisElectrodeIds|Sort-Object -Unique) `
     -Gem2PaArguments @($flyPhysics.gem2pa_args) -RefineArguments @($flyPhysics.refine_args)
   Write-RunJson -Path $fieldIdentityPath -Value $fieldIdentity -Depth 12
-  $fieldConfig=Get-Content -LiteralPath $runConfig -Raw|ConvertFrom-Json -AsHashtable
-  $fieldConfig.inputs.simion_field_identity=$fieldIdentityPath
-  Write-RunJson -Path $runConfig -Value $fieldConfig -Depth 20
+  $scientificConfig.inputs.simion_field_identity=$fieldIdentityPath
+  Write-RunJson -Atomic -Path $runConfig -Value $scientificConfig -Depth 100
   $fieldSource=if($NativeFieldRunPath){$NativeFieldRunPath}else{$continuationPredecessor}
   $fieldPlan=$null
   if($fieldSource){
@@ -951,9 +952,9 @@ print(json.dumps(prepare_exit_observation_inputs(run,json.loads(resolved.read_te
       -ProgramSourcePath (Join-Path $solverDir 'multipole_runtime_program.lua') -Python $python -RepoRoot $codeRoot `
       -TemplateIobPath $templateIob -TemplateConPath $templateCon
     $fieldCheckpointGuard=Protect-RfSimionFieldCheckpoint -Checkpoint $fieldPlan -ExistingProtectedRuns $continuationChain
-    $fieldConfig.inputs.simion_field_checkpoint=[string]$fieldPlan.checkpoint_path
-    $fieldConfig.inputs.simion_field_producer_manifest=[string]$fieldPlan.producer_manifest
-    Write-RunJson -Path $runConfig -Value $fieldConfig -Depth 20
+    $scientificConfig.inputs.simion_field_checkpoint=[string]$fieldPlan.checkpoint_path
+    $scientificConfig.inputs.simion_field_producer_manifest=[string]$fieldPlan.producer_manifest
+    Write-RunJson -Atomic -Path $runConfig -Value $scientificConfig -Depth 100
     $flightIobPath=[string]$fieldPlan.iob_path
     Write-Output "MULTIPOLE_SIMION_FIELD=REUSE PRODUCER=$($fieldPlan.producer_manifest) REFINE=0"
   }else{

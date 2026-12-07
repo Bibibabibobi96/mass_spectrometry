@@ -74,7 +74,10 @@ $RunDirectory=Join-Path $runDir 'simion'
 $resultDir=$package.result_dir
 $logDir=$package.log_dir
 $inputDir=$package.input_dir
-$runConfigPath=$package.run_config
+if (-not $package.ContainsKey('configuration_contribution')) {
+    throw 'RF SIMION interface requires its Store-owned private configuration.'
+}
+$runConfigPath = [string]$package.configuration_contribution
 $runSummary=$package.summary
 $simion = if ($SimionExe) {
     [IO.Path]::GetFullPath($SimionExe)
@@ -94,6 +97,9 @@ try {
     $nativeWork=[string]$package.native_work
     if(-not$nativeWork-or-not(Test-Path -LiteralPath $nativeWork -PathType Container)){
         throw 'RF prepared transport requires its private Store native work directory.'
+    }
+    if ($runConfigPath -cne (Join-Path $nativeWork 'rf_run_configuration.json')) {
+        throw 'RF SIMION interface configuration escaped private work.'
     }
 $sourceParticlePath = [IO.Path]::GetFullPath($ParticleTablePath)
 if (-not (Test-Path -LiteralPath $sourceParticlePath -PathType Leaf)) {
@@ -491,18 +497,18 @@ Write-RfSimionPreparedFlyIdentity -CoreConfig $coreConfig -CaseName 'interface_r
         'src/msplatform/components/rf_multipole/interface_geometry.py',
         'src/msplatform/adapters/simion/particle_source_wire.py','src/msplatform/contracts/particle_physics.py',
         'src/msplatform/contracts/particle_count_policy.py','src/msplatform/contracts/particle_count_policy.json')
-$lifecycle=Get-Content -LiteralPath $runConfigPath -Raw|ConvertFrom-Json -AsHashtable
+$lifecycle=Get-Content -LiteralPath $package.run_config -Raw|ConvertFrom-Json -AsHashtable
 foreach($key in @('artifact_retention')){if($lifecycle.ContainsKey($key)){$runConfig[$key]=$lifecycle[$key]}}
     if(-not$runConfig.Contains('parameters')){$runConfig.parameters=[ordered]@{}}
     $runConfig.parameters.transport_table_format='rf_transport_parquet_v1'
     $trajectoryRetention=if($runConfig.Contains('artifact_retention')){[string]$runConfig.artifact_retention.class}else{'compact'}
 $runConfig.schema_version=$lifecycle.schema_version
-$runConfig | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $runConfigPath -Encoding UTF8
+Write-RunJson -Atomic -Path $runConfigPath -Value $runConfig -Depth 100
 if($ContinuationPredecessorManifestPath){
     $continuation=Initialize-RfStoreSimionPreparedContinuation -ManifestPath $ContinuationPredecessorManifestPath `
         -RunDir $package.artifact_run_dir `
         -PythonExe $python -RepositoryRoot $repoRoot -RunConfig $runConfig -RunConfigPath $runConfigPath `
-        -CaseName 'interface_readiness' -BatchPlanPath $batchPlan -DispatchPlanPath $dispatchPlan `
+        -PrivateWorkerConfiguration -CaseName 'interface_readiness' -BatchPlanPath $batchPlan -DispatchPlanPath $dispatchPlan `
         -InputNames @('resolved_design','particle_table','simion_field_identity',
             'simion_program_source','simion_rf_drive_kernel','simion_iob_builder','simion_gem','simion_gem_include','simion_fly2','source_states',
             'simion_layout_template_iob','simion_layout_template_con')
@@ -521,7 +527,7 @@ $workerSource=Copy-VerifiedRunInput -Source $PSCommandPath -Destination (Join-Pa
 if((Get-RunFileSha256 -Path $workerSource)-cne$entryScriptHash){throw 'Frozen PowerShell worker differs from launched source.'}
 $runConfig.inputs.powershell_worker=$workerSource
 $runConfig.inputs.simion_execution_worker=Copy-VerifiedRunInput -Source (Join-Path $packageRoot 'adapters/simion/resources/simion_execution.ps1') -Destination (Join-Path $inputDir 'simion_execution_worker.ps1')
-Write-RunJson -Path $runConfigPath -Value $runConfig -Depth 20
+Write-RunJson -Atomic -Path $runConfigPath -Value $runConfig -Depth 100
 if($null-eq$continuation-or-not$continuation.all_reused){$hostExecutionLease = Enter-HostExecutionLease -Role SIMION -Stage prepare -RunId $RunId}
 else{$hostExecutionLease=Enter-HostExecutionLease -Role GATE -Stage postprocess -RunId $RunId}
 if($null-eq$continuation-or-not$continuation.all_reused){
@@ -547,7 +553,7 @@ if($null-eq$continuation-or-not$continuation.all_reused){
     $preparedFieldBinding=New-RfPreparedFlyFieldBinding -FieldContext $fieldContext -RunId $RunId `
         -BindingPath (Join-Path $inputDir 'simion_fly_pa_binding.json')
     $runConfig.inputs.simion_fly_pa_binding=$preparedFieldBinding.path
-    Write-RunJson -Path $runConfigPath -Value $runConfig -Depth 20
+    Write-RunJson -Atomic -Path $runConfigPath -Value $runConfig -Depth 100
 }
 
 function New-InterfaceBatchRuns {

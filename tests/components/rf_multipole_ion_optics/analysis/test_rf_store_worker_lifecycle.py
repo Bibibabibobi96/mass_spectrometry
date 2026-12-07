@@ -26,15 +26,21 @@ class RfMassFilterConfigurationTests(unittest.TestCase):
     def test_prepared_simion_mass_filter_configuration_is_published_only_after_verified_stop(self):
         self._exercise_configuration("simion")
 
+    def test_prepared_simion_interface_configuration_is_published_only_after_verified_stop(self):
+        self._exercise_configuration("simion", interface=True)
+
     def test_finite_comsol_configuration_is_published_only_after_verified_stop(self):
         self._exercise_configuration("comsol", finite=True)
+
+    def test_finite_simion_configuration_is_published_only_after_verified_stop(self):
+        self._exercise_configuration("simion", finite=True)
 
     def test_comsol_analysis_configuration_is_published_only_after_verified_stop(self):
         for reextract in (False, True):
             with self.subTest(reextract=reextract):
                 self._exercise_configuration("comsol", finite=True, reextract=reextract)
 
-    def _exercise_configuration(self, solver, *, finite=False, reextract=None):
+    def _exercise_configuration(self, solver, *, finite=False, reextract=None, interface=False):
         from types import SimpleNamespace
         from msplatform.execution import rf_worker
         from msplatform.execution.retention import build_run_manifest
@@ -42,6 +48,13 @@ class RfMassFilterConfigurationTests(unittest.TestCase):
 
         role = ("multipole_resolved_comsol_run_config" if finite
                 else f"rf_quadrupole_{solver}_mass_filter_run_config")
+        finite_simion = finite and solver == "simion"
+        if finite_simion:
+            role = transport._NATIVE_WORKERS["finite-simion"]["configuration_role"]
+            self.assertEqual(role, "multipole_resolved_simion_run_config")
+        if interface:
+            role = transport._NATIVE_WORKERS["interface-simion"]["configuration_role"]
+            self.assertEqual(role, "rf_quadrupole_simion_run_config")
         analysis = reextract is not None
         if analysis:
             role = "multipole_finite_comsol_analysis_config"
@@ -62,6 +75,9 @@ if ($Scenario -ne 'failed_early') {
     if ($Scenario -eq 'collision') {$science.inputs.OWNER_AUTHORITY_0='not-owner'}
     if ($Scenario -eq 'forged_identity') {$science.role='another-producer'}
     if ($Scenario -eq 'forged_retention') {$science.artifact_retention=@{class='compact'}}
+    if ($Scenario -in @('invalid_interface_parameters','invalid_finite_simion_parameters')) {
+        $science.parameters.transport_table_format='forged'
+    }
     if ($Scenario -eq 'invalid_analysis_parameters') {$science.parameters.analysis_only=1}
     if ($Scenario -eq 'forged_owner_fields') {$science.paths=@{artifact_root='wrong'}}
     if ($Scenario -eq 'symlink') {
@@ -114,6 +130,8 @@ if ($Scenario -in @('failed_bound','failed_early','unconfirmed_writer')) {exit 1
             "forged_identity": (ValueError, "^RF worker configuration contribution identity differs$"),
             "forged_retention": (ValueError, "^RF worker configuration contribution identity differs$"),
             "forged_owner_fields": (ValueError, "^RF worker configuration contribution identity differs$"),
+            "invalid_interface_parameters": (ValueError, "^RF SIMION interface configuration parameters differ$"),
+            "invalid_finite_simion_parameters": (ValueError, "^RF finite SIMION configuration parameters differ$"),
             "invalid_analysis_parameters": (ValueError, "^RF finite analysis configuration parameters differ$"),
             "outside": (ValueError, "^RF worker configuration contribution path differs$"),
             "private_output": (ValueError, "^RF worker cannot publish private native work$"),
@@ -125,8 +143,14 @@ if ($Scenario -in @('failed_bound','failed_early','unconfirmed_writer')) {exit 1
             scenarios += ("forged_retention", "forged_owner_fields")
         if analysis:
             scenarios += ("invalid_analysis_parameters",)
+        if interface:
+            scenarios += ("forged_retention", "forged_owner_fields", "invalid_interface_parameters")
+        if finite_simion:
+            scenarios += ("invalid_finite_simion_parameters",)
         if os.name != "nt":  # Windows symlinks require optional developer-mode privilege.
             scenarios += ("symlink",)
+        mode = ("transport_interface_readiness" if interface else
+                "resolved_design_transport" if finite else "mass_filter_reference")
         for scenario in scenarios:
             with self.subTest(scenario=scenario), tempfile.TemporaryDirectory() as temporary:
                 root = Path(temporary).resolve()
@@ -141,7 +165,7 @@ if ($Scenario -in @('failed_bound','failed_early','unconfirmed_writer')) {exit 1
                 for file in (request_path, science_path, authority_path, policy_path):
                     file.write_text("{}", encoding="utf-8")
                 original = dict(run_id=run_id, schema_version=2, project="rf_multipole_ion_optics",
-                    mode="resolved_design_transport" if finite else "mass_filter_reference", project_root=str(root), paths={},
+                    mode=mode, project_root=str(root), paths={},
                     artifact_retention={"policy_version": 1, "class": "solver_review", "reason": "test proof"},
                     inputs=dict(execution_request=str(request_path), owner_authority_0=str(authority_path),
                                 capacity_policy=str(policy_path)), parameters=dict(capability="original"))
@@ -161,6 +185,12 @@ if ($Scenario -in @('failed_bound','failed_early','unconfirmed_writer')) {exit 1
                         artifact_retention=original["artifact_retention"], project_root=str(root/"component"),
                         provenance=dict(particle_source_sha256="fixture"))
                     scientific["parameters"].update(model_level="L3", stop_stage="mesh_build")
+                    if finite_simion:
+                        scientific["parameters"] = dict(model_level="L3", stop_stage="transport",
+                            transport_table_format="rf_transport_parquet_v1", runtime_profile_id="runtime",
+                            design_profile_id="design", case_set="primary_only", operating_mode_id="l3",
+                            operating_point_id=None)
+
                 elif solver == "comsol":
                     scientific.update(compiled_solver_numerics={}, solver_numerics_contract_id="fixture",
                         solver_numerics_contract_logical_sha256="fixture", solver_numerics_profile_id="fixture",
@@ -171,6 +201,9 @@ if ($Scenario -in @('failed_bound','failed_early','unconfirmed_writer')) {exit 1
                         provenance={}, output_dir=str(run/"results"), run_dir=str(run), rf_steps_per_period=20,
                         trajectory_quality=0, rf_peak_v=10., dc_amplitude_v=0., frequency_hz=1.,
                         waveform="sine", parent_resolved_design_sha256="fixture", particles=20, execution_batch_count=2)
+                if interface:
+                    scientific.update(source_axial_offset_mm=0.0, operating_point="fixture",
+                                      parameters={"transport_table_format": "rf_transport_parquet_v1"})
                 (run / "inputs/fixture.json").write_text(json.dumps(scientific), encoding="utf-8")
                 script = root / "inert.ps1"
                 script.write_text(template.replace("__WRITER__", str(writer).replace("'", "''"))
@@ -213,7 +246,8 @@ if ($Scenario -in @('failed_bound','failed_early','unconfirmed_writer')) {exit 1
                     else:
                         self.assertEqual(current["role"], role)
                     if solver == "simion":
-                        self.assertEqual(current["execution_batch_count"], 2)
+                        if not finite_simion:
+                            self.assertEqual(current["execution_batch_count"], 2)
                         self.assertEqual(current["artifact_retention"], original["artifact_retention"])
                         self.assertEqual(current["mode"], original["mode"])
                     self.assertEqual(current["inputs"]["baseline"], str(science_path))
@@ -221,10 +255,14 @@ if ($Scenario -in @('failed_bound','failed_early','unconfirmed_writer')) {exit 1
                     if analysis:
                         expected_parameters = scientific["parameters"]
                     elif finite:
-                        expected_parameters.update(model_level="L3", stop_stage="mesh_build")
+                        expected_parameters = dict(capability="original", **scientific["parameters"])
                         self.assertEqual(current["paths"], original["paths"])
                         self.assertEqual(current["artifact_retention"], original["artifact_retention"])
                         self.assertEqual(current["provenance"], scientific["provenance"])
+                    if interface:
+                        expected_parameters = dict(capability="original", **scientific["parameters"])
+                        self.assertEqual(current["operating_point"], "fixture")
+                        self.assertEqual(current["source_axial_offset_mm"], 0.0)
                     self.assertEqual(current["parameters"], expected_parameters)
                     for name, value in original["inputs"].items():
                         self.assertEqual(current["inputs"][name], value)

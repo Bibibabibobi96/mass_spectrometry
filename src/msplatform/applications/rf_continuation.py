@@ -63,14 +63,19 @@ def prepare_rf_continuation(run: Path, predecessor: Path, cases: list[str], rete
     return result
 
 
-def _prepared_mass_filter_configuration(run: Path, owner: dict) -> dict:
+def _current_worker_configuration(run: Path, owner: dict, output_layout: str) -> dict:
     """Resolve the current draft from the managed request, never a caller path."""
     run = run.resolve(strict=True)
     owner_path = run / "run_config.json"
     request = run / "inputs/store_worker_request.json"
+    role = {
+        ("prepared", "mass_filter_reference"): "rf_quadrupole_simion_mass_filter_run_config",
+        ("prepared", "transport_interface_readiness"): "rf_quadrupole_simion_run_config",
+        ("finite", "resolved_design_transport"): "multipole_resolved_simion_run_config",
+    }.get((output_layout, owner.get("mode")))
     if (owner.get("inputs", {}).get("store_worker_request") != str(request)
             or request.is_symlink() or request.resolve(strict=True) != request
-            or owner.get("mode") != "mass_filter_reference"):
+            or role is None):
         raise ValueError("RF private configuration requires the current managed worker request")
     document = read(request)
     package = document["package"]
@@ -89,7 +94,7 @@ def _prepared_mass_filter_configuration(run: Path, owner: dict) -> dict:
             or draft.is_symlink() or draft.resolve(strict=True) != draft):
         raise ValueError("RF private configuration does not match the current managed worker request")
     current = read(draft)
-    if (current.get("role") != "rf_quadrupole_simion_mass_filter_run_config"
+    if (current.get("role") != role
             or any(current.get(key) != owner.get(key) for key in (*identity, "schema_version", "artifact_retention"))):
         raise ValueError("RF private configuration changes managed identity")
     return current
@@ -118,9 +123,8 @@ def main(argv=None) -> int:
         current=read(args.run_dir/'run_config.json')
         if current.get('project')!=args.project or current.get('mode')!=args.mode:
             raise ValueError('RF current requested project/mode identity differs')
-        if args.private_worker_configuration and args.output_layout != 'prepared':
-            raise ValueError('RF private configuration is only used for prepared SIMION mass filter continuation')
-        draft = _prepared_mass_filter_configuration(args.run_dir, current) if args.private_worker_configuration else None
+        draft = (_current_worker_configuration(args.run_dir, current, args.output_layout)
+                 if args.private_worker_configuration else None)
         result=prepare_rf_continuation(args.run_dir,args.predecessor,args.case,args.retention,args.mechanical,
             args.input_names,args.output_layout,current_configuration=draft)
     print(json.dumps(result,allow_nan=False))
