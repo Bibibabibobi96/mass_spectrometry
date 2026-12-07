@@ -1,0 +1,51 @@
+diff --git a/src/msplatform/analysis/ip_diagnostics.py b/src/msplatform/analysis/ip_diagnostics.py
+index d7050190b9dcb7cc1917b20d24c347b6e1006531..c9073a26d4fb9a733ef49656585b77289438e470 100644
+--- a/src/msplatform/analysis/ip_diagnostics.py
++++ b/src/msplatform/analysis/ip_diagnostics.py
+@@ -419,7 +419,6 @@
+         matched_key = "same_ids_at_admission" if "injected_source" in data["config"] else "same_ids_at_birth"
+         partition = _partition(data, rows)
+         stages[label] = dict(census=partition["counts"], census_weight_sums=partition["weight_sums"],
+-                             alive_particle_ids=[row["particle_id"] for row in alive],
+                              alive=describe(alive), **{matched_key:describe([data["sources"][row["particle_id"]] for row in alive])})
+     return dict(schema_version=1,role="ion_processor_cooling_distributions",source_count=len(data["sources"]),
+                 source=describe(list(data["sources"].values())),stages=stages,
+diff --git a/tests/components/ion_processor/test_diagnostics.py b/tests/components/ion_processor/test_diagnostics.py
+index 9c1c1e49f92423f124a6c29d71696773b0c464f9..d6e1cb181369e4f54a351b9241cb8086a96f1c6d 100644
+--- a/tests/components/ion_processor/test_diagnostics.py
++++ b/tests/components/ion_processor/test_diagnostics.py
+@@ -313,10 +313,14 @@
+             prepare_data(self.run, historical_sample_record=self.sample_record())
+ 
+     def test_cooling_distributions_preserve_loss_and_unknown_cohorts(self) -> None:
+-        data=prepare_data(self.run, historical_sample_record=self.sample_record())
+-        snapshots=[]
++        from msplatform.io.manifest_records import file_record
++        from msplatform.results import ip_diagnostics as product
++
++        data=prepare_data(self.run, historical_sample_record=self.sample_record())
++        snapshots, evolution = [], []
+         for label,time in data["snapshots"]:
+-            _,states=census(data,time)
++            counts, states = census(data, time)
++            evolution.append(counts)
+             snapshots.extend(dict(snapshot=label,**state) for state in states)
+         result=cooling_statistics(data,snapshots)
+         self.assertEqual(result["source_count"],3)
+@@ -324,7 +328,15 @@
+         transfer=result["stages"]["transfer"]
+         self.assertEqual(transfer["census"]["lost"],1)
+         self.assertEqual(transfer["census"]["unknown"],1)
+-        self.assertEqual(transfer["alive_particle_ids"],[1])
++        self.assertNotIn("alive_particle_ids", transfer)
++        output = self.run / "results"
++        tables, context = product.write_diagnostic_tables(output, dict(snapshots=snapshots, census=evolution), data)
++        summary = output / "diagnostics_summary.json"
++        summary.write_text(json.dumps(dict(schema_version=2, kind=product.KIND, role="ion_processor_diagnostics_summary",
++            source_particle_count=3, tables=tables, table_context=context)), encoding="utf-8")
++        table = product.read_ip_diagnostic_table(file_record(summary), "snapshots")
++        self.assertEqual([(row["particle_id"], row["status"]) for row in table.to_pylist()
++                          if row["snapshot"] == "transfer"], [(1, "alive"), (2, "lost"), (3, "unknown")])
+         self.assertEqual(transfer["same_ids_at_birth"]["total"]["count"],1)
+         self.assertEqual(transfer["alive"]["x"]["mean_ev"],transfer["alive"]["total"]["mean_ev"])
+         self.assertEqual(transfer["alive"]["y"]["mean_ev"],0)
