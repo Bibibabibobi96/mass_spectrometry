@@ -19,85 +19,189 @@ from msplatform.execution.retention import file_record
 class MrtofBatchContinuationTests(unittest.TestCase):
     def test_protection_projection_covers_multigeneration_and_rejects_unbound_source(self):
         with tempfile.TemporaryDirectory() as directory:
-            runs = Path(directory) / "artifacts/projects/instrument_assembly/runs"
-            original, second, third = (runs / name for name in ("old", "middle", "new"))
+            root = Path(directory).resolve()
+            runs = root / "assets/native_stage/00"
+            original, second, third = (runs / name / "runs" / name for name in ("first", "middle", "last"))
             for path in (original, second, third):
                 path.mkdir(parents=True)
             log = original / "joint_flight_batch_001.log"
             exit_fact = original / "owner_exit.json"
             log.write_text("sealed native output")
             exit_fact.write_text('{"role":"simion_batch_owner_exit"}')
-            def seal(run, inputs, outputs):
+
+            def seal(run, inputs, outputs, mode="oa_mr"):
+                identity = dict(run_id=run.name, project="instrument_assembly", mode=mode)
                 config = run / "run_config.json"
-                config.write_text(json.dumps({"run_id": run.name, "project": "instrument_assembly",
-                    "mode": "prepared_joint", "inputs": {key: str(path) for key, path in inputs.items()}}))
-                (run / "run_manifest.json").write_text(json.dumps({"role": "simulation_run_manifest", "status": "failed",
-                    "run_id": run.name, "project": "instrument_assembly", "mode": "prepared_joint",
-                    "run_config": file_record(config), "inputs": {key: file_record(path) for key, path in inputs.items()},
-                    "outputs": [file_record(path) for path in outputs]}))
+                config.write_text(json.dumps(dict(identity, inputs={key: str(path) for key, path in inputs.items()})))
+                (run / "run_manifest.json").write_text(json.dumps(dict(identity, role="simulation_run_manifest",
+                    status="failed", run_config=file_record(config),
+                    inputs={key: file_record(path) for key, path in inputs.items()},
+                    outputs=[file_record(path) for path in outputs])))
+
+            def projection():
+                return continuation_protection_projection(third, store_root=root,
+                    owner_manifest=lambda path: json.loads(path.read_bytes()))
+
+            second_inputs = {"reused_batch_001_log": log, "reused_batch_001_owner_exit": exit_fact,
+                             "continuation_parent_manifest": original / "run_manifest.json"}
+            third_inputs = dict(second_inputs, continuation_parent_manifest=second / "run_manifest.json")
             seal(original, {}, [log, exit_fact])
-            seal(second, {"reused_batch_001_log": log, "reused_batch_001_owner_exit": exit_fact,
-                          "continuation_parent_manifest": original / "run_manifest.json"}, [])
-            seal(third, {"reused_batch_001_log": log, "reused_batch_001_owner_exit": exit_fact,
-                         "continuation_parent_manifest": second / "run_manifest.json"}, [])
-            projection = continuation_protection_projection(third)
-            self.assertCountEqual(projection["run_directories"], [str(original), str(second), str(third)])
-            self.assertIn(str(log), projection["files"])
-            self.assertIn(str(exit_fact), projection["files"])
-            self.assertEqual(len(projection["manifests"]), 3)
-            cli = subprocess.run([sys.executable, "-m",
-                "msplatform.results.mr_batch_continuation",
-                "--predecessor-run-dir", str(third)],
-                cwd=Path(directory), env={**os.environ, "PYTHONPATH": str(Path(__file__).resolve().parents[4] / "src")},
-                capture_output=True, text=True, timeout=30)
-            self.assertEqual(cli.returncode, 0, cli.stdout + cli.stderr)
-            self.assertEqual(json.loads(cli.stdout), projection)
-            self.assertEqual(cli.stdout, json.dumps(projection) + "\n")
-            source_manifest_path = original / "run_manifest.json"
-            source = json.loads(source_manifest_path.read_text())
-            source["outputs"][0]["sha256"] = "0" * 64
-            source_manifest_path.write_text(json.dumps(source))
-            with self.assertRaises((ValueError, AssertionError, ContractError)):
-                continuation_protection_projection(third)
+            seal(second, second_inputs, [])
+            seal(third, third_inputs, [])
+            report = projection()
+            self.assertCountEqual(report["run_directories"], [str(original), str(second), str(third)])
+            self.assertIn(str(log), report["files"])
+            self.assertIn(str(exit_fact), report["files"])
+            self.assertEqual(len(report["manifests"]), 3)
+            seal(original, {}, [log, exit_fact], mode="prepared_joint")
+            seal(second, second_inputs, [])
+            seal(third, third_inputs, [])
+            with self.assertRaisesRegex(ContractError, "terminal owner run"):
+                projection()
+            seal(original, {}, [exit_fact])
+            seal(second, second_inputs, [])
+            seal(third, third_inputs, [])
+            with self.assertRaisesRegex(ContractError, "not bound by its source"):
+                projection()
 
     def test_current_preparation_cli_is_rejected_without_creating_a_plan(self):
         with tempfile.TemporaryDirectory() as directory:
             output = Path(directory) / "output"
-            cli = subprocess.run([sys.executable, "-m",
-                "msplatform.applications.mr_batch_continuation",
-                "--predecessor-run-dir", directory, "--current-run-config", str(Path(directory) / "current.json"),
-                "--output-dir", str(output), "--current-preparation", str(Path(directory) / "prepared.json")],
-                cwd=Path(__file__).resolve().parents[4], capture_output=True, text=True, timeout=30)
-            self.assertNotEqual(cli.returncode, 0)
-            self.assertIn("unrecognized arguments: --current-preparation", cli.stderr)
-            self.assertFalse((output / "simion_whole_unit_replay_plan.json").exists())
+            source = Path(__file__).resolve().parents[4] / "src"
+            for option, value in (("--current-preparation", Path(directory) / "prepared.json"),
+                                  ("--output-dir", output)):
+                with self.subTest(option=option):
+                    cli = subprocess.run([sys.executable, "-m", "msplatform.applications.mr_batch_continuation",
+                        "--predecessor-run-dir", directory, "--current-run-config", str(Path(directory) / "current.json"),
+                        option, str(value)], cwd=directory, env={**os.environ, "PYTHONPATH": str(source)},
+                        capture_output=True, text=True, timeout=30)
+                    self.assertNotEqual(cli.returncode, 0)
+                    self.assertIn("unrecognized arguments: " + option, cli.stderr)
+                    self.assertFalse(output.exists())
 
-    def test_outside_cwd_current_planner_and_retired_cli_preserve_complete_batch_reuse(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            parent, current = self._fixture(root, static_mode="native_static_pa")
-            (parent / "logs/native_two_prism_flight__batch02.log").write_text(
-                "MRTOF_EVENT terminal ion=2 splat=1 t_us=1\n"
-                "MRTOF_EVENT terminal ion=1 splat=1 t_us=1\n"
-                "status,Fly completed. 2 splats\nIOB_FLIGHT: PASS iob=source.iob\n")
-            self._seal_oa_parent(parent)
-            before = {path: path.read_bytes() for path in root.rglob("*") if path.is_file()}
-            output = root / "owned_replay"
-            env = {**os.environ, "PYTHONPATH": str(Path(__file__).resolve().parents[4] / "src")}
-            cli = subprocess.run([sys.executable, "-B", "-m", "msplatform.applications.mr_batch_continuation",
-                "--predecessor-run-dir", str(parent), "--current-run-config", str(current), "--output-dir", str(output)],
-                cwd=root, env=env, capture_output=True, text=True, timeout=30)
-            self.assertEqual(cli.returncode, 0, cli.stdout + cli.stderr)
-            self.assertEqual(cli.stdout.strip(), "MRTOF_BATCH_CONTINUATION=PASS COMPLETED=3 REPLAY=0")
-            plan = json.loads((output / "simion_whole_unit_replay_plan.json").read_bytes())
-            self.assertEqual([batch["action"] for batch in plan["batches"]], ["reuse", "reuse"])
-            self.assertEqual([batch["offset"] for batch in plan["batches"]], [0, 1])
-            self.assertEqual({path: path.read_bytes() for path in before}, before)
-            old = subprocess.run([sys.executable, "-B", "-m", "msplatform.workflows.mr_design.batch_continuation", "--help"],
-                cwd=root, env=env, capture_output=True, text=True, timeout=30)
-            self.assertNotEqual(old.returncode, 0)
-            self.assertIn("No module named msplatform.workflows.mr_design.batch_continuation", old.stderr)
-            self.assertEqual(list(output.iterdir()), [output / "simion_whole_unit_replay_plan.json"])
+    def test_current_planner_reuses_stopped_registered_store_and_rejects_unregistered_copy(self):
+        from contextlib import ExitStack, contextmanager, redirect_stdout
+        from io import StringIO
+        import shutil
+
+        from msplatform.applications import mr_batch_continuation, oa_mr
+        from msplatform.execution import native_source_guard, owner, processes
+        from msplatform.execution.completion import no_particle_batch_completion_api
+        from msplatform.execution.native_artifact_controls import protect_native_source_claims
+        from msplatform.execution.stage_sources import declare_stage_payload
+        from msplatform.io.mr_batch_events import FORMAT, ID_SPACE, write_batch_events
+        from tests.contracts.test_native_stage_writer_attribution import NativeStageWriterAttributionTests
+
+        fixture = NativeStageWriterAttributionTests()
+        fixture.setUp()
+        self.addCleanup(fixture.doCleanups)
+        root, store = fixture.root, fixture.store
+        run_id = "20261207_180000__test__python__oa-mr-replay"
+        sources = {}
+
+        def action(session):
+            parent, current = self._fixture(root, static_mode="native_static_pa", parent=session.artifact_run_dir)
+            receipt = parent / "results/batches/batch_001/owner_exit.json"
+            event_path = receipt.with_name("events.parquet")
+            events = write_batch_events(event_path, [dict(kind="terminal", ion=1, t_us=1, splat=1,
+                turns=0, central_crossings=0, x_mm=0, y_mm=0, z_mm=0, vx_mm_us=0, vy_mm_us=0, vz_mm_us=0)],
+                offset=0, count=1)
+            terminal = json.loads(receipt.read_bytes())
+            terminal["scientific_event_output"] = dict(format=FORMAT, id_space=ID_SPACE,
+                events_path=str(event_path), events_record=events)
+            receipt.write_text(json.dumps(terminal), encoding="utf-8")
+            updated = json.loads(current.read_bytes())
+            updated["paths"] = {"artifact_root": str(store.root)}
+            current.write_text(json.dumps(updated), encoding="utf-8")
+            outputs = declare_stage_payload(session, declare_path_inputs=True)
+            sources.update(parent=parent, current=current)
+            return dict(fixture._result(), status="failed", output_paths=outputs,
+                        summary={"run_id": run_id, "status": "failed", "reason": "inert stopped batch"})
+
+        @contextmanager
+        def portable_identity(path, *, expected_bytes=None, expected_sha256=None):
+            before = file_record(path)
+            if expected_bytes is not None:
+                self.assertEqual((before["bytes"], before["sha256"]), (expected_bytes, expected_sha256.upper()))
+            yield
+            self.assertEqual(file_record(path), before)
+
+        with ExitStack() as held:
+            held.enter_context(unittest.mock.patch.dict(os.environ, {"MASS_SPECTROMETRY_HOST_RESOURCE_TOKEN": ""}))
+            held.enter_context(unittest.mock.patch.object(owner, "path_capacity",
+                return_value={"legacy_windows_compatible": True}))
+            if os.name != "nt":
+                held.enter_context(unittest.mock.patch.object(native_source_guard, "guarded_file_identity", portable_identity))
+                held.enter_context(unittest.mock.patch.object(mr_batch_continuation, "guarded_file_identity", portable_identity))
+            with owner.standalone_native_store(store, task_key="replay", budget=2**20):
+                result = owner.run_managed_stage(fixture.context, artifact_store=store,
+                    descriptor=dict(project="instrument_assembly", mode="oa_mr", software=[]),
+                    run_id=run_id, payload={}, committed_new_bytes=2**17,
+                    commitment_inputs=[file_record(fixture.capacity, "required_evidence")],
+                    retention={"policy_version": 1, "class": "compact", "reason": None},
+                    expected_operation_ids=(), operation_dependencies={}, action=action,
+                    action_record=file_record(Path(__file__), "required_evidence"),
+                    completion_api=no_particle_batch_completion_api)
+            self.assertEqual(result["status"], "failed")
+            parent, current = sources["parent"], sources["current"]
+            self.assertEqual(store.native_run_status(run_id)["state"], "failed")
+            manifest = Path(result["manifest"]["path"])
+            before = manifest.read_bytes()
+            with ExitStack() as admitted:
+                oa_mr._guard_continuation(admitted, parent, artifact_store=store)
+            unregistered = root / "projects/instrument_assembly/runs" / run_id
+            shutil.copytree(parent, unregistered)
+            current_id = run_id + "-current"
+            with store.inplace_asset("native_stage", "local-continuation-writer", run_id=current_id) as (_, asset, _, _):
+                current_path = asset / "runs" / current_id / "run_config.json"
+                current_path.parent.mkdir(parents=True)
+                current_data = dict(json.loads(current.read_bytes()), project="instrument_assembly",
+                                    mode="oa_mr", run_id=current_id)
+                current_path.write_text(json.dumps(current_data), encoding="utf-8")
+                output = current_path.parent / "inputs/mrtof_batch_continuation"
+
+                def launch(predecessor, configuration=current_path):
+                    return mr_batch_continuation.main(["--predecessor-run-dir", str(predecessor),
+                                                       "--current-run-config", str(configuration)])
+
+                with self.assertRaisesRegex(ValueError, "selected Store"):
+                    launch(unregistered)
+                ready_config = parent / "run_config.json"
+                with self.assertRaisesRegex(ContractError, "registered writing stage"):
+                    launch(parent, ready_config)
+                self.assertFalse(output.exists())
+                with redirect_stdout(StringIO()) as stdout:
+                    self.assertEqual(launch(parent), 0)
+                self.assertIn("COMPLETED=1 REPLAY=2", stdout.getvalue())
+                plan = json.loads((output / "simion_whole_unit_replay_plan.json").read_bytes())
+                self.assertEqual([batch["action"] for batch in plan["batches"]], ["reuse", "replay"])
+            self.assertEqual(manifest.read_bytes(), before)
+
+            # A ready ancestor may be collected; its exact Store identity must be retained.
+            ready_id = run_id + "-ready"
+            dependency = store.new_work()
+            (dependency / "input.txt").write_text("inert transport", encoding="utf-8")
+            source_id = store.put_asset("fixture", "continuation-ready-claim", dependency)
+
+            def ready_action(session):
+                session.run_process("proof", executable=fixture.context.python_executable,
+                                    arguments=["-c", "pass"], role="GATE", stage="software_tests", limits=None)
+                return fixture._result()
+
+            with (unittest.mock.patch.object(processes, "_invoke_native_artifact_owner", side_effect=fixture._bridge),
+                  owner.standalone_native_store(store, task_key="replay-ready", budget=2**20),
+                  store.claim_token(source_id) as (claim_id, _), protect_native_source_claims(store, (claim_id,))):
+                ready = owner.run_managed_stage(fixture.context, artifact_store=store,
+                    descriptor=dict(project="instrument_assembly", mode="oa_mr", software=[]),
+                    run_id=ready_id, payload={}, committed_new_bytes=2**17,
+                    commitment_inputs=[file_record(fixture.capacity, "required_evidence")],
+                    retention={"policy_version": 1, "class": "compact", "reason": None},
+                    expected_operation_ids=("proof",), operation_dependencies={}, action=ready_action,
+                    action_record=file_record(Path(__file__), "required_evidence"),
+                    completion_api=no_particle_batch_completion_api)
+            with ExitStack() as admitted:
+                self.assertEqual(oa_mr._guard_continuation(admitted, Path(ready["manifest"]["path"]).parent,
+                    artifact_store=store), {store.native_run_status(ready_id)["asset_id"]})
 
     def test_owned_staging_rejects_input_roots_and_nonempty_foreign_directory(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -119,6 +223,20 @@ class MrtofBatchContinuationTests(unittest.TestCase):
                                     "batch_index": index, "completed": True, "exit_code": code}))
         return path
 
+    def _seal_terminal_events(self, root: Path, index: int, *, offset: int, ions: tuple[int, ...]) -> Path:
+        from msplatform.io.mr_batch_events import FORMAT, ID_SPACE, write_batch_events
+
+        receipt = root / f"results/batches/batch_{index:03d}/owner_exit.json"
+        path = receipt.with_name("fixture_terminal.parquet")
+        events = [dict(kind="terminal", ion=ion, t_us=1, splat=1, turns=0, central_crossings=0,
+                       x_mm=0, y_mm=0, z_mm=0, vx_mm_us=0, vy_mm_us=0, vz_mm_us=0) for ion in ions]
+        record = write_batch_events(path, events, offset=offset, count=len(ions))
+        terminal = json.loads(receipt.read_bytes())
+        terminal["scientific_event_output"] = dict(format=FORMAT, id_space=ID_SPACE,
+            events_path=str(path), events_record=record)
+        receipt.write_text(json.dumps(terminal), encoding="utf-8")
+        return path
+
     def test_owner_exit_missing_or_nonzero_replays_only_that_complete_batch(self) -> None:
         for state in ("missing", "nonzero"):
             with self.subTest(state=state), tempfile.TemporaryDirectory() as directory:
@@ -133,12 +251,15 @@ class MrtofBatchContinuationTests(unittest.TestCase):
                                                 output_dir=root / "recovery")
                 self.assertEqual(plan["batches"][0]["action"], "replay")
 
-    def _fixture(self, root: Path, *, static_mode: str | None = None) -> tuple[Path, Path]:
-        parent = root / "parent"
+    def _fixture(self, root: Path, *, static_mode: str | None = None,
+                 parent: Path | None = None) -> tuple[Path, Path]:
+        managed = parent is not None
+        if parent is None:
+            parent = root / "parent"
         current = root / "current"
         for run in (parent, current):
-            (run / "inputs").mkdir(parents=True)
-            (run / "logs").mkdir()
+            (run / "inputs").mkdir(parents=True, exist_ok=True)
+            (run / "logs").mkdir(exist_ok=True)
 
         def materialize(run: Path) -> dict[str, str]:
             inputs: dict[str, str] = {}
@@ -188,10 +309,10 @@ class MrtofBatchContinuationTests(unittest.TestCase):
             "launched_particle_count": 3,
         }
         parent_config = parent / "run_config.json"
-        parent_config.write_text(
-            json.dumps({"parameters": parameters, "inputs": parent_inputs}) + "\n",
-            encoding="utf-8",
-        )
+        parent_data = json.loads(parent_config.read_bytes()) if managed else {"inputs": {}, "parameters": {}}
+        parent_data["parameters"].update(parameters)
+        parent_data["inputs"].update(parent_inputs)
+        parent_config.write_text(json.dumps(parent_data) + "\n", encoding="utf-8")
         current_config = current / "run_config.json"
         current_config.write_text(
             json.dumps({"parameters": parameters, "inputs": current_inputs}) + "\n",
@@ -207,6 +328,9 @@ class MrtofBatchContinuationTests(unittest.TestCase):
         partial = parent / "logs" / "native_two_prism_flight__batch02.log"
         partial.write_text("MRTOF_EVENT terminal ion=1 splat=1 t_us=2\n", encoding="utf-8")
         exits = [self._exit(parent, i) for i in (1, 2)]
+        if managed:
+            return parent, current_config
+        events = self._seal_terminal_events(parent, 1, offset=0, ions=(1,))
         manifest_inputs = {role: file_record(Path(path)) for role, path in parent_inputs.items()}
         (parent / "run_manifest.json").write_text(
             json.dumps(
@@ -219,7 +343,7 @@ class MrtofBatchContinuationTests(unittest.TestCase):
                     "outputs": [
                         {"path": str(complete), "sha256": file_sha256(complete)},
                         {"path": str(partial), "sha256": file_sha256(partial)},
-                        *[file_record(path) for path in exits],
+                        *[file_record(path) for path in (*exits, events)],
                     ],
                 }
             )
@@ -326,7 +450,8 @@ class MrtofBatchContinuationTests(unittest.TestCase):
         manifest["inputs"] = {key: file_record(Path(value))
             for key, value in json.loads(config.read_text())["inputs"].items()}
         manifest["outputs"] = [file_record(path) for path in sorted((parent / "logs").glob("*.log"))]
-        manifest["outputs"] += [file_record(path) for path in sorted((parent / "results/batches").glob("*/owner_exit.json"))]
+        for filename in ("owner_exit.json", "fixture_terminal.parquet"):
+            manifest["outputs"] += [file_record(path) for path in sorted((parent / "results/batches").glob(f"*/{filename}"))]
         manifest_path.write_text(json.dumps(manifest)+"\n")
 
     def test_oa_zero_replay_retains_original_batch_plan_offsets_and_logs_without_pa(self):
@@ -337,6 +462,7 @@ class MrtofBatchContinuationTests(unittest.TestCase):
                 "MRTOF_EVENT terminal ion=2 splat=1 t_us=1\n"
                 "MRTOF_EVENT terminal ion=1 splat=1 t_us=1\n"
                 "status,Fly completed. 2 splats\nIOB_FLIGHT: PASS iob=source.iob\n")
+            self._seal_terminal_events(parent, 2, offset=1, ions=(2, 1))
             self._seal_oa_parent(parent)
             plan = build_continuation_plan(predecessor_run_dir=parent,
                 current_run_config=current, output_dir=root / "recovery")
@@ -382,6 +508,7 @@ class MrtofBatchContinuationTests(unittest.TestCase):
                 "MRTOF_EVENT terminal ion=2 splat=1 t_us=1\n"
                 "MRTOF_EVENT terminal ion=1 splat=1 t_us=1\n"
                 "status,Fly completed. 2 splats\nIOB_FLIGHT: PASS iob=source.iob\n")
+            self._seal_terminal_events(parent, 2, offset=1, ions=(2, 1))
             self._seal_oa_parent(parent)
             plan = build_continuation_plan(predecessor_run_dir=parent,
                 current_run_config=current, output_dir=root / "recovery")
@@ -441,7 +568,7 @@ class MrtofBatchContinuationTests(unittest.TestCase):
                     log = parent / "logs/native_two_prism_flight__batch01.log"
                     text = log.read_text()
                     log.write_text(text.replace("t_us=1", "t_us=9") if change == "tampered" else
-                                   text.replace("terminal ion=1", "terminal ion=2"))
+                                   text.replace("completed. 1 splats", "completed. 2 splats"))
                 with self.assertRaises(ContractError):
                     build_continuation_plan(predecessor_run_dir=parent,
                         current_run_config=current, output_dir=root / "recovery")
@@ -457,12 +584,14 @@ class MrtofBatchContinuationTests(unittest.TestCase):
             config["inputs"]["simion_execution_batch_plan"] = first["batch_plan"]["path"]
             config["inputs"]["reused_batch_001_log"] = first["batches"][0]["terminal_outputs"][0]["path"]
             config["inputs"]["reused_batch_001_owner_exit"] = first["batches"][0]["terminal_outputs"][1]["path"]
+            config["inputs"]["reused_batch_001_scientific_events"] = first["batches"][0]["terminal_outputs"][2]["path"]
             second_config.write_text(json.dumps(config))
             (second / "logs/native_two_prism_flight__batch02.log").write_text(
                 "MRTOF_EVENT terminal ion=2 splat=1 t_us=1\n"
                 "MRTOF_EVENT terminal ion=1 splat=1 t_us=1\n"
                 "status,Fly completed. 2 splats\nIOB_FLIGHT: PASS iob=replayed.iob\n")
             self._exit(second, 2)
+            self._seal_terminal_events(second, 2, offset=1, ions=(2, 1))
             (second / "run_manifest.json").write_text(json.dumps(dict(
                 role="simulation_run_manifest", run_id="second", status="failed",
                 run_config=dict(sha256=file_sha256(second_config)),

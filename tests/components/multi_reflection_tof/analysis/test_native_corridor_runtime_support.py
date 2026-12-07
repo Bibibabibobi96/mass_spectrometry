@@ -1,5 +1,4 @@
 """Behavior fixture for bounded private native-family preparation."""
-import hashlib
 import json
 import os
 from pathlib import Path
@@ -16,56 +15,6 @@ SUPPORT = REPO / "src/msplatform/adapters/simion/resources/native_corridor_runti
 
 
 class NativeCorridorRuntimeSupportTest(unittest.TestCase):
-    def invoke_continuation_protection(self, code_root: Path, parent: Path, workspace: Path) -> subprocess.CompletedProcess:
-        script = r"""
-param($Support,$Parent,$CodeRoot,$Python)
-$ErrorActionPreference='Stop'
-. $Support
-function Update-ArtifactWorkflowCapacitySession {
-  throw 'Legacy continuation capacity renewal must not be called'
-}
-$guards=[Collections.Generic.List[object]]::new()
-try {
-  $null=Protect-MrtofContinuationEvidence -Parent $Parent -Session ([pscustomobject]@{lease_id='fixture'}) -Python $Python -RepoRoot $CodeRoot -Guards $guards
-  Write-Output 'CONTINUATION_PROTECTION=PASS'
-} finally {
-  foreach($guard in $guards){$guard.Dispose()}
-}
-"""
-        fixture = workspace / "invoke.ps1"
-        fixture.write_text(script, encoding="utf-8")
-        caller = workspace / "caller"
-        caller.mkdir()
-        return subprocess.run(
-            ["pwsh", "-NoProfile", "-NonInteractive", "-File", str(fixture),
-             str(SUPPORT), str(parent), str(code_root), sys.executable],
-            cwd=caller, capture_output=True, text=True, encoding="utf-8", errors="replace",
-            timeout=30, env={**os.environ, "PYTHONPATH": str(workspace / "unselected")},
-        )
-
-    @staticmethod
-    def continuation_run(workspace: Path, status: str = "success") -> Path:
-        run = workspace / "artifacts/assemblies/instrument_assembly/runs/fixture-run"
-        run.mkdir(parents=True)
-        config = run / "run_config.json"
-        config.write_text(json.dumps({"run_id": run.name, "project": "instrument_assembly",
-                                      "mode": "prepared_joint", "inputs": {}}), encoding="utf-8")
-        payload = config.read_bytes()
-        manifest = {
-            "role": "simulation_run_manifest", "status": status, "run_id": run.name,
-            "project": "instrument_assembly", "mode": "prepared_joint",
-            "run_config": {"path": str(config), "exists": True, "bytes": len(payload),
-                           "sha256": hashlib.sha256(payload).hexdigest()},
-            "inputs": {}, "outputs": [],
-        }
-        (run / "run_manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
-        return run
-
-    def selected_continuation_source(self, workspace: Path) -> Path:
-        selected = workspace / "selected"
-        shutil.copytree(REPO / "src/msplatform", selected / "src/msplatform")
-        return selected
-
     @unittest.skipUnless(os.environ.get('SIMION_EXE'), 'requires explicit SIMION_EXE')
     def test_real_workbench_loader_preserves_refinable_collision_without_writing(self):
         script = r"""
@@ -187,86 +136,6 @@ if($session.guards.Count-ne0){throw 'Producer guards were not released'}
                 cwd=root, capture_output=True, text=True, encoding='utf-8', timeout=30)
             self.assertEqual(result.returncode, 0, result.stdout+result.stderr)
             self.assertIn('CURRENT_PRODUCER_SEAL=PASS', result.stdout)
-
-    def test_continuation_projection_uses_selected_source_with_workspace_local_cwd(self) -> None:
-        with TemporaryDirectory(prefix="mrtof-continuation-normal-") as temporary:
-            workspace = Path(temporary)
-            selected = self.selected_continuation_source(workspace)
-            entry = selected / "src/msplatform/results/mr_batch_continuation.py"
-            entry.write_text(entry.read_text(encoding="utf-8").replace(
-                "def continuation_protection_projection(predecessor_run_dir: Path) -> dict[str, Any]:",
-                "def continuation_protection_projection(predecessor_run_dir: Path) -> dict[str, Any]:\n    print('SELECTED_CONTINUATION_SOURCE', file=__import__('sys').stderr)",
-            ), encoding="utf-8")
-            parent = self.continuation_run(workspace)
-            result = self.invoke_continuation_protection(selected, parent, workspace)
-            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            self.assertIn("CONTINUATION_PROTECTION=PASS", result.stdout)
-            self.assertIn("SELECTED_CONTINUATION_SOURCE", result.stderr)
-
-    def test_continuation_projection_preserves_nonzero_python_exit(self) -> None:
-        with TemporaryDirectory(prefix="mrtof-continuation-exit-") as temporary:
-            workspace = Path(temporary)
-            selected = workspace / "installed"
-            entry = selected / "msplatform/results/mr_batch_continuation.py"
-            entry.parent.mkdir(parents=True)
-            for package in (entry.parents[2], entry.parents[1], entry.parent):
-                (package/"__init__.py").write_text("", encoding="utf-8")
-            entry.write_text("raise SystemExit(23)\n", encoding="utf-8")
-            parent = workspace / "predecessor"
-            parent.mkdir()
-            result = self.invoke_continuation_protection(selected, parent, workspace)
-            self.assertNotEqual(result.returncode, 0)
-            self.assertIn("failed with exit code 23", result.stdout + result.stderr)
-
-    def test_continuation_projection_observes_selected_source_change(self) -> None:
-        with TemporaryDirectory(prefix="mrtof-continuation-source-") as temporary:
-            workspace = Path(temporary)
-            selected = workspace / "frozen"
-            entry = selected / "src/msplatform/results/mr_batch_continuation.py"
-            entry.parent.mkdir(parents=True)
-            for package in (entry.parents[2], entry.parents[1], entry.parent):
-                (package/"__init__.py").write_text("", encoding="utf-8")
-            entry.write_text(
-                "import json,sys\n"
-                "print('CHANGED_SELECTED_SOURCE',file=sys.stderr)\n"
-                "def continuation_protection_projection(path):\n"
-                "    print('CHANGED_SELECTED_SOURCE',file=sys.stderr)\n"
-                "    return {'manifests':{},'run_directories':[],'files':[]}\n",
-                encoding="utf-8",
-            )
-            parent = workspace / "predecessor"
-            parent.mkdir()
-            result = self.invoke_continuation_protection(selected, parent, workspace)
-            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            self.assertEqual(result.stderr.count("CHANGED_SELECTED_SOURCE"), 4, result.stderr)
-
-    def test_continuation_projection_rejects_other_package_without_rewriting_parent(self) -> None:
-        with TemporaryDirectory(prefix="mrtof-continuation-wrong-source-") as temporary:
-            workspace = Path(temporary)
-            selected = workspace / "selected"
-            entry = selected / "msplatform/results/mr_batch_continuation.py"
-            entry.parent.mkdir(parents=True)
-            # Omitting regular-package markers intentionally lets another ordinary
-            # installation win discovery; the origin guard must reject it.
-            entry.write_text("raise AssertionError('unselected code executed')\n", encoding="utf-8")
-            parent = self.continuation_run(workspace)
-            protected = [parent/"run_manifest.json", parent/"run_config.json"]
-            before = [path.read_bytes() for path in protected]
-            result = self.invoke_continuation_protection(selected, parent, workspace)
-            self.assertNotEqual(result.returncode, 0)
-            self.assertIn("escaped its selected code source", result.stdout + result.stderr)
-            self.assertNotIn("unselected code executed", result.stdout + result.stderr)
-            self.assertEqual([path.read_bytes() for path in protected], before)
-
-    def test_continuation_projection_rejects_unknown_run_status(self) -> None:
-        with TemporaryDirectory(prefix="mrtof-continuation-status-") as temporary:
-            workspace = Path(temporary)
-            selected = self.selected_continuation_source(workspace)
-            parent = self.continuation_run(workspace, status="unknown")
-            result = self.invoke_continuation_protection(selected, parent, workspace)
-            self.assertNotEqual(result.returncode, 0)
-            self.assertIn("terminal owner run", result.stdout + result.stderr)
-            self.assertNotIn("CONTINUATION_PROTECTION=PASS", result.stdout)
 
     def test_accelerator_reuses_provider_owned_checkpoint_without_materialization(self) -> None:
         source = (PROJECT.parents[3] / 'src/msplatform/adapters/simion/resources/native_corridor_runtime_support.ps1').read_text(encoding='utf-8-sig')
@@ -413,14 +282,41 @@ try{
             root = Path(temporary)
             bank['source_directory'] = str(root)
             script = """
-param($Support,$Root,$Bank)
+param($Support,$Root,$Bank,$Python)
 $ErrorActionPreference='Stop'
 . $Support
 $script:active=0;$script:copies=0;$script:stages=@()
-function Get-NativeFastAdjustRuntimeSource { return $Bank|ConvertFrom-Json -Depth 40 }
+$script:claimed=0;$script:released=0
+$claim={
+  param($Authority)
+  if($Authority.StoreRoot-ne$Root-or$Authority.GenerationDirectory-ne$Root-or
+      $Authority.ExpectedCacheKey-ne('A'*64)-or$Authority.ExpectedGenerationSha256-ne('B'*64)){
+    throw 'Claim received different explicit source authority'
+  }
+  $bankFacts=$Bank|ConvertFrom-Json -Depth 40
+  $start=[Diagnostics.ProcessStartInfo]::new($Python)
+  $start.UseShellExecute=$false;$start.RedirectStandardInput=$true
+  $start.ArgumentList.Add('-c');$start.ArgumentList.Add('import sys; sys.stdin.read()')
+  $holder=[Diagnostics.Process]::Start($start)
+  $bankFacts|Add-Member -NotePropertyName source_claim_process -NotePropertyValue $holder
+  $script:claimed++
+  return $bankFacts
+}
+$release={
+  param($Claim)
+  $holder=$Claim.source_claim_process
+  try {
+    if($holder.HasExited-or$script:active-ne0){throw 'Claim expired or source copy still retained at release'}
+  } finally {
+    $holder.StandardInput.Close()
+    if(-not$holder.WaitForExit(5000)){ $holder.Kill();$holder.WaitForExit();throw 'Fixture claim did not stop' }
+    $holder.Dispose()
+  }
+  $script:released++
+}
 function New-ShortPaCopy {
   param($Source,$Destination,$ExpectedBytes,$ExpectedSha256,[switch]$GuardDestinationReadOnly)
-  if($script:active-ne0){throw 'More than one source retained'}
+  if($script:claimed-ne1-or$script:released-ne0-or$script:active-ne0){throw 'Source copy escapes the single claim or previous copy'}
   $script:active++;$script:copies++
   [IO.File]::WriteAllText($Destination,'raw')
   return $Destination
@@ -435,8 +331,8 @@ function Invoke-FixtureSimion {
   [IO.File]::WriteAllText($destination,'new object')
   $global:LASTEXITCODE=0
 }
-$result=New-NativeCorridorRuntimeFamily -BankGenerationDirectory $Root -StoreRoot $Root -CacheKey ('A'*64) -GenerationSha256 ('B'*64) -DestinationDirectory (Join-Path $Root 'private') -Python 'unused' -RepoRoot $Root -SimionExe 'Invoke-FixtureSimion' -ResourceLease ([pscustomobject]@{id='fixture'}) -RunId 'fixture'
-if($script:active-ne0-or$script:copies-ne9){throw 'Source release/count differs'}
+$result=New-NativeCorridorRuntimeFamily -BankGenerationDirectory $Root -StoreRoot $Root -CacheKey ('A'*64) -GenerationSha256 ('B'*64) -DestinationDirectory (Join-Path $Root 'private') -Python $Python -RepoRoot $Root -SimionExe 'Invoke-FixtureSimion' -ResourceLease ([pscustomobject]@{id='fixture'}) -RunId 'fixture' -ClaimSource $claim -ReleaseSource $release
+if($script:active-ne0-or$script:copies-ne9-or$script:claimed-ne1-or$script:released-ne1){throw 'Source release/count differs'}
 if(($script:stages-join',')-ne'pa_refine,prepare'){throw 'Controller heavy stage differs'}
 if(@(Get-ChildItem (Join-Path $Root 'private') -File).Count-ne9){throw 'Expected controller and eight responses'}
 if(-not(Test-Path $result.controller_path)){throw 'Controller missing'}
@@ -448,7 +344,7 @@ Write-Output 'STREAM_FIXTURE=PASS'
             result = subprocess.run(
                 ['pwsh', '-NoProfile', '-NonInteractive', '-File', str(path),
                  '-Support', str(PROJECT.parents[3] / 'src/msplatform/adapters/simion/resources/native_corridor_runtime_support.ps1'),
-                 '-Root', str(root), '-Bank', json.dumps(bank)],
+                 '-Root', str(root), '-Bank', json.dumps(bank), '-Python', sys.executable],
                 cwd=PROJECT, capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=30,
             )
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)

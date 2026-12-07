@@ -3,22 +3,54 @@ from __future__ import annotations
 
 import argparse
 import copy
+from contextlib import ExitStack
 import json
 from pathlib import Path
 
 from msplatform.io.mr_batch_trajectory import declared_trajectory, read_trajectory
 from typing import Any, Mapping
 
-from msplatform.io.file_identity import file_sha256
+from msplatform.io.file_identity import file_sha256, guarded_file_identity
 from msplatform.contracts.machine_contracts import ContractError
 from msplatform.io.manifest_records import file_record, record_path, verify_record
 from msplatform.results.mr_batch_continuation import (
     REQUIRED_INPUT_ROLES, read_continuation_object, bound_parent_input,
-    bound_scientific_output, owner_exit_complete,
+    bound_scientific_output, continuation_protection_projection, owner_exit_complete,
 )
 from msplatform.adapters.simion.mr_observations import complete_native_batch
 from msplatform.io.mr_batch_events import FORMAT as BATCH_FORMAT, ID_SPACE
 from msplatform.execution.recovery import WholeUnitReplayUnit, build_whole_unit_replay_plan
+
+
+def guard_current_continuation(stack: ExitStack, store, predecessor: Path) -> set[str]:
+    """Hold every terminal OA–MR run and its replay inputs in the selected Store."""
+    from msplatform.execution.native_source_guard import (
+        guard_ready_store_evidence, guard_stopped_store_evidence, registered_store_stage,
+    )
+
+    held = {}
+    ready_assets = set()
+
+    def owner_manifest(path: Path) -> dict[str, Any]:
+        if path not in held:
+            record = file_record(path, "required_evidence")
+            _, asset_id, row = registered_store_stage(store, record)
+            if row[1] not in {"ready", "failed"}:
+                raise ContractError("continuation source must be a stopped Store stage")
+            guard = guard_ready_store_evidence if row[1] == "ready" else guard_stopped_store_evidence
+            manifest, _ = stack.enter_context(guard(store, record))
+            held[path] = manifest
+            if row[1] == "ready":
+                ready_assets.add(asset_id)
+        return held[path]
+
+    before = continuation_protection_projection(predecessor, store_root=store.root, owner_manifest=owner_manifest)
+    for path in before["files"]:
+        stack.enter_context(guarded_file_identity(Path(path)))
+    after = continuation_protection_projection(predecessor, store_root=store.root, owner_manifest=owner_manifest)
+    if before != after:
+        raise ContractError("Continuation protection projection changed during Store admission")
+    return ready_assets
 
 
 def _configured_path(config: Mapping[str, Any], role: str) -> Path:
@@ -312,10 +344,30 @@ def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--predecessor-run-dir", required=True, type=Path)
     parser.add_argument("--current-run-config", required=True, type=Path)
-    parser.add_argument("--output-dir", required=True, type=Path)
     args = parser.parse_args(argv)
-    result = build_continuation_plan(predecessor_run_dir=args.predecessor_run_dir,
-        current_run_config=args.current_run_config, output_dir=args.output_dir)
+    from msplatform.storage import ArtifactStore
+
+    config_path = args.current_run_config.resolve(strict=True)
+    config = read_continuation_object(config_path, "current MR-TOF run configuration")
+    store_root = Path(config.get("paths", {}).get("artifact_root", ""))
+    if not store_root.is_absolute() or not (store_root / ".msplatform-store").is_file():
+        raise ContractError("current MR-TOF continuation requires its existing ArtifactStore")
+    store = ArtifactStore(store_root)
+    run_id = config.get("run_id")
+    if (not isinstance(run_id, str) or not run_id
+            or (config.get("project"), config.get("mode")) != ("instrument_assembly", "oa_mr")):
+        raise ContractError("current MR-TOF continuation has no OA–MR owner")
+    stage = store.native_run_status(run_id)
+    if (stage is None or stage["state"] != "publishing"
+            or config_path != stage["path"] / "runs" / run_id / "run_config.json"):
+        raise ContractError("current MR-TOF continuation requires its registered writing stage")
+    output_dir = config_path.parent / "inputs/mrtof_batch_continuation"
+    if output_dir.resolve() != output_dir:
+        raise ContractError("MR-TOF replay output escapes its writing stage")
+    with ExitStack() as held:
+        guard_current_continuation(held, store, args.predecessor_run_dir)
+        result = build_continuation_plan(predecessor_run_dir=args.predecessor_run_dir,
+            current_run_config=config_path, output_dir=output_dir)
     completed = result["completed_particle_count"] if "completed_particle_count" in result else result["reusable_unit_count"]
     replay = result["replay_particle_count"] if "replay_particle_count" in result else result["replay_unit_count"]
     print(f"MRTOF_BATCH_CONTINUATION=PASS COMPLETED={completed} REPLAY={replay}")

@@ -22,7 +22,7 @@ from msplatform.execution.run_session import RunSession
 from msplatform.execution.stage_sources import declare_stage_payload
 from msplatform.io.file_identity import guarded_file_identity
 from msplatform.io.manifest_records import file_record, validate_file_record
-from msplatform.results.mr_batch_continuation import continuation_protection_projection
+from msplatform.applications.mr_batch_continuation import guard_current_continuation
 from msplatform.adapters.simion import oa_mr_transport as _native
 from msplatform.io.manifest_records import verify_record
 
@@ -324,8 +324,8 @@ def _confirm_private_scalar_stop(session: RunSession, descriptor: Mapping[str, A
         raise
 
 
-def _guard_continuation(stack: ExitStack, parent: Path, *, native_family_manifest=None) -> None:
-    before = continuation_protection_projection(parent.resolve(strict=True))
+def _guard_continuation(stack: ExitStack, parent: Path, *, artifact_store, native_family_manifest=None) -> set[str]:
+    ready_assets = guard_current_continuation(stack, artifact_store, parent)
     if native_family_manifest is not None:
         manifest = _read(parent/'run_manifest.json')
         record = validate_file_record(manifest.get('inputs', {}).get('native_family_binding'),
@@ -337,19 +337,7 @@ def _guard_continuation(stack: ExitStack, parent: Path, *, native_family_manifes
         prior = validate_file_record(_read(expected).get('producer_manifest'), 'continuation family producer')
         if any(prior[key] != native_family_manifest[key] for key in ('path', 'bytes', 'sha256')):
             raise ValueError('Continuation must retain its exact native family producer')
-    manifests = before["manifests"]
-    for name, expected in manifests.items():
-        path = Path(name).resolve(strict=True)
-        record = file_record(path, "required_evidence")
-        if record["sha256"].lower() != expected.lower():
-            raise ValueError("Continuation manifest identity differs before Store admission")
-        stack.enter_context(guarded_file_identity(path, expected_bytes=record["bytes"],
-                                                  expected_sha256=record["sha256"]))
-    for name in before["files"]:
-        stack.enter_context(guarded_file_identity(Path(name).resolve(strict=True)))
-    after = continuation_protection_projection(parent.resolve(strict=True))
-    if before != after:
-        raise ValueError("Continuation protection projection changed during Store admission")
+    return ready_assets
 
 
 def _retain_native_gui_sources(session, request, store, accelerator_admission, accelerator_asset_id,
@@ -534,9 +522,10 @@ def _run_oa_mr(*, context: ExecutionContext, artifact_store: Any, request_path: 
                 if request.get("retain_gui_workbench"):
                     raise ValueError("Retained GUI reopening for typed OA–MR static fields is not yet qualified")
                 typed_scalar_binding = field_binding
+        continuation_assets = set()
         if request.get("batch_continuation_run_path"):
-            _guard_continuation(guards, Path(request["batch_continuation_run_path"]),
-                native_family_manifest=request.get("native_family_manifest"))
+            continuation_assets = _guard_continuation(guards, Path(request["batch_continuation_run_path"]),
+                artifact_store=artifact_store, native_family_manifest=request.get("native_family_manifest"))
         contract_path = Path(request.get("contract_path") or
             Path(str(files("msplatform.components.multi_reflection_tof"))) / "config/mr_physical_model_v2.json")
         model_input = read_current_physical_model(contract_path)
@@ -618,6 +607,8 @@ def _run_oa_mr(*, context: ExecutionContext, artifact_store: Any, request_path: 
                             typed_scalar_binding=typed_scalar_binding),
                         action_record=file_record(Path(__file__).resolve(), "required_evidence"),
                         completion_api=_completion_policy, use_short_execution_path=True)
+                    if continuation_assets and result['status'] == 'success' and scope['retain_source_assets']:
+                        scope['required_source_assets'].update(continuation_assets)
                     if parent is None:
                         scope['reported_status'] = result['status']
                 except BaseException as failure:

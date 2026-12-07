@@ -581,18 +581,17 @@ try {
         binding_path.write_text(json.dumps(self.family_binding))
         predecessor = parent/'run_manifest.json'
         predecessor.write_text(json.dumps(dict(inputs=dict(native_family_binding=file_record(binding_path, 'required_evidence')))))
-        projection = dict(manifests={}, files=[])
-        with patch.object(application, 'continuation_protection_projection', return_value=projection):
+        with patch.object(application, 'guard_current_continuation'):
             with ExitStack() as held:
-                application._guard_continuation(held, parent, native_family_manifest=self.request['native_family_manifest'])
+                application._guard_continuation(held, parent, artifact_store=self.store, native_family_manifest=self.request['native_family_manifest'])
                 with self.assertRaises(PermissionError): binding_path.write_text('{}')
             for broken in (dict(self.request['native_family_manifest'], sha256='0'*64),
                     dict(self.request['native_family_manifest'], path=str(self.root/'other-producer.json'))):
                 with ExitStack() as held, self.assertRaisesRegex(ValueError, 'exact native family producer'):
-                    application._guard_continuation(held, parent, native_family_manifest=broken)
+                    application._guard_continuation(held, parent, artifact_store=self.store, native_family_manifest=broken)
             original = binding_path.read_bytes();binding_path.write_bytes(original+b' ')
             with ExitStack() as held, self.assertRaises(ValueError):
-                application._guard_continuation(held, parent, native_family_manifest=self.request['native_family_manifest'])
+                application._guard_continuation(held, parent, artifact_store=self.store, native_family_manifest=self.request['native_family_manifest'])
 
     def test_common_recovery_requires_exact_identity(self) -> None:
         for options in ({"store_run_id": ""}, {"stage_asset_id": ""}):

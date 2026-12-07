@@ -1,11 +1,10 @@
 """Read-only projection of sealed MR-TOF batch-continuation evidence."""
 from __future__ import annotations
 
-import argparse
 import json
 from pathlib import Path
 import re
-from typing import Any, Mapping
+from typing import Any, Callable, Mapping
 
 from msplatform.contracts.machine_contracts import ContractError
 from msplatform.io.file_identity import file_sha256
@@ -28,16 +27,16 @@ def read_continuation_object(path: Path, label: str) -> dict[str, Any]:
     return value
 
 
-def continuation_protection_projection(predecessor_run_dir: Path) -> dict[str, Any]:
+def continuation_protection_projection(
+    predecessor_run_dir: Path, *, store_root: Path, owner_manifest: Callable[[Path], dict[str, Any]],
+) -> dict[str, Any]:
     """Project manifest-bound run and batch paths for capacity and read guards.
 
     This does not hash batch payloads: the consumer verifies them after it
     has acquired the returned guards and rechecked this projection.
     """
     predecessor = predecessor_run_dir.resolve(strict=True)
-    owner_root = predecessor.parent.parent.parent
-    if predecessor.parent.name != "runs" or owner_root.name not in {"assemblies", "projects"}:
-        raise ContractError("continuation predecessor is outside the supported artifact run roots")
+    store_root = store_root.resolve(strict=True)
     runs: set[Path] = set()
     files: set[Path] = set()
     loaded: dict[Path, dict[str, Any]] = {}
@@ -45,12 +44,12 @@ def continuation_protection_projection(predecessor_run_dir: Path) -> dict[str, A
 
     def run_for(path: Path) -> Path:
         try:
-            parts = path.resolve().relative_to(owner_root).parts
+            parts = path.resolve().relative_to(store_root).parts
         except ValueError as exc:
             raise ContractError("continuation evidence is outside the selected artifact run roots") from exc
-        if len(parts) < 4 or parts[1] != "runs":
+        if len(parts) < 7 or parts[:2] != ("assets", "native_stage") or parts[4] != "runs":
             raise ContractError("continuation evidence is outside an owned artifact run")
-        return owner_root / parts[0] / "runs" / parts[2]
+        return store_root.joinpath(*parts[:6])
 
     def load_run(run: Path) -> dict[str, Any]:
         run = run.resolve(strict=True)
@@ -58,8 +57,9 @@ def continuation_protection_projection(predecessor_run_dir: Path) -> dict[str, A
             return loaded[run]
         manifest_path, config_path = run / "run_manifest.json", run / "run_config.json"
         require_completed_terminal_publication(manifest_path)
-        manifest = read_continuation_object(manifest_path, "continuation protection manifest")
+        manifest = owner_manifest(manifest_path)
         if (manifest.get("role") != "simulation_run_manifest"
+                or (manifest.get("project"), manifest.get("mode")) != ("instrument_assembly", "oa_mr")
                 or manifest.get("status") not in {"success", "failed", "interrupted"}
                 or manifest.get("run_id") != run.name):
             raise ContractError("continuation protection requires a terminal owner run")
@@ -90,7 +90,7 @@ def continuation_protection_projection(predecessor_run_dir: Path) -> dict[str, A
         next_lineage = lineage | {run}
         parent = load_run(run)
         planner_roles = set(REQUIRED_INPUT_ROLES) | {
-            "trial_materialization", "prepared_joint_trial", "simion_execution_batch_plan",
+            "trial_materialization", "simion_execution_batch_plan",
             "simion_dispatch_request", "simion_resource_profiles", "simion_repository_dispatch_plan",
             "static_field_binding", "scalar_field_adapter", "observation_contract", "scientific_csv_writer", "scientific_event_locator",
         }
@@ -101,17 +101,6 @@ def continuation_protection_projection(predecessor_run_dir: Path) -> dict[str, A
                 if not path.is_file():
                     raise ContractError(f"continuation planner input is missing: {role}")
                 files.add(path)
-        trial_record = parent["inputs"].get("prepared_joint_trial")
-        if isinstance(trial_record, dict) and trial_record.get("exists"):
-            verify_record("continuation prepared trial", trial_record, base_dir=run)
-            trial = read_continuation_object(record_path(trial_record, base_dir=run), "continuation prepared trial")
-            for role in ("voltage_waveforms", "trajectory_contract"):
-                record = trial.get(role)
-                if isinstance(record, dict) and record.get("path"):
-                    path = record_path(record, base_dir=run)
-                    if not path.is_file():
-                        raise ContractError(f"continuation prepared trial input is missing: {role}")
-                    files.add(path)
         for role, record in parent["inputs"].items():
             if not re.fullmatch(r"reused_batch_\d+_(?:log|receipt|fly2|owner_exit|owner_manifest|scientific_events|scientific_trajectory)", role):
                 continue
@@ -231,15 +220,3 @@ def owner_exit_complete(path: Path, index: int) -> bool:
             and type(record.get("batch_index")) is int and record["batch_index"] == index
             and record.get("completed") is True and type(record.get("exit_code")) is int
             and record["exit_code"] == 0)
-
-
-def main(argv=None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--predecessor-run-dir", required=True, type=Path)
-    args = parser.parse_args(argv)
-    print(json.dumps(continuation_protection_projection(args.predecessor_run_dir)))
-    return 0
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())

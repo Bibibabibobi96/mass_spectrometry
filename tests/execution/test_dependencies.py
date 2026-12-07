@@ -395,7 +395,7 @@ assert oa_mr._controller_path() == root / 'src/msplatform/applications/resources
                              REPO_ROOT / f'src/msplatform/adapters/{technology}/paired_static_sample_facts.py')
 
     @unittest.skipUnless(shutil.which("pwsh"), "PowerShell 7 is unavailable")
-    def test_oa_mr_loads_shared_mr_continuation_guard_from_snapshot(self) -> None:
+    def test_oa_mr_loads_current_continuation_planner_from_snapshot(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             inputs = Path(directory)/"inputs"
             freeze = f". '{DEPENDENCIES}'; $null=Freeze-ConsumerDependencies -Python '{sys.executable}' -RepoRoot '{REPO_ROOT}' -ContractPath '{INVENTORY}' -InputDir '{inputs}' -OwnerId instrument_assembly -ConsumerId oa_mr"
@@ -403,11 +403,6 @@ assert oa_mr._controller_path() == root / 'src/msplatform/applications/resources
                                     capture_output=True,text=True,encoding="utf-8",errors="replace",timeout=120)
             self.assertEqual(result.returncode, 0, result.stdout+result.stderr)
             snapshot = inputs/"runtime_snapshot"
-            runtime = snapshot/"src/msplatform/adapters/simion/resources/native_corridor_runtime_support.ps1"
-            load_runtime = f". '{runtime}'; if(-not (Get-Command Protect-MrtofContinuationEvidence -ErrorAction SilentlyContinue)){{throw 'missing frozen guard'}}"
-            result = subprocess.run([shutil.which("pwsh"),"-NoProfile","-Command",load_runtime],cwd=snapshot,
-                                    capture_output=True,text=True,encoding="utf-8",errors="replace",timeout=30)
-            self.assertEqual(result.returncode, 0, result.stdout+result.stderr)
             environment = snapshot_environment(snapshot)
             result = subprocess.run([sys.executable,"-B","-s","-m",
                 "msplatform.applications.mr_batch_continuation","--help"],

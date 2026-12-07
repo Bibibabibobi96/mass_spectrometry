@@ -655,7 +655,7 @@ try{
       $continuationRoot=Join-Path ([string]$package.artifact_run_dir) 'inputs/mrtof_batch_continuation'
       Invoke-ProjectPython -Arguments @('-m','msplatform.applications.mr_batch_continuation',
         '--predecessor-run-dir',$continuationParent,
-        '--current-run-config',$runConfig,'--output-dir',$continuationRoot)
+        '--current-run-config',$runConfig)
       if(Test-Path -LiteralPath (Join-Path $continuationParent '.run_terminal_publication.json')){throw 'Continuation predecessor terminal publication became incomplete.'}
       $batchContinuationPlanPath=Join-Path $continuationRoot 'simion_whole_unit_replay_plan.json'
       $batchContinuationPlan=Get-Content -Raw -LiteralPath $batchContinuationPlanPath|ConvertFrom-Json

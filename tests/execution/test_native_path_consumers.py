@@ -135,56 +135,6 @@ foreach($mode in @('success','science_failure','no_science','no_operations')){
                 cwd=REPO, capture_output=True, text=True, encoding="utf-8", timeout=60)
             self.assertEqual(result.returncode, 0, result.stdout+result.stderr)
 
-    def test_mr_continuation_routes_only_explicit_manifest_authorities(self):
-        code = r"""param($Support,$Root,$Python)
-$ErrorActionPreference='Stop';Set-StrictMode -Version Latest
-$ast=[Management.Automation.Language.Parser]::ParseFile($Support,[ref]$null,[ref]$null)
-foreach($name in @('Get-MrtofContinuationProtectionProjection','Protect-MrtofContinuationEvidence')){
- $node=$ast.Find({param($n)$n-is[Management.Automation.Language.FunctionDefinitionAst]-and$n.Name-eq$name},$true)
- Invoke-Expression $node.Extent.Text
-}
-$one=Join-Path $Root one;$two=Join-Path $Root two
-New-Item -ItemType Directory -Path $one,$two|Out-Null
-$files=@();$manifests=@{}
-foreach($run in @($one,$two)){
- $manifest=Join-Path $run run_manifest.json;Set-Content $manifest '{}'
- $data=Join-Path $run event.csv;Set-Content $data 'inert event'
- $files+=@($manifest,$data);$manifests[$manifest]='A'*64
-}
-$projection=Join-Path $Root projection.json
-@{run_directories=@($one,$two);files=$files;manifests=$manifests}|ConvertTo-Json -Depth 20|Set-Content $projection
-$env:INERT_PROTECTION_PROJECTION=$projection
-$fake=Join-Path $Root fake-python.ps1
-Set-Content $fake 'Get-Content -LiteralPath $env:INERT_PROTECTION_PROJECTION -Raw;exit 0'
-function Update-ArtifactWorkflowCapacitySession {
- throw 'Legacy continuation capacity renewal must not be called'
-}
-$guards=[Collections.Generic.List[IDisposable]]::new()
-try{
- $session=[pscustomobject]@{claim_id='explicit-store-source'}
- $returned=Protect-MrtofContinuationEvidence -Parent $one -Session $session -Python $fake -RepoRoot $Root -Guards $guards
- if(-not[object]::ReferenceEquals($returned,$session)-or$guards.Count-ne4){throw 'Store source context or explicit evidence guards were not preserved'}
- foreach($path in @($one,$two)|ForEach-Object{Join-Path $_ 'run_manifest.json'}){
-  $blocked=$false;try{$writer=[IO.File]::Open($path,[IO.FileMode]::Open,[IO.FileAccess]::Write,[IO.FileShare]::ReadWrite);$writer.Dispose()}catch{$blocked=$true}
-  if(-not$blocked){throw 'Explicit manifest authority is writable during Store consumption'}
- }
- $guardCount=$guards.Count
- $bad=Get-Content $projection -Raw|ConvertFrom-Json -AsHashtable
- $bad.files+=Join-Path $Root orphan.csv;Set-Content $bad.files[-1] 'orphan'
- $bad|ConvertTo-Json -Depth 20|Set-Content $projection
- try{$null=Protect-MrtofContinuationEvidence -Parent $one -Session @{} -Python $fake -RepoRoot $Root -Guards $guards;throw 'unowned evidence accepted'}catch{if($_.Exception.Message-ne'Continuation evidence lacks an explicit manifest authority.'){throw}}
- if($guards.Count-ne$guardCount){throw 'Unowned source reached evidence guarding'}
-}finally{foreach($guard in $guards){$guard.Dispose()};Remove-Item Env:INERT_PROTECTION_PROJECTION}
-"""
-        with tempfile.TemporaryDirectory() as temporary:
-            script = Path(temporary)/"check.ps1"
-            script.write_text(code, encoding="utf-8", newline="\n")
-            result = subprocess.run(["pwsh", "-NoProfile", "-File", str(script),
-                str(CONSUMER_ROOT/"src/msplatform/adapters/simion/resources/native_corridor_runtime_support.ps1"),
-                temporary, sys.executable], cwd=REPO, capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=60)
-            self.assertEqual(result.returncode, 0, result.stdout+result.stderr)
-
-
     def test_ip_uses_public_package_transport(self):
         code = r'''param($Ip,$Repo,$Python,$Root)
 $ErrorActionPreference='Stop';Set-StrictMode -Version Latest
