@@ -1,0 +1,26 @@
+diff --git a/tests/contracts/test_changed_test_selection.py b/tests/contracts/test_changed_test_selection.py
+index 37527eb9debf7b4d56b54d434fbf9c67a4cb1891..15c6f39ddf8a5156cfe2160f0e5cb50a5ac48aba 100644
+--- a/tests/contracts/test_changed_test_selection.py
++++ b/tests/contracts/test_changed_test_selection.py
+@@ -2397,6 +2397,8 @@ ConvertTo-Json -InputObject $results -Depth 16 -Compress
+             ("src/msplatform/applications/rf_series_comparison.py", "test_recorded_rf_analysis.py"),
+             ("src/msplatform/results/rf_run_status.py", "test_recorded_run_status.py"),
+             ("src/msplatform/inputs/rf_runtime.py", "test_retired_rf_author_selection.py"),
++            ("src/msplatform/applications/resources/run_finite_3d_transport.ps1",
++             "test_simion_runner_contract.py"),
+         )
+         requests = [dict(stage="rf_multipole_domain_tests", paths=[path]) for path, _ in cases]
+         for (path, test), selected in zip(cases, self.selections(REPO_ROOT, requests), strict=True):
+diff --git a/tools/repository/gate_catalog.json b/tools/repository/gate_catalog.json
+index 383d3132a7ea435807d7065935ce0b136023b199..949410015641d995012573a578de490b8b43e297 100644
+--- a/tools/repository/gate_catalog.json
++++ b/tools/repository/gate_catalog.json
+@@ -4276,7 +4276,7 @@
+             ],
+             "dependency_profile": "locked"
+           },
+-          {"matches": [{"exact": "src/msplatform/applications/resources/run_finite_3d_transport.ps1", "reason": "rf_finite_comsol_application_stage_changed"}], "modules": ["tests/components/rf_multipole_ion_optics/domain/test_comsol_source_domain.py", "tests/components/rf_multipole_ion_optics/domain/test_runtime_profile.py"], "dependency_profile": "locked"},
++          {"matches": [{"exact": "src/msplatform/applications/resources/run_finite_3d_transport.ps1", "reason": "rf_finite_comsol_application_stage_changed"}], "modules": ["tests/components/rf_multipole_ion_optics/domain/test_comsol_source_domain.py", "tests/components/rf_multipole_ion_optics/domain/test_runtime_profile.py", "tests/components/rf_multipole_ion_optics/domain/test_simion_runner_contract.py"], "dependency_profile": "locked"},
+           {
+             "matches": [
+               {
