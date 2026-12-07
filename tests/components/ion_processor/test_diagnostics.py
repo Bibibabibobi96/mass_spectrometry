@@ -313,10 +313,14 @@ class DiagnosticsTests(unittest.TestCase):
             prepare_data(self.run, historical_sample_record=self.sample_record())
 
     def test_cooling_distributions_preserve_loss_and_unknown_cohorts(self) -> None:
+        from msplatform.io.manifest_records import file_record
+        from msplatform.results import ip_diagnostics as product
+
         data=prepare_data(self.run, historical_sample_record=self.sample_record())
-        snapshots=[]
+        snapshots, evolution = [], []
         for label,time in data["snapshots"]:
-            _,states=census(data,time)
+            counts, states = census(data, time)
+            evolution.append(counts)
             snapshots.extend(dict(snapshot=label,**state) for state in states)
         result=cooling_statistics(data,snapshots)
         self.assertEqual(result["source_count"],3)
@@ -324,7 +328,15 @@ class DiagnosticsTests(unittest.TestCase):
         transfer=result["stages"]["transfer"]
         self.assertEqual(transfer["census"]["lost"],1)
         self.assertEqual(transfer["census"]["unknown"],1)
-        self.assertEqual(transfer["alive_particle_ids"],[1])
+        self.assertNotIn("alive_particle_ids", transfer)
+        output = self.run / "results"
+        tables, context = product.write_diagnostic_tables(output, dict(snapshots=snapshots, census=evolution), data)
+        summary = output / "diagnostics_summary.json"
+        summary.write_text(json.dumps(dict(schema_version=2, kind=product.KIND, role="ion_processor_diagnostics_summary",
+            source_particle_count=3, tables=tables, table_context=context)), encoding="utf-8")
+        table = product.read_ip_diagnostic_table(file_record(summary), "snapshots")
+        self.assertEqual([(row["particle_id"], row["status"]) for row in table.to_pylist()
+                          if row["snapshot"] == "transfer"], [(1, "alive"), (2, "lost"), (3, "unknown")])
         self.assertEqual(transfer["same_ids_at_birth"]["total"]["count"],1)
         self.assertEqual(transfer["alive"]["x"]["mean_ev"],transfer["alive"]["total"]["mean_ev"])
         self.assertEqual(transfer["alive"]["y"]["mean_ev"],0)

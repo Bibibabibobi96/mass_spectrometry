@@ -419,7 +419,6 @@ def cooling_statistics(data: dict, snapshots: list[dict]) -> dict:
         matched_key = "same_ids_at_admission" if "injected_source" in data["config"] else "same_ids_at_birth"
         partition = _partition(data, rows)
         stages[label] = dict(census=partition["counts"], census_weight_sums=partition["weight_sums"],
-                             alive_particle_ids=[row["particle_id"] for row in alive],
                              alive=describe(alive), **{matched_key:describe([data["sources"][row["particle_id"]] for row in alive])})
     return dict(schema_version=1,role="ion_processor_cooling_distributions",source_count=len(data["sources"]),
                 source=describe(list(data["sources"].values())),stages=stages,
