@@ -273,77 +273,15 @@ class PlatformApiTests(unittest.TestCase):
                 owner.assert_not_called()
             self.assertFalse(context.workspace.exists())
 
-    def test_open_model_dispatches_owned_view_without_export_solve_or_hidden_ack(self):
-        from msplatform.applications.model_execution import execute_open_model
-        from msplatform.results.artifacts import OpenedArtifact
-        from msplatform.io.manifest_records import file_record
+    def test_retired_solidworks_view_is_rejected_before_reading_or_dispatch(self):
+        from msplatform.contracts.machine_contracts import ContractError
 
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            from msplatform.storage import ArtifactStore
-            store = ArtifactStore(root / "viewer-store")
-            exe, template, assembly_template, manifest = (root / "sldworks.exe", root / "part.prtdot",
-                root / "assembly.asmdot", root / "manifest.json")
-            exe.write_bytes(b"INERT_NOT_SOLIDWORKS")
-            template.write_bytes(b"INERT_NOT_TEMPLATE")
-            assembly_template.write_bytes(b"INERT_NOT_TEMPLATE")
-            manifest.write_text("{}", encoding="utf-8")
-            source = OpenedArtifact(kind="cad_geometry", product_id="cad_geometry",
-                reference=dict(manifest=file_record(manifest, "required_evidence"), product_id="cad_geometry"),
-                metadata={}, records={}, paths={}, producer=dict(status="success"))
-            limits = dict(wall_clock_seconds=600, transient_run_directory_bytes=104857600,
-                process_tree_working_set_bytes=2147483648, minimum_system_available_memory_bytes=1048576,
-                compact_final_retained_bytes=104857600, automatic_retry_count=0)
-            runtime = dict(com_class="SldWorks.Application.30", part_template=str(template),
-                           assembly_template=str(assembly_template), lifecycle="document_close")
-            stage = dict(limits=limits, runtime=runtime,
-                artifact_retention=dict(policy_version=1, **{"class": "solver_review"}, reason="Viewer transport fixture"))
-            policy = root / "policy.json"
-            policy.write_text(json.dumps(dict(schema_version=1, role="execution_stage_policy", stages=dict(open_model=stage))), encoding="utf-8")
-            other_tools = dict(simion=root / "simion.exe", comsol=root / "comsol.exe")
-            context = expert_context(workspace=root / "uncreated",
-                tools=dict(python=Path(sys.executable), powershell=Path(sys.executable), solidworks=exe, **other_tools),
-                policy=dict(host_state_path=root / "state.sqlite3", stage_policy_path=policy))
-            sentinel = {"software_fixture": True}
-            original_stat = Path.stat
-            probed = []
-
-            def stat(path, *args, **kwargs):
-                if path in other_tools.values():
-                    raise AssertionError(f"SolidWorks viewer probed an unselected tool: {path}")
-                if path == exe:
-                    probed.append(path)
-                return original_stat(path, *args, **kwargs)
-
-            with patch.object(Path, "stat", stat), \
-                 patch("msplatform.execution.owner.run_managed_stage", return_value=sentinel) as owner,\
-                 patch("subprocess.Popen", side_effect=AssertionError("transport test launched a tool")):
-                self.assertIs(applications_api.open_model(source, application="solidworks", context=context, artifact_store=store), sentinel)
-                self.assertEqual(probed, [exe])
-                call = owner.call_args.kwargs
-                self.assertEqual(call["expected_operation_ids"], ("materialize_view", "view_model"))
-                self.assertEqual(call["operation_dependencies"], {"view_model": ["materialize_view"]})
-                self.assertIs(call["action"].func, execute_open_model)
-                self.assertIs(call["action"].keywords["model_reference"], source)
-                self.assertEqual(call["action"].keywords["application_settings"], runtime)
-                self.assertNotIn("source_references", call)
-                self.assertIs(call["artifact_store"], store)
-                self.assertEqual(call["payload"]["stage_policy"], stage)
-                owner.reset_mock()
-                checks = dict(schema_version=1, kind="selected_solid_geometry_v1", selected_step_members=["member_00008"])
-                with patch("msplatform.applications.model_execution._inspection_input") as read_report:
-                    self.assertIs(applications_api.open_model(source, application="solidworks", context=context, checks=checks, artifact_store=store), sentinel)
-                    read_report.assert_called_once_with(source, checks)
-                    self.assertEqual(owner.call_args.kwargs["action"].keywords["checks"], checks)
-                    self.assertEqual(owner.call_args.kwargs["payload"]["checks"], checks)
-                owner.reset_mock()
-                with self.assertRaisesRegex(ValueError, "does not support"):
-                    applications_api.open_model(source, application="simion", context=context, checks=checks, artifact_store=store)
-                owner.assert_not_called()
-                with self.assertRaisesRegex(ValueError, "prepared_model|PreparedModel|unsolved"):
-                    applications_api.open_model(source, application="simion", context=context, artifact_store=store)
-                owner.assert_not_called()
-            self.assertFalse(context.workspace.exists())
+        with (
+            patch("msplatform.results.artifacts.open_artifact", side_effect=AssertionError("artifact opened")),
+            patch("msplatform.execution.owner.run_managed_stage", side_effect=AssertionError("viewer dispatched")),
+        ):
+            with self.assertRaisesRegex(ContractError, "only SIMION PreparedModel"):
+                applications_api.open_model({}, application="solidworks", context=None)
 
     def test_simion_view_dispatches_same_model_preparation_and_explicit_gui_graph(self):
         from types import SimpleNamespace

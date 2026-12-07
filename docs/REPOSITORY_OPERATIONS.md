@@ -17,7 +17,7 @@
 | 计算峰宽、比较场或配对粒子数据 | [公共分析](../tests/analysis/README.md) |
 | 维护COMSOL启动器与共享小模型 | [COMSOL实现](../docs/COMSOL_BACKEND.md) |
 | 维护SIMION执行、PA缓存、批次与恢复 | [SIMION实现](../docs/SIMION_ADAPTER.md)；批次协调使用 `Invoke-SimionBatchPhase`，科学物化和接受条件由调用方提供 |
-| 按需导出或冷读 STEP | [独立 STEP 例子](#独立导出-step普通安装后的最短完整例子)；[SolidWorks 查看](SOLIDWORKS.md)是另行选择，不是安装、导出或模拟的前置 |
+| 按需导出或冷读 STEP | [独立 STEP 例子](#独立导出-step普通安装后的最短完整例子)；无商业查看器依赖 |
 | 定位源码、产物、执行表示与主机库 | [路径机制](../docs/PATHS.md#公共运行根与原生执行表示)；身份使用持久位置，原生参数使用本次执行表示 |
 
 新参考链的容量预留、保留与回收唯一执行入口为 `ArtifactStore.reserve/collect` 和 `msplatform gc`。
@@ -412,8 +412,6 @@ OCCT序列化精度profile；体积界不是物理／制造公差。可显式给
 这些语义检查，也不代表任意器件／姿态已支持。准确能力和GUI验收范围查
 [集成状态](../docs/INTEGRATION.md#当前边界)。
 
-SolidWorks兼容查看是后续显式可选动作`applications.open_model(cad, application="solidworks", context=context, artifact_store=store)`，
-另需应用、配对模板与`open_model`预算，见本节下文；不是生成STEP的前置，也不自动保存／转存。
 同一`assembly`可并列传给
 `msplatform.applications.capability_planning.plan_simion_geometry(assembly, numerics=example["numerics"]["geometry"])`。
 该入口按装配合同准入分域几何，
@@ -499,24 +497,6 @@ observation可为census的null、`{"kind":"canonical_event","event":...}`，或�
 `observation_id/direction/occurrence`。method版本1选择`census`，或`time_peak`加显式`time_reference`
 （epoch、authority SHA、`instrument_time_us`）及`settings`（原AnalysisSettings字段或显式null）。
 峰使用共同仪器参考，保留原算法metadata；缺测／非等权分别报告不足／不支持，不补飞或授予精度资格。
-
-沿用前述同一个 `store`；Store 对来源持有认证声明及操作系统文件锁。
-`applications.open_model(cad, application="solidworks", context=context, artifact_store=store)`是独立、同步的STEP查看动作。
-`open_model` stage runtime明确`com_class="SldWorks.Application.30"`、现有clean `part_template`及`assembly_template`绝对路径与
-`lifecycle="document_close"`；显式工具路径使用`tools["solidworks"]`。它拒绝接管已有应用，复制已发布
-STEP与模板后打开自己的文档；导入完成后、进入查看等待前恢复并读回临时导入偏好，
-在原回执保留导入前值。关闭文档后按原owner收尾；若整个自有应用先正常退出，
-只有同一原Popen句柄的PID／终态与已完成偏好恢复均确认后，才跳过对已断开COM的重复清理。
-最后一次文档计数查询不可用时，仅在此前已确认自有文档关闭、无其他文档且无原始错误的特定懒属性访问边界，
-保留结构化诊断并等待同一原句柄的真实终态；属性缺失本身不证明应用退出。等待告警期限不释放保护或强停进程。
-非零退出、未知身份或未恢复仍报告失败；原进程家族排空与输入保护保持，不要求编辑内部ACK文件。
-不调用SaveAs、Refine或Fly；已取得普通安装后的实际打开／关闭／配置恢复证据，但启动仍需处理已识别提示，
-内部尺寸／孔槽验收与自动启动修复继续保留，准确范围见集成正文。
-可选`checks={"schema_version":1,"kind":"selected_solid_geometry_v1","selected_step_members":[...]}`
-选择该CadArtifact导出报告中的1至7个明确`step_name`。原worker直接检查本次LoadFile4返回的文档，
-冻结并保护来源报告；未保存装配的路径可以为空，不按标题或ActiveDoc寻找替代对象。
-返回`selected_geometry`中的原生实体／质心／表面观测，getter不可用或超出界限记`incomplete`；
-这些观测不是孔形、尺寸或科学资格通过。SIMION查看不接受此SolidWorks检查选项。
 
 `applications.open_model(model, application="simion", context=context, artifact_store=store)`接受已发布的未求解PreparedModel；
 已打开的PreparedModel省略application时也选择SIMION，裸引用应明确application。

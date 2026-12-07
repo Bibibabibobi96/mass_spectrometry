@@ -61,7 +61,7 @@
 | 离子释放、种子、粒子身份与母群 | [公共离子释放](PARTICLE_RELEASE.md) |
 | SIMION执行、PA与缓存机制 | [公共SIMION实现](SIMION_ADAPTER.md) |
 | COMSOL启动和公共验证模型 | [公共COMSOL实现](COMSOL_BACKEND.md) |
-| SolidWorks桥接和保存 | [公共SolidWorks实现](SOLIDWORKS.md) |
+| STEP 导出与冷读 | [公共 STEP 用法](REPOSITORY_OPERATIONS.md#独立导出-step普通安装后的最短完整例子) |
 | 工作区与产物路径 | [公共路径机制](PATHS.md) |
 
 这些说明只定义实际API及已验证使用边界。项目物理设计和资格仍由提供者维护，机器输入以相邻合同为准。

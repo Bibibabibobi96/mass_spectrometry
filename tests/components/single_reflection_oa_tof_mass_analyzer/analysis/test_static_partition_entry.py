@@ -33,6 +33,8 @@ class StaticPartitionEntryTests(unittest.TestCase):
         (self.gate.parent / "verify_oa_geometry.ps1").write_text(r"""
 param($PythonExe)
 Add-Content -LiteralPath $env:SFI_CALLS -Value 'verify_geometry_contract'
+& $PythonExe -m msplatform.applications.oa_geometry_publication --check
+if ($LASTEXITCODE -ne 0) { throw 'Resolved geometry or generated SIMION inputs are stale.' }
 $global:LASTEXITCODE=0
 if ($env:SFI_FAIL -eq 'geometry') { $global:LASTEXITCODE=19 }
 """)
@@ -90,10 +92,19 @@ if (($env:SFI_FAIL -eq 'preflight' -and ($args -join ' ') -match 'applications.o
         self.assertEqual(sum('tools.repository.gate_unittest' in x for x in calls), 1)
         self.assertIn(MODULE, calls[-1])
         self.assertIn('FULL_PROJECT_GATE=False', direct.stdout)
+        theory = MODULE.rsplit('.', 1)[0] + '.test_oatof_longitudinal_theory'
+        (self.root / (theory.replace('.', '/') + '.py')).write_text("# Selected theory fixture\n")
+        selected_theory, theory_calls = self.invoke(f"-SelectedTestModules @('{theory}')")
+        self.assertEqual(selected_theory.returncode, 0, selected_theory.stdout + selected_theory.stderr)
+        self.assertFalse(any('test_reflectron_derivatives_match_independent_finite_difference' in x
+                             for x in theory_calls))
+        self.assertEqual(sum('tools.repository.gate_unittest ' + theory in x for x in theory_calls), 1)
         parent, parent_calls = self.invoke('-PreflightOnly')
         self.assertEqual(parent.returncode, 0, parent.stdout + parent.stderr)
         self.assertEqual(sum('applications.oa_design' in x for x in parent_calls), 1)
         self.assertFalse(any('tools.repository.gate_unittest' in x for x in parent_calls))
+        self.assertEqual(sum('test_reflectron_derivatives_match_independent_finite_difference' in x
+                             for x in parent_calls), 1)
         selected, selected_calls = self.invoke(f"-PreflightValidated -SelectedTestModules @('{MODULE}')")
         self.assertEqual(selected.returncode, 0, selected.stdout + selected.stderr)
         self.assertEqual(selected_calls, [f'-m tools.repository.gate_unittest {MODULE}'])
@@ -105,8 +116,9 @@ if (($env:SFI_FAIL -eq 'preflight' -and ($args -join ' ') -match 'applications.o
         self.assertFalse(any('tools.repository.gate_unittest' in x for x in calls))
         result, calls = self.invoke(f"-SelectedTestModules @('{MODULE}')", fail='sync')
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn('Generated-input freshness gate failed', result.stderr)
-        self.assertFalse(any('verify_geometry_contract' in x for x in calls))
+        self.assertIn('Resolved geometry or generated SIMION inputs are stale', result.stderr)
+        self.assertEqual(sum('verify_geometry_contract' in x for x in calls), 1)
+        self.assertEqual(sum('applications.oa_geometry_publication' in x for x in calls), 1)
         self.assertFalse(any('tools.repository.gate_unittest' in x for x in calls))
         result, calls = self.invoke(f"-SelectedTestModules @('{MODULE}')", fail='geometry')
         self.assertNotEqual(result.returncode, 0)

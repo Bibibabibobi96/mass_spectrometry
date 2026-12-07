@@ -1852,14 +1852,6 @@
               {
                 "exact": "tests/contracts/test_expected_values.py",
                 "reason": "expected_values_tests_changed"
-              },
-              {
-                "exact": "src/msplatform/contracts/expected_values.py",
-                "reason": "expected_values_changed"
-              },
-              {
-                "exact": "tests/contracts/test_expected_values.py",
-                "reason": "expected_values_tests_changed"
               }
             ],
             "modules": [
@@ -1912,14 +1904,6 @@
               {
                 "exact": "tests/contracts/test_changed_test_selection.py",
                 "reason": "changed_test_selection_tests_changed"
-              },
-              {
-                "exact": "tests/contracts/test_verify_changed.py",
-                "reason": "changed_scope_contract_tests_changed"
-              },
-              {
-                "exact": "tests/contracts/test_changed_test_selection.py",
-                "reason": "changed_test_selection_tests_changed"
               }
             ],
             "modules": [
@@ -1936,10 +1920,6 @@
               {
                 "exact": "tools/repository/report_cloc_delta.ps1",
                 "reason": "cloc_entrypoint_changed"
-              },
-              {
-                "exact": "tests/contracts/test_report_cloc_delta.py",
-                "reason": "cloc_contract_tests_changed"
               },
               {
                 "exact": "tests/contracts/test_report_cloc_delta.py",
@@ -2671,13 +2651,12 @@
           {
             "matches": [
               {
-                "regex": "^src/msplatform/(?:applications/(?:__init__|operations|model_execution|simion_model_execution|field_admission)|adapters/simion/(?:prepared_model|tool_paths)|adapters/solidworks/(?:session|viewer_worker))\\.py$",
+                "regex": "^src/msplatform/(?:applications/(?:__init__|operations|simion_model_execution|field_admission)|adapters/simion/(?:prepared_model|tool_paths))\\.py$",
                 "reason": "explicit_model_view_changed"
               }
             ],
             "modules": [
-              "tests/contracts/test_solidworks_application.py",
-              "tests/contracts/test_open_model_execution.py",
+              "tests/contracts/test_platform_api.py",
               "tests/contracts/test_simion_model_open.py"
             ],
             "dependency_profile": "locked"
@@ -3771,7 +3750,6 @@
           "test_oa_mr_model": 1.310355,
           "test_oa_tracing": 12.543636,
           "test_offline_scalar_managed": 40.549947,
-          "test_open_model_execution": 40.969015,
           "test_owner_action_freeze": 5.713944,
           "test_payload_materialization": 16.248852,
           "test_platform_api": 9.343721,
@@ -3817,7 +3795,6 @@
           "test_simion_tracing_units": 198.063039,
           "test_simion_trajectory_analysis": 1.084604,
           "test_simion_trajectory_comparison": 0.894463,
-          "test_solidworks_application": 0.623919,
           "test_static_operating_audit_lua": 0.220003,
           "test_static_operating_identity": 0.193167,
           "test_static_world_iob": 0.194371,
@@ -5121,14 +5098,6 @@
               {
                 "exact": "tests/contracts/test_support/__init__.py",
                 "reason": "shared_lifecycle_test_fixture_changed"
-              },
-              {
-                "exact": "tests/contracts/test_support/source_copy.py",
-                "reason": "shared_lifecycle_test_fixture_changed"
-              },
-              {
-                "exact": "tests/contracts/test_support/__init__.py",
-                "reason": "shared_lifecycle_test_fixture_changed"
               }
             ],
             "modules": [
@@ -5331,34 +5300,6 @@
         "arguments": ["-m", "unittest", "tests.cad_step.test_geometry", "tests.cad_step.test_simion_assembly_ideal_grids"]
       },
       "owner": "cad_step_geometry"
-    },
-    {
-      "stage": "solidworks_exporter",
-      "dependency_profile": "locked",
-      "repository_gate_group": "regression",
-      "matches": [
-        {
-          "reason": "solidworks_backend_changed",
-          "prefix": "src/msplatform/adapters/solidworks/"
-        },
-        {
-          "prefix": "tests/solidworks/",
-          "reason": "solidworks_tests_changed"
-        }
-      ],
-      "command": {
-        "runner": "python",
-        "arguments": [
-          "-m",
-          "unittest",
-          "discover",
-          "-s",
-          "tests/solidworks",
-          "-p",
-          "test_*.py"
-        ]
-      },
-      "owner": "solidworks"
     },
     {
       "stage": "orthogonal_accelerator_static",
@@ -7917,14 +7858,6 @@
           },
           {
             "matches": [
-              {
-                "exact": "tests/contracts/test_support/source_copy.py",
-                "reason": "shared_lifecycle_test_fixture_changed"
-              },
-              {
-                "exact": "tests/contracts/test_support/__init__.py",
-                "reason": "shared_lifecycle_test_fixture_changed"
-              },
               {
                 "exact": "tests/contracts/test_support/source_copy.py",
                 "reason": "shared_lifecycle_test_fixture_changed"

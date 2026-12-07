@@ -2539,7 +2539,7 @@ ConvertTo-Json -InputObject $results -Depth 16 -Compress
                     selected = {row["name"]: row["command"]
                                 for row in json.loads(request.read_text(encoding="utf-8-sig"))["stages"]
                                 if row["selected"]}
-                    self.assertFalse({"solidworks_exporter", "simion_dirichlet_native"} & selected.keys())
+                    self.assertNotIn("simion_dirichlet_native", selected)
                     if path == paths[-1]:
                         self.assertNotIn("cad_step_geometry", selected)
                     else:
@@ -2912,10 +2912,6 @@ $reports|ConvertTo-Json -Depth 100|Set-Content -LiteralPath (Join-Path $Root 'pl
 
     def test_owner_plan_includes_canonical_source_test_roots_and_prefix_matches(self) -> None:
         cases = {
-            "solidworks": {
-                "src/msplatform/adapters/solidworks/installation.py",
-                "tests/solidworks/test_installation.py",
-            },
             "orthogonal_accelerator": {
                 "src/msplatform/components/orthogonal_accelerator/provider.py",
                 "tests/components/orthogonal_accelerator/analysis/test_component_focus_workflow.py",

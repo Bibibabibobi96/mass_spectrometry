@@ -88,9 +88,8 @@ SDK23's 235-payload/54-lock/245-source joins remain exact; no scientific package
 or 3D rebuild was needed for the gate-only successor. Original failures and
 unproved historical causes remain. Current capability, qualification and later
 responsibilities have one authority in the [integration status](INTEGRATION.md#当前边界).
-User clarification on 2026-11-05: correct 3D file generation and independent geometry checks are the
-current CAD acceptance scope. SolidWorks repair and refinement are deferred, without blocking this goal;
-historical native failures and Formal publication requirements remain unchanged.
+On 2026-11-05, CAD acceptance was narrowed to correct 3D file generation and
+independent geometry checks. SolidWorks repair was deferred then and is no longer a current acceptance item.
 V7.2增加同一完整Assembly的独立STEP与PreparedModel首批出口（U07／U08）：CAD／后端并列生成，
 默认不开GUI且不求场／Fly，保存后分别冷打开和继续求场。所选SIMION模型、场及传播链已有普通安装原生证据；
 STEP的实际生成／独立几何校验、历史SolidWorks查看与本次延期范围，均由集成正文分别记录。
@@ -795,8 +794,8 @@ complete current-source joint gate remains required rather than inferring its ex
 共同钟、状态重发射、完整单元复用与零handoff无原生调用语义不变，定向测试通过但未新增真实Fly证据。
 STEP 导出和独立冷读检查由 `calculate` 接受 `CadExportRequest` 与 `CadInspectionRequest`。
 同源Assembly、身份复核、无默认GUI／求解及显式预算语义不变。
-显式SIMION／SolidWorks模型查看已迁入`msplatform.applications`，旧`api.open_model`删除；唯一owner、
-自有进程、原关闭与配置恢复保证不变，本切片仅做软件回归，不启动GUI。
+显式 SIMION 模型查看由 `msplatform.applications` 负责，保持唯一 owner、自有进程和关闭配置恢复。
+SolidWorks 查看已退出；STEP 导出与独立冷读不依赖查看器。
 停止后收尾由`ArtifactStore.recover_run_publication`与`recover_managed_native_store_stage`承接；`execution.resume_run`、通用`execution.owner.resume_finalization`及公共PowerShell workflow adapter均已删除。
 恢复保留原writer保护、失败原因、manifest和payload身份，重复ready重读不产生新科学执行。
 纯能力查询已迁入`msplatform.capabilities`，仍直接复用规范provider／compiler／planner；总控`api.py`及其

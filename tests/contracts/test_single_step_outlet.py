@@ -25,12 +25,11 @@ class SingleStepOutletTests(TestCase):
         for module in (
             "msplatform.compute.oa_saved_model_cad",
             "msplatform.applications.oa_saved_model_cad",
-            "msplatform.adapters.solidworks.saved_comsol_model",
-            "msplatform.adapters.solidworks.import_step_to_solidworks",
+            "msplatform.adapters.solidworks",
+            "msplatform.applications.model_execution",
             "msplatform.applications.mr_cad_delivery",
             "msplatform.applications.mr_cad_worker",
-            "msplatform.adapters.solidworks.mr_delivery",
-            "msplatform.adapters.solidworks.resolved_geometry",
+            "msplatform.components.multi_reflection_tof.cad_pose",
         ):
             with self.subTest(module=module):
                 self.assertIsNone(importlib.util.find_spec(module))

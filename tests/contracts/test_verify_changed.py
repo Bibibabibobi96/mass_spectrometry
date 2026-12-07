@@ -1679,7 +1679,7 @@ foreach ($entry in $invalid) {
         self.assertEqual(self.route_contract["role"], "repository_gate_catalog")
         self.assertTrue({
             "owner_contracts", "machine_contracts", "simion_backend",
-            "assembly_contracts", "instrument_assembly", "solidworks_exporter",
+            "assembly_contracts", "instrument_assembly",
         } <= {route["stage"] for route in self.routes})
         for route in self.routes:
             self.assertIn(route["dependency_profile"], {"stdlib", "locked"})

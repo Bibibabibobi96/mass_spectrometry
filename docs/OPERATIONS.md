@@ -332,6 +332,6 @@ git diff --stat
 
 一次变更只有在源码、机器契约、最近的权威文档、路径引用和相称测试一致后才算完成。验证证据必须
 足以还原目标、输入、唯一变量、结果、判据和产物，但不保存无关常规日志；正式几何还必须满足
-COMSOL [GUI和SolidWorks同步门禁](REPOSITORY_ARCHITECTURE.md#gui-与-cad-门禁)。Agent面向用户的报告顺序与篇幅只由[`AGENTS.md`](../AGENTS.md)定义。
+[原生 GUI 与 STEP 验收](REPOSITORY_ARCHITECTURE.md#gui-与-cad-门禁)。Agent面向用户的报告顺序与篇幅只由[`AGENTS.md`](../AGENTS.md)定义。
 
 文档变更按实际范围检查活动入口、本地链接和锚点；历史来源仅在实际改动或显式档案审计时核验。自动门禁只验证可机器判断的结构；技术结论是否放在正确权威层仍需审阅。

@@ -1,14 +1,11 @@
 """Explicit native application viewing operations."""
 from __future__ import annotations
 
-import copy
 from collections.abc import Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from msplatform.contracts.machine_contracts import ContractError
-from msplatform.io.executable_files import missing_executable_files
-from msplatform.results import artifacts as artifact_reader
 
 if TYPE_CHECKING:
     from msplatform.results.artifacts import OpenedArtifact
@@ -67,79 +64,20 @@ def _open_simion_model(model: OpenedArtifact | Mapping[str, Any], context: Execu
 
 
 def open_model(model: OpenedArtifact | Mapping[str, Any], *, application: str | None = None,
-               context: ExecutionContext, checks: Mapping[str, Any] | None = None, artifact_store=None) -> dict[str, Any]:
-    """Explicitly view a published model copy and await its normal closure.
-
-    The current application action supports SolidWorks2022 STEP viewing. Close
-    the imported document to finish; existing user applications are not adopted.
-    SIMION viewing rebuilds/verifies an owned unsolved container from the same
-    raw geometry and drive, then waits for application exit without Refine/Fly.
-    Only an opened PreparedModel with a declared SIMION backend can select its
-    own viewer. Raw references and neutral STEP products require an explicit
-    application. Export, cold inspection and prepare never call this action.
-    Optional SolidWorks checks select at most7 published STEP members for bounded
-    readonly native observations, never automatic geometric qualification.
-    An explicit ArtifactStore or matching protected parent owns the view run.
-    """
-    from datetime import datetime
-    from functools import partial
-    from uuid import uuid4
+               context: ExecutionContext, artifact_store=None) -> dict[str, Any]:
+    """View a published, unsolved SIMION PreparedModel in an owned process."""
+    from msplatform.execution.owner import current_managed_native_store
     from msplatform.results.artifacts import OpenedArtifact
-    from msplatform.io.manifest_records import file_record
-    from msplatform.execution.owner import run_managed_stage, current_managed_native_store
-    from msplatform.execution.payload_inputs import materialize_payloads
-    from msplatform.execution.stage_policy import read_stage_policy
-    from msplatform.execution.completion import no_particle_batch_completion_api
 
+    if application is None:
+        if not (isinstance(model, OpenedArtifact) and model.kind == "prepared_model"
+                and model.metadata.get("backend") == "simion"):
+            raise ContractError("open_model requires an explicit viewing application for this artifact")
+    elif application != "simion":
+        raise ContractError("open_model supports only SIMION PreparedModel viewing")
     parent = current_managed_native_store()
     if artifact_store is None and parent is None:
-        raise ContractError('model viewing requires an explicit ArtifactStore or protected parent scope')
+        raise ContractError("model viewing requires an explicit ArtifactStore or protected parent scope")
     if parent is not None and artifact_store is not None and parent['store'] is not artifact_store:
-        raise ContractError('model viewing must use the parent Store')
-    selected = application
-    if selected is None:
-        if (isinstance(model, OpenedArtifact) and model.kind == "prepared_model"
-                and model.metadata.get("backend") == "simion"):
-            selected = "simion"
-        else:
-            raise ContractError("open_model requires an explicit viewing application for this artifact")
-    if selected == "simion":
-        if checks is not None:
-            raise ContractError("SIMION model viewing does not support SolidWorks geometry checks")
-        return _open_simion_model(model, context, artifact_store=artifact_store)
-    if selected != "solidworks":
-        raise ContractError("open_model supports the explicit SolidWorks STEP or SIMION PreparedModel action")
-    from msplatform.applications.model_execution import execute_open_model
-
-    source = model if isinstance(model, OpenedArtifact) else artifact_reader.open_artifact(model, expected_kind="cad_geometry")
-    if source.kind != "cad_geometry":
-        raise ContractError("SolidWorks viewing requires a published CAD geometry product")
-    if checks is not None:
-        from msplatform.applications.model_execution import _inspection_input
-        checks = copy.deepcopy(dict(checks)) if isinstance(checks, Mapping) else checks
-        _inspection_input(source, checks)
-    exe = context.tools.get("solidworks")
-    if exe is None or exe.name.lower() != "sldworks.exe" or missing_executable_files({"solidworks": exe}):
-        raise ContractError("open_model requires the explicit available SolidWorks executable")
-    stage, authority = read_stage_policy(context, "open_model", required_roles=("required_evidence",))
-    settings = stage.get("runtime", {})
-    if (set(settings) != {"com_class", "part_template", "assembly_template", "lifecycle"}
-            or settings["com_class"] != "SldWorks.Application.30" or settings["lifecycle"] != "document_close"
-            or any(not isinstance(settings[name], str) or not Path(settings[name]).is_absolute()
-                   or not Path(settings[name]).is_file() for name in ("part_template", "assembly_template"))):
-        raise ContractError("open_model runtime requires explicit2022 class, clean part/assembly templates and document_close lifecycle")
-    return run_managed_stage(context,
-        descriptor=dict(project="instrument_assembly", mode="model_view", software=["SolidWorks"]),
-        run_id=datetime.now().strftime("%Y%m%d_%H%M%S") + "__test__cad__view-" + uuid4().hex[:12],
-        payload=dict(action="open_model", source=source.reference, application=selected, stage_policy=stage,
-            **({"checks": checks} if checks is not None else {})),
-        committed_new_bytes=stage["limits"]["transient_run_directory_bytes"], commitment_inputs=[authority],
-        retention=stage["artifact_retention"], expected_operation_ids=("materialize_view", "view_model"),
-        operation_dependencies={"view_model": ["materialize_view"]},
-        action=partial(execute_open_model, model_reference=source, application=selected, limits=stage["limits"],
-            materialize_payloads=partial(materialize_payloads, limits=stage["limits"]),
-            materializer_record=file_record(Path(materialize_payloads.__code__.co_filename).resolve(), "required_evidence"),
-            application_settings=settings, checks=checks),
-        action_record=file_record(Path(execute_open_model.__code__.co_filename).resolve(), "required_evidence"),
-        completion_api=no_particle_batch_completion_api,
-        **({'artifact_store': artifact_store} if artifact_store is not None else {}))
+        raise ContractError("model viewing must use the parent Store")
+    return _open_simion_model(model, context, artifact_store=artifact_store)

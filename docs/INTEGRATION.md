@@ -359,11 +359,10 @@ not grant those native checks or scientific qualification. The later test-only
 resource-isolation fix has its own Changed/focused evidence; it is not part of
 this frozen run. Final combined P4, native and performance acceptance remain open.
 
-The user requires correct 3D files and independent geometry checks. SolidWorks
-repair, unattended startup, template repair and viewer refinement are **deferred
-and do not block this goal**. Original crashes and unconfirmed preferences remain
-historical facts; Formal CAD requirements are unchanged. Case C is functional
-comparison, not accuracy/equality or convergence qualification.
+That P4 run retained the then-deferred SolidWorks failures as historical
+evidence. Current CAD acceptance is correct STEP generation and independent
+geometry checks. Case C was a functional comparison, not accuracy, equality or
+convergence qualification.
 
 ### Selected installed scope
 
@@ -1097,8 +1096,8 @@ The current shared physical-member traversal is owned by
 provider-aware implementation. Neutral Assembly data does not import provider
 geometry. The complete MR analyzer CAD projection retains its source CSG and
 requires a connected OA to match the declared canonical geometry and relative
-pose; it never invents a second OA. Actual complete MR CAD and SolidWorks acceptance
-remain pending; ordinary-installed projection consumption is covered below.
+pose; it never invents a second OA. Complete MR STEP export and independent
+cold reading remain to be verified; installed projection consumption is covered below.
 The canonical OA–MR extruded polygons can now pass the public COMSOL geometry
 request resolver with all 45 original members and 41 groups. The backend renderer
 uses those same vertices and extents under the supported signed-permutation

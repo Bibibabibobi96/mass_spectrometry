@@ -52,7 +52,7 @@
 |跨项目统一组装的目标目录、配方、组件接口与切换合同|[连接架构](COMPONENT_CONNECTION_ARCHITECTURE.md#统一组装目标)；跨项目阶段归Roadmap，局部任务归参与方PROJECT／INTEGRATION|新建同义组装标准、把迁移目标写成当前执行能力|
 |某项目的 COMSOL 节点、网格、求解、GUI 操作和独立错误|项目 `docs/COMSOL.md`|根通用文档，除非已跨项目验证|
 |某项目的 SIMION PA/GEM、Program、Fly2、网格、GUI 和独立错误|项目 `docs/SIMION.md`|COMSOL/CAD 文档|
-|某项目的 STEP、SolidWorks 零件/装配、坐标和保存验证|项目 `docs/CAD.md`|SIMION/COMSOL 文档|
+|某项目的 STEP、坐标和保存验证|项目 `docs/CAD.md`|SIMION/COMSOL 文档|
 |已关闭、被取代或达到明确里程碑且仍需追溯的长过程|所属项目或integration `docs/history/`|当前状态入口或活跃运行日志|
 |全仓日期化审计、处置清单和一次性盘点|根`docs/history/`；稳定索引为[`docs/AUDITS.md`](AUDITS.md)|根`docs/`稳定参考层或项目PROJECT|
 |机器必须共同读取的项目参数|项目 `config/`，优先 JSON|散落在文档中的多份数值|
@@ -284,7 +284,7 @@ simulation_repo/
   同一合同生成或驱动 CAD、COMSOL、SIMION 和 GPT 的各自输入，禁止在不同软件中手工重画近似几何。
 - 原始/遗留 CAD 只能作为经审计的机械尺寸、曲线尺度、包络和制造约束证据。它不能反向定义物理拓扑、
   坐标、焦面、电压或 `baseline`；若与理论合同冲突，保留证据并以理论生成新的 `resolved` 几何。
-- COMSOL、SIMION、GPT、CAD及SolidWorks只能读取、生成或验证baseline/resolved，不得因网格、格式化、
+- COMSOL、SIMION、GPT 和 CAD 只能读取、生成或验证 baseline/resolved，不得因网格、格式化、
   GUI显示、旧模型或某个求解器的现有数值而反向改写它们。
 - 求解器文件中的几何仅是一次性离散副本：PA/IOB、MPH、场图、网格、STEP或求解器私有对象可以为运行
   而保存，但必须能够从同一冻结`resolved`完整重建，且不得保存独有的可调几何参数、成为下次生成的
@@ -307,11 +307,11 @@ simulation_repo/
 - 范围、检查性质、环境与工具成本、科学模型和资格分别表达：语法与lint属于静态检查，动态行为回归不
   因无需商业软件就称为Static。普通运行自动做当前输入与资源准入，不先执行整套软件回归。
 - 具体模型、输入、用途及资产按具名科学声明和发布合同验收，不设置跨声明的资格例外或总参数等级；
-  软件检查通过不授予科学资格。正式几何仍按下文完成适用的COMSOL GUI与SolidWorks同步。
+  软件检查通过不授予科学资格。按下文分别核验适用的原生 GUI 与中立 STEP。
 
 ## 语言职责
 
-- MATLAB负责既有COMSOL链的模型树、求解、GUI结果节点、MPH和验收用STEP导出。
+- MATLAB负责既有COMSOL链的模型树、求解、GUI结果节点与 MPH。
 - GEM/Lua/Fly2只负责SIMION几何、PA/IOB、粒子和运行时行为。
 - Python负责求解器无关的数据规范、峰形/FWHM/统计、跨软件比较和正式分析图；可选外层CAD适配器
   可从同一完整Assembly导出候选STEP，不把CAD内核或商业应用依赖引入科学内层。
@@ -332,10 +332,9 @@ simulation_repo/
   明确为零粒子。未求解模型的驱动必须有真实消费者与读回证据，不能仅保存装饰性电压JSON。
 - 几何联动：迁移器件、间隙、电极厚度、孔径、屏蔽件和检测面尽量由统一参数派生。跨求解器
   测试必须证明坐标、有效面、粒子表和统计定义一致。
-- SolidWorks：正式机械几何一旦确认，必须在同一任务更新正式 COMSOL MPH 和 SolidWorks
-  零件/装配体，并验证数量、版本、变换、保存错误/警告和参数一致性；未同步不得称为正式完成。
-  独立候选CAD出口不自动改变任何发布或科学声明状态，但须记录完整所选实体、理想项排除、单位、唯一位姿及来源，
-  并独立验证目标SolidWorks版本冷打开。STEP可读不等于参数化原生特征树。
+- CAD：从同一装配权威按需导出一个中立 STEP，独立冷读核对所选实体、薄面、单位、分组、位姿及来源。
+  旧原生机械文件只保留为封存证据，不需要同步更新或由仓库启动商业查看器。
+
 
 CAD和后端模型从同一Assembly并列投影，不互为隐含前置。导出／模型准备默认不打开GUI；显式打开
 也不得隐藏Refine、Compute或Fly，须先核对缺PA与同名wgem、Program及初始化钩子等自动计算路径。
@@ -372,7 +371,7 @@ PDF本地保存和历史冻结的具体规则见[生命周期](LIFECYCLE.md#外�
 
 软件名称用于定位实现；章节按输入、运行、验证和故障组织。COMSOL通用指南负责选择路线，API页负责
 调用语义，排错页负责症状到检查的路径；项目软件页只记录本项目接线。SIMION通用参考与公共实现README
-同样区分工具行为和仓库API。CAD页保留格式中立名称，SolidWorks桥接细节归公共实现，避免把机械交付等同于单一软件。
+同样区分工具行为和仓库API。机械交付采用公共按需 STEP 出口并独立冷读；历史工程文件仅保留证据。
 跨软件共用的项目代码职责归`docs/IMPLEMENTATION.md`；同一流程不在几个软件页中重复。
 
 ### 内容与篇幅

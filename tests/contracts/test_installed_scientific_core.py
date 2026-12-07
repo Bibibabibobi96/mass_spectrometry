@@ -609,13 +609,11 @@ with section_timing('b_native_preflight', sys.argv[2]):
     assert installed_refine.native_refine_options(installed_refine_identity) == {'convergence': 0.1, 'skipped_point': False}
     assert not installed_refine.native_refine_identity_matches(dict(installed_refine_identity, refine_skipped_point=True), installed_refine_identity)
     assert installed_find_spec('msplatform.workflows.oa_candidate') is None
-    assert installed_find_spec('msplatform.adapters.solidworks.saved_comsol_model') is None
-    assert installed_find_spec('msplatform.adapters.solidworks.import_step_to_solidworks') is None
+    assert installed_find_spec('msplatform.adapters.solidworks') is None
+    assert installed_find_spec('msplatform.applications.model_execution') is None
     comsol_cad_dir = installed_purelib/'msplatform/adapters/comsol/matlab'
-    solidworks_cad_dir = installed_purelib/'msplatform/adapters/solidworks/resources'
     for saved_cad_name in ('ms_export_oatof_to_solidworks.m', 'export_oatof_cad_step.m', 'oatof_cad_export_manifest.m'):
         assert not (comsol_cad_dir / saved_cad_name).exists()
-        assert not (solidworks_cad_dir / saved_cad_name).exists()
     assert not (comsol_cad_dir / 'run_candidate_cad_sync.m').exists()
     from contextlib import ExitStack
     from types import SimpleNamespace
@@ -3883,8 +3881,6 @@ assert installed_find_spec('msplatform.applications.mr_cad_delivery') is None
 assert installed_find_spec('msplatform.applications.mr_cad_worker') is None
 assert not (cad_pure/'msplatform/applications/resources/mr_cad_worker.ps1').exists()
 assert not (cad_pure/'msplatform/workflows/resources/resolved_cad_export_action.ps1').exists()
-assert not (cad_pure/'msplatform/adapters/solidworks/resources/mr_cad_worker.ps1').exists()
-assert installed_find_spec('msplatform.adapters.solidworks.mr_cad_worker') is None
 assert installed_find_spec('msplatform.compute.mr_cad_delivery') is None
 mr_cad_cli = subprocess.run([sys.executable,'-I','-B','-m','msplatform','mr-cad-delivery','--help'],
                             cwd=root, capture_output=True, timeout=30)

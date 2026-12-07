@@ -33,7 +33,7 @@ simulation_repo/
 │  ├─ assembly/                        # 求解器中立的装配解析与校验
 │  ├─ applications/                    # 按公开合同编排已有科学和执行能力
 │  ├─ compute/                         # 公开计算能力的类型与接线
-│  ├─ adapters/<technology>/           # SIMION、COMSOL、SolidWorks、CadQuery 的实际技术操作
+│  ├─ adapters/<technology>/           # SIMION、COMSOL、CadQuery 的实际技术操作
 │  ├─ execution/                       # 执行、冻结、发布与资源生命周期
 │  └─ results/                         # 产品身份、规范表示与读取
 ├─ research/                           # 按研究问题组织请求、说明和证据引用

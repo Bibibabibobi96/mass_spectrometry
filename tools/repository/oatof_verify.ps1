@@ -38,18 +38,23 @@ $hostContext = @{workspace=$workspaceRoot;python_executable=$python;host_state_p
 . (Join-Path $executionResources 'host_execution_lease.ps1') -HostContext $hostContext
 $hostExecutionLease = Enter-HostExecutionLease -Role $hostRole -Stage $hostStage
 $gateTimer = [Diagnostics.Stopwatch]::StartNew()
+if (-not $PreflightOnly -and -not $testModules.Count) {
+  $testModules = @(Get-ChildItem -LiteralPath (Join-Path $testRoot '') -Filter 'test_*.py' -File -Recurse | ForEach-Object {
+    $_.FullName.Substring($repoRoot.Length + 1).Replace('\','.') -replace '\.py$',''
+  } | Sort-Object -Unique)
+}
 if (-not $PreflightValidated) {
 & $python -m msplatform.applications.oa_design --check
 if ($LASTEXITCODE -ne 0) { throw 'Resolved-geometry gate failed.' }
-& $python -m msplatform.applications.oa_geometry_publication --check
-if ($LASTEXITCODE -ne 0) { throw 'Generated-input freshness gate failed.' }
 & $python -m msplatform.components.orthogonal_accelerator.accelerator_time_focus --self-test
 if ($LASTEXITCODE -ne 0) { throw 'Accelerator theory self-test failed.' }
-& $python -m unittest `
-  tests.components.single_reflection_oa_tof_mass_analyzer.analysis.test_oatof_longitudinal_theory.OatofLongitudinalTheoryTest.test_current_baseline_reproduces_uncoupled_reflectron `
-  tests.components.single_reflection_oa_tof_mass_analyzer.analysis.test_oatof_longitudinal_theory.OatofLongitudinalTheoryTest.test_reflectron_derivatives_match_independent_finite_difference `
-  tests.components.single_reflection_oa_tof_mass_analyzer.analysis.test_oatof_longitudinal_theory.OatofLongitudinalTheoryTest.test_coupled_time_retains_accelerator_time
-if ($LASTEXITCODE -ne 0) { throw 'Independent reflectron and joint longitudinal theory tests failed.' }
+if ('tests.components.single_reflection_oa_tof_mass_analyzer.analysis.test_oatof_longitudinal_theory' -notin $testModules) {
+  & $python -m unittest `
+    tests.components.single_reflection_oa_tof_mass_analyzer.analysis.test_oatof_longitudinal_theory.OatofLongitudinalTheoryTest.test_current_baseline_reproduces_uncoupled_reflectron `
+    tests.components.single_reflection_oa_tof_mass_analyzer.analysis.test_oatof_longitudinal_theory.OatofLongitudinalTheoryTest.test_reflectron_derivatives_match_independent_finite_difference `
+    tests.components.single_reflection_oa_tof_mass_analyzer.analysis.test_oatof_longitudinal_theory.OatofLongitudinalTheoryTest.test_coupled_time_retains_accelerator_time
+  if ($LASTEXITCODE -ne 0) { throw 'Independent reflectron and joint longitudinal theory tests failed.' }
+}
 & $python -m msplatform.components.orthogonal_accelerator.accelerator_time_focus `
   (Join-Path $projectRoot 'config\validation\accelerator_grid_aligned_strict_focus.json') | Out-Null
 if ($LASTEXITCODE -ne 0) { throw 'Accelerator theory contract gate failed.' }
@@ -62,11 +67,6 @@ if ($LASTEXITCODE -ne 0) { throw 'Static cross-solver geometry gate failed.' }
 if ($PreflightOnly) {
   'OA_STATIC_PREFLIGHT=PASS PYTHON_TESTS=DEFERRED'
   return
-}
-if (-not $testModules.Count) {
-  $testModules = @(Get-ChildItem -LiteralPath (Join-Path $testRoot '') -Filter 'test_*.py' -File -Recurse | ForEach-Object {
-    $_.FullName.Substring($repoRoot.Length + 1).Replace('\','.') -replace '\.py$',''
-  } | Sort-Object -Unique)
 }
 & $python -m tools.repository.gate_unittest @testModules
 if (-not $? -or $LASTEXITCODE -ne 0) { throw 'Python analysis tests failed.' }

@@ -58,7 +58,11 @@ class FormalReferenceWorkflowLayoutTests(unittest.TestCase):
         gate = (
             PROJECT_ROOT.parents[3] / "tools/repository/oatof_verify.ps1"
         ).read_text(encoding="utf-8")
-        self.assertIn('msplatform.applications.oa_geometry_publication --check', gate)
+        geometry_gate = (
+            PROJECT_ROOT.parents[3] / "tools/repository/verify_oa_geometry.ps1"
+        ).read_text(encoding="utf-8")
+        self.assertNotIn('msplatform.applications.oa_geometry_publication --check', gate)
+        self.assertEqual(geometry_gate.count('msplatform.applications.oa_geometry_publication --check'), 1)
         self.assertIn('test_reflectron_derivatives_match_independent_finite_difference', gate)
         self.assertIn("verify_oa_geometry.ps1') -PythonExe $python", gate)
         self.assertIn('& $python -m tools.repository.gate_unittest @testModules', gate)

@@ -18,7 +18,6 @@ function paths = oatof_paths(artifactRoot, projectRoot)
     paths.repoRoot = string(getenv('OATOF_REPOSITORY_ROOT'));
     paths.commonComsolDir = comsolDir;
     paths.commonPathsDir = comsolDir;
-    paths.commonSolidWorksDir = string(getenv('OATOF_SOLIDWORKS_ROOT'));
     paths.projectRoot = projectRoot;
     paths.comsolDir = comsolDir;
     paths.cadDir = fullfile(projectRoot, 'cad');
