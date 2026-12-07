@@ -1,0 +1,123 @@
+diff --git a/src/msplatform/execution/rf_worker.py b/src/msplatform/execution/rf_worker.py
+index c75e8cf..55ab3a7 100644
+--- a/src/msplatform/execution/rf_worker.py
++++ b/src/msplatform/execution/rf_worker.py
+@@ -230,15 +230,15 @@ def _execute_worker(session: RunSession, *, script: Path, arguments: _NativeArgu
+         failure = error
+     session._account_store_growth(failure)
+     try:
+-        if configuration_path is None:
+-            _restore_owner_bindings(session, original_config, request)
+         _declare_current_files(session)
+         completed = _read_worker_completion(session, receipt, run_id,
+             allow_configuration_contribution=configuration_path is not None)
+-        session.mark_native_work_writer_uncertain(False)
+         if failure is not None and completed["status"] == "success":
+             raise ValueError("RF worker failed after reporting success")
+-        if configuration_path is not None:
++        session.mark_native_work_writer_uncertain(False)
++        if configuration_path is None:
++            _restore_owner_bindings(session, original_config, request)
++        else:
+             _publish_worker_configuration(session, original_config, completed, configuration_path, configuration_role)
+     except BaseException as completion_error:
+         if failure is None:
+diff --git a/tests/components/rf_multipole_ion_optics/analysis/test_rf_store_worker_lifecycle.py b/tests/components/rf_multipole_ion_optics/analysis/test_rf_store_worker_lifecycle.py
+index 79f602a..3224156 100644
+--- a/tests/components/rf_multipole_ion_optics/analysis/test_rf_store_worker_lifecycle.py
++++ b/tests/components/rf_multipole_ion_optics/analysis/test_rf_store_worker_lifecycle.py
+@@ -177,6 +177,94 @@ if ($Scenario -in @('failed_bound','failed_early','unconfirmed_writer')) {exit 1
+                     self.assertTrue((work/"rf_run_configuration.json").is_file())
+ 
+ 
++class RfWorkerStopOrderTests(unittest.TestCase):
++    def test_owner_bindings_are_restored_only_after_verified_consistent_stop(self):
++        from types import SimpleNamespace
++        from msplatform.execution import rf_worker
++        from msplatform.io.manifest_records import verify_record
++
++        script_source = """\
++import json
++from pathlib import Path
++import sys
++
++request = json.loads(Path(sys.argv[-1]).read_text(encoding="utf-8"))
++package = request["package"]
++scenario = sys.argv[1]
++config_path = Path(package["run_config"])
++config = json.loads(config_path.read_text(encoding="utf-8"))
++config["inputs"] = {"solver": "retained"}
++config["parameters"] = {"native_science": 42}
++config_path.write_text(json.dumps(config), encoding="utf-8")
++(Path(package["native_work"]) / "scratch").write_text("preserved", encoding="utf-8")
++if scenario != "missing":
++    status = "failed" if scenario == "failed" else "success"
++    receipt = dict(schema_version=1, role="rf_store_worker_completion", run_id=request["run_id"],
++        status=status, summary={"status": status}, output_paths=[], required_output_paths=[],
++        writer_completion={"operations": [], "resource_releases": []},
++        writers_stopped=scenario != "unknown", exception=None)
++    (Path(package["result_dir"]) / "store_worker_completion.json").write_text(
++        json.dumps(receipt), encoding="utf-8")
++sys.exit(0 if scenario == "success" else 19)
++"""
++        @contextmanager
++        def verify_bytes(path, *, expected_bytes, expected_sha256):
++            verify_record("inert worker source", dict(path=str(path), bytes=expected_bytes, sha256=expected_sha256))
++            yield
++            verify_record("inert worker source", dict(path=str(path), bytes=expected_bytes, sha256=expected_sha256))
++
++        observe = rf_worker.run_observed_process
++
++        def observe_inert(command, **kwargs):
++            return observe([command[0], *command[4:]], **kwargs)
++
++        for scenario in ("success", "failed", "missing", "unknown", "contradictory"):
++            with self.subTest(scenario=scenario), tempfile.TemporaryDirectory() as temporary:
++                run = Path(temporary).resolve()
++                for name in ("inputs", "logs", "results", "work"):
++                    (run / name).mkdir()
++                run_id = "20261207_210000__test__python__rf-stop-order"
++                config = run / "run_config.json"
++                request = run / "inputs/execution_request.json"
++                request.write_text("{}", encoding="utf-8")
++                original = dict(run_id=run_id, project="rf", mode="test", paths={}, inputs={},
++                    artifact_retention={"class": "solver_review"})
++                config.write_text(json.dumps(original), encoding="utf-8")
++                script = run / "inert.py"
++                script.write_text(script_source, encoding="utf-8")
++                uncertainty = []
++                session = SimpleNamespace(run_config=config, execution_request=request, project="rf", mode="test",
++                    artifact_run_dir=run, run_dir=run, input_dir=run/"inputs", result_dir=run/"results",
++                    log_dir=run/"logs", artifact_root=run, result_path=run/"result.json", file_roles={}, environment={},
++                    context=SimpleNamespace(powershell_executable=sys.executable, python_executable=sys.executable,
++                        workspace=run, execution_root=run, host_state_path=run/"host"),
++                    declare_file=lambda path, role: path, canonical_path=Path, add_input=lambda name, record: None,
++                    native_work_directory=lambda: run/"work", _account_store_growth=lambda failure: None,
++                    mark_native_work_writer_uncertain=uncertainty.append)
++                stopped = scenario in {"success", "failed"}
++                with (patch.object(rf_worker, "current_managed_native_store", return_value={"store": object()}),
++                      patch.object(rf_worker, "guarded_file_identity", side_effect=verify_bytes),
++                      patch.object(rf_worker, "run_observed_process", side_effect=observe_inert)):
++                    def execute():
++                        return rf_worker._execute_worker(session, script=script, arguments=[scenario],
++                            run_id=run_id, input_paths=[])
++                    if stopped:
++                        self.assertEqual(execute()["status"], scenario)
++                    else:
++                        with self.assertRaisesRegex(RuntimeError, "^RF worker failed with exit 19$"):
++                            execute()
++                expected = dict(original, inputs={"solver": "retained"}, parameters={"native_science": 42})
++                if stopped:
++                    expected["inputs"].update(execution_request=str(request),
++                        store_worker_request=str(run/"inputs/store_worker_request.json"))
++                    self.assertEqual(json.loads(config.read_text(encoding="utf-8")), expected)
++                    self.assertEqual(uncertainty, [True, False])
++                else:
++                    self.assertEqual(config.read_bytes(), json.dumps(expected).encode("utf-8"))
++                    self.assertEqual(uncertainty, [True])
++                    self.assertEqual((run/"work/scratch").read_text(encoding="utf-8"), "preserved")
++
++
+ @unittest.skipUnless(os.name == "nt" and shutil.which("pwsh"), "Windows process ownership required")
+ class RfStoreWorkerFixture(unittest.TestCase):
+     def setUp(self):

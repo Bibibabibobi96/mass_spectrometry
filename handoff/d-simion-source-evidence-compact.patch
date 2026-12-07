@@ -1,0 +1,123 @@
+diff --git a/src/msplatform/applications/simion_tracing_execution.py b/src/msplatform/applications/simion_tracing_execution.py
+index c59367d..18e3a65 100644
+--- a/src/msplatform/applications/simion_tracing_execution.py
++++ b/src/msplatform/applications/simion_tracing_execution.py
+@@ -866,6 +866,31 @@ def execute_assembly_pulse(session, *, plan, compiled, geometry, workpoints, dri
+             kind='trajectory_result', status='complete', metadata=metadata, data=data)}})
+ 
+ 
++def _source_realization_evidence(particles):
++    """Keep author-frame facts independent of transformed execution Parquet."""
++    mother = particles['mother']
++    rows = particles['rows']
++    records = mother['records']
++    # JSON object keys normalize int IDs to their exact decimal representation.
++    # Compare row serialization, not Python equality (-0.0 == 0.0, 1 == 1.0).
++    def encoded(row):
++        return json.dumps(row, ensure_ascii=False, allow_nan=False, separators=(',', ':'))
++
++    exact_duplicate = (
++        list(map(str, records)) == [str(row['particle_id']) for row in rows]
++        and tuple(mother) == ('records', 'fates')
++        and all(encoded(original) == encoded(dict(row,
++                    source_component_entry_time_us=row['particle_birth_time_us']))
++                for original, row in zip(records.values(), rows, strict=True))
++    )
++    packet = dict(particles)
++    if exact_duplicate:
++        packet['mother'] = {'fates': mother['fates']}
++    return dict(schema_version=1, role='simion_source_realization_evidence',
++                mother_record_encoding='source_rows_at_birth' if exact_duplicate else 'as_authored',
++                source_packet=packet)
++
++
+ def _execute_tracing_bound_source(session,*,source,model,document,compiled,geometry,design,stored_bank,
+         frontend,downstream,field_workbench,borrowed,original_clock,relative_epoch,particles,propagation,observations,
+         numerics,limits,allow_asynchronous_io,unit_size,recovery_reference,dispatch_profiles,birth_source_authority=None,hs1_request=None,expected_tracing_applicability=None,
+@@ -1237,7 +1262,7 @@ def _execute_tracing_bound_source(session,*,source,model,document,compiled,geome
+     executable_identity = require_tracing_executable_identity(plan,recovery,session.context.tools.get('simion'))
+     small('field_reference',session.input_dir/'field_reference.json',value=source.reference)
+     small('compiled_model',session.input_dir/'compiled_model.json',source_path=source.data_path('compiled_model'))
+-    small('source_realization',session.input_dir/'source_realization.json',value=particles)
++    small('source_realization',session.input_dir/'source_realization.json',value=_source_realization_evidence(particles))
+     from msplatform.io.component_particle_state_table import FILENAME as source_state_filename, FORMAT as source_state_format
+     from msplatform.io.component_particle_state_table import write_component_particle_states
+ 
+diff --git a/tests/contracts/test_simion_source_realization_evidence.py b/tests/contracts/test_simion_source_realization_evidence.py
+new file mode 100644
+index 0000000..3e257ed
+--- /dev/null
++++ b/tests/contracts/test_simion_source_realization_evidence.py
+@@ -0,0 +1,72 @@
++"""Original source evidence is lossless and separate from the projected execution table."""
++import copy
++import json
++import unittest
++
++from msplatform.applications.simion_tracing_execution import _source_realization_evidence
++from msplatform.contracts.clock import ClockIdentity
++from msplatform.particle_release.authoring import author_release
++from tests.particle_release.test_mt19937_disk_cone_rf_phase import _spec
++
++
++def _wire(packet):
++    return (json.dumps(packet, ensure_ascii=False, allow_nan=False, indent=2) + "\n").encode()
++
++
++def _author(count=3):
++    return author_release(_spec(count), clock=ClockIdentity("instrument", "a" * 64),
++                          instrument_origin_us=12.5, species_id="test_ion", source_component_id="rf",
++                          relative_weights=None, particle_ids=[11 + 1009 * i for i in range(count)])
++
++
++class SimionSourceRealizationEvidenceTests(unittest.TestCase):
++    def test_exact_author_packet_roundtrips_with_no_repeated_mother_rows(self):
++        for count in (3, 100):
++            with self.subTest(count=count):
++                original = _author(count)
++                before = _wire(original)
++                persisted = json.loads(_wire(_source_realization_evidence(original)))
++                self.assertEqual(persisted["role"], "simion_source_realization_evidence")
++                self.assertEqual(persisted["mother_record_encoding"], "source_rows_at_birth")
++                compact = persisted["source_packet"]
++                self.assertNotIn("records", compact["mother"])
++                self.assertEqual(len(compact["mother"]["fates"]), count)
++                self.assertEqual(compact["clock"], original["clock"])
++                self.assertEqual(compact["realization"], original["realization"])
++                restored = {**compact, "mother": {
++                    "records": {str(row["particle_id"]): dict(row,
++                                source_component_entry_time_us=row["particle_birth_time_us"])
++                                for row in compact["rows"]},
++                    "fates": compact["mother"]["fates"],
++                }}
++                self.assertEqual(_wire(restored), before)
++                self.assertEqual(_wire(original), before)
++                self.assertLess(len(_wire(persisted)), len(before))
++
++    def test_preserves_nonduplicated_native_frame_time_sign_and_order(self):
++        packet = _author()
++        first = packet["rows"][0]["particle_id"]
++        for reason in ("time", "numeric_sign", "order", "original_value"):
++            with self.subTest(reason=reason):
++                original = copy.deepcopy(packet)
++                records = original["mother"]["records"]
++                row = original["rows"][0]
++                mother = records[first]
++                if reason == "time":
++                    mother["source_component_entry_time_us"] += .25
++                elif reason == "numeric_sign":
++                    row["position_x_mm"] = -0.0
++                    mother["position_x_mm"] = 0.0
++                elif reason == "order":
++                    original["mother"]["records"] = dict(reversed(list(records.items())))
++                else:
++                    mother["position_x_mm"] += .25
++                frozen = _source_realization_evidence(original)
++                self.assertEqual(frozen["mother_record_encoding"], "as_authored")
++                self.assertEqual(_wire(frozen["source_packet"]), _wire(original))
++
++    def test_bad_nonfinite_row_is_not_written_as_a_compact_receipt(self):
++        original = _author()
++        original["mother"]["records"][11]["position_x_mm"] = float("nan")
++        with self.assertRaises(ValueError):
++            _source_realization_evidence(original)
