@@ -1,0 +1,518 @@
+diff --git a/src/msplatform/applications/resources/rf_mass_filter_simion_stage.ps1 b/src/msplatform/applications/resources/rf_mass_filter_simion_stage.ps1
+index 8e8c334..978c936 100644
+--- a/src/msplatform/applications/resources/rf_mass_filter_simion_stage.ps1
++++ b/src/msplatform/applications/resources/rf_mass_filter_simion_stage.ps1
+@@ -52,7 +52,10 @@ $RunDirectory = Join-Path $runDir 'simion'
+ $resultDir = $package.result_dir
+ $logDir = $package.log_dir
+ $inputDir = $package.input_dir
+-$runConfigPath = $package.run_config
++if (-not $package.ContainsKey('configuration_contribution')) {
++    throw 'RF SIMION mass filter requires its Store-owned private configuration.'
++}
++$runConfigPath = [string]$package.configuration_contribution
+ $runSummary = $package.summary
+ $simion = if ($SimionExe) {
+     [IO.Path]::GetFullPath($SimionExe)
+@@ -73,6 +76,9 @@ try {
+     if(-not$nativeWork-or-not(Test-Path -LiteralPath $nativeWork -PathType Container)){
+         throw 'RF prepared transport requires its private Store native work directory.'
+     }
++    if ($runConfigPath -cne (Join-Path $nativeWork 'rf_run_configuration.json')) {
++        throw 'RF SIMION mass filter configuration escaped private work.'
++    }
+     $sourceIon = [IO.Path]::GetFullPath($SourceIonPath)
+     if (-not (Test-Path -LiteralPath $sourceIon -PathType Leaf)) {
+         throw "Mass-filter source ION11 table is missing: $sourceIon"
+@@ -388,18 +394,18 @@ $runConfig.inputs.simion_fly_physics=Join-Path $inputDir 'simion_fly_physics.jso
+             'src/msplatform/components/rf_multipole/source_validation.py',
+             'src/msplatform/components/rf_multipole/interface_geometry.py','src/msplatform/adapters/simion/particle_source_wire.py',
+             'src/msplatform/contracts/particle_physics.py','src/msplatform/contracts/particle_count_policy.py','src/msplatform/contracts/particle_count_policy.json')
+-    $lifecycle=Get-Content -LiteralPath $runConfigPath -Raw|ConvertFrom-Json -AsHashtable
++    $lifecycle=Get-Content -LiteralPath $package.run_config -Raw|ConvertFrom-Json -AsHashtable
+     foreach($key in @('artifact_retention')){if($lifecycle.ContainsKey($key)){$runConfig[$key]=$lifecycle[$key]}}
+     if(-not$runConfig.Contains('parameters')){$runConfig.parameters=[ordered]@{}}
+     $runConfig.parameters.transport_table_format='rf_transport_parquet_v1'
+     $trajectoryRetention=if($runConfig.Contains('artifact_retention')){[string]$runConfig.artifact_retention.class}else{'compact'}
+     $runConfig.schema_version=$lifecycle.schema_version
+-    $runConfig | ConvertTo-Json -Depth 12 | Set-Content -LiteralPath $runConfigPath -Encoding UTF8
++    Write-RunJson -Atomic -Path $runConfigPath -Value $runConfig -Depth 100
+     if($ContinuationPredecessorManifestPath){
+         $continuation=Initialize-RfStoreSimionPreparedContinuation -ManifestPath $ContinuationPredecessorManifestPath `
+             -RunDir $package.artifact_run_dir `
+             -PythonExe $python -RepositoryRoot $repoRoot -RunConfig $runConfig -RunConfigPath $runConfigPath `
+-            -CaseName 'mass_filter_reference' -BatchPlanPath $batchPlan -DispatchPlanPath $dispatchPlan `
++            -PrivateWorkerConfiguration -CaseName 'mass_filter_reference' -BatchPlanPath $batchPlan -DispatchPlanPath $dispatchPlan `
+             -InputNames @('resolved_design','particle_table','simion_field_identity',
+                 'simion_program_source','simion_rf_drive_kernel','simion_iob_builder','simion_gem','simion_gem_include','simion_fly2','source_states',
+                 'simion_layout_template_iob','simion_layout_template_con')
+@@ -418,7 +424,7 @@ $workerSource=Copy-VerifiedRunInput -Source $PSCommandPath -Destination (Join-Pa
+ if((Get-RunFileSha256 -Path $workerSource)-cne$entryScriptHash){throw 'Frozen PowerShell worker differs from launched source.'}
+ $runConfig.inputs.powershell_worker=$workerSource
+ $runConfig.inputs.simion_execution_worker=Copy-VerifiedRunInput -Source (Join-Path $packageRoot 'adapters/simion/resources/simion_execution.ps1') -Destination (Join-Path $inputDir 'simion_execution_worker.ps1')
+-Write-RunJson -Path $runConfigPath -Value $runConfig -Depth 20
++Write-RunJson -Atomic -Path $runConfigPath -Value $runConfig -Depth 100
+ if($null-eq$continuation-or-not$continuation.all_reused){$hostExecutionLease = Enter-HostExecutionLease -Role SIMION -Stage prepare -RunId $RunId}
+ else{$hostExecutionLease=Enter-HostExecutionLease -Role GATE -Stage postprocess -RunId $RunId}
+ if($null-eq$continuation-or-not$continuation.all_reused){
+@@ -444,7 +450,7 @@ if($null-eq$continuation-or-not$continuation.all_reused){
+     $preparedFieldBinding=New-RfPreparedFlyFieldBinding -FieldContext $fieldContext -RunId $RunId `
+         -BindingPath (Join-Path $inputDir 'simion_fly_pa_binding.json')
+     $runConfig.inputs.simion_fly_pa_binding=$preparedFieldBinding.path
+-    Write-RunJson -Path $runConfigPath -Value $runConfig -Depth 20
++    Write-RunJson -Atomic -Path $runConfigPath -Value $runConfig -Depth 100
+ }
+ 
+     function New-MassFilterBatchRuns {
+diff --git a/src/msplatform/applications/resources/rf_simion_continuation_support.ps1 b/src/msplatform/applications/resources/rf_simion_continuation_support.ps1
+index fddd2f8..18c5f8c 100644
+--- a/src/msplatform/applications/resources/rf_simion_continuation_support.ps1
++++ b/src/msplatform/applications/resources/rf_simion_continuation_support.ps1
+@@ -6,7 +6,8 @@ function Initialize-RfStoreSimionPreparedContinuation {
+           [Parameter(Mandatory)][string]$PythonExe,[Parameter(Mandatory)][string]$RepositoryRoot,
+           [Parameter(Mandatory)]$RunConfig,[Parameter(Mandatory)][string]$RunConfigPath,
+           [Parameter(Mandatory)][string]$CaseName,[Parameter(Mandatory)][string[]]$InputNames,
+-          [Parameter(Mandatory)][string]$BatchPlanPath,[Parameter(Mandatory)][string]$DispatchPlanPath)
++          [Parameter(Mandatory)][string]$BatchPlanPath,[Parameter(Mandatory)][string]$DispatchPlanPath,
++          [switch]$PrivateWorkerConfiguration)
+     $manifest = (Resolve-Path -LiteralPath $ManifestPath).Path
+     if ([IO.Path]::GetFileName($manifest) -cne 'run_manifest.json') {
+         throw 'RF continuation requires an explicit run manifest.'
+@@ -27,6 +28,7 @@ function Initialize-RfStoreSimionPreparedContinuation {
+         $arguments = @('-m','msplatform.applications.rf_continuation','prepare',
+             '--predecessor',$parent,'--project',$RunConfig.project,'--mode',$RunConfig.mode,'--run-dir',$RunDir,
+             '--case',$CaseName,'--retention','compact','--output-layout','prepared')
++        if ($PrivateWorkerConfiguration) { $arguments += '--private-worker-configuration' }
+         foreach ($name in $InputNames) { $arguments += @('--input',$name) }
+         $planned = & $PythonExe @arguments
+         if ($LASTEXITCODE -ne 0) { throw 'RF prepared continuation identity is invalid.' }
+diff --git a/src/msplatform/applications/rf_continuation.py b/src/msplatform/applications/rf_continuation.py
+index 6e5153e..22392cc 100644
+--- a/src/msplatform/applications/rf_continuation.py
++++ b/src/msplatform/applications/rf_continuation.py
+@@ -18,10 +18,12 @@ from msplatform.results.rf_prepared_field_lineage import attest_prelaunch_reused
+ 
+ 
+ def prepare_rf_continuation(run: Path, predecessor: Path, cases: list[str], retention: str,
+-        mechanical: bool, input_names: list[str]|None=None, output_layout: str='finite') -> dict:
++        mechanical: bool, input_names: list[str]|None=None, output_layout: str='finite', *,
++        current_configuration: dict | None = None) -> dict:
+     """Write one current plan only after all original evidence checks succeed."""
+     run,predecessor=run.resolve(),predecessor.resolve(strict=True)
+-    source=read_rf_continuation_source(run,predecessor,cases,retention,mechanical,input_names,output_layout)
++    source=read_rf_continuation_source(run,predecessor,cases,retention,mechanical,input_names,output_layout,
++                                       current_configuration=current_configuration)
+     chain,partition,inherited=source.ancestry,source.batch_plan,source.inherited_units
+     requirements={row.key:set(row.required_names) for row in source.units}
+     units=[WholeUnitReplayUnit(row.key,row.terminal_outputs,row.is_complete) for row in source.units]
+@@ -51,7 +53,7 @@ def prepare_rf_continuation(run: Path, predecessor: Path, cases: list[str], rete
+     validate_schema(replay,SCHEMA_PATH)
+     result = {"batch_plan": partition, "replay": replay}
+     if output_layout == "prepared" and replay["reusable_unit_count"]:
+-        config = read(run / "run_config.json")
++        config = read(run / "run_config.json") if current_configuration is None else current_configuration
+         [case] = cases
+         proof = attest_prelaunch_reused_pa_family(file_record(predecessor / "run_manifest.json"), partition=partition,
+             replay=replay, project=config["project"], mode=config["mode"], case=case)
+@@ -61,6 +63,38 @@ def prepare_rf_continuation(run: Path, predecessor: Path, cases: list[str], rete
+     return result
+ 
+ 
++def _prepared_mass_filter_configuration(run: Path, owner: dict) -> dict:
++    """Resolve the current draft from the managed request, never a caller path."""
++    run = run.resolve(strict=True)
++    owner_path = run / "run_config.json"
++    request = run / "inputs/store_worker_request.json"
++    if (owner.get("inputs", {}).get("store_worker_request") != str(request)
++            or request.is_symlink() or request.resolve(strict=True) != request
++            or owner.get("mode") != "mass_filter_reference"):
++        raise ValueError("RF private configuration requires the current managed worker request")
++    document = read(request)
++    package = document["package"]
++    store_root = Path(package["path_context"]["artifact_root"]).resolve(strict=True)
++    work = Path(package["native_work"])
++    draft = work / "rf_run_configuration.json"
++    identity = ("run_id", "project", "mode")
++    if (document.get("schema_version") != 1 or document.get("role") != "rf_store_worker_request"
++            or any(owner.get(key) != document.get(key) for key in identity)
++            or Path(package["artifact_run_dir"]).resolve(strict=True) != run
++            or Path(package["run_config"]).resolve(strict=True) != owner_path
++            or not run.is_relative_to(store_root) or work.parent != store_root / "work"
++            or work.resolve(strict=True) != work
++            or work.is_relative_to(run)
++            or Path(package["configuration_contribution"]) != draft
++            or draft.is_symlink() or draft.resolve(strict=True) != draft):
++        raise ValueError("RF private configuration does not match the current managed worker request")
++    current = read(draft)
++    if (current.get("role") != "rf_quadrupole_simion_mass_filter_run_config"
++            or any(current.get(key) != owner.get(key) for key in (*identity, "schema_version", "artifact_retention"))):
++        raise ValueError("RF private configuration changes managed identity")
++    return current
++
++
+ def main(argv=None) -> int:
+     parser=argparse.ArgumentParser(description=__doc__)
+     commands=parser.add_subparsers(dest='operation',required=True)
+@@ -76,6 +110,7 @@ def main(argv=None) -> int:
+     prepare.add_argument('--mechanical',action='store_true')
+     prepare.add_argument('--input',action='append',dest='input_names')
+     prepare.add_argument('--output-layout',choices=('finite','prepared'),required=True)
++    prepare.add_argument('--private-worker-configuration',action='store_true')
+     args=parser.parse_args(argv)
+     if args.operation=='ancestry':
+         result=[str(item) for item in read_rf_ancestry(args.predecessor,args.project,args.mode,record_verifier=verify_record)]
+@@ -83,8 +118,11 @@ def main(argv=None) -> int:
+         current=read(args.run_dir/'run_config.json')
+         if current.get('project')!=args.project or current.get('mode')!=args.mode:
+             raise ValueError('RF current requested project/mode identity differs')
++        if args.private_worker_configuration and args.output_layout != 'prepared':
++            raise ValueError('RF private configuration is only used for prepared SIMION mass filter continuation')
++        draft = _prepared_mass_filter_configuration(args.run_dir, current) if args.private_worker_configuration else None
+         result=prepare_rf_continuation(args.run_dir,args.predecessor,args.case,args.retention,args.mechanical,
+-            args.input_names,args.output_layout)
++            args.input_names,args.output_layout,current_configuration=draft)
+     print(json.dumps(result,allow_nan=False))
+     return 0
+ 
+diff --git a/src/msplatform/applications/rf_transport.py b/src/msplatform/applications/rf_transport.py
+index 99dc6ec..b04cb78 100644
+--- a/src/msplatform/applications/rf_transport.py
++++ b/src/msplatform/applications/rf_transport.py
+@@ -42,7 +42,8 @@ _NATIVE_WORKERS = {
+             'adapters/simion/resources/simion_execution.ps1',
+             'adapters/simion/resources/simion_field_checkpoint_support.ps1'),
+         'mode': 'mass_filter_reference', 'role': 'SIMION', 'stage': 'prepare',
+-        'software': ['SIMION 2020', 'Python 3.11']},
++        'software': ['SIMION 2020', 'Python 3.11'],
++        'configuration_role': 'rf_quadrupole_simion_mass_filter_run_config'},
+     'mass-filter-comsol': {'script': 'applications/resources/rf_mass_filter_comsol_stage.ps1',
+         'dependencies': ('applications/resources/rf_comsol_numerics.ps1', 'adapters/comsol/launcher/rf_mass_filter_scan.ps1',
+             'execution/resources/rf_store_worker.ps1',
+diff --git a/src/msplatform/execution/rf_worker.py b/src/msplatform/execution/rf_worker.py
+index 55ab3a7..72b3843 100644
+--- a/src/msplatform/execution/rf_worker.py
++++ b/src/msplatform/execution/rf_worker.py
+@@ -119,10 +119,20 @@ def _publish_worker_configuration(session: RunSession, original: dict[str, Any],
+         raise ValueError("RF worker configuration contribution path differs")
+     with guarded_file_identity(path, expected_bytes=record["bytes"], expected_sha256=record["sha256"]):
+         science = _json(path)
+-    fields = {"run_id", "role", "inputs", "parameters", "frozen_python", "compiled_solver_numerics",
+-        "solver_numerics_contract_id", "solver_numerics_contract_logical_sha256",
+-        "solver_numerics_profile_id", "numerical_experiment_id"}
+-    if (set(science) != fields or science["run_id"] != original["run_id"] or science["role"] != role
++    identity = {"run_id"}
++    fields = {"role", "inputs", "parameters", "frozen_python"}
++    if role == "rf_quadrupole_simion_mass_filter_run_config":
++        identity.update({"schema_version", "project", "mode", "artifact_retention"})
++        fields.update({"project_root", "provenance", "output_dir", "run_dir", "rf_steps_per_period",
++            "trajectory_quality", "rf_peak_v", "dc_amplitude_v", "frequency_hz", "waveform",
++            "parent_resolved_design_sha256", "particles", "execution_batch_count"})
++    elif role == "rf_quadrupole_comsol_mass_filter_run_config":
++        fields.update({"compiled_solver_numerics", "solver_numerics_contract_id",
++            "solver_numerics_contract_logical_sha256", "solver_numerics_profile_id", "numerical_experiment_id"})
++    else:
++        raise ValueError("unsupported RF worker configuration role")
++    if (set(science) != fields | identity or any(science[key] != original.get(key) for key in identity)
++            or science["role"] != role
+             or not isinstance(science["inputs"], dict) or not isinstance(science["parameters"], dict)):
+         raise ValueError("RF worker configuration contribution identity differs")
+     for section in ("inputs", "parameters"):
+@@ -130,7 +140,7 @@ def _publish_worker_configuration(session: RunSession, original: dict[str, Any],
+         if owner_names & {key.casefold() for key in science[section]}:
+             raise ValueError(f"RF worker configuration contribution overwrites owner {section}")
+     config = {**original, **{key: value for key, value in science.items()
+-                             if key not in {"run_id", "inputs", "parameters"}}}
++                             if key in fields - {"inputs", "parameters"}}}
+     for section in ("inputs", "parameters"):
+         config[section] = {**original[section], **science[section]}
+     write_json_atomic(session.run_config, config)
+@@ -172,6 +182,8 @@ def _execute_worker(session: RunSession, *, script: Path, arguments: _NativeArgu
+             host_resource_state_path=str(session.context.host_state_path)))
+     configuration_path = None
+     if configuration_role is not None:
++        if native_work.resolve().is_relative_to(session.artifact_run_dir.resolve()):
++            raise ValueError("RF worker configuration work must be outside the public run")
+         configuration_path = native_work / "rf_run_configuration.json"
+         package["configuration_contribution"] = str(configuration_path)
+     request = session.declare_file(session.input_dir / "store_worker_request.json", "required_evidence")
+@@ -236,6 +248,10 @@ def _execute_worker(session: RunSession, *, script: Path, arguments: _NativeArgu
+         if failure is not None and completed["status"] == "success":
+             raise ValueError("RF worker failed after reporting success")
+         session.mark_native_work_writer_uncertain(False)
++        outputs = [session.canonical_path(path) for path in completed["output_paths"]]
++        required = [session.canonical_path(path) for path in completed["required_output_paths"]]
++        if any(path.resolve().is_relative_to(native_work) for path in (*outputs, *required)):
++            raise ValueError("RF worker cannot publish private native work")
+         if configuration_path is None:
+             _restore_owner_bindings(session, original_config, request)
+         else:
+@@ -253,10 +269,6 @@ def _execute_worker(session: RunSession, *, script: Path, arguments: _NativeArgu
+         failure.failure_output_paths = [path for path in session.artifact_run_dir.rglob("*")
+                                         if path.is_file() and not path.is_symlink()]
+         raise failure
+-    outputs = [session.canonical_path(path) for path in completed["output_paths"]]
+-    required = [session.canonical_path(path) for path in completed["required_output_paths"]]
+-    if any(path.resolve().is_relative_to(native_work) for path in (*outputs, *required)):
+-        raise ValueError("RF worker cannot publish private native work")
+     return dict(status=completed["status"], summary=completed["summary"],
+         output_paths=[*outputs, receipt], required_output_paths=[*required, receipt],
+         retention_preserve_paths=[], manifest_extra_fields={})
+diff --git a/src/msplatform/results/rf_continuation.py b/src/msplatform/results/rf_continuation.py
+index 502b7f6..f68ccb0 100644
+--- a/src/msplatform/results/rf_continuation.py
++++ b/src/msplatform/results/rf_continuation.py
+@@ -131,7 +131,8 @@ def rf_terminal_names(case: str,index: int,batch_count: int,retention: str,
+ 
+ 
+ def read_rf_continuation_source(run: Path, predecessor: Path, cases: list[str], retention: str,
+-        mechanical: bool, input_names: list[str]|None=None, output_layout: str='finite') -> RFContinuationSource:
++        mechanical: bool, input_names: list[str]|None=None, output_layout: str='finite', *,
++        current_configuration: dict | None = None) -> RFContinuationSource:
+     """Project original RF source/cases/layout and whole-batch completion facts.
+ 
+     Both prepared and finite readers preserve the original partition. Missing
+@@ -141,7 +142,7 @@ def read_rf_continuation_source(run: Path, predecessor: Path, cases: list[str],
+     run, predecessor = run.resolve(), predecessor.resolve(strict=True)
+     if run == predecessor:
+         raise ValueError("RF continuation requires a new run")
+-    current = read(run / "run_config.json")
++    current = read(run / "run_config.json") if current_configuration is None else current_configuration
+     if type(current.get('schema_version')) is not int or current['schema_version']!=2:
+         raise ValueError('current RF continuation writes require the managed schema2 run configuration')
+     if current.get('run_id')!=run.name:
+diff --git a/tests/components/rf_multipole_ion_optics/analysis/test_rf_store_worker_lifecycle.py b/tests/components/rf_multipole_ion_optics/analysis/test_rf_store_worker_lifecycle.py
+index dbe1e1b..bed534c 100644
+--- a/tests/components/rf_multipole_ion_optics/analysis/test_rf_store_worker_lifecycle.py
++++ b/tests/components/rf_multipole_ion_optics/analysis/test_rf_store_worker_lifecycle.py
+@@ -21,12 +21,18 @@ from msplatform.execution.owner import recover_store_stage
+ @unittest.skipUnless(shutil.which("pwsh"), "PowerShell required for RF receipt transport")
+ class RfMassFilterConfigurationTests(unittest.TestCase):
+     def test_scientific_configuration_is_published_only_after_verified_stop(self):
++        self._exercise_configuration("comsol")
++
++    def test_prepared_simion_mass_filter_configuration_is_published_only_after_verified_stop(self):
++        self._exercise_configuration("simion")
++
++    def _exercise_configuration(self, solver):
+         from types import SimpleNamespace
+         from msplatform.execution import rf_worker
+         from msplatform.execution.retention import build_run_manifest
+         from msplatform.io.manifest_records import verify_record
+ 
+-        role = "rf_quadrupole_comsol_mass_filter_run_config"
++        role = f"rf_quadrupole_{solver}_mass_filter_run_config"
+         run_id = "20261206_072500__test__python__mass-config"
+         resources = Path(rf_worker.__file__).parent / "resources"
+         support = resources / "rf_store_worker.ps1"
+@@ -55,12 +61,13 @@ if ($Scenario -eq 'missing_receipt') {exit 1}
+ $status = if ($Scenario -in @('failed_bound','failed_early')) {'failed'} else {'success'}
+ Write-RfStoreWorkerCompletion -Request $request -Status $status -Summary @{status=$status} `
+     -WriterCompletion @{operations=@();resource_releases=@()} -WritersStopped ($Scenario -ne 'unconfirmed_writer')
+-if ($Scenario -eq 'outside') {
++if ($Scenario -in @('outside','private_output')) {
+     $target=Join-Path $package.input_dir 'outside-owned-work.json'
+     Copy-Item -LiteralPath $package.configuration_contribution -Destination $target
+     $receiptPath=Join-Path $package.result_dir 'store_worker_completion.json'
+     $receipt=Get-Content -LiteralPath $receiptPath -Raw | ConvertFrom-Json -AsHashtable
+-    $receipt.configuration_contribution=New-RfStoreFileRecord $target
++    if ($Scenario -eq 'outside') {$receipt.configuration_contribution=New-RfStoreFileRecord $target}
++    else {$receipt.output_paths=@($package.configuration_contribution)}
+     Write-RunJson -Atomic -Path $receiptPath -Value $receipt -Depth 100
+ }
+ if ($Scenario -eq 'tampered') {Add-Content -LiteralPath $package.configuration_contribution -Value ' '}
+@@ -91,10 +98,11 @@ if ($Scenario -in @('failed_bound','failed_early','unconfirmed_writer')) {exit 1
+             "collision": (ValueError, "^RF worker configuration contribution overwrites owner inputs$"),
+             "forged_identity": (ValueError, "^RF worker configuration contribution identity differs$"),
+             "outside": (ValueError, "^RF worker configuration contribution path differs$"),
++            "private_output": (ValueError, "^RF worker cannot publish private native work$"),
+             "symlink": (ValueError, "^RF worker configuration contribution path differs$"),
+         }
+         scenarios = ("success", "failed_bound", "failed_early", "missing_receipt", "unconfirmed_writer",
+-                     "tampered", "collision", "forged_identity", "outside")
++                     "tampered", "collision", "forged_identity", "outside", "private_output")
+         if os.name != "nt":  # Windows symlinks require optional developer-mode privilege.
+             scenarios += ("symlink",)
+         for scenario in scenarios:
+@@ -116,11 +124,19 @@ if ($Scenario -in @('failed_bound','failed_early','unconfirmed_writer')) {exit 1
+                     inputs=dict(execution_request=str(request_path), owner_authority_0=str(authority_path),
+                                 capacity_policy=str(policy_path)), parameters=dict(capability="original"))
+                 config_path.write_text(json.dumps(original), encoding="utf-8")
+-                (run / "inputs/fixture.json").write_text(json.dumps(dict(run_id=run_id, role=role,
+-                    inputs=dict(baseline=str(science_path)), parameters=dict(lifecycle_stage="inputs_frozen"),
+-                    frozen_python={}, compiled_solver_numerics={}, solver_numerics_contract_id="fixture",
+-                    solver_numerics_contract_logical_sha256="fixture", solver_numerics_profile_id="fixture",
+-                    numerical_experiment_id=None)), encoding="utf-8")
++                scientific = dict(run_id=run_id, role=role, inputs=dict(baseline=str(science_path)),
++                                  parameters=dict(lifecycle_stage="inputs_frozen"), frozen_python={})
++                if solver == "comsol":
++                    scientific.update(compiled_solver_numerics={}, solver_numerics_contract_id="fixture",
++                        solver_numerics_contract_logical_sha256="fixture", solver_numerics_profile_id="fixture",
++                        numerical_experiment_id=None)
++                else:
++                    scientific.update(schema_version=2, project=original["project"], mode=original["mode"],
++                        artifact_retention=original["artifact_retention"], project_root=str(root/"component"),
++                        provenance={}, output_dir=str(run/"results"), run_dir=str(run), rf_steps_per_period=20,
++                        trajectory_quality=0, rf_peak_v=10., dc_amplitude_v=0., frequency_hz=1.,
++                        waveform="sine", parent_resolved_design_sha256="fixture", particles=20, execution_batch_count=2)
++                (run / "inputs/fixture.json").write_text(json.dumps(scientific), encoding="utf-8")
+                 script = root / "inert.ps1"
+                 script.write_text(template.replace("__WRITER__", str(writer).replace("'", "''"))
+                     .replace("__SUPPORT__", str(support).replace("'", "''")), encoding="utf-8")
+@@ -143,7 +159,7 @@ if ($Scenario -in @('failed_bound','failed_early','unconfirmed_writer')) {exit 1
+                       patch.object(rf_worker, "guarded_file_identity", side_effect=identity_guard),
+                       patch("msplatform.execution.processes.run_job_bound_worker", side_effect=inert_job)):
+                     params = dict(script=script, arguments=["-Scenario", scenario], run_id=run_id,
+-                                  input_paths=[], use_job=True, configuration_role=role)
++                                  input_paths=[], use_job=solver == "comsol", configuration_role=role)
+                     if scenario in uncontrolled:
+                         with self.assertRaisesRegex(RuntimeError, "RF worker failed"):
+                             rf_worker._execute_worker(session, **params)
+@@ -158,6 +174,10 @@ if ($Scenario -in @('failed_bound','failed_early','unconfirmed_writer')) {exit 1
+                 self.assertEqual(changes, [True] if scenario in uncontrolled else [True, False])
+                 if scenario in {"success", "failed_bound"}:
+                     self.assertEqual(current["role"], role)
++                    if solver == "simion":
++                        self.assertEqual(current["execution_batch_count"], 2)
++                        self.assertEqual(current["artifact_retention"], original["artifact_retention"])
++                        self.assertEqual(current["mode"], original["mode"])
+                     self.assertEqual(current["inputs"]["baseline"], str(science_path))
+                     self.assertEqual(current["parameters"], dict(capability="original", lifecycle_stage="inputs_frozen"))
+                     for name, value in original["inputs"].items():
+diff --git a/tests/components/rf_multipole_ion_optics/domain/test_simion_batch_continuation.py b/tests/components/rf_multipole_ion_optics/domain/test_simion_batch_continuation.py
+index 887ff0d..6bfbca5 100644
+--- a/tests/components/rf_multipole_ion_optics/domain/test_simion_batch_continuation.py
++++ b/tests/components/rf_multipole_ion_optics/domain/test_simion_batch_continuation.py
+@@ -287,6 +287,46 @@ exit 0
+                         "project": "rf_multipole_ion_optics", "mode": mode, "inputs": inputs,
+                         "parameters": {"transport_table_format": TRANSPORT_TABLE_FORMAT},
+                         "artifact_retention": {"policy_version":1,"class":"solver_review","reason":"inert continuation fixture; no native execution"}}), encoding="utf-8")
++                config_path = child / "run_config.json"
++                public_owner = config_path.read_bytes()
++                draft = config_path
++                if mode == "mass_filter_reference":
++                    # Store-shaped owned request provides the private draft address; the public
++                    # owner has not received any scientific contribution at launch.
++                    work = root.resolve() / "work" / "1a2b3c"
++                    work.mkdir(parents=True)
++                    draft = work / "rf_run_configuration.json"
++                    science = json.loads(public_owner)
++                    science["role"] = "rf_quadrupole_simion_mass_filter_run_config"
++                    draft.write_text(json.dumps(science), encoding="utf-8")
++                    request = child / "inputs/store_worker_request.json"
++                    identity = {key: science[key] for key in ("run_id", "project", "mode")}
++                    request.write_text(json.dumps(dict(schema_version=1, role="rf_store_worker_request", **identity,
++                        package=dict(artifact_run_dir=str(child), run_config=str(config_path),
++                            native_work=str(work), configuration_contribution=str(draft),
++                            path_context=dict(artifact_root=str(root))))), encoding="utf-8")
++                    config_path.write_text(json.dumps(dict(**identity, schema_version=2,
++                        artifact_retention=science["artifact_retention"],
++                        inputs=dict(store_worker_request=str(request.resolve())), parameters={})), encoding="utf-8")
++                    public_owner = config_path.read_bytes()
++
++                def prepare():
++                    if draft == config_path:
++                        return prepare_rf_continuation(child, parent, [case], "compact", False, names, "prepared")
++                    from contextlib import redirect_stdout
++                    from io import StringIO
++                    from msplatform.applications.rf_continuation import main
++                    buffer = StringIO()
++                    arguments = ["prepare", "--predecessor", str(parent), "--project", "rf_multipole_ion_optics",
++                        "--mode", mode, "--run-dir", str(child), "--case", case, "--retention", "compact",
++                        "--output-layout", "prepared", "--private-worker-configuration"]
++                    for name in names:
++                        arguments.extend(("--input", name))
++                    with redirect_stdout(buffer):
++                        self.assertEqual(main(arguments), 0)
++                    self.assertEqual(config_path.read_bytes(), public_owner)
++                    return json.loads(buffer.getvalue())
++
+                 field_binding_sha256, field_outputs = _prepared_field_binding(parent)
+                 outputs = list(field_outputs)
+                 def complete(index):
+@@ -307,6 +347,18 @@ exit 0
+                 def publish():
+                     value = build_run_manifest(parent / "run_config.json", "failed", output_paths=outputs, retention_api=_manifest_retention_api)
+                     (parent / "run_manifest.json").write_text(json.dumps(value), encoding="utf-8")
++                publish()
++                self.assertEqual(prepare()["replay"]["reusable_unit_count"], 0)
++                if draft != config_path:
++                    bound = request.read_bytes()
++                    foreign = json.loads(bound)
++                    foreign["package"]["configuration_contribution"] = str(config_path)
++                    request.write_text(json.dumps(foreign), encoding="utf-8")
++                    with self.assertRaisesRegex(ValueError, "does not match the current managed worker request"):
++                        prepare()
++                    request.write_bytes(bound)
++                (child / "inputs/simion_whole_unit_replay_plan.json").unlink()
++
+                 complete(2)
+                 receipt = parent / f"results/simion_batch_completion__{case}__batch_02.json"
+                 sealed = receipt.read_bytes()
+@@ -315,19 +367,19 @@ exit 0
+                 receipt.write_text(json.dumps(unbound), encoding="utf-8")
+                 publish()
+                 with self.assertRaisesRegex(ValueError, "did not name its actual field binding"):
+-                    prepare_rf_continuation(child, parent, [case], "compact", False, names, "prepared")
++                    prepare()
+                 self.assertFalse((child / "inputs/simion_whole_unit_replay_plan.json").exists())
+                 receipt.write_bytes(sealed)
+                 publish()
+-                partial = prepare_rf_continuation(child, parent, [case], "compact", False, names, "prepared")
++                partial = prepare()
+                 self.assertEqual([unit["action"] for unit in partial["replay"]["units"]], ["replay", "reuse"])
+                 complete(1)
+                 publish()
+                 original = (parent / "run_manifest.json").read_bytes()
+-                full = prepare_rf_continuation(child, parent, [case], "compact", False, names, "prepared")
++                full = prepare()
+                 self.assertEqual(full["replay"]["replay_unit_count"], 0)
+                 (child / "inputs/analyzer.py").write_text("changed postprocessing", encoding="utf-8")
+-                self.assertEqual(prepare_rf_continuation(child, parent, [case], "compact", False, names, "prepared")["replay"]["reusable_unit_count"], 2)
++                self.assertEqual(prepare()["replay"]["reusable_unit_count"], 2)
+                 if os.name == "nt" and shutil.which("pwsh"):
+                     repo = Path(__file__).resolve().parents[4]
+                     script = r"""
+@@ -336,10 +388,13 @@ $ErrorActionPreference='Stop'
+ . (Join-Path $PWD 'src/msplatform/adapters/simion/resources/simion_execution.ps1')
+ . (Join-Path $PWD 'src/msplatform/applications/resources/rf_simion_continuation_support.ps1')
+ $child=$env:RF_TEST_CHILD;$parent=$env:RF_TEST_PARENT
+-$config=Get-Content (Join-Path $child 'run_config.json') -Raw|ConvertFrom-Json -AsHashtable
++$configPath=$env:RF_TEST_CONFIG
++$config=Get-Content $configPath -Raw|ConvertFrom-Json -AsHashtable
++$selection=@{}
++if ($env:RF_TEST_CONFIG -cne (Join-Path $child 'run_config.json')) {$selection.PrivateWorkerConfiguration=$true}
+ $context=Initialize-RfStoreSimionPreparedContinuation -ManifestPath (Join-Path $parent 'run_manifest.json') `
+  -RunDir $child -PythonExe $env:RF_TEST_PYTHON -RepositoryRoot $PWD `
+- -RunConfig $config -RunConfigPath (Join-Path $child 'run_config.json') -CaseName $env:RF_TEST_CASE `
++ -RunConfig $config -RunConfigPath $configPath -CaseName $env:RF_TEST_CASE @selection `
+  -InputNames @('resolved_design','particle_table','simion_program_source','numerical_contract','simion_layout_template_iob','simion_layout_template_con') `
+  -BatchPlanPath (Join-Path $child 'inputs/simion_execution_batch_plan.json') -DispatchPlanPath 'unused'
+ try{
+@@ -353,7 +408,7 @@ try{
+ """
+                     result = subprocess.run([shutil.which("pwsh"), "-NoProfile", "-Command", script], cwd=repo,
+                         env={**os.environ, "RF_TEST_CHILD": str(child), "RF_TEST_PARENT": str(parent),
+-                             "RF_TEST_PYTHON": sys.executable, "RF_TEST_CASE": case},
++                             "RF_TEST_PYTHON": sys.executable, "RF_TEST_CASE": case, "RF_TEST_CONFIG": str(draft)},
+                         capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30)
+                     self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                     self.assertIn("INITIALIZATION=PASS", result.stdout)
+@@ -361,15 +416,15 @@ try{
+                     path = child / "inputs" / f"{changed}.json"
+                     path.write_text("changed native layout", encoding="utf-8")
+                     with self.assertRaisesRegex(ValueError, changed):
+-                        prepare_rf_continuation(child, parent, [case], "compact", False, names, "prepared")
++                        prepare()
+                     path.write_text(changed, encoding="utf-8")
+                 (parent / ".run_terminal_publication.json").write_text("{}", encoding="utf-8")
+                 with self.assertRaisesRegex(ValueError, "publication"):
+-                    prepare_rf_continuation(child, parent, [case], "compact", False, names, "prepared")
++                    prepare()
+                 (parent / ".run_terminal_publication.json").unlink()
+                 (child / "inputs/particle_table.json").write_text("new source", encoding="utf-8")
+                 with self.assertRaisesRegex(ValueError, "particle_table"):
+-                    prepare_rf_continuation(child, parent, [case], "compact", False, names, "prepared")
++                    prepare()
+                 self.assertEqual((parent / "run_manifest.json").read_bytes(), original)
+ 
+     def test_inherited_single_prepared_batch_keeps_noncompact_trajectory_without_relaunch(self):
