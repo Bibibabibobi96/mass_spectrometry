@@ -1,0 +1,42 @@
+diff --git a/src/msplatform/applications/mr_native_field.py b/src/msplatform/applications/mr_native_field.py
+index b01f62f5a59f0ae7f239d38b4a4a6a5159c0733a..b668d3036430c724ee3aa67fb8cc4491db1ecf76 100644
+--- a/src/msplatform/applications/mr_native_field.py
++++ b/src/msplatform/applications/mr_native_field.py
+@@ -183,7 +183,7 @@ def _compile_ip_fine_response_reuse(request: dict[str, Any]) -> dict[str, Any]:
+     old_descriptor = _native.read(old_path)
+     if old_descriptor.get("response_level_reuse"):
+         raise ValueError("IP fine response reuse requires an original complete pure response")
+-    old_source = _lineage._load_operator_ancestry(Path(old_descriptor["source_binding_path"]),
++    old_source = _admission._load_operator_ancestry(Path(old_descriptor["source_binding_path"]),
+         copy_owner=Path(old_descriptor["refinement_windows"][0]["manifest"]))
+     old = _admission.load_native_response_basis(old_path, old_source)
+     _admission.validate_ip_fine_response_reuse(old, source, request["response_axis"])
+diff --git a/tests/components/multi_reflection_tof/analysis/test_static_field_binding.py b/tests/components/multi_reflection_tof/analysis/test_static_field_binding.py
+index d869e795d34817dccd0465de9191460935efb3ea..66e6a8ad30b825f871ce0b53a587343e4e92b83f 100644
+--- a/tests/components/multi_reflection_tof/analysis/test_static_field_binding.py
++++ b/tests/components/multi_reflection_tof/analysis/test_static_field_binding.py
+@@ -74,8 +74,8 @@ class ScalarAdapterResourceTest(unittest.TestCase):
+         self.assertEqual(selected.resolve(), provider.parent / "resources/scalar_field_adapter.lua")
+         authority = REPO_ROOT / "src/msplatform/adapters/simion/resources/scalar_field_adapter.lua"
+         self.assertEqual(selected.read_bytes(), authority.read_bytes())
+-        # Header/cache successor; native synthetic probe a5063b8723e4.
+-        self.assertEqual(hashlib.sha256(selected.read_bytes()).hexdigest(), "ca02c184314494f5fd2890c3ed8da086da5c70e4fdc544b8a57338915166eb7d")
++        # 9b09d6a adds the complete unmirrored native zero-normal outer box.
++        self.assertEqual(hashlib.sha256(selected.read_bytes()).hexdigest(), "723cefbaaa1565cada36ca1504a89b344eb4aaeab883714b0c5e69a7a311ccc4")
+         self.assertFalse((REPO_ROOT / "src/msplatform/components/multi_reflection_tof/resources/scalar_field_adapter.lua").exists())
+         with tempfile.TemporaryDirectory() as directory:
+             package = Path(directory)
+@@ -3276,8 +3276,11 @@ print('SHEET_MARKER_FIXTURE_PASS')
+             self.assertIn("SHEET_MARKER_FIXTURE_PASS", completed.stdout)
+ 
+     def test_static_runner_has_no_capacity_warning_override(self) -> None:
+-        runner = REPO_ROOT / "src/msplatform/workflows/resources/oa_mr.ps1"
+-        self.assertNotIn("CapacityThresholdAction", runner.read_text(encoding="utf-8"))
++        from msplatform.applications.oa_mr import _controller_path
++
++        # Inspect the packaged controller the current Store owner freezes and launches.
++        runner = _controller_path()
++        self.assertNotIn("CapacityThresholdAction", runner.read_text(encoding="utf-8-sig"))
+ 
+     def setUp(self) -> None:
+         self.oa = [0.0, 10.0, 5.0, 0.0, 2.0]
