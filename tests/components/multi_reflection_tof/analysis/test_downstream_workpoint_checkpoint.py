@@ -11,6 +11,7 @@ from msplatform.applications.mr_workpoint_recovery import (
     reconstruct_checkpoint,
 )
 from msplatform.components.multi_reflection_tof.workpoint_decisions import decide_iteration
+from msplatform.io.manifest_records import file_record
 
 
 def write_json(path: Path, value: object) -> Path:
@@ -104,6 +105,7 @@ class CheckpointFixture:
         names = self.prior["residual_names"]
         expected = self.prior["proposed_voltages_v"] if not self.decisions else self.decisions[-1]["proposed_voltages_v"]
         materialization = {
+            "schema_version": 1, "role": "mrtof_finite_3d_two_prism_voltage_trial", "status": "materialized",
             "stripe_biases_v": expected[:2], "prism_voltages_v": expected[2:],
             "target_low_field_tangent_ratio_vy_over_vz": 0.033686,
             "inputs": {"geometry": "same"}, "target_drift_period_ratio": 25.5,
@@ -138,11 +140,12 @@ class CheckpointFixture:
             "renewal": {"lease_id": f"lease-{iteration}", "owner": "owner", "protected_cache_keys": [key]},
         })
         baseline = write_json(result / "artifact_capacity_gate_terminal.json", {"schema_version": 1, "role": "artifact_capacity_gate"})
-        outputs = [{"path": str(path), "sha256": sha(path), "bytes": path.stat().st_size} for path in (obs, mat, identity, protection, baseline)]
+        outputs = [{"path": str(path), "sha256": sha(path), "bytes": path.stat().st_size} for path in (obs, identity, protection, baseline)]
         manifest = write_json(child / "run_manifest.json", {
             "schema_version": 2, "role": "simulation_run_manifest", "run_id": child.name,
             "project": "instrument_assembly", "mode": "oa_mr",
-            "status": "success", "outputs": outputs,
+            "status": "success", "inputs": {"trial_materialization": file_record(mat, "required_evidence")},
+            "outputs": outputs,
         })
         write_json(child / "run_config.json", {"parameters": {
             "pa_binding_mode": "native_corridor_private_fast_adjust_family__four_instances__n1",
@@ -287,6 +290,40 @@ class DownstreamWorkpointCheckpointTests(unittest.TestCase):
         with self.assertRaisesRegex(Exception, "lineage tip"):
             fixture.reconstruct()
 
+    def test_current_trial_refuses_output_only_or_duplicate_materialization_bindings(self):
+        for duplicate in (False, True):
+            with self.subTest(duplicate=duplicate):
+                fixture = self.fixture()
+                child = fixture.children[-1]
+                manifest = json.loads(child.read_text())
+                record = manifest["inputs"]["trial_materialization"]
+                manifest["outputs"].append(record)
+                if not duplicate:
+                    del manifest["inputs"]["trial_materialization"]
+                write_json(child, manifest)
+                fixture.refresh_lineage_manifest_identities()
+                message = ("more than one manifest binding" if duplicate else
+                           "inputs.trial_materialization requires a complete existing file record")
+                with self.assertRaisesRegex(Exception, message):
+                    fixture.reconstruct()
+
+    def test_historical_materialization_is_cold_only_not_reconstructed(self):
+        from msplatform.applications.mr_workpoint_observation import read_trial_materialization
+
+        fixture = self.fixture()
+        child = fixture.children[-1]
+        manifest = json.loads(child.read_text())
+        manifest.update(project="multi_reflection_tof", mode="finite_3d_two_prism_voltage_trial")
+        record = manifest["inputs"].pop("trial_materialization")
+        manifest["outputs"].append(record)
+        write_json(child, manifest)
+        fixture.refresh_lineage_manifest_identities()
+        path, value = read_trial_materialization(child, allow_cold_historical=True)
+        self.assertEqual(path, Path(record["path"]))
+        self.assertEqual(value["status"], "materialized")
+        with self.assertRaisesRegex(Exception, "not verified success"):
+            fixture.reconstruct()
+
     def test_rejects_materialized_voltage_mismatch(self):
         fixture = self.fixture()
         materialization = fixture.children[-1].parent / "results" / "two_prism_trial_materialization.json"
@@ -294,7 +331,7 @@ class DownstreamWorkpointCheckpointTests(unittest.TestCase):
         value["stripe_biases_v"][0] += 1
         write_json(materialization, value)
         manifest = json.loads(fixture.children[-1].read_text())
-        next(item for item in manifest["outputs"] if Path(item["path"]).name == materialization.name)["sha256"] = sha(materialization)
+        manifest["inputs"]["trial_materialization"] = file_record(materialization, "required_evidence")
         write_json(fixture.children[-1], manifest)
         fixture.refresh_lineage_manifest_identities()
         with self.assertRaisesRegex(Exception, "materialization differs"):

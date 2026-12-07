@@ -15,7 +15,9 @@ from msplatform.results.mr_workpoint_checkpoint import (
 )
 
 from msplatform.components.multi_reflection_tof.workpoint_decisions import decide_iteration
-from msplatform.applications.mr_workpoint_observation import assert_trial_matches_jacobian, resolve_operating_cache_binding
+from msplatform.applications.mr_workpoint_observation import (
+    assert_trial_matches_jacobian, read_trial_materialization, resolve_operating_cache_binding,
+)
 from msplatform.contracts.machine_contracts import ModelContractError
 
 PROJECT = "multi_reflection_tof"
@@ -375,7 +377,6 @@ def reconstruct_checkpoint(
         ):
             raise ModelContractError("latest successful child is not the continuous Nth child")
         observation_path = _manifest_output(child_manifest, "two_prism_trial_observation.json")
-        materialization_path = _manifest_output(child_manifest, "two_prism_trial_materialization.json")
         child_config = _load(observation_path.parents[1] / "run_config.json", "child run config")
         binding_mode = child_config.get("parameters", {}).get("pa_binding_mode")
         native = binding_mode == "native_corridor_private_fast_adjust_family__four_instances__n1"
@@ -386,7 +387,7 @@ def reconstruct_checkpoint(
         identity_path = _manifest_output(child_manifest, "native_corridor_runtime_family.json")
         protection_path = _manifest_output(child_manifest, "native_corridor_protection_renewal.json")
         baseline_path = _manifest_output(child_manifest, "artifact_capacity_gate_terminal.json")
-        materialization = _load(materialization_path, "child materialization")
+        materialization_path, materialization = read_trial_materialization(child_manifest)
         actual = _voltages(materialization)
         requested = _child_requested_voltages(child_doc, child_manifest)
         if not np.allclose(actual, requested, rtol=0.0, atol=1e-10):
