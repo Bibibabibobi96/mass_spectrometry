@@ -1,0 +1,745 @@
+diff --git a/src/msplatform/applications/mr_corridor_field.py b/src/msplatform/applications/mr_corridor_field.py
+index 0357a01..2a57663 100644
+--- a/src/msplatform/applications/mr_corridor_field.py
++++ b/src/msplatform/applications/mr_corridor_field.py
+@@ -13,7 +13,7 @@ from msplatform.io.manifest_records import file_record, freeze_file
+ from msplatform.execution.retention import build_run_manifest
+ from msplatform.applications.mr_field_authority import derive_reference_field_authority
+ from msplatform.contracts.machine_contracts import ModelContractError
+-from msplatform.io.manifest_records import named_manifest_record
++from msplatform.io.manifest_records import named_manifest_record, verify_record
+ from msplatform.results.static_field_lineage import _record
+ from msplatform.applications.static_field_binding import load_binding
+ from msplatform.adapters.comsol import corridor_field as _technical
+@@ -164,12 +164,43 @@ def resolve_completed_provider(request: dict[str, Any], manifest: Path) -> str |
+     return str(binding_path.resolve()) if binding["authority"] == expected["voltage_authority"] else None
+ 
+ 
++def _require_managed_checkpoint(session, run: Path) -> None:
++    from msplatform.execution.native_artifact_controls import (
++        current_native_artifact_scope, native_stage_writer_for_process,
++    )
++
++    scope = current_native_artifact_scope()
++    if (scope is None or session.artifact_run_dir.resolve() != run.resolve() or session.run_id != run.name
++            or native_stage_writer_for_process(scope, run_id=run.name, run_directory=run) is None):
++        raise ValueError("Corridor preparation requires its active Store writer")
++    registered = scope["store"].native_run_status(run.name)
++    if (registered is None or registered["state"] != "publishing"
++            or (registered["path"] / "runs" / run.name).resolve() != run.resolve()):
++        raise ValueError("Corridor run differs from its active Store registration")
++    manifest = run / "run_manifest.json"
++    if not manifest.is_file():
++        raise ValueError("Corridor preparation requires its initial Store checkpoint")
++    checkpoint = load_json_object(manifest)
++    if (checkpoint.get("role"), checkpoint.get("status"), checkpoint.get("run_id"),
++            checkpoint.get("project"), checkpoint.get("mode")) != (
++            "simulation_run_manifest", "checkpoint", run.name,
++            "multi_reflection_tof", "same_mesh_ps_field_provider"):
++        raise ValueError("Corridor preparation requires its initial Store checkpoint")
++    summary_path = run / "summary.json"
++    summary = named_manifest_record(checkpoint["outputs"], "summary.json", "initial Corridor checkpoint")
++    if Path(summary["path"]).resolve() != summary_path.resolve() or load_json_object(summary_path).get(
++            "role") != "run_package_initialization_summary":
++        raise ValueError("Corridor initialization summary differs")
++    verify_record("initial Corridor summary", summary)
++
++
+ def prepare(
+     request_path: Path,
+     run: Path,
+     *,
+     repository_root: Path,
+     runner_path: Path,
++    managed_session=None,
+ ) -> dict[str, Any]:
+     """Freeze one explicit request, project runner and installed native closure."""
+     plan = compile_request(load_json_object(request_path))
+@@ -178,12 +209,19 @@ def prepare(
+         raise ValueError("prepare requires a new run or its active managed Store package")
+     if not managed and (run.parent.name != "runs" or run.parent.parent.name != "multi_reflection_tof"):
+         raise ValueError("standalone preparation requires an MR project run identity")
++    inputs = run / "inputs"
++    if managed_session is not None:
++        _require_managed_checkpoint(managed_session, run)
+     if managed:
+         owner = load_json_object(run / "run_config.json")
+         if (owner.get("run_id") != run.name or owner.get("project") != "multi_reflection_tof"
+-                or owner.get("mode") != "same_mesh_ps_field_provider"
+-                or (run / "run_manifest.json").exists()):
++                or owner.get("mode") != "same_mesh_ps_field_provider"):
+             raise ValueError("managed provider package identity differs")
++        if managed_session is None and (run / "run_manifest.json").exists():
++            raise ValueError("managed Corridor checkpoint requires its active Store writer")
++    if any((inputs / name).exists() or (inputs / name).is_symlink()
++           for name in ("request.json", "plan.json", "provider.stdout.log")):
++        raise ValueError("Corridor input or attempt is already frozen")
+     repository_root = repository_root.resolve(strict=True)
+     plan.update(
+         run_id=run.name,
+@@ -191,7 +229,7 @@ def prepare(
+         repo_root=str(repository_root),
+     )
+     sources = {"corridor_field.py": Path(_technical.__file__),
+-               "mr_corridor_field.py": Path(__file__), "request.json": request_path,
++               "mr_corridor_field.py": Path(__file__),
+                "source_model_manifest.json": Path(plan["source_field_manifest"]),
+                "source_dataset_readback.json": Path(plan["source_field_manifest"]).parent / "results" / "dataset_readback.json"}
+     sources["source_export_plan.json"] = Path(plan["source_export_plan"])
+@@ -208,8 +246,8 @@ def prepare(
+         sources[name] = _resources.native_resource_path(name)
+     if not managed:
+         run.mkdir()
+-    inputs = run / "inputs"
+     inputs.mkdir(exist_ok=managed)
++    freeze_file(request_path, inputs / "request.json")
+     code_root = inputs / "code"
+     plan.update(matlab_resource_directory=str(inputs.resolve()),
+                 python_code_root=str(code_root.resolve()))
+@@ -267,10 +305,14 @@ def samples_product(result, path):
+                 metadata={key: result[key] for key in ("scalar_grid_format", "scalar_grid_role", "mask_sha256")})
+ 
+ 
+-def finalize(run: Path, *, private_work: Path) -> dict[str, Any]:
++def finalize(run: Path, *, private_work: Path, managed_session=None) -> dict[str, Any]:
+     """Accept only the stopped same-mesh writer; stage every level before publishing any."""
+     from msplatform.adapters.comsol.native_execution import require_launcher_completion
+ 
++    if managed_session is not None:
++        _require_managed_checkpoint(managed_session, run)
++    elif (run / "run_manifest.json").exists():
++        raise ValueError("terminal provider identity cannot be overwritten")
+     inputs = run / "inputs"
+     plan = load_json_object(inputs / "plan.json")
+     usage = load_json_object(inputs / "provider_usage.json")
+@@ -278,8 +320,6 @@ def finalize(run: Path, *, private_work: Path) -> dict[str, Any]:
+     windows = plan["refinement_windows"]
+     authority = load_json_object(inputs / "frozen_input.json")
+     geometry = load_json_object(inputs / "resolved_geometry.json")
+-    if (run / "run_manifest.json").exists():
+-        raise ValueError("terminal provider identity cannot be overwritten")
+     if usage["outcome"] not in {"success", "failed", "interrupted"}:
+         raise ValueError("unknown corridor writer outcome")
+     status = usage["outcome"]
+diff --git a/src/msplatform/applications/mr_field_execution.py b/src/msplatform/applications/mr_field_execution.py
+index 4b2bcfa..5a27aa7 100644
+--- a/src/msplatform/applications/mr_field_execution.py
++++ b/src/msplatform/applications/mr_field_execution.py
+@@ -142,21 +142,65 @@ def _crop_action(session, *, crop_labels, **action):
+ 
+ def _corridor_action(session, **action):
+     """Own the whole stopped-writer scalar transfer, including every local window."""
+-    from msplatform.adapters.comsol.native_execution import observe_private_comsol_writer, validate_stopped_cold_launcher
++    from msplatform.adapters.comsol.native_execution import validate_stopped_cold_launcher
+     from msplatform.applications import mr_corridor_field
++    from msplatform.execution.processes import ProcessExecutionError
+ 
++    arguments = dict(action["arguments"])
++    request = Path(arguments.pop("RequestPath"))
++    try:
++        mr_corridor_field.prepare(request, session.artifact_run_dir,
++            repository_root=Path(arguments["WorkspaceRoot"]), runner_path=action["script"],
++            managed_session=session)
++    except BaseException as failure:
++        try:
++            _powershell.declare_files(session)
++        except Exception as registration:
++            failure.add_note(f"Corridor preparation evidence registration failed: {registration!r}")
++        raise
++    _powershell.declare_files(session)
+     work = session.native_work_directory()
+     completion = session.input_dir / "corridor.launcher.json"
++    records = [*action["source_records"], file_record(
++        session.artifact_run_dir / "inputs/plan.json", "required_evidence")]
+ 
+-    def finish():
+-        validate_stopped_cold_launcher(completion, session.run_id)
+-        mr_corridor_field.finalize(session.artifact_run_dir, private_work=work)
++    def confirm_stopped(receipt):
++        outer = receipt["host_release"]
++        if (outer.get("inherited") is not False or outer.get("error") is not None
++                or outer.get("result") != {"status": "released", "token": outer.get("token")}):
++            raise ValueError("Corridor Store host release is unconfirmed")
++        with guarded_file_identity(completion):
++            nested = load_json_object(completion)["host_release"]
++            validate_stopped_cold_launcher(completion, session.run_id)
++        if nested.get("inherited") is not True or not outer.get("token") or nested.get("token") != outer["token"]:
++            raise ValueError("Corridor launcher must inherit its actual COMSOL owner")
++        session.mark_native_work_writer_uncertain(False)
+ 
+     try:
+-        with observe_private_comsol_writer(session, completion):
+-            summary = _powershell.invoke(session, **dict(action, arguments={
+-                **action["arguments"], "PrivateScalarWork": str(work)
+-            }, after_process=finish))
++        session.mark_native_work_writer_uncertain(True)
++        try:
++            receipt = _powershell.run_action_process(session, **dict(action, arguments={
++                **arguments, "PrivateScalarWork": str(work)
++            }, source_records=records, role="COMSOL", stage="solver"))
++        except ProcessExecutionError as failure:
++            if failure.receipt.get("not_started") is True:
++                session.mark_native_work_writer_uncertain(False)
++                raise
++            try:
++                confirm_stopped(failure.receipt)
++                if load_json_object(session.input_dir / "provider_usage.json")["outcome"] == "success":
++                    raise ValueError("Corridor reported success after its owner failed")
++                summary = mr_corridor_field.finalize(session.artifact_run_dir, private_work=work,
++                    managed_session=session)
++            except Exception as closeout:
++                failure.add_note(f"Corridor finalization secondary: {closeout!r}")
++                raise failure from closeout
++            if summary["status"] != "failed":
++                raise
++        else:
++            confirm_stopped(receipt)
++            summary = mr_corridor_field.finalize(session.artifact_run_dir, private_work=work,
++                managed_session=session)
+         status = summary["status"]
+         value = _powershell.result(session, summary, status, include_all=True)
+         if status == "success":
+@@ -204,9 +248,10 @@ def run_provider(context: ExecutionContext, *, artifact_store: ArtifactStore,
+                  reason='Native static PA payloads retained for downstream consumers.'))
+         # RunId belongs to the Store descriptor; neither native action accepts it.
+         native_arguments = {name: value for name, value in arguments.items() if name != 'RunId'}
+-        action_record = file_record(Path(_powershell.__file__), 'required_evidence')
++        provider_owner = file_record(Path(__file__), 'required_evidence')
++        bridge_owner = file_record(Path(_powershell.__file__), 'required_evidence')
+         records = [request_record, file_record(Path(provider.__file__), 'required_evidence'),
+-                   file_record(Path(__file__), 'required_evidence'), action_record]
++                   provider_owner, bridge_owner]
+         crop_labels = [
+             label for label in plan.get("execution_order", ())
+             if kind == "field_simion"
+@@ -214,11 +259,11 @@ def run_provider(context: ExecutionContext, *, artifact_store: ArtifactStore,
+             and "reuse_source" not in plan["levels"][label]
+         ]
+         if kind == "field_comsol":
+-            invoke = _corridor_action
++            invoke, action_record = _corridor_action, provider_owner
+         elif crop_labels:
+-            invoke = partial(_crop_action, crop_labels=crop_labels)
++            invoke, action_record = partial(_crop_action, crop_labels=crop_labels), provider_owner
+         else:
+-            invoke = partial(_powershell.action, include_all=True)
++            invoke, action_record = partial(_powershell.action, include_all=True), bridge_owner
+         return run_managed_stage(context,
+             descriptor=dict(project='multi_reflection_tof', mode=mode, software=software),
+             run_id=arguments['RunId'], payload=dict(store_managed=True, scientific_child=mode),
+diff --git a/src/msplatform/applications/resources/mr_workpoint_iteration.ps1 b/src/msplatform/applications/resources/mr_workpoint_iteration.ps1
+index 5e1435a..57a14f1 100644
+--- a/src/msplatform/applications/resources/mr_workpoint_iteration.ps1
++++ b/src/msplatform/applications/resources/mr_workpoint_iteration.ps1
+@@ -492,7 +492,7 @@ print(json.dumps(retained_provider_binding(json.loads(sys.argv[1]),json.loads(sy
+       }
+       $providerResult=Invoke-WorkpointScientificChild -Kind $providerKind -Operation 'field' -Arguments $providerArguments
+       $providerRun=[string]$providerResult.run_directory
+-      if($null-ne$StagedPending){
++      if($null-ne$StagedPending-and$providerKind-eq'field_simion'){
+         $composeReference=New-StagedComposeProviderReference -ChildRunId ([string]$Arguments.RunId) -ProviderRun $providerRun -RequestPath $requestPath
+         if($null-ne$composeReference){$StagedPending.provider_reference=$composeReference}
+       }
+diff --git a/src/msplatform/applications/resources/run_corridor_field_provider.ps1 b/src/msplatform/applications/resources/run_corridor_field_provider.ps1
+index ad4f229..7a854e3 100644
+--- a/src/msplatform/applications/resources/run_corridor_field_provider.ps1
++++ b/src/msplatform/applications/resources/run_corridor_field_provider.ps1
+@@ -1,5 +1,4 @@
+ param(
+-    [string]$RequestPath,
+     [Parameter(Mandatory=$true)][string]$PackagePath,
+     [Parameter(Mandatory=$true)][string]$WorkspaceRoot,
+     [Parameter(Mandatory=$true)][string]$ArtifactRoot,
+@@ -25,10 +24,12 @@ $pathContext=Resolve-WorkspacePaths -SourceRoot $repo -ArtifactRoot $artifactWor
+ $artifactWorkspaceRoot=[string]$pathContext.artifact_root
+ $hostContext=@{workspace=$repo;python_executable=$python;host_state_path=[string]$pathContext.host_resource_state_path;policy_path=(Join-Path $executionResources 'host_resource_policy.json')}
+ . (Join-Path $executionResources 'host_execution_lease.ps1') -HostContext $hostContext
+-if($RequestPath){$RequestPath=(Resolve-Path -LiteralPath $RequestPath).Path}
+ $PrivateScalarWork=(Resolve-Path -LiteralPath $PrivateScalarWork).Path
+ if(-not(Test-Path -LiteralPath $PrivateScalarWork -PathType Container)){throw 'Missing private scalar work.'}
+-$preparedConfig=Join-Path $RunDirectory 'run_config.json'
++if(-not $env:MASS_SPECTROMETRY_HOST_RESOURCE_TOKEN -or $env:MASS_SPECTROMETRY_HOST_EXECUTION_LEASE_ROLE -ne 'COMSOL'){
++    throw 'Corridor field requires the managed COMSOL host owner.'
++}
++Assert-HostResourceHeavyStage
+ if($Child){
+     $plan=Get-Content (Join-Path $PSScriptRoot 'plan.json') -Raw | ConvertFrom-Json
+     $env:MRTOF_COMSOL_PRIVATE_SCALAR_WIRE=$PrivateScalarWork
+@@ -52,16 +53,15 @@ if($Child){
+         -ResourceBudgets @{solver=$budget} -RunId ([string]$plan.run_id) @launcherOptions
+     return # Public PS entry returns on success and throws on failure, not LASTEXITCODE.
+ }
+-if($env:MASS_SPECTROMETRY_HOST_RESOURCE_TOKEN){throw 'Field provider must run outside a held SIMION/host lease; release the caller stage first.'}
+-if(-not(Test-Path -LiteralPath $preparedConfig)){
+-    if(-not $RequestPath){throw 'New preparation requires RequestPath.'}
+-    & $python -I -B -m msplatform.applications.mr_corridor_field --request $RequestPath --run-directory $RunDirectory --repository-root $repo --runner-path (Join-Path $packageRoot 'applications/resources/run_corridor_field_provider.ps1')
+-    if($LASTEXITCODE -ne 0){throw 'Corridor field preparation failed.'}
+-}elseif($RequestPath){throw 'Prepared input is frozen; omit RequestPath when approving that run.'}
+-if(-not $Approved){return}
++if(-not $Approved){throw 'Corridor field launch requires approval.'}
+ $inputs=Join-Path $RunDirectory 'inputs'
+-if((Test-Path (Join-Path $RunDirectory 'run_manifest.json')) -or (Test-Path (Join-Path $inputs 'provider.stdout.log'))){throw 'Existing attempt/terminal identity; no automatic retry.'}
+-$plan=Get-Content (Join-Path $inputs 'plan.json') -Raw | ConvertFrom-Json
++if(Test-Path -LiteralPath (Join-Path $inputs 'provider.stdout.log')){throw 'Existing attempt identity; no automatic retry.'}
++$checkpoint=Get-Content -LiteralPath (Join-Path $RunDirectory 'run_manifest.json') -Raw -Encoding UTF8|ConvertFrom-Json
++$plan=Get-Content -LiteralPath (Join-Path $inputs 'plan.json') -Raw -Encoding UTF8|ConvertFrom-Json
++if($checkpoint.role -ne 'simulation_run_manifest' -or $checkpoint.status -ne 'checkpoint' -or
++   $checkpoint.run_id -cne $plan.run_id -or $checkpoint.mode -ne 'same_mesh_ps_field_provider'){
++    throw 'Corridor field launch requires its prepared Store checkpoint.'
++}
+ $null=New-Item -ItemType Directory -Path (Join-Path $PrivateScalarWork 'parent')
+ for($i=1;$i -le @($plan.refinement_windows).Count;$i++){
+     $null=New-Item -ItemType Directory -Path (Join-Path $PrivateScalarWork ('window-{0:D3}' -f $i))
+diff --git a/src/msplatform/execution/powershell_action.py b/src/msplatform/execution/powershell_action.py
+index 1652ad7..326af7b 100644
+--- a/src/msplatform/execution/powershell_action.py
++++ b/src/msplatform/execution/powershell_action.py
+@@ -44,10 +44,11 @@ def result(session, summary: dict, status: str, include_all: bool = False) -> di
+         retention_preserve_paths=[], manifest_extra_fields={})
+ 
+ 
+-def invoke(session, *, operation_id: str, script: Path, arguments: Mapping[str, Any],
+-                       limits: Mapping[str, Any], source_records: list[dict],
+-                       stage: str, environment: Mapping[str, str] | None = None,
++def run_action_process(session, *, operation_id: str, script: Path, arguments: Mapping[str, Any],
++                       limits: Mapping[str, Any], source_records: list[dict], role: str, stage: str,
++                       environment: Mapping[str, str] | None = None,
+                        after_process: Callable[[], None] | None = None) -> dict:
++    """Freeze the action package and return the shared owner's actual process receipt."""
+     package = session.declare_file(session.input_dir/(operation_id+'_package.json'), 'required_evidence')
+     write_json_atomic(package, dict(run_dir=str(session.run_dir), artifact_run_dir=str(session.artifact_run_dir),
+         input_dir=str(session.input_dir), result_dir=str(session.result_dir), log_dir=str(session.log_dir),
+@@ -58,13 +59,22 @@ def invoke(session, *, operation_id: str, script: Path, arguments: Mapping[str,
+     append_arguments(argv, arguments)
+     records = [file_record(script, 'required_evidence'), file_record(package, 'required_evidence'), *source_records]
+     try:
+-        try:
+-            session.run_process(operation_id, executable=session.context.powershell_executable,
+-                arguments=argv, role='GATE', stage=stage, limits=limits,
+-                environment=dict(environment or {}), immutable_input_records=unique_records(records))
+-        finally:
+-            if after_process is not None:
+-                after_process()
++        return session.run_process(operation_id, executable=session.context.powershell_executable,
++            arguments=argv, role=role, stage=stage, limits=limits,
++            environment=dict(environment or {}), immutable_input_records=unique_records(records))
++    finally:
++        if after_process is not None:
++            after_process()
++
++
++def invoke(session, *, operation_id: str, script: Path, arguments: Mapping[str, Any],
++                       limits: Mapping[str, Any], source_records: list[dict],
++                       stage: str, environment: Mapping[str, str] | None = None,
++                       after_process: Callable[[], None] | None = None) -> dict:
++    try:
++        run_action_process(session, operation_id=operation_id, script=script, arguments=arguments,
++            role='GATE', stage=stage, limits=limits, environment=environment, source_records=source_records,
++            after_process=after_process)
+     except ProcessExecutionError as failure:
+         summary_path = session.artifact_run_dir/'summary.json'
+         if not summary_path.is_file():
+diff --git a/tests/components/multi_reflection_tof/analysis/test_corridor_field_provider.py b/tests/components/multi_reflection_tof/analysis/test_corridor_field_provider.py
+index 8384527..a059cc0 100644
+--- a/tests/components/multi_reflection_tof/analysis/test_corridor_field_provider.py
++++ b/tests/components/multi_reflection_tof/analysis/test_corridor_field_provider.py
+@@ -78,7 +78,6 @@ class CandidateAuthorityTest(unittest.TestCase):
+         self.assertIn("adapters/comsol/launcher/run_comsol_r2025b.ps1", runner)
+         for parameter in ("WorkspaceRoot", "ArtifactRoot", "PythonExe", "PackagePath"):
+             self.assertIn(f"[Parameter(Mandatory=$true)][string]${parameter}", runner)
+-        self.assertIn("& $python -I -B -m msplatform.applications.mr_corridor_field", runner)
+         self.assertIn("-WorkspaceRoot \"'+$repo+'\"", runner)
+         self.assertIn("-ArtifactRoot \"'+$artifactWorkspaceRoot+'\"", runner)
+         self.assertIn("-PythonExe \"'+$python+'\"", runner)
+@@ -672,6 +671,130 @@ class RefinementWindowProviderTest(unittest.TestCase):
+             self.assertFalse(run.exists())
+             self.assertEqual(request_path.read_bytes(), original)
+ 
++    def test_store_checkpoint_requires_active_writer_and_cannot_prepare_twice(self):
++        from types import SimpleNamespace
++        from msplatform.execution.native_artifact_controls import (
++            protect_native_controls, protect_native_stage_writer,
++        )
++        from msplatform.io.manifest_records import file_record
++        from msplatform.storage import ArtifactStore
++
++        request_path = self.root / "author.json"
++        self.write(request_path, self.request)
++        run_id = "20261007_000021__test__python__managed-provider"
++        store = ArtifactStore(self.root / "store")
++        repo = Path(__file__).resolve().parents[4]
++        options = dict(repository_root=repo,
++            runner_path=repo / "src/msplatform/applications/resources/run_corridor_field_provider.ps1")
++        with store.inplace_asset("native_stage", "corridor-prepare", run_id=run_id) as (_, directory, claim, _):
++            run = directory / "runs" / run_id
++            (run / "inputs").mkdir(parents=True)
++            self.write(run / "run_config.json", dict(schema_version=2, run_id=run.name,
++                project="multi_reflection_tof", mode="same_mesh_ps_field_provider",
++                inputs={}, parameters={"store_managed": True}))
++            manifest = run / "run_manifest.json"
++            summary = run / "summary.json"
++            self.write(summary, {"role": "run_package_initialization_summary", "status": "checkpoint"})
++            checkpoint = dict(role="simulation_run_manifest", status="checkpoint", run_id=run.name,
++                project="multi_reflection_tof", mode="same_mesh_ps_field_provider", outputs=[file_record(summary)])
++            self.write(manifest, checkpoint)
++            session = SimpleNamespace(artifact_run_dir=run, run_id=run.name)
++            with self.assertRaisesRegex(ValueError, "requires its active Store writer"):
++                prepare(request_path, run, **options)
++            with self.assertRaisesRegex(ValueError, "requires its active Store writer"):
++                prepare(request_path, run, **options, managed_session=session)
++            with protect_native_controls(store, run_id="parent", claim_ids=(claim,),
++                    reservation_ids=("reservation",), work_directory=run), protect_native_stage_writer(
++                    store, parent_run_id="parent", stage_run_id=run.name, claim_id=claim):
++                self.write(manifest, {**checkpoint, "status": "success"})
++                with self.assertRaisesRegex(ValueError, "requires its initial Store checkpoint"):
++                    prepare(request_path, run, **options, managed_session=session)
++                self.assertFalse((run / "inputs/plan.json").exists())
++                self.write(manifest, checkpoint)
++                self.assertEqual(prepare(request_path, run, **options, managed_session=session)["status"],
++                    "prepared_not_executed")
++                plan = (run / "inputs/plan.json").read_bytes()
++                with self.assertRaisesRegex(ValueError, "is already frozen"):
++                    prepare(request_path, run, **options, managed_session=session)
++                self.assertEqual((run / "inputs/plan.json").read_bytes(), plan)
++                self.assertEqual((run / "inputs/request.json").read_bytes(), request_path.read_bytes())
++                self.assertEqual(json.loads(manifest.read_text(encoding="utf-8")), checkpoint)
++                private = self.private_for(run)
++                _simulate_stopped_wire(run, json.loads(plan), private)
++                with self.assertRaisesRegex(ValueError, "terminal provider identity"):
++                    finalize(run, private_work=private)
++                result = finalize(run, private_work=private, managed_session=session)
++                self.assertEqual(result["status"], "success")
++                self.assertTrue((run / "inputs/field_samples.h5").is_file())
++                # The outer Store owner alone replaces its checkpoint with the final manifest.
++                self.assertEqual(json.loads(manifest.read_text(encoding="utf-8")), checkpoint)
++                with self.assertRaisesRegex(ValueError, "initialization summary differs"):
++                    finalize(run, private_work=private, managed_session=session)
++
++    def test_corridor_custody_requires_matching_outer_and_nested_owners(self):
++        from contextlib import nullcontext
++        from types import SimpleNamespace
++        from msplatform.applications import mr_corridor_field, mr_field_execution
++        from msplatform.execution.processes import ProcessExecutionError
++
++        run = self.root / "corridor-custody"
++        inputs = run / "inputs"
++        inputs.mkdir(parents=True)
++        self.write(inputs / "plan.json", {"test_fixture": True})
++        completion = inputs / "corridor.launcher.json"
++        path = self.root / "private"
++        path.mkdir()
++        host_release = {"inherited": False, "error": None, "token": "outer",
++                        "result": {"status": "released", "token": "outer"}}
++        for scenario in ("matched", "wrong-token", "unknown", "not-started"):
++            with self.subTest(scenario=scenario):
++                self.write(completion, {"schema_version": 1, "role": "comsol_launcher_completion",
++                    "run_id": run.name, "operations": [{"operation_id": "solver", "observation": {
++                        "returncode": 0, "exit_confirmed": True, "process_id": 123,
++                        "process_started_at_utc_ticks": 456}}],
++                    "host_release": {"inherited": True, "error": None, "result": None,
++                        "token": "wrong" if scenario == "wrong-token" else "outer"}})
++                if scenario in {"unknown", "not-started"}:
++                    completion.unlink()
++                events = []
++                session = SimpleNamespace(artifact_run_dir=run, input_dir=inputs, run_id=run.name,
++                    native_work_directory=lambda: path, writers_stopped=True,
++                    discard_native_work=lambda: events.append("discard"))
++                def mark(uncertain):
++                    session.writers_stopped = not uncertain
++                    events.append(uncertain)
++                session.mark_native_work_writer_uncertain = mark
++                failure = ProcessExecutionError("confirmed launcher start failure", {"not_started": True})
++                def launch(*args, **kwargs):
++                    self.assertEqual((kwargs["role"], kwargs["stage"]), ("COMSOL", "solver"))
++                    self.assertNotIn("RequestPath", kwargs["arguments"])
++                    self.assertFalse(session.writers_stopped)
++                    if scenario == "not-started":
++                        raise failure
++                    return {"host_release": host_release}
++
++                kwargs = dict(arguments={"RequestPath": "author.json", "WorkspaceRoot": str(self.root)},
++                    source_records=[], script=self.root / "runner.ps1")
++                with patch.object(mr_corridor_field, "prepare"), patch.object(
++                        mr_corridor_field, "finalize", return_value={"status": "failed"}) as finalize, patch.object(
++                        mr_field_execution, "guarded_file_identity", side_effect=lambda *a, **k: nullcontext()), patch.object(
++                        mr_field_execution._powershell, "declare_files"), patch.object(
++                        mr_field_execution._powershell, "run_action_process", side_effect=launch), patch.object(
++                        mr_field_execution._powershell, "result", return_value={"status": "failed"}):
++                    if scenario == "matched":
++                        self.assertEqual(mr_field_execution._corridor_action(session, **kwargs)["status"], "failed")
++                        finalize.assert_called_once_with(run, private_work=path, managed_session=session)
++                    elif scenario == "not-started":
++                        with self.assertRaises(ProcessExecutionError) as raised:
++                            mr_field_execution._corridor_action(session, **kwargs)
++                        self.assertIs(raised.exception, failure)
++                    else:
++                        with self.assertRaises((ValueError, FileNotFoundError)):
++                            mr_field_execution._corridor_action(session, **kwargs)
++                    if scenario != "matched":
++                        finalize.assert_not_called()
++                self.assertEqual(events, [True, False, "discard"] if scenario in {"matched", "not-started"} else [True])
++
+     def test_managed_store_prepare_preserves_owner_metadata_without_legacy_capacity(self):
+         request_path = self.root / "managed-request.json"
+         self.write(request_path, self.request)
+diff --git a/tests/components/multi_reflection_tof/analysis/test_downstream_workpoint_iteration_runner.py b/tests/components/multi_reflection_tof/analysis/test_downstream_workpoint_iteration_runner.py
+index 6c1c804..a65314e 100644
+--- a/tests/components/multi_reflection_tof/analysis/test_downstream_workpoint_iteration_runner.py
++++ b/tests/components/multi_reflection_tof/analysis/test_downstream_workpoint_iteration_runner.py
+@@ -1718,23 +1718,34 @@ $workflowInputPaths|ConvertTo-Json
+             source = (PROJECT.parents[3] / "src/msplatform/applications/resources/mr_workpoint_iteration.ps1").read_text(encoding="utf-8-sig")
+             self.assertIn("Copy-VerifiedRunInput -Source $ResponseFieldBindingPath", source)
+ 
+-    def _run_response_dispatch_fixture(self, *, fixed_mismatch=False, same_source=False, completed=False, p1_response=False, retained=False, retained_invalid=False):
++    def _run_response_dispatch_fixture(self, *, fixed_mismatch=False, same_source=False, completed=False,
++                                       p1_response=False, retained=False, retained_invalid=False, direct=None):
+         """Execute the real centre dispatcher, replacing only solver/CLI boundaries."""
+         script = r"""
+ param($Source,$Root)
+ $ErrorActionPreference='Stop';Set-StrictMode -Version Latest
+ $ast=[Management.Automation.Language.Parser]::ParseFile($Source,[ref]$null,[ref]$null)
+-$node=$ast.Find({param($n)$n-is[Management.Automation.Language.FunctionDefinitionAst]-and$n.Name-eq'Invoke-CenterTrial'},$true)
+-Invoke-Expression $node.Extent.Text
++foreach($name in @('Invoke-CenterTrial','New-StagedComposeProviderReference')){
++ $node=$ast.Find({param($n)$n-is[Management.Automation.Language.FunctionDefinitionAst]-and$n.Name-eq$name},$true)
++ Invoke-Expression $node.Extent.Text
++}
+ $fixture=Get-Content (Join-Path $Root 'fixture.json') -Raw|ConvertFrom-Json -AsHashtable
+ $repoRoot=$Root;$artifactRoot=$Root;$package=@{input_dir=$Root};$capacitySession=@{}
+ $trialArtifactRoot=$artifactRoot
++$RunId='parent';$project='multi_reflection_tof'
++$workspaceRoot=$repoRoot;$artifactWorkspaceRoot=$artifactRoot;$hostContext=@{}
++if($fixture.direct){
++ $package.artifact_run_dir=$Root;$package.run_config=Join-Path $Root 'run_config.json'
++ '{}'|Set-Content -LiteralPath $package.run_config
++}
+ $staticFieldMode=$true;$python='Invoke-MockPython';$script:flights=@();$script:providerCalls=0;$script:bindingChecks=0
+-$ResponseFieldBindingPath='declared.json';$CompletedFieldProviderManifest=if($fixture.completed){Join-Path $Root 'completed.json'}else{''}
++$ResponseFieldBindingPath=if($fixture.direct){''}else{'declared.json'};$CompletedFieldProviderManifest=if($fixture.completed){Join-Path $Root 'completed.json'}else{''}
+ $responseDeclaration=@{schema_version=2;role='mrtof_static_comsol_field_binding';baseline_binding='base.json';voltage_responses=@{s1=@{binding='s1.json'};s2=@{binding='s2.json'}};target_ps_voltages_v=@{s1=-27.;s2=54.;p1=189.;p2=-190.}}
+ if($fixture.p1_response){$responseDeclaration.voltage_responses.p1=@{binding='p1.json'}}
+ $fieldProviderRequest=@{role='mrtof_same_mesh_field_provider_request';source_binding_path='source.json';candidate_voltages_v=@{s1=-27.;s2=54.;p1=189.;p2=-190.}}
+-if($fixture.retained){$fieldProviderRequest.role='mrtof_native_static_field_provider_request'}
++if($fixture.retained-or($fixture.direct-and$fixture.direct-ne'comsol')){
++ $fieldProviderRequest.role='mrtof_native_static_field_provider_request'
++}
+ $staticBinding=@{authority=@{analyzer_electrode_voltages_v=@(0,0,0,0,0,0,0,0,0,0,-27,-27,54,54,0,189,-190,0,0,0)}}
+ function Invoke-RunToolRootContext {param($RepoRoot,[scriptblock]$Operation)& $Operation}
+ function Write-RunJson {param($Path,$Depth,$Value)$Value|ConvertTo-Json -Depth $Depth|Set-Content $Path}
+@@ -1770,27 +1781,50 @@ function Invoke-MockPython {
+  if($authority.analyzer_electrode_voltages_v[15]-ne$request.candidate_voltages_v.p1-or
+     $authority.analyzer_electrode_voltages_v[16]-ne$request.candidate_voltages_v.p2){$global:LASTEXITCODE=1}
+ }
+-function Invoke-MockProvider {param($RequestPath,$RunDirectory,[switch]$Approved)$script:providerCalls++;throw 'Unexpected commercial field request'}
++function Invoke-WorkpointScientificChild {
++ param($Kind,$Operation,$Arguments)
++ $script:providerCalls++
++ if(-not$fixture.direct-or$Operation-ne'field'-or-not$Arguments.Approved){throw 'Unexpected field request'}
++ $expectedKind=if($fixture.direct-eq'comsol'){'field_comsol'}else{'field_simion'}
++ if($Kind-ne$expectedKind){throw 'Field request crossed solver ownership'}
++ $provider=Join-Path $Root 'field';$null=New-Item -ItemType Directory -Path $provider
++ $config=Join-Path $provider 'run_config.json'
++ $providerMode=if($Kind-eq'field_comsol'){'same_mesh_ps_field_provider'}else{'native_static_field_provider'}
++ $parameters=Get-Content -LiteralPath $Arguments.RequestPath -Raw|ConvertFrom-Json -AsHashtable
++ if($fixture.direct-eq'refine'){$parameters.operation='refine'}
++ if($fixture.direct-in@('compose','bad_hash')){$parameters.operation='compose'}
++ Write-RunJson -Path $config -Depth 20 -Value @{parameters=$parameters;mode=$providerMode}
++ $requestHash=(Get-FileHash -LiteralPath $Arguments.RequestPath -Algorithm SHA256).Hash.ToLowerInvariant()
++ if($fixture.direct-eq'bad_hash'){$requestHash='0'*64}
++ $manifest=Join-Path $provider 'run_manifest.json'
++ Write-RunJson -Path $manifest -Depth 20 -Value @{status='success';project=$project;mode=$providerMode;
++  run_id=$Arguments.RunId;inputs=@{request=@{path=$Arguments.RequestPath;sha256=$requestHash}};
++  run_config=@{sha256=(Get-FileHash -LiteralPath $config -Algorithm SHA256).Hash.ToLowerInvariant()}}
++ Write-RunJson -Path (Join-Path $provider 'summary.json') -Depth 20 -Value @{status='success';field_binding='direct-binding.json'}
++ @{run_directory=$provider}
++}
+ function Invoke-MockTrial {
+  param($RunId,$Prism1VoltageV,$Prism2VoltageV,$Stripe1VoltageV,$Stripe2VoltageV,$FieldBindingPath,$CapacityWorkflowSession)
+  $script:flights+=,@{binding=$FieldBindingPath;voltages=@($Stripe1VoltageV,$Stripe2VoltageV,$Prism1VoltageV,$Prism2VoltageV)}
+  $script:lastOaMrResult=@{manifest=@{path=(Join-Path $Root 'old-trial/run_manifest.json')}}
+ }
+-$fieldProviderRunner='Invoke-MockProvider';$trialRunner='Invoke-MockTrial'
++$trialRunner='Invoke-MockTrial'
+ $arguments=@{ContractPath='frozen.json';RunId='candidate';Prism1VoltageV=189.;Prism2VoltageV=-190.;Stripe1VoltageV=-28.;Stripe2VoltageV=55.}
+ if($fixture.p1_response){$arguments.Prism1VoltageV=191.}
++if($fixture.direct){$arguments.RunId='parent-stage-001'}
+ $failure=$null
+-$pending=if($fixture.retained){@{child_manifest=(Join-Path $Root 'old-trial/run_manifest.json');provider_reference=@{operation='compose';provider_manifest=(Join-Path $Root 'old-field/run_manifest.json')}}}else{$null}
++$pending=if($fixture.retained){@{child_manifest=(Join-Path $Root 'old-trial/run_manifest.json');provider_reference=@{operation='compose';provider_manifest=(Join-Path $Root 'old-field/run_manifest.json')}}}elseif($fixture.direct){@{child_run_id=$arguments.RunId;child_manifest=''}}else{$null}
+ try{Invoke-CenterTrial -Arguments $arguments -StagedPending $pending}catch{$failure=$_.Exception.Message}
+ $descriptorPath=Join-Path $Root 'candidate-field_response_binding.json'
+ $descriptor=if(Test-Path $descriptorPath){Get-Content $descriptorPath -Raw|ConvertFrom-Json -AsHashtable}else{$null}
+-@{flights=$script:flights;provider_calls=$script:providerCalls;binding_checks=$script:bindingChecks;failure=$failure;descriptor=$descriptor}|ConvertTo-Json -Depth 100|Set-Content (Join-Path $Root 'output.json')
++$reference=if($null-ne$pending-and$pending.ContainsKey('provider_reference')){$pending.provider_reference}else{$null}
++@{flights=$script:flights;provider_calls=$script:providerCalls;binding_checks=$script:bindingChecks;failure=$failure;descriptor=$descriptor;reference=$reference}|ConvertTo-Json -Depth 100|Set-Content (Join-Path $Root 'output.json')
+ """
+         with TemporaryDirectory() as temporary:
+             root = Path(temporary)
+             (root / "fixture.json").write_text(json.dumps(dict(
+                 fixed_mismatch=fixed_mismatch, same_source=same_source, completed=completed, p1_response=p1_response,
+-                retained=retained, retained_invalid=retained_invalid
++                retained=retained, retained_invalid=retained_invalid, direct=direct
+             )), encoding="utf-8")
+             fixture = root / "dispatch.ps1"
+             fixture.write_text(script.replace("PYTHON_WORKPOINT_EXE", sys.executable), encoding="utf-8")
+@@ -1802,6 +1836,28 @@ $descriptor=if(Test-Path $descriptorPath){Get-Content $descriptorPath -Raw|Conve
+             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+             return json.loads((root / "output.json").read_text(encoding="utf-8-sig"))
+ 
++    def test_staged_fresh_field_consumes_only_its_solver_provider_receipt(self):
++        for kind in ("comsol", "refine", "compose", "missing_operation", "bad_hash"):
++            with self.subTest(kind=kind):
++                result = self._run_response_dispatch_fixture(direct=kind)
++                self.assertEqual(result["provider_calls"], 1)
++                if kind in {"missing_operation", "bad_hash"}:
++                    self.assertIn("operation" if kind == "missing_operation" else "source/terminal identity",
++                                  result["failure"])
++                    self.assertEqual(result["flights"], [])
++                    self.assertIsNone(result["reference"])
++                    continue
++                self.assertIsNone(result["failure"])
++                self.assertEqual(result["flights"], [
++                    dict(binding="direct-binding.json", voltages=[-28.0, 55.0, 189.0, -190.0])
++                ])
++                if kind == "compose":
++                    self.assertEqual(result["reference"]["operation"], "compose")
++                    self.assertEqual(result["reference"]["child_run_id"], "parent-stage-001")
++                    self.assertEqual(len(result["reference"]["request_sha256"]), 64)
++                else:
++                    self.assertIsNone(result["reference"])
++
+     def test_pending_successful_provider_dispatch_reuses_field_without_composition(self):
+         result = self._run_response_dispatch_fixture(retained=True)
+         self.assertIsNone(result["failure"])
+diff --git a/tests/components/multi_reflection_tof/analysis/test_mr_condition_execution.py b/tests/components/multi_reflection_tof/analysis/test_mr_condition_execution.py
+index b47eba7..ee7e75b 100644
+--- a/tests/components/multi_reflection_tof/analysis/test_mr_condition_execution.py
++++ b/tests/components/multi_reflection_tof/analysis/test_mr_condition_execution.py
+@@ -139,14 +139,21 @@ class MrConditionExecutionTests(unittest.TestCase):
+                 self.assertIn(file_record(request, "required_evidence"), launch["commitment_inputs"])
+                 self.assertEqual(launch["protected_paths"], [request.resolve()])
+                 action = launch["action"]
+-                self.assertIs(action.func, powershell_action.action)
+-                self.assertEqual(launch["action_record"], file_record(Path(powershell_action.__file__), "required_evidence"))
+-                self.assertIn(file_record(Path(owner.__file__), "required_evidence"), launch["commitment_inputs"])
++                bridge = file_record(Path(powershell_action.__file__), "required_evidence")
++                implementation = file_record(Path(owner.__file__), "required_evidence")
++                if kind == "field_comsol":
++                    self.assertIs(action.func, owner._corridor_action)
++                    self.assertEqual(launch["action_record"], implementation)
++                else:
++                    self.assertIs(action.func, powershell_action.action)
++                    self.assertEqual(launch["action_record"], bridge)
++                    self.assertTrue(action.keywords["include_all"])
++                self.assertIn(implementation, launch["commitment_inputs"])
++                self.assertIn(bridge, launch["commitment_inputs"])
+                 self.assertEqual(action.keywords["script"], script)
+                 self.assertEqual(action.keywords["operation_id"], "field_action")
+                 self.assertEqual(action.keywords["arguments"], {k:v for k,v in arguments.items() if k != "RunId"})
+                 self.assertEqual(action.keywords["limits"], limits)
+-                self.assertTrue(action.keywords["include_all"])
+                 self.assertIs(launch["artifact_store"], store)
+                 self.assertTrue(launch["use_short_execution_path"])
+                 self.assertIs(launch["completion_api"], owner.no_particle_batch_completion_api)
+@@ -1781,6 +1788,101 @@ class NativeConditionStoreTests(unittest.TestCase):
+         recovered = recover_managed_native_store_stage(self.store, asset_id, context=self.context)
+         self.assertFalse(recovered)
+ 
++    @unittest.skipUnless(os.name == "nt" and shutil.which("pwsh"), "Windows managed path and file guards required")
++    def test_provider_callable_is_frozen_before_native_dispatch(self):
++        from msplatform.applications import mr_corridor_field, mr_field_execution as provider, mr_native_field
++        from msplatform.execution import powershell_action
++        from msplatform.execution.owner import standalone_native_store
++        from msplatform.io.manifest_records import file_record, verify_record
++
++        from contextlib import nullcontext
++        from msplatform.execution.processes import ProcessExecutionError
++        from tests.components.multi_reflection_tof.analysis.test_corridor_field_provider import (
++            RefinementWindowProviderTest,
++        )
++
++        self.context.workspace.mkdir(exist_ok=True)
++        request = self.root / "provider.json"
++        request.write_text("{}", encoding="utf-8")
++        corridor_fixture = RefinementWindowProviderTest()
++        self.addCleanup(corridor_fixture.doCleanups)
++        corridor_fixture.setUp()
++        corridor_request = self.root / "corridor.json"
++        corridor_fixture.write(corridor_request, dict(corridor_fixture.request, artifact_budget_bytes=32 * 1024**2))
++        budget = 128 * 1024
++        policy = file_record(self.context.stage_policy_path, "required_evidence")
++        provider_record = file_record(Path(provider.__file__), "required_evidence")
++        bridge_record = file_record(Path(powershell_action.__file__), "required_evidence")
++        crop = dict(operation="crop_view", execution_order=["local"], levels={"local": {}})
++        for route, authority, private_key in (
++            ("corridor", provider_record, "PrivateScalarWork"),
++            ("crop", provider_record, "PrivateCropWork"),
++            ("plain", bridge_record, None),
++        ):
++            with self.subTest(route=route):
++                kind = "field_comsol" if route == "corridor" else "field_simion"
++                planner = mr_corridor_field if route == "corridor" else mr_native_field
++                plan = dict(artifact_budget_bytes=budget, committed_new_bytes=budget, artifact_retention={
++                    "policy_version": 1, "class": "solver_review", "reason": "inert source custody"})
++                if route == "crop":
++                    plan.update(crop)
++                run_id = "20261207_014500__test__python__provider-" + route
++                arguments = dict(RequestPath=str(corridor_request if kind == "field_comsol" else request),
++                                 RunId=run_id, Approved=True, PythonExe=str(self.context.python_executable))
++                arguments.update(dict(WorkspaceRoot=str(self.context.workspace), ArtifactRoot=str(self.store.root))
++                                 if kind == "field_comsol" else dict(HostContextJson="{}"))
++                no_launch = ProcessExecutionError("controlled exit before any native process", {"not_started": True})
++
++                def stop_at_bridge(session, **action):
++                    self.assertEqual(session.run_id, run_id)
++                    frozen = json.loads(session.execution_request.read_text(encoding="utf-8"))
++                    self.assertEqual(frozen["action"]["source_entrypoint"], authority)
++                    entry = frozen["action"]["entrypoint"]
++                    self.assertEqual(entry["sha256"], authority["sha256"])
++                    self.assertTrue(Path(entry["path"]).resolve().is_relative_to(session.input_dir.resolve()))
++                    verify_record("frozen test action", entry)
++                    # Both sources remain exact dependencies under either owner.
++                    self.assertIn(provider_record, action["source_records"])
++                    self.assertIn(bridge_record, action["source_records"])
++                    self.assertEqual(action["operation_id"], "field_action")
++                    private = set(action["arguments"]) & {"PrivateScalarWork", "PrivateCropWork"}
++                    self.assertEqual(private, {private_key} if private_key else set())
++                    if route == "corridor":
++                        self.assertEqual((action["role"], action["stage"]), ("COMSOL", "solver"))
++                        inputs = session.artifact_run_dir / "inputs"
++                        self.assertNotIn("RequestPath", action["arguments"])
++                        self.assertEqual((inputs / "request.json").read_bytes(), corridor_request.read_bytes())
++                        plan_path = inputs / "plan.json"
++                        frozen_plan = json.loads(plan_path.read_text(encoding="utf-8"))
++                        self.assertEqual(frozen_plan["run_id"], run_id)
++                        self.assertEqual([x["name"] for x in frozen_plan["refinement_windows"]],
++                                         [x["name"] for x in corridor_fixture.windows])
++                        self.assertIn(file_record(plan_path, "required_evidence"), action["source_records"])
++                        self.assertEqual(json.loads((session.artifact_run_dir / "run_manifest.json").read_text(
++                            encoding="utf-8"))["status"], "checkpoint")
++                    raise no_launch
++
++                admission = nullcontext() if route == "corridor" else patch.object(
++                    planner, "compile_request", return_value=plan)
++                dispatch_name = "run_action_process" if route == "corridor" else "invoke"
++                with self.assertRaises(RuntimeError) as caught:
++                    with standalone_native_store(self.store, task_key=run_id, budget=64 * 1024**2) as scope, admission, \
++                         patch.object(powershell_action, dispatch_name, side_effect=stop_at_bridge) as dispatch:
++                        provider.run_provider(self.context, artifact_store=self.store, kind=kind,
++                            arguments=arguments, policy=policy, limits={})
++                self.assertIs(caught.exception, no_launch)
++                dispatch.assert_called_once()
++                stage = self.store.native_run_status(run_id)
++                outer = self.store.run_status(scope["parent_run_id"])
++                self.assertEqual((outer["execution_status"], outer["publication_status"], outer["reason"]),
++                                 ("failed", "unpublished", str(no_launch)))
++                self.assertIsNone(scope["published_path"])
++                expected_state = "publishing" if route == "crop" else "failed"
++                self.assertEqual(stage["state"], expected_state)
++                native_root = stage["path"] / "runs" / run_id
++                summary = json.loads((native_root / "run_manifest.json").read_text(encoding="utf-8"))
++                self.assertEqual(summary["status"], "checkpoint" if route == "crop" else "failed")
++
+     def test_field_providers_keep_declared_budget_and_solver_review_retention(self) -> None:
+         for ordinal, kind in enumerate(("simion", "comsol"), start=14):
+             with self.subTest(kind=kind):
