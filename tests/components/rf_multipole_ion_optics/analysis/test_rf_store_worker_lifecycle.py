@@ -40,7 +40,12 @@ class RfMassFilterConfigurationTests(unittest.TestCase):
             with self.subTest(reextract=reextract):
                 self._exercise_configuration("comsol", finite=True, reextract=reextract)
 
-    def _exercise_configuration(self, solver, *, finite=False, reextract=None, interface=False):
+    def test_comsol_interface_native_and_saved_configuration_publish_only_after_stop(self):
+        for kind in ("full", "gate", "saved"):
+            with self.subTest(kind=kind):
+                self._exercise_configuration("comsol", comsol_interface=kind)
+
+    def _exercise_configuration(self, solver, *, finite=False, reextract=None, interface=False, comsol_interface=None):
         from types import SimpleNamespace
         from msplatform.execution import rf_worker
         from msplatform.execution.retention import build_run_manifest
@@ -55,6 +60,9 @@ class RfMassFilterConfigurationTests(unittest.TestCase):
         if interface:
             role = transport._NATIVE_WORKERS["interface-simion"]["configuration_role"]
             self.assertEqual(role, "rf_quadrupole_simion_run_config")
+        if comsol_interface:
+            role = ("rf_comsol_interface_postprocess_run_config" if comsol_interface == "saved"
+                    else transport._NATIVE_WORKERS["interface-comsol"]["configuration_role"])
         analysis = reextract is not None
         if analysis:
             role = "multipole_finite_comsol_analysis_config"
@@ -79,6 +87,8 @@ if ($Scenario -ne 'failed_early') {
         $science.parameters.transport_table_format='forged'
     }
     if ($Scenario -eq 'invalid_analysis_parameters') {$science.parameters.analysis_only=1}
+    if ($Scenario -eq 'invalid_comsol_interface_parameters') {$science.parameters.runtime_private_field='forged'}
+    if ($Scenario -eq 'leaked_private_path') {$science.release_mapping_wire='private-work-must-not-publish'}
     if ($Scenario -eq 'forged_owner_fields') {$science.paths=@{artifact_root='wrong'}}
     if ($Scenario -eq 'symlink') {
         $target=Join-Path $package.input_dir 'outside-owned-work.json'
@@ -133,6 +143,8 @@ if ($Scenario -in @('failed_bound','failed_early','unconfirmed_writer')) {exit 1
             "invalid_interface_parameters": (ValueError, "^RF SIMION interface configuration parameters differ$"),
             "invalid_finite_simion_parameters": (ValueError, "^RF finite SIMION configuration parameters differ$"),
             "invalid_analysis_parameters": (ValueError, "^RF finite analysis configuration parameters differ$"),
+            "leaked_private_path": (ValueError, "^RF worker configuration contribution identity differs$"),
+            "invalid_comsol_interface_parameters": (ValueError, "^RF COMSOL interface( postprocess)? configuration parameters differ$"),
             "outside": (ValueError, "^RF worker configuration contribution path differs$"),
             "private_output": (ValueError, "^RF worker cannot publish private native work$"),
             "symlink": (ValueError, "^RF worker configuration contribution path differs$"),
@@ -147,9 +159,13 @@ if ($Scenario -in @('failed_bound','failed_early','unconfirmed_writer')) {exit 1
             scenarios += ("forged_retention", "forged_owner_fields", "invalid_interface_parameters")
         if finite_simion:
             scenarios += ("invalid_finite_simion_parameters",)
+        if comsol_interface:
+            scenarios = ("success", "failed_bound", "failed_early", "missing_receipt", "unconfirmed_writer",
+                         "tampered", "collision", "leaked_private_path", "invalid_comsol_interface_parameters")
         if os.name != "nt":  # Windows symlinks require optional developer-mode privilege.
             scenarios += ("symlink",)
-        mode = ("transport_interface_readiness" if interface else
+        mode = ("transport_interface_postprocess" if comsol_interface == "saved" else
+                "transport_interface_readiness" if interface or comsol_interface else
                 "resolved_design_transport" if finite else "mass_filter_reference")
         for scenario in scenarios:
             with self.subTest(scenario=scenario), tempfile.TemporaryDirectory() as temporary:
@@ -191,6 +207,27 @@ if ($Scenario -in @('failed_bound','failed_early','unconfirmed_writer')) {exit 1
                             design_profile_id="design", case_set="primary_only", operating_mode_id="l3",
                             operating_point_id=None)
 
+                elif comsol_interface:
+                    scientific.update(schema_version=2, project=original["project"], mode=mode,
+                        artifact_retention=original["artifact_retention"], provenance={"fixture": True})
+                    if comsol_interface == "saved":
+                        scientific.update(inputs=dict(native_execution_limits=str(science_path),
+                                                      native_host_budgets=str(policy_path)), parameters={})
+                    else:
+                        scientific.update(workflow_id=mode, project_root=str(root/"component"),
+                            compiled_scientific_spec={}, compiled_solver_numerics={},
+                            solver_numerics_contract_id="fixture", solver_numerics_contract_logical_sha256="fixture",
+                            solver_numerics_profile_id="fixture", numerical_experiment_id=None,
+                            operating_point="fixture", particles=20, comsol_rf_steps_per_period=20,
+                            comsol_mesh_auto_level=3, maximum_time_us=1., output_policy={},
+                            results_dir=str(run/"results"), comsol_dir=str(run/"comsol"),
+                            logs_dir=str(run/"logs"), runtime_dir=str(run/"runtime"), run_dir=str(run))
+                        stage = "full_particle_transport" if comsol_interface == "full" else "release_construction_gate"
+                        scientific["parameters"] = dict(lifecycle_stage="inputs_frozen_and_validated",
+                            execution_stage=stage, startup_attempts=1)
+                        if comsol_interface == "full":
+                            scientific["parameters"].update(transport_table_format="rf_transport_parquet_v1",
+                                release_mapping_format="comsol_deterministic_release_mapping_parquet_v1")
                 elif solver == "comsol":
                     scientific.update(compiled_solver_numerics={}, solver_numerics_contract_id="fixture",
                         solver_numerics_contract_logical_sha256="fixture", solver_numerics_profile_id="fixture",
@@ -250,7 +287,8 @@ if ($Scenario -in @('failed_bound','failed_early','unconfirmed_writer')) {exit 1
                             self.assertEqual(current["execution_batch_count"], 2)
                         self.assertEqual(current["artifact_retention"], original["artifact_retention"])
                         self.assertEqual(current["mode"], original["mode"])
-                    self.assertEqual(current["inputs"]["baseline"], str(science_path))
+                    for name, value in scientific["inputs"].items():
+                        self.assertEqual(current["inputs"][name], value)
                     expected_parameters = dict(capability="original", lifecycle_stage="inputs_frozen")
                     if analysis:
                         expected_parameters = scientific["parameters"]
@@ -259,6 +297,8 @@ if ($Scenario -in @('failed_bound','failed_early','unconfirmed_writer')) {exit 1
                         self.assertEqual(current["paths"], original["paths"])
                         self.assertEqual(current["artifact_retention"], original["artifact_retention"])
                         self.assertEqual(current["provenance"], scientific["provenance"])
+                    if comsol_interface:
+                        expected_parameters = dict(capability="original", **scientific["parameters"])
                     if interface:
                         expected_parameters = dict(capability="original", **scientific["parameters"])
                         self.assertEqual(current["operating_point"], "fixture")
@@ -268,7 +308,7 @@ if ($Scenario -in @('failed_bound','failed_early','unconfirmed_writer')) {exit 1
                         self.assertEqual(current["inputs"][name], value)
                     manifest = build_run_manifest(config_path, result["status"], output_paths=result["output_paths"])
                     for name in ("owner_authority_0", "capacity_policy", "execution_request",
-                                 "store_worker_request", "baseline"):
+                                 "store_worker_request", *scientific["inputs"]):
                         record = manifest["inputs"][name]
                         self.assertEqual(record["path"], current["inputs"][name])
                         verify_record(name, record)

@@ -3,8 +3,12 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
 function Invoke-InterfaceComsolTask {
-    param([string]$Task,[string]$Report,[string]$Stage,[Collections.IDictionary]$State,[string]$TrackedScratch='')
-    $nativePaths=@($Task,$Report,$package.run_config)
+    param([string]$Task,[string]$Report,[string]$Stage,[Collections.IDictionary]$State,
+          [Parameter(Mandatory)][string]$RunConfigPath,[Parameter(Mandatory)][string]$TrackedScratch)
+    if ($RunConfigPath -cne (Join-Path $TrackedScratch 'rf_run_configuration.json')) {
+        throw 'COMSOL interface native configuration differs from its owned private draft.'
+    }
+    $nativePaths=@($Task,$Report,$RunConfigPath)
     if($TrackedScratch-and$Stage-eq'native'){
         # Preserve physical private work all the way through path admission.
         $nativePaths+=@(Join-Path $TrackedScratch 'particle_state_wire.csv';Join-Path $TrackedScratch 'trajectory_wire.csv';Join-Path $TrackedScratch 'release_mapping_wire.json')
@@ -36,14 +40,36 @@ function Invoke-InterfaceComsolTask {
     $call=@{stage=$Stage;receipt=$receipt;usage=$usage;wrapper_returned=$false}
     if($State.calls.Count-eq0){$State.prepare_seconds=$State.timer.Elapsed.TotalSeconds}
     $State.calls.Add($call);$callTimer=[Diagnostics.Stopwatch]::StartNew()
+    $hold=$null;$failure=$null;$invoked=$false
     try{
         . (Join-Path $packageRoot 'adapters/comsol/launcher/resolve_comsol_64.ps1')
         $comsolLauncherParameters=Get-ComsolLauncherParameters -HostContext $script:HostResourceExecutionContext -WorkingDirectory $script:HostResourceExecutionContext.workspace
+        $hold=[IO.File]::Open($RunConfigPath,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read)
+        $configRecord=New-RfStoreFileRecord -Path $RunConfigPath
+        $invoked=$true
         & (Join-Path $packageRoot 'adapters/comsol/launcher/run_comsol_r2025b.ps1') @comsolLauncherParameters -TaskScript $Task -ReportPath $Report `
           -StartupAttempts $StartupAttempts -Limits $Limits -ResourceBudgets $ResourceBudgets `
           -RunId $RunId -RunDir $package.artifact_run_dir -UsagePath $usage -CompletionPath $receipt -TrackedScratch $TrackedScratch
         $call.wrapper_returned=$true
         if($LASTEXITCODE-ne0){throw "COMSOL $Stage launcher failed."}
-    }catch{$call.wrapper_error=$_.Exception.Message;throw}
-    finally{$call.elapsed_seconds=$callTimer.Elapsed.TotalSeconds}
+    }catch{$failure=$_;$call.wrapper_error=$_.Exception.Message}
+    finally{
+        if($null-ne$hold){
+            try{
+                if($invoked){
+                    $null=Read-InterfaceStoppedNativeReceipt -Path $receipt -ExpectedRunId $RunId -AllowFailed
+                    Assert-RfStoreFileRecord $configRecord
+                }
+                $hold.Dispose()
+            }catch{
+                $State.writer_unknown=$true
+                $State.configuration_guard=$hold
+                if($null-eq$failure){$failure=$_}
+                else{$failure.Exception.Data['configuration_closeout_error']=[string]$_}
+            }
+        }
+        $call.elapsed_seconds=$callTimer.Elapsed.TotalSeconds
+    }
+    if($null-ne$failure){throw $failure}
+
 }

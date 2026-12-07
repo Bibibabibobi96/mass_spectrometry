@@ -134,6 +134,15 @@ def _publish_worker_configuration(session: RunSession, original: dict[str, Any],
     elif role in {"multipole_resolved_comsol_run_config", "multipole_resolved_simion_run_config"}:
         identity.update({"schema_version", "project", "mode", "artifact_retention"})
         fields.update({"project_root", "provenance"})
+    elif role in {"rf_quadrupole_comsol_run_config", "rf_comsol_interface_postprocess_run_config"}:
+        identity.update({"schema_version", "project", "mode", "artifact_retention"})
+        fields.update({"provenance", "frozen_python"})
+        if role == "rf_quadrupole_comsol_run_config":
+            fields.update({"workflow_id", "project_root", "compiled_scientific_spec", "compiled_solver_numerics",
+                "solver_numerics_contract_id", "solver_numerics_contract_logical_sha256", "solver_numerics_profile_id",
+                "numerical_experiment_id", "operating_point", "particles", "comsol_rf_steps_per_period",
+                "comsol_mesh_auto_level", "maximum_time_us", "output_policy", "results_dir", "comsol_dir",
+                "logs_dir", "runtime_dir", "run_dir"})
     elif role == "multipole_finite_comsol_analysis_config":
         fields.add("provenance")
     else:
@@ -157,6 +166,24 @@ def _publish_worker_configuration(session: RunSession, original: dict[str, Any],
                 or parameters["model_level"] != "L3" or parameters["stop_stage"] != "transport"
                 or parameters["transport_table_format"] != "rf_transport_parquet_v1"):
             raise ValueError("RF finite SIMION configuration parameters differ")
+    if role == "rf_quadrupole_comsol_run_config":
+        parameters = science["parameters"]
+        stage = parameters.get("execution_stage")
+        required = {"lifecycle_stage", "execution_stage", "startup_attempts"}
+        if stage == "full_particle_transport":
+            required.update({"transport_table_format", "release_mapping_format"})
+        if (science["workflow_id"] != "transport_interface_readiness" or science["mode"] != science["workflow_id"]
+                or parameters.keys() != required or stage not in {"release_construction_gate", "full_particle_transport"}
+                or parameters.get("lifecycle_stage") not in {"inputs_frozen_and_validated", "complete"}
+                or type(parameters.get("startup_attempts")) is not int or parameters["startup_attempts"] < 1
+                or (stage == "full_particle_transport" and
+                    (parameters["transport_table_format"] != "rf_transport_parquet_v1"
+                     or parameters["release_mapping_format"] != "comsol_deterministic_release_mapping_parquet_v1"))):
+            raise ValueError("RF COMSOL interface configuration parameters differ")
+    if role == "rf_comsol_interface_postprocess_run_config" and (
+            science["mode"] != "transport_interface_postprocess" or science["parameters"]
+            or science["inputs"].keys() != {"native_execution_limits", "native_host_budgets"}):
+        raise ValueError("RF COMSOL interface postprocess configuration parameters differ")
     if role == "multipole_finite_comsol_analysis_config":
         parameters = science["parameters"]
         reextract = parameters.get("reextract_from_model")

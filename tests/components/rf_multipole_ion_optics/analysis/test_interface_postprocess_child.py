@@ -168,7 +168,7 @@ sys.addaudithook(dependency_boundary)
             result = subprocess.run([str(interpreter), "-I", "-S", "-B", "-c", execution["code"], execution["root"],
                                      str(metadata), str(state), str(root / "metrics.json"), str(ions), str(contract),
                                      "1100000", "0", str(root / "report.json"), str(root / "origins.json"),
-                                     TRANSPORT_TABLE_FORMAT, json.dumps(file_record(state)), 'null'],
+                                     TRANSPORT_TABLE_FORMAT, json.dumps(file_record(state)), 'null', ''],
                                     cwd=execution["root"], env=environment, capture_output=True, text=True,
                                     encoding="utf-8", errors="replace", timeout=20)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
@@ -195,11 +195,22 @@ sys.addaudithook(dependency_boundary)
             mapping_wire.unlink()
             metadata.write_text(json.dumps(dict(role=legacy["role"], source_axial_offset_mm=7.,
                                                release_mapping_format=FORMAT)), encoding="utf-8")
-            command = result.args[:-1] + [json.dumps(file_record(mapping))]
+            gui_ids = root / "saved_gui_particle_ids.json"
+            command = result.args[:-2] + [json.dumps(file_record(mapping)), str(gui_ids)]
             current = subprocess.run(command, cwd=execution["root"], env=environment, capture_output=True,
                                      text=True, encoding="utf-8", errors="replace", timeout=20)
             self.assertEqual(current.returncode, 0, current.stdout + current.stderr)
             self.assertEqual((root / "metrics.json").read_bytes(), expected_summary)
+            self.assertEqual(json.loads(gui_ids.read_text()), [1])
+            gui_ids.unlink()
+            changed = json.loads(command[-2])
+            changed["sha256"] = "0" * 64
+            rejected = subprocess.run(command[:-2] + [json.dumps(changed), str(gui_ids)],
+                                      cwd=execution["root"], env=environment, capture_output=True, text=True,
+                                      encoding="utf-8", errors="replace", timeout=20)
+            self.assertNotEqual(rejected.returncode, 0)
+            self.assertRegex(rejected.stderr.lower(), r"sha-?256")
+            self.assertFalse(gui_ids.exists())
             self.assertEqual(json.loads((root / "report.json").read_text())["status"], "PASS")
 
     def test_unknown_analysis_writer_does_not_release_the_existing_guard(self):

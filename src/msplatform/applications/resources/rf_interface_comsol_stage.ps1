@@ -39,6 +39,12 @@ $projectRoot = Join-Path $packageRoot 'components/rf_multipole'
 . (Join-Path $packageRoot 'execution/resources/rf_store_worker.ps1')
 $storeRequest=Read-RfStoreWorkerRequest -Path $StoreWorkerRequest
 $package=New-RfStoreWorkerPackage -Request $storeRequest
+$nativeScratch=[string]$package.native_work
+$configDraft=[string]$package.configuration_contribution
+if (-not $nativeScratch -or -not (Test-Path -LiteralPath $nativeScratch -PathType Container) -or
+    $configDraft -cne (Join-Path $nativeScratch 'rf_run_configuration.json')) {
+    throw 'COMSOL interface requires its Store-owned private configuration.'
+}
 function Read-InterfaceExecutionLimits {
     param([string]$Path)
     if(-not(Test-Path -LiteralPath $Path -PathType Leaf)){throw 'Interface execution LimitsPath is missing.'}
@@ -149,11 +155,13 @@ function Write-InterfaceCompletion {
     try{
         if($ownerState.writer_unknown){throw 'Analysis writer completion is unknown.'}
         foreach($call in $ownerState.calls){
-            $receipt=Get-Content -LiteralPath $call.receipt -Raw -Encoding UTF8|ConvertFrom-Json -AsHashtable
-            if($receipt.role-cne'comsol_launcher_completion'-or$receipt.run_id-cne$RunId){throw 'Actual launcher receipt identity differs.'}
-            if($null-ne$receipt.host_release.error){throw "COMSOL host release is unconfirmed: $($receipt.host_release.error)"}
-            $id=if([bool]$receipt.host_release.inherited){[string]$receipt.host_release.token}else{'interface-'+$call.stage}
-            Add-RfStoreResourceRelease -ResourceReleases $releases -ReleaseId $id -Receipt $receipt
+            $receipt=Read-InterfaceStoppedNativeReceipt -Path $call.receipt -ExpectedRunId $RunId -AllowFailed:($Status-ne'success')
+            $release=$receipt.host_release
+            $id=if($release.inherited){[string]$release.token}else{'interface-'+$call.stage}
+            # A common inherited grant is one release, not one launcher process.
+            # Keep each complete launcher receipt on disk and attach its own operations below.
+            $hostReceipt=@{host_release=[ordered]@{inherited=$release.inherited;token=$release.token;result=$release.result;error=$release.error}}
+            Add-RfStoreResourceRelease -ResourceReleases $releases -ReleaseId $id -Receipt $hostReceipt
             foreach($operation in $receipt.operations){$operations.Add(@{operation_id=($call.stage+'-'+$operation.operation_id);observation=$operation.observation;resource_release_id=$id})}
             if(Test-Path -LiteralPath $call.usage -PathType Leaf){$usage+=@{case_name=$call.stage;path=$call.usage}}
         }
@@ -161,7 +169,7 @@ function Write-InterfaceCompletion {
             # Invoke-ResourceBudgetedProcess supplied actual Python PID/start/exit.
             # Unknown completion never reaches this release boundary.
             $released=Exit-HostResourceStage -Lease $lease -PassThru
-            $hostReceipt=@{host_release=@{inherited=[bool]$lease.inherited;token=[string]$lease.token;result=$released;error=$null}}
+            $hostReceipt=@{host_release=[ordered]@{inherited=[bool]$lease.inherited;token=[string]$lease.token;result=$released;error=$null}}
             $id=if($lease.inherited){[string]$lease.token}else{'postprocess'}
             Add-RfStoreResourceRelease -ResourceReleases $releases -ReleaseId $id -Receipt $hostReceipt
             foreach($operation in $ownerState.analysis_operations){$operation.resource_release_id=$id;$operations.Add($operation)}
@@ -176,10 +184,10 @@ function Write-InterfaceCompletion {
         $Summary.execution_status='writer_completion_unknown'
         if($null-ne$Failure){$Failure.Exception.Data['writer_completion_error']=[string]$_}
     }
-    if($confirmed){
+    if($confirmed-and(Test-Path -LiteralPath $configDraft -PathType Leaf)){
         # Only stopped-writer completion canonicalizes declared reusable bindings.
         # Keep actual execution observations unchanged as historical facts.
-        $configPath=Join-Path $workerPackage.run_directory 'run_config.json'
+        $configPath=$configDraft
         $persistentConfig=Get-Content -LiteralPath $configPath -Raw -Encoding UTF8|ConvertFrom-Json -AsHashtable
         foreach($name in @('particle_state_wire','trajectory_wire','release_mapping_wire')){if($persistentConfig.Contains($name)){$persistentConfig.Remove($name)}}
         foreach($name in @('run_dir','results_dir','comsol_dir','runtime_dir','logs_dir')){
@@ -396,16 +404,23 @@ function Invoke-InterfacePostprocessChild {
         $phase='freeze_analysis'
         $frozen=New-FrozenPythonPackage -Python $python -SourceRoot $repoRoot -CodeRoot (Join-Path $package.input_dir 'code') -RelativePaths $frozenPythonRelativePaths
         Assert-FrozenPythonPackage $frozen
-        $child=Get-Content $package.run_config -Raw -Encoding UTF8|ConvertFrom-Json -AsHashtable
-        $child.inputs.native_execution_limits=$limitsFrozen;$child.inputs.native_host_budgets=$budgetPath
+        $childOwner=Get-Content $package.run_config -Raw -Encoding UTF8|ConvertFrom-Json -AsHashtable
+        $child=[ordered]@{
+            schema_version=$childOwner.schema_version;role='rf_comsol_interface_postprocess_run_config'
+            run_id=$childOwner.run_id;project=$childOwner.project;mode=$childOwner.mode
+            artifact_retention=$childOwner.artifact_retention
+            inputs=@{native_execution_limits=$limitsFrozen;native_host_budgets=$budgetPath};parameters=@{}
+        }
         $child.provenance=@{source_references=$references;referenced_state=$stateRecord;parent_request_completed=$false;gui_requested=$false;new_solve_calls=0;
           completed_native_stage=@{receipt=(New-RfStoreFileRecord $nativeReceipt);metadata=(New-RfStoreFileRecord $metadata);source_mapping=(New-RfStoreFileRecord $mapping);native_report=(New-RfStoreFileRecord $nativeReport);model_path=$model}}
         $child.frozen_python=@{package=$frozen}
-        Write-RunJson -Atomic -Path $package.run_config -Value $child -Depth 64
+        Write-RunJson -Atomic -Path $configDraft -Value $child -Depth 64
         $phase='postprocess';$ownerState.prepare_seconds=$ownerState.timer.Elapsed.TotalSeconds
         $summary=Join-Path $package.result_dir 'solver_summary.json';$contract=Join-Path $package.result_dir 'particle_state_contract.json'
         $origin=Join-Path $package.result_dir 'analysis_module_origins.json'
         $usage=Join-Path $package.result_dir 'postprocess_resource_usage.json';$ownerState.analysis_usage=@(@{case_name='postprocess';path=$usage})
+        $guiEvidence=Join-Path $parentRoot 'results/gui_verification.json'
+        $guiIds=if(Test-Path -LiteralPath $guiEvidence -PathType Leaf){Join-Path $nativeScratch 'saved_gui_particle_ids.json'}else{''}
         $lease=Enter-HostResourceStage -StatePath $pathContext.host_resource_state_path -Role COMSOL -Stage postprocess -RunId $RunId -Budget $budget
         # One existing managed Python process runs the two real module CLIs from
         # the frozen closure. This is not a new process/registry implementation.
@@ -426,7 +441,7 @@ for dependency_root in site.getsitepackages():
 sys.path[:0]=[str(root/'src'),str(root)]
 from msplatform.execution.inputs import python_import_roots
 sys.path[:0]=python_import_roots(root)
-metadata,state,summary,particles,contract,frequency,phase,report,origins,state_format,state_record,mapping_record=sys.argv[2:]
+metadata,state,summary,particles,contract,frequency,phase,report,origins,state_format,state_record,mapping_record,gui_ids=sys.argv[2:]
 modules=['msplatform.analysis.analyze_comsol_particle_state_metrics','msplatform.applications.rf_event_validation','msplatform.results.rf_event_validation','msplatform.components.rf_multipole.event_table','msplatform.adapters.simion.rf_ion11_source','msplatform.contracts.particle_physics']
 paths={name:str(pathlib.Path(importlib.import_module(name).__file__).resolve()) for name in modules}
 if any(not pathlib.Path(path).is_relative_to(root) for path in paths.values()): raise RuntimeError('analysis escaped frozen source: '+','.join(name+'='+path for name,path in paths.items() if not pathlib.Path(path).is_relative_to(root)))
@@ -454,16 +469,19 @@ for name,module in tuple(sys.modules.items()):
     origin=getattr(module,'__file__',None)
     if name.startswith(('common.','projects.','msplatform')) and origin and not pathlib.Path(origin).resolve().is_relative_to(root):
         raise RuntimeError('analysis escaped frozen source: '+name)
+if gui_ids:
+    with pathlib.Path(gui_ids).open('x',encoding='utf-8') as stream:
+        json.dump(source_ids,stream)
 with guarded_input_records([json.loads(state_record)]):
     sys.argv=['state','--state',state,'--state-format',state_format,'--particles',particles,'--source-format','ion11','--contract',contract,'--axial-offset-mm',str(raw['source_axial_offset_mm']),'--frequency-hz',frequency,'--phase-rad',phase,'--solver','COMSOL','--output',report]
     runpy.run_module(modules[1],run_name='__main__')
 '@
-        $arguments=@('-I','-S','-B','-c',$code,$frozen.code_root,$metadata,$state,$summary,$config.inputs.particle_table,$config.inputs.interface_contract,[string]$design.drive.frequency_Hz,[string]$design.drive.phase_rad,$contract,$origin,$stateFormat,(ConvertTo-Json -InputObject $stateRecord -Compress -Depth 8),(ConvertTo-Json -InputObject $mappingRecord -Compress -Depth 8))
+        $arguments=@('-I','-S','-B','-c',$code,$frozen.code_root,$metadata,$state,$summary,$config.inputs.particle_table,$config.inputs.interface_contract,[string]$design.drive.frequency_Hz,[string]$design.drive.phase_rad,$contract,$origin,$stateFormat,(ConvertTo-Json -InputObject $stateRecord -Compress -Depth 8),(ConvertTo-Json -InputObject $mappingRecord -Compress -Depth 8),$guiIds)
         $quoted=@($arguments|ForEach-Object{'"'+([string]$_).Replace('"','\"')+'"'})
         try{
             $observed=Invoke-ResourceBudgetedProcess -Limits $Limits -RunDir $package.artifact_run_dir -UsagePath $usage -FilePath $python `
               -ArgumentList $quoted -WorkingDirectory $frozen.code_root -Environment @{PYTHONPATH=(@(Get-RunPythonImportRoots -RepoRoot $frozen.code_root)-join[IO.Path]::PathSeparator);PYTHONNOUSERSITE='1';PYTHONDONTWRITEBYTECODE='1'} `
-              -RedirectStandardOutput (Join-Path $package.log_dir 'postprocess.stdout.log') -RedirectStandardError (Join-Path $package.log_dir 'postprocess.stderr.log')
+              -TrackedScratch $nativeScratch -RedirectStandardOutput (Join-Path $package.log_dir 'postprocess.stdout.log') -RedirectStandardError (Join-Path $package.log_dir 'postprocess.stderr.log')
             if($observed.root_process_id-le0-or$observed.root_process_started_at_utc_ticks-le0){$ownerState.writer_unknown=$true;throw 'Managed analysis process identity is unknown.'}
             $ownerState.analysis_operations=@(@{operation_id='interface-python-postprocess';resource_release_id='postprocess';observation=@{exit_confirmed=$true;returncode=[int]$observed.exit_code;process_id=[int]$observed.root_process_id;process_started_at_utc_ticks=[long]$observed.root_process_started_at_utc_ticks}})
         }catch{
@@ -475,8 +493,7 @@ with guarded_input_records([json.loads(state_record)]):
         }
         if($observed.exit_code-ne0-or$observed.resource_budget_exceeded){throw ('Frozen postprocess failed with exit '+$observed.exit_code+'; stderr='+ (Join-Path $package.log_dir 'postprocess.stderr.log')+'; usage='+$usage)}
         $result=@{role='rf_interface_postprocess_summary';execution_status='completed';data_validity='valid';scientific_result='NOT_EVALUATED';gui_verified=$false;parent_request_completed=$false;native_calls=0;new_solve_calls=0;recovery_action='GUI Compute remains a separate requested native solve; not performed by AnalyzeOnly.'}
-        $guiEvidence=Join-Path $parentRoot 'results/gui_verification.json'
-        if(Test-Path -LiteralPath $guiEvidence -PathType Leaf){
+        if($guiIds){
             $phase='saved_gui_report_analysis'
             $guiReceiptPath=Join-Path $parentRoot 'logs/gui_completion.json'
             $guiReceipt=Get-Content $guiReceiptPath -Raw -Encoding UTF8|ConvertFrom-Json -AsHashtable
@@ -486,7 +503,7 @@ with guarded_input_records([json.loads(state_record)]):
             $guiWriter=@{operations=@($guiReceipt.operations|ForEach-Object{@{operation_id=$_.operation_id;observation=$_.observation;resource_release_id=$guiReleaseId}});resource_releases=@($guiReleases.ToArray())}
             if($guiWriter.operations.Count-ne1){throw 'Saved GUI actual operation count is unconfirmed.'}
             $parentNativeSummary=Get-Content (Join-Path $parentRoot 'results/solver_summary.json') -Raw -Encoding UTF8|ConvertFrom-Json
-            $savedGui=Read-InterfaceGuiParityReport -Path (Join-Path $parentRoot 'logs/comsol_gui_compute_report.txt') -ExpectedParticleIds @($raw.source_ids) -ObservationRoot (Join-Path $parentRoot 'results') -ExpectedHits ([int]$parentNativeSummary.hits) -RequireAcceptance $false
+            $savedGui=Read-InterfaceGuiParityReport -Path (Join-Path $parentRoot 'logs/comsol_gui_compute_report.txt') -ExpectedParticleIds @((Get-Content -LiteralPath $guiIds -Raw -Encoding UTF8|ConvertFrom-Json)) -ObservationRoot (Join-Path $parentRoot 'results') -ExpectedHits ([int]$parentNativeSummary.hits) -RequireAcceptance $false
             $result.gui_verification=$savedGui;$result.gui_verified=$savedGui.original_acceptance_verified
             $result.parent_gui_launcher_returncode=[int]$guiWriter.operations[0].observation.returncode
             $result.recovery_action='Existing GUI Compute observations re-read; original count/hit PASS or FAIL preserved, numerical equivalence NOT_EVALUATED.'
@@ -782,7 +799,7 @@ $frozenCountPolicy = Get-FrozenPythonPackageFile -Package $frozenPythonPackage -
     $runConfig = [ordered]@{
         schema_version=$packageOwnedConfig.schema_version;role='rf_quadrupole_comsol_run_config';run_id=$RunId
         project='rf_multipole_ion_optics';workflow_id=$workflowId
-        mode=$workflowId;project_root=$repoRoot
+        mode=$workflowId;project_root=$repoRoot;artifact_retention=$packageOwnedConfig.artifact_retention
         inputs = [ordered]@{
             published_design_freshness=$publishedDesignFreshnessPath;resolved_design=$frozenResolved;scientific_mode=$frozenScientificMode
             interface_contract=$frozenInterface;comsol_solver_numerics=$frozenNumerics
@@ -854,10 +871,7 @@ $frozenCountPolicy = Get-FrozenPythonPackageFile -Package $frozenPythonPackage -
         $runConfig.inputs[("frozen_python_code_{0:D3}" -f $frozenCodeIndex)] = `
             [string]$entry.path
     }
-    $nativeScratch=''
     if(-not$ReleaseConstructionGate){
-        $nativeScratch=[string]$package.native_work
-        if(-not$nativeScratch-or-not(Test-Path -LiteralPath $nativeScratch -PathType Container)){throw 'COMSOL interface requires managed private native work.'}
         $runConfig.particle_state_wire=Join-Path $nativeScratch 'particle_state_wire.csv'
         $runConfig.trajectory_wire=Join-Path $nativeScratch 'trajectory_wire.csv'
         $runConfig.release_mapping_wire=Join-Path $nativeScratch 'release_mapping_wire.json'
@@ -866,12 +880,10 @@ $frozenCountPolicy = Get-FrozenPythonPackageFile -Package $frozenPythonPackage -
         $runConfig.parameters.release_mapping_format='comsol_deterministic_release_mapping_parquet_v1'
         $runConfig.parameters.transport_table_format='rf_transport_parquet_v1'
     }
-    foreach($key in $packageOwnedConfig.Keys){if(-not$runConfig.Contains($key)){$runConfig[$key]=$packageOwnedConfig[$key]}}
-    $runConfig.inputs.execution_request=$workerPackage.request_path
     $runConfig.inputs.native_execution_limits=$authority
     $runConfig.inputs.native_host_budgets=$hostAuthority
     $runConfig.parameters.startup_attempts=$StartupAttempts
-    Write-RunJson -Value $runConfig -Path $package.run_config
+    Write-RunJson -Atomic -Value $runConfig -Path $configDraft -Depth 100
     Write-RunJson -Path $package.summary -Value ([ordered]@{
         schema_version=1;role=$summaryRole;status='interrupted'
         failure_stage='commercial_execution_not_started';threshold_result_eligible=$false
@@ -883,7 +895,6 @@ $frozenCountPolicy = Get-FrozenPythonPackageFile -Package $frozenPythonPackage -
     }else{
         'comsol_model_build'
     }
-    $env:RFQUAD_RUN_CONFIG = $package.run_config
     $taskScript = if($ReleaseConstructionGate){
         Join-Path $frozenCodeRoot `
             'src/msplatform/adapters/comsol/matlab/interface_readiness/run_release_construction_gate.m'
@@ -891,7 +902,7 @@ $frozenCountPolicy = Get-FrozenPythonPackageFile -Package $frozenPythonPackage -
         Join-Path $frozenCodeRoot 'src/msplatform/adapters/comsol/matlab/interface_readiness/run_collisionless_transport.m'
     }
     . (Get-FrozenPythonPackageFile -Package $frozenPythonPackage -RelativePath 'src/msplatform/adapters/comsol/launcher/rf_interface_task.ps1')
-    Invoke-InterfaceComsolTask -Task $taskScript -Report $bootstrapReport -Stage native -State $ownerState -TrackedScratch $nativeScratch
+    Invoke-InterfaceComsolTask -Task $taskScript -Report $bootstrapReport -Stage native -State $ownerState -TrackedScratch $nativeScratch -RunConfigPath $configDraft
     [Environment]::SetEnvironmentVariable('RFQUAD_RUN_CONFIG',$null)
 
     if($ReleaseConstructionGate){
@@ -955,7 +966,7 @@ $frozenCountPolicy = Get-FrozenPythonPackageFile -Package $frozenPythonPackage -
             -Module `
             'msplatform.components.rf_multipole.validate_release_construction_gate' `
             -Arguments @(
-                '--run-config',$package.run_config,
+                '--run-config',$configDraft,
                 '--particle-table',$particleTable,
                 '--breadcrumbs',$releaseGateBreadcrumbs,
                 '--result',$releaseGateResult,
@@ -986,7 +997,7 @@ $frozenCountPolicy = Get-FrozenPythonPackageFile -Package $frozenPythonPackage -
         $runConfig.parameters.lifecycle_stage='complete'
         $runConfig.frozen_python.release_construction_gate_validation=`
             $gateValidationExecution
-        Write-RunJson -Value $runConfig -Path $package.run_config
+        Write-RunJson -Atomic -Value $runConfig -Path $configDraft -Depth 100
         $outputs=@($releaseGateModel,$releaseGateResult,$releaseGateBreadcrumbs,
             $releaseGateValidation,$bootstrapReport,$package.summary)
         $outputs+=@($releaseFiles|Select-Object -ExpandProperty FullName)
@@ -1048,7 +1059,7 @@ $frozenCountPolicy = Get-FrozenPythonPackageFile -Package $frozenPythonPackage -
           '--release-mapping',$rawSourceEvidence.mapping.path,'--release-mapping-sha256',$rawSourceEvidence.mapping.sha256) `
         -DistributionNames @('pyarrow') -RequiredModuleNames @('msplatform.analysis.analyze_comsol_particle_state_metrics') -ForbiddenRoots @($repoRoot)
     $runConfig.frozen_python.metrics_analysis=$metricsExecution
-    Write-RunJson -Value $runConfig -Path $package.run_config
+    Write-RunJson -Atomic -Value $runConfig -Path $configDraft -Depth 100
     if(-not(Test-Path -LiteralPath $summaryPath -PathType Leaf)){
         throw 'Python COMSOL particle-state metrics did not create solver_summary.json.'}
     $solverSummary = Get-Content -LiteralPath $summaryPath -Raw -Encoding UTF8 |
@@ -1066,7 +1077,7 @@ $frozenCountPolicy = Get-FrozenPythonPackageFile -Package $frozenPythonPackage -
     Assert-RfStoreFileRecord $rawSourceEvidence.gui_mapping
     $guiFailure=$null
     try{
-        Invoke-InterfaceComsolTask -Task (Join-Path $frozenCodeRoot 'src/msplatform/adapters/comsol/matlab/interface_readiness/verify_nocollision_comsol.m') -Report $guiVerifyReport -Stage gui -State $ownerState -TrackedScratch $nativeScratch
+        Invoke-InterfaceComsolTask -Task (Join-Path $frozenCodeRoot 'src/msplatform/adapters/comsol/matlab/interface_readiness/verify_nocollision_comsol.m') -Report $guiVerifyReport -Stage gui -State $ownerState -TrackedScratch $nativeScratch -RunConfigPath $configDraft
     }catch{$guiFailure=$_}
     try{
         Confirm-InterfaceGuiProjectionStopped -Evidence $rawSourceEvidence -State $ownerState -Path (Join-Path $logDir 'gui_completion.json') -RunId $RunId
@@ -1091,7 +1102,7 @@ $frozenCountPolicy = Get-FrozenPythonPackageFile -Package $frozenPythonPackage -
             '--phase-rad',([string]$resolved.drive.phase_rad),'--solver','COMSOL','--output',$stateContractReport) `
         -DistributionNames @('pyarrow') -RequiredModuleNames @('msplatform.applications.rf_event_validation','msplatform.results.rf_event_validation','msplatform.components.rf_multipole.event_table','msplatform.adapters.simion.rf_ion11_source','msplatform.contracts.particle_physics') -ForbiddenRoots @($repoRoot)
     $runConfig.frozen_python.particle_state_contract=$stateContractExecution
-    Write-RunJson -Value $runConfig -Path $package.run_config
+    Write-RunJson -Atomic -Value $runConfig -Path $configDraft -Depth 100
 
     $failureStage = 'success_manifest'
     Write-RunJson -Path $package.summary -Value ([ordered]@{
@@ -1102,7 +1113,7 @@ $frozenCountPolicy = Get-FrozenPythonPackageFile -Package $frozenPythonPackage -
         solver_summary='results/solver_summary.json'
     })
     $runConfig.parameters.lifecycle_stage = 'complete'
-    Write-RunJson -Value $runConfig -Path $package.run_config
+    Write-RunJson -Atomic -Value $runConfig -Path $configDraft -Depth 100
     $outputs = @((Join-Path $resultDir 'gui_verification.json'),(Join-Path $resultDir 'gui_source_binding.json'),(Join-Path $resultDir 'gui_observations_saved.mat'),(Join-Path $resultDir 'gui_observations_computed.mat'),$releaseMappingPath,$modelPath,$rawSourceEvidence.record.path,$summaryPath,$trajectoryPath,$particleStatePath,
         $bootstrapReport,$guiVerifyReport,$stateContractReport,
         $package.summary)

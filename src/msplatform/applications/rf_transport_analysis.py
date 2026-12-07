@@ -34,7 +34,8 @@ def _analyse(script_name, action, mode, options, *, context, artifact_store, run
     validate_run_id(run_id)
     options = dict(options)
     recorded_interface = action == "rf_recorded_interface_analysis"
-    configuration_role = None if recorded_interface else "multipole_finite_comsol_analysis_config"
+    configuration_role = ("rf_comsol_interface_postprocess_run_config" if recorded_interface
+                          else "multipole_finite_comsol_analysis_config")
     options.update(RunId=run_id, PythonExe=context.python_executable, ArtifactRootPath=artifact_store.root)
     if recorded_interface:
         options["WorkspaceRoot"] = context.workspace

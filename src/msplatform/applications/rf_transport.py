@@ -31,6 +31,7 @@ _NATIVE_WORKERS = {
     'interface-comsol': {'script': 'applications/resources/rf_interface_comsol_stage.ps1',
         'dependencies': ('adapters/comsol/launcher/rf_interface_task.ps1', 'applications/resources/rf_comsol_numerics.ps1'),
         'mode': 'transport_interface_readiness', 'role': 'COMSOL', 'stage': 'solver',
+        'configuration_role': 'rf_quadrupole_comsol_run_config',
         'software': ['COMSOL 6.4', 'MATLAB R2025b', 'Python 3.11']},
     'interface-simion': {'script': 'applications/resources/rf_interface_simion_stage.ps1',
         'dependencies': ('applications/resources/rf_simion_run_inputs.ps1', 'adapters/simion/resources/rf_run_config.ps1',

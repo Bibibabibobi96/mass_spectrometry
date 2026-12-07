@@ -31,11 +31,17 @@ class InterfacePublicOwnerTests(unittest.TestCase):
             root = Path(directory)
             launcher = root / "src/msplatform/adapters/comsol/launcher/run_comsol_r2025b.ps1"
             launcher.parent.mkdir(parents=True)
-            launcher.write_text("param($HostContextJson,$WorkingDirectory,$ComsolLauncherPath,$MatlabRootPath,$TaskScript,$ReportPath,$StartupAttempts,$Limits,$ResourceBudgets,$RunId,$RunDir,$UsagePath,$CompletionPath)\n"
+            launcher.write_text("param($HostContextJson,$WorkingDirectory,$ComsolLauncherPath,$MatlabRootPath,$TaskScript,$ReportPath,$StartupAttempts,$Limits,$ResourceBudgets,$RunId,$RunDir,$UsagePath,$CompletionPath,$TrackedScratch)\n"
                                 "if($Limits.wall_clock_seconds-ne17-or$ResourceBudgets.solver.memory_bytes-ne4096-or$StartupAttempts-ne1){throw 'budget transport differs'}\n"
                                 "if(-not$UsagePath-or-not$CompletionPath){throw 'completion/usage not forwarded'}\n"
-                                "if($TaskScript-like'*gui*'){foreach($name in @('RFQUAD_COMSOL_MODEL_PATH','RFQUAD_SOLVER_RAW_METADATA_PATH','RFQUAD_GUI_RUN_ROOT','RFQUAD_GUI_OBSERVATION_ROOT')){if([Environment]::GetEnvironmentVariable($name,'Process')-notlike'*execution*'){throw 'GUI execution projection missing'}};if($env:RFQUAD_RUN_CONFIG-cne'frozen/config.json'){throw 'GUI config not reset'}}\n"
-                                "$global:LASTEXITCODE=0\n", encoding="utf-8")
+                                "if($TaskScript-like'*gui*'){foreach($name in @('RFQUAD_COMSOL_MODEL_PATH','RFQUAD_SOLVER_RAW_METADATA_PATH','RFQUAD_GUI_RUN_ROOT','RFQUAD_GUI_OBSERVATION_ROOT')){if([Environment]::GetEnvironmentVariable($name,'Process')-notlike'*execution*'){throw 'GUI execution projection missing'}};}\n"
+                                "if($env:RFQUAD_RUN_CONFIG-cne(Join-Path $ExecutionProjection 'rf_run_configuration.json')){throw 'actual launcher did not get projected private config'}\n"
+                                "if($IsWindows){$locked=$false;try{$w=[IO.File]::Open($runConfigDraft,[IO.FileMode]::Open,[IO.FileAccess]::Write);$w.Dispose()}catch [IO.IOException]{$locked=$true};if(-not$locked){throw 'private config was not held'}}\n"
+                                "if($env:RF_INERT_UNKNOWN-eq'1'){throw 'inert unknown process stop'}\n"
+                                "$code=if($env:RF_INERT_NONZERO-eq'1'){7}else{0}\n"
+                                "$token='fixture';$receipt=@{role='comsol_launcher_completion';run_id=$RunId;host_release=@{inherited=$false;token=$token;error=$null;result=@{token=$token;status='released'}};operations=@(@{observation=@{exit_confirmed=$true;returncode=$code;process_id=$PID;process_started_at_utc_ticks=1}})}\n"
+                                "$receipt|ConvertTo-Json -Depth 10|Set-Content -LiteralPath $CompletionPath\n"
+                                "$global:LASTEXITCODE=$code\n", encoding="utf-8")
             resolver = PROJECT.parents[3] / "src/msplatform/adapters/comsol/launcher/resolve_comsol_64.ps1"
             (launcher.parent / "resolve_comsol_64.ps1").write_text(resolver.read_text(encoding="utf-8") +
                 "\nfunction Get-Comsol64Launcher { if($env:RF_INERT_ERROR-eq'1'){Write-Error 'inert interface resolver failure'}; Join-Path $PSScriptRoot 'inert.exe' }\n"
@@ -49,7 +55,8 @@ $ErrorActionPreference='Stop';Set-StrictMode -Version Latest
 $t=$null;$e=$null;$ast=[Management.Automation.Language.Parser]::ParseFile(CLI,[ref]$t,[ref]$e)
 if($e.Count){throw 'entry parse error'}
 $engineAst=[Management.Automation.Language.Parser]::ParseFile(ENGINE,[ref]$t,[ref]$e)
-foreach($name in @('Read-InterfaceExecutionLimits','Invoke-InterfaceComsolTask')){
+. (Join-Path $PWD 'src/msplatform/execution/resources/rf_store_worker.ps1')
+foreach($name in @('Read-InterfaceExecutionLimits','Read-InterfaceStoppedNativeReceipt','Invoke-InterfaceComsolTask')){
  $selectedAst=if($name-eq'Invoke-InterfaceComsolTask'){$engineAst}else{$ast}
  $function=$selectedAst.Find({param($n)$n-is[Management.Automation.Language.FunctionDefinitionAst]-and$n.Name-eq$name},$true)
  . ([ScriptBlock]::Create($function.Extent.Text))
@@ -59,24 +66,35 @@ try{$null=Read-InterfaceExecutionLimits MISSING;throw 'missing accepted'}catch{i
 function Get-RunNativeExecutionContext {param($Package,$Paths,$Tool); $script:requestedPaths=$Paths; @{environment=@{};projected_paths=@($Paths|ForEach-Object{([string]$_).Replace($repoRoot,(Join-Path $repoRoot 'execution'))})}}
 $repoRoot=ROOT;$packageRoot=(Join-Path ROOT 'src/msplatform');$logDir=ROOT;$RunId='fixture';$StartupAttempts=1
 $script:HostResourceExecutionContext=@{workspace=ROOT;python_executable=PYTHON;host_state_path=(Join-Path ROOT 'state.sqlite3');policy_path=(Join-Path ROOT 'host-policy.json')}
-$package=@{artifact_run_dir=ROOT;run_config='frozen/config.json'};$ResourceBudgets=@{solver=@{memory_bytes=4096}}
+$private=Join-Path ROOT 'private';$null=New-Item -ItemType Directory -Path $private
+$runConfigDraft=Join-Path $private 'rf_run_configuration.json';'{}'|Set-Content -LiteralPath $runConfigDraft
+$ExecutionProjection=Join-Path (Join-Path ROOT 'execution') 'private'
+$package=@{artifact_run_dir=ROOT;run_config='owner/config.json'};$ResourceBudgets=@{solver=@{memory_bytes=4096}}
 $state=@{calls=[Collections.Generic.List[object]]::new();timer=[Diagnostics.Stopwatch]::StartNew()};$global:LASTEXITCODE=0
-Invoke-InterfaceComsolTask -Task 'frozen/task.m' -Report 'report.txt' -Stage native -State $state
+Invoke-InterfaceComsolTask -Task 'frozen/task.m' -Report 'report.txt' -Stage native -State $state -RunConfigPath $runConfigDraft -TrackedScratch $private
 $env:RFQUAD_COMSOL_MODEL_PATH=Join-Path ROOT 'model.mph';$env:RFQUAD_SOLVER_RAW_METADATA_PATH=Join-Path ROOT 'raw.json';[Environment]::SetEnvironmentVariable(('RFQUAD_GUI_RUN_'+'R'+'OOT'),ROOT,'Process')
 Remove-Item Env:RFQUAD_RUN_CONFIG -ErrorAction SilentlyContinue
 $observationName='RFQUAD_GUI_OBSERVATION_'+'R'+'OOT'
 [Environment]::SetEnvironmentVariable($observationName,$null,'Process')
-$missing=$false;try{Invoke-InterfaceComsolTask -Task 'frozen/gui.m' -Report 'gui.txt' -Stage gui -State $state}catch{if($_.Exception.Message-cne('GUI native path is missing: '+$observationName)){throw};$missing=$true}
+$missing=$false;try{Invoke-InterfaceComsolTask -Task 'frozen/gui.m' -Report 'gui.txt' -Stage gui -State $state -RunConfigPath $runConfigDraft -TrackedScratch $private}catch{if($_.Exception.Message-cne('GUI native path is missing: '+$observationName)){throw};$missing=$true}
 if(-not$missing-or$state.calls.Count-ne1){throw 'missing owned observation output reached native'}
 [Environment]::SetEnvironmentVariable($observationName,(Join-Path ROOT 'results'),'Process')
-Invoke-InterfaceComsolTask -Task 'frozen/gui.m' -Report 'gui.txt' -Stage gui -State $state
+Invoke-InterfaceComsolTask -Task 'frozen/gui.m' -Report 'gui.txt' -Stage gui -State $state -RunConfigPath $runConfigDraft -TrackedScratch $private
 if($script:requestedPaths.Count-ne8-or$script:requestedPaths[-1]-cne(Join-Path ROOT 'runtime/particle_001.txt')){throw 'GUI referenced file plan incomplete'}
 if(@($script:requestedPaths|Select-Object -Unique).Count-ne$script:requestedPaths.Count){throw 'GUI native input/output path plan contains a duplicate'}
 if($script:requestedPaths[6]-cne(Join-Path ROOT 'results')-or[Environment]::GetEnvironmentVariable($observationName,'Process')-cne(Join-Path (Join-Path ROOT 'execution') 'results')){throw 'owned observation root was not projected by the actual native context'}
 if($state.calls.Count-ne2-or@($state.calls|Where-Object{-not$_.wrapper_returned}).Count){throw 'actual wrapper return facts missing'}
 $env:RF_INERT_ERROR='1';$failure=$false
-try{Invoke-InterfaceComsolTask -Task 'frozen/task.m' -Report 'report.txt' -Stage native -State $state}catch{if($_.Exception.Message-notmatch'inert interface resolver failure'){throw};$failure=$true}
+try{Invoke-InterfaceComsolTask -Task 'frozen/task.m' -Report 'report.txt' -Stage native -State $state -RunConfigPath $runConfigDraft -TrackedScratch $private}catch{if($_.Exception.Message-notmatch'inert interface resolver failure'){throw};$failure=$true}
 if(-not$failure-or$state.calls.Count-ne3-or$state.calls[2].wrapper_returned-or$state.calls[2].wrapper_error-notmatch'inert interface resolver failure'){throw 'interface nonterminating error was not captured before native return'}
+$env:RF_INERT_ERROR='0';$env:RF_INERT_NONZERO='1';$failure=$null
+try{Invoke-InterfaceComsolTask -Task 'frozen/task.m' -Report 'report.txt' -Stage native -State $state -RunConfigPath $runConfigDraft -TrackedScratch $private}catch{$failure=$_}
+if($null-eq$failure-or$failure.Exception.Message-cne'COMSOL native launcher failed.'-or$state.ContainsKey('configuration_guard')){throw 'known nonzero did not preserve primary failure and release private configuration'}
+Remove-Item -LiteralPath (Join-Path ROOT 'native_completion.json')
+$env:RF_INERT_UNKNOWN='1';$failure=$null
+try{Invoke-InterfaceComsolTask -Task 'frozen/task.m' -Report 'report.txt' -Stage native -State $state -RunConfigPath $runConfigDraft -TrackedScratch $private}catch{$failure=$_}
+if($null-eq$failure-or$failure.Exception.Message-cne'inert unknown process stop'-or-not$state.writer_unknown-or-not$state.configuration_guard.CanRead){throw 'unknown stop did not preserve private configuration and primary error'}
+
 """.replace('ENGINE', literal(PROJECT.parents[3] / 'src/msplatform/adapters/comsol/launcher/rf_interface_task.ps1')).replace('CLI', literal(CLI)).replace('LIMITS', literal(limits)).replace('MISSING', literal(root/'absent.json')).replace('ROOT', literal(root)).replace('PYTHON', literal(sys.executable))
             self.run_ps(command)
 
@@ -161,29 +179,77 @@ $ErrorActionPreference='Stop';Set-StrictMode -Version Latest
 . (Join-Path REPO 'src/msplatform/execution/resources/run_artifact_support.ps1')
 . (Join-Path REPO 'src/msplatform/execution/resources/rf_store_worker.ps1')
 $t=$null;$e=$null;$ast=[Management.Automation.Language.Parser]::ParseFile(ENTRY,[ref]$t,[ref]$e)
-$function=$ast.Find({param($n)$n-is[Management.Automation.Language.FunctionDefinitionAst]-and$n.Name-eq'Write-InterfaceCompletion'},$true)
-. ([scriptblock]::Create($function.Extent.Text))
-function Write-RfStoreWorkerCompletion {param($Request,$Status,$Summary,$OutputPaths,$RequiredOutputPaths,$WriterCompletion,$WritersStopped,$OriginalFailure)
- $script:captured=$WriterCompletion
- $script:summaryCaptured=$Summary
- if(-not$WritersStopped){throw 'expected unknown writer stop'}
- return @{stage='complete'}
+foreach($name in @('Read-InterfaceStoppedNativeReceipt','Write-InterfaceCompletion')){
+ $function=$ast.Find({param($n)$n-is[Management.Automation.Language.FunctionDefinitionAst]-and$n.Name-ceq$name},$true)
+ . ([scriptblock]::Create($function.Extent.Text))
 }
-$RunId='fixture';$ownerContext=@{result_path=(Join-Path ROOT 'result.json');run_directory=ROOT;execution_run_directory=ROOT}
-$workerPackage=$ownerContext
-Write-RunJson -Path (Join-Path ROOT 'run_config.json') -Value @{inputs=@{}}
-foreach($unknown in @($false,$true)){
+$RunId='fixture';$caseRoot=ROOT
+$private=Join-Path $caseRoot 'private';$results=Join-Path $caseRoot 'results'
+$null=New-Item -ItemType Directory -Path $private,$results
+$configDraft=Join-Path $private 'rf_run_configuration.json'
+$completionPath=Join-Path $results 'store_worker_completion.json'
+$workerPackage=@{result_path=(Join-Path $caseRoot 'result.json');run_directory=$caseRoot;run_dir=$caseRoot;artifact_run_dir=$caseRoot;
+    result_dir=$results;configuration_contribution=$configDraft}
+$storeRequest=@{run_id=$RunId;package=$workerPackage;result_path=$workerPackage.result_path}
+$canonical=Join-Path $caseRoot 'run_config.json'
+Write-RunJson -Path $canonical -Value @{inputs=@{};role='untouched-owner'}
+$ownerRecord=New-RfStoreFileRecord -Path $canonical
+foreach($scenario in @('success','failed','early','unknown','conflicting','failed_as_success')){
+ if(Test-Path -LiteralPath $completionPath){Remove-Item -LiteralPath $completionPath}
+ if(Test-Path -LiteralPath $configDraft){Remove-Item -LiteralPath $configDraft}
+ if($scenario-ne'early'){Write-RunJson -Path $configDraft -Value @{inputs=@{};role='private-fixture';release_mapping_wire=(Join-Path $private 'wire.json')}}
  $ownerState=@{calls=[Collections.Generic.List[object]]::new();timer=[Diagnostics.Stopwatch]::StartNew();prepare_seconds=0.;writer_unknown=$false;finalization_started=$false}
- foreach($stage in @('native','gui')){
-  $path=Join-Path ROOT ($stage+'.json');$errorValue=if($unknown-and$stage-eq'gui'){'unconfirmed'}else{$null}
-  $receipt=@{role='comsol_launcher_completion';run_id=$RunId;host_release=@{inherited=$true;token='actual-parent-grant';result=$null;error=$errorValue};operations=@(@{operation_id='attempt-1';observation=@{exit_confirmed=$true;returncode=0;process_id=71;process_started_at_utc_ticks=[long]12345}})}
-  $receipt|ConvertTo-Json -Depth 12|Set-Content $path
-  $ownerState.calls.Add(@{stage=$stage;receipt=$path;usage=(Join-Path ROOT 'missing');elapsed_seconds=0.;wrapper_returned=$true})
+ $rawReceipts=@()
+ if($scenario-ne'early'){
+  foreach($stage in @('native','gui')){
+   $path=Join-Path $caseRoot ($stage+'.json')
+   $errorValue=if($scenario-eq'unknown'-and$stage-eq'gui'){'unconfirmed'}else{$null}
+   $code=if($scenario-in@('failed','failed_as_success')-and$stage-eq'gui'){7}else{0}
+   $inherited=$scenario-ne'failed'
+   $token=if($inherited){'actual-parent-grant'}else{'fixture-'+$stage}
+   $releaseResult=if(-not$inherited-or($scenario-eq'conflicting'-and$stage-eq'gui')){@{status='released';token=$token}}else{$null}
+   $pidValue=if($stage-eq'native'){71}else{72}
+   $receipt=@{schema_version=1;role='comsol_launcher_completion';run_id=$RunId;
+     host_release=@{inherited=$inherited;token=$token;result=$releaseResult;error=$errorValue};
+     operations=@(@{operation_id='attempt-1';observation=@{exit_confirmed=$true;returncode=$code;process_id=$pidValue;process_started_at_utc_ticks=[long](12300+$pidValue)}})}
+   $receipt|ConvertTo-Json -Depth 12|Set-Content $path
+   $rawReceipts+=New-RfStoreFileRecord -Path $path
+   $ownerState.calls.Add(@{stage=$stage;receipt=$path;usage=(Join-Path $caseRoot 'missing');elapsed_seconds=0.;wrapper_returned=$true})
+  }
  }
- $storeRequest=@{};$script:captured=$null
- Write-InterfaceCompletion -Status success -Summary @{}
- if($unknown){if(-not$ownerState.writer_unknown-or$null-ne$script:captured){throw 'unknown release escaped failure'}}
- else{if($script:captured.operations.Count-ne2-or$script:captured.resource_releases.Count-ne1-or$script:captured.resource_releases[0].release_id-cne'actual-parent-grant'){throw 'inherited grant aggregation differs'}}
+ $status=if($scenario-in@('failed','early')){'failed'}else{'success'}
+ $summary=@{}
+ Write-InterfaceCompletion -Status $status -Summary $summary
+ Assert-RfStoreFileRecord $ownerRecord
+ foreach($record in $rawReceipts){Assert-RfStoreFileRecord $record}
+ if($scenario-in@('unknown','conflicting','failed_as_success')){
+  if(-not$ownerState.writer_unknown-or(Test-Path -LiteralPath $completionPath)){throw ('unconfirmed evidence escaped: '+$scenario)}
+  $expected=@{unknown='no stopped receipt';conflicting='host release is unconfirmed';failed_as_success='final operation failed'}
+  if($summary.secondary_errors[0]-notlike('*'+$expected[$scenario]+'*')){throw ('wrong failure: '+$summary.secondary_errors[0])}
+  $unclosed=Get-Content -LiteralPath $configDraft -Raw|ConvertFrom-Json -AsHashtable
+  if(-not$unclosed.ContainsKey('release_mapping_wire')){throw 'unknown private configuration changed'}
+  continue
+ }
+ $actual=Get-Content -LiteralPath $completionPath -Raw|ConvertFrom-Json -AsHashtable
+ if($actual.status-cne$status-or-not$actual.writers_stopped-or$actual.output_paths.Count){throw 'terminal facts differ'}
+ if($scenario-eq'early'){
+  if($actual.ContainsKey('configuration_contribution')){throw 'early failure forged a configuration contribution'}
+ }else{
+  $facts=$actual.writer_completion
+  if($facts.operations.Count-ne2-or(($facts.operations.operation_id-join',')-cne'native-attempt-1,gui-attempt-1')-or
+     $facts.operations[0].observation.process_id-ne71-or$facts.operations[1].observation.process_id-ne72-or
+     $facts.operations[0].observation.process_started_at_utc_ticks-ne12371-or
+     $facts.operations[1].observation.process_started_at_utc_ticks-ne12372){throw 'terminal per-stage operations differ'}
+  if($scenario-eq'success'){
+   if($facts.resource_releases.Count-ne1-or$facts.resource_releases[0].release_id-cne'actual-parent-grant'-or
+      ($facts.operations.resource_release_id-join',')-cne'actual-parent-grant,actual-parent-grant'-or
+      ($facts.resource_releases[0].completion_receipt.Keys-join',')-cne'host_release'){throw 'inherited grant aggregation differs'}
+  }elseif($facts.resource_releases.Count-ne2-or$actual.writer_completion.operations[1].observation.returncode-ne7){throw 'known failure lost independent stage evidence'}
+  if($actual.configuration_contribution.path-cne$configDraft){throw 'terminal receipt points outside private configuration'}
+  Assert-RfStoreFileRecord $actual.configuration_contribution
+  $sealed=Get-Content -LiteralPath $configDraft -Raw|ConvertFrom-Json -AsHashtable
+  if($sealed.ContainsKey('release_mapping_wire')){throw 'terminal configuration retained private wire'}
+ }
 }
 """.replace('REPO', literal(repo)).replace('ENTRY', literal(CLI)).replace('ROOT', literal(directory))
             self.run_ps(command)
@@ -250,8 +316,10 @@ Reject {Read-InterfaceStoppedNativeReceipt $receipt original} 'exit identity is 
             command = r"""
 $ErrorActionPreference='Stop';Set-StrictMode -Version Latest
 $t=$null;$e=$null;$ast=[Management.Automation.Language.Parser]::ParseFile(ENTRY,[ref]$t,[ref]$e)
-$f=$ast.Find({param($n)$n-is[Management.Automation.Language.FunctionDefinitionAst]-and$n.Name-eq'Write-InterfaceCompletion'},$true)
-. ([scriptblock]::Create($f.Extent.Text))
+foreach($name in @('Read-InterfaceStoppedNativeReceipt','Write-InterfaceCompletion')){
+ $f=$ast.Find({param($n)$n-is[Management.Automation.Language.FunctionDefinitionAst]-and$n.Name-ceq$name},$true)
+ . ([scriptblock]::Create($f.Extent.Text))
+}
 function Add-RfStoreResourceRelease {param($ResourceReleases,$ReleaseId,$Receipt)}
 
 function Convert-RfStoreWorkerPath {param($Package,$Path);$Path}
@@ -264,8 +332,15 @@ function Write-RfStoreWorkerCompletion {
 $root=ROOT;$RunId='inert-aggregation';New-Item -ItemType Directory -Force (Join-Path $root 'results'),(Join-Path $root 'comsol')|Out-Null
 $ownerContext=@{run_directory=$root;result_path=(Join-Path $root 'result.json')}
 $workerPackage=$ownerContext
-@{inputs=@{}}|ConvertTo-Json|Set-Content (Join-Path $root 'run_config.json')
-$receipt=Join-Path $root 'receipt.json';@{role='comsol_launcher_completion';run_id=$RunId;host_release=@{inherited=$false;error=$null};operations=@()}|ConvertTo-Json|Set-Content $receipt
+$canonical=Join-Path $root 'run_config.json';'{"owner":true}'|Set-Content -LiteralPath $canonical
+$private=Join-Path $root 'private';$null=New-Item -ItemType Directory -Path $private
+$configDraft=Join-Path $private 'rf_run_configuration.json'
+@{inputs=@{};particle_state_wire=(Join-Path $private 'wire.csv')}|ConvertTo-Json|Set-Content -LiteralPath $configDraft
+$receipt=Join-Path $root 'receipt.json'
+@{schema_version=1;role='comsol_launcher_completion';run_id=$RunId;
+  host_release=@{inherited=$false;token='inert-owned';result=@{status='released';token='inert-owned'};error=$null};
+  operations=@(@{operation_id='attempt-1';observation=@{exit_confirmed=$true;returncode=0;process_id=71;process_started_at_utc_ticks=[long]12345}})}|
+  ConvertTo-Json -Depth 10|Set-Content $receipt
 $model=Join-Path $root 'comsol/rf_multipole_ion_optics__model.mph';'inert saved model'|Set-Content $model
 $metadata=Join-Path $root 'results/solver_raw_metadata.json'
 foreach($case in @('gui_failed','gui_succeeded','metadata_missing')){
@@ -278,6 +353,9 @@ foreach($case in @('gui_failed','gui_succeeded','metadata_missing')){
  $ownerState=@{calls=$calls;timer=[Diagnostics.Stopwatch]::StartNew();prepare_seconds=0.;finalization_started=$false;writer_unknown=$false}
  $storeRequest=@{}
  Write-InterfaceCompletion -Status failed -Summary @{role='fixture';failure_stage='comsol_gui_compute_verification'} -Outputs @($model)
+ if((Get-Content -LiteralPath $canonical -Raw).Trim()-cne'{"owner":true}'){throw 'closeout overwrote canonical configuration'}
+ $closed=Get-Content -LiteralPath $configDraft -Raw|ConvertFrom-Json -AsHashtable
+ if($closed.ContainsKey('particle_state_wire')){throw 'closeout still includes private working path'}
  $facts=@($script:captured.completed_computations)
  if($case-eq'metadata_missing'){if($facts.Count){throw 'missing persistence evidence invented completed solve'}}
  else{if($facts.Count-ne1-or$facts[0].gui_verified-ne($case-eq'gui_succeeded')){throw ('GUI fact differs '+$case)}}
