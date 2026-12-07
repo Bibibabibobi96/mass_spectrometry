@@ -132,6 +132,8 @@ def _publish_worker_configuration(session: RunSession, original: dict[str, Any],
     elif role == "multipole_resolved_comsol_run_config":
         identity.update({"schema_version", "project", "mode", "artifact_retention"})
         fields.update({"project_root", "provenance"})
+    elif role == "multipole_finite_comsol_analysis_config":
+        fields.add("provenance")
     else:
         raise ValueError("unsupported RF worker configuration role")
     if (set(science) != fields | identity or any(science[key] != original.get(key) for key in identity)
@@ -142,6 +144,20 @@ def _publish_worker_configuration(session: RunSession, original: dict[str, Any],
         owner_names = {key.casefold() for key in original[section]}
         if owner_names & {key.casefold() for key in science[section]}:
             raise ValueError(f"RF worker configuration contribution overwrites owner {section}")
+    if role == "multipole_finite_comsol_analysis_config":
+        parameters = science["parameters"]
+        reextract = parameters.get("reextract_from_model")
+        names = {"analysis_only", "reextract_from_model", "runtime_profile_id", "design_profile_id"}
+        if reextract is True:
+            names.add("transport_table_format")
+        if (parameters.keys() != names or parameters["analysis_only"] is not True
+                or type(reextract) is not bool
+                or (reextract and parameters["transport_table_format"] != "rf_transport_parquet_v1")):
+            raise ValueError("RF finite analysis configuration parameters differ")
+        write_json_atomic(session.run_config, {**original, "parameters": parameters,
+            "inputs": {**original["inputs"], **science["inputs"]},
+            "provenance": science["provenance"]})
+        return
     config = {**original, **{key: value for key, value in science.items()
                              if key in fields - {"inputs", "parameters"}}}
     for section in ("inputs", "parameters"):

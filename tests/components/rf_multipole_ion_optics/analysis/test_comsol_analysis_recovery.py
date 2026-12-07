@@ -540,6 +540,15 @@ Write-Output 'CONTROLLED_CPU_GREEN=real_process_and_released'
             self.assertEqual(request['capacity']['committed_new_bytes'], 33554432)
             self.assertNotEqual(request['capacity']['committed_new_bytes'], 67108864)
             config = json.loads((child/'run_config.json').read_text(encoding='utf-8-sig'))
+            self.assertNotIn('role', config)
+            self.assertEqual(set(config['parameters']), {'analysis_only', 'reextract_from_model',
+                                                        'design_profile_id', 'runtime_profile_id'})
+            self.assertIs(config['parameters']['analysis_only'], True)
+            self.assertIs(config['parameters']['reextract_from_model'], False)
+            contribution = completion['configuration_contribution']
+            self.assertEqual(Path(contribution['path']).name, 'rf_run_configuration.json')
+            self.assertFalse(Path(contribution['path']).is_relative_to(child))
+            self.assertFalse(Path(contribution['path']).exists())
             self.assertEqual(config['provenance']['parent_manifest_record']['path'], str(manifest))
             self.assertEqual(Path(config['provenance']['referenced_exports']['control_state']['path']),
                              parent/'results/particle_state__control.csv')
@@ -942,9 +951,16 @@ $state=@{native_attempted=$false;wrapper_observation=$null;host_lease=$null;writ
 $run=Get-ChildItem -LiteralPath $Root -Directory -Recurse|Where-Object{$_.Name-eq'run'}|Select-Object -ExpandProperty FullName
 $scratch=Join-Path $Root ('work/'+('c'*32));New-Item -ItemType Directory -Path $scratch -Force|Out-Null
 $package=[pscustomobject]@{native_work=$scratch;artifact_run_dir=$run;run_dir=$run;execution_alias=$null;execution_path_capacity=$null;python=$Python;path_context=@{execution_root=(Join-Path $Root 'e');artifact_root=$Root;host_resource_state_path=$env:MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH}}
+$draft=Join-Path $scratch 'rf_run_configuration.json'
+Write-RunJson -Path $draft -Value @{inputs=@{};provenance=@{}}
+$package|Add-Member -NotePropertyName configuration_contribution -NotePropertyValue $draft
+$publicBefore=(Get-FileHash -LiteralPath (Join-Path $run 'run_config.json')).Hash
 $context=@{run_directory=$run;package=$package}
 $limits=[pscustomobject]@{wall_clock_seconds=60;process_tree_working_set_bytes=2147483648L;minimum_system_available_memory_bytes=1;transient_run_directory_bytes=33554432}
 $result=Invoke-FiniteComsolSavedExtraction -Context $context -State $state -Source $fixture.source -Frozen $fixture.frozen -CodeRoot (Join-Path $run 'inputs/code') -Python $Python -RunId 'inert-cold-wiring' -Limits $limits
+$contribution=Get-Content -LiteralPath $draft -Raw|ConvertFrom-Json -AsHashtable
+if(@($contribution.inputs.Keys).Count-ne3-or-not($contribution.inputs.saved_extraction_request-and$contribution.inputs.saved_extraction_task-and$contribution.inputs.saved_extraction_host_budgets)){throw 'SAVED_EXTRACTION_CONFIGURATION_EVIDENCE_LOST'}
+if((Get-FileHash -LiteralPath (Join-Path $run 'run_config.json')).Hash-cne$publicBefore){throw 'PUBLIC_CONFIGURATION_CHANGED_BY_WORKER'}
 if(@($result.required).Count-eq0){throw 'SAVED_PARTICLE_REQUIRED_OUTPUT_BINDING_LOST'}
 $completion=Get-FiniteComsolWriterCompletion -State $state -RunId 'inert-cold-wiring'
 if($state.analysis_operations.Count-ne1-or$state.analysis_operations[0].operation_id-ne'python-analysis-transport_tables'){throw 'COLD_TYPED_CONVERTER_OBSERVATION_MISSING'}
@@ -1259,9 +1275,32 @@ function Invoke-ResourceBudgetedProcess {
                 parameters = dict(reextract_from_model=True)
                 if typed:
                     parameters['transport_table_format'] = FORMAT
-                write(config, dict(project='rf_multipole_ion_optics', run_id=child.name, mode='finite_comsol_analysis', parameters=parameters, inputs=paths, paths=native_config['paths'], provenance=dict(parent_manifest_record=file_record(original_manifest))))
+                mode = 'finite_comsol_analysis'
+                if typed:
+                    from unittest.mock import patch
+
+                    from msplatform.applications import rf_transport_analysis
+
+                    # Derive the new child's declared owner from actual public dispatch.
+                    # The verified fixture constructs its sealed outputs without launching COMSOL.
+                    budget = Path(native_config['inputs']['engineering_budget'])
+                    with (patch.object(rf_transport_analysis, '_limits_from_budget', return_value={}),
+                          patch.object(rf_transport_analysis, '_analyse') as dispatch):
+                        for reextract, expected in ((True, 'finite_comsol_analysis'),
+                                                    (False, 'resolved_design_transport')):
+                            rf_transport_analysis.reanalyze_finite_transport(
+                                original_manifest, budget, context=None, artifact_store=None,
+                                run_id=child.name, reextract_from_model=reextract)
+                            script_name, action, declared_mode, options = dispatch.call_args.args
+                            self.assertEqual((script_name, action),
+                                ('run_finite_3d_transport.ps1', 'rf_recorded_finite_analysis'))
+                            self.assertIs(options['ReextractFromModel'], reextract)
+                            self.assertEqual(declared_mode, expected)
+                            if reextract:
+                                mode = declared_mode
+                write(config, dict(project='rf_multipole_ion_optics', run_id=child.name, mode=mode, parameters=parameters, inputs=paths, paths=native_config['paths'], provenance=dict(parent_manifest_record=file_record(original_manifest))))
                 manifest = child/'run_manifest.json'
-                document = dict(schema_version=1, role='simulation_run_manifest', status='failed', project='rf_multipole_ion_optics', run_id=child.name, run_config=file_record(config), inputs={name:file_record(Path(path)) for name,path in paths.items()}, outputs=[file_record(path) for path in outputs.iterdir()]+[file_record(report)])
+                document = dict(schema_version=1, role='simulation_run_manifest', status='failed', project='rf_multipole_ion_optics', run_id=child.name, mode=mode, run_config=file_record(config), inputs={name:file_record(Path(path)) for name,path in paths.items()}, outputs=[file_record(path) for path in outputs.iterdir()]+[file_record(report)])
                 write(manifest, document)
                 original_before = original_manifest.read_bytes()
                 # Already exported CSV does not depend on retaining the original MPH.

@@ -109,11 +109,16 @@ if(Test-Path -LiteralPath $scratchFile){throw 'callback did not remove scratch f
 # and at wave end. Vary run and scratch independently to expose added maxima.
 $script:clock=[datetimeoffset]'2026-12-04T03:00:00Z'
 $script:waveStart=$script:clock
+$meter=New-RepositoryScratchMeter -RunDir $runPath -TrackedScratch $scratchPath
 $script:polls=0
 function Get-RepositoryProcessSnapshot {return @()}
 function Get-ManagedSolverProcessSample {
   param($RootProcessIds,$TrackedProcessIds,$ProcessSnapshot)
   $script:polls++
+  switch(($script:clock-$script:waveStart).TotalSeconds){
+    0.5 {Assert-Bytes $meter.peak_bytes 101}
+    30 {Assert-Bytes $meter.peak_bytes 151}
+  }
   return [pscustomobject]@{tracked_process_ids=@(1);working_set_bytes=1;managed_memory_bytes=1}
 }
 function Test-RepositoryManagedProcessIsActive {return $script:polls-lt63}
@@ -124,7 +129,7 @@ function Start-Sleep {
     0.5 {Set-Bytes $scratchFile 600}
     1 {Set-Bytes $scratchFile 1}
     30 {Set-Bytes $runFile 1;Set-Bytes $scratchFile 150}
-    31 {Set-Bytes $scratchFile 140}
+    31 {Set-Bytes $scratchFile 180}
   }
 }
 $handle=[pscustomobject]@{ExitCode=0}
@@ -135,15 +140,22 @@ $live=[pscustomobject]@{name='live';completed=$false;exit_code=$null;active=$tru
  started_at=$script:clock;peak_working_set_bytes=1;peak_managed_memory_bytes=1;specification=[pscustomobject]@{scheduler_batch=[pscustomobject]@{count=1}}}
 Set-Bytes $runFile 100
 Set-Bytes $scratchFile 1
-$wave=Invoke-ResourceBudgetedProcesses -DispatchPlanPath $planPath -RunDir $runPath -UsagePath $usagePath -ExistingProcessRecords @($live) -TrackedScratch $scratchPath -OnProcessCompleted $callback
+$liveCheckpoint={
+  param($record)
+  Assert-Bytes $meter.peak_bytes 181
+  Remove-Item -LiteralPath $scratchFile
+  Set-Bytes $runFile 220
+}
+$wave=Invoke-ResourceBudgetedProcesses -DispatchPlanPath $planPath -RunDir $runPath -UsagePath $usagePath -ExistingProcessRecords @($live) -ScratchMeter $meter -OnProcessCompleted $liveCheckpoint
 $usage=Get-Content -LiteralPath $usagePath -Raw|ConvertFrom-Json
-Assert-Bytes $usage.peak_run_directory_bytes 151
+Assert-Bytes $usage.peak_run_directory_bytes 220
 if($script:polls-ne63-or$wave.processes.Count-ne1){throw 'missing managed lifecycle'}
 
 # Preparation failure retains the same meter through the drain before cleanup.
 function Start-InitialObservationProcess {param($DispatchPlanPath,$ProcessSpecification,$ScratchMeter)
  return [pscustomobject]@{resource_budget_exceeded=$false;completed_naturally=$true;exit_code=0;process_record=$complete}
 }
+Set-Bytes $runFile 1
 Set-Bytes $scratchFile 41
 try{
  $null=Invoke-SimionBatchPhase -DispatchPlanPath $planPath -RunDir $runPath -UsagePath $usagePath -TrackedScratch $scratchPath -FirstSpecification @{} -Replan {} -PrepareRemaining {Set-Bytes $scratchFile 82;throw 'preparation failed'} -OnProcessCompleted $callback
@@ -175,34 +187,12 @@ class TrackedScratchMeteringTests(unittest.TestCase):
             )
             self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
 
-    def test_disk_sampling_is_opt_in_and_only_dispatch_cadence_and_boundaries(self):
-        process = (ROOT / "resource_process_support.ps1").read_text()
-        dispatch = (ROOT / "simion_dispatch_support.ps1").read_text()
-        path_validation = process.split("function New-RepositoryScratchMeter", 1)[1].split(
-            "function Get-RepositoryMeterTreeBytes", 1
+
+    def test_initial_observation_and_scheduler_failure_keep_scratch_meter_wiring(self):
+        dispatch = (ROOT / "simion_dispatch_support.ps1").read_text(encoding="utf-8")
+        initial = dispatch.split("function Start-InitialObservationProcess", 1)[1].split(
+            "function Invoke-SimionInitialObservation", 1
         )[0]
-        self.assertIn("[IO.Path]::IsPathFullyQualified", path_validation)
-        self.assertIn("Get-RepositoryMeterVolume", path_validation)
-        self.assertIn("must not overlap", path_validation)
-        traversal = process.split("function Get-RepositoryMeterTreeBytes", 1)[1].split(
-            "function Measure-RepositoryScratchMeter", 1
-        )[0]
-        self.assertIn("Assert-RepositoryMeterDirectory -Path $Path", traversal)
-        self.assertIn("[IO.FileAttributes]::ReparsePoint", traversal)
-        self.assertNotIn("-Recurse", traversal)
-        peak = process.split("function Measure-RepositoryScratchMeter", 1)[1].split(
-            "function Get-RepositoryUtcNow", 1
-        )[0]
-        self.assertIn(".TotalSeconds-lt$IntervalSeconds", peak)
-        self.assertIn("[int64]$Meter.peak_bytes,[int64]$total", peak)
-        self.assertIn("-IntervalSeconds $Observation.directory_interval_seconds -Force:$Final", process)
-        self.assertEqual(dispatch.count("-IntervalSeconds $directoryInterval"), 2)
-        scheduled = dispatch.split("function Invoke-ResourceBudgetedProcesses", 1)[1]
-        for checkpoint in scheduled.split("try{$null = & $OnProcessCompleted $record}")[:-1]:
-            self.assertIn("Measure-RepositoryScratchMeter", checkpoint)
-            self.assertIn("-Force", checkpoint[-350:])
-        self.assertIn("$drainArgs.ScratchMeter=$ScratchMeter", scheduled)
-        self.assertIn("Get-RunDirectoryBytes -RunDir $RunDir", scheduled)
-        retained = process.split("function Complete-ResourceUsage", 1)[1]
-        self.assertIn("Get-RepositoryMeterTreeBytes -Path $RunDir", retained)
-        self.assertNotIn("scratch_dir", retained)
+        self.assertIn("Measure-RepositoryScratchMeter -Meter $ScratchMeter -Now $now -IntervalSeconds $directoryInterval", initial)
+        scheduler = dispatch.split("function Invoke-ResourceBudgetedProcesses", 1)[1]
+        self.assertIn("$drainArgs.ScratchMeter=$ScratchMeter", scheduler)

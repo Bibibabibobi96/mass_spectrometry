@@ -675,6 +675,7 @@ function Invoke-FiniteComsolSavedExtraction {
   $usage=Join-Path $resultDir 'saved_extraction_resource_usage.json'
   $State.native_work=Get-FiniteComsolPrivateWork $Context.package
   $State.artifact_run_dir=[string]$Context.package.artifact_run_dir
+  $State.artifact_run_dir=[string]$Context.package.artifact_run_dir
   $outputs=New-FiniteComsolWirePaths -Directory $State.native_work
   $binding=Join-Path $inputDir 'saved_extraction_binding.json'
   Write-RunJson -Path $binding -Value @{outputs=$outputs;model_path=$Source.exports.model.path;
@@ -740,7 +741,7 @@ catch exception
 end
 "@
   Set-Content -LiteralPath $task -Value $matlab -Encoding UTF8
-  $configPath=Join-Path $Context.run_directory 'run_config.json'
+  $configPath=[string]$Context.package.configuration_contribution
   $config=Get-Content -LiteralPath $configPath -Raw -Encoding UTF8|ConvertFrom-Json -AsHashtable
   $config.inputs.saved_extraction_request=$request;$config.inputs.saved_extraction_task=$task
   $config.provenance.referenced_model=$Source.exports.model;$config.provenance.release_mapping=$Source.exports.mapping
@@ -898,20 +899,26 @@ function Invoke-FiniteComsolAnalysisChild {
     Write-RunJson -Path (Join-Path $package.result_dir 'analysis_payload_forecast.json') -Value $forecast -Depth 20
     $parentManifestCopy=Join-Path $package.input_dir 'parent_run_manifest.json'
     $null=Copy-VerifiedRunInput -Source $parent -Destination $parentManifestCopy
-    $child=Get-Content -LiteralPath $package.run_config -Raw -Encoding UTF8|ConvertFrom-Json -AsHashtable
+    $privateWork=Get-FiniteComsolPrivateWork $package
+    if(-not$package.Contains('configuration_contribution')-or
+       [string]$package.configuration_contribution-cne(Join-Path $privateWork 'rf_run_configuration.json')){
+      throw 'COMSOL finite analysis requires the private Store configuration contribution.'
+    }
+    $child=@{role='multipole_finite_comsol_analysis_config';run_id=$RunId;inputs=@{}}
     foreach($key in $frozen.Keys){$child.inputs[$key]=Convert-RfStoreWorkerPath $context $frozen[$key]}
     $child.inputs.code_inventory=Convert-RfStoreWorkerPath $context $copied.inventory_path
     $child.inputs.parent_manifest=Convert-RfStoreWorkerPath $context $parentManifestCopy
     $child.inputs.analysis_engineering_budget=Convert-RfStoreWorkerPath $context $analysisBudgetFrozen
     $child.parameters=@{analysis_only=$true;reextract_from_model=[bool]$ReextractFromModel;runtime_profile_id=$config.parameters.runtime_profile_id;design_profile_id=$config.parameters.design_profile_id}
-    if($ReextractFromModel){$child.parameters.transport_table_format='rf_transport_parquet_v1';$child.paths=$package.path_context}
+    if($ReextractFromModel){$child.parameters.transport_table_format='rf_transport_parquet_v1'}
     $child.provenance=@{parent_resolved_design_sha256=(Get-Content -LiteralPath $frozen.multipole_resolved_design -Raw -Encoding UTF8|ConvertFrom-Json).resolved_sha256;parent_manifest_record=$source.manifest_record;referenced_exports=$source.exports;particle_source_record=$source.inputs.particle_source;native_transport_stage=$source.stage_evidence}
-    Write-RunJson -Atomic -Path (Join-Path $context.run_directory 'run_config.json') -Value $child -Depth 100
+    Write-RunJson -Atomic -Path $package.configuration_contribution -Value $child -Depth 100
     $state.phase_timings.prepare=$state.timer.Elapsed.TotalSeconds
     $analysisExports=$source.exports;$analysisCodeRoot=$copied.code_root
     $nativeOutputs=@();$nativeRequired=@()
     if($ReextractFromModel){
-      $cold=Invoke-FiniteComsolSavedExtraction -Context $context -State $state -Source $source -Frozen $frozen -CodeRoot $copied.code_root `
+      $extractionContext=@{run_directory=$package.run_directory;package=$package}
+      $cold=Invoke-FiniteComsolSavedExtraction -Context $extractionContext -State $state -Source $source -Frozen $frozen -CodeRoot $copied.code_root `
         -Python $Python -RunId $RunId -Limits ([pscustomobject]$analysisBudget.limits)
       $analysisExports=$cold.exports;$analysisCodeRoot=$cold.code_root;$nativeOutputs=$cold.outputs;$nativeRequired=$cold.required
     }

@@ -689,12 +689,24 @@ inventory 的宽匹配声明 `additive`：它追加核验模块，但不把未�
 未知或删除来源仍保留完整 owner fallback。原物理资源匹配及 locked 环境要求保持。
 短分析模块逻辑上独立选择，按stdlib／locked分别合为unittest执行批次，逐测试计时及失败保持。
 Core的成功不能替代未运行测试的证据。
-当前Repository规划48阶段：4个全局职责、33条逻辑route去掉9条分析独立进程、1个
-integration纯Ruff preflight和1个公共合同父进程，再加2个分析批次、16个MR／单反射／integration／RF四极测试分片
-及4个公共合同分片。RF原长阶段拆成前置与四个模块片，使此前43阶段增加4；任务数变化不是提速证据。
-逻辑route由37减为33是四条covered归回公共合同选择，不能再算一次任务减少。
-九个短分析模块按依赖分为stdlib四模块、locked五模块，保留标准库范围无需安装科学环境的能力，
-因此是九进程收敛为二，而非混装成一个。该数量是当前选择结果，不是未来配额或实际native进程计数。
+不要把目录中声明的路由数或模块依赖规则数当成门禁阶段数。计划先解析依赖库存与本次范围，
+再按前置依赖、分片和合批生成可执行阶段；标准库分析和需锁定科学依赖的分析分开合批。
+需要报告某个提交的 Repository 计划时，从仓库根执行下列**只规划**命令，不执行门禁：
+
+```powershell
+$planPath = Join-Path $env:TEMP ("msplatform-gate-plan-" + [guid]::NewGuid().ToString("N") + ".json")
+.\tools\repository\verify.ps1 -Scope Repository -PlanOnly -PlanPath $planPath
+$plan = Get-Content -Raw -LiteralPath $planPath | ConvertFrom-Json
+[pscustomobject]@{
+    Commit = $plan.checkout.head
+    Scope = $plan.selection.scope
+    PlannedStages = @($plan.stages).Count
+}
+```
+
+`stages` 只含所选可执行阶段；`skipped_stages` 记录未选为独立执行的计划项及原因，包括由分片或合批接手的父项。
+只在同一提交、范围及运行配置下比较；不把工作树有改动的计划归为干净提交（检查 `checkout.dirty_paths`）。
+阶段数不是测试方法数、原生进程数、实际耗时或通过证明。实际覆盖和结果须读取同次运行的摘要。
 
 公共合同沿现有分片机制按模块分为四组，覆盖集合保持完整且各模块恰执行一次。
 真实分片回归按catalog配置验证数量及完整集合；并发故障小夹具自行声明片数，

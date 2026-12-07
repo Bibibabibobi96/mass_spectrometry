@@ -29,7 +29,12 @@ class RfMassFilterConfigurationTests(unittest.TestCase):
     def test_finite_comsol_configuration_is_published_only_after_verified_stop(self):
         self._exercise_configuration("comsol", finite=True)
 
-    def _exercise_configuration(self, solver, *, finite=False):
+    def test_comsol_analysis_configuration_is_published_only_after_verified_stop(self):
+        for reextract in (False, True):
+            with self.subTest(reextract=reextract):
+                self._exercise_configuration("comsol", finite=True, reextract=reextract)
+
+    def _exercise_configuration(self, solver, *, finite=False, reextract=None):
         from types import SimpleNamespace
         from msplatform.execution import rf_worker
         from msplatform.execution.retention import build_run_manifest
@@ -37,6 +42,9 @@ class RfMassFilterConfigurationTests(unittest.TestCase):
 
         role = ("multipole_resolved_comsol_run_config" if finite
                 else f"rf_quadrupole_{solver}_mass_filter_run_config")
+        analysis = reextract is not None
+        if analysis:
+            role = "multipole_finite_comsol_analysis_config"
         run_id = "20261206_072500__test__python__mass-config"
         resources = Path(rf_worker.__file__).parent / "resources"
         support = resources / "rf_store_worker.ps1"
@@ -53,7 +61,8 @@ if ($Scenario -ne 'failed_early') {
         ConvertFrom-Json -AsHashtable
     if ($Scenario -eq 'collision') {$science.inputs.OWNER_AUTHORITY_0='not-owner'}
     if ($Scenario -eq 'forged_identity') {$science.role='another-producer'}
-    if ($Scenario -eq 'forged_retention') {$science.artifact_retention.class='compact'}
+    if ($Scenario -eq 'forged_retention') {$science.artifact_retention=@{class='compact'}}
+    if ($Scenario -eq 'invalid_analysis_parameters') {$science.parameters.analysis_only=1}
     if ($Scenario -eq 'forged_owner_fields') {$science.paths=@{artifact_root='wrong'}}
     if ($Scenario -eq 'symlink') {
         $target=Join-Path $package.input_dir 'outside-owned-work.json'
@@ -105,6 +114,7 @@ if ($Scenario -in @('failed_bound','failed_early','unconfirmed_writer')) {exit 1
             "forged_identity": (ValueError, "^RF worker configuration contribution identity differs$"),
             "forged_retention": (ValueError, "^RF worker configuration contribution identity differs$"),
             "forged_owner_fields": (ValueError, "^RF worker configuration contribution identity differs$"),
+            "invalid_analysis_parameters": (ValueError, "^RF finite analysis configuration parameters differ$"),
             "outside": (ValueError, "^RF worker configuration contribution path differs$"),
             "private_output": (ValueError, "^RF worker cannot publish private native work$"),
             "symlink": (ValueError, "^RF worker configuration contribution path differs$"),
@@ -113,6 +123,8 @@ if ($Scenario -in @('failed_bound','failed_early','unconfirmed_writer')) {exit 1
                      "tampered", "collision", "forged_identity", "outside", "private_output")
         if finite:
             scenarios += ("forged_retention", "forged_owner_fields")
+        if analysis:
+            scenarios += ("invalid_analysis_parameters",)
         if os.name != "nt":  # Windows symlinks require optional developer-mode privilege.
             scenarios += ("symlink",)
         for scenario in scenarios:
@@ -136,7 +148,14 @@ if ($Scenario -in @('failed_bound','failed_early','unconfirmed_writer')) {exit 1
                 config_path.write_text(json.dumps(original), encoding="utf-8")
                 scientific = dict(run_id=run_id, role=role, inputs=dict(baseline=str(science_path)),
                                   parameters=dict(lifecycle_stage="inputs_frozen"), frozen_python={})
-                if finite:
+                if analysis:
+                    del scientific["frozen_python"]
+                    scientific.update(provenance={"parent_manifest_record": dict(path=str(authority_path))},
+                        parameters=dict(analysis_only=True, reextract_from_model=reextract,
+                                        design_profile_id="design", runtime_profile_id="runtime"))
+                    if reextract:
+                        scientific["parameters"]["transport_table_format"] = "rf_transport_parquet_v1"
+                elif finite:
                     del scientific["frozen_python"]
                     scientific.update(schema_version=2, project=original["project"], mode=original["mode"],
                         artifact_retention=original["artifact_retention"], project_root=str(root/"component"),
@@ -189,14 +208,19 @@ if ($Scenario -in @('failed_bound','failed_early','unconfirmed_writer')) {exit 1
                 current = json.loads(config_path.read_text(encoding="utf-8"))
                 self.assertEqual(changes, [True] if scenario in uncontrolled else [True, False])
                 if scenario in {"success", "failed_bound"}:
-                    self.assertEqual(current["role"], role)
+                    if analysis:
+                        self.assertNotIn("role", current)
+                    else:
+                        self.assertEqual(current["role"], role)
                     if solver == "simion":
                         self.assertEqual(current["execution_batch_count"], 2)
                         self.assertEqual(current["artifact_retention"], original["artifact_retention"])
                         self.assertEqual(current["mode"], original["mode"])
                     self.assertEqual(current["inputs"]["baseline"], str(science_path))
                     expected_parameters = dict(capability="original", lifecycle_stage="inputs_frozen")
-                    if finite:
+                    if analysis:
+                        expected_parameters = scientific["parameters"]
+                    elif finite:
                         expected_parameters.update(model_level="L3", stop_stage="mesh_build")
                         self.assertEqual(current["paths"], original["paths"])
                         self.assertEqual(current["artifact_retention"], original["artifact_retention"])

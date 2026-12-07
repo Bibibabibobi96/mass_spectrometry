@@ -34,6 +34,7 @@ def _analyse(script_name, action, mode, options, *, context, artifact_store, run
     validate_run_id(run_id)
     options = dict(options)
     recorded_interface = action == "rf_recorded_interface_analysis"
+    configuration_role = None if recorded_interface else "multipole_finite_comsol_analysis_config"
     options.update(RunId=run_id, PythonExe=context.python_executable, ArtifactRootPath=artifact_store.root)
     if recorded_interface:
         options["WorkspaceRoot"] = context.workspace
@@ -62,7 +63,8 @@ def _analyse(script_name, action, mode, options, *, context, artifact_store, run
             run_id=run_id, payload={"calculation": action, "arguments": arguments},
             committed_new_bytes=limits["transient_run_directory_bytes"], commitment_inputs=commitments,
             retention=retention, expected_operation_ids=(), operation_dependencies={},
-            action=partial(_execute_worker, script=script, arguments=arguments, run_id=run_id, input_paths=paths),
+            action=partial(_execute_worker, script=script, arguments=arguments, run_id=run_id, input_paths=paths,
+                           configuration_role=configuration_role),
             action_record=file_record(Path(_execute_worker.__code__.co_filename).resolve(), "required_evidence"),
             expected_relative_paths=("inputs/store_worker_request.json", "results/store_worker_completion.json"),
             use_short_execution_path=True, completion_api=no_particle_batch_completion_api)
@@ -85,7 +87,8 @@ def reanalyze_finite_transport(parent_manifest: Path, budget: Path, *, context, 
     options = dict(AnalyzeOnly=True, ParentManifestPath=parent_manifest, EngineeringBudgetPath=budget,
                    ReextractFromModel=reextract_from_model)
     limits = _limits_from_budget(_project_options(options), "comsol")
-    return _analyse("run_finite_3d_transport.ps1", "rf_recorded_finite_analysis", "resolved_design_transport",
+    mode = "finite_comsol_analysis" if reextract_from_model else "resolved_design_transport"
+    return _analyse("run_finite_3d_transport.ps1", "rf_recorded_finite_analysis", mode,
         options, context=context, artifact_store=artifact_store, run_id=run_id, limits=limits,
         retention=dict(policy_version=1, **{"class": "compact"}, reason=None))
 
