@@ -123,7 +123,7 @@ class PairedPulseOwnerTests(unittest.TestCase):
         self.assertIn(". Invoke-PairedPulseBaseline", source)
         body = source.split("function Invoke-PairedPulseBaseline {", 1)[1].split("function Register-PulseInputs {", 1)[0]
         self.assertTrue(body.strip().startswith("Assert-PairedPulseCapability -ExpectedPhase baseline"))
-        self.assertIn("Invoke-FrontendFlightPhase", body)
+        self.assertIn("Invoke-PairedPulseFlightPhase", body)
         paths = {Path(row["path"]).resolve() for row in _resource_records()}
         self.assertIn(OWNER, paths)
         self.assertNotIn(RETIRED_BASELINE, paths)

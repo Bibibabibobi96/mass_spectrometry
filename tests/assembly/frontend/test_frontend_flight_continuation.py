@@ -13,6 +13,21 @@ REPO = Path(__file__).resolve().parents[3]
 SUPPORT = REPO / "src/msplatform/adapters/simion/resources/frontend_flight_support.ps1"
 
 
+def _load_paired_phase(script: str) -> str:
+    """Load the real application function without invoking the entry script."""
+    return script.replace(". $Support\n", ". $Support\n" + _PAIRED_PHASE_FUNCTION, 1)
+
+
+_PAIRED_PHASE_FUNCTION = r"""$Owner=Join-Path (Split-Path -Parent $Support) '../../../applications/resources/paired_pulse_phase.ps1'
+$tokens=$null;$errors=$null
+$ast=[Management.Automation.Language.Parser]::ParseFile($Owner,[ref]$tokens,[ref]$errors)
+if($errors.Count-ne0){throw $errors[0]}
+$node=$ast.Find({param($n)$n-is[Management.Automation.Language.FunctionDefinitionAst]-and$n.Name-eq'Invoke-PairedPulseFlightPhase'},$true)
+if($null-eq$node-or(Get-Command Invoke-FrontendFlightPhase -ErrorAction SilentlyContinue)){throw 'Paired phase owner is missing or still duplicated'}
+. ([scriptblock]::Create($node.Extent.Text))
+"""
+
+
 @unittest.skipUnless(shutil.which("pwsh"), "PowerShell 7 unavailable")
 class FrontendFlightContinuationTests(unittest.TestCase):
 
@@ -36,6 +51,7 @@ function New-Case($index){[pscustomobject]@{index=$index;case_id="batch_$index";
 $script:builds=0;$script:drains=0;$script:verified=0
 function Invoke-FrontendRuntimePython {param($Python,$RepoRoot,$RunDirectory,$Name,$Arguments,[switch]$Json)
  if($Name-like '*.dispatch-plan'){@{estimation=@{kind='initial_observation'}}|ConvertTo-Json|Set-Content (Join-Path $Root 'results/extraction.dispatch_plan.json')}
+ if($Name-like '*.materialize-*'-and(($Arguments[0..2]-join '|')-cne'-m|msplatform.applications.paired_accelerator_pulse|materialize-batches')){throw 'Wrong paired materialization module or action'}
  if($Name-like '*.materialize-initial'){return [pscustomobject]@{batches=@((New-Case 1))}}
  if($Name-like '*.materialize-complete'){return [pscustomobject]@{coverage='complete_population';pending_particle_ids=@();batches=@((New-Case 1),(New-Case 2));gui_case=$null}}
 }
@@ -58,7 +74,7 @@ function Invoke-ResourceBudgetedProcesses {param($DispatchPlanPath,$RunDir,$Usag
  return @{resource_budget_exceeded=$false;processes=@(@{id=42;exit_code=0})}
 }
 try{
- Invoke-FrontendFlightPhase -Package ([pscustomobject]@{artifact_run_dir=$Root;python="unused"}) -RunDirectory $Root -ProjectRunsRoot $Root -RepoRoot $Root -Python unused -RuntimeModule fixture -SimionExe unused -Limits @{} -Phase extraction -Prepared @{dispatch_request_path='unused'} -IobVerification {param($Operation) if($Operation-eq'after_first_fly'){$script:verified++}}
+ Invoke-PairedPulseFlightPhase -Package ([pscustomobject]@{artifact_run_dir=$Root;python="unused"}) -RunDirectory $Root -ProjectRunsRoot $Root -RepoRoot $Root -Python unused -SimionExe unused -Limits @{} -Phase extraction -Prepared @{dispatch_request_path='unused'} -IobVerification {param($Operation) if($Operation-eq'after_first_fly'){$script:verified++}}
  throw 'preparation failure suppressed'
 }catch{
  if($_.Exception.Message-ne'IOB builder completion unknown'){throw}
@@ -74,7 +90,7 @@ exit 0
                 scenario = scenario.replace('$script:builds-ne2-or$script:drains-ne1',
                     f'$script:builds-ne{unknown_index}-or$script:drains-ne{unknown_index-1}')
                 path = Path(directory) / 'unknown_writer.ps1'
-                path.write_text(scenario, encoding='utf-8')
+                path.write_text(_load_paired_phase(scenario), encoding='utf-8')
                 result = subprocess.run(['pwsh', '-NoProfile', '-File', str(path), str(SUPPORT), directory],
                     cwd=REPO, capture_output=True, text=True, encoding='utf-8', timeout=30)
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
@@ -116,13 +132,13 @@ function Invoke-ResourceBudgetedProcesses {param($DispatchPlanPath,$RunDir,$Usag
  return @{resource_budget_exceeded=$false;processes=@(@{name='two';exit_code=0},@{name='three';exit_code=0})}
 }
 function Complete-ResourceUsage {param($RunDir,$UsagePath)}
-$result=Invoke-FrontendFlightPhase -Package ([pscustomobject]@{artifact_run_dir=$Root;python="unused"}) -RunDirectory $Root -ProjectRunsRoot $Root -RepoRoot $Root -Python unused -RuntimeModule fixture -SimionExe unused -Limits @{} -Phase extraction -Prepared @{dispatch_request_path='unused'} -FixedDispatchPlanPath $dispatch -ContinuationPlanPath $continuation -ContinuationWorkbench $initial -WorkbenchReceiptPath (Join-Path $Root 'results/workbench.json')
+$result=Invoke-PairedPulseFlightPhase -Package ([pscustomobject]@{artifact_run_dir=$Root;python="unused"}) -RunDirectory $Root -ProjectRunsRoot $Root -RepoRoot $Root -Python unused -SimionExe unused -Limits @{} -Phase extraction -Prepared @{dispatch_request_path='unused'} -FixedDispatchPlanPath $dispatch -ContinuationPlanPath $continuation -ContinuationWorkbench $initial -WorkbenchReceiptPath (Join-Path $Root 'results/workbench.json')
 if(($script:built-join',')-ne'two,three'-or($script:started-join',')-ne'two'-or($script:joined-join',')-ne'two'){throw 'completed prefix was rebuilt or re-emitted'}
 if(@($result.reused_batches).Count-ne1-or$result.reused_batches[0].case_id-ne'one'){throw 'reused prefix missing'}
 exit 0
 '''
         with tempfile.TemporaryDirectory() as directory:
-            path=Path(directory)/'missing.ps1';path.write_text(script,encoding='utf-8')
+            path=Path(directory)/'missing.ps1';path.write_text(_load_paired_phase(script),encoding='utf-8')
             result=subprocess.run(['pwsh','-NoProfile','-File',str(path),str(SUPPORT),directory],cwd=REPO,
                                   capture_output=True,text=True,encoding='utf-8',timeout=30)
             self.assertEqual(result.returncode,0,result.stdout+result.stderr)
@@ -140,6 +156,7 @@ New-Item -ItemType Directory (Join-Path $Root results),(Join-Path $Root logs) -F
 function Write-RunJson {param($Path,$Value,$Depth) $Value|ConvertTo-Json -Depth $Depth|Set-Content $Path}
 function Invoke-FrontendRuntimePython {param($Python,$RepoRoot,$RunDirectory,$Name,$Arguments,[switch]$Json)
  if($Name-like '*.dispatch-plan'){@{estimation=@{kind='initial_observation'}}|ConvertTo-Json|Set-Content (Join-Path $Root 'results/extraction.dispatch_plan.json')}
+ if($Name-like '*.materialize-*'-and(($Arguments[0..2]-join '|')-cne'-m|msplatform.applications.paired_accelerator_pulse|materialize-batches')){throw 'Wrong paired materialization module or action'}
  if($Name-like '*.materialize-initial'){return [pscustomobject]@{batches=@([pscustomobject]@{index=1;case_id='batch';count=1;expected_particle_ids=@(1);source_row_range=@(1,1);simion_particle_id_offset=0;merge_offset=0;iob_path=(Join-Path $Root 'inert.iob');working_directory=$Root;environment=@{};stdout=(Join-Path $Root stdout);stderr=(Join-Path $Root stderr);fly_arguments=@('fly')})}}
 }
 function Invoke-FrontendIobBuild {param($Case,$Phase,$RunDirectory,$SimionExe,$Limits,$Python,$RepoRoot) $Case|Add-Member -NotePropertyName iob_built -NotePropertyValue $true}
@@ -148,12 +165,12 @@ function Invoke-SimionBatchPhase {param($DispatchPlanPath,$RunDir,$UsagePath,$Fi
  if(-not$workbench.batches[0].iob_built-or-not(Test-Path (Join-Path $Root 'results/extraction.provisional_dispatch_plan.json'))){throw 'first evidence missing before launch'}
  throw 'stop before native launch'
 }
-try{Invoke-FrontendFlightPhase -Package ([pscustomobject]@{artifact_run_dir=$Root;python="unused"}) -RunDirectory $Root -ProjectRunsRoot $Root -RepoRoot $Root -Python unused -RuntimeModule fixture -SimionExe unused -Limits @{} -Phase extraction -Prepared @{dispatch_request_path='unused'} -WorkbenchReceiptPath (Join-Path $Root 'results/workbench.json')}
+try{Invoke-PairedPulseFlightPhase -Package ([pscustomobject]@{artifact_run_dir=$Root;python="unused"}) -RunDirectory $Root -ProjectRunsRoot $Root -RepoRoot $Root -Python unused -SimionExe unused -Limits @{} -Phase extraction -Prepared @{dispatch_request_path='unused'} -WorkbenchReceiptPath (Join-Path $Root 'results/workbench.json')}
 catch{if($_.Exception.Message-ne'stop before native launch'){throw}}
 exit 0
 '''
         with tempfile.TemporaryDirectory() as directory:
-            path=Path(directory)/'provisional.ps1';path.write_text(script,encoding='utf-8')
+            path=Path(directory)/'provisional.ps1';path.write_text(_load_paired_phase(script),encoding='utf-8')
             result=subprocess.run(['pwsh','-NoProfile','-File',str(path),str(SUPPORT),directory],cwd=REPO,
                                   capture_output=True,text=True,encoding='utf-8',timeout=30)
             self.assertEqual(result.returncode,0,result.stdout+result.stderr)
@@ -256,7 +273,7 @@ try{
   function Write-RunJson {param($Path,$Value,$Depth) ConvertTo-Json -InputObject $Value -Depth $Depth|Set-Content -LiteralPath $Path}
   $workbenchPath=Join-Path $root "results/$scenario.workbench.json"
   try{
-   $result=Invoke-FrontendFlightPhase -Package ([pscustomobject]@{artifact_run_dir=$Root;python="unused"}) -RunDirectory $root -ProjectRunsRoot $root -RepoRoot $root -Python $PSHOME -RuntimeModule fixture -SimionExe 'inert-simion.exe' -Limits @{} -Phase extraction -Prepared @{dispatch_request_path='unused'} -FixedDispatchPlanPath $dispatch -ContinuationPlanPath $continuation -ContinuationWorkbench $merged -WorkbenchReceiptPath $workbenchPath
+   $result=Invoke-PairedPulseFlightPhase -Package ([pscustomobject]@{artifact_run_dir=$Root;python="unused"}) -RunDirectory $root -ProjectRunsRoot $root -RepoRoot $root -Python $PSHOME -SimionExe 'inert-simion.exe' -Limits @{} -Phase extraction -Prepared @{dispatch_request_path='unused'} -FixedDispatchPlanPath $dispatch -ContinuationPlanPath $continuation -ContinuationWorkbench $merged -WorkbenchReceiptPath $workbenchPath
    if($scenario-in@('worker_failure','budget_exceeded')){throw 'worker failure was suppressed'}
   }catch{
    $expectedError=if($scenario-eq'worker_failure'){'inert worker failure'}else{'batch flight failed'}
@@ -278,7 +295,7 @@ try{
 """
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "continuation.ps1"
-            path.write_text(script, encoding="utf-8", newline="\n")
+            path.write_text(_load_paired_phase(script), encoding="utf-8", newline="\n")
             result = subprocess.run(
                 ["pwsh", "-NoProfile", "-File", str(path), str(SUPPORT)],
                 cwd=REPO,

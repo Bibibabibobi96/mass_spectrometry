@@ -26,8 +26,8 @@ Add-FrontendNativeOperation -NativeOperations $facts -NativeResourceReleaseId OW
 if($facts.Count-ne2-or$facts[1].observation.returncode-ne7-or-not$facts[1].observation.exit_confirmed){throw 'Failed natural exit fact lost'}
 $NativeOperations=$facts;$NativeResourceReleaseId='OWNER';$Phase='baseline'
 $OnProcessCompleted={param($record);throw 'SCIENTIFIC_CALLBACK_FAILURE'}
-$ast=[Management.Automation.Language.Parser]::ParseFile((Join-Path $Repo 'src/msplatform/adapters/simion/resources/frontend_flight_support.ps1'),[ref]$null,[ref]$null)
-$function=$ast.Find({param($n)$n-is[Management.Automation.Language.FunctionDefinitionAst]-and$n.Name-eq'Invoke-FrontendFlightPhase'},$true)
+$ast=[Management.Automation.Language.Parser]::ParseFile((Join-Path $Repo 'src/msplatform/applications/resources/paired_pulse_phase.ps1'),[ref]$null,[ref]$null)
+$function=$ast.Find({param($n)$n-is[Management.Automation.Language.FunctionDefinitionAst]-and$n.Name-eq'Invoke-PairedPulseFlightPhase'},$true)
 foreach($statement in $function.Body.EndBlock.Statements){
  if($statement.Extent.Text-match '^\$completion(?:Writer|Operations|ReleaseId|Phase)?='-or$statement.Extent.Text-match '^\$scientificCompletion='){. ([scriptblock]::Create($statement.Extent.Text))}
 }

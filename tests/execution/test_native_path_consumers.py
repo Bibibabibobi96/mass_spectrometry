@@ -88,8 +88,9 @@ class NativePathConsumerTests(unittest.TestCase):
     def test_phase_completion_captures_scientific_callback_before_owner_parameter_scope(self):
         code = r"""param($Source,$Root)
 $ErrorActionPreference='Stop';Set-StrictMode -Version Latest
-$ast=[Management.Automation.Language.Parser]::ParseFile($Source,[ref]$null,[ref]$null)
-foreach($name in @('Add-FrontendNativeOperation','Invoke-FrontendFlightPhase')){
+foreach($name in @('Add-FrontendNativeOperation','Invoke-PairedPulseFlightPhase')){
+ $path=if($name-eq'Invoke-PairedPulseFlightPhase'){Join-Path (Split-Path -Parent $Source) '../../../applications/resources/paired_pulse_phase.ps1'}else{$Source}
+ $ast=[Management.Automation.Language.Parser]::ParseFile($path,[ref]$null,[ref]$null)
  $node=$ast.Find({param($n)$n-is[Management.Automation.Language.FunctionDefinitionAst]-and$n.Name-eq$name},$true)
  Invoke-Expression $node.Extent.Text
 }
@@ -116,10 +117,10 @@ foreach($mode in @('success','science_failure','no_science','no_operations')){
   if($mode-eq'science_failure'){throw 'original scientific checkpoint failure'}
  }
  if($mode-eq'no_science'){$science=$null}
- $arguments=@{NativeOperations=$ops;NativeResourceReleaseId='actual-lease';Package=[pscustomobject]@{};RunDirectory=$run;ProjectRunsRoot=$Root;RepoRoot=$Root;Python='unused';RuntimeModule='fixture';SimionExe='unused';Limits=@{};Phase='extraction';Prepared=@{dispatch_request_path='inert'};OnProcessCompleted=$science}
+ $arguments=@{NativeOperations=$ops;NativeResourceReleaseId='actual-lease';Package=[pscustomobject]@{};RunDirectory=$run;ProjectRunsRoot=$Root;RepoRoot=$Root;Python='unused';SimionExe='unused';Limits=@{};Phase='extraction';Prepared=@{dispatch_request_path='inert'};OnProcessCompleted=$science}
  if($mode-eq'no_operations'){$arguments.NativeOperations=$null}
  $caught=$null
- try{$null=Invoke-FrontendFlightPhase @arguments}catch{$caught=$_}
+ try{$null=Invoke-PairedPulseFlightPhase @arguments}catch{$caught=$_}
  if($mode-eq'science_failure'){
   if($null-eq$caught-or$caught.Exception.Message-ne'original scientific checkpoint failure'){throw 'scientific failure was replaced'}
  }elseif($caught){throw $caught}

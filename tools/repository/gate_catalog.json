@@ -5190,6 +5190,10 @@
               {
                 "regex": "^src/msplatform/(?:applications/resources/paired_pulse_phase|adapters/simion/resources/(?:paired_pulse_iob_verification|run_paired_pulse_baseline|run_paired_pulse_replay)|adapters/comsol/launcher/run_paired_pulse)\\.ps1$",
                 "reason": "paired_pulse_phase_runtime_changed"
+              },
+              {
+                "exact": "src/msplatform/adapters/simion/resources/frontend_flight_support.ps1",
+                "reason": "paired_pulse_phase_runtime_changed"
               }
             ],
             "modules": [
@@ -5203,6 +5207,18 @@
               "tests/assembly/paired_accelerator/test_paired_pulse_source_table.py",
               "tests/assembly/paired_accelerator/test_paired_accelerator_pulse_comparison.py",
               "tests/execution/test_dependencies.py"
+            ],
+            "dependency_profile": "locked"
+          },
+          {
+            "matches": [
+              {"exact": "src/msplatform/applications/resources/paired_pulse_phase.ps1", "reason": "paired_pulse_direct_runtime_consumer_changed"},
+              {"exact": "src/msplatform/adapters/simion/resources/frontend_flight_support.ps1", "reason": "paired_pulse_direct_runtime_consumer_changed"}
+            ],
+            "modules": [
+              "tests/assembly/frontend/test_frontend_flight_continuation.py",
+              "tests/assembly/frontend/test_frontend_native_completion.py",
+              "tests/execution/test_native_path_consumers.py"
             ],
             "dependency_profile": "locked"
           },
