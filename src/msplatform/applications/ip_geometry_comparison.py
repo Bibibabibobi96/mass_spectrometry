@@ -1,7 +1,7 @@
 """Compare independent, explicitly selected IP observations and publish one report."""
 from __future__ import annotations
 import copy
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager
 from dataclasses import asdict
 import json
 from pathlib import Path
@@ -93,7 +93,7 @@ def prepare_geometry_sections(cases):
 def compare_ion_processor_geometry(request, *, artifact_store, budget_bytes: int):
     """Publish one independently owned recorded comparison; no native replay."""
     from msplatform.storage import ArtifactStore
-    from msplatform.execution.owner import store_growth_accountant
+    from msplatform.execution.owner import publish_guarded_analysis
     if not isinstance(request, IonProcessorGeometryComparisonRequest):
         raise TypeError("geometry comparison requires a typed request, not an archived declaration")
     if not isinstance(artifact_store, ArtifactStore):
@@ -102,45 +102,36 @@ def compare_ion_processor_geometry(request, *, artifact_store, budget_bytes: int
         raise ValueError("budget_bytes must be a positive integer")
     request = copy.deepcopy(request)
     facts = _comparison_facts(request)
-    with ExitStack() as held:
-        sources, cases, assets = {}, [], set()
-        for case in request.cases:
-            path = record_path(case.source_manifest).resolve(strict=True)
-            asset = (store_manifest_asset(artifact_store, path)
-                     if path.is_relative_to(artifact_store.root/"assets/native_stage") else None)
-            if asset is not None and artifact_store.asset_status(asset)["state"] == "ready":
-                held.enter_context(artifact_store.claim_verified(asset))
-                assets.add(asset)
-            source = hold_recorded_ip_source(held, case.source_manifest, artifact_store)
-            if any(destination.is_relative_to(source.root) or source.root.is_relative_to(destination)
-                   for destination in ((artifact_store.root/"work").resolve(), (artifact_store.root/"runs").resolve())):
-                raise ValueError("geometry comparison requires a distinct nonnested Store publication owner")
-            sources[source.root] = source
-            cases.append(load_recorded_case(source.root, case.label, include_samples=True,
-                allow_failed=True, include_raw_event_evidence=True, record_guard=source._hold))
-        validate_geometry_cases(cases, request)
-        def hold_record(case, record):
-            return sources[Path(case["run"]).resolve()]._hold(record)
-        run_id, work = artifact_store.begin_run()
-        with artifact_store.run_writer(run_id):
-            try:
-                with artifact_store.reserve(budget_bytes) as reservation:
-                    artifact_store.mark_running(run_id)
-                    account = store_growth_accountant(artifact_store, reservation, budget_bytes, work)
-                    summary = _write_geometry_report(cases, facts, work, asdict(request), hold_record)
-                    account(work)
-                    _, published = artifact_store.publish_run(work, run_id=run_id,
-                        required_assets=tuple(sorted(assets)))
-                return dict(summary, store_run_id=run_id, store_run_path=str(published),
-                    summary=file_record(published/"summary.json", "required_evidence"))
-            except BaseException as failure:
-                status = artifact_store.run_status(run_id)["execution_status"]
-                if status == "running":
-                    artifact_store.finish_run(run_id, "failed", reason=str(failure))
-                elif status == "queued":
-                    artifact_store.set_queued_reason(run_id, str(failure))
-                failure.add_note("Store run_id: " + run_id)
-                raise
+    @contextmanager
+    def prepare():
+        with ExitStack() as held:
+            sources, cases, assets = {}, [], set()
+            for case in request.cases:
+                path = record_path(case.source_manifest).resolve(strict=True)
+                asset = (store_manifest_asset(artifact_store, path)
+                         if path.is_relative_to(artifact_store.root/"assets/native_stage") else None)
+                if asset is not None and artifact_store.asset_status(asset)["state"] == "ready":
+                    held.enter_context(artifact_store.claim_verified(asset))
+                    assets.add(asset)
+                source = hold_recorded_ip_source(held, case.source_manifest, artifact_store)
+                if any(destination.is_relative_to(source.root) or source.root.is_relative_to(destination)
+                       for destination in ((artifact_store.root/"work").resolve(), (artifact_store.root/"runs").resolve())):
+                    raise ValueError("geometry comparison requires a distinct nonnested Store publication owner")
+                sources[source.root] = source
+                cases.append(load_recorded_case(source.root, case.label, include_samples=True,
+                    allow_failed=True, include_raw_event_evidence=True, record_guard=source._hold))
+            validate_geometry_cases(cases, request)
+            def hold_record(case, record):
+                return sources[Path(case["run"]).resolve()]._hold(record)
+
+            def build(work, _final_path):
+                return _write_geometry_report(cases, facts, work, asdict(request), hold_record)
+            yield build, tuple(sorted(assets))
+
+    summary, run_id, published = publish_guarded_analysis(artifact_store, reserve_bytes=budget_bytes,
+        prepare=prepare(), enforce_budget=True)
+    return dict(summary, store_run_id=run_id, store_run_path=str(published),
+                summary=file_record(published / "summary.json", "required_evidence"))
 
 
 def export_recorded_force_budgets(cases, output, *, record_guard=None):

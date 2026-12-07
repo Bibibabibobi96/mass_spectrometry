@@ -3,7 +3,7 @@ from __future__ import annotations
 import copy
 import json
 from pathlib import Path
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager
 from dataclasses import asdict
 from msplatform.execution.retention import file_record, classify_file
 from msplatform.execution.native_source_guard import guard_historical_run, guard_stopped_store_evidence, store_manifest_asset
@@ -204,7 +204,7 @@ def calculate_extraction_response(request, *, artifact_store, budget_bytes):
     """Compare explicitly selected recorded conditions; never replay a solver."""
     from msplatform.inputs.ip_extraction_response import IonProcessorExtractionResponseRequest
     from msplatform.storage import ArtifactStore
-    from msplatform.execution.owner import store_growth_accountant
+    from msplatform.execution.owner import publish_guarded_analysis
     if not isinstance(request, IonProcessorExtractionResponseRequest):
         raise TypeError("extraction response requires a typed request, not an archived study")
     if not isinstance(artifact_store, ArtifactStore):
@@ -212,41 +212,34 @@ def calculate_extraction_response(request, *, artifact_store, budget_bytes):
     if type(budget_bytes) is not int or not 0 < budget_bytes <= 2**63-1:
         raise ValueError("budget_bytes must be a positive integer")
     request = copy.deepcopy(request)
-    with ExitStack() as held:
-        cases, assets = [], set()
-        for selected in request.cases:
-            source_path = Path(selected.source_manifest["path"]).resolve(strict=True)
-            asset = (store_manifest_asset(artifact_store, source_path)
-                     if source_path.is_relative_to(artifact_store.root/"assets/native_stage") else None)
-            if asset is not None and artifact_store.asset_status(asset)["state"] == "ready":
-                held.enter_context(artifact_store.claim_verified(asset))
-                assets.add(asset)
-            source = hold_recorded_ip_source(held, selected.source_manifest, artifact_store)
-            if any(destination.is_relative_to(source.root) or source.root.is_relative_to(destination)
-                   for destination in ((artifact_store.root/"work").resolve(), (artifact_store.root/"runs").resolve())):
-                raise ValueError("extraction response requires a distinct nonnested Store publication owner")
-            cases.append(load_recorded_case(source.root, selected.label,
-                include_samples=request.extraction_planes_z_mm is not None, allow_failed=True,
-                record_guard=source._hold))
-        validate_controlled_cases(cases, request)
-        run_id, work = artifact_store.begin_run()
-        with artifact_store.run_writer(run_id):
-            try:
-                with artifact_store.reserve(budget_bytes) as reservation:
-                    artifact_store.mark_running(run_id)
-                    account = store_growth_accountant(artifact_store, reservation, budget_bytes, work)
-                    summary = _write_extraction_response(cases, work, request)
-                    account(work)
-                    _, published = artifact_store.publish_run(work, run_id=run_id, required_assets=tuple(sorted(assets)))
-                return dict(summary, store_run_id=run_id, store_run_path=str(published),
-                            summary=file_record(published/"summary.json", "required_evidence"))
-            except BaseException as failure:
-                if artifact_store.run_status(run_id)["execution_status"] == "running":
-                    artifact_store.finish_run(run_id, "failed", reason=str(failure))
-                elif artifact_store.run_status(run_id)["execution_status"] == "queued":
-                    artifact_store.set_queued_reason(run_id, str(failure))
-                failure.add_note("Store run_id: " + run_id)
-                raise
+    @contextmanager
+    def prepare():
+        with ExitStack() as held:
+            cases, assets = [], set()
+            for selected in request.cases:
+                source_path = Path(selected.source_manifest["path"]).resolve(strict=True)
+                asset = (store_manifest_asset(artifact_store, source_path)
+                         if source_path.is_relative_to(artifact_store.root/"assets/native_stage") else None)
+                if asset is not None and artifact_store.asset_status(asset)["state"] == "ready":
+                    held.enter_context(artifact_store.claim_verified(asset))
+                    assets.add(asset)
+                source = hold_recorded_ip_source(held, selected.source_manifest, artifact_store)
+                if any(destination.is_relative_to(source.root) or source.root.is_relative_to(destination)
+                       for destination in ((artifact_store.root/"work").resolve(), (artifact_store.root/"runs").resolve())):
+                    raise ValueError("extraction response requires a distinct nonnested Store publication owner")
+                cases.append(load_recorded_case(source.root, selected.label,
+                    include_samples=request.extraction_planes_z_mm is not None, allow_failed=True,
+                    record_guard=source._hold))
+            validate_controlled_cases(cases, request)
+
+            def build(work, _final_path):
+                return _write_extraction_response(cases, work, request)
+            yield build, tuple(sorted(assets))
+
+    summary, run_id, published = publish_guarded_analysis(artifact_store, reserve_bytes=budget_bytes,
+        prepare=prepare(), enforce_budget=True)
+    return dict(summary, store_run_id=run_id, store_run_path=str(published),
+                summary=file_record(published / "summary.json", "required_evidence"))
 
 
 def _implementation_sources():

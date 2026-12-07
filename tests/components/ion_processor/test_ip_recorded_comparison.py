@@ -84,6 +84,72 @@ class RecordedComparisonTests(unittest.TestCase):
             for key, ref in selected.items()), reference_case_id="0", lp_lengths_mm=(80., 61.5),
             lift_voltages_v=(4000., 4480.), particle_count=3)
 
+    def test_public_recorded_comparisons_preserve_cancelled_status_and_primary_error(self):
+        from contextlib import nullcontext
+        from types import SimpleNamespace
+        from msplatform.applications import ip_geometry_comparison as geometry
+        from msplatform.io.manifest_records import verify_record
+        from msplatform.storage import ArtifactStore
+        from tests.components.ion_processor.test_ip_geometry_comparison import comparison_inputs
+
+        geometry_root = self.root / "geometry-sources"
+        geometry_root.mkdir()
+        routes = (
+            (application, application.calculate_extraction_response, self.request(), "_write_extraction_response"),
+            (geometry, geometry.compare_ion_processor_geometry, comparison_inputs(geometry_root), "_write_geometry_report"),
+        )
+        for module, publish, request, writer_name in routes:
+            for outcome in ("cancelled", "secondary"):
+                with self.subTest(publish=publish.__name__, outcome=outcome):
+                    store = ArtifactStore(self.root / f"{publish.__name__}-{outcome}")
+                    original_begin = store.begin_run
+                    runs = []
+                    source_checks = []
+                    primary = (KeyboardInterrupt("stop recorded analysis") if outcome == "cancelled"
+                               else ValueError("first science error"))
+
+                    def begin():
+                        runs.append(original_begin())
+                        return runs[-1]
+
+                    def admit(held, record, selected_store):
+                        self.assertIs(selected_store, store)
+                        verify_record("inert source", record)
+                        source_checks.append(record)
+                        if outcome == "secondary" and len(source_checks) == 1:
+                            def fail_release():
+                                raise OSError("secondary source cleanup error")
+                            held.callback(fail_release)
+                        return SimpleNamespace(root=Path(record["path"]).parent,
+                            _hold=lambda artifact: verify_record("inert source member", artifact))
+
+                    before = {Path(case.source_manifest["path"]): case.source_manifest for case in request.cases}
+                    status_guard = (patch.object(store, "finish_run", side_effect=OSError("secondary status error"))
+                                    if outcome == "secondary" else nullcontext())
+                    with (patch.object(store, "begin_run", side_effect=begin),
+                          patch.object(module, "hold_recorded_ip_source", side_effect=admit),
+                          patch.object(module, writer_name, side_effect=primary) as renderer,
+                          status_guard):
+                        with self.assertRaises(type(primary)) as raised:
+                            publish(request, artifact_store=store, budget_bytes=64 * 1024**2)
+                    self.assertIs(raised.exception, primary)
+                    self.assertEqual(renderer.call_count, 1)
+                    self.assertEqual(len(source_checks), len(request.cases))
+                    run_id, work = runs[0]
+                    self.assertIn("Store run_id: " + run_id, primary.__notes__)
+                    self.assertTrue(work.is_dir())
+                    status = store.run_status(run_id)
+                    self.assertEqual(status["publication_status"], "unpublished")
+                    if outcome == "cancelled":
+                        self.assertEqual(status["execution_status"], "cancelled")
+                        self.assertEqual(status["reason"], str(primary))
+                    else:
+                        notes = "\n".join(primary.__notes__)
+                        self.assertIn("secondary status error", notes)
+                        self.assertIn("secondary source cleanup error", notes)
+                    for path, record in before.items():
+                        verify_record(str(path), record)
+
     def test_typed_store_keeps_all_science_and_inputs_without_default_csv(self):
         from msplatform.storage import ArtifactStore
         from msplatform.results.ip_extraction_response import COLUMNS, open_extraction_response_table
