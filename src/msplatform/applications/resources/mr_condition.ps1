@@ -701,7 +701,8 @@ try{
       $workpointManifestData=Get-Content -LiteralPath $workpointManifest -Raw -Encoding UTF8|ConvertFrom-Json -AsHashtable
       $workpointSummary=Get-Content -LiteralPath (Join-Path $workpointRun 'summary.json') -Raw -Encoding UTF8|ConvertFrom-Json -AsHashtable
       if($WorkpointStoreHandoff-and-not(Test-Path -LiteralPath (Join-Path $workpointRun 'results\best_physical_workpoint_handoff.json') -PathType Leaf)){
-        if($workpointManifestData.status-eq'success'-and$workpointSummary.scientific_status-eq'checkpoint'){
+        if($workpointManifestData.status-eq'success'-and$workpointSummary.scientific_status-eq'checkpoint'-and
+           $workpointSummary['external_interruption']-is[bool]-and-not$workpointSummary['external_interruption']){
           $classify='import sys; from pathlib import Path; from msplatform.io.strict_json import load_json_object; from msplatform.applications.mr_workpoint_control import workpoint_checkpoint_outcome; print(workpoint_checkpoint_outcome(load_json_object(Path(sys.argv[1]))))'
           $disposition=(& $python -I -B -c $classify (Join-Path $workpointRun 'summary.json')) -join "`n"
           if($LASTEXITCODE-ne0-or$disposition-cne'nonqualified'){

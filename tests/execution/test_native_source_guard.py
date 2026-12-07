@@ -228,7 +228,7 @@ class NativeSourceGuardTests(unittest.TestCase):
                 self.assertEqual(scope['required_source_assets'], set())
                 with patch.object(assembly_field_export, 'read_stage_policy', return_value=(
                         {'limits': {'transient_run_directory_bytes': 1000}}, {})), \
-                     patch.object(assembly_field_export, '_export_world_scalar_guarded', return_value='inert'):
+                     patch.object(assembly_field_export, '_export_world_scalar_guarded', return_value={'world': 'inert'}):
                     self.assertEqual(assembly_field_export.export_world_scalar(field_reference, grid={},
                         context=SimpleNamespace(workspace=base), artifact_store=store), 'inert')
                 self.assertEqual(scope['required_source_assets'], {model_id, field_id})

@@ -135,6 +135,7 @@ class MrWorkpointCheckpointHandoffTests(unittest.TestCase):
     def test_actual_ps_warning_predicate_reads_science_not_normalized_execution_status(self):
         probe=self.root/'predicate.ps1'
         probe.write_text('''param([string]$Source)
+Set-StrictMode -Version Latest
 $tokens=$null;$errors=$null
 $ast=[Management.Automation.Language.Parser]::ParseFile($Source,[ref]$tokens,[ref]$errors)
 if($errors.Count){throw 'PS syntax failed'}
@@ -148,11 +149,16 @@ $workpointSummary=@{role='mrtof_downstream_workpoint_iteration_summary';status='
 $values=@([bool](& $predicate))
 $workpointSummary.external_interruption=$true;$values+=([bool](& $predicate))
 $workpointSummary.external_interruption=$false;$workpointSummary.scientific_status='success';$values+=([bool](& $predicate))
+$workpointSummary.scientific_status='checkpoint'
+foreach($invalid in @($null,'false',0)){
+  $workpointSummary.external_interruption=$invalid;$values+=([bool](& $predicate))
+}
+$workpointSummary.Remove('external_interruption');$values+=([bool](& $predicate))
 $values|ConvertTo-Json -Compress
 ''')
         output=subprocess.run(['pwsh','-NoProfile','-NonInteractive','-File',str(probe),'-Source',
             str(owner._condition_resource())],cwd=self.root,capture_output=True,text=True,check=True,timeout=30)
-        self.assertEqual(json.loads(output.stdout),[True,False,False])
+        self.assertEqual(json.loads(output.stdout),[True,False,False,False,False,False,False])
 
     def parent(self,*,external=True,project='multi_reflection_tof',scientific_status='checkpoint',bound=True,outcome=None):
         child=self.root/'child';child.mkdir()

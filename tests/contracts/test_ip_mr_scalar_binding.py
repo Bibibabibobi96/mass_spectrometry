@@ -38,13 +38,40 @@ class IpMrScalarAdmissionTests(unittest.TestCase):
         self.requests.update({'ip_'+str(row['schedule_index']):row['request'] for row in self.plan['ip_unit_volt']})
         self.samples={name:self.sample(name,request) for name,request in self.requests.items()}
 
-    def sample(self,name,request):
+    def sample(self, name, request, *, historical=False):
         # The inherited fixture constructs valid solved/sample manifests; all vectors have zero exterior.
         self.fixture.vectors={name:{(r['instance_id'],r['electrode_group_id']):r['voltage_v'] for r in request['group_voltages']}}
         # Its carrier convention is 7 V; an arbitrary non-carrier label selects zero exterior and one grid.
         label='basis_'+name
         self.fixture.vectors[label]=self.fixture.vectors.pop(name)
-        return self.fixture.make_sample(label)
+        legacy = self.fixture.make_sample(label)
+        if historical:
+            return legacy
+        return self.fixture.typed_sample(name, legacy)
+
+    def reissue(self, name, reference, *, grid, corrupt_grid_identity=False):
+        import numpy as np
+        from msplatform.io.cartesian_scalar_grid import write_cartesian_scalar_grid
+
+        item = open_artifact(reference, expected_kind='scalar_field_samples')
+        item.data_path('scalar_grid')
+        data = {key: json.loads(item.data_path(key).read_bytes()) for key in item.data_records
+                if key not in {'scalar_grid', 'field_solution_manifest'}}
+        metadata = dict(item.metadata)
+        data['grid'].update(grid)
+        count = data['grid']['point_count']
+        data['report'].update(data['grid'], fem_valid=count, invalid_count=0)
+        target = self.fixture.root / (name + '.h5')
+        hdf_grid = dict(data['grid'], origin_mm=[1., 0., 0.]) if corrupt_grid_identity else data['grid']
+        metadata['mask_sha256'] = write_cartesian_scalar_grid(
+            target, grid=hdf_grid, sample_role='raw', block_points=count,
+            blocks=[(np.zeros(count, dtype='<f8'), np.ones(count, dtype='u1'))])
+        data['scalar_grid'] = target.read_bytes()
+        manifest = json.loads(item.manifest_location.read_bytes())
+        return self.fixture.publish(name, 'scalar_field_samples', data, metadata,
+            linked={'field_solution_manifest': item.data_records['field_solution_manifest'],
+                    'field_solution_model': manifest['inputs']['field_solution_model']},
+            product_version=item.product_schema_version)
 
     def resolve(self,samples=None):
         return resolve_ip_mr_scalar_basis(model=self.model,assembly=self.assembly,geometry_artifact=self.geometry_ref,
@@ -82,31 +109,32 @@ class IpMrScalarAdmissionTests(unittest.TestCase):
     def test_typed_admission_uses_current_workpoints_before_native_paths_exist(self):
         from msplatform.adapters.simion.rf_tracing_program import _ip_mr_bindings
 
-        typed = {name: self.fixture.typed_sample(f"typed_{name}", ref) for name, ref in self.samples.items()}
-        original = self.resolve()
-        binding = self.resolve(typed)
+        binding = self.resolve()
         self.assertEqual(binding["schema_version"], 2)
-        for key in ("ip_groups", "clock", "grid", "projection_sha256", "model_identity_sha256"):
-            self.assertEqual(binding[key], original[key])
+        self.assertEqual(binding["clock"], self.plan["clock"])
         recipe, records = _ip_mr_bindings(self.model.document, binding, native_paths=False)
-        old_recipe, _ = _ip_mr_bindings(self.model.document, original, native_paths=False)
-        self.assertEqual(recipe, old_recipe)
+        self.assertEqual(recipe["model_identity_sha256"], self.model.document["model_identity_sha256"])
+        self.assertEqual([item["coefficient"] for item in recipe["bases"]], [
+            {"kind": "constant"},
+            *[{"kind": "scientific_group_voltage", "instance_id": row["instance_id"],
+               "electrode_group_id": row["electrode_group_id"]} for row in self.plan["ip_unit_volt"]],
+        ])
         self.assertEqual(len([rec for rec in records if Path(rec["path"]).suffix == ".h5"]), 16)
         with self.assertRaisesRegex(ValueError, "requires the private native PA pair"):
             _ip_mr_bindings(self.model.document, binding)
-        with self.assertRaisesRegex(ValueError, "cannot mix typed and legacy"):
-            self.resolve(dict(typed, ip_1=self.samples["ip_1"]))
-        opened = open_artifact(typed["carrier"], expected_kind="scalar_field_samples")
-        path = opened.data_path("scalar_grid")
+        legacy = self.sample("legacy_ip_1", self.requests["ip_1"], historical=True)
+        with self.assertRaisesRegex(ValueError, "requires canonical HDF5 schema v2"):
+            self.resolve(dict(self.samples, ip_1=legacy))
+        path = open_artifact(self.samples["carrier"], expected_kind="scalar_field_samples").data_path("scalar_grid")
         raw = path.read_bytes()
         try:
             path.write_bytes(raw + b"bad")
             with self.assertRaises((ValueError, AssertionError)):
-                self.resolve(typed)
+                self.resolve()
         finally:
             path.write_bytes(raw)
 
-    def test_changed_operator_clock_and_each_pa_header_rejected(self):
+    def test_changed_operator_clock_and_hdf5_geometry_rejected(self):
         changed=copy.deepcopy(self.operator);changed['mesh']['electrode_hmax_mm']=4.
         with self.assertRaisesRegex(ValueError,'workpoint'):
             resolve_ip_mr_scalar_basis(model=self.model,assembly=self.assembly,geometry_artifact=self.geometry_ref,operator=changed,samples=self.samples)
@@ -114,37 +142,16 @@ class IpMrScalarAdmissionTests(unittest.TestCase):
         from msplatform.adapters.simion.model_types import CompiledPreparedModel
         with self.assertRaises(ValueError):
             resolve_ip_mr_scalar_basis(model=CompiledPreparedModel(json.dumps(other)),assembly=self.assembly,geometry_artifact=self.geometry_ref,operator=self.operator,samples=self.samples)
-        item=open_artifact(self.samples['carrier'],expected_kind='scalar_field_samples')
-        for key in ('field_v','field_valid'):
-            with self.subTest(bad_header=key):
-                data={}
-                for name in item.data_records:
-                    if name=='field_solution_manifest': continue
-                    path=item.data_path(name)
-                    data[name]=path.read_bytes() if name in ('field_v','field_valid') else json.loads(path.read_text(encoding='utf8'))
-                # Header dimensions differ while the new product manifest is valid.
-                raw=bytearray(data[key]);raw[16:20]=(4).to_bytes(4,'little',signed=True);data[key]=bytes(raw)
-                ref=self.fixture.publish('bad-'+key,'scalar_field_samples',data,item.metadata,
-                    linked={'field_solution_manifest':item.data_records['field_solution_manifest'],
-                            'field_solution_model':json.loads(item.manifest_location.read_text(encoding='utf8'))['inputs']['field_solution_model']})
-                bad=dict(self.samples,carrier=ref)
-                with self.assertRaises((ValueError,AssertionError)):self.resolve(bad)
+        bad = self.reissue('bad-grid-identity', self.samples['carrier'],
+                           grid={'dimensions': [3, 3, 3]}, corrupt_grid_identity=True)
+        with self.assertRaisesRegex(ValueError, 'scalar grid format or geometry differs'):
+            self.resolve(dict(self.samples, carrier=bad))
+
     def test_missing_swapped_and_tampered_products_rejected(self):
         missing=dict(self.samples);missing.pop('ip_1')
         with self.assertRaisesRegex(ValueError,'complete explicit'):self.resolve(missing)
-        item=open_artifact(self.samples['ip_1'],expected_kind='scalar_field_samples')
-        data={}
-        for name in item.data_records:
-            if name=='field_solution_manifest': continue
-            source=item.data_path(name)
-            data[name]=source.read_bytes() if name in ('field_v','field_valid') else json.loads(source.read_text(encoding='utf8'))
-        for name in ('grid','report'):
-            data[name]['origin_mm'][0]+=1.
-            data[name]['maximum_mm'][0]+=1.
-        manifest=json.loads(item.manifest_location.read_text(encoding='utf8'))
-        moved=self.fixture.publish('different-grid','scalar_field_samples',data,item.metadata,
-            linked={'field_solution_manifest':item.data_records['field_solution_manifest'],
-                    'field_solution_model':manifest['inputs']['field_solution_model']})
+        moved = self.reissue('different-grid', self.samples['ip_1'],
+                             grid={'origin_mm': [1., 0., 0.], 'maximum_mm': [3., 2., 2.]})
         with self.assertRaisesRegex(ValueError,'grids differ'):
             self.resolve(dict(self.samples,ip_1=moved))
         swapped=dict(self.samples);swapped['ip_1'],swapped['ip_2']=swapped['ip_2'],swapped['ip_1']

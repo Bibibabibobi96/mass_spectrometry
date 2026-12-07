@@ -18,6 +18,7 @@ from msplatform.adapters.comsol.assembly_geometry import project_assembly_geomet
 from msplatform.adapters.comsol.assembly_electrostatic_model import validate_request
 from msplatform.applications import simion_operations as operations
 from msplatform.adapters.simion.prepared_model import RF_PHYSICS
+from tests.contracts.test_generic_scalar_binding import scalar_raw_fixture_data
 from tests.contracts.test_support.generic_scalar_owner_harness import published_neutral_geometry_plan
 from msplatform.adapters.simion.standalone_pa_composition import PaHeader
 from msplatform.execution.run_session import RunSession
@@ -61,12 +62,12 @@ class NeutralMultiDomainChainTests(unittest.TestCase):
             context.stage_policy_path.write_text(json.dumps(policy),encoding='utf8')
             with standalone_native_store(store,task_key='neutral-multi-domain-chain',budget=2*1024**3):
              helper=owner_fixture.NormalOwnerTests();counter=[0]
-             def publish(kind,data,metadata,*,payload,linked=None,sources=()):
+             def publish(kind,data,metadata,*,payload,linked=None,sources=(),product_version=1):
                  counter[0]+=1
                  def action(session):
                      records={};outputs=[]
                      for name,value in data.items():
-                         suffix='.pa' if name in ('field_v','field_valid') else '.bin' if isinstance(value,bytes) else '.json'
+                         suffix='.pa' if name in ('field_v','field_valid') else '.h5' if name=='scalar_grid' else '.bin' if isinstance(value,bytes) else '.json'
                          target=session.declare_file(session.result_dir/(name+suffix),'required_evidence');target.write_bytes(value if isinstance(value,bytes) else json.dumps(value,allow_nan=False).encode());records[name]=file_record(session.canonical_path(target),'required_evidence');outputs.append(str(target))
                      for name,record in (linked or {}).items():
                          session.add_input(name,record)
@@ -74,7 +75,7 @@ class NeutralMultiDomainChainTests(unittest.TestCase):
                          elif name in {'prepared_manifest','geometry_manifest'}:
                              target=session.declare_file(session.result_dir/(name+'.json'),'required_evidence');target.write_bytes(Path(record['path']).read_bytes());records[name]=file_record(session.canonical_path(target),'required_evidence');outputs.append(str(target))
                      product_id={'field_solution':'solution','prepared_model':'model'}.get(kind,'product')
-                     return dict(status='success',summary={'fixture':'INERT_ONLY'},output_paths=outputs,required_output_paths=outputs,retention_preserve_paths=[],manifest_extra_fields={'products':{product_id:dict(schema_version=1,kind=kind,status='complete',metadata=metadata,data=records)}})
+                     return dict(status='success',summary={'fixture':'INERT_ONLY'},output_paths=outputs,required_output_paths=outputs,retention_preserve_paths=[],manifest_extra_fields={'products':{product_id:dict(schema_version=product_version,kind=kind,status='complete',metadata=metadata,data=records)}})
                  args=helper._arguments(Path(directory),action);args['artifact_store']=store;args.update(run_id=f'20261116_1200{counter[0]:02d}__analysis__python__fixture',payload=payload,action_record=file_record(Path(__file__),'required_evidence'),completion_api=no_particle_batch_completion_api,source_references=[{'manifest_record':ref['manifest']} for ref in sources]);result=run_managed_stage(context,**args)
                  return open_artifact({'manifest':result['manifest'],'product_id':{'field_solution':'solution','prepared_model':'model'}.get(kind,'product')},expected_kind=kind)
              geometry_sample=publish('geometry_artifact',{'projection':projection},dict(backend='comsol',scope='geometry_only',native_reopen_verified=True),payload={'action':'build_comsol_geometry','assembly':snapshot,'projection':projection})
@@ -84,7 +85,9 @@ class NeutralMultiDomainChainTests(unittest.TestCase):
              solution=publish('field_solution',solution_data,dict(backend='comsol',scope='single_stationary_workpoint',field_status='solved',native_reopen_verified=True,solution=SOLUTION,
                  stationary_source={'reference':prepared.reference,'kind':'prepared_model'}),payload={'action':'fixture_stationary'},linked={'prepared_manifest':prepared.reference['manifest']},sources=(prepared.reference,))
              report=dict(status='success',scope='assembly_world_scalar_samples',field_qualification=False,compute_calls=0,filled_conductor_count=0,coordinate_mapping='world_identity',model_path=str(solution.data_path('model')),vacuum_domains=[1],fem_valid=count,invalid_count=0,solution_readback=SOLUTION,coordinate_witness={'status':'insufficient','index':0,'requested_mm':[],'actual_mm':[],'geometry_length_unit':'mm'},**grid)
-             sample=publish('scalar_field_samples',dict(projection=projection,grid=grid,request=request,reopen_solution={'solution':SOLUTION},geometry_validation={'position_mm':1e-6},reopen_geometry={'vacuum_domains':[1]},report=report,field_v=field,field_valid=mask),dict(backend='comsol',scope='assembly_world_scalar_samples',field_status='sampled',frame_id='world',field_solution_product_id='solution'),payload={'action':'fixture_scalar'},linked={'field_solution_manifest':solution.reference['manifest'],'field_solution_model':solution.data_records['model']},sources=(solution.reference,))
+             scalar_data=dict(projection=projection,grid=grid,request=request,reopen_solution={'solution':SOLUTION},geometry_validation={'position_mm':1e-6},reopen_geometry={'vacuum_domains':[1]},report=report,field_v=field,field_valid=mask)
+             scalar_meta=scalar_raw_fixture_data(scalar_data,dict(backend='comsol',scope='assembly_world_scalar_samples',field_status='sampled',frame_id='world',field_solution_product_id='solution'),directory,'multi-rf-sample')
+             sample=publish('scalar_field_samples',scalar_data,scalar_meta,payload={'action':'fixture_scalar'},linked={'field_solution_manifest':solution.reference['manifest'],'field_solution_model':solution.data_records['model']},sources=(solution.reference,),product_version=2)
              selection=dict(geometry_artifact=geometry_sample.reference,operator=operator,samples={'rf':dict(reference=sample.reference,request=request,weights=weights)})
              original=RunSession.run_process
              def inert(session,operation_id,*,immutable_input_records=(),**kwargs):
@@ -145,16 +148,16 @@ class NeutralMultiDomainChainTests(unittest.TestCase):
                  with self.assertRaisesRegex(ValueError,'outside the explicit field domain'):
                      operations.trace_particles(field_result,outside,propagation=propagation,observations=dict(plane_observations=[]),numerics=numerics,context=context,artifact_store=store)
                  self.assertEqual(len(calls),prior)
-                 mask_path=sample.data_path('field_valid'); original_mask=mask_path.read_bytes(); prior=len(calls)
+                 sample_path=sample.data_path('scalar_grid'); original_sample=sample_path.read_bytes(); prior=len(calls)
                  try:
-                     try:mask_path.write_bytes(original_mask+b'tamper')
+                     try:sample_path.write_bytes(original_sample+b'tamper')
                      except PermissionError:pass
                      else:
                          with self.assertRaises((AssertionError,ValueError)):
                              operations.trace_particles(field_result,packet,propagation=propagation,observations=dict(plane_observations=[]),numerics=numerics,context=context,artifact_store=store)
                      self.assertEqual(len(calls),prior)
                  finally:
-                     if mask_path.read_bytes()!=original_mask:mask_path.write_bytes(original_mask)
+                     if sample_path.read_bytes()!=original_sample:sample_path.write_bytes(original_sample)
                  result=operations.trace_particles(field_result,packet,propagation=propagation,observations=dict(plane_observations=[]),numerics=numerics,context=context,artifact_store=store)
                  collection=json.loads(result.data_path('collection').read_text())
                  provenance = json.loads(result.data_path('source_provenance').read_text(encoding='utf-8'))
@@ -166,7 +169,7 @@ class NeutralMultiDomainChainTests(unittest.TestCase):
                  self.assertFalse(collection['terminal_evidence']['classification_changed'])
             self.assertEqual(calls[:4],['geometry_domain_01','geometry_domain_02','build_geometry','verify_geometry'])
             self.assertIn('collision_build_02',calls);self.assertIn('tracing_fly',calls)
-            sample_paths={str(sample.data_path(key).resolve()) for key in ('field_v','field_valid','grid')}
+            sample_paths={str(sample.data_path(key).resolve()) for key in ('scalar_grid','grid')}
             for operation,guarded in guards:
                 if operation.startswith(('collision_','background_')) or operation in {'build_tracing_iob','verify_tracing_iob','tracing_fly'}:
                     self.assertTrue(sample_paths <= guarded,operation)

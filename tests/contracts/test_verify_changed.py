@@ -899,6 +899,7 @@ foreach($case in $cases){{
             "src/msplatform/results/rf_stationary_samples.py",
             "src/msplatform/adapters/simion/rf_stationary_samples.py",
             "tools/repository/resource_budget_support.ps1",
+            "tests/test_support/standalone_lua.py",
         }
         self.assertTrue(all(
             path.startswith((

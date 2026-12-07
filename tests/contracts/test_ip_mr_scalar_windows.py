@@ -38,26 +38,10 @@ class ScalarWindowTests(unittest.TestCase):
 
     def test_actual_joint_published_refinement(self):
         from tests.contracts import test_ip_mr_scalar_binding as joint
-        import json
-        from msplatform.adapters.simion.standalone_pa_composition import PaHeader
         from msplatform.results.artifacts import open_artifact
         from msplatform.applications.ip_mr_scalar_sources import resolve_ip_mr_scalar_basis
         joint.IpMrScalarAdmissionTests.setUpClass()
         case=joint.IpMrScalarAdmissionTests(methodName='runTest');case.setUp();self.addCleanup(case.doCleanups)
-        def sample_level(name, ref):
-            item=open_artifact(ref,expected_kind='scalar_field_samples');data={}
-            for key in item.data_records:
-                if key=='field_solution_manifest':continue
-                path=item.data_path(key)
-                data[key]=path.read_bytes() if key in ('field_v','field_valid') else json.loads(path.read_text(encoding='utf8'))
-            grid=data['grid'];grid.update(origin_mm=[-2.,-2.,-2.],pitch_mm=[1.,1.,1.],dimensions=[7,7,7],point_count=343,maximum_mm=[4.,4.,4.])
-            data['report'].update(grid);data['report']['fem_valid']=343;data['report']['invalid_count']=0
-            pa=PaHeader(-2,1,10000.,7,7,7,1<<28,1.,1.,1.).pack()+bytes(343*8)
-            data['field_v']=pa;data['field_valid']=pa
-            manifest=json.loads(item.manifest_location.read_text(encoding='utf8'))
-            return case.fixture.publish(name,'scalar_field_samples',data,item.metadata,
-                linked={'field_solution_manifest':item.data_records['field_solution_manifest'],
-                        'field_solution_model':manifest['inputs']['field_solution_model']})
         from tests.contracts import test_ip_mr_model as model_fixture
         from msplatform.adapters.comsol.assembly_geometry import project_assembly_geometry
         from msplatform.applications.ip_mr_scalar_sources import project_ip_mr_scalar_basis
@@ -75,7 +59,10 @@ class ScalarWindowTests(unittest.TestCase):
         requests={'carrier':plan['carrier'],'rf_reference':plan['rf_reference']['request']}
         requests.update({'ip_'+str(row['schedule_index']):row['request'] for row in plan['ip_unit_volt']})
         samples={name:case.sample(name,request) for name,request in requests.items()}
-        levels={name:sample_level('window-'+name,ref) for name,ref in samples.items()}
+        window_grid = dict(origin_mm=[-2., -2., -2.], pitch_mm=[1., 1., 1.],
+                           dimensions=[7, 7, 7], point_count=343, maximum_mm=[4., 4., 4.])
+        levels = {name: case.reissue('window-' + name, ref, grid=window_grid)
+                  for name, ref in samples.items()}
         windows=[dict(name='first',active_box_mm=[[0.,.5]]*3,samples=levels),
                  dict(name='second',active_box_mm=[[0.,.5]]*3,samples=levels)]
         def resolve(ws):
@@ -97,9 +84,9 @@ class ScalarWindowTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'support halo'): resolve(bad)
         bad=copy.deepcopy(windows);bad[1]['name']='first'
         with self.assertRaisesRegex(ValueError,'unique'): resolve(bad)
-        mask=open_artifact(levels['carrier'],expected_kind='scalar_field_samples').data_path('field_valid')
+        mask=open_artifact(levels['carrier'],expected_kind='scalar_field_samples').data_path('scalar_grid')
         original=mask.read_bytes()
         try:
             mask.write_bytes(original[:-1]+bytes([original[-1]^1]))
-            with self.assertRaisesRegex(AssertionError, 'field_valid SHA-256 changed'): resolve(windows)
+            with self.assertRaisesRegex(AssertionError, 'scalar_grid SHA-256 changed'): resolve(windows)
         finally: mask.write_bytes(original)

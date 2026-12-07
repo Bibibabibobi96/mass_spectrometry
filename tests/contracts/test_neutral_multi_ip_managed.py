@@ -12,6 +12,7 @@ from tests.contracts import test_neutral_ip_primitives as ip_fixture
 from tests.contracts.test_ip_mr_tracing_producer_admission import retained_on_failure
 from tests.contracts import test_carrier_rf_pulse_scalar_binding as scalar_fixture
 from tests.contracts.test_support.carrier_rf_pulse_scalar_owner_fixture import make_context, publish_fixture
+from tests.contracts.test_generic_scalar_binding import scalar_raw_fixture_data
 from tests.contracts.test_support.generic_scalar_owner_harness import make_inert
 from msplatform.assembly.factory import assemble
 from msplatform.components.catalog import resolve_component
@@ -66,7 +67,7 @@ class MultiIpPublicFieldTests(unittest.TestCase):
    store=ArtifactStore(Path(directory)/'store')
    with standalone_native_store(store,task_key='neutral-multi-ip-fixture',budget=2*1024**3):
     fixture=scalar_fixture.CarrierRfPulseScalarAdmissionTests(methodName='runTest');fixture.projection=projection;fixture.snapshot=snapshot
-    fixture.publish=lambda name,kind,data,metadata,inputs=None,linked=None:publish_fixture(context,budget,retention,name=name,kind=kind,data=data,metadata=metadata,inputs=inputs,linked=linked)
+    fixture.publish=lambda name,kind,data,metadata,inputs=None,linked=None,product_version=1:publish_fixture(context,budget,retention,name=name,kind=kind,data=data,metadata=metadata,inputs=inputs,linked=linked,product_version=product_version)
     geometry=fixture.make_geometry();samples={};operator=dict(relative_permittivity=1.,exterior={'kind':'potential','voltage_v':0.},mesh={'global_automatic_level':9,'electrode_hmax_mm':5.},study={'kind':'stationary'})
     grid=dict(frame_id=frame,origin_mm=[-12.,-400.,-9.],pitch_mm=[10.,100.,6.],dimensions=[5,5,5],block_points=125,study_tag='std1',solution_tag='sol1',dataset_tag='dset1',point_count=125,maximum_mm=[28.,0.,15.],coordinate_sanity_mm=1e-6)
     header=PaHeader(-2,1,10000.,5,5,5,1<<28,10.,100.,6.).pack();zero=header+bytes(1000);valid=header+struct.pack('<125d',*([1.]*125))
@@ -77,7 +78,8 @@ class MultiIpPublicFieldTests(unittest.TestCase):
      solution=fixture.publish('multi-solution-'+str(index),'field_solution',data,dict(backend='comsol',scope='single_stationary_workpoint',field_status='solved',native_reopen_verified=True,solution=scalar_fixture.SOLUTION,stationary_source={'reference':prepared,'kind':'prepared_model'}),linked={'prepared_manifest':prepared['manifest']});source=open_artifact(solution,expected_kind='field_solution')
      report=dict(status='success',scope='assembly_world_scalar_samples',field_qualification=False,compute_calls=0,filled_conductor_count=0,coordinate_mapping='world_identity',model_path=str(source.data_path('model')),vacuum_domains=[1],fem_valid=125,invalid_count=0,solution_readback=scalar_fixture.SOLUTION,coordinate_witness={'status':'insufficient','index':0,'requested_mm':[],'actual_mm':[],'geometry_length_unit':'mm'},**grid)
      data=dict(projection=projection,grid=grid,request=request,reopen_solution={'solution':scalar_fixture.SOLUTION},geometry_validation={'position_mm':1e-6},reopen_geometry={'vacuum_domains':[1]},report=report,field_v=zero,field_valid=valid)
-     ref=fixture.publish('multi-sample-'+str(index),'scalar_field_samples',data,dict(backend='comsol',scope='assembly_world_scalar_samples',field_status='sampled',frame_id=frame),linked={'field_solution_manifest':solution['manifest'],'field_solution_model':source.data_records['model']})
+     metadata=scalar_raw_fixture_data(data,dict(backend='comsol',scope='assembly_world_scalar_samples',field_status='sampled',frame_id=frame),directory,'multi-sample-'+str(index))
+     ref=fixture.publish('multi-sample-'+str(index),'scalar_field_samples',data,metadata,linked={'field_solution_manifest':solution['manifest'],'field_solution_model':source.data_records['model']},product_version=2)
      samples[str(index)]=dict(reference=ref,request=request,weights=[dict(instance_id=i,electrode_group_id=k,weight=float((i,k)==key)) for i,k in groups])
     original=RunSession.run_process;calls=[];field_guards=[];tracing_guards=[];fail_verify=[False];live_refs=[];live_checks=[]
     inert=make_inert(self,compiled,original,calls,field_guards,tracing_guards,fail_verify,live_refs,live_checks,directory,context)
