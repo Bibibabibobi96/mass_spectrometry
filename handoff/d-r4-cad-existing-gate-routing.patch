@@ -1,0 +1,60 @@
+diff --git a/tests/contracts/test_changed_test_selection.py b/tests/contracts/test_changed_test_selection.py
+index ade91e9..7973743 100644
+--- a/tests/contracts/test_changed_test_selection.py
++++ b/tests/contracts/test_changed_test_selection.py
+@@ -2523,6 +2523,30 @@ ConvertTo-Json -InputObject $results -Depth 16 -Compress
+         self.assertIn("tests/contracts/test_cad_geometry_only_dispatch.py", selection["Modules"])
+         self.assertIn("tests/contracts/test_installed_scientific_core.py", selection["Modules"])
+ 
++    def test_public_step_writer_selects_optional_cad_but_not_vendor_stages(self) -> None:
++        paths = (
++            "src/msplatform/adapters/cadquery/step.py",
++            "src/msplatform/applications/cad_execution.py",
++            "src/msplatform/applications/cad_projection.py",
++            "src/msplatform/compute/cad.py",
++            "src/msplatform/analysis/peak_metrics.py",
++        )
++        with tempfile.TemporaryDirectory(prefix="cad_step_selection_") as temp:
++            for index, path in enumerate(paths):
++                with self.subTest(path=path):
++                    request = Path(temp) / f"plan-{index}.json"
++                    write_planned_request(REPO_ROOT, request, [path])
++                    selected = {row["name"]: row["command"]
++                                for row in json.loads(request.read_text(encoding="utf-8-sig"))["stages"]
++                                if row["selected"]}
++                    self.assertFalse({"solidworks_exporter", "simion_dirichlet_native"} & selected.keys())
++                    if path == paths[-1]:
++                        self.assertNotIn("cad_step_geometry", selected)
++                    else:
++                        self.assertEqual(selected["cad_step_geometry"]["arguments"], [
++                            "-m", "tools.repository.gate_unittest", "tests.cad_step.test_geometry",
++                            "tests.cad_step.test_simion_assembly_ideal_grids",
++                        ])
+     def test_support_file_matches_exact_path(self) -> None:
+         script = (
+             ". " + powershell_literal(REPO_ROOT / "tools/repository/gate_catalog_support.ps1") + "; "
+diff --git a/tools/repository/gate_catalog.json b/tools/repository/gate_catalog.json
+index 571baa8..ce21fb1 100644
+--- a/tools/repository/gate_catalog.json
++++ b/tools/repository/gate_catalog.json
+@@ -5319,6 +5319,7 @@
+       "matches": [
+         {"exact": "requirements-cad-step-lock.txt", "reason": "cad_step_dependency_lock_changed"},
+         {"prefix": "tests/cad_step/", "reason": "cad_step_geometry_tests_changed"},
++        {"regex": "^src/msplatform/(?:adapters/cadquery/step|applications/cad_(?:execution|projection)|compute/cad)\\.py$", "reason": "cad_step_public_writer_changed"},
+         {"regex": "^src/msplatform/examples/oa_split_tof_(?:native|comsol)_small_v1\\.json$", "reason": "cad_step_five_grid_author_changed"},
+         {"regex": "^src/msplatform/adapters/(?:comsol/assembly_trace_inputs|simion/native_plans)\\.py$", "reason": "cad_step_five_grid_projection_changed"},
+         {"regex": "^tests/contracts/(?:test_mr_local_assembly\\.py|test_simion_assembly_local_geometry\\.py|test_support/(?:ip_mr_current_requests\\.json|ip_mr_requests\\.py|mr_local_witnesses\\.json))$", "reason": "cad_step_geometry_fixture_changed"},
+diff --git a/tools/repository/verify.ps1 b/tools/repository/verify.ps1
+index 5f645fc..385fe84 100644
+--- a/tools/repository/verify.ps1
++++ b/tools/repository/verify.ps1
+@@ -97,7 +97,7 @@ $resourceContext=@{wait_timeout_seconds=$ResourceWaitTimeoutSeconds;requested_wo
+ function ConvertTo-RepositoryPath {
+     param([Parameter(Mandatory)][string]$Path)
+     $candidate = if ([IO.Path]::IsPathRooted($Path)) { [IO.Path]::GetFullPath($Path) } else { [IO.Path]::GetFullPath((Join-Path $repoRoot $Path)) }
+-    $rootPrefix = $repoRoot.TrimEnd('\') + '\'
++    $rootPrefix = $repoRoot.TrimEnd([IO.Path]::DirectorySeparatorChar) + [IO.Path]::DirectorySeparatorChar
+     if (-not $candidate.StartsWith($rootPrefix, [StringComparison]::OrdinalIgnoreCase)) {
+         throw "ChangedPath must be inside repository: $Path"
+     }
