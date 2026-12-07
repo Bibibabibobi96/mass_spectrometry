@@ -1,0 +1,21 @@
+diff --git a/tests/contracts/test_changed_test_selection.py b/tests/contracts/test_changed_test_selection.py
+--- a/tests/contracts/test_changed_test_selection.py
++++ b/tests/contracts/test_changed_test_selection.py
+@@ -576,7 +576,7 @@
+             args = ["pwsh", "-NoProfile", "-File", str(gate), "-PythonExe", sys.executable, "-MaxConcurrency", "4"]
+             request = scratch / "plan.json"
+             planned = subprocess.run([*args, "-PlanOnly", "-InternalRequestPath", str(request)], cwd=root,
+-                                     capture_output=True, text=True, timeout=45)
++                                     capture_output=True, encoding="utf-8", errors="strict", timeout=45)
+             self.assertEqual(planned.returncode, 0, planned.stdout + planned.stderr)
+             stages = {row["name"]: row for row in json.loads(request.read_text(encoding="utf-8-sig"))["stages"]}
+             self.assertEqual(stages["machine_contracts"]["command"]["arguments"][2:], [target])
+@@ -590,7 +590,7 @@
+                                SOURCE_GUARD_RED=str(red))
+                     env.pop("MASS_SPECTROMETRY_HOST_RESOURCE_TOKEN", None)
+                     result = subprocess.run([*args, "-InternalRequestPath", str(request), "-SummaryPath", str(summary)],
+-                                            cwd=root, env=env, capture_output=True, text=True, timeout=45)
++                                            cwd=root, env=env, capture_output=True, encoding="utf-8", errors="strict", timeout=45)
+                     output = result.stdout + result.stderr
+                     self.assertEqual(result.returncode != 0, red, output)
+                     self.assertTrue((events / "standards").is_file(), output)
