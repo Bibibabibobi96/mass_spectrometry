@@ -85,7 +85,7 @@ PowerShell时必须使用`pwsh`；PowerShell脚本内部继承当前宿主，不
 | 改动软件 | `tools/repository/verify.ps1 -Scope Changed` | 从Git差异或显式ChangedPath选择真实owner及消费者 |
 | 指定软件owner | `tools/repository/verify.ps1 -Scope Owner -Owner <owner>` | 该owner的完整适用软件职责 |
 | 完整软件 | `tools/repository/verify.ps1 -Scope Repository` | 全部适用软件职责和项目回归 |
-| 科学运行 | 组件或Assembly公开workflow | 本次输入、工具、资源和资产准入，执行声明动作 |
+| 科学运行 | 组件或 Assembly 的公开计算入口 | 本次输入、工具、资源和资产准入，执行声明动作 |
 | 科学验证或发布 | 模型、问题和资产的具名入口 | 相应原生、数值、GUI/CAD及资格证据 |
 
 范围、测试性质、模型、工具成本和科学资格分别记录。内部Core／Static保留其实际集合，

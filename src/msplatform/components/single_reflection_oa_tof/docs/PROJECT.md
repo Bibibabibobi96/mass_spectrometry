@@ -212,14 +212,9 @@ surface modes, response IDs and cache keys.
 
 ## Installed OA-TOF SIMION input renderer
 
-`msplatform.backends.simion.oatof_inputs` now solely owns pure resolved-contract
-validation, Lua/number serialization, resolved Lua, generated adjustables, Program
-and Fly2 rendering. It uses the installed physical-geometry resolver and accepts
-Program source text explicitly, without project file access. The project sync
-entry retains Formal paths, frozen-seed and authority updates as thin delegates;
-candidate preparation and reflectron compensation call the installed renderer.
-Generated Formal bytes and scientific inputs are unchanged. This is a pure
-software migration, not native execution or scientific qualification.
+`msplatform.adapters.simion.oatof_inputs` 统一生成已解析输入的 Lua、可调电压、Program 和 Fly2。
+几何发布与静态输入由各自的应用入口调用同一个适配器；渲染器显式接收 Program 文本，不从工作区寻找脚本。
+这里只定义输入渲染，不启动求解或授予科学资格。
 
 ## Installed MATLAB resource roots
 

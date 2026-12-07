@@ -419,7 +419,7 @@ asset manifest必须分别绑定各变体的输入、资产、来源和具体科
 |类别|允许位置与命名|完成要求|
 |---|---|---|
 |正式功能|`src/msplatform/`中最邻近的`components/`、`assembly/`、`compute/`、`adapters/<technology>/`、`execution/`、`contracts/`或`results/`等职责目录；仓库门禁与维护工具归`tools/repository/`。名称表达稳定能力，不使用`tmp/new/final/v2/retry`表示状态|接入唯一正式入口或机器注册能力，具备配置/Schema、失败关闭、相称测试、最近文档和artifact合同；活动入口采用当前标准，历史证据只读|
-|长期验证|根`tests/`下的`components/`、`assembly/`、`workflows/`、`execution/`及`simion/`、`comsol/`等职责目录，或具名验证入口；使用`test_*`或`verify_*`语义|保留可重复输入和明确PASS/FAIL判据；不得被生产入口反向依赖，也不得把一次性打印探针伪装成回归测试|
+|长期验证|根`tests/`下的`components/`、`assembly/`、`contracts/`、`execution/`及`simion/`、`comsol/`等职责目录，或具名验证入口；使用`test_*`或`verify_*`语义|保留可重复输入和明确PASS/FAIL判据；不得被生产入口反向依赖，也不得把一次性打印探针伪装成回归测试|
 |一次性实现|默认位于`artifacts/components/<component_id>/scratch/<task_id>/`（Assembly使用其唯一owner根）或操作系统临时目录；文件名显式含`tmp_`、`diagnostic_`或`migration_`，不得进入正式源码目录|创建前向用户说明准确路径、名称、用途和删除时点；不得被正式入口、活动配置、文档结论或长期测试引用；使用完、方案放弃、任务中断后恢复或任务结束前必须删除|
 
 一次性实现若显现稳定复用价值，必须先停止沿用，按正式功能或长期验证重新设计、迁入规范位置并补齐
