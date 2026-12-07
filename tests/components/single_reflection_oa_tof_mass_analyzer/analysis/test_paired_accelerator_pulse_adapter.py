@@ -35,7 +35,9 @@ class PairedPulseAdapterTests(unittest.TestCase):
 
     def test_release_clock_and_units_do_not_use_native_coordinate_defaults(self):
         for required in (
-            "oatof_read_cartesian_release(plan.source_csv.path,plan.mass_amu,plan.particle_count)",
+            "validate_inputs(plan,sourceWirePath)",
+            "oatof_read_cartesian_release(sourceWirePath,plan.mass_amu,plan.particle_count)",
+            "~isfield(plan,'source_csv')",
             "rel.set('rt','paired_source_time')", "times(1)==plan.source_time_us",
             "qx/1[mm]", "cpt.vx/1[m/s]", "cpt.st/1[us]",
             "data.t(:)*1e6", "native_particle_indices", "native_expression_shape",

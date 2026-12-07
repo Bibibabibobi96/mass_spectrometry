@@ -253,7 +253,11 @@ def enter_native_stage(stack, store, record, *, mode=None, ready=None):
         raise ValueError('Current resume source lacks its execution request')
     hold([request_record])
     request = _read(request_record['path'])
-    _, completion = stage_output(stack, manifest, hold, 'execution_completion.json')
+    from msplatform.execution.native_source_guard import select_stage_terminal_record
+
+    completion_record = select_stage_terminal_record(manifest['outputs'], path.parent, 'execution_completion.json')
+    hold([completion_record], outputs_only=True)
+    completion = _read(record_path(completion_record, base_dir=path.parent))
     if stage_wire_version(request, 'request') != 2 or stage_wire_version(completion, 'completion') != 2:
         raise ValueError('Historical checkpoint wire cannot authorize a current condition resume')
     stage, _ = request_stage_action(request)
@@ -263,7 +267,9 @@ def enter_native_stage(stack, store, record, *, mode=None, ready=None):
             or not same_stage_record(completion.get('execution_request'), request_record, path.parent)
             or not same_stage_record(completion.get('run_config'), manifest['run_config'], path.parent)):
         raise ValueError('Resume source completion does not bind its exact request/configuration')
-    _, summary = stage_output(stack, manifest, hold, 'summary.json')
+    summary_record = select_stage_terminal_record(manifest['outputs'], path.parent, 'summary.json')
+    hold([summary_record], outputs_only=True)
+    summary = _read(record_path(summary_record, base_dir=path.parent))
     return record, manifest, config, summary, hold
 
 

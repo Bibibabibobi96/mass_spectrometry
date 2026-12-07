@@ -364,7 +364,6 @@ class ParameterizedGeometrySmokeStoreTests(unittest.TestCase):
             with store._db() as db:
                 self.assertEqual(db.execute("SELECT COUNT(*) FROM run_execution").fetchone()[0], 0)
 
-    @unittest.skipUnless(os.name == "nt" and shutil.which("pwsh"), "Windows managed Store fixture")
     def test_missing_current_particle_input_fails_without_flight(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -373,15 +372,18 @@ class ParameterizedGeometrySmokeStoreTests(unittest.TestCase):
             original = target.read_bytes()
             target.unlink()
             observed = []
-            with mock.patch.object(RunSession, "run_process", self.transport(observed)), \
-                    self.assertRaises(FileNotFoundError):
-                check_native_ideal_grid(context=context, artifact_store=store,
-                    **self.arguments(reference, "20261129_160200__test__simion__geometry-missing"))
-            self.assertEqual(observed, [])
-            with store._db() as db:
-                self.assertEqual(db.execute("SELECT COUNT(*) FROM run_execution").fetchone()[0], 0)
-            self.assertFalse(target.exists())
-            target.write_bytes(original)
+            try:
+                # The sealed Store must reject incomplete input before acquiring a writer.
+                with mock.patch.object(RunSession, "run_process", self.transport(observed)), \
+                        self.assertRaisesRegex(ValueError, "published asset is incomplete or modified"):
+                    check_native_ideal_grid(context=context, artifact_store=store,
+                        **self.arguments(reference, "20261129_160200__test__simion__geometry-missing"))
+                self.assertEqual(observed, [])
+                with store._db() as db:
+                    self.assertEqual(db.execute("SELECT COUNT(*) FROM run_execution").fetchone()[0], 0)
+                self.assertFalse(target.exists())
+            finally:
+                target.write_bytes(original)
 
     @unittest.skipUnless(os.name == "nt" and shutil.which("pwsh"), "Windows managed Store fixture")
     def test_publication_interruption_recovers_without_replaying_operations(self):

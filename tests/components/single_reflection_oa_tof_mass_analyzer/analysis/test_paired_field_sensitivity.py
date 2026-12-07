@@ -95,10 +95,11 @@ class PairedFieldSensitivityTests(unittest.TestCase):
             evaluate_paired_field_sensitivity(invalid)
 
     def test_old_module_has_no_alias(self) -> None:
-        import importlib.util
-        self.assertIsNone(importlib.util.find_spec(
-            "msplatform.workflows.oa_tof_design.paper1_j2_real_field_sensitivity"
-        ))
+        from importlib import import_module
+
+        with self.assertRaises(ModuleNotFoundError) as missing:
+            import_module("msplatform.workflows.oa_tof_design.paper1_j2_real_field_sensitivity")
+        self.assertEqual(missing.exception.name, "msplatform.workflows")
 
     def test_rejects_mismatched_state_or_duplicate_alternative(self) -> None:
         invalid = copy.deepcopy(_observations())

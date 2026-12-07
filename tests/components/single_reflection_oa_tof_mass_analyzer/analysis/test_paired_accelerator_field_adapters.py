@@ -170,19 +170,17 @@ assert(result==2)
     def test_explicit_saved_solution_branch_only_loads_checks_and_exports(self):
         text=COMSOL.read_text(encoding='utf-8')
         branch=text.split('if ~isempty(SavedModelPath)',1)[1].split('\nend',1)[0]
-        for expected in ('mphload(SavedModelPath,tag)',"model.sol('sol1').isEmpty()",
-                         'export_field_samples(model,plan,planPath,points,outputDir,SavedModelPath)',
-                         'return'):
+        for expected in ('mphload(SavedModelPath,tag)', 'read_mesh_contract(model,plan);', 'return'):
             self.assertIn(expected,branch)
         for forbidden in ('mphsave(','.runAll','.mesh(',"ModelUtil.create("):
             self.assertNotIn(forbidden,branch)
         solved=branch.split("if strcmp(SavedModelStage,'solved_saved')",1)[1].split('\n    else',1)[0]
         self.assertIn("assert(~model.sol('sol1').isEmpty()",solved)
-        self.assertIn('export_field_samples(model,plan,planPath,points,outputDir,SavedModelPath)',solved)
+        self.assertIn('export_field_samples(model,plan,planPath,points,outputDir,SavedModelPath,SamplesWirePath)',solved)
         self.assertNotIn('solve_and_save(',solved)
         prepared=branch.split('\n    else',1)[1].split('\n    end',1)[0]
         self.assertIn("assert(model.sol('sol1').isEmpty()",prepared)
-        self.assertLess(prepared.index('modelPath=solve_and_save('),prepared.index('facts=export_field_samples('))
+        self.assertLess(prepared.index('modelPath=solve_and_save('),prepared.index('facts=export_field_samples(model,plan,planPath,points,outputDir,modelPath,SamplesWirePath)'))
         self.assertEqual(text.count('mphinterp(model,'),1)
 
 

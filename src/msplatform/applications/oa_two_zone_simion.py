@@ -214,6 +214,11 @@ def _freeze_implementation(session):
         for path in (package/owner).rglob('*'):
             if path.is_file() and path.suffix.lower() in {'.lua', '.gem', '.ps1', '.fly2', '.md'}:
                 relative.append(path.relative_to(package.parent).as_posix())
+    # These are the two operations' frozen entrypoints and the builder's app-local helper.
+    relative.extend(
+        f'msplatform/applications/resources/{name}'
+        for name in ('build_oatof_simion_runtime.ps1', 'pa_family_source_lease.ps1', 'run_oa_flight.ps1')
+    )
     code = session.input_dir/'code'
     inventory = freeze_python_package(package.parent, code/'src', relative_paths=sorted(set(relative)))
     inventory['code_root'] = str(session.canonical_path(inventory['code_root']))

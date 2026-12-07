@@ -182,7 +182,15 @@ wire.write_text(
                     stage='saved_trajectory_fixture', limits=options['limits'],
                     immutable_input_records=options['immutable_input_records'])
 
-            with patch.object(RunSession, 'run_process', transport):
+            # The fixture has its own scheduler DB. An inherited Changed-test grant belongs
+            # to the outer state file and must not be presented to this real process owner.
+            private_environment = dict(
+                MASS_SPECTROMETRY_HOST_RESOURCE_TOKEN='',
+                MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH=str(context.host_state_path),
+                MASS_SPECTROMETRY_HOST_EXECUTION_LEASE_OWNER_PID='',
+                MASS_SPECTROMETRY_HOST_EXECUTION_LEASE_ROLE='',
+            )
+            with patch.dict(os.environ, private_environment), patch.object(RunSession, 'run_process', transport):
                 request = OaSavedTrajectoryRequest(file_record(source_manifest), (18,), file_record(model_manifest))
                 product = application.extract_saved_trajectory(request, context=context, artifact_store=store)
                 self.assertEqual(calls, ['saved_trajectory'])

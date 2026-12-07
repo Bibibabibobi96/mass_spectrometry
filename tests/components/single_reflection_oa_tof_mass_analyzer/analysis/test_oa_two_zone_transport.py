@@ -134,7 +134,17 @@ class OaTwoZoneTransportTests(unittest.TestCase):
                 def declare_file(self,path,role): return Path(path).resolve()
                 def add_inputs(self,records): self.records=list(records)
             session=SourceSession()
-            code,_=_freeze_implementation(session)
+            code,records=_freeze_implementation(session)
+            inventory=load_json(session.input_dir/'simion_implementation.json')
+            registered={Path(record["path"]):record for record in records}
+            for name in ('build_oatof_simion_runtime.ps1','pa_family_source_lease.ps1','run_oa_flight.ps1'):
+                relative=f'msplatform/applications/resources/{name}'
+                frozen=code/'src'/relative
+                with self.subTest(frozen=name):
+                    entry,=[row for row in inventory['files'] if row['relative_path']==relative]
+                    self.assertEqual(Path(entry['path']),frozen.resolve())
+                    self.assertEqual(entry['sha256'].lower(),registered[frozen.resolve()]['sha256'].lower())
+                    self.assertEqual(frozen.read_bytes(),(REPO/'src'/relative).read_bytes())
             contract=root/'geometry.json';contract.write_text('{"simion_detector_marker":{"active_radius_mm":40}}')
             iob=root/'model.iob';iob.write_text('inert')
             results=root/'results';results.mkdir()

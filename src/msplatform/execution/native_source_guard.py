@@ -192,6 +192,17 @@ def _validate_bound_stage_operations(operations, releases, proven):
             raise ValueError('failed stage host release proof differs')
 
 
+def select_stage_terminal_record(outputs, run: Path, name: str):
+    """Select the owning stage's terminal member, not a local child's same-named member."""
+    relative = {'summary.json': 'summary.json',
+                'execution_completion.json': 'results/execution_completion.json'}[name]
+    expected = run / relative
+    matches = [record for record in outputs if record_path(record, base_dir=run) == expected]
+    if len(matches) != 1:
+        raise ValueError('stage lacks its unique canonical ' + name)
+    return matches[0]
+
+
 @contextmanager
 def _guard_store_stage_evidence(store, manifest_record: Mapping[str, Any], *, ready: bool,
                                 scientific: bool = False, registered_stage=None,
@@ -291,13 +302,12 @@ def _guard_store_stage_evidence(store, manifest_record: Mapping[str, Any], *, re
             if owned:
                 hold(record, read_content=key not in deferred_inputs)
         def output(name):
+            if ready or scientific or manifest.get('schema_version') == 2:
+                return load_json_object(hold(select_stage_terminal_record(outputs, path.parent, name)))
             matches = [record for record in outputs if Path(record['path']).name == name]
             if len(matches) != 1:
                 raise ValueError('failed stage lacks unique ' + name)
-            selected = hold(matches[0])
-            if scientific and selected != path.parent / ('summary.json' if name == 'summary.json' else 'results/execution_completion.json'):
-                raise ValueError('scientific stage has a noncanonical terminal member')
-            return load_json_object(selected)
+            return load_json_object(hold(matches[0]))
         completion = output('execution_completion.json')
         version = stage_wire_version(completion, 'completion')
         summary = output('summary.json')

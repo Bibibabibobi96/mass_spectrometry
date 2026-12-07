@@ -2,13 +2,13 @@ from __future__ import annotations
 
 import csv
 import hashlib
-import importlib
 import json
 import tempfile
 import unittest
 from pathlib import Path
 
 from msplatform.applications.oa_recorded_aperture import compare_recorded_pre_pulse_apertures
+from msplatform.io.file_identity import file_sha256
 from msplatform.io.manifest_records import file_record
 
 def analyze_campaign(*,campaign_path,runs_root,threshold_mm=4.0):
@@ -23,28 +23,20 @@ def _sha(path: Path) -> str:
 
 class IdealAcceptanceApertureCampaignTest(unittest.TestCase):
     def test_analysis_identities_preserve_raw_bytes_and_uppercase(self) -> None:
-        modules = (
-            "paper1_j2_real_field_selection",
-        )
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "frozen-input.bin"
             from msplatform.applications.oa_three_zone_design import _file_record
             for payload in (b"", b"abc", b"a\r\nb\rc\n\x00\xff", b"x" * (1024 * 1024 + 1)):
                 path.write_bytes(payload)
-                self.assertEqual(_file_record(path)['sha256'],hashlib.sha256(payload).hexdigest().upper())
-                self.assertEqual(file_record(path)["sha256"],hashlib.sha256(payload).hexdigest().upper())
+                with self.subTest(bytes=len(payload)):
+                    expected = hashlib.sha256(payload).hexdigest().upper()
+                    self.assertEqual(_file_record(path)['sha256'], expected)
+                    self.assertEqual(file_record(path)["sha256"], expected)
+                    self.assertEqual(file_sha256(path), expected)
             with self.assertRaises(ValueError):
                 _file_record(Path(directory)/'absent.bin')
-            for name in modules:
-                module = importlib.import_module(
-                    "msplatform.workflows.oa_tof_design." + name
-                )
-                for payload in (b"", b"abc", b"a\r\nb\rc\n\x00\xff", b"x" * (1024 * 1024 + 1)):
-                    with self.subTest(module=name, bytes=len(payload)):
-                        path.write_bytes(payload)
-                        self.assertEqual(module._sha256(path), hashlib.sha256(payload).hexdigest().upper())
-                with self.assertRaises(FileNotFoundError):
-                    module._sha256(Path(directory) / "absent.bin")
+            with self.assertRaises(FileNotFoundError):
+                file_sha256(Path(directory) / "absent.bin")
 
     def _seal(self,run):
         project='rf_multipole_ion_optics_to_single_reflection_oa_tof_mass_analyzer';mode='rf_to_oatof_simion_single_flight'

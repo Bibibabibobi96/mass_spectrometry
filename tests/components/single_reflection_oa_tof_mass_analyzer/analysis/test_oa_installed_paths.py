@@ -45,13 +45,8 @@ for module in modules:
     assert Path(module.__file__).resolve().is_relative_to(install_root)
     if hasattr(module, "REPO_ROOT"):
         assert module.REPO_ROOT == install_root / "msplatform"
-try:
-    __import__("msplatform.workflows.oa_candidate.store_execution")
-except ModuleNotFoundError as error:
-    assert error.name in {"msplatform.workflows.oa_candidate.store_execution", "msplatform.workflows.oa_candidate"}
-else:
-    raise AssertionError("retired Candidate Store adapter remains importable")
 for retired in (
+    "msplatform.workflows.oa_candidate.store_execution",
     "msplatform.workflows.oa_tof_design.single_reflection_analysis",
     "msplatform.workflows.oa_tof_design.sync_geometry_contract",
     "msplatform.workflows.reflectron_compensation",

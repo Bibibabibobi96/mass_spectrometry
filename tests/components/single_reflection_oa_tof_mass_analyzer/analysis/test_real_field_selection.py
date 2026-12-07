@@ -189,14 +189,15 @@ class RealFieldSelectionTests(unittest.TestCase):
                 select_field_controls(covariance_bins=bins, state_scale=[1.] * 6, gradients=gradient, alternative_ids=["a", "b"])
 
     def test_retired_selector_and_arbitrary_stage_writer_cannot_execute(self):
+        self.assertIsNone(importlib.util.find_spec("msplatform.workflows"))
         for leaf in ("paper1_j2_real_field_selection", "record_paper1_stage_evidence", "paper1_stage_evidence"):
             name = "msplatform.workflows.oa_tof_design." + leaf
-            self.assertIsNone(importlib.util.find_spec(name))
             with tempfile.TemporaryDirectory() as outside:
                 result = subprocess.run([sys.executable, "-I", "-m", name, "--help"], cwd=outside,
                                         capture_output=True, text=True, timeout=30, check=False)
             self.assertNotEqual(result.returncode, 0)
             self.assertIn(name, result.stderr)
+            self.assertIn("No module named 'msplatform.workflows'", result.stderr)
 
 
 if __name__ == "__main__":

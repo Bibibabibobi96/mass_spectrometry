@@ -86,16 +86,17 @@ class IdealExperimentTests(unittest.TestCase):
             self.assertEqual({path.name for path in root.iterdir()}, {'author'})
 
     def test_retired_source_modules_cannot_import_or_execute(self):
+        self.assertIsNone(importlib.util.find_spec('msplatform.workflows'))
         for leaf in ('source_comparison', 'source_experiment', 'numerical_case', 'figures',
                      'acceptance_theory', 'slope_scan'):
             retired = 'msplatform.workflows.oa_tof_design.' + leaf
-            self.assertIsNone(importlib.util.find_spec(retired))
             with tempfile.TemporaryDirectory() as directory:
                 root = Path(directory)
                 result = subprocess.run([sys.executable, '-I', '-B', '-m', retired],
                     cwd=root, capture_output=True, timeout=20, check=False)
                 self.assertNotEqual(result.returncode, 0)
-                self.assertIn(b'No module named ' + retired.encode(), result.stderr)
+                self.assertIn(retired.encode(), result.stderr)
+                self.assertIn(b"No module named 'msplatform.workflows'", result.stderr)
                 self.assertEqual(list(root.iterdir()), [])
 
     def test_contract_rejects_unknown_missing_nonfinite_and_duplicate(self) -> None:

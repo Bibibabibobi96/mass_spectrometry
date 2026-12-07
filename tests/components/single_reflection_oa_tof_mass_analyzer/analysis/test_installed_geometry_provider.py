@@ -20,7 +20,7 @@ class InstalledGeometryProviderTests(unittest.TestCase):
         original = copy.deepcopy(study)
         result = resolve_component(study['component_requests']['tof']['design'])
         resolved, interface = result['resolved_design'], result['assembly_interface']
-        self.assertEqual(interface['schema_version'], 4)
+        self.assertEqual(interface['schema_version'], 5)
         self.assertEqual(interface['ports'], {})
         self.assertFalse(any('accelerator' in name for name in resolved))
         for forbidden in ('derived', 'simion_runtime', 'simion_geometry_build', 'simion_detector_marker', 'comsol_runtime'):
@@ -50,7 +50,7 @@ print(json.dumps({'schema':x['assembly_interface']['schema_version'],'module':re
             result = subprocess.run([sys.executable, '-I', '-B', '-c', code, str(candidate_src)], cwd=root,
                                     capture_output=True, text=True, encoding='utf-8', timeout=30)
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(json.loads(result.stdout)['schema'], 4)
+        self.assertEqual(json.loads(result.stdout)['schema'], 5)
 
     def test_unknown_example_and_conflicting_physical_input_rejected(self):
         with self.assertRaises(ValueError):

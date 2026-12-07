@@ -65,8 +65,14 @@ class SavedAxisAdmissionTests(unittest.TestCase):
                 self.assertEqual(sample.keywords['geometry'],{'path':'geometry'})
                 return {'status':'success','manifest':{}}
             policy={'limits':{'transient_run_directory_bytes':1},'artifact_retention':{}}
+            launcher = root / 'inert-comsol-launcher.exe'
+            matlab = root / 'matlab' / 'bin' / 'matlab.exe'
+            matlab.parent.mkdir(parents=True)
+            for executable in (launcher, matlab):
+                executable.write_bytes(b'Not invoked: tool admission fixture')
+            context = SimpleNamespace(tools={'comsol_launcher': launcher, 'matlab_root': matlab.parent.parent})
             with mock.patch.object(application,'guard_saved_axis_sources',source),mock.patch.object(application,'read_stage_policy',return_value=(policy,a)),mock.patch.object(application,'standalone_native_store',owner),mock.patch.object(application,'run_managed_stage',stage):
-                application.sample_saved_axis_field(OaSavedAxisFieldRequest('comsol',a,f,d),context=SimpleNamespace(),artifact_store=object())
+                application.sample_saved_axis_field(OaSavedAxisFieldRequest('comsol',a,f,d),context=context,artifact_store=object())
             self.assertEqual(events,['published','released'])
 
     def test_vector_sample_guard_rejects_bad_hash_without_dispatch(self):

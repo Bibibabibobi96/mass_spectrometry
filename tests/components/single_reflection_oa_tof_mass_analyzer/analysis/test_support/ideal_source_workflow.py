@@ -96,6 +96,7 @@ def retained_workspace() -> Iterator[Path]:
             owners = {}
             artifact_roots = set()
             store_roots = set()
+            store_capacity_checked = set()
             from msplatform.contracts.stage_wire import require_current_stage_wire
             for path in root.rglob('native-result-*.json'):
                 value = json.loads(path.read_text(encoding='utf-8-sig'))
@@ -105,8 +106,10 @@ def retained_workspace() -> Iterator[Path]:
                 if not run.is_relative_to(root.resolve()) or run in owners:
                     raise AssertionError('Test owner Result has an external or duplicate run identity')
                 owners[run] = value
+                capacity = value.get('capacity_session', {})
                 if (value.get('resume_action') is not None or value.get('writers_confirmed') is not True
-                        or value.get('capacity_session', {}).get('status') != 'released'):
+                        or (capacity.get('role') != 'store_native_stage_capacity'
+                            and capacity.get('status') != 'released')):
                     retain = True
             for path in root.rglob('capacity_session.json'):
                 if not (path.parent.name == 'logs' and path.parent.parent.parent.name == 'runs'):
@@ -119,6 +122,13 @@ def retained_workspace() -> Iterator[Path]:
                 artifact_roots.add(artifact_root)
                 if snapshot.get('role') == 'store_native_stage_capacity':
                     from msplatform.storage import ArtifactStore
+                    # A managed-stage Result intentionally retains its original
+                    # active admission snapshot. The parent's live Store decides closure.
+                    store_capacity_checked.add(run)
+                    final = owners.get(run, {}).get('capacity_session', {})
+                    if any(final.get(key) != snapshot[key] for key in ('role', 'artifact_root', 'lease_id', 'owner')):
+                        active.append(str(path))
+                        retain = True
                     store = ArtifactStore(artifact_root)
                     with store._db() as db:
                         reservations = db.execute('SELECT COUNT(*) FROM reservations').fetchone()[0]
@@ -139,6 +149,9 @@ def retained_workspace() -> Iterator[Path]:
                         or any(final.get(key) != snapshot[key] for key in ('artifact_root', 'lease_id', 'owner'))):
                     active.append(str(path))
                     retain = True
+            if any(value.get('capacity_session', {}).get('role') == 'store_native_stage_capacity'
+                   and run not in store_capacity_checked for run, value in owners.items()):
+                retain = True
             for artifact_root in artifact_roots - store_roots:
                 audit = load_capacity_protection_leases(artifact_root)
                 if audit['audit']:

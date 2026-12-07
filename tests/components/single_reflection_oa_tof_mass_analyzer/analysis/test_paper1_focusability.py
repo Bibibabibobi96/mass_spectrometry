@@ -767,9 +767,10 @@ class Paper1FocusabilityTest(unittest.TestCase):
             "msplatform.workflows.oa_tof_design.analyze_paper1_c2_stage",
             "msplatform.applications.oa_axial_focusability",
         )
+        self.assertIsNone(importlib.util.find_spec("msplatform.workflows"))
+        self.assertIsNone(importlib.util.find_spec("msplatform.applications.oa_axial_focusability"))
         with tempfile.TemporaryDirectory() as temporary:
             for name in names:
-                self.assertIsNone(importlib.util.find_spec(name))
                 result = subprocess.run(
                     [sys.executable, "-I", "-m", name, "--help"],
                     cwd=temporary,
@@ -779,6 +780,9 @@ class Paper1FocusabilityTest(unittest.TestCase):
                 )
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn(name, result.stderr)
+                missing = ("No module named 'msplatform.workflows'" if name.startswith("msplatform.workflows.")
+                           else f"No module named {name}")
+                self.assertIn(missing, result.stderr)
 
     def test_current_source_digest_fails_before_publication(self):
         with tempfile.TemporaryDirectory() as temporary:

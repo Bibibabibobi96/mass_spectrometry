@@ -323,13 +323,14 @@ class GapWorkingPointReportTests(unittest.TestCase):
         import subprocess, sys, importlib.util
 
         name = "msplatform.workflows.oa_tof_design.analyze_paper1_gap_working_point"
-        self.assertIsNone(importlib.util.find_spec(name))
+        self.assertIsNone(importlib.util.find_spec("msplatform.workflows"))
         with tempfile.TemporaryDirectory() as temporary:
             result = subprocess.run(
                 [sys.executable, "-I", "-m", name, "--help"], cwd=temporary, capture_output=True, text=True, check=False, timeout=60
             )
         self.assertNotEqual(result.returncode, 0)
         self.assertIn(name, result.stderr)
+        self.assertIn("No module named 'msplatform.workflows'", result.stderr)
 
 
 if __name__ == "__main__":

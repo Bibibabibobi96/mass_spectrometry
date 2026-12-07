@@ -36,11 +36,17 @@ class OaAxisSamplingTests(unittest.TestCase):
                 assets[asset]={'path':'simion/'+file.name,'bytes':file.stat().st_size,'sha256':hashlib.sha256(file.read_bytes()).hexdigest()}
             @contextmanager
             def guard(*args,**kwargs): yield {'assets':assets},sources
+            private = root / 'native_work'
+            private.mkdir()
+            test = self
             class Session:
                 expected_operation_ids=list(subject.OPERATIONS)
                 def __init__(self):
                     self.run_dir=run;self.result_dir=run/'results';self.log_dir=run/'logs';self.result_dir.mkdir();self.log_dir.mkdir();self.calls=[]
-                def declare_file(self,path,role): return path
+                def native_work_directory(self): return private
+                def declare_file(self,path,role):
+                    test.assertTrue(path.is_relative_to(run))
+                    return path
                 def run_process(self,name,**kwargs):
                     self.calls.append((name,kwargs)); number=self.expected_operation_ids.index(name)+1
                     marker=('SINGLE_REFLECTION_GEOMETRY_IOB=PASS' if number==1 else 'SINGLE_REFLECTION_GEOMETRY_IOB_REOPEN=PASS')
@@ -48,8 +54,12 @@ class OaAxisSamplingTests(unittest.TestCase):
                     runtime=self.run_dir/'oa_axis_runtime'
                     if number==1:
                         (runtime/'recorded-fields.iob').write_text('iob');(runtime/'recorded-fields.fly2').write_text('empty')
+                    test.assertEqual(kwargs.get('run_in_native_work', False), number == 3)
                     if number==3:
-                        env=kwargs['environment'];Path(env['OATOF_SIMION_FIELD_CSV']).write_text('region,sample_index,x_mm,y_mm,z_mm,Ez_V_per_m\n')
+                        env=kwargs['environment']
+                        wire=Path(env['OATOF_SIMION_FIELD_CSV'])
+                        test.assertEqual(wire, private/'simion_axis.native.csv')
+                        wire.write_text('region,sample_index,x_mm,y_mm,z_mm,Ez_V_per_m\n')
                         Path(env['OATOF_SIMION_FIELD_REPORT']).write_text('STATUS=PASS\n')
             session=Session()
             with mock.patch.object(subject,'structural_seed_path',return_value=resources/'seed'),mock.patch.object(subject,'native_resource_path',side_effect=lambda n:resources/n),mock.patch.object(subject, 'verify_record', wraps=subject.verify_record) as verify:
@@ -58,6 +68,8 @@ class OaAxisSamplingTests(unittest.TestCase):
             self.assertEqual([record['retention_role'] for record in formal_records], ['solver_native_binary'] * 4)
             self.assertEqual([x[0] for x in session.calls],list(subject.OPERATIONS))
             self.assertTrue(result['no_historical_iob_or_program'])
+            self.assertEqual(result['csv'], private/'simion_axis.native.csv')
+            self.assertFalse(list(run.rglob('*.csv')))
             self.assertEqual(len(result['instances']),4)
             self.assertEqual({p.name for p in (run/'oa_axis_runtime').glob('*.pa0')},{x['name'] for x in contract['derived']['simion_instances']})
 

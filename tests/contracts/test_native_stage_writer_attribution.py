@@ -122,7 +122,11 @@ class NativeStageWriterAttributionTests(unittest.TestCase):
                                   arguments=["-c", "pass"], scheduler_batch={}) for name in ("left", "right")]
                     session.run_process_group(specs, dispatch_plan={"role": "simion_repository_dispatch_plan"},
                                               group_id="fixture", role="GATE", stage="software_tests")
-                    return self._result()
+                    local = session.declare_file(session.artifact_run_dir/'windows/local/summary.json',
+                                                 'required_evidence')
+                    local.parent.mkdir(parents=True)
+                    local.write_text('{"status":"success","run_id":"local-window"}', encoding='utf-8')
+                    return dict(self._result(), output_paths=[local])
                 def outer(session):
                     records["child"] = self._stage(CHILD, ("left", "right"), leaf)["manifest"]
                     if parent_operations:

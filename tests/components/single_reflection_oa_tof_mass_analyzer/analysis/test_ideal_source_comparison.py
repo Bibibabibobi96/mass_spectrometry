@@ -202,6 +202,26 @@ class IdealSourceComparisonTests(unittest.TestCase):
 
 
 
+    def test_owned_workspace_uses_live_store_closure_not_active_admission_snapshot(self):
+        for live in (False, True):
+            with self.subTest(live=live), ExitStack() as provisional:
+                with retained_workspace() as root:
+                    store = ArtifactStore(root/'store')
+                    with store.inplace_asset('native_stage', 'cleanup-fixture') as (_, asset, _, seal):
+                        run = asset/'runs/closed-stage'
+                        (run/'logs').mkdir(parents=True)
+                        snapshot = dict(role='store_native_stage_capacity', status='active',
+                                        artifact_root=str(store.root), lease_id='fixture', owner='test:closed-stage')
+                        (run/'logs/capacity_session.json').write_text(json.dumps(snapshot), encoding='utf-8')
+                        seal()
+                    (root/'native-result-closed-stage.json').write_text(json.dumps(dict(
+                        schema_version=2, role='managed_stage_result', run_directory=str(run),
+                        writers_confirmed=True, resume_action=None, capacity_session=snapshot)), encoding='utf-8')
+                    if live:
+                        provisional.callback(shutil.rmtree, root)
+                        provisional.enter_context(store.reserve(4096))
+                self.assertEqual(root.exists(), live)
+
     def test_execute_requires_store_or_protected_parent_before_source_reads(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -211,7 +231,7 @@ class IdealSourceComparisonTests(unittest.TestCase):
             (parent / "run_manifest.json").write_text('{}', encoding="utf-8")
             before = {path: path.read_bytes() for path in parent.iterdir()}
             context = make_context(root / "arbitrary-target")
-            with patch.object(run_comparison, "_resolve_inputs") as command, \
+            with patch.object(run_comparison, "resolve_author_inputs") as command, \
                     patch.object(run_comparison, "_source_references") as source_reads:
                 with self.assertRaisesRegex(ValueError, "explicit ArtifactStore or protected parent scope"):
                     run_comparison.execute(root / "unread-experiment.json", input_root=root,
@@ -231,7 +251,7 @@ class IdealSourceComparisonTests(unittest.TestCase):
             parent_scope = dict(store=store, produced=[], retain_source_assets=True,
                 required_source_assets=set(), parent_run_id="parent-store-run", published_path=None)
             with patch("msplatform.execution.owner.current_managed_native_store", return_value=parent_scope), \
-                    patch.object(run_comparison, "_resolve_inputs") as source_reads:
+                    patch.object(run_comparison, "resolve_author_inputs") as source_reads:
                 with self.assertRaisesRegex(ValueError, "must use the parent Store"):
                     run_comparison.execute(input_root / "config/experiments/ideal_source_comparison.json",
                         input_root=input_root, context=context, seed=73,
