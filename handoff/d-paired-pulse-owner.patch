@@ -1,0 +1,583 @@
+diff --git a/src/msplatform/adapters/simion/resources/frontend_flight_support.ps1 b/src/msplatform/adapters/simion/resources/frontend_flight_support.ps1
+index cfda399..37c96d6 100644
+--- a/src/msplatform/adapters/simion/resources/frontend_flight_support.ps1
++++ b/src/msplatform/adapters/simion/resources/frontend_flight_support.ps1
+@@ -182,180 +182,3 @@ function Invoke-FrontendIobBuild {
+     throw
+   }
+ }
+-
+-function Invoke-FrontendFlightPhase {
+-  <# Scientific state/source/phase compilation stays in the explicitly supplied
+-     runtime module. This mechanism owns only the existing automatic dispatch,
+-     initial resource observation and remaining work; the GUI case is assembled. #>
+-  [CmdletBinding()]
+-  param(
+-    $NativeOperations=$null,[string]$NativeResourceReleaseId='simion',
+-    [Parameter(Mandatory)]$Package,
+-    [Parameter(Mandatory)][string]$RunDirectory,
+-    [Parameter(Mandatory)][string]$ProjectRunsRoot,
+-    [Parameter(Mandatory)][string]$RepoRoot,[Parameter(Mandatory)][string]$Python,
+-    [Parameter(Mandatory)][string]$RuntimeModule,
+-    [Parameter(Mandatory)][string]$SimionExe,[Parameter(Mandatory)]$Limits,
+-    [Parameter(Mandatory)][ValidatePattern('^[a-z][a-z0-9_]*$')][string]$Phase,
+-    [Nullable[double]]$PulseTimeUs=$null,
+-    [string]$SharedTimesPath='',
+-    [string[]]$RuntimeInputArguments=@(),
+-    [string]$FixedDispatchPlanPath='',
+-    [string]$ContinuationPlanPath='',
+-    $ContinuationWorkbench=$null,
+-    [string]$WorkbenchReceiptPath='',
+-    $Prepared=$null,
+-    [scriptblock]$IobVerification=$null,
+-    [scriptblock]$OnProcessCompleted=$null
+-  )
+-  $context=@{Python=$Python;RepoRoot=$RepoRoot;RunDirectory=$RunDirectory}
+-  $native=@{NativeOperations=$NativeOperations;NativeResourceReleaseId=$NativeResourceReleaseId;Package=$Package;RunDirectory=$RunDirectory;SimionExe=$SimionExe;Limits=$Limits;Phase=$Phase;Python=$Python;RepoRoot=$RepoRoot}
+-  if($IobVerification){$native.IobVerification=$IobVerification}
+-  $phaseArgs=@('--run',$RunDirectory,'--phase',$Phase)+$RuntimeInputArguments
+-  if($SharedTimesPath){$phaseArgs+=@('--shared-times-json',$SharedTimesPath)}
+-  if($null-ne$PulseTimeUs){$phaseArgs+=@('--pulse-time-us',([double]$PulseTimeUs).ToString('G17',[Globalization.CultureInfo]::InvariantCulture))}
+-  if($null-eq$Prepared){
+-    $Prepared=Invoke-FrontendRuntimePython @context -Name "$Phase.prepare-dispatch" `
+-      -Arguments (@('-m',$RuntimeModule,'prepare-dispatch')+$phaseArgs) -Json
+-  }
+-  $recovery=([bool]$FixedDispatchPlanPath -or [bool]$ContinuationPlanPath)
+-  if($recovery-and((-not$FixedDispatchPlanPath)-or(-not$ContinuationPlanPath))){throw 'Recovery requires both fixed dispatch and continuation plan paths.'}
+-  $profiles=Join-Path $RunDirectory "results/$Phase.resource_profiles.json"
+-  $dispatch=Join-Path $RunDirectory "results/$Phase.dispatch_plan.json"
+-  $usage=Join-Path $RunDirectory "results/$Phase.resource_usage.json"
+-  if($recovery){
+-    $dispatch=[IO.Path]::GetFullPath($FixedDispatchPlanPath)
+-    if(-not(Test-Path -LiteralPath $dispatch -PathType Leaf)){throw 'Frozen recovery dispatch plan is missing.'}
+-    if(-not(Test-Path -LiteralPath $ContinuationPlanPath -PathType Leaf)){throw 'Frozen whole-unit continuation plan is missing.'}
+-    $scheduler=@()
+-  }else{
+-    Invoke-FrontendRuntimePython @context -Name "$Phase.resource-profile-discover" `
+-      -Arguments @('-m','msplatform.execution.resource_profile','discover','--runs-root',$ProjectRunsRoot,'--output',$profiles)
+-    $scheduler=@('-m','msplatform.execution.simion_dispatch','--request',[string]$Prepared.dispatch_request_path,'--profiles',$profiles,'--output',$dispatch)
+-    Invoke-FrontendRuntimePython @context -Name "$Phase.dispatch-plan" -Arguments $scheduler
+-  }
+-  $plan=Get-Content -LiteralPath $dispatch -Raw|ConvertFrom-Json -Depth 100
+-  $initial=if($null-ne$ContinuationWorkbench){$ContinuationWorkbench}else{Invoke-FrontendRuntimePython @context -Name "$Phase.materialize-initial" `
+-    -Arguments (@('-m',$RuntimeModule,'materialize-batches')+$phaseArgs+@('--batch-plan',$dispatch)) -Json}
+-  $observedIndex=$null;$firstSpecification=$null;$replan=$null;$afterDrain=$null
+-  if((-not$recovery)-and$plan.estimation.kind-eq'initial_observation'){
+-    $provisional=Join-Path $RunDirectory "results/$Phase.provisional_dispatch_plan.json"
+-    Copy-Item -LiteralPath $dispatch -Destination $provisional
+-    $first=@($initial.batches)[0]
+-    $null=Invoke-FrontendIobBuild @native -Case $first
+-    # Publish the original initial observation interval and its built controls before it can
+-    # start. A later replan failure must retain the actual first-batch identity.
+-    if($WorkbenchReceiptPath){Write-RunJson -Path $WorkbenchReceiptPath -Value $initial -Depth 100}
+-    $observedIndex=[int]$first.index
+-    $afterDrain={
+-      if($IobVerification){
+-        & $IobVerification -Operation after_first_fly -Case $first -BuildResult $null -Phase $Phase -RunDirectory $RunDirectory `
+-          -SimionExe $SimionExe -Limits $Limits -Python $Python -RepoRoot $RepoRoot
+-      }
+-    }
+-    $replan={
+-      param($observed)
+-      $firstBatchCompleted=[bool]$observed.process_record.completed
+-      $adaptive=$scheduler+@('--observed-initial-peak-bytes',"$($observed.observed_peak_process_tree_working_set_bytes)",
+-        '--observed-initial-cpu-percent',"$($observed.observed_process_cpu_percent)",
+-        '--observed-background-cpu-percent',"$($observed.observed_background_cpu_percent)",
+-        '--available-memory-bytes',"$($observed.available_memory_bytes)",'--total-physical-memory-bytes',"$($observed.total_physical_memory_bytes)")
+-      if($firstBatchCompleted){$adaptive+='--first-batch-completed'}
+-      Invoke-FrontendRuntimePython @context -Name "$Phase.dispatch-followup" -Arguments $adaptive
+-    }
+-    $firstSpecification=New-FrontendFlightSpecification -Package $Package -Case $first -SimionExe $SimionExe -RepoRoot $RepoRoot
+-  }
+-  if($recovery-and$plan.PSObject.Properties['estimation']-and$plan.estimation.PSObject.Properties['recovered_missing_observation']-and
+-      [bool]$plan.estimation.recovered_missing_observation){
+-    $replayPlan=Get-Content -LiteralPath $ContinuationPlanPath -Raw|ConvertFrom-Json -Depth 100
+-    $replayKeys=@($replayPlan.units|Where-Object{$_.action-eq'replay'}|ForEach-Object{[string]$_.key})
+-    if($replayKeys.Count-gt0){
+-      $missing=@($initial.batches|Where-Object{[string]$_.case_id-ceq$replayKeys[0]})
+-      if($missing.Count-ne1){throw 'Unobserved recovered dispatch lacks its unique missing unit.'}
+-      $first=$missing[0];$observedIndex=[int]$first.index
+-      $null=Invoke-FrontendIobBuild @native -Case $first
+-      if($WorkbenchReceiptPath){Write-RunJson -Path $WorkbenchReceiptPath -Value $initial -Depth 100}
+-      $firstSpecification=New-FrontendFlightSpecification -Package $Package -Case $first -SimionExe $SimionExe -RepoRoot $RepoRoot
+-      $replan={param($observed)
+-        $arguments=@('-m','msplatform.execution.simion_dispatch','--recovered-missing-plan',$dispatch,'--output',$dispatch,
+-          '--observed-initial-peak-bytes',[string]$observed.observed_peak_process_tree_working_set_bytes,
+-          '--observed-initial-cpu-percent',[string]$observed.observed_process_cpu_percent,
+-          '--observed-background-cpu-percent',[string]$observed.observed_background_cpu_percent,
+-          '--available-memory-bytes',[string]$observed.available_memory_bytes,
+-          '--total-physical-memory-bytes',[string]$observed.total_physical_memory_bytes)
+-        if($observed.process_record.completed){$arguments+='--first-batch-completed'}
+-        Invoke-FrontendRuntimePython @context -Name "$Phase.recovered-missing-dispatch" -Arguments $arguments
+-      }
+-      $afterDrain={if($IobVerification){& $IobVerification -Operation after_first_fly -Case $first -BuildResult $null -Phase $Phase -RunDirectory $RunDirectory -SimionExe $SimionExe -Limits $Limits -Python $Python -RepoRoot $RepoRoot}}
+-    }
+-  }
+-  $prepareRemaining={
+-    param($observed)
+-    $materialized=if($recovery){$initial}else{Invoke-FrontendRuntimePython @context -Name "$Phase.materialize-complete" `
+-      -Arguments (@('-m',$RuntimeModule,'materialize-batches')+$phaseArgs+@('--batch-plan',$dispatch)) -Json}
+-    if($materialized.coverage-ne'complete_population'-or@($materialized.pending_particle_ids).Count){throw 'Final frontend dispatch does not cover the complete mother source.'}
+-    $pending=@($materialized.batches|Where-Object{$null-eq$observedIndex-or[int]$_.index-ne$observedIndex})
+-    if($recovery){
+-      $continuation=Get-Content -LiteralPath $ContinuationPlanPath -Raw|ConvertFrom-Json -Depth 100
+-      $units=@{};foreach($unit in @($continuation.units)){$units[[string]$unit.key]=$unit}
+-      $reused=@()
+-      $pending=@($pending|Where-Object{
+-        $unit=$units[[string]$_.case_id]
+-        if($null-eq$unit){throw "Recovery plan lacks current batch $($_.case_id)."}
+-        if($unit.action-eq'reuse'){
+-          $_|Add-Member -NotePropertyName continuation_source -NotePropertyValue $unit -Force
+-          $reused+=$_
+-          return $false
+-        }
+-        if($unit.action-cne'replay'){throw "Recovery action differs for $($_.case_id)."}
+-        return $true
+-      })
+-      $materialized|Add-Member -NotePropertyName reused_batches -NotePropertyValue @($reused) -Force
+-    }
+-    # Publish small prepared controls before workers start so a managed failed
+-    # run can retain already complete batches through its normal manifest.
+-    if($WorkbenchReceiptPath){Write-RunJson -Path $WorkbenchReceiptPath -Value $materialized -Depth 100}
+-    foreach($case in $pending){
+-      $null=Invoke-FrontendIobBuild @native -Case $case
+-      if($WorkbenchReceiptPath){Write-RunJson -Path $WorkbenchReceiptPath -Value $materialized -Depth 100}
+-    }
+-    if((-not$recovery)-and$null-ne$materialized.gui_case){$null=Invoke-FrontendIobBuild @native -Case $materialized.gui_case}
+-    $specifications=@($pending|ForEach-Object{New-FrontendFlightSpecification -Package $Package -Case $_ -SimionExe $SimionExe -RepoRoot $RepoRoot})
+-    [pscustomobject]@{pending=$specifications;materialized=$materialized}
+-  }
+-  # Capture the caller's callback and function implementation before the public
+-  # batch owner introduces its own OnProcessCompleted dynamic parameter scope.
+-  $completionWriter=${function:Add-FrontendNativeOperation}
+-  $scientificCompletion=$OnProcessCompleted
+-  $completionOperations=$NativeOperations
+-  $completionReleaseId=$NativeResourceReleaseId
+-  $completionPhase=$Phase
+-  $completion={param($record)
+-    if($null-ne$completionOperations){& $completionWriter -NativeOperations $completionOperations -NativeResourceReleaseId $completionReleaseId -OperationId ($completionPhase+'.fly.'+[string]$record.name) -ProcessRecord $record}
+-    if($scientificCompletion){& $scientificCompletion $record}
+-  }.GetNewClosure()
+-  $wave=Invoke-SimionBatchPhase -DispatchPlanPath $dispatch -RunDir $RunDirectory -UsagePath $usage `
+-    -FirstSpecification $firstSpecification -Replan $replan -PrepareRemaining $prepareRemaining -AfterDrain $afterDrain `
+-    -OnProcessCompleted $completion
+-  $materialized=$wave.prepared.materialized
+-  if($wave.resource_budget_exceeded-or@($wave.processes|Where-Object{[int]$_.exit_code-ne0}).Count){
+-    try{throw "Frontend $Phase batch flight failed."}catch{
+-      $_.Exception.Data['simion_wave_writer_completion_confirmed']=-not[bool]$wave.resource_budget_exceeded
+-      throw
+-    }
+-  }
+-  if($recovery-and@($wave.prepared.pending).Count-eq0-and@($wave.processes).Count-eq0){
+-    $materialized|Add-Member -NotePropertyName native_process_records -NotePropertyValue @() -Force
+-    return $materialized
+-  }
+-  $materialized|Add-Member -NotePropertyName native_process_records -NotePropertyValue @($wave.processes) -Force
+-  Complete-ResourceUsage -RunDir $RunDirectory -UsagePath $usage|Out-Null
+-  if($null-ne$observedIndex-and-not$recovery){
+-    $profileName=if($Phase-eq'extraction'){'simion_resource_profile.json'}else{"$Phase.simion_resource_profile.json"}
+-    Invoke-FrontendRuntimePython @context -Name "$Phase.resource-profile-publish" -Arguments @(
+-      '-m','msplatform.execution.resource_profile','publish','--run-id',([IO.Path]::GetFileName($RunDirectory)),
+-      '--resource-usage',$usage,'--dispatch-plan',$dispatch,'--resource-usage-relative-path',"results/$Phase.resource_usage.json",
+-      '--dispatch-plan-relative-path',"results/$Phase.dispatch_plan.json",'--output',(Join-Path $RunDirectory "results/$profileName"))
+-  }
+-  return $materialized
+-}
+diff --git a/src/msplatform/applications/resources/paired_pulse_phase.ps1 b/src/msplatform/applications/resources/paired_pulse_phase.ps1
+index f4fb925..d90b736 100644
+--- a/src/msplatform/applications/resources/paired_pulse_phase.ps1
++++ b/src/msplatform/applications/resources/paired_pulse_phase.ps1
+@@ -61,6 +61,182 @@ function Invoke-PulsePython {
+     return Get-Content -LiteralPath $stdout -Raw|ConvertFrom-Json -AsHashtable -Depth 100
+   }
+ }
++function Invoke-PairedPulseFlightPhase {
++  <# Scientific state/source/phase compilation stays in the explicitly supplied
++     runtime module. This mechanism owns only the existing automatic dispatch,
++     initial resource observation and remaining work; the GUI case is assembled. #>
++  [CmdletBinding()]
++  param(
++    $NativeOperations=$null,[string]$NativeResourceReleaseId='simion',
++    [Parameter(Mandatory)]$Package,
++    [Parameter(Mandatory)][string]$RunDirectory,
++    [Parameter(Mandatory)][string]$ProjectRunsRoot,
++    [Parameter(Mandatory)][string]$RepoRoot,[Parameter(Mandatory)][string]$Python,
++    [Parameter(Mandatory)][string]$SimionExe,[Parameter(Mandatory)]$Limits,
++    [Parameter(Mandatory)][ValidatePattern('^[a-z][a-z0-9_]*$')][string]$Phase,
++    [Nullable[double]]$PulseTimeUs=$null,
++    [string]$SharedTimesPath='',
++    [string[]]$RuntimeInputArguments=@(),
++    [string]$FixedDispatchPlanPath='',
++    [string]$ContinuationPlanPath='',
++    $ContinuationWorkbench=$null,
++    [string]$WorkbenchReceiptPath='',
++    $Prepared=$null,
++    [scriptblock]$IobVerification=$null,
++    [scriptblock]$OnProcessCompleted=$null
++  )
++  $context=@{Python=$Python;RepoRoot=$RepoRoot;RunDirectory=$RunDirectory}
++  $native=@{NativeOperations=$NativeOperations;NativeResourceReleaseId=$NativeResourceReleaseId;Package=$Package;RunDirectory=$RunDirectory;SimionExe=$SimionExe;Limits=$Limits;Phase=$Phase;Python=$Python;RepoRoot=$RepoRoot}
++  if($IobVerification){$native.IobVerification=$IobVerification}
++  $phaseArgs=@('--run',$RunDirectory,'--phase',$Phase)+$RuntimeInputArguments
++  if($SharedTimesPath){$phaseArgs+=@('--shared-times-json',$SharedTimesPath)}
++  if($null-ne$PulseTimeUs){$phaseArgs+=@('--pulse-time-us',([double]$PulseTimeUs).ToString('G17',[Globalization.CultureInfo]::InvariantCulture))}
++  if($null-eq$Prepared){
++    $Prepared=Invoke-FrontendRuntimePython @context -Name "$Phase.prepare-dispatch" `
++      -Arguments (@('-m','msplatform.applications.paired_accelerator_pulse','prepare-dispatch')+$phaseArgs) -Json
++  }
++  $recovery=([bool]$FixedDispatchPlanPath -or [bool]$ContinuationPlanPath)
++  if($recovery-and((-not$FixedDispatchPlanPath)-or(-not$ContinuationPlanPath))){throw 'Recovery requires both fixed dispatch and continuation plan paths.'}
++  $profiles=Join-Path $RunDirectory "results/$Phase.resource_profiles.json"
++  $dispatch=Join-Path $RunDirectory "results/$Phase.dispatch_plan.json"
++  $usage=Join-Path $RunDirectory "results/$Phase.resource_usage.json"
++  if($recovery){
++    $dispatch=[IO.Path]::GetFullPath($FixedDispatchPlanPath)
++    if(-not(Test-Path -LiteralPath $dispatch -PathType Leaf)){throw 'Frozen recovery dispatch plan is missing.'}
++    if(-not(Test-Path -LiteralPath $ContinuationPlanPath -PathType Leaf)){throw 'Frozen whole-unit continuation plan is missing.'}
++    $scheduler=@()
++  }else{
++    Invoke-FrontendRuntimePython @context -Name "$Phase.resource-profile-discover" `
++      -Arguments @('-m','msplatform.execution.resource_profile','discover','--runs-root',$ProjectRunsRoot,'--output',$profiles)
++    $scheduler=@('-m','msplatform.execution.simion_dispatch','--request',[string]$Prepared.dispatch_request_path,'--profiles',$profiles,'--output',$dispatch)
++    Invoke-FrontendRuntimePython @context -Name "$Phase.dispatch-plan" -Arguments $scheduler
++  }
++  $plan=Get-Content -LiteralPath $dispatch -Raw|ConvertFrom-Json -Depth 100
++  $initial=if($null-ne$ContinuationWorkbench){$ContinuationWorkbench}else{Invoke-FrontendRuntimePython @context -Name "$Phase.materialize-initial" `
++    -Arguments (@('-m','msplatform.applications.paired_accelerator_pulse','materialize-batches')+$phaseArgs+@('--batch-plan',$dispatch)) -Json}
++  $observedIndex=$null;$firstSpecification=$null;$replan=$null;$afterDrain=$null
++  if((-not$recovery)-and$plan.estimation.kind-eq'initial_observation'){
++    $provisional=Join-Path $RunDirectory "results/$Phase.provisional_dispatch_plan.json"
++    Copy-Item -LiteralPath $dispatch -Destination $provisional
++    $first=@($initial.batches)[0]
++    $null=Invoke-FrontendIobBuild @native -Case $first
++    # Publish the original initial observation interval and its built controls before it can
++    # start. A later replan failure must retain the actual first-batch identity.
++    if($WorkbenchReceiptPath){Write-RunJson -Path $WorkbenchReceiptPath -Value $initial -Depth 100}
++    $observedIndex=[int]$first.index
++    $afterDrain={
++      if($IobVerification){
++        & $IobVerification -Operation after_first_fly -Case $first -BuildResult $null -Phase $Phase -RunDirectory $RunDirectory `
++          -SimionExe $SimionExe -Limits $Limits -Python $Python -RepoRoot $RepoRoot
++      }
++    }
++    $replan={
++      param($observed)
++      $firstBatchCompleted=[bool]$observed.process_record.completed
++      $adaptive=$scheduler+@('--observed-initial-peak-bytes',"$($observed.observed_peak_process_tree_working_set_bytes)",
++        '--observed-initial-cpu-percent',"$($observed.observed_process_cpu_percent)",
++        '--observed-background-cpu-percent',"$($observed.observed_background_cpu_percent)",
++        '--available-memory-bytes',"$($observed.available_memory_bytes)",'--total-physical-memory-bytes',"$($observed.total_physical_memory_bytes)")
++      if($firstBatchCompleted){$adaptive+='--first-batch-completed'}
++      Invoke-FrontendRuntimePython @context -Name "$Phase.dispatch-followup" -Arguments $adaptive
++    }
++    $firstSpecification=New-FrontendFlightSpecification -Package $Package -Case $first -SimionExe $SimionExe -RepoRoot $RepoRoot
++  }
++  if($recovery-and$plan.PSObject.Properties['estimation']-and$plan.estimation.PSObject.Properties['recovered_missing_observation']-and
++      [bool]$plan.estimation.recovered_missing_observation){
++    $replayPlan=Get-Content -LiteralPath $ContinuationPlanPath -Raw|ConvertFrom-Json -Depth 100
++    $replayKeys=@($replayPlan.units|Where-Object{$_.action-eq'replay'}|ForEach-Object{[string]$_.key})
++    if($replayKeys.Count-gt0){
++      $missing=@($initial.batches|Where-Object{[string]$_.case_id-ceq$replayKeys[0]})
++      if($missing.Count-ne1){throw 'Unobserved recovered dispatch lacks its unique missing unit.'}
++      $first=$missing[0];$observedIndex=[int]$first.index
++      $null=Invoke-FrontendIobBuild @native -Case $first
++      if($WorkbenchReceiptPath){Write-RunJson -Path $WorkbenchReceiptPath -Value $initial -Depth 100}
++      $firstSpecification=New-FrontendFlightSpecification -Package $Package -Case $first -SimionExe $SimionExe -RepoRoot $RepoRoot
++      $replan={param($observed)
++        $arguments=@('-m','msplatform.execution.simion_dispatch','--recovered-missing-plan',$dispatch,'--output',$dispatch,
++          '--observed-initial-peak-bytes',[string]$observed.observed_peak_process_tree_working_set_bytes,
++          '--observed-initial-cpu-percent',[string]$observed.observed_process_cpu_percent,
++          '--observed-background-cpu-percent',[string]$observed.observed_background_cpu_percent,
++          '--available-memory-bytes',[string]$observed.available_memory_bytes,
++          '--total-physical-memory-bytes',[string]$observed.total_physical_memory_bytes)
++        if($observed.process_record.completed){$arguments+='--first-batch-completed'}
++        Invoke-FrontendRuntimePython @context -Name "$Phase.recovered-missing-dispatch" -Arguments $arguments
++      }
++      $afterDrain={if($IobVerification){& $IobVerification -Operation after_first_fly -Case $first -BuildResult $null -Phase $Phase -RunDirectory $RunDirectory -SimionExe $SimionExe -Limits $Limits -Python $Python -RepoRoot $RepoRoot}}
++    }
++  }
++  $prepareRemaining={
++    param($observed)
++    $materialized=if($recovery){$initial}else{Invoke-FrontendRuntimePython @context -Name "$Phase.materialize-complete" `
++      -Arguments (@('-m','msplatform.applications.paired_accelerator_pulse','materialize-batches')+$phaseArgs+@('--batch-plan',$dispatch)) -Json}
++    if($materialized.coverage-ne'complete_population'-or@($materialized.pending_particle_ids).Count){throw 'Final frontend dispatch does not cover the complete mother source.'}
++    $pending=@($materialized.batches|Where-Object{$null-eq$observedIndex-or[int]$_.index-ne$observedIndex})
++    if($recovery){
++      $continuation=Get-Content -LiteralPath $ContinuationPlanPath -Raw|ConvertFrom-Json -Depth 100
++      $units=@{};foreach($unit in @($continuation.units)){$units[[string]$unit.key]=$unit}
++      $reused=@()
++      $pending=@($pending|Where-Object{
++        $unit=$units[[string]$_.case_id]
++        if($null-eq$unit){throw "Recovery plan lacks current batch $($_.case_id)."}
++        if($unit.action-eq'reuse'){
++          $_|Add-Member -NotePropertyName continuation_source -NotePropertyValue $unit -Force
++          $reused+=$_
++          return $false
++        }
++        if($unit.action-cne'replay'){throw "Recovery action differs for $($_.case_id)."}
++        return $true
++      })
++      $materialized|Add-Member -NotePropertyName reused_batches -NotePropertyValue @($reused) -Force
++    }
++    # Publish small prepared controls before workers start so a managed failed
++    # run can retain already complete batches through its normal manifest.
++    if($WorkbenchReceiptPath){Write-RunJson -Path $WorkbenchReceiptPath -Value $materialized -Depth 100}
++    foreach($case in $pending){
++      $null=Invoke-FrontendIobBuild @native -Case $case
++      if($WorkbenchReceiptPath){Write-RunJson -Path $WorkbenchReceiptPath -Value $materialized -Depth 100}
++    }
++    if((-not$recovery)-and$null-ne$materialized.gui_case){$null=Invoke-FrontendIobBuild @native -Case $materialized.gui_case}
++    $specifications=@($pending|ForEach-Object{New-FrontendFlightSpecification -Package $Package -Case $_ -SimionExe $SimionExe -RepoRoot $RepoRoot})
++    [pscustomobject]@{pending=$specifications;materialized=$materialized}
++  }
++  # Capture the caller's callback and function implementation before the public
++  # batch owner introduces its own OnProcessCompleted dynamic parameter scope.
++  $completionWriter=${function:Add-FrontendNativeOperation}
++  $scientificCompletion=$OnProcessCompleted
++  $completionOperations=$NativeOperations
++  $completionReleaseId=$NativeResourceReleaseId
++  $completionPhase=$Phase
++  $completion={param($record)
++    if($null-ne$completionOperations){& $completionWriter -NativeOperations $completionOperations -NativeResourceReleaseId $completionReleaseId -OperationId ($completionPhase+'.fly.'+[string]$record.name) -ProcessRecord $record}
++    if($scientificCompletion){& $scientificCompletion $record}
++  }.GetNewClosure()
++  $wave=Invoke-SimionBatchPhase -DispatchPlanPath $dispatch -RunDir $RunDirectory -UsagePath $usage `
++    -FirstSpecification $firstSpecification -Replan $replan -PrepareRemaining $prepareRemaining -AfterDrain $afterDrain `
++    -OnProcessCompleted $completion
++  $materialized=$wave.prepared.materialized
++  if($wave.resource_budget_exceeded-or@($wave.processes|Where-Object{[int]$_.exit_code-ne0}).Count){
++    try{throw "Frontend $Phase batch flight failed."}catch{
++      $_.Exception.Data['simion_wave_writer_completion_confirmed']=-not[bool]$wave.resource_budget_exceeded
++      throw
++    }
++  }
++  if($recovery-and@($wave.prepared.pending).Count-eq0-and@($wave.processes).Count-eq0){
++    $materialized|Add-Member -NotePropertyName native_process_records -NotePropertyValue @() -Force
++    return $materialized
++  }
++  $materialized|Add-Member -NotePropertyName native_process_records -NotePropertyValue @($wave.processes) -Force
++  Complete-ResourceUsage -RunDir $RunDirectory -UsagePath $usage|Out-Null
++  if($null-ne$observedIndex-and-not$recovery){
++    $profileName=if($Phase-eq'extraction'){'simion_resource_profile.json'}else{"$Phase.simion_resource_profile.json"}
++    Invoke-FrontendRuntimePython @context -Name "$Phase.resource-profile-publish" -Arguments @(
++      '-m','msplatform.execution.resource_profile','publish','--run-id',([IO.Path]::GetFileName($RunDirectory)),
++      '--resource-usage',$usage,'--dispatch-plan',$dispatch,'--resource-usage-relative-path',"results/$Phase.resource_usage.json",
++      '--dispatch-plan-relative-path',"results/$Phase.dispatch_plan.json",'--output',(Join-Path $RunDirectory "results/$profileName"))
++  }
++  return $materialized
++}
++
+ function Invoke-PairedPulseBaseline {
+   Assert-PairedPulseCapability -ExpectedPhase baseline
+   $seed=Join-Path $frozen.execution_root 'src/msplatform/adapters/simion/resources/1_instance_seed.iob'
+@@ -92,8 +268,8 @@ function Invoke-PairedPulseBaseline {
+     }
+   }
+   Set-PairedStage 'simion_flight'
+-  $workbench=Invoke-FrontendFlightPhase -Package $package -RunDirectory $package.artifact_run_dir -ProjectRunsRoot (Split-Path -Parent $package.artifact_run_dir) `
+-    -RepoRoot $frozen.execution_root -Python $Python -RuntimeModule msplatform.applications.paired_accelerator_pulse `
++  $workbench=Invoke-PairedPulseFlightPhase -Package $package -RunDirectory $package.artifact_run_dir -ProjectRunsRoot (Split-Path -Parent $package.artifact_run_dir) `
++    -RepoRoot $frozen.execution_root -Python $Python `
+     -SimionExe $SimionExe -Limits ([pscustomobject]$budget.limits) -Phase pulse -RuntimeInputArguments $runtimeInputs -WorkbenchReceiptPath $workbenchPath `
+     -IobVerification ${function:Confirm-PulseIobVerification} -NativeOperations $nativeOperations -NativeResourceReleaseId ([string]$lease.token) `
+     -OnProcessCompleted {param($record) Write-FrontendBatchCheckpoint -Record $record -Phase 'pulse' -RunDirectory $package.artifact_run_dir `
+diff --git a/tests/assembly/frontend/test_frontend_flight_continuation.py b/tests/assembly/frontend/test_frontend_flight_continuation.py
+index 975a569..03e3f74 100644
+--- a/tests/assembly/frontend/test_frontend_flight_continuation.py
++++ b/tests/assembly/frontend/test_frontend_flight_continuation.py
+@@ -13,6 +13,21 @@ REPO = Path(__file__).resolve().parents[3]
+ SUPPORT = REPO / "src/msplatform/adapters/simion/resources/frontend_flight_support.ps1"
+ 
+ 
++def _load_paired_phase(script: str) -> str:
++    """Load the real application function without invoking the entry script."""
++    return script.replace(". $Support\n", ". $Support\n" + _PAIRED_PHASE_FUNCTION, 1)
++
++
++_PAIRED_PHASE_FUNCTION = r"""$Owner=Join-Path (Split-Path -Parent $Support) '../../../applications/resources/paired_pulse_phase.ps1'
++$tokens=$null;$errors=$null
++$ast=[Management.Automation.Language.Parser]::ParseFile($Owner,[ref]$tokens,[ref]$errors)
++if($errors.Count-ne0){throw $errors[0]}
++$node=$ast.Find({param($n)$n-is[Management.Automation.Language.FunctionDefinitionAst]-and$n.Name-eq'Invoke-PairedPulseFlightPhase'},$true)
++if($null-eq$node-or(Get-Command Invoke-FrontendFlightPhase -ErrorAction SilentlyContinue)){throw 'Paired phase owner is missing or still duplicated'}
++. ([scriptblock]::Create($node.Extent.Text))
++"""
++
++
+ @unittest.skipUnless(shutil.which("pwsh"), "PowerShell 7 unavailable")
+ class FrontendFlightContinuationTests(unittest.TestCase):
+ 
+@@ -36,6 +51,7 @@ function New-Case($index){[pscustomobject]@{index=$index;case_id="batch_$index";
+ $script:builds=0;$script:drains=0;$script:verified=0
+ function Invoke-FrontendRuntimePython {param($Python,$RepoRoot,$RunDirectory,$Name,$Arguments,[switch]$Json)
+  if($Name-like '*.dispatch-plan'){@{estimation=@{kind='initial_observation'}}|ConvertTo-Json|Set-Content (Join-Path $Root 'results/extraction.dispatch_plan.json')}
++ if($Name-like '*.materialize-*'-and(($Arguments[0..2]-join '|')-cne'-m|msplatform.applications.paired_accelerator_pulse|materialize-batches')){throw 'Wrong paired materialization module or action'}
+  if($Name-like '*.materialize-initial'){return [pscustomobject]@{batches=@((New-Case 1))}}
+  if($Name-like '*.materialize-complete'){return [pscustomobject]@{coverage='complete_population';pending_particle_ids=@();batches=@((New-Case 1),(New-Case 2));gui_case=$null}}
+ }
+@@ -58,7 +74,7 @@ function Invoke-ResourceBudgetedProcesses {param($DispatchPlanPath,$RunDir,$Usag
+  return @{resource_budget_exceeded=$false;processes=@(@{id=42;exit_code=0})}
+ }
+ try{
+- Invoke-FrontendFlightPhase -Package ([pscustomobject]@{artifact_run_dir=$Root;python="unused"}) -RunDirectory $Root -ProjectRunsRoot $Root -RepoRoot $Root -Python unused -RuntimeModule fixture -SimionExe unused -Limits @{} -Phase extraction -Prepared @{dispatch_request_path='unused'} -IobVerification {param($Operation) if($Operation-eq'after_first_fly'){$script:verified++}}
++ Invoke-PairedPulseFlightPhase -Package ([pscustomobject]@{artifact_run_dir=$Root;python="unused"}) -RunDirectory $Root -ProjectRunsRoot $Root -RepoRoot $Root -Python unused -SimionExe unused -Limits @{} -Phase extraction -Prepared @{dispatch_request_path='unused'} -IobVerification {param($Operation) if($Operation-eq'after_first_fly'){$script:verified++}}
+  throw 'preparation failure suppressed'
+ }catch{
+  if($_.Exception.Message-ne'IOB builder completion unknown'){throw}
+@@ -74,7 +90,7 @@ exit 0
+                 scenario = scenario.replace('$script:builds-ne2-or$script:drains-ne1',
+                     f'$script:builds-ne{unknown_index}-or$script:drains-ne{unknown_index-1}')
+                 path = Path(directory) / 'unknown_writer.ps1'
+-                path.write_text(scenario, encoding='utf-8')
++                path.write_text(_load_paired_phase(scenario), encoding='utf-8')
+                 result = subprocess.run(['pwsh', '-NoProfile', '-File', str(path), str(SUPPORT), directory],
+                     cwd=REPO, capture_output=True, text=True, encoding='utf-8', timeout=30)
+                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+@@ -116,13 +132,13 @@ function Invoke-ResourceBudgetedProcesses {param($DispatchPlanPath,$RunDir,$Usag
+  return @{resource_budget_exceeded=$false;processes=@(@{name='two';exit_code=0},@{name='three';exit_code=0})}
+ }
+ function Complete-ResourceUsage {param($RunDir,$UsagePath)}
+-$result=Invoke-FrontendFlightPhase -Package ([pscustomobject]@{artifact_run_dir=$Root;python="unused"}) -RunDirectory $Root -ProjectRunsRoot $Root -RepoRoot $Root -Python unused -RuntimeModule fixture -SimionExe unused -Limits @{} -Phase extraction -Prepared @{dispatch_request_path='unused'} -FixedDispatchPlanPath $dispatch -ContinuationPlanPath $continuation -ContinuationWorkbench $initial -WorkbenchReceiptPath (Join-Path $Root 'results/workbench.json')
++$result=Invoke-PairedPulseFlightPhase -Package ([pscustomobject]@{artifact_run_dir=$Root;python="unused"}) -RunDirectory $Root -ProjectRunsRoot $Root -RepoRoot $Root -Python unused -SimionExe unused -Limits @{} -Phase extraction -Prepared @{dispatch_request_path='unused'} -FixedDispatchPlanPath $dispatch -ContinuationPlanPath $continuation -ContinuationWorkbench $initial -WorkbenchReceiptPath (Join-Path $Root 'results/workbench.json')
+ if(($script:built-join',')-ne'two,three'-or($script:started-join',')-ne'two'-or($script:joined-join',')-ne'two'){throw 'completed prefix was rebuilt or re-emitted'}
+ if(@($result.reused_batches).Count-ne1-or$result.reused_batches[0].case_id-ne'one'){throw 'reused prefix missing'}
+ exit 0
+ '''
+         with tempfile.TemporaryDirectory() as directory:
+-            path=Path(directory)/'missing.ps1';path.write_text(script,encoding='utf-8')
++            path=Path(directory)/'missing.ps1';path.write_text(_load_paired_phase(script),encoding='utf-8')
+             result=subprocess.run(['pwsh','-NoProfile','-File',str(path),str(SUPPORT),directory],cwd=REPO,
+                                   capture_output=True,text=True,encoding='utf-8',timeout=30)
+             self.assertEqual(result.returncode,0,result.stdout+result.stderr)
+@@ -140,6 +156,7 @@ New-Item -ItemType Directory (Join-Path $Root results),(Join-Path $Root logs) -F
+ function Write-RunJson {param($Path,$Value,$Depth) $Value|ConvertTo-Json -Depth $Depth|Set-Content $Path}
+ function Invoke-FrontendRuntimePython {param($Python,$RepoRoot,$RunDirectory,$Name,$Arguments,[switch]$Json)
+  if($Name-like '*.dispatch-plan'){@{estimation=@{kind='initial_observation'}}|ConvertTo-Json|Set-Content (Join-Path $Root 'results/extraction.dispatch_plan.json')}
++ if($Name-like '*.materialize-*'-and(($Arguments[0..2]-join '|')-cne'-m|msplatform.applications.paired_accelerator_pulse|materialize-batches')){throw 'Wrong paired materialization module or action'}
+  if($Name-like '*.materialize-initial'){return [pscustomobject]@{batches=@([pscustomobject]@{index=1;case_id='batch';count=1;expected_particle_ids=@(1);source_row_range=@(1,1);simion_particle_id_offset=0;merge_offset=0;iob_path=(Join-Path $Root 'inert.iob');working_directory=$Root;environment=@{};stdout=(Join-Path $Root stdout);stderr=(Join-Path $Root stderr);fly_arguments=@('fly')})}}
+ }
+ function Invoke-FrontendIobBuild {param($Case,$Phase,$RunDirectory,$SimionExe,$Limits,$Python,$RepoRoot) $Case|Add-Member -NotePropertyName iob_built -NotePropertyValue $true}
+@@ -148,12 +165,12 @@ function Invoke-SimionBatchPhase {param($DispatchPlanPath,$RunDir,$UsagePath,$Fi
+  if(-not$workbench.batches[0].iob_built-or-not(Test-Path (Join-Path $Root 'results/extraction.provisional_dispatch_plan.json'))){throw 'first evidence missing before launch'}
+  throw 'stop before native launch'
+ }
+-try{Invoke-FrontendFlightPhase -Package ([pscustomobject]@{artifact_run_dir=$Root;python="unused"}) -RunDirectory $Root -ProjectRunsRoot $Root -RepoRoot $Root -Python unused -RuntimeModule fixture -SimionExe unused -Limits @{} -Phase extraction -Prepared @{dispatch_request_path='unused'} -WorkbenchReceiptPath (Join-Path $Root 'results/workbench.json')}
++try{Invoke-PairedPulseFlightPhase -Package ([pscustomobject]@{artifact_run_dir=$Root;python="unused"}) -RunDirectory $Root -ProjectRunsRoot $Root -RepoRoot $Root -Python unused -SimionExe unused -Limits @{} -Phase extraction -Prepared @{dispatch_request_path='unused'} -WorkbenchReceiptPath (Join-Path $Root 'results/workbench.json')}
+ catch{if($_.Exception.Message-ne'stop before native launch'){throw}}
+ exit 0
+ '''
+         with tempfile.TemporaryDirectory() as directory:
+-            path=Path(directory)/'provisional.ps1';path.write_text(script,encoding='utf-8')
++            path=Path(directory)/'provisional.ps1';path.write_text(_load_paired_phase(script),encoding='utf-8')
+             result=subprocess.run(['pwsh','-NoProfile','-File',str(path),str(SUPPORT),directory],cwd=REPO,
+                                   capture_output=True,text=True,encoding='utf-8',timeout=30)
+             self.assertEqual(result.returncode,0,result.stdout+result.stderr)
+@@ -256,7 +273,7 @@ try{
+   function Write-RunJson {param($Path,$Value,$Depth) ConvertTo-Json -InputObject $Value -Depth $Depth|Set-Content -LiteralPath $Path}
+   $workbenchPath=Join-Path $root "results/$scenario.workbench.json"
+   try{
+-   $result=Invoke-FrontendFlightPhase -Package ([pscustomobject]@{artifact_run_dir=$Root;python="unused"}) -RunDirectory $root -ProjectRunsRoot $root -RepoRoot $root -Python $PSHOME -RuntimeModule fixture -SimionExe 'inert-simion.exe' -Limits @{} -Phase extraction -Prepared @{dispatch_request_path='unused'} -FixedDispatchPlanPath $dispatch -ContinuationPlanPath $continuation -ContinuationWorkbench $merged -WorkbenchReceiptPath $workbenchPath
++   $result=Invoke-PairedPulseFlightPhase -Package ([pscustomobject]@{artifact_run_dir=$Root;python="unused"}) -RunDirectory $root -ProjectRunsRoot $root -RepoRoot $root -Python $PSHOME -SimionExe 'inert-simion.exe' -Limits @{} -Phase extraction -Prepared @{dispatch_request_path='unused'} -FixedDispatchPlanPath $dispatch -ContinuationPlanPath $continuation -ContinuationWorkbench $merged -WorkbenchReceiptPath $workbenchPath
+    if($scenario-in@('worker_failure','budget_exceeded')){throw 'worker failure was suppressed'}
+   }catch{
+    $expectedError=if($scenario-eq'worker_failure'){'inert worker failure'}else{'batch flight failed'}
+@@ -278,7 +295,7 @@ try{
+ """
+         with tempfile.TemporaryDirectory() as directory:
+             path = Path(directory) / "continuation.ps1"
+-            path.write_text(script, encoding="utf-8", newline="\n")
++            path.write_text(_load_paired_phase(script), encoding="utf-8", newline="\n")
+             result = subprocess.run(
+                 ["pwsh", "-NoProfile", "-File", str(path), str(SUPPORT)],
+                 cwd=REPO,
+diff --git a/tests/assembly/frontend/test_frontend_native_completion.py b/tests/assembly/frontend/test_frontend_native_completion.py
+index c9e577b..91114b3 100644
+--- a/tests/assembly/frontend/test_frontend_native_completion.py
++++ b/tests/assembly/frontend/test_frontend_native_completion.py
+@@ -26,8 +26,8 @@ Add-FrontendNativeOperation -NativeOperations $facts -NativeResourceReleaseId OW
+ if($facts.Count-ne2-or$facts[1].observation.returncode-ne7-or-not$facts[1].observation.exit_confirmed){throw 'Failed natural exit fact lost'}
+ $NativeOperations=$facts;$NativeResourceReleaseId='OWNER';$Phase='baseline'
+ $OnProcessCompleted={param($record);throw 'SCIENTIFIC_CALLBACK_FAILURE'}
+-$ast=[Management.Automation.Language.Parser]::ParseFile((Join-Path $Repo 'src/msplatform/adapters/simion/resources/frontend_flight_support.ps1'),[ref]$null,[ref]$null)
+-$function=$ast.Find({param($n)$n-is[Management.Automation.Language.FunctionDefinitionAst]-and$n.Name-eq'Invoke-FrontendFlightPhase'},$true)
++$ast=[Management.Automation.Language.Parser]::ParseFile((Join-Path $Repo 'src/msplatform/applications/resources/paired_pulse_phase.ps1'),[ref]$null,[ref]$null)
++$function=$ast.Find({param($n)$n-is[Management.Automation.Language.FunctionDefinitionAst]-and$n.Name-eq'Invoke-PairedPulseFlightPhase'},$true)
+ foreach($statement in $function.Body.EndBlock.Statements){
+  if($statement.Extent.Text-match '^\$completion(?:Writer|Operations|ReleaseId|Phase)?='-or$statement.Extent.Text-match '^\$scientificCompletion='){. ([scriptblock]::Create($statement.Extent.Text))}
+ }
+diff --git a/tests/assembly/paired_accelerator/test_paired_accelerator_pulse_execute.py b/tests/assembly/paired_accelerator/test_paired_accelerator_pulse_execute.py
+index c2cca4b..986585f 100644
+--- a/tests/assembly/paired_accelerator/test_paired_accelerator_pulse_execute.py
++++ b/tests/assembly/paired_accelerator/test_paired_accelerator_pulse_execute.py
+@@ -123,7 +123,7 @@ class PairedPulseOwnerTests(unittest.TestCase):
+         self.assertIn(". Invoke-PairedPulseBaseline", source)
+         body = source.split("function Invoke-PairedPulseBaseline {", 1)[1].split("function Register-PulseInputs {", 1)[0]
+         self.assertTrue(body.strip().startswith("Assert-PairedPulseCapability -ExpectedPhase baseline"))
+-        self.assertIn("Invoke-FrontendFlightPhase", body)
++        self.assertIn("Invoke-PairedPulseFlightPhase", body)
+         paths = {Path(row["path"]).resolve() for row in _resource_records()}
+         self.assertIn(OWNER, paths)
+         self.assertNotIn(RETIRED_BASELINE, paths)
+diff --git a/tests/execution/test_native_path_consumers.py b/tests/execution/test_native_path_consumers.py
+index 3b55fcf..bd9e1c9 100644
+--- a/tests/execution/test_native_path_consumers.py
++++ b/tests/execution/test_native_path_consumers.py
+@@ -88,8 +88,9 @@ class NativePathConsumerTests(unittest.TestCase):
+     def test_phase_completion_captures_scientific_callback_before_owner_parameter_scope(self):
+         code = r"""param($Source,$Root)
+ $ErrorActionPreference='Stop';Set-StrictMode -Version Latest
+-$ast=[Management.Automation.Language.Parser]::ParseFile($Source,[ref]$null,[ref]$null)
+-foreach($name in @('Add-FrontendNativeOperation','Invoke-FrontendFlightPhase')){
++foreach($name in @('Add-FrontendNativeOperation','Invoke-PairedPulseFlightPhase')){
++ $path=if($name-eq'Invoke-PairedPulseFlightPhase'){Join-Path (Split-Path -Parent $Source) '../../../applications/resources/paired_pulse_phase.ps1'}else{$Source}
++ $ast=[Management.Automation.Language.Parser]::ParseFile($path,[ref]$null,[ref]$null)
+  $node=$ast.Find({param($n)$n-is[Management.Automation.Language.FunctionDefinitionAst]-and$n.Name-eq$name},$true)
+  Invoke-Expression $node.Extent.Text
+ }
+@@ -116,10 +117,10 @@ foreach($mode in @('success','science_failure','no_science','no_operations')){
+   if($mode-eq'science_failure'){throw 'original scientific checkpoint failure'}
+  }
+  if($mode-eq'no_science'){$science=$null}
+- $arguments=@{NativeOperations=$ops;NativeResourceReleaseId='actual-lease';Package=[pscustomobject]@{};RunDirectory=$run;ProjectRunsRoot=$Root;RepoRoot=$Root;Python='unused';RuntimeModule='fixture';SimionExe='unused';Limits=@{};Phase='extraction';Prepared=@{dispatch_request_path='inert'};OnProcessCompleted=$science}
++ $arguments=@{NativeOperations=$ops;NativeResourceReleaseId='actual-lease';Package=[pscustomobject]@{};RunDirectory=$run;ProjectRunsRoot=$Root;RepoRoot=$Root;Python='unused';SimionExe='unused';Limits=@{};Phase='extraction';Prepared=@{dispatch_request_path='inert'};OnProcessCompleted=$science}
+  if($mode-eq'no_operations'){$arguments.NativeOperations=$null}
+  $caught=$null
+- try{$null=Invoke-FrontendFlightPhase @arguments}catch{$caught=$_}
++ try{$null=Invoke-PairedPulseFlightPhase @arguments}catch{$caught=$_}
+  if($mode-eq'science_failure'){
+   if($null-eq$caught-or$caught.Exception.Message-ne'original scientific checkpoint failure'){throw 'scientific failure was replaced'}
+  }elseif($caught){throw $caught}
+diff --git a/tools/repository/gate_catalog.json b/tools/repository/gate_catalog.json
+index dd2503c..bcd7708 100644
+--- a/tools/repository/gate_catalog.json
++++ b/tools/repository/gate_catalog.json
+@@ -5190,6 +5190,10 @@
+               {
+                 "regex": "^src/msplatform/(?:applications/resources/paired_pulse_phase|adapters/simion/resources/(?:paired_pulse_iob_verification|run_paired_pulse_baseline|run_paired_pulse_replay)|adapters/comsol/launcher/run_paired_pulse)\\.ps1$",
+                 "reason": "paired_pulse_phase_runtime_changed"
++              },
++              {
++                "exact": "src/msplatform/adapters/simion/resources/frontend_flight_support.ps1",
++                "reason": "paired_pulse_phase_runtime_changed"
+               }
+             ],
+             "modules": [
+@@ -5206,6 +5210,18 @@
+             ],
+             "dependency_profile": "locked"
+           },
++          {
++            "matches": [
++              {"exact": "src/msplatform/applications/resources/paired_pulse_phase.ps1", "reason": "paired_pulse_direct_runtime_consumer_changed"},
++              {"exact": "src/msplatform/adapters/simion/resources/frontend_flight_support.ps1", "reason": "paired_pulse_direct_runtime_consumer_changed"}
++            ],
++            "modules": [
++              "tests/assembly/frontend/test_frontend_flight_continuation.py",
++              "tests/assembly/frontend/test_frontend_native_completion.py",
++              "tests/execution/test_native_path_consumers.py"
++            ],
++            "dependency_profile": "locked"
++          },
+           {
+             "matches": [
+               {
