@@ -28,6 +28,9 @@ def _configuration_block(source, *, workpoint):
     if workpoint:
         marker = document.index("if($bootstrapPath){$configuration.inputs.workpoint_bootstrap=")
         variable, depth = "$configuration", 20
+    elif source.stem == "mr_workpoint_assessment":
+        marker = document.index("$config.inputs.native_family_manifest=")
+        variable, depth = "$config", 20
     else:
         marker = document.index("$runConfig.inputs.native_family_manifest=")
         variable, depth = "$runConfig", 12
@@ -62,6 +65,7 @@ class MrManagedConfigurationCustodyTests(unittest.TestCase):
             "frozenProposal", "frozenInitialManifest", "controllerSource", "controllerStateSource",
             "controllerTransportSource", "workflowSource", "checkpointSource", "frozenContinuationManifest",
             "frozenContinuationSummary", "frozenSeedManifest", "frozenSeedMaterialization",
+            "sourceDefinition", "compositionPlan",
         )
 
         def configure(session, source, workpoint):
@@ -86,6 +90,11 @@ class MrManagedConfigurationCustodyTests(unittest.TestCase):
                 "$mirrorVoltageVariation=$null;$frozenResumeChildManifest=$null;$frozenResumeParentManifest=$null;"
                 "$staticFieldMode=$false;$frozenCompletedProviderManifest=$null;"
                 "$nativeRecoveryProblem=@{key='current-exact-family'};$seedProjection=$null\n"
+                "$localScope=$null;$oaComponentContractFrozen=$null;$PrismControllerPolicyPath='';"
+                "$AcceleratorGeometryProfileId='oa';$TrajectoryStepScaleOverride=$null;"
+                "$AcceleratorYAnchorMm=7.0;$sourceYOffsetMm=0.125;"
+                "$CompletedTe1WorkpointReclosureRunPath='';$ReclosedRootScreeningRunPath='';"
+                "$ReclosedResponseScreeningRunPath='';$FinalScreeningRunPath=''\n"
                 + "\n".join(creation) + "\n" + _configuration_block(source, workpoint=workpoint),
                 encoding="utf-8",
             )
@@ -115,7 +124,8 @@ class MrManagedConfigurationCustodyTests(unittest.TestCase):
             claim, _ = stack.enter_context(store.claim_token(store.put_asset("fixture", "config-custody", asset)))
             stack.enter_context(protect_native_source_claims(store, (claim,)))
             for stem, mode in (("mr_condition", "mr_condition"),
-                               ("mr_workpoint_iteration", "downstream_fixed_grid_workpoint_iteration")):
+                               ("mr_workpoint_iteration", "downstream_fixed_grid_workpoint_iteration"),
+                               ("mr_workpoint_assessment", "mr_workpoint_assessment")):
                 with self.subTest(stage=stem):
                     is_workpoint = stem == "mr_workpoint_iteration"
                     result = owner.run_managed_stage(context, artifact_store=store,
@@ -133,8 +143,15 @@ class MrManagedConfigurationCustodyTests(unittest.TestCase):
                                                                           mode=mode, ready=True)
                         host_root = Path(rec["path"]).parent
                         self.assertEqual(config["parameters"]["prebound_owner_payload"], {"role": "preserve"})
-                        self.assertEqual(config["parameters"]["execution"],
-                                         "real_single_center_child_flights" if is_workpoint else "strict_serial_existing_runners")
+                        if stem == "mr_workpoint_assessment":
+                            self.assertEqual(config["parameters"]["accelerator_source_y_offset_mm"], 0.125)
+                            source_names = ("bunch_source_definition", "composition_plan")
+                        elif is_workpoint:
+                            self.assertEqual(config["parameters"]["execution"], "real_single_center_child_flights")
+                            source_names = ("contract", "initial_workpoint_manifest", "parent_continuation_run_manifest")
+                        else:
+                            self.assertEqual(config["parameters"]["execution"], "strict_serial_existing_runners")
+                            source_names = ("condition_contract", "condition_workpoint_handoff")
                         for name, old in (("native_family_manifest", family), ("managed_bootstrap_linkage", linked)):
                             self.assertTrue(same_stage_record(manifest["inputs"][name], old))
                             verify_run_manifest(Path(rec["path"]), require_status="success",
@@ -142,6 +159,5 @@ class MrManagedConfigurationCustodyTests(unittest.TestCase):
                                 consumer_projection_id=("mr_workpoint_native_family_resume_v1"
                                     if name == "native_family_manifest" and is_workpoint else "test_bound_source"),
                                 consumed_inputs=((name, Path(old["path"])),), retention_api=retention_api)
-                        for name in (("contract", "initial_workpoint_manifest", "parent_continuation_run_manifest")
-                                     if is_workpoint else ("condition_contract", "condition_workpoint_handoff")):
+                        for name in source_names:
                             mr_condition_resume._input(manifest, hold, config, name, host_root)

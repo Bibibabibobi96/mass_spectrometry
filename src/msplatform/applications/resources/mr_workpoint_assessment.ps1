@@ -882,7 +882,8 @@ try{
   $sourceDefinitionData.source_y_offset_mm=$sourceYOffsetMm
   Write-RunJson -Path $sourceDefinition -Depth 30 -Value $sourceDefinitionData
   $config=Get-Content -LiteralPath $package.run_config -Raw|ConvertFrom-Json -AsHashtable
-  $config.inputs=[ordered]@{bunch_source_definition=$sourceDefinition;composition_plan=$compositionPlan}
+  $config.inputs.bunch_source_definition=$sourceDefinition
+  $config.inputs.composition_plan=$compositionPlan
   if(-not$staticFieldMode){$config.inputs.native_family_manifest=[string]$nativeFamilyManifest.path}
   if($null-ne$localScope){$config.inputs.local_scope=$localScope}
   if($null-ne$oaComponentContractFrozen){$config.inputs.accelerator_component_contract=$oaComponentContractFrozen}
@@ -900,7 +901,7 @@ try{
       $PrismControllerPolicyPath)
     $config.inputs.prism_controller_policy=$PrismControllerPolicyPath
   }
-  $config.parameters=[ordered]@{
+  $scientificParameters=[ordered]@{
     accelerator_geometry_profile_id=$AcceleratorGeometryProfileId
     trajectory_step_scale_override=$TrajectoryStepScaleOverride
     accelerator_y_anchor_mm=$AcceleratorYAnchorMm;cohort_particle_count=100
@@ -914,6 +915,7 @@ try{
     reclosed_response_screening_run_path=$ReclosedResponseScreeningRunPath
     final_screening_run_path=$FinalScreeningRunPath
   }
+  foreach($key in $scientificParameters.Keys){$config.parameters[$key]=$scientificParameters[$key]}
   Write-RunJson -Path $package.run_config -Depth 20 -Value $config
 
   $failureStage='n1_workpoint'
