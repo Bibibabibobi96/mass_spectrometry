@@ -758,8 +758,8 @@ class GuiReplayPlanTests(unittest.TestCase):
                                  ("audit", "native_potential_audit.parquet", 21)):
             table = report["tables"][key]
             self.assertEqual(table["baseline"], file_record(self.baseline / "results" / name))
-            self.assertEqual(table["prepared"], file_record(self.run / "results" / name,
-                recorded_path=Path("results") / name))
+            self.assertEqual(table["prepared"],
+                             dict(file_record(self.run / "results" / name), path=f"results/{name}"))
             self.assertEqual(table["rows"], count)
             self.assertEqual(table["max_absolute_difference"]["potential_v"], 1)
             self.assertFalse(table["passed"])

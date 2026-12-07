@@ -21,7 +21,7 @@ import numpy as np
 
 from msplatform.analysis import ip_prism_recorded_focus as d
 from msplatform.results import ip_prism_focus_sources as recorded
-from msplatform.results.ip_prism_recorded_focus import read_focus_table
+from msplatform.results.ip_prism_recorded_focus import open_focus_table, read_focus_table
 from msplatform.analysis import ip_prism_recorded_transport as transport
 from msplatform.visualization import ip_prism_focus as views
 from msplatform.applications import ip_prism_recorded_focus as application
@@ -170,6 +170,9 @@ class FocusDiagnosticsTests(unittest.TestCase):
         exported=external/"hamiltonian.csv"
         export_csv("ip-prism-focus",metadata,exported,table="hamiltonian_drift",artifact_root=self.result_store)
         canonical=read_focus_table(metadata,"hamiltonian_drift").to_pylist()
+        with open_focus_table(metadata, "hamiltonian_drift", batch_size=1) as (_, batches):
+            self.assertEqual(next(batches).to_pylist(), canonical[:1])
+        self.assertIsNone(next(batches, None))
         self.assertEqual(json.loads((root/"metadata.json").read_text())["format"],
                          "ip_prism_recorded_focus_parquet_v2")
         mother_csv=external/"mother.csv"

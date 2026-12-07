@@ -232,7 +232,7 @@ def _priority_records(root, assembly, compiled):
 
 
 @contextmanager
-def build_sampled_field_fixture(root, *, typed=False):
+def build_sampled_field_fixture(root, *, typed=True):
     """Publish new current inert products; no historical field or same-physics reuse."""
     from msplatform.applications.ip_mr_fields import prepare_ip_mr_field_inputs
     root=pathlib.Path(root).resolve();root.mkdir(parents=True,exist_ok=True)

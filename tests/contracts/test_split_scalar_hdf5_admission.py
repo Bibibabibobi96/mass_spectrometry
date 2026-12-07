@@ -135,7 +135,7 @@ class SplitScalarHdf5AdmissionTests(unittest.TestCase):
 
     def _admit(self, source, typed=True):
         return verify_scalar_sample(source, self.projection, check_workpoint=lambda r: self.assertEqual(r, self.request),
-                                    resolve_reference=True, allow_typed_grid=typed)
+                                    resolve_reference=True, require_typed_grid=typed)
 
     def test_application_accepts_raw_and_filled_and_keeps_raw_owner(self):
         raw = self._samples('raw')

@@ -8,7 +8,6 @@ from msplatform.io.manifest_records import file_record
 
 import copy
 import json
-import importlib.util
 import subprocess
 import sys
 import os
@@ -222,13 +221,13 @@ class TransportSnapshotProductTests(unittest.TestCase):
 
     def test_old_runtime_absent_and_current_roles_are_independent(self):
         old="msplatform.workflows.mr_design.ip_prism_transport_snapshots"
-        self.assertIsNone(importlib.util.find_spec(old))
+        from tests.test_support.retirement import module_is_retired, retired_module_execution_is_refused
+
+        self.assertTrue(module_is_retired(old))
         self.assertFalse(hasattr(application,"prepare_transport_snapshots"))
         self.assertFalse(hasattr(application,"build_transport_positions_figure"))
         with tempfile.TemporaryDirectory() as temp:
-            child=subprocess.run([sys.executable,"-I","-B","-m",old],cwd=temp,capture_output=True,timeout=30)
-            self.assertNotEqual(child.returncode,0)
-            self.assertIn(b"No module named "+old.encode(),child.stderr)
+            self.assertTrue(retired_module_execution_is_refused(old, cwd=Path(temp)))
             self.assertEqual(list(Path(temp).iterdir()),[])
 
     def test_typed_support_nulls_ids_clocks_and_external_export(self):
@@ -288,16 +287,56 @@ class TransportSnapshotProductTests(unittest.TestCase):
                 self.assertIn("table",failure.stderr.lower())
                 self.assertFalse(output.exists())
 
+    def test_nested_v2_snapshots_cold_read_after_move_and_reject_spoofed_member(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            original = root / "original"
+            original.mkdir()
+            metadata, document = self.make_product(original)
+            product = document["full_transport_snapshots"]
+            self.assertEqual(product["schema_version"], 2)
+            expected = {name: read_transport_snapshot_table(file_record(metadata), name)
+                        for name in TRANSPORT_SNAPSHOT_FIELDS}
+            self.assertEqual({name: record["path"] for name, record in product["tables"].items()},
+                             {name: name + ".parquet" for name in TRANSPORT_SNAPSHOT_FIELDS})
+            new_home = root / "moved"
+            original.rename(new_home)
+            self.assertFalse(original.exists())
+            moved_metadata = new_home / metadata.name
+            for name, table in expected.items():
+                actual = read_transport_snapshot_table(file_record(moved_metadata), name)
+                self.assertTrue(actual.equals(table, check_metadata=True))
+
+            name = "transport_time_census"
+            for spoof in ("./"+name+".parquet", "../"+name+".parquet", str(new_home/(name+".parquet"))):
+                wrong = copy.deepcopy(document)
+                wrong["full_transport_snapshots"]["tables"][name]["path"] = spoof
+                moved_metadata.write_text(json.dumps(wrong))
+                with self.subTest(spoof=spoof), self.assertRaisesRegex(ValueError, "transport snapshot member differs"):
+                    read_transport_snapshot_table(file_record(moved_metadata), name)
+
+            legacy = copy.deepcopy(document)
+            marker = legacy["full_transport_snapshots"]
+            marker["schema_version"] = 1
+            for member in marker["tables"].values():
+                member["path"] = str(new_home / member["path"])
+            moved_metadata.write_text(json.dumps(legacy))
+            self.assertTrue(read_transport_snapshot_table(file_record(moved_metadata), name).equals(expected[name]))
+            newer = root / "moved_again"
+            new_home.rename(newer)
+            with self.assertRaisesRegex(ValueError, "transport snapshot member differs"):
+                read_transport_snapshot_table(file_record(newer / metadata.name), name)
+
     def test_rejects_stale_types_foreign_clocks_states_and_display_ids(self):
         with tempfile.TemporaryDirectory() as temp:
             root=Path(temp);metadata,document=self.make_product(root)
-            original={name:Path(record["path"]).read_bytes() for name,record in document["full_transport_snapshots"]["tables"].items()}
+            original={name:(root/record["path"]).read_bytes() for name,record in document["full_transport_snapshots"]["tables"].items()}
             faults=("legacy","missing","csv","format","rows","hash","type","null","foreign","clock","duplicate","inactive","counts","balanced","ids","mean")
             for fault in faults:
                 current=copy.deepcopy(document)
-                for name,payload in original.items():Path(current["full_transport_snapshots"]["tables"][name]["path"]).write_bytes(payload)
+                for name,payload in original.items():(root/current["full_transport_snapshots"]["tables"][name]["path"]).write_bytes(payload)
                 name="transport_time_counts" if fault in {"counts","balanced"} else "display_zoom_centers" if fault in {"ids","mean"} else "transport_time_census"
-                product=current["full_transport_snapshots"];record=product["tables"][name];path=Path(record["path"])
+                product=current["full_transport_snapshots"];record=product["tables"][name];path=root/record["path"]
                 if fault=="legacy":current["schema_version"]=1
                 elif fault=="missing":del product["tables"]["display_zoom_centers"]
                 elif fault=="csv":record["path"]=str(root/"transport_time_census.csv")
@@ -325,7 +364,7 @@ class TransportSnapshotProductTests(unittest.TestCase):
                         elif fault=="ids":values[0]=[99]
                         elif fault=="mean":values[-1]=99.
                         table=table.set_column(index,field,pa.array(values,type=field.type))
-                    pq.write_table(table,path);record.update(file_record(path))
+                    pq.write_table(table,path);record.update(file_record(path, recorded_path=Path(record["path"])))
                 metadata.write_text(json.dumps(current))
                 with self.subTest(fault=fault),self.assertRaises((ValueError,AssertionError)):
                     read_transport_snapshot_table(file_record(metadata),name)

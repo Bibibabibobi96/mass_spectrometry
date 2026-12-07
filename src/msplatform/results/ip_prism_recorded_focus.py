@@ -5,10 +5,9 @@ from contextlib import contextmanager
 import json
 from pathlib import Path
 import pyarrow as pa
-import pyarrow.parquet as pq
 from msplatform.io.manifest_records import file_record, guarded_input_records
 from msplatform.io.strict_json import load_json_object
-from msplatform.io.scientific_parquet import publish_rows
+from msplatform.io.scientific_parquet import open_batches, publish_rows
 
 _ARCHIVED_FORMAT = "ip_prism_recorded_focus_parquet_v1"
 FORMAT = "ip_prism_recorded_focus_parquet_v2"
@@ -404,13 +403,9 @@ def open_focus_table(metadata_record: dict, table_name: str, *, batch_size: int)
         if Path(record["path"]).resolve() != parent / (table_name + ".parquet"):
             raise ValueError("recorded focus table escapes result owner")
         with guarded_input_records([*sources, record]):
-            parquet = pq.ParquetFile(record["path"])
-            if (
-                not parquet.schema_arrow.equals(schema, check_metadata=True)
-                or parquet.metadata.num_rows != record["rows"]
-            ):
-                raise ValueError("recorded focus table schema or row count differs")
-            yield schema, parquet.iter_batches(batch_size=batch_size)
+            with open_batches(Path(record["path"]), schema, rows=record["rows"], batch_size=batch_size,
+                              mismatch_message="recorded focus table schema or row count differs") as batches:
+                yield schema, batches
 
 
 def read_focus_table(metadata_record: dict, table_name: str) -> pa.Table:

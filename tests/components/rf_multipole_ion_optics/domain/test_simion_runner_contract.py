@@ -385,9 +385,14 @@ $capacityDeclarations=@($declarations|Where-Object{$_.Left.Extent.Text-eq'$execu
 if($sourceDeclarations.Count-lt2-or$capacityDeclarations.Count-lt1){throw 'Declared copy/capacity inputs missing'}
 foreach($declaration in $sourceDeclarations){Invoke-Expression $declaration.Extent.Text}
 if('@@NAME@@'-eq'run_finite_3d_transport.ps1'){
- $function=@($ast.FindAll({param($n) $n-is[Management.Automation.Language.FunctionDefinitionAst]-and$n.Name-eq'Copy-FiniteComsolRuntime'},$true))
- if($function.Count-ne1){throw 'Actual shared finite runtime copier missing'}
- Invoke-Expression $function[0].Extent.Text
+ foreach($name in @('Add-FiniteComsolRuntimeMember','Get-FiniteComsolRuntimeMembers','Copy-FiniteComsolRuntime')){
+  $function=@($ast.FindAll({param($n) $n-is[Management.Automation.Language.FunctionDefinitionAst]-and$n.Name-eq$name},$true))
+  if($function.Count-ne1){throw "Actual finite runtime owner is missing: $name"}
+  Invoke-Expression $function[0].Extent.Text
+ }
+ $selection=@($ast.FindAll({param($n) $n-is[Management.Automation.Language.AssignmentStatementAst]-and
+   $n.Left.Extent.Text-eq'$runtimeMembers'},$true))[-1]
+ Invoke-Expression $selection.Extent.Text
  $call=@($ast.FindAll({param($n) $n-is[Management.Automation.Language.CommandAst]-and$n.GetCommandName()-eq'Copy-FiniteComsolRuntime'},$true))[-1]
  $copied=Invoke-Expression $call.Extent.Text;$codeRoot=$copied.code_root;$inventory=$copied.files
 }else{

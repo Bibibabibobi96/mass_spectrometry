@@ -177,28 +177,55 @@ function Write-FiniteComsolCompletion {
 
 
 
-function Copy-FiniteComsolRuntime {
-  param([string]$RepoRoot,[string]$InputDir,[string[]]$SourceAreas,[string[]]$AdditionalPaths=@())
-  $codeRoot=Join-Path $inputDir 'code'
-  foreach($area in $SourceAreas){
-    $sourceRoot=Join-Path $packageRoot ($area -replace '^src/msplatform/?','');$destinationRoot=Join-Path $codeRoot $area
-    Get-ChildItem -LiteralPath $sourceRoot -Recurse -File|Where-Object{
-      $_.Extension -in @('.py','.json','.ps1','.m','.lua')
-    }|ForEach-Object{
-      $relative=$_.FullName.Substring($sourceRoot.Length).TrimStart('\')
-      $destination=Join-Path $destinationRoot $relative
-      New-Item -ItemType Directory -Force -Path (Split-Path -Parent $destination)|Out-Null
-      Copy-Item -LiteralPath $_.FullName -Destination $destination
+function Add-FiniteComsolRuntimeMember {
+  param($Members,[string]$Relative,[IO.FileInfo]$Source,[switch]$Verify)
+  if($Members.ContainsKey($Relative)){
+    $selected=$Members[$Relative]
+    if($selected.path-cne$Relative-or$selected.source-cne$Source.FullName){
+      throw "Finite COMSOL runtime sources collide at: $Relative"
     }
+    if($Verify){$selected.verify=$true}
+    return
+  }
+  $Members.Add($Relative,[ordered]@{path=$Relative;source=$Source.FullName;bytes=[int64]$Source.Length;verify=[bool]$Verify})
+}
+
+function Get-FiniteComsolRuntimeMembers {
+  param([string[]]$AdditionalPaths=@())
+  $members=[Collections.Generic.Dictionary[string,object]]::new([StringComparer]::OrdinalIgnoreCase)
+  Get-ChildItem -LiteralPath $packageRoot -Recurse -File|Where-Object{
+    $_.Extension -in @('.py','.json','.ps1','.m','.lua')
+  }|ForEach-Object{
+    $relative='src/msplatform/'+[IO.Path]::GetRelativePath($packageRoot,$_.FullName).Replace('\','/')
+    Add-FiniteComsolRuntimeMember -Members $members -Relative $relative -Source $_
   }
   foreach($relative in $AdditionalPaths){
-    Copy-VerifiedRunInput -Source (Join-Path $packageRoot ($relative -replace '^src/msplatform/?','')) `
-      -Destination (Join-Path $codeRoot $relative)|Out-Null
+    $source=Get-Item -LiteralPath (Join-Path $packageRoot ($relative -replace '^src/msplatform/?',''))
+    Add-FiniteComsolRuntimeMember -Members $members -Relative $relative -Source $source -Verify
+  }
+  $members.Values|Sort-Object { $_.source }
+}
+
+function Copy-FiniteComsolRuntime {
+  param([string]$InputDir,[object[]]$Members)
+  $codeRoot=Join-Path $InputDir 'code'
+  foreach($member in $Members){
+    $destination=Join-Path $codeRoot $member.path
+    if($member.verify){
+      Copy-VerifiedRunInput -Source $member.source -Destination $destination|Out-Null
+    }else{
+      New-Item -ItemType Directory -Force -Path (Split-Path -Parent $destination)|Out-Null
+      Copy-Item -LiteralPath $member.source -Destination $destination
+    }
+    if((Get-Item -LiteralPath $destination).Length-ne$member.bytes){
+      throw "Finite COMSOL runtime member length changed after inventory: $($member.path)"
+    }
   }
   $codeInventory=Join-Path $inputDir 'code_inventory.json'
   $resolvedCodeRoot=(Resolve-Path -LiteralPath $codeRoot).Path
-  $inventory=@(Get-ChildItem -LiteralPath $codeRoot -Recurse -File|Sort-Object FullName|ForEach-Object{
-    [ordered]@{path=[IO.Path]::GetRelativePath($resolvedCodeRoot,$_.FullName).Replace('\','/');sha256=(Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash}
+  $inventory=@(foreach($member in $Members){
+    $destination=Join-Path $resolvedCodeRoot $member.path
+    [ordered]@{path=$member.path;sha256=(Get-FileHash -LiteralPath $destination -Algorithm SHA256).Hash}
   })
   [ordered]@{schema_version=1;role='frozen_code_inventory';files=$inventory}|
     ConvertTo-Json -Depth 5|Set-Content -LiteralPath $codeInventory -Encoding UTF8
@@ -928,24 +955,15 @@ function Invoke-FiniteComsolAnalysisChild {
       if($LASTEXITCODE-ne0){throw 'Analysis engineering budget differs from frozen parent authority.'}
     }
     $analysisBudget=($budgetText-join"`n")|ConvertFrom-Json -AsHashtable -Depth 100
-    $analysisAreas=@('src/msplatform','src/msplatform/components/rf_multipole/config','src/msplatform/components/rf_multipole/variants')
     $analysisAdditional=@()
     if($ReextractFromModel){
       $analysisAdditional=@('src/msplatform/execution/resources/host_execution_lease.ps1','src/msplatform/execution/host_resource_scheduler.py','src/msplatform/contracts/__init__.py','src/msplatform/contracts/native_process_receipt.py','src/msplatform/execution/resources/host_resource_policy.json','src/msplatform/execution/resources/require_powershell7.ps1','src/msplatform/execution/resources/resource_process_support.ps1')
     }
-    $copiedPaths=@(foreach($area in $analysisAreas){
-      $providerRoot=Join-Path $packageRoot ($area -replace '^src/msplatform/?','')
-      Get-ChildItem -LiteralPath $providerRoot -Recurse -File|Where-Object{$_.Extension-in@('.py','.json','.ps1','.m','.lua')}|ForEach-Object{
-        $nested=$_.FullName.Substring($providerRoot.Length).TrimStart([char[]]@(92,47))
-        ('inputs/code/'+$area+'/'+$nested).Replace([string][char]92,'/')
-      }
-    })
-    $copiedPaths+=@($analysisAdditional|ForEach-Object{"inputs/code/$_"})
+    $runtimeMembers=@(Get-FiniteComsolRuntimeMembers -AdditionalPaths $analysisAdditional)
     [long]$codeBytes=0
-    $inventoryTemplate=@(foreach($relative in $copiedPaths){
-      $inside=$relative.Substring('inputs/code/'.Length)
-      $codeBytes+=[long](Get-Item -LiteralPath (Join-Path $packageRoot ($inside -replace '^src/msplatform/?',''))).Length
-      [ordered]@{path=$inside;sha256=('0'*64)}
+    $inventoryTemplate=@(foreach($member in $runtimeMembers){
+      $codeBytes+=$member.bytes
+      [ordered]@{path=$member.path;sha256=('0'*64)}
     })
     $inventoryDocument=[ordered]@{schema_version=1;role='frozen_code_inventory';files=$inventoryTemplate}
     [long]$inventoryBytes=[Text.Encoding]::UTF8.GetByteCount(($inventoryDocument|ConvertTo-Json -Depth 5)+[Environment]::NewLine)
@@ -965,7 +983,7 @@ function Invoke-FiniteComsolAnalysisChild {
       referenced_native_and_csv_new_bytes=0;authority='explicit analysis engineering budget; no parent native commitment'}
     $references=@(@{manifest_record=$source.manifest_record;protected_paths=@($source.exports.Values|ForEach-Object path)+@($source.inputs.Values|ForEach-Object path)})
     if($source.Contains('ancestor_references')){$references+=@($source.ancestor_references)}
-    $copied=Copy-FiniteComsolRuntime -RepoRoot $RepoRoot -InputDir $package.input_dir -SourceAreas $analysisAreas -AdditionalPaths $analysisAdditional
+    $copied=Copy-FiniteComsolRuntime -InputDir $package.input_dir -Members $runtimeMembers
     $frozen=@{}
     foreach($key in $source.inputs.Keys){
       if($key-eq'particle_source'){continue} # Protected source CSV is consumed once, never copied/rehashed.
@@ -1175,8 +1193,8 @@ $hostExecutionOutcome='failed'
 $workerState.host_lease=Enter-HostExecutionLease -StatePath $workspacePaths.host_resource_state_path -Role COMSOL -Stage prepare -RunId $RunId
 $comsolRunFailure=$null
 
-  $copied=Copy-FiniteComsolRuntime -RepoRoot $repoRoot -InputDir $inputDir -SourceAreas @(
-    'src/msplatform','src/msplatform/components/rf_multipole/config','src/msplatform/components/rf_multipole/variants') -AdditionalPaths @($hostRuntimeSourcePaths+$analysisSourcePaths)
+  $runtimeMembers=@(Get-FiniteComsolRuntimeMembers -AdditionalPaths @($hostRuntimeSourcePaths+$analysisSourcePaths))
+  $copied=Copy-FiniteComsolRuntime -InputDir $inputDir -Members $runtimeMembers
   $codeRoot=$copied.code_root;$codeInventory=$copied.inventory_path;$inventory=$copied.files
   $executionCapacityPaths=@($inventory|ForEach-Object{'inputs/code/'+$_.path})
 

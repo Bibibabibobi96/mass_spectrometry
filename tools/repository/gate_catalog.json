@@ -4276,7 +4276,7 @@
             ],
             "dependency_profile": "locked"
           },
-          {"matches": [{"exact": "src/msplatform/applications/resources/run_finite_3d_transport.ps1", "reason": "rf_finite_comsol_application_stage_changed"}], "modules": ["tests/components/rf_multipole_ion_optics/domain/test_comsol_source_domain.py", "tests/components/rf_multipole_ion_optics/domain/test_runtime_profile.py"], "dependency_profile": "locked"},
+          {"matches": [{"exact": "src/msplatform/applications/resources/run_finite_3d_transport.ps1", "reason": "rf_finite_comsol_application_stage_changed"}], "modules": ["tests/components/rf_multipole_ion_optics/domain/test_comsol_source_domain.py", "tests/components/rf_multipole_ion_optics/domain/test_runtime_profile.py", "tests/components/rf_multipole_ion_optics/domain/test_simion_runner_contract.py"], "dependency_profile": "locked"},
           {
             "matches": [
               {

@@ -2397,6 +2397,8 @@ ConvertTo-Json -InputObject $results -Depth 16 -Compress
             ("src/msplatform/applications/rf_series_comparison.py", "test_recorded_rf_analysis.py"),
             ("src/msplatform/results/rf_run_status.py", "test_recorded_run_status.py"),
             ("src/msplatform/inputs/rf_runtime.py", "test_retired_rf_author_selection.py"),
+            ("src/msplatform/applications/resources/run_finite_3d_transport.ps1",
+             "test_simion_runner_contract.py"),
         )
         requests = [dict(stage="rf_multipole_domain_tests", paths=[path]) for path, _ in cases]
         for (path, test), selected in zip(cases, self.selections(REPO_ROOT, requests), strict=True):

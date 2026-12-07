@@ -68,12 +68,14 @@ def verify_scalar_sample(reference: Mapping[str, Any] | OpenedArtifact,
                          projection: Mapping[str, Any], *,
                          check_workpoint: Callable[[dict[str, Any]], None],
                          resolve_reference: bool = False, allow_partial_sheets: bool = False,
-                         allow_typed_grid: bool = False) -> dict[str, Any]:
+                         require_typed_grid: bool = False) -> dict[str, Any]:
     """Verify one public export and its cold-reopened source, without reading the MPH."""
     item = open_artifact(reference, expected_kind='scalar_field_samples')
     meta = item.metadata
     typed = item.product_schema_version == 2
-    if typed and not allow_typed_grid:
+    if typed != require_typed_grid:
+        if require_typed_grid:
+            raise ValueError('fresh scalar admission requires canonical HDF5 schema v2')
         raise ValueError('this scalar sample consumer does not admit typed grids')
     if not typed and ({'scalar_grid', 'raw_grid'} & item.data_records.keys()
                       or {'scalar_grid_format', 'scalar_grid_role', 'mask_sha256', 'raw_mask_sha256'} & meta.keys()):

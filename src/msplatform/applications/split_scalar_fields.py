@@ -111,7 +111,7 @@ def resolve_split_scalar_basis(*, model, geometry_artifact, samples, refinement_
                     raise ValueError("split OFF/ON operator or mesh differs")
                 common_request = operator
             binding = verify_scalar_sample(level[name], projection, check_workpoint=check,
-                                           resolve_reference=True, allow_partial_sheets=True, allow_typed_grid=True)
+                                           resolve_reference=True, allow_partial_sheets=True, require_typed_grid=True)
             if grid is not None and binding["grid"] != grid:
                 raise ValueError("split OFF/ON grids differ")
             grid = binding["grid"]

@@ -4227,7 +4227,8 @@ with section_timing('offline_scalar_support',sys.argv[2]):
                 raise AssertionError('offline derivation opened an MPH outside immutable-source hashing')
     sys.addaudithook(reject_mph)
     source=offline_open(entry['raw_scalar_reference'],expected_kind='scalar_field_samples')
-    raw_names=('field_v','field_valid')
+    from msplatform.io.cartesian_scalar_grid import CARTESIAN_SCALAR_GRID_FORMAT
+    raw_names=('scalar_grid',)
     raw_before={name:hashlib.sha256(source.data_path(name).read_bytes()).hexdigest() for name in raw_names}
     offline_context=OfflineContext(workspace=pathlib.Path(settings['workspace'])/('offline-scalar-'+sys.argv[2]),
         python_executable=pathlib.Path(sys.executable),powershell_executable=pathlib.Path(settings['powershell_executable']),
@@ -4238,11 +4239,12 @@ with section_timing('offline_scalar_support',sys.argv[2]):
     offline_store=OfflineStore(pathlib.Path(entry['artifact_root']))
     try:
         with offline_patch.object(OfflineSession,'run_process',side_effect=AssertionError('native process forbidden')):
-            first=offline_export.derive_world_scalar_support(entry['raw_scalar_reference'],context=offline_context,classifier_factory=__import__('msplatform.assembly.scalar_interiors',fromlist=['InvalidNodeClassifier']).InvalidNodeClassifier,publish_prepared_support=True,artifact_store=offline_store)
-            second=offline_export.derive_world_scalar_support(entry['raw_scalar_reference'],context=offline_context,classifier_factory=__import__('msplatform.assembly.scalar_interiors',fromlist=['InvalidNodeClassifier']).InvalidNodeClassifier,prepared_support=first.reference,artifact_store=offline_store)
+            first=offline_export.derive_world_scalar_support(entry['raw_scalar_reference'],context=offline_context,classifier_factory=__import__('msplatform.assembly.scalar_interiors',fromlist=['InvalidNodeClassifier']).InvalidNodeClassifier,publish_prepared_support=True,artifact_store=offline_store,scalar_grid_format=CARTESIAN_SCALAR_GRID_FORMAT)
+            second=offline_export.derive_world_scalar_support(entry['raw_scalar_reference'],context=offline_context,classifier_factory=__import__('msplatform.assembly.scalar_interiors',fromlist=['InvalidNodeClassifier']).InvalidNodeClassifier,prepared_support=first.reference,artifact_store=offline_store,scalar_grid_format=CARTESIAN_SCALAR_GRID_FORMAT)
         first=offline_open(first.reference,expected_kind='scalar_field_samples')
         second=offline_open(second.reference,expected_kind='scalar_field_samples')
-        assert first.data_path('prepared_support_labels').is_file()
+        assert first.data_path('prepared_support_labels').suffix=='.parquet'
+        assert 'prepared_support_labels' not in second.data_records
         first_support=json.loads(first.data_path('conductor_support').read_text(encoding='utf8'))
         second_support=json.loads(second.data_path('conductor_support').read_text(encoding='utf8'))
         assert first_support['prepared_identity']
@@ -4251,10 +4253,9 @@ with section_timing('offline_scalar_support',sys.argv[2]):
         assert raw_report['fem_valid']==27 and raw_report['invalid_count']==0
         assert first_support['result']['filled_conductor_count']==0
         assert second_support['result']['prepared_support_manifest']['sha256']==first.reference['manifest']['sha256']
-        for name in ('field_v','field_valid'):
-            assert first.data_path(name).read_bytes()==second.data_path(name).read_bytes()
-            assert second.data_records['sampled_'+name]['sha256']==source.data_records[name]['sha256']
-            assert hashlib.sha256(source.data_path(name).read_bytes()).hexdigest()==raw_before[name]
+        assert first.data_path('scalar_grid').read_bytes()==second.data_path('scalar_grid').read_bytes()
+        assert second.data_records['raw_grid']==source.data_records['scalar_grid']
+        assert hashlib.sha256(source.data_path('scalar_grid').read_bytes()).hexdigest()==raw_before['scalar_grid']
         for artifact in (first,second):
             assert artifact.metadata['original_samples_reference']==source.reference
             report=json.loads(artifact.data_path('derivation_report').read_text(encoding='utf8'))
@@ -9655,7 +9656,7 @@ print("HOSTED_STDLIB_ALLOWED_AUTHOR_DENIED")
             ip_mr_source=source/'tests/contracts/test_support/ip_mr_sampled_field_fixture.py'
             self.assertEqual(Path(ip_mr_fixture.__file__).read_bytes(),ip_mr_source.read_bytes())
             ip_mr_root=root/'ip-mr-shared-inert-producer';ip_mr_started=time.perf_counter_ns()
-            with patch.dict(os.environ,{'MASS_SPECTROMETRY_HOST_RESOURCE_TOKEN':''}), ip_mr_fixture.build_sampled_field_fixture(ip_mr_root) as selected:
+            with patch.dict(os.environ,{'MASS_SPECTROMETRY_HOST_RESOURCE_TOKEN':''}), ip_mr_fixture.build_sampled_field_fixture(ip_mr_root, typed=True) as selected:
                 ids=selected['expected_operation_ids'];limits=dict(wall_clock_seconds=120,transient_run_directory_bytes=16777216,process_tree_working_set_bytes=536870912,minimum_system_available_memory_bytes=1,compact_final_retained_bytes=16777216,automatic_retry_count=0)
                 with ip_mr_fixture.inert_native_leaf([]), standalone_native_store(selected['artifact_store'],task_key='installed-sampled-field-producer',budget=16777216):
                     published=run_managed_stage(selected['context'],descriptor=dict(project='instrument_assembly',mode='sim',software=[]),run_id='20261114_000102__test__python__installed-sampled-fields',payload={'action':'solve_fields','model':selected['model_reference']},committed_new_bytes=16777216,commitment_inputs=[selected['budget']],retention=selected['retention'],expected_operation_ids=ids,operation_dependencies={name:[ids[i-1]] for i,name in enumerate(ids) if i},action=partial(execute_ip_mr_sampled_fields,model_reference=selected['model_reference'],scalar_field_basis=selected['scalar_field_basis'],priority_evidence=selected['priority_evidence'],limits=limits),action_record=file_record(Path(execute_ip_mr_sampled_fields.__code__.co_filename),'required_evidence'),source_references=selected['prepared']['source_references'],completion_api=no_particle_batch_completion_api)

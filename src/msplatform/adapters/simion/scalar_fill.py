@@ -43,12 +43,30 @@ def _fill_interiors(values, mask, *, offset: int, decisions: Iterable[Mapping[st
             yield row
 
 
+PREPARED_SCALAR_LABEL_FORMAT = 'scalar_conductor_group_ordinals_v1'
+
+
+def _prepared_label_schema():
+    import pyarrow as pa
+
+    return pa.schema([
+        pa.field('index', pa.int64(), nullable=False),
+        pa.field('group_ordinals', pa.list_(pa.field('element', pa.int32(), nullable=False)), nullable=False),
+    ], metadata={b'msplatform.format': PREPARED_SCALAR_LABEL_FORMAT.encode('ascii')})
+
+
 def fill_invalid_scalar_hdf5(raw_grid_record: Mapping[str, Any], output_grid_path: str | Path,
                               *, grid: Mapping[str, Any], raw_mask_sha256: str,
                               classifier_factory: Callable[[], _Classifier],
-                              chunk_nodes: int = 65536) -> dict[str, Any]:
-    """Derive one HDF5 grid from the protected raw record, without making a raw copy."""
+                              chunk_nodes: int = 65536,
+                              write_labels_path: Path | None = None,
+                              read_labels_record: Mapping[str, Any] | None = None,
+                              prior_classifications: Mapping[str, int] | None = None) -> dict[str, Any]:
+    """Fill one protected HDF5 grid; optionally stage sparse reusable labels."""
+    from contextlib import ExitStack
+    from tempfile import TemporaryDirectory
     from msplatform.io.cartesian_scalar_grid import iter_cartesian_scalar_grid, write_cartesian_scalar_grid
+    from msplatform.io.file_identity import publish_new_file
     from msplatform.io.manifest_records import guarded_input_records, validate_file_record
 
     raw = dict(validate_file_record(raw_grid_record, 'raw Cartesian scalar grid'))
@@ -59,11 +77,77 @@ def fill_invalid_scalar_hdf5(raw_grid_record: Mapping[str, Any], output_grid_pat
         raise ValueError('scalar HDF5 fill requires explicit canonical HDF5 input and output')
     if source == target.resolve() or target.exists() or target.is_symlink():
         raise ValueError('scalar HDF5 output must be new and distinct from its raw input')
+    if write_labels_path is not None and read_labels_record is not None:
+        raise ValueError('cannot write and read labels together')
+    if (read_labels_record is None) != (prior_classifications is None):
+        raise ValueError('prepared label reuse requires its original classification accounting')
+    labels_target = None
+    if write_labels_path is not None:
+        labels_target = Path(write_labels_path).absolute()
+        if (labels_target.suffix != '.parquet' or labels_target.parent != target.parent
+                or labels_target.exists() or labels_target.is_symlink()):
+            raise ValueError('prepared labels need a new Parquet path beside the filled grid')
+    labels_source = None
+    records = [raw]
+    if read_labels_record is not None:
+        label_record = dict(validate_file_record(read_labels_record, 'prepared scalar labels'))
+        labels_source = Path(label_record['path'])
+        if labels_source.suffix != '.parquet' or labels_source.resolve(strict=True) != labels_source:
+            raise ValueError('prepared labels require canonical Parquet input')
+        records.append(label_record)
+        if not isinstance(prior_classifications, Mapping) or any(
+                not isinstance(key, str) or type(value) is not int or value < 0
+                for key, value in prior_classifications.items()):
+            raise ValueError('prepared support classification accounting differs')
 
     filled = 0
     classifier = classifier_factory()
+    group_keys = classifier.group_keys
+    ordinals = {key: index for index, key in enumerate(group_keys)}
+    schema = _prepared_label_schema() if labels_source is not None or labels_target is not None else None
+    outputs = [target, *([labels_target] if labels_target is not None else [])]
+    with guarded_input_records(records, output_paths=outputs) as verify_inputs, ExitStack() as stack:
+        grid_output = target
+        label_writer = None
+        if labels_target is not None:
+            import pyarrow as pa
+            import pyarrow.parquet as pq
 
-    with guarded_input_records([raw], output_paths=[target]) as verify_raw:
+            staging = Path(stack.enter_context(TemporaryDirectory(prefix='.scalar-fill-', dir=target.parent)))
+            grid_output = staging / target.name
+            labels_output = staging / labels_target.name
+            label_writer = pq.ParquetWriter(labels_output, schema)
+        label_iterator = None
+        next_label = None
+        if labels_source is not None:
+            from contextlib import closing
+            from msplatform.io.scientific_parquet import iter_rows
+
+            label_iterator = stack.enter_context(closing(iter_rows(labels_source, schema)))
+            next_label = next(label_iterator, None)
+        previous = 0
+
+        def prepared_decisions(mask, offset):
+            nonlocal next_label, previous
+            while next_label is not None:
+                index, groups = next_label['index'], next_label['group_ordinals']
+                if (type(index) is not int or not previous < index <= math.prod(grid['dimensions'])
+                        or not isinstance(groups, list) or not groups
+                        or any(type(n) is not int or not 0 <= n < len(group_keys) for n in groups)
+                        or groups != sorted(set(groups))):
+                    raise ValueError('prepared support labels must be ordered and in range')
+                if index > offset + len(mask):
+                    break
+                local = index - offset - 1
+                if local < 0 or mask[local] != 0:
+                    raise ValueError('prepared label points to a valid or earlier node')
+                decision = next(classifier.classify([_grid_node(index, grid)]))
+                if decision['classification'] != 'interior' or decision['groups'] != [group_keys[n] for n in groups]:
+                    raise ValueError('prepared support group set differs from geometry')
+                yield decision
+                previous = index
+                next_label = next(label_iterator, None)
+
         def blocks():
             nonlocal filled
             offset = 0
@@ -72,18 +156,40 @@ def fill_invalid_scalar_hdf5(raw_grid_record: Mapping[str, Any], output_grid_pat
                                                            block_points=chunk_nodes,
                                                            expected_mask_sha256=raw_mask_sha256):
                 invalid_count += len(mask) - int(mask.sum())
-                decisions = classifier.classify(_invalid_nodes(mask, offset=offset, grid=grid))
-                for _ in _fill_interiors(values, mask, offset=offset, decisions=decisions):
+                decisions = (classifier.classify(_invalid_nodes(mask, offset=offset, grid=grid))
+                             if label_iterator is None else prepared_decisions(mask, offset))
+                rows = []
+                for row in _fill_interiors(values, mask, offset=offset, decisions=decisions):
                     filled += 1
+                    if label_writer is not None:
+                        rows.append(dict(index=row['index'], group_ordinals=[ordinals[key] for key in row['groups']]))
+                if rows:
+                    label_writer.write_table(pa.Table.from_pylist(rows, schema=schema))
                 yield values, mask
                 offset += len(values)
-            if sum(classifier.counts.values()) != invalid_count or classifier.counts.get('interior', 0) != filled:
+            if next_label is not None:
+                raise ValueError('prepared label extends beyond grid')
+            counts = classifier.counts if prior_classifications is None else prior_classifications
+            if (sum(counts.values()) != invalid_count or counts.get('interior', 0) != filled
+                    or classifier.counts.get('interior', 0) != filled):
                 raise ValueError('scalar support raw mask accounting differs')
-            verify_raw()
+            verify_inputs()
 
-        mask_sha256 = write_cartesian_scalar_grid(target, grid=grid, sample_role='filled',
-                                                  blocks=blocks(), block_points=chunk_nodes)
-    return dict(status='success', filled_conductor_count=filled, classifications=dict(classifier.counts),
+        try:
+            mask_sha256 = write_cartesian_scalar_grid(grid_output, grid=grid, sample_role='filled',
+                                                      blocks=blocks(), block_points=chunk_nodes)
+        finally:
+            if label_writer is not None:
+                label_writer.close()
+        if labels_target is not None:
+            publish_new_file(grid_output, target)
+            try:
+                publish_new_file(labels_output, labels_target)
+            except BaseException:
+                target.unlink()
+                raise
+    classifications = classifier.counts if prior_classifications is None else prior_classifications
+    return dict(status='success', filled_conductor_count=filled, classifications=dict(classifications),
                 nodes=math.prod(grid['dimensions']), qualification=False, raw_grid=raw,
                 raw_mask_sha256=raw_mask_sha256, mask_sha256=mask_sha256)
 
@@ -91,9 +197,7 @@ def fill_invalid_scalar_hdf5(raw_grid_record: Mapping[str, Any], output_grid_pat
 def fill_invalid_scalar_pa(potential_path: str | Path, mask_path: str | Path,
                            output_potential_path: str | Path, output_mask_path: str | Path,
                            *, grid: Mapping[str, Any], classifier_factory: Callable[[], _Classifier],
-                           chunk_nodes: int = 65536,
-                           write_labels_path: str | Path | None = None,
-                           read_labels_path: str | Path | None = None) -> dict[str, Any]:
+                           chunk_nodes: int = 65536) -> dict[str, Any]:
     """Fill strict conductor interiors into two new scalar PAs; caller guards inputs.
 
     The caller binds the classifier to the verified grid and workpoint. A fresh
@@ -106,7 +210,6 @@ def fill_invalid_scalar_pa(potential_path: str | Path, mask_path: str | Path,
     The PA pair is not a field qualification or a native geometry change.
     """
     import os
-    import csv
     from dataclasses import replace
     from pathlib import Path
     from contextlib import ExitStack
@@ -132,11 +235,7 @@ def fill_invalid_scalar_pa(potential_path: str | Path, mask_path: str | Path,
             raise ValueError('output parent must exist')
     if os.path.samefile(paths[0], paths[1]):
         raise ValueError('input paths refer to the same file')
-    if write_labels_path is not None and read_labels_path is not None:
-        raise ValueError('cannot write and read labels together')
     classifier = classifier_factory()
-    group_keys = classifier.group_keys
-    group_ordinals = {key: index for index, key in enumerate(group_keys)}
     hp, hm = [collision_pa_header(p) for p in paths[:2]]
     if any(h.mode != -2 or h.symmetry != 1 or h.raw_mirror != COLLISION_NOTREFINABLE_FLAG for h in (hp,hm)):
         raise ValueError('expected non-refinable 3D planar scalar PAs')
@@ -150,35 +249,6 @@ def fill_invalid_scalar_pa(potential_path: str | Path, mask_path: str | Path,
     if hm.max_voltage < 1:
         raise ValueError('mask range cannot encode one')
     with ExitStack() as stack:
-        label_writer = None
-        label_reader = None
-        next_label = None
-        previous_label = 0
-        if write_labels_path is not None:
-            label_file = stack.enter_context(Path(write_labels_path).open('x', encoding='utf-8', newline=''))
-            label_writer = csv.writer(label_file, lineterminator='\n')
-            label_writer.writerow(('index', 'group_ordinals_v2'))
-        if read_labels_path is not None:
-            label_file = stack.enter_context(Path(read_labels_path).open('r', encoding='utf-8', newline=''))
-            label_reader = csv.reader(label_file)
-            if next(label_reader, None) != ['index', 'group_ordinals_v2']:
-                raise ValueError('prepared support CSV header differs')
-            def read_label():
-                nonlocal previous_label
-                row = next(label_reader, None)
-                if row is None: return None
-                if len(row) != 2:
-                    raise ValueError('invalid prepared support label')
-                numbers = [row[0], *row[1].split(';')]
-                if any(not x.isascii() or not x.isdecimal() or str(int(x)) != x for x in numbers):
-                    raise ValueError('invalid prepared support label')
-                index = int(numbers[0]); ordinals = [int(x) for x in numbers[1:]]
-                if (not previous_label < index <= hp.node_count or not ordinals
-                        or ordinals != sorted(set(ordinals)) or any(n >= len(group_keys) for n in ordinals)):
-                    raise ValueError('prepared support labels must be ordered and in range')
-                previous_label = index
-                return index, ordinals
-            next_label = read_label()
         source_p, source_m = [stack.enter_context(p.open('rb')) for p in paths[:2]]
         dest_p, dest_m = [stack.enter_context(p.open('xb')) for p in paths[2:]]
         for src,dst in ((source_p,dest_p),(source_m,dest_m)):
@@ -192,36 +262,14 @@ def fill_invalid_scalar_pa(potential_path: str | Path, mask_path: str | Path,
             mask, mask_flags=_read_block(source_m,count,hm)
             if np.any(flags) or np.any(mask_flags):raise ValueError('scalar PA electrode flags are forbidden')
             if not np.all((mask==0)|(mask==1)):raise ValueError('scalar mask must be binary')
-            if label_reader is None:
-                decisions = classifier.classify(_invalid_nodes(mask, offset=offset, grid=grid))
-            else:
-                def prepared_decisions():
-                    nonlocal next_label
-                    while next_label is not None and next_label[0] <= offset + count:
-                        index, ordinals = next_label
-                        local = index - offset - 1
-                        if local < 0 or mask[local] != 0:
-                            raise ValueError('prepared label points to a valid or earlier node')
-                        decision = next(classifier.classify([_grid_node(index, grid)]))
-                        groups = [group_keys[ordinal] for ordinal in ordinals]
-                        if decision['classification'] != 'interior' or decision['groups'] != groups:
-                            raise ValueError('prepared support group set differs from geometry')
-                        yield decision
-                        next_label = read_label()
-                decisions = prepared_decisions()
+            decisions = classifier.classify(_invalid_nodes(mask, offset=offset, grid=grid))
             for row in _fill_interiors(values, mask, offset=offset, decisions=decisions):
                 maximum=max(maximum,abs(row['voltage_v']))
                 if not math.isfinite(2*maximum):raise ValueError('filled voltage encoding range overflows')
                 filled+=1
-                if label_writer is not None:
-                    label_writer.writerow((row['index'], ';'.join(str(group_ordinals[group]) for group in row['groups'])))
             values.astype('<f8',copy=False).tofile(dest_p)
             mask.astype('<f8',copy=False).tofile(dest_m)
             offset+=count
-        if next_label is not None:
-            raise ValueError('prepared label extends beyond grid')
-        if label_writer is not None:
-            label_file.flush(); os.fsync(label_file.fileno())
         dest_p.seek(0);dest_p.write(replace(hp,max_voltage=maximum).pack())
         for dst in (dest_p,dest_m):dst.flush();os.fsync(dst.fileno())
     return {'status':'success','filled_conductor_count':filled,'classifications':dict(classifier.counts),

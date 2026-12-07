@@ -192,6 +192,69 @@ class Hdf5FillTests(unittest.TestCase):
                 comparison.o.unlink()
                 comparison.om.unlink()
 
+    def test_sparse_labels_reuse_revalidates_current_voltage_and_geometry(self):
+        from msplatform.adapters.simion.scalar_fill import _prepared_label_schema
+        from msplatform.io.cartesian_scalar_grid import iter_cartesian_scalar_grid
+        from msplatform.io.manifest_records import file_record
+        from msplatform.io.scientific_parquet import iter_rows, publish_rows
+        import numpy as np
+
+        other = copy.deepcopy(self.projection['members'][0])
+        other.update(member_id='second', electrode_group_id='other')
+        self.projection['members'].append(other)
+        self.projection['electrode_groups'].append(dict(instance_id='oa', electrode_group_id='other', member_ids=['second']))
+        self.request['group_voltages'].append(dict(instance_id='oa', electrode_group_id='other', voltage_v=-100.))
+        labels = self.root / 'labels.parquet'
+        first = self.fill_grid(write_labels_path=labels)
+        rows = list(iter_rows(labels, _prepared_label_schema()))
+        self.assertEqual(len(rows), first['filled_conductor_count'])
+        self.assertTrue(any(len(row['group_ordinals']) == 2 for row in rows))
+        self.target.unlink()
+        self.request['group_voltages'][1]['voltage_v'] = -200.
+        self.request['group_voltages'][-1]['voltage_v'] = -200.
+        options = dict(read_labels_record=file_record(labels, 'required_evidence'),
+                       prior_classifications=first['classifications'])
+        reused = self.fill_grid(**options)
+        self.assertEqual(first['classifications'], reused['classifications'])
+        self.assertEqual(first['mask_sha256'], reused['mask_sha256'])
+        full = list(iter_cartesian_scalar_grid(self.target, grid=self.grid, sample_role='filled', block_points=45, expected_mask_sha256=reused['mask_sha256']))
+        values = np.concatenate([v for v, _ in full])
+        self.assertEqual(values[21], -200.)
+        self.target.unlink()
+
+        changed = self.root / 'changed.parquet'
+        corrupt = [dict(rows[0], group_ordinals=rows[0]['group_ordinals'][:1]), *rows[1:]]
+        self.assertNotEqual(corrupt[0], rows[0])
+        publish_rows(changed, _prepared_label_schema(), corrupt)
+        with self.assertRaisesRegex(ValueError, 'group set differs'):
+            self.fill_grid(**dict(options, read_labels_record=file_record(changed, 'required_evidence')))
+        self.assertFalse(self.target.exists())
+
+        for name, malformed, reason in (
+                ('earlier', [*rows, rows[0]], 'ordered and in range'),
+                ('duplicate', [rows[0], *rows], 'ordered and in range'),
+                ('out-of-range', [dict(rows[0], index=46)], 'ordered and in range'),
+                ('invalid-ordinal', [dict(rows[0], group_ordinals=[77])], 'ordered and in range'),
+                ('valid-node', [dict(rows[0], index=1), *rows], 'valid or earlier'),
+                ('missing', rows[1:], 'raw mask accounting differs')):
+            with self.subTest(name=name):
+                tampered = self.root / (name + '.parquet')
+                publish_rows(tampered, _prepared_label_schema(), malformed)
+                with self.assertRaisesRegex(ValueError, reason):
+                    self.fill_grid(**dict(options, read_labels_record=file_record(tampered, 'required_evidence')))
+                self.assertFalse(self.target.exists())
+
+        self.request['group_voltages'][-1]['voltage_v'] += 1.
+        with self.assertRaisesRegex(ValueError, 'overlapping electrode groups have different voltages'):
+            self.fill_grid(**options)
+        self.assertFalse(self.target.exists())
+
+    def test_late_mask_refusal_publishes_neither_typed_file(self):
+        labels = self.root / 'labels.parquet'
+        with self.assertRaisesRegex(ValueError, 'recorded mask identity differs'):
+            self.fill_grid(mask='0'*64, write_labels_path=labels)
+        self.assertEqual(list(self.root.iterdir()), [self.source])
+
     def test_stale_geometry_identity_wrong_role_and_late_mask_refused(self):
         from msplatform.io.manifest_records import file_record
         import h5py

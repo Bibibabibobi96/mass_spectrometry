@@ -32,7 +32,7 @@ def _export_focus_figures(output: Path, named_figures) -> list[str]:
     return names
 
 
-def _write_result(output: Path, source_run: Path, resolved: dict, cases: list[dict], source_records: list[dict], final_output: Path) -> dict:
+def _write_result(output: Path, source_run: Path, resolved: dict, cases: list[dict], source_records: list[dict]) -> dict:
     prepared=science.prepare_focus(resolved,cases,sources._numerical_case_pairs(source_run,resolved,cases))
     tables=prepared["tables"];common=prepared["common"];aperture=prepared["aperture"];aperture_frame=prepared["aperture_frame"]
     table_records={}
@@ -45,8 +45,6 @@ def _write_result(output: Path, source_run: Path, resolved: dict, cases: list[di
     reference_figure="zero_field_reference_comparison"
     _export_focus_figures(output,[(reference_figure,figures._zero_field_figure(cases,tables["actual_zero_field_paired_statistics"]))])
     lifecycle_snapshots=lifecycle.export_transport_snapshots(output,cases,display_epoch)
-    for name,record in lifecycle_snapshots["tables"].items():
-        record["path"]=str(final_output/(name+".parquet"))
     physical_cases = [c["case"]["case_id"] for c in cases if c["case"].get("physical_aperture") is not None]
     physical_scope = ("Includes actual physical-aperture field cases, with independent additional virtual selectors"
                       if physical_cases else "No physical-aperture field case; independent virtual selectors only")
@@ -131,7 +129,7 @@ def analyze_recorded_focus(request: RecordedPrismFocusRequest, *, artifact_store
             verify=stack.enter_context(guarded_input_records(source_records))
             cases=[sources._load_case(source_run,spec,resolved["contract"]["observation_planes"]) for spec in resolved["cases"]]
             verify()
-            def build(work, final_path):
+            def build(work, _final_path):
                 inputs=work/"inputs";inputs.mkdir()
                 for source,name in ((source_run/"run_manifest.json","source_manifest.json"),(source_run/"inputs/resolved_study.json","recorded_input.json")):
                     target=inputs/name;shutil.copyfile(source,target)
@@ -141,7 +139,7 @@ def analyze_recorded_focus(request: RecordedPrismFocusRequest, *, artifact_store
                     verify_record("frozen selector authority",dict(override_record,path=str(frozen)))
                 write_json_atomic(inputs/"source_binding.json",dict(source_records=source_records,native_completion_qualification=qualification),allow_nan=False)
                 output=work/"results/recorded_focus";output.mkdir(parents=True)
-                summary=_write_result(output,source_run,resolved,cases,source_records,final_path/"results/recorded_focus")
+                summary=_write_result(output,source_run,resolved,cases,source_records)
                 verify()
                 return summary
 

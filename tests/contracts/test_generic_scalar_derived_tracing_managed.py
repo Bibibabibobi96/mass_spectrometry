@@ -26,9 +26,9 @@ class GenericScalarTracingManagedTests(unittest.TestCase):
     def test_derived_window_tracing_live_leases_and_failure(self):
         self._exercise(True)
 
-    def _exercise(self, derived, recovery_callback=None, *, typed_grid=False):
+    def _exercise(self, derived, recovery_callback=None):
         case = fixture.GenericScalarTests(methodName="runTest")
-        case.setUp()
+        case.setUp(historical_samples=True)
         self.addCleanup(case.doCleanups)
         from msplatform.adapters.simion.prepared_model import model_geometry
 
@@ -210,23 +210,11 @@ class GenericScalarTracingManagedTests(unittest.TestCase):
                     sample_data['field_v']=header+struct.pack('<125d',*([0.]*125))
                     sample_data['field_valid']=header+struct.pack('<125d',0.,*([1.]*124))
                     sample_data['report'].update(grid,invalid_count=1,fem_valid=124)
-                sample_meta = dict(selected.metadata)
-                if typed_grid:
-                    import numpy as np
-                    from msplatform.adapters.simion.scalar_pa_payload import HEADER
-                    from msplatform.io.cartesian_scalar_grid import CARTESIAN_SCALAR_GRID_FORMAT, write_cartesian_scalar_grid
-                    target = Path(directory) / f'{name}.h5'
-                    potential = np.frombuffer(sample_data.pop('field_v')[HEADER.size:], dtype='<f8')
-                    mask = np.frombuffer(sample_data.pop('field_valid')[HEADER.size:], dtype='<f8').astype('u1')
-                    mask_sha = write_cartesian_scalar_grid(target, grid=sample_data['grid'], sample_role='raw',
-                        blocks=[(potential, mask)], block_points=len(potential))
-                    sample_data['scalar_grid'] = target.read_bytes()
-                    sample_meta.update(scalar_grid_format=CARTESIAN_SCALAR_GRID_FORMAT,
-                                       scalar_grid_role='raw', mask_sha256=mask_sha,
-                                       field_solution_product_id=solution.product_id)
+                sample_meta = fixture.scalar_raw_fixture_data(sample_data,
+                    dict(selected.metadata, field_solution_product_id=solution.product_id), directory, name)
                 sample=publish('scalar_field_samples',sample_data,sample_meta,payload={'action':'fixture_scalar'},
                     linked={'field_solution_manifest':solution.reference['manifest'],'field_solution_model':solution.data_records['model']},
-                    sources=(solution.reference,), product_version=2 if typed_grid else 1)
+                    sources=(solution.reference,), product_version=2)
                 owned_samples[name]=dict(reference=sample.reference,request=row['request'],weights=row['weights'])
             case.geometry=geometry_sample.reference
             case.samples=owned_samples
@@ -235,7 +223,8 @@ class GenericScalarTracingManagedTests(unittest.TestCase):
             windows=None
             if derived:
                 from msplatform.adapters.comsol.assembly_field_export import derive_world_scalar_support
-                codec = {'scalar_grid_format': CARTESIAN_SCALAR_GRID_FORMAT} if typed_grid else {}
+                from msplatform.io.cartesian_scalar_grid import CARTESIAN_SCALAR_GRID_FORMAT
+                codec = {'scalar_grid_format': CARTESIAN_SCALAR_GRID_FORMAT}
                 base_samples={};window_samples={}
                 for name,row in owned_samples.items():
                     base=derive_world_scalar_support(row['reference'],context=context,classifier_factory=InvalidNodeClassifier, artifact_store=store, **codec)
@@ -292,7 +281,7 @@ class GenericScalarTracingManagedTests(unittest.TestCase):
                     mother['source_component_id'] = name
                     mother['target_component_id'] = name
                     mother['frame_id'] = 'toy_local'
-                scalar_record_keys = ('scalar_grid', 'grid') if typed_grid else ('field_v', 'field_valid', 'grid')
+                scalar_record_keys = ('scalar_grid', 'grid')
                 if derived:
                     tracing_refs.extend([*selected_refs, *original_refs])
                     selected_paths = {key: set() for key in scalar_record_keys}
@@ -306,7 +295,7 @@ class GenericScalarTracingManagedTests(unittest.TestCase):
                     self.assertEqual(len(selected_paths['grid']), 2)
                     expected_track_paths.update(*selected_paths.values())
                     self.assertEqual(len(tracing_refs), 6)
-                    self.assertEqual(len(expected_track_paths), 6 if typed_grid else 10)
+                    self.assertEqual(len(expected_track_paths), 6)
                 trajectory = operations.trace_particles(field, packet, propagation=propagation,
                     observations=dict(plane_observations=[]), numerics=numerics, context=context, artifact_store=store)
                 self.assertEqual(trajectory.metadata['mother_count'], 2)

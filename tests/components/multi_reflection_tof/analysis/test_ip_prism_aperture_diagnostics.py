@@ -14,7 +14,7 @@ from msplatform.execution.retention import file_record
 from msplatform.applications import ip_prism_recorded_aperture as d
 from msplatform.inputs.ip_prism_aperture import RecordedPrismApertureRequest
 from msplatform.storage import ArtifactStore
-from msplatform.results.ip_prism_recorded_aperture import read_aperture_table
+from msplatform.results.ip_prism_recorded_aperture import open_aperture_table, read_aperture_table
 
 
 def write_rows(path: Path, rows: list) -> None:
@@ -418,6 +418,11 @@ class ApertureDiagnosticsTests(unittest.TestCase):
         self.physical.rename(self.root / "offline-physical")
         reference = dict(original_record, path=str(restored_metadata))
         self.assertTrue(read_aperture_table(reference, "population_statistics").equals(expected))
+        with self.assertRaisesRegex(RuntimeError, "consumer stopped early"):
+            with open_aperture_table(reference, "population_statistics", batch_size=1) as (_, batches):
+                self.assertEqual(next(batches).to_pylist(), expected.slice(0, 1).to_pylist())
+                raise RuntimeError("consumer stopped early")
+        self.assertIsNone(next(batches, None))
         output = self.root / "portable.csv"
         export_csv("ip-prism-aperture", reference, output, table="population_statistics", artifact_root=restored)
         self.assertEqual(len(rows(output)), len(expected))

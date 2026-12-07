@@ -94,6 +94,8 @@ def admit_ip_mr_tracing_fields(reference: Mapping[str, Any] | OpenedArtifact) ->
             or meta.get('clock') != document['drive']['clock']):
         raise ValueError('sampled FieldBundle model or clock differs')
     basis = json.loads(source.data_path('sampled_basis').read_text(encoding='utf-8-sig'))
+    if basis.get('schema_version') != 2:
+        raise ValueError('fresh IP–MR scalar tracing requires canonical HDF5 schema v2')
     policy = json.loads(source.data_path('collision_priority').read_text(encoding='utf-8-sig'))
     _, sample_records = _ip_mr_bindings(document, basis, native_paths=False)
     evidence = policy.get('evidence_records')

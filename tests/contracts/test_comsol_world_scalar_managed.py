@@ -31,7 +31,7 @@ def prepared_action(session):
 
 def source_action(session, *, prepared):
     projection,request,_=fixture();projection['outer_box_mm']={'min':[-2,-2,-2],'max':[3,3,3]}
-    values={'projection':projection,'request':request,'geometry_validation':{'position_mm':1e-6},'reopen_geometry':{'vacuum_domains':[1]},'reopen_solution':SOLUTION,'model':'synthetic model; no COMSOL'}
+    values={'projection':projection,'request':request,'geometry_validation':{'position_mm':1e-6},'reopen_geometry':{'vacuum_domains':[1]},'reopen_solution':{'solution':SOLUTION},'model':'synthetic model; no COMSOL'}
     records={};paths=[]
     for name,value in values.items():
         target=session.declare_file(session.result_dir/(name+('.mph' if name=='model' else '.json')),'solver_native_binary' if name=='model' else 'required_evidence')
@@ -45,7 +45,7 @@ def source_action(session, *, prepared):
 class ManagedScalarOwnerTests(unittest.TestCase):
     @patch.dict(os.environ,{'MASS_SPECTROMETRY_HOST_RESOURCE_TOKEN':''})
     def test_real_owner_inert_export(self):
-        from msplatform.io.cartesian_scalar_grid import CARTESIAN_SCALAR_GRID_FORMAT
+        from msplatform.io.cartesian_scalar_grid import CARTESIAN_SCALAR_GRID_FORMAT, iter_cartesian_scalar_grid
         for case in ('true','false','late_failure','tamper'):
             with self.subTest(case=case),tempfile.TemporaryDirectory(prefix='scalar-owner-managed-') as directory:
                 root=Path(directory);helper=execution_fixture.NormalOwnerTests();cap=root/'capacity.json';cap.write_text(json.dumps(helper._policy()),encoding='utf-8')
@@ -97,41 +97,61 @@ class ManagedScalarOwnerTests(unittest.TestCase):
                     self.assertEqual(len(keys),len(set(keys)))
                     if case=='true':
                         with self.assertRaises(PermissionError): source.data_path('model').unlink()
-                        self.assertTrue(any('scalar_pa_encoder' in path for path in keys))
-                        self.assertTrue(any('scalar_support' in path for path in keys))
+                        self.assertTrue(any('scalar_hdf5_codec.py' in path for path in keys))
+                        self.assertFalse(any('scalar_pa_encoder' in path for path in keys))
                     kwargs.update(role='GATE',stage='assembly_scalar_inert_transport')
                     return original_run(session,operation_id,**kwargs)
                 with patch.object(subject,'freeze_native_sources',side_effect=sources),patch.object(RunSession,'run_process',new=transport):
                     if case in ('true','false'):
                         product=subject.export_world_scalar(source,grid=grid,context=context,fill_conductor_interiors=case=='true',classifier_factory=InvalidNodeClassifier,artifact_store=store)
-                        run_dir=product.manifest_location.parent;manifest=json.loads(product.manifest_location.read_text(encoding='utf-8-sig'));self.assertEqual(manifest['status'],'success')
+                        manifest=json.loads(product.manifest_location.read_text(encoding='utf-8-sig'))
+                        self.assertEqual((manifest['status'],product.product_schema_version),('success',2))
                         self.assertEqual('conductor_support' in product.data_records,case=='true')
+                        raw=product
                         if case=='true':
-                            self.assertEqual(struct.unpack_from('<d',product.data_path('field_v').read_bytes(),56+8*21)[0],-100.)
-                            self.assertEqual(product.data_path('sampled_field_v').read_bytes()[HEADER.size:],sample.read_bytes()[HEADER.size:])
+                            raw=open_artifact(product.metadata['original_samples_reference'],expected_kind='scalar_field_samples')
+                            self.assertEqual(product.data_records['raw_grid'],raw.data_records['scalar_grid'])
+                            stored_grid=json.loads(product.data_path('grid').read_bytes())
+                            volts,flags=next(iter_cartesian_scalar_grid(product.data_path('scalar_grid'),grid=stored_grid,
+                                sample_role='filled',block_points=45,expected_mask_sha256=product.metadata['mask_sha256']))
+                            self.assertEqual((volts[21],flags[21]),(-100.,1))
+                            derived_completion=json.loads((product.manifest_location.parent/'results/execution_completion.json').read_bytes())
+                            self.assertEqual(derived_completion['writer_completion']['operations'],[])
+                        run_dir=raw.manifest_location.parent
+                        stored_grid=json.loads(raw.data_path('grid').read_bytes())
+                        raw_blocks=list(iter_cartesian_scalar_grid(raw.data_path('scalar_grid'),grid=stored_grid,
+                            sample_role='raw',block_points=45,expected_mask_sha256=raw.metadata['mask_sha256']))
+                        self.assertEqual(b''.join(v.tobytes() for v,_ in raw_blocks),sample.read_bytes()[HEADER.size:])
                     else:
                         with self.assertRaises(Exception) as caught:subject.export_world_scalar(source,grid=grid,context=context,fill_conductor_interiors=True,classifier_factory=InvalidNodeClassifier,artifact_store=store)
                         self.assertRegex(str(caught.exception),'(?i)(binary|immutable|denied|access|exit|changed|zero or one)')
                         manifests=list(store.root.glob('assets/native_stage/*/*/runs/*assembly-scalar*/run_manifest.json'));self.assertEqual(len(manifests),1)
-                        run_dir=manifests[0].parent;manifest=json.loads(manifests[0].read_text(encoding='utf-8-sig'));self.assertEqual(manifest['status'],'failed');self.assertNotIn('samples',manifest.get('products',{}))
+                        run_dir=manifests[0].parent;manifest=json.loads(manifests[0].read_text(encoding='utf-8-sig'))
+                        self.assertFalse(manifest.get('products'))
+                        self.assertFalse(list(run_dir.rglob('*.h5')))
+                        self.assertFalse(list(run_dir.rglob('*.pa')))
+                        result_paths=list(store.root.glob('work/*/native-result-'+run_dir.name+'.json'))
+                        self.assertEqual(len(result_paths),1)
+                        owner_result=json.loads(result_paths[0].read_text(encoding='utf-8-sig'))
+                        self.assertEqual(owner_result['status'],'failed')
                         if case=='late_failure':
-                            partial_output=run_dir/'scalar/field_v_filled.pa'
-                            self.assertFalse(partial_output.exists())
-                            self.assertEqual((run_dir/'scalar/field_v.pa').read_bytes(),sample.read_bytes())
-                            self.assertEqual((run_dir/'scalar/field_valid.pa').read_bytes(),valid.read_bytes())
-                            self.assertTrue((run_dir/'results/export_world_scalar.json').is_file())
-                            result_paths=list(store.root.glob('work/*/native-result-'+run_dir.name+'.json'))
-                            self.assertEqual(len(result_paths),1)
-                            result_path=result_paths[0]
-                            owner_result=json.loads(result_path.read_text(encoding='utf-8-sig'))
-                            self.assertEqual(owner_result['status'],'failed')
-                            self.assertIn('scalar validity payload must contain only zero or one',owner_result['exception']['message'])
-                            self.assertIn('scalar validity payload must contain only zero or one',str(caught.exception))
-                completion=json.loads((run_dir/'results/execution_completion.json').read_text(encoding='utf-8-sig'))
-                self.assertEqual([x['operation_id'] for x in completion['writer_completion']['operations']],['export_world_scalar'])
-                release=completion['writer_completion']['resource_releases'][0]['completion_receipt']['host_release']
-                self.assertEqual(release['result'],{'status':'released','token':release['token']})
-                self.assertTrue(completion['writer_completion']['operations'][0]['observation']['exit_confirmed'])
+                            self.assertEqual(manifest['status'],'failed')
+                            self.assertTrue((run_dir/'results/export_world_scalar_world.json').is_file())
+                            expected_error = 'COMSOL scalar wire validity must contain only zero or one'
+                            self.assertIn(expected_error,owner_result['exception']['message'])
+                            self.assertIn(expected_error,str(caught.exception))
+                            self.assertFalse(list(run_dir.rglob('*.csv')))
+                        else:
+                            self.assertEqual(manifest['status'],'checkpoint')
+                            self.assertEqual(owner_result['stage'],'writer_completion')
+                            self.assertFalse(owner_result['writers_confirmed'])
+                            self.assertFalse((run_dir/'results/execution_completion.json').exists())
+                if case!='tamper':
+                    completion=json.loads((run_dir/'results/execution_completion.json').read_text(encoding='utf-8-sig'))
+                    self.assertEqual([x['operation_id'] for x in completion['writer_completion']['operations']],['export_world_scalar'])
+                    release=completion['writer_completion']['resource_releases'][0]['completion_receipt']['host_release']
+                    self.assertEqual(release['result'],{'status':'released','token':release['token']})
+                    self.assertTrue(completion['writer_completion']['operations'][0]['observation']['exit_confirmed'])
                 for n,data in original.items():self.assertEqual(source.data_path(n).read_bytes(),data)
 
 if __name__=='__main__':unittest.main()

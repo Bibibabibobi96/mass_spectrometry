@@ -113,6 +113,36 @@ class SplitScalarBindingTests(SplitScalarBindingFixture, unittest.TestCase):
                 verify_scalar_sample(reference,self.helper.projection,check_workpoint=lambda _:None)
         finally:mask.write_bytes(original)
 
+    def test_fresh_split_admits_two_real_v2_world_grids_and_rejects_frozen_v1(self):
+        from tests.contracts.test_generic_scalar_binding import scalar_raw_fixture_data
+
+        self.helper.vectors = self.vectors
+        legacy = self.helper.make_sample('off')
+        self.assertEqual(open_artifact(legacy, expected_kind='scalar_field_samples').product_schema_version, 1)
+        with self.assertRaisesRegex(ValueError, 'fresh scalar admission requires canonical HDF5 schema v2'):
+            resolve_split_scalar_basis(model=self.model, geometry_artifact=self.geometry,
+                                       samples={'off': legacy, 'on': legacy})
+
+        samples = {}
+        for name, reference in {'off': legacy, 'on': self.helper.make_sample('on')}.items():
+            item = open_artifact(reference, expected_kind='scalar_field_samples')
+            data = {key: (item.data_path(key).read_bytes() if key in {'field_v', 'field_valid'} else
+                          json.loads(item.data_path(key).read_bytes()))
+                    for key in item.data_records if key != 'field_solution_manifest'}
+            # This fixture is a whole-world constant synthetic voltage field,
+            # not a resampling of previously solved native physics.
+            data['grid'].update(self.grid, maximum_mm=[1000] * 3)
+            data['report'].update(data['grid'])
+            metadata = scalar_raw_fixture_data(data, item.metadata, self.helper.root, 'typed_' + name)
+            source = item.data_records['field_solution_manifest']
+            solved = open_artifact({'manifest': source, 'product_id': 'solution'}, expected_kind='field_solution')
+            samples[name] = self.helper.publish('typed_' + name, 'scalar_field_samples', data, metadata,
+                linked={'field_solution_manifest': source, 'field_solution_model': solved.data_records['model']},
+                product_version=2)
+        binding = resolve_split_scalar_basis(model=self.model, geometry_artifact=self.geometry, samples=samples)
+        self.assertEqual(binding['schema_version'], 2)
+        self.assertEqual(set(binding['bases']), {'off', 'on'})
+
     def test_two_actual_workpoints_and_physical_geometry(self):
         result = self.resolve()
         self.assertEqual(set(result["bases"]), {"off", "on"})

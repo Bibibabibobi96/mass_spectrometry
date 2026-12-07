@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterable, Iterator
+from contextlib import contextmanager
 from itertools import islice
 from pathlib import Path
 import tempfile
@@ -39,3 +40,17 @@ def iter_rows(path: Path, schema: pa.Schema) -> Iterator[dict]:
             raise ValueError(f"scientific Parquet schema differs: {Path(path).name}")
         for block in table.iter_batches(batch_size=_BLOCK_ROWS):
             yield from block.to_pylist()
+
+
+@contextmanager
+def open_batches(path: Path, schema: pa.Schema, *, rows: int, batch_size: int,
+                 mismatch_message: str) -> Iterator[Iterator[pa.RecordBatch]]:
+    """Keep the validated batch iterator and its file inside the caller's guard."""
+    with pq.ParquetFile(path) as table:
+        if not table.schema_arrow.equals(schema, check_metadata=True) or table.metadata.num_rows != rows:
+            raise ValueError(mismatch_message)
+        batches = table.iter_batches(batch_size=batch_size)
+        try:
+            yield batches
+        finally:
+            batches.close()

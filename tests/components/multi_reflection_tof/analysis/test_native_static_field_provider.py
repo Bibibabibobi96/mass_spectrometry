@@ -1714,6 +1714,8 @@ $fieldBinding=$null;$responseBasis=$null;$watch=[Diagnostics.Stopwatch]::StartNe
 $status='failed';$stage='parent_refine';$failure=$null;$failureRecord=$null
 $lease=@{inherited=$false;token='owned'};$capacity=@{fixture=$true};$parentGuard=$null
 $sourceGuards=@()
+# This scope has no crop, matching the production runner's initial state.
+$cropWork=$null
 $guard=[pscustomobject]@{}
 $guard|Add-Member ScriptMethod Dispose {
  $script:events.Add('guard')

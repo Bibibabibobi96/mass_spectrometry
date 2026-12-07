@@ -157,118 +157,47 @@ model producer, and use the existing immutable-input guard during consumption.
 
 ### Saved Assembly scalar export
 
-`msplatform.adapters.comsol.assembly_field_export.export_world_scalar` consumes a
-verified `field_solution`, an explicit world grid and an execution context with
-`export_assembly_world_scalar` policy.
-The grid declares the Assembly frame, origin and pitches in mm, dimensions,
-sampling block size, and the stored study/solution/dataset tags. It must lie
-inside the saved model's explicit numerical domain; it does not alter component
-geometry or select a mesh automatically. The installed exporter owns PA
-serialization through `adapters.simion.scalar_pa_payload`, reusing the existing
-`PaHeader` format authority. It no longer requires a historical run's writer.
-MATLAB writes owner-private x-fastest little-endian double payloads; Python
-validates both lengths, finite values and binary masks before writing headers.
-Potential payload bits, including signed zero, remain unchanged. Both encoder
-and conductor-support sources stay frozen and guarded; identical original
-process guards are deduplicated, with conflicting records rejected. Old sample
-products retain their explicit historical writer pair and validation rules.
+`msplatform.adapters.comsol.assembly_field_export.export_world_scalar` selects
+one grid from the same raw HDF5 owner as `export_world_scalar_grids`. The named
+entry requires the explicit `CARTESIAN_SCALAR_GRID_FORMAT` and samples its grids
+sequentially from one cold-loaded, verified `field_solution`. The grid declares
+the Assembly frame, origin and pitches in mm, dimensions, block size, and the
+stored study/solution/dataset tags. It must lie inside the saved model's numerical
+domain. Sampling never changes geometry, solves fields, saves the model, or
+starts Fly. Engineering authorization remains `export_assembly_world_scalar`.
 
-The corrected integrated suite passed 41 pure and managed-owner parents in
-108.786 s, including the two-plane grid and partial/failure preservation. These
-managed leaves are inert. Native MATLAB/COMSOL production, SIMION format readback
-and ordinary installed acceptance of this writer remain open.
+MATLAB writes x-fastest little-endian double values and masks only in the run's
+private directory. The owner confirms nested writer stop, validates the report
+and payload, then publishes one raw HDF5 grid per name with an independent mask
+identity. A failed batch has no grid products; reports stay as failure evidence
+and unknown writer stop preserves private work. Existing potential bits,
+including signed zero, are unchanged. Invalid masks distinguish unavailable
+values from measured zeros. This is sampled stationary evidence, not a dynamic
+response basis or field/trajectory qualification. Retained MR corridor export
+uses the shared sampler with its own half-domain mapping and is unaffected.
 
-The stage cold-loads the existing solution and samples scalar potential in V
-only in its declared vacuum selection. It requests no Compute, model save or
-Fly. World coordinates remain signed; invalid samples retain a separate mask,
-and their storage zeros are not valid field values. A same-session coordinate
-witness compares requested and returned coordinates in mm using the frozen
-geometry sanity bound; an unavailable witness remains explicitly insufficient.
-Both output PA headers and payload lengths are checked against the selected
-grid before publishing `scalar_field_samples`. This is a sampled stationary
-workpoint, not a dynamic response basis, collision geometry, continuous-flight
-FieldBundle or convergence qualification.
+Explicit `fill_conductor_interiors=True` derives a separate filled HDF5 product
+using the selected raw product within the same Store scope. Offline
+`derive_world_scalar_support` uses that same owner and does not launch a native
+solver. The filled product borrows the exact original grid and its mask and
+provenance instead of copying source data. It fills only invalid nodes strictly
+inside supported physical solids. All overlapping groups must have the same
+voltage at the selected workpoint; vacuum, boundaries, ideal surfaces and
+unsupported shapes stay invalid. A filled product may be explicitly rederived
+from its verified original; the selected product remains part of provenance.
 
-`export_world_scalar_grids` accepts an explicit mapping of names to grids and
-requires `scalar_grid_format=CARTESIAN_SCALAR_GRID_FORMAT` from
-`msplatform.io.cartesian_scalar_grid`. One process samples the grids sequentially
-from the same cold-loaded solution, with no Compute or implicit conductor fill.
-Each `samples_<name>` product binds one raw HDF5 grid and its report. The native
-potential/mask wires stay in the managed private work directory. All grids
-are validated before any is published. A failed batch has no grid product;
-reports can be retained as failure evidence, and unconfirmed writer stop
-preserves the private work. This does not change the separate single-grid
-export or the explicitly selected prepared-support path described below.
+Only `publish_prepared_support=True` writes a sparse Parquet table of ordered
+one-based node indices and sorted unique conductor group ordinals. Its support
+report binds the physical grid, original mask, projection, classification code
+and group order. An explicit `prepared_support` reference reuses labels without
+publishing another table and rechecks geometry and all participating voltages.
+Publishing and consuming labels in one call are mutually exclusive. Missing or
+mismatched labels fail without fallback. Frozen legacy PA pairs and CSV labels
+can still be read as historical evidence, but cannot authorize a new export
+or derivation. SIMION lowers a current grid to private PA only for native tracing.
 
-The default remains a masked vacuum export. Explicit
-`fill_conductor_interiors=True` additionally fills only invalid nodes strictly
-inside canonical solid conductors with their frozen Dirichlet voltage. The explicit
-scalar query retains the complete sorted set of overlapping groups and fills only
-when every participating voltage is exactly equal at the selected workpoint. It
-never chooses a unique physical owner; the default geometry query still rejects
-multiple groups. Existing valid samples remain byte-for-byte unchanged. Vacuum,
-boundaries, ideal surfaces and unsupported shapes stay invalid; unequal voltages fail.
-The active policy identity is `equipotential_dirichlet_solid_interiors_v2`. The
-output header voltage bound increases only when an actual fill requires it.
-This is analytic conductor support, not an additional FEM observation.
-
-The canonical query supports IP boxes and x-axis cylinders, and extruded
-concave polygons with their declared Boolean holes. MR observations use the
-same polygon membership calculation. A prepared query copies the selected
-members and validates fixed polygons, IP primitive parameters and poses once per fill; conservative
-polygon bounds avoid unnecessary exact queries. Validated IP-box Boolean trees
-also use an outward-rounded envelope of every base and tool to skip queries
-only when the existing pose uncertainty proves strict separation. Unsupported
-shapes and possible boundary/overlapping-group cases retain their original checks.
-It does not cache across
-runs or turn boundary/unknown nodes into conductor samples. Sampling and
-classification time must still be measured on the actual selected grid;
-focused query timings are not full-export or field-accuracy evidence.
-
-The managed stage retains the raw PA pair and native report, publishes a separate
-support report bound to the projection, request, grid and solution, and selects
-the filled pair only after complete validation. Failure retains owned partial
-staging evidence and publishes no samples product. Selected Python support files
-are recorded and guarded before and after consumption; their copied sources are
-provenance evidence, while the installed implementation executes.
-
-The shared sampling loop also serves the retained MR corridor exporter. That
-consumer keeps its explicit half-domain `abs(x)` mapping and conductor-fill
-policy, and freezes the helper with its other native resources. Assembly export
-does not inherit that coordinate mapping or implicit fill policy. Focused tests
-and fake-MATLAB checks cover their separation. Both previously accepted ordinary wheel/sdist consumers check the stage resources,
-model/solution/grid validators and missing-sampler refusal from site-packages.
-The optional support path has focused source and managed inert-child coverage;
-its resource/validator probe also passed both ordinary installation arms, as
-recorded in the [integration evidence](INTEGRATION.md#依赖冻结与门禁).
-Native-stage execution and continuous flight remain separate from these software
-probes; current per-combination evidence is in the [migration record](development/architecture-migration.md).
-
-For explicit classification reuse, `export_world_scalar` accepts
-`publish_prepared_support=True` when filling. It publishes ordered conductor-node
-labels (`index,group_ordinals_v2`) alongside their geometry, physical grid, raw-mask,
-query-code and label-version identities. Each node retains all sorted unique group
-ordinals. Reuse rechecks its full geometric group set and every current workpoint
-voltage. Superseded active labels are refused; historical files remain unchanged.
-A subsequent filled export can select that samples ArtifactRef through
-`prepared_support=...`. It still samples its own solution and validates its complete
-finite voltage vector; mismatched masks or identities fail without fallback.
-The map supplies only proven conductor interiors. Boundary, outside and unknown
-nodes retain their invalid status and accounting.
-
-`derive_world_scalar_support(samples_ref, context=context,
-publish_prepared_support=True)` performs the same postprocess on an already
-published raw sample pair, with no COMSOL tool or MPH read. It uses the existing
-`export_assembly_world_scalar` engineering policy; no native operation is declared.
-Alternatively, pass `prepared_support=map_ref` to consume an explicit map.
-Publishing and consuming a map in one call are mutually exclusive.
-The derived product borrows the original raw pair and small provenance records,
-owns only its new outputs, and records a verified flattened original-producer
-reference. Managed derivation, reuse and the SFI/IP–MR field/`trace_particles()` consumers
-protect the necessary original owner as well as the selected product. This
-avoids copying a large raw field and does not make capacity protection transitive
-for unrelated product types. Failed derivations preserve owned partial evidence;
-they never adopt or retire borrowed inputs.
+Native-stage execution and continuous flight are distinct from software probes;
+see the [migration record](development/architecture-migration.md) for evidence.
 
 ## Windows Job 停写边界
 

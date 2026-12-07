@@ -43,8 +43,9 @@ def export_transport_snapshots(output: Path, cases: list[dict], epoch_us: float)
         finally:
             plt.close(figure)
         names.append(name)
-    return dict(schema_version=1, role="ip_prism_transport_snapshots", format=records.TRANSPORT_SNAPSHOT_FORMAT,
-                tables=tables, source_code=[file_record(Path(module.__file__)) for module in (science, figures, records)]
+    return dict(schema_version=2, role="ip_prism_transport_snapshots", format=records.TRANSPORT_SNAPSHOT_FORMAT,
+                tables={name: dict(record, path=name+".parquet") for name, record in tables.items()},
+                source_code=[file_record(Path(module.__file__)) for module in (science, figures, records)]
                 + [file_record(Path(__file__))], figure_names=names, times_us=prepared["times_us"],
                 exit_anchor_times_us=prepared["exit_anchor_times_us"], status_definitions=prepared["status_definitions"],
                 display_zoom_centers_table="display_zoom_centers.parquet",

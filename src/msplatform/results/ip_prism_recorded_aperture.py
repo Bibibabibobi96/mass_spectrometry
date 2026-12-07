@@ -5,10 +5,10 @@ from contextlib import contextmanager, nullcontext
 import json
 from pathlib import Path
 import pyarrow as pa
-import pyarrow.parquet as pq
 from msplatform.io.manifest_records import (
     bound_store_run_member, file_record, guarded_input_records, owned_portable_file, record_path, validate_file_record,
 )
+from msplatform.io.scientific_parquet import open_batches
 from msplatform.io.strict_json import load_json_object
 from msplatform.results.ip_prism_recorded_focus import _publish_recorded_prism_table
 
@@ -359,13 +359,9 @@ def open_aperture_table(metadata_record: dict, table_name: str, *, batch_size: i
         else:
             source_scope = _portable_members(metadata_record, document, record, table_name)
         with source_scope as (selected, path), guarded_input_records(selected):
-            parquet = pq.ParquetFile(path)
-            if (
-                not parquet.schema_arrow.equals(schema, check_metadata=True)
-                or parquet.metadata.num_rows != record["rows"]
-            ):
-                raise ValueError("recorded aperture table schema or row count differs")
-            yield schema, parquet.iter_batches(batch_size=batch_size)
+            with open_batches(path, schema, rows=record["rows"], batch_size=batch_size,
+                              mismatch_message="recorded aperture table schema or row count differs") as batches:
+                yield schema, batches
 
 
 def read_aperture_table(metadata_record: dict, table_name: str) -> pa.Table:

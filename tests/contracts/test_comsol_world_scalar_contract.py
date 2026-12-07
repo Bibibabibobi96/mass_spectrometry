@@ -54,6 +54,7 @@ class WorldScalarTests(unittest.TestCase):
                 subject._check_report(dict(row,invalid_count=bad),grid=grid,baseline={'vacuum_domains':[1]},solution_identity=self.solution,model=HERE/'source.mph')
 
     def test_inert_action_borrows_model_and_rejects_compute_report(self):
+        from contextlib import nullcontext
         import json
         import tempfile
         from types import SimpleNamespace
@@ -78,31 +79,34 @@ class WorldScalarTests(unittest.TestCase):
                     if name in ('field_solution_manifest', 'borrowed_model_origin_manifest'):
                         self.assertEqual(record['retention_role'], 'required_evidence')
                     inputs[name]=record
-                session=SimpleNamespace(expected_operation_ids=('export_world_scalar',),input_dir=root/'inputs',result_dir=root/'results',log_dir=root/'logs',run_dir=root,context=context,run_id='inert',declare_file=lambda path,role:path,add_input=add_input)
+                session=SimpleNamespace(expected_operation_ids=('export_world_scalar',),input_dir=root/'inputs',result_dir=root/'results',log_dir=root/'logs',run_dir=root,context=context,run_id='inert',declare_file=lambda path,role:path,add_input=add_input,
+                    native_work_directory=lambda:root/'inputs', discard_native_work=lambda:None, writers_stopped=True)
                 def simulate(operation,**kwargs):
                     calls.append((operation,kwargs))
                     for name in ('field_v.pa','field_valid.pa'):
-                        data = -1. if name == 'field_v.pa' else 0.
+                        data = [1.]*20 + [0.]*7 if name == 'field_valid.pa' else [-1.]*20 + [0.]*7
                         header = bytes(subject.HEADER.size)
-                        (root/'scalar'/name).write_bytes(header + struct.pack('<27d', *([data] * 27)))
+                        (root/'inputs/world'/name).write_bytes(header + struct.pack('<27d', *data))
                     (root/'logs/export_world_scalar.bootstrap.log').write_text('STATUS=PASS',encoding='utf8')
                     row=dict(grid,status='success',scope='assembly_world_scalar_samples',field_qualification=False,compute_calls=int(unexpected_compute),filled_conductor_count=0,coordinate_mapping='world_identity',coordinate_witness={'status':'verified','index':1,'requested_mm':[-1,-1,-1],'actual_mm':[-1,-1,-1],'geometry_length_unit':'mm'},model_path=str(original['model']),vacuum_domains=[1],fem_valid=20,invalid_count=7,solution_readback=self.solution)
-                    (root/'results/export_world_scalar.json').write_text(json.dumps(row),encoding='utf8')
+                    (root/'results/export_world_scalar_world.json').write_text(json.dumps(row),encoding='utf8')
+                    (root/'results/export_world_scalar_batch.json').write_text(json.dumps(
+                        dict(status='success',scope='assembly_world_scalar_grid_batch',grid_count=1,compute_calls=0)),encoding='utf8')
                 session.run_process=simulate
-                with patch.object(subject,'freeze_native_sources',return_value=(root/'native/launcher.ps1',[])),patch.object(subject,'declare_runtime_files'),patch.object(subject,'require_launcher_completion'),patch.object(subject,'_validate_scalar_pa',wraps=subject._validate_scalar_pa) as checked:
+                with patch.object(subject,'freeze_native_sources',return_value=(root/'native/launcher.ps1',[])),patch.object(subject,'declare_runtime_files'),patch.object(subject,'require_launcher_completion'),patch.object(subject,'observe_private_comsol_writer',return_value=nullcontext()):
                     if unexpected_compute:
                         with self.assertRaisesRegex(ValueError,'report differs'):
-                            subject.execute_export(session,source=source,manifest_record=historical_writer,grid=grid,baseline={'vacuum_domains':[1]},solution_identity=self.solution,limits={})
+                            subject.execute_export(session,source=source,manifest_record=historical_writer,grid=grid,baseline={'vacuum_domains':[1]},solution_identity=self.solution,limits={},grids={'world':grid},scalar_grid_format=subject.CARTESIAN_SCALAR_GRID_FORMAT)
                     else:
-                        result=subject.execute_export(session,source=source,manifest_record=historical_writer,grid=grid,baseline={'vacuum_domains':[1]},solution_identity=self.solution,limits={},origin_manifest=historical_writer)
+                        result=subject.execute_export(session,source=source,manifest_record=historical_writer,grid=grid,baseline={'vacuum_domains':[1]},solution_identity=self.solution,limits={},grids={'world':grid},scalar_grid_format=subject.CARTESIAN_SCALAR_GRID_FORMAT,origin_manifest=historical_writer)
                         for name in ('field_solution_manifest', 'borrowed_model_origin_manifest'):
                             self.assertEqual(inputs[name], writer_record)
                         self.assertEqual(inputs['field_solution_model'], source.data_records['model'])
                         self.assertNotIn('retention_role', historical_writer)
-                        product=result['manifest_extra_fields']['products']['samples']
+                        product=result['manifest_extra_fields']['products']['samples_world']
                         self.assertEqual(product['kind'],'scalar_field_samples')
                         self.assertEqual(product['metadata']['field_solution_product_id'], 'background')
-                        self.assertEqual([call.args[0].name for call in checked.call_args_list], ['field_v.pa', 'field_valid.pa'])
+                        self.assertEqual(Path(product['data']['scalar_grid']['path']).suffix,'.h5')
                         self.assertEqual(product['metadata']['scientific_qualification'],'not_granted')
                         self.assertIn(str(original['model']),[record['path'] for record in calls[0][1]['immutable_input_records']])
                         self.assertEqual(inputs['borrowed_model_origin_manifest'],writer_record)
@@ -110,28 +114,6 @@ class WorldScalarTests(unittest.TestCase):
                         self.assertIn(historical_writer,calls[0][1]['immutable_input_records'])
                         self.assertFalse((root/'inputs/solution/model').exists())
                         self.assertEqual(product['data']['request'],inputs['solution_request'])
-
-    def test_scalar_pa_structure_and_grid_refusals(self):
-        import tempfile
-        grid=subject.validate_grid(self.grid,self.projection,self.solution)
-        with tempfile.TemporaryDirectory() as temporary:
-            path=Path(temporary)/'field.pa'
-            def pa(*, mode=-2, symmetry=1, dims=(3,3,3), flags=1 << 28, pitch=(1.,1.,1.), value=0.):
-                path.write_bytes(struct.pack('<iidiiiiddd',mode,symmetry,1.,*dims,flags,*pitch)
-                                 + struct.pack('<%dd' % (dims[0]*dims[1]*dims[2]), *([value]*(dims[0]*dims[1]*dims[2]))))
-            for value in (0.,-1.):
-                pa(value=value);subject._validate_scalar_pa(path,grid)
-            for change in ({'dims':(4,3,3)},{'pitch':(0.5,1.,1.)},{'flags':0},
-                           {'flags':(1 << 28) | 1},{'flags':(1 << 28) | 16},
-                           {'mode':-1},{'symmetry':0}):
-                with self.subTest(change=change):
-                    pa(**change)
-                    with self.assertRaises(ValueError):subject._validate_scalar_pa(path,grid)
-            pa();path.write_bytes(path.read_bytes()[:-1])
-            with self.assertRaises(ValueError):subject._validate_scalar_pa(path,grid)
-            path.write_bytes(b'')
-            with self.assertRaises(ValueError):subject._validate_scalar_pa(path,grid)
-
 
 class SourceProtectionTests(unittest.TestCase):
     def test_captured_co_resident_recovery_requires_exact_origin_and_model(self):
@@ -257,7 +239,7 @@ class SourceProtectionTests(unittest.TestCase):
             def invoke(source):
                 with (patch.object(subject,'open_artifact',return_value=source),
                       patch('msplatform.execution.native_source_guard.guard_native_source',return_value=nullcontext(source)),
-                      patch.object(subject,'read_stage_policy',return_value=({'limits':{'transient_run_directory_bytes':1},'artifact_retention':{}},{})),
+                      patch.object(subject,'read_stage_policy',return_value=({'limits':{'transient_run_directory_bytes':1 << 20},'artifact_retention':{}},{})),
                       patch.object(subject,'run_managed_stage',side_effect=owner)):
                     with self.assertRaises(OwnerReached):
                         subject.export_world_scalar({},grid=grid,context=context,artifact_store=store)

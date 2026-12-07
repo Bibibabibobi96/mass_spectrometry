@@ -4,12 +4,12 @@ from contextlib import contextmanager
 import json
 from pathlib import Path, PurePosixPath, PureWindowsPath
 import pyarrow as pa
-import pyarrow.parquet as pq
 from msplatform.results.ip_prism_recorded_focus import FIELDS as FOCUS_FIELDS, _publish_recorded_prism_table, _type
 from msplatform.io.manifest_records import (
     bound_store_run_member, file_record, guarded_input_records, owned_portable_file,
     require_completed_terminal_publication, validate_file_record,
 )
+from msplatform.io.scientific_parquet import open_batches
 from msplatform.io.strict_json import load_json_object
 
 FORMAT = "ip_prism_distance_observations_parquet_v1"
@@ -168,12 +168,11 @@ def open_distance_table(metadata_record: dict, table_name: str, *, batch_size: i
             producer = bound_store_run_member(root, files, PRODUCER_PATH,
                                               label="recorded distance producer manifest", reference=producer)
             config = bound_store_run_member(root, files, _SOURCE_CONFIG, label="recorded distance source configuration")
-            with (guarded_input_records([producer, config]), pq.ParquetFile(table["path"]) as parquet):
+            with guarded_input_records([producer, config]):
                 _assert_admitted_source(binding, load_json_object(Path(producer["path"])), config, author)
-                if (not parquet.schema_arrow.equals(schema, check_metadata=True)
-                        or parquet.metadata.num_rows != record.get("rows")):
-                    raise ValueError("distance observation schema or count differs")
-                yield schema, parquet.iter_batches(batch_size=batch_size)
+                with open_batches(Path(table["path"]), schema, rows=record.get("rows"), batch_size=batch_size,
+                                  mismatch_message="distance observation schema or count differs") as batches:
+                    yield schema, batches
 
 
 def read_distance_table(metadata_record: dict, table_name: str) -> pa.Table:

@@ -33,7 +33,7 @@ class SampledFieldExecutionTests(unittest.TestCase):
     @patch.dict(os.environ,{'MASS_SPECTROMETRY_HOST_RESOURCE_TOKEN':''})
     def test_owner_publication_failure_and_source_guards(self):
         limits=dict(wall_clock_seconds=120,transient_run_directory_bytes=16777216,process_tree_working_set_bytes=536870912,minimum_system_available_memory_bytes=1,compact_final_retained_bytes=16777216,automatic_retry_count=0)
-        with retained_on_failure() as tmp, fixture.build_sampled_field_fixture(tmp) as selected:
+        with retained_on_failure() as tmp, fixture.build_sampled_field_fixture(tmp, typed=True) as selected:
             from msplatform.execution.owner import standalone_native_store
             store=selected['artifact_store']
             ids=selected['expected_operation_ids'];prepared=selected['prepared'];observed=[]
@@ -63,7 +63,7 @@ class SampledFieldExecutionTests(unittest.TestCase):
             self.assertEqual(observed,['collision_build_01','collision_verify_01'])
             for record in prepared['immutable_input_records']:verify_record('preserved source',record)
             sample=open_artifact(selected['scalar_field_basis']['samples']['carrier'],expected_kind='scalar_field_samples')
-            sample_path=sample.data_path('field_v');sample_record=sample.data_records['field_v'];original=sample_path.read_bytes()
+            sample_path=sample.data_path('scalar_grid');sample_record=sample.data_records['scalar_grid'];original=sample_path.read_bytes()
             def store_run(run_id):
                 return next(store.root.glob(f'assets/native_stage/*/*/runs/{run_id}/run_manifest.json')).parent
             observed.clear();locked='20261114_000104__test__python__collision-lock'
@@ -115,8 +115,9 @@ class SampledFieldExecutionTests(unittest.TestCase):
             policy.write_text(json.dumps(stage),encoding='utf8')
             selection=copy.deepcopy(selected['scalar_field_basis']);raw_ref=selection['samples']['carrier']
             raw=open_artifact(raw_ref,expected_kind='scalar_field_samples')
-            preserved={name:raw.data_path(name).read_bytes() for name in ('field_v','field_valid','report')}
-            derived=derive_world_scalar_support(raw_ref,context=context,classifier_factory=InvalidNodeClassifier,publish_prepared_support=True,artifact_store=store)
+            preserved={name:raw.data_path(name).read_bytes() for name in ('scalar_grid','report')}
+            derived=derive_world_scalar_support(raw_ref,context=context,classifier_factory=InvalidNodeClassifier,publish_prepared_support=True,artifact_store=store,
+                scalar_grid_format=raw.metadata['scalar_grid_format'])
             self.assertEqual(derived.metadata['original_samples_reference'],raw.reference)
             selection['samples']['carrier']=derived.reference
             derived_plan=prepare_ip_mr_field_inputs(selected['model_reference'],scalar_field_basis=selection,

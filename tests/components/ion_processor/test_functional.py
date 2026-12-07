@@ -38,7 +38,8 @@ from msplatform.adapters.simion.collision_hs1 import adapt_hs1_for_repeat_fly
 from msplatform.contracts.particle_count_policy import POLICY_PATH
 from msplatform.contracts.particle_physics import kinetic_energy_ev
 from msplatform.execution.inputs import enumerate_python_sources, python_import_roots
-from msplatform.particle_release.release import generate_release_states
+from msplatform.io.release_state_table import read_release_state_table
+from msplatform.particle_release.release import generate_release_states, validate_materialized_release
 from msplatform.applications import ip_native_preparation as functional
 from msplatform.components.ion_processor.timing import derive_native_timing
 
@@ -719,6 +720,14 @@ print(json.dumps(dict(alpha=rows[0].interpolation_alpha, lower=rows[0].lower_anc
                 self.assertNotEqual(refused.returncode, 0)
                 self.assertIn(name, refused.stderr)
 
+    def _read_prepared_release(self, run: Path):
+        table = run / "inputs/release.parquet"
+        receipt = validate_materialized_release(run / "inputs/release_receipt.json")
+        self.assertEqual(Path(receipt["source_spec"]["path"]), (run / "inputs/source.json").resolve())
+        self.assertEqual(Path(receipt["state_table"]["path"]), table.resolve())
+        self.assertFalse((run / "inputs/release.csv").exists())
+        return read_release_state_table(table), receipt
+
     def test_prepare_preserves_source_identity_in_fly2_projection(self) -> None:
         """Synthetic source files test copying only; no vendor code is executed."""
         project, vendor = self.make_prepare_fixture()
@@ -751,10 +760,9 @@ print(json.dumps(dict(alpha=rows[0].interpolation_alpha, lower=rows[0].lower_anc
                 self.assertAlmostEqual(value, state[name], places=9)
             expected_energy=kinetic_energy_ev(state["mass_amu"],*(state[key] for key in ("vx_m_s","vy_m_s","vz_m_s")))
             self.assertAlmostEqual(energy, expected_energy, places=10)
-        with (self.run / "inputs/release.csv").open(encoding="utf-8", newline="") as handle:
-            released = list(csv.DictReader(handle))
-        self.assertEqual([int(row["particle_id"]) for row in released],
-                         [state["particle_id"] for state in states])
+        released, receipt = self._read_prepared_release(self.run)
+        self.assertEqual(released, states)
+        self.assertEqual(receipt["particle_count"], len(states))
         config = json.loads((self.run / "run_config.json").read_text(encoding="utf-8"))
         self.assertEqual(config["parameters"]["actual_particle_count"], len(states))
         self.assertEqual(config["parameters"]["workflow"], "native_electrode_functional")
@@ -889,7 +897,13 @@ print('FROZEN_ACTUAL_PREPARE=PASS NATIVE=0 TASKS=2 IOB=INERT_TEST_FIXTURE')
         finally:
             frozen_seed_owner.write_bytes(original_seed_owner)
         self.assertEqual((self.run/'simion/processor.gem').read_bytes(),(detached/'simion/processor.gem').read_bytes())
-        self.assertEqual((self.run/'inputs/release.csv').read_bytes(),(detached/'inputs/release.csv').read_bytes())
+        live_rows, live_receipt = self._read_prepared_release(self.run)
+        detached_rows, detached_receipt = self._read_prepared_release(detached)
+        self.assertEqual(live_rows, detached_rows)
+        for key in ("state_identity", "release_spec_sha256"):
+            self.assertEqual(live_receipt[key], detached_receipt[key])
+        self.assertEqual((self.run / "inputs/release.parquet").read_bytes(),
+                         (detached / "inputs/release.parquet").read_bytes())
 
     def test_actual_prepared_closure_uses_ip_reader_and_rejects_live_fallback(self) -> None:
         # Exercise the same PowerShell root context and population analysis worker as the

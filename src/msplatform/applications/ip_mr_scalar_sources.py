@@ -86,7 +86,7 @@ def resolve_ip_mr_scalar_basis(*, model: Any, assembly: Assembly,
             def check_workpoint(actual):
                 if actual != request: raise ValueError('scalar workpoint request differs')
             binding = verify_scalar_sample(level_samples[name], projection, check_workpoint=check_workpoint,
-                                           resolve_reference=True, allow_typed_grid=True)
+                                           resolve_reference=True, require_typed_grid=True)
             if level_grid is not None and binding['grid'] != level_grid:
                 raise ValueError('scalar basis grids differ')
             level_grid = binding['grid']; level_bindings[name] = binding

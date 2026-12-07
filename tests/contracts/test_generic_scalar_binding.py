@@ -20,7 +20,7 @@ class GenericScalarTests(unittest.TestCase):
     renamed = False
     connected = False
 
-    def setUp(self, *, sealed=False):
+    def setUp(self, *, sealed=False, historical_samples=False):
         first_id, second_id = ("z_first", "a_second") if self.renamed else ("first", "second")
         parent = toy_fixture.StaticWorldModelTests(methodName="runTest")
         parent.setUp()
@@ -191,6 +191,7 @@ class GenericScalarTests(unittest.TestCase):
         }
         self.geometry = self.fixture.make_geometry()
         self.samples = {}
+        self.historical_samples = {}
         for name, vector, coeff in [
             (
                 "one",
@@ -218,7 +219,10 @@ class GenericScalarTests(unittest.TestCase):
                 .data_path("request")
                 .read_text(encoding="utf8")
             )
-            self.samples[name] = dict(reference=ref, request=request, weights=coeff)
+            self.historical_samples[name] = dict(reference=ref, request=request, weights=coeff)
+            self.samples[name] = dict(self.historical_samples[name])
+            if not historical_samples:
+                self.samples[name]["reference"] = self.fixture.typed_sample("typed_" + name, ref)
 
     def test_published_sealed_model_keeps_actual_linear_sample_admission(self):
         sealed_case = GenericScalarTests()
@@ -238,19 +242,18 @@ class GenericScalarTests(unittest.TestCase):
             admit_linear_samples(**dict(request, assembly=other))
 
     def test_typed_samples_preserve_current_linear_identity_and_reject_mixed_levels(self):
-        typed = {name: dict(row, reference=self.fixture.typed_sample(f"typed_{name}", row["reference"]))
-                 for name, row in self.samples.items()}
-
+        from msplatform.applications.scalar_samples import verify_scalar_sample
         options = dict(assembly=self.assembly, geometry_artifact=self.geometry, operator=self.operator,
                        model_reference=self.model_reference)
-        legacy = admit_linear_samples(**options, samples=self.samples)
-        admitted = admit_linear_samples(**options, samples=typed)
+        admitted = admit_linear_samples(**options, samples=self.samples)
         self.assertEqual(admitted["schema_version"], 2)
-        for key in ("terms", "weights", "model_identity_sha256", "grid", "geometry_reference"):
-            self.assertEqual(legacy[key], admitted[key])
+        for name, old in self.historical_samples.items():
+            frozen = verify_scalar_sample(old["reference"], self.projection,
+                                          check_workpoint=lambda request: self.assertEqual(request, old["request"]))
+            self.assertEqual(frozen["grid"], admitted["bases"][name]["grid"])
         self.assertTrue(all(set(row["records"]) == {"grid", "scalar_grid"} for row in admitted["bases"].values()))
-        with self.assertRaisesRegex(ValueError, "cannot mix typed and legacy"):
-            admit_linear_samples(**options, samples=dict(typed, one=self.samples["one"]))
+        with self.assertRaisesRegex(ValueError, "fresh scalar admission requires canonical HDF5 schema v2"):
+            admit_linear_samples(**options, samples=dict(self.samples, one=self.historical_samples["one"]))
 
     def test_published_products_span_and_refuse_missing(self):
         before = copy.deepcopy(self.samples)
@@ -389,7 +392,11 @@ class GenericScalarTests(unittest.TestCase):
         bases = []
         for name, item in admitted["bases"].items():
             grid = item["grid"]
-            r = item["records"]
+            from msplatform.adapters.simion.scalar_pa_payload import lower_scalar_grid_to_private_pa
+            target_dir = self.fixture.root / ('lua-private-' + name)
+            target_dir.mkdir()
+            r = lower_scalar_grid_to_private_pa(item["records"]["scalar_grid"], grid=grid,
+                sample_role=item["scalar_grid_role"], mask_sha256=item["mask_sha256"], directory=target_dir)
             bases.append(
                 dict(
                     binding=dict(
@@ -521,3 +528,18 @@ binding.bases[2].coefficient={kind='constant',unexpected=true};assert(not pcall(
 '''
         result = subprocess.run([lua, '-', str(composer)], cwd=composer.parent, input=script, text=True, capture_output=True, timeout=30)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+def scalar_raw_fixture_data(sample_data, sample_metadata, directory, name):
+    """Encode the authoritative fixture cells once through the real repository codec."""
+    import numpy as np
+    from msplatform.adapters.simion.scalar_pa_payload import HEADER
+    from msplatform.io.cartesian_scalar_grid import CARTESIAN_SCALAR_GRID_FORMAT, write_cartesian_scalar_grid
+
+    target = Path(directory) / f'{name}.h5'
+    potential = np.frombuffer(sample_data.pop('field_v')[HEADER.size:], dtype='<f8')
+    mask = np.frombuffer(sample_data.pop('field_valid')[HEADER.size:], dtype='<f8').astype('u1')
+    digest = write_cartesian_scalar_grid(target, grid=sample_data['grid'], sample_role='raw',
+        blocks=[(potential, mask)], block_points=len(potential))
+    sample_data['scalar_grid'] = target.read_bytes()
+    return dict(sample_metadata, scalar_grid_format=CARTESIAN_SCALAR_GRID_FORMAT,
+        scalar_grid_role='raw', mask_sha256=digest)

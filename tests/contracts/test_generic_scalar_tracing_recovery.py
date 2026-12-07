@@ -24,15 +24,10 @@ from msplatform.results.simion_trajectory import read_rf_collection_facts
 
 @unittest.skipUnless(os.name == 'nt' and shutil.which('pwsh'), 'Windows PowerShell required')
 class NeutralSampledRecoveryTests(unittest.TestCase):
-    def test_public_partial_recovery_and_original_source_tamper(self):
-        case = fixture.GenericScalarTracingManagedTests(methodName='runTest')
-        self.addCleanup(case.doCleanups)
-        case._exercise(True, self._recovery)
-
     def test_public_typed_partial_recovery_and_original_source_tamper(self):
         case = fixture.GenericScalarTracingManagedTests(methodName='runTest')
         self.addCleanup(case.doCleanups)
-        case._exercise(True, self._recovery, typed_grid=True)
+        case._exercise(True, self._recovery)
 
     def test_fresh_process_explicit_provider_registration_and_recovery(self):
         case = fixture.GenericScalarTracingManagedTests(methodName='runTest')
@@ -48,7 +43,7 @@ class NeutralSampledRecoveryTests(unittest.TestCase):
         self.addCleanup(case.doCleanups)
         def installed_recovery(*args):
             self._cold_recovery(*args, installed=True)
-        case._exercise(True, installed_recovery, typed_grid=True)
+        case._exercise(True, installed_recovery)
 
     def _cold_recovery(self, field, packet, propagation, numerics, context, refs, expected_paths,
                        inert, actual_single, directory, *, installed=False):
@@ -204,7 +199,7 @@ class NeutralSampledRecoveryTests(unittest.TestCase):
             self.assertEqual([row['complete'] for row in index['units']], [True, False])
             predecessor = file_record(failed / 'run_manifest.json', 'required_evidence')
             original = open_artifact(refs[-1], expected_kind='scalar_field_samples')
-            target = original.data_path('scalar_grid' if original.product_schema_version == 2 else 'field_valid')
+            target = original.data_path('scalar_grid')
             saved = target.read_bytes()
             try:
                 target.write_bytes(saved + b'tamper')

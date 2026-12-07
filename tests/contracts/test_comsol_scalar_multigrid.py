@@ -13,9 +13,13 @@ from msplatform.io.cartesian_scalar_grid import CARTESIAN_SCALAR_GRID_FORMAT, it
 
 class ScalarMultiGridTests(unittest.TestCase):
     def prepare(self):
-        f=fixtures.ScalarOwnerFillTests('test_false_keeps_raw_export');f.setUp();self.addCleanup(f.doCleanups)
+        f=fixtures.ScalarOwnerFillTests();f.setUp();self.addCleanup(f.doCleanups)
+        from types import SimpleNamespace
+        f.calls=[];f.session=SimpleNamespace(expected_operation_ids=('export_world_scalar',),
+            input_dir=f.root/'inputs',result_dir=f.root/'results',log_dir=f.root/'logs',run_dir=f.root,context=f.context,
+            run_id='inert',declare_file=lambda path,role:path,add_input=lambda _name,_record:None)
         return f
-    def run_batch(self,f,mode='normal'):
+    def run_batch(self,f,mode='normal',*,grids=None):
         private=f.root/'native_work';private.mkdir()
         f.session.native_work_directory=lambda: private
         f.session.discard_native_work=lambda: None  # Store custody is independently tested by the managed fixture.
@@ -36,25 +40,31 @@ class ScalarMultiGridTests(unittest.TestCase):
                     Path(entry['grid_path']).write_text('{}',encoding='utf8')
                     for record in kwargs['immutable_input_records']: verify_record('inert post-input',record)
             (f.root/'logs/export_world_scalar.bootstrap.log').write_text('STATUS=PASS',encoding='utf8')
-            (f.root/'results/export_world_scalar_batch.json').write_text(json.dumps({'status':'success','scope':'assembly_world_scalar_grid_batch','grid_count':3,'compute_calls':0}),encoding='utf8')
+            (f.root/'results/export_world_scalar_batch.json').write_text(json.dumps({'status':'success','scope':'assembly_world_scalar_grid_batch','grid_count':len(spec['entries']),'compute_calls':0}),encoding='utf8')
         f.session.run_process=native
         cleanup_error=ValueError('diagnostic preservation failed') if mode=='cleanup_failure' else None
         with patch.object(subject,'freeze_native_sources',return_value=(f.root/'native/launcher.ps1',[])),patch.object(subject,'declare_runtime_files',side_effect=cleanup_error),patch.object(subject,'require_launcher_completion'),patch.object(subject,'observe_private_comsol_writer',return_value=nullcontext()):
-            return subject.execute_export(f.session,source=f.source,manifest_record={'path':'synthetic'},grid=f.grid,baseline={'vacuum_domains':[1]},solution_identity=f.solution,limits={},grids={name:dict(f.grid,origin_mm=[-2+index,-1,-1]) for index,name in enumerate(('one','two','three'))},scalar_grid_format=CARTESIAN_SCALAR_GRID_FORMAT)
+            return subject.execute_export(f.session,source=f.source,manifest_record={'path':'synthetic'},grid=f.grid,baseline={'vacuum_domains':[1]},solution_identity=f.solution,limits={},grids=grids if grids is not None else {name:dict(f.grid,origin_mm=[-2+index,-1,-1]) for index,name in enumerate(('one','two','three'))},scalar_grid_format=CARTESIAN_SCALAR_GRID_FORMAT)
     def test_one_process_three_products_match_single(self):
         references=[]
         for index in range(3):
             single=self.prepare();single.grid['origin_mm']=[-2+index,-1,-1]
-            references.append(single.action(False)['manifest_extra_fields']['products']['samples'])
+            references.append(self.run_batch(single,grids={'world':single.grid})['manifest_extra_fields']['products']['samples_world'])
         batch=self.prepare();result=self.run_batch(batch);products=result['manifest_extra_fields']['products']
         self.assertEqual(set(products),{'samples_one','samples_two','samples_three'});self.assertEqual(len(batch.calls),1)
         for product,reference in zip(products.values(),references,strict=True):
             grid=json.loads(Path(product['data']['grid']['path']).read_text())
             blocks=list(iter_cartesian_scalar_grid(Path(product['data']['scalar_grid']['path']),grid=grid,
                 sample_role='raw',block_points=7,expected_mask_sha256=product['metadata']['mask_sha256']))
-            self.assertEqual(b''.join(v.tobytes() for v,_ in blocks),Path(reference['data']['field_v']['path']).read_bytes()[HEADER.size:])
+            single_grid=json.loads(Path(reference['data']['grid']['path']).read_text())
+            single_blocks=list(iter_cartesian_scalar_grid(Path(reference['data']['scalar_grid']['path']),grid=single_grid,
+                sample_role='raw',block_points=13,expected_mask_sha256=reference['metadata']['mask_sha256']))
+            self.assertEqual(b''.join(v.tobytes() for v,_ in blocks),
+                             b''.join(v.tobytes() for v,_ in single_blocks))
+            self.assertEqual(b''.join(v.tobytes() for v,_ in blocks),struct.pack('<45d',-0.,*([0.]*44)))
             self.assertEqual([int(x) for _,block in blocks for x in block],
-                list(struct.unpack('<45d',Path(reference['data']['field_valid']['path']).read_bytes()[HEADER.size:])))
+                             [int(x) for _,block in single_blocks for x in block])
+            self.assertEqual([int(x) for _,block in blocks for x in block],[1]+[0]*44)
             first=json.loads(Path(reference['data']['report']['path']).read_text());second=json.loads(Path(product['data']['report']['path']).read_text())
             first.pop('model_path');second.pop('model_path');self.assertEqual(first,second)
         self.assertEqual(len({product['data']['scalar_grid']['path'] for product in products.values()}),3)

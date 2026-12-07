@@ -23,7 +23,7 @@ from msplatform.io.manifest_records import file_record
 class GenericScalarManagedTests(unittest.TestCase):
     def test_public_model_then_public_scalar_admission(self):
         case = fixture.GenericScalarTests(methodName="runTest")
-        case.setUp()
+        case.setUp(historical_samples=True)
         self.addCleanup(case.doCleanups)
         from msplatform.adapters.simion.prepared_model import model_geometry
 
@@ -86,19 +86,19 @@ class GenericScalarManagedTests(unittest.TestCase):
             from msplatform.results.artifacts import open_artifact
             helper=owner_fixture.NormalOwnerTests()
             counter=[0]
-            def publish(kind, data, metadata, *, payload, linked=None, sources=()):
+            def publish(kind, data, metadata, *, payload, linked=None, sources=(), product_version=1):
                 counter[0]+=1
                 def action(session):
                     records={};outputs=[]
                     for name,value in data.items():
-                        target=session.declare_file(session.result_dir/(name+('.pa' if name in ('field_v','field_valid') else '.bin' if isinstance(value,bytes) else '.json')),'required_evidence')
+                        target=session.declare_file(session.result_dir/(name+('.pa' if name in ('field_v','field_valid') else '.h5' if name == 'scalar_grid' else '.bin' if isinstance(value,bytes) else '.json')),'required_evidence')
                         target.write_bytes(value if isinstance(value,bytes) else json.dumps(value,allow_nan=False).encode())
                         records[name]=file_record(session.canonical_path(target),'required_evidence');outputs.append(str(target))
                     for name,record in (linked or {}).items():
                         session.add_input(name,record)
                         if name in {'field_solution_manifest','prepared_manifest','geometry_manifest'}:records[name]=record
                     product_id={'field_solution':'solution','prepared_model':'model'}.get(kind,'product')
-                    return dict(status='success',summary={'fixture':'INERT_ONLY'},output_paths=outputs,required_output_paths=outputs,retention_preserve_paths=[],manifest_extra_fields={'products':{product_id:dict(schema_version=1,kind=kind,status='complete',metadata=metadata,data=records)}})
+                    return dict(status='success',summary={'fixture':'INERT_ONLY'},output_paths=outputs,required_output_paths=outputs,retention_preserve_paths=[],manifest_extra_fields={'products':{product_id:dict(schema_version=product_version,kind=kind,status='complete',metadata=metadata,data=records)}})
                 args=helper._arguments(Path(directory),action)
                 args.update(run_id=f'20261115_1300{counter[0]:02d}__analysis__python__fixture',payload=payload,action_record=file_record(Path(__file__),'required_evidence'),completion_api=no_particle_batch_completion_api,source_references=[{'manifest_record':ref['manifest']} for ref in sources])
                 args['artifact_store']=store
@@ -122,7 +122,11 @@ class GenericScalarManagedTests(unittest.TestCase):
                     if key=='field_solution_manifest':continue
                     path=selected.data_path(key);sample_data[key]=path.read_bytes() if key in ('field_v','field_valid') else json.loads(path.read_text(encoding='utf8'))
                 sample_data['report']['model_path']=str(solution.data_path('model'))
-                sample=publish('scalar_field_samples',sample_data,dict(selected.metadata),payload={'action':'fixture_scalar'},linked={'field_solution_manifest':solution.reference['manifest'],'field_solution_model':solution.data_records['model']},sources=(solution.reference,))
+                sample_meta = fixture.scalar_raw_fixture_data(sample_data,
+                    dict(selected.metadata, field_solution_product_id=solution.product_id), directory, name)
+                sample=publish('scalar_field_samples',sample_data,sample_meta,payload={'action':'fixture_scalar'},
+                    linked={'field_solution_manifest':solution.reference['manifest'],'field_solution_model':solution.data_records['model']},
+                    sources=(solution.reference,), product_version=2)
                 owned_samples[name]=dict(reference=sample.reference,request=row['request'],weights=row['weights'])
             case.geometry=geometry_sample.reference
             case.samples=owned_samples
@@ -154,7 +158,7 @@ class GenericScalarManagedTests(unittest.TestCase):
                 self.assertEqual((field.metadata['refine_calls'],field.metadata['compute_calls'],field.metadata['fly_calls']),(0,0,0))
                 with self.assertRaisesRegex(ValueError, 'static world tracing requires original births'):
                     operations.trace_particles(field,None,propagation={},observations={},numerics={},context=context, artifact_store=store)
-                sample_paths={str(open_artifact(row['reference'],expected_kind='scalar_field_samples').data_path(key).resolve()) for row in case.samples.values() for key in ('field_v','field_valid','grid')}
+                sample_paths={str(open_artifact(row['reference'],expected_kind='scalar_field_samples').data_path(key).resolve()) for row in case.samples.values() for key in ('scalar_grid','grid')}
                 self.assertEqual(len(field_guards),6)
                 for guarded in field_guards:self.assertTrue(sample_paths <= guarded)
                 from msplatform.adapters.simion import generic_geometry

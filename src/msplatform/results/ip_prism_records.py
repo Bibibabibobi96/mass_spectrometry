@@ -19,7 +19,7 @@ from numbers import Integral, Real
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-from msplatform.io.manifest_records import file_record, validate_file_record, guarded_input_records
+from msplatform.io.manifest_records import file_record, validate_file_record, guarded_input_records, owned_portable_file
 from msplatform.io.strict_json import require_number
 
 from msplatform.contracts.particle_events import PROJECT_TIMED_STATE_FIELDS
@@ -546,7 +546,7 @@ def read_transport_snapshot_table(metadata_record: dict, table_name: str) -> pa.
             raise ValueError("unsupported current transport snapshot parent")
         product = document.get("full_transport_snapshots")
         if (not isinstance(product, dict) or type(product.get("schema_version")) is not int
-                or product["schema_version"] != 1 or product.get("role") != "ip_prism_transport_snapshots"
+                or product["schema_version"] not in (1, 2) or product.get("role") != "ip_prism_transport_snapshots"
                 or product.get("format") != TRANSPORT_SNAPSHOT_FORMAT
                 or not isinstance(product.get("tables"), dict) or set(product["tables"]) != set(TRANSPORT_SNAPSHOT_FIELDS)):
             raise ValueError("transport snapshot declaration differs")
@@ -559,9 +559,16 @@ def read_transport_snapshot_table(metadata_record: dict, table_name: str) -> pa.
                 or any(not isinstance(value,str) or not value for value in product["status_definitions"].values())):
             raise ValueError("transport lifecycle vocabulary differs")
         parent = Path(metadata_record["path"]).resolve().parent
+        portable = product["schema_version"] == 2
         for name, record in product["tables"].items():
             validate_file_record(record, "transport snapshot table")
-            if (Path(record["path"]).resolve() != parent/(name+".parquet") or record.get("table_name") != name
+            member = name + ".parquet"
+            if portable:
+                correct_path = record["path"] == member
+            else:
+                original = Path(record["path"])
+                correct_path = original.is_absolute() and original.resolve() == parent / member
+            if (not correct_path or record.get("table_name") != name
                     or record.get("format") != TRANSPORT_SNAPSHOT_FORMAT
                     or type(record.get("rows")) is not int or record["rows"] < 0):
                 raise ValueError("transport snapshot member differs")
@@ -590,6 +597,9 @@ def read_transport_snapshot_table(metadata_record: dict, table_name: str) -> pa.
                 raise ValueError("transport snapshot case identity/count differs")
             cases[case["case_id"]] = case
         record = product["tables"][table_name]
+        if portable:
+            path = owned_portable_file(parent, record["path"], label="transport snapshot member")
+            record = dict(record, path=str(path))
         with guarded_input_records([record]):
             table = pq.read_table(record["path"])
             _validate_transport_snapshot_table(table, table_name)

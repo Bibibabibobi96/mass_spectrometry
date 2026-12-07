@@ -21,6 +21,7 @@ from msplatform.io.cartesian_scalar_grid import (
     CARTESIAN_SCALAR_GRID_FORMAT, iter_cartesian_scalar_grid, write_cartesian_scalar_grid,
 )
 from msplatform.io.manifest_records import file_record, verify_record
+from msplatform.results.artifacts import open_artifact
 from msplatform.results.scalar_sample_lineage import original_sample_source
 from msplatform.storage import ArtifactStore
 from tests.contracts.test_assembly_scalar_fill import fixture
@@ -96,7 +97,7 @@ class ComsolManagedDerivedHdf5Tests(unittest.TestCase):
             seal()
         return reference, data
 
-    def _raw(self, name, *, unbound=False, moved=False, foreign=None, schema=2, wrong_producer=None):
+    def _raw(self, name, *, unbound=False, moved=False, foreign=None, schema=2, wrong_producer=None, shift_mask=False, legacy=False):
         producer, evidence = self._field(name + '-comsol-field')
         with self.store.inplace_asset('native_stage', name, run_id=name) as (_, asset, _, seal):
             run = asset / 'runs' / name
@@ -115,7 +116,7 @@ class ComsolManagedDerivedHdf5Tests(unittest.TestCase):
             values = np.zeros(45, dtype='<f8')
             values[0] = -0.0
             valid = np.zeros(45, dtype='u1')
-            valid[0] = 1
+            valid[1 if shift_mask else 0] = 1
             header = dict(self.grid, origin_mm=[-1.9, -1, -1]) if moved else self.grid
             mask = write_cartesian_scalar_grid(raw, grid=header, sample_role='raw',
                                                blocks=[(values, valid)], block_points=45)
@@ -123,6 +124,19 @@ class ComsolManagedDerivedHdf5Tests(unittest.TestCase):
             metadata = dict(backend='comsol', scope='assembly_world_scalar_samples', field_status='sampled',
                 frame_id='world', scalar_grid_format=CARTESIAN_SCALAR_GRID_FORMAT, scalar_grid_role='raw',
                 mask_sha256=mask, field_solution_product_id='on')
+            if legacy:
+                from msplatform.adapters.simion.standalone_pa_composition import PaHeader
+
+                raw.unlink()
+                del data['scalar_grid']
+                for key in ('scalar_grid_format', 'scalar_grid_role', 'mask_sha256'):
+                    del metadata[key]
+                header = PaHeader(-2, 1, 200., 5, 3, 3, 1 << 28, 1., 1., 1.).pack()
+                for key, block in (('field_v', values), ('field_valid', valid)):
+                    path = run / f'{key}.pa'
+                    path.write_bytes(header + block.astype('<f8').tobytes())
+                    data[key] = file_record(path, 'solver_native_binary')
+                schema = 1
             reference = self._terminal(run, 'samples_world', 'scalar_field_samples', schema, data, metadata,
                 extra_inputs=dict(field=data['field_solution_manifest'], field_solution_model=evidence['model']),
                 exclude=('scalar_grid',) if unbound else ())
@@ -164,14 +178,74 @@ class ComsolManagedDerivedHdf5Tests(unittest.TestCase):
         self.assertTrue(np.signbit(values[0]))
         self.assertEqual((flags[0], values[21], flags[21], flags[22]), (1, -100, 1, 0))
 
+    def test_registered_prepared_labels_publish_and_reuse_without_raw_copy(self):
+        reference, data, _ = self._raw('valid-prepared-raw')
+        first = self._derive(reference, publish_prepared_support=True)
+        self.assertEqual(first.data_path('prepared_support_labels').suffix, '.parquet')
+        self.assertEqual(first.data_records['raw_grid'], data['scalar_grid'])
+        self.assertNotIn('prepared_support_labels', original_sample_source(first).data_records)
+        reused = self._derive(reference, prepared_support=first.reference)
+        self.assertEqual(reused.metadata['mask_sha256'], first.metadata['mask_sha256'])
+        self.assertEqual(reused.data_path('scalar_grid').read_bytes(), first.data_path('scalar_grid').read_bytes())
+        self.assertNotIn('prepared_support_labels', reused.data_records)
+        borrowed = json.loads(reused.manifest_location.read_bytes())['inputs']
+        self.assertEqual(borrowed['prepared_support_prepared_support_labels'],
+                         first.data_records['prepared_support_labels'])
+        changed, _, _ = self._raw('changed-prepared-mask', shift_mask=True)
+        with self.assertRaisesRegex(ValueError, 'prepared support geometry/grid/mask/query identity differs'):
+            self._derive(changed, prepared_support=first.reference)
+        for artifact in (first, reused):
+            self.assertFalse(any(artifact.manifest_location.parent.rglob('*.pa')))
+            self.assertFalse(any(artifact.manifest_location.parent.rglob('*.csv')))
+
+    def test_single_grid_delegates_to_named_typed_owner_and_real_offline_derive(self):
+        raw_ref, data, _ = self._raw('single-via-typed')
+        raw = open_artifact(raw_ref, expected_kind='scalar_field_samples')
+        field_ref = {'manifest': data['field_solution_manifest'], 'product_id': 'on'}
+        from msplatform.execution.owner import standalone_native_store
+
+        with (standalone_native_store(self.store, task_key='single-typed-fixture', budget=16 * 1024**2),
+              patch.object(export, '_export_world_scalar_guarded', return_value={'world': raw}) as sampler):
+            first = export.export_world_scalar(field_ref, grid=self.grid, context=self.context, artifact_store=self.store)
+            self.assertEqual(first.reference, raw_ref)
+            filled = export.export_world_scalar(field_ref, grid=self.grid, context=self.context, artifact_store=self.store,
+                fill_conductor_interiors=True, publish_prepared_support=True, classifier_factory=InvalidNodeClassifier)
+        for call in sampler.call_args_list:
+            self.assertEqual(call.kwargs['grids'], {'world': self.grid})
+            self.assertEqual(call.kwargs['scalar_grid_format'], CARTESIAN_SCALAR_GRID_FORMAT)
+            self.assertNotIn('fill_conductor_interiors', call.kwargs)
+        self.assertEqual(filled.metadata['original_samples_reference'], raw_ref)
+        self.assertEqual(filled.data_path('prepared_support_labels').suffix, '.parquet')
+        self.assertEqual(filled.data_path('scalar_grid').suffix, '.h5')
+        chain = export.derive_world_scalar_support(filled, context=self.context, artifact_store=self.store,
+            classifier_factory=InvalidNodeClassifier)
+        self.assertEqual(original_sample_source(chain).reference, raw_ref)
+        report = json.loads(chain.data_path('derivation_report').read_bytes())
+        self.assertEqual(report['source_samples'], filled.reference)
+        self.assertFalse(any(chain.manifest_location.parent.rglob('*.pa')))
+        self.assertFalse(any(chain.manifest_location.parent.rglob('*.csv')))
+
+    def test_registered_frozen_v1_is_cold_only(self):
+        reference, data, _ = self._raw('stored-v1-pair', legacy=True)
+        legacy = open_artifact(reference, expected_kind='scalar_field_samples')
+        self.assertEqual(legacy.product_schema_version, 1)
+        raw_before = {key: legacy.data_path(key).read_bytes() for key in ('field_v', 'field_valid')}
+        self.assertEqual({key: len(content) for key, content in raw_before.items()},
+                         {'field_v': 56 + 8 * 45, 'field_valid': 56 + 8 * 45})
+        with self.assertRaisesRegex(ValueError, 'requires an explicit canonical raw grid product'):
+            self._derive(reference)
+        for key, content in raw_before.items():
+            self.assertEqual(legacy.data_path(key).read_bytes(), content)
+            self.assertEqual(file_record(legacy.data_path(key), 'solver_native_binary'), data[key])
+
     def test_explicit_and_unbound_moved_foreign_reject(self):
         reference, data, _ = self._raw('unadopted-typed-raw')
-        with self.assertRaisesRegex(ValueError, 'explicit scalar_grid_format'):
+        with self.assertRaisesRegex(ValueError, 'explicit canonical scalar grid format'):
             self._derive(reference, scalar_grid_format=None)
         with self.assertRaisesRegex(ValueError, 'explicit canonical scalar grid format'):
             self._derive(reference, scalar_grid_format='guess')
-        with self.assertRaisesRegex(ValueError, 'legacy prepared'):
-            self._derive(reference, publish_prepared_support=True)
+        with self.assertRaisesRegex(ValueError, 'current typed filled grid'):
+            self._derive(reference, prepared_support=reference)
         wrong_owner, _ = self._field('other-registered-comsol')
         for tag, options, expected in (
                 ('wrong-owner', {'wrong_producer': wrong_owner}, 'native model differs from its COMSOL owner'),

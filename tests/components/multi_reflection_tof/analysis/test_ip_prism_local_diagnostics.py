@@ -22,7 +22,7 @@ from msplatform.analysis import ip_prism_distance_observations as diagnostics
 from msplatform.applications import ip_prism_distance_observations as publication
 from msplatform.visualization.ip_prism_transport import build_time_energy_figure
 from msplatform.applications.ip_prism_recorded_focus import _export_focus_figures
-from msplatform.results.ip_prism_distance_observations import read_distance_table
+from msplatform.results.ip_prism_distance_observations import open_distance_table, read_distance_table
 from msplatform.io.manifest_records import file_record
 
 def _write_csv(path: Path, rows: list[dict]) -> None:
@@ -96,6 +96,10 @@ class LocalPrismDiagnosticsTests(unittest.TestCase):
         metadata = file_record(Path(result["metadata"]))
         census = read_distance_table(metadata, "mother_census")
         self.assertEqual(len(census), 6)
+        with open_distance_table(metadata, "mother_census", batch_size=1) as (schema, batches):
+            self.assertTrue(schema.equals(census.schema, check_metadata=True))
+            self.assertEqual(next(batches).to_pylist(), census.slice(0, 1).to_pylist())
+        self.assertIsNone(next(batches, None))
         csv_output = Path(temporary.name) / 'external.csv'
         export_csv('ip-prism-distance-observations', metadata, csv_output, table='mother_census', artifact_root=store.root)
         with csv_output.open(encoding='utf-8', newline='') as stream:

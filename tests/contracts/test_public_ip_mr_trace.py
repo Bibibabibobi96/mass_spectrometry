@@ -49,8 +49,44 @@ class PublicIpMrTraceTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'selected IP instance'):
             _resolved_hs1_gas(study,resources)
 
-    def test_published_field_and_hs1_reach_real_preflight_without_native(self):
-        self._exercise_public_preflight(typed=False)
+    def test_real_v2_ip_mr_basis_and_frozen_v1_rejection_without_process_owner(self):
+        from msplatform.adapters.comsol.assembly_geometry import project_assembly_geometry
+        from msplatform.applications.ip_mr_scalar_sources import project_ip_mr_scalar_basis, resolve_ip_mr_scalar_basis
+        from msplatform.results.artifacts import open_artifact
+        from tests.contracts.test_carrier_rf_pulse_scalar_binding import CarrierRfPulseScalarAdmissionTests
+
+        assembly, _, model = fixture._fixture_geometry()
+        with tempfile.TemporaryDirectory() as directory:
+            author = CarrierRfPulseScalarAdmissionTests(methodName='runTest')
+            author.root = Path(directory)
+            author.snapshot = dict(composition_plan=assembly.composition_plan,
+                                   components_resolved=assembly.components_resolved,
+                                   components_source=assembly.components_source)
+            author.projection = project_assembly_geometry(author.snapshot,
+                outer_box_mm={'min': [-10000] * 3, 'max': [10000] * 3})
+            geometry = author.make_geometry()
+            operator = dict(relative_permittivity=1., exterior={'kind': 'potential', 'voltage_v': 0.},
+                            mesh={'global_automatic_level': 9, 'electrode_hmax_mm': 5.},
+                            study={'kind': 'stationary'})
+            projected = project_ip_mr_scalar_basis(model, assembly=assembly, projection=author.projection,
+                                                   operator=operator)
+            requests = {'carrier': projected['carrier'], 'rf_reference': projected['rf_reference']['request']}
+            requests.update({'ip_' + str(row['schedule_index']): row['request'] for row in projected['ip_unit_volt']})
+            author.vectors = {'fixture_' + name: {(row['instance_id'], row['electrode_group_id']): row['voltage_v']
+                for row in request['group_voltages']} for name, request in requests.items()}
+            historical = {name: author.make_sample('fixture_' + name) for name in requests}
+            samples = {name: author.typed_sample('typed_' + name, ref) for name, ref in historical.items()}
+            args = dict(model=model, assembly=assembly, geometry_artifact=geometry, operator=operator)
+            result = resolve_ip_mr_scalar_basis(**args, samples=samples)
+            self.assertEqual(result['schema_version'], 2)
+            self.assertEqual(len(result['bases']), 17)
+            self.assertEqual(open_artifact(historical['carrier'], expected_kind='scalar_field_samples').product_schema_version, 1)
+            with self.assertRaisesRegex(ValueError, 'fresh scalar admission requires canonical HDF5 schema v2'):
+                resolve_ip_mr_scalar_basis(**args, samples=dict(samples, carrier=historical['carrier']))
+
+    def test_v1_published_samples_do_not_enter_fresh_ip_mr_preflight(self):
+        with self.assertRaisesRegex(ValueError, "fresh scalar admission requires canonical HDF5 schema v2"):
+            self._exercise_public_preflight(typed=False)
 
     def test_typed_published_field_and_hs1_reach_real_preflight_without_native(self):
         self._exercise_public_preflight(typed=True)

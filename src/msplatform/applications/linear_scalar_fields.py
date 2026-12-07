@@ -319,7 +319,7 @@ def admit_linear_samples(
             def check(request):
                 if request != expected: raise ValueError("sample workpoint differs")
             binding = verify_scalar_sample(reference, projection, check_workpoint=check,
-                                           resolve_reference=True, allow_typed_grid=True)
+                                           resolve_reference=True, require_typed_grid=True)
             if grid is not None and binding["grid"] != grid: raise ValueError("sample grids differ")
             grid = binding["grid"]
             bindings[name] = binding

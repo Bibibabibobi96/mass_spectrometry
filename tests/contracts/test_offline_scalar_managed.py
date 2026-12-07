@@ -13,6 +13,7 @@ from msplatform.execution.owner import run_managed_stage
 from msplatform.execution.run_session import RunSession
 from msplatform.execution.completion import no_particle_batch_completion_api
 from msplatform.io.manifest_records import freeze_file
+from msplatform.io.cartesian_scalar_grid import iter_cartesian_scalar_grid
 from msplatform.io.manifest_records import file_record
 from msplatform.results.artifacts import open_artifact
 from msplatform.storage.store import ArtifactStore
@@ -70,21 +71,23 @@ class SupportOwner(unittest.TestCase):
     control(source2,True);raw3=subject.export_world_scalar(source2,grid=grid,context=context,fill_conductor_interiors=False,artifact_store=store)
    offline=replace(context,tools={})
    offline_store=store
-   original={k:raw1.data_path(k).read_bytes() for k in ('field_v','field_valid','report')}
-   actual_postprocess=subject._postprocess_scalar
+   original={k:raw1.data_path(k).read_bytes() for k in ('scalar_grid','report')}
+   actual_postprocess=subject._fill_typed_scalar_derivation
    def traced_postprocess(session,**kwargs):
-    for path in kwargs['outputs']:
-     with self.assertRaises(PermissionError):Path(path).unlink()
+    with self.assertRaises(PermissionError):Path(kwargs['records']['scalar_grid']['path']).unlink()
     if kwargs['support_source'] is not None:
      with self.assertRaises(PermissionError):first.manifest_location.unlink()
     live_leases.append(True)
     return actual_postprocess(session,**kwargs)
-   with patch.object(RunSession,'run_process',side_effect=AssertionError('native forbidden')),patch.object(subject,'_postprocess_scalar',side_effect=traced_postprocess):
+   with patch.object(RunSession,'run_process',side_effect=AssertionError('native forbidden')),patch.object(subject,'_fill_typed_scalar_derivation',side_effect=traced_postprocess):
     first=subject.derive_world_scalar_support(raw1,context=offline,classifier_factory=InvalidNodeClassifier,publish_prepared_support=True,artifact_store=offline_store)
     chain=subject.derive_world_scalar_support(first,context=offline,classifier_factory=InvalidNodeClassifier,artifact_store=offline_store)
     self.assertEqual(chain.metadata['original_samples_reference'],raw1.reference)
     second=subject.derive_world_scalar_support(raw2,context=offline,classifier_factory=InvalidNodeClassifier,prepared_support=first.reference,artifact_store=offline_store)
-    self.assertEqual(struct.unpack_from('<d',second.data_path('field_v').read_bytes(),56+8*21)[0],-77)
+    values,mask=next(iter_cartesian_scalar_grid(second.data_path('scalar_grid'),
+       grid=json.loads(second.data_path('grid').read_bytes()),sample_role='filled',block_points=45,
+       expected_mask_sha256=second.metadata['mask_sha256']))
+    self.assertEqual((values[21],mask[21]),(-77,1))
     with self.assertRaisesRegex(ValueError,'identity differs'):
      subject.derive_world_scalar_support(raw3,context=offline,classifier_factory=InvalidNodeClassifier,prepared_support=first.reference,artifact_store=offline_store)
    for k,v in original.items():self.assertEqual(raw1.data_path(k).read_bytes(),v)
