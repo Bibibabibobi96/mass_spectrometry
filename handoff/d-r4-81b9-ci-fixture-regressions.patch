@@ -1,0 +1,453 @@
+diff --git a/src/msplatform/applications/resources/mr_condition.ps1 b/src/msplatform/applications/resources/mr_condition.ps1
+index 1c5296c..af0211c 100644
+--- a/src/msplatform/applications/resources/mr_condition.ps1
++++ b/src/msplatform/applications/resources/mr_condition.ps1
+@@ -701,7 +701,8 @@ try{
+       $workpointManifestData=Get-Content -LiteralPath $workpointManifest -Raw -Encoding UTF8|ConvertFrom-Json -AsHashtable
+       $workpointSummary=Get-Content -LiteralPath (Join-Path $workpointRun 'summary.json') -Raw -Encoding UTF8|ConvertFrom-Json -AsHashtable
+       if($WorkpointStoreHandoff-and-not(Test-Path -LiteralPath (Join-Path $workpointRun 'results\best_physical_workpoint_handoff.json') -PathType Leaf)){
+-        if($workpointManifestData.status-eq'success'-and$workpointSummary.scientific_status-eq'checkpoint'){
++        if($workpointManifestData.status-eq'success'-and$workpointSummary.scientific_status-eq'checkpoint'-and
++           $workpointSummary['external_interruption']-is[bool]-and-not$workpointSummary['external_interruption']){
+           $classify='import sys; from pathlib import Path; from msplatform.io.strict_json import load_json_object; from msplatform.applications.mr_workpoint_control import workpoint_checkpoint_outcome; print(workpoint_checkpoint_outcome(load_json_object(Path(sys.argv[1]))))'
+           $disposition=(& $python -I -B -c $classify (Join-Path $workpointRun 'summary.json')) -join "`n"
+           if($LASTEXITCODE-ne0-or$disposition-cne'nonqualified'){
+diff --git a/tests/contracts/test_ip_mr_scalar_binding.py b/tests/contracts/test_ip_mr_scalar_binding.py
+index 8c2d1f1..a21127d 100644
+--- a/tests/contracts/test_ip_mr_scalar_binding.py
++++ b/tests/contracts/test_ip_mr_scalar_binding.py
+@@ -38,13 +38,40 @@ class IpMrScalarAdmissionTests(unittest.TestCase):
+         self.requests.update({'ip_'+str(row['schedule_index']):row['request'] for row in self.plan['ip_unit_volt']})
+         self.samples={name:self.sample(name,request) for name,request in self.requests.items()}
+ 
+-    def sample(self,name,request):
++    def sample(self, name, request, *, historical=False):
+         # The inherited fixture constructs valid solved/sample manifests; all vectors have zero exterior.
+         self.fixture.vectors={name:{(r['instance_id'],r['electrode_group_id']):r['voltage_v'] for r in request['group_voltages']}}
+         # Its carrier convention is 7 V; an arbitrary non-carrier label selects zero exterior and one grid.
+         label='basis_'+name
+         self.fixture.vectors[label]=self.fixture.vectors.pop(name)
+-        return self.fixture.make_sample(label)
++        legacy = self.fixture.make_sample(label)
++        if historical:
++            return legacy
++        return self.fixture.typed_sample(name, legacy)
++
++    def reissue(self, name, reference, *, grid, corrupt_grid_identity=False):
++        import numpy as np
++        from msplatform.io.cartesian_scalar_grid import write_cartesian_scalar_grid
++
++        item = open_artifact(reference, expected_kind='scalar_field_samples')
++        item.data_path('scalar_grid')
++        data = {key: json.loads(item.data_path(key).read_bytes()) for key in item.data_records
++                if key not in {'scalar_grid', 'field_solution_manifest'}}
++        metadata = dict(item.metadata)
++        data['grid'].update(grid)
++        count = data['grid']['point_count']
++        data['report'].update(data['grid'], fem_valid=count, invalid_count=0)
++        target = self.fixture.root / (name + '.h5')
++        hdf_grid = dict(data['grid'], origin_mm=[1., 0., 0.]) if corrupt_grid_identity else data['grid']
++        metadata['mask_sha256'] = write_cartesian_scalar_grid(
++            target, grid=hdf_grid, sample_role='raw', block_points=count,
++            blocks=[(np.zeros(count, dtype='<f8'), np.ones(count, dtype='u1'))])
++        data['scalar_grid'] = target.read_bytes()
++        manifest = json.loads(item.manifest_location.read_bytes())
++        return self.fixture.publish(name, 'scalar_field_samples', data, metadata,
++            linked={'field_solution_manifest': item.data_records['field_solution_manifest'],
++                    'field_solution_model': manifest['inputs']['field_solution_model']},
++            product_version=item.product_schema_version)
+ 
+     def resolve(self,samples=None):
+         return resolve_ip_mr_scalar_basis(model=self.model,assembly=self.assembly,geometry_artifact=self.geometry_ref,
+@@ -82,31 +109,32 @@ class IpMrScalarAdmissionTests(unittest.TestCase):
+     def test_typed_admission_uses_current_workpoints_before_native_paths_exist(self):
+         from msplatform.adapters.simion.rf_tracing_program import _ip_mr_bindings
+ 
+-        typed = {name: self.fixture.typed_sample(f"typed_{name}", ref) for name, ref in self.samples.items()}
+-        original = self.resolve()
+-        binding = self.resolve(typed)
++        binding = self.resolve()
+         self.assertEqual(binding["schema_version"], 2)
+-        for key in ("ip_groups", "clock", "grid", "projection_sha256", "model_identity_sha256"):
+-            self.assertEqual(binding[key], original[key])
++        self.assertEqual(binding["clock"], self.plan["clock"])
+         recipe, records = _ip_mr_bindings(self.model.document, binding, native_paths=False)
+-        old_recipe, _ = _ip_mr_bindings(self.model.document, original, native_paths=False)
+-        self.assertEqual(recipe, old_recipe)
++        self.assertEqual(recipe["model_identity_sha256"], self.model.document["model_identity_sha256"])
++        self.assertEqual([item["coefficient"] for item in recipe["bases"]], [
++            {"kind": "constant"},
++            *[{"kind": "scientific_group_voltage", "instance_id": row["instance_id"],
++               "electrode_group_id": row["electrode_group_id"]} for row in self.plan["ip_unit_volt"]],
++        ])
+         self.assertEqual(len([rec for rec in records if Path(rec["path"]).suffix == ".h5"]), 16)
+         with self.assertRaisesRegex(ValueError, "requires the private native PA pair"):
+             _ip_mr_bindings(self.model.document, binding)
+-        with self.assertRaisesRegex(ValueError, "cannot mix typed and legacy"):
+-            self.resolve(dict(typed, ip_1=self.samples["ip_1"]))
+-        opened = open_artifact(typed["carrier"], expected_kind="scalar_field_samples")
+-        path = opened.data_path("scalar_grid")
++        legacy = self.sample("legacy_ip_1", self.requests["ip_1"], historical=True)
++        with self.assertRaisesRegex(ValueError, "requires canonical HDF5 schema v2"):
++            self.resolve(dict(self.samples, ip_1=legacy))
++        path = open_artifact(self.samples["carrier"], expected_kind="scalar_field_samples").data_path("scalar_grid")
+         raw = path.read_bytes()
+         try:
+             path.write_bytes(raw + b"bad")
+             with self.assertRaises((ValueError, AssertionError)):
+-                self.resolve(typed)
++                self.resolve()
+         finally:
+             path.write_bytes(raw)
+ 
+-    def test_changed_operator_clock_and_each_pa_header_rejected(self):
++    def test_changed_operator_clock_and_hdf5_geometry_rejected(self):
+         changed=copy.deepcopy(self.operator);changed['mesh']['electrode_hmax_mm']=4.
+         with self.assertRaisesRegex(ValueError,'workpoint'):
+             resolve_ip_mr_scalar_basis(model=self.model,assembly=self.assembly,geometry_artifact=self.geometry_ref,operator=changed,samples=self.samples)
+@@ -114,37 +142,16 @@ class IpMrScalarAdmissionTests(unittest.TestCase):
+         from msplatform.adapters.simion.model_types import CompiledPreparedModel
+         with self.assertRaises(ValueError):
+             resolve_ip_mr_scalar_basis(model=CompiledPreparedModel(json.dumps(other)),assembly=self.assembly,geometry_artifact=self.geometry_ref,operator=self.operator,samples=self.samples)
+-        item=open_artifact(self.samples['carrier'],expected_kind='scalar_field_samples')
+-        for key in ('field_v','field_valid'):
+-            with self.subTest(bad_header=key):
+-                data={}
+-                for name in item.data_records:
+-                    if name=='field_solution_manifest': continue
+-                    path=item.data_path(name)
+-                    data[name]=path.read_bytes() if name in ('field_v','field_valid') else json.loads(path.read_text(encoding='utf8'))
+-                # Header dimensions differ while the new product manifest is valid.
+-                raw=bytearray(data[key]);raw[16:20]=(4).to_bytes(4,'little',signed=True);data[key]=bytes(raw)
+-                ref=self.fixture.publish('bad-'+key,'scalar_field_samples',data,item.metadata,
+-                    linked={'field_solution_manifest':item.data_records['field_solution_manifest'],
+-                            'field_solution_model':json.loads(item.manifest_location.read_text(encoding='utf8'))['inputs']['field_solution_model']})
+-                bad=dict(self.samples,carrier=ref)
+-                with self.assertRaises((ValueError,AssertionError)):self.resolve(bad)
++        bad = self.reissue('bad-grid-identity', self.samples['carrier'],
++                           grid={'dimensions': [3, 3, 3]}, corrupt_grid_identity=True)
++        with self.assertRaisesRegex(ValueError, 'scalar grid format or geometry differs'):
++            self.resolve(dict(self.samples, carrier=bad))
++
+     def test_missing_swapped_and_tampered_products_rejected(self):
+         missing=dict(self.samples);missing.pop('ip_1')
+         with self.assertRaisesRegex(ValueError,'complete explicit'):self.resolve(missing)
+-        item=open_artifact(self.samples['ip_1'],expected_kind='scalar_field_samples')
+-        data={}
+-        for name in item.data_records:
+-            if name=='field_solution_manifest': continue
+-            source=item.data_path(name)
+-            data[name]=source.read_bytes() if name in ('field_v','field_valid') else json.loads(source.read_text(encoding='utf8'))
+-        for name in ('grid','report'):
+-            data[name]['origin_mm'][0]+=1.
+-            data[name]['maximum_mm'][0]+=1.
+-        manifest=json.loads(item.manifest_location.read_text(encoding='utf8'))
+-        moved=self.fixture.publish('different-grid','scalar_field_samples',data,item.metadata,
+-            linked={'field_solution_manifest':item.data_records['field_solution_manifest'],
+-                    'field_solution_model':manifest['inputs']['field_solution_model']})
++        moved = self.reissue('different-grid', self.samples['ip_1'],
++                             grid={'origin_mm': [1., 0., 0.], 'maximum_mm': [3., 2., 2.]})
+         with self.assertRaisesRegex(ValueError,'grids differ'):
+             self.resolve(dict(self.samples,ip_1=moved))
+         swapped=dict(self.samples);swapped['ip_1'],swapped['ip_2']=swapped['ip_2'],swapped['ip_1']
+diff --git a/tests/contracts/test_ip_mr_scalar_windows.py b/tests/contracts/test_ip_mr_scalar_windows.py
+index 96af497..add1cf0 100644
+--- a/tests/contracts/test_ip_mr_scalar_windows.py
++++ b/tests/contracts/test_ip_mr_scalar_windows.py
+@@ -38,26 +38,10 @@ class ScalarWindowTests(unittest.TestCase):
+ 
+     def test_actual_joint_published_refinement(self):
+         from tests.contracts import test_ip_mr_scalar_binding as joint
+-        import json
+-        from msplatform.adapters.simion.standalone_pa_composition import PaHeader
+         from msplatform.results.artifacts import open_artifact
+         from msplatform.applications.ip_mr_scalar_sources import resolve_ip_mr_scalar_basis
+         joint.IpMrScalarAdmissionTests.setUpClass()
+         case=joint.IpMrScalarAdmissionTests(methodName='runTest');case.setUp();self.addCleanup(case.doCleanups)
+-        def sample_level(name, ref):
+-            item=open_artifact(ref,expected_kind='scalar_field_samples');data={}
+-            for key in item.data_records:
+-                if key=='field_solution_manifest':continue
+-                path=item.data_path(key)
+-                data[key]=path.read_bytes() if key in ('field_v','field_valid') else json.loads(path.read_text(encoding='utf8'))
+-            grid=data['grid'];grid.update(origin_mm=[-2.,-2.,-2.],pitch_mm=[1.,1.,1.],dimensions=[7,7,7],point_count=343,maximum_mm=[4.,4.,4.])
+-            data['report'].update(grid);data['report']['fem_valid']=343;data['report']['invalid_count']=0
+-            pa=PaHeader(-2,1,10000.,7,7,7,1<<28,1.,1.,1.).pack()+bytes(343*8)
+-            data['field_v']=pa;data['field_valid']=pa
+-            manifest=json.loads(item.manifest_location.read_text(encoding='utf8'))
+-            return case.fixture.publish(name,'scalar_field_samples',data,item.metadata,
+-                linked={'field_solution_manifest':item.data_records['field_solution_manifest'],
+-                        'field_solution_model':manifest['inputs']['field_solution_model']})
+         from tests.contracts import test_ip_mr_model as model_fixture
+         from msplatform.adapters.comsol.assembly_geometry import project_assembly_geometry
+         from msplatform.applications.ip_mr_scalar_sources import project_ip_mr_scalar_basis
+@@ -75,7 +59,10 @@ class ScalarWindowTests(unittest.TestCase):
+         requests={'carrier':plan['carrier'],'rf_reference':plan['rf_reference']['request']}
+         requests.update({'ip_'+str(row['schedule_index']):row['request'] for row in plan['ip_unit_volt']})
+         samples={name:case.sample(name,request) for name,request in requests.items()}
+-        levels={name:sample_level('window-'+name,ref) for name,ref in samples.items()}
++        window_grid = dict(origin_mm=[-2., -2., -2.], pitch_mm=[1., 1., 1.],
++                           dimensions=[7, 7, 7], point_count=343, maximum_mm=[4., 4., 4.])
++        levels = {name: case.reissue('window-' + name, ref, grid=window_grid)
++                  for name, ref in samples.items()}
+         windows=[dict(name='first',active_box_mm=[[0.,.5]]*3,samples=levels),
+                  dict(name='second',active_box_mm=[[0.,.5]]*3,samples=levels)]
+         def resolve(ws):
+@@ -97,9 +84,9 @@ class ScalarWindowTests(unittest.TestCase):
+         with self.assertRaisesRegex(ValueError,'support halo'): resolve(bad)
+         bad=copy.deepcopy(windows);bad[1]['name']='first'
+         with self.assertRaisesRegex(ValueError,'unique'): resolve(bad)
+-        mask=open_artifact(levels['carrier'],expected_kind='scalar_field_samples').data_path('field_valid')
++        mask=open_artifact(levels['carrier'],expected_kind='scalar_field_samples').data_path('scalar_grid')
+         original=mask.read_bytes()
+         try:
+             mask.write_bytes(original[:-1]+bytes([original[-1]^1]))
+-            with self.assertRaisesRegex(AssertionError, 'field_valid SHA-256 changed'): resolve(windows)
++            with self.assertRaisesRegex(AssertionError, 'scalar_grid SHA-256 changed'): resolve(windows)
+         finally: mask.write_bytes(original)
+diff --git a/tests/contracts/test_mr_workpoint_checkpoint_handoff.py b/tests/contracts/test_mr_workpoint_checkpoint_handoff.py
+index 676b00c..8d04d2c 100644
+--- a/tests/contracts/test_mr_workpoint_checkpoint_handoff.py
++++ b/tests/contracts/test_mr_workpoint_checkpoint_handoff.py
+@@ -135,6 +135,7 @@ class MrWorkpointCheckpointHandoffTests(unittest.TestCase):
+     def test_actual_ps_warning_predicate_reads_science_not_normalized_execution_status(self):
+         probe=self.root/'predicate.ps1'
+         probe.write_text('''param([string]$Source)
++Set-StrictMode -Version Latest
+ $tokens=$null;$errors=$null
+ $ast=[Management.Automation.Language.Parser]::ParseFile($Source,[ref]$tokens,[ref]$errors)
+ if($errors.Count){throw 'PS syntax failed'}
+@@ -148,11 +149,16 @@ $workpointSummary=@{role='mrtof_downstream_workpoint_iteration_summary';status='
+ $values=@([bool](& $predicate))
+ $workpointSummary.external_interruption=$true;$values+=([bool](& $predicate))
+ $workpointSummary.external_interruption=$false;$workpointSummary.scientific_status='success';$values+=([bool](& $predicate))
++$workpointSummary.scientific_status='checkpoint'
++foreach($invalid in @($null,'false',0)){
++  $workpointSummary.external_interruption=$invalid;$values+=([bool](& $predicate))
++}
++$workpointSummary.Remove('external_interruption');$values+=([bool](& $predicate))
+ $values|ConvertTo-Json -Compress
+ ''')
+         output=subprocess.run(['pwsh','-NoProfile','-NonInteractive','-File',str(probe),'-Source',
+             str(owner._condition_resource())],cwd=self.root,capture_output=True,text=True,check=True,timeout=30)
+-        self.assertEqual(json.loads(output.stdout),[True,False,False])
++        self.assertEqual(json.loads(output.stdout),[True,False,False,False,False,False,False])
+ 
+     def parent(self,*,external=True,project='multi_reflection_tof',scientific_status='checkpoint',bound=True,outcome=None):
+         child=self.root/'child';child.mkdir()
+diff --git a/tests/contracts/test_neutral_ip_schedule_managed.py b/tests/contracts/test_neutral_ip_schedule_managed.py
+index d25a834..e5e205f 100644
+--- a/tests/contracts/test_neutral_ip_schedule_managed.py
++++ b/tests/contracts/test_neutral_ip_schedule_managed.py
+@@ -11,6 +11,7 @@ from tests.contracts import test_neutral_ip_primitives as ip_fixture
+ from tests.contracts.test_ip_mr_tracing_producer_admission import retained_on_failure
+ from tests.contracts import test_carrier_rf_pulse_scalar_binding as scalar_fixture
+ from tests.contracts.test_support.carrier_rf_pulse_scalar_owner_fixture import make_context, publish_fixture
++from tests.contracts.test_generic_scalar_binding import scalar_raw_fixture_data
+ from tests.contracts.test_support.generic_scalar_owner_harness import make_inert
+ from msplatform.adapters.comsol.assembly_geometry import project_assembly_geometry
+ from msplatform.adapters.comsol.assembly_electrostatic_model import validate_request
+@@ -52,7 +53,7 @@ class CanonicalNeutralScheduleManagedTests(unittest.TestCase):
+    store=ArtifactStore(Path(directory)/'store')
+    with standalone_native_store(store,task_key='neutral-ip-inert-chain',budget=2*1024**3):
+     fixture=scalar_fixture.CarrierRfPulseScalarAdmissionTests(methodName='runTest');fixture.projection=projection;fixture.snapshot=snapshot
+-    fixture.publish=lambda name,kind,data,metadata,inputs=None,linked=None:publish_fixture(context,budget,retention,name=name,kind=kind,data=data,metadata=metadata,inputs=inputs,linked=linked)
++    fixture.publish=lambda name,kind,data,metadata,inputs=None,linked=None,product_version=1:publish_fixture(context,budget,retention,name=name,kind=kind,data=data,metadata=metadata,inputs=inputs,linked=linked,product_version=product_version)
+     geometry=fixture.make_geometry();samples={};window_samples={};operator=dict(relative_permittivity=1.,exterior={'kind':'potential','voltage_v':0.},mesh={'global_automatic_level':9,'electrode_hmax_mm':5.},study={'kind':'stationary'})
+     prepared=fixture.publish('ip-prepared','prepared_model',dict(geometry_manifest=Path(geometry['manifest']['path']).read_bytes()),dict(backend='comsol',scope='assembly_electrostatic_unsolved',geometry_source_reference=geometry))
+     grid=dict(frame_id=frame,origin_mm=[-12.,-400.,-9.],pitch_mm=[4.,100.,6.],dimensions=[5,5,5],block_points=125,study_tag='std1',solution_tag='sol1',dataset_tag='dset1',point_count=125,maximum_mm=[4.,0.,15.],coordinate_sanity_mm=1e-6)
+@@ -64,14 +65,16 @@ class CanonicalNeutralScheduleManagedTests(unittest.TestCase):
+      source=open_artifact(solution_ref,expected_kind='field_solution')
+      report=dict(status='success',scope='assembly_world_scalar_samples',field_qualification=False,compute_calls=0,filled_conductor_count=0,coordinate_mapping='world_identity',model_path=str(source.data_path('model')),vacuum_domains=[1],fem_valid=125,invalid_count=0,solution_readback=scalar_fixture.SOLUTION,coordinate_witness={'status':'insufficient','index':0,'requested_mm':[],'actual_mm':[],'geometry_length_unit':'mm'},**grid)
+      sample_data=dict(projection=projection,grid=grid,request=request,reopen_solution={'solution':scalar_fixture.SOLUTION},geometry_validation={'position_mm':1e-6},reopen_geometry={'vacuum_domains':[1]},report=report,field_v=zero,field_valid=valid)
+-     ref=fixture.publish('ip-sample-'+str(index),'scalar_field_samples',sample_data,dict(backend='comsol',scope='assembly_world_scalar_samples',field_status='sampled',frame_id=frame,field_solution_product_id=solution_ref['product_id']),linked={'field_solution_manifest':solution_ref['manifest'],'field_solution_model':source.data_records['model']})
++     metadata=scalar_raw_fixture_data(sample_data,dict(backend='comsol',scope='assembly_world_scalar_samples',field_status='sampled',frame_id=frame,field_solution_product_id=solution_ref['product_id']),directory,'ip-sample-'+str(index))
++     ref=fixture.publish('ip-sample-'+str(index),'scalar_field_samples',sample_data,metadata,linked={'field_solution_manifest':solution_ref['manifest'],'field_solution_model':source.data_records['model']},product_version=2)
+      samples[str(index)]=dict(reference=ref,request=request,weights=[dict(instance_id=i,electrode_group_id=k,weight=float((i,k)==key)) for i,k in groups])
+      # A separately sampled window extends beyond base x=4 into the same collision world.
+      window_grid=dict(grid,origin_mm=[3.5,-400.,-9.],pitch_mm=[.5,100.,6.],maximum_mm=[5.5,0.,15.])
+      window_header=PaHeader(-2,1,10000.,5,5,5,1<<28,.5,100.,6.).pack()
+      window_report=dict(report,**window_grid)
+      window_data=dict(sample_data,grid=window_grid,report=window_report,field_v=window_header+bytes(1000),field_valid=window_header+struct.pack('<125d',*([1.]*125)))
+-     window_samples[str(index)]=fixture.publish('ip-window-sample-'+str(index),'scalar_field_samples',window_data,dict(backend='comsol',scope='assembly_world_scalar_samples',field_status='sampled',frame_id=frame,field_solution_product_id=solution_ref['product_id']),linked={'field_solution_manifest':solution_ref['manifest'],'field_solution_model':source.data_records['model']})
++     metadata=scalar_raw_fixture_data(window_data,dict(backend='comsol',scope='assembly_world_scalar_samples',field_status='sampled',frame_id=frame,field_solution_product_id=solution_ref['product_id']),directory,'ip-window-sample-'+str(index))
++     window_samples[str(index)]=fixture.publish('ip-window-sample-'+str(index),'scalar_field_samples',window_data,metadata,linked={'field_solution_manifest':solution_ref['manifest'],'field_solution_model':source.data_records['model']},product_version=2)
+     original=RunSession.run_process;calls=[];field_guards=[];tracing_guards=[];fail_verify=[False];live_refs=[];live_checks=[]
+     inert=make_inert(self,compiled,original,calls,field_guards,tracing_guards,fail_verify,live_refs,live_checks,directory,context)
+     from msplatform.io.file_identity import file_sha256
+@@ -181,8 +184,8 @@ class CanonicalNeutralScheduleManagedTests(unittest.TestCase):
+     self.assertEqual([r['particle_id'] for r in collection['native_terminals']],[7,91]);self.assertEqual(len(provenance['mother_records']),2)
+     self.assertEqual(calls[-2:],['build_tracing_iob','verify_tracing_iob'])
+     self.assertEqual(len(tracing_guards),8)
+-    selected_paths={str(open_artifact(row['reference'],expected_kind='scalar_field_samples').data_path(key).resolve()) for row in samples.values() for key in ('field_v','field_valid','grid')}
+-    selected_paths.update(str(open_artifact(ref,expected_kind='scalar_field_samples').data_path(key).resolve()) for ref in window_samples.values() for key in ('field_v','field_valid','grid'))
++    selected_paths={str(open_artifact(row['reference'],expected_kind='scalar_field_samples').data_path(key).resolve()) for row in samples.values() for key in ('scalar_grid','grid')}
++    selected_paths.update(str(open_artifact(ref,expected_kind='scalar_field_samples').data_path(key).resolve()) for ref in window_samples.values() for key in ('scalar_grid','grid'))
+     for guard in tracing_guards:self.assertTrue(selected_paths <= guard)
+     from msplatform.applications.simion_source_admission import guard_simion_native_source
+     with guard_simion_native_source(field.reference, expected_kind='field_bundle',
+diff --git a/tests/contracts/test_neutral_multi_domain_chain.py b/tests/contracts/test_neutral_multi_domain_chain.py
+index 070a8c7..8555d9a 100644
+--- a/tests/contracts/test_neutral_multi_domain_chain.py
++++ b/tests/contracts/test_neutral_multi_domain_chain.py
+@@ -18,6 +18,7 @@ from msplatform.adapters.comsol.assembly_geometry import project_assembly_geomet
+ from msplatform.adapters.comsol.assembly_electrostatic_model import validate_request
+ from msplatform.applications import simion_operations as operations
+ from msplatform.adapters.simion.prepared_model import RF_PHYSICS
++from tests.contracts.test_generic_scalar_binding import scalar_raw_fixture_data
+ from tests.contracts.test_support.generic_scalar_owner_harness import published_neutral_geometry_plan
+ from msplatform.adapters.simion.standalone_pa_composition import PaHeader
+ from msplatform.execution.run_session import RunSession
+@@ -61,12 +62,12 @@ class NeutralMultiDomainChainTests(unittest.TestCase):
+             context.stage_policy_path.write_text(json.dumps(policy),encoding='utf8')
+             with standalone_native_store(store,task_key='neutral-multi-domain-chain',budget=2*1024**3):
+              helper=owner_fixture.NormalOwnerTests();counter=[0]
+-             def publish(kind,data,metadata,*,payload,linked=None,sources=()):
++             def publish(kind,data,metadata,*,payload,linked=None,sources=(),product_version=1):
+                  counter[0]+=1
+                  def action(session):
+                      records={};outputs=[]
+                      for name,value in data.items():
+-                         suffix='.pa' if name in ('field_v','field_valid') else '.bin' if isinstance(value,bytes) else '.json'
++                         suffix='.pa' if name in ('field_v','field_valid') else '.h5' if name=='scalar_grid' else '.bin' if isinstance(value,bytes) else '.json'
+                          target=session.declare_file(session.result_dir/(name+suffix),'required_evidence');target.write_bytes(value if isinstance(value,bytes) else json.dumps(value,allow_nan=False).encode());records[name]=file_record(session.canonical_path(target),'required_evidence');outputs.append(str(target))
+                      for name,record in (linked or {}).items():
+                          session.add_input(name,record)
+@@ -74,7 +75,7 @@ class NeutralMultiDomainChainTests(unittest.TestCase):
+                          elif name in {'prepared_manifest','geometry_manifest'}:
+                              target=session.declare_file(session.result_dir/(name+'.json'),'required_evidence');target.write_bytes(Path(record['path']).read_bytes());records[name]=file_record(session.canonical_path(target),'required_evidence');outputs.append(str(target))
+                      product_id={'field_solution':'solution','prepared_model':'model'}.get(kind,'product')
+-                     return dict(status='success',summary={'fixture':'INERT_ONLY'},output_paths=outputs,required_output_paths=outputs,retention_preserve_paths=[],manifest_extra_fields={'products':{product_id:dict(schema_version=1,kind=kind,status='complete',metadata=metadata,data=records)}})
++                     return dict(status='success',summary={'fixture':'INERT_ONLY'},output_paths=outputs,required_output_paths=outputs,retention_preserve_paths=[],manifest_extra_fields={'products':{product_id:dict(schema_version=product_version,kind=kind,status='complete',metadata=metadata,data=records)}})
+                  args=helper._arguments(Path(directory),action);args['artifact_store']=store;args.update(run_id=f'20261116_1200{counter[0]:02d}__analysis__python__fixture',payload=payload,action_record=file_record(Path(__file__),'required_evidence'),completion_api=no_particle_batch_completion_api,source_references=[{'manifest_record':ref['manifest']} for ref in sources]);result=run_managed_stage(context,**args)
+                  return open_artifact({'manifest':result['manifest'],'product_id':{'field_solution':'solution','prepared_model':'model'}.get(kind,'product')},expected_kind=kind)
+              geometry_sample=publish('geometry_artifact',{'projection':projection},dict(backend='comsol',scope='geometry_only',native_reopen_verified=True),payload={'action':'build_comsol_geometry','assembly':snapshot,'projection':projection})
+@@ -84,7 +85,9 @@ class NeutralMultiDomainChainTests(unittest.TestCase):
+              solution=publish('field_solution',solution_data,dict(backend='comsol',scope='single_stationary_workpoint',field_status='solved',native_reopen_verified=True,solution=SOLUTION,
+                  stationary_source={'reference':prepared.reference,'kind':'prepared_model'}),payload={'action':'fixture_stationary'},linked={'prepared_manifest':prepared.reference['manifest']},sources=(prepared.reference,))
+              report=dict(status='success',scope='assembly_world_scalar_samples',field_qualification=False,compute_calls=0,filled_conductor_count=0,coordinate_mapping='world_identity',model_path=str(solution.data_path('model')),vacuum_domains=[1],fem_valid=count,invalid_count=0,solution_readback=SOLUTION,coordinate_witness={'status':'insufficient','index':0,'requested_mm':[],'actual_mm':[],'geometry_length_unit':'mm'},**grid)
+-             sample=publish('scalar_field_samples',dict(projection=projection,grid=grid,request=request,reopen_solution={'solution':SOLUTION},geometry_validation={'position_mm':1e-6},reopen_geometry={'vacuum_domains':[1]},report=report,field_v=field,field_valid=mask),dict(backend='comsol',scope='assembly_world_scalar_samples',field_status='sampled',frame_id='world',field_solution_product_id='solution'),payload={'action':'fixture_scalar'},linked={'field_solution_manifest':solution.reference['manifest'],'field_solution_model':solution.data_records['model']},sources=(solution.reference,))
++             scalar_data=dict(projection=projection,grid=grid,request=request,reopen_solution={'solution':SOLUTION},geometry_validation={'position_mm':1e-6},reopen_geometry={'vacuum_domains':[1]},report=report,field_v=field,field_valid=mask)
++             scalar_meta=scalar_raw_fixture_data(scalar_data,dict(backend='comsol',scope='assembly_world_scalar_samples',field_status='sampled',frame_id='world',field_solution_product_id='solution'),directory,'multi-rf-sample')
++             sample=publish('scalar_field_samples',scalar_data,scalar_meta,payload={'action':'fixture_scalar'},linked={'field_solution_manifest':solution.reference['manifest'],'field_solution_model':solution.data_records['model']},sources=(solution.reference,),product_version=2)
+              selection=dict(geometry_artifact=geometry_sample.reference,operator=operator,samples={'rf':dict(reference=sample.reference,request=request,weights=weights)})
+              original=RunSession.run_process
+              def inert(session,operation_id,*,immutable_input_records=(),**kwargs):
+@@ -145,16 +148,16 @@ class NeutralMultiDomainChainTests(unittest.TestCase):
+                  with self.assertRaisesRegex(ValueError,'outside the explicit field domain'):
+                      operations.trace_particles(field_result,outside,propagation=propagation,observations=dict(plane_observations=[]),numerics=numerics,context=context,artifact_store=store)
+                  self.assertEqual(len(calls),prior)
+-                 mask_path=sample.data_path('field_valid'); original_mask=mask_path.read_bytes(); prior=len(calls)
++                 sample_path=sample.data_path('scalar_grid'); original_sample=sample_path.read_bytes(); prior=len(calls)
+                  try:
+-                     try:mask_path.write_bytes(original_mask+b'tamper')
++                     try:sample_path.write_bytes(original_sample+b'tamper')
+                      except PermissionError:pass
+                      else:
+                          with self.assertRaises((AssertionError,ValueError)):
+                              operations.trace_particles(field_result,packet,propagation=propagation,observations=dict(plane_observations=[]),numerics=numerics,context=context,artifact_store=store)
+                      self.assertEqual(len(calls),prior)
+                  finally:
+-                     if mask_path.read_bytes()!=original_mask:mask_path.write_bytes(original_mask)
++                     if sample_path.read_bytes()!=original_sample:sample_path.write_bytes(original_sample)
+                  result=operations.trace_particles(field_result,packet,propagation=propagation,observations=dict(plane_observations=[]),numerics=numerics,context=context,artifact_store=store)
+                  collection=json.loads(result.data_path('collection').read_text())
+                  provenance = json.loads(result.data_path('source_provenance').read_text(encoding='utf-8'))
+@@ -166,7 +169,7 @@ class NeutralMultiDomainChainTests(unittest.TestCase):
+                  self.assertFalse(collection['terminal_evidence']['classification_changed'])
+             self.assertEqual(calls[:4],['geometry_domain_01','geometry_domain_02','build_geometry','verify_geometry'])
+             self.assertIn('collision_build_02',calls);self.assertIn('tracing_fly',calls)
+-            sample_paths={str(sample.data_path(key).resolve()) for key in ('field_v','field_valid','grid')}
++            sample_paths={str(sample.data_path(key).resolve()) for key in ('scalar_grid','grid')}
+             for operation,guarded in guards:
+                 if operation.startswith(('collision_','background_')) or operation in {'build_tracing_iob','verify_tracing_iob','tracing_fly'}:
+                     self.assertTrue(sample_paths <= guarded,operation)
+diff --git a/tests/contracts/test_neutral_multi_ip_managed.py b/tests/contracts/test_neutral_multi_ip_managed.py
+index b5b772f..db1ea97 100644
+--- a/tests/contracts/test_neutral_multi_ip_managed.py
++++ b/tests/contracts/test_neutral_multi_ip_managed.py
+@@ -12,6 +12,7 @@ from tests.contracts import test_neutral_ip_primitives as ip_fixture
+ from tests.contracts.test_ip_mr_tracing_producer_admission import retained_on_failure
+ from tests.contracts import test_carrier_rf_pulse_scalar_binding as scalar_fixture
+ from tests.contracts.test_support.carrier_rf_pulse_scalar_owner_fixture import make_context, publish_fixture
++from tests.contracts.test_generic_scalar_binding import scalar_raw_fixture_data
+ from tests.contracts.test_support.generic_scalar_owner_harness import make_inert
+ from msplatform.assembly.factory import assemble
+ from msplatform.components.catalog import resolve_component
+@@ -66,7 +67,7 @@ class MultiIpPublicFieldTests(unittest.TestCase):
+    store=ArtifactStore(Path(directory)/'store')
+    with standalone_native_store(store,task_key='neutral-multi-ip-fixture',budget=2*1024**3):
+     fixture=scalar_fixture.CarrierRfPulseScalarAdmissionTests(methodName='runTest');fixture.projection=projection;fixture.snapshot=snapshot
+-    fixture.publish=lambda name,kind,data,metadata,inputs=None,linked=None:publish_fixture(context,budget,retention,name=name,kind=kind,data=data,metadata=metadata,inputs=inputs,linked=linked)
++    fixture.publish=lambda name,kind,data,metadata,inputs=None,linked=None,product_version=1:publish_fixture(context,budget,retention,name=name,kind=kind,data=data,metadata=metadata,inputs=inputs,linked=linked,product_version=product_version)
+     geometry=fixture.make_geometry();samples={};operator=dict(relative_permittivity=1.,exterior={'kind':'potential','voltage_v':0.},mesh={'global_automatic_level':9,'electrode_hmax_mm':5.},study={'kind':'stationary'})
+     grid=dict(frame_id=frame,origin_mm=[-12.,-400.,-9.],pitch_mm=[10.,100.,6.],dimensions=[5,5,5],block_points=125,study_tag='std1',solution_tag='sol1',dataset_tag='dset1',point_count=125,maximum_mm=[28.,0.,15.],coordinate_sanity_mm=1e-6)
+     header=PaHeader(-2,1,10000.,5,5,5,1<<28,10.,100.,6.).pack();zero=header+bytes(1000);valid=header+struct.pack('<125d',*([1.]*125))
+@@ -77,7 +78,8 @@ class MultiIpPublicFieldTests(unittest.TestCase):
+      solution=fixture.publish('multi-solution-'+str(index),'field_solution',data,dict(backend='comsol',scope='single_stationary_workpoint',field_status='solved',native_reopen_verified=True,solution=scalar_fixture.SOLUTION,stationary_source={'reference':prepared,'kind':'prepared_model'}),linked={'prepared_manifest':prepared['manifest']});source=open_artifact(solution,expected_kind='field_solution')
+      report=dict(status='success',scope='assembly_world_scalar_samples',field_qualification=False,compute_calls=0,filled_conductor_count=0,coordinate_mapping='world_identity',model_path=str(source.data_path('model')),vacuum_domains=[1],fem_valid=125,invalid_count=0,solution_readback=scalar_fixture.SOLUTION,coordinate_witness={'status':'insufficient','index':0,'requested_mm':[],'actual_mm':[],'geometry_length_unit':'mm'},**grid)
+      data=dict(projection=projection,grid=grid,request=request,reopen_solution={'solution':scalar_fixture.SOLUTION},geometry_validation={'position_mm':1e-6},reopen_geometry={'vacuum_domains':[1]},report=report,field_v=zero,field_valid=valid)
+-     ref=fixture.publish('multi-sample-'+str(index),'scalar_field_samples',data,dict(backend='comsol',scope='assembly_world_scalar_samples',field_status='sampled',frame_id=frame),linked={'field_solution_manifest':solution['manifest'],'field_solution_model':source.data_records['model']})
++     metadata=scalar_raw_fixture_data(data,dict(backend='comsol',scope='assembly_world_scalar_samples',field_status='sampled',frame_id=frame),directory,'multi-sample-'+str(index))
++     ref=fixture.publish('multi-sample-'+str(index),'scalar_field_samples',data,metadata,linked={'field_solution_manifest':solution['manifest'],'field_solution_model':source.data_records['model']},product_version=2)
+      samples[str(index)]=dict(reference=ref,request=request,weights=[dict(instance_id=i,electrode_group_id=k,weight=float((i,k)==key)) for i,k in groups])
+     original=RunSession.run_process;calls=[];field_guards=[];tracing_guards=[];fail_verify=[False];live_refs=[];live_checks=[]
+     inert=make_inert(self,compiled,original,calls,field_guards,tracing_guards,fail_verify,live_refs,live_checks,directory,context)
+diff --git a/tests/contracts/test_support/canonical_rf_fixture.py b/tests/contracts/test_support/canonical_rf_fixture.py
+index f4be7f2..2e269e7 100644
+--- a/tests/contracts/test_support/canonical_rf_fixture.py
++++ b/tests/contracts/test_support/canonical_rf_fixture.py
+@@ -42,6 +42,8 @@ def compile_case(obj, members):
+ def sample_fixture(context, budget, retention, obj, members, groups):
+     """Publish inert, full-domain test samples using the existing SFI fixture publisher."""
+     import struct
++    import tempfile
++    from tests.contracts.test_generic_scalar_binding import scalar_raw_fixture_data
+     from tests.contracts.test_carrier_rf_pulse_scalar_binding import CarrierRfPulseScalarAdmissionTests, SOLUTION
+     from tests.contracts.test_support.carrier_rf_pulse_scalar_owner_fixture import publish_fixture
+     from msplatform.adapters.comsol.assembly_geometry import project_assembly_geometry
+@@ -51,7 +53,7 @@ def sample_fixture(context, budget, retention, obj, members, groups):
+     snap=dict(composition_plan=obj.composition_plan,components_resolved=obj.components_resolved,components_source=obj.components_source)
+     projection=project_assembly_geometry(snap,outer_box_mm={'min':[-20,-20,-10],'max':[20,20,175]})
+     fixture=CarrierRfPulseScalarAdmissionTests(methodName='runTest');fixture.projection=projection;fixture.snapshot=snap
+-    fixture.publish=lambda name,kind,data,metadata,inputs=None,linked=None: publish_fixture(context,budget,retention,name=name,kind=kind,data=data,metadata=metadata,inputs=inputs,linked=linked)
++    fixture.publish=lambda name,kind,data,metadata,inputs=None,linked=None,product_version=1: publish_fixture(context,budget,retention,name=name,kind=kind,data=data,metadata=metadata,inputs=inputs,linked=linked,product_version=product_version)
+     geometry=fixture.make_geometry();keys=sorted((i,g) for i,rows in groups.items() for g in rows)
+     values={(i,g):groups[i][g]['polarity']*groups[i][g]['rf_amplitude_v'] for i,g in keys}
+     request=validate_request(projection,dict(group_voltages=[dict(instance_id=i,electrode_group_id=g,voltage_v=values[(i,g)]) for i,g in keys],relative_permittivity=1.,exterior={'kind':'potential','voltage_v':0.},mesh={'global_automatic_level':9,'electrode_hmax_mm':5.},study={'kind':'stationary'}))
+@@ -64,7 +66,9 @@ def sample_fixture(context, budget, retention, obj, members, groups):
+     report=dict(status='success',scope='assembly_world_scalar_samples',field_qualification=False,compute_calls=0,filled_conductor_count=0,coordinate_mapping='world_identity',model_path=str(source.data_path('model')),vacuum_domains=[1],fem_valid=grid['point_count'],invalid_count=0,solution_readback=SOLUTION,coordinate_witness={'status':'insufficient','index':0,'requested_mm':[],'actual_mm':[],'geometry_length_unit':'mm'},**grid)
+     header=PaHeader(-2,1,10000.,31,31,176,1<<28,1.,1.,1.).pack();count=grid['point_count']
+     sampled={'projection':projection,'grid':grid,'request':request,'reopen_solution':{'solution':SOLUTION},'geometry_validation':{'position_mm':1e-6},'reopen_geometry':{'vacuum_domains':[1]},'report':report,'field_v':header+bytes(count*8),'field_valid':header+struct.pack('<d',1.)*count}
+-    ref=fixture.publish('canonical-sample','scalar_field_samples',sampled,{'backend':'comsol','scope':'assembly_world_scalar_samples','field_status':'sampled','frame_id':'world'},linked={'field_solution_manifest':solution['manifest'],'field_solution_model':source.data_records['model']})
++    with tempfile.TemporaryDirectory() as directory:
++        metadata=scalar_raw_fixture_data(sampled,{'backend':'comsol','scope':'assembly_world_scalar_samples','field_status':'sampled','frame_id':'world'},directory,'canonical-sample')
++    ref=fixture.publish('canonical-sample','scalar_field_samples',sampled,metadata,linked={'field_solution_manifest':solution['manifest'],'field_solution_model':source.data_records['model']},product_version=2)
+     pivot=next(key for key in keys if values[key]!=0)
+     weights=[dict(instance_id=i,electrode_group_id=g,weight=(1.0/values[pivot] if (i,g)==pivot else 0.)) for i,g in keys]
+     return geometry,{'canonical':dict(reference=ref,request=request,weights=weights)}
+diff --git a/tests/contracts/test_verify_changed.py b/tests/contracts/test_verify_changed.py
+index 56af1b1..024184d 100644
+--- a/tests/contracts/test_verify_changed.py
++++ b/tests/contracts/test_verify_changed.py
+@@ -899,6 +899,7 @@ foreach($case in $cases){{
+             "src/msplatform/results/rf_stationary_samples.py",
+             "src/msplatform/adapters/simion/rf_stationary_samples.py",
+             "tools/repository/resource_budget_support.ps1",
++            "tests/test_support/standalone_lua.py",
+         }
+         self.assertTrue(all(
+             path.startswith((
+diff --git a/tests/execution/test_native_source_guard.py b/tests/execution/test_native_source_guard.py
+index adb7026..c4d81d1 100644
+--- a/tests/execution/test_native_source_guard.py
++++ b/tests/execution/test_native_source_guard.py
+@@ -228,7 +228,7 @@ class NativeSourceGuardTests(unittest.TestCase):
+                 self.assertEqual(scope['required_source_assets'], set())
+                 with patch.object(assembly_field_export, 'read_stage_policy', return_value=(
+                         {'limits': {'transient_run_directory_bytes': 1000}}, {})), \
+-                     patch.object(assembly_field_export, '_export_world_scalar_guarded', return_value='inert'):
++                     patch.object(assembly_field_export, '_export_world_scalar_guarded', return_value={'world': 'inert'}):
+                     self.assertEqual(assembly_field_export.export_world_scalar(field_reference, grid={},
+                         context=SimpleNamespace(workspace=base), artifact_store=store), 'inert')
+                 self.assertEqual(scope['required_source_assets'], {model_id, field_id})
