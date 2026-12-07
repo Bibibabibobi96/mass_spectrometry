@@ -182,10 +182,11 @@ class OfficialSdsInitializationTests(unittest.TestCase):
     def test_actual_official_module_receives_declared_parameters_before_initialization(self):
         from msplatform.adapters.simion.resources import native_resource_path
 
-        lua = Path("C:/Program Files/SIMION-2020/lua.exe")
-        vendor = lua.parent / "examples/collision_sds"
+        from tests.contracts.test_support.dual_cone_transport import LUA as lua
+
+        vendor = Path("C:/Program Files/SIMION-2020/examples/collision_sds")
         if not lua.is_file() or not (vendor / "collision_sds.lua").is_file():
-            self.skipTest("Installed official SDS and plain Lua interpreter unavailable; no commercial process used")
+            self.skipTest("Official SDS source or standalone Lua unavailable; no commercial process used")
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             for mode in ("declared", "bad_mass", "bad_diameter", "bad_diffusion"):
@@ -441,7 +442,7 @@ class ExplicitUniformStudyTests(unittest.TestCase):
         from msplatform.adapters.simion.resources import native_resource_path
         from msplatform.components.dual_cone_tandem_quadrupole.gas_field import prepare_uniform_rear_gas_field
         from msplatform.io.manifest_records import file_record
-        from tests.contracts.test_simion_prepared_model import LUA
+        from tests.contracts.test_support.dual_cone_transport import LUA
         from tests.components.dual_cone_tandem_quadrupole.test_simion_layer import PROJECT
         if not LUA.is_file():
             self.skipTest("standalone Lua 5.1 required for actual Program consumer; no native fallback")

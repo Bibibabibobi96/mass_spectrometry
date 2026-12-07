@@ -1,15 +1,19 @@
 from __future__ import annotations
 
+import os
 import subprocess
+import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 from msplatform.adapters.simion.resources import native_resource_path
+from tests.test_support.standalone_lua import standalone_lua
 
 
 ROOT = Path(__file__).resolve().parent
 KERNEL = native_resource_path("rf_drive.lua")
 LUA_TEST = ROOT / "test_simion_rf_drive.lua"
-SIMION_EXE = Path(r"C:\Program Files\SIMION-2020\simion.exe")
+LUA = standalone_lua()
 
 
 class SimionRfDriveKernelTests(unittest.TestCase):
@@ -27,14 +31,29 @@ class SimionRfDriveKernelTests(unittest.TestCase):
         self.assertIn("local function apply_at(instrument_time_us, setter)", source)
         self.assertIn("local function apply_differential_at(instrument_time_us, setter)", source)
 
-    @unittest.skipUnless(SIMION_EXE.is_file(), "official SIMION Lua CLI unavailable")
-    def test_official_simion_lua_cli_executes_numerical_contract(self) -> None:
+    def test_software_locator_refuses_vendor_installation_and_accepts_explicit_standalone(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+            vendor = root / "SIMION-2020" / "lua.exe"
+            vendor.parent.mkdir()
+            vendor.touch()
+            standalone = root / "lua5.1"
+            standalone.touch()
+            for env, found, expected in (({}, vendor, None), ({}, standalone, standalone),
+                                         ({"SIMION_LUA_EXE": str(standalone)}, None, standalone)):
+                with self.subTest(env=env, found=found), patch.dict(os.environ, env, clear=True), patch(
+                    "tests.test_support.standalone_lua.shutil.which", return_value=str(found) if found else None
+                ):
+                    self.assertEqual(standalone_lua(), expected)
+            with patch.dict(os.environ, {"SIMION_LUA_EXE": str(vendor)}, clear=True):
+                with self.assertRaisesRegex(ValueError, "existing standalone Lua interpreter"):
+                    standalone_lua()
+
+    @unittest.skipUnless(LUA, "standalone Lua interpreter unavailable")
+    def test_standalone_lua_executes_numerical_contract(self) -> None:
         result = subprocess.run(
             [
-                str(SIMION_EXE),
-                "--nogui",
-                "--noprompt",
-                "lua",
+                str(LUA),
                 str(LUA_TEST),
                 str(KERNEL),
             ],

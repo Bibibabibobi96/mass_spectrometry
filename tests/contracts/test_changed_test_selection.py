@@ -2409,6 +2409,32 @@ ConvertTo-Json -InputObject $results -Depth 16 -Compress
                 self.assertTrue(all((REPO_ROOT / module).is_file() for module in selected["Modules"]))
                 self.assertEqual(len(selected["Modules"]), len(set(selected["Modules"])))
 
+    def test_standalone_lua_helper_selects_its_software_consumers(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="standalone_lua_plan_") as directory:
+            request = Path(directory) / "plan.json"
+            write_planned_request(REPO_ROOT, request, ["tests/test_support/standalone_lua.py"])
+            stages = {row["name"]: row for row in json.loads(
+                request.read_text(encoding="utf-8-sig"))["stages"] if row["selected"]}
+
+        def modules(stage):
+            arguments = stage["command"]["arguments"]
+            self.assertEqual(arguments[:2], ["-m", "tools.repository.gate_unittest"])
+            return [module.removesuffix(".py").replace("/", ".") for module in arguments[2:]]
+
+        machine = [module for name, stage in stages.items()
+                   if name == "machine_contracts" or name.startswith("machine_contracts__tests_")
+                   for module in modules(stage)]
+        self.assertCountEqual(machine, [f"tests.contracts.test_{name}" for name in (
+            "ip_mr_geometry", "joint_geometry_iob", "neutral_collision_iob",
+            "rf_ip_tracing_iob", "rf_oa_geometry_iob", "static_world_iob")])
+        self.assertCountEqual(modules(stages["rf_multipole_domain_tests"]), [
+            f"tests.components.rf_multipole_ion_optics.domain.test_{name}"
+            for name in ("simion_rf_drive_kernel", "simion_transport_callbacks")])
+        self.assertEqual(stages["dual_cone_tandem_quadrupole_static"]["command"]["script"],
+                         "tools/repository/dual_cone_verify.ps1")
+        for name in ("simion_dirichlet_native", "livelink_environment", "livelink_resource_stages_tests"):
+            self.assertNotIn(name, stages)
+
     def test_simion_stage_adapters_select_their_moved_consumers(self) -> None:
         prefix = "src/msplatform/adapters/simion/"
         modules = {

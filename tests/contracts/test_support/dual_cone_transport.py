@@ -1,11 +1,11 @@
 """Shared dual-cone transport test inputs and inert terminal records."""
 import json
 from pathlib import Path
-import shutil
+from tests.test_support.standalone_lua import standalone_lua
 
 ROOT = Path(__file__).resolve().parents[3]
 CONFIG = ROOT / "src/msplatform/components/dual_cone_tandem_quadrupole/config"
-LUA = Path(shutil.which("lua") or shutil.which("lua5.1") or "C:/Program Files/SIMION-2020/lua.exe")
+LUA = standalone_lua() or Path()  # Keep the existing Path-based optional fixture contract.
 
 
 HARNESS = r"""local spec=dofile(arg[1])
