@@ -1,0 +1,635 @@
+diff --git a/docs/COMPONENT_CONNECTION_ARCHITECTURE.md b/docs/COMPONENT_CONNECTION_ARCHITECTURE.md
+index b49d948..4e3595c 100644
+--- a/docs/COMPONENT_CONNECTION_ARCHITECTURE.md
++++ b/docs/COMPONENT_CONNECTION_ARCHITECTURE.md
+@@ -1,28 +1,28 @@
+ # 器件端口、连接器与跨项目联合模拟架构
+ 
+-本文是跨项目器件接口、连接与组装的唯一规范正文。具体连接参数、当前结果和资格由所属integration维护。
++本文是跨项目器件接口、连接与组装的唯一规范正文。具体连接由装配作者合同声明；组件自身证据由组件维护，跨组件结果与资格以对应 Run 和集成状态为准。
+ 
+ ## 当前实施与迁移状态
+ 
+-跨组件装配使用声明式配方和`src/msplatform/assembly/`公共解析，具名科学工作流归`src/msplatform/workflows/`，目录与职责见下文[统一组装目标](#统一组装目标)。
+-组件提供者继续拥有物理设计、provided／required接口及自身资格，集成层不复制器件baseline或Formal资产。
+-新组合不再创建connection-family项目，也不以两个项目ID或connection profile替代显式实例与配方。
++跨组件装配使用声明式装配作者合同和 `src/msplatform/assembly/` 公共解析。具名操作经公共 `compute` 和应用层接入；研究请求与说明放在 `research/`，不构成第二套执行入口。目录与职责见[统一组装目标](#统一组装目标)。
++组件提供者继续拥有物理设计、provided／required接口及自身资格，装配不复制器件 baseline 或其已发布权威。
++新组合不再创建connection-family项目，也不以两个项目ID或connection profile替代显式实例与装配作者合同。
+ 当前支持范围、真实运行及未闭合项由[集成状态](INTEGRATION.md)唯一记录；
+ 历史链路保留冻结身份和证据，不因此保留已被替代的活动入口或兼容路径。
+ 
+ ## 统一组装目标
+ 
+ 本节是已批准、正在实施的迁移合同，不表示已经具备任意多组件组装能力。阶段与依赖见
+-[迁移路线](ROADMAP.md#统一组装迁移计划)，各参与方只在自己的PROJECT／INTEGRATION登记局部任务与证据。
++[迁移路线](ROADMAP.md#统一组装迁移计划)，组件自己的任务与证据归组件；跨组件的运行、适用范围与证据按[集成状态](INTEGRATION.md)对账。
+ 
+ ### 固定目录和职责
+ 
+-跨组件组装的固定实现位于`src/msplatform/assembly/`与`src/msplatform/workflows/`：前者负责连接、
+-几何装配和状态交接的中立解析，后者承载具名联合物理工作流，不增加无独立职责的容器。
++`src/msplatform/assembly/` 负责求解器中立的连接、位姿及几何装配；`src/msplatform/applications/`
++负责应用编排，`src/msplatform/compute/` 提供公开计算接线，技术投影归相应适配器。不存在第二个联合执行层。
+ 现行 Assembly 作者 v5 使用 `assembly_definition_id`，实例引用 Component v5 的 `component_id`。
+ 计划 v9 保留 `instance_id` 与物理位姿。原生 `assembly_id` 由实际装配内容计算，历史计划的身份按原版本只读。
+ 它不是硬件项目，不加入器件项目注册表；组件身份继续归原组件。
+-新组合通过配方表达，不再按组件组合、杆数、间隙或每次运行新增源码目录。
++新组合用装配作者合同表达，不再按组件组合、杆数、间隙或每次运行新增源码目录。
+ 只有实际功能实施时才创建需要的目录，不预建空层，也不新增平行的顶层`assemblies/`。
+ 
+ ```text
+@@ -30,31 +30,36 @@ simulation_repo/
+ ├─ src/msplatform/
+ │  ├─ components/<component>/          # 器件／仪器物理设计、提供者、配置与自身资格
+ │  ├─ contracts/                       # 公共组件、端口、状态与身份合同
+-│  ├─ assembly/                        # 求解器中立的配方解析、组装及校验
+-│  ├─ compute/                         # 独立领域计算的公共接线
++│  ├─ assembly/                        # 求解器中立的装配解析与校验
++│  ├─ applications/                    # 按公开合同编排已有科学和执行能力
++│  ├─ compute/                         # 公开计算能力的类型与接线
+ │  ├─ adapters/<technology>/           # SIMION、COMSOL、SolidWorks、CadQuery 的实际技术操作
+ │  ├─ execution/                       # 执行、冻结、发布与资源生命周期
+ │  └─ results/                         # 产品身份、规范表示与读取
++├─ research/                           # 按研究问题组织请求、说明和证据引用
+ ├─ tools/repository/                   # 仓库门禁与维护入口
+ ├─ tests/
+ │  ├─ components/                      # 组件行为回归
+ │  ├─ assembly/                        # 装配与连接行为回归
+-│  ├─ workflows/                       # 工作流行为回归
++│  ├─ contracts/                       # 公共合同、发布和安装边界回归
+ │  ├─ execution/                       # 执行与生命周期回归
+ │  ├─ simion/                          # SIMION后端软件回归
+ │  └─ comsol/                          # COMSOL后端软件回归
+-└─ docs/INTEGRATION.md                 # 各配方／工作流的证据、限制与待办
++└─ docs/INTEGRATION.md                 # 跨组件能力、冻结证据、限制与待办
+ ```
+ 
+-仪器项目保留系统布局的物理约束、反射器／Prism／镜组设计、联合聚焦和自身验收；配方引用这些权威，
+-声明实际组件连接与装配，不在集成层维护第二套尺寸或工作点公式。跨组件结果归integration，
+-器件／仪器自身结论归PROJECT，集成通过不反写组件资格。通用机制只接收显式输入，不按OA、IP或MR
++仪器项目保留系统布局的物理约束、反射器／Prism／镜组设计、联合聚焦和自身验收；装配合同引用这些权威，
++声明实际组件连接与装配，不在集成层维护第二套尺寸或工作点公式。跨组件结果由其 Run 记录身份并发布到 Store，
++器件／仪器自身结论归组件；某次装配通过不反写组件资格。通用机制只接收显式输入，不按OA、IP或MR
+ 名称决定科学行为；公共化仍遵循[共享职责与依赖方向](DEVELOPMENT_STANDARDS.md#共享职责与依赖方向)。
+ 
+-### 配方、实验和工作流
++<a id="配方实验和工作流"></a>
+ 
+-配方是轻量、版本化的作者合同；它引用提供者并声明组件实例、变体选择、端口连线、直接刚体位姿、
+-连接器、驱动绑定和各连接的物理耦合模式。配方不携带运行路径、run ID、求解结果或复制的器件模型。
++### 装配作者合同与研究请求
++
++装配作者合同是轻量、版本化的输入；它引用提供者并声明组件实例、变体选择、端口连线、直接刚体位姿、
++装配中的包含关系和各连接的物理耦合模式。驱动绑定由科学请求显式声明，不塞进 v5 组成文件。
++装配合同不携带运行路径、run ID、求解结果或复制的器件模型。
+ 实例通过 `instance_id` 区分，同一 `component_id` 可出现于多个实例。组件解析器由 `provider_id` 选择。
+ 
+ v5 作者和 v9 计划允许独立位姿及空连接列表。几何与 CAD 可分别使用各组件的原位姿。已声明的连接
+@@ -68,24 +73,24 @@ v5 作者和 v9 计划允许独立位姿及空连接列表。几何与 CAD 可
+ 不同实例的同名电极不表示电气短接，
+ 共享电源或相位关系必须显式声明。各驱动使用同一仪器绝对时钟，允许自身频率、相位和时间规律，不强加
+ 整机唯一RF工作点。以Q1、q2、Q3来自同一四极杆提供者、分别采用质量过滤／RF导引／质量过滤为架构检验；
+-这不表示当前workflow已实现三重四极杆物理运行，缺少相应提供者或执行能力时必须明确拒绝。
++这不表示当前公开操作已实现三重四极杆物理运行，缺少相应提供者或执行能力时必须明确拒绝。
+ 
+ | 变化 | 唯一写入边界 |
+ |---|---|
+-| 新的组件连接拓扑、实例角色或端口关系 | 新配方，实验显式切换引用；不新建项目 |
+-| 已声明兼容的器件／结构变体替换 | 配方定义可选范围，实验选择；分别冻结实际拓扑和资格 |
++| 新的组件连接拓扑、实例角色或端口关系 | 新的装配作者合同，研究请求显式切换；不新建器件项目 |
++| 已声明兼容的器件／结构变体替换 | 装配合同定义可选范围，实验选择；分别冻结实际拓扑和资格 |
+ | 电压、间隙、压力、源等既有合法自由度 | 实验行或其引用的唯一科学权威，交提供者／连接解析器派生 |
+ | 网格、时间步、数值分域 | 独立数值合同；不得改变机械／物理装配语义 |
+-| 新科学问题、物理假设或证据声明 | 独立workflow；复用既有组装、冻结、运行与分析机制 |
+-| 同一条件重新运行 | 新run身份，不生成新配方或源码目录 |
++| 新科学问题、物理假设或证据声明 | 独立研究请求；复用既有装配、冻结、运行与分析机制 |
++| 同一条件重新运行 | 新run身份，不生成新装配合同或源码目录 |
+ | 新的独立硬件设计概念 | 按仓库架构建立项目，发布组件接口 |
+ 
+-一个物理量只能在上述边界之一被人工定义；配方中的固定连接约束不能同时成为实验的另一份标量。
++一个物理量只能在上述边界之一被人工定义；装配合同中的固定连接约束不能同时成为实验的另一份标量。
+ 可替换项必须验证接口和物理适用域，不穷举杆数、变体与工况的笛卡尔积，也不能按文件名猜测兼容。
+ 实验的变量和层次遵循[研究请求与配置分层](DEVELOPMENT_STANDARDS.md#研究请求与配置分层)；
+-公开workflow描述科学输入、输出与声明，不能为每个配方复制一套runner，或用万能Mode分支混合不同问题。
++公共计算合同描述科学输入、输出与声明。研究请求不复制执行器，也不靠一个万能 Mode 混合不同问题。
+ 
+-配方发现索引从实际配方生成，运行与资格索引从受管证据派生；不得人工维护第二份参数或结果表。
++装配作者合同必须显式选定，不通过旧配方发现索引或目录猜测。运行及资格清单只能从受管证据派生，不手工维护第二份参数或结果表。
+ 初期使用平坦组件实例与连接列表，不要求递归子装配框架。只有多个实际消费者需要同一完整子装配时，
+ 才评估其独立端口和版本边界。
+ 
+@@ -98,7 +103,7 @@ v5 作者和 v9 计划允许独立位姿及空连接列表。几何与 CAD 可
+ |---|---|
+ | 已有真实需求的正弦／余弦、矩形门控及斜坡计算；相位、边沿与步长约束 | 仓库公共机制；不含器件名、电极编号或科学阶段图 |
+ | 电位参考、幅值约定、DC／RF／脉冲参数、电极绑定及物理限制 | 组件提供者的电气设计及其显式工作点 |
+-| 捕获、转移、抬升、淬灭、抽取等阶段及其触发条件 | 所属项目／科学workflow；调用基础波形，不复制其公式 |
++| 捕获、转移、抬升、淬灭、抽取等阶段及其触发条件 | 所属组件的物理合同或装配的显式驱动；复用基础波形，不复制公式 |
+ | 跨组件触发、共享电源／相位关系及共同时间基准 | 装配实验及其冻结驱动绑定；不复制器件参数 |
+ | 将冻结驱动施加到实际场／电极及求解器时间步 | 求解器适配；不自行选择另一套电压、波形或时钟 |
+ 
+@@ -119,38 +124,38 @@ v5 作者和 v9 计划允许独立位姿及空连接列表。几何与 CAD 可
+ 
+ ### 完整装配、粒子源与局部求解范围
+ 
+-完整链路默认使用配方定义的完整物理装配；同一装配中的不同释放位置共用几何提供者、驱动绑定和执行机制，
++完整链路默认使用装配合同定义的完整物理装配；同一装配中的不同释放位置共用几何提供者、驱动绑定和执行机制，
+ 不得按释放位置复制几何或另建runner。改变粒子源本身不删除部件、不关闭电压或碰撞、不重置仪器时钟。
+ 完整装配不要求单一巨大PA或均匀细网格；求解器分域和多分辨率投影仍由数值合同表达。
+ 作者未声明局部范围时即使用完整装配，无须重复填写完整范围开关。resolved计划与运行记录写明实际解析范围；
+ 局部范围必须显式声明，声明无效或缺少必要边界时直接报错，不静默退回完整装配或沿用上次运行的范围。
+-完整性只相对于本次选定并冻结的配方：OA＋TOF可以是早期完整装配，加入多极杆、冷却部件或离子源后，
+-新增拓扑使用明确的新配方，实验主动切换引用后才扩大运行范围。不维护随时间扩张的全仓最大整机或额外的手工完整部件清单。
+-既有run的完整／局部含义绑定其原配方，后续扩展不改写旧plan或资格。若研究旧部件集合在新大装配中的
+-局部行为，建立引用新父配方的新run并显式选择该集合；不能仅因实例集合相同便认定场和边界等价。
+-
+-实验必须显式引用所选配方；默认仅省略完整范围选择，不省略配方身份。禁止按目录发现、当前最大装配、
+-`latest`或上次运行自动选择配方。器件集合只在配方声明一次，完整运行不再重复列器件；启动前解析并冻结
+-实际配方、提供者输出与执行依赖，执行和续接只消费该次冻结输入，不重新读取活动配方。改变作者配方只影响
++完整性只相对于本次选定并冻结的装配合同：OA＋TOF可以是早期完整装配，加入多极杆、冷却部件或离子源后，
++新增拓扑使用明确的新装配合同，实验主动切换引用后才扩大运行范围。不维护随时间扩张的全仓最大整机或额外的手工完整部件清单。
++既有run的完整／局部含义绑定其原装配合同，后续扩展不改写旧plan或资格。若研究旧部件集合在新大装配中的
++局部行为，建立引用新父装配合同的新run并显式选择该集合；不能仅因实例集合相同便认定场和边界等价。
++
++实验必须显式引用所选装配合同；默认仅省略完整范围选择，不省略装配合同身份。禁止按目录发现、当前最大装配、
++`latest`或上次运行自动选择装配合同。器件集合只在装配合同声明一次，完整运行不再重复列器件；启动前解析并冻结
++实际装配合同、提供者输出与执行依赖，执行和续接只消费该次冻结输入，不重新读取活动装配合同。改变作者装配合同只影响
+ 后续新run；不要求为每次普通修改另建版本目录或维护第二份版本注册表。
+ 
+-配方中的器件清单本身就是显式声明；实验不再维护第二份完整清单。增删实例、替换器件角色或改变连接拓扑，
+-应建立语义明确的新配方文件，并由实验显式改引用，不能在原引用下悄悄扩大或缩小拓扑。
+-同一拓扑下的合法尺寸、电压和数值调整继续由各自权威管理，不为每个数值组合新建配方。
+-旧配方有活动消费者时保留；无消费者时可按生命周期退役，历史run依靠自己的冻结输入追溯，
++装配合同中的器件清单本身就是显式声明；实验不再维护第二份完整清单。增删实例、替换器件角色或改变连接拓扑，
++应建立语义明确的新装配合同文件，并由实验显式改引用，不能在原引用下悄悄扩大或缩小拓扑。
++同一拓扑下的合法尺寸、电压和数值调整继续由各自权威管理，不为每个数值组合新建装配合同。
++旧装配合同有活动消费者时保留；无消费者时可按生命周期退役，历史run依靠自己的冻结输入追溯，
+ 不要求永久保留旧生产入口或旧Schema执行分支。
+ 
+ 重新执行当前作者实验与复跑历史冻结输入是两种不同操作：前者解析并记录本次实际输入，后者使用原run
+-冻结的配方、提供者、源、驱动、数值及执行依赖。只固定配方文件名不能承诺物理输入不变。
++冻结的装配合同、提供者、源、驱动、数值及执行依赖。只固定装配合同文件名不能承诺物理输入不变。
+ 计划应直接列出实际实例、源实例、范围、边界、求解模式与预算，供排错与运行记录使用；
+ 不新增手填拓扑指纹、重复哈希或一套独立版本账本，也不为每次启动增加人工确认。
+ 
+ 实例ID表示可追溯的组件角色，不随显示名或列表顺序变化，也不因提供项目相同而合并。删除、改名、替换
+ 组件或修改frame后，源、连接、驱动和观测引用必须重新解析；悬空或不适用的绑定直接报告具体实例和缺项，
+-不自动猜测替代对象。局部清单采用显式包含的实例ID，不使用随父配方增长而自动扩张的排除清单。
++不自动猜测替代对象。局部清单采用显式包含的实例ID，不使用随父装配合同增长而自动扩张的排除清单。
+ 
+-full只表示选定配方全部实例均在范围内，不表示已有足够物理能力或资格。workflow在昂贵构建／启动前检查
+-本研究实际需要的组件接口、场与驱动覆盖、源及观测面；不按配方总实例数硬编码完整性，也不静默忽略新实例。
++full只表示选定装配合同全部实例均在范围内，不表示已有足够物理能力或资格。应用在昂贵构建／启动前检查
++本研究实际需要的组件接口、场与驱动覆盖、源及观测面；不按装配合同总实例数硬编码完整性，也不静默忽略新实例。
+ 不支持的组件或局部边界应明确拒绝，并指出尚缺的执行能力。新增组件可能改变边缘场、网格规模与运行预算，
+ 须重新解析相应输入和预算；旧场和资格仅在其已验证适用条件内复用，不能因源位置未变自动继承。
+ 关闭某组件的驱动并不移除其几何、接地屏蔽或碰撞作用；移除组件则是范围或拓扑变化，不能用零电压冒充。
+@@ -165,9 +170,9 @@ full只表示选定配方全部实例均在范围内，不表示已有足够物
+ 组件内源绑定稳定实例ID及其局部frame和完整初始状态；不以完整／局部标签选择另一份源，也不以项目名
+ 代替可能重复的组件实例。同一OA实例内的源可用于包含它的完整或局部范围，装配层仅应用该实例的唯一位姿，
+ 不因范围选择移动、裁剪或重采样源。所选范围缺少源实例时明确报错；场域、边界和观测条件仍须满足实际研究，
+-例如只有OA的局部飞行不能生成TOF检测器资格。求解器状态交接仍保留实际frame和clock，不另加源位置补偿。
++例如只有OA的局部飞行不能生成TOF检测器资格。观测和恢复记录保留实际 frame 和 clock，不另加源位置补偿。
+ 
+-求解器可以使用提供者局部frame作为工作frame；父配方仍保留原装配frame和直接位姿，不要求该器件位于父原点。
++求解器可以使用提供者局部frame作为工作frame；父装配合同仍保留原装配frame和直接位姿，不要求该器件位于父原点。
+ 器件、场采样与源使用同一公共相对变换，从已声明的组件位姿直接投影到工作frame；数值域必须明确属于该frame。
+ 原状态已在工作frame时直接使用，不通过矩阵往返移动它；已记录状态的frame须由冻结来源证明，不能从父frame名称或范围标签猜测。
+ 
+@@ -178,7 +183,7 @@ full只表示选定配方全部实例均在范围内，不表示已有足够物
+ 
+ 仅改变源而未改变几何、材料、边界条件、网格和单位场定义时，复用同一已发布场资产；RF／脉冲运行系数仍
+ 由实际驱动与时钟计算。该复用只适用于场不依赖粒子群的模型；若实际采用空间电荷等自洽耦合，源改变后
+-按该模型重新求解，不能沿用测试粒子近似的结论。不为单纯切换释放位置重复求场、复制大PA或另建缓存身份。已有独立局部workflow须在
++按该模型重新求解，不能沿用测试粒子近似的结论。不为单纯切换释放位置重复求场、复制大PA或另建缓存身份。已有独立局部操作须在
+ 同源派生替代完成后退出重复实现；尚未迁移的活动流程保留明确边界，不把此目标写成当前已全部具备。
+ 
+ 器件性能验收与实测状态有效性分别判断。已完整结束、身份与母群闭合且状态通过校验的运行，即使
+@@ -188,22 +193,22 @@ full只表示选定配方全部实例均在范围内，不表示已有足够物
+ 
+ ### 演进时的稳定性与失效边界
+ 
+-保留“实验显式选配方，省略局部范围即运行该配方全部实例”的唯一默认规则。
++保留“实验显式选装配合同，省略局部范围即运行该装配合同全部实例”的唯一默认规则。
+ 要求每个实验再列一遍完整器件不会固定提供者、工作点或数值条件，反而增加清单漂移与漏件的来源；
+-显式性落实在配方选择和配方内的实例声明，不增加同义的完整模式开关或实验器件白名单。
++显式性落实在装配合同选择和装配合同内的实例声明，不增加同义的完整模式开关或实验器件白名单。
+ 
+ | 范围方案 | 收益 | 代价与取舍 |
+ |---|---|---|
+-| 显式配方，默认全部实例；局部显式包含 | 器件集合只定义一次；新增拓扑经切换配方进入实验；配置最少 | 必须区分重新运行作者实验与复跑冻结输入；采用此方案 |
+-| 配方之外，每个实验都列完整器件 | 打开实验即可看到集合 | 两份清单易漂移；仍不能固定提供者、驱动和边界，不采用 |
+-| 每个完整或局部集合都维护独立配方 | 每个集合有直接名称 | 局部位姿、连接和参数重复维护，容易与父装配分叉；仅独立物理拓扑使用新配方 |
++| 显式装配合同，默认全部实例；局部显式包含 | 器件集合只定义一次；新增拓扑经切换装配合同进入实验；配置最少 | 必须区分重新运行作者实验与复跑冻结输入；采用此方案 |
++| 装配合同之外，每个实验都列完整器件 | 打开实验即可看到集合 | 两份清单易漂移；仍不能固定提供者、驱动和边界，不采用 |
++| 每个完整或局部集合都维护独立装配合同 | 每个集合有直接名称 | 局部位姿、连接和参数重复维护，容易与父装配分叉；仅独立物理拓扑使用新装配合同 |
+ 
+-默认全部实例的代价是真实新增部件可能增加求场、内存和运行成本；这个代价由显式配方切换、数值分域及
++默认全部实例的代价是真实新增部件可能增加求场、内存和运行成本；这个代价由显式装配合同切换、数值分域及
+ 预算承担，不通过按源位置自动删部件解决。只想研究局部时声明局部范围即可，不再增加第二种默认规则。
+-同一配方引用也不能单独保证长期输入不变：提供者参数和实现仍会演进；精确复跑以既有冻结输入为准。
++同一装配合同引用也不能单独保证长期输入不变：提供者参数和实现仍会演进；精确复跑以既有冻结输入为准。
+ 
+-完整／局部是相对于所选配方的派生描述，不是器件集合的永久等级，也不用于自动选择源、资产或统计分母。
+-旧OA＋TOF配方仍是自己的完整装配；在新多极杆＋OA＋TOF配方中选择OA＋TOF才是新的局部研究。
++完整／局部是相对于所选装配合同的派生描述，不是器件集合的永久等级，也不用于自动选择源、资产或统计分母。
++旧OA＋TOF装配合同仍是自己的完整装配；在新多极杆＋OA＋TOF装配合同中选择OA＋TOF才是新的局部研究。
+ 这两个运行即使器件名字相同，也不能自动共享局部边界或物理资格。
+ 物理范围选择与数值分域分别解析：完整装配可以使用多个数值域，使用局部细网格不等于删除域外器件。
+ 不按源位置、粒子预期路径或域的数量推断物理范围；排错时直接查看解析计划中的实际实例与边界。
+@@ -215,16 +220,16 @@ full只表示选定配方全部实例均在范围内，不表示已有足够物
+ 
+ | 实际变化或故障 | 处理边界 |
+ |---|---|
+-| 增删组件、改变连接或实例角色 | 新配方及实验主动切换；旧run保持原完整／局部含义 |
++| 增删组件、改变连接或实例角色 | 新装配合同及实验主动切换；旧run保持原完整／局部含义 |
+ | 局部声明为空、字段拼错、实例重复或引用不存在 | 在输入解析处拒绝并报告字段或实例；只有未提供局部声明才使用默认完整范围，不能把无效声明当作省略 |
+ | 提供者结构、端口、frame或驱动接口改变 | 按声明的接口和适用范围重新解析；不兼容时报告具体绑定，不猜旧值或替代实例 |
+-| 同拓扑尺寸、位姿、材料、电压或气体改变 | 从其唯一权威重新派生受影响输入，核对场、边界及资格适用性；配方名相同不代表物理等价 |
++| 同拓扑尺寸、位姿、材料、电压或气体改变 | 从其唯一权威重新派生受影响输入，核对场、边界及资格适用性；装配合同名相同不代表物理等价 |
+ | 源、质量／电荷、出生时间或状态来源改变 | 检查所选组件、模型及时钟的接受条件；保留出生、交接、重启差别，不借改变源省略上游损失 |
+ | 数值分域、重叠优先级、精度或规模改变 | 从同一物理装配解析数值覆盖、耦合与预算；容量不足明确停止，不自动删部件、降精度或换物理模式 |
+ | 场资产缺失／不适用或求解器能力不支持 | 指明缺失资产或能力；需要重建则按正常新run执行，不把残留文件、历史资格或部分输出当作成功 |
+ | 新部件改变气体、自洽场或组件间耦合 | 按实际模型重新核对物理覆盖及场复用；几何接口兼容不代表旧物理模型仍适用，不静默保留孤立器件近似 |
+ | 构建或某执行分段失败，只产生部分输出 | 保留真实失败及已完成证据，按既有生命周期收尾；不发布完整成功或由残留文件推定后续阶段完成 |
+-| 比较不同年代的完整运行 | 比较冻结的实际组件、源、驱动、边界、数值条件及真实母群；full标签、配方名或检测粒子数相同不构成同工况 |
++| 比较不同年代的完整运行 | 比较冻结的实际组件、源、驱动、边界、数值条件及真实母群；full标签、装配合同名或检测粒子数相同不构成同工况 |
+ | 在途修改、进程中断或历史复跑 | 在途只用冻结输入；按既有生命周期处理终态／新run，复跑核对实际工具能力，不悄悄混入当前实现 |
+ 
+ 冻结记录保证历史输入可追溯，不承诺任意未来软件都能执行旧合同。遇到不支持的输入格式、缺失依赖或
+@@ -234,7 +239,7 @@ full只表示选定配方全部实例均在范围内，不表示已有足够物
+ 这些检查在已有解析器、提供者接口、执行前检查和发布边界实现，各边界只负责自身输入；
+ 不新增通用插件平台、并行版本账本、重复大文件哈希或自动迁移回退系统。
+ 运行前展示的实例、源、范围、场模式与预算直接来自实际执行计划，不能另造一份人工摘要成为权威。
+-解析、容量准入、资产选择与执行消费同一份冻结计划；不能在展示或预算检查之后重新解析活动配方，
++解析、容量准入、资产选择与执行消费同一份冻结计划；不能在展示或预算检查之后重新解析活动装配合同，
+ 使实际执行悄悄改变。需要修改输入时建立新run，沿用既有冻结机制，不增加第二套锁定文件。
+ 源实例存在只是绑定有效的必要条件；观测器件被局部范围排除、源状态不被实际模型接受或必要驱动缺失时，
+ 报告具体缺项，不能仅凭源位置合法就启动并发布原研究的成功结论。
+@@ -258,7 +263,7 @@ full只表示选定配方全部实例均在范围内，不表示已有足够物
+ 派生投影，不能成为全局电极身份或唯一几何权威。提供者给出的孤立器件电压／焦点只是声明范围内的
+ 工作点；装配后的场、能量和聚焦必须按系统条件验证，组装器不自动优化或反写提供者baseline。
+ 
+-编译链为`配方 + 实验及其权威引用 → 提供者resolved输出 → 冻结装配与composition plan → 求解器/CAD投影`。
++编译链为`装配合同 + 实验及其权威引用 → 提供者resolved输出 → 冻结装配与composition plan → 求解器/CAD投影`。
+ 优先扩展现有composition plan及resolved合同，明确多实例、多连接和逐连接耦合模式，不并行建立同义计划。
+ 每个实例只声明一份从提供者局部frame直接到唯一装配frame的刚体位姿。几何和粒子状态分别只应用
+ 这份位姿一次，速度只旋转；源自身的坐标表示转换由源提供者声明，在消费边界明确组合后一次应用。
+@@ -273,7 +278,7 @@ full只表示选定配方全部实例均在范围内，不表示已有足够物
+ 须在迁移适配边界显式核对并转换，不能直接当作canonical微秒或建立第二epoch。
+ 
+ 统一物理装配保留部件与电极身份，不等于把不同电位实体合并，也不强制使用一个巨大网格。
+-整体场、局部细场或状态交接必须从相同装配及声明模式派生，不能仅拼接独立场文件宣称联合求场完成。
++整体场、局部细场或状态观测必须从相同装配及声明模式派生，不能仅拼接独立场文件宣称联合求场完成。
+ 编译前检查身份／单位／frame／clock及驱动一致性，编译后检查实体关系、通道、参考面和场责任覆盖。
+ 端口校验、包围盒或有限采样不能冒充完整几何净距验收；检查范围和未验证关系必须显式报告。
+ 
+@@ -281,8 +286,8 @@ full只表示选定配方全部实例均在范围内，不表示已有足够物
+ 
+ 当前源码统一位于安装命名空间，顶层旧生产根已退役；暂停的科学工作不因源码迁移完成而自动恢复。
+ 历史Schema和run中的`integrations/<id>`等来源路径保留原值，只用于追溯；新合同与新run使用
+-当前安装工作流及其实际资源路径，不增加旧根fallback，也不伪造硬件项目登记。
+-新增或改变科学工作流时，先以同一冻结物理输入完成相称合同／几何投影／真实求解行为对照，
++当前安装包的公开入口及其实际资源路径，不增加旧根fallback，也不伪造硬件项目登记。
++新增或改变公开科学操作时，先以同一冻结物理输入完成相称合同／几何投影／真实求解行为对照，
+ 再同步调用者、注册、门禁路由与文档。目录迁移不授予物理资格；新增物理能力与等价迁移分别验收，
+ 不能把尚未贯通的真实多极杆→IP链写成迁移成功。
+ 
+@@ -294,25 +299,25 @@ full只表示选定配方全部实例均在范围内，不表示已有足够物
+ 
+ | 类型 | 归属 |
+ |---|---|
+-| 零长度canonical状态交接 | 公共端口与composition合同 |
+-| 通用无源圆筒、矩形管、接地孔primitive | `src/msplatform/assembly/`或已验证公共几何层；实例值在connection profile |
+-| 某一连接族专用实体或场重叠区 | 对应integration |
+-| 具有独立电极、脉冲、透镜或可独立验收功能 | 建立独立项目并发布端口 |
++| 零长度物理接合 | 公共端口与装配合同；连续追踪不重新释放 |
++| 通用无源圆筒、矩形管、接地孔等几何 | 由装配与已验证的公共几何实现表达，不另设集成项目 |
++| 某个装配专用的连接实体或场重叠区 | 按装配合同、几何提供者及场计算的各自职责声明 |
++| 具有独立电极、脉冲、透镜或可独立验收功能 | 建立独立组件并发布端口 |
+ 
+-连接profile至少声明mating ports、孔径、壁厚、材料、电位、位姿、场耦合、网格职责和观察面。
+-解析器必须对坐标/时钟不一致、实体相交、未定义真空、电位冲突、场域重叠或缺失、物理面语义混同和
+-求解器投影不一致失败关闭。
++装配拓扑以作者合同 v5 为准。独立的 [成对端口验证](CONNECTIONS.md#installed-explicit-file-inputs)
++仍可从显式 profile v3 校验端口绑定、相对位姿、间隙、孔径、电位、时钟和场责任。它只生成核验记录，
++不选择公共装配、不产出执行计划，也不替代当前装配的原生几何和求解验证。
+ 
+ ## 联合模拟模式
+ 
+-profile显式选择一种物理模式：
++当前 v5 装配连接显式声明物理模式：
++
++1. `field_overlap`：装配合同声明连接区与重叠场责任；具体执行仍需验收。
++2. `monolithic_joint_solve`：器件与连接器在同一装配物理问题中求解。
+ 
+-1. `state_handoff`：上游输出canonical状态，下游重新释放；
+-2. `field_overlap`：integration拥有连接区联合场；
+-3. `monolithic_joint_solve`：器件与连接器在同一模型中求解。
++旧 `state_handoff` 的跨组件重新释放只按冻结版本追溯，不能用于新装配或连续追踪。
+ 
+-执行策略是运行实现，不得与物理模式混淆。例如一个`monolithic_joint_solve`连接可在SIMION采用
+-同一次Fly连续飞行，并用checkpoint记录中间状态；checkpoint不是state handoff。
++执行策略是运行实现，不得与物理模式混淆。例如 `monolithic_joint_solve` 可在 SIMION 同一次 Fly 中连续飞行；中间观察和 checkpoint 都不会重新释放粒子。
+ 
+ ## SIMION粗全局PA与局部细PA耦合
+ 
+@@ -349,15 +354,15 @@ RF 多极杆→oaTOF 的活动模式、实例布局、电极映射、当前诊
+ 
+ ## 扩展门禁
+ 
+-以下门禁约束现有机制的连接扩展；目标架构的新组合按[配方规则](#配方实验和工作流)进入固定入口，
+-不再为组合创建第二个integration。迁移期新增连接profile同样必须：
++以下门禁约束现有机制的连接扩展；新组合按[装配作者合同与研究请求](#装配作者合同与研究请求)进入固定入口，
++不再创建第二个集成项目。涉及连接实现变更时：
+ 
+ 1. 两端发布版本化端口；
+-2. 冻结连接profile和唯一变量；
+-3. 生成并验证resolved connection与composition plan；
++2. 冻结唯一的装配连接定义和本次实际变量；如需独立端口验证，另记录其显式证据来源；
++3. 生成并复验 Assembly 计划；成对端口校验记录不能承担执行准入；
+ 4. 两端求解器从同一resolved连接投影；
+ 5. 以同一源完成静态、功能和相称的数值验证；
+-6. 形成integration文档、changed-scope路由和artifact身份；
++6. 在集成状态登记证据，核对 Changed 选测与正式产物身份；
+ 7. 将被取代过程冻结为history，再按授权退出旧活动入口。
+ 
+ 仅创建schema、空目录或静态PASS不构成联合物理资格。
+diff --git a/docs/CONNECTIONS.md b/docs/CONNECTIONS.md
+index 8955f67..5b88a1e 100644
+--- a/docs/CONNECTIONS.md
++++ b/docs/CONNECTIONS.md
+@@ -100,6 +100,6 @@ msplatform connection-validate --source-root <root> --registry <registry.json> -
+ msplatform connection-verify --source-root <root> --report <report.json>
+ ```
+ 
+-The current port schema is v3 and the current registry and profile schema is v2. Current FileRecords bind the original bytes.
+-Use `--artifact-root` for sources stored under a separate explicit artifact root. An embedded assembly plan without `input_files`
+-can be verified without a source root.
++成对端口验证使用端口 v4，以及登记表与 profile v3。它核验显式来源并绑定文件原始字节，
++只生成核验记录，不生成装配计划或启动求解。上方装配命令独立使用组成 v5 和计划 v9。
++源记录位于单独声明的产物根时使用 `--artifact-root`。没有 `input_files` 的内嵌装配计划可不传 source root 进行验证。
+diff --git a/src/msplatform/components/single_reflection_oa_tof/layout.py b/src/msplatform/components/single_reflection_oa_tof/layout.py
+index 83299f4..533c3ab 100644
+--- a/src/msplatform/components/single_reflection_oa_tof/layout.py
++++ b/src/msplatform/components/single_reflection_oa_tof/layout.py
+@@ -6,10 +6,9 @@ from __future__ import annotations
+ import copy
+ import math
+ from typing import Any
+-from msplatform.contracts.machine_contracts import ContractError, validate_schema
++from msplatform.contracts.machine_contracts import ContractError
+ from msplatform.contracts.oa_three_zone_design import validate_resolved_design
+ from .design_compilation import compile_design_overrides, derive_accelerator_outer_envelope_min_z, derive_shield_bounds
+-from .finite_interval_design_compiler import compile_finite_interval_oatof_design
+ 
+ 
+ def _derive_three_zone_ring_placement(
+@@ -324,210 +323,3 @@ def _compile_three_zone_design(
+     # original bytes and are not normalized by this compiler.
+     compilation["resolved_design_derivation_method"] = design["derivation_method"]
+     return geometry, compilation
+-
+-def compile_geometry_and_port(
+-    base_geometry: dict[str, Any],
+-    base_port: dict[str, Any],
+-    profile: dict[str, Any],
+-    *,
+-    three_zone_design: dict[str, Any] | None = None,
+-    three_zone_design_binding: dict[str, str] | None = None,
+-    design_catalog: dict[str, Any],
+-) -> tuple[dict[str, Any], dict[str, Any], dict[str, float]]:
+-    if base_geometry.get("role") != "oa_tof_resolved_contract_do_not_edit":
+-        raise ContractError("single-flight layout requires the resolved oaTOF geometry")
+-    validate_schema(base_port, "component_port.schema.json")
+-    coordinate = base_geometry["coordinate_convention"]
+-    base_axis = float(coordinate["accelerator_axis_x"])
+-    base_detector = float(coordinate["detector_x"])
+-    base_port_x = float(base_port["mating_surface"]["center_mm"][0])
+-    scale = math.sqrt(
+-        float(profile["target_injection_energy_eV"])
+-        / float(profile["reference_injection_energy_eV"])
+-    )
+-    axis_x = base_axis * scale
+-    detector_offset = base_detector + base_axis
+-    detector_x = -axis_x + detector_offset
+-    port_offset = base_port_x - base_axis
+-    port_x = axis_x + port_offset
+-
+-    overrides = profile.get("design_overrides", [])
+-    if profile["method"] == "three_zone_resolved_design_v2":
+-        if three_zone_design is None or three_zone_design_binding is None:
+-            raise ContractError(
+-                "three-zone design layout requires a hash-bound design"
+-            )
+-        geometry, design_derivation = _compile_three_zone_design(
+-            base_geometry,
+-            profile,
+-            three_zone_design,
+-            three_zone_design_binding,
+-            design_catalog=design_catalog,
+-        )
+-    elif three_zone_design is not None or three_zone_design_binding is not None:
+-        raise ContractError(
+-            "three-zone design requires its explicit layout profile"
+-        )
+-    elif overrides:
+-        try:
+-            geometry, design_derivation = compile_design_overrides(
+-                base_geometry, overrides, catalog=design_catalog
+-            )
+-        except (KeyError, TypeError, ValueError) as error:
+-            raise ContractError(f"single-flight design compilation failed: {error}") from error
+-    else:
+-        geometry = copy.deepcopy(base_geometry)
+-        design_derivation = {
+-            "method": "catalog_design_overrides_with_theory_closure_v1",
+-            "changed_variables": [],
+-            "rebuild_effects": [],
+-            "simion_rebuild_plan": {
+-                "frontend_pa": False,
+-                "flight_tube_pa": False,
+-                "reflectron_pa": False,
+-            },
+-        }
+-    finite_fields = {
+-        "finite_interval_phase_space_input",
+-        "finite_interval_source_full_width_mm",
+-        "accelerator_stage1_length_mm",
+-    }
+-    finite_interval_input_provenance = None
+-    if finite_fields & profile.keys():
+-        missing = finite_fields - profile.keys()
+-        if missing:
+-            raise ContractError(
+-                f"finite-interval layout {profile['layout_profile_id']} lacks explicit "
+-                f"inputs: {', '.join(sorted(missing))}"
+-            )
+-        finite_owned_variables = {
+-            "accelerator_stage1_length",
+-            "accelerator_stage2_length",
+-            "source_release_full_width",
+-            "accelerator_repeller_voltage",
+-            "accelerator_grid1_voltage",
+-        }
+-        conflicting_overrides = [
+-            item for item in overrides if item.get("variable") in finite_owned_variables
+-        ]
+-        if conflicting_overrides:
+-            raise ContractError(
+-                "finite-interval accelerator profile owns the source-width design"
+-            )
+-        frozen = profile["finite_interval_phase_space_input"]
+-        required_phase_space_keys = {
+-            "authority",
+-            "mass_to_charge_Th",
+-            "release_position_mm",
+-            "mean_initial_velocity_m_per_s",
+-            "velocity_slope_m_per_s_per_mm",
+-        }
+-        if (
+-            not isinstance(frozen, dict)
+-            or set(frozen) != required_phase_space_keys
+-            or frozen["authority"] != "solver_native_zero_mean_zero_slope"
+-            or float(frozen["mean_initial_velocity_m_per_s"]) != 0.0
+-            or float(frozen["velocity_slope_m_per_s_per_mm"]) != 0.0
+-            or float(frozen["mass_to_charge_Th"]) <= 0.0
+-            or not math.isfinite(float(frozen["release_position_mm"]))
+-        ):
+-            raise ContractError(
+-                "finite-interval phase-space input is not the governed zero-zero input"
+-            )
+-        stage1_length_mm = float(profile["accelerator_stage1_length_mm"])
+-        source_full_width_mm = float(profile["finite_interval_source_full_width_mm"])
+-        if stage1_length_mm <= 0 or source_full_width_mm <= 0:
+-            raise ContractError(
+-                "finite-interval stage-1 length and source width must be positive"
+-            )
+-        physical_phase_space = {
+-            name: frozen[name]
+-            for name in (
+-                "mass_to_charge_Th",
+-                "release_position_mm",
+-                "mean_initial_velocity_m_per_s",
+-                "velocity_slope_m_per_s_per_mm",
+-            )
+-        }
+-        try:
+-            geometry, design_derivation = compile_finite_interval_oatof_design(
+-                geometry,
+-                {
+-                    "phase_space_input": physical_phase_space,
+-                    "accelerator_stage1_length_mm": stage1_length_mm,
+-                    "source_full_width_mm": source_full_width_mm,
+-                },
+-                prior_rebuild_plan=design_derivation["simion_rebuild_plan"],
+-            )
+-        except (KeyError, TypeError, ValueError) as error:
+-            raise ContractError(
+-                f"finite-interval oaTOF design compilation failed: {error}"
+-            ) from error
+-        finite_interval_input_provenance = {
+-            "phase_space_input": copy.deepcopy(frozen),
+-        }
+-    # The grounded connector owns a fixed mating plane.  Anchor the
+-    # accelerator by its negative-x shield face, not by a historical centre
+-    # coordinate.  This preserves the legacy placement at its legacy width
+-    # while keeping any controlled transverse realization connected.
+-    accelerator_outer_half_width = (
+-        float(geometry["geometry_mm"]["accelerator_bore_half"])
+-        + float(geometry["geometry_mm"]["accelerator_ring_width"])
+-        + float(geometry["geometry_mm"]["accelerator_insulation_gap"])
+-        + float(geometry["geometry_mm"]["accelerator_shield_wall"])
+-    )
+-    if not math.isfinite(accelerator_outer_half_width) or accelerator_outer_half_width <= 0.0:
+-        raise ContractError("accelerator transverse enclosure width is invalid")
+-    axis_x = port_x + accelerator_outer_half_width
+-    geometry["coordinate_convention"]["accelerator_axis_x"] = axis_x
+-    geometry["coordinate_convention"]["detector_x"] = detector_x
+-    geometry["coordinate_convention"]["origin"] = (
+-        "diagnostic symmetric injection-energy-scaled accelerator/detector layout"
+-    )
+-    geometry["particle_source"]["center_x_mm"] = axis_x
+-    geometry["single_flight_layout_derivation"] = {
+-        "layout_profile_id": profile["layout_profile_id"],
+-        "architecture_generation_id": profile["architecture_generation_id"],
+-        "method": profile["method"],
+-        "reference_injection_energy_eV": float(profile["reference_injection_energy_eV"]),
+-        "target_injection_energy_eV": float(profile["target_injection_energy_eV"]),
+-        "speed_scale": scale,
+-        "base_accelerator_axis_x_mm": base_axis,
+-        "accelerator_axis_x_mm": axis_x,
+-        "accelerator_negative_x_face_mm": port_x,
+-        "detector_x_mm": detector_x,
+-        "entry_port_x_mm": port_x,
+-        "claim_status": profile["claim_status"],
+-        "design_compilation": design_derivation,
+-    }
+-    if finite_interval_input_provenance is not None:
+-        geometry["single_flight_layout_derivation"][
+-            "finite_interval_input_provenance"
+-        ] = finite_interval_input_provenance
+-
+-    port = copy.deepcopy(base_port)
+-    port["profile_scope"] = {
+-        "scope_id": profile["layout_profile_id"],
+-        "scope_kind": "integration_oracle",
+-        "family_experiment_port": True,
+-    }
+-    port["mating_surface"]["center_mm"][0] = port_x
+-    port["mating_surface"]["center_mm"][1] = float(
+-        geometry["particle_source"]["center_y_mm"]
+-    )
+-    port["mating_surface"]["center_mm"][2] = float(
+-        geometry["particle_source"]["center_z_mm"]
+-    )
+-    # The entry port is part of the controlled accelerator realization.  Its
+-    # clear radius must track the derived physical bore, otherwise a widened
+-    # shell can be placed at the correct plane while retaining an obsolete
+-    # nominal 5 mm mating aperture in the connection contract.
+-    port["mating_surface"]["aperture_radius_mm"] = float(
+-        geometry["geometry_mm"]["accelerator_bore_half"]
+-    )
+-    return geometry, port, {
+-        "accelerator_axis_x_mm": axis_x,
+-        "detector_x_mm": detector_x,
+-        "entry_port_x_mm": port_x,
+-        "speed_scale": scale,
+-    }
+diff --git a/tests/assembly/frontend/frontend_fixtures.py b/tests/assembly/frontend/frontend_fixtures.py
+index 98811ad..f7f5502 100644
+--- a/tests/assembly/frontend/frontend_fixtures.py
++++ b/tests/assembly/frontend/frontend_fixtures.py
+@@ -6,8 +6,6 @@ inputs only; no execution workflow or qualification run consumes them.
+ 
+ from __future__ import annotations
+ 
+-from msplatform.adapters.simion.tof_geometry import derive_simion_geometry, resolve_physical_geometry
+-
+ def canonical_bare_assembly_fixture(case_id='two_zone_oatof'):
+     """Use recorded physical facts through current component/Assembly authority.
+ 
+@@ -71,23 +69,3 @@ def canonical_two_zone_frontend_contract() -> dict:
+                 "source_exit_center_mm": {"x": -1.0, "y": 2.0, "z": -38.0},
+                 "instance_origin_mm": {"x": -10.0, "y": -20.0, "z": -43.0}}
+     return frontend
+-
+-
+-from msplatform.components.single_reflection_oa_tof.layout import (
+-    _derive_three_zone_ring_placement as _derive_three_zone_ring_placement,
+-    _compile_three_zone_design as _canonical_compile_three_zone_design,
+-    compile_geometry_and_port as _canonical_compile_geometry_and_port,
+-)
+-
+-def _design_catalog():
+-    from pathlib import Path
+-    import json
+-    return json.loads((Path(__file__).resolve().parents[3] / "src/msplatform/components/single_reflection_oa_tof/config/design_variables.json").read_text(encoding="utf-8"))
+-
+-def _compile_three_zone_design(base_geometry, profile, candidate, candidate_binding):
+-    return _canonical_compile_three_zone_design(base_geometry, profile, candidate, candidate_binding, design_catalog=_design_catalog())
+-
+-def compile_geometry_and_port(base_geometry, base_port, profile, *, three_zone_design=None, three_zone_design_binding=None):
+-    geometry, port, layout = _canonical_compile_geometry_and_port(base_geometry, base_port, profile, three_zone_design=three_zone_design, three_zone_design_binding=three_zone_design_binding, design_catalog=_design_catalog())
+-    geometry["derived"] = derive_simion_geometry(geometry=geometry["geometry_mm"], coordinate=geometry["coordinate_convention"], build=geometry["simion_geometry_build"], marker=geometry["simion_detector_marker"], source=geometry["particle_source"], physical_detector=resolve_physical_geometry(geometry)["simion"]["detector_body"])
+-    return geometry, port, layout
