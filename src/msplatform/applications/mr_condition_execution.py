@@ -163,7 +163,7 @@ def _serve_oa_mr_requests(context: ExecutionContext, artifact_store: ArtifactSto
                             script_name=script_name, mode=mode, run_id=child_arguments['RunId'],
                             arguments=child_arguments, **child_options)
                         result = dict(result, run_id=child_arguments['RunId'])
-            except BaseException as failure:
+            except Exception as failure:
                 result = dict(status='failed', error=dict(type=type(failure).__name__,
                     message=str(failure), notes=list(getattr(failure, '__notes__', ()))))
             write_json_atomic(output, result)
@@ -179,15 +179,31 @@ def _invoke_powershell(session, *, operation_id: str, script: Path, arguments: M
                        workpoint_broker: Mapping[str, Any] | None = None) -> dict:
     stop = Event()
     broker = None
+    broker_errors: list[BaseException] = []
     broker_directory = session.log_dir/'oa_mr_broker'
     environment = {}
+
+    def serve() -> None:
+        try:
+            _serve_oa_mr_requests(session.context, store, session, broker_directory, stop, workpoint_broker)
+        except BaseException as failure:
+            # The result destination can be exactly what failed. Use the broker's
+            # fixed owner-controlled signal, never the untrusted envelope path.
+            broker_errors.append(failure)
+            try:
+                write_json_atomic(failure_signal, dict(status='failed', error_type=type(failure).__name__))
+            except Exception as signal_failure:
+                failure.add_note(f'Broker failure signal could not be written: {signal_failure!r}')
+
     if oa_mr_broker or workpoint_broker is not None:
         broker_directory.mkdir(parents=True, exist_ok=True)
         environment['MASS_SPECTROMETRY_OA_MR_BROKER_DIRECTORY'] = str(broker_directory)
         store = current_managed_native_store()['store']
+        failure_signal = session.declare_file(broker_directory/'broker_failed.json', 'required_evidence')
+        if failure_signal.exists():
+            raise ValueError('Current broker failure signal already exists')
         invocation = copy_context()
-        broker = Thread(target=lambda: invocation.run(_serve_oa_mr_requests,
-            session.context, store, session, broker_directory, stop, workpoint_broker),
+        broker = Thread(target=lambda: invocation.run(serve),
             name='mr-oa-mr-scientific-actions', daemon=True)
         broker.start()
     def drain_broker():
@@ -196,6 +212,16 @@ def _invoke_powershell(session, *, operation_id: str, script: Path, arguments: M
             broker.join(30)
             if broker.is_alive():
                 raise RuntimeError('OA鈥揗R scientific-action broker did not drain')
+            if broker_errors:
+                # The process and its descendants still stop through RunSession.
+                # Preserve the originating error even if PowerShell observes the
+                # signal and then reports its expected secondary process failure.
+                failure = broker_errors[0]
+                try:
+                    failure.failure_output_paths = _powershell.declare_files(session)
+                except Exception as evidence_failure:
+                    failure.add_note(f'Broker evidence collection failed: {evidence_failure!r}')
+                raise failure
 
     return _powershell.invoke(session, operation_id=operation_id, script=script, arguments=arguments,
         limits=limits, source_records=[*source_records,

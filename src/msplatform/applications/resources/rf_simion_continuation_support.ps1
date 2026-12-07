@@ -6,7 +6,8 @@ function Initialize-RfStoreSimionPreparedContinuation {
           [Parameter(Mandatory)][string]$PythonExe,[Parameter(Mandatory)][string]$RepositoryRoot,
           [Parameter(Mandatory)]$RunConfig,[Parameter(Mandatory)][string]$RunConfigPath,
           [Parameter(Mandatory)][string]$CaseName,[Parameter(Mandatory)][string[]]$InputNames,
-          [Parameter(Mandatory)][string]$BatchPlanPath,[Parameter(Mandatory)][string]$DispatchPlanPath)
+          [Parameter(Mandatory)][string]$BatchPlanPath,[Parameter(Mandatory)][string]$DispatchPlanPath,
+          [switch]$PrivateWorkerConfiguration)
     $manifest = (Resolve-Path -LiteralPath $ManifestPath).Path
     if ([IO.Path]::GetFileName($manifest) -cne 'run_manifest.json') {
         throw 'RF continuation requires an explicit run manifest.'
@@ -27,6 +28,7 @@ function Initialize-RfStoreSimionPreparedContinuation {
         $arguments = @('-m','msplatform.applications.rf_continuation','prepare',
             '--predecessor',$parent,'--project',$RunConfig.project,'--mode',$RunConfig.mode,'--run-dir',$RunDir,
             '--case',$CaseName,'--retention','compact','--output-layout','prepared')
+        if ($PrivateWorkerConfiguration) { $arguments += '--private-worker-configuration' }
         foreach ($name in $InputNames) { $arguments += @('--input',$name) }
         $planned = & $PythonExe @arguments
         if ($LASTEXITCODE -ne 0) { throw 'RF prepared continuation identity is invalid.' }

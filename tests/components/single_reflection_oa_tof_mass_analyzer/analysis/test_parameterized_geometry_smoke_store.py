@@ -155,17 +155,20 @@ class ParameterizedGeometrySmokeStoreTests(unittest.TestCase):
 
     def test_publication_receipt_requires_manifest_bound_build_and_ready_family(self):
         import copy
+        from types import SimpleNamespace
         from contextlib import ExitStack
         from functools import partial
         from msplatform.applications.pa_family_store import validate_ready_pa_publication
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory); store = ArtifactStore(root/'store')
             reference = published_runtime_fixture(root/'source', store, pending_family=True)
+            # This consumer needs only the public sealed claim, not Store SQL.
+            reader = SimpleNamespace(root=store.root, claim_with_records=store.claim_with_records)
             with self.assertRaisesRegex(ValueError, 'verified ready owner'):
                 read_two_zone_runtime(reference)
             with ExitStack() as held:
                 source = read_two_zone_runtime(reference,
-                    ready_family_validator=partial(validate_ready_pa_publication, store, held))
+                    ready_family_validator=partial(validate_ready_pa_publication, reader, held))
                 original = Path(source.receipt['source_build_receipt']['path'])
                 self.assertEqual(self.store_value(store, source.receipt), 'ready')
                 before = next(item for item in json.loads(original.read_text())['components']
@@ -179,14 +182,14 @@ class ParameterizedGeometrySmokeStoreTests(unittest.TestCase):
                 wrong_role = copy.deepcopy(after); wrong_role['role'] = 'wrong'; mutations.append(wrong_role)
                 for changed in mutations:
                     with ExitStack() as negative, self.assertRaises(ValueError):
-                        validate_ready_pa_publication(store, negative, before, changed, component)
+                        validate_ready_pa_publication(reader, negative, before, changed, component)
                 other = ArtifactStore(root/'other-store')
                 with ExitStack() as negative, self.assertRaises(ValueError):
                     validate_ready_pa_publication(other, negative, before, after, component)
             original.write_text('{}', encoding='utf8')
             with ExitStack() as held, self.assertRaises((ValueError, AssertionError)):
                 read_two_zone_runtime(reference,
-                    ready_family_validator=partial(validate_ready_pa_publication, store, held))
+                    ready_family_validator=partial(validate_ready_pa_publication, reader, held))
 
     @staticmethod
     def store_value(store, receipt):

@@ -113,7 +113,7 @@ def publish_recorded_analysis(store, *, budget_bytes: int, request: Mapping[str,
     @contextmanager
     def prepare():
         with guarded_input_records([*document['inputs'].values(), *document['code']]) as verify:
-            def materialize(work, reservation):
+            def materialize(work, reservation, _run_id):
                 account = store_growth_accountant(store, reservation, budget_bytes, work)
                 (work/'request.json').write_text(json.dumps(document, allow_nan=False, indent=2)+'\n', encoding='utf-8')
                 verify()
@@ -126,12 +126,12 @@ def publish_recorded_analysis(store, *, budget_bytes: int, request: Mapping[str,
     return _publish_analysis_payload(store, budget_bytes, prepare())
 
 
-def publish_guarded_analysis(store, *, reserve_bytes: int, prepare) -> tuple[Any, str, Path]:
+def publish_guarded_analysis(store, *, reserve_bytes: int, prepare, enforce_budget: bool = False) -> tuple[Any, str, Path]:
     """Publish an existing analysis layout while its source context is active.
 
-    The context must do source admission before yielding its renderer and exact
-    required Store asset IDs. This uses a reservation, not the stricter growth
-    budget or request-file layout of publish_recorded_analysis.
+    The context admits sources and yields its renderer and exact required
+    assets. With a strict growth budget the renderer receives both the private
+    work directory and the eventual canonical run path.
     """
     from msplatform.storage import ArtifactStore
 
@@ -139,10 +139,25 @@ def publish_guarded_analysis(store, *, reserve_bytes: int, prepare) -> tuple[Any
         raise TypeError('guarded analysis requires an explicit ArtifactStore')
     if type(reserve_bytes) is not int or reserve_bytes <= 0:
         raise ValueError('reserve_bytes must be a positive integer')
-    with prepare as (build, required_assets):
-        result, run_id, _ = _publish_analysis_payload(store, reserve_bytes,
-            nullcontext((lambda work, _: build(work), required_assets)))
-        return result, run_id, store.inspect_run(run_id)
+
+    if not enforce_budget:
+        with prepare as (build, required_assets):
+            result, run_id, _ = _publish_analysis_payload(store, reserve_bytes,
+                nullcontext((lambda work, _reservation, _run_id: build(work), required_assets)))
+            return result, run_id, store.inspect_run(run_id)
+
+    @contextmanager
+    def prepared():
+        with prepare as (build, required_assets):
+            def materialize(work, reservation, run_id):
+                account = store_growth_accountant(store, reservation, reserve_bytes, work)
+                final_path = store.root / str(store.run_status(run_id)["run_path"])
+                result = build(work, final_path)
+                account(work)
+                return result
+            yield materialize, required_assets
+
+    return _publish_analysis_payload(store, reserve_bytes, prepared())
 
 
 def _publish_analysis_payload(store, reserve_bytes, prepared):
@@ -154,7 +169,7 @@ def _publish_analysis_payload(store, reserve_bytes, prepared):
                 try:
                     with store.reserve(reserve_bytes) as reservation:
                         store.mark_running(run_id)
-                        result = materialize(work, reservation)
+                        result = materialize(work, reservation, run_id)
                         _, published = store.publish_run(work, run_id=run_id, required_assets=required_assets)
                     return result, run_id, published
                 except BaseException as failure:

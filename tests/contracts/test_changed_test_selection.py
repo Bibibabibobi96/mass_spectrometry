@@ -884,6 +884,33 @@ foreach($scope in @('Owner','Repository')){
             self.assertEqual(len(selected), len(cases))
             return selected
 
+    def test_comsol_python_owner_executes_new_leaf_and_rediscovers_after_rename_or_delete(self) -> None:
+        stage = "livelink_resource_stages_tests"
+        original = "tests/comsol/test_livelink_resource_stages.py"
+        with tempfile.TemporaryDirectory(prefix="comsol_python_selection_") as directory:
+            root = Path(directory) / "checkout"
+            self.copy_checkout(root)
+            added = "tests/comsol/test_new_owner_probe.py"
+            renamed = "tests/comsol/test_renamed_owner_probe.py"
+            (root / added).write_text(
+                "import unittest\nclass Probe(unittest.TestCase):\n"
+                "    def test_probe(self): self.fail('COMSOL_SELECTED_OWNER_PROBE')\n", encoding="utf-8")
+            selected, = self.selections(root, [dict(stage=stage, paths=[added])], owner_filter=True)
+            self.assertTrue(selected["OnlyTestModules"])
+            self.assertEqual(selected["Modules"], [added])
+            result = subprocess.run([sys.executable, "-m", "tools.repository.gate_unittest", *selected["Modules"]],
+                                    cwd=root, capture_output=True, text=True, timeout=30)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("COMSOL_SELECTED_OWNER_PROBE", result.stdout + result.stderr)
+            (root / added).rename(root / renamed)
+            moved, = self.selections(root, [dict(stage=stage, paths=[added, renamed])], owner_filter=True)
+            self.assertCountEqual(moved["Modules"], [original, renamed])
+            self.assertFalse(moved["OnlyTestModules"])
+            (root / renamed).unlink()
+            removed, = self.selections(root, [dict(stage=stage, paths=[renamed])], owner_filter=True)
+            self.assertEqual(removed["Modules"], [original])
+            self.assertFalse(removed["OnlyTestModules"])
+
     def test_mr_event_wire_selects_only_declared_mr_consumer_groups(self) -> None:
         source = "src/msplatform/io/mr_event_wire.py"
         sibling = "src/msplatform/io/mr_event_wire_extra.py"

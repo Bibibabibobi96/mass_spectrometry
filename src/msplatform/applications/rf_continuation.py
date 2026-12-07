@@ -18,10 +18,12 @@ from msplatform.results.rf_prepared_field_lineage import attest_prelaunch_reused
 
 
 def prepare_rf_continuation(run: Path, predecessor: Path, cases: list[str], retention: str,
-        mechanical: bool, input_names: list[str]|None=None, output_layout: str='finite') -> dict:
+        mechanical: bool, input_names: list[str]|None=None, output_layout: str='finite', *,
+        current_configuration: dict | None = None) -> dict:
     """Write one current plan only after all original evidence checks succeed."""
     run,predecessor=run.resolve(),predecessor.resolve(strict=True)
-    source=read_rf_continuation_source(run,predecessor,cases,retention,mechanical,input_names,output_layout)
+    source=read_rf_continuation_source(run,predecessor,cases,retention,mechanical,input_names,output_layout,
+                                       current_configuration=current_configuration)
     chain,partition,inherited=source.ancestry,source.batch_plan,source.inherited_units
     requirements={row.key:set(row.required_names) for row in source.units}
     units=[WholeUnitReplayUnit(row.key,row.terminal_outputs,row.is_complete) for row in source.units]
@@ -51,7 +53,7 @@ def prepare_rf_continuation(run: Path, predecessor: Path, cases: list[str], rete
     validate_schema(replay,SCHEMA_PATH)
     result = {"batch_plan": partition, "replay": replay}
     if output_layout == "prepared" and replay["reusable_unit_count"]:
-        config = read(run / "run_config.json")
+        config = read(run / "run_config.json") if current_configuration is None else current_configuration
         [case] = cases
         proof = attest_prelaunch_reused_pa_family(file_record(predecessor / "run_manifest.json"), partition=partition,
             replay=replay, project=config["project"], mode=config["mode"], case=case)
@@ -59,6 +61,38 @@ def prepare_rf_continuation(run: Path, predecessor: Path, cases: list[str], rete
     (run/'inputs').mkdir(parents=True,exist_ok=True)
     (run / "inputs/simion_whole_unit_replay_plan.json").write_text(json.dumps(replay, indent=2) + "\n", encoding="utf-8")
     return result
+
+
+def _prepared_mass_filter_configuration(run: Path, owner: dict) -> dict:
+    """Resolve the current draft from the managed request, never a caller path."""
+    run = run.resolve(strict=True)
+    owner_path = run / "run_config.json"
+    request = run / "inputs/store_worker_request.json"
+    if (owner.get("inputs", {}).get("store_worker_request") != str(request)
+            or request.is_symlink() or request.resolve(strict=True) != request
+            or owner.get("mode") != "mass_filter_reference"):
+        raise ValueError("RF private configuration requires the current managed worker request")
+    document = read(request)
+    package = document["package"]
+    store_root = Path(package["path_context"]["artifact_root"]).resolve(strict=True)
+    work = Path(package["native_work"])
+    draft = work / "rf_run_configuration.json"
+    identity = ("run_id", "project", "mode")
+    if (document.get("schema_version") != 1 or document.get("role") != "rf_store_worker_request"
+            or any(owner.get(key) != document.get(key) for key in identity)
+            or Path(package["artifact_run_dir"]).resolve(strict=True) != run
+            or Path(package["run_config"]).resolve(strict=True) != owner_path
+            or not run.is_relative_to(store_root) or work.parent != store_root / "work"
+            or work.resolve(strict=True) != work
+            or work.is_relative_to(run)
+            or Path(package["configuration_contribution"]) != draft
+            or draft.is_symlink() or draft.resolve(strict=True) != draft):
+        raise ValueError("RF private configuration does not match the current managed worker request")
+    current = read(draft)
+    if (current.get("role") != "rf_quadrupole_simion_mass_filter_run_config"
+            or any(current.get(key) != owner.get(key) for key in (*identity, "schema_version", "artifact_retention"))):
+        raise ValueError("RF private configuration changes managed identity")
+    return current
 
 
 def main(argv=None) -> int:
@@ -76,6 +110,7 @@ def main(argv=None) -> int:
     prepare.add_argument('--mechanical',action='store_true')
     prepare.add_argument('--input',action='append',dest='input_names')
     prepare.add_argument('--output-layout',choices=('finite','prepared'),required=True)
+    prepare.add_argument('--private-worker-configuration',action='store_true')
     args=parser.parse_args(argv)
     if args.operation=='ancestry':
         result=[str(item) for item in read_rf_ancestry(args.predecessor,args.project,args.mode,record_verifier=verify_record)]
@@ -83,8 +118,11 @@ def main(argv=None) -> int:
         current=read(args.run_dir/'run_config.json')
         if current.get('project')!=args.project or current.get('mode')!=args.mode:
             raise ValueError('RF current requested project/mode identity differs')
+        if args.private_worker_configuration and args.output_layout != 'prepared':
+            raise ValueError('RF private configuration is only used for prepared SIMION mass filter continuation')
+        draft = _prepared_mass_filter_configuration(args.run_dir, current) if args.private_worker_configuration else None
         result=prepare_rf_continuation(args.run_dir,args.predecessor,args.case,args.retention,args.mechanical,
-            args.input_names,args.output_layout)
+            args.input_names,args.output_layout,current_configuration=draft)
     print(json.dumps(result,allow_nan=False))
     return 0
 

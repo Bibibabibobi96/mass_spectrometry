@@ -119,10 +119,20 @@ def _publish_worker_configuration(session: RunSession, original: dict[str, Any],
         raise ValueError("RF worker configuration contribution path differs")
     with guarded_file_identity(path, expected_bytes=record["bytes"], expected_sha256=record["sha256"]):
         science = _json(path)
-    fields = {"run_id", "role", "inputs", "parameters", "frozen_python", "compiled_solver_numerics",
-        "solver_numerics_contract_id", "solver_numerics_contract_logical_sha256",
-        "solver_numerics_profile_id", "numerical_experiment_id"}
-    if (set(science) != fields or science["run_id"] != original["run_id"] or science["role"] != role
+    identity = {"run_id"}
+    fields = {"role", "inputs", "parameters", "frozen_python"}
+    if role == "rf_quadrupole_simion_mass_filter_run_config":
+        identity.update({"schema_version", "project", "mode", "artifact_retention"})
+        fields.update({"project_root", "provenance", "output_dir", "run_dir", "rf_steps_per_period",
+            "trajectory_quality", "rf_peak_v", "dc_amplitude_v", "frequency_hz", "waveform",
+            "parent_resolved_design_sha256", "particles", "execution_batch_count"})
+    elif role == "rf_quadrupole_comsol_mass_filter_run_config":
+        fields.update({"compiled_solver_numerics", "solver_numerics_contract_id",
+            "solver_numerics_contract_logical_sha256", "solver_numerics_profile_id", "numerical_experiment_id"})
+    else:
+        raise ValueError("unsupported RF worker configuration role")
+    if (set(science) != fields | identity or any(science[key] != original.get(key) for key in identity)
+            or science["role"] != role
             or not isinstance(science["inputs"], dict) or not isinstance(science["parameters"], dict)):
         raise ValueError("RF worker configuration contribution identity differs")
     for section in ("inputs", "parameters"):
@@ -130,7 +140,7 @@ def _publish_worker_configuration(session: RunSession, original: dict[str, Any],
         if owner_names & {key.casefold() for key in science[section]}:
             raise ValueError(f"RF worker configuration contribution overwrites owner {section}")
     config = {**original, **{key: value for key, value in science.items()
-                             if key not in {"run_id", "inputs", "parameters"}}}
+                             if key in fields - {"inputs", "parameters"}}}
     for section in ("inputs", "parameters"):
         config[section] = {**original[section], **science[section]}
     write_json_atomic(session.run_config, config)
@@ -172,6 +182,8 @@ def _execute_worker(session: RunSession, *, script: Path, arguments: _NativeArgu
             host_resource_state_path=str(session.context.host_state_path)))
     configuration_path = None
     if configuration_role is not None:
+        if native_work.resolve().is_relative_to(session.artifact_run_dir.resolve()):
+            raise ValueError("RF worker configuration work must be outside the public run")
         configuration_path = native_work / "rf_run_configuration.json"
         package["configuration_contribution"] = str(configuration_path)
     request = session.declare_file(session.input_dir / "store_worker_request.json", "required_evidence")
@@ -236,6 +248,10 @@ def _execute_worker(session: RunSession, *, script: Path, arguments: _NativeArgu
         if failure is not None and completed["status"] == "success":
             raise ValueError("RF worker failed after reporting success")
         session.mark_native_work_writer_uncertain(False)
+        outputs = [session.canonical_path(path) for path in completed["output_paths"]]
+        required = [session.canonical_path(path) for path in completed["required_output_paths"]]
+        if any(path.resolve().is_relative_to(native_work) for path in (*outputs, *required)):
+            raise ValueError("RF worker cannot publish private native work")
         if configuration_path is None:
             _restore_owner_bindings(session, original_config, request)
         else:
@@ -253,10 +269,6 @@ def _execute_worker(session: RunSession, *, script: Path, arguments: _NativeArgu
         failure.failure_output_paths = [path for path in session.artifact_run_dir.rglob("*")
                                         if path.is_file() and not path.is_symlink()]
         raise failure
-    outputs = [session.canonical_path(path) for path in completed["output_paths"]]
-    required = [session.canonical_path(path) for path in completed["required_output_paths"]]
-    if any(path.resolve().is_relative_to(native_work) for path in (*outputs, *required)):
-        raise ValueError("RF worker cannot publish private native work")
     return dict(status=completed["status"], summary=completed["summary"],
         output_paths=[*outputs, receipt], required_output_paths=[*required, receipt],
         retention_preserve_paths=[], manifest_extra_fields={})

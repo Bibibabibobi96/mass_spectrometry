@@ -40,13 +40,88 @@ def _rf_convergence_witness_authority(relative):
     return REPO_ROOT / 'src/msplatform/components/rf_multipole' / relative
 
 
+def _publish_ci_installed_failure(root, directory, reference_only, error):
+    """Project allowlisted structured diagnostics; never publish the retained tree."""
+    import stat
+
+    scope = 'reference' if reference_only else 'ordinary'
+    states = ('success', 'failed', 'running', 'completed', 'not_completed', 'unpublished', 'published')
+    status_fields = ('status', 'execution_status', 'publication_status')
+    bool_fields = ('writers_confirmed', 'module_invoked')
+    # 66 fixed filenames at most, at most 1 MiB read per file. Never read test
+    # input, output logs, raw stdout/stderr, solver files, build trees, or wheels.
+    names = []
+    for arm in (0, 1):
+        for case in ('positive', 'changed', 'missing'):
+            failure = f'rf-l1-writer-failure-{arm}-{case}'
+            names.extend(f'{failure}/{name}' for name in (
+                'workflow_result.json', 'result_failure_context.json', 'result_prepare_execution.json',
+                'result_simulation_execution.json', 'result_analysis_execution.json'))
+        for case in ('basic', 'resume', 'single_candidate', 'fixed_length', 'slope', 'missing-resource'):
+            mode = 'resource-' if case == 'missing-resource' else ''
+            names.extend(f'tof-workflow-cases/tof-workflow-{mode}{arm}/{case}/results/{name}' for name in (
+                'execution_completion.json', 'scientific_completion.json', 'scientific_environment.json'))
+    rows = []
+    for name in names:
+        try:
+            # Refuse symlinks and Windows reparse points, including junctions,
+            # at every level beneath the runner-owned workspace.
+            parts = name.split('/')
+            members = [directory.joinpath(*parts[:index]) for index in range(len(parts) + 1)]
+            if any(stat.S_ISLNK(info.st_mode) or getattr(info, 'st_file_attributes', 0) & 0x400
+                   for info in (member.lstat() for member in members)):
+                continue
+            path = members[-1]
+            info = path.lstat()
+            if not stat.S_ISREG(info.st_mode):
+                continue
+            if info.st_size > 1024 * 1024:
+                rows.append(dict(member=name, disposition='oversize'))
+                continue
+            with path.open('rb') as stream:
+                payload = stream.read(1024 * 1024 + 1)
+        except OSError:
+            continue
+        if len(payload) > 1024 * 1024:
+            rows.append(dict(member=name, disposition='oversize'))
+            continue
+        fields = {}
+        try:
+            document = json.loads(payload)
+        except (ValueError, RecursionError):
+            document = None
+        if isinstance(document, dict):
+            fields.update((key, document[key]) for key in status_fields if document.get(key) in states)
+            fields.update((key, document[key]) for key in bool_fields if type(document.get(key)) is bool)
+            code = document.get('exit_code')
+            if type(code) is int and -(2**31) <= code < 2**32:
+                fields['exit_code'] = code
+        rows.append(dict(member=name, bytes=len(payload), sha256=hashlib.sha256(payload).hexdigest(),
+                         valid_object=isinstance(document, dict), **fields))
+    failure = ('timeout' if isinstance(error, subprocess.TimeoutExpired) else
+               'assertion' if isinstance(error, AssertionError) else 'other')
+    report = json.dumps(dict(schema_version=1, role='installed_scientific_failure', scope=scope,
+                             failure=failure, files=rows), separators=(',', ':')) + '\n'
+    if len(report) > 32 * 1024:
+        raise ValueError('Installed diagnostic report exceeds its fixed byte budget')
+    with (root / f'installed_scientific_{scope}_failure.json').open('x', encoding='ascii', newline='\n') as stream:
+        stream.write(report)
+
+
 @contextmanager
-def retained_installed_workspace():
+def retained_installed_workspace(*, reference_only=False):
     """Keep the complete installed tree after any incomplete acceptance."""
-    directory = Path(tempfile.mkdtemp(prefix='installed-scientific-core-')).resolve()
+    failure_root = os.environ.get('MASS_SPECTROMETRY_INSTALLED_CORE_CI_FAILURE_ROOT')
+    root = Path(failure_root).resolve(strict=True) if failure_root else None
+    directory = Path(tempfile.mkdtemp(prefix='installed-scientific-core-', dir=root)).resolve()
     try:
         yield directory
-    except BaseException:
+    except BaseException as error:
+        if root is not None:
+            try:
+                _publish_ci_installed_failure(root, directory / 'ci-diagnostics', reference_only, error)
+            except Exception:
+                print('INSTALLED_CI_DIAGNOSTICS_UNAVAILABLE', flush=True)
         print('RETAINED_INSTALLED_WORKSPACE=' + str(directory), flush=True)
         raise
     else:
@@ -9261,12 +9336,16 @@ print("HOSTED_STDLIB_ALLOWED_AUTHOR_DENIED")
             retained.mkdir(parents=True, exist_ok=False)
             (retained / 'acceptance.json').write_text(json.dumps(dict(status='not_completed',
                 purpose='ordinary_installation_acceptance', test_source_sha256=hashlib.sha256(Path(__file__).read_bytes()).hexdigest())), encoding='utf-8')
-        with retained_installed_workspace() as directory:
+        with retained_installed_workspace(reference_only=reference_only) as directory:
             root = Path(directory).resolve()
             self.assertFalse(root.is_relative_to(REPO_ROOT))
             environment = {key: value for key, value in os.environ.items()
                            if key.upper() not in {'PYTHONPATH', 'PYTHONHOME'}}
             environment.update(PIP_DISABLE_PIP_VERSION_CHECK='1', PYTHONNOUSERSITE='1')
+            if not retained and not reference_only and os.environ.get('MASS_SPECTROMETRY_INSTALLED_CORE_CI_FAILURE_ROOT'):
+                ci_diagnostics = root / 'ci-diagnostics'
+                ci_diagnostics.mkdir()
+                environment['MASS_SPECTROMETRY_INSTALLED_CORE_ARTIFACT_DIR'] = str(ci_diagnostics)
             wheelhouse = Path(environment.get('MASS_SPECTROMETRY_WHEELHOUSE', root / 'wheelhouse')).resolve()
             if 'MASS_SPECTROMETRY_WHEELHOUSE' not in environment:
                 wheelhouse.mkdir()

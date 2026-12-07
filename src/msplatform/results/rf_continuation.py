@@ -131,7 +131,8 @@ def rf_terminal_names(case: str,index: int,batch_count: int,retention: str,
 
 
 def read_rf_continuation_source(run: Path, predecessor: Path, cases: list[str], retention: str,
-        mechanical: bool, input_names: list[str]|None=None, output_layout: str='finite') -> RFContinuationSource:
+        mechanical: bool, input_names: list[str]|None=None, output_layout: str='finite', *,
+        current_configuration: dict | None = None) -> RFContinuationSource:
     """Project original RF source/cases/layout and whole-batch completion facts.
 
     Both prepared and finite readers preserve the original partition. Missing
@@ -141,7 +142,7 @@ def read_rf_continuation_source(run: Path, predecessor: Path, cases: list[str], 
     run, predecessor = run.resolve(), predecessor.resolve(strict=True)
     if run == predecessor:
         raise ValueError("RF continuation requires a new run")
-    current = read(run / "run_config.json")
+    current = read(run / "run_config.json") if current_configuration is None else current_configuration
     if type(current.get('schema_version')) is not int or current['schema_version']!=2:
         raise ValueError('current RF continuation writes require the managed schema2 run configuration')
     if current.get('run_id')!=run.name:

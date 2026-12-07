@@ -287,6 +287,46 @@ exit 0
                         "project": "rf_multipole_ion_optics", "mode": mode, "inputs": inputs,
                         "parameters": {"transport_table_format": TRANSPORT_TABLE_FORMAT},
                         "artifact_retention": {"policy_version":1,"class":"solver_review","reason":"inert continuation fixture; no native execution"}}), encoding="utf-8")
+                config_path = child / "run_config.json"
+                public_owner = config_path.read_bytes()
+                draft = config_path
+                if mode == "mass_filter_reference":
+                    # Store-shaped owned request provides the private draft address; the public
+                    # owner has not received any scientific contribution at launch.
+                    work = root.resolve() / "work" / "1a2b3c"
+                    work.mkdir(parents=True)
+                    draft = work / "rf_run_configuration.json"
+                    science = json.loads(public_owner)
+                    science["role"] = "rf_quadrupole_simion_mass_filter_run_config"
+                    draft.write_text(json.dumps(science), encoding="utf-8")
+                    request = child / "inputs/store_worker_request.json"
+                    identity = {key: science[key] for key in ("run_id", "project", "mode")}
+                    request.write_text(json.dumps(dict(schema_version=1, role="rf_store_worker_request", **identity,
+                        package=dict(artifact_run_dir=str(child), run_config=str(config_path),
+                            native_work=str(work), configuration_contribution=str(draft),
+                            path_context=dict(artifact_root=str(root))))), encoding="utf-8")
+                    config_path.write_text(json.dumps(dict(**identity, schema_version=2,
+                        artifact_retention=science["artifact_retention"],
+                        inputs=dict(store_worker_request=str(request.resolve())), parameters={})), encoding="utf-8")
+                    public_owner = config_path.read_bytes()
+
+                def prepare():
+                    if draft == config_path:
+                        return prepare_rf_continuation(child, parent, [case], "compact", False, names, "prepared")
+                    from contextlib import redirect_stdout
+                    from io import StringIO
+                    from msplatform.applications.rf_continuation import main
+                    buffer = StringIO()
+                    arguments = ["prepare", "--predecessor", str(parent), "--project", "rf_multipole_ion_optics",
+                        "--mode", mode, "--run-dir", str(child), "--case", case, "--retention", "compact",
+                        "--output-layout", "prepared", "--private-worker-configuration"]
+                    for name in names:
+                        arguments.extend(("--input", name))
+                    with redirect_stdout(buffer):
+                        self.assertEqual(main(arguments), 0)
+                    self.assertEqual(config_path.read_bytes(), public_owner)
+                    return json.loads(buffer.getvalue())
+
                 field_binding_sha256, field_outputs = _prepared_field_binding(parent)
                 outputs = list(field_outputs)
                 def complete(index):
@@ -307,6 +347,18 @@ exit 0
                 def publish():
                     value = build_run_manifest(parent / "run_config.json", "failed", output_paths=outputs, retention_api=_manifest_retention_api)
                     (parent / "run_manifest.json").write_text(json.dumps(value), encoding="utf-8")
+                publish()
+                self.assertEqual(prepare()["replay"]["reusable_unit_count"], 0)
+                if draft != config_path:
+                    bound = request.read_bytes()
+                    foreign = json.loads(bound)
+                    foreign["package"]["configuration_contribution"] = str(config_path)
+                    request.write_text(json.dumps(foreign), encoding="utf-8")
+                    with self.assertRaisesRegex(ValueError, "does not match the current managed worker request"):
+                        prepare()
+                    request.write_bytes(bound)
+                (child / "inputs/simion_whole_unit_replay_plan.json").unlink()
+
                 complete(2)
                 receipt = parent / f"results/simion_batch_completion__{case}__batch_02.json"
                 sealed = receipt.read_bytes()
@@ -315,19 +367,19 @@ exit 0
                 receipt.write_text(json.dumps(unbound), encoding="utf-8")
                 publish()
                 with self.assertRaisesRegex(ValueError, "did not name its actual field binding"):
-                    prepare_rf_continuation(child, parent, [case], "compact", False, names, "prepared")
+                    prepare()
                 self.assertFalse((child / "inputs/simion_whole_unit_replay_plan.json").exists())
                 receipt.write_bytes(sealed)
                 publish()
-                partial = prepare_rf_continuation(child, parent, [case], "compact", False, names, "prepared")
+                partial = prepare()
                 self.assertEqual([unit["action"] for unit in partial["replay"]["units"]], ["replay", "reuse"])
                 complete(1)
                 publish()
                 original = (parent / "run_manifest.json").read_bytes()
-                full = prepare_rf_continuation(child, parent, [case], "compact", False, names, "prepared")
+                full = prepare()
                 self.assertEqual(full["replay"]["replay_unit_count"], 0)
                 (child / "inputs/analyzer.py").write_text("changed postprocessing", encoding="utf-8")
-                self.assertEqual(prepare_rf_continuation(child, parent, [case], "compact", False, names, "prepared")["replay"]["reusable_unit_count"], 2)
+                self.assertEqual(prepare()["replay"]["reusable_unit_count"], 2)
                 if os.name == "nt" and shutil.which("pwsh"):
                     repo = Path(__file__).resolve().parents[4]
                     script = r"""
@@ -336,10 +388,13 @@ $ErrorActionPreference='Stop'
 . (Join-Path $PWD 'src/msplatform/adapters/simion/resources/simion_execution.ps1')
 . (Join-Path $PWD 'src/msplatform/applications/resources/rf_simion_continuation_support.ps1')
 $child=$env:RF_TEST_CHILD;$parent=$env:RF_TEST_PARENT
-$config=Get-Content (Join-Path $child 'run_config.json') -Raw|ConvertFrom-Json -AsHashtable
+$configPath=$env:RF_TEST_CONFIG
+$config=Get-Content $configPath -Raw|ConvertFrom-Json -AsHashtable
+$selection=@{}
+if ($env:RF_TEST_CONFIG -cne (Join-Path $child 'run_config.json')) {$selection.PrivateWorkerConfiguration=$true}
 $context=Initialize-RfStoreSimionPreparedContinuation -ManifestPath (Join-Path $parent 'run_manifest.json') `
  -RunDir $child -PythonExe $env:RF_TEST_PYTHON -RepositoryRoot $PWD `
- -RunConfig $config -RunConfigPath (Join-Path $child 'run_config.json') -CaseName $env:RF_TEST_CASE `
+ -RunConfig $config -RunConfigPath $configPath -CaseName $env:RF_TEST_CASE @selection `
  -InputNames @('resolved_design','particle_table','simion_program_source','numerical_contract','simion_layout_template_iob','simion_layout_template_con') `
  -BatchPlanPath (Join-Path $child 'inputs/simion_execution_batch_plan.json') -DispatchPlanPath 'unused'
 try{
@@ -353,7 +408,7 @@ try{
 """
                     result = subprocess.run([shutil.which("pwsh"), "-NoProfile", "-Command", script], cwd=repo,
                         env={**os.environ, "RF_TEST_CHILD": str(child), "RF_TEST_PARENT": str(parent),
-                             "RF_TEST_PYTHON": sys.executable, "RF_TEST_CASE": case},
+                             "RF_TEST_PYTHON": sys.executable, "RF_TEST_CASE": case, "RF_TEST_CONFIG": str(draft)},
                         capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30)
                     self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
                     self.assertIn("INITIALIZATION=PASS", result.stdout)
@@ -361,15 +416,15 @@ try{
                     path = child / "inputs" / f"{changed}.json"
                     path.write_text("changed native layout", encoding="utf-8")
                     with self.assertRaisesRegex(ValueError, changed):
-                        prepare_rf_continuation(child, parent, [case], "compact", False, names, "prepared")
+                        prepare()
                     path.write_text(changed, encoding="utf-8")
                 (parent / ".run_terminal_publication.json").write_text("{}", encoding="utf-8")
                 with self.assertRaisesRegex(ValueError, "publication"):
-                    prepare_rf_continuation(child, parent, [case], "compact", False, names, "prepared")
+                    prepare()
                 (parent / ".run_terminal_publication.json").unlink()
                 (child / "inputs/particle_table.json").write_text("new source", encoding="utf-8")
                 with self.assertRaisesRegex(ValueError, "particle_table"):
-                    prepare_rf_continuation(child, parent, [case], "compact", False, names, "prepared")
+                    prepare()
                 self.assertEqual((parent / "run_manifest.json").read_bytes(), original)
 
     def test_inherited_single_prepared_batch_keeps_noncompact_trajectory_without_relaunch(self):

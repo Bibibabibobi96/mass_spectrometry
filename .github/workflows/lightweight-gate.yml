@@ -229,6 +229,7 @@ jobs:
         env:
           PUBLIC_GATE_SCOPE_FILE: changed_scope.json
           PUBLIC_GATE_OUTPUT_PREFIX: changed
+          MASS_SPECTROMETRY_INSTALLED_CORE_CI_FAILURE_ROOT: ${{ runner.temp }}
         shell: pwsh
         run: &gate_command |
           $python = if ($env:pythonLocation) { Join-Path $env:pythonLocation 'python.exe' } else { (Get-Command python -ErrorAction Stop | Select-Object -First 1).Path }
@@ -396,6 +397,8 @@ jobs:
             ${{ runner.temp }}/changed_gate_summary.json
             ${{ runner.temp }}/changed_gate_command_timing.json
             ${{ runner.temp }}/changed_gate_test_outcomes.json
+            ${{ runner.temp }}/installed_scientific_ordinary_failure.json
+            ${{ runner.temp }}/installed_scientific_reference_failure.json
             ${{ runner.temp }}/changed_gate_resource_samples.jsonl
             ${{ runner.temp }}/changed_gate_*/**
             ${{ runner.temp }}/oatof_fixture_diagnostics/**
@@ -534,6 +537,7 @@ jobs:
         env:
           PUBLIC_GATE_SCOPE_FILE: repository_scope.json
           PUBLIC_GATE_OUTPUT_PREFIX: repository
+          MASS_SPECTROMETRY_INSTALLED_CORE_CI_FAILURE_ROOT: ${{ runner.temp }}
         shell: pwsh
         run: *gate_command
       - name: Upload repository gate evidence
@@ -549,6 +553,8 @@ jobs:
             ${{ runner.temp }}/repository_gate_summary.json
             ${{ runner.temp }}/repository_gate_command_timing.json
             ${{ runner.temp }}/repository_gate_test_outcomes.json
+            ${{ runner.temp }}/installed_scientific_ordinary_failure.json
+            ${{ runner.temp }}/installed_scientific_reference_failure.json
             ${{ runner.temp }}/repository_gate_resource_samples.jsonl
             ${{ runner.temp }}/repository_gate_gate_*/**
             ${{ runner.temp }}/oatof_fixture_diagnostics/**

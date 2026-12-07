@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from contextlib import ExitStack, contextmanager, nullcontext
 from datetime import datetime, timezone
+from functools import lru_cache
 import hashlib
 import json
 import os
@@ -92,16 +93,26 @@ class ArtifactStore:
             raise ValueError("legacy owner roots cannot be adopted")
         if root.is_symlink() or root.resolve() != root:
             raise ValueError("artifact root must not traverse links")
-        if root.exists() and any(root.iterdir()) and not (root / ".msplatform-store").is_file():
-            raise ValueError("artifact root must be empty or already owned by this store")
         if safety_bytes < 0 or ((high_water_bytes is None) != (low_water_bytes is None)):
             raise ValueError("invalid capacity policy")
         if high_water_bytes is not None and not 0 <= low_water_bytes <= high_water_bytes:
             raise ValueError("invalid watermarks")
         root.mkdir(parents=True, exist_ok=True)
-        (root / ".msplatform-store").touch(exist_ok=True)
-        for part in ("work", "assets", "runs", "cache", "control"):
-            (root / part).mkdir(exist_ok=True)
+        marker = root / ".msplatform-store"
+        catalog = root / "catalog.sqlite"
+        owned = os.path.lexists(marker)
+        if not owned:
+            if any(root.iterdir()) and not os.path.lexists(marker):
+                raise ValueError("artifact root must be empty or already owned by this store")
+            try:
+                # The marker is the exclusive creation claim, not evidence that
+                # initialization finished. A stopped creator never enables adoption.
+                with marker.open("xb"):
+                    pass
+            except FileExistsError:
+                owned = True
+        if not stat.S_ISREG(_check_entry(marker).st_mode):
+            raise ValueError("artifact Store ownership marker must be an ordinary file")
         self.root = root
         self.high = high_water_bytes
         self.low = low_water_bytes
@@ -109,8 +120,22 @@ class ArtifactStore:
         self._owned_work: set[Path] = set()
         self._active_run_writers: set[str] = set()
         self._active_control_ids: set[str] = set()
-        with self._db() as db:
-            db.executescript("""
+        if not owned:
+            for part in ("work", "assets", "runs", "cache", "control"):
+                (root / part).mkdir()
+            # Reserve the exact catalog path. No code ever opens an existing
+            # database with SQLite's implicit create-if-missing mode.
+            with catalog.open("xb"):
+                pass
+            with self._db(initializing=True) as db:
+                self._create_schema(db)
+        else:
+            self._validate_reopened_catalog()
+
+    @staticmethod
+    def _create_schema(db: sqlite3.Connection) -> None:
+        db.executescript("""
+            BEGIN IMMEDIATE;
             CREATE TABLE IF NOT EXISTS assets(id TEXT PRIMARY KEY, key TEXT NOT NULL,
               path TEXT NOT NULL, state TEXT NOT NULL, retention TEXT NOT NULL,
               records TEXT NOT NULL, size INTEGER NOT NULL, pinned INTEGER NOT NULL DEFAULT 0,
@@ -142,16 +167,68 @@ class ArtifactStore:
             CREATE TABLE IF NOT EXISTS native_recovery_issues(binding_id TEXT NOT NULL,
               receipt_path TEXT NOT NULL, reason TEXT NOT NULL, PRIMARY KEY(binding_id,receipt_path));
             CREATE TABLE IF NOT EXISTS gc_lock(id INTEGER PRIMARY KEY CHECK(id=1));
+            COMMIT;
             """)
 
-    def _connect(self) -> sqlite3.Connection:
-        db = sqlite3.connect(self.root / "catalog.sqlite", timeout=30, isolation_level=None)
-        db.execute("PRAGMA foreign_keys=ON")
-        return db
+    @staticmethod
+    def _catalog_schema(db: sqlite3.Connection) -> set[tuple[str, str, str]]:
+        return set(db.execute("SELECT type,name,sql FROM sqlite_schema "
+                              "WHERE sql IS NOT NULL AND name NOT LIKE 'sqlite_%'"))
+
+    @staticmethod
+    @lru_cache(maxsize=1)
+    def _required_catalog_schema() -> frozenset[tuple[str, str, str]]:
+        db = sqlite3.connect(":memory:")
+        try:
+            ArtifactStore._create_schema(db)
+            return frozenset(ArtifactStore._catalog_schema(db))
+        finally:
+            db.close()
+
+    def _validate_reopened_catalog(self) -> None:
+        try:
+            with self._db() as db:
+                schema = self._catalog_schema(db)
+                if not self._required_catalog_schema() <= schema:
+                    raise ValueError("owned artifact Store catalog is incomplete or incompatible")
+                objects = {(kind, name) for kind, name, _ in schema}
+                # These are installed together by the existing explicit native
+                # identity upgrade, which must not repair a partial catalog.
+                if (("table", "native_run_ids") in objects) != (("trigger", "native_run_id_required") in objects):
+                    raise ValueError("owned artifact Store catalog native run identity schema is incomplete")
+                if db.execute("PRAGMA quick_check(1)").fetchall() != [("ok",)]:
+                    raise ValueError("owned artifact Store catalog is corrupt")
+                empty = db.execute("SELECT EXISTS(SELECT 1 FROM assets) OR EXISTS(SELECT 1 FROM runs) "
+                                   "OR EXISTS(SELECT 1 FROM run_execution)").fetchone()[0] == 0
+        except sqlite3.DatabaseError as exc:
+            raise ValueError("owned artifact Store catalog cannot be opened or verified") from exc
+        for part in ("work", "assets", "runs", "cache", "control"):
+            if not (self.root / part).exists() or not stat.S_ISDIR(_check_entry(self.root / part).st_mode):
+                raise ValueError(f"owned artifact Store directory is missing or invalid: {part}")
+        # An empty *valid* replacement database cannot erase the ownership
+        # of already published payloads. Normal nonempty opens never scan them.
+        if empty and (any((self.root / "assets").glob("*/*/*")) or any((self.root / "runs").iterdir())):
+            raise ValueError("owned artifact Store catalog has no entries for existing payloads")
+
+    def _connect(self, *, initializing: bool = False) -> sqlite3.Connection:
+        catalog = self.root / "catalog.sqlite"
+        try:
+            info = _check_entry(catalog)
+        except FileNotFoundError as exc:
+            raise ValueError("owned artifact Store catalog is missing") from exc
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or (not initializing and info.st_size == 0):
+            raise ValueError("owned artifact Store catalog is empty or not an ordinary file")
+        db = sqlite3.connect(catalog.as_uri() + '?mode=rw', uri=True, timeout=30, isolation_level=None)
+        try:
+            db.execute("PRAGMA foreign_keys=ON")
+            return db
+        except BaseException:
+            db.close()
+            raise
 
     @contextmanager
-    def _db(self) -> Iterator[sqlite3.Connection]:
-        db = self._connect()
+    def _db(self, *, initializing: bool = False) -> Iterator[sqlite3.Connection]:
+        db = self._connect(initializing=initializing)
         try:
             yield db
         finally:

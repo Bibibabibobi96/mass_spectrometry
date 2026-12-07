@@ -458,9 +458,9 @@ def _write_aperture_result(run: Path, final_run: Path | None = None) -> dict:
 
 def analyze_recorded_aperture(request, *, artifact_store, budget_bytes: int) -> dict:
     """Publish recorded aperture counterfactuals in Store; never solve or relaunch."""
-    from contextlib import ExitStack
+    from contextlib import contextmanager
     from msplatform.io.manifest_records import guarded_input_records
-    from msplatform.execution.owner import store_growth_accountant
+    from msplatform.execution.owner import publish_guarded_analysis
 
     if type(request) is not RecordedPrismApertureRequest:
         raise TypeError("expected RecordedPrismApertureRequest")
@@ -476,36 +476,21 @@ def analyze_recorded_aperture(request, *, artifact_store, budget_bytes: int) -> 
         for side in ("baseline_case", "physical_case"):
             owner, _, _, paths = _locate_case(selection[side])
             source_records.extend(file_record(owner / path) for path in paths.values())
-    with ExitStack() as stack:
-        verify = stack.enter_context(guarded_input_records(source_records))
-        run_id, work = artifact_store.begin_run()
-        with artifact_store.run_writer(run_id):
-            try:
-                with artifact_store.reserve(budget_bytes) as reservation:
-                    artifact_store.mark_running(run_id)
-                    account = store_growth_accountant(artifact_store, reservation, budget_bytes, work)
-                    _freeze_aperture_inputs(work, request.contract_path)
-                    _write(
-                        work / "run_config.json",
-                        dict(role=ROLE, new_solver_execution=False, source_records=source_records),
-                    )
-                    final_run = artifact_store.root / str(artifact_store.run_status(run_id)["run_path"])
-                    summary = _write_aperture_result(work, final_run)
-                    verify()
-                    account(work)
-                    _, published = artifact_store.publish_run(work, run_id=run_id)
-                return dict(
-                    store_run_id=run_id,
-                    store_run_path=str(published),
-                    metadata=str(published / "results/aperture_comparison/metadata.json"),
-                    summary=summary,
-                    new_solver_execution=False,
-                )
-            except BaseException as error:
-                status = artifact_store.run_status(run_id)["execution_status"]
-                if status == "running":
-                    artifact_store.finish_run(run_id, "failed", reason=str(error))
-                elif status == "queued":
-                    artifact_store.set_queued_reason(run_id, str(error))
-                error.add_note("Store run_id: " + run_id)
-                raise
+    @contextmanager
+    def prepare():
+        with guarded_input_records(source_records) as verify:
+            def build(work, final_path):
+                _freeze_aperture_inputs(work, request.contract_path)
+                _write(work / "run_config.json",
+                    dict(role=ROLE, new_solver_execution=False, source_records=source_records))
+                summary = _write_aperture_result(work, final_path)
+                verify()
+                return summary
+
+            yield build, ()
+
+    summary, run_id, published = publish_guarded_analysis(artifact_store, reserve_bytes=budget_bytes,
+        prepare=prepare(), enforce_budget=True)
+    return dict(store_run_id=run_id, store_run_path=str(published),
+        metadata=str(published / "results/aperture_comparison/metadata.json"),
+        summary=summary, new_solver_execution=False)

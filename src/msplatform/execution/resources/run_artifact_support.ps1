@@ -224,6 +224,23 @@ function Write-RunJson {
   }
 }
 
+function Wait-RunBrokerResult {
+  param(
+    [Parameter(Mandatory)][string]$RequestPath,
+    [Parameter(Mandatory)][string]$ResultPath
+  )
+  $failure = Join-Path ([IO.Path]::GetDirectoryName($RequestPath)) 'broker_failed.json'
+  $complete = $RequestPath + '.complete'
+  while($true){
+    if([IO.File]::Exists($failure)){throw 'Scientific action broker failed; see the owning operation evidence.'}
+    if([IO.File]::Exists($complete)){
+      if(-not[IO.File]::Exists($ResultPath)){throw 'Scientific action broker completed without its result.'}
+      return
+    }
+    Start-Sleep -Milliseconds 100
+  }
+}
+
 function Write-RunManifest {
   [CmdletBinding()]
   param(

@@ -22,7 +22,7 @@ from msplatform.results.artifacts import open_artifact
 from tests.contracts import test_carrier_rf_pulse_scalar_binding as fixtures
 
 
-class SplitScalarBindingTests(unittest.TestCase):
+class SplitScalarBindingFixture:
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
@@ -63,6 +63,8 @@ class SplitScalarBindingTests(unittest.TestCase):
         with patch("msplatform.applications.split_scalar_fields.verify_scalar_sample", side_effect=verify):
             return resolve_split_scalar_basis(model=self.model, geometry_artifact=self.geometry, samples=self.samples)
 
+
+class SplitScalarBindingTests(SplitScalarBindingFixture, unittest.TestCase):
     def test_active_support_policy_requires_equipotential_v2(self):
         from msplatform.applications import scalar_samples as binding
         self.helper.vectors=self.vectors

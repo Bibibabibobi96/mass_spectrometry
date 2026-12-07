@@ -1,6 +1,6 @@
 """Analyze sealed recorded IP–prism focus observations under the common Store owner."""
 from __future__ import annotations
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager
 from pathlib import Path
 import shutil
 from msplatform.inputs.ip_prism_recorded import RecordedPrismFocusRequest, validate_recorded_focus_selector
@@ -14,7 +14,7 @@ from msplatform.applications import ip_prism_transport_snapshots as lifecycle
 from msplatform.io.manifest_records import file_record, guarded_input_records, verify_record
 from msplatform.io.figure_export import export_figures
 from msplatform.io.file_identity import file_sha256
-from msplatform.execution.owner import store_growth_accountant
+from msplatform.execution.owner import publish_guarded_analysis
 from msplatform.execution.recorded_file_removal import write_json_atomic
 
 
@@ -99,59 +99,54 @@ def analyze_recorded_focus(request: RecordedPrismFocusRequest, *, artifact_store
     source_run=request.source_run
     request.validate_artifact_root(artifact_store.root)
     manifest_record=file_record(source_run/"run_manifest.json")
-    with ExitStack() as stack:
-        stack.enter_context(guarded_input_records([manifest_record]))
-        resolved,consumed,qualification,_,reference=read_completed_local_observations(source_run)
-        if resolved["role"]!="resolved_ip_prism_contour_focus_study":
-            raise ValueError("recorded focus requires the exact recorded contour observation contract")
-        paths=[source_run/"inputs/resolved_study.json",source_run/"run_config.json"]
-        for spec in resolved["cases"]:
-            directory=Path(spec["directory"])
-            paths.extend(directory/name for name in ("events.csv","samples.csv","geometry.json"))
-            if (directory/"lens_contacts.csv").is_file():paths.append(directory/"lens_contacts.csv")
-            paths.extend(Path(spec[key]) for key in ("source_csv","source_census_csv"))
-        paths.extend(sources.contour_projection_paths(resolved).values())
-        for path in dict.fromkeys(paths):
-            if path!=source_run/"run_config.json":reference(path.relative_to(source_run).as_posix())
-            consumed[str(path)]=file_record(path)
-        override_record=None
-        if request.analysis_contract is not None:
-            override_record=file_record(request.analysis_contract)
-            stack.enter_context(guarded_input_records([override_record]))
-            replacement=load_json_object(request.analysis_contract)
-            immutable=lambda c:{k:v for k,v in c.items() if k not in {"aperture_comparison","claim"}}
-            if immutable(replacement)!=immutable(resolved["contract"]):
-                raise ValueError("recorded analysis may change only aperture comparison and claim; physical/numerical inputs must remain identical")
-            validate_recorded_focus_selector(replacement)
-            resolved["contract"]=replacement
-            consumed[str(request.analysis_contract)]=override_record
-        source_records=[manifest_record,*consumed.values()]
-        verify=stack.enter_context(guarded_input_records(source_records))
-        cases=[sources._load_case(source_run,spec,resolved["contract"]["observation_planes"]) for spec in resolved["cases"]]
-        verify()
-        run_id,work=artifact_store.begin_run()
-        with artifact_store.run_writer(run_id):
-            try:
-                with artifact_store.reserve(budget_bytes) as reservation:
-                    artifact_store.mark_running(run_id)
-                    account=store_growth_accountant(artifact_store,reservation,budget_bytes,work)
-                    inputs=work/"inputs";inputs.mkdir()
-                    for source,name in ((source_run/"run_manifest.json","source_manifest.json"),(source_run/"inputs/resolved_study.json","recorded_input.json")):
-                        target=inputs/name;shutil.copyfile(source,target)
-                        verify_record("frozen focus input",dict(file_record(source),path=str(target)))
-                    if override_record is not None:
-                        frozen=inputs/"analysis_contract.json";shutil.copyfile(request.analysis_contract,frozen)
-                        verify_record("frozen selector authority",dict(override_record,path=str(frozen)))
-                    write_json_atomic(inputs/"source_binding.json",dict(source_records=source_records,native_completion_qualification=qualification),allow_nan=False)
-                    output=work/"results/recorded_focus";output.mkdir(parents=True)
-                    final_output=artifact_store.root/str(artifact_store.run_status(run_id)["run_path"])/"results/recorded_focus"
-                    summary=_write_result(output,source_run,resolved,cases,source_records,final_output)
-                    verify();account(work)
-                    _,published=artifact_store.publish_run(work,run_id=run_id)
-                return dict(store_run_id=run_id,store_run_path=str(published),metadata=str(published/"results/recorded_focus/metadata.json"),summary=summary,new_solver_execution=False)
-            except BaseException as error:
-                status=artifact_store.run_status(run_id)["execution_status"]
-                if status=="running":artifact_store.finish_run(run_id,"failed",reason=str(error))
-                elif status=="queued":artifact_store.set_queued_reason(run_id,str(error))
-                error.add_note("Store run_id: "+run_id)
-                raise
+    @contextmanager
+    def prepare():
+        with ExitStack() as stack:
+            stack.enter_context(guarded_input_records([manifest_record]))
+            resolved,consumed,qualification,_,reference=read_completed_local_observations(source_run)
+            if resolved["role"]!="resolved_ip_prism_contour_focus_study":
+                raise ValueError("recorded focus requires the exact recorded contour observation contract")
+            paths=[source_run/"inputs/resolved_study.json",source_run/"run_config.json"]
+            for spec in resolved["cases"]:
+                directory=Path(spec["directory"])
+                paths.extend(directory/name for name in ("events.csv","samples.csv","geometry.json"))
+                if (directory/"lens_contacts.csv").is_file():paths.append(directory/"lens_contacts.csv")
+                paths.extend(Path(spec[key]) for key in ("source_csv","source_census_csv"))
+            paths.extend(sources.contour_projection_paths(resolved).values())
+            for path in dict.fromkeys(paths):
+                if path!=source_run/"run_config.json":reference(path.relative_to(source_run).as_posix())
+                consumed[str(path)]=file_record(path)
+            override_record=None
+            if request.analysis_contract is not None:
+                override_record=file_record(request.analysis_contract)
+                stack.enter_context(guarded_input_records([override_record]))
+                replacement=load_json_object(request.analysis_contract)
+                immutable=lambda c:{k:v for k,v in c.items() if k not in {"aperture_comparison","claim"}}
+                if immutable(replacement)!=immutable(resolved["contract"]):
+                    raise ValueError("recorded analysis may change only aperture comparison and claim; physical/numerical inputs must remain identical")
+                validate_recorded_focus_selector(replacement)
+                resolved["contract"]=replacement
+                consumed[str(request.analysis_contract)]=override_record
+            source_records=[manifest_record,*consumed.values()]
+            verify=stack.enter_context(guarded_input_records(source_records))
+            cases=[sources._load_case(source_run,spec,resolved["contract"]["observation_planes"]) for spec in resolved["cases"]]
+            verify()
+            def build(work, final_path):
+                inputs=work/"inputs";inputs.mkdir()
+                for source,name in ((source_run/"run_manifest.json","source_manifest.json"),(source_run/"inputs/resolved_study.json","recorded_input.json")):
+                    target=inputs/name;shutil.copyfile(source,target)
+                    verify_record("frozen focus input",dict(file_record(source),path=str(target)))
+                if override_record is not None:
+                    frozen=inputs/"analysis_contract.json";shutil.copyfile(request.analysis_contract,frozen)
+                    verify_record("frozen selector authority",dict(override_record,path=str(frozen)))
+                write_json_atomic(inputs/"source_binding.json",dict(source_records=source_records,native_completion_qualification=qualification),allow_nan=False)
+                output=work/"results/recorded_focus";output.mkdir(parents=True)
+                summary=_write_result(output,source_run,resolved,cases,source_records,final_path/"results/recorded_focus")
+                verify()
+                return summary
+
+            yield build, ()
+
+    summary, run_id, published = publish_guarded_analysis(artifact_store, reserve_bytes=budget_bytes,
+        prepare=prepare(), enforce_budget=True)
+    return dict(store_run_id=run_id,store_run_path=str(published),metadata=str(published/"results/recorded_focus/metadata.json"),summary=summary,new_solver_execution=False)

@@ -13,6 +13,130 @@ from unittest.mock import patch
 from msplatform.storage.store import ArtifactStore
 
 
+class StoreCatalogOpeningTests(unittest.TestCase):
+    def test_exact_ready_identity_survives_reopen_and_missing_catalog_is_not_recreated(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "store"
+            store = ArtifactStore(root)
+            catalog = root / "catalog.sqlite"
+            run_id = "20261207_030000__test__python__original"
+            with store.inplace_asset("native_stage", "original", run_id=run_id) as (_, payload, _, seal):
+                evidence = payload / "evidence"
+                evidence.write_bytes(b"the original payload")
+                seal()
+            reopened = ArtifactStore(root)
+            self.assertEqual(reopened.native_run_status(run_id)["state"], "ready")
+            with self.assertRaises(FileExistsError):
+                with reopened.inplace_asset("native_stage", "different", run_id=run_id):
+                    self.fail("the existing run ID was admitted")
+            catalog.unlink()
+            with self.assertRaisesRegex(ValueError, "catalog is missing"):
+                ArtifactStore(root)
+            with self.assertRaisesRegex(ValueError, "catalog is missing"):
+                store.native_run_status(run_id)
+            self.assertFalse(catalog.exists())
+            self.assertEqual(evidence.read_bytes(), b"the original payload")
+
+    def test_empty_incomplete_and_corrupt_catalog_remain_unchanged(self):
+        for damage in ("empty", "wrong-column", "missing-table", "not-sqlite", "truncated"):
+            with self.subTest(damage=damage), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory) / "store"
+                ArtifactStore(root)
+                catalog = root / "catalog.sqlite"
+                if damage == "empty":
+                    catalog.write_bytes(b"")
+                elif damage in ("wrong-column", "missing-table"):
+                    with closing(sqlite3.connect(catalog)) as db:
+                        db.execute("DROP TABLE runs")
+                        if damage == "wrong-column":
+                            db.execute("CREATE TABLE runs(id TEXT PRIMARY KEY)")
+                elif damage == "not-sqlite":
+                    catalog.write_bytes(b"not a database")
+                else:
+                    catalog.write_bytes(catalog.read_bytes()[:4096])
+                evidence = catalog.read_bytes()
+                with self.assertRaisesRegex(ValueError, "owned artifact Store catalog"):
+                    ArtifactStore(root)
+                self.assertEqual(catalog.read_bytes(), evidence)
+
+    def test_valid_but_empty_catalog_cannot_orphan_an_existing_payload(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            store = ArtifactStore(root / "store")
+            empty = ArtifactStore(root / "empty")
+            self.assertEqual(ArtifactStore(empty.root).root, empty.root)
+            with store.inplace_asset("native_stage", "original", run_id="synthetic") as (_, payload, _, seal):
+                evidence = payload / "evidence"
+                evidence.write_bytes(b"immutable evidence")
+                seal()
+            blank_index = (empty.root / "catalog.sqlite").read_bytes()
+            index = store.root / "catalog.sqlite"
+            index.write_bytes(blank_index)
+            with self.assertRaisesRegex(ValueError, "no entries for existing payloads"):
+                ArtifactStore(store.root)
+            self.assertEqual(index.read_bytes(), blank_index)
+            self.assertEqual(evidence.read_bytes(), b"immutable evidence")
+
+    def test_partial_native_run_identity_upgrade_is_not_recreated(self):
+        for missing in ("table", "trigger"):
+            with self.subTest(missing=missing), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory) / "store"
+                store = ArtifactStore(root)
+                with store.inplace_asset("native_stage", "original", run_id="synthetic") as (_, payload, _, seal):
+                    (payload / "evidence").write_bytes(b"immutable evidence")
+                    seal()
+                catalog = root / "catalog.sqlite"
+                statement = ("DROP TABLE native_run_ids" if missing == "table"
+                             else "DROP TRIGGER native_run_id_required")
+                with closing(sqlite3.connect(catalog)) as db:
+                    db.execute(statement)
+                evidence = catalog.read_bytes()
+                with self.assertRaisesRegex(ValueError, "native run identity schema is incomplete"):
+                    ArtifactStore(root)
+                self.assertEqual(catalog.read_bytes(), evidence)
+
+    def test_interrupted_schema_transaction_is_not_completed_by_reopen(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "store"
+            def interrupted(db):
+                db.executescript("BEGIN IMMEDIATE;CREATE TABLE interrupted(id TEXT);")
+                raise RuntimeError("interrupted creation")
+            with patch.object(ArtifactStore, "_create_schema", staticmethod(interrupted)):
+                with self.assertRaisesRegex(RuntimeError, "interrupted creation"):
+                    ArtifactStore(root)
+            catalog = root / "catalog.sqlite"
+            evidence = catalog.read_bytes()
+            with self.assertRaisesRegex(ValueError, "owned artifact Store catalog"):
+                ArtifactStore(root)
+            self.assertEqual(catalog.read_bytes(), evidence)
+
+    def test_one_concurrent_creator_and_no_second_initialization(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "store"
+            entered, release = Event(), Event()
+            real = ArtifactStore._create_schema
+            creator_count = []
+            def paused(db):
+                if not entered.is_set():
+                    creator_count.append(1)
+                    entered.set()
+                    if not release.wait(5):
+                        raise RuntimeError("fixture did not release creator")
+                return real(db)
+            with patch.object(ArtifactStore, "_create_schema", staticmethod(paused)):
+                with ThreadPoolExecutor(max_workers=1) as pool:
+                    initial = pool.submit(ArtifactStore, root)
+                    try:
+                        self.assertTrue(entered.wait(5))
+                        with self.assertRaisesRegex(ValueError, "owned artifact Store catalog"):
+                            ArtifactStore(root)
+                    finally:
+                        release.set()
+                    self.assertEqual(initial.result(timeout=5).root, root)
+            self.assertEqual(ArtifactStore(root).root, root)
+            self.assertEqual(creator_count, [1])
+
+
 class StoreRunIdentityTests(unittest.TestCase):
     def test_explicit_ordinary_run_has_one_writer_and_no_orphaned_workspace(self):
         with tempfile.TemporaryDirectory(prefix="ordinary-run-id-") as directory:

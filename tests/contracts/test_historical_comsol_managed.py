@@ -19,7 +19,7 @@ from msplatform.storage.store import ArtifactStore
 from msplatform.applications.oa_historical_detector import (
     publish_extracted_comsol_report, publish_failed_extracted_comsol_report,
 )
-from tests.contracts.test_historical_comsol_report import HistoricalComsolReportTests
+from tests.contracts import test_historical_comsol_report as report_fixture
 
 
 @unittest.skipUnless(os.name == "nt" and shutil.which("pwsh"), "Windows managed source guard")
@@ -39,7 +39,7 @@ class HistoricalComsolManagedTests(unittest.TestCase):
     def exercise(self, fail, source_failed=False, missing_launcher=False):
         with tempfile.TemporaryDirectory(prefix="cold-comsol-managed-") as temporary:
             root = Path(temporary)
-            source = HistoricalComsolReportTests().make_source(root)
+            source = report_fixture.HistoricalComsolReportTests().make_source(root)
             (source / "run_manifest.json").unlink()
             (source / "comsol").mkdir()
             model = source / "comsol/model.mph"

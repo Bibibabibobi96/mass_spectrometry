@@ -375,6 +375,94 @@ class MrConditionExecutionTests(unittest.TestCase):
                     self.assertEqual(transport.invoke(session, **kwargs), {"status": "failed", "source": "after drain"})
                 self.assertEqual(order, ["drained"])
 
+    def test_process_waiter_and_parent_receive_the_same_broker_failure_before_timeout(self):
+        from msplatform.applications import mr_condition_execution as broker
+        from msplatform.applications import mr_field_execution
+        from msplatform.execution.processes import ProcessExecutionError
+
+        pwsh = shutil.which("pwsh")
+        if not pwsh:
+            self.skipTest("PowerShell is required for the broker waiter")
+        support = RUNNER.parents[2] / "execution/resources/run_artifact_support.ps1"
+        actual_write = broker.write_json_atomic
+        for scenario in ("malformed", "missing", "result_write", "completion_write",
+                         "worker_cancelled", "business_failure", "success"):
+            with self.subTest(scenario=scenario), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory).resolve()
+                session = _BrokerTestSession(root)
+                session.log_dir = root
+                session.result_dir = root
+                session.context = object()
+                session.file_roles = {}
+                request_source, result_path = root / "args.json", root / "result.json"
+                if scenario != "missing":
+                    request_source.write_text(json.dumps({"RunId": "controlled-task"}), encoding="utf-8")
+                waiter = root / "wait.ps1"
+                waiter.write_text(
+                    "param($Library,$Request,$Result)\n"
+                    "$ErrorActionPreference='Stop'\n. $Library\n"
+                    "Wait-RunBrokerResult -RequestPath $Request -ResultPath $Result\n",
+                    encoding="utf-8")
+                expected = {
+                    "malformed": ValueError, "missing": FileNotFoundError,
+                    "result_write": OSError, "completion_write": OSError,
+                    "worker_cancelled": KeyboardInterrupt,
+                }.get(scenario)
+                real_error = (KeyboardInterrupt("controlled cancellation") if scenario == "worker_cancelled"
+                    else RuntimeError("controlled scientific rejection") if scenario == "business_failure" else None)
+
+                def fault_write(path, document):
+                    if ((scenario == "result_write" and path == result_path)
+                            or (scenario == "completion_write" and path.name.endswith(".complete"))):
+                        raise OSError("controlled broker filesystem error")
+                    return actual_write(path, document)
+
+                def invoke(_session, **kwargs):
+                    broker_root = Path(kwargs["environment"]["MASS_SPECTROMETRY_OA_MR_BROKER_DIRECTORY"])
+                    envelope = broker_root / "child.request.json"
+                    actual = (root / "pending.json")
+                    actual.write_text("{bad" if scenario == "malformed" else json.dumps(
+                        dict(kind="field_comsol", request_path=str(request_source), output_path=str(result_path))),
+                        encoding="utf-8")
+                    actual.replace(envelope)
+                    completed = subprocess.run([pwsh, "-NoProfile", "-File", str(waiter),
+                        str(support), str(envelope), str(result_path)],
+                        cwd=root, capture_output=True, encoding="utf-8", timeout=15, check=False)
+                    try:
+                        self.assertIsInstance(completed.stdout, str)
+                        self.assertIsInstance(completed.stderr, str)
+                        if expected is not None:
+                            self.assertNotEqual(completed.returncode, 0)
+                            self.assertIn("Scientific action broker failed", completed.stderr)
+                            raise ProcessExecutionError("PowerShell stopped on broker failure signal", {})
+                        self.assertEqual(completed.returncode, 0, completed.stderr)
+                        return json.loads(result_path.read_bytes())
+                    finally:
+                        kwargs["after_process"]()
+
+                with (patch.object(broker, "current_managed_native_store", return_value={"store": object()}),
+                      patch.object(broker._powershell, "invoke", side_effect=invoke),
+                      patch.object(broker, "write_json_atomic", side_effect=fault_write),
+                      patch.object(mr_field_execution, "run_provider",
+                                   return_value={"status": "success"}, side_effect=real_error)):
+                    args = dict(operation_id="inert", script=waiter, arguments={}, limits={},
+                                source_records=[], workpoint_broker={"policy": {}, "limits": {}})
+                    if expected is None:
+                        result = broker._invoke_powershell(session, **args)
+                        self.assertEqual(result["status"], "failed" if real_error else "success")
+                        if real_error:
+                            self.assertEqual(result["error"]["message"], "controlled scientific rejection")
+                        continue
+                    with self.assertRaises(expected) as raised:
+                        broker._invoke_powershell(session, **args)
+                    self.assertIn(("controlled broker filesystem error" if expected is OSError
+                        else "controlled cancellation" if expected is KeyboardInterrupt
+                        else "args.json" if expected is FileNotFoundError else "line"), str(raised.exception))
+                    marker = root / "oa_mr_broker/broker_failed.json"
+                    self.assertEqual(json.loads(marker.read_bytes())["status"], "failed")
+                    self.assertIn(marker, raised.exception.failure_output_paths)
+                    self.assertFalse((root / "oa_mr_broker/child.request.json.complete").exists())
+
     def test_generic_condition_child_refuses_prism_modes(self):
         from msplatform.applications import mr_condition_execution as legacy
         store = object()

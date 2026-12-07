@@ -1595,8 +1595,12 @@ $config|ConvertTo-Json -Compress
                         source.index('function Assert-WorkpointNativeFamily')]
         with TemporaryDirectory() as temporary:
             root = Path(temporary)
-            (root/'trial_workpoint_store_result.json').write_text(json.dumps(dict(status='failed')))
+            output = root/'trial_workpoint_store_result.json'
+            output.write_text(json.dumps(dict(status='failed')), encoding='utf-8')
+            (root/'trial.workpoint.request.json.complete').write_text(json.dumps(dict(output=str(output))), encoding='utf-8')
+            support = str(RUNNER.parents[2]/'execution/resources/run_artifact_support.ps1').replace("'", "''")
             script = ('Set-StrictMode -Version Latest;$ErrorActionPreference="Stop";'
+                + f". '{support}';"
                 + helper + f"$package=@{{input_dir='{root}';result_dir='{root}'}};"
                 + f"$env:MASS_SPECTROMETRY_OA_MR_BROKER_DIRECTORY='{root}';"
                 + 'function Write-RunJson {param($Path,$Depth,$Value) $Value|ConvertTo-Json -Depth $Depth|Set-Content $Path};'

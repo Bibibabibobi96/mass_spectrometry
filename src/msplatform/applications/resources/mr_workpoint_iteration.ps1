@@ -392,7 +392,7 @@ function Invoke-WorkpointScientificChild {
   $pending=$brokerRequest+'.pending'
   Write-RunJson -Path $pending -Depth 20 -Value ([ordered]@{kind=$Kind;request_path=$requestPath;output_path=$resultPath})
   Move-Item -LiteralPath $pending -Destination $brokerRequest
-  while(-not(Test-Path -LiteralPath $resultPath -PathType Leaf)){Start-Sleep -Milliseconds 100}
+  Wait-RunBrokerResult -RequestPath $brokerRequest -ResultPath $resultPath
   $result=Get-Content -LiteralPath $resultPath -Raw -Encoding UTF8|ConvertFrom-Json -AsHashtable
   if($result.status-ne'success'){throw "Workpoint $Operation scientific action failed: $childId"}
   if([string]$result.run_id-ne$childId){throw "Workpoint $Operation Store result identity differs."}
@@ -525,7 +525,7 @@ function Invoke-OaMrStoreTrial {
   $brokerPending=$brokerRequest+'.pending'
   Write-RunJson -Path $brokerPending -Depth 20 -Value ([ordered]@{request_path=$requestPath;output_path=$transportPath})
   Move-Item -LiteralPath $brokerPending -Destination $brokerRequest
-  while(-not(Test-Path -LiteralPath $transportPath -PathType Leaf)){Start-Sleep -Milliseconds 100}
+  Wait-RunBrokerResult -RequestPath $brokerRequest -ResultPath $transportPath
   $script:lastOaMrResult=Get-Content -LiteralPath $transportPath -Raw|ConvertFrom-Json -Depth 30
   if([string]$script:lastOaMrResult.status-eq'failed'){throw "OA-MR scientific action failed: $($Arguments.RunId)"}
   if([string]$script:lastOaMrResult.run_id-ne[string]$Arguments.RunId){throw 'OA-MR Store result run identity differs.'}
@@ -701,7 +701,7 @@ function Invoke-WorkpointFixedGridAudit {
   $brokerRequest=Join-Path $brokerDirectory ($auditId+'.fixed-grid.request.json');$pending=$brokerRequest+'.pending'
   Write-RunJson -Path $pending -Depth 20 -Value ([ordered]@{kind='fixed_grid';request_path=$auditRequest;output_path=$auditResult})
   Move-Item -LiteralPath $pending -Destination $brokerRequest
-  while(-not(Test-Path -LiteralPath $auditResult -PathType Leaf)){Start-Sleep -Milliseconds 100}
+  Wait-RunBrokerResult -RequestPath $brokerRequest -ResultPath $auditResult
   $result=Get-Content -LiteralPath $auditResult -Raw -Encoding UTF8|ConvertFrom-Json -AsHashtable
   if($result.status-ne'success'){throw 'Fixed-grid audit scientific action failed.'}
   return [string]$result.manifest.path
@@ -744,7 +744,7 @@ function Request-MeasuredPrismModel {
   $pending=$request+'.pending'
   Write-RunJson -Path $pending -Depth 20 -Value ([ordered]@{kind='prism_model';request_path=$source;output_path=$output})
   Move-Item -LiteralPath $pending -Destination $request
-  while(-not(Test-Path -LiteralPath $output -PathType Leaf)){Start-Sleep -Milliseconds 100}
+  Wait-RunBrokerResult -RequestPath $request -ResultPath $output
   $result=Get-Content -LiteralPath $output -Raw|ConvertFrom-Json -AsHashtable
   if($result.status-ne'success'){throw 'Measured prism model Store publication failed.'}
   if([string]$result.run_id-ne$modelId-or-not$result.manifest.path-or-not$result.run_directory){throw 'Measured prism model Store receipt identity differs.'}

@@ -591,7 +591,7 @@ function Publish-CandidateBunchSource {
   $brokerRequest=Join-Path $brokerDirectory ($SourceRunId+'.source.request.json');$pending=$brokerRequest+'.pending'
   Write-RunJson -Path $pending -Depth 20 -Value ([ordered]@{kind='source_publication';request_path=$requestPath;output_path=$resultPath})
   Move-Item -LiteralPath $pending -Destination $brokerRequest
-  while(-not(Test-Path -LiteralPath $resultPath -PathType Leaf)){Start-Sleep -Milliseconds 100}
+  Wait-RunBrokerResult -RequestPath $brokerRequest -ResultPath $resultPath
   $result=Get-Content -LiteralPath $resultPath -Raw -Encoding UTF8|ConvertFrom-Json -AsHashtable
   if($result.status-ne'success'){throw "Candidate source publication failed: $SourceRunId"}
   return $result
@@ -610,7 +610,7 @@ function Invoke-CandidateScientificChild {
   $pending=$brokerRequest+'.pending'
   Write-RunJson -Path $pending -Depth 20 -Value ([ordered]@{kind=$Kind;request_path=$requestPath;output_path=$resultPath})
   Move-Item -LiteralPath $pending -Destination $brokerRequest
-  while(-not(Test-Path -LiteralPath $resultPath -PathType Leaf)){Start-Sleep -Milliseconds 100}
+  Wait-RunBrokerResult -RequestPath $brokerRequest -ResultPath $resultPath
   $result=Get-Content -LiteralPath $resultPath -Raw -Encoding UTF8|ConvertFrom-Json -AsHashtable
   if($result.status-ne'success'){throw "Candidate $Operation scientific action failed: $childId"}
   if([string]$result.run_id-ne$childId){throw "Candidate $Operation Store result identity differs."}
@@ -629,7 +629,7 @@ function Invoke-CandidateWorkpointChild {
   $pending=$brokerRequest+'.pending'
   Write-RunJson -Path $pending -Depth 20 -Value ([ordered]@{kind='workpoint';request_path=$requestPath;output_path=$resultPath})
   Move-Item -LiteralPath $pending -Destination $brokerRequest
-  while(-not(Test-Path -LiteralPath $resultPath -PathType Leaf)){Start-Sleep -Milliseconds 100}
+  Wait-RunBrokerResult -RequestPath $brokerRequest -ResultPath $resultPath
   $result=Get-Content -LiteralPath $resultPath -Raw -Encoding UTF8|ConvertFrom-Json -AsHashtable
   if($result.status-ne'success'){throw "Candidate workpoint scientific action failed: $childId"}
   return $result

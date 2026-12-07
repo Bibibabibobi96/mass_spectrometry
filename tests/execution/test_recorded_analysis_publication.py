@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import copy
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 import json
 import os
 from pathlib import Path
@@ -125,3 +125,78 @@ class RecordedAnalysisPublicationTests(unittest.TestCase):
                     request=self.request, build=Mock(side_effect=original))
         self.assertIs(raised.exception, original)
         self.assertTrue(any('secondary guard release failure' in note for note in original.__notes__))
+
+
+    def test_existing_layout_budget_and_required_assets_use_canonical_destination(self):
+        asset_work = self.store.new_work()
+        (asset_work / "data.bin").write_bytes(b"input")
+        asset_id = self.store.put_asset("analysis_fixture", "input", asset_work)
+        final_paths = []
+
+        def build(work, final_path):
+            self.assertNotEqual(work, final_path)
+            self.assertFalse(final_path.exists())
+            final_paths.append(final_path)
+            (work / "result.json").write_text(json.dumps({"read": str(final_path / "result.json")}), encoding="utf-8")
+            return {"scientific_decision": "FAIL"}
+
+        result, run_id, published = owner.publish_guarded_analysis(self.store, reserve_bytes=4096,
+            prepare=nullcontext((build, (asset_id,))), enforce_budget=True)
+        self.assertEqual(result, {"scientific_decision": "FAIL"})
+        self.assertEqual(self.store.inspect_run(run_id), published)
+        self.assertEqual(final_paths, [published])
+        self.assertEqual(self.store.run_status(run_id)["execution_status"], "succeeded")
+        self.assertFalse((published / "request.json").exists())
+        self.assertEqual(json.loads((published / "result.json").read_bytes()),
+                         {"read": str(published / "result.json")})
+        self.assertEqual(json.loads((published / "run_manifest.json").read_bytes())["required_assets"], [asset_id])
+
+    def test_existing_layout_failure_cancel_growth_capacity_and_secondary_error(self):
+        begin = self.store.begin_run
+        outcomes = (
+            ("business", 4096, RuntimeError("original business failure"), "failed", "original business failure"),
+            ("cancel", 4096, KeyboardInterrupt("original cancellation"), "cancelled", "original cancellation"),
+            ("growth", 1, None, "failed", "exceeds reserved budget"),
+            ("capacity", 2**62, None, "queued", "insufficient physical capacity"),
+        )
+        for name, budget, primary, expected, message in outcomes:
+            with self.subTest(name=name):
+                started = []
+                def capture():
+                    created = begin()
+                    started.append(created)
+                    return created
+                def build(work, _):
+                    (work / "partial.bin").write_bytes(b"retained")
+                    if primary is not None:
+                        raise primary
+                renderer = Mock(side_effect=build)
+                error_type = type(primary) if primary else OSError if name == "capacity" else ValueError
+                with patch.object(self.store, "begin_run", side_effect=capture):
+                    with self.assertRaisesRegex(error_type, message) as observed:
+                        owner.publish_guarded_analysis(self.store, reserve_bytes=budget,
+                            prepare=nullcontext((renderer, ())), enforce_budget=True)
+                if primary is not None:
+                    self.assertIs(observed.exception, primary)
+                run_id, work = started[0]
+                self.assertEqual(renderer.call_count, int(name != "capacity"))
+                self.assertEqual((work / "partial.bin").is_file(), name != "capacity")
+                status = self.store.run_status(run_id)
+                self.assertEqual((status["execution_status"], status["publication_status"]), (expected, "unpublished"))
+                self.assertIn(message, status["reason"])
+                self.assertIn("Store run_id: " + run_id, observed.exception.__notes__)
+
+        primary = RuntimeError("original renderer failure")
+        @contextmanager
+        def faulty_release():
+            try:
+                yield Mock(side_effect=primary), ()
+            finally:
+                raise OSError("secondary source cleanup failure")
+
+        with patch.object(self.store, "finish_run", side_effect=OSError("secondary status failure")):
+            with self.assertRaises(RuntimeError) as observed:
+                owner.publish_guarded_analysis(self.store, reserve_bytes=4096, prepare=faulty_release(), enforce_budget=True)
+        self.assertIs(observed.exception, primary)
+        self.assertTrue(any("secondary source cleanup failure" in note for note in primary.__notes__))
+        self.assertTrue(any("secondary status failure" in note for note in primary.__notes__))

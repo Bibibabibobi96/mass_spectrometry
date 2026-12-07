@@ -109,7 +109,7 @@
           "reason": "livelink_launcher_changed"
         },
         {
-          "exact": "tests/comsol/test_livelink_resource_stages.py",
+          "regex": "^tests/comsol/(?:[^/]+/)*[^/]+\\.py$",
           "reason": "livelink_resource_tests_changed"
         },
         {
@@ -126,10 +126,17 @@
         "arguments": [
           "-m",
           "unittest",
-          "tests.comsol.test_livelink_resource_stages"
+          "discover",
+          "-s",
+          "tests/comsol",
+          "-t",
+          "."
         ]
       },
-      "owner": "livelink_resource_stages_tests"
+      "owner": "livelink_resource_stages_tests",
+      "test_selection": {
+        "roots": ["tests/comsol/"]
+      }
     },
     {
       "stage": "longitudinal_fit_tests",
@@ -548,10 +555,6 @@
       "dependency_profile": "locked",
       "repository_gate_group": "fast",
       "matches": [
-        {
-          "exact": "tests/comsol/test_unclassified_support.py",
-          "reason": "rf_comsol_test_support_changed"
-        },
         {
           "regex": "^src/msplatform/(?:(?:applications/(?:rf_comparison_admission|rf_transport_analysis|rf_series_comparison|rf_source_comparison)|results/rf_source_comparison|analysis/particles/(?:rf_transport_comparison|rf_source_comparison))\\.py|execution/resources/rf_store_worker\\.ps1|applications/resources/rf_simion_continuation_support\\.ps1)$",
           "reason": "rf_recorded_comparison_changed"
@@ -4103,10 +4106,6 @@
           "reason": "rf_design_publication_changed"
         },
         {
-          "exact": "tests/comsol/test_unclassified_support.py",
-          "reason": "rf_comsol_test_support_changed"
-        },
-        {
           "regex": "^src/msplatform/(?:(?:applications/(?:rf_comparison_admission|rf_transport_analysis|rf_series_comparison|rf_source_comparison)|results/rf_source_comparison|analysis/particles/(?:rf_transport_comparison|rf_source_comparison))\\.py|execution/resources/rf_store_worker\\.ps1|applications/resources/rf_simion_continuation_support\\.ps1)$",
           "reason": "rf_recorded_comparison_changed"
         },
@@ -4634,7 +4633,7 @@
           "reason": "shared_resource_budget_dependency_changed"
         },
         {
-          "exact": "tests/components/ion_processor/run_future.ps1",
+          "regex": "^tests/components/ion_processor/(?:[^/]+/)*[^/]+\\.ps1$",
           "reason": "guide_production_test_runner_changed"
         },
         {
@@ -7383,7 +7382,7 @@
           "reason": "rf_recorded_comparison_changed"
         },
         {
-          "exact": "tests/components/rf_multipole_ion_optics/domain/run_production_probe.ps1",
+          "regex": "^tests/components/rf_multipole_ion_optics/domain/(?:[^/]+/)*[^/]+\\.ps1$",
           "reason": "rf_production_probe_changed"
         },
         {
@@ -8071,7 +8070,7 @@
           "reason": "rf_recorded_comparison_changed"
         },
         {
-          "exact": "tests/components/rf_multipole_ion_optics/domain/run_production_probe.ps1",
+          "regex": "^tests/components/rf_multipole_ion_optics/domain/(?:[^/]+/)*[^/]+\\.ps1$",
           "reason": "rf_production_probe_changed"
         },
         {
@@ -8217,7 +8216,7 @@
           "reason": "rf_recorded_comparison_changed"
         },
         {
-          "exact": "tests/components/rf_multipole_ion_optics/domain/run_production_probe.ps1",
+          "regex": "^tests/components/rf_multipole_ion_optics/domain/(?:[^/]+/)*[^/]+\\.ps1$",
           "reason": "rf_production_probe_changed"
         },
         {

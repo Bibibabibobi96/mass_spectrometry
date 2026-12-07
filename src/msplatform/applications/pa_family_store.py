@@ -300,15 +300,10 @@ def validate_ready_pa_publication(store, held: ExitStack, before: Mapping[str, A
         raise _identity.PAFamilyCacheError('PA generation belongs to a different Store') from exc
     if len(parts) != 5 or parts[:2] != ('assets', 'simion_pa_family') or parts[4] != 'generation':
         raise _identity.PAFamilyCacheError('PA generation has no exact Store asset path')
-    token, directory = held.enter_context(store.claim_token(parts[3]))
-    del token
-    if (directory / 'generation').resolve() != generation:
+    directory, sealed = held.enter_context(store.claim_with_records(parts[3]))
+    if (directory != store.root.joinpath(*parts[:4])
+            or (directory / 'generation').resolve() != generation):
         raise _identity.PAFamilyCacheError('PA generation claim differs')
-    with store._db() as db:
-        row = db.execute("SELECT path,records FROM assets WHERE id=? AND state='ready'", (parts[3],)).fetchone()
-    if row is None or row[0] != '/'.join(parts[:4]):
-        raise _identity.PAFamilyCacheError('PA generation is not ready in this Store')
-    sealed = json.loads(row[1])
     record = sealed.get('generation/' + _records.MANIFEST_NAME)
     if not isinstance(record, dict):
         raise _identity.PAFamilyCacheError('PA generation manifest is not sealed')

@@ -2,12 +2,13 @@
 from functools import partial
 from msplatform.contracts.native_process_receipt import validate_writer_completion
 import copy
+import unittest
 
 from msplatform.adapters.simion.split_scalar_workbench import project_split_scalar_world, WORLD_SLOTS
-from tests.contracts.test_split_scalar_binding import SplitScalarBindingTests
+from tests.contracts.test_split_scalar_binding import SplitScalarBindingFixture
 
 
-class SplitScalarWorldTests(SplitScalarBindingTests):
+class SplitScalarWorldTests(SplitScalarBindingFixture, unittest.TestCase):
     def _owner_field_fixture(self):
         """Build tiny sealed test-only producers; no bytes are native solver evidence."""
         import json
@@ -437,11 +438,19 @@ class SplitScalarWorldTests(SplitScalarBindingTests):
         self.assertEqual(product["metadata"]["fly_calls"], 0)
 
     def test_lua_core_rejects_swapped_world_priority_before_native_open(self):
+        import os
         from pathlib import Path
+        import shutil
         import subprocess
-        lua = Path("C:/Program Files/SIMION-2020/lua.exe")
-        if not lua.is_file():
-            self.skipTest("standalone Lua unavailable")
+        if "SIMION_LUA_EXE" in os.environ:
+            lua = os.environ["SIMION_LUA_EXE"]
+            self.assertTrue(lua, "Explicit SIMION_LUA_EXE is empty")
+            self.assertTrue(Path(lua).is_file(), f"Explicit SIMION_LUA_EXE is unavailable: {lua}")
+            lua = str(Path(lua).resolve())
+        else:
+            lua = shutil.which("lua") or shutil.which("lua5.1")
+            if lua is None:
+                self.skipTest("standalone Lua unavailable")
         root = self.helper.root
         control = root / "empty.fly2"
         control.write_text("particles{coordinates=0,}", encoding="ascii")
@@ -456,6 +465,6 @@ class SplitScalarWorldTests(SplitScalarBindingTests):
         harness = root / "reject-world.lua"
         harness.write_text("local spec=" + lua_value(spec) + "\n" +
             "assert(loadfile(" + lua_value(str(native_resource_path("iob_core.lua"))) + "))()(spec,'build_geometry',function(s) return s end)\n", encoding="utf-8")
-        result = subprocess.run([str(lua), str(harness)], cwd=root, capture_output=True, text=True, timeout=15)
+        result = subprocess.run([lua, str(harness)], cwd=root, capture_output=True, text=True, timeout=15)
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("IOB role/order differs", result.stderr)

@@ -612,7 +612,7 @@ try{
     Write-RunJson -Path $safeExitBrokerPending -Depth 20 -Value ([ordered]@{
       request_path=$safeExitRequestPath;output_path=$safeExitResultPath})
     Move-Item -LiteralPath $safeExitBrokerPending -Destination $safeExitBrokerRequest
-    while(-not(Test-Path -LiteralPath $safeExitResultPath -PathType Leaf)){Start-Sleep -Milliseconds 100}
+    Wait-RunBrokerResult -RequestPath $safeExitBrokerRequest -ResultPath $safeExitResultPath
     $safeExitResult=Get-Content -LiteralPath $safeExitResultPath -Raw -Encoding UTF8|ConvertFrom-Json -AsHashtable
     if($safeExitResult.status-ne'success'){throw "Safe-exit scientific action failed: $safeExitId"}
     if([string]$safeExitResult.run_id-ne$safeExitId){throw 'Safe-exit Store result run identity differs.'}

@@ -1485,7 +1485,7 @@ exit 0
     def test_ip_tests_preserve_actual_integration_fixture_consumers(self) -> None:
         prefix = "tests/components/ion_processor/"
         for relative in ("test_owner_finalization_recovery.py", "test_removed.py",
-                         "analysis/test_unrelated.py", "nested/test_removed.py"):
+                         "analysis/test_unrelated.py", "nested/test_removed.py", "run_future.ps1.bak"):
             with self.subTest(relative=relative):
                 stages = self.routed_stages(
                 ("src/msplatform/components/ion_processor/"
@@ -1495,7 +1495,8 @@ exit 0
         for relative in ("test_functional.py", "__init__.py",
                          "test_support/unknown_helper.py", "test_support/test_helper.py",
                          "nested/support/test_helper.py", "analysis/retained_provider.py",
-                         "analysis/unknown_provider.py", "run_future.ps1"):
+                         "analysis/unknown_provider.py", "run_future.ps1", "run_barrier_oracle.ps1",
+                         "nested/run_ion_witness.ps1"):
             with self.subTest(relative=relative):
                 stages = self.routed_stages(
                 ("src/msplatform/components/ion_processor/"
@@ -1726,9 +1727,13 @@ foreach ($entry in $invalid) {
             "src/msplatform/components/rf_multipole/compile_design_request.py",
             "tests/components/rf_multipole_ion_optics/test_support/historical_contracts.py",
             "tests/components/rf_multipole_ion_optics/domain/run_production_probe.ps1",
+            "tests/components/rf_multipole_ion_optics/domain/run_field_oracle.ps1",
+            "tests/components/rf_multipole_ion_optics/domain/nested/run_variant_witness.ps1",
         ):
             with self.subTest(path=path):
                 self.assertTrue(stages.issubset(self.routed_stages(path)))
+        self.assertFalse(stages.intersection(self.routed_stages(
+            "tests/components/rf_multipole_ion_optics/domain/run_production_probe.ps1.bak")))
         for old in ("rf_quadrupole_ion_optics", "rf_hexapole_ion_optics", "rf_octupole_ion_optics"):
             self.assertFalse(any(route.get("owner") == old for route in self.routes))
             self.assertFalse(any(route["command"].get("script") == f"projects/{old}/verify_project.ps1" for route in self.routes))
@@ -2616,13 +2621,13 @@ exit ([int]$env:CI_FIXTURE_EXIT)
             self.routed_stages("tests/comsol/test_livelink_resource_stages.py"),
             {"livelink_resource_stages_tests": "livelink_resource_tests_changed"},
         )
-        for path in (
-            "src/msplatform/adapters/comsol/launcher/run_comsol_r2025b.ps1",
-            "tests/comsol/test_unclassified_support.py",
-        ):
-            with self.subTest(path=path):
-                self.assertIn("rf_multipole_domain_tests", self.routed_stages(path))
-                self.assertIn("rf_multipole_generated_publications", self.routed_stages(path))
+        launcher = self.routed_stages("src/msplatform/adapters/comsol/launcher/run_comsol_r2025b.ps1")
+        self.assertIn("rf_multipole_domain_tests", launcher)
+        self.assertIn("rf_multipole_generated_publications", launcher)
+        self.assertEqual(self.routed_stages("tests/comsol/test_saved_source_support.py"),
+                         {"livelink_resource_stages_tests": "livelink_resource_tests_changed"})
+        self.assertNotIn("livelink_resource_stages_tests",
+                         self.routed_stages("tests/comsol/test_quadrupole_stability.m"))
         self.assertEqual(
             self.routed_stages("tests/comsol/test_livelink_environment.ps1"),
             {"livelink_environment": "livelink_environment_test_changed"},

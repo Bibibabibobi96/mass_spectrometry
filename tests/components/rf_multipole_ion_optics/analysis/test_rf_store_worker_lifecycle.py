@@ -21,12 +21,18 @@ from msplatform.execution.owner import recover_store_stage
 @unittest.skipUnless(shutil.which("pwsh"), "PowerShell required for RF receipt transport")
 class RfMassFilterConfigurationTests(unittest.TestCase):
     def test_scientific_configuration_is_published_only_after_verified_stop(self):
+        self._exercise_configuration("comsol")
+
+    def test_prepared_simion_mass_filter_configuration_is_published_only_after_verified_stop(self):
+        self._exercise_configuration("simion")
+
+    def _exercise_configuration(self, solver):
         from types import SimpleNamespace
         from msplatform.execution import rf_worker
         from msplatform.execution.retention import build_run_manifest
         from msplatform.io.manifest_records import verify_record
 
-        role = "rf_quadrupole_comsol_mass_filter_run_config"
+        role = f"rf_quadrupole_{solver}_mass_filter_run_config"
         run_id = "20261206_072500__test__python__mass-config"
         resources = Path(rf_worker.__file__).parent / "resources"
         support = resources / "rf_store_worker.ps1"
@@ -55,12 +61,13 @@ if ($Scenario -eq 'missing_receipt') {exit 1}
 $status = if ($Scenario -in @('failed_bound','failed_early')) {'failed'} else {'success'}
 Write-RfStoreWorkerCompletion -Request $request -Status $status -Summary @{status=$status} `
     -WriterCompletion @{operations=@();resource_releases=@()} -WritersStopped ($Scenario -ne 'unconfirmed_writer')
-if ($Scenario -eq 'outside') {
+if ($Scenario -in @('outside','private_output')) {
     $target=Join-Path $package.input_dir 'outside-owned-work.json'
     Copy-Item -LiteralPath $package.configuration_contribution -Destination $target
     $receiptPath=Join-Path $package.result_dir 'store_worker_completion.json'
     $receipt=Get-Content -LiteralPath $receiptPath -Raw | ConvertFrom-Json -AsHashtable
-    $receipt.configuration_contribution=New-RfStoreFileRecord $target
+    if ($Scenario -eq 'outside') {$receipt.configuration_contribution=New-RfStoreFileRecord $target}
+    else {$receipt.output_paths=@($package.configuration_contribution)}
     Write-RunJson -Atomic -Path $receiptPath -Value $receipt -Depth 100
 }
 if ($Scenario -eq 'tampered') {Add-Content -LiteralPath $package.configuration_contribution -Value ' '}
@@ -91,10 +98,11 @@ if ($Scenario -in @('failed_bound','failed_early','unconfirmed_writer')) {exit 1
             "collision": (ValueError, "^RF worker configuration contribution overwrites owner inputs$"),
             "forged_identity": (ValueError, "^RF worker configuration contribution identity differs$"),
             "outside": (ValueError, "^RF worker configuration contribution path differs$"),
+            "private_output": (ValueError, "^RF worker cannot publish private native work$"),
             "symlink": (ValueError, "^RF worker configuration contribution path differs$"),
         }
         scenarios = ("success", "failed_bound", "failed_early", "missing_receipt", "unconfirmed_writer",
-                     "tampered", "collision", "forged_identity", "outside")
+                     "tampered", "collision", "forged_identity", "outside", "private_output")
         if os.name != "nt":  # Windows symlinks require optional developer-mode privilege.
             scenarios += ("symlink",)
         for scenario in scenarios:
@@ -116,11 +124,19 @@ if ($Scenario -in @('failed_bound','failed_early','unconfirmed_writer')) {exit 1
                     inputs=dict(execution_request=str(request_path), owner_authority_0=str(authority_path),
                                 capacity_policy=str(policy_path)), parameters=dict(capability="original"))
                 config_path.write_text(json.dumps(original), encoding="utf-8")
-                (run / "inputs/fixture.json").write_text(json.dumps(dict(run_id=run_id, role=role,
-                    inputs=dict(baseline=str(science_path)), parameters=dict(lifecycle_stage="inputs_frozen"),
-                    frozen_python={}, compiled_solver_numerics={}, solver_numerics_contract_id="fixture",
-                    solver_numerics_contract_logical_sha256="fixture", solver_numerics_profile_id="fixture",
-                    numerical_experiment_id=None)), encoding="utf-8")
+                scientific = dict(run_id=run_id, role=role, inputs=dict(baseline=str(science_path)),
+                                  parameters=dict(lifecycle_stage="inputs_frozen"), frozen_python={})
+                if solver == "comsol":
+                    scientific.update(compiled_solver_numerics={}, solver_numerics_contract_id="fixture",
+                        solver_numerics_contract_logical_sha256="fixture", solver_numerics_profile_id="fixture",
+                        numerical_experiment_id=None)
+                else:
+                    scientific.update(schema_version=2, project=original["project"], mode=original["mode"],
+                        artifact_retention=original["artifact_retention"], project_root=str(root/"component"),
+                        provenance={}, output_dir=str(run/"results"), run_dir=str(run), rf_steps_per_period=20,
+                        trajectory_quality=0, rf_peak_v=10., dc_amplitude_v=0., frequency_hz=1.,
+                        waveform="sine", parent_resolved_design_sha256="fixture", particles=20, execution_batch_count=2)
+                (run / "inputs/fixture.json").write_text(json.dumps(scientific), encoding="utf-8")
                 script = root / "inert.ps1"
                 script.write_text(template.replace("__WRITER__", str(writer).replace("'", "''"))
                     .replace("__SUPPORT__", str(support).replace("'", "''")), encoding="utf-8")
@@ -143,7 +159,7 @@ if ($Scenario -in @('failed_bound','failed_early','unconfirmed_writer')) {exit 1
                       patch.object(rf_worker, "guarded_file_identity", side_effect=identity_guard),
                       patch("msplatform.execution.processes.run_job_bound_worker", side_effect=inert_job)):
                     params = dict(script=script, arguments=["-Scenario", scenario], run_id=run_id,
-                                  input_paths=[], use_job=True, configuration_role=role)
+                                  input_paths=[], use_job=solver == "comsol", configuration_role=role)
                     if scenario in uncontrolled:
                         with self.assertRaisesRegex(RuntimeError, "RF worker failed"):
                             rf_worker._execute_worker(session, **params)
@@ -158,6 +174,10 @@ if ($Scenario -in @('failed_bound','failed_early','unconfirmed_writer')) {exit 1
                 self.assertEqual(changes, [True] if scenario in uncontrolled else [True, False])
                 if scenario in {"success", "failed_bound"}:
                     self.assertEqual(current["role"], role)
+                    if solver == "simion":
+                        self.assertEqual(current["execution_batch_count"], 2)
+                        self.assertEqual(current["artifact_retention"], original["artifact_retention"])
+                        self.assertEqual(current["mode"], original["mode"])
                     self.assertEqual(current["inputs"]["baseline"], str(science_path))
                     self.assertEqual(current["parameters"], dict(capability="original", lifecycle_stage="inputs_frozen"))
                     for name, value in original["inputs"].items():
