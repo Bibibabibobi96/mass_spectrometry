@@ -1,0 +1,531 @@
+diff --git a/src/msplatform/adapters/simion/tof_assembly_interface.py b/src/msplatform/adapters/simion/tof_assembly_interface.py
+deleted file mode 100644
+index d7b22f0e20f381453058a2cce0d5bdc8c2bbc5ed..0000000000000000000000000000000000000000
+--- a/src/msplatform/adapters/simion/tof_assembly_interface.py
++++ /dev/null
+@@ -1,17 +0,0 @@
+-"""Encode the explicit schema-1 native electrode interface for OA–TOF."""
+-from __future__ import annotations
+-
+-from msplatform.components.single_reflection_oa_tof.accelerator_geometry import _resolve_side_entry_port
+-from msplatform.adapters.simion.tof_geometry import resolve_physical_geometry
+-
+-
+-def resolve_component_geometry_interface(resolved, *, projection, geometry_profile_id, schema_version=1):
+-    if type(schema_version) is not int or schema_version != 1:
+-        raise ValueError("oaTOF component geometry interface requires explicit schema_version 1")
+-    port = _resolve_side_entry_port(projection, geometry_profile_id=geometry_profile_id)
+-    electrodes = [{key: item[key] for key in ("component_electrode_id", "role", "electrical_group_id")}
+-                  for item in resolve_physical_geometry(resolved, accelerator_projection=projection)["electrodes"]]
+-    return dict(schema_version=1, role="component_geometry_interface",
+-        project_id="single_reflection_oa_tof_mass_analyzer", variant_id=projection.variant_id,
+-        geometry_profile_id=geometry_profile_id, local_frame_id=projection.local_frame_id,
+-        length_unit="mm", ports={"side_entry":port}, component_electrodes=electrodes)
+diff --git a/src/msplatform/components/single_reflection_oa_tof/config/two_zone_consumer_routing.json b/src/msplatform/components/single_reflection_oa_tof/config/two_zone_consumer_routing.json
+deleted file mode 100644
+index 3927824..0000000
+--- a/src/msplatform/components/single_reflection_oa_tof/config/two_zone_consumer_routing.json
++++ /dev/null
+@@ -1,27 +0,0 @@
+-{
+-  "schema_version": 2,
+-  "role": "oa_tof_two_zone_consumer_routing",
+-  "project_id": "single_reflection_oa_tof_mass_analyzer",
+-  "coverage_semantics": "static_input_routing_only",
+-  "consumers": {
+-    "comsol": {
+-      "input": "resolved_geometry.json + validated shared N=100 original source",
+-      "entrypoint": "msplatform.compute.api.calculate",
+-      "binding": "OaTwoZoneComsolRequest: original resolved two-zone contract, analysis contract, exact validated N100 source and seed",
+-      "output": "oa_two_zone_saved_model; completed or explicitly failed postprocess state",
+-      "request_type": "msplatform.compute.oa_two_zone_comsol.OaTwoZoneComsolRequest"
+-    },
+-    "simion": {
+-      "input": "resolved_geometry.json + exact original source and current GUI layout product",
+-      "entrypoint": "msplatform.compute.api.calculate",
+-      "binding": "OaTwoZoneSimionEvaluationRequest: exact contract, baseline, source, validated non-release template registration and seed",
+-      "output": "oa_two_zone_simion_evaluation; actual N100/Q8 protected runtime and finite census",
+-      "request_type": "msplatform.compute.oa_two_zone_simion.OaTwoZoneSimionEvaluationRequest"
+-    }
+-  },
+-  "limitations": [
+-    "This contract checks static routing of approved original two-zone design materials.",
+-    "Solver completion and native model readback require their own evidence.",
+-    "Engineering STEP export is an independent geometry request."
+-  ]
+-}
+diff --git a/src/msplatform/components/single_reflection_oa_tof/consumer_routing.py b/src/msplatform/components/single_reflection_oa_tof/consumer_routing.py
+deleted file mode 100644
+index 6755e2f..0000000
+--- a/src/msplatform/components/single_reflection_oa_tof/consumer_routing.py
++++ /dev/null
+@@ -1,20 +0,0 @@
+-"""Pure rebuild-effect coverage for explicit OA consumer declarations."""
+-from __future__ import annotations
+-
+-def verify_routing_coverage(consumer_contract: dict, variable_catalog: dict) -> None:
+-    if (type(consumer_contract.get("schema_version")) is not int or consumer_contract["schema_version"]!=2
+-            or consumer_contract.get("role")!="oa_tof_two_zone_consumer_routing"
+-            or consumer_contract.get("project_id")!="single_reflection_oa_tof_mass_analyzer"
+-            or consumer_contract.get("coverage_semantics")!="static_input_routing_only"):
+-        raise ValueError("unsupported OA two-zone consumer routing")
+-    consumers = set(consumer_contract.get("consumers", {}))
+-    routed_effects = {"comsol", "simion"}
+-    if consumers - routed_effects:
+-        raise ValueError("OA two-zone consumer routing only accepts scientific consumers")
+-    missing = []
+-    for variable in variable_catalog.get("variables", []):
+-        for effect in set(variable.get("rebuild_effects", [])) & routed_effects:
+-            if effect not in consumers:
+-                missing.append(f"{variable['variable_id']}:{effect}")
+-    if missing:
+-        raise ValueError("OA two-zone consumer routing is incomplete: " + ", ".join(sorted(missing)))
+diff --git a/src/msplatform/execution/oa_source_closure.py b/src/msplatform/execution/oa_source_closure.py
+index bcd3536..41b1ced 100644
+--- a/src/msplatform/execution/oa_source_closure.py
++++ b/src/msplatform/execution/oa_source_closure.py
+@@ -28,7 +28,6 @@ HISTORICAL_ROLE = "oa_tof_candidate_execution_source_closure"
+ # This is intentionally an auditable allowlist, not dependency discovery.
+ # Keep paths repository-relative and use forward slashes in the machine record.
+ SCIENCE_RELATIVE_PATHS = (
+-    "src/msplatform/components/single_reflection_oa_tof/config/two_zone_consumer_routing.json",
+     "src/msplatform/components/single_reflection_oa_tof/config/design_variables.json",
+     "src/msplatform/components/orthogonal_accelerator/component_contract.json",
+     "src/msplatform/adapters/simion/resources/two_zone_accelerator.gem",
+diff --git a/tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_candidate_design.py b/tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_candidate_design.py
+index 6ddd6c9..277f940 100644
+--- a/tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_candidate_design.py
++++ b/tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_candidate_design.py
+@@ -13,7 +13,6 @@ from msplatform.contracts.machine_contracts import load_json, sha256
+ from msplatform.applications.oa_design import write_design_materials as _write_candidate
+ from msplatform.inputs.oa_simion_inputs import SimionInputsRequest
+ from msplatform.applications.oa_simion_inputs import prepare_simion_inputs
+-from msplatform.components.single_reflection_oa_tof.consumer_routing import verify_routing_coverage
+ 
+ from tests.components.single_reflection_oa_tof_mass_analyzer.analysis.test_support.candidate_fixtures import (
+     CandidateFixtures,
+@@ -282,19 +281,6 @@ class CandidateDesignTests(CandidateFixtures, unittest.TestCase):
+             program = generated["program"]
+             self.assertIn("adjustable accelerator_ring_width_mm=6.0", program.read_text(encoding="utf-8"))
+ 
+-
+-
+-
+-
+-
+-    def test_missing_consumer_route_is_rejected(self):
+-        consumer_contract = load_json(PROJECT_ROOT / "config" / "two_zone_consumer_routing.json")
+-        variable_catalog = load_json(PROJECT_ROOT / "config" / "design_variables.json")
+-        del consumer_contract["consumers"]["simion"]
+-        with self.assertRaisesRegex(ValueError, "OA two-zone consumer routing is incomplete"):
+-            verify_routing_coverage(consumer_contract, variable_catalog)
+-
+-
+     def test_oa_placeholder_layout_source_is_nonphysical_and_has_fixed_slot_order(self):
+         gem = (PROJECT_ROOT.parents[1] / "adapters/simion/resources" / "oa_layout_placeholder.gem").read_text(encoding="utf-8")
+         builder = (PROJECT_ROOT.parents[1] / "adapters/simion/resources" / "build_oa_layout_placeholders.lua").read_text(encoding="utf-8")
+@@ -483,17 +469,3 @@ class CandidateDesignTests(CandidateFixtures, unittest.TestCase):
+             with self.assertRaisesRegex(ValueError,'author inputs changed'):
+                 prepare_design_materials(request,'20261203_120000__test__cross__approved-design',**args)
+             self.assertEqual({p:p.read_bytes() for p in snapshot},snapshot)
+-
+-
+-    def test_two_zone_routing_is_current_static_input_and_rejects_retired_identity(self):
+-        contract=load_json(PROJECT_ROOT/'config/two_zone_consumer_routing.json')
+-        catalog=load_json(PROJECT_ROOT/'config/design_variables.json')
+-        before=copy.deepcopy(contract)
+-        verify_routing_coverage(contract,catalog)
+-        self.assertEqual(contract,before)
+-        self.assertEqual(set(contract['consumers']),{'comsol','simion'})
+-        self.assertTrue(all(value['entrypoint']=='msplatform.compute.api.calculate' for value in contract['consumers'].values()))
+-        for fields in (dict(schema_version=1),dict(schema_version=True),dict(schema_version=2.0),dict(role='oa_tof_candidate_consumer_contract')):
+-            with self.subTest(fields=fields),self.assertRaisesRegex(ValueError,'unsupported OA two-zone'):
+-                verify_routing_coverage(dict(contract,**fields),catalog)
+-        self.assertFalse((PROJECT_ROOT/'config/candidate_consumers.json').exists())
+diff --git a/src/msplatform/components/rf_multipole/config/design_profiles.json b/src/msplatform/components/rf_multipole/config/design_profiles.json
+index 9741bfe174fd1fbb041a32722779c433ead8f260..a372e7a7cd4cfeb79ce042c76fd1a84532f323ae 100644
+--- a/src/msplatform/components/rf_multipole/config/design_profiles.json
++++ b/src/msplatform/components/rf_multipole/config/design_profiles.json
+@@ -161,7 +161,7 @@
+       "design_profile_id": "hexapole_no_acceleration_full_length",
+       "mode_id": "no_acceleration_full_length",
+       "design_request": "variants/hexapole/config/requests/mechanical_base.json",
+-      "design_variables": "variants/hexapole/config/design_variables.json",
++      "design_variables": "variants/quadrupole/config/design_variables.json",
+       "optimization_envelope": "variants/hexapole/config/optimization_envelope.json",
+       "sha256": {
+         "design_request": "0C611CEFD8059CAE88001111418AD21FECC2C9616448128A03F3B103F83DA744",
+@@ -187,7 +187,7 @@
+       "design_profile_id": "hexapole_segmented_rod_axial_acceleration",
+       "mode_id": "segmented_rod_axial_acceleration",
+       "design_request": "variants/hexapole/config/requests/mechanical_base.json",
+-      "design_variables": "variants/hexapole/config/design_variables.json",
++      "design_variables": "variants/quadrupole/config/design_variables.json",
+       "optimization_envelope": "variants/hexapole/config/optimization_envelope.json",
+       "sha256": {
+         "design_request": "0C611CEFD8059CAE88001111418AD21FECC2C9616448128A03F3B103F83DA744",
+diff --git a/src/msplatform/components/rf_multipole/variants/hexapole/README.md b/src/msplatform/components/rf_multipole/variants/hexapole/README.md
+index 98b4794ab6a0fb7696422dfdd0741cfcdc9ecb47..3323203584349db885da165656eee6e0938a47ff 100644
+--- a/src/msplatform/components/rf_multipole/variants/hexapole/README.md
++++ b/src/msplatform/components/rf_multipole/variants/hexapole/README.md
+@@ -13,7 +13,7 @@
+ 
+ ## 专属输入
+ 
+-[机械base](config/requests/mechanical_base.json)、[变量](config/design_variables.json)、[包络](config/optimization_envelope.json)、[圆杆场筛选](config/round_rod_field_screen.json)。
++[机械base](config/requests/mechanical_base.json)、[变量](../quadrupole/config/design_variables.json)、[包络](config/optimization_envelope.json)、[圆杆场筛选](config/round_rod_field_screen.json)。
+ 
+ 当前可装配提供者默认裸杆；显式接地壳及连续接地端盖采用项目共同几何合同，外部光学单独装配。
+ 这里保留机械、圆杆近似与工程比较输入。P0 RF基线在新的具名科学合同建立前保持不变；
+diff --git a/src/msplatform/components/rf_multipole/variants/hexapole/config/design_variables.json b/src/msplatform/components/rf_multipole/variants/hexapole/config/design_variables.json
+deleted file mode 100644
+index c4ad7abaed84fb9904e200f0c7d576e6cbd0585f..0000000000000000000000000000000000000000
+--- a/src/msplatform/components/rf_multipole/variants/hexapole/config/design_variables.json
++++ /dev/null
+@@ -1,300 +0,0 @@
+-{
+-  "schema_version": 2,
+-  "role": "project_design_variable_catalog",
+-  "project_id": "rf_multipole_ion_optics",
+-  "family_id": "rf_multipole_ion_optics",
+-  "optimization_strategy": "multipole_design_request_compilation",
+-  "range_policy": "One catalog governs the family-experiment mechanical base and all typed electrical modes; coupled geometry constraints remain mandatory.",
+-  "variables": [
+-    {
+-      "variable_id": "inscribed_radius_r0",
+-      "label": "Inscribed field radius",
+-      "kind": "continuous",
+-      "optimization_role": "geometry",
+-      "json_pointer": "/geometry_mm/inscribed_radius_r0",
+-      "unit": "mm",
+-      "minimum": 2.0,
+-      "maximum": 8.0,
+-      "compile_status": "compiler_governed",
+-      "rebuild_effects": [
+-        "theory",
+-        "resolved",
+-        "comsol",
+-        "simion"
+-      ]
+-    },
+-    {
+-      "variable_id": "rod_radius_ratio",
+-      "label": "Rod radius to r0 ratio",
+-      "kind": "continuous",
+-      "optimization_role": "geometry",
+-      "json_pointer": "/geometry_mm/rod_radius_ratio",
+-      "unit": "ratio",
+-      "minimum": 0.35,
+-      "maximum": 0.65,
+-      "compile_status": "compiler_governed",
+-      "rebuild_effects": [
+-        "theory",
+-        "resolved",
+-        "comsol",
+-        "simion"
+-      ]
+-    },
+-    {
+-      "variable_id": "rod_z_min",
+-      "label": "Rod lower axial bound",
+-      "kind": "continuous",
+-      "optimization_role": "geometry",
+-      "json_pointer": "/geometry_mm/rod_z_min",
+-      "unit": "mm",
+-      "minimum": 0.0,
+-      "maximum": 20.0,
+-      "compile_status": "compiler_governed",
+-      "rebuild_effects": [
+-        "resolved",
+-        "comsol",
+-        "simion",
+-        "spatial_interface"
+-      ]
+-    },
+-    {
+-      "variable_id": "rod_z_max",
+-      "label": "Rod upper axial bound",
+-      "kind": "continuous",
+-      "optimization_role": "geometry",
+-      "json_pointer": "/geometry_mm/rod_z_max",
+-      "unit": "mm",
+-      "minimum": 40.0,
+-      "maximum": 160.0,
+-      "compile_status": "compiler_governed",
+-      "rebuild_effects": [
+-        "resolved",
+-        "comsol",
+-        "simion",
+-        "spatial_interface"
+-      ]
+-    },
+-    {
+-      "variable_id": "working_region_radius",
+-      "label": "Numerical working-region radius",
+-      "kind": "continuous",
+-      "optimization_role": "geometry",
+-      "json_pointer": "/geometry_mm/numerical_domain/working_region_radius_mm",
+-      "unit": "mm",
+-      "minimum": 1.0,
+-      "maximum": 8.0,
+-      "compile_status": "compiler_governed",
+-      "rebuild_effects": [
+-        "resolved",
+-        "comsol",
+-        "simion",
+-        "spatial_interface"
+-      ]
+-    },
+-    {
+-      "variable_id": "vacuum_z_min",
+-      "label": "Vacuum lower axial bound",
+-      "kind": "continuous",
+-      "optimization_role": "geometry",
+-      "json_pointer": "/geometry_mm/numerical_domain/z_min_mm",
+-      "unit": "mm",
+-      "minimum": -40.0,
+-      "maximum": 0.0,
+-      "compile_status": "compiler_governed",
+-      "rebuild_effects": [
+-        "resolved",
+-        "comsol",
+-        "simion",
+-        "spatial_interface"
+-      ]
+-    },
+-    {
+-      "variable_id": "vacuum_z_max",
+-      "label": "Vacuum upper axial bound",
+-      "kind": "continuous",
+-      "optimization_role": "geometry",
+-      "json_pointer": "/geometry_mm/numerical_domain/z_max_mm",
+-      "unit": "mm",
+-      "minimum": 40.0,
+-      "maximum": 200.0,
+-      "compile_status": "compiler_governed",
+-      "rebuild_effects": [
+-        "resolved",
+-        "comsol",
+-        "simion",
+-        "spatial_interface"
+-      ]
+-    },
+-    {
+-      "variable_id": "rf_amplitude",
+-      "label": "RF amplitude per polarity group",
+-      "kind": "continuous",
+-      "optimization_role": "drive",
+-      "json_pointer": "/drive/rf_amplitude_V_zero_to_peak_per_group",
+-      "unit": "V",
+-      "minimum": 10.0,
+-      "maximum": 500.0,
+-      "compile_status": "compiler_governed",
+-      "rebuild_effects": [
+-        "theory",
+-        "resolved",
+-        "comsol",
+-        "simion"
+-      ]
+-    },
+-    {
+-      "variable_id": "dc_amplitude",
+-      "label": "DC amplitude per polarity group",
+-      "kind": "continuous",
+-      "optimization_role": "drive",
+-      "json_pointer": "/drive/dc_amplitude_V_per_group",
+-      "unit": "V",
+-      "minimum": -250.0,
+-      "maximum": 250.0,
+-      "compile_status": "compiler_governed",
+-      "rebuild_effects": [
+-        "theory",
+-        "resolved",
+-        "comsol",
+-        "simion"
+-      ]
+-    },
+-    {
+-      "variable_id": "common_mode_offset",
+-      "label": "Common mode offset",
+-      "kind": "continuous",
+-      "optimization_role": "drive",
+-      "json_pointer": "/drive/common_mode_offset_V",
+-      "unit": "V",
+-      "minimum": -250.0,
+-      "maximum": 250.0,
+-      "compile_status": "compiler_governed",
+-      "rebuild_effects": [
+-        "theory",
+-        "resolved",
+-        "comsol",
+-        "simion"
+-      ]
+-    },
+-    {
+-      "variable_id": "rf_frequency",
+-      "label": "RF frequency",
+-      "kind": "continuous",
+-      "optimization_role": "drive",
+-      "json_pointer": "/drive/frequency_Hz",
+-      "unit": "Hz",
+-      "minimum": 100000.0,
+-      "maximum": 5000000.0,
+-      "compile_status": "compiler_governed",
+-      "rebuild_effects": [
+-        "theory",
+-        "resolved",
+-        "comsol",
+-        "simion"
+-      ]
+-    },
+-    {
+-      "variable_id": "rf_phase",
+-      "label": "RF phase",
+-      "kind": "continuous",
+-      "optimization_role": "drive",
+-      "json_pointer": "/drive/phase_rad",
+-      "unit": "rad",
+-      "minimum": -3.141592653589793,
+-      "maximum": 3.141592653589793,
+-      "compile_status": "compiler_governed",
+-      "rebuild_effects": [
+-        "theory",
+-        "resolved",
+-        "comsol",
+-        "simion"
+-      ]
+-    },
+-    {
+-      "variable_id": "segment_count",
+-      "label": "Uniform segment count",
+-      "kind": "integer",
+-      "optimization_role": "segmentation",
+-      "json_pointer": "/segmentation/segment_count",
+-      "unit": "count",
+-      "minimum": 2,
+-      "maximum": 20,
+-      "compile_status": "compiler_governed",
+-      "rebuild_effects": [
+-        "resolved",
+-        "comsol",
+-        "simion"
+-      ]
+-    },
+-    {
+-      "variable_id": "intersegment_gap",
+-      "label": "Intersegment gap",
+-      "kind": "continuous",
+-      "optimization_role": "segmentation",
+-      "json_pointer": "/segmentation/intersegment_gap_mm",
+-      "unit": "mm",
+-      "minimum": 0.0,
+-      "maximum": 2.0,
+-      "compile_status": "compiler_governed",
+-      "rebuild_effects": [
+-        "resolved",
+-        "comsol",
+-        "simion"
+-      ]
+-    },
+-    {
+-      "variable_id": "segment_entrance_common_mode",
+-      "label": "Entrance segment common mode",
+-      "kind": "continuous",
+-      "optimization_role": "segmentation",
+-      "json_pointer": "/segmentation/entrance_common_mode_V",
+-      "unit": "V",
+-      "minimum": -250.0,
+-      "maximum": 250.0,
+-      "compile_status": "compiler_governed",
+-      "rebuild_effects": [
+-        "resolved",
+-        "comsol",
+-        "simion"
+-      ]
+-    },
+-    {
+-      "variable_id": "segment_exit_common_mode",
+-      "label": "Exit segment common mode",
+-      "kind": "continuous",
+-      "optimization_role": "segmentation",
+-      "json_pointer": "/segmentation/exit_common_mode_V",
+-      "unit": "V",
+-      "minimum": -250.0,
+-      "maximum": 250.0,
+-      "compile_status": "compiler_governed",
+-      "rebuild_effects": [
+-        "resolved",
+-        "comsol",
+-        "simion"
+-      ]
+-    },
+-    {
+-      "variable_id": "segment_output_reference",
+-      "label": "Segmentation output reference",
+-      "kind": "continuous",
+-      "optimization_role": "segmentation",
+-      "json_pointer": "/segmentation/output_reference_V",
+-      "unit": "V",
+-      "minimum": -250.0,
+-      "maximum": 250.0,
+-      "compile_status": "compiler_governed",
+-      "rebuild_effects": [
+-        "resolved",
+-        "comsol",
+-        "simion"
+-      ]
+-    }
+-  ],
+-  "invariants": [
+-    "project_identity_locked",
+-    "electrode_count_equals_twice_radial_order",
+-    "rod_span_positive",
+-    "segment_length_conservation"
+-  ]
+-}
+diff --git a/src/msplatform/components/rf_multipole/variants/hexapole/config/resolved_design_no_acceleration_full_length.json b/src/msplatform/components/rf_multipole/variants/hexapole/config/resolved_design_no_acceleration_full_length.json
+index 1c0a3aa708ab797d473893f6915ddb658ffc41a2..e45455e67c51f0a780b1cfbf745ec06b7d5315b4 100644
+--- a/src/msplatform/components/rf_multipole/variants/hexapole/config/resolved_design_no_acceleration_full_length.json
++++ b/src/msplatform/components/rf_multipole/variants/hexapole/config/resolved_design_no_acceleration_full_length.json
+@@ -22,7 +22,7 @@
+     },
+     {
+       "label": "design_variables",
+-      "path": "src/msplatform/components/rf_multipole/variants/hexapole/config/design_variables.json",
++      "path": "src/msplatform/components/rf_multipole/variants/quadrupole/config/design_variables.json",
+       "sha256": "EA8D8934C59CD6B7862A064DB41112BC0FFA835B604F13CA8222841B9AB178CF"
+     },
+     {
+@@ -609,5 +609,5 @@
+       ]
+     }
+   },
+-  "resolved_sha256": "BAF1BE907FFF28EE2D1613CAF3AB0ACB85A1276BA89EB65650E5D3FFE375C710"
++  "resolved_sha256": "E744FDCE776DD7ECBADB3A8D2341870F0235791FDFD1987103109FFB9187CFED"
+ }
+diff --git a/tests/components/rf_multipole_ion_optics/hexapole/test_family_experiment_profiles.py b/tests/components/rf_multipole_ion_optics/hexapole/test_family_experiment_profiles.py
+index 71f773729de6a9aee86693050d3608a4f3c5cd88..5455391804fc03f0e7fab35268b9aea86f108f8e 100644
+--- a/tests/components/rf_multipole_ion_optics/hexapole/test_family_experiment_profiles.py
++++ b/tests/components/rf_multipole_ion_optics/hexapole/test_family_experiment_profiles.py
+@@ -69,7 +69,7 @@ class FamilyExperimentProfileTests(unittest.TestCase):
+             self.assertEqual({profile[key] for profile in current}, {
+                 {
+                     "design_request": "variants/hexapole/config/requests/mechanical_base.json",
+-                    "design_variables": "variants/hexapole/config/design_variables.json",
++                    "design_variables": "variants/quadrupole/config/design_variables.json",
+                     "optimization_envelope": "variants/hexapole/config/optimization_envelope.json",
+                 }[key]
+             })
+diff --git a/tests/components/rf_multipole_ion_optics/hexapole/test_phase2_design_configuration.py b/tests/components/rf_multipole_ion_optics/hexapole/test_phase2_design_configuration.py
+index e92754e5a62ebd9917173c1e68f2b58c75a4f149..4ef17f7f6666f273f4aa9ede541fb76921dc36b3 100644
+--- a/tests/components/rf_multipole_ion_optics/hexapole/test_phase2_design_configuration.py
++++ b/tests/components/rf_multipole_ion_optics/hexapole/test_phase2_design_configuration.py
+@@ -33,7 +33,7 @@ class Phase2DesignConfigurationTests(unittest.TestCase):
+     @classmethod
+     def setUpClass(cls) -> None:
+         cls.request = load(REQUEST_PATH)
+-        cls.catalog = load(PROJECT_ROOT / "variants" / "hexapole" / "config" / "design_variables.json")
++        cls.catalog = load(PROJECT_ROOT / "variants" / "quadrupole" / "config" / "design_variables.json")
+         cls.envelope = load(PROJECT_ROOT / "variants" / "hexapole" / "config" / "optimization_envelope.json")
+         cls.published = load(
+             PROJECT_ROOT / "variants" / "hexapole" / "config" / "resolved_design_no_acceleration_full_length.json"
