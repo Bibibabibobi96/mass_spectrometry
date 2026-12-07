@@ -25,18 +25,17 @@ def _completion_api():
     from msplatform.adapters.simion import native_completion
     return native_completion
 
-def _freeze_code(session: RunSession, task_script: Path | None, resolved: Path) -> tuple[dict[str, Any], Path | None, Path]:
-    """Freeze installed origins and the selected backend retrace task."""
+def _freeze_code(session: RunSession, resolved: Path) -> dict[str, Any]:
+    """Freeze the historical analysis worker and its dependencies, not solver implementations."""
     from importlib.resources import files
     from msplatform.execution.inputs import enumerate_python_sources, freeze_python_package
     from msplatform.io.manifest_records import freeze_file
+    from msplatform.applications.historical_mass_spectrum_worker import FROZEN_GEOMETRY_PATH, FROZEN_SOURCE_MODULES
 
     provider = Path(str(files("msplatform"))).resolve()
     source_root = provider.parent
     selected = enumerate_python_sources(
-        source_root, package_roots=("msplatform",),
-        resource_suffixes=(".json", ".ps1", ".lua", ".m", ".gem", ".iob"),
-        require_python_source=True,
+        source_root, module_paths=FROZEN_SOURCE_MODULES, provider_root="msplatform",
     )
     code_root = session.input_dir / "code"
     # Declare before materialization so even an interrupted copy remains classifiable.
@@ -50,20 +49,18 @@ def _freeze_code(session: RunSession, task_script: Path | None, resolved: Path) 
                 path=str(path), exists=True, bytes=path.stat().st_size,
                 sha256=str(entry["sha256"]).upper(), retention_role="required_evidence")
     session.add_inputs(code_inputs())
-    task_target = None
-    geometry_target = session.declare_file(
-        code_root / "src/msplatform/components/single_reflection_oa_tof/config/resolved_geometry.json", "required_evidence")
+    geometry_target = session.declare_file(code_root / FROZEN_GEOMETRY_PATH, "required_evidence")
     geometry_target.parent.mkdir(parents=True, exist_ok=True)
     freeze_file(resolved, geometry_target)
     geometry_record = file_record(geometry_target, "required_evidence")
     package["files"].append(dict(
-        relative_path="src/msplatform/components/single_reflection_oa_tof/config/resolved_geometry.json",
+        relative_path=FROZEN_GEOMETRY_PATH,
         path=str(geometry_target), sha256=geometry_record["sha256"]))
     session.add_input("frozen_geometry", geometry_record)
     inventory_path = session.declare_file(session.input_dir / "code_inventory.json", "required_evidence")
     write_json_atomic(inventory_path, package)
     session.add_input("code_inventory", file_record(inventory_path, "required_evidence"))
-    return package, task_target, geometry_target
+    return package
 
 
 def _frozen_guards(package: Mapping[str, Any]) -> list[dict[str, Any]]:
@@ -94,7 +91,7 @@ def _analysis_action(session: RunSession, *, selection: dict[str, Any],
                 raise ValueError(f"Parent {name} changed before analysis")
             session.add_input(name, record)
             input_guards.append(record)
-        package, _, _ = _freeze_code(session, None, geometry)
+        package = _freeze_code(session, geometry)
         worker_selection = dict(selection, frozen_mode=str(mode), frozen_geometry=str(geometry))
         selection_path = session.declare_file(session.input_dir / "source_selection.json", "required_evidence")
         write_json_atomic(selection_path, worker_selection)

@@ -9,26 +9,36 @@ import sys
 
 from msplatform.execution.context import python_runtime_version
 from msplatform.results.historical_mass_spectrum import OUTPUT_NAMES, read_mass_spectrum_inputs
-from msplatform.applications.mass_spectrum import analyze_mass_spectrum
+
+
+FROZEN_SOURCE_MODULES = (
+    "msplatform/analysis/peak_metrics.py",
+    "msplatform/analysis/spectra/__init__.py",
+    "msplatform/analysis/spectra/calibration.py",
+    "msplatform/analysis/spectra/mass_spectrum.py",
+    "msplatform/analysis/spectra/widths.py",
+    "msplatform/applications/historical_mass_spectrum_worker.py",
+    "msplatform/applications/mass_spectrum.py",
+    "msplatform/applications/operations.py",
+    "msplatform/compute/__init__.py",
+    "msplatform/contracts/machine_contracts.py",
+    "msplatform/contracts/particle_identity.py",
+    "msplatform/execution/context.py",
+    "msplatform/io/file_identity.py",
+    "msplatform/io/manifest_records.py",
+    "msplatform/results/artifacts.py",
+    "msplatform/results/historical_mass_spectrum.py",
+    "msplatform/results/mass_spectrum.py",
+    "msplatform/results/single_reflection_particle_table.py",
+    "msplatform/visualization/__init__.py",
+    "msplatform/visualization/mass_spectrum.py",
+)
+FROZEN_GEOMETRY_PATH = "src/msplatform/components/single_reflection_oa_tof/config/resolved_geometry.json"
 
 
 def _verify_required_sources(root: Path, selection: dict) -> None:
     inventory = json.loads((root.parent / "code_inventory.json").read_text(encoding="utf-8-sig"))
-    required = (
-        "msplatform/applications/historical_mass_spectrum_worker.py",
-        "msplatform/results/historical_mass_spectrum.py",
-        "msplatform/applications/mass_spectrum.py",
-        "msplatform/results/mass_spectrum.py",
-        'msplatform/compute/__init__.py',
-        'msplatform/analysis/spectra/mass_spectrum.py',
-        'msplatform/visualization/__init__.py',
-        'msplatform/visualization/mass_spectrum.py',
-        'msplatform/analysis/spectra/__init__.py',
-        'msplatform/analysis/spectra/calibration.py',
-        'msplatform/analysis/spectra/widths.py',
-        "msplatform/results/single_reflection_particle_table.py",
-        "src/msplatform/components/single_reflection_oa_tof/config/resolved_geometry.json",
-    )
+    required = (*FROZEN_SOURCE_MODULES, FROZEN_GEOMETRY_PATH)
     for relative in required:
         matches = [row for row in inventory["files"] if row.get("relative_path") == relative]
         if len(matches) != 1:
@@ -38,12 +48,14 @@ def _verify_required_sources(root: Path, selection: dict) -> None:
         if actual.lower() != str(matches[0]["sha256"]).lower():
             raise ValueError(f"Frozen mass-spectrum source identity differs: {relative}")
     geometry = next(row for row in inventory["files"]
-                    if row.get("relative_path") == required[-1])
+                    if row.get("relative_path") == FROZEN_GEOMETRY_PATH)
     if str(geometry["sha256"]).lower() != selection["inputs"]["resolved_geometry"]["sha256"].lower():
         raise ValueError("Frozen selected geometry identity differs")
 
 
 def run_frozen_analysis(*, selection_path: Path, output: Path, code_root: Path) -> dict:
+    from msplatform.applications.mass_spectrum import analyze_mass_spectrum
+
     selection = json.loads(selection_path.read_text(encoding="utf-8-sig"))
     root = code_root.resolve(strict=True)
     _verify_required_sources(root, selection)

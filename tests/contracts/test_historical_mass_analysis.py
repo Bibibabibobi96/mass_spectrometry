@@ -129,19 +129,11 @@ class HistoricalMassAnalysisTests(unittest.TestCase):
 
     def test_frozen_worker_rejects_modified_source_or_geometry(self):
         import hashlib
-        from msplatform.applications.historical_mass_spectrum_worker import _verify_required_sources
-        required = ('msplatform/applications/historical_mass_spectrum_worker.py',
-            'msplatform/results/historical_mass_spectrum.py', 'msplatform/applications/mass_spectrum.py',
-            'msplatform/results/mass_spectrum.py',
-        'msplatform/compute/__init__.py',
-        'msplatform/analysis/spectra/mass_spectrum.py',
-        'msplatform/visualization/__init__.py',
-        'msplatform/visualization/mass_spectrum.py',
-        'msplatform/analysis/spectra/__init__.py',
-        'msplatform/analysis/spectra/calibration.py',
-        'msplatform/analysis/spectra/widths.py',
-            'msplatform/results/single_reflection_particle_table.py',
-            'src/msplatform/components/single_reflection_oa_tof/config/resolved_geometry.json')
+        from msplatform.applications.historical_mass_spectrum_worker import (
+            FROZEN_GEOMETRY_PATH, FROZEN_SOURCE_MODULES, _verify_required_sources,
+        )
+        required = (*FROZEN_SOURCE_MODULES, FROZEN_GEOMETRY_PATH)
+        analysis = 'msplatform/results/historical_mass_spectrum.py'
         with tempfile.TemporaryDirectory() as directory:
             parent = Path(directory)
             root = parent/'code'
@@ -154,10 +146,10 @@ class HistoricalMassAnalysisTests(unittest.TestCase):
             (parent/'code_inventory.json').write_text(json.dumps({'files': files}), encoding='utf8')
             selected = {'inputs': {'resolved_geometry': {'sha256': files[-1]['sha256']}}}
             _verify_required_sources(root, selected)
-            (root/required[1]).write_bytes(b'tampered')
+            (root/analysis).write_bytes(b'tampered')
             with self.assertRaisesRegex(ValueError, 'source identity differs'):
                 _verify_required_sources(root, selected)
-            (root/required[1]).write_bytes(required[1].encode('ascii'))
+            (root/analysis).write_bytes(analysis.encode('ascii'))
             selected['inputs']['resolved_geometry']['sha256'] = '0' * 64
             with self.assertRaisesRegex(ValueError, 'geometry identity differs'):
                 _verify_required_sources(root, selected)
@@ -225,6 +217,12 @@ class HistoricalMassAnalysisTests(unittest.TestCase):
             self.assertIn(request['working_directory'], request['stderr_path'])
             self.assertFalse(Path(request['working_directory']).exists())
             run = Path(result['run_directory'])
+            inventory = json.loads((run/'inputs/code_inventory.json').read_text(encoding='utf-8'))
+            selected = {row['relative_path'] for row in inventory['files']}
+            self.assertIn('msplatform/applications/historical_mass_spectrum_worker.py', selected)
+            self.assertIn('msplatform/applications/operations.py', selected)
+            self.assertIn('msplatform/results/artifacts.py', selected)
+            self.assertFalse(any(path.startswith('msplatform/adapters/') for path in selected))
             for name in OUTPUT_NAMES:
                 self.assertTrue((run/'results'/name).is_file(), name)
             completion = json.loads((run/'results/execution_completion.json').read_text(encoding='utf8'))
