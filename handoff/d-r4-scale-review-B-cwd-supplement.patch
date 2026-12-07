@@ -1,0 +1,13 @@
+diff --git a/tests/contracts/test_changed_test_selection.py b/tests/contracts/test_changed_test_selection.py
+index 8ee270d..37527eb 100644
+--- a/tests/contracts/test_changed_test_selection.py
++++ b/tests/contracts/test_changed_test_selection.py
+@@ -566,7 +566,7 @@ function Set-GateStageResult {
+             catalog_path.write_text(json.dumps(catalog), encoding="utf-8")
+ 
+             def git(*args):
+-                subprocess.run(["git", "-C", str(root), *args], check=True, capture_output=True, timeout=30)
++                subprocess.run(["git", *args], cwd=root, check=True, capture_output=True, timeout=30)
+ 
+             git("init", "--quiet")
+             git("add", ".")
