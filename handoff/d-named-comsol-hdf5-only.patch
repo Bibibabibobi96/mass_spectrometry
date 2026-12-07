@@ -1,0 +1,441 @@
+diff --git a/docs/COMSOL_BACKEND.md b/docs/COMSOL_BACKEND.md
+index c182358..a8407e7 100644
+--- a/docs/COMSOL_BACKEND.md
++++ b/docs/COMSOL_BACKEND.md
+@@ -190,12 +190,15 @@ workpoint, not a dynamic response basis, collision geometry, continuous-flight
+ FieldBundle or convergence qualification.
+ 
+ `export_world_scalar_grids` accepts an explicit mapping of names to grids and
+-samples them sequentially from one cold-loaded saved solution. Each named
+-`samples_<name>` product has its own grid, raw PA pair and report; these remain
+-ordinary scalar samples for the same offline support derivation. It performs
+-no Compute and applies no implicit conductor fill. Normal stage storage and
+-memory limits still apply. A failed grid or diagnostic cleanup publishes no
+-products and retains completed grid payloads and reports as failure evidence.
++requires `scalar_grid_format=CARTESIAN_SCALAR_GRID_FORMAT` from
++`msplatform.io.cartesian_scalar_grid`. One process samples the grids sequentially
++from the same cold-loaded solution, with no Compute or implicit conductor fill.
++Each `samples_<name>` product binds one raw HDF5 grid and its report. The native
++potential/mask wires stay in the managed private work directory. All grids
++are validated before any is published. A failed batch has no grid product;
++reports can be retained as failure evidence, and unconfirmed writer stop
++preserves the private work. This does not change the separate single-grid
++export or the explicitly selected prepared-support path described below.
+ 
+ The default remains a masked vacuum export. Explicit
+ `fill_conductor_interiors=True` additionally fills only invalid nodes strictly
+diff --git a/src/msplatform/adapters/comsol/assembly_field_export.py b/src/msplatform/adapters/comsol/assembly_field_export.py
+index 46d3a6a..85fd702 100644
+--- a/src/msplatform/adapters/comsol/assembly_field_export.py
++++ b/src/msplatform/adapters/comsol/assembly_field_export.py
+@@ -83,7 +83,7 @@ def export_world_scalar(solution: Any, *, grid: Mapping[str, Any], context: Any,
+ 
+ def export_world_scalar_grids(solution: Any, *, grids: Mapping[str, Mapping[str, Any]],
+                               context: Any, artifact_store=None, scalar_grid_format: str | None = None) -> dict[str, Any]:
+-    """Export named raw grids without Compute; split callers may opt in to typed HDF5."""
++    """Export named raw grids as canonical HDF5 without Compute."""
+     import re
+     if not isinstance(grids, Mapping) or not grids:
+         raise ValueError('at least one explicitly named scalar grid required')
+@@ -187,8 +187,7 @@ def _export_world_scalar_guarded(solution: Any, *, grid: Mapping[str, Any], cont
+         raise ContractError('COMSOL scalar export has no implicit runtime overrides')
+     if resolved_grids is not None:
+         minimum = sum(2 * (HEADER.size + 8 * value['point_count']) for value in resolved_grids.values())
+-        limit_keys = ('transient_run_directory_bytes',) if typed else ('transient_run_directory_bytes', 'compact_final_retained_bytes')
+-        if any(minimum > stage['limits'][key] for key in limit_keys):
++        if minimum > stage['limits']['transient_run_directory_bytes']:
+             raise ValueError('named grid raw output minimum exceeds configured stage limits')
+     reference, origin = comsol_field_source.resolve_model_source_manifests(source, writer_validator=validate_writer_completion)
+     source_refs = [{'manifest_record': reference}]
+@@ -320,8 +319,6 @@ def execute_export(session: Any, *, source: Any, manifest_record: Mapping[str, A
+             write_json_atomic(gp, dict(value)); gr = file_record(gp, 'required_evidence')
+             session.add_input('world_grid_' + name, gr); batch_guards.append(gr)
+             paths = [subdir / n for n in ('field_v.pa', 'field_valid.pa')]
+-            if not typed:
+-                paths = [session.declare_file(path, 'solver_native_binary') for path in paths]
+             rp = session.declare_file(session.result_dir / ('export_world_scalar_' + name + '.json'), 'required_evidence')
+             batch[name] = dict(grid=value, grid_record=gr, outputs=paths, report=rp)
+             entries.append(dict(grid_path=str(gp), output_directory=str(subdir), report_path=str(rp)))
+@@ -390,33 +387,10 @@ def execute_export(session: Any, *, source: Any, manifest_record: Mapping[str, A
+                     or type(summary.get('grid_count')) is not int or summary['grid_count'] != len(batch)
+                     or type(summary.get('compute_calls')) is not int or summary['compute_calls'] != 0):
+                 raise ValueError('named scalar grid batch completion differs')
+-            if typed:
+-                return _publish_named_typed_grids(
+-                    session, batch=batch, output_dir=output_dir, report=report, baseline=baseline,
+-                    solution_identity=solution_identity, source=source, frozen=frozen, manifest_record=manifest_record,
+-                    completion=completion, bootstrap=bootstrap, encoder_code=encoder_code, scalar_grid_format=scalar_grid_format)
+-            products = {}
+-            result_paths = [report]
+-            for name, item in batch.items():
+-                row = json.loads(item['report'].read_text(encoding='utf-8-sig'))
+-                _check_report(row, grid=item['grid'], baseline=baseline, solution_identity=solution_identity, model=Path(source.data_locations['model']))
+-                _finalize_scalar_outputs(item['outputs'], item['grid'], encoder_code)
+-                for path in item['outputs']: _validate_scalar_pa(path, item['grid'])
+-                records = dict(field_v=file_record(item['outputs'][0], 'solver_native_binary'),
+-                    field_valid=file_record(item['outputs'][1], 'solver_native_binary'), grid=item['grid_record'],
+-                    field_solution_manifest=manifest_record,
+-                    projection=frozen['projection'], request=frozen['request'], geometry_validation=frozen['geometry_validation'],
+-                    reopen_geometry=frozen['reopen_geometry'], reopen_solution=frozen['reopen_solution'],
+-                    report=file_record(item['report'], 'required_evidence'))
+-                metadata = dict(backend='comsol', scope='assembly_world_scalar_samples', field_status='sampled',
+-                    scientific_qualification='not_granted', frame_id=item['grid']['frame_id'], compute_calls_requested=0,
+-                    field_solution_product_id=source.product_id)
+-                products['samples_' + name] = dict(schema_version=1, kind='scalar_field_samples', status='complete', metadata=metadata, data=records)
+-                result_paths.extend([*item['outputs'], item['report']])
+-            return dict(status='success', summary=dict(backend='comsol', scope='assembly_world_scalar_grid_batch',
+-                scientific_qualification='not_granted', compute_calls_requested=0), output_paths=list(map(str, result_paths)),
+-                required_output_paths=list(map(str, result_paths)), retention_preserve_paths=[],
+-                manifest_extra_fields=dict(products=products))
++            return _publish_named_typed_grids(
++                session, batch=batch, output_dir=output_dir, report=report, baseline=baseline,
++                solution_identity=solution_identity, source=source, frozen=frozen, manifest_record=manifest_record,
++                completion=completion, bootstrap=bootstrap, encoder_code=encoder_code, scalar_grid_format=scalar_grid_format)
+         except BaseException as error:
+             prior = list(getattr(error, 'failure_output_paths', ()))
+             error.failure_output_paths = [*prior, *(path for path in failure_candidates if path.is_file())]
+@@ -460,8 +434,8 @@ def execute_export(session: Any, *, source: Any, manifest_record: Mapping[str, A
+ 
+ 
+ def _typed_named_raw_grids(grids, scalar_grid_format) -> bool:
+-    if scalar_grid_format is None:
+-        return False
++    if grids is None and scalar_grid_format is None:
++        return False  # The separate one-grid exporter retains its old contract.
+     from msplatform.io.cartesian_scalar_grid import CARTESIAN_SCALAR_GRID_FORMAT
+ 
+     if not grids or scalar_grid_format != CARTESIAN_SCALAR_GRID_FORMAT:
+diff --git a/tests/contracts/test_comsol_multigrid_managed.py b/tests/contracts/test_comsol_multigrid_managed.py
+index c6cdc10..8c21145 100644
+--- a/tests/contracts/test_comsol_multigrid_managed.py
++++ b/tests/contracts/test_comsol_multigrid_managed.py
+@@ -8,7 +8,8 @@ from tests.contracts import test_comsol_world_scalar_managed as base
+ from tests.contracts import test_execution_runtime as runtime_fixture
+ from tests.contracts.test_assembly_scalar_fill import fixture
+ from msplatform.adapters.comsol import assembly_field_export as subject
+-from msplatform.adapters.simion.standalone_pa_composition import HEADER, PaHeader
++from msplatform.adapters.simion.standalone_pa_composition import HEADER
++from msplatform.io.cartesian_scalar_grid import CARTESIAN_SCALAR_GRID_FORMAT, iter_cartesian_scalar_grid
+ from msplatform.execution.owner import run_managed_stage
+ from msplatform.execution.run_session import RunSession
+ from msplatform.io.manifest_records import freeze_file
+@@ -35,7 +36,6 @@ class ScalarMultiGridManagedTests(unittest.TestCase):
+    before={name:source.data_path(name).read_bytes() for name in ('projection','request','model')}
+    _,_,grid=fixture();grid.update(block_points=7,study_tag='std1',solution_tag='sol1',dataset_tag='dset1');grid.pop('point_count')
+    grids={n:dict(grid,origin_mm=[-2+0.5*i,-1,-1]) for i,n in enumerate(('one','two','three'))}
+-   header=PaHeader(-2,1,1.,5,3,3,1<<28,1.,1.,1.).pack()
+    potential=bytes(HEADER.size)+struct.pack('<45d',-0.,*([0.]*44));mask=bytes(HEADER.size)+struct.pack('<45d',1.,*([0.]*44))
+    actual=RunSession.run_process;mode={'fail':False};observed=[]
+    def transport(session,operation_id,**kw):
+@@ -45,42 +45,46 @@ class ScalarMultiGridManagedTests(unittest.TestCase):
+     observed.append(operation_id)
+     return actual(session,operation_id,executable=Path(sys.executable),arguments=['-I','-B',str(leaf),str(control)],role='GATE',stage='inert_multigrid',limits=kw['limits'],immutable_input_records=[*kw['immutable_input_records'],leaf_record,control_record])
+    with patch.object(RunSession,'run_process',new=transport):
+-    products=subject.export_world_scalar_grids(source.reference,grids=grids,context=context,artifact_store=store)
++    products=subject.export_world_scalar_grids(source.reference,grids=grids,context=context,artifact_store=store,scalar_grid_format=CARTESIAN_SCALAR_GRID_FORMAT)
+     self.assertEqual(set(products),set(grids));self.assertEqual(observed,['export_world_scalar'])
+     for name,item in products.items():
+      reopened=open_artifact(item.reference,expected_kind='scalar_field_samples');self.assertEqual(reopened.metadata['compute_calls_requested'],0)
+-     self.assertEqual(reopened.data_path('field_v').read_bytes(),header+potential[HEADER.size:]);self.assertEqual(reopened.data_path('field_valid').read_bytes(),header+mask[HEADER.size:])
++     self.assertEqual(reopened.product_schema_version,2)
++     self.assertNotIn('field_v',reopened.data_records);self.assertNotIn('field_valid',reopened.data_records)
++     selected=json.loads(reopened.data_path('grid').read_text(encoding='utf8'))
++     blocks=list(iter_cartesian_scalar_grid(reopened.data_path('scalar_grid'),grid=selected,sample_role='raw',block_points=7,
++       expected_mask_sha256=reopened.metadata['mask_sha256']))
++     self.assertEqual(b''.join(v.tobytes() for v,_ in blocks),potential[HEADER.size:])
++     self.assertEqual([int(x) for _,block in blocks for x in block],list(struct.unpack('<45d',mask[HEADER.size:])))
+      row=json.loads(reopened.data_path('report').read_text(encoding='utf8'));self.assertEqual(row['origin_mm'],grids[name]['origin_mm']);self.assertEqual(row['compute_calls'],0)
+     mode['fail']=True
+-    with self.assertRaises(ProcessExecutionError):subject.export_world_scalar_grids(source.reference,grids=grids,context=context,artifact_store=store)
++    with self.assertRaises(ProcessExecutionError):subject.export_world_scalar_grids(source.reference,grids=grids,context=context,artifact_store=store,scalar_grid_format=CARTESIAN_SCALAR_GRID_FORMAT)
+     mode['fail']=False
+     with patch.object(subject,'declare_runtime_files',side_effect=ValueError('injected diagnostic cleanup failure')):
+      with self.assertRaisesRegex(ValueError,'injected diagnostic cleanup failure'):
+-      subject.export_world_scalar_grids(source.reference,grids=grids,context=context,artifact_store=store)
+-    calls=[];actual_finalize=subject.finalize_scalar_pair
++      subject.export_world_scalar_grids(source.reference,grids=grids,context=context,artifact_store=store,scalar_grid_format=CARTESIAN_SCALAR_GRID_FORMAT)
++    calls=[];actual_finalize=subject._stage_raw_scalar_hdf5
+     def fail_second(*args,**kwargs):
+      calls.append(True)
+-     if len(calls)==2:raise OSError('injected second header finalization failure')
++     if len(calls)==2:raise OSError('injected second HDF5 finalization failure')
+      return actual_finalize(*args,**kwargs)
+-    with patch.object(subject,'finalize_scalar_pair',side_effect=fail_second):
+-     with self.assertRaisesRegex(OSError,'injected second header finalization failure'):
+-      subject.export_world_scalar_grids(source.reference,grids=grids,context=context,artifact_store=store)
++    with patch.object(subject,'_stage_raw_scalar_hdf5',side_effect=fail_second):
++     with self.assertRaisesRegex(OSError,'injected second HDF5 finalization failure'):
++      subject.export_world_scalar_grids(source.reference,grids=grids,context=context,artifact_store=store,scalar_grid_format=CARTESIAN_SCALAR_GRID_FORMAT)
+     self.assertEqual(len(calls),2)
+    runs=list(store.root.glob('assets/native_stage/*/*/runs/*assembly-scalar-*/run_manifest.json'));self.assertEqual(len(runs),4)
+    docs=[json.loads(p.read_text(encoding='utf-8-sig')) for p in runs];self.assertCountEqual([x['status'] for x in docs],['success','failed','failed','failed'])
+    for path,doc in zip(runs,docs,strict=True):
+     completion=json.loads((path.parent/'results/execution_completion.json').read_text(encoding='utf-8-sig'))['writer_completion'];self.assertEqual(len(completion['operations']),1);self.assertTrue(completion['operations'][0]['observation']['exit_confirmed']);self.assertEqual(completion['resource_releases'][0]['completion_receipt']['host_release']['result']['status'],'released')
+     if doc['status']=='failed':
+-     self.assertFalse(doc.get('products'));self.assertTrue((path.parent/'results/export_world_scalar_one.json').is_file());self.assertTrue((path.parent/'scalar/one/field_v.pa').is_file())
++     self.assertFalse(doc.get('products'));self.assertTrue((path.parent/'results/export_world_scalar_one.json').is_file());self.assertFalse(list((path.parent/'scalar').rglob('*.pa')));self.assertFalse(list((path.parent/'scalar').rglob('*.h5')))
+      second=(path.parent/'results/export_world_scalar_two.json').exists()
+      if second:
+       for name in ('one','two','three'):
+        self.assertTrue((path.parent/'results'/('export_world_scalar_'+name+'.json')).is_file())
+-       for leaf in ('field_v.pa','field_valid.pa'):self.assertTrue((path.parent/'scalar'/name/leaf).is_file())
+       output_paths={str(Path(r['path']).resolve()) for r in doc['outputs']}
+       for name in ('one','two','three'):
+        self.assertIn(str((path.parent/'results'/('export_world_scalar_'+name+'.json')).resolve()),output_paths)
+-       for leaf in ('field_v.pa','field_valid.pa'):self.assertIn(str((path.parent/'scalar'/name/leaf).resolve()),output_paths)
+      else:self.assertFalse((path.parent/'results/export_world_scalar_three.json').exists())
+    self.assertEqual(before,{name:source.data_path(name).read_bytes() for name in before});self.assertEqual(load_capacity_protection_leases(context.workspace/'artifacts')['audit'],[])
+    print('MULTIGRID_MANAGED_RECEIPT='+json.dumps({'products':len(products),'real_child_operations':len(observed),'statuses':['success','failed','failed','failed'],'source_unchanged':True,'lease_audit':[],'native_solver':False}),flush=True)
+diff --git a/tests/contracts/test_comsol_named_raw_hdf5_managed.py b/tests/contracts/test_comsol_named_raw_hdf5_managed.py
+index f68e029..0f91d0e 100644
+--- a/tests/contracts/test_comsol_named_raw_hdf5_managed.py
++++ b/tests/contracts/test_comsol_named_raw_hdf5_managed.py
+@@ -19,7 +19,7 @@ from msplatform.storage.store import ArtifactStore
+ 
+ class ManagedNamedRawHdf5Tests(unittest.TestCase):
+     def test_exact_named_products_and_failed_batch_has_no_public_grid(self):
+-        for case in ('success', 'late_invalid_wire', 'unknown_writer', 'v1'):
++        for case in ('success', 'late_invalid_wire', 'unknown_writer', 'no_format'):
+             with self.subTest(case=case), tempfile.TemporaryDirectory() as directory:
+                 self._run_case(Path(directory), case)
+ 
+@@ -85,9 +85,8 @@ class ManagedNamedRawHdf5Tests(unittest.TestCase):
+                     batch = json.loads((session.input_dir / 'world-grid-batch.json').read_text(encoding='utf-8'))
+                     for index, entry in enumerate(batch['entries']):
+                         work = Path(entry['output_directory'])
+-                        if case != 'v1':
+-                            self.assertTrue(work.is_relative_to(session.native_work_directory()))
+-                            self.assertFalse(work.is_relative_to(dest))
++                        self.assertTrue(work.is_relative_to(session.native_work_directory()))
++                        self.assertFalse(work.is_relative_to(dest))
+                         values = np.full(27, float(index), dtype='<f8')
+                         validity = np.ones(27, dtype='<f8')
+                         values[7] = validity[7] = 0.0
+@@ -116,7 +115,14 @@ class ManagedNamedRawHdf5Tests(unittest.TestCase):
+                     def run():
+                         return export.execute_export(session, source=source, manifest_record=manifest_record, grid=grid,
+                             grids={'world': grid, 'refinement': grid}, baseline=baseline, solution_identity=solution, limits={},
+-                            scalar_grid_format=None if case == 'v1' else CARTESIAN_SCALAR_GRID_FORMAT)
++                            scalar_grid_format=None if case == 'no_format' else CARTESIAN_SCALAR_GRID_FORMAT)
++                    if case == 'no_format':
++                        with self.assertRaisesRegex(ValueError, 'explicit canonical scalar grid format'):
++                            run()
++                        self.assertFalse(wire_paths)
++                        self.assertFalse(list(dest.rglob('*.pa')))
++                        self.assertFalse(list(dest.rglob('*.h5')))
++                        return
+                     if case in ('late_invalid_wire', 'unknown_writer'):
+                         with self.assertRaisesRegex(ValueError, 'validity must contain|observation lacks'):
+                             run()
+@@ -128,10 +134,9 @@ class ManagedNamedRawHdf5Tests(unittest.TestCase):
+                     result = run()
+                 products = result['manifest_extra_fields']['products']
+                 self.assertEqual(set(products), {'samples_world', 'samples_refinement'})
+-                if case != 'v1':
+-                    self.assertTrue(accounted)
+-                    self.assertFalse(any(path.exists() for path in wire_paths))
+-                    self.assertFalse(list(dest.rglob('*.pa')))
++                self.assertTrue(accounted)
++                self.assertFalse(any(path.exists() for path in wire_paths))
++                self.assertFalse(list(dest.rglob('*.pa')))
+                 inputs = dict(model_manifest=manifest_record)
+                 inputs.update({f'source_{i}': data[key] for i, key in enumerate(data)})
+                 output = [row for product in products.values() for row in product['data'].values()
+@@ -145,18 +150,13 @@ class ManagedNamedRawHdf5Tests(unittest.TestCase):
+                 for i, name in enumerate(('world', 'refinement')):
+                     product = open_artifact(dict(manifest=ref, product_id='samples_' + name),
+                                             expected_kind='scalar_field_samples')
+-                    self.assertEqual(product.product_schema_version, 1 if case == 'v1' else 2)
+-                    if case == 'v1':
+-                        self.assertEqual(product.data_path('field_v').suffix, '.pa')
+-                        self.assertNotIn('scalar_grid', product.data_records)
+-                        continue
++                    self.assertEqual(product.product_schema_version, 2)
+                     self.assertNotIn('field_v', product.data_records)
+                     blocks = list(iter_cartesian_scalar_grid(product.data_path('scalar_grid'), grid=grid,
+                         sample_role='raw', block_points=27, expected_mask_sha256=product.metadata['mask_sha256']))
+                     self.assertEqual((blocks[0][0][0], blocks[0][1][7]), (i, 0))
+-            if case != 'v1':
+-                with product.data_path('scalar_grid').open('ab') as stream:
+-                    stream.write(b'tampered after sealing')
+-                with self.assertRaisesRegex(ValueError, 'published asset is incomplete or modified'):
+-                    with store.claim_verified(asset):
+-                        self.fail('modified typed asset remained claimable')
++            with product.data_path('scalar_grid').open('ab') as stream:
++                stream.write(b'tampered after sealing')
++            with self.assertRaisesRegex(ValueError, 'published asset is incomplete or modified'):
++                with store.claim_verified(asset):
++                    self.fail('modified typed asset remained claimable')
+diff --git a/tests/contracts/test_comsol_scalar_multigrid.py b/tests/contracts/test_comsol_scalar_multigrid.py
+index f631812..c0e74c6 100644
+--- a/tests/contracts/test_comsol_scalar_multigrid.py
++++ b/tests/contracts/test_comsol_scalar_multigrid.py
+@@ -1,4 +1,5 @@
+ """Inert scalar batch owner; no COMSOL execution or qualification."""
++from contextlib import nullcontext
+ import json
+ import struct
+ import unittest
+@@ -8,12 +9,17 @@ from tests.contracts import test_assembly_scalar_owner_fill as fixtures
+ from msplatform.adapters.comsol import assembly_field_export as subject
+ from msplatform.adapters.simion.standalone_pa_composition import HEADER
+ from msplatform.io.manifest_records import verify_record
++from msplatform.io.cartesian_scalar_grid import CARTESIAN_SCALAR_GRID_FORMAT, iter_cartesian_scalar_grid
+ 
+ class ScalarMultiGridTests(unittest.TestCase):
+     def prepare(self):
+         f=fixtures.ScalarOwnerFillTests('test_false_keeps_raw_export');f.setUp();self.addCleanup(f.doCleanups)
+         return f
+     def run_batch(self,f,mode='normal'):
++        private=f.root/'native_work';private.mkdir()
++        f.session.native_work_directory=lambda: private
++        f.session.discard_native_work=lambda: None  # Store custody is independently tested by the managed fixture.
++        f.session.writers_stopped=True
+         def native(operation,**kwargs):
+             f.calls.append((operation,kwargs))
+             for record in kwargs['immutable_input_records']: verify_record('inert native input',record)
+@@ -33,8 +39,8 @@ class ScalarMultiGridTests(unittest.TestCase):
+             (f.root/'results/export_world_scalar_batch.json').write_text(json.dumps({'status':'success','scope':'assembly_world_scalar_grid_batch','grid_count':3,'compute_calls':0}),encoding='utf8')
+         f.session.run_process=native
+         cleanup_error=ValueError('diagnostic preservation failed') if mode=='cleanup_failure' else None
+-        with patch.object(subject,'freeze_native_sources',return_value=(f.root/'native/launcher.ps1',[])),patch.object(subject,'declare_runtime_files',side_effect=cleanup_error),patch.object(subject,'require_launcher_completion'):
+-            return subject.execute_export(f.session,source=f.source,manifest_record={'path':'synthetic'},grid=f.grid,baseline={'vacuum_domains':[1]},solution_identity=f.solution,limits={},grids={name:dict(f.grid,origin_mm=[-2+index,-1,-1]) for index,name in enumerate(('one','two','three'))})
++        with patch.object(subject,'freeze_native_sources',return_value=(f.root/'native/launcher.ps1',[])),patch.object(subject,'declare_runtime_files',side_effect=cleanup_error),patch.object(subject,'require_launcher_completion'),patch.object(subject,'observe_private_comsol_writer',return_value=nullcontext()):
++            return subject.execute_export(f.session,source=f.source,manifest_record={'path':'synthetic'},grid=f.grid,baseline={'vacuum_domains':[1]},solution_identity=f.solution,limits={},grids={name:dict(f.grid,origin_mm=[-2+index,-1,-1]) for index,name in enumerate(('one','two','three'))},scalar_grid_format=CARTESIAN_SCALAR_GRID_FORMAT)
+     def test_one_process_three_products_match_single(self):
+         references=[]
+         for index in range(3):
+@@ -43,16 +49,21 @@ class ScalarMultiGridTests(unittest.TestCase):
+         batch=self.prepare();result=self.run_batch(batch);products=result['manifest_extra_fields']['products']
+         self.assertEqual(set(products),{'samples_one','samples_two','samples_three'});self.assertEqual(len(batch.calls),1)
+         for product,reference in zip(products.values(),references,strict=True):
+-            for key in ('field_v','field_valid'):
+-                self.assertEqual(Path(product['data'][key]['path']).read_bytes(),Path(reference['data'][key]['path']).read_bytes())
++            grid=json.loads(Path(product['data']['grid']['path']).read_text())
++            blocks=list(iter_cartesian_scalar_grid(Path(product['data']['scalar_grid']['path']),grid=grid,
++                sample_role='raw',block_points=7,expected_mask_sha256=product['metadata']['mask_sha256']))
++            self.assertEqual(b''.join(v.tobytes() for v,_ in blocks),Path(reference['data']['field_v']['path']).read_bytes()[HEADER.size:])
++            self.assertEqual([int(x) for _,block in blocks for x in block],
++                list(struct.unpack('<45d',Path(reference['data']['field_valid']['path']).read_bytes()[HEADER.size:])))
+             first=json.loads(Path(reference['data']['report']['path']).read_text());second=json.loads(Path(product['data']['report']['path']).read_text())
+             first.pop('model_path');second.pop('model_path');self.assertEqual(first,second)
+-        self.assertEqual(len({product['data']['field_v']['path'] for product in products.values()}),3)
++        self.assertEqual(len({product['data']['scalar_grid']['path'] for product in products.values()}),3)
+     def test_second_failure_preserves_first_grid(self):
+         f=self.prepare()
+         with self.assertRaisesRegex(ValueError,'second grid failed') as caught:self.run_batch(f,mode='fail_second')
+         names={Path(p).name for p in caught.exception.failure_output_paths}
+-        self.assertIn('export_world_scalar_one.json',names);self.assertIn('field_v.pa',names)
++        self.assertIn('export_world_scalar_one.json',names);self.assertNotIn('field_v.pa',names)
++        self.assertFalse(list((f.root/'scalar').rglob('*.h5')))
+     def test_completed_grids_preserved_when_diagnostic_cleanup_fails(self):
+         f=self.prepare()
+         with self.assertRaisesRegex(ValueError,'diagnostic preservation failed') as caught:
+@@ -60,8 +71,7 @@ class ScalarMultiGridTests(unittest.TestCase):
+         paths={str(p) for p in caught.exception.failure_output_paths}
+         for name in ('one','two','three'):
+             self.assertIn(str(f.root/'results'/('export_world_scalar_'+name+'.json')),paths)
+-            self.assertIn(str(f.root/'scalar'/name/'field_v.pa'),paths)
+-            self.assertIn(str(f.root/'scalar'/name/'field_valid.pa'),paths)
++        self.assertFalse(any(Path(p).suffix in {'.pa','.h5'} for p in paths))
+     def test_tampered_grid_refuses_and_keeps_earlier_output(self):
+         f=self.prepare()
+         with self.assertRaisesRegex(AssertionError,'changed') as caught:self.run_batch(f,mode='tamper')
+@@ -69,7 +79,7 @@ class ScalarMultiGridTests(unittest.TestCase):
+     def test_bad_names_refuse_before_source_open(self):
+         for value in ({}, {'Bad/name':{}}):
+             with self.subTest(value=value),patch.object(subject,'open_artifact',side_effect=AssertionError('should not open')):
+-                with self.assertRaises(ValueError):subject.export_world_scalar_grids({},grids=value,context=None)
++                with self.assertRaises(ValueError):subject.export_world_scalar_grids({},grids=value,context=None,scalar_grid_format=CARTESIAN_SCALAR_GRID_FORMAT)
+ 
+     def test_duplicate_mapping_names_refused(self):
+         from collections.abc import Mapping
+@@ -79,7 +89,7 @@ class ScalarMultiGridTests(unittest.TestCase):
+             def __getitem__(self,key):return {}
+         with patch.object(subject,'open_artifact',side_effect=AssertionError('should not open')):
+             with self.assertRaisesRegex(ValueError,'unique'):
+-                subject.export_world_scalar_grids({},grids=Duplicate(),context=None)
++                subject.export_world_scalar_grids({},grids=Duplicate(),context=None,scalar_grid_format=CARTESIAN_SCALAR_GRID_FORMAT)
+     def test_public_named_products_and_capacity_refusal(self):
+         f=self.prepare();f.projection['outer_box_mm']={'min':[-10,-10,-10],'max':[10,10,10]}
+         f.source.data_locations['projection'].write_text(json.dumps(f.projection),encoding='utf8')
+@@ -102,7 +112,7 @@ class ScalarMultiGridTests(unittest.TestCase):
+         common=[patch('msplatform.execution.native_source_guard.guard_native_source',new=source_guard),
+                 patch('msplatform.execution.owner.current_managed_native_store',return_value={'store':store})]
+         with common[0],common[1],patch.object(subject,'open_artifact',side_effect=[f.source,'one-product','two-product','three-product','four-product']),patch.object(subject,'read_stage_policy',return_value=(stage,{})),patch.object(subject.comsol_field_source,'resolve_model_source_manifests',return_value=({'path':'source'},None)),patch.object(subject,'run_managed_stage',return_value={'manifest':{}}) as owner:
+-            actual=subject.export_world_scalar_grids({},grids=grids,context=f.context,artifact_store=store)
++            actual=subject.export_world_scalar_grids({},grids=grids,context=f.context,artifact_store=store,scalar_grid_format=CARTESIAN_SCALAR_GRID_FORMAT)
+         self.assertEqual(actual,{'one':'one-product','two':'two-product','three':'three-product','four':'four-product'})
+         self.assertEqual(owner.call_args.kwargs['expected_operation_ids'],('export_world_scalar',))
+         self.assertIs(guard_calls[0][1]['artifact_store'],store)
+@@ -110,5 +120,5 @@ class ScalarMultiGridTests(unittest.TestCase):
+         self.assertEqual(list(owner.call_args.kwargs['payload']['grids']),['one','two','three','four'])
+         stage['limits']['transient_run_directory_bytes']=1
+         with common[0],common[1],patch.object(subject,'open_artifact',return_value=f.source),patch.object(subject,'read_stage_policy',return_value=(stage,{})),patch.object(subject,'run_managed_stage') as owner:
+-            with self.assertRaisesRegex(ValueError,'minimum'):subject.export_world_scalar_grids({},grids=grids,context=f.context,artifact_store=store)
++            with self.assertRaisesRegex(ValueError,'minimum'):subject.export_world_scalar_grids({},grids=grids,context=f.context,artifact_store=store,scalar_grid_format=CARTESIAN_SCALAR_GRID_FORMAT)
+             owner.assert_not_called()
+diff --git a/tests/contracts/test_comsol_world_scalar_managed.py b/tests/contracts/test_comsol_world_scalar_managed.py
+index f0a144c..09d399f 100644
+--- a/tests/contracts/test_comsol_world_scalar_managed.py
++++ b/tests/contracts/test_comsol_world_scalar_managed.py
+@@ -45,6 +45,7 @@ def source_action(session, *, prepared):
+ class ManagedScalarOwnerTests(unittest.TestCase):
+     @patch.dict(os.environ,{'MASS_SPECTROMETRY_HOST_RESOURCE_TOKEN':''})
+     def test_real_owner_inert_export(self):
++        from msplatform.io.cartesian_scalar_grid import CARTESIAN_SCALAR_GRID_FORMAT
+         for case in ('true','false','late_failure','tamper'):
+             with self.subTest(case=case),tempfile.TemporaryDirectory(prefix='scalar-owner-managed-') as directory:
+                 root=Path(directory);helper=execution_fixture.NormalOwnerTests();cap=root/'capacity.json';cap.write_text(json.dumps(helper._policy()),encoding='utf-8')
+@@ -72,7 +73,7 @@ class ManagedScalarOwnerTests(unittest.TestCase):
+                         (current_native_artifact_scope()['work_directory']/'probe.txt').write_text('grid probe',encoding='utf-8')
+                         return sentinel
+                     with patch.object(subject,'_export_world_scalar_guarded',side_effect=grid_probe) as invoke:
+-                        self.assertIs(subject.export_world_scalar_grids(source,grids={'one':grid,'two':grid},context=context,artifact_store=store),sentinel)
++                        self.assertIs(subject.export_world_scalar_grids(source,grids={'one':grid,'two':grid},context=context,artifact_store=store,scalar_grid_format=CARTESIAN_SCALAR_GRID_FORMAT),sentinel)
+                         self.assertEqual(set(invoke.call_args.kwargs['grids']),{'one','two'})
+                 values=[0.]*45;values[0]=-0.;mask=[0.]*45;mask[0]=1.
+                 if case=='late_failure':mask[-1]=.5
+diff --git a/tests/contracts/test_support/inert_multigrid_leaf.py b/tests/contracts/test_support/inert_multigrid_leaf.py
+index ed79dc2..ca6b49d 100644
+--- a/tests/contracts/test_support/inert_multigrid_leaf.py
++++ b/tests/contracts/test_support/inert_multigrid_leaf.py
+@@ -1,21 +1,24 @@
+ """Inert managed-test child: never starts COMSOL, MATLAB, or a solver."""
+-import ctypes,json,subprocess,sys
++import ctypes,json,os,subprocess,sys
+ from pathlib import Path
+ c=json.loads(Path(sys.argv[1]).read_text(encoding='utf8'))
+ spec=json.loads(Path(c['batch_spec']).read_text(encoding='utf8'))
+-for index,entry in enumerate(spec['entries']):
+- if index==1 and c['fail_second']:sys.exit(7)
+- g=json.loads(Path(entry['grid_path']).read_text(encoding='utf8'))
+- out=Path(entry['output_directory'])
+- (out/'field_v.pa').write_bytes(bytes.fromhex(c['potential_hex']))
+- (out/'field_valid.pa').write_bytes(bytes.fromhex(c['mask_hex']))
+- report=dict(g,status='success',scope='assembly_world_scalar_samples',field_qualification=False,compute_calls=0,filled_conductor_count=0,coordinate_mapping='world_identity',model_path=c['model'],vacuum_domains=[1],fem_valid=1,invalid_count=44,solution_readback=c['solution'],coordinate_witness={'status':'insufficient','index':0,'requested_mm':[],'actual_mm':[],'geometry_length_unit':'mm'})
+- Path(entry['report_path']).write_text(json.dumps(report),encoding='utf8')
+-Path(c['batch_report']).write_text(json.dumps({'status':'success','scope':'assembly_world_scalar_grid_batch','grid_count':len(spec['entries']),'compute_calls':0}),encoding='utf8')
+-Path(c['bootstrap']).write_text('STATUS=PASS',encoding='utf8')
+-child=subprocess.Popen([sys.executable,'-I','-B','-c','pass'],cwd=Path(c['batch_spec']).parent)
++if len(sys.argv)==3 and sys.argv[2]=='--write':
++ for index,entry in enumerate(spec['entries']):
++  if index==1 and c['fail_second']:sys.exit(7)
++  g=json.loads(Path(entry['grid_path']).read_text(encoding='utf8'))
++  out=Path(entry['output_directory'])
++  (out/'field_v.pa').write_bytes(bytes.fromhex(c['potential_hex']))
++  (out/'field_valid.pa').write_bytes(bytes.fromhex(c['mask_hex']))
++  report=dict(g,status='success',scope='assembly_world_scalar_samples',field_qualification=False,compute_calls=0,filled_conductor_count=0,coordinate_mapping='world_identity',model_path=c['model'],vacuum_domains=[1],fem_valid=1,invalid_count=44,solution_readback=c['solution'],coordinate_witness={'status':'insufficient','index':0,'requested_mm':[],'actual_mm':[],'geometry_length_unit':'mm'})
++  Path(entry['report_path']).write_text(json.dumps(report),encoding='utf8')
++ Path(c['batch_report']).write_text(json.dumps({'status':'success','scope':'assembly_world_scalar_grid_batch','grid_count':len(spec['entries']),'compute_calls':0}),encoding='utf8')
++ Path(c['bootstrap']).write_text('STATUS=PASS',encoding='utf8')
++ sys.exit(0)
++child=subprocess.Popen([sys.executable,'-I','-B',__file__,sys.argv[1],'--write'],cwd=Path(c['batch_spec']).parent)
+ creation=ctypes.c_ulonglong();exit_time=ctypes.c_ulonglong();kernel=ctypes.c_ulonglong();user=ctypes.c_ulonglong()
+ if not ctypes.windll.kernel32.GetProcessTimes(ctypes.c_void_p(int(child._handle)),ctypes.byref(creation),ctypes.byref(exit_time),ctypes.byref(kernel),ctypes.byref(user)):raise OSError('GetProcessTimes failed')
+-code=child.wait(timeout=30);assert code==0
+-receipt={'schema_version':1,'role':'comsol_launcher_completion','run_id':c['run_id'],'operations':[{'observation':{'exit_confirmed':True,'returncode':code,'process_id':child.pid,'process_started_at_utc_ticks':creation.value+504911232000000000}}],'host_release':{'inherited':True,'token':None,'result':None,'error':None}}
++code=child.wait(timeout=30)
++receipt={'schema_version':1,'role':'comsol_launcher_completion','run_id':c['run_id'],'operations':[{'operation_id':'inert_grid_writer','observation':{'exit_confirmed':True,'returncode':code,'process_id':child.pid,'process_started_at_utc_ticks':creation.value+504911232000000000}}],'host_release':{'inherited':True,'token':os.environ['MASS_SPECTROMETRY_HOST_RESOURCE_TOKEN'],'result':None,'error':None}}
+ Path(c['completion']).write_text(json.dumps(receipt),encoding='utf8')
++sys.exit(code)
