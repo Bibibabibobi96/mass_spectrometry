@@ -1,0 +1,64 @@
+diff --git a/tests/components/ion_processor/test_gui_current_baseline.py b/tests/components/ion_processor/test_gui_current_baseline.py
+index 40cc67a24c8b2ec29f98a343cd9c4b063e4b6edf..9a96faca99a5c0977843bd0d5ed63c0e4a03483d 100644
+--- a/tests/components/ion_processor/test_gui_current_baseline.py
++++ b/tests/components/ion_processor/test_gui_current_baseline.py
+@@ -205,17 +205,24 @@ class GuiCurrentBaselineTests(unittest.TestCase):
+         self.assertEqual(before, {path: path.read_bytes() for path in before})
+ 
+     def test_managed_action_publishes_only_canonical_outputs_after_stop(self):
++        from threading import Lock
+         from types import SimpleNamespace
+         from unittest.mock import patch
+         from msplatform.adapters.simion import ip_gui_replay as adapter
+         from msplatform.applications import ip_gui_replay as app
+         from msplatform.applications import ip_population_analysis
++        from msplatform.execution.run_session import RunSession
+ 
+         self.prepare_comparison()
+         formal = self.replay.parent / "formal"
+         (formal / "results").mkdir(parents=True)
++        summary_path = formal / "summary.json"
++        checkpoint = b'{"status":"checkpoint"}'
++        summary_path.write_bytes(checkpoint)
+         session = SimpleNamespace(artifact_run_dir=formal, context=SimpleNamespace(tools={}),
+-                                  native_work_directory=lambda: self.replay)
++                                  native_work_directory=lambda: self.replay,
++                                  _lock=Lock(), file_roles={}, canonical_path=lambda path: path.resolve())
++        session.declare_file = lambda path, role: RunSession.declare_file(session, path, role)
+         workbench = self.replay / "simion/processor.iob"
+         stopped = dict(operation_id=adapter.MANUAL_FLY_OPERATION, observation={
+             "exit_confirmed": True, "returncode": 0, "process_id": 22,
+@@ -229,7 +236,8 @@ class GuiCurrentBaselineTests(unittest.TestCase):
+             self.assertEqual(Path(sample_record["path"]), self.replay / "results/sampled_trajectory.parquet")
+             self.assertEqual(Path(event_record["path"]), self.replay / "results/native_events.parquet")
+             self.assertEqual(list(read_native_events(event_record)), self.raw)
+-            self.assertEqual(list(formal.rglob("*")), [formal / "results"])
++            self.assertEqual(list((formal / "results").iterdir()), [])
++            self.assertEqual(summary_path.read_bytes(), checkpoint)
+             _json(run / "summary.json", self.summary)
+             return self.summary
+ 
+@@ -250,13 +258,21 @@ class GuiCurrentBaselineTests(unittest.TestCase):
+                 app._finalize_action(session, **kwargs)
+             analyzer.assert_not_called()
+             self.assertEqual(list((formal / "results").iterdir()), [])
++            self.assertEqual(summary_path.read_bytes(), checkpoint)
++            self.assertEqual(session.file_roles, {})
+             self.assertFalse((self.replay / "results/native_events.parquet").exists())
+             self.assertFalse(list((self.replay / "results").glob("extraction_*")))
+             model.write_bytes(original)
+             result = app._finalize_action(session, **kwargs)
+         self.assertEqual(result["status"], "success")
+-        self.assertEqual({path.name for path in formal.rglob("*") if path.is_file()},
+-                         {"summary.json", "gui_comparison.json", "particle_state.parquet", "sampled_trajectory.parquet"})
++        self.assertEqual(result["summary"], self.summary)
++        self.assertEqual(summary_path.read_bytes(), checkpoint)
++        outputs = [formal / "results" / name for name in
++                   ("gui_comparison.json", "particle_state.parquet", "sampled_trajectory.parquet")]
++        self.assertEqual(result["output_paths"], outputs)
++        self.assertEqual(result["required_output_paths"], outputs)
++        self.assertEqual(session.file_roles, {str(path.resolve()): "required_evidence" for path in outputs})
++        self.assertEqual({path for path in formal.rglob("*") if path.is_file()}, {summary_path, *outputs})
+         report = json.loads((formal / "results/gui_comparison.json").read_bytes())
+         self.assertEqual(report["native_stopped_operation"], stopped)
+         self.assertFalse(report["gui_visual_review"])
