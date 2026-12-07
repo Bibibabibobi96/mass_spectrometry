@@ -183,7 +183,7 @@ def _compile_ip_fine_response_reuse(request: dict[str, Any]) -> dict[str, Any]:
     old_descriptor = _native.read(old_path)
     if old_descriptor.get("response_level_reuse"):
         raise ValueError("IP fine response reuse requires an original complete pure response")
-    old_source = _lineage._load_operator_ancestry(Path(old_descriptor["source_binding_path"]),
+    old_source = _admission._load_operator_ancestry(Path(old_descriptor["source_binding_path"]),
         copy_owner=Path(old_descriptor["refinement_windows"][0]["manifest"]))
     old = _admission.load_native_response_basis(old_path, old_source)
     _admission.validate_ip_fine_response_reuse(old, source, request["response_axis"])

@@ -74,8 +74,8 @@ class ScalarAdapterResourceTest(unittest.TestCase):
         self.assertEqual(selected.resolve(), provider.parent / "resources/scalar_field_adapter.lua")
         authority = REPO_ROOT / "src/msplatform/adapters/simion/resources/scalar_field_adapter.lua"
         self.assertEqual(selected.read_bytes(), authority.read_bytes())
-        # Header/cache successor; native synthetic probe a5063b8723e4.
-        self.assertEqual(hashlib.sha256(selected.read_bytes()).hexdigest(), "ca02c184314494f5fd2890c3ed8da086da5c70e4fdc544b8a57338915166eb7d")
+        # 9b09d6a adds the complete unmirrored native zero-normal outer box.
+        self.assertEqual(hashlib.sha256(selected.read_bytes()).hexdigest(), "723cefbaaa1565cada36ca1504a89b344eb4aaeab883714b0c5e69a7a311ccc4")
         self.assertFalse((REPO_ROOT / "src/msplatform/components/multi_reflection_tof/resources/scalar_field_adapter.lua").exists())
         with tempfile.TemporaryDirectory() as directory:
             package = Path(directory)
@@ -3276,8 +3276,11 @@ print('SHEET_MARKER_FIXTURE_PASS')
             self.assertIn("SHEET_MARKER_FIXTURE_PASS", completed.stdout)
 
     def test_static_runner_has_no_capacity_warning_override(self) -> None:
-        runner = REPO_ROOT / "src/msplatform/workflows/resources/oa_mr.ps1"
-        self.assertNotIn("CapacityThresholdAction", runner.read_text(encoding="utf-8"))
+        from msplatform.applications.oa_mr import _controller_path
+
+        # Inspect the packaged controller the current Store owner freezes and launches.
+        runner = _controller_path()
+        self.assertNotIn("CapacityThresholdAction", runner.read_text(encoding="utf-8-sig"))
 
     def setUp(self) -> None:
         self.oa = [0.0, 10.0, 5.0, 0.0, 2.0]
