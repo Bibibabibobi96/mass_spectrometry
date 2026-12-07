@@ -1,0 +1,13 @@
+diff --git a/tests/components/multi_reflection_tof/analysis/test_mr_managed_configuration_custody.py b/tests/components/multi_reflection_tof/analysis/test_mr_managed_configuration_custody.py
+index 7dfad9c..3fb7c03 100644
+--- a/tests/components/multi_reflection_tof/analysis/test_mr_managed_configuration_custody.py
++++ b/tests/components/multi_reflection_tof/analysis/test_mr_managed_configuration_custody.py
+@@ -91,7 +91,7 @@ class MrManagedConfigurationCustodyTests(unittest.TestCase):
+             )
+             result = subprocess.run([pwsh, "-NoProfile", "-NonInteractive", "-File", str(ps),
+                                      str(session.run_config), str(write_json), str(family_path)],
+-                                    capture_output=True, text=True, timeout=30)
++                                    cwd=fixture.root, capture_output=True, text=True, timeout=30)
+             self.assertEqual(result.returncode, 0, result.stderr)
+             # Fixture helpers authored files for both branches; leave only those
+             # the real selected branch now actually declared into its config.
