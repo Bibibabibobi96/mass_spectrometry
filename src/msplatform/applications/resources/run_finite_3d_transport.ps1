@@ -89,6 +89,33 @@ function Get-FiniteComsolWriterCompletion {
   return $completion
 }
 
+function Publish-FiniteComsolReleaseMapping {
+  param([Collections.IDictionary]$Mapping,[string]$Status)
+  # A stopped failure can still own the original saved solution and its exact mapping.
+  $rawSaved=$false
+  if(Test-Path -LiteralPath $Mapping.report -PathType Leaf){
+    $text=Get-Content -LiteralPath $Mapping.report -Raw -Encoding UTF8
+    $rawSaved=$text-cmatch'(?m)^CHECKPOINT=PRIMARY_PARTICLE_CASE_COMPLETE\r?$'-and
+      $text-cmatch'(?m)^CHECKPOINT=CONTROL_PARTICLE_CASE_COMPLETE\r?$'-and
+      $text-cmatch'(?m)^TIMING_PERSIST_SECONDS=[0-9.eE+\-]+ RAW_SOLUTION_PERSISTED=true\r?$'
+  }
+  if(-not$rawSaved){
+    if($Status-ceq'success'){throw 'Finite COMSOL transport did not prove its original raw solution.'}
+    return
+  }
+  if(-not(Test-Path -LiteralPath $Mapping.model -PathType Leaf)-or
+     -not(Test-Path -LiteralPath $Mapping.private -PathType Leaf)){
+    throw 'Finite COMSOL stopped raw solution lacks its original model or release mapping.'
+  }
+  $convert='import sys;from pathlib import Path;from msplatform.io.comsol_finite_observations import publish_release_mapping_wire;publish_release_mapping_wire(Path(sys.argv[1]),Path(sys.argv[2]))'
+  Invoke-RunToolRootContext -RepoRoot $Mapping.code_root -Operation {
+    & $Mapping.python -B -c $convert $Mapping.private $Mapping.target
+    if($LASTEXITCODE-ne0){throw 'Finite COMSOL typed release mapping publication failed.'}
+  }
+  Remove-Item -LiteralPath $Mapping.private -Force
+  return [string]$Mapping.target
+}
+
 function Write-FiniteComsolCompletion {
   param([Collections.IDictionary]$Context,[Collections.IDictionary]$State,[string]$RunId,
     [string]$Status,[Collections.IDictionary]$Summary,[string[]]$Outputs=@(),[string[]]$Required=@(),$OriginalFailure=$null)
@@ -101,11 +128,6 @@ function Write-FiniteComsolCompletion {
   try{
     if($State.writer_unknown){throw 'COMSOL host release is unconfirmed; preserve its original resources.'}
     $completion=Get-FiniteComsolWriterCompletion -State $State -RunId $RunId
-    # Private wires may remain on a fast failure. Their exact paths are
-    # disposable only after native completion was proved, never native evidence.
-    if($State.Contains('private_wire_paths')){
-      foreach($wire in $State.private_wire_paths){Remove-Item -LiteralPath $wire -Force -ErrorAction SilentlyContinue}
-    }
     Close-FiniteComsolStage -State $State
     if($State.Contains('analysis_operations')-and$State.analysis_operations.Count){
       $completion.operations=@($completion.operations)+@($State.analysis_operations.ToArray())
@@ -113,7 +135,24 @@ function Write-FiniteComsolCompletion {
       foreach($item in $completion.resource_releases){$releases.Add($item)}
       Add-RfStoreResourceRelease -ResourceReleases $releases -ReleaseId 'analysis-python' -Receipt $State.analysis_host_release
       $completion.resource_releases=@($releases.ToArray())
-        }
+    }
+    if($State.Contains('release_mapping')-and$State.native_attempted){
+      $Mapping=$State.release_mapping
+      $WriterCompletion=$completion
+      if(-not@($WriterCompletion.operations|Where-Object operation_id -CEQ 'comsol-wrapper').Count){
+        throw 'Finite COMSOL release mapping requires an observed native wrapper.'
+      }
+      $verify='import json,sys;from msplatform.contracts.native_process_receipt import validate_writer_completion;d=json.load(sys.stdin);ops=d["operations"];validate_writer_completion(writers_stopped=True,expected_operation_ids=tuple(item["operation_id"] for item in ops),operations=ops,resource_releases=d["resource_releases"],powershell_owner=True,require_process_identity=True)'
+      Invoke-RunToolRootContext -RepoRoot $Mapping.code_root -Operation {
+        $WriterCompletion|ConvertTo-Json -Compress -Depth 100|& $Mapping.python -B -c $verify
+        if($LASTEXITCODE-ne0){throw 'Finite COMSOL release mapping writer completion is unconfirmed.'}
+      }
+    }
+    # Private wires may remain on a fast failure. Their exact paths are
+    # disposable only after native completion was proved, never native evidence.
+    if($State.Contains('private_wire_paths')){
+      foreach($wire in $State.private_wire_paths){Remove-Item -LiteralPath $wire -Force -ErrorAction SilentlyContinue}
+    }
   }
   catch{
     $State.writer_unknown=$true
@@ -121,6 +160,15 @@ function Write-FiniteComsolCompletion {
     $Summary.execution_status='writer_completion_unknown';$Summary.recovery_action='inspect_writer_completion'
     $Summary.failure_reason=if($null-ne$OriginalFailure){$OriginalFailure.Exception.Message}else{$_.Exception.Message}
     throw
+  }
+  if($State.Contains('release_mapping')){
+    try{
+      $mapping=Publish-FiniteComsolReleaseMapping -Mapping $State.release_mapping -Status $Status
+      if($mapping){$Outputs+=@($mapping);$Required+=@($mapping)}
+    }catch{
+      if($null-eq$OriginalFailure){throw}
+      $OriginalFailure.Exception.Data['release_mapping_error']=$_.Exception.Message
+    }
   }
   $State.finalization_started=$true
   Write-RfStoreWorkerCompletion -Request $Context -Status $Status -Summary $Summary -OutputPaths $Outputs `
@@ -524,23 +572,34 @@ def admit(path,reextract,allow_cold=True,require_native_payload=True):
         export_site=compact.find("fprintf(fid,'TIMING_NATIVE_EXPORT_SECONDS=")
         export_complete=(known_export and points[-1]<export_site<passed and raw_complete and all(re.search(pattern,report,re.M) for pattern in (
           r'^TIMING_EXTRACT_SECONDS=[0-9.eE+\-]+ RETAINED_SAMPLES=[0-9]+\s*$',r'^TIMING_NATIVE_EXPORT_SECONDS=[0-9.eE+\-]+\s*$')))
+    from msplatform.io.comsol_finite_observations import RELEASE_MAPPING_FORMAT
+    mapping_format=config.get('parameters',{}).get('release_mapping_format')
+    current_mapping=bool(re.search(r'^RELEASE_MAPPING_WIRE=complete_cohort_v1\s*$',report,re.M))
+    if current_mapping and "RELEASE_MAPPING_WIRE=complete_cohort_v1" not in compact:
+        raise ValueError('Frozen finite release mapping marker is not produced by its original task')
+    if ((current_mapping and mapping_format!=RELEASE_MAPPING_FORMAT) or
+            (not current_mapping and mapping_format is not None)):
+        raise ValueError('Frozen finite release mapping format differs from the original producer')
     if reextract:
+        mapping_name='release_source_mapping.parquet' if current_mapping else 'release_source_mapping.json'
         if "solutionTag=['sol_'label];" not in compact or "datasetTag=['pd_'label'_temp'];" not in compact or "dataset.set('solution',solutionTag);" not in compact:
             raise ValueError('SAVED_SOLUTION_TAG_BINDING_MISSING: original finite solution/dataset names cannot be proven')
         if not (raw_complete or (whole_pass and known_export)):
             raise ValueError('RAW_SOLUTION_STAGE_EVIDENCE_MISSING: both physical cases and original raw save must be proven; do not solve implicitly')
         try:
             if require_native_payload:
-                exports={'model':bound_output('results/finite_3d_transport.mph'),'mapping':bound_output('results/release_source_mapping.json')}
+                exports={'model':bound_output('results/finite_3d_transport.mph'),'mapping':bound_output('results/'+mapping_name)}
             else:
                 exports={}
-                for key,name in (('model','results/finite_3d_transport.mph'),('mapping','results/release_source_mapping.json')):
+                for key,name in (('model','results/finite_3d_transport.mph'),('mapping','results/'+mapping_name)):
                     matches=[record for record in owner['outputs'] if Path(record.get('path','')).resolve()==(root/name).resolve()]
                     if len(matches)!=1:raise ValueError('Original extraction dependency record absent: '+key)
                     exports[key]=matches[0]
         except ValueError as error:
             raise ValueError('SAVED_SOLUTION_REEXTRACTION_DEPENDENCY_MISSING: original MPH and complete native release mapping required; '+str(error)) from error
         if require_native_payload:verify_small(exports['mapping']) # No native payload dependency for already exported CSV child.
+        if current_mapping:
+            exports['mapping']=dict(exports['mapping'],format=RELEASE_MAPPING_FORMAT)
         stage_basis='frozen_producer_two_cases_and_raw_save' if raw_complete else 'frozen_producer_whole_native_PASS_MODEL_SAVED'
     else:
         if not known_export or not (whole_pass or export_complete):
@@ -579,7 +638,7 @@ function Get-FiniteComsolPrivateWork {
   }
   $null=Assert-ExecutionPathCapacity (Get-ExecutionPathCapacity -RunDirectory $scratch -ExpectedExecutionRelativePaths @(
     'events.csv','trajectories.csv','primary_state.csv','control_state.csv','finite_source_wire.csv',
-    'saved_extraction_source_wire.csv','saved_extraction_native_request.json'))
+    'saved_extraction_source_wire.csv','saved_extraction_native_request.json','saved_extraction_release_mapping.json'))
   return $scratch
 }
 function New-FiniteComsolWirePaths {
@@ -679,13 +738,15 @@ function Invoke-FiniteComsolSavedExtraction {
   $outputs=New-FiniteComsolWirePaths -Directory $State.native_work
   $binding=Join-Path $inputDir 'saved_extraction_binding.json'
   Write-RunJson -Path $binding -Value @{outputs=$outputs;model_path=$Source.exports.model.path;
-    mapping_path=$Source.exports.mapping.path;source_path=$Source.inputs.particle_source.path;
+    mapping_path=$Source.exports.mapping.path;mapping_sha256=$Source.exports.mapping.sha256;mapping_format=$Source.exports.mapping['format'];source_path=$Source.inputs.particle_source.path;
     source_metadata_path=$Frozen.particle_source_metadata;resolved_path=$Frozen.multipole_resolved_design;numerics_path=$Frozen.solver_numerics} -Depth 20
   $task=Join-Path $inputDir 'reextract_saved_finite_solution.m'
   $State.launcher_receipt=Join-Path $Context.run_directory 'logs/comsol_launcher_completion.json'
   $launcher=Join-Path $CodeRoot 'src/msplatform/adapters/comsol/launcher/run_comsol_r2025b.ps1'
   $budgetsPath=Join-Path $inputDir 'saved_extraction_host_budgets.json'
   $nativeRequest=Join-Path $State.native_work 'saved_extraction_native_request.json'
+  $nativeMapping=Join-Path $State.native_work 'saved_extraction_release_mapping.json'
+  $typedMapping=$Source.exports.mapping['format']-ceq'comsol_finite_release_mapping_parquet_v1'
   $bootstrap=Join-Path $CodeRoot 'src/msplatform/adapters/comsol/matlab/comsolstartup.m'
   $stdout=Join-Path $Context.run_directory 'logs/saved_extraction.stdout.log'
   $stderr=Join-Path $Context.run_directory 'logs/saved_extraction.stderr.log'
@@ -694,6 +755,7 @@ function Invoke-FiniteComsolSavedExtraction {
   $nativePaths=@($launcher,$bootstrap,$task,$request,$nativeRequest,$binding,$report,$State.launcher_receipt,$budgetsPath,$CodeRoot,$stdout,$stderr,$usage,
     $Source.exports.model.path,$Source.exports.mapping.path,$Source.inputs.particle_source.path,$Frozen.particle_source_metadata)+@($outputs.Values)
   if($savedSourceWire-ceq$savedWirePath){$nativePaths+=@($savedSourceWire)}
+  if($typedMapping){$nativePaths+=@($nativeMapping)}
   $native=Get-RunNativeExecutionContext -Package $Context.package -Paths $nativePaths -Tool COMSOL
   $Context.run_directory=[string]$Context.package.run_dir
   $nativeMap=@{};for($index=0;$index-lt$nativePaths.Count;$index++){$nativeMap[$nativePaths[$index]]=$native.projected_paths[$index]}
@@ -702,7 +764,18 @@ import json,sys
 from pathlib import Path
 from msplatform.components.rf_multipole.finite_extraction import project_finite_extraction_science
 read=lambda p:json.loads(Path(p).read_text(encoding='utf-8-sig'))
-binding=read(sys.argv[1]);mapping=read(binding['mapping_path'])
+from msplatform.io.comsol_finite_observations import RELEASE_MAPPING_FORMAT, read_release_mapping
+from msplatform.io.file_identity import file_sha256
+binding=read(sys.argv[1]); mapping_path=Path(binding['mapping_path'])
+if file_sha256(mapping_path).casefold()!=binding['mapping_sha256'].casefold():
+    raise ValueError('Original finite release mapping FileRecord differs')
+if binding['mapping_format']==RELEASE_MAPPING_FORMAT:
+    mapping=read_release_mapping(mapping_path)
+    Path(sys.argv[3]).write_text(json.dumps(mapping,allow_nan=False),encoding='utf-8')
+elif binding['mapping_format'] is None:
+    mapping=read(mapping_path)
+else:
+    raise ValueError('Original finite release mapping format is unsupported')
 if mapping.get('native_scope')!='complete_cohort':raise ValueError('Original complete native release mapping required')
 metadata=read(binding['source_metadata_path'])
 context=project_finite_extraction_science(read(binding['resolved_path']),read(binding['numerics_path']),metadata)
@@ -720,7 +793,7 @@ request['context']=context
 Path(sys.argv[2]).write_text(json.dumps(request,allow_nan=False),encoding='utf-8')
 "@
   Invoke-RunToolRootContext -RepoRoot $nativeMap[$CodeRoot] -Operation {
-    & $Python -B -c $projection $nativeMap[$binding] $nativeMap[$request]
+    & $Python -B -c $projection $nativeMap[$binding] $nativeMap[$nativeRequest] $nativeMap[$nativeMapping]
     if($LASTEXITCODE-ne0){throw 'Saved extraction context cannot be projected from original frozen authority.'}
   }
   $task=Join-Path $inputDir 'reextract_saved_finite_solution.m'
@@ -758,10 +831,13 @@ end
   Write-RunJson -Atomic -Path $configPath -Value $config -Depth 100
   # Persistent request/config keep owner identities. This disposable native-only
   # envelope is projected once and removed only after actual writers are stopped.
-  $persistentRequest=Get-Content -LiteralPath $request -Raw -Encoding UTF8|ConvertFrom-Json -AsHashtable
-  $executionRequest=Get-Content -LiteralPath $request -Raw -Encoding UTF8|ConvertFrom-Json -AsHashtable
+  $persistentRequest=Get-Content -LiteralPath $nativeRequest -Raw -Encoding UTF8|ConvertFrom-Json -AsHashtable
+  $executionRequest=Get-Content -LiteralPath $nativeRequest -Raw -Encoding UTF8|ConvertFrom-Json -AsHashtable
   foreach($key in @('model_path','source_path','source_metadata_path','mapping_path')){$executionRequest[$key]=$nativeMap[$executionRequest[$key]]}
   $executionRequest.source_path=$nativeMap[$savedSourceWire]
+  if($typedMapping){$executionRequest.mapping_path=$nativeMap[$nativeMapping]}
+  foreach($name in @('native_order','source_ids','source_birth_s')){$persistentRequest.context.Remove($name)}
+
   foreach($key in @($executionRequest.context.outputs.Keys)){$executionRequest.context.outputs[$key]=$nativeMap[$executionRequest.context.outputs[$key]]}
   Write-RunJson -Path $nativeRequest -Value $executionRequest -Depth 100
   foreach($key in @($persistentRequest.context.outputs.Keys)){$persistentRequest.context.outputs[$key]=$outputs[$key]}
@@ -815,6 +891,7 @@ end
     if(($nativeStopped-and-not$State.writer_unknown)-or-not$State.native_attempted){
       foreach($wire in $outputs.Values){Remove-Item -LiteralPath $wire -Force -ErrorAction SilentlyContinue}
       Remove-Item -LiteralPath $nativeRequest -Force -ErrorAction SilentlyContinue
+      if($typedMapping){Remove-Item -LiteralPath $nativeMapping -Force -ErrorAction SilentlyContinue}
       if($savedSourceWire-ceq$savedWirePath){Remove-Item -LiteralPath $savedWirePath -Force -ErrorAction SilentlyContinue}
     }
   }
@@ -1289,6 +1366,10 @@ $comsolRunFailure=$null
   $plot=Join-Path $resultDir 'finite_3d_transport.png'
   $model=Join-Path $resultDir 'finite_3d_transport.mph'
   $report=Join-Path $logDir 'comsol_finite_3d_transport.txt';$evaluation=Join-Path $resultDir 'evidence_evaluation.json'
+  if($StopStage-ceq'transport'){
+    $workerState.release_mapping=@{private=(Join-Path $workerState.native_work 'release_source_mapping.json');
+      target=(Join-Path $resultDir 'release_source_mapping.parquet');report=$report;model=$model;code_root=$codeRoot;python=$python}
+  }
   $task=Join-Path $codeRoot 'src\msplatform\adapters\comsol\matlab\solve_finite_3d_transport.m'
   $configDocument=[ordered]@{schema_version=2;role='multipole_resolved_comsol_run_config';run_id=$RunId;project=$ProjectId;
     mode='resolved_design_transport';project_root=$profile.project_root;
@@ -1309,7 +1390,10 @@ $comsolRunFailure=$null
       operating_mode_id=$modeId;
       operating_point_id=$(if($sourceFamily){$OperatingPointId}else{$null});mesh_convergence=$false;
       stop_stage=$StopStage}}
-  if($StopStage-eq'transport'){$configDocument.parameters.transport_table_format='rf_transport_parquet_v1'}
+  if($StopStage-eq'transport'){
+    $configDocument.parameters.transport_table_format='rf_transport_parquet_v1'
+    $configDocument.parameters.release_mapping_format='comsol_finite_release_mapping_parquet_v1'
+  }
   if($recordedSourceReceipt){
     $configDocument.inputs.particle_source_recorded_receipt=$recordedSourceReceipt
     $configDocument.provenance.particle_source_recorded_receipt_sha256=[string]$receiptIdentity.sha256
@@ -1467,7 +1551,7 @@ $comsolRunFailure=$null
   }finally{
     if(-not$workerState.writer_unknown){foreach($wire in $outputs.Values){Remove-Item -LiteralPath $wire -Force -ErrorAction SilentlyContinue}}
   }
-  $analysisNativeOutputs=@($plot,$model,(Join-Path $resultDir 'release_source_mapping.json'),(Join-Path $resultDir 'finite_extraction_context.json'),
+  $analysisNativeOutputs=@($plot,$model,
     $resourceUsage,$report,$typed.budget_usage)+@($typed.outputs)
   $analysisNativeOutputs+=@(Get-ChildItem -LiteralPath $solverProgressDir -File|ForEach-Object FullName)
   Invoke-FiniteComsolAnalysis -OwnerContext $workerPackage -OwnerState $workerState -RunId $RunId -ProjectId $ProjectId `

@@ -113,6 +113,59 @@ def publish_finite_tables(wires: dict[str, Path], directory: Path, *, saved_requ
             raise
 
 
+RELEASE_MAPPING_FORMAT = "comsol_finite_release_mapping_parquet_v1"
+_MAPPING_KEYS = ("native_order", "source_ids", "source_birth_s", "source_weight")
+_MAPPING_SCHEMA = pa.schema([
+    pa.field("native_order", pa.int64(), nullable=False),
+    pa.field("source_ids", pa.int64(), nullable=False),
+    pa.field("source_birth_s", pa.float64(), nullable=False),
+    pa.field("source_weight", pa.float64(), nullable=True),
+], metadata={b"msplatform.table": RELEASE_MAPPING_FORMAT.encode("ascii")})
+
+
+def _mapping_rows(mapping: dict):
+    if (set(mapping) != {*_MAPPING_KEYS, "native_scope", "release_group_count"}
+            or mapping["native_scope"] != "complete_cohort"):
+        raise ValueError("COMSOL finite mapping scope differs")
+    values = [value if isinstance(value, list) else [value] for value in (mapping[name] for name in _MAPPING_KEYS)]
+    groups = mapping["release_group_count"]
+    n = len(values[0])
+    if not n or any(len(column) != n for column in values):
+        raise ValueError("COMSOL finite mapping columns differ")
+    order, ids, births, weights = values
+    if (any(type(value) is not int or value <= 0 or value > 2**53 for value in (*order, *ids))
+            or set(order) != set(range(1, n + 1)) or len(set(ids)) != n):
+        raise ValueError("COMSOL finite mapping permutation or source IDs differ")
+    for value in births:
+        if type(value) not in (int, float) or not math.isfinite(value) or value < 0:
+            raise ValueError("COMSOL finite mapping birth clock differs")
+    for value in weights:
+        if value is not None and (type(value) not in (int, float) or not math.isfinite(value) or value < 0):
+            raise ValueError("COMSOL finite mapping source weight differs")
+    by_birth: dict[float, list[int]] = {}
+    for ordinal, birth in enumerate(births, 1):
+        by_birth.setdefault(birth, []).append(ordinal)
+    if type(groups) is not int or groups != len(by_birth):
+        raise ValueError("COMSOL finite mapping birth group count differs")
+    if order != [ordinal for cohort in by_birth.values() for ordinal in cohort]:
+        raise ValueError("COMSOL finite mapping differs from the observed release group order")
+    return (dict(zip(_MAPPING_KEYS, row, strict=True)) for row in zip(*values, strict=True))
+
+
+def publish_release_mapping_wire(wire: Path, target: Path) -> None:
+    mapping = json.loads(wire.read_text(encoding="utf-8-sig"),
+                         parse_int=lambda token: -0.0 if token == "-0" else int(token))
+    publish_rows(target, _MAPPING_SCHEMA, _mapping_rows(mapping))
+
+
+def read_release_mapping(path: Path) -> dict:
+    rows = list(iter_rows(path, _MAPPING_SCHEMA))
+    mapping = {name: [row[name] for row in rows] for name in _MAPPING_KEYS}
+    mapping.update(native_scope="complete_cohort", release_group_count=len(set(mapping["source_birth_s"])))
+    _mapping_rows(mapping)
+    return mapping
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, required=True)

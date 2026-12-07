@@ -877,14 +877,20 @@ function Write-ColdFixtureEvent {
             wires = write_fixture_wires(root/'software-wire-fixture')
             for wire in wires.values():
                 wire.write_text(wire.read_text(encoding='utf-8').replace(str(ID), '17'), encoding='utf-8')
-            mapping = root/'mapping.json'
-            write(mapping, dict(native_scope='complete_cohort', native_order=[1], source_ids=[17], source_birth_s=[0]))
+            from msplatform.io.comsol_finite_observations import RELEASE_MAPPING_FORMAT, publish_release_mapping_wire
+            mapping_wire = root/'mapping.native.json'
+            write(mapping_wire, dict(native_scope='complete_cohort', native_order=1, source_ids=17,
+                                     source_birth_s=0, source_weight=None, release_group_count=1))
+            mapping = root/'mapping.parquet'
+            publish_release_mapping_wire(mapping_wire, mapping)
+            mapping_wire.unlink()
+            mapping_record = dict(file_record(mapping), format=RELEASE_MAPPING_FORMAT)
             model = root/'original.mph'
             model.write_bytes(b'INERT_NATIVE_BOUNDARY_SENTINEL_NEVER_OPEN')
             before = model.read_bytes()
             fixture = dict(frozen=frozen, wires={key:str(path) for key,path in wires.items()},
                            source=dict(inputs=dict(particle_source=dict(path=str(source))),
-                           exports=dict(model=dict(path=str(model)), mapping=dict(path=str(mapping)))))
+                           exports=dict(model=dict(path=str(model)), mapping=mapping_record)))
             write(root/'fixture.json', fixture)
             launcher = code/'src/msplatform/adapters/comsol/launcher/run_comsol_r2025b.ps1'
             launcher.parent.mkdir(parents=True, exist_ok=True)
@@ -900,6 +906,12 @@ $request=Get-Content -LiteralPath $env:RF_FINITE_REEXTRACTION_REQUEST -Raw|Conve
 if($ResourceBudgets.solver.memory_bytes-ne2147483648){throw 'EXPLICIT_HOST_BUDGET_LOST'}
 if($request.context.acceptance.exit_interface.cross_section.shape-cne'open_rod_envelope'){throw 'OPEN_PORT_CHANGED'}
 if($request.context.geometry.census_plane_z-ne10){throw 'FROZEN_GEOMETRY_LOST'}
+$wire=Get-Content -LiteralPath $request.mapping_path -Raw|ConvertFrom-Json
+if($request.mapping_path -cne (Join-Path (Split-Path -Parent $env:RF_FINITE_REEXTRACTION_REQUEST) 'saved_extraction_release_mapping.json')-or
+   $wire.native_scope-cne'complete_cohort'-or$wire.source_ids[0]-ne17-or$wire.native_order[0]-ne1-or
+   $wire.source_birth_s[0]-ne0-or$null-ne$wire.source_weight[0]-or$request.context.source_ids[0]-ne17){
+  throw 'FROZEN_RELEASE_MAPPING_LOST_OR_EXPOSED'
+}
 if(-not(Test-Path -LiteralPath $TaskScript)){throw 'FROZEN_TASK_MISSING'}
 if($RunDir-cne(Split-Path -Parent (Split-Path -Parent $ReportPath))-or$RunDir.Length-gt260){throw 'OWNER_EXECUTION_RUN_ROOT_LOST'}
 $taskText=Get-Content -LiteralPath $TaskScript -Raw
@@ -1195,7 +1207,10 @@ function Invoke-ResourceBudgetedProcess {
             self.assertFalse(list((run/'results').glob('*.csv')))
             from msplatform.io.comsol_finite_observations import read_events
             self.assertEqual([row['particle_id'] for row in read_events(run/'results/particle_events.parquet')], [17])
-            self.assertEqual(request['context']['source_ids'], [17])
+            self.assertFalse({'source_ids', 'source_birth_s', 'native_order'} & request['context'].keys())
+            self.assertEqual(Path(request['mapping_path']), mapping)
+            self.assertEqual(file_record(mapping)['sha256'], mapping_record['sha256'])
+            self.assertFalse((root/'work'/('c'*32)/'saved_extraction_release_mapping.json').exists())
             self.assertEqual(request['context']['drive'], design['drive'])
             task = (run/'inputs/reextract_saved_finite_solution.m').read_text(encoding='utf-8-sig')
             self.assertIn('reextract_finite_3d_transport(request,fid)', task)

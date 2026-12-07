@@ -696,6 +696,7 @@ try
     outputDir=fileparts(eventsPath);if ~isfolder(outputDir),mkdir(outputDir);end
     mappingFile=fopen(fullfile(outputDir,'release_source_mapping.json'),'w');assert(mappingFile>=0,'Cannot persist source mapping.');
     fprintf(mappingFile,'%s',jsonencode(releaseMapping));fclose(mappingFile);
+    fprintf(fid,'RELEASE_MAPPING_WIRE=complete_cohort_v1\n');
     persistTimer=tic;model.save(modelPath);
     fprintf(fid,'TIMING_PERSIST_SECONDS=%.9g RAW_SOLUTION_PERSISTED=true\n',toc(persistTimer));
     extractionContext=extractionScience;
@@ -705,9 +706,6 @@ try
     extractionContext.source_birth_s=source.birth_time_s;
     extractionContext.outputs=struct('events',eventsPath,'trajectories',trajectoryPath, ...
         'primary_canonical',primaryCanonicalStatePath,'control_canonical',controlCanonicalStatePath);
-    contextFile=fopen(fullfile(outputDir,'finite_extraction_context.json'),'w');
-    assert(contextFile>=0,'Cannot persist frozen extraction context.');
-    fprintf(contextFile,'%s',jsonencode(extractionContext));fclose(contextFile);
     export_finite_3d_particle_outputs(model,source,sourceMetadata,extractionContext,fid);
     fprintf(fid,'CHECKPOINT=PARTICLE_EXPORT_COMPLETE\n');
     create_native_plot(model, solutionOn, 'pd_on', 'pg_on', strrep(primaryCaseId,'_',' '));
