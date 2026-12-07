@@ -397,7 +397,11 @@ def _write_aperture_result(run: Path, final_run: Path | None = None) -> dict:
         new_solver_execution=False,
         comparisons=[i["selection"]["comparison_id"] for i in resolved["comparisons"]],
         figure_names=figures,
-        downstream_statistics=[r for r in tables["population_statistics"] if r["plane"] == "downstream"],
+        downstream_statistics=[
+            {key: value for key, value in row.items() if key not in {"available_ids", "missing_ids"}}
+            for row in tables["population_statistics"]
+            if row["plane"] == "downstream"
+        ],
         mother_decision_count=len(tables["mother_decisions"]),
         scope="Recorded bounded local transport; no MR performance qualification",
     )
@@ -453,7 +457,7 @@ def _write_aperture_result(run: Path, final_run: Path | None = None) -> dict:
     metadata.pop("downstream_statistics")
     metadata["downstream_statistics_table"] = "population_statistics.parquet; plane=downstream"
     _write(output / "metadata.json", published_paths(metadata))
-    return summary
+    return dict(summary, downstream_statistics_table=metadata["downstream_statistics_table"])
 
 
 def analyze_recorded_aperture(request, *, artifact_store, budget_bytes: int) -> dict:

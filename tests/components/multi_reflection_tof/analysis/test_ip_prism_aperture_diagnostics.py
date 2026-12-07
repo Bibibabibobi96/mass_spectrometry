@@ -239,8 +239,21 @@ class ApertureDiagnosticsTests(unittest.TestCase):
                     {key: value for key, value in old.items() if not key.endswith("raw_path")},
                 )
         final = {r["channel"]: r for r in report["downstream_statistics"]}
-        self.assertEqual(final["baseline_virtual"]["available_ids"], [1, 2])
-        self.assertEqual(final["physical_actual"]["available_ids"], [1, 3])
+        typed_final = {
+            row["channel"]: row
+            for row in read_aperture_table(metadata, "population_statistics").to_pylist()
+            if row["plane"] == "downstream"
+        }
+        self.assertEqual(typed_final["baseline_virtual"]["available_ids"], [1, 2])
+        self.assertEqual(typed_final["baseline_virtual"]["missing_ids"], [3])
+        self.assertEqual(typed_final["physical_actual"]["available_ids"], [1, 3])
+        self.assertEqual(typed_final["physical_actual"]["missing_ids"], [2])
+        self.assertEqual(list(final), list(typed_final))
+        self.assertEqual(report["downstream_statistics_table"], "population_statistics.parquet; plane=downstream")
+        for channel, row in final.items():
+            self.assertNotIn("available_ids", row)
+            self.assertNotIn("missing_ids", row)
+            self.assertEqual(row, {k: v for k, v in typed_final[channel].items() if k not in {"available_ids", "missing_ids"}})
         self.assertEqual(final["baseline_virtual"]["transmission_mother"], 0.02)
         self.assertEqual(final["baseline_virtual"]["transmission_exit"], 2 / 3)
         self.assertAlmostEqual(final["baseline_virtual"]["time_sigma_ns"], 0.5)
@@ -277,8 +290,10 @@ class ApertureDiagnosticsTests(unittest.TestCase):
         from msplatform.cli import main, _build_parser
 
         _build_parser()
-        # h5py may query the OS on first import. Prohibit subprocesses during analysis itself.
+        # The libraries may query the OS or font cache on first import.
+        # Prohibit subprocesses during analysis itself.
         importlib.import_module("h5py")
+        importlib.import_module("matplotlib.figure")
 
         store = self.root / "store"
         output = io.StringIO()
@@ -302,6 +317,12 @@ class ApertureDiagnosticsTests(unittest.TestCase):
                     0,
                 )
         result = json.loads(output.getvalue())
+        self.assertEqual(result["summary"]["downstream_statistics_table"], "population_statistics.parquet; plane=downstream")
+        self.assertEqual(len(result["summary"]["downstream_statistics"]), 3)
+        self.assertTrue(all(
+            not {"available_ids", "missing_ids"}.intersection(row)
+            for row in result["summary"]["downstream_statistics"]
+        ))
         exported = self.root / "external.csv"
         with redirect_stdout(io.StringIO()):
             self.assertEqual(
