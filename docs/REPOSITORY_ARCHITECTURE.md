@@ -48,7 +48,7 @@
 |---|---|---|
 |组件统一几何、粒子源、指标定义、正式状态、跨软件结论、下一步|`src/msplatform/components/<component>/docs/PROJECT.md`|单个软件文档或历史日志|
 |跨组件链路当前状态、整体资格和开放任务|`docs/INTEGRATION.md`；既有integration的冻结记录只供追溯|单一组件PROJECT或根ROADMAP|
-|集成连接语义、接口权威与运行操作|[连接架构](COMPONENT_CONNECTION_ARCHITECTURE.md)定义语义，`docs/ASSEMBLY.md`及工作流邻近说明给操作，机器合同定义输入|组件软件文档中的第二套链路规则或已退役的ARCHITECTURE/RUNNING入口|
+|集成连接语义、接口权威与运行操作|[连接架构](COMPONENT_CONNECTION_ARCHITECTURE.md)定义语义，[装配操作](ASSEMBLY.md)及[显式文件命令](CONNECTIONS.md#installed-explicit-file-inputs)给出当前入口，机器合同定义输入|组件软件文档中的第二套链路规则或已退役的ARCHITECTURE/RUNNING入口|
 |跨项目统一组装的目标目录、配方、组件接口与切换合同|[连接架构](COMPONENT_CONNECTION_ARCHITECTURE.md#统一组装目标)；跨项目阶段归Roadmap，局部任务归参与方PROJECT／INTEGRATION|新建同义组装标准、把迁移目标写成当前执行能力|
 |某项目的 COMSOL 节点、网格、求解、GUI 操作和独立错误|项目 `docs/COMSOL.md`|根通用文档，除非已跨项目验证|
 |某项目的 SIMION PA/GEM、Program、Fly2、网格、GUI 和独立错误|项目 `docs/SIMION.md`|COMSOL/CAD 文档|

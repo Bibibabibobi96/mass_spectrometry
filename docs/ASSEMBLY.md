@@ -181,4 +181,4 @@ OA→MR 的独立计算入口是 `msplatform oa-mr-continuous`。API 将 `OaMrCo
 
 ## 历史追溯
 
-[历史索引](history/integrations/README.md)维护冻结阶段证据及旧工作流入口；当前操作和能力继续由本页与集成状态维护。
+[历史索引](history/integrations/README.md)仅用于追溯冻结阶段证据及旧入口的原始记录，不提供当前可运行入口。当前操作和能力由本页和[集成状态](INTEGRATION.md)维护。

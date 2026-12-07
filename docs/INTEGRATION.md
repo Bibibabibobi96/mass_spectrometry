@@ -870,7 +870,7 @@ machines/device pressure. R01–R20 are not globally closed by this delivery.
 [装配组成与计划](ASSEMBLY.md#装配组成与计划)冻结完整装配与组件直接位姿。默认运行全部实例，局部范围必须显式派生。
 当前plan的`layout_only`不表示各求解器已支持任意器件；不支持的组件明确拒绝，不自动选择最新整机。
 Current version-5 layouts support complete, independently placed components without invented edges; see the
-[connection contract](COMPONENT_CONNECTION_ARCHITECTURE.md#配方实验和工作流).
+[connection contract](COMPONENT_CONNECTION_ARCHITECTURE.md#装配作者合同与研究请求).
 The layout/IP and legacy-provider regressions passed 37 tests. Actual IP STEP
 export and cold import then completed for baseline, formed and perturbed designs,
 with two complete posed instances and all 15 scientific groups in each case;
