@@ -1,0 +1,12 @@
+diff --git a/tests/components/ion_processor/test_functional.py b/tests/components/ion_processor/test_functional.py
+index feb25ed..43f924a 100644
+--- a/tests/components/ion_processor/test_functional.py
++++ b/tests/components/ion_processor/test_functional.py
+@@ -21,7 +21,6 @@ import msplatform.execution.manifest_verification as _canonical_manifest_verific
+ from msplatform.adapters.simion.native_completion import retention_api as _manifest_retention_api
+ 
+ import copy
+-import csv
+ import json
+ import math
+ import os
