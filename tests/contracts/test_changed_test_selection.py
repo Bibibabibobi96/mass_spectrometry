@@ -2523,6 +2523,30 @@ ConvertTo-Json -InputObject $results -Depth 16 -Compress
         self.assertIn("tests/contracts/test_cad_geometry_only_dispatch.py", selection["Modules"])
         self.assertIn("tests/contracts/test_installed_scientific_core.py", selection["Modules"])
 
+    def test_public_step_writer_selects_optional_cad_but_not_vendor_stages(self) -> None:
+        paths = (
+            "src/msplatform/adapters/cadquery/step.py",
+            "src/msplatform/applications/cad_execution.py",
+            "src/msplatform/applications/cad_projection.py",
+            "src/msplatform/compute/cad.py",
+            "src/msplatform/analysis/peak_metrics.py",
+        )
+        with tempfile.TemporaryDirectory(prefix="cad_step_selection_") as temp:
+            for index, path in enumerate(paths):
+                with self.subTest(path=path):
+                    request = Path(temp) / f"plan-{index}.json"
+                    write_planned_request(REPO_ROOT, request, [path])
+                    selected = {row["name"]: row["command"]
+                                for row in json.loads(request.read_text(encoding="utf-8-sig"))["stages"]
+                                if row["selected"]}
+                    self.assertFalse({"solidworks_exporter", "simion_dirichlet_native"} & selected.keys())
+                    if path == paths[-1]:
+                        self.assertNotIn("cad_step_geometry", selected)
+                    else:
+                        self.assertEqual(selected["cad_step_geometry"]["arguments"], [
+                            "-m", "tools.repository.gate_unittest", "tests.cad_step.test_geometry",
+                            "tests.cad_step.test_simion_assembly_ideal_grids",
+                        ])
     def test_support_file_matches_exact_path(self) -> None:
         script = (
             ". " + powershell_literal(REPO_ROOT / "tools/repository/gate_catalog_support.ps1") + "; "

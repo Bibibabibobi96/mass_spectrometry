@@ -97,7 +97,7 @@ $resourceContext=@{wait_timeout_seconds=$ResourceWaitTimeoutSeconds;requested_wo
 function ConvertTo-RepositoryPath {
     param([Parameter(Mandatory)][string]$Path)
     $candidate = if ([IO.Path]::IsPathRooted($Path)) { [IO.Path]::GetFullPath($Path) } else { [IO.Path]::GetFullPath((Join-Path $repoRoot $Path)) }
-    $rootPrefix = $repoRoot.TrimEnd('\') + '\'
+    $rootPrefix = $repoRoot.TrimEnd([IO.Path]::DirectorySeparatorChar) + [IO.Path]::DirectorySeparatorChar
     if (-not $candidate.StartsWith($rootPrefix, [StringComparison]::OrdinalIgnoreCase)) {
         throw "ChangedPath must be inside repository: $Path"
     }
