@@ -1,0 +1,22 @@
+diff --git a/tests/components/multi_reflection_tof/analysis/test_mr_workpoint_assessment.py b/tests/components/multi_reflection_tof/analysis/test_mr_workpoint_assessment.py
+index a88eb2d..f9e7462 100644
+--- a/tests/components/multi_reflection_tof/analysis/test_mr_workpoint_assessment.py
++++ b/tests/components/multi_reflection_tof/analysis/test_mr_workpoint_assessment.py
+@@ -1570,7 +1570,7 @@ if($null-eq$arm){throw 'Actual assessment return arm not found'}
+                 script = root / "exercise.ps1"
+                 script.write_text(fixture, encoding="utf-8")
+                 result = subprocess.run([shell, "-NoProfile", "-NonInteractive", "-File", str(script),
+-                    str(RUNNER), str(support), str(root), kind, fault], cwd=root, capture_output=True, text=True, timeout=25)
++                    str(RUNNER), str(support), str(root), kind, fault], cwd=root, capture_output=True, text=True, encoding="utf-8", timeout=25)
+                 intent_file = root / "te1_workpoint_reclosure_intent.json"
+                 summary_file = root / "summary.json"
+                 if fault:
+@@ -1765,7 +1765,7 @@ $config|ConvertTo-Json -Compress
+                     "-AcceleratorYAnchorMm", "0", "-PythonExe", "must-not-execute",
+                     "-PackagePath", "must-not-open.json"]
+             result = subprocess.run([shutil.which("pwsh"), "-NoProfile", "-NonInteractive", "-File",
+-                                     str(RUNNER), *args], cwd=root, capture_output=True, text=True, timeout=30)
++                                     str(RUNNER), *args], cwd=root, capture_output=True, text=True, encoding="utf-8", timeout=30)
+             self.assertNotEqual(result.returncode, 0)
+             self.assertIn("TE1 assessment requires an already qualified workpoint", result.stderr)
+             self.assertEqual(list(root.iterdir()), [])
