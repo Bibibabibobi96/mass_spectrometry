@@ -28,7 +28,6 @@ HISTORICAL_ROLE = "oa_tof_candidate_execution_source_closure"
 # This is intentionally an auditable allowlist, not dependency discovery.
 # Keep paths repository-relative and use forward slashes in the machine record.
 SCIENCE_RELATIVE_PATHS = (
-    "src/msplatform/components/single_reflection_oa_tof/config/two_zone_consumer_routing.json",
     "src/msplatform/components/single_reflection_oa_tof/config/design_variables.json",
     "src/msplatform/components/orthogonal_accelerator/component_contract.json",
     "src/msplatform/adapters/simion/resources/two_zone_accelerator.gem",

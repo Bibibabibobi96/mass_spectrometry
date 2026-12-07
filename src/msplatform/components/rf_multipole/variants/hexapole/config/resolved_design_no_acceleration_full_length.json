@@ -22,7 +22,7 @@
     },
     {
       "label": "design_variables",
-      "path": "src/msplatform/components/rf_multipole/variants/hexapole/config/design_variables.json",
+      "path": "src/msplatform/components/rf_multipole/variants/quadrupole/config/design_variables.json",
       "sha256": "EA8D8934C59CD6B7862A064DB41112BC0FFA835B604F13CA8222841B9AB178CF"
     },
     {
@@ -609,5 +609,5 @@
       ]
     }
   },
-  "resolved_sha256": "BAF1BE907FFF28EE2D1613CAF3AB0ACB85A1276BA89EB65650E5D3FFE375C710"
+  "resolved_sha256": "E744FDCE776DD7ECBADB3A8D2341870F0235791FDFD1987103109FFB9187CFED"
 }

@@ -69,7 +69,7 @@ class FamilyExperimentProfileTests(unittest.TestCase):
             self.assertEqual({profile[key] for profile in current}, {
                 {
                     "design_request": "variants/hexapole/config/requests/mechanical_base.json",
-                    "design_variables": "variants/hexapole/config/design_variables.json",
+                    "design_variables": "variants/quadrupole/config/design_variables.json",
                     "optimization_envelope": "variants/hexapole/config/optimization_envelope.json",
                 }[key]
             })

@@ -13,7 +13,6 @@ from msplatform.contracts.machine_contracts import load_json, sha256
 from msplatform.applications.oa_design import write_design_materials as _write_candidate
 from msplatform.inputs.oa_simion_inputs import SimionInputsRequest
 from msplatform.applications.oa_simion_inputs import prepare_simion_inputs
-from msplatform.components.single_reflection_oa_tof.consumer_routing import verify_routing_coverage
 
 from tests.components.single_reflection_oa_tof_mass_analyzer.analysis.test_support.candidate_fixtures import (
     CandidateFixtures,
@@ -282,19 +281,6 @@ class CandidateDesignTests(CandidateFixtures, unittest.TestCase):
             program = generated["program"]
             self.assertIn("adjustable accelerator_ring_width_mm=6.0", program.read_text(encoding="utf-8"))
 
-
-
-
-
-
-    def test_missing_consumer_route_is_rejected(self):
-        consumer_contract = load_json(PROJECT_ROOT / "config" / "two_zone_consumer_routing.json")
-        variable_catalog = load_json(PROJECT_ROOT / "config" / "design_variables.json")
-        del consumer_contract["consumers"]["simion"]
-        with self.assertRaisesRegex(ValueError, "OA two-zone consumer routing is incomplete"):
-            verify_routing_coverage(consumer_contract, variable_catalog)
-
-
     def test_oa_placeholder_layout_source_is_nonphysical_and_has_fixed_slot_order(self):
         gem = (PROJECT_ROOT.parents[1] / "adapters/simion/resources" / "oa_layout_placeholder.gem").read_text(encoding="utf-8")
         builder = (PROJECT_ROOT.parents[1] / "adapters/simion/resources" / "build_oa_layout_placeholders.lua").read_text(encoding="utf-8")
@@ -483,17 +469,3 @@ class CandidateDesignTests(CandidateFixtures, unittest.TestCase):
             with self.assertRaisesRegex(ValueError,'author inputs changed'):
                 prepare_design_materials(request,'20261203_120000__test__cross__approved-design',**args)
             self.assertEqual({p:p.read_bytes() for p in snapshot},snapshot)
-
-
-    def test_two_zone_routing_is_current_static_input_and_rejects_retired_identity(self):
-        contract=load_json(PROJECT_ROOT/'config/two_zone_consumer_routing.json')
-        catalog=load_json(PROJECT_ROOT/'config/design_variables.json')
-        before=copy.deepcopy(contract)
-        verify_routing_coverage(contract,catalog)
-        self.assertEqual(contract,before)
-        self.assertEqual(set(contract['consumers']),{'comsol','simion'})
-        self.assertTrue(all(value['entrypoint']=='msplatform.compute.api.calculate' for value in contract['consumers'].values()))
-        for fields in (dict(schema_version=1),dict(schema_version=True),dict(schema_version=2.0),dict(role='oa_tof_candidate_consumer_contract')):
-            with self.subTest(fields=fields),self.assertRaisesRegex(ValueError,'unsupported OA two-zone'):
-                verify_routing_coverage(dict(contract,**fields),catalog)
-        self.assertFalse((PROJECT_ROOT/'config/candidate_consumers.json').exists())

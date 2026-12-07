@@ -161,7 +161,7 @@
       "design_profile_id": "hexapole_no_acceleration_full_length",
       "mode_id": "no_acceleration_full_length",
       "design_request": "variants/hexapole/config/requests/mechanical_base.json",
-      "design_variables": "variants/hexapole/config/design_variables.json",
+      "design_variables": "variants/quadrupole/config/design_variables.json",
       "optimization_envelope": "variants/hexapole/config/optimization_envelope.json",
       "sha256": {
         "design_request": "0C611CEFD8059CAE88001111418AD21FECC2C9616448128A03F3B103F83DA744",
@@ -187,7 +187,7 @@
       "design_profile_id": "hexapole_segmented_rod_axial_acceleration",
       "mode_id": "segmented_rod_axial_acceleration",
       "design_request": "variants/hexapole/config/requests/mechanical_base.json",
-      "design_variables": "variants/hexapole/config/design_variables.json",
+      "design_variables": "variants/quadrupole/config/design_variables.json",
       "optimization_envelope": "variants/hexapole/config/optimization_envelope.json",
       "sha256": {
         "design_request": "0C611CEFD8059CAE88001111418AD21FECC2C9616448128A03F3B103F83DA744",

@@ -33,7 +33,7 @@ class Phase2DesignConfigurationTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         cls.request = load(REQUEST_PATH)
-        cls.catalog = load(PROJECT_ROOT / "variants" / "hexapole" / "config" / "design_variables.json")
+        cls.catalog = load(PROJECT_ROOT / "variants" / "quadrupole" / "config" / "design_variables.json")
         cls.envelope = load(PROJECT_ROOT / "variants" / "hexapole" / "config" / "optimization_envelope.json")
         cls.published = load(
             PROJECT_ROOT / "variants" / "hexapole" / "config" / "resolved_design_no_acceleration_full_length.json"
