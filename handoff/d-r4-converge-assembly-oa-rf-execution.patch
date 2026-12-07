@@ -1,0 +1,708 @@
+diff --git a/src/msplatform/assembly/factory.py b/src/msplatform/assembly/factory.py
+index 2b109f5..dee46e8 100644
+--- a/src/msplatform/assembly/factory.py
++++ b/src/msplatform/assembly/factory.py
+@@ -1,25 +1,13 @@
+ """Validated assembly construction from explicit compositions and provider objects."""
+ from __future__ import annotations
+ 
+-import copy
+ from collections.abc import Mapping
+ 
+-from msplatform.contracts.machine_contracts import ContractError, validate_schema
+ from msplatform.components.model import ResolvedComponent
+-from msplatform.components.catalog import _from_provider
+ from .model import Assembly
+-from .resolve_assembly import compile_assembly_layout
+ 
+ 
+ def assemble(composition: Mapping[str, object], components: Mapping[str, ResolvedComponent], *,
+              local_scope: Mapping[str, object] | None = None) -> Assembly:
+     """Compile the explicit parent composition through the canonical assembly validator."""
+-    if not components or any(not isinstance(value, ResolvedComponent) for value in components.values()):
+-        raise ContractError("assembly components must be resolved provider objects")
+-    validate_schema(dict(composition), "assembly_composition_authoring.schema.json")
+-    for value in components.values():
+-        _from_provider(value.provider_id, value.resolved_design, value.assembly_interface,
+-                       source_design=value.source_design)
+-    interfaces = {name: copy.deepcopy(dict(value.assembly_interface)) for name, value in components.items()}
+-    plan = compile_assembly_layout(copy.deepcopy(dict(composition)), interfaces, local_scope=copy.deepcopy(local_scope))
+-    return Assembly(plan, components)
++    return Assembly._from_composition(composition, components, local_scope=local_scope)
+diff --git a/src/msplatform/assembly/model.py b/src/msplatform/assembly/model.py
+index 54d1550..2807c96 100644
+--- a/src/msplatform/assembly/model.py
++++ b/src/msplatform/assembly/model.py
+@@ -6,11 +6,10 @@ from collections.abc import Mapping
+ from dataclasses import dataclass
+ from typing import Any
+ 
+-from msplatform.contracts.machine_contracts import ContractError
++from msplatform.contracts.machine_contracts import ContractError, validate_composition_plan_contract, validate_schema
+ from msplatform.components.model import ResolvedComponent
+ from msplatform.components.catalog import _from_provider
+ from .resolve_assembly import compile_assembly_layout
+-from msplatform.contracts.machine_contracts import validate_composition_plan_contract
+ 
+ 
+ @dataclass(frozen=True, init=False)
+@@ -25,18 +24,29 @@ class Assembly:
+             raise ContractError("assembly requires a parent plan and complete resolved components")
+         if any(not isinstance(value, ResolvedComponent) for value in components.values()):
+             raise ContractError("assembly requires complete resolved component objects")
+-        for value in components.values():
+-            _from_provider(value.provider_id, value.resolved_design, value.assembly_interface,
+-                           source_design=value.source_design)
++        interfaces = _validated_interfaces(components)
+         plan = copy.deepcopy(dict(composition_plan))
+         validate_composition_plan_contract(plan)
+-        interfaces = {name: value.assembly_interface for name, value in components.items()}
+         canonical = compile_assembly_layout(plan["composition"], interfaces, local_scope=plan.get("local_scope"))
+         if plan != canonical:
+             raise ContractError("assembly layout differs from its complete component designs")
+         object.__setattr__(self, "_composition_plan", plan)
+         object.__setattr__(self, "_components", copy.deepcopy(dict(components)))
+ 
++    @classmethod
++    def _from_composition(cls, composition, components, *, local_scope=None):
++        """Construct from authors only; the compiler validates the resulting plan."""
++        if not components or any(not isinstance(value, ResolvedComponent) for value in components.values()):
++            raise ContractError("assembly components must be resolved provider objects")
++        composition = dict(composition)
++        validate_schema(composition, "assembly_composition_authoring.schema.json")
++        interfaces = _validated_interfaces(components)
++        plan = compile_assembly_layout(copy.deepcopy(composition), interfaces, local_scope=copy.deepcopy(local_scope))
++        result = cls.__new__(cls)
++        object.__setattr__(result, "_composition_plan", plan)
++        object.__setattr__(result, "_components", copy.deepcopy(dict(components)))
++        return result
++
+     @property
+     def composition_plan(self) -> dict[str, Any]:
+         return copy.deepcopy(self._composition_plan)
+@@ -54,6 +64,15 @@ class Assembly:
+         return {name: value.source_design for name, value in self._components.items()}
+ 
+ 
++def _validated_interfaces(components: Mapping[str, ResolvedComponent]) -> dict[str, dict]:
++    interfaces = {}
++    for name, value in components.items():
++        interface = value.assembly_interface
++        _from_provider(value.provider_id, value.resolved_design, interface, source_design=value.source_design)
++        interfaces[name] = interface
++    return interfaces
++
++
+ def require_current_composition(geometry: Mapping[str, Any]) -> None:
+     """Reject retired composite geometry at the current computation boundary."""
+     plan = geometry.get('composition_plan')
+diff --git a/tests/assembly/rf_ip/test_selected_ip_provider.py b/tests/assembly/rf_ip/test_selected_ip_provider.py
+index 00c458e..01294f2 100644
+--- a/tests/assembly/rf_ip/test_selected_ip_provider.py
++++ b/tests/assembly/rf_ip/test_selected_ip_provider.py
+@@ -7,6 +7,7 @@ import unittest
+ from pathlib import Path
+ 
+ from msplatform.assembly.factory import assemble
++from msplatform.assembly.model import Assembly
+ from msplatform.components.catalog import resolve_component
+ from msplatform.components.ion_processor.native_geometry import select_physical_design
+ from msplatform.contracts.machine_contracts import ContractError
+@@ -67,6 +68,15 @@ class SelectedIpProviderTests(unittest.TestCase):
+         result = assemble(recipe, components)
+         self.assertIsNotNone(result)
+         self.assertEqual(recipe, before)
++        serialized = json.loads(json.dumps(result.composition_plan))
++        restored = Assembly(serialized, components)
++        self.assertEqual(restored.composition_plan, result.composition_plan)
++        self.assertEqual(restored.components_resolved, result.components_resolved)
++        # Change a derived placement assertion, not the authority that produced it.
++        serialized["connection_checks"][0]["gap_mm"] = 1.0
++        self.assertEqual(restored.composition_plan, result.composition_plan)
++        with self.assertRaises(ContractError):
++            Assembly(serialized, components)
+         for mutate in (lambda x: x._resolved_design["projection"]["electrodes"][0]["solids"].pop(),
+                        lambda x: x._assembly_interface["ports"]["guide_inlet"]["center_mm"].__setitem__(0, 1),
+                        lambda x: x._assembly_interface["component_electrodes"].pop(),
+@@ -74,8 +84,10 @@ class SelectedIpProviderTests(unittest.TestCase):
+             with self.subTest(mutation=mutate):
+                 bad = copy.deepcopy(ip)
+                 mutate(bad)
+-                with self.assertRaises((ContractError, ValueError)):
+-                    assemble(recipe, {"multipole": rf, "ion_processor": bad})
++                forged = {"multipole": rf, "ion_processor": bad}
++                for build in (lambda: assemble(recipe, forged), lambda: Assembly(result.composition_plan, forged)):
++                    with self.assertRaises((ContractError, ValueError)):
++                        build()
+ 
+ 
+ if __name__ == "__main__":
+diff --git a/src/msplatform/applications/oa_focus_model.py b/src/msplatform/applications/oa_focus_model.py
+index bb36822..dca4056 100644
+--- a/src/msplatform/applications/oa_focus_model.py
++++ b/src/msplatform/applications/oa_focus_model.py
+@@ -7,7 +7,7 @@ from typing import Any,Mapping
+ 
+ from msplatform import assembly,components
+ from msplatform.components.orthogonal_accelerator.focus_design import (
+-    prepare_focus_geometry,focus_observation_planes,authenticated_focus_model_facts,
++    prepare_focus_geometry,focus_observation_planes,
+     design_focus,validate_focus_request,validate_focus_release,FocusDesignError,
+ )
+ from msplatform.adapters.simion.oa_focus_plan import compile_focus_plan
+@@ -91,25 +91,7 @@ def validate_focus_authority(authority: Mapping[str, Any], *, campaign: Mapping[
+         raise ValueError('focus authority lacks its original projection inputs') from error
+     if projected['observations']!=dict(authority) or projected['model'].document!=dict(model_document):
+         raise ValueError('focus authority or actual compiled model differs from frozen author')
+-    return projected['observations']
+-
+-def focus_model_facts(authority: Mapping[str, Any], *, campaign: Mapping[str, Any],
+-                      component_contract: Mapping[str, Any], model_document: Mapping[str, Any]) -> dict[str, Any]:
+-    """Project authenticated model/author facts without a PA receipt or new birth.
+-
+-    The caller must hold the original author and component-contract file guards.
+-    The returned release spec is the original author, never a terminal state.
+-    """
+-    validate_focus_authority(authority,campaign=campaign,component_contract=component_contract,
+-                             model_document=model_document)
+-    projected=build_focus_model(campaign,component_contract=component_contract,
+-        campaign_record=authority['campaign'],contract_record=authority['component_contract'],
+-        geometry_profile=authority['geometry_profile'],mesh_mm_per_gu=authority['mesh_mm_per_gu'],
+-        clock=authority['clock'])
+-    return authenticated_focus_model_facts(campaign,authority['geometry_profile'],model_document,
+-        campaign_record=authority['campaign'],model_sha256=authority['model_sha256'],
+-        composition=projected['composition'],clock=authority['clock'])
+-
++    return projected
+ 
+ 
+ def _component_contract_path():
+diff --git a/src/msplatform/applications/oa_focus_results.py b/src/msplatform/applications/oa_focus_results.py
+index 44d2220..91dfd17 100644
+--- a/src/msplatform/applications/oa_focus_results.py
++++ b/src/msplatform/applications/oa_focus_results.py
+@@ -9,7 +9,8 @@ from contextlib import ExitStack,contextmanager
+ import hashlib
+ import json
+ 
+-from msplatform.applications.oa_focus_model import build_focus_model,focus_model_facts,validate_focus_authority
++from msplatform.components.orthogonal_accelerator.focus_design import authenticated_focus_model_facts
++from msplatform.applications.oa_focus_model import validate_focus_authority
+ from msplatform.applications.simion_tracing_plan import _birth_states
+ from msplatform.components.orthogonal_accelerator.focus_result import analyze_focus_result,analyze_recorded_focus_events
+ from msplatform.components.orthogonal_accelerator.focus_campaign import ComponentFocusError,_finite,validate_campaign,geometry_profile_identity
+@@ -73,11 +74,8 @@ def publish_focus_analysis(*, store, source_run_id: str, budget_bytes: int,
+                     or record['bytes'] != len(payload)
+                     or record['sha256'].upper() != records[name]['sha256'].upper()):
+                 raise ValueError('focus original source identity differs from the sealed native input')
+-        validate_focus_authority(authority, campaign=campaign, component_contract=contract, model_document=model)
+-        projection = build_focus_model(campaign, component_contract=contract,
+-            campaign_record=authority['campaign'], contract_record=authority['component_contract'],
+-            geometry_profile=authority['geometry_profile'], mesh_mm_per_gu=authority['mesh_mm_per_gu'],
+-            clock=authority['clock'])
++        projection = validate_focus_authority(authority, campaign=campaign,
++            component_contract=contract, model_document=model)
+         archived=recorded['archived_model_projection']
+         # Archived author fields are data only; compare their exact content to the current composition.
+         release=recorded['release']
+@@ -111,7 +109,9 @@ def publish_focus_analysis(*, store, source_run_id: str, budget_bytes: int,
+             if calculated != load(name):
+                 raise ValueError('focus projected birth rows differ from the original packet and model')
+         data = read_particle_data(root)
+-        facts = focus_model_facts(authority, campaign=campaign, component_contract=contract, model_document=model)
++        facts = authenticated_focus_model_facts(campaign, authority['geometry_profile'], model,
++            campaign_record=authority['campaign'], model_sha256=authority['model_sha256'],
++            composition=projection['composition'], clock=authority['clock'])
+         result = analyze_focus_result(data, campaign=campaign, geometry_profile=authority['geometry_profile'],
+             authority=authority, projected_birth_rows=calculated,
+             exit_surface_id=exit_surface_id, focus_surface_id=focus_surface_id)
+diff --git a/tests/contracts/test_oa_focus_model_projection.py b/tests/contracts/test_oa_focus_model_projection.py
+index 36ab6e6..41f1a77 100644
+--- a/tests/contracts/test_oa_focus_model_projection.py
++++ b/tests/contracts/test_oa_focus_model_projection.py
+@@ -39,9 +39,10 @@ class FocusModelProjectionTests(unittest.TestCase):
+         for i in range(15):self.assertEqual(groups[f'ring_{i+1:04d}']['voltage_v'],volts[i+4])
+         self.assertEqual(result['focus_plan']['requirements']['schema_version'],1)
+         self.assertEqual(result['release_spec'],author['release_spec'])
+-        from msplatform.applications.oa_focus_model import focus_model_facts
+-        contract=json.loads((COMPONENT/'component_contract.json').read_text(encoding='utf8'))
+-        facts=focus_model_facts(result['observations'],campaign=author,component_contract=contract,model_document=model)
++        from msplatform.components.orthogonal_accelerator.focus_design import authenticated_focus_model_facts
++        authority = result['observations']
++        facts = authenticated_focus_model_facts(author, profile, model, campaign_record=authority['campaign'],
++            model_sha256=authority['model_sha256'], composition=result['composition'], clock=clock)
+         self.assertEqual(facts['release_spec'],author['release_spec'])
+         self.assertEqual(facts['drive']['groups'],model['drive']['groups'])
+         self.assertEqual(facts['geometry']['aperture_height_y_mm'],profile['aperture_height_y_mm'])
+@@ -142,7 +143,10 @@ class FocusModelProjectionTests(unittest.TestCase):
+         clock=dict(clock_epoch_id='focus_test_clock',authority_sha256='A'*64,phase_reference_instrument_time_us=0.)
+         projection=project_focus_model(campaign_path,geometry_profile=profile,mesh_mm_per_gu=[.25,.25,.1],clock=clock)
+         authority=projection['observations'];model=projection['model'].document
+-        self.assertEqual(validate_focus_authority(authority,campaign=campaign,component_contract=contract,model_document=model),authority)
++        validated = validate_focus_authority(authority,campaign=campaign,component_contract=contract,model_document=model)
++        self.assertEqual(validated['observations'],authority)
++        self.assertEqual(validated['model'].document,model)
++        self.assertEqual(validated['composition'],projection['composition'])
+         forged=copy.deepcopy(authority);forged['focus_z_mm']=-1.
+         with self.assertRaisesRegex(ValueError,'differs from frozen author'):
+             validate_focus_authority(forged,campaign=campaign,component_contract=contract,model_document=model)
+diff --git a/tests/contracts/test_oa_focus_store_analysis.py b/tests/contracts/test_oa_focus_store_analysis.py
+index 0b9f113..4820e73 100644
+--- a/tests/contracts/test_oa_focus_store_analysis.py
++++ b/tests/contracts/test_oa_focus_store_analysis.py
+@@ -138,7 +138,10 @@ class FocusStoreAnalysisTests(unittest.TestCase):
+             current=source(store,root/'current',source_version=4)
+             original_root=store.inspect_run(current)
+             originals={p.name:p.read_bytes() for p in original_root.iterdir() if p.is_file()}
+-            result=calculate(FocusTraceAnalysisRequest(current,10_000_000),artifact_store=store)
++            from msplatform.applications import oa_focus_model
++            with patch.object(oa_focus_model, 'build_focus_model', wraps=oa_focus_model.build_focus_model) as build:
++                result=calculate(FocusTraceAnalysisRequest(current,10_000_000),artifact_store=store)
++            self.assertEqual(build.call_count, 1)
+             self.assertEqual(result['analysis']['measurements']['particle_count'],100)
+             self.assertEqual(result['analysis']['measurements']['focus_particle_count'],1)
+             self.assertNotIn('oa_focus_projected_birth_rows.json', originals)
+diff --git a/src/msplatform/applications/rf_transport_analysis.py b/src/msplatform/applications/rf_transport_analysis.py
+--- a/src/msplatform/applications/rf_transport_analysis.py
++++ b/src/msplatform/applications/rf_transport_analysis.py
+@@ -12,7 +12,7 @@
+ from msplatform.execution.native_source_guard import guard_historical_run
+ from msplatform.execution.owner import run_managed_stage, standalone_native_store
+ from msplatform.execution.rf_worker import (
+-    _execute_worker, _json, _worker_paths, _limits_from_budget, _limits_from_interface, _project_options,
++    _execute_worker, _json, _worker_paths, _limits_from_budget, _limits_from_interface,
+ )
+ from msplatform.io.manifest_records import file_record, guarded_input_records, require_completed_terminal_publication
+ 
+@@ -40,11 +40,10 @@
+     options.update(RunId=run_id, PythonExe=context.python_executable, ArtifactRootPath=artifact_store.root)
+     if recorded_interface:
+         options["WorkspaceRoot"] = context.workspace
+-    arguments = _project_options(options)
+     commitments = [file_record(Path(__file__).resolve(), "required_evidence")]
+     commitments.extend(file_record(path, "required_evidence") for path in
+         (options.get("EngineeringBudgetPath"), options.get("LimitsPath")) if path is not None)
+-    paths = _worker_paths(arguments)
++    paths = _worker_paths(options)
+     paths.append(Path(__file__).resolve())
+     package = files("msplatform")
+     script = Path(str(package.joinpath("applications/resources", script_name))).resolve(strict=True)
+@@ -66,7 +65,9 @@
+         # the complete forecast from the selected producer and original budget.
+         refusal_only = (not recorded_interface and type(authorized) is int and type(compact) is int
+                         and 0 <= authorized < compact)
+-        payload = {"calculation": action, "arguments": arguments}
++        recorded_options = {name: str(value) if isinstance(value, Path) else value
++                            for name, value in options.items() if value is not None}
++        payload = {"calculation": action, "arguments": recorded_options}
+ 
+         def dispatch():
+             return run_managed_stage(context, artifact_store=artifact_store,
+@@ -74,7 +75,7 @@
+                 run_id=run_id, payload=payload,
+                 committed_new_bytes=authorized, commitment_inputs=commitments,
+                 retention=retention, expected_operation_ids=(), operation_dependencies={},
+-                action=partial(_execute_worker, script=script, arguments=arguments, run_id=run_id, input_paths=paths,
++                action=partial(_execute_worker, script=script, arguments=options, run_id=run_id, input_paths=paths,
+                                configuration_role=configuration_role,
+                                refusal_budget=(authorized, compact) if refusal_only else None),
+                 action_record=file_record(Path(_execute_worker.__code__.co_filename).resolve(), "required_evidence"),
+@@ -122,7 +123,7 @@
+     _selected_run(parent_manifest)
+     options = dict(AnalyzeOnly=True, ParentManifestPath=parent_manifest, EngineeringBudgetPath=budget,
+                    ReextractFromModel=reextract_from_model)
+-    limits = _limits_from_budget(_project_options(options), "comsol")
++    limits = _limits_from_budget(options, "comsol")
+     mode = "finite_comsol_analysis" if reextract_from_model else "resolved_design_transport"
+     return _analyse("run_finite_3d_transport.ps1", "rf_recorded_finite_analysis", mode,
+         options, context=context, artifact_store=artifact_store, run_id=run_id, limits=limits,
+@@ -133,7 +134,7 @@
+                                  run_id, stopped_receipt: Path | None = None):
+     _selected_run(parent_manifest)
+     options = dict(AnalyzeOnly=True, ParentManifestPath=parent_manifest, LimitsPath=limits, StoppedReceiptPath=stopped_receipt)
+-    selected_limits = _limits_from_interface(_project_options(options))
++    selected_limits = _limits_from_interface(options)
+     return _analyse("rf_interface_comsol_stage.ps1", "rf_recorded_interface_analysis", "transport_interface_postprocess",
+         options, context=context, artifact_store=artifact_store, run_id=run_id, limits=selected_limits,
+         retention=dict(policy_version=1, **{"class": "compact"}, reason=None),
+diff --git a/src/msplatform/execution/rf_worker.py b/src/msplatform/execution/rf_worker.py
+--- a/src/msplatform/execution/rf_worker.py
++++ b/src/msplatform/execution/rf_worker.py
+@@ -35,23 +35,12 @@
+ 
+ 
+ _NativeOption = str | int | float | Path | bool | None
+-_NativeArguments = Sequence[str] | Mapping[str, _NativeOption]
+-
+-
+-def _option(arguments: _NativeArguments, name: str) -> _NativeOption:
+-    if isinstance(arguments, Mapping):
+-        return arguments.get(name.removeprefix("-"))
+-    matches = [arguments[index + 1] for index, value in enumerate(arguments[:-1])
+-               if value.lower() == name.lower()]
+-    if len(matches) > 1:
+-        raise ValueError(f"RF worker option is repeated: {name}")
+-    return matches[0] if matches else None
+-
+-
+-def _worker_paths(arguments: _NativeArguments) -> list[Path]:
++
++
++def _worker_paths(arguments: Mapping[str, _NativeOption]) -> list[Path]:
+     paths = []
+     for option in _FILE_OPTIONS:
+-        value = _option(arguments, option)
++        value = arguments.get(option.removeprefix("-"))
+         if not value:
+             continue
+         path = Path(value).absolute()
+@@ -84,24 +73,6 @@
+     for path in session.artifact_run_dir.rglob("*"):
+         if path.is_file() and not path.is_symlink() and str(path.resolve()) not in session.file_roles:
+             session.declare_file(path, classify_file(path))
+-
+-
+-def _restore_owner_bindings(session: RunSession, original: Mapping[str, Any], request: Path) -> None:
+-    current = _json(session.run_config)
+-    for name in ("run_id", "project", "mode"):
+-        if current.get(name) != original[name]:
+-            raise ValueError(f"RF worker changed its managed {name}")
+-    for name in ("artifact_retention", "paths"):
+-        if name in current and current[name] != original.get(name):
+-            raise ValueError(f"RF worker changed its managed {name}")
+-        current[name] = original.get(name)
+-    inputs = current.setdefault("inputs", {})
+-    expected = {"execution_request": str(session.execution_request), "store_worker_request": str(request)}
+-    for name, path in expected.items():
+-        if name in inputs and Path(inputs[name]).resolve() != Path(path).resolve():
+-            raise ValueError(f"RF worker changed managed input {name}")
+-        inputs[name] = path
+-    write_json_atomic(session.run_config, current)
+ 
+ 
+ def _publish_worker_configuration(session: RunSession, original: dict[str, Any], receipt: dict[str, Any],
+@@ -205,12 +176,11 @@
+     write_json_atomic(session.run_config, config)
+ 
+ 
+-def _read_worker_completion(session: RunSession, receipt: Path, run_id: str, *,
+-                            allow_configuration_contribution: bool = False) -> dict[str, Any]:
++def _read_worker_completion(session: RunSession, receipt: Path, run_id: str) -> dict[str, Any]:
+     document = _json(receipt)
+     required = {"schema_version", "role", "run_id", "status", "summary", "output_paths",
+                 "required_output_paths", "writer_completion", "writers_stopped", "exception"}
+-    optional = {"configuration_contribution"} if allow_configuration_contribution else set()
++    optional = {"configuration_contribution"}
+     if (set(document) - optional != required or document["schema_version"] != 1
+             or document["role"] != "rf_store_worker_completion" or document["run_id"] != run_id
+             or document["status"] not in {"success", "failed", "interrupted"} or document["writers_stopped"] is not True
+@@ -255,9 +225,9 @@
+             verify_record("RF budget refusal owner file", record)
+ 
+ 
+-def _execute_worker(session: RunSession, *, script: Path, arguments: _NativeArguments, run_id: str,
++def _execute_worker(session: RunSession, *, script: Path, arguments: Mapping[str, _NativeOption], run_id: str,
+                     input_paths: Sequence[Path], use_job: bool = False,
+-                    configuration_role: str | None = None,
++                    configuration_role: str,
+                     refusal_budget: tuple[int, int] | None = None) -> dict[str, Any]:
+     native_work = session.native_work_directory()
+     package = dict(native_work=str(native_work), artifact_run_dir=str(session.artifact_run_dir), run_dir=str(session.run_dir),
+@@ -269,12 +239,10 @@
+             python_executable=str(session.context.python_executable),
+             artifact_root=str(session.artifact_root), execution_root=str(session.context.execution_root),
+             host_resource_state_path=str(session.context.host_state_path)))
+-    configuration_path = None
+-    if configuration_role is not None:
+-        if native_work.resolve().is_relative_to(session.artifact_run_dir.resolve()):
+-            raise ValueError("RF worker configuration work must be outside the public run")
+-        configuration_path = native_work / "rf_run_configuration.json"
+-        package["configuration_contribution"] = str(configuration_path)
++    if native_work.resolve().is_relative_to(session.artifact_run_dir.resolve()):
++        raise ValueError("RF worker configuration work must be outside the public run")
++    configuration_path = native_work / "rf_run_configuration.json"
++    package["configuration_contribution"] = str(configuration_path)
+     request = session.declare_file(session.input_dir / "store_worker_request.json", "required_evidence")
+     document = dict(schema_version=1, role="rf_store_worker_request", run_id=run_id,
+         project=session.project, mode=session.mode, result_path=str(session.result_path), package=package)
+@@ -283,9 +251,7 @@
+     session.add_input("store_worker_request", request_record)
+     original_config = _json(session.run_config)
+     receipt = session.declare_file(session.result_dir / "store_worker_completion.json", "required_evidence")
+-    paths = [Path(__file__).resolve(), script.resolve(), request, *input_paths]
+-    if configuration_path is not None:
+-        paths.append(session.run_config)
++    paths = [Path(__file__).resolve(), script.resolve(), request, *input_paths, session.run_config]
+     records = [file_record(path, "required_evidence") for path in dict.fromkeys(paths) if path.is_file()]
+     baseline = ({path: file_record(path) if path.is_file() else None
+                  for path in session.artifact_run_dir.rglob("*")}
+@@ -303,7 +269,7 @@
+                                if use_job else Path(directory)/'stdout.log')
+                 stderr_path = (session.declare_file(session.log_dir/'job_worker.stderr.log','required_evidence')
+                                if use_job else Path(directory)/'stderr.log')
+-                native_arguments = _project_options(arguments) if isinstance(arguments, Mapping) else arguments
++                native_arguments = _project_options(arguments)
+                 command = [str(session.context.powershell_executable),
+                     "-NoProfile", "-NonInteractive", "-File", str(script), *native_arguments,
+                     "-StoreWorkerRequest", str(request)]
+@@ -335,8 +301,7 @@
+     session._account_store_growth(failure)
+     try:
+         _declare_current_files(session)
+-        completed = _read_worker_completion(session, receipt, run_id,
+-            allow_configuration_contribution=configuration_path is not None)
++        completed = _read_worker_completion(session, receipt, run_id)
+         if failure is not None and completed["status"] == "success":
+             raise ValueError("RF worker failed after reporting success")
+         if refusal_budget is not None:
+@@ -346,15 +311,11 @@
+         required = [session.canonical_path(path) for path in completed["required_output_paths"]]
+         if any(path.resolve().is_relative_to(native_work) for path in (*outputs, *required)):
+             raise ValueError("RF worker cannot publish private native work")
+-        if configuration_path is None:
+-            _restore_owner_bindings(session, original_config, request)
+-        else:
+-            _publish_worker_configuration(session, original_config, completed, configuration_path, configuration_role)
++        _publish_worker_configuration(session, original_config, completed, configuration_path, configuration_role)
+     except BaseException as completion_error:
+         if failure is None:
+             raise
+-        if configuration_path is not None:
+-            failure.add_note(f"RF worker completion rejected: {completion_error!r}")
++        failure.add_note(f"RF worker completion rejected: {completion_error!r}")
+         completed = None
+     if completed is None:
+         if failure is None:
+@@ -369,8 +330,8 @@
+ 
+ 
+ 
+-def _limits_from_budget(arguments: Sequence[str], solver: str) -> dict[str, Any]:
+-    path = _option(arguments, "-EngineeringBudgetPath")
++def _limits_from_budget(arguments: Mapping[str, _NativeOption], solver: str) -> dict[str, Any]:
++    path = arguments.get("EngineeringBudgetPath")
+     if path is None:
+         raise ValueError("RF finite analysis requires its explicit engineering budget")
+     budget = _json(Path(path))
+@@ -381,8 +342,8 @@
+         raise ValueError("RF finite analysis engineering budget differs") from error
+ 
+ 
+-def _limits_from_interface(arguments: _NativeArguments) -> dict[str, Any]:
+-    path = _option(arguments, "-LimitsPath")
++def _limits_from_interface(arguments: Mapping[str, _NativeOption]) -> dict[str, Any]:
++    path = arguments.get("LimitsPath")
+     if path is None:
+         raise ValueError("Store interface COMSOL requires its explicit LimitsPath")
+     limits = _json(Path(path))
+diff --git a/tests/components/rf_multipole_ion_optics/analysis/test_rf_store_worker_lifecycle.py b/tests/components/rf_multipole_ion_optics/analysis/test_rf_store_worker_lifecycle.py
+--- a/tests/components/rf_multipole_ion_optics/analysis/test_rf_store_worker_lifecycle.py
++++ b/tests/components/rf_multipole_ion_optics/analysis/test_rf_store_worker_lifecycle.py
+@@ -143,6 +143,9 @@
+                         self.assertEqual((scratch[0] / "extra.bin").read_bytes(), b"must not be discarded")
+                 execution = json.loads((run_dir / "inputs/execution_request.json").read_bytes())
+                 self.assertEqual(execution["capacity"]["committed_new_bytes"], 1)
++                self.assertIs(execution["payload"]["arguments"]["AnalyzeOnly"], True)
++                self.assertIs(execution["payload"]["arguments"]["ReextractFromModel"], False)
++                self.assertEqual(execution["payload"]["arguments"]["ParentManifestPath"], str(parent))
+                 self.assertEqual(execution["payload"]["refusal_closeout"]["capacity_policy_source"]["path"], str(policy))
+                 self.assertFalse((run_dir / "logs/comsol_launcher_completion.json").exists())
+                 self.assertEqual((parent.read_bytes(), budget.read_bytes()), before)
+@@ -402,7 +405,7 @@
+                 with (patch.object(rf_worker, "current_managed_native_store", return_value={"store": object()}),
+                       patch.object(rf_worker, "guarded_file_identity", side_effect=identity_guard),
+                       patch("msplatform.execution.processes.run_job_bound_worker", side_effect=inert_job)):
+-                    params = dict(script=script, arguments=["-Scenario", scenario], run_id=run_id,
++                    params = dict(script=script, arguments={"Scenario": scenario}, run_id=run_id,
+                                   input_paths=[], use_job=solver == "comsol" and not finite, configuration_role=role)
+                     if scenario in uncontrolled:
+                         with self.assertRaisesRegex(RuntimeError, "RF worker failed"):
+@@ -461,31 +464,37 @@
+ 
+ 
+ class RfWorkerStopOrderTests(unittest.TestCase):
+-    def test_owner_bindings_are_restored_only_after_verified_consistent_stop(self):
++    def test_owner_configuration_stays_unchanged_until_verified_consistent_stop(self):
+         from types import SimpleNamespace
+         from msplatform.execution import rf_worker
+         from msplatform.io.manifest_records import verify_record
+ 
+         script_source = """\
++import hashlib
+ import json
+ from pathlib import Path
+ import sys
+ 
+ request = json.loads(Path(sys.argv[-1]).read_text(encoding="utf-8"))
+ package = request["package"]
+-scenario = sys.argv[1]
+-config_path = Path(package["run_config"])
+-config = json.loads(config_path.read_text(encoding="utf-8"))
+-config["inputs"] = {"solver": "retained"}
+-config["parameters"] = {"native_science": 42}
+-config_path.write_text(json.dumps(config), encoding="utf-8")
++scenario = sys.argv[2]
++contribution = Path(package["configuration_contribution"])
++science = dict(role="rf_quadrupole_comsol_mass_filter_run_config", run_id=request["run_id"],
++    inputs={"solver": "retained"}, parameters={"native_science": 42},
++    frozen_python={}, compiled_solver_numerics={}, solver_numerics_contract_id="fixture",
++    solver_numerics_contract_logical_sha256="fixture", solver_numerics_profile_id="fixture",
++    numerical_experiment_id=None)
++data = json.dumps(science).encode("utf-8")
++contribution.write_bytes(data)
++contribution_record = dict(exists=True, path=str(contribution), bytes=len(data), sha256=hashlib.sha256(data).hexdigest(),
++    role="required_evidence")
+ (Path(package["native_work"]) / "scratch").write_text("preserved", encoding="utf-8")
+ if scenario != "missing":
+     status = "failed" if scenario == "failed" else "success"
+     receipt = dict(schema_version=1, role="rf_store_worker_completion", run_id=request["run_id"],
+         status=status, summary={"status": status}, output_paths=[], required_output_paths=[],
+         writer_completion={"operations": [], "resource_releases": []},
+-        writers_stopped=scenario != "unknown", exception=None)
++        writers_stopped=scenario != "unknown", exception=None, configuration_contribution=contribution_record)
+     (Path(package["result_dir"]) / "store_worker_completion.json").write_text(
+         json.dumps(receipt), encoding="utf-8")
+ sys.exit(0 if scenario == "success" else 19)
+@@ -503,14 +512,17 @@
+ 
+         for scenario in ("success", "failed", "missing", "unknown", "contradictory"):
+             with self.subTest(scenario=scenario), tempfile.TemporaryDirectory() as temporary:
+-                run = Path(temporary).resolve()
+-                for name in ("inputs", "logs", "results", "work"):
+-                    (run / name).mkdir()
++                root = Path(temporary).resolve()
++                run, work = root / "run", root / "work"
++                work.mkdir()
++                for name in ("inputs", "logs", "results"):
++                    (run / name).mkdir(parents=True)
+                 run_id = "20261207_210000__test__python__rf-stop-order"
+                 config = run / "run_config.json"
+                 request = run / "inputs/execution_request.json"
+                 request.write_text("{}", encoding="utf-8")
+-                original = dict(run_id=run_id, project="rf", mode="test", paths={}, inputs={},
++                original = dict(run_id=run_id, project="rf", mode="test", paths={},
++                    inputs={"execution_request": str(request)}, parameters={},
+                     artifact_retention={"class": "solver_review"})
+                 config.write_text(json.dumps(original), encoding="utf-8")
+                 script = run / "inert.py"
+@@ -522,30 +534,35 @@
+                     context=SimpleNamespace(powershell_executable=sys.executable, python_executable=sys.executable,
+                         workspace=run, execution_root=run, host_state_path=run/"host"),
+                     declare_file=lambda path, role: path, canonical_path=Path, add_input=lambda name, record: None,
+-                    native_work_directory=lambda: run/"work", _account_store_growth=lambda failure: None,
++                    native_work_directory=lambda: work, _account_store_growth=lambda failure: None,
+                     mark_native_work_writer_uncertain=uncertainty.append)
++
++                def add_input(name, record):
++                    original["inputs"][name] = record["path"]
++                    config.write_text(json.dumps(original), encoding="utf-8")
++
++                session.add_input = add_input
+                 stopped = scenario in {"success", "failed"}
+                 with (patch.object(rf_worker, "current_managed_native_store", return_value={"store": object()}),
+                       patch.object(rf_worker, "guarded_file_identity", side_effect=verify_bytes),
+                       patch.object(rf_worker, "run_observed_process", side_effect=observe_inert)):
+                     def execute():
+-                        return rf_worker._execute_worker(session, script=script, arguments=[scenario],
+-                            run_id=run_id, input_paths=[])
++                        return rf_worker._execute_worker(session, script=script, arguments={"Scenario": scenario},
++                            run_id=run_id, input_paths=[], configuration_role="rf_quadrupole_comsol_mass_filter_run_config")
+                     if stopped:
+                         self.assertEqual(execute()["status"], scenario)
+                     else:
+                         with self.assertRaisesRegex(RuntimeError, "^RF worker failed with exit 19$"):
+                             execute()
+-                expected = dict(original, inputs={"solver": "retained"}, parameters={"native_science": 42})
+                 if stopped:
+-                    expected["inputs"].update(execution_request=str(request),
+-                        store_worker_request=str(run/"inputs/store_worker_request.json"))
+-                    self.assertEqual(json.loads(config.read_text(encoding="utf-8")), expected)
++                    sealed = json.loads(config.read_text(encoding="utf-8"))
++                    self.assertEqual(sealed["inputs"], {**original["inputs"], "solver": "retained"})
++                    self.assertEqual(sealed["parameters"], {"native_science": 42})
+                     self.assertEqual(uncertainty, [True, False])
+                 else:
+-                    self.assertEqual(config.read_bytes(), json.dumps(expected).encode("utf-8"))
++                    self.assertEqual(config.read_bytes(), json.dumps(original).encode("utf-8"))
+                     self.assertEqual(uncertainty, [True])
+-                    self.assertEqual((run/"work/scratch").read_text(encoding="utf-8"), "preserved")
++                    self.assertEqual((work/"scratch").read_text(encoding="utf-8"), "preserved")
+ 
+ 
+ @unittest.skipUnless(os.name == "nt" and shutil.which("pwsh"), "Windows process ownership required")
+diff --git a/tests/components/rf_multipole_ion_optics/analysis/test_interface_public_owner.py b/tests/components/rf_multipole_ion_optics/analysis/test_interface_public_owner.py
+--- a/tests/components/rf_multipole_ion_optics/analysis/test_interface_public_owner.py
++++ b/tests/components/rf_multipole_ion_optics/analysis/test_interface_public_owner.py
+@@ -369,15 +369,15 @@
+         with tempfile.TemporaryDirectory() as directory:
+             path=Path(directory)/"limits.json"
+             with self.assertRaisesRegex(ValueError,"explicit LimitsPath"):
+-                _limits_from_interface([])
++                _limits_from_interface({})
+             with self.assertRaises(FileNotFoundError):
+-                _limits_from_interface(["-LimitsPath",str(path)])
++                _limits_from_interface({"LimitsPath": path})
+             values=dict(wall_clock_seconds=17,transient_run_directory_bytes=8192,
+                 process_tree_working_set_bytes=4096,minimum_system_available_memory_bytes=1024)
+             path.write_text(json.dumps(values),encoding="utf-8")
+-            self.assertEqual(_limits_from_interface(["-LimitsPath",str(path)]),values)
++            self.assertEqual(_limits_from_interface({"LimitsPath": path}),values)
+             for field in values:
+                 for invalid in (0,-1,True,"17"):
+                     changed=dict(values);changed[field]=invalid;path.write_text(json.dumps(changed),encoding="utf-8")
+                     with self.subTest(field=field,value=invalid),self.assertRaisesRegex(ValueError,"Limits document differs"):
+-                        _limits_from_interface(["-LimitsPath",str(path)])
++                        _limits_from_interface({"LimitsPath": path})
+diff --git a/tests/contracts/test_rf_worker_private_work.py b/tests/contracts/test_rf_worker_private_work.py
+--- a/tests/contracts/test_rf_worker_private_work.py
++++ b/tests/contracts/test_rf_worker_private_work.py
+@@ -8,6 +8,7 @@
+ from unittest.mock import patch
+ 
+ from msplatform.execution import rf_worker
++from msplatform.io.manifest_records import file_record
+ from msplatform.storage import ArtifactStore
+ 
+ 
+@@ -26,7 +27,7 @@
+                 for name in ("inputs", "results", "logs"):
+                     (run / name).mkdir(parents=True)
+                 cfg = run / "run_config.json"
+-                cfg.write_text('{"run_id":"rf","project":"rf","mode":"run"}', encoding="utf-8")
++                cfg.write_text('{"run_id":"rf","project":"rf","mode":"run","inputs":{},"parameters":{}}', encoding="utf-8")
+                 roles = {}
+ 
+                 def declare(path, role):
+@@ -58,13 +59,21 @@
+                     observed["wire"] = wire
+                     stdout.write_text("", encoding="utf-8")
+                     stderr.write_text("", encoding="utf-8")
++                    contribution = {}
++                    if status == "success":
++                        path = Path(request["package"]["configuration_contribution"])
++                        path.write_text(json.dumps(dict(role="multipole_finite_comsol_analysis_config",
++                            run_id="rf", inputs={}, provenance={}, parameters=dict(analysis_only=True,
++                            reextract_from_model=False, runtime_profile_id="test", design_profile_id="test"))),
++                            encoding="utf-8")
++                        contribution["configuration_contribution"] = file_record(path, "required_evidence")
+                     if status != "no-receipt":
+                         (run/"results/store_worker_completion.json").write_text(json.dumps(dict(
+                             schema_version=1, role="rf_store_worker_completion", run_id="rf",
+                             status="failed" if status == "failed" else "success", summary={},
+                             output_paths=[str(wire)] if status == "escape" else [],
+                             required_output_paths=[], writer_completion={}, writers_stopped=True,
+-                            exception=None,
++                            exception=None, **contribution,
+                         )), encoding="utf-8")
+                     return SimpleNamespace(returncode=int(status in {"failed", "no-receipt"})), None
+ 
+@@ -73,7 +82,8 @@
+                 with patch.object(rf_worker, "current_managed_native_store", return_value={"store": store}), \
+                         patch.object(rf_worker, "guarded_file_identity", return_value=nullcontext()), \
+                         patch.object(rf_worker, "run_observed_process", side_effect=run_process):
+-                    kwargs = dict(script=stage, arguments=[], run_id="rf", input_paths=[])
++                    kwargs = dict(script=stage, arguments={}, run_id="rf", input_paths=[],
++                                  configuration_role="multipole_finite_comsol_analysis_config")
+                     if status in {"success", "failed"}:
+                         result = rf_worker._execute_worker(session, **kwargs)
+                         self.assertEqual(result["status"], status)
