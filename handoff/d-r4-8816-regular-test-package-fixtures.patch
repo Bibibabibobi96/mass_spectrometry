@@ -1,0 +1,38 @@
+diff --git a/tests/contracts/test_changed_test_selection.py b/tests/contracts/test_changed_test_selection.py
+index d9bb9fa235b3ca0e3b964ceb6d80e5ea05626dfd..32e27e55d36d305f1e6dbcd2bd97f943fa7af777 100644
+--- a/tests/contracts/test_changed_test_selection.py
++++ b/tests/contracts/test_changed_test_selection.py
+@@ -139,6 +139,7 @@ class ChangedTestSelectionTests(unittest.TestCase):
+             root = Path(directory)
+             for subdir in ("tools/repository", "tests/execution", "tests/assembly"):
+                 (root / subdir).mkdir(parents=True)
++            (root / "tests/__init__.py").write_text("", encoding="utf-8")
+             shutil.copyfile(REPO_ROOT / "tools/repository/verify_integration.ps1", root / "tools/repository/verify_integration.ps1")
+             for name in ("require_powershell7.ps1", "gate_unittest.py"):
+                 copy_common_script(root / "tools/repository", name)
+@@ -227,6 +228,9 @@ class ChangedTestSelectionTests(unittest.TestCase):
+             for path in (common, tests, root / "tests/assembly",
+                          root / "temporary", root / "ruff", root / "src/msplatform/components"):
+                 path.mkdir(parents=True)
++            # Match the checked-out test packages for dotted shard imports.
++            (root / "tests/__init__.py").write_text("", encoding="utf-8")
++            (tests / "__init__.py").write_text("", encoding="utf-8")
+             for name in ("verify.ps1", "parallel_gate_support.ps1",
+                          "gate_catalog_support.ps1", "require_powershell7.ps1", "gate_unittest.py"):
+                 copy_common_script(common, name)
+@@ -2209,6 +2213,7 @@ ConvertTo-Json -InputObject $results -Depth 12 -Compress
+             shutil.copyfile(REPO_ROOT / "tools/repository/gate_unittest.py", common / "gate_unittest.py")
+             tests = root / RF / "analysis"
+             tests.mkdir(parents=True)
++            (root / "tests/__init__.py").write_text("", encoding="utf-8")
+             for name in names:
+                 (tests / (name + ".py")).write_text(
+                     "import os,unittest\nclass Probe(unittest.TestCase):\n"
+@@ -2784,6 +2789,7 @@ ConvertTo-Json -InputObject $results -Depth 16 -Compress
+         modules = dependency["modules"]
+         unrelated = "tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_unrelated.py"
+         (root / "tests/components/single_reflection_oa_tof_mass_analyzer/simion").mkdir(parents=True)
++        (root / "tests/__init__.py").write_text("", encoding="utf-8")
+         for relative in [*modules, unrelated, "tests/contracts/test_cross_owner.py"]:
+             path = root / relative
+             path.parent.mkdir(parents=True, exist_ok=True)
