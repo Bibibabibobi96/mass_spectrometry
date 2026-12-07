@@ -1,0 +1,185 @@
+diff --git a/src/msplatform/applications/ip_diagnostics.py b/src/msplatform/applications/ip_diagnostics.py
+index 1396494e4289d8885878a10845978631848a9bcf..60602b71ec480b2dbfaf14a01efb6e9cc255232a 100644
+--- a/src/msplatform/applications/ip_diagnostics.py
++++ b/src/msplatform/applications/ip_diagnostics.py
+@@ -142,6 +142,7 @@ def export_diagnostics(run: Path, output_directory: Path | None = None, *,
+              "stage_phase_space", "cooling_stage_energy", "population_evolution", "post_extraction_packet")
+     # Check the whole publication before the first typed table is written.
+     # Later section/packet writers must not discover a collision after partial output.
++    from msplatform.io.manifest_records import file_record
+     from msplatform.results.ip_diagnostics import TABLES as diagnostic_tables
+     from msplatform.results.ip_post_extraction import TABLES as packet_tables
+     names = {f"{role}.{extension}" for role in roles
+@@ -185,14 +186,15 @@ def export_diagnostics(run: Path, output_directory: Path | None = None, *,
+     source_paths.extend(data["census_source_paths"])
+     if context_path.is_file():
+         source_paths.append(context_path)
+-    metadata = dict(schema_version=1, role="ion_processor_diagnostic_figure", source_run=str(run), source_profile=data["config"].get("source_profile"), source_particle_count=len(data["sources"]), displayed_particle_ids=sorted(data["sources"]), source_records=[*[analysis_source_record(run,path) for path in source_paths[:3]], observation[0],
++    canonical_record = analysis_source_record(run, source_paths[2])
++    displayed_cohort = dict(particle_state=canonical_record, event="source", order="ascending_particle_id")
++    metadata = dict(schema_version=2, role="ion_processor_diagnostic_figure", source_run=str(run), source_profile=data["config"].get("source_profile"), source_particle_count=len(data["sources"]), displayed_cohort=displayed_cohort, source_records=[*[analysis_source_record(run,path) for path in source_paths[:2]], canonical_record, observation[0],
+         *[analysis_source_record(run,path) for path in source_paths[3:]]], git=git, code_sha256=PRODUCER_SOURCE_SHA256, code_source_path=str(PRODUCER_SOURCE_PATH), frame_id=data["config"].get("coordinate_transform", {}).get("to_frame_id",data["config"]["baseline"]["clock"]["frame_id"]), coordinate_transform=data["config"].get("coordinate_transform"), sigma_csv_compatibility="new frames use sigma_slow_mm/lp_sigma_slow_mm with explicit sigma_axis; sigma_x aliases exist only for legacy local-axis runs", units=dict(position="mm",velocity="mm/us in CSV; m/s phase-space display",time="instrument absolute us",energy="eV"), selection="full-range views preserve all source IDs; explicitly conditional LP zoom and per-stage alive energy details accompany full-cohort views; no KDE, smoothing, fitting or subsampling", display_bounds=display_bounds(data), interpolation="display only; linear between adjacent recorded positions/velocities within frozen bracket limit; energy recomputed from interpolated velocity", maximum_used_interpolation_gap_us=maximum_used_gap, pulse_timing=pulse_timing_context(data), snapshot_census=[dict(label=label,**census(data,time)[0]) for label,time in data["snapshots"]], lp_conditioning="alive with guide_length+hp_length < slow_coordinate < guide_length+hp_length+lp_length; slow=project y for transformed runs, local x for legacy; no detector-outcome selection; global sigma includes HP-retained ions", geometry_provenance="statistical panels contain no projected electrode boxes; separate section panels consume frozen CSG solids/cutouts and declare any projected E9 footprints explicitly", geometry_sha256=file_sha256(run/"inputs/resolved_model.json"), display_claim="all recorded trajectories and bounded display interpolation, not every integration step; lost/extracted points are last positions, never alive clouds", uncertainty="none; N10 exploration or N100 functional only", numerical_or_GUI_qualification=False)
+     if sample_record is not None:
+         metadata["units"]["velocity"] = "mm/us in sampled trajectory; m/s phase-space display"
+     metadata.update(classification_semantics=CLASSIFICATION_SEMANTICS,
+                     census_weighting="relative" if data["census_weights"] is not None else "unit",
+-                    moment_weighting="unit; relative weights currently affect census and efficiency only",
+-                    exit_efficiencies=data["exit_efficiencies"])
++                    moment_weighting="unit; relative weights currently affect census and efficiency only")
+     if "injected_source" in data["config"]:
+         metadata.update(initial_state_semantics="actual IP admission, not original particle birth",
+             population_scope="IP-admitted cohort; original upstream mother fates remain in frozen inputs and component export",
+@@ -200,6 +202,7 @@ def export_diagnostics(run: Path, output_directory: Path | None = None, *,
+             uncertainty="single upstream cohort; no statistical or numerical qualification")
+     figures = build_figures(data,snapshots,census_rows,projection=project_geometry(data["config"]),bounds=display_bounds(data),include_projected_geometry=False)
+     output_roles = []
++    figure_records = []
+     for role,figure in figures.items():
+         outputs = []
+         for extension in ("png","svg"):
+@@ -210,8 +213,8 @@ def export_diagnostics(run: Path, output_directory: Path | None = None, *,
+             figure.savefig(temporary,format=extension,dpi=data["contract"]["png_dpi"],facecolor="white")
+             temporary.replace(path)
+             outputs.append(dict(path=str(path),sha256=file_sha256(path),format=extension))
+-        figure_metadata = {**metadata,"figure_role":role,"size_inches":list(figure.get_size_inches()),"dpi":data["contract"]["png_dpi"],"outputs":outputs}
+-        (results/f"{role}.metadata.json").write_text(json.dumps(figure_metadata,indent=2,allow_nan=False)+"\n",encoding="utf-8")
++        figure_records.append(dict(figure_role=role, size_inches=list(figure.get_size_inches()),
++                                   dpi=data["contract"]["png_dpi"], outputs=outputs))
+         plt.close(figure)
+         output_roles.append(role)
+     # Mandatory default panels consume the just-written common snapshot table
+@@ -237,7 +240,13 @@ def export_diagnostics(run: Path, output_directory: Path | None = None, *,
+             raise ValueError(f"required post-extraction table missing: {filename}")
+     summary.update(post_extraction_status=packet_status,figure_roles=output_roles,all_recorded_particle_ids=True,snapshot_count=len(data["snapshots"]),census_rows=len(census_rows),loss_count=len(losses),qualification="diagnostic_only_no_physics_or_GUI_pass",maximum_used_interpolation_gap_us=metadata["maximum_used_interpolation_gap_us"])
+     summary.update(classification_semantics=CLASSIFICATION_SEMANTICS, exit_efficiencies=data["exit_efficiencies"])
+-    (results/"diagnostics_summary.json").write_text(json.dumps(summary,indent=2)+"\n",encoding="utf-8")
++    summary_path.write_text(json.dumps(summary, indent=2)+"\n", encoding="utf-8")
++    efficiency_summary = file_record(summary_path, "required_evidence", recorded_path=summary_path.name)
++    for figure_record in figure_records:
++        role = figure_record["figure_role"]
++        figure_metadata = {**metadata, **figure_record, "efficiency_summary": efficiency_summary}
++        (results/f"{role}.metadata.json").write_text(
++            json.dumps(figure_metadata, indent=2, allow_nan=False)+"\n", encoding="utf-8")
+     return summary
+ 
+ 
+diff --git a/src/msplatform/applications/ip_gui_diagnostic_delivery.py b/src/msplatform/applications/ip_gui_diagnostic_delivery.py
+index bd83bc22f38dc49b667b88342f543ff47cbe7dca..d90697e39e6a2eafac0490e9a14fac0f1c4915f6 100644
+--- a/src/msplatform/applications/ip_gui_diagnostic_delivery.py
++++ b/src/msplatform/applications/ip_gui_diagnostic_delivery.py
+@@ -128,6 +128,18 @@ def publish_gui_population_diagnostics(scratch: Path, run: Path, authorized_prep
+             raise ValueError("GUI renderer role differs")
+         key = "sources" if role in _SECTION else "source_records"
+         doc[key] = [rebind(row) for row in doc[key]]
++        if role in _FIGURES:
++            if doc.get("schema_version") != 2:
++                raise ValueError("current GUI population figure requires bound cohort and efficiency metadata")
++            cohort = doc["displayed_cohort"]
++            state = rebind(cohort["particle_state"])
++            summary = rebind(doc["efficiency_summary"])
++            if (cohort["event"] != "source" or cohort["order"] != "ascending_particle_id"
++                    or state["path"] != "particle_state.parquet" or state not in doc[key]
++                    or summary["path"] != "diagnostics_summary.json"):
++                raise ValueError("GUI population figure binds a different cohort or efficiency authority")
++            doc["displayed_cohort"] = {**cohort, "particle_state": state}
++            doc["efficiency_summary"] = summary
+         if role in _SECTION:
+             doc["recorded_state_table"] = rebind(doc["recorded_state_table"])
+         if role == _PACKET:
+diff --git a/tests/components/ion_processor/test_diagnostics.py b/tests/components/ion_processor/test_diagnostics.py
+index fdc09b1bce7bd04614d1f4a729610d40c340354e..9c1c1e49f92423f124a6c29d71696773b0c464f9 100644
+--- a/tests/components/ion_processor/test_diagnostics.py
++++ b/tests/components/ion_processor/test_diagnostics.py
+@@ -464,12 +464,12 @@ class DiagnosticsTests(unittest.TestCase):
+         # The legacy fixture validates census/statistical panels, not full native
+         # CSG section geometry. Mandatory producer wiring has its own test.
+         def sections(run,out, *, snapshot_table=None, canonical_state=None):
+-            template=(out/"stage_phase_space.metadata.json").read_text(encoding="utf-8")
++            template='{"fixture": true}'
+             for role in ("structure_sections","timed_clouds_sections","extraction_clouds_sections"):
+                 for ext in ("png","svg","metadata.json"):
+                     (out/f"{role}.{ext}").write_text(template,encoding="utf-8")
+         def packet(run,out, *, canonical_state=None, mother_particle_ids=None, historical_sample_record=None):
+-            template=(out/"stage_phase_space.metadata.json").read_text(encoding="utf-8")
++            template='{"fixture": true}'
+             for ext in ("png","svg","metadata.json"):
+                 (out/f"post_extraction_packet.{ext}").write_text(template,encoding="utf-8")
+             (out/"post_extraction_statistics.json").write_text('{"packet_status":"synthetic"}',encoding="utf-8")
+@@ -484,6 +484,9 @@ class DiagnosticsTests(unittest.TestCase):
+         for role in result["figure_roles"]:
+             self.assertTrue((self.run/f"results/{role}.png").is_file())
+             self.assertTrue((self.run/f"results/{role}.svg").is_file())
++            self.assertTrue((self.run/f"results/{role}.metadata.json").is_file())
++            if role not in ("stage_phase_space", "cooling_stage_energy", "population_evolution"):
++                continue  # The synthetic child metadata is not the provenance being tested.
+             metadata=json.loads((self.run/f"results/{role}.metadata.json").read_text())
+             self.assertEqual(metadata["source_particle_count"],3)
+             self.assertFalse(metadata["numerical_or_GUI_qualification"])
+diff --git a/tests/components/ion_processor/test_ip_diagnostic_products.py b/tests/components/ion_processor/test_ip_diagnostic_products.py
+index aba436c5b3facbfc50e9b6dd233cce8f6d86760a..3adba283820a0bcc517d07bfa2d4f1bb0a7bc8bb 100644
+--- a/tests/components/ion_processor/test_ip_diagnostic_products.py
++++ b/tests/components/ion_processor/test_ip_diagnostic_products.py
+@@ -118,7 +118,7 @@ class DiagnosticProductTests(unittest.TestCase):
+         sample = dict(file_record(typed_path), format=FORMAT)
+         # A stale conflicting raw file must never select inputs for current analysis.
+         legacy_wire.write_text("invalid poisoned raw samples", encoding="utf-8")
+-        output = self.root / "typed-report"
++        output = run / "results"
+         received = application.export_diagnostics(run, output, sample_record=sample)
+         self.assertEqual(received["exit_efficiencies"], self.summary["exit_efficiencies"])
+         for table in product.TABLES:
+@@ -131,6 +131,54 @@ class DiagnosticProductTests(unittest.TestCase):
+             self.assertIn(NAME, source_paths)
+             self.assertNotIn("samples.csv", source_paths)
+         self.assertFalse(list(output.rglob("*.csv")))
++        from msplatform.applications.ip_gui_diagnostic_delivery import publish_gui_population_diagnostics
++        from msplatform.io.manifest_records import verify_record
++        from msplatform.results.ip_particle_state import read_particle_state
++
++        roles = ("stage_phase_space", "cooling_stage_energy", "population_evolution")
++        for role in roles:
++            metadata = json.loads((output/f"{role}.metadata.json").read_bytes())
++            self.assertEqual(metadata["schema_version"], 2)
++            self.assertNotIn("displayed_particle_ids", metadata)
++            self.assertNotIn("exit_efficiencies", metadata)
++            selector = metadata["displayed_cohort"]
++            state = selector["particle_state"]
++            verify_record("figure particle source", state)
++            ids = sorted(row["particle_id"] for row in read_particle_state(Path(state["path"]))
++                         if row["event"] == selector["event"])
++            self.assertEqual(selector["order"], "ascending_particle_id")
++            self.assertEqual(ids, sorted(self.data["sources"]))
++            self.assertEqual(metadata["source_particle_count"], len(ids))
++            verify_record("figure conditional statistics", metadata["efficiency_summary"], base_dir=output)
++            self.assertEqual(metadata["efficiency_summary"]["path"], "diagnostics_summary.json")
++        prepared = {name: file_record(run/"inputs"/name) for name in ("resolved_model.json", "diagnostics.json")}
++        if (run/"inputs/source_context.json").is_file():
++            prepared["source_context.json"] = file_record(run/"inputs/source_context.json")
++
++        def gui_destination(name):
++            target = self.root / name
++            (target/"inputs").mkdir(parents=True)
++            (target/"results").mkdir()
++            for filename in ("particle_state.parquet", NAME):
++                shutil.copyfile(output/filename, target/"results"/filename)
++            return target
++
++        final = gui_destination("gui-logical")
++        publish_gui_population_diagnostics(run, final, prepared)
++        for role in roles:
++            document = json.loads((final/"results"/f"{role}.metadata.json").read_bytes())
++            self.assertEqual(document["source_run"], "..")
++            self.assertEqual(document["displayed_cohort"]["particle_state"]["path"], "particle_state.parquet")
++            verify_record("GUI cohort", document["displayed_cohort"]["particle_state"], base_dir=final/"results")
++            verify_record("GUI efficiencies", document["efficiency_summary"], base_dir=final/"results")
++        summary = output/"diagnostics_summary.json"
++        original = summary.read_bytes()
++        self.assertTrue(original.endswith(b"\n"))
++        summary.write_bytes(original[:-1] + b" ")
++        with self.assertRaisesRegex(ValueError, "input digest no longer matches"):
++            publish_gui_population_diagnostics(run, gui_destination("gui-wrong-summary"), prepared)
++        summary.write_bytes(original)
++
+         bad = {**sample, "sha256": "0"*64}
+         rejected = self.root / "typed-rejected"
+         with self.assertRaises((ValueError, AssertionError)):
