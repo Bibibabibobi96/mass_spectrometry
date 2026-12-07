@@ -9,7 +9,8 @@
 
 已批准的多组件目标见[统一组装规范](COMPONENT_CONNECTION_ARCHITECTURE.md#统一组装目标)。
 多实例[装配组成与计划](ASSEMBLY.md#装配组成与计划)校验提供者机械接口和直接位姿。
-现行 composition v3 生成 plan v7，带 enclosure 的 composition v4 生成 plan v8。两个结果均为 `layout_only`。
+现行 Assembly 组成 v5 引用 Component 接口 v5，生成 Assembly 计划 v9，结果只证明布局
+（`layout_only`），不等于已求场或连续追踪。历史 v3–v8 计划只按冻结版本读取，不作为新装配输入。
 使用完整父计划派生局部范围的入口、组件支持集和原生验证边界见[集成状态](INTEGRATION.md)。
 
 ## Python API

@@ -866,6 +866,31 @@ def execute_assembly_pulse(session, *, plan, compiled, geometry, workpoints, dri
             kind='trajectory_result', status='complete', metadata=metadata, data=data)}})
 
 
+def _source_realization_evidence(particles):
+    """Keep author-frame facts independent of transformed execution Parquet."""
+    mother = particles['mother']
+    rows = particles['rows']
+    records = mother['records']
+    # JSON object keys normalize int IDs to their exact decimal representation.
+    # Compare row serialization, not Python equality (-0.0 == 0.0, 1 == 1.0).
+    def encoded(row):
+        return json.dumps(row, ensure_ascii=False, allow_nan=False, separators=(',', ':'))
+
+    exact_duplicate = (
+        list(map(str, records)) == [str(row['particle_id']) for row in rows]
+        and tuple(mother) == ('records', 'fates')
+        and all(encoded(original) == encoded(dict(row,
+                    source_component_entry_time_us=row['particle_birth_time_us']))
+                for original, row in zip(records.values(), rows, strict=True))
+    )
+    packet = dict(particles)
+    if exact_duplicate:
+        packet['mother'] = {'fates': mother['fates']}
+    return dict(schema_version=1, role='simion_source_realization_evidence',
+                mother_record_encoding='source_rows_at_birth' if exact_duplicate else 'as_authored',
+                source_packet=packet)
+
+
 def _execute_tracing_bound_source(session,*,source,model,document,compiled,geometry,design,stored_bank,
         frontend,downstream,field_workbench,borrowed,original_clock,relative_epoch,particles,propagation,observations,
         numerics,limits,allow_asynchronous_io,unit_size,recovery_reference,dispatch_profiles,birth_source_authority=None,hs1_request=None,expected_tracing_applicability=None,
@@ -1237,7 +1262,7 @@ def _execute_tracing_bound_source(session,*,source,model,document,compiled,geome
     executable_identity = require_tracing_executable_identity(plan,recovery,session.context.tools.get('simion'))
     small('field_reference',session.input_dir/'field_reference.json',value=source.reference)
     small('compiled_model',session.input_dir/'compiled_model.json',source_path=source.data_path('compiled_model'))
-    small('source_realization',session.input_dir/'source_realization.json',value=particles)
+    small('source_realization',session.input_dir/'source_realization.json',value=_source_realization_evidence(particles))
     from msplatform.io.component_particle_state_table import FILENAME as source_state_filename, FORMAT as source_state_format
     from msplatform.io.component_particle_state_table import write_component_particle_states
 

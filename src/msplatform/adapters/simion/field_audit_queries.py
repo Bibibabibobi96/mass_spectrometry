@@ -26,78 +26,26 @@ def _lua(value: Any) -> str:
     raise TypeError(f"Unsupported workbench contract value {type(value).__name__}")
 
 
-INTERFACE_AUDIT_LUA = r'''-- Read-only field queries; no workbench Fly, PA save, or Refine.
+EVENT_AUDIT_LUA = r'''-- Read-only field queries; no workbench Fly, PA save, or Refine.
 local offset=(arg[1]=='--') and 1 or 0
 local r=assert(loadfile(assert(arg[1+offset])))()
-if r.role=='mrtof_event_field_query' then
- local sample=assert(loadfile(r.adapter))()(r.joint_level,'raw_sample')
- local out=assert(io.open(r.output,'w'))
- out:write('sample_id,phi_v,ex_v_mm,ey_v_mm,ez_v_mm\n')
- for _,p in ipairs(r.points) do
-  local values={sample(unpack(p.position_mm))}
-  assert(#values==4,'complete actual scalar V/E required')
-  out:write(p.sample_id)
-  for _,value in ipairs(values) do
-   assert(type(value)=='number' and value==value and math.abs(value)<math.huge,'nonfinite event field')
-   out:write(string.format(',%.17g',value))
-  end
-  out:write('\n')
- end
- out:close()
- print('MRTOF_EVENT_FIELD_AUDIT=PASS samples='..#r.points)
- return
-end
-local c=assert(loadfile(r.config))()
-local b=c.baseline
-local waveforms=assert(loadfile(r.waveforms))()
-local drive=assert(loadfile(r.drive))(waveforms)
-local rf=assert(loadfile(r.kernel))().new{
- waveform='cosine',frequency_hz=b.electric.rf_frequency_hz,
- phase_rad=b.clock.rf_phase_rad,rf_amplitude_v=b.electric.rf_peak_to_peak_v/2,
- rf_scale=1,common_mode_scale=1,group_dc_v={0,0},rf_steps_per_period=c.numerics.rf_steps_per_period,
- electrodes={{electrode_id=1,electrode_group=1,polarity=1,common_mode_v=0}}}
--- Same explicit native voltage basis APIs as frozen probe_native_field.lua.
-local pa=simion.pas:open(r.source_pa0)
-for a,key in ipairs({'nx','ny','nz'}) do
- local expected=math.floor((c.native_projection.maximum_mm[a]-c.native_projection.origin_mm[a])/c.native_projection.grid_mm+0.5)+1
- assert(pa[key]==expected,'native source basis dimensions differ from frozen projection')
-end
+assert(r.role=='mrtof_event_field_query','event field query role required')
 local sample=assert(loadfile(r.adapter))()(r.joint_level,'raw_sample')
 local out=assert(io.open(r.output,'w'))
-out:write('sample_id,source_phi_v,source_ex_local_v_mm,source_ey_local_v_mm,source_ez_local_v_mm,joint_phi_v,joint_ex_v_mm,joint_ey_v_mm,joint_ez_v_mm,source_elapsed_us,source_rf_differential_v')
-for id=1,15 do out:write(',source_electrode_'..id..'_v') end
-out:write('\n')
+out:write('sample_id,phi_v,ex_v_mm,ey_v_mm,ez_v_mm\n')
 for _,p in ipairs(r.points) do
- local t=p.instrument_time_us-b.clock.epoch_us
- assert(t>=0,'source query precedes component epoch')
- local rf_value=rf.differential_at(p.instrument_time_us)
- local v=drive.voltages(c,t,rf_value)
- assert(#v==15,'source voltage basis must contain 15 electrodes')
- local q={}
- for a=1,3 do q[a]=(p.local_mm[a]-c.native_projection.origin_mm[a])/c.native_projection.grid_mm end
- for a,key in ipairs({'nx','ny','nz'}) do
-  assert(math.floor(q[a])-1>=0 and math.ceil(q[a])+1<pa[key],'native source query lacks gradient halo')
- end
- assert(pa:inside_vc(unpack(q)),'native interface query outside source PA')
- local phi=pa:potential_vc(q[1],q[2],q[3],v)
- local ex,ey,ez=pa:field_vc(q[1],q[2],q[3],v)
- local j,jx,jy,jz=sample(unpack(p.position_mm))
- local values={phi,ex/c.native_projection.grid_mm,ey/c.native_projection.grid_mm,ez/c.native_projection.grid_mm,j,jx,jy,jz,t,rf_value}
- for id=1,15 do values[#values+1]=v[id] end
- for _,value in ipairs(values) do assert(type(value)=='number' and value==value and math.abs(value)<math.huge,'nonfinite interface field') end
+ local values={sample(unpack(p.position_mm))}
+ assert(#values==4,'complete actual scalar V/E required')
  out:write(p.sample_id)
- for _,value in ipairs(values) do out:write(string.format(',%.17g',value)) end
+ for _,value in ipairs(values) do
+  assert(type(value)=='number' and value==value and math.abs(value)<math.huge,'nonfinite event field')
+  out:write(string.format(',%.17g',value))
+ end
  out:write('\n')
 end
 out:close()
-print('MRTOF_INTERFACE_FIELD_AUDIT=PASS samples='..#r.points)
+print('MRTOF_EVENT_FIELD_AUDIT=PASS samples='..#r.points)
 '''
-
-
-def write_interface_field_query(audit: Path, execution: dict) -> None:
-    """Emit the same-point actual-clock request and read-only native program."""
-    (audit / "request.lua").write_text("return " + _lua(execution) + "\n", encoding="utf-8", newline="\n")
-    (audit / "query.lua").write_text(INTERFACE_AUDIT_LUA, encoding="utf-8", newline="\n")
 
 
 def route_event_field_queries(points: list[dict], binding: dict, *, mass: float, charge: int) -> dict:
@@ -131,7 +79,7 @@ def route_event_field_queries(points: list[dict], binding: dict, *, mass: float,
 
 def write_event_field_queries(jobs: dict, output_directory: Path, *, scalar_adapter_path: str) -> list[dict]:
     """Emit only read-only scalar query jobs; never launch a native process."""
-    (output_directory / "query.lua").write_text(INTERFACE_AUDIT_LUA,encoding="utf-8",newline="\n")
+    (output_directory / "query.lua").write_text(EVENT_AUDIT_LUA,encoding="utf-8",newline="\n")
     compiled = []
     for rank, job in jobs.items():
         level = job["level"]

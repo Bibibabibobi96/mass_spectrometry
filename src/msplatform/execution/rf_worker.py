@@ -230,15 +230,15 @@ def _execute_worker(session: RunSession, *, script: Path, arguments: _NativeArgu
         failure = error
     session._account_store_growth(failure)
     try:
-        if configuration_path is None:
-            _restore_owner_bindings(session, original_config, request)
         _declare_current_files(session)
         completed = _read_worker_completion(session, receipt, run_id,
             allow_configuration_contribution=configuration_path is not None)
-        session.mark_native_work_writer_uncertain(False)
         if failure is not None and completed["status"] == "success":
             raise ValueError("RF worker failed after reporting success")
-        if configuration_path is not None:
+        session.mark_native_work_writer_uncertain(False)
+        if configuration_path is None:
+            _restore_owner_bindings(session, original_config, request)
+        else:
             _publish_worker_configuration(session, original_config, completed, configuration_path, configuration_role)
     except BaseException as completion_error:
         if failure is None:

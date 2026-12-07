@@ -138,12 +138,14 @@ msplatform assembly-verify --source-root "<inputs>" `
 
 当前公共入口是 `msplatform run` 和 `compute.trace_input.calculate_trace_input`。显式输入确定组件、
 连接、场、原出生、时钟和数值。一次连续追踪保留同一母群，中间观测不触发重新释放。
-完整配方、部署文件和逐项能力状态见[追踪合同](TRACING.md)。历史 `FullJoint`、分段重释放和
-旧单反射脚本不再作为新执行入口；历史资产按原版本读取。
+原生执行提交 schema 4 JSON；安装包的 [OA–TOF 示例](../src/msplatform/examples/oa_split_tof_native_small_v1.json)
+可用于预检。部署文件、能力与适用范围见[追踪合同](TRACING.md#原生追踪与验证边界)。
+参考追踪的 schema 3 TOML 不用于原生装配。历史 `FullJoint`、分段重释放和旧单反射脚本
+不再作为新执行入口；历史资产按原版本读取。
 
 ```powershell
-python -m msplatform validate <recipe.toml> --execution-environment <environment.json> --profile <profile> --workspace <workspace>
-python -m msplatform run <recipe.toml> --execution-environment <environment.json> --profile <profile> --workspace <workspace> --artifact-root <store> --reserve-bytes <bytes>
+python -m msplatform validate <author.json> --execution-environment <environment.json> --profile <profile> --workspace <workspace>
+python -m msplatform run <author.json> --execution-environment <environment.json> --profile <profile> --workspace <workspace> --artifact-root <store> --reserve-bytes <bytes>
 python -m msplatform results inspect <run-id> --artifact-root <store>
 ```
 

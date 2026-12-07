@@ -116,8 +116,10 @@ Store只拥有小原生引用缓存与完整科学结果；PA/MPH继续由原执
 `native_worker_evidence.json` 是真实worker退出观察，均不冒充Compute/Fly次数。
 无回执或回执缺件时观察数明确不可用，不能从缓存标志推断原生调用数。
 
-SIMION原生配方可在 `[field_source.reference]` 显式选择已发布的 `fields`：
-`path` 为相对于作者TOML的manifest路径，`sha256` 为该manifest摘要，`product_id = "fields"`。
+SIMION 原生作者 JSON 可通过 `field_source.reference` 显式选择已发布的 `fields`：
+`{"path": "relative/run_manifest.json", "sha256": "<manifest SHA-256>", "product_id": "fields"}`。
+`path` 相对于作者 JSON 所在目录。分别绑定背景、OA 和 TOF 原生工作点的装配使用
+`field_source.assembly_workpoints`，不是此单引用的别名。
 预检从同一冻结输入重建模型，核对drive/clock、几何、数值配置、场设计与全部工作点成员；
 执行全程持有原owner保护并跳过几何构建、模型准备和求场。缺件或不匹配时明确拒绝，不回退求场。
 来源producer与当前tracer实现分别记入provenance；路径本身不决定科学身份。
@@ -156,9 +158,9 @@ msplatform reflectron-compare .\comparison.json --artifact-root .\store
 
 ## 区域轴向场诊断
 
-SIMION split OA–TOF 的配方可以在 `[recording]` 明确声明单个
-`field_intervention = {id = "base", selector = "real"}`，或声明非空的
-`field_interventions = [{id = "base", selector = "real"}, {id = "drift", selector = "ideal:drift.ez"}]`。
+在 SIMION split OA–TOF 的原生作者 JSON 的 `recording` 对象中，可添加单个
+`"field_intervention": {"id": "base", "selector": "real"}`，或添加非空的
+`"field_interventions": [{"id": "base", "selector": "real"}, {"id": "drift", "selector": "ideal:drift.ez"}]`。
 两者不可同时出现，case ID 必须唯一。selector 支持 `real` 和 `ideal:` 后以 `+` 组合的
 `accel.ez`、`drift.ez`、`stage1.ez`、`stage2.ez`、`reflectron.ez` 或 `all.ez`；
 不支持的分量会在运行前拒绝。COMSOL scalar-world 先应用完整采样场，再按所选区域替换轴向分量。轴向值取实际已编译输入 的电压与几何，其他方向的场保留原求解值。

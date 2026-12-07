@@ -276,7 +276,9 @@ class ApertureDiagnosticsTests(unittest.TestCase):
         import importlib
         from msplatform.cli import main, _build_parser
 
-        _build_parser()  # Discover installed scientific modules before forbidding execution.
+        _build_parser()
+        # h5py may query the OS on first import. Prohibit subprocesses during analysis itself.
+        importlib.import_module("h5py")
 
         store = self.root / "store"
         output = io.StringIO()

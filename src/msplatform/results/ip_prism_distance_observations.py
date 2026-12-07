@@ -6,7 +6,7 @@ from pathlib import Path
 import pyarrow as pa
 import pyarrow.parquet as pq
 from msplatform.results.ip_prism_recorded_focus import FIELDS as FOCUS_FIELDS, _publish_recorded_prism_table, _type
-from msplatform.io.manifest_records import file_record, guarded_input_records
+from msplatform.io.manifest_records import guarded_input_records
 from msplatform.io.strict_json import load_json_object
 
 FORMAT = "ip_prism_distance_observations_parquet_v1"

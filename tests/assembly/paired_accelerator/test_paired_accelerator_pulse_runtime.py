@@ -43,11 +43,7 @@ LUA=Path(shutil.which("lua") or shutil.which("lua5.1") or "C:/Program Files/SIMI
 ADAPTER=ROOT/"src/msplatform/adapters/simion/resources/paired_accelerator_pulse.lua"
 
 
-def fixture(root: Path) -> tuple[Path, Path, Path]:
-    def write(name, value):
-        p=root/name;p.write_text(json.dumps(value),encoding="utf-8");return p
-    def record(path):
-        return file_record(path)
+def _fixture_trajectory_records(root, write, record):
     from msplatform.io.simion_single_flight_facts import ROLE, write_single_flight_facts
 
     mother = [7, 41]
@@ -88,6 +84,27 @@ def fixture(root: Path) -> tuple[Path, Path, Path]:
                 'trajectory_clock_authority','trajectory_instrument_epoch','trajectory_observations',
                 'discovery_pilot_manifest','discovery_pilot_observations','discovery_pilot_compiled_model'):
         frozen[key]=record(write(f'{key}.json',dict(inert_record_role=key)))
+    return frozen
+
+
+def fixture(root: Path, *, selected_trajectory: Path | None = None) -> tuple[Path, Path, Path]:
+    def write(name, value):
+        p=root/name;p.write_text(json.dumps(value),encoding="utf-8");return p
+    def record(path):
+        return file_record(path)
+    if selected_trajectory is None:
+        frozen = _fixture_trajectory_records(root, write, record)
+    else:
+        # Prepare freezes the exact selected producer bytes into each new run.
+        # Re-authoring JSON would change its embedded provenance FileRecords.
+        from msplatform.applications.paired_accelerator_pulse_inputs import _freeze
+        selected = json.loads(selected_trajectory.read_text(encoding="utf-8"))["input_records"]
+        frozen = {
+            key: _freeze(value, root / Path(value["path"]).name, selected_trajectory.parent,
+                         retention_role=value.get("retention_role"))
+            for key, value in selected.items()
+            if key.startswith(("trajectory_", "discovery_pilot_"))
+        }
     grid=dict(dimensions=dict(nx=10,ny=11,nz=12),cell_mm_xyz=dict(x=.5,y=1.,z=.05),instance_origin_mm=dict(x=-1.,y=-5.,z=-2.))
     static=write("static.json",dict(native_geometry_compilation=dict(grid=grid)))
     (root/"published").mkdir()
@@ -693,7 +710,7 @@ class PairedPulseRuntimeTests(unittest.TestCase):
             plan,_,_=fixture(producer);model=self.saved_particle(producer,plan)
             manifest,snapshot=self.publish(producer,plan)
             first=load_completed_pulse_stages(plan,manifest,snapshot)
-            consumer=root/"export_consumer";consumer.mkdir();current,_,_=fixture(consumer)
+            consumer=root/"export_consumer";consumer.mkdir();current,_,_=fixture(consumer, selected_trajectory=plan)
             # Equal field/source science, different owned plan and result paths.
             (consumer/"inputs").mkdir()
             receipt=consumer/"inputs/completed_pulse_stages.json";receipt.write_text(json.dumps(first))
@@ -714,7 +731,7 @@ class PairedPulseRuntimeTests(unittest.TestCase):
             self.assertEqual(restored["particle_source"],first["particle_source"])
             self.assertEqual(restored["particle_exports"]["particles"]["path"],str(particles))
             # Another analysis-only consumer carries the original producer directly.
-            analysis=root/"analysis_consumer";analysis.mkdir();third,_,_=fixture(analysis)
+            analysis=root/"analysis_consumer";analysis.mkdir();third,_,_=fixture(analysis, selected_trajectory=plan)
             (analysis/"inputs").mkdir();carried=analysis/"inputs/completed_pulse_stages.json";carried.write_text(json.dumps(restored))
             (analysis/"comsol").mkdir()
             for item in (particles,initial,facts):shutil.copyfile(item,analysis/"comsol"/item.name)
@@ -879,7 +896,14 @@ class PairedPulseRuntimeTests(unittest.TestCase):
             document["logs"][0]=identity;comparison.write_text(json.dumps(document))
             manifest,snapshot=self.publish(producer,plan)
             first=load_completed_pulse_stages(plan,manifest,snapshot)
-            consumer=root/"consumer";consumer.mkdir();current,_,_=fixture(consumer)
+            independent = root/"independently_authored"
+            independent.mkdir()
+            unrelated, _, _ = fixture(independent)
+            # Equal nominal science must not reuse a different sealed producer.
+            refused = load_completed_pulse_stages(unrelated, manifest, snapshot)
+            self.assertIsNone(refused["simion_baseline"])
+            self.assertIsNone(refused["simion_replay"])
+            consumer=root/"consumer";consumer.mkdir();current,_,_=fixture(consumer, selected_trajectory=plan)
             (consumer/"results").mkdir()
             for item in (producer/"results").iterdir():
                 if item.is_file():shutil.copyfile(item,consumer/"results"/item.name)
