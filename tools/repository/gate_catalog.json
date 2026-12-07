@@ -4847,8 +4847,13 @@
             "dependency_profile": "locked"
           },
           {
-            "matches": [{"regex": "^src/msplatform/(?:applications/simion_tracing_execution\\.py|adapters/simion/(?:(?:particle_data|rf_tracing_collection|tracing_collection|terminal_recording)\\.py|resources/native_terminal_recording\\.lua))$", "reason": "native_assembly_observation_consumer_changed"}],
+            "matches": [{"regex": "^src/msplatform/(?:applications/simion_tracing_execution\\.py|adapters/simion/(?:(?:particle_data|rf_tracing_collection|terminal_recording)\\.py|resources/native_terminal_recording\\.lua))$", "reason": "native_assembly_observation_consumer_changed"}],
             "modules": ["tests/contracts/test_assembly_observation_collection.py", "tests/contracts/test_neutral_particle_evidence.py", "tests/contracts/test_assembly_accepted_observations.py", "tests/contracts/test_simion_particle_data.py"],
+            "dependency_profile": "locked"
+          },
+          {
+            "matches": [{"exact": "src/msplatform/adapters/simion/tracing_collection.py", "reason": "native_assembly_observation_consumer_changed"}],
+            "modules": ["tests/contracts/test_neutral_particle_evidence.py", "tests/contracts/test_simion_particle_data.py"],
             "dependency_profile": "locked"
           },
           {

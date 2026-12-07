@@ -1772,7 +1772,7 @@ foreach ($entry in $invalid) {
         cases.extend((
             (('-ChangedPath', 'src/msplatform/adapters/simion/tracing_execution.py'), expected),
             (('-ChangedPath', 'src/msplatform/adapters/simion/tracing_collection.py'), expected | {
-                'tests.contracts.test_assembly_observation_collection',
+                'tests.contracts.test_simion_particle_data',
                 'tests.contracts.test_neutral_particle_evidence',
             }),
             (('-ChangedPath', 'src/msplatform/contracts/schemas/component_geometry_interface.schema.json'), full),
