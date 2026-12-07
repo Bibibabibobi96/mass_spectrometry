@@ -118,7 +118,7 @@ class DiagnosticProductTests(unittest.TestCase):
         sample = dict(file_record(typed_path), format=FORMAT)
         # A stale conflicting raw file must never select inputs for current analysis.
         legacy_wire.write_text("invalid poisoned raw samples", encoding="utf-8")
-        output = self.root / "typed-report"
+        output = run / "results"
         received = application.export_diagnostics(run, output, sample_record=sample)
         self.assertEqual(received["exit_efficiencies"], self.summary["exit_efficiencies"])
         for table in product.TABLES:
@@ -131,6 +131,54 @@ class DiagnosticProductTests(unittest.TestCase):
             self.assertIn(NAME, source_paths)
             self.assertNotIn("samples.csv", source_paths)
         self.assertFalse(list(output.rglob("*.csv")))
+        from msplatform.applications.ip_gui_diagnostic_delivery import publish_gui_population_diagnostics
+        from msplatform.io.manifest_records import verify_record
+        from msplatform.results.ip_particle_state import read_particle_state
+
+        roles = ("stage_phase_space", "cooling_stage_energy", "population_evolution")
+        for role in roles:
+            metadata = json.loads((output/f"{role}.metadata.json").read_bytes())
+            self.assertEqual(metadata["schema_version"], 2)
+            self.assertNotIn("displayed_particle_ids", metadata)
+            self.assertNotIn("exit_efficiencies", metadata)
+            selector = metadata["displayed_cohort"]
+            state = selector["particle_state"]
+            verify_record("figure particle source", state)
+            ids = sorted(row["particle_id"] for row in read_particle_state(Path(state["path"]))
+                         if row["event"] == selector["event"])
+            self.assertEqual(selector["order"], "ascending_particle_id")
+            self.assertEqual(ids, sorted(self.data["sources"]))
+            self.assertEqual(metadata["source_particle_count"], len(ids))
+            verify_record("figure conditional statistics", metadata["efficiency_summary"], base_dir=output)
+            self.assertEqual(metadata["efficiency_summary"]["path"], "diagnostics_summary.json")
+        prepared = {name: file_record(run/"inputs"/name) for name in ("resolved_model.json", "diagnostics.json")}
+        if (run/"inputs/source_context.json").is_file():
+            prepared["source_context.json"] = file_record(run/"inputs/source_context.json")
+
+        def gui_destination(name):
+            target = self.root / name
+            (target/"inputs").mkdir(parents=True)
+            (target/"results").mkdir()
+            for filename in ("particle_state.parquet", NAME):
+                shutil.copyfile(output/filename, target/"results"/filename)
+            return target
+
+        final = gui_destination("gui-logical")
+        publish_gui_population_diagnostics(run, final, prepared)
+        for role in roles:
+            document = json.loads((final/"results"/f"{role}.metadata.json").read_bytes())
+            self.assertEqual(document["source_run"], "..")
+            self.assertEqual(document["displayed_cohort"]["particle_state"]["path"], "particle_state.parquet")
+            verify_record("GUI cohort", document["displayed_cohort"]["particle_state"], base_dir=final/"results")
+            verify_record("GUI efficiencies", document["efficiency_summary"], base_dir=final/"results")
+        summary = output/"diagnostics_summary.json"
+        original = summary.read_bytes()
+        self.assertTrue(original.endswith(b"\n"))
+        summary.write_bytes(original[:-1] + b" ")
+        with self.assertRaisesRegex(ValueError, "input digest no longer matches"):
+            publish_gui_population_diagnostics(run, gui_destination("gui-wrong-summary"), prepared)
+        summary.write_bytes(original)
+
         bad = {**sample, "sha256": "0"*64}
         rejected = self.root / "typed-rejected"
         with self.assertRaises((ValueError, AssertionError)):

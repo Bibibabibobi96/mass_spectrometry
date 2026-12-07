@@ -128,6 +128,18 @@ def publish_gui_population_diagnostics(scratch: Path, run: Path, authorized_prep
             raise ValueError("GUI renderer role differs")
         key = "sources" if role in _SECTION else "source_records"
         doc[key] = [rebind(row) for row in doc[key]]
+        if role in _FIGURES:
+            if doc.get("schema_version") != 2:
+                raise ValueError("current GUI population figure requires bound cohort and efficiency metadata")
+            cohort = doc["displayed_cohort"]
+            state = rebind(cohort["particle_state"])
+            summary = rebind(doc["efficiency_summary"])
+            if (cohort["event"] != "source" or cohort["order"] != "ascending_particle_id"
+                    or state["path"] != "particle_state.parquet" or state not in doc[key]
+                    or summary["path"] != "diagnostics_summary.json"):
+                raise ValueError("GUI population figure binds a different cohort or efficiency authority")
+            doc["displayed_cohort"] = {**cohort, "particle_state": state}
+            doc["efficiency_summary"] = summary
         if role in _SECTION:
             doc["recorded_state_table"] = rebind(doc["recorded_state_table"])
         if role == _PACKET:

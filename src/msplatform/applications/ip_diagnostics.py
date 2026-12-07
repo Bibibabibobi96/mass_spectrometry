@@ -142,6 +142,7 @@ def export_diagnostics(run: Path, output_directory: Path | None = None, *,
              "stage_phase_space", "cooling_stage_energy", "population_evolution", "post_extraction_packet")
     # Check the whole publication before the first typed table is written.
     # Later section/packet writers must not discover a collision after partial output.
+    from msplatform.io.manifest_records import file_record
     from msplatform.results.ip_diagnostics import TABLES as diagnostic_tables
     from msplatform.results.ip_post_extraction import TABLES as packet_tables
     names = {f"{role}.{extension}" for role in roles
@@ -185,14 +186,15 @@ def export_diagnostics(run: Path, output_directory: Path | None = None, *,
     source_paths.extend(data["census_source_paths"])
     if context_path.is_file():
         source_paths.append(context_path)
-    metadata = dict(schema_version=1, role="ion_processor_diagnostic_figure", source_run=str(run), source_profile=data["config"].get("source_profile"), source_particle_count=len(data["sources"]), displayed_particle_ids=sorted(data["sources"]), source_records=[*[analysis_source_record(run,path) for path in source_paths[:3]], observation[0],
+    canonical_record = analysis_source_record(run, source_paths[2])
+    displayed_cohort = dict(particle_state=canonical_record, event="source", order="ascending_particle_id")
+    metadata = dict(schema_version=2, role="ion_processor_diagnostic_figure", source_run=str(run), source_profile=data["config"].get("source_profile"), source_particle_count=len(data["sources"]), displayed_cohort=displayed_cohort, source_records=[*[analysis_source_record(run,path) for path in source_paths[:2]], canonical_record, observation[0],
         *[analysis_source_record(run,path) for path in source_paths[3:]]], git=git, code_sha256=PRODUCER_SOURCE_SHA256, code_source_path=str(PRODUCER_SOURCE_PATH), frame_id=data["config"].get("coordinate_transform", {}).get("to_frame_id",data["config"]["baseline"]["clock"]["frame_id"]), coordinate_transform=data["config"].get("coordinate_transform"), sigma_csv_compatibility="new frames use sigma_slow_mm/lp_sigma_slow_mm with explicit sigma_axis; sigma_x aliases exist only for legacy local-axis runs", units=dict(position="mm",velocity="mm/us in CSV; m/s phase-space display",time="instrument absolute us",energy="eV"), selection="full-range views preserve all source IDs; explicitly conditional LP zoom and per-stage alive energy details accompany full-cohort views; no KDE, smoothing, fitting or subsampling", display_bounds=display_bounds(data), interpolation="display only; linear between adjacent recorded positions/velocities within frozen bracket limit; energy recomputed from interpolated velocity", maximum_used_interpolation_gap_us=maximum_used_gap, pulse_timing=pulse_timing_context(data), snapshot_census=[dict(label=label,**census(data,time)[0]) for label,time in data["snapshots"]], lp_conditioning="alive with guide_length+hp_length < slow_coordinate < guide_length+hp_length+lp_length; slow=project y for transformed runs, local x for legacy; no detector-outcome selection; global sigma includes HP-retained ions", geometry_provenance="statistical panels contain no projected electrode boxes; separate section panels consume frozen CSG solids/cutouts and declare any projected E9 footprints explicitly", geometry_sha256=file_sha256(run/"inputs/resolved_model.json"), display_claim="all recorded trajectories and bounded display interpolation, not every integration step; lost/extracted points are last positions, never alive clouds", uncertainty="none; N10 exploration or N100 functional only", numerical_or_GUI_qualification=False)
     if sample_record is not None:
         metadata["units"]["velocity"] = "mm/us in sampled trajectory; m/s phase-space display"
     metadata.update(classification_semantics=CLASSIFICATION_SEMANTICS,
                     census_weighting="relative" if data["census_weights"] is not None else "unit",
-                    moment_weighting="unit; relative weights currently affect census and efficiency only",
-                    exit_efficiencies=data["exit_efficiencies"])
+                    moment_weighting="unit; relative weights currently affect census and efficiency only")
     if "injected_source" in data["config"]:
         metadata.update(initial_state_semantics="actual IP admission, not original particle birth",
             population_scope="IP-admitted cohort; original upstream mother fates remain in frozen inputs and component export",
@@ -200,6 +202,7 @@ def export_diagnostics(run: Path, output_directory: Path | None = None, *,
             uncertainty="single upstream cohort; no statistical or numerical qualification")
     figures = build_figures(data,snapshots,census_rows,projection=project_geometry(data["config"]),bounds=display_bounds(data),include_projected_geometry=False)
     output_roles = []
+    figure_records = []
     for role,figure in figures.items():
         outputs = []
         for extension in ("png","svg"):
@@ -210,8 +213,8 @@ def export_diagnostics(run: Path, output_directory: Path | None = None, *,
             figure.savefig(temporary,format=extension,dpi=data["contract"]["png_dpi"],facecolor="white")
             temporary.replace(path)
             outputs.append(dict(path=str(path),sha256=file_sha256(path),format=extension))
-        figure_metadata = {**metadata,"figure_role":role,"size_inches":list(figure.get_size_inches()),"dpi":data["contract"]["png_dpi"],"outputs":outputs}
-        (results/f"{role}.metadata.json").write_text(json.dumps(figure_metadata,indent=2,allow_nan=False)+"\n",encoding="utf-8")
+        figure_records.append(dict(figure_role=role, size_inches=list(figure.get_size_inches()),
+                                   dpi=data["contract"]["png_dpi"], outputs=outputs))
         plt.close(figure)
         output_roles.append(role)
     # Mandatory default panels consume the just-written common snapshot table
@@ -237,7 +240,13 @@ def export_diagnostics(run: Path, output_directory: Path | None = None, *,
             raise ValueError(f"required post-extraction table missing: {filename}")
     summary.update(post_extraction_status=packet_status,figure_roles=output_roles,all_recorded_particle_ids=True,snapshot_count=len(data["snapshots"]),census_rows=len(census_rows),loss_count=len(losses),qualification="diagnostic_only_no_physics_or_GUI_pass",maximum_used_interpolation_gap_us=metadata["maximum_used_interpolation_gap_us"])
     summary.update(classification_semantics=CLASSIFICATION_SEMANTICS, exit_efficiencies=data["exit_efficiencies"])
-    (results/"diagnostics_summary.json").write_text(json.dumps(summary,indent=2)+"\n",encoding="utf-8")
+    summary_path.write_text(json.dumps(summary, indent=2)+"\n", encoding="utf-8")
+    efficiency_summary = file_record(summary_path, "required_evidence", recorded_path=summary_path.name)
+    for figure_record in figure_records:
+        role = figure_record["figure_role"]
+        figure_metadata = {**metadata, **figure_record, "efficiency_summary": efficiency_summary}
+        (results/f"{role}.metadata.json").write_text(
+            json.dumps(figure_metadata, indent=2, allow_nan=False)+"\n", encoding="utf-8")
     return summary
 
 

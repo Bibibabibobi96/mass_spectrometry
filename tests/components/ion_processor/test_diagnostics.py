@@ -464,12 +464,12 @@ class DiagnosticsTests(unittest.TestCase):
         # The legacy fixture validates census/statistical panels, not full native
         # CSG section geometry. Mandatory producer wiring has its own test.
         def sections(run,out, *, snapshot_table=None, canonical_state=None):
-            template=(out/"stage_phase_space.metadata.json").read_text(encoding="utf-8")
+            template='{"fixture": true}'
             for role in ("structure_sections","timed_clouds_sections","extraction_clouds_sections"):
                 for ext in ("png","svg","metadata.json"):
                     (out/f"{role}.{ext}").write_text(template,encoding="utf-8")
         def packet(run,out, *, canonical_state=None, mother_particle_ids=None, historical_sample_record=None):
-            template=(out/"stage_phase_space.metadata.json").read_text(encoding="utf-8")
+            template='{"fixture": true}'
             for ext in ("png","svg","metadata.json"):
                 (out/f"post_extraction_packet.{ext}").write_text(template,encoding="utf-8")
             (out/"post_extraction_statistics.json").write_text('{"packet_status":"synthetic"}',encoding="utf-8")
@@ -484,6 +484,9 @@ class DiagnosticsTests(unittest.TestCase):
         for role in result["figure_roles"]:
             self.assertTrue((self.run/f"results/{role}.png").is_file())
             self.assertTrue((self.run/f"results/{role}.svg").is_file())
+            self.assertTrue((self.run/f"results/{role}.metadata.json").is_file())
+            if role not in ("stage_phase_space", "cooling_stage_energy", "population_evolution"):
+                continue  # The synthetic child metadata is not the provenance being tested.
             metadata=json.loads((self.run/f"results/{role}.metadata.json").read_text())
             self.assertEqual(metadata["source_particle_count"],3)
             self.assertFalse(metadata["numerical_or_GUI_qualification"])
