@@ -21,7 +21,6 @@ import msplatform.execution.manifest_verification as _canonical_manifest_verific
 from msplatform.adapters.simion.native_completion import retention_api as _manifest_retention_api
 
 import copy
-import csv
 import json
 import math
 import os
