@@ -144,9 +144,9 @@ class ComsolManagedDerivedHdf5Tests(unittest.TestCase):
         return reference, data, mask
 
     def _derive(self, reference, **options):
-        defaults = dict(scalar_grid_format=CARTESIAN_SCALAR_GRID_FORMAT)
+        defaults = dict(scalar_grid_format=CARTESIAN_SCALAR_GRID_FORMAT, classifier_factory=InvalidNodeClassifier)
         return export.derive_world_scalar_support(reference, context=self.context, artifact_store=self.store,
-                                                  classifier_factory=InvalidNodeClassifier, **(defaults | options))
+                                                  **(defaults | options))
 
     def test_derivation_keeps_original_store_record_and_one_filled_file(self):
         reference, data, mask = self._raw('valid-typed-raw')
@@ -191,6 +191,19 @@ class ComsolManagedDerivedHdf5Tests(unittest.TestCase):
         borrowed = json.loads(reused.manifest_location.read_bytes())['inputs']
         self.assertEqual(borrowed['prepared_support_prepared_support_labels'],
                          first.data_records['prepared_support_labels'])
+        from msplatform.io import cartesian_scalar_fill
+
+        prepared = json.loads(first.data_path('conductor_support').read_bytes())['prepared_identity']
+        current_fill = file_record(Path(cartesian_scalar_fill.__file__).resolve(), 'required_evidence')
+        self.assertEqual(prepared['support_code_sha256'][0], current_fill['sha256'])
+
+        class EquivalentClassifier(InvalidNodeClassifier):
+            pass
+
+        # Identical science with different bound source code is not a reusable
+        # prepared receipt. A new derivation may be requested explicitly.
+        with self.assertRaisesRegex(ValueError, 'prepared support geometry/grid/mask/query identity differs'):
+            self._derive(reference, prepared_support=first.reference, classifier_factory=EquivalentClassifier)
         changed, _, _ = self._raw('changed-prepared-mask', shift_mask=True)
         with self.assertRaisesRegex(ValueError, 'prepared support geometry/grid/mask/query identity differs'):
             self._derive(changed, prepared_support=first.reference)

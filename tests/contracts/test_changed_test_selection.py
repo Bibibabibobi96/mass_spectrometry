@@ -2122,7 +2122,6 @@ ConvertTo-Json -InputObject $result -Depth 12 -Compress
             with self.subTest(name=case['name']):
                 owners = case['owners']; shared = case['name'] != 'configure_comsol_mesh.m'
                 self.assertCountEqual(owners['machine_contracts']['modules'], [
-                    'tests/contracts/test_architecture_inventory.py',
                     'tests/contracts/test_installed_scientific_core.py',
                     'tests/contracts/test_particle_physics.py',
                     'tests/contracts/test_physics_resources.py',
@@ -3286,20 +3285,21 @@ ConvertTo-Json -InputObject @($results) -Depth 8|Set-Content -LiteralPath $Repor
 
     def test_scalar_support_changes_select_actual_consumers(self) -> None:
         paths = ['src/msplatform/components/shape_query.py',
-                 'src/msplatform/adapters/simion/scalar_fill.py',
+                 'src/msplatform/io/cartesian_scalar_fill.py',
                  'src/msplatform/assembly/scalar_interiors.py',
                  'src/msplatform/adapters/comsol/assembly_field_export.py',
                  'src/msplatform/adapters/comsol/matlab/sample_scalar_grid_blocks.m',
                  'src/msplatform/adapters/comsol/matlab/export_assembly_world_scalar_field.m']
         selected = self.selections(REPO_ROOT, [dict(stage='machine_contracts', paths=[path]) for path in paths])
-        fill = {'tests/contracts/test_assembly_scalar_fill.py', 'tests/contracts/test_scalar_pa_fill.py',
+        fill = {'tests/contracts/test_assembly_scalar_fill.py', 'tests/contracts/test_cartesian_scalar_fill.py',
                 'tests/contracts/test_assembly_scalar_owner_fill.py',
                 'tests/contracts/test_prepared_scalar_support.py',
                 'tests/contracts/test_offline_scalar_managed.py'}
         self.assertTrue((fill | {'tests/contracts/test_shape_query.py', 'tests/contracts/test_oa_geometry_compiler.py',
                                  'tests/contracts/test_installed_scientific_core.py'}) <= set(selected[0]['Modules']))
         for row in selected[1:3]:
-            self.assertTrue((fill | {'tests/contracts/test_installed_scientific_core.py'}) <= set(row['Modules']))
+            self.assertTrue((fill | {'tests/contracts/test_comsol_derived_hdf5_managed.py',
+                                     'tests/contracts/test_installed_scientific_core.py'}) <= set(row['Modules']))
         for row in selected[3:]:
             self.assertTrue({'tests/contracts/test_comsol_world_scalar_contract.py',
                              'tests/contracts/test_comsol_world_scalar_managed.py',

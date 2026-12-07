@@ -1010,15 +1010,15 @@
         },
         {
           "regex": "^(?:(?:src/msplatform|tools/repository)/|(?:research|presets)/.*\\.(?:toml|json)$)",
-          "reason": "architecture_inventory_input_changed"
+          "reason": "architecture_input_fallback"
         },
         {
           "exact": "tests/contracts/test_architecture_inventory.py",
           "reason": "architecture_inventory_test_changed"
         },
         {
-          "exact": "pyproject.toml",
-          "reason": "architecture_package_data_changed"
+          "exact": "tools/repository/build_architecture_inventory.py",
+          "reason": "architecture_inventory_builder_changed"
         },
         {
           "exact": "src/msplatform/physics/data/reference.json",
@@ -1996,7 +1996,7 @@
             "modules": [
               "tests/contracts/test_shape_query.py",
               "tests/contracts/test_assembly_scalar_fill.py",
-              "tests/contracts/test_scalar_pa_fill.py",
+              "tests/contracts/test_cartesian_scalar_fill.py",
               "tests/contracts/test_prepared_scalar_support.py",
               "tests/contracts/test_offline_scalar_managed.py",
               "tests/contracts/test_assembly_scalar_owner_fill.py"
@@ -2363,8 +2363,8 @@
           {
             "matches": [
               {
-                "exact": "src/msplatform/adapters/simion/scalar_fill.py",
-                "reason": "scalar_pa_fill_changed"
+                "exact": "src/msplatform/io/cartesian_scalar_fill.py",
+                "reason": "cartesian_scalar_fill_changed"
               },
               {
                 "exact": "src/msplatform/assembly/scalar_interiors.py",
@@ -2373,7 +2373,8 @@
             ],
             "modules": [
               "tests/contracts/test_assembly_scalar_fill.py",
-              "tests/contracts/test_scalar_pa_fill.py",
+              "tests/contracts/test_cartesian_scalar_fill.py",
+              "tests/contracts/test_comsol_derived_hdf5_managed.py",
               "tests/contracts/test_prepared_scalar_support.py",
               "tests/contracts/test_offline_scalar_managed.py",
               "tests/contracts/test_assembly_scalar_owner_fill.py"
@@ -3360,23 +3361,18 @@
           {
             "matches": [
               {
-                "regex": "^(?:(?:src/msplatform|tools/repository)/|(?:research|presets)/.*\\.(?:toml|json)$)",
-                "reason": "architecture_inventory_input_changed"
+                "exact": "tools/repository/build_architecture_inventory.py",
+                "reason": "architecture_inventory_builder_changed"
               },
               {
                 "exact": "tests/contracts/test_architecture_inventory.py",
                 "reason": "architecture_inventory_test_changed"
-              },
-              {
-                "exact": "pyproject.toml",
-                "reason": "architecture_package_data_changed"
               }
             ],
             "modules": [
               "tests/contracts/test_architecture_inventory.py"
             ],
-            "dependency_profile": "locked",
-            "additive": true
+            "dependency_profile": "locked"
           },
           {
             "matches": [
@@ -3768,7 +3764,6 @@
           "test_rf_ip_tracing_plan": 1.311752,
           "test_rf_ip_tracing_program": 1.422937,
           "test_rf_oa_geometry_iob": 0.070674,
-          "test_scalar_pa_fill": 0.165276,
           "test_scalar_pa_payload": 0.032916,
           "test_scalar_pa_reinit": 0.043689,
           "test_scientific_core_boundaries": 10.447943,

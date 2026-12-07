@@ -1965,7 +1965,6 @@ $result|ConvertTo-Json -Compress
                 self.assertTrue(contracts)
                 self.assert_complete_contract_modules(contracts, {
                     'tests.contracts.test_installed_scientific_core',
-                    'tests.contracts.test_architecture_inventory',
                     'tests.contracts.test_physics_resources',
                     'tests.contracts.test_particle_physics',
                 } | ({'tests.contracts.test_paired_static_public_store'} if name != 'configure_comsol_mesh.m' else set()))
@@ -2652,14 +2651,14 @@ exit ([int]$env:CI_FIXTURE_EXIT)
         inventory = "tests.contracts.test_architecture_inventory"
         physics = {"tests.contracts.test_physics_resources", "tests.contracts.test_particle_physics"}
         cases = {
-            "tools/repository/report_cloc_delta.ps1": {inventory, "tests.contracts.test_report_cloc_delta"},
+            "tools/repository/report_cloc_delta.ps1": {"tests.contracts.test_report_cloc_delta"},
             "tools/repository/build_architecture_inventory.py": {inventory},
-            "tools/repository/gate_catalog.json": {inventory},
+            "tools/repository/gate_catalog.json": {"tests.contracts.test_verify_changed"},
             "tests/contracts/test_architecture_inventory.py": {inventory},
-            "pyproject.toml": {inventory},
-            "src/msplatform/physics/data/reference.json": {inventory, *physics},
-            "tools/repository/build_physics_resources.py": {inventory, *physics},
-            "src/msplatform/adapters/comsol/matlab/repository_particle_physics.m": {inventory, *physics},
+            "pyproject.toml": {"tests.contracts.test_installed_scientific_core"},
+            "src/msplatform/physics/data/reference.json": physics,
+            "tools/repository/build_physics_resources.py": physics,
+            "src/msplatform/adapters/comsol/matlab/repository_particle_physics.m": physics,
             "tests/contracts/test_physics_resources.py": physics,
             "tests/contracts/test_particle_physics.py": physics,
         }
@@ -2674,6 +2673,9 @@ exit ([int]$env:CI_FIXTURE_EXIT)
                 modules = [value.removesuffix(".py").replace("/", ".")
                            for row in contracts for value in row["command"]["arguments"][2:]]
                 self.assertTrue(required <= set(modules), (path, modules))
+                self.assertEqual(inventory in modules, inventory in required)
+                if inventory in required:
+                    self.assertEqual(modules, [inventory])
                 self.assertEqual(len(modules), len(set(modules)))
                 self.assertTrue(all(row["dependency_profile"] == "locked" for row in contracts))
 
@@ -2683,7 +2685,7 @@ exit ([int]$env:CI_FIXTURE_EXIT)
                     for row in owner["stages"] if row["name"].startswith("machine_contracts")
                     for value in row["command"]["arguments"][2:]]
         # A present authority without a leaf mapping and a removed source both
-        # retain complete discovery; inventory's broad trigger is additive.
+        # retain complete discovery; the broad owner fallback is not a leaf mapping.
         for path in ("tools/repository/repository_root.py", "src/msplatform/future_unknown.py"):
             with self.subTest(path=path):
                 request, _ = self.plan("-ChangedPath", path)
@@ -2727,7 +2729,6 @@ exit ([int]$env:CI_FIXTURE_EXIT)
             *(row["name"] for row in contract_rows),
         })
         self.assert_complete_contract_modules(contract_rows, {
-            "tests.contracts.test_architecture_inventory",
             "tests.contracts.test_changed_test_selection",
             "tests.contracts.test_parallel_gate_support", "tests.contracts.test_verify_changed",
             "tests.contracts.test_development_standards", "tests.contracts.test_gate_unittest",

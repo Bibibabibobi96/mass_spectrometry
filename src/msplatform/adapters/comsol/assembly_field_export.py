@@ -682,7 +682,7 @@ def _execute_scalar_derivation(session: Any, *, source: Any, raw_names: tuple[st
 def _fill_typed_scalar_derivation(session, *, output_dir, grid, projection, request, records, report,
                                   support_code, support_guards, raw_mask_sha256, classifier_factory,
                                   publish_prepared_support, support_source):
-    from msplatform.adapters.simion.scalar_fill import PREPARED_SCALAR_LABEL_FORMAT, fill_invalid_scalar_hdf5
+    from msplatform.io.cartesian_scalar_fill import PREPARED_SCALAR_LABEL_FORMAT, fill_invalid_scalar_hdf5
     from msplatform.io.cartesian_scalar_grid import MAX_BLOCK_POINTS
     from msplatform.io.manifest_records import guarded_input_records
     filled = session.declare_file(output_dir / 'scalar_grid_filled.h5', 'required_evidence')
@@ -756,7 +756,7 @@ def _stage_raw_scalar_hdf5(
 def _freeze_support_sources(session: Any, classifier_factory: Callable[..., Any],
                             *, prepared_labels: bool = False) -> list[dict[str, Any]]:
     """Record only the actual selected small Python support source files."""
-    from msplatform.adapters.simion import scalar_fill
+    from msplatform.io import cartesian_scalar_fill
     from msplatform.components import shape_query
     from msplatform.contracts import rigid_transform
     classifier_module = inspect.getmodule(classifier_factory)
@@ -764,7 +764,7 @@ def _freeze_support_sources(session: Any, classifier_factory: Callable[..., Any]
         raise ValueError('scalar support classifier module source is unavailable')
     from msplatform.io import cartesian_scalar_grid
 
-    modules = (scalar_fill, classifier_module, shape_query, rigid_transform, cartesian_scalar_grid)
+    modules = (cartesian_scalar_fill, classifier_module, shape_query, rigid_transform, cartesian_scalar_grid)
     if prepared_labels:
         from msplatform.io import scientific_parquet
         modules += (scientific_parquet,)

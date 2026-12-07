@@ -3606,16 +3606,18 @@ finally:
     ip_prism_held.rename(ip_prism_path)
 assert ip_prism_path.read_bytes()==ip_prism_bytes
 
-# Synthetic scalar PAs exercise the installed support path, not FEM or native fields.
-import struct
-from msplatform.adapters.simion import scalar_fill as installed_scalar_fill
-from msplatform.adapters.simion.standalone_pa_composition import PaHeader
+# A synthetic typed grid exercises installed conductor fill, not a native solve.
+import numpy as scalar_np
+from msplatform.io import cartesian_scalar_fill as installed_scalar_fill
+from msplatform.io.cartesian_scalar_grid import iter_cartesian_scalar_grid, write_cartesian_scalar_grid
+from msplatform.io.manifest_records import file_record as scalar_file_record
 scalar_fill_path = pathlib.Path(installed_scalar_fill.__file__).resolve()
 from msplatform.assembly import scalar_interiors as installed_scalar_interiors
 assert installed_find_spec('msplatform.backends.comsol.assembly_scalar_fill') is None
+assert installed_find_spec('msplatform.adapters.simion.scalar_fill') is None
 scalar_interiors_path = pathlib.Path(installed_scalar_interiors.__file__).resolve()
 scalar_pure = pathlib.Path(sysconfig.get_path('purelib')).resolve()
-assert scalar_fill_path == scalar_pure/'msplatform/adapters/simion/scalar_fill.py'
+assert scalar_fill_path == scalar_pure/'msplatform/io/cartesian_scalar_fill.py'
 assert scalar_interiors_path == scalar_pure/'msplatform/assembly/scalar_interiors.py'
 scalar_rod = next(m for m in installed_comsol_projection['members']
                   if m['instance_id']=='multipole' and m['shape']['kind']=='rod')
@@ -3629,38 +3631,40 @@ scalar_request = dict(group_voltages=[dict(instance_id=g['instance_id'],electrod
     voltage_v=17. if (g['instance_id'],g['electrode_group_id'])==(scalar_rod['instance_id'],scalar_rod['electrode_group_id']) else 0.)
     for g in installed_comsol_projection['electrode_groups']])
 scalar_dir = root/('installed-scalar-support-'+sys.argv[2]); scalar_dir.mkdir()
-scalar_input, scalar_mask, scalar_output, scalar_outmask = [scalar_dir/name for name in ('v.pa','mask.pa','filled.pa','filled_mask.pa')]
-scalar_values=[0.]*27; scalar_values[0]=-0.; scalar_masks=[1.]*27; scalar_masks[13]=0.; scalar_masks[16]=0.
-scalar_input.write_bytes(PaHeader(-2,1,200.,3,3,3,1<<28,*([scalar_pitch]*3)).pack()+struct.pack('<27d',*scalar_values))
-scalar_mask.write_bytes(PaHeader(-2,1,1.,3,3,3,1<<28,*([scalar_pitch]*3)).pack()+struct.pack('<27d',*scalar_masks))
-scalar_before=(scalar_input.read_bytes(),scalar_mask.read_bytes())
-scalar_before_sha256=tuple(hashlib.sha256(value).hexdigest() for value in scalar_before)
+scalar_input, scalar_output = (scalar_dir/name for name in ('raw.h5','filled.h5'))
+scalar_values = scalar_np.zeros(27)
+scalar_mask = scalar_np.ones(27, dtype='u1')
+scalar_values[0], scalar_mask[13], scalar_mask[16] = -0., 0, 0
+scalar_digest = write_cartesian_scalar_grid(scalar_input, grid=scalar_grid, sample_role='raw',
+    blocks=[(scalar_values, scalar_mask)], block_points=27)
+scalar_record = scalar_file_record(scalar_input, 'required_evidence')
 with patch('subprocess.Popen',side_effect=AssertionError('scalar support launched a process')):
-    scalar_report=installed_scalar_fill.fill_invalid_scalar_pa(scalar_input,scalar_mask,scalar_output,scalar_outmask,
-        grid=scalar_grid,classifier_factory=lambda: __import__("msplatform.assembly.scalar_interiors",fromlist=["InvalidNodeClassifier"]).InvalidNodeClassifier(installed_comsol_projection,scalar_request,scalar_grid),chunk_nodes=7)
-scalar_out=scalar_output.read_bytes(); scalar_mask_out=scalar_outmask.read_bytes()
+    scalar_report=installed_scalar_fill.fill_invalid_scalar_hdf5(scalar_record, scalar_output,
+        grid=scalar_grid, raw_mask_sha256=scalar_digest,
+        classifier_factory=lambda: installed_scalar_interiors.InvalidNodeClassifier(
+            installed_comsol_projection,scalar_request,scalar_grid),chunk_nodes=7)
+(scalar_out, scalar_mask_out), = iter_cartesian_scalar_grid(scalar_output, grid=scalar_grid,
+    sample_role='filled', block_points=27, expected_mask_sha256=scalar_report['mask_sha256'])
 assert scalar_report['status']=='success' and scalar_report['qualification'] is False
-assert struct.unpack_from('<d',scalar_out,56+13*8)[0]==17. and struct.unpack_from('<d',scalar_mask_out,56+13*8)[0]==1.
-assert struct.unpack_from('<d',scalar_mask_out,56+16*8)[0]==0.
-assert scalar_out[56:72]==scalar_before[0][56:72] and scalar_out[56:64]==struct.pack('<d',-0.)
-assert (scalar_input.read_bytes(),scalar_mask.read_bytes())==scalar_before
+assert (scalar_out[13], scalar_mask_out[13], scalar_mask_out[16]) == (17., 1, 0)
+assert scalar_out[:2].tobytes() == scalar_values[:2].tobytes() and scalar_np.signbit(scalar_out[0])
+assert scalar_file_record(scalar_input, 'required_evidence') == scalar_record
 scalar_missing_child = r"""import importlib.abc,json,os,pathlib,sys,sysconfig
-""" + installed_author_guard(legacy_path_message=True) + r"""module=importlib.import_module('msplatform.adapters.simion.scalar_fill')
+""" + installed_author_guard(legacy_path_message=True) + r"""module=importlib.import_module('msplatform.io.cartesian_scalar_fill')
 assert pathlib.Path(module.__file__).resolve().is_relative_to(pathlib.Path(sysconfig.get_path('purelib')).resolve())
 if sys.argv[2]=='missing_classifier':
  print('SCALAR_ADAPTER_IMPORTED=PASS',flush=True)
  args=json.loads(sys.argv[3])
- module.fill_invalid_scalar_pa(*map(pathlib.Path,args['paths']),grid=args['grid'],
+ module.fill_invalid_scalar_hdf5(args['record'],pathlib.Path(args['output']),grid=args['grid'],
+  raw_mask_sha256=args['mask'],
   classifier_factory=lambda: importlib.import_module('msplatform.assembly.scalar_interiors').InvalidNodeClassifier(
    {},{},args['grid']),chunk_nodes=7)
  raise AssertionError('missing classifier accepted')
 """
-missing_scalar_output = scalar_dir/'missing-filled.pa'
-missing_scalar_mask = scalar_dir/'missing-filled-mask.pa'
-scalar_child_args = dict(paths=[str(scalar_input),str(scalar_mask),str(missing_scalar_output),str(missing_scalar_mask)],
-    grid=scalar_grid)
+missing_scalar_output = scalar_dir/'missing-filled.h5'
+scalar_child_args = dict(record=scalar_record,output=str(missing_scalar_output),mask=scalar_digest,grid=scalar_grid)
 for member_path, missing_module, mode in (
-        (scalar_fill_path, 'msplatform.adapters.simion.scalar_fill', 'missing_adapter'),
+        (scalar_fill_path, 'msplatform.io.cartesian_scalar_fill', 'missing_adapter'),
         (scalar_interiors_path, 'msplatform.assembly.scalar_interiors', 'missing_classifier')):
     member_bytes=member_path.read_bytes()
     member_sha256=hashlib.sha256(member_bytes).hexdigest()
@@ -3673,10 +3677,9 @@ for member_path, missing_module, mode in (
         assert missing.returncode!=0,missing.stderr
         assert missing.stdout == ('SCALAR_ADAPTER_IMPORTED=PASS\n' if mode=='missing_classifier' else ''),missing.stdout
         assert missing.stderr.splitlines()[-1:]==[f"ModuleNotFoundError: No module named '{missing_module}'"],missing.stderr
-        assert not missing_scalar_output.exists() and not missing_scalar_mask.exists()
+        assert not missing_scalar_output.exists()
     assert member_path.read_bytes()==member_bytes and hashlib.sha256(member_path.read_bytes()).hexdigest()==member_sha256
-    assert (scalar_input.read_bytes(),scalar_mask.read_bytes())==scalar_before
-    assert tuple(hashlib.sha256(path.read_bytes()).hexdigest() for path in (scalar_input,scalar_mask))==scalar_before_sha256
+    assert scalar_file_record(scalar_input, 'required_evidence') == scalar_record
 
 assert {name:len(actual_components[name].assembly_interface['component_electrodes'])
         for name in ('oa','tof')} == {'oa':25,'tof':18}
@@ -4206,7 +4209,7 @@ with section_timing('ip_mr_sampled_public_planning',sys.argv[2]):
 # Exercise the installed offline owner twice using the same published raw carrier.
 with section_timing('offline_scalar_support',sys.argv[2]):
     from msplatform.adapters.comsol import assembly_field_export as offline_export
-    from msplatform.adapters.simion import scalar_fill as offline_fill
+    from msplatform.io import cartesian_scalar_fill as offline_fill
     from msplatform.execution.context import ExecutionContext as OfflineContext
     from msplatform.execution.resources import resource_path as offline_resource
     from msplatform.execution.run_session import RunSession as OfflineSession

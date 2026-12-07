@@ -71,14 +71,6 @@ jobs:
           }
           "PUBLIC_GATE_ACTUAL_SOURCE_SHA=$actual" >> $env:GITHUB_ENV
           Write-Output "PUBLIC_GATE_SOURCE ACTUAL=$actual"
-          $d0Inventory = '6457c4744909284b3c85a4cc6cac443d2d352bf5:docs/development/architecture-migration-d0-inventory.json'
-          & git cat-file -e $d0Inventory 2>$null
-          if ($LASTEXITCODE -ne 0) {
-            & git fetch --no-tags --depth=1 origin ($d0Inventory.Split(':')[0])
-            if ($LASTEXITCODE -ne 0) { throw 'Unable to retrieve the fixed D0 inventory evidence.' }
-            & git cat-file -e $d0Inventory
-            if ($LASTEXITCODE -ne 0) { throw 'The fixed D0 inventory blob is unavailable.' }
-          }
       - name: Set up Python 3.11
         uses: actions/setup-python@v6
         with:
@@ -189,6 +181,26 @@ jobs:
           }
           "dependency_profile=$($Matches[1])" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
           $savedPlan = Get-Content -Raw -LiteralPath $planPath | ConvertFrom-Json -AsHashtable
+          $inventorySelected = @($savedPlan.stages | Where-Object {
+            $command = $_.command
+            if ($command.runner -cne 'python') { return $false }
+            $arguments = @($command.arguments)
+            if ($arguments.Count -lt 3 -or $arguments[0] -cne '-m' -or
+                $arguments[1] -notin @('unittest', 'tools.repository.gate_unittest')) { return $false }
+            'tests/contracts/test_architecture_inventory.py' -in $arguments -or
+              'tests.contracts.test_architecture_inventory' -in $arguments -or
+              ($arguments.Count -eq 7 -and ($arguments[2..6] -join '|') -ceq 'discover|-s|tests/contracts|-p|test_*.py')
+          }).Count -gt 0
+          if ($inventorySelected) {
+            $d0Inventory = '6457c4744909284b3c85a4cc6cac443d2d352bf5:docs/development/architecture-migration-d0-inventory.json'
+            & git cat-file -e $d0Inventory 2>$null
+            if ($LASTEXITCODE -ne 0) {
+              & git fetch --no-tags --depth=1 origin ($d0Inventory.Split(':')[0])
+              if ($LASTEXITCODE -ne 0) { throw 'Unable to retrieve the fixed D0 inventory evidence.' }
+              & git cat-file -e $d0Inventory
+              if ($LASTEXITCODE -ne 0) { throw 'The fixed D0 inventory blob is unavailable.' }
+            }
+          }
           if ($savedPlan.role -ceq 'software_verification_plan' -and $savedPlan.selection.scope -ceq 'Changed' -and
               $savedPlan.selection.full_scope -is [bool] -and -not $savedPlan.selection.full_scope -and
               $savedPlan.selection.documentation_only -is [bool] -and $savedPlan.selection.documentation_only) {
