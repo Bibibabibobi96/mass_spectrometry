@@ -1,0 +1,102 @@
+--- a/tests/contracts/test_historical_mass_analysis.py
++++ b/tests/contracts/test_historical_mass_analysis.py
+@@ -181,6 +181,80 @@
+                 self.assertEqual(db.execute('SELECT COUNT(*) FROM runs').fetchone()[0], 0)
+                 self.assertEqual(db.execute('SELECT COUNT(*) FROM reservations').fetchone()[0], 0)
+ 
++    def _managed_history_context(self, root):
++        context = runtime_fixture.NormalOwnerTests()._context(root)
++        context.workspace.mkdir(parents=True, exist_ok=True)
++        stage_path = root / 'stages.json'
++        limits = dict(wall_clock_seconds=120, transient_run_directory_bytes=268435456,
++            process_tree_working_set_bytes=2147483648, minimum_system_available_memory_bytes=1,
++            compact_final_retained_bytes=67108864, automatic_retry_count=0)
++        stage_path.write_text(json.dumps(dict(schema_version=1, role='execution_stage_policy',
++            stages={'oa_tof_mass_spectrum': dict(limits=limits,
++                artifact_retention={'policy_version': 1, 'class': 'solver_review', 'reason': 'historical test'})})), encoding='utf8')
++        return replace(context, stage_policy_path=stage_path, host_state_path=root/'host.sqlite3',
++                          execution_root=root/'aliases')
++
++    @patch.dict(os.environ, {
++        'MASS_SPECTROMETRY_HOST_RESOURCE_TOKEN': '',
++        'MASS_SPECTROMETRY_HOST_EXECUTION_LEASE_OWNER_PID': '',
++        'MASS_SPECTROMETRY_HOST_EXECUTION_LEASE_ROLE': '',
++    })
++    def test_store_reanalysis_refuses_incomplete_or_changed_frozen_code(self):
++        from msplatform.applications import historical_mass_analysis as application
++        from msplatform.execution.run_session import RunSession
++
++        worker = 'msplatform/applications/historical_mass_spectrum_worker.py'
++        dependency = 'msplatform/analysis/spectra/calibration.py'
++        for case, relative, failure in (
++                ('missing-code', None, 'missing'),
++                ('missing-worker', worker, 'missing'),
++                ('missing-dependency', dependency, 'missing'),
++                ('same-length-tamper', dependency, 'hash differs')):
++            with self.subTest(case=case), tempfile.TemporaryDirectory(prefix='mass-code-') as directory:
++                root = Path(directory)
++                _, source, _, _ = sealed_mass_source(root)
++                before = {p: p.read_bytes() for p in source.rglob('*') if p.is_file()}
++                context = self._managed_history_context(root)
++                store = ArtifactStore(root / 'store')
++                freeze = application._freeze_code
++
++                def alter_disposable_code(session, *args, **kwargs):
++                    package, task, geometry = freeze(session, *args, **kwargs)
++                    code = session.input_dir / 'code'
++                    if relative is None:
++                        shutil.rmtree(code)
++                    else:
++                        target = code / relative
++                        self.assertIn(target, [Path(row['path']) for row in package['files']])
++                        if case == 'same-length-tamper':
++                            original = target.read_bytes()
++                            changed = bytes((original[0] ^ 1,)) + original[1:]
++                            self.assertEqual(len(original), len(changed))
++                            target.write_bytes(changed)
++                        else:
++                            target.unlink()
++                    return package, task, geometry
++
++                with patch.object(application, '_freeze_code', side_effect=alter_disposable_code) as frozen, \
++                     patch.object(RunSession, 'run_process', autospec=True,
++                                  side_effect=AssertionError('analysis worker was started')) as launch:
++                    with self.assertRaisesRegex(RuntimeError, 'Frozen Python dependency ' + failure) as blocked:
++                        application.analyze_recorded_mass_spectrum(context,
++                            source_manifest=source / 'run_manifest.json',
++                            run_id='20261127_100000__analysis__python__frozen-negative',
++                            artifact_store=store, committed_new_bytes=268435456)
++                frozen.assert_called_once()
++                launch.assert_not_called()
++                if relative is not None:
++                    self.assertIn(str(Path(relative)), str(blocked.exception))
++                self.assertEqual(before, {p: p.read_bytes() for p in source.rglob('*') if p.is_file()})
++                with store._db() as db:
++                    self.assertEqual(db.execute('SELECT COUNT(*) FROM runs').fetchone()[0], 0)
++                    self.assertEqual(db.execute(
++                        "SELECT COUNT(*) FROM native_bindings WHERE state='active'").fetchone()[0], 0)
++                for name in OUTPUT_NAMES:
++                    self.assertEqual(list(root.rglob(name)), [], name)
++
+     @patch.dict(os.environ, {
+         'MASS_SPECTROMETRY_HOST_RESOURCE_TOKEN': '',
+         'MASS_SPECTROMETRY_HOST_EXECUTION_LEASE_OWNER_PID': '',
+@@ -194,17 +268,7 @@
+                 deep /= 'historical input and artifact segment'
+             _, source, _, _ = sealed_mass_source(deep)
+             before = {str(p.relative_to(source)): p.read_bytes() for p in source.rglob('*') if p.is_file()}
+-            context = runtime_fixture.NormalOwnerTests()._context(root)
+-            context.workspace.mkdir(parents=True, exist_ok=True)
+-            stage_path = root / 'stages.json'
+-            limits = dict(wall_clock_seconds=120, transient_run_directory_bytes=268435456,
+-                process_tree_working_set_bytes=2147483648, minimum_system_available_memory_bytes=1,
+-                compact_final_retained_bytes=67108864, automatic_retry_count=0)
+-            stage_path.write_text(json.dumps(dict(schema_version=1, role='execution_stage_policy',
+-                stages={'oa_tof_mass_spectrum': dict(limits=limits,
+-                    artifact_retention={'policy_version': 1, 'class': 'solver_review', 'reason': 'historical test'})})), encoding='utf8')
+-            context = replace(context, stage_policy_path=stage_path, host_state_path=root/'host.sqlite3',
+-                              execution_root=root/'aliases')
++            context = self._managed_history_context(root)
+             store = ArtifactStore(deep/'new-store')
+             requests = []
+             original = processes._invoke_process_owner
