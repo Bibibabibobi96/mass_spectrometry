@@ -25,7 +25,7 @@ from msplatform.results.oa_focus import guard_focus_analysis, read_focus_source_
 # These immutable native source members precede all versioned cold interpretation.
 _NAMES = ('resolved.json','oa_focus_campaign.json','oa_focus_component_contract.json',
     'oa_focus_model.json','oa_focus_authority.json','oa_focus_source_packet.json',
-    'oa_focus_projected_birth_rows.json','initial_states.parquet','terminal_states.parquet',
+    'initial_states.parquet','terminal_states.parquet',
     'events.parquet','trajectories.h5','execution.json')
 
 
@@ -61,7 +61,7 @@ def publish_focus_analysis(*, store, source_run_id: str, budget_bytes: int,
             return json.loads((root / name).read_text(encoding='utf8'))
         recorded=read_focus_source_projection((root/'resolved.json').read_bytes(),source_identity=records['resolved.json'])
         campaign, contract = (load(name) for name in _NAMES[1:3])
-        model, authority, packet, rows = (load(name) for name in _NAMES[3:7])
+        model, authority, packet = (load(name) for name in _NAMES[3:6])
         snapshots = recorded['resource_snapshots']
         for name, record_name in (('oa_focus_campaign.json', 'campaign'),
                                   ('oa_focus_component_contract.json', 'component_contract')):
@@ -100,8 +100,16 @@ def publish_focus_analysis(*, store, source_run_id: str, budget_bytes: int,
             raise ValueError('focus frozen birth weights differ from the sealed native input')
         geometry = dict(model['geometry']['frontend_geometry'], native_frame_id=model['native_frame_id'])
         calculated, _, _ = _birth_states(packet, geometry)
-        if calculated != rows:
-            raise ValueError('focus projected birth rows differ from the original packet and model')
+        if archived is not None:
+            # Only the explicitly archived source format used this independent witness.
+            name = 'oa_focus_projected_birth_rows.json'
+            record = records.get(name)
+            if record is None:
+                raise ValueError('archived focus source lacks required evidence: ' + name)
+            stack.enter_context(guarded_file_identity(root/name, expected_bytes=record['bytes'],
+                                                     expected_sha256=record['sha256']))
+            if calculated != load(name):
+                raise ValueError('focus projected birth rows differ from the original packet and model')
         data = read_particle_data(root)
         facts = focus_model_facts(authority, campaign=campaign, component_contract=contract, model_document=model)
         result = analyze_focus_result(data, campaign=campaign, geometry_profile=authority['geometry_profile'],
@@ -138,7 +146,7 @@ def publish_focus_analysis(*, store, source_run_id: str, budget_bytes: int,
 
 @contextmanager
 def guard_focus_original_birth(*, store, analysis_run_id: str):
-    """Hold the original focus birth packet and its already compiled-frame rows.
+    """Hold the original focus birth packet and its verified native initial-state table.
 
     The same immutable birth may be used by a continuous consumer; terminal
     states are not converted into a new release.
@@ -147,7 +155,7 @@ def guard_focus_original_birth(*, store, analysis_run_id: str):
         evidence=stack.enter_context(guard_focus_analysis(store=store,run_id=analysis_run_id))
         source=store.inspect_run(evidence['provenance']['source_run_id'])
         manifest=json.loads((source/'run_manifest.json').read_text(encoding='utf8'))
-        names=('oa_focus_source_packet.json','oa_focus_projected_birth_rows.json','oa_focus_model.json','oa_focus_campaign.json')
+        names=('oa_focus_source_packet.json','oa_focus_model.json','oa_focus_campaign.json','initial_states.parquet')
         for name in names:
             record=manifest['files'].get(name)
             if record is None:
@@ -156,7 +164,7 @@ def guard_focus_original_birth(*, store, analysis_run_id: str):
                                                       expected_sha256=record['sha256']))
         if store.inspect_run(evidence['provenance']['source_run_id'])!=source:
             raise ValueError('focus original birth run identity changed')
-        packet,rows,model,campaign=(json.loads((source/name).read_text(encoding='utf8')) for name in names)
+        packet,model,campaign=(json.loads((source/name).read_text(encoding='utf8')) for name in names[:-1])
         from msplatform.io.file_identity import canonical_json_sha256
         if (canonical_json_sha256(model)!=evidence['model_facts']['model_sha256']
                 or manifest['files']['oa_focus_campaign.json']['sha256'].upper()!=evidence['model_facts']['campaign_sha256'].upper()
@@ -164,9 +172,9 @@ def guard_focus_original_birth(*, store, analysis_run_id: str):
             raise ValueError('focus original birth or model identity differs from analysis')
         geometry=dict(model['geometry']['frontend_geometry'],native_frame_id=model['native_frame_id'])
         projected,_,_=_birth_states(packet,geometry)
-        if projected!=rows:
-            raise ValueError('focus original birth projection differs')
-        yield dict(packet=packet,projected_birth_rows=rows,campaign=campaign,model_facts=evidence['model_facts'],
+        # The analysis provenance binds this same manifest, under which the
+        # native SI birth table was checked against the exact projected packet.
+        yield dict(packet=packet,projected_birth_rows=projected,campaign=campaign,model_facts=evidence['model_facts'],
                    analysis=evidence['analysis'],provenance=evidence['provenance'])
 
 

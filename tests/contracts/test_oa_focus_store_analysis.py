@@ -27,7 +27,7 @@ from msplatform.compute.oa_focus import FocusTraceAnalysisRequest,FocusAdjustmen
 from tests.contracts.test_support.oa_focus_native_input import make_focus_native_input
 
 
-def source(store, root, *, alter_birth=False, alter_packet=False, all_hits=False, campaign_override=None, status='succeeded',source_version=2,source_mutator=None):
+def source(store, root, *, alter_birth=False, alter_packet=False, all_hits=False, campaign_override=None, status='succeeded',source_version=2,source_mutator=None,initial_mutator=None):
     author, inputs, projection = make_focus_native_input(root)
     if campaign_override is not None:
         from msplatform.applications.oa_focus_model import project_focus_model
@@ -76,8 +76,11 @@ def source(store, root, *, alter_birth=False, alter_packet=False, all_hits=False
     with store.run_writer(run):
         store.mark_running(run)
         documents={'resolved.json':recipe,'oa_focus_model.json':model,'oa_focus_authority.json':authority,
-                   'oa_focus_source_packet.json':packet,'oa_focus_projected_birth_rows.json':copy.deepcopy(rows)}
-        if alter_birth:documents['oa_focus_projected_birth_rows.json'][0]['position_y_mm']+=1.
+                   'oa_focus_source_packet.json':packet}
+        if source_version == 2:
+            documents['oa_focus_projected_birth_rows.json'] = copy.deepcopy(rows)
+            if alter_birth:
+                documents['oa_focus_projected_birth_rows.json'][0]['position_y_mm'] += 1.
         if alter_packet:documents['oa_focus_source_packet.json']['rows'][0]['species_id']='other'
         for name,document in documents.items():(work/name).write_text(json.dumps(document),encoding='utf8')
         (work/'oa_focus_campaign.json').write_bytes((root/'focus_campaign.json').read_bytes())
@@ -119,6 +122,8 @@ def source(store, root, *, alter_birth=False, alter_packet=False, all_hits=False
             mass_data_version='author_supplied',mass_data_sha256=None,atomic_mass_constant_version=None)]
         write_particle_data(work,trace,metadata=dict(schema_version=2,initial_state_basis='native_birth_verified',
             frame_id=authority['frame_id'],clock=dict(basis='experiment_relative',unit='s',**packet['clock']),species=species))
+        if initial_mutator is not None:
+            initial_mutator(work / 'initial_states.parquet')
         store.publish_run(work,run_id=run,execution_status=status)
     return run
 
@@ -136,6 +141,11 @@ class FocusStoreAnalysisTests(unittest.TestCase):
             result=calculate(FocusTraceAnalysisRequest(current,10_000_000),artifact_store=store)
             self.assertEqual(result['analysis']['measurements']['particle_count'],100)
             self.assertEqual(result['analysis']['measurements']['focus_particle_count'],1)
+            self.assertNotIn('oa_focus_projected_birth_rows.json', originals)
+            with guard_focus_original_birth(store=store, analysis_run_id=result['run_id']) as birth:
+                self.assertEqual(len(birth['projected_birth_rows']), 100)
+                with self.assertRaises(OSError):
+                    (original_root/'initial_states.parquet').unlink()
             self.assertEqual({name:(original_root/name).read_bytes() for name in originals},originals)
             bad_version=source(store,root/'wrong_version',source_version=3)
             with self.assertRaisesRegex(ValueError,'unsupported sealed focus source version'):
@@ -163,6 +173,38 @@ class FocusStoreAnalysisTests(unittest.TestCase):
             bad_current=source(store,root/'current_container',source_version=4,source_mutator=legacy_container)
             with self.assertRaisesRegex(ValueError,'legacy author container'):
                 calculate(FocusTraceAnalysisRequest(bad_current,10_000_000),artifact_store=store)
+
+    def test_current_focus_requires_manifest_bound_typed_birth_evidence(self):
+        import pyarrow as pa
+        import pyarrow.parquet as pq
+
+        def wrong_frame(path):
+            table = pq.read_table(path)
+            schema = dict(table.schema.metadata)
+            metadata = json.loads(schema[b'msplatform'])
+            metadata['frame_id'] = 'foreign'
+            pq.write_table(table.replace_schema_metadata({**schema, b'msplatform': json.dumps(metadata).encode()}), path)
+
+        def wrong_weight(path):
+            table = pq.read_table(path)
+            values = table['weight'].to_pylist()
+            values[0] *= 2
+            pq.write_table(table.set_column(table.schema.get_field_index('weight'),
+                table.schema.field('weight'), pa.array(values, type=pa.float64())), path)
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            store = ArtifactStore(root/'store', high_water_bytes=100_000_000, low_water_bytes=80_000_000)
+            for mutate, message in ((Path.unlink, 'lacks required evidence: initial_states.parquet'),
+                                    (wrong_frame, 'disagree on frame/clock'), (wrong_weight, 'frozen birth cohort')):
+                with self.subTest(mutate=mutate):
+                    run = source(store, root/mutate.__name__, source_version=4, initial_mutator=mutate)
+                    sealed = store.inspect_run(run)
+                    manifest = (sealed/'run_manifest.json').read_bytes()
+                    with patch.object(store, 'begin_run') as publish, self.assertRaisesRegex(ValueError, message):
+                        calculate(FocusTraceAnalysisRequest(run, 10_000_000), artifact_store=store)
+                    publish.assert_not_called()
+                    self.assertEqual((store.inspect_run(run)/'run_manifest.json').read_bytes(), manifest)
 
     def test_archived_assembly_drift_rejects_before_publication_or_native_dispatch(self):
         def alter_original_assembly(document):

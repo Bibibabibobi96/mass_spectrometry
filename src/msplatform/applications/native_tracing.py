@@ -1197,14 +1197,7 @@ def _execute(store, inputs, context, run_id, work, reservation, source_revision,
         if focus_authority is not None:
             if len(cohort) != 1:
                 raise ValueError("OA focus requires one original-birth realization")
-            from msplatform.applications.simion_tracing_plan import _birth_states
-            focus_model = focus_compiled_model.document
-            focus_geometry = dict(focus_model["geometry"]["frontend_geometry"],
-                                  native_frame_id=focus_model["native_frame_id"])
-            packet = particle_document(cohort[0])
-            projected, _, _ = _birth_states(packet, focus_geometry)
-            _write(work / "oa_focus_source_packet.json", packet)
-            _write(work / "oa_focus_projected_birth_rows.json", projected)
+            _write(work / "oa_focus_source_packet.json", particle_document(cohort[0]))
             account(work)
         focus_modes = inputs["recording"].get("oa_focus_field_modes")
         collection_cases = inputs["recording"].get("field_interventions")
