@@ -1,0 +1,63 @@
+diff --git a/src/msplatform/components/single_reflection_oa_tof/docs/SIMION.md b/src/msplatform/components/single_reflection_oa_tof/docs/SIMION.md
+index a1cf9d9..6521c35 100644
+--- a/src/msplatform/components/single_reflection_oa_tof/docs/SIMION.md
++++ b/src/msplatform/components/single_reflection_oa_tof/docs/SIMION.md
+@@ -102,25 +102,15 @@ GUI必须可见并可编辑四实例、Fast Adjust电压、实例坐标、Fly2
+ 记录Ion Number、TOF、X/Y/Z和Event；单一TOF列不能证明来自正确终止面。命令行只可改变线程、无GUI和
+ 输出路径，不能覆盖GUI不可见物理参数。
+ 
+-## C3 总轴场诊断
+-
+-Paper 1 C3 的五实例 Candidate IOB 不能使用单一 PA 的局部场作为独立轴向参考；局部 overlay 必须与
+-其余实例按 Workbench 总场共同采样。`workflows/cross_solver_diagnostics/simion/export_total_axis_field.lua`
+-只通过 SIMION 2020 官方 `simion.wb:epotential` 和 `simion.wb:efield` 导出该总场。C3 的实际导出由唯一
+-single-flight 入口生成**顶层** Lua 脚本：它先载入该次 run-local 的 field-only 五实例 IOB（与可飞行
+-IOB 使用相同 PA 和变换，但不同 basename 且不带 Program/Fly2，防止 SIMION 自动执行粒子 Program），再以同一冻结 RF、脉冲、
+-前端和加速器电极计划复现 post-pulse fast-adjust，最后采样`repeller → grid2`轴场；该范围覆盖记录的预脉冲
+-状态至局部加速器出口。Workbench Program callback 中调用总场 API 会使真实 Fly 失败，已由2026-08-26
+-烟雾运行确认，故该路径不得用哨兵粒子、`initialize_run()`或任何粒子飞行触发。普通 Lua 脚本不能`dofile`
+-Workbench Program，因而导出器必须由冻结的 Program 输入生成，不能单独对历史 IOB 施加未知电压。官方支持路径为安装目录
+-`C:\Program Files\SIMION-2020\examples\field_dump\fielddumplib.lua`（`get_point`）和
+-`examples\field_dump\field_dump.lua`（顶层 Workbench field dump），查阅日期为2026-08-26。
+-该导出只能由 integration 的唯一单飞入口以`-BuildOnly -ProgramAxisFieldExport`执行；它消费该次冻结的
+-Candidate、PA/IOB、脉冲计划和数值身份，并把CSV及资源记录发布到同一个immutable run，不能绕开run manifest
+-直接对历史IOB调用；它不启动粒子，也不构成粒子物理或数值结果。
+-导出器是基于官方 API 的项目实现，不是供应商对本项目积分或论文结论的推荐。历史 single-flight run
+-可能按保留策略裁剪 PA0；此时必须由冻结 cache generation 重建短暂 runtime IOB 并在派生 manifest
+-记录来源，不能用残缺 IOB 或单 PA 代替总场。
++## C3 总轴场诊断（暂缓）
++
++Paper 1 C3 仍缺独立轴场证据，[证据矩阵](publication/paper_1_jasms/evidence_matrix.md)标记待修，C4 不得据此继续。
++历史导出入口已退役，现无受支持的五实例总轴场导出命令。单 PA 或电极基函数不能代替 Workbench 总场，
++现有记录分析也不会生成缺失的场。该研究不作为日常模拟或 D 轮验收的前置。
++
++如果重新开展，按[原科学约定](publication/paper_1_jasms/stage_c3_j3_real_field_contract.md)先核对五组飞行与冻结的
++PA/IOB、脉冲和电压身份。须用同一飞行段的五组总轴场做独立积分及时间步收敛；优先恢复可核验的旧输入，
++在可取证时只导场、不重新飞行。未经独立场验证的单个导数只供诊断。
+ 
+ ## 当前限制
+ 
+diff --git a/src/msplatform/components/single_reflection_oa_tof/docs/publication/paper_1_jasms/stage_c3_j3_real_field_contract.md b/src/msplatform/components/single_reflection_oa_tof/docs/publication/paper_1_jasms/stage_c3_j3_real_field_contract.md
+index dabca8a..2b492d8 100644
+--- a/src/msplatform/components/single_reflection_oa_tof/docs/publication/paper_1_jasms/stage_c3_j3_real_field_contract.md
++++ b/src/msplatform/components/single_reflection_oa_tof/docs/publication/paper_1_jasms/stage_c3_j3_real_field_contract.md
+@@ -19,8 +19,8 @@ C3_J3只检验一个问题：C2_J3中理想轴向的三区局部控制方向，
+ 1. N=1贯通：五个点均能构建、运行、记录grid2/exit/reflectron/detector事件和完整数值身份。失败即`FAIL_STOP`，不得把缺失事件当作零导数。
+ 2. N=100步长平台：以同一冻结100离子执行cohort完成五点。该cohort是按源粒子ID顺序取得的前100个实际传输terminal handoff，不读取探测器结果；完整1000离子母cohort及上游损失仍为分母。拟合`+h/-h`与`+2h/-2h`的中心差分，并与独立导出轴场积分器比较。每个可比较方向的相对导数偏差必须不超过5%；五点事件拓扑和母cohort损失分类必须稳定。
+ 
+-独立参考的每一点必须通过唯一 single-flight 入口以`BuildOnly + ProgramAxisFieldExport`建立新的 immutable
+-field-only run；它必须绑定与对应真实PA点逐字节相同的 Candidate，使用相同有效脉冲时刻，并输出
++独立参考的每一点都须有可校验的只读 field-only 记录；旧导出入口已退役，目前没有受支持的等价生成入口。
++如恢复研究，原件或新记录都须绑定与对应真实PA点逐字节相同的 Candidate，使用相同有效脉冲时刻，并包含
+ `repeller → grid2`的五实例 Workbench 总轴场。积分器只读取同一真实PA点、同一粒子的
+ `pre_pulse_state(z,v_z)`并积分到该点记录的共同`local_accelerator_exit`面。它以
+ `dt=1e-4, 5e-5, 2.5e-5 µs`重算中心导数；最细两档相对差必须不超过1%，否则独立参考未收敛，阶段只能
+@@ -36,7 +36,7 @@ N=1只允许使用`terminal_handoff_smoke_source_particle_id`明确登记的一
+ 
+ 历史 N=100 campaign 由
+ [固定脉冲导数合同](../../../../../../../docs/history/integrations/20261024__legacy-family-retirement/paper1_c3_j3_s1_fixed_pulse_derivative_n100.json)
+-绑定；该只读合同保留原步长、容差和粒子选择，不恢复旧执行入口。后续新运行须沿当前工作流显式准备输入，并满足本页门槛。
++绑定；该只读合同保留原步长、容差和粒子选择，不恢复旧执行入口。现行记录分析的 `--axis-manifest` 只读已有场记录，不生成缺失的场；单个派生值不能补足独立参考。
+ 
+ ## 结论格式
+ 
