@@ -4475,10 +4475,6 @@
           "reason": "integration_schema_changed"
         },
         {
-          "exact": "src/msplatform/contracts/schemas/assembly_recipe_authoring.schema.json",
-          "reason": "assembly_recipe_authoring_changed"
-        },
-        {
           "exact": "tests/fixtures/oa_two_three_geometric_v1__read_only_layout_witness.json",
           "reason": "historical_oa_layout_witness_changed"
         },
@@ -4515,7 +4511,7 @@
           "reason": "installed_connection_source_or_verification_changed"
         },
         {
-          "regex": "^src/msplatform/contracts/schemas/(?:assembly_composition_(?:authoring|v3|v4)|composition_plan_v[78]|component_port_v4|connection_profile_v3|connection_profile_registry_v3|port_connection_validation)\\.schema\\.json$",
+          "regex": "^src/msplatform/contracts/schemas/(?:assembly_composition_(?:authoring|v[345])|composition_plan_v[789]|component_port_v4|connection_profile_v3|connection_profile_registry_v3|port_connection_validation)\\.schema\\.json$",
           "reason": "current_assembly_and_connection_contract_changed"
         },
         {

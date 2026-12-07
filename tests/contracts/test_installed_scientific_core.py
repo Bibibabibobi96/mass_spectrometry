@@ -27,6 +27,26 @@ from tests.components.ion_processor.test_support.exporters_witness import decode
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
 
+def _source_digest(path):
+    with path.open('rb') as stream:
+        return hashlib.file_digest(stream, 'sha256').hexdigest()
+
+
+def _checkout_state(root):
+    def git(*args):
+        return subprocess.check_output(['git', *args], cwd=root, timeout=30)
+
+    return (git('rev-parse', 'HEAD'), git('status', '--porcelain=v1', '-z', '--untracked-files=all'),
+            git('diff', '--cached', '--binary'))
+
+
+def _verify_source_snapshot(test, checkout, snapshot, checkout_before, inventory):
+    test.assertEqual(_checkout_state(checkout), checkout_before)
+    for name, digest in inventory.items():
+        test.assertEqual(_source_digest(snapshot / name), digest, name)
+        test.assertEqual(_source_digest(checkout / name), digest, name)
+
+
 def _rf_convergence_witness_authority(relative):
     """Resolve frozen witness inputs separately from current production authors."""
     frozen = {
@@ -40,11 +60,11 @@ def _rf_convergence_witness_authority(relative):
     return REPO_ROOT / 'src/msplatform/components/rf_multipole' / relative
 
 
-def _publish_ci_installed_failure(root, directory, reference_only, error):
+def _publish_ci_installed_failure(root, directory, error):
     """Project allowlisted structured diagnostics; never publish the retained tree."""
     import stat
 
-    scope = 'reference' if reference_only else 'ordinary'
+    scope = 'ordinary'
     states = ('success', 'failed', 'running', 'completed', 'not_completed', 'unpublished', 'published')
     status_fields = ('status', 'execution_status', 'publication_status')
     bool_fields = ('writers_confirmed', 'module_invoked')
@@ -109,7 +129,7 @@ def _publish_ci_installed_failure(root, directory, reference_only, error):
 
 
 @contextmanager
-def retained_installed_workspace(*, reference_only=False):
+def retained_installed_workspace():
     """Keep the complete installed tree after any incomplete acceptance."""
     failure_root = os.environ.get('MASS_SPECTROMETRY_INSTALLED_CORE_CI_FAILURE_ROOT')
     root = Path(failure_root).resolve(strict=True) if failure_root else None
@@ -119,7 +139,7 @@ def retained_installed_workspace(*, reference_only=False):
     except BaseException as error:
         if root is not None:
             try:
-                _publish_ci_installed_failure(root, directory / 'ci-diagnostics', reference_only, error)
+                _publish_ci_installed_failure(root, directory / 'ci-diagnostics', error)
             except Exception:
                 print('INSTALLED_CI_DIAGNOSTICS_UNAVAILABLE', flush=True)
         print('RETAINED_INSTALLED_WORKSPACE=' + str(directory), flush=True)
@@ -187,45 +207,6 @@ def installed_find_spec(name):
 def installed_missing_module(name):
     return installed_find_spec(name) is None
 """
-
-
-def _reference_probe_source() -> str:
-    areas = (
-        "REFERENCE_TRACING", "B_NATIVE_PREFLIGHT", "HISTORICAL_MASS_ANALYSIS", "HISTORICAL_FIELD_ANALYSIS",
-    )
-    sections = [
-        INSTALLED_PROBE.split(f"# {area}_INSTALLED_BEGIN\n", 1)[1].split(f"# {area}_INSTALLED_END", 1)[0]
-        for area in areas
-    ]
-    prelude = r"""import hashlib, json, math, os, pathlib, subprocess, sys, sysconfig, time
-from contextlib import contextmanager
-import numpy as np
-root = pathlib.Path.cwd()
-blocked = [pathlib.Path(value).resolve() for value in json.loads(sys.argv[1])]
-def deny_author(event, args):
-    if event == 'open' and args and isinstance(args[0], (str, bytes)):
-        path = pathlib.Path(os.fsdecode(args[0])).resolve()
-        if any(path.is_relative_to(item) for item in blocked):
-            raise AssertionError('installed action accessed an author tree: ' + str(path))
-sys.addaudithook(deny_author)
-@contextmanager
-def section_timing(section, case):
-    start = time.perf_counter_ns()
-    try:
-        yield
-    finally:
-        print('INSTALLED_SECTION_TIMING='+json.dumps(dict(section=section, case=case, elapsed_ns=time.perf_counter_ns()-start)), flush=True)
-"""
-    origins = r"""
-import msplatform.fields, msplatform.physics, msplatform.inputs.tracing_author, msplatform.results.particle_data
-import msplatform.storage, msplatform.tracing, msplatform.compute.reference_trace
-purelib = pathlib.Path(sysconfig.get_path('purelib')).resolve()
-for name in ('msplatform.fields', 'msplatform.physics', 'msplatform.inputs.tracing_author', 'msplatform.results.particle_data',
-             'msplatform.storage', 'msplatform.tracing', 'msplatform.compute.reference_trace', 'msplatform.compute.api'):
-    assert pathlib.Path(sys.modules[name].__file__).resolve().is_relative_to(purelib), name
-print('INSTALLED_REFERENCE_ORIGINS=PASS', flush=True)
-"""
-    return _INSTALLED_IMPORT_CHECKS + prelude + "".join(sections) + origins
 
 
 INSTALLED_PROBE = _INSTALLED_IMPORT_CHECKS + r'''
@@ -536,6 +517,12 @@ weight = {weight}
         assert math.isclose(terminal['position_m'][0], expected_position, rel_tol=1e-10, abs_tol=1e-16)
         assert math.isclose(terminal['velocity_m_s'][0], acceleration * terminal['time_s'], rel_tol=1e-10, abs_tol=1e-10)
     print('INSTALLED_REFERENCE_THREE_SPECIES=PASS ion_positive=1 ion_negative=1 electron=1 independent_e_oracle=1 cold_read=1', flush=True)
+    reference_purelib = pathlib.Path(sysconfig.get_path('purelib')).resolve()
+    for name in ('msplatform.fields', 'msplatform.physics', 'msplatform.inputs.tracing_author', 'msplatform.results.particle_data',
+                 'msplatform.storage', 'msplatform.tracing', 'msplatform.compute.reference_trace', 'msplatform.compute.api'):
+        module = importlib.import_module(name)
+        assert pathlib.Path(module.__file__).resolve().is_relative_to(reference_purelib), name
+    print('INSTALLED_REFERENCE_ORIGINS=PASS', flush=True)
     print('INSTALLED_REFERENCE_TRACING=PASS real_dop853=1 independent_e_oracle=1 complete_readback=1 reuse=1 author_snapshot=1', flush=True)
     print('REFERENCE_RESULT=' + json.dumps({'run_id': reference_first['run_id'],
         'author_sha256': reference_inspected['provenance']['author_sha256'],
@@ -7943,20 +7930,15 @@ class InstalledScientificCoreTests(unittest.TestCase):
                 self.assertTrue(all(component['schema_version'] == 5 for component in item['components'].values()))
 
     def test_installed_sections_resolve_shared_imports(self) -> None:
-        """Check both complete and reference-only probe source without building a wheel."""
-        for name, content in (
-            ('installed_probe.py', INSTALLED_PROBE),
-            ('installed_reference_probe.py', _reference_probe_source()),
-        ):
-            with self.subTest(probe=name):
-                compile(content, name, 'exec')
-                result = subprocess.run(
-                    [sys.executable, '-m', 'ruff', 'check', '--isolated', '--select', 'F821',
-                     '--stdin-filename', name, '-'],
-                    input=content, cwd=REPO_ROOT, capture_output=True, text=True,
-                    encoding='utf-8', timeout=30, check=False,
-                )
-                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        """Check the ordinary installed probe source without building a wheel."""
+        compile(INSTALLED_PROBE, 'installed_probe.py', 'exec')
+        result = subprocess.run(
+            [sys.executable, '-m', 'ruff', 'check', '--isolated', '--select', 'F821',
+             '--stdin-filename', 'installed_probe.py', '-'],
+            input=INSTALLED_PROBE, cwd=REPO_ROOT, capture_output=True, text=True,
+            encoding='utf-8', timeout=30, check=False,
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_probe_author_guard_allows_hosted_stdlib_lazy_import_but_denies_checkout(self) -> None:
         import ast
@@ -9312,11 +9294,7 @@ print("HOSTED_STDLIB_ALLOWED_AUTHOR_DENIED")
 
 
 
-    def verify_reference_delivery(self) -> None:
-        """Explicit two-distribution acceptance for the reference tracing chain."""
-        self.test_wheel_and_sdist_install_and_compute_outside_worktree(reference_only=True)
-
-    def test_wheel_and_sdist_install_and_compute_outside_worktree(self, reference_only: bool = False) -> None:
+    def test_wheel_and_sdist_install_and_compute_outside_worktree(self) -> None:
         self.assertEqual(sys.version_info[:2], (3, 11), 'Python 3.11 is required')
         # Fixtures run against this checkout; wheel consumers run separately off-checkout.
         import msplatform
@@ -9327,7 +9305,7 @@ print("HOSTED_STDLIB_ALLOWED_AUTHOR_DENIED")
             f"Installation test driver must import this checkout: set PYTHONPATH to {expected_driver.parents[1]}.",
         )
         config = tomllib.loads((REPO_ROOT / 'pyproject.toml').read_text(encoding='utf-8'))
-        scalar_adapter = None if reference_only else self.scalar_adapter_probe_fixture()
+        scalar_adapter = self.scalar_adapter_probe_fixture()
         retained = os.environ.get('MASS_SPECTROMETRY_INSTALLED_CORE_ARTIFACT_DIR')
         if retained:
             retained = Path(retained)
@@ -9336,13 +9314,13 @@ print("HOSTED_STDLIB_ALLOWED_AUTHOR_DENIED")
             retained.mkdir(parents=True, exist_ok=False)
             (retained / 'acceptance.json').write_text(json.dumps(dict(status='not_completed',
                 purpose='ordinary_installation_acceptance', test_source_sha256=hashlib.sha256(Path(__file__).read_bytes()).hexdigest())), encoding='utf-8')
-        with retained_installed_workspace(reference_only=reference_only) as directory:
+        with retained_installed_workspace() as directory:
             root = Path(directory).resolve()
             self.assertFalse(root.is_relative_to(REPO_ROOT))
             environment = {key: value for key, value in os.environ.items()
                            if key.upper() not in {'PYTHONPATH', 'PYTHONHOME'}}
             environment.update(PIP_DISABLE_PIP_VERSION_CHECK='1', PYTHONNOUSERSITE='1')
-            if not retained and not reference_only and os.environ.get('MASS_SPECTROMETRY_INSTALLED_CORE_CI_FAILURE_ROOT'):
+            if not retained and os.environ.get('MASS_SPECTROMETRY_INSTALLED_CORE_CI_FAILURE_ROOT'):
                 ci_diagnostics = root / 'ci-diagnostics'
                 ci_diagnostics.mkdir()
                 environment['MASS_SPECTROMETRY_INSTALLED_CORE_ARTIFACT_DIR'] = str(ci_diagnostics)
@@ -9357,6 +9335,8 @@ print("HOSTED_STDLIB_ALLOWED_AUTHOR_DENIED")
             environment['PIP_NO_INDEX'] = '1'
             source = root / 'source'
             source.mkdir()
+            checkout_before = _checkout_state(REPO_ROOT)
+            source_inventory = {}
             tracked = subprocess.check_output(['git', 'ls-files', '--cached', '--others', '--exclude-standard', '-z'], cwd=REPO_ROOT, timeout=30).decode('utf-8').split('\0')
             for name in tuple(environment):
                 if name.upper().startswith('GIT_'):
@@ -9367,25 +9347,12 @@ print("HOSTED_STDLIB_ALLOWED_AUTHOR_DENIED")
                 target = source / name
                 target.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(REPO_ROOT / name, target)
+                source_inventory[name] = _source_digest(target)
             b_resources = [stem + '.json' for stem in ('oa_split_tof_native_small_v1', 'rf_split_oatof_native_small_v1',
                                                      'oa_split_tof_comsol_small_v1', 'oa_split_tof_mass_scan_small_v1')]
             b_hashes = {name: hashlib.sha256((source / 'src/msplatform/examples' / name).read_bytes()).hexdigest()
                         for name in b_resources}
             (root / 'installed_b_resource_hashes.json').write_text(json.dumps(b_hashes, sort_keys=True), encoding='utf8')
-            if reference_only:
-                def checkout_state():
-                    def git(*args):
-                        return subprocess.check_output(['git', *args], cwd=REPO_ROOT, timeout=30)
-                    return (git('rev-parse', 'HEAD'), git('status', '--porcelain=v1', '-z', '--untracked-files=all'),
-                            git('diff', '--cached', '--binary'))
-                checkout_before = checkout_state()
-                source_inventory = {name: hashlib.sha256((source / name).read_bytes()).hexdigest()
-                                    for name in filter(None, tracked) if (source / name).is_file()}
-                self.assertIn('research/reference_trace/inputs/uniform_e.toml', source_inventory)
-                self.assertIn('src/msplatform/physics/data/reference.json', source_inventory)
-                self.assertIn('src/msplatform/physics/data/electron.json', source_inventory)
-                for name in b_resources:
-                    self.assertEqual(source_inventory['src/msplatform/examples/' + name], b_hashes[name])
             builder = root / 'builder'
             consumers = (root / 'consumer-wheel', root / 'consumer-sdist-rebuilt')
             with ThreadPoolExecutor(max_workers=3) as executor:
@@ -9416,13 +9383,9 @@ print("HOSTED_STDLIB_ALLOWED_AUTHOR_DENIED")
             rebuilt_wheel = self.rebuild_sdist(sdist, wheel, root, build_python, environment)
             history_fixture_rel = 'tests/contracts/test_support/historical_mass_fixture.py'
             history_fixture_bytes = (source / history_fixture_rel).read_bytes()
-            if reference_only:
-                self.assertEqual(hashlib.sha256(history_fixture_bytes).hexdigest(), source_inventory[history_fixture_rel])
             self.assertEqual(history_fixture_bytes, (REPO_ROOT / history_fixture_rel).read_bytes())
             history_geometry_rel = 'src/msplatform/components/single_reflection_oa_tof/config/resolved_geometry.json'
             self.assertEqual((source / history_geometry_rel).read_bytes(), (REPO_ROOT / history_geometry_rel).read_bytes())
-            if reference_only:
-                self.assertEqual(hashlib.sha256((source / history_geometry_rel).read_bytes()).hexdigest(), source_inventory[history_geometry_rel])
             from tests.contracts.test_support.historical_mass_fixture import sealed_mass_source
             history_fixture_root = root / 'historical-mass-fixture'
             _, history_source, _, _ = sealed_mass_source(history_fixture_root)
@@ -9441,65 +9404,12 @@ print("HOSTED_STDLIB_ALLOWED_AUTHOR_DENIED")
                 'tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_ideal_field_diagnostic_runner.py')
             for fixture_name in sweep_fixture_files:
                 self.assertEqual((source / fixture_name).read_bytes(), (REPO_ROOT / fixture_name).read_bytes())
-                if reference_only:
-                    self.assertEqual(hashlib.sha256((source / fixture_name).read_bytes()).hexdigest(), source_inventory[fixture_name])
             from tests.contracts.test_historical_field_diagnostic import sealed_sweep
             sweep_source = sealed_sweep(root / 'historical-sweep-fixture')
             sweep_bad = sealed_sweep(root / 'historical-sweep-tampered')
             (sweep_bad / 'logs/actual.log').write_text('tampered', encoding='utf-8')
             (root / 'installed_sweep_fixture.json').write_text(json.dumps(dict(source=str(sweep_source),
                 tampered=str(sweep_bad))), encoding='utf-8')
-            if reference_only:
-                recipe_source = source / 'research/reference_trace/inputs/uniform_e.toml'
-                recipe_bytes = recipe_source.read_bytes()
-                self.assertEqual(hashlib.sha256(recipe_bytes).hexdigest(), source_inventory['research/reference_trace/inputs/uniform_e.toml'])
-                (root / 'installed_reference_uniform_e.toml').write_bytes(recipe_bytes)
-                probe = root / 'installed_reference_probe.py'
-                probe.write_text(_reference_probe_source(), encoding='utf-8')
-                try:
-                    source.rename(root / 'source-offline')
-                    (root / 'sdist').rename(root / 'sdist-offline')
-                    blocked = json.dumps([str(REPO_ROOT), str(root / 'source-offline'), str(root / 'sdist-offline')])
-                    for index, (candidate, consumer) in enumerate(zip((wheel, rebuilt_wheel), consumers, strict=True)):
-                        consumer_python = str(consumer / python_name)
-                        self.run_command([consumer_python, '-m', 'pip', 'install', '--no-index', '--find-links', str(wheelhouse),
-                                          '-c', str(REPO_ROOT / 'requirements-lock.txt'), str(candidate)],
-                                         cwd=root, environment=environment, timeout=300)
-                        probe_environment = dict(environment, PATH=str(Path(consumer_python).parent))
-                        evidence = self.run_command([consumer_python, '-I', str(probe), blocked, str(index)],
-                                                    cwd=root, environment=probe_environment, timeout=300)
-                        self.assertIn('INSTALLED_REFERENCE_TRACING=PASS real_dop853=1 independent_e_oracle=1 complete_readback=1 reuse=1', evidence)
-                        self.assertIn('INSTALLED_REFERENCE_THREE_SPECIES=PASS ion_positive=1 ion_negative=1 electron=1 independent_e_oracle=1 cold_read=1', evidence)
-                        self.assertIn('INSTALLED_REFERENCE_ORIGINS=PASS', evidence)
-                        self.assertIn('INSTALLED_PUBLIC_RECORDED_BIRTH=PASS ids=1,2,3 origin_us=1.25 tamper_rejected=1 native=none', evidence)
-                        self.assertIn('INSTALLED_HISTORICAL_MASS_ANALYSIS=PASS real_store=1 cold_read=1 source_unchanged=1 no_native=1', evidence)
-                        self.assertIn('INSTALLED_HISTORICAL_FIELD_SWEEP=PASS cold_read=1 zero_hit=1 tamper_rejected=1 no_native=1', evidence)
-                        self.assertIn('INSTALLED_B_NATIVE_PREFLIGHT=PASS schema2=1 split_oa_tof=1 rf_split=1 retired_execution=1 native_run=0', evidence)
-                        self.assertIn('INSTALLED_B_CONTINUATION=PASS results_reader=1 missing_parent_rejected=1', evidence)
-                        self.assertIn('INSTALLED_B_MASS_SCAN=PASS source_batches=3,2 ids=1,2,3,4,5 charges=1,2 native_run=0', evidence)
-                        self.assertEqual((root / 'installed_reference_uniform_e.toml').read_bytes(), recipe_bytes)
-                        print('INSTALLED_REFERENCE_EVIDENCE=' + evidence.strip(), flush=True)
-                    for name, digest in source_inventory.items():
-                        self.assertEqual(hashlib.sha256((root / 'source-offline' / name).read_bytes()).hexdigest(), digest, name)
-                        self.assertEqual(hashlib.sha256((REPO_ROOT / name).read_bytes()).hexdigest(), digest, name)
-                finally:
-                    if (root / 'source-offline').exists():
-                        (root / 'source-offline').rename(source)
-                    if (root / 'sdist-offline').exists():
-                        (root / 'sdist-offline').rename(root / 'sdist')
-                self.assertEqual(checkout_state(), checkout_before)
-                inventory_bytes = json.dumps(source_inventory, sort_keys=True).encode('utf-8')
-                print('INSTALLED_REFERENCE_SOURCE_INVENTORY=' + json.dumps(
-                    dict(count=len(source_inventory), sha256=hashlib.sha256(inventory_bytes).hexdigest())), flush=True)
-                if retained:
-                    report = dict(status='success', purpose='reference_delivery_acceptance',
-                                  source_inventory=source_inventory,
-                                  artifacts=[dict(kind=kind, bytes=path.stat().st_size,
-                                                  sha256=hashlib.sha256(path.read_bytes()).hexdigest())
-                                             for kind, path in (('wheel', wheel), ('sdist', sdist),
-                                                                ('sdist-rebuilt-wheel', rebuilt_wheel))])
-                    (retained / 'acceptance.json').write_text(json.dumps(report, indent=2) + '\n', encoding='utf-8')
-                return
             recipe, components = current_fixture()
             spec = halton_spec(7)
             from msplatform.particle_release.release import generate_release_states
@@ -9937,6 +9847,7 @@ print("HOSTED_STDLIB_ALLOWED_AUTHOR_DENIED")
                 self.assertIn('INSTALLED_REFERENCE_TRACING=PASS real_dop853=1 independent_e_oracle=1 complete_readback=1 reuse=1', result)
                 self.assertIn('INSTALLED_REFERENCE_THREE_SPECIES=PASS ion_positive=1 ion_negative=1 electron=1 independent_e_oracle=1 cold_read=1', result)
                 self.assertIn('INSTALLED_REFERENCE_VENDOR_ISOLATION=PASS', result)
+                self.assertIn('INSTALLED_REFERENCE_ORIGINS=PASS', result)
                 self.assertIn('INSTALLED_PUBLIC_RECORDED_BIRTH=PASS ids=1,2,3 origin_us=1.25 tamper_rejected=1 native=none', result)
                 self.assertIn('INSTALLED_HISTORICAL_MASS_ANALYSIS=PASS real_store=1 cold_read=1 source_unchanged=1 no_native=1', result)
                 self.assertIn('INSTALLED_HISTORICAL_FIELD_SWEEP=PASS cold_read=1 zero_hit=1 tamper_rejected=1 no_native=1', result)
@@ -9958,6 +9869,7 @@ print("HOSTED_STDLIB_ALLOWED_AUTHOR_DENIED")
                 self.assertIn('INSTALLED_PUBLIC_OBSERVATION=PASS valid=1 default=1 invalid=4 eligible_units=1 missing_module=1 collection=1 missing_parser=1 static_render=1 static_collection=1', observation)
                 self.assertEqual((root / 'installed_observation_fixture.json').read_bytes(), observation_fixture_bytes)
                 self.assertTrue(all(path.read_bytes() == data for path, data in tof_spectrum_input_bytes.items()))
+            _verify_source_snapshot(self, REPO_ROOT, root / 'source-offline', checkout_before, source_inventory)
             if retained:
                 files = []
                 for label, artifact in (('wheel', wheel), ('sdist', sdist), ('sdist-rebuilt-wheel', rebuilt_wheel)):

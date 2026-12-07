@@ -405,7 +405,6 @@ jobs:
             ${{ runner.temp }}/changed_gate_command_timing.json
             ${{ runner.temp }}/changed_gate_test_outcomes.json
             ${{ runner.temp }}/installed_scientific_ordinary_failure.json
-            ${{ runner.temp }}/installed_scientific_reference_failure.json
             ${{ runner.temp }}/changed_gate_resource_samples.jsonl
             ${{ runner.temp }}/changed_gate_*/**
             ${{ runner.temp }}/oatof_fixture_diagnostics/**
@@ -539,7 +538,6 @@ jobs:
             ${{ runner.temp }}/repository_gate_command_timing.json
             ${{ runner.temp }}/repository_gate_test_outcomes.json
             ${{ runner.temp }}/installed_scientific_ordinary_failure.json
-            ${{ runner.temp }}/installed_scientific_reference_failure.json
             ${{ runner.temp }}/repository_gate_resource_samples.jsonl
             ${{ runner.temp }}/repository_gate_gate_*/**
             ${{ runner.temp }}/oatof_fixture_diagnostics/**
