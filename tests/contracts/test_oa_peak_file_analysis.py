@@ -267,6 +267,55 @@ class OaPeakFileAnalysisTests(unittest.TestCase):
                     19.83, 40., export_detected_observations=1)
             self.assertFalse((root/'output').exists())
 
+    def test_recording_audits_the_same_parsed_cohort_and_keeps_source_guard(self):
+        from msplatform.inputs.oa_peak_single import OaPeakSimionRecordingRequest
+        from msplatform.storage import ArtifactStore
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / 'recording.csv'
+            source.write_bytes(b'Ion,TofUs,X,Y,Z,PA Instance,Event\n'
+                b'1,71.9,48.8,0,19.83,4,splat\n2,72.0,48.8,0,19.83,4,splat\n'
+                b'3,72.1,48.8,0,19.83,4,splat\n')
+            original = source.read_bytes()
+            request = OaPeakSimionRecordingRequest(source, 524., expected_particles=3,
+                expected_pa_instance=4, expected_detector_z_mm=19.83, detector_radius_mm=40.)
+            store = ArtifactStore(root / 'store')
+            with (patch.object(peak, 'read_particle_table', wraps=peak.read_particle_table) as reader,
+                  patch.object(peak, 'analyze_peak_frame', wraps=peak.analyze_peak_frame) as analysis,
+                  patch.object(peak, 'audit_simion_recording', wraps=peak.audit_simion_recording) as audit):
+                result = peak.calculate_peak_recording(request, artifact_store=store, budget_bytes=20_000_000)
+            reader.assert_called_once()
+            self.assertIs(analysis.call_args.args[0], audit.call_args.args[0])
+            self.assertEqual(result['status'], 'PASS')
+            metrics = Path(result['metrics']['path'])
+            self.assertEqual(json.loads(metrics.read_text())['recording_audit'],
+                json.loads(metrics.with_name('recording_audit.json').read_text()))
+            self.assertEqual(source.read_bytes(), original)
+
+            actual_audit = peak.audit_simion_recording
+
+            def mutate_during_audit(*args, **kwargs):
+                alternate = original.replace(b'71.9', b'71.8')
+                if sys.platform == 'win32':
+                    with self.assertRaises(PermissionError):
+                        source.write_bytes(alternate)
+                else:
+                    source.write_bytes(alternate)
+                return actual_audit(*args, **kwargs)
+
+            with patch.object(peak, 'audit_simion_recording', side_effect=mutate_during_audit):
+                if sys.platform == 'win32':
+                    self.assertEqual(peak.calculate_peak_recording(request,
+                        artifact_store=store, budget_bytes=20_000_000)['status'], 'PASS')
+                    self.assertEqual(source.read_bytes(), original)
+                else:
+                    with self.assertRaisesRegex(AssertionError, 'guarded input SHA-256 changed') as failed:
+                        peak.calculate_peak_recording(request, artifact_store=store, budget_bytes=20_000_000)
+                    note = next(note for note in failed.exception.__notes__ if note.startswith('Store run_id: '))
+                    self.assertEqual(store.run_status(note.removeprefix('Store run_id: '))['execution_status'],
+                        'failed')
+
     def test_recording_cli_preserves_pass_fail_audit_and_raw_source(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory); source = root/'recording.csv'

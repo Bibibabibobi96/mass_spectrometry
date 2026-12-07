@@ -7,11 +7,12 @@ Store asset. The caller owns run registration, input protection and publication.
 from __future__ import annotations
 
 from contextlib import contextmanager, nullcontext
+from functools import partial
 from importlib.resources import files
 import json
 from pathlib import Path
 import sys
-from typing import Any
+from typing import Any, Callable
 
 import matplotlib
 matplotlib.use("Agg")
@@ -141,6 +142,7 @@ def _write_single(
     export_detected_observations: bool = False,
     detector_request_path: Path | None = None,
     _store_input_records: dict[str, dict[str, Any]] | None = None,
+    _recording_audit: Callable[[pd.DataFrame, dict[str, Any]], dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Write protocol 3 (legacy) or 4 (strict nominal-mass) results.
 
@@ -156,8 +158,9 @@ def _write_single(
     if detector_request_path is not None:
         source_paths += (detector_request_path,)
         source_roles += ('detector_request',)
+    output_names = _SINGLE_OUTPUTS + (('recording_audit.json',) if _recording_audit is not None else ())
     if _store_input_records is None:
-        input_scope = _held_peak_inputs(source_paths, output_dir=output_dir, output_names=_SINGLE_OUTPUTS)
+        input_scope = _held_peak_inputs(source_paths, output_dir=output_dir, output_names=output_names)
     else:
         # The Store's owner holds these same records before invoking its build
         # callback and through publication; don't rebind or reacquire them.
@@ -166,7 +169,7 @@ def _write_single(
         sources = tuple(Path(_store_input_records[role]['path']) for role in source_roles)
         if sources != source_paths:
             raise ValueError('peak analysis paths differ from the Store input records')
-        reject_input_output_aliases(sources, (output_dir / name for name in _SINGLE_OUTPUTS))
+        reject_input_output_aliases(sources, (output_dir / name for name in output_names))
         input_scope = nullcontext()
     with input_scope as verify_held:
         def verify_at(*record_names):
@@ -232,7 +235,8 @@ def _write_single(
             output_dir, frame, source_input=result["input"]) if export_detected_observations else None)
         result["source_mapping_bin_product"] = (write_source_mapping_bins(output_dir, source_arrays)
             if source_arrays is not None else None)
-        write_json(output_dir / "metrics.json", result)
+        if _recording_audit is None:
+            write_json(output_dir / "metrics.json", result)
         _plot_single(
             frame, metrics, spectra, result["label"], output_dir / "peak_overview.png",
             result_schema_version=result_schema_version,
@@ -244,6 +248,12 @@ def _write_single(
                 metrics["source_mapping"],
                 output_dir / "initial_z_tof_mapping.png",
             )
+        if _recording_audit is not None:
+            audit = _recording_audit(frame, import_metadata)
+            verify_at('particle_source', 'analysis_contract')
+            write_json(output_dir / "recording_audit.json", audit)
+            result.update(recording_audit=audit, status=audit["status"])
+            write_json(output_dir / "metrics.json", result)
         return result
 
 
@@ -264,47 +274,16 @@ def _write_simion_recording(
     export_detected_observations: bool = False,
     contract_path: Path = DEFAULT_CONTRACT,
     result_schema_version: int = 3,
+    *,
+    _store_input_records: dict[str, dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
-    if type(export_detected_observations) is not bool:
-        raise ValueError("export_detected_observations must be an explicit boolean")
-    with _held_peak_inputs((input_path, contract_path), output_dir=output_dir, output_names=(*_SINGLE_OUTPUTS, 'recording_audit.json')) as verify_inputs:
-        result = _write_single(
-            input_path,
-            output_dir,
-            nominal_mass_Da,
-            label="SIMION GUI Data Recording",
-            detector_center_x_mm=detector_center_x_mm,
-            detector_center_y_mm=detector_center_y_mm,
-            column_overrides=column_overrides,
-            declared_event=declared_event,
-            export_detected_observations=export_detected_observations,
-            contract_path=contract_path,
-            result_schema_version=result_schema_version,
-        )
-        verify_inputs()
-        frame, import_metadata = read_particle_table(
-            input_path,
-            detector_center_x_mm,
-            detector_center_y_mm,
-            column_overrides=column_overrides,
-            declared_event=declared_event,
-        )
-        verify_inputs()
-        audit = audit_simion_recording(
-            frame,
-            import_metadata,
-            expected_particles,
-            expected_pa_instance,
-            expected_detector_z_mm,
-            detector_radius_mm,
-            program_state,
-        )
-        verify_inputs()
-        write_json(output_dir / "recording_audit.json", audit)
-        result["recording_audit"] = audit
-        result["status"] = audit["status"]
-        write_json(output_dir / "metrics.json", result)
-        return result
+    audit = partial(audit_simion_recording, expected_particles=expected_particles,
+        expected_pa_instance=expected_pa_instance, expected_detector_z_mm=expected_detector_z_mm,
+        detector_radius_mm=detector_radius_mm, program_state=program_state)
+    return _write_single(input_path, output_dir, nominal_mass_Da, "SIMION GUI Data Recording",
+        detector_center_x_mm, detector_center_y_mm, contract_path, column_overrides, declared_event,
+        result_schema_version=result_schema_version, export_detected_observations=export_detected_observations,
+        _store_input_records=_store_input_records, _recording_audit=audit)
 
 
 def _publish_single_request(request, *, artifact_store, budget_bytes, recording):
@@ -339,7 +318,7 @@ def _publish_single_request(request, *, artifact_store, budget_bytes, recording)
         if recording:
             return _write_simion_recording(input_path, work, request.nominal_mass_da, request.expected_particles,
                 request.expected_pa_instance, request.expected_detector_z_mm, request.detector_radius_mm,
-                x, y, program_state=request.program_state, **options)
+                x, y, program_state=request.program_state, _store_input_records=inputs, **options)
         return _write_single(input_path, work, request.nominal_mass_da, request.label, x, y,
             _store_input_records=inputs, **options)
 

@@ -31,7 +31,6 @@ class LegacyCompositeRetirementTests(unittest.TestCase):
         self.assertEqual(set(case['component_requests']), {'multipole', 'oa', 'tof'})
         self.assertEqual(compiled.frontend_geometry['composition_plan']['schema_version'], 9)
         self.assertEqual(set(model.document['drive']['groups']), {'multipole', 'oa', 'tof'})
-        self.assertEqual(case['numerics']['fields'], case['numerics']['fields'])
 
     def test_public_execution_rejects_before_owner_and_pure_history_is_readable(self):
         # Import before stubbing model validation so module-level bindings stay real.
