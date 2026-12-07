@@ -369,15 +369,15 @@ foreach($case in @('gui_failed','gui_succeeded','metadata_missing')){
         with tempfile.TemporaryDirectory() as directory:
             path=Path(directory)/"limits.json"
             with self.assertRaisesRegex(ValueError,"explicit LimitsPath"):
-                _limits_from_interface([])
+                _limits_from_interface({})
             with self.assertRaises(FileNotFoundError):
-                _limits_from_interface(["-LimitsPath",str(path)])
+                _limits_from_interface({"LimitsPath": path})
             values=dict(wall_clock_seconds=17,transient_run_directory_bytes=8192,
                 process_tree_working_set_bytes=4096,minimum_system_available_memory_bytes=1024)
             path.write_text(json.dumps(values),encoding="utf-8")
-            self.assertEqual(_limits_from_interface(["-LimitsPath",str(path)]),values)
+            self.assertEqual(_limits_from_interface({"LimitsPath": path}),values)
             for field in values:
                 for invalid in (0,-1,True,"17"):
                     changed=dict(values);changed[field]=invalid;path.write_text(json.dumps(changed),encoding="utf-8")
                     with self.subTest(field=field,value=invalid),self.assertRaisesRegex(ValueError,"Limits document differs"):
-                        _limits_from_interface(["-LimitsPath",str(path)])
+                        _limits_from_interface({"LimitsPath": path})

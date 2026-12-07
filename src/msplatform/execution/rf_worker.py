@@ -35,23 +35,12 @@ def _json(path: Path) -> dict[str, Any]:
 
 
 _NativeOption = str | int | float | Path | bool | None
-_NativeArguments = Sequence[str] | Mapping[str, _NativeOption]
 
 
-def _option(arguments: _NativeArguments, name: str) -> _NativeOption:
-    if isinstance(arguments, Mapping):
-        return arguments.get(name.removeprefix("-"))
-    matches = [arguments[index + 1] for index, value in enumerate(arguments[:-1])
-               if value.lower() == name.lower()]
-    if len(matches) > 1:
-        raise ValueError(f"RF worker option is repeated: {name}")
-    return matches[0] if matches else None
-
-
-def _worker_paths(arguments: _NativeArguments) -> list[Path]:
+def _worker_paths(arguments: Mapping[str, _NativeOption]) -> list[Path]:
     paths = []
     for option in _FILE_OPTIONS:
-        value = _option(arguments, option)
+        value = arguments.get(option.removeprefix("-"))
         if not value:
             continue
         path = Path(value).absolute()
@@ -84,24 +73,6 @@ def _declare_current_files(session: RunSession) -> None:
     for path in session.artifact_run_dir.rglob("*"):
         if path.is_file() and not path.is_symlink() and str(path.resolve()) not in session.file_roles:
             session.declare_file(path, classify_file(path))
-
-
-def _restore_owner_bindings(session: RunSession, original: Mapping[str, Any], request: Path) -> None:
-    current = _json(session.run_config)
-    for name in ("run_id", "project", "mode"):
-        if current.get(name) != original[name]:
-            raise ValueError(f"RF worker changed its managed {name}")
-    for name in ("artifact_retention", "paths"):
-        if name in current and current[name] != original.get(name):
-            raise ValueError(f"RF worker changed its managed {name}")
-        current[name] = original.get(name)
-    inputs = current.setdefault("inputs", {})
-    expected = {"execution_request": str(session.execution_request), "store_worker_request": str(request)}
-    for name, path in expected.items():
-        if name in inputs and Path(inputs[name]).resolve() != Path(path).resolve():
-            raise ValueError(f"RF worker changed managed input {name}")
-        inputs[name] = path
-    write_json_atomic(session.run_config, current)
 
 
 def _publish_worker_configuration(session: RunSession, original: dict[str, Any], receipt: dict[str, Any],
@@ -205,12 +176,11 @@ def _publish_worker_configuration(session: RunSession, original: dict[str, Any],
     write_json_atomic(session.run_config, config)
 
 
-def _read_worker_completion(session: RunSession, receipt: Path, run_id: str, *,
-                            allow_configuration_contribution: bool = False) -> dict[str, Any]:
+def _read_worker_completion(session: RunSession, receipt: Path, run_id: str) -> dict[str, Any]:
     document = _json(receipt)
     required = {"schema_version", "role", "run_id", "status", "summary", "output_paths",
                 "required_output_paths", "writer_completion", "writers_stopped", "exception"}
-    optional = {"configuration_contribution"} if allow_configuration_contribution else set()
+    optional = {"configuration_contribution"}
     if (set(document) - optional != required or document["schema_version"] != 1
             or document["role"] != "rf_store_worker_completion" or document["run_id"] != run_id
             or document["status"] not in {"success", "failed", "interrupted"} or document["writers_stopped"] is not True
@@ -255,9 +225,9 @@ def _verify_budget_refusal(session, receipt, completed, failure, native_work, ba
             verify_record("RF budget refusal owner file", record)
 
 
-def _execute_worker(session: RunSession, *, script: Path, arguments: _NativeArguments, run_id: str,
+def _execute_worker(session: RunSession, *, script: Path, arguments: Mapping[str, _NativeOption], run_id: str,
                     input_paths: Sequence[Path], use_job: bool = False,
-                    configuration_role: str | None = None,
+                    configuration_role: str,
                     refusal_budget: tuple[int, int] | None = None) -> dict[str, Any]:
     native_work = session.native_work_directory()
     package = dict(native_work=str(native_work), artifact_run_dir=str(session.artifact_run_dir), run_dir=str(session.run_dir),
@@ -269,12 +239,10 @@ def _execute_worker(session: RunSession, *, script: Path, arguments: _NativeArgu
             python_executable=str(session.context.python_executable),
             artifact_root=str(session.artifact_root), execution_root=str(session.context.execution_root),
             host_resource_state_path=str(session.context.host_state_path)))
-    configuration_path = None
-    if configuration_role is not None:
-        if native_work.resolve().is_relative_to(session.artifact_run_dir.resolve()):
-            raise ValueError("RF worker configuration work must be outside the public run")
-        configuration_path = native_work / "rf_run_configuration.json"
-        package["configuration_contribution"] = str(configuration_path)
+    if native_work.resolve().is_relative_to(session.artifact_run_dir.resolve()):
+        raise ValueError("RF worker configuration work must be outside the public run")
+    configuration_path = native_work / "rf_run_configuration.json"
+    package["configuration_contribution"] = str(configuration_path)
     request = session.declare_file(session.input_dir / "store_worker_request.json", "required_evidence")
     document = dict(schema_version=1, role="rf_store_worker_request", run_id=run_id,
         project=session.project, mode=session.mode, result_path=str(session.result_path), package=package)
@@ -283,9 +251,7 @@ def _execute_worker(session: RunSession, *, script: Path, arguments: _NativeArgu
     session.add_input("store_worker_request", request_record)
     original_config = _json(session.run_config)
     receipt = session.declare_file(session.result_dir / "store_worker_completion.json", "required_evidence")
-    paths = [Path(__file__).resolve(), script.resolve(), request, *input_paths]
-    if configuration_path is not None:
-        paths.append(session.run_config)
+    paths = [Path(__file__).resolve(), script.resolve(), request, *input_paths, session.run_config]
     records = [file_record(path, "required_evidence") for path in dict.fromkeys(paths) if path.is_file()]
     baseline = ({path: file_record(path) if path.is_file() else None
                  for path in session.artifact_run_dir.rglob("*")}
@@ -303,7 +269,7 @@ def _execute_worker(session: RunSession, *, script: Path, arguments: _NativeArgu
                                if use_job else Path(directory)/'stdout.log')
                 stderr_path = (session.declare_file(session.log_dir/'job_worker.stderr.log','required_evidence')
                                if use_job else Path(directory)/'stderr.log')
-                native_arguments = _project_options(arguments) if isinstance(arguments, Mapping) else arguments
+                native_arguments = _project_options(arguments)
                 command = [str(session.context.powershell_executable),
                     "-NoProfile", "-NonInteractive", "-File", str(script), *native_arguments,
                     "-StoreWorkerRequest", str(request)]
@@ -335,8 +301,7 @@ def _execute_worker(session: RunSession, *, script: Path, arguments: _NativeArgu
     session._account_store_growth(failure)
     try:
         _declare_current_files(session)
-        completed = _read_worker_completion(session, receipt, run_id,
-            allow_configuration_contribution=configuration_path is not None)
+        completed = _read_worker_completion(session, receipt, run_id)
         if failure is not None and completed["status"] == "success":
             raise ValueError("RF worker failed after reporting success")
         if refusal_budget is not None:
@@ -346,15 +311,11 @@ def _execute_worker(session: RunSession, *, script: Path, arguments: _NativeArgu
         required = [session.canonical_path(path) for path in completed["required_output_paths"]]
         if any(path.resolve().is_relative_to(native_work) for path in (*outputs, *required)):
             raise ValueError("RF worker cannot publish private native work")
-        if configuration_path is None:
-            _restore_owner_bindings(session, original_config, request)
-        else:
-            _publish_worker_configuration(session, original_config, completed, configuration_path, configuration_role)
+        _publish_worker_configuration(session, original_config, completed, configuration_path, configuration_role)
     except BaseException as completion_error:
         if failure is None:
             raise
-        if configuration_path is not None:
-            failure.add_note(f"RF worker completion rejected: {completion_error!r}")
+        failure.add_note(f"RF worker completion rejected: {completion_error!r}")
         completed = None
     if completed is None:
         if failure is None:
@@ -369,8 +330,8 @@ def _execute_worker(session: RunSession, *, script: Path, arguments: _NativeArgu
 
 
 
-def _limits_from_budget(arguments: Sequence[str], solver: str) -> dict[str, Any]:
-    path = _option(arguments, "-EngineeringBudgetPath")
+def _limits_from_budget(arguments: Mapping[str, _NativeOption], solver: str) -> dict[str, Any]:
+    path = arguments.get("EngineeringBudgetPath")
     if path is None:
         raise ValueError("RF finite analysis requires its explicit engineering budget")
     budget = _json(Path(path))
@@ -381,8 +342,8 @@ def _limits_from_budget(arguments: Sequence[str], solver: str) -> dict[str, Any]
         raise ValueError("RF finite analysis engineering budget differs") from error
 
 
-def _limits_from_interface(arguments: _NativeArguments) -> dict[str, Any]:
-    path = _option(arguments, "-LimitsPath")
+def _limits_from_interface(arguments: Mapping[str, _NativeOption]) -> dict[str, Any]:
+    path = arguments.get("LimitsPath")
     if path is None:
         raise ValueError("Store interface COMSOL requires its explicit LimitsPath")
     limits = _json(Path(path))

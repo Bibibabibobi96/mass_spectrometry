@@ -138,7 +138,10 @@ class FocusStoreAnalysisTests(unittest.TestCase):
             current=source(store,root/'current',source_version=4)
             original_root=store.inspect_run(current)
             originals={p.name:p.read_bytes() for p in original_root.iterdir() if p.is_file()}
-            result=calculate(FocusTraceAnalysisRequest(current,10_000_000),artifact_store=store)
+            from msplatform.applications import oa_focus_model
+            with patch.object(oa_focus_model, 'build_focus_model', wraps=oa_focus_model.build_focus_model) as build:
+                result=calculate(FocusTraceAnalysisRequest(current,10_000_000),artifact_store=store)
+            self.assertEqual(build.call_count, 1)
             self.assertEqual(result['analysis']['measurements']['particle_count'],100)
             self.assertEqual(result['analysis']['measurements']['focus_particle_count'],1)
             self.assertNotIn('oa_focus_projected_birth_rows.json', originals)

@@ -9,7 +9,8 @@ from contextlib import ExitStack,contextmanager
 import hashlib
 import json
 
-from msplatform.applications.oa_focus_model import build_focus_model,focus_model_facts,validate_focus_authority
+from msplatform.components.orthogonal_accelerator.focus_design import authenticated_focus_model_facts
+from msplatform.applications.oa_focus_model import validate_focus_authority
 from msplatform.applications.simion_tracing_plan import _birth_states
 from msplatform.components.orthogonal_accelerator.focus_result import analyze_focus_result,analyze_recorded_focus_events
 from msplatform.components.orthogonal_accelerator.focus_campaign import ComponentFocusError,_finite,validate_campaign,geometry_profile_identity
@@ -73,11 +74,8 @@ def publish_focus_analysis(*, store, source_run_id: str, budget_bytes: int,
                     or record['bytes'] != len(payload)
                     or record['sha256'].upper() != records[name]['sha256'].upper()):
                 raise ValueError('focus original source identity differs from the sealed native input')
-        validate_focus_authority(authority, campaign=campaign, component_contract=contract, model_document=model)
-        projection = build_focus_model(campaign, component_contract=contract,
-            campaign_record=authority['campaign'], contract_record=authority['component_contract'],
-            geometry_profile=authority['geometry_profile'], mesh_mm_per_gu=authority['mesh_mm_per_gu'],
-            clock=authority['clock'])
+        projection = validate_focus_authority(authority, campaign=campaign,
+            component_contract=contract, model_document=model)
         archived=recorded['archived_model_projection']
         # Archived author fields are data only; compare their exact content to the current composition.
         release=recorded['release']
@@ -111,7 +109,9 @@ def publish_focus_analysis(*, store, source_run_id: str, budget_bytes: int,
             if calculated != load(name):
                 raise ValueError('focus projected birth rows differ from the original packet and model')
         data = read_particle_data(root)
-        facts = focus_model_facts(authority, campaign=campaign, component_contract=contract, model_document=model)
+        facts = authenticated_focus_model_facts(campaign, authority['geometry_profile'], model,
+            campaign_record=authority['campaign'], model_sha256=authority['model_sha256'],
+            composition=projection['composition'], clock=authority['clock'])
         result = analyze_focus_result(data, campaign=campaign, geometry_profile=authority['geometry_profile'],
             authority=authority, projected_birth_rows=calculated,
             exit_surface_id=exit_surface_id, focus_surface_id=focus_surface_id)

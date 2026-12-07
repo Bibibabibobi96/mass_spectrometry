@@ -8,6 +8,7 @@ import unittest
 from unittest.mock import patch
 
 from msplatform.execution import rf_worker
+from msplatform.io.manifest_records import file_record
 from msplatform.storage import ArtifactStore
 
 
@@ -26,7 +27,7 @@ class WorkerPrivateWorkTests(unittest.TestCase):
                 for name in ("inputs", "results", "logs"):
                     (run / name).mkdir(parents=True)
                 cfg = run / "run_config.json"
-                cfg.write_text('{"run_id":"rf","project":"rf","mode":"run"}', encoding="utf-8")
+                cfg.write_text('{"run_id":"rf","project":"rf","mode":"run","inputs":{},"parameters":{}}', encoding="utf-8")
                 roles = {}
 
                 def declare(path, role):
@@ -58,13 +59,21 @@ class WorkerPrivateWorkTests(unittest.TestCase):
                     observed["wire"] = wire
                     stdout.write_text("", encoding="utf-8")
                     stderr.write_text("", encoding="utf-8")
+                    contribution = {}
+                    if status == "success":
+                        path = Path(request["package"]["configuration_contribution"])
+                        path.write_text(json.dumps(dict(role="multipole_finite_comsol_analysis_config",
+                            run_id="rf", inputs={}, provenance={}, parameters=dict(analysis_only=True,
+                            reextract_from_model=False, runtime_profile_id="test", design_profile_id="test"))),
+                            encoding="utf-8")
+                        contribution["configuration_contribution"] = file_record(path, "required_evidence")
                     if status != "no-receipt":
                         (run/"results/store_worker_completion.json").write_text(json.dumps(dict(
                             schema_version=1, role="rf_store_worker_completion", run_id="rf",
                             status="failed" if status == "failed" else "success", summary={},
                             output_paths=[str(wire)] if status == "escape" else [],
                             required_output_paths=[], writer_completion={}, writers_stopped=True,
-                            exception=None,
+                            exception=None, **contribution,
                         )), encoding="utf-8")
                     return SimpleNamespace(returncode=int(status in {"failed", "no-receipt"})), None
 
@@ -73,7 +82,8 @@ class WorkerPrivateWorkTests(unittest.TestCase):
                 with patch.object(rf_worker, "current_managed_native_store", return_value={"store": store}), \
                         patch.object(rf_worker, "guarded_file_identity", return_value=nullcontext()), \
                         patch.object(rf_worker, "run_observed_process", side_effect=run_process):
-                    kwargs = dict(script=stage, arguments=[], run_id="rf", input_paths=[])
+                    kwargs = dict(script=stage, arguments={}, run_id="rf", input_paths=[],
+                                  configuration_role="multipole_finite_comsol_analysis_config")
                     if status in {"success", "failed"}:
                         result = rf_worker._execute_worker(session, **kwargs)
                         self.assertEqual(result["status"], status)

@@ -12,7 +12,7 @@ from msplatform.execution.completion import no_particle_batch_completion_api
 from msplatform.execution.native_source_guard import guard_historical_run
 from msplatform.execution.owner import run_managed_stage, standalone_native_store
 from msplatform.execution.rf_worker import (
-    _execute_worker, _json, _worker_paths, _limits_from_budget, _limits_from_interface, _project_options,
+    _execute_worker, _json, _worker_paths, _limits_from_budget, _limits_from_interface,
 )
 from msplatform.io.manifest_records import file_record, guarded_input_records, require_completed_terminal_publication
 
@@ -40,11 +40,10 @@ def _analyse(script_name, action, mode, options, *, context, artifact_store, run
     options.update(RunId=run_id, PythonExe=context.python_executable, ArtifactRootPath=artifact_store.root)
     if recorded_interface:
         options["WorkspaceRoot"] = context.workspace
-    arguments = _project_options(options)
     commitments = [file_record(Path(__file__).resolve(), "required_evidence")]
     commitments.extend(file_record(path, "required_evidence") for path in
         (options.get("EngineeringBudgetPath"), options.get("LimitsPath")) if path is not None)
-    paths = _worker_paths(arguments)
+    paths = _worker_paths(options)
     paths.append(Path(__file__).resolve())
     package = files("msplatform")
     script = Path(str(package.joinpath("applications/resources", script_name))).resolve(strict=True)
@@ -66,7 +65,9 @@ def _analyse(script_name, action, mode, options, *, context, artifact_store, run
         # the complete forecast from the selected producer and original budget.
         refusal_only = (not recorded_interface and type(authorized) is int and type(compact) is int
                         and 0 <= authorized < compact)
-        payload = {"calculation": action, "arguments": arguments}
+        recorded_options = {name: str(value) if isinstance(value, Path) else value
+                            for name, value in options.items() if value is not None}
+        payload = {"calculation": action, "arguments": recorded_options}
 
         def dispatch():
             return run_managed_stage(context, artifact_store=artifact_store,
@@ -74,7 +75,7 @@ def _analyse(script_name, action, mode, options, *, context, artifact_store, run
                 run_id=run_id, payload=payload,
                 committed_new_bytes=authorized, commitment_inputs=commitments,
                 retention=retention, expected_operation_ids=(), operation_dependencies={},
-                action=partial(_execute_worker, script=script, arguments=arguments, run_id=run_id, input_paths=paths,
+                action=partial(_execute_worker, script=script, arguments=options, run_id=run_id, input_paths=paths,
                                configuration_role=configuration_role,
                                refusal_budget=(authorized, compact) if refusal_only else None),
                 action_record=file_record(Path(_execute_worker.__code__.co_filename).resolve(), "required_evidence"),
@@ -122,7 +123,7 @@ def reanalyze_finite_transport(parent_manifest: Path, budget: Path, *, context, 
     _selected_run(parent_manifest)
     options = dict(AnalyzeOnly=True, ParentManifestPath=parent_manifest, EngineeringBudgetPath=budget,
                    ReextractFromModel=reextract_from_model)
-    limits = _limits_from_budget(_project_options(options), "comsol")
+    limits = _limits_from_budget(options, "comsol")
     mode = "finite_comsol_analysis" if reextract_from_model else "resolved_design_transport"
     return _analyse("run_finite_3d_transport.ps1", "rf_recorded_finite_analysis", mode,
         options, context=context, artifact_store=artifact_store, run_id=run_id, limits=limits,
@@ -133,7 +134,7 @@ def reanalyze_interface_transport(parent_manifest: Path, limits: Path, *, contex
                                  run_id, stopped_receipt: Path | None = None):
     _selected_run(parent_manifest)
     options = dict(AnalyzeOnly=True, ParentManifestPath=parent_manifest, LimitsPath=limits, StoppedReceiptPath=stopped_receipt)
-    selected_limits = _limits_from_interface(_project_options(options))
+    selected_limits = _limits_from_interface(options)
     return _analyse("rf_interface_comsol_stage.ps1", "rf_recorded_interface_analysis", "transport_interface_postprocess",
         options, context=context, artifact_store=artifact_store, run_id=run_id, limits=selected_limits,
         retention=dict(policy_version=1, **{"class": "compact"}, reason=None),

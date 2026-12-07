@@ -7,7 +7,7 @@ from typing import Any,Mapping
 
 from msplatform import assembly,components
 from msplatform.components.orthogonal_accelerator.focus_design import (
-    prepare_focus_geometry,focus_observation_planes,authenticated_focus_model_facts,
+    prepare_focus_geometry,focus_observation_planes,
     design_focus,validate_focus_request,validate_focus_release,FocusDesignError,
 )
 from msplatform.adapters.simion.oa_focus_plan import compile_focus_plan
@@ -91,25 +91,7 @@ def validate_focus_authority(authority: Mapping[str, Any], *, campaign: Mapping[
         raise ValueError('focus authority lacks its original projection inputs') from error
     if projected['observations']!=dict(authority) or projected['model'].document!=dict(model_document):
         raise ValueError('focus authority or actual compiled model differs from frozen author')
-    return projected['observations']
-
-def focus_model_facts(authority: Mapping[str, Any], *, campaign: Mapping[str, Any],
-                      component_contract: Mapping[str, Any], model_document: Mapping[str, Any]) -> dict[str, Any]:
-    """Project authenticated model/author facts without a PA receipt or new birth.
-
-    The caller must hold the original author and component-contract file guards.
-    The returned release spec is the original author, never a terminal state.
-    """
-    validate_focus_authority(authority,campaign=campaign,component_contract=component_contract,
-                             model_document=model_document)
-    projected=build_focus_model(campaign,component_contract=component_contract,
-        campaign_record=authority['campaign'],contract_record=authority['component_contract'],
-        geometry_profile=authority['geometry_profile'],mesh_mm_per_gu=authority['mesh_mm_per_gu'],
-        clock=authority['clock'])
-    return authenticated_focus_model_facts(campaign,authority['geometry_profile'],model_document,
-        campaign_record=authority['campaign'],model_sha256=authority['model_sha256'],
-        composition=projected['composition'],clock=authority['clock'])
-
+    return projected
 
 
 def _component_contract_path():

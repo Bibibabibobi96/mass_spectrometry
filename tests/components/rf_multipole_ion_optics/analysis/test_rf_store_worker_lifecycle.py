@@ -143,6 +143,9 @@ sys.exit(0 if scenario == "false_success" else 19)
                         self.assertEqual((scratch[0] / "extra.bin").read_bytes(), b"must not be discarded")
                 execution = json.loads((run_dir / "inputs/execution_request.json").read_bytes())
                 self.assertEqual(execution["capacity"]["committed_new_bytes"], 1)
+                self.assertIs(execution["payload"]["arguments"]["AnalyzeOnly"], True)
+                self.assertIs(execution["payload"]["arguments"]["ReextractFromModel"], False)
+                self.assertEqual(execution["payload"]["arguments"]["ParentManifestPath"], str(parent))
                 self.assertEqual(execution["payload"]["refusal_closeout"]["capacity_policy_source"]["path"], str(policy))
                 self.assertFalse((run_dir / "logs/comsol_launcher_completion.json").exists())
                 self.assertEqual((parent.read_bytes(), budget.read_bytes()), before)
@@ -402,7 +405,7 @@ if ($Scenario -in @('failed_bound','failed_early','unconfirmed_writer')) {exit 1
                 with (patch.object(rf_worker, "current_managed_native_store", return_value={"store": object()}),
                       patch.object(rf_worker, "guarded_file_identity", side_effect=identity_guard),
                       patch("msplatform.execution.processes.run_job_bound_worker", side_effect=inert_job)):
-                    params = dict(script=script, arguments=["-Scenario", scenario], run_id=run_id,
+                    params = dict(script=script, arguments={"Scenario": scenario}, run_id=run_id,
                                   input_paths=[], use_job=solver == "comsol" and not finite, configuration_role=role)
                     if scenario in uncontrolled:
                         with self.assertRaisesRegex(RuntimeError, "RF worker failed"):
@@ -461,31 +464,37 @@ if ($Scenario -in @('failed_bound','failed_early','unconfirmed_writer')) {exit 1
 
 
 class RfWorkerStopOrderTests(unittest.TestCase):
-    def test_owner_bindings_are_restored_only_after_verified_consistent_stop(self):
+    def test_owner_configuration_stays_unchanged_until_verified_consistent_stop(self):
         from types import SimpleNamespace
         from msplatform.execution import rf_worker
         from msplatform.io.manifest_records import verify_record
 
         script_source = """\
+import hashlib
 import json
 from pathlib import Path
 import sys
 
 request = json.loads(Path(sys.argv[-1]).read_text(encoding="utf-8"))
 package = request["package"]
-scenario = sys.argv[1]
-config_path = Path(package["run_config"])
-config = json.loads(config_path.read_text(encoding="utf-8"))
-config["inputs"] = {"solver": "retained"}
-config["parameters"] = {"native_science": 42}
-config_path.write_text(json.dumps(config), encoding="utf-8")
+scenario = sys.argv[2]
+contribution = Path(package["configuration_contribution"])
+science = dict(role="rf_quadrupole_comsol_mass_filter_run_config", run_id=request["run_id"],
+    inputs={"solver": "retained"}, parameters={"native_science": 42},
+    frozen_python={}, compiled_solver_numerics={}, solver_numerics_contract_id="fixture",
+    solver_numerics_contract_logical_sha256="fixture", solver_numerics_profile_id="fixture",
+    numerical_experiment_id=None)
+data = json.dumps(science).encode("utf-8")
+contribution.write_bytes(data)
+contribution_record = dict(exists=True, path=str(contribution), bytes=len(data), sha256=hashlib.sha256(data).hexdigest(),
+    role="required_evidence")
 (Path(package["native_work"]) / "scratch").write_text("preserved", encoding="utf-8")
 if scenario != "missing":
     status = "failed" if scenario == "failed" else "success"
     receipt = dict(schema_version=1, role="rf_store_worker_completion", run_id=request["run_id"],
         status=status, summary={"status": status}, output_paths=[], required_output_paths=[],
         writer_completion={"operations": [], "resource_releases": []},
-        writers_stopped=scenario != "unknown", exception=None)
+        writers_stopped=scenario != "unknown", exception=None, configuration_contribution=contribution_record)
     (Path(package["result_dir"]) / "store_worker_completion.json").write_text(
         json.dumps(receipt), encoding="utf-8")
 sys.exit(0 if scenario == "success" else 19)
@@ -503,14 +512,17 @@ sys.exit(0 if scenario == "success" else 19)
 
         for scenario in ("success", "failed", "missing", "unknown", "contradictory"):
             with self.subTest(scenario=scenario), tempfile.TemporaryDirectory() as temporary:
-                run = Path(temporary).resolve()
-                for name in ("inputs", "logs", "results", "work"):
-                    (run / name).mkdir()
+                root = Path(temporary).resolve()
+                run, work = root / "run", root / "work"
+                work.mkdir()
+                for name in ("inputs", "logs", "results"):
+                    (run / name).mkdir(parents=True)
                 run_id = "20261207_210000__test__python__rf-stop-order"
                 config = run / "run_config.json"
                 request = run / "inputs/execution_request.json"
                 request.write_text("{}", encoding="utf-8")
-                original = dict(run_id=run_id, project="rf", mode="test", paths={}, inputs={},
+                original = dict(run_id=run_id, project="rf", mode="test", paths={},
+                    inputs={"execution_request": str(request)}, parameters={},
                     artifact_retention={"class": "solver_review"})
                 config.write_text(json.dumps(original), encoding="utf-8")
                 script = run / "inert.py"
@@ -522,30 +534,35 @@ sys.exit(0 if scenario == "success" else 19)
                     context=SimpleNamespace(powershell_executable=sys.executable, python_executable=sys.executable,
                         workspace=run, execution_root=run, host_state_path=run/"host"),
                     declare_file=lambda path, role: path, canonical_path=Path, add_input=lambda name, record: None,
-                    native_work_directory=lambda: run/"work", _account_store_growth=lambda failure: None,
+                    native_work_directory=lambda: work, _account_store_growth=lambda failure: None,
                     mark_native_work_writer_uncertain=uncertainty.append)
+
+                def add_input(name, record):
+                    original["inputs"][name] = record["path"]
+                    config.write_text(json.dumps(original), encoding="utf-8")
+
+                session.add_input = add_input
                 stopped = scenario in {"success", "failed"}
                 with (patch.object(rf_worker, "current_managed_native_store", return_value={"store": object()}),
                       patch.object(rf_worker, "guarded_file_identity", side_effect=verify_bytes),
                       patch.object(rf_worker, "run_observed_process", side_effect=observe_inert)):
                     def execute():
-                        return rf_worker._execute_worker(session, script=script, arguments=[scenario],
-                            run_id=run_id, input_paths=[])
+                        return rf_worker._execute_worker(session, script=script, arguments={"Scenario": scenario},
+                            run_id=run_id, input_paths=[], configuration_role="rf_quadrupole_comsol_mass_filter_run_config")
                     if stopped:
                         self.assertEqual(execute()["status"], scenario)
                     else:
                         with self.assertRaisesRegex(RuntimeError, "^RF worker failed with exit 19$"):
                             execute()
-                expected = dict(original, inputs={"solver": "retained"}, parameters={"native_science": 42})
                 if stopped:
-                    expected["inputs"].update(execution_request=str(request),
-                        store_worker_request=str(run/"inputs/store_worker_request.json"))
-                    self.assertEqual(json.loads(config.read_text(encoding="utf-8")), expected)
+                    sealed = json.loads(config.read_text(encoding="utf-8"))
+                    self.assertEqual(sealed["inputs"], {**original["inputs"], "solver": "retained"})
+                    self.assertEqual(sealed["parameters"], {"native_science": 42})
                     self.assertEqual(uncertainty, [True, False])
                 else:
-                    self.assertEqual(config.read_bytes(), json.dumps(expected).encode("utf-8"))
+                    self.assertEqual(config.read_bytes(), json.dumps(original).encode("utf-8"))
                     self.assertEqual(uncertainty, [True])
-                    self.assertEqual((run/"work/scratch").read_text(encoding="utf-8"), "preserved")
+                    self.assertEqual((work/"scratch").read_text(encoding="utf-8"), "preserved")
 
 
 @unittest.skipUnless(os.name == "nt" and shutil.which("pwsh"), "Windows process ownership required")

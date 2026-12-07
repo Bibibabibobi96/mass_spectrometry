@@ -39,9 +39,10 @@ class FocusModelProjectionTests(unittest.TestCase):
         for i in range(15):self.assertEqual(groups[f'ring_{i+1:04d}']['voltage_v'],volts[i+4])
         self.assertEqual(result['focus_plan']['requirements']['schema_version'],1)
         self.assertEqual(result['release_spec'],author['release_spec'])
-        from msplatform.applications.oa_focus_model import focus_model_facts
-        contract=json.loads((COMPONENT/'component_contract.json').read_text(encoding='utf8'))
-        facts=focus_model_facts(result['observations'],campaign=author,component_contract=contract,model_document=model)
+        from msplatform.components.orthogonal_accelerator.focus_design import authenticated_focus_model_facts
+        authority = result['observations']
+        facts = authenticated_focus_model_facts(author, profile, model, campaign_record=authority['campaign'],
+            model_sha256=authority['model_sha256'], composition=result['composition'], clock=clock)
         self.assertEqual(facts['release_spec'],author['release_spec'])
         self.assertEqual(facts['drive']['groups'],model['drive']['groups'])
         self.assertEqual(facts['geometry']['aperture_height_y_mm'],profile['aperture_height_y_mm'])
@@ -142,7 +143,10 @@ class FocusModelProjectionTests(unittest.TestCase):
         clock=dict(clock_epoch_id='focus_test_clock',authority_sha256='A'*64,phase_reference_instrument_time_us=0.)
         projection=project_focus_model(campaign_path,geometry_profile=profile,mesh_mm_per_gu=[.25,.25,.1],clock=clock)
         authority=projection['observations'];model=projection['model'].document
-        self.assertEqual(validate_focus_authority(authority,campaign=campaign,component_contract=contract,model_document=model),authority)
+        validated = validate_focus_authority(authority,campaign=campaign,component_contract=contract,model_document=model)
+        self.assertEqual(validated['observations'],authority)
+        self.assertEqual(validated['model'].document,model)
+        self.assertEqual(validated['composition'],projection['composition'])
         forged=copy.deepcopy(authority);forged['focus_z_mm']=-1.
         with self.assertRaisesRegex(ValueError,'differs from frozen author'):
             validate_focus_authority(forged,campaign=campaign,component_contract=contract,model_document=model)

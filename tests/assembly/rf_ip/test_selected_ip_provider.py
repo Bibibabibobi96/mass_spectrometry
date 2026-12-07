@@ -7,6 +7,7 @@ import unittest
 from pathlib import Path
 
 from msplatform.assembly.factory import assemble
+from msplatform.assembly.model import Assembly
 from msplatform.components.catalog import resolve_component
 from msplatform.components.ion_processor.native_geometry import select_physical_design
 from msplatform.contracts.machine_contracts import ContractError
@@ -67,6 +68,15 @@ class SelectedIpProviderTests(unittest.TestCase):
         result = assemble(recipe, components)
         self.assertIsNotNone(result)
         self.assertEqual(recipe, before)
+        serialized = json.loads(json.dumps(result.composition_plan))
+        restored = Assembly(serialized, components)
+        self.assertEqual(restored.composition_plan, result.composition_plan)
+        self.assertEqual(restored.components_resolved, result.components_resolved)
+        # Change a derived placement assertion, not the authority that produced it.
+        serialized["connection_checks"][0]["gap_mm"] = 1.0
+        self.assertEqual(restored.composition_plan, result.composition_plan)
+        with self.assertRaises(ContractError):
+            Assembly(serialized, components)
         for mutate in (lambda x: x._resolved_design["projection"]["electrodes"][0]["solids"].pop(),
                        lambda x: x._assembly_interface["ports"]["guide_inlet"]["center_mm"].__setitem__(0, 1),
                        lambda x: x._assembly_interface["component_electrodes"].pop(),
@@ -74,8 +84,10 @@ class SelectedIpProviderTests(unittest.TestCase):
             with self.subTest(mutation=mutate):
                 bad = copy.deepcopy(ip)
                 mutate(bad)
-                with self.assertRaises((ContractError, ValueError)):
-                    assemble(recipe, {"multipole": rf, "ion_processor": bad})
+                forged = {"multipole": rf, "ion_processor": bad}
+                for build in (lambda: assemble(recipe, forged), lambda: Assembly(result.composition_plan, forged)):
+                    with self.assertRaises((ContractError, ValueError)):
+                        build()
 
 
 if __name__ == "__main__":
