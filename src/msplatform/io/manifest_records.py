@@ -9,7 +9,7 @@ import json
 import os
 import shutil
 import stat
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any
 from msplatform.io.file_identity import file_sha256, guarded_file_identity
 from msplatform.io.file_identity import file_sha256_unbuffered
@@ -200,6 +200,41 @@ def validate_file_record(value: Any, label: str) -> dict[str, Any]:
             or not re.fullmatch(r"[0-9a-fA-F]{64}", str(value.get("sha256", "")))):
         raise ValueError(f"{label} requires a complete existing file record")
     return copy.deepcopy(dict(value))
+
+
+def owned_portable_file(root: Path, relative: str, *, label: str) -> Path:
+    """Resolve a fixed Store-relative file without admitting linked payload or ancestors."""
+    name = PurePosixPath(relative)
+    if (name.is_absolute() or not name.parts or ".." in name.parts or "\\" in relative or ":" in relative
+            or relative != name.as_posix()):
+        raise ValueError(f"{label} path must be canonical run-relative")
+    path = root.joinpath(*name.parts)
+    for entry in (path, *path.parents[:len(name.parts)]):
+        directory = entry != path
+        try:
+            info = entry.lstat()
+        except FileNotFoundError as e:
+            raise ValueError(f"{label} is missing: {relative}") from e
+        correct = stat.S_ISDIR(info.st_mode) if directory else stat.S_ISREG(info.st_mode) and info.st_nlink == 1
+        if not correct or getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT:
+            raise ValueError(f"{label} is linked or not an ordinary entry: {relative}")
+    if path.resolve(strict=True) != path:
+        raise ValueError(f"{label} escapes or aliases its publication: {relative}")
+    return path
+
+
+def bound_store_run_member(root: Path, files: Mapping, relative: str, *, label: str,
+                           reference: Mapping | None = None) -> dict[str, Any]:
+    """Bind the selected logical member to Store inventory; callers still guard its bytes."""
+    path = owned_portable_file(root, relative, label=label)
+    sealed = files.get(relative)
+    if not isinstance(sealed, dict):
+        raise ValueError(f"{label} is not bound to its Store manifest: {relative}")
+    stored = validate_file_record(dict(sealed, path=relative, exists=True), label)
+    record = stored if reference is None else validate_file_record(reference, label)
+    if record["bytes"] != stored["bytes"] or record["sha256"].lower() != stored["sha256"].lower():
+        raise ValueError(f"{label} differs from its Store manifest: {relative}")
+    return dict(record, path=str(path))
 
 
 def verified_successful_run_reference(

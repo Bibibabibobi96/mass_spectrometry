@@ -8,6 +8,9 @@ from msplatform.results.ip_prism_contacts import _validate_lens_contacts
 import csv
 import copy
 import json
+import os
+import stat
+from types import SimpleNamespace
 from pathlib import Path
 import tempfile
 import unittest
@@ -21,17 +24,6 @@ from msplatform.visualization.ip_prism_transport import build_time_energy_figure
 from msplatform.applications.ip_prism_recorded_focus import _export_focus_figures
 from msplatform.results.ip_prism_distance_observations import read_distance_table
 from msplatform.io.manifest_records import file_record
-
-def analyze_fixture(run):
-    contract = json.loads((run / "inputs/resolved_study.json").read_text())
-    prepared = publication._prepare_recorded_distance_observations(run, contract)
-    return publication._write_distance_observations(run, contract, run / "results/local_diagnostics",
-        [file_record(run / "inputs/resolved_study.json")], prepared=prepared)
-
-def table_rows(run, name):
-    return read_distance_table(file_record(run / "results/local_diagnostics/metadata.json"), name).to_pylist()
-
-
 
 def _write_csv(path: Path, rows: list[dict]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -58,12 +50,41 @@ class LocalPrismDiagnosticsTests(unittest.TestCase):
             outputs=[file_record(p) for p in self.run.rglob("*") if p.is_file()
                 and p.name not in {"run_config.json", "run_manifest.json"}])))
 
+    def _publish_fixture(self):
+        from msplatform.inputs.ip_prism_distance_observations import RecordedPrismDistanceObservationsRequest
+        from msplatform.storage import ArtifactStore
+        self._seal_recorded_fixture()
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        result = publication.analyze_recorded_distance_observations(
+            RecordedPrismDistanceObservationsRequest(self.run, include_field_figures=False),
+            artifact_store=ArtifactStore(Path(temporary.name) / "store"), budget_bytes=2_000_000,
+        )
+        self.published_metadata = file_record(Path(result["metadata"]))
+        return result["summary"]
+
+    def _table_rows(self, name):
+        return read_distance_table(self.published_metadata, name).to_pylist()
+
     def test_public_store_action_cold_read_no_csv_and_source_unchanged(self):
         from msplatform.compute.api import calculate
         from msplatform.applications.results_export import export_csv
         from msplatform.storage import ArtifactStore
         from msplatform.inputs.ip_prism_distance_observations import RecordedPrismDistanceObservationsRequest
         self._seal_recorded_fixture()
+        producer_manifest = self.run / "run_manifest.json"
+        producer_config = self.run / "run_config.json"
+        manifest_document = json.loads(producer_manifest.read_text())
+        config_document = json.loads(producer_config.read_text())
+        # One legitimate producer member is declared only in the held run config.
+        relative = "case_short/samples.csv"
+        config_document["inputs"]["samples"] = file_record(self.run / relative, recorded_path=relative)
+        producer_config.write_text(json.dumps(config_document), encoding="utf-8")
+        manifest_document["run_config"] = file_record(producer_config)
+        manifest_document["outputs"] = [
+            record for record in manifest_document["outputs"] if Path(record["path"]) != self.run / relative
+        ]
+        producer_manifest.write_text(json.dumps(manifest_document), encoding="utf-8")
         original = {p: p.read_bytes() for p in self.run.rglob("*") if p.is_file()}
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
@@ -88,10 +109,76 @@ class LocalPrismDiagnosticsTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             read_distance_table(metadata, "unknown")
         self.assertEqual(original, {p: p.read_bytes() for p in self.run.rglob("*") if p.is_file()})
-        table = Path(result["metadata"]).parent / "mother_census.parquet"
+        from shutil import copytree
+        moved = ArtifactStore(Path(temporary.name) / "moved")
+        copytree(store.root, moved.root, dirs_exist_ok=True)
+        moved_run = moved.inspect_run(result["store_run_id"])
+        moved_meta = file_record(moved_run / "results/recorded_distance_observations/metadata.json")
+        offline = self.run.with_name(self.run.name + "-offline")
+        self.run.rename(offline)
+        self.addCleanup(offline.rename, self.run)
+        self.assertTrue(read_distance_table(moved_meta, "mother_census").equals(census))
+        self.assertFalse(any(path.suffix == ".csv" for path in moved_run.rglob("*")))
+        cold_csv = Path(temporary.name) / "cold.csv"
+        export_csv('ip-prism-distance-observations', moved_meta, cold_csv, table='mother_census', artifact_root=moved.root)
+        self.assertEqual(cold_csv.read_bytes(), csv_output.read_bytes())
+        inputs = moved_run / "inputs"
+        receipt = inputs / "source_binding.json"
+        if os.name != "nt":  # Windows links can require administrator/developer privileges.
+            moved_inputs = inputs.with_name("redirected-inputs")
+            inputs.rename(moved_inputs)
+            inputs.symlink_to(moved_inputs, target_is_directory=True)
+            try:
+                with self.assertRaisesRegex(ValueError, "linked"):
+                    read_distance_table(moved_meta, "mother_census")
+            finally:
+                inputs.unlink()
+                moved_inputs.rename(inputs)
+            moved_receipt = receipt.with_name("redirected-source-binding.json")
+            receipt.rename(moved_receipt)
+            receipt.symlink_to(moved_receipt)
+            try:
+                with self.assertRaisesRegex(ValueError, "linked"):
+                    read_distance_table(moved_meta, "mother_census")
+            finally:
+                receipt.unlink()
+                moved_receipt.rename(receipt)
+
+        original_lstat = Path.lstat
+        for reparse in (inputs, receipt):
+            def windows_lstat(path):
+                info = original_lstat(path)
+                if path == reparse:
+                    return SimpleNamespace(st_mode=info.st_mode, st_nlink=info.st_nlink,
+                                           st_file_attributes=stat.FILE_ATTRIBUTE_REPARSE_POINT)
+                return info
+            with self.subTest(reparse=reparse.name), patch.object(Path, "lstat", windows_lstat):
+                with self.assertRaisesRegex(ValueError, "linked"):
+                    read_distance_table(moved_meta, "mother_census")
+        manifest = moved_run / "run_manifest.json"
+        original_manifest = manifest.read_bytes()
+        manifest.unlink()
+        with self.assertRaisesRegex(ValueError, "recorded distance .* is missing"):
+            read_distance_table(moved_meta, "mother_census")
+        foreign = json.loads(original_manifest)
+        foreign["run_id"] = "0" * 32
+        manifest.write_text(json.dumps(foreign))
+        with self.assertRaisesRegex(ValueError, "exact successful Store manifest"):
+            read_distance_table(moved_meta, "mother_census")
+        manifest.write_bytes(original_manifest)
+        receipt = moved_run / "inputs/source_binding.json"
+        original_receipt = receipt.read_bytes()
+        receipt.unlink()
+        with self.assertRaisesRegex(ValueError, "recorded distance .* is missing"):
+            read_distance_table(moved_meta, "mother_census")
+        receipt.write_bytes(original_receipt + b"tampered")
+        with self.assertRaises((ValueError, AssertionError)):
+            read_distance_table(moved_meta, "mother_census")
+        receipt.write_bytes(original_receipt)
+        table = Path(moved_meta["path"]).parent / "mother_census.parquet"
         table.write_bytes(table.read_bytes() + b"tampered")
         with self.assertRaises((ValueError, AssertionError)):
-            read_distance_table(metadata, "mother_census")
+            read_distance_table(moved_meta, "mother_census")
 
     def test_bad_source_and_output_alias_rejected_before_registration(self):
         from msplatform.storage import ArtifactStore
@@ -325,15 +412,15 @@ class LocalPrismDiagnosticsTests(unittest.TestCase):
 
     def test_complete_census_losses_and_common_time_support(self) -> None:
         with patch.object(publication, "export_figures") as save:
-            result = analyze_fixture(self.run)
+            result = self._publish_fixture()
         self.assertEqual(result["common_plane_counts"]["p1_exit"], 2)
         self.assertEqual(save.call_count, 5)
-        census = table_rows(self.run, "mother_census")
+        census = self._table_rows("mother_census")
         self.assertEqual(len(census), 6)
-        losses = table_rows(self.run, "all_losses")
+        losses = self._table_rows("all_losses")
         self.assertEqual(len(losses), 2)
         self.assertTrue(all(row["outcome"] == "upstream_not_handed_off" for row in losses))
-        snapshots = table_rows(self.run, "simultaneous_positions")
+        snapshots = self._table_rows("simultaneous_positions")
         self.assertEqual(len(snapshots), 20)
         self.assertGreaterEqual(min(float(row["t_us"]) for row in snapshots), 7500.004)
         self.assertEqual(result["maximum_observed_hamiltonian_drift_ev"], 0.)
@@ -343,10 +430,10 @@ class LocalPrismDiagnosticsTests(unittest.TestCase):
     def test_no_arrivals_is_explicit_and_terminal_raw_evidence_is_preserved(self) -> None:
         self._write_case(1, empty_exit=True)
         with patch.object(publication, "export_figures"):
-            result = analyze_fixture(self.run)
+            result = self._publish_fixture()
         self.assertEqual(result["status"], "no_arrival_in_one_or_more_cases")
         self.assertEqual(result["common_plane_counts"]["p1_exit"], 0)
-        losses = table_rows(self.run, "all_losses")
+        losses = self._table_rows("all_losses")
         local = [row for row in losses if row["outcome"] == "solver_stop"]
         self.assertEqual(len(local), 2)
         self.assertEqual(len(local[0]["terminal_raw_line_sha256"]), 64)
@@ -358,7 +445,7 @@ class LocalPrismDiagnosticsTests(unittest.TestCase):
         for kwargs in (dict(nonfinite=True), dict(duplicate=True)):
             self._write_case(0, **kwargs)
             with self.assertRaises(ValueError):
-                analyze_fixture(self.run)
+                self._publish_fixture()
 
     def test_source_time_correlation_cannot_be_erased(self) -> None:
         events = self.run / "case_current/events.csv"
@@ -366,7 +453,7 @@ class LocalPrismDiagnosticsTests(unittest.TestCase):
         rows[0]["t_us"] = "7500.0"
         _write_csv(events, rows)
         with self.assertRaisesRegex(ValueError, "Changed source t_us"):
-            analyze_fixture(self.run)
+            self._publish_fixture()
 
     def test_snapshot_interpolation_is_bounded_and_uses_common_instrument_time(self) -> None:
         cases = [publication._load_recorded_case(self.run, case, 2, .004) for case in self.contract["cases"]]
@@ -405,9 +492,9 @@ class LocalPrismDiagnosticsTests(unittest.TestCase):
         self.assertTrue(all(row["t_us"] <= case["terminals"][1]["t_us"] for row in case["tracks"][1]))
         self.assertGreater(case["raw_tracks"][1][-1]["t_us"], case["terminals"][1]["t_us"])
         with patch.object(publication, "export_figures"):
-            result = analyze_fixture(self.run)
+            result = self._publish_fixture()
         self.assertEqual(result["event_interpolation_halo_count"], 1)
-        self.assertIn("last_actual_step_after_interpolated_exit", str(table_rows(self.run, "observation_overshoot")))
+        self.assertIn("last_actual_step_after_interpolated_exit", str(self._table_rows("observation_overshoot")))
         from matplotlib import pyplot as plt
         plt.close("all")
 

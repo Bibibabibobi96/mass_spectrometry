@@ -457,10 +457,18 @@ class ApertureDiagnosticsTests(unittest.TestCase):
         manifest.write_bytes(manifest_bytes)
         target = root / first_copy["path"]
         content = target.read_bytes()
-        target.write_bytes(content[:-1] + (b" " if content[-1:] != b" " else b"x"))
-        with self.assertRaisesRegex(AssertionError, "SHA-256 changed"):
+        changed = content[:-1] + (b" " if content[-1:] != b" " else b"x")
+        self.assertNotEqual(changed, content)
+        self.assertEqual(len(changed), len(content))
+        target.write_bytes(changed)
+        mismatch = (
+            (ValueError, "^guarded file SHA-256 does not match the file record$")
+            if os.name == "nt" else (AssertionError, r"^manifest guarded input SHA-256 changed:")
+        )
+        with self.assertRaisesRegex(*mismatch):
             read_aperture_table(reference, "population_statistics")
         target.write_bytes(content)
+        self.assertTrue(read_aperture_table(reference, "population_statistics").equals(expected))
         other = self.root / "same-bytes.csv"
         other.write_bytes(content)
         target.unlink()

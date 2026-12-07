@@ -3,7 +3,6 @@ from __future__ import annotations
 from contextlib import ExitStack, contextmanager
 import math
 from pathlib import Path
-import shutil
 from matplotlib import pyplot as plt
 from msplatform.analysis.ip_prism_distance_observations import prepare_distance_observations
 from msplatform.visualization.ip_prism_distance_observations import build_longitudinal_chirp_figure
@@ -12,8 +11,9 @@ from msplatform.visualization.ip_prism_transport import (
 from msplatform.applications.ip_prism_distance_field import _write_distance_field_figures
 from msplatform.results.ip_prism_recorded_source import read_completed_local_observations
 from msplatform.results import ip_prism_distance_observations as records
-from msplatform.io.manifest_records import file_record, guarded_input_records
+from msplatform.io.manifest_records import file_record, freeze_file, guarded_input_records, record_path, verify_record
 from msplatform.io.file_identity import file_sha256
+from msplatform.io.strict_json import load_json_object
 from msplatform.io.figure_export import export_figures
 from msplatform.execution.owner import publish_guarded_analysis
 from msplatform.execution.recorded_file_removal import write_json_atomic
@@ -48,7 +48,7 @@ def _prepare_recorded_distance_observations(run: Path, contract: dict) -> dict:
         source_rows=read_particle_rows(run / 'inputs/component_particle_state.csv'))
 
 
-def _write_distance_observations(source_run: Path, resolved: dict, output: Path, source_records: list[dict],
+def _write_distance_observations(resolved: dict, output: Path, source_binding: dict,
                                  *, prepared: dict) -> dict:
     """Write inside a caller-owned unpublished Store stage; never modify the source."""
     output.mkdir(parents=True, exist_ok=True)
@@ -72,7 +72,7 @@ def _write_distance_observations(source_run: Path, resolved: dict, output: Path,
         finally:
             plt.close(figure)
     metadata = dict(prepared["summary"], role="recorded_ip_prism_distance_observations",
-        format=records.FORMAT, tables=tables, source_records=source_records,
+        format=records.FORMAT, tables=tables, source_binding=source_binding,
         figure_names=list(builders), new_solver_execution=False,
         clock="Absolute instrument us; display centering alone does not alter scientific clocks",
         statistics="Population moments, all tails, own and same-ID intersection; no FWHM proxy",
@@ -83,9 +83,7 @@ def _write_distance_observations(source_run: Path, resolved: dict, output: Path,
     from msplatform.visualization import ip_prism_distance_observations as figures
     metadata.update(analysis_code_sha256=file_sha256(Path(science.__file__)),
         visualization_code_sha256=file_sha256(Path(figures.__file__)),
-        publication_code_sha256=file_sha256(Path(__file__)),
-        source_contract_path=str(source_run / "inputs/resolved_study.json"),
-        source_contract_sha256=file_sha256(source_run / "inputs/resolved_study.json"))
+        publication_code_sha256=file_sha256(Path(__file__)))
     write_json_atomic(output / "metadata.json", metadata, allow_nan=False)
     return prepared["summary"]
 
@@ -122,7 +120,10 @@ def analyze_recorded_distance_observations(request: RecordedPrismDistanceObserva
             for path in dict.fromkeys(paths):
                 reference(path.relative_to(source_run).as_posix())
                 consumed[str(path)] = file_record(path)
-            source_records = [manifest, *consumed.values()]
+            producer_config = load_json_object(source_run / "run_manifest.json")["run_config"]
+            original_config = record_path(producer_config, base_dir=source_run)
+            verify_record("recorded distance producer config", producer_config, base_dir=source_run)
+            source_records = [manifest, dict(producer_config, path=str(original_config)), *consumed.values()]
             verify = stack.enter_context(guarded_input_records(source_records))
             # Scientific rejection precedes Store registration and any output.
             prepared = _prepare_recorded_distance_observations(source_run, resolved)
@@ -130,10 +131,19 @@ def analyze_recorded_distance_observations(request: RecordedPrismDistanceObserva
             def build(work, _final_path):
                 inputs = work / "inputs"
                 inputs.mkdir()
-                shutil.copyfile(source_run / "inputs/resolved_study.json", inputs / "recorded_input.json")
-                write_json_atomic(inputs / "source_binding.json", dict(source_records=source_records), allow_nan=False)
+                # Freeze just the producer identity and author contract, not its large raw tables.
+                freeze_file(source_run / "run_manifest.json", inputs / "source_manifest.json")
+                freeze_file(source_run / "inputs/resolved_study.json", inputs / "recorded_input.json")
+                freeze_file(original_config, inputs / "source_run_config.json")
+                receipt = inputs / "source_binding.json"
+                write_json_atomic(receipt, dict(schema_version=1, role=records.SOURCE_ROLE,
+                    producer=file_record(inputs / "source_manifest.json", recorded_path=records.PRODUCER_PATH),
+                    producer_directory=source_run.name,
+                    source_records=[dict(record, path=Path(record["path"]).relative_to(source_run).as_posix())
+                                    for record in consumed.values()]), allow_nan=False)
                 output = work / "results/recorded_distance_observations"
-                summary = _write_distance_observations(source_run, resolved, output, source_records, prepared=prepared)
+                summary = _write_distance_observations(resolved, output,
+                    file_record(receipt, recorded_path=records.BINDING_PATH), prepared=prepared)
                 if include_field_figures:
                     _write_distance_field_figures(source_run, resolved, output / "field_figures")
                 verify()

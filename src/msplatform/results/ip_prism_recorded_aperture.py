@@ -3,11 +3,12 @@
 from __future__ import annotations
 from contextlib import contextmanager, nullcontext
 import json
-from pathlib import Path, PurePosixPath
-import stat
+from pathlib import Path
 import pyarrow as pa
 import pyarrow.parquet as pq
-from msplatform.io.manifest_records import file_record, guarded_input_records, record_path, validate_file_record
+from msplatform.io.manifest_records import (
+    bound_store_run_member, file_record, guarded_input_records, owned_portable_file, record_path, validate_file_record,
+)
 from msplatform.io.strict_json import load_json_object
 from msplatform.results.ip_prism_recorded_focus import _publish_recorded_prism_table
 
@@ -290,40 +291,6 @@ def write_aperture_table(path: Path, name: str, rows: list[dict]) -> dict:
                                          label="recorded aperture")
 
 
-def _unlinked_entry(path: Path, *, directory: bool = False) -> None:
-    info = path.lstat()
-    correct_kind = stat.S_ISDIR(info.st_mode) if directory else stat.S_ISREG(info.st_mode) and info.st_nlink == 1
-    if not correct_kind or getattr(info, "st_file_attributes", 0) & getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0):
-        raise ValueError("recorded aperture member is linked or not an ordinary entry")
-
-
-def _bound_members(root: Path, manifest: dict, records, *, checked_dirs: set[Path]) -> list[dict]:
-    selected = {}
-    for value in records:
-        record = validate_file_record(value, "recorded aperture publication member")
-        name = record["path"]
-        relative = PurePosixPath(name)
-        if (relative.is_absolute() or "\\" in name or ":" in name or ".." in relative.parts
-                or name != relative.as_posix()):
-            raise ValueError("recorded aperture path must be canonical run-relative")
-        path = root.joinpath(*relative.parts)
-        if record_path(record, base_dir=root) != path:
-            raise ValueError("recorded aperture member path escapes or aliases its publication")
-        for entry in path.relative_to(root).parents:
-            directory = root / entry
-            if directory in checked_dirs:
-                continue
-            _unlinked_entry(directory, directory=True)
-            checked_dirs.add(directory)
-        _unlinked_entry(path)
-        bound = manifest.get(name)
-        if (not isinstance(bound, dict) or type(bound.get("bytes")) is not int
-                or bound["bytes"] != record["bytes"]
-                or str(bound.get("sha256", "")).upper() != str(record["sha256"]).upper()):
-            raise ValueError("recorded aperture member differs from its Store manifest")
-        selected[name] = dict(record, path=str(path))
-    return list(selected.values())
-
 
 @contextmanager
 def _portable_members(metadata_record: dict, document: dict, table: dict, table_name: str):
@@ -332,10 +299,8 @@ def _portable_members(metadata_record: dict, document: dict, table: dict, table_
     metadata_key = "results/aperture_comparison/metadata.json"
     if metadata != root / metadata_key or root.resolve() != root:
         raise ValueError("recorded aperture metadata is outside its canonical publication")
-    manifest_path = root / "run_manifest.json"
-    _unlinked_entry(manifest_path)
+    manifest_path = owned_portable_file(root, "run_manifest.json", label="recorded aperture manifest")
     manifest_record = file_record(manifest_path)
-    checked_dirs = set()
     with guarded_input_records([manifest_record]):
         manifest = load_json_object(manifest_path)
         files = manifest.get("files")
@@ -353,10 +318,12 @@ def _portable_members(metadata_record: dict, document: dict, table: dict, table_
             raise ValueError("recorded aperture table path differs from its canonical name")
         # The outer guard already holds the metadata. Bind it to the Store
         # manifest, but don't acquire/hash it a second time.
-        _bound_members(root, files, [dict(metadata_record, path=metadata_key)], checked_dirs=checked_dirs)
+        bound_store_run_member(root, files, metadata_key, label="recorded aperture metadata",
+                               reference=metadata_record)
         table_key = "results/aperture_comparison/" + table["path"]
-        members = _bound_members(root, files, [*sources, dict(table, path=table_key)], checked_dirs=checked_dirs)
-        yield members, metadata.parent / table["path"]
+        members = {item["path"]: bound_store_run_member(root, files, item["path"],
+            label="recorded aperture member", reference=item) for item in [*sources, dict(table, path=table_key)]}
+        yield members.values(), metadata.parent / table["path"]
 
 
 @contextmanager
