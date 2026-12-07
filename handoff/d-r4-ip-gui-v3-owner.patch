@@ -1,0 +1,61 @@
+diff --git a/src/msplatform/applications/ip_gui_replay.py b/src/msplatform/applications/ip_gui_replay.py
+index ef6ebfd17a2724861643eedb0e1aca6e41630570..a14077b78cde1d5d2cca13c5e0914b2b8b0fd737 100644
+--- a/src/msplatform/applications/ip_gui_replay.py
++++ b/src/msplatform/applications/ip_gui_replay.py
+@@ -1078,12 +1078,12 @@ def _finalize_action(session: RunSession, *, source: Path,
+     if force_records is not None:
+         comparison["force_observations"] = {"scope": "last_completed_manual_fly_only",
+                                             "repeated_fly_force_comparisons": 0}
+-    comparison_path = run / "results/gui_comparison.json"
+-    write_json_atomic(comparison_path, comparison, allow_nan=False)
+-    outputs = [run / "summary.json", comparison_path]
+-    freeze_file(scratch / "summary.json", outputs[0], retention_role="required_evidence")
+-    for name in ("particle_state.parquet", SAMPLE_NAME):
+-        target = run / "results" / name
++    private_comparison = scratch / "results/gui_comparison.json"
++    write_json_atomic(private_comparison, comparison, allow_nan=False)
++    # The managed owner publishes the returned summary over its checkpoint.
++    outputs = []
++    for name in ("gui_comparison.json", "particle_state.parquet", SAMPLE_NAME):
++        target = session.declare_file(run / "results" / name, "required_evidence")
+         freeze_file(scratch / "results" / name, target, retention_role="required_evidence")
+         outputs.append(target)
+     if (scratch / "inputs/diagnostics.json").is_file():
+diff --git a/tests/components/ion_processor/test_gui_replay_plan.py b/tests/components/ion_processor/test_gui_replay_plan.py
+index a578617110a9f5981bc64848f23cb2eaa564ca12..f2aff52637a3d7663130fda05089a8c02f192e6f 100644
+--- a/tests/components/ion_processor/test_gui_replay_plan.py
++++ b/tests/components/ion_processor/test_gui_replay_plan.py
+@@ -1070,8 +1070,23 @@ class GuiReplayPlanTests(unittest.TestCase):
+         self.assertFalse(comparison["gui_visual_review"])
+         self.assertTrue(comparison["native_receipts"]["verified"])
+         self.assertEqual(comparison["native_stopped_operation"]["operation_id"], MANUAL_FLY_OPERATION)
+-        for name in ("particle_state.parquet", "sampled_trajectory.parquet"):
+-            self.assertTrue((final_run / "results" / name).is_file())
++        evidence = [final_run / "results" / name for name in
++                    ("gui_comparison.json", "particle_state.parquet", "sampled_trajectory.parquet")]
++        completion = json.loads((final_run / "results/execution_completion.json").read_bytes())
++        for key in ("output_paths", "required_output_paths"):
++            self.assertEqual([Path(value).name for value in completion[key]],
++                             [path.name for path in evidence])
++        summary_path = final_run / "summary.json"
++        self.assertEqual(json.loads(summary_path.read_bytes()), dict(completion["summary"], writers_stopped=True))
++        evidence.append(summary_path)
++        manifest_outputs = json.loads((final_run / "run_manifest.json").read_bytes())["outputs"]
++        for path in evidence:
++            records = [record for record in manifest_outputs if Path(record["path"]).name == path.name]
++            self.assertEqual(len(records), 1, path.name)
++            actual = file_record(path, "required_evidence")
++            self.assertEqual({key: records[0][key] for key in ("bytes", "sha256", "retention_role")},
++                             {key: actual[key] for key in ("bytes", "sha256", "retention_role")}, path.name)
++        sealed_before = {path: path.read_bytes() for path in evidence}
+         self.assertFalse((final_run / "inputs/gui_replay_plan.json").exists())
+         self.assertFalse(list(final_run.rglob("*.csv")))
+         publication = json.loads((Path(finalized["store_run_path"]) / "run_manifest.json").read_bytes())
+@@ -1084,6 +1099,7 @@ class GuiReplayPlanTests(unittest.TestCase):
+         self.assertFalse(recover_store_stage(context, artifact_store=store, stage_asset_id=finalized["native_stage_asset_ids"][0], project=gui_replay.PROJECT, modes={gui_replay.MODE})["stage_recovered"])
+         self.assertFalse(recover_store_stage(None, artifact_store=store, store_run_id=finalized["store_run_id"], project=gui_replay.PROJECT, modes={gui_replay.MODE})["run_recovered"])
+         self.assertEqual(self.native_calls, expected_calls)
++        self.assertEqual({path: path.read_bytes() for path in evidence}, sealed_before)
+ 
+     def test_interrupted_store_publication_recovers_without_native_rerun(self) -> None:
+         from msplatform.storage import ArtifactStore
