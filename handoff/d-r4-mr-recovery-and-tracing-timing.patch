@@ -1,0 +1,202 @@
+diff --git a/src/msplatform/applications/mr_workpoint_recovery.py b/src/msplatform/applications/mr_workpoint_recovery.py
+index e9b0ae1..07dbd85 100644
+--- a/src/msplatform/applications/mr_workpoint_recovery.py
++++ b/src/msplatform/applications/mr_workpoint_recovery.py
+@@ -15,7 +15,9 @@ from msplatform.results.mr_workpoint_checkpoint import (
+ )
+ 
+ from msplatform.components.multi_reflection_tof.workpoint_decisions import decide_iteration
+-from msplatform.applications.mr_workpoint_observation import assert_trial_matches_jacobian, resolve_operating_cache_binding
++from msplatform.applications.mr_workpoint_observation import (
++    assert_trial_matches_jacobian, read_trial_materialization, resolve_operating_cache_binding,
++)
+ from msplatform.contracts.machine_contracts import ModelContractError
+ 
+ PROJECT = "multi_reflection_tof"
+@@ -375,7 +377,6 @@ def reconstruct_checkpoint(
+         ):
+             raise ModelContractError("latest successful child is not the continuous Nth child")
+         observation_path = _manifest_output(child_manifest, "two_prism_trial_observation.json")
+-        materialization_path = _manifest_output(child_manifest, "two_prism_trial_materialization.json")
+         child_config = _load(observation_path.parents[1] / "run_config.json", "child run config")
+         binding_mode = child_config.get("parameters", {}).get("pa_binding_mode")
+         native = binding_mode == "native_corridor_private_fast_adjust_family__four_instances__n1"
+@@ -386,7 +387,7 @@ def reconstruct_checkpoint(
+         identity_path = _manifest_output(child_manifest, "native_corridor_runtime_family.json")
+         protection_path = _manifest_output(child_manifest, "native_corridor_protection_renewal.json")
+         baseline_path = _manifest_output(child_manifest, "artifact_capacity_gate_terminal.json")
+-        materialization = _load(materialization_path, "child materialization")
++        materialization_path, materialization = read_trial_materialization(child_manifest)
+         actual = _voltages(materialization)
+         requested = _child_requested_voltages(child_doc, child_manifest)
+         if not np.allclose(actual, requested, rtol=0.0, atol=1e-10):
+diff --git a/tests/components/multi_reflection_tof/analysis/test_downstream_workpoint_checkpoint.py b/tests/components/multi_reflection_tof/analysis/test_downstream_workpoint_checkpoint.py
+index 0329098..85b3edd 100644
+--- a/tests/components/multi_reflection_tof/analysis/test_downstream_workpoint_checkpoint.py
++++ b/tests/components/multi_reflection_tof/analysis/test_downstream_workpoint_checkpoint.py
+@@ -11,6 +11,7 @@ from msplatform.applications.mr_workpoint_recovery import (
+     reconstruct_checkpoint,
+ )
+ from msplatform.components.multi_reflection_tof.workpoint_decisions import decide_iteration
++from msplatform.io.manifest_records import file_record
+ 
+ 
+ def write_json(path: Path, value: object) -> Path:
+@@ -104,6 +105,7 @@ class CheckpointFixture:
+         names = self.prior["residual_names"]
+         expected = self.prior["proposed_voltages_v"] if not self.decisions else self.decisions[-1]["proposed_voltages_v"]
+         materialization = {
++            "schema_version": 1, "role": "mrtof_finite_3d_two_prism_voltage_trial", "status": "materialized",
+             "stripe_biases_v": expected[:2], "prism_voltages_v": expected[2:],
+             "target_low_field_tangent_ratio_vy_over_vz": 0.033686,
+             "inputs": {"geometry": "same"}, "target_drift_period_ratio": 25.5,
+@@ -138,11 +140,12 @@ class CheckpointFixture:
+             "renewal": {"lease_id": f"lease-{iteration}", "owner": "owner", "protected_cache_keys": [key]},
+         })
+         baseline = write_json(result / "artifact_capacity_gate_terminal.json", {"schema_version": 1, "role": "artifact_capacity_gate"})
+-        outputs = [{"path": str(path), "sha256": sha(path), "bytes": path.stat().st_size} for path in (obs, mat, identity, protection, baseline)]
++        outputs = [{"path": str(path), "sha256": sha(path), "bytes": path.stat().st_size} for path in (obs, identity, protection, baseline)]
+         manifest = write_json(child / "run_manifest.json", {
+             "schema_version": 2, "role": "simulation_run_manifest", "run_id": child.name,
+             "project": "instrument_assembly", "mode": "oa_mr",
+-            "status": "success", "outputs": outputs,
++            "status": "success", "inputs": {"trial_materialization": file_record(mat, "required_evidence")},
++            "outputs": outputs,
+         })
+         write_json(child / "run_config.json", {"parameters": {
+             "pa_binding_mode": "native_corridor_private_fast_adjust_family__four_instances__n1",
+@@ -287,6 +290,40 @@ class DownstreamWorkpointCheckpointTests(unittest.TestCase):
+         with self.assertRaisesRegex(Exception, "lineage tip"):
+             fixture.reconstruct()
+ 
++    def test_current_trial_refuses_output_only_or_duplicate_materialization_bindings(self):
++        for duplicate in (False, True):
++            with self.subTest(duplicate=duplicate):
++                fixture = self.fixture()
++                child = fixture.children[-1]
++                manifest = json.loads(child.read_text())
++                record = manifest["inputs"]["trial_materialization"]
++                manifest["outputs"].append(record)
++                if not duplicate:
++                    del manifest["inputs"]["trial_materialization"]
++                write_json(child, manifest)
++                fixture.refresh_lineage_manifest_identities()
++                message = ("more than one manifest binding" if duplicate else
++                           "inputs.trial_materialization requires a complete existing file record")
++                with self.assertRaisesRegex(Exception, message):
++                    fixture.reconstruct()
++
++    def test_historical_materialization_is_cold_only_not_reconstructed(self):
++        from msplatform.applications.mr_workpoint_observation import read_trial_materialization
++
++        fixture = self.fixture()
++        child = fixture.children[-1]
++        manifest = json.loads(child.read_text())
++        manifest.update(project="multi_reflection_tof", mode="finite_3d_two_prism_voltage_trial")
++        record = manifest["inputs"].pop("trial_materialization")
++        manifest["outputs"].append(record)
++        write_json(child, manifest)
++        fixture.refresh_lineage_manifest_identities()
++        path, value = read_trial_materialization(child, allow_cold_historical=True)
++        self.assertEqual(path, Path(record["path"]))
++        self.assertEqual(value["status"], "materialized")
++        with self.assertRaisesRegex(Exception, "not verified success"):
++            fixture.reconstruct()
++
+     def test_rejects_materialized_voltage_mismatch(self):
+         fixture = self.fixture()
+         materialization = fixture.children[-1].parent / "results" / "two_prism_trial_materialization.json"
+@@ -294,7 +331,7 @@ class DownstreamWorkpointCheckpointTests(unittest.TestCase):
+         value["stripe_biases_v"][0] += 1
+         write_json(materialization, value)
+         manifest = json.loads(fixture.children[-1].read_text())
+-        next(item for item in manifest["outputs"] if Path(item["path"]).name == materialization.name)["sha256"] = sha(materialization)
++        manifest["inputs"]["trial_materialization"] = file_record(materialization, "required_evidence")
+         write_json(fixture.children[-1], manifest)
+         fixture.refresh_lineage_manifest_identities()
+         with self.assertRaisesRegex(Exception, "materialization differs"):
+diff --git a/tests/contracts/test_simion_tracing_units.py b/tests/contracts/test_simion_tracing_units.py
+index 3e52c2d..0642583 100644
+--- a/tests/contracts/test_simion_tracing_units.py
++++ b/tests/contracts/test_simion_tracing_units.py
+@@ -38,12 +38,20 @@ INERT = inert_wire_source() + r'''
+ import json,sys,time
+ from pathlib import Path
+ p=json.loads(Path(sys.argv[1]).read_text(encoding='utf-8'))
++
++def await_file(path):
++    target=Path(path)
++    deadline=time.monotonic()+120
++    while not target.is_file():
++        if time.monotonic()>=deadline:raise RuntimeError('inert tracing barrier timed out: '+str(target))
++        time.sleep(.05)
++    return target
++
+ if p['kind']=='build':
+     Path(p['iob']).write_bytes(b'INERT_NOT_IOB')
+     print('SINGLE_REFLECTION_IOB=PASS',flush=True)
+ elif p['kind']=='verify':print('SINGLE_REFLECTION_IOB_REOPEN=PASS',flush=True)
+ else:
+-    time.sleep(p.get('delay',0))
+     for ion,row in enumerate(p['rows'],1):
+         pid,t=row['particle_id'],row['instrument_time_us']
+         state=' '.join(f'{a}_mm={row["position_"+a+"_mm"]:.17g}' for a in 'xyz')+' '+' '.join(f'v{a}_mm_per_us={row["velocity_"+a+"_m_s"]/1000:.17g}' for a in 'xyz')
+@@ -53,13 +61,14 @@ else:
+         print(f'TRACE: non_detector_splat ion={ion} instance=3 t={t+1:.17g} {xyz} zmax=0')
+         print("\n".join(terminal_wire_lines(row,ion,p["native_run"],t+1,3)))
+     if p.get('partial'):
+-        deadline=time.monotonic()+120
+-        while not Path(p['wait_for_completion']).is_file():
+-            if time.monotonic()>=deadline:raise RuntimeError('unit_0001 completion signal timed out')
+-            time.sleep(.05)
++        await_file(p['wait_for_ready'])
+         sys.exit(7)
++    if p.get('ready_signal'):
++        Path(p['ready_signal']).touch(exist_ok=False)
++        receipt=json.loads(await_file(p['wait_for_failure_receipt']).read_bytes())
++        assert receipt['operation_id']=='tracing_fly__unit_0002'
++        assert receipt['observation']['exit_code']==7
+     print(f'status,Fly completed. {len(p["rows"])} splats',flush=True)
+-    if p.get('completion_signal'):Path(p['completion_signal']).write_text('complete\n',encoding='utf-8')
+ '''
+ 
+ 
+@@ -325,6 +334,18 @@ class TracingUnitOwnerTests(unittest.TestCase):
+                 if name=='batch_process_owner.ps1':
+                     marker=". (Join-Path $PSScriptRoot 'simion_dispatch_support.ps1')"
+                     text=text.replace(marker,marker+"\nfunction Assert-HostResourceHeavyStage {}\nfunction Get-SystemCpuPercent {return 0}\n")
++                    # Reserve the same fixture-only scheduler slot for units 2 and 4.
++                    # Unit 4 must be pending when the real owner observes unit 2's failure.
++                    prepare_marker = '  $prepare={param($observed)'
++                    self.assertEqual(text.count(prepare_marker), 1)
++                    text = text.replace(prepare_marker, """  if($request.run_id.EndsWith('-tracing-failed')){
++    foreach($fixtureSpec in $specifications){
++      if($fixtureSpec.name -in @('tracing_fly__unit_0002','tracing_fly__unit_0004')){
++        $fixtureSpec | Add-Member -NotePropertyName exclusive_resource_key -NotePropertyValue 'inert-failure-barrier'
++      }
++    }
++  }
++""" + prepare_marker)
+                 (copied/name).write_text(text,encoding='utf-8',newline='\n')
+             actual_single,actual_group=RunSession.run_process,RunSession.run_process_group
+             from msplatform.execution.simion_dispatch import plan_simion_dispatch as actual_plan
+@@ -334,10 +355,15 @@ class TracingUnitOwnerTests(unittest.TestCase):
+                 value={'kind':'fly' if name.startswith('tracing_fly') else ('build' if name.startswith('build_') else 'verify')}
+                 if value['kind']=='fly':
+                     value.update(native_run=key,rows=read_component_particle_states(session.input_dir/'canonical_source_states.parquet')[low:high],
+-                        partial=partial_log,delay=5 if 'failed' in session.run_id and (index==1 or partial_log) else .2)
+-                    if 'failed' in session.run_id:
+-                        if index==1:value['completion_signal']=str(root/'unit_0001.complete')
+-                        if partial_log:value['wait_for_completion']=str(root/'unit_0001.complete')
++                        partial=partial_log)
++                    if session.run_id.endswith('-tracing-failed'):
++                        ready = str(root/'unit_0001.ready')
++                        if index == 1:
++                            ordinal = session.expected_operation_ids.index('tracing_fly__unit_0002') + 1
++                            value.update(ready_signal=ready, wait_for_failure_receipt=str(
++                                session.log_dir/f'operation_{ordinal:04d}.process.json'))
++                        if partial_log:
++                            value['wait_for_ready'] = ready
+                 else:value['iob']=str(session.run_dir/'units'/key/'simion/tracing/instrument.iob')
+                 target=session.declare_file(session.input_dir/(name+'.inert.json'),'required_evidence')
+                 target.write_text(json.dumps(value),encoding='utf-8')
