@@ -77,7 +77,7 @@ class VerifyProjectTests(unittest.TestCase):
 
     def run_gate(self, *arguments, fail="", selected=None):
         env = dict(os.environ, RF_GATE_CALLS=str(self.log), RF_GATE_FAIL=fail,
-                   PYTHONPATH=str(self.root) + os.pathsep + os.environ.get("PYTHONPATH", ""), PYTHONNOUSERSITE="1")
+                   PYTHONPATH=os.pathsep.join((str(self.root / "src"), str(self.root))), PYTHONNOUSERSITE="1")
         entry = str(self.gate)
         command = [PWSH, "-NoProfile", "-File", entry, "-PythonExe", sys.executable, *arguments]
         if selected is not None:
@@ -158,7 +158,7 @@ class VerifyProjectTests(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             results.append(result)
         output = "\n".join(row.stdout for row in results)
-        self.assertEqual(output.count("MULTIPOLE_POWERSHELL_SYNTAX=PASS FILES=2"), 1)
+        self.assertEqual(output.count(f"MULTIPOLE_POWERSHELL_SYNTAX=PASS FILES={self.syntax_file_count}"), 1)
         self.assertEqual(output.count("MULTIPOLE_POWERSHELL_SYNTAX=PREVALIDATED"), 3)
         calls = [json.loads(line) for line in self.log.read_text().splitlines()]
         test_calls = [row for row in calls if row[0].endswith("gate_unittest.py")]

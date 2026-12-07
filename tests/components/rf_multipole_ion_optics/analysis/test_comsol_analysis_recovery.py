@@ -8,8 +8,10 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
+import sysconfig
 import tempfile
 import unittest
+import venv
 from tests.components.rf_multipole_ion_optics.test_support.capacity_fixture import capacity_fixture_source
 from tests.contracts.test_support.host_cpu import install_controlled_cpu_snapshot
 from tests.contracts.test_support.source_copy import copy_scientific_core
@@ -43,6 +45,25 @@ def private_host_environment():
 def write(path, value):
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(value, indent=2)+'\n', encoding='utf-8')
+
+
+def fixture_python(root: Path, source: Path) -> Path:
+    """Pin source for every nested -I invocation, not only the outer PYTHONPATH."""
+    import pyarrow
+
+    builder = venv.EnvBuilder(with_pip=False)
+    isolation = builder.ensure_directories(root)
+    builder.create(root)
+    interpreter = Path(isolation.env_exec_cmd)
+    result = subprocess.run([str(interpreter), '-I', '-B', '-c',
+        'import sysconfig;print(sysconfig.get_path("purelib"))'],
+        cwd=root, check=True, capture_output=True, text=True, timeout=30)
+    library = Path(result.stdout.strip())
+    dependencies = [Path(sysconfig.get_path(name)).resolve() for name in ('purelib', 'platlib')]
+    # An outer interpreter can already be pinned to a managed dependency wheel set.
+    roots = dict.fromkeys([source.resolve()/'src', *dependencies, Path(pyarrow.__file__).resolve().parents[1]])
+    (library/'rf_analysis_fixture.pth').write_text(''.join(f'{path}\n' for path in roots), encoding='utf-8')
+    return interpreter
 
 
 def table(path, rows):
@@ -80,15 +101,24 @@ def parent_fixture(root, *, fault=None, entry_relative=CURRENT_WORKER):
     for row in state:
         row.update(axial_z_mm='0', transverse_x_mm='0', transverse_y_mm='0', divergence_angle_deg='0',
                    elapsed_time_us='0', velocity_axial_m_s='1', velocity_x_m_s='0', velocity_y_m_s='0', time_us='0')
+    # The inert native outputs may be archived CSV, but their mother
+    # population must be bound by the exact authored preflight identity.
+    from msplatform.io.release_state_table import RELEASE_STATE_TABLE_FORMAT, write_release_state_table
+
+    source = inputs/'particle_source.parquet'
+    source_record = write_release_state_table(source, [dict(
+        particle_id=91 if fault == 'mother' else 17,
+        birth_time_s=0.0, x_mm=0.0, y_mm=0.0, z_mm=0.0,
+        vx_m_s=0.0, vy_m_s=0.0, vz_m_s=1.0, mass_amu=100.0, charge_state=1)])
     scientific = dict(multipole_resolved_design=resolved, solver_numerics=numerics,
-                      particle_source_metadata=dict(particle_count=1), engineering_budget=engineering_budget())
+        particle_source_metadata=dict(schema_version=1, role='multipole_canonical_particle_source_metadata',
+            particle_count=1, source_storage_format=RELEASE_STATE_TABLE_FORMAT,
+            source_sha256=source_record['sha256']), engineering_budget=engineering_budget())
     paths = {}
     for name, document in scientific.items():
         path = inputs/(name+'.json')
         write(path, document)
         paths[name] = str(path)
-    source = inputs/'particle_source.csv'
-    table(source, [dict(particle_id='91' if fault == 'mother' else '17', x_mm='0')])
     paths['particle_source'] = str(source)
     if fault == 'science_fail':
         evidence = inputs/'evidence_contract.json'
@@ -370,17 +400,18 @@ class ComsolAnalysisRecoveryTests(unittest.TestCase):
         source = capacity_fixture_source(REPO, root/'fixture_source')
         if not reextract:
             install_controlled_cpu_snapshot(REPO, source)
+        interpreter = fixture_python(root/'fixture_python', source)
         stages = root/'stages.json'
         write(stages, dict(schema_version=1, role='execution_stage_policy', stages={}))
         deployment = root/'environment.json'
         write(deployment, dict(schema_version=1, role='execution_environment',
-            tools=dict(python=sys.executable, powershell=shutil.which('pwsh')),
+            tools=dict(python=str(interpreter), powershell=shutil.which('pwsh')),
             policy=dict(host_state_path=str(root/'host.sqlite3')),
             profiles=dict(test=dict(stage_policy_path=str(stages)))))
         store_root = root/'store'
         environment = private_host_environment()
-        environment['PYTHONPATH'] = str(source/'src')
-        command = [sys.executable, '-m', 'msplatform.cli', 'rf-reanalyze-finite',
+        environment.pop('PYTHONPATH', None)
+        command = [str(interpreter), '-I', '-m', 'msplatform.cli', 'rf-reanalyze-finite',
                    '--workspace', str(root/'workspace'), '--execution-environment', str(deployment),
                    '--environment-profile', 'test', '--artifact-root', str(store_root),
                    *(['--reextract-from-model'] if reextract else []),
@@ -674,8 +705,10 @@ $source.stage_evidence|ConvertTo-Json -Depth 20 -Compress
         self.assertIn('unrecognized arguments: -EvidenceContractPath', outcome.stdout+outcome.stderr)
 
     def test_missing_exports_and_unknown_writer_reject_before_native_work(self):
-        for fault, reason in (('missing', 'REEXTRACTION_REQUIRED'), ('unknown', 'completion'),
-                              ('native_incomplete', 'TRANSPORT_STAGE_EVIDENCE_MISSING')):
+        for fault, reason in (
+                ('missing', 'REEXTRACTION_REQUIRED'),
+                ('unknown', 'Native writer observation lacks its actual process or bound release'),
+                ('native_incomplete', 'TRANSPORT_STAGE_EVIDENCE_MISSING')):
             with self.subTest(fault=fault), tempfile.TemporaryDirectory() as directory:
                 root = Path(directory)
                 _, manifest = parent_fixture(root, fault=fault)

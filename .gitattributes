@@ -23,3 +23,4 @@ docs/history/projects/*/README.md text eol=lf
 docs/history/integrations/README.md text eol=lf
 # Preserve the recorded envelope bytes of this exact historical test witness.
 tests/assembly/fixtures/ip_mr_seed_preparation_capture.json text eol=crlf
+tests/components/rf_multipole_ion_optics/domain/fixtures/retired_shield_connector.json text eol=crlf

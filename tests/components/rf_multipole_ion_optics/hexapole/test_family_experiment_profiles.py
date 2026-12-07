@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any
 
 from msplatform.io.file_identity import repository_text_sha256
+from msplatform.io.rf_transport_source import read_recorded_rf_source
 from msplatform.contracts.machine_contracts import validate_schema
 from msplatform.inputs.rf_design import resolve_design_profile
 from msplatform.inputs.rf_runtime import resolve_runtime_profile
@@ -148,10 +149,6 @@ class FamilyExperimentProfileTests(unittest.TestCase):
             )
             self.assertEqual(
                 baseline["particle_source"]["sha256"],
-                "0125C3AB02B2321EF26A3A913CF6EC04325FD0D48597D2CB439D0CE42411662F",
-            )
-            self.assertEqual(
-                baseline["particle_source"]["sha256"],
                 temporal["particle_source"]["sha256"],
             )
             self.assertEqual(
@@ -176,10 +173,20 @@ class FamilyExperimentProfileTests(unittest.TestCase):
                 ],
                 80,
             )
-            self.assertEqual(
-                statistical["particle_source"]["sha256"],
-                "CE68A6B47DC5726D9C45CBE28E4397A2321D782FAED265067824891AAF4D0FBF",
-            )
+            for profile, count, parquet_sha, origin_sha in (
+                (baseline, 100, "77A3CFE1B1F345F340C7209BA964F5F3D345B3B80CA90F6652FE526765BDAEB1",
+                 "0125C3AB02B2321EF26A3A913CF6EC04325FD0D48597D2CB439D0CE42411662F"),
+                (statistical, 1000, "090C119F132E50AE9376131D4843735DDAD2EEF5F920D182AA5D5AABE79D4A78",
+                 "CE68A6B47DC5726D9C45CBE28E4397A2321D782FAED265067824891AAF4D0FBF"),
+            ):
+                source = profile["particle_source"]
+                binding = source["recorded_source_receipt"]
+                receipt, rows = read_recorded_rf_source(Path(source["path"]), Path(binding["path"]),
+                                                        expected_receipt_sha256=binding["sha256"])
+                self.assertEqual(source["sha256"], parquet_sha)
+                self.assertEqual(receipt["particle_source"]["sha256"], parquet_sha)
+                self.assertEqual(receipt["recorded_origin"]["source_sha256"], origin_sha)
+                self.assertEqual(len(rows), count)
             self.assertEqual(
                 statistical["particle_source"]["profile_id"],
                 "family_mother_sample_v1_n1000",

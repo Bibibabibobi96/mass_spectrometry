@@ -856,12 +856,14 @@ function Invoke-SimionBatchPhase {
  param($PrepareRemaining,$FirstSpecification)
  $observed=if($null-ne$FirstSpecification){@{process_record=@{name='primary-first';specification=@{scheduler_batch=@{index=1}}}}}else{$null}
  $prepared=& $PrepareRemaining $observed
- $script:calls+=@{launched=@($prepared.pending|ForEach-Object{$_.scheduler_batch.index}); retained=[int]($null-ne$observed)}
+ $script:calls+=@{launched=@($prepared.pending|ForEach-Object{$_.scheduler_batch.index}); retained=[int]($null-ne$observed);
+   kernel=@($prepared.pending|ForEach-Object{$_.environment.MULTIPOLE_SIMION_RF_DRIVE_KERNEL_LUA});
+   configurations=@($prepared.pending|ForEach-Object{$_.environment.MULTIPOLE_SIMION_RUN_CONFIG_LUA})}
  return @{resource_budget_exceeded=$false;processes=@(@{exit_code=0});prepared=$prepared}
 }
-$simion='unused';$solverDir='.';$logDir='.';$resourceUsage='unused';$runDir='.';$physicalRunDir=$runDir;$nativeWork='.';$dispatchPlan='unused';$rfDriveKernelLua='unused';$continuationUnits=@{};$continuationPredecessor=$null
+$simion='unused';$solverDir='.';$logDir='.';$resourceUsage='unused';$runDir='.';$physicalRunDir=$runDir;$nativeWork='.';$dispatchPlan='unused';$rfDriveKernelLua='frozen-drive-kernel';$continuationUnits=@{};$continuationPredecessor=$null
 $flyArguments=@('a','b','c','d','e','f','g')
-$batchRuns=@(1,2|ForEach-Object{@{batch=@{index=$_;particle_id_min=$_;particle_id_max=$_};lua_config='unused';fly2='unused'}})
+$batchRuns=@(1,2|ForEach-Object{@{batch=@{index=$_;particle_id_min=$_;particle_id_max=$_};lua_config=('config_'+$_);fly2='unused'}})
 $batchState=[pscustomobject]@{runs=$batchRuns};$replanAction=$null;$pendingRuns=$batchRuns
 function New-TransportBatchRuns {return $batchRuns}
 """ + "\nforeach($name in @('primary','control')){\n$firstSpecification=if($name-eq'primary'){@{name='first'}}else{$null}\n" + block + "\n}\nConvertTo-Json -InputObject $script:calls -Depth 6"
@@ -869,7 +871,9 @@ function New-TransportBatchRuns {return $batchRuns}
                                 cwd=REPO_ROOT, capture_output=True, text=True, timeout=30, check=False)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(json.loads(result.stdout), [
-            {"launched": [2], "retained": 1}, {"launched": [1, 2], "retained": 0},
+            {"launched": [2], "retained": 1, "kernel": ["frozen-drive-kernel"], "configurations": ["config_2"]},
+            {"launched": [1, 2], "retained": 0, "kernel": ["frozen-drive-kernel"] * 2,
+             "configurations": ["config_1", "config_2"]},
         ])
 
     @unittest.skipUnless(shutil.which("pwsh"), "PowerShell 7 required")
@@ -1108,40 +1112,87 @@ $rectangular=$false;$segmentedRodGeometry=($null-ne$design.segmentation.segmente
 
     @unittest.skipUnless(shutil.which("pwsh"), "PowerShell 7 required")
     def test_volume_source_freezes_receipt_and_preserves_particle_bytes(self) -> None:
+        import copy
+
+        from msplatform.components.rf_multipole.source_validation import validate_source
+        from msplatform.inputs.rf_runtime import resolve_runtime_profile
+
+        runtime = resolve_runtime_profile(REPO_ROOT, "rf_multipole_ion_optics",
+                                          "octupole_no_acceleration_full_length_volume_snapshot_n100")
+        selected = runtime["particle_source"]
+        original = Path(selected["path"])
+        recorded = Path(selected["recorded_source_receipt"]["path"])
+        physical = Path(selected["volume_snapshot_receipt"]["path"])
+        originals = {path: path.read_bytes() for path in (original, recorded, physical)}
+        support = REPO_ROOT / "src/msplatform/execution/resources/run_artifact_support.ps1"
         source = RUNNER.read_text(encoding="utf-8")
         block = source[source.index("  $phaseInputs=$null"):source.index("  $sourceFamily=$null")]
-        with tempfile.TemporaryDirectory() as temporary:
-            root = Path(temporary)
-            original = root / "source.csv"
-            original.write_bytes(b"particle_id,x_mm\n7,0.25\n41,-0.5\n")
-            receipt = root / "receipt.json"
-            receipt.write_bytes(b'{"fixture":"inert volume"}')
-            digest = hashlib.sha256(receipt.read_bytes()).hexdigest()
-            for label, expected in (("valid", True), ("tampered", False)):
-                output = root / label
-                output.mkdir()
-                bound = digest if expected else "0" * 64
-                runtime = root / (label + ".json")
-                runtime.write_text(json.dumps({"particle_source": {"volume_snapshot_receipt":
-                    {"path": str(receipt), "sha256": bound}}}), encoding="utf-8")
-                script = root / (label + ".ps1")
-                def quote(value):
-                    return "'" + str(value).replace("'", "''") + "'"
-                script.write_text("$ErrorActionPreference='Stop';Set-StrictMode -Version Latest\n"
-                    + "$inputDir=" + quote(output) + ";$particleSource=Join-Path $inputDir 'particle_source.csv';"
+
+        def quote(value):
+            return "'" + str(value).replace("'", "''") + "'"
+
+        for label, rejection in (
+            ("valid", None),
+            ("physical_missing", "Run input is missing"),
+            ("physical_hash", "Frozen volume-source receipt differs from the selected source authority"),
+            ("typed_missing", "Recorded finite RF requires the selected typed particle table and recorded receipt"),
+            ("recorded_hash", "Frozen recorded-source receipt differs from the selected source authority"),
+        ):
+            with self.subTest(label=label), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary)
+                inputs = root / "inputs"
+                inputs.mkdir()
+                binding = copy.deepcopy(selected)
+                if label == "physical_missing":
+                    binding["volume_snapshot_receipt"]["path"] = str(root / "absent.receipt.json")
+                elif label == "physical_hash":
+                    binding["volume_snapshot_receipt"]["sha256"] = "0" * 64
+                elif label == "typed_missing":
+                    del binding["recorded_source_receipt"]
+                elif label == "recorded_hash":
+                    binding["recorded_source_receipt"]["sha256"] = "0" * 64
+                request = root / "runtime.json"
+                request.write_text(json.dumps({"particle_source": binding}), encoding="utf-8")
+                script = root / "freeze.ps1"
+                script.write_text(
+                    "$ErrorActionPreference='Stop';Set-StrictMode -Version Latest\n"
+                    + ". " + quote(support) + "\n"
+                    + "$inputDir=" + quote(inputs) + ";$sourceExtension='.parquet';"
+                    + "$particleSource=Join-Path $inputDir 'particle_source.parquet';"
                     + "$particleSourceInput=" + quote(original) + ";$hasReleaseSpec=$false;"
-                    + "$resolvedRuntimeDocument=Get-Content -Raw " + quote(runtime) + "|ConvertFrom-Json\n"
-                    + block + "\n'VOLUME_SOURCE_ACCEPTED'\n", encoding="utf-8")
+                    + "$resolvedRuntimeDocument=Get-Content -Raw " + quote(request) + "|ConvertFrom-Json\n"
+                    + "try {\n" + block
+                    + "\n} catch { [Console]::Error.WriteLine($_.Exception.Message); exit 1 }\n"
+                    + "'VOLUME_SOURCE_ACCEPTED'\n", encoding="utf-8",
+                )
                 result = subprocess.run([shutil.which("pwsh"), "-NoProfile", "-File", str(script)],
-                    cwd=root, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30)
-                self.assertEqual(result.returncode == 0, expected, result.stdout + result.stderr)
-                self.assertEqual("VOLUME_SOURCE_ACCEPTED" in result.stdout, expected)
-                if expected:
-                    self.assertEqual((output / "particle_source.csv").read_bytes(), original.read_bytes())
-                    self.assertEqual((output / "particle_source_volume_snapshot_receipt.json").read_bytes(), receipt.read_bytes())
+                                        cwd=root, capture_output=True, encoding="utf-8", timeout=30)
+                self.assertEqual(result.returncode == 0, rejection is None, result.stdout + result.stderr)
+                self.assertEqual("VOLUME_SOURCE_ACCEPTED" in result.stdout, rejection is None)
+                frozen = inputs / "particle_source.parquet"
+                frozen_recorded = inputs / "particle_source_recorded_receipt.json"
+                frozen_physical = inputs / "particle_source_volume_snapshot_receipt.json"
+                if rejection is None:
+                    for current, author in ((frozen, original), (frozen_recorded, recorded), (frozen_physical, physical)):
+                        self.assertEqual(current.read_bytes(), originals[author])
+                    metadata = validate_source(
+                        frozen, runtime["design_profile_resolution"]["resolved_design"], solver="simion",
+                        recorded_source_receipt_path=frozen_recorded,
+                        expected_recorded_receipt_sha256=binding["recorded_source_receipt"]["sha256"],
+                        volume_snapshot_receipt_path=frozen_physical,
+                    )
+                    self.assertTrue(metadata["source_volume_snapshot"])
+                    self.assertEqual(metadata["source_sha256"], binding["sha256"])
+                    self.assertEqual(metadata["particle_count"], 100)
                 else:
-                    self.assertIn("Resolved volume-source receipt differs from its frozen hash", result.stderr)
-                    self.assertFalse((output / "particle_source_volume_snapshot_receipt.json").exists())
+                    self.assertIn(rejection, result.stderr)
+                    if label != "physical_hash":
+                        self.assertFalse(frozen_physical.exists())
+                    else:
+                        self.assertEqual(frozen_physical.read_bytes(), originals[physical])
+                    self.assertFalse((inputs / "particle_source_metadata.json").exists())
+                    self.assertFalse((root / "results").exists())
+                self.assertEqual({path: path.read_bytes() for path in originals}, originals)
 
     def test_build_and_fly_are_serialized_without_nested_reentry(self) -> None:
         source = RUNNER.read_text(encoding="utf-8")

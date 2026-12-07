@@ -60,7 +60,7 @@ request = payload['request']
 assert compile_design_request(request, expected_identity=request['identity']) == payload['compiled']
 validate_resolved_design_contract(source)
 interface = build_assembly_interface(source, geometry_profile_id=None)
-assert interface['schema_version'] == 3
+assert interface['schema_version'] == 5
 assert local_face_conductor_sections.__module__ == 'msplatform.components.rf_multipole.face_sections'
 print(json.dumps([dataclasses.asdict(r) for r in local_face_conductor_sections(source, side='exit')]))
 '''
@@ -72,7 +72,8 @@ print(json.dumps([dataclasses.asdict(r) for r in local_face_conductor_sections(s
         with tempfile.TemporaryDirectory() as directory:
             child = subprocess.run([sys.executable, "-I", "-X", "utf8", "-c", script, str(src)],
                 input=json.dumps(payload), capture_output=True, text=True, encoding="utf-8",
-                cwd=directory, timeout=15, check=True)
+                cwd=directory, timeout=15, check=False)
+        self.assertEqual(child.returncode, 0, child.stderr)
         from dataclasses import asdict
         expected = json.loads(json.dumps([asdict(r) for r in local_face_conductor_sections(source, side="exit")]))
         self.assertEqual(json.loads(child.stdout), expected)

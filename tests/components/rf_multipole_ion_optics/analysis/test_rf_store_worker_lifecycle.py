@@ -364,6 +364,15 @@ if($EvidenceContractPath){
 }
 Write-RunJson -Path $package.summary -Value @{schema_version=1;role='rf_store_test_summary';status='success'}
 if($NoReceipt){throw 'INERT_WORKER_FAILURE'}
+# Exercise the real typed finite-worker publication path without writing the
+# protected owner configuration or invoking COMSOL.
+$owner=Get-Content -LiteralPath $package.run_config -Raw -Encoding UTF8|ConvertFrom-Json -AsHashtable
+if(-not $package.ContainsKey('configuration_contribution')){throw 'Missing private configuration contribution request'}
+$contribution=@{role='multipole_resolved_comsol_run_config';schema_version=$owner.schema_version;
+    run_id=$owner.run_id;project=$owner.project;mode=$owner.mode;artifact_retention=$owner.artifact_retention;
+    project_root=$package.path_context.source_root;inputs=@{};parameters=@{fixture_observed=$true};
+    provenance=@{software_fixture=$true}}
+Write-RunJson -Path $package.configuration_contribution -Value $contribution
 Write-RfStoreWorkerCompletion -Request $request -Status $(if($Fail){'failed'}else{'success'}) `
     -Summary @{schema_version=1;role='rf_store_test_summary';functional_gate=$(if($Fail){'FAIL'}else{'PASS'})} `
     -OutputPaths @($package.summary) -RequiredOutputPaths @($package.summary) `
@@ -480,7 +489,13 @@ class RfStoreWorkerLifecycleTests(RfStoreWorkerFixture):
         completion = json.loads((run / "results/execution_completion.json").read_text(encoding="utf-8"))
         self.assertEqual(completion["writer_completion"]["operations"], [])
         self.assertTrue((run / "inputs/store_worker_request.json").is_file())
-        self.assertTrue((run / "results/store_worker_completion.json").is_file())
+        receipt = json.loads((run / "results/store_worker_completion.json").read_text(encoding="utf-8"))
+        config = json.loads((run / "run_config.json").read_text(encoding="utf-8"))
+        self.assertIs(config["parameters"]["fixture_observed"], True)
+        self.assertIs(config["provenance"]["software_fixture"], True)
+        contribution = Path(receipt["configuration_contribution"]["path"])
+        self.assertFalse(contribution.is_relative_to(run))
+        self.assertFalse(contribution.exists())
         from msplatform.execution.manifest_verification import verify_run_manifest
         verify_run_manifest(run / "run_manifest.json", require_status="success",
             require_project="rf_multipole_ion_optics", require_run_id=run_id,
@@ -523,6 +538,7 @@ class RfStoreWorkerLifecycleTests(RfStoreWorkerFixture):
         self.assertEqual(self.store.asset_status(asset)["state"], "publishing")
         self.assertTrue((run / "run_config.json").is_file())
         self.assertFalse((run / "results" / "execution_completion.json").exists())
+        self.assertFalse((run / "results" / "store_worker_completion.json").exists())
         with self.assertRaises(KeyError):
             with self.store.claim_verified(asset):
                 self.fail("unconfirmed writer evidence became reusable")

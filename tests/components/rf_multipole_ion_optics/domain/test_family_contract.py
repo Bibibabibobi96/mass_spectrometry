@@ -27,14 +27,6 @@ from msplatform.particle_release.paired_mass_scan import build_paired_particle_r
 REPO_ROOT = Path(__file__).parents[4]
 SIMION_RUNNER = REPO_ROOT / "src/msplatform/applications/resources/run_simion_finite_3d_transport.ps1"
 SIMION_PROGRAM = REPO_ROOT / "src/msplatform/adapters/simion/resources/simion_transport.lua"
-PROJECTS = tuple(
-    ("rf_multipole_ion_optics", "workflows/no_collision_transport", f"{variant}_{profile}")
-    for variant, profile in (
-        ("quadrupole", "no_acceleration_full_length"),
-        ("hexapole", "segmented_rod_axial_acceleration"),
-        ("octupole", "no_acceleration_full_length"),
-    )
-)
 
 
 def load_json(path: Path) -> dict:
@@ -71,22 +63,17 @@ class MultipoleFamilyContractTests(unittest.TestCase):
         self.assertIn("Copy-VerifiedRunInput", runner)
         self.assertIn("multipole_rf_drive_kernel.lua", runner)
         self.assertIn("simion_rf_drive_kernel=$rfDriveKernelLua", runner)
-        self.assertIn(
-            "$env:MULTIPOLE_SIMION_RF_DRIVE_KERNEL_LUA=$rfDriveKernelLua",
-            runner,
-        )
+        # Actual first-observation and remaining-worker bindings are exercised
+        # through production dispatch in test_simion_runner_contract.
+        self.assertNotIn("$env:MULTIPOLE_SIMION_RF_DRIVE_KERNEL_LUA=", runner)
         self.assertIn(
             "os.getenv('MULTIPOLE_SIMION_RF_DRIVE_KERNEL_LUA')",
             program,
         )
         self.assertNotIn("common/simion/rf_drive.lua", program)
 
-        for project_id, entry_directory, _ in PROJECTS:
-            entry_root = REPO_ROOT / "src/msplatform/adapters/simion/resources"
-            launcher_name = "run_simion_finite_3d_transport.ps1"
-            launcher = (entry_root / launcher_name).read_text(encoding="utf-8-sig")
-            self.assertIn("rf_store_worker.ps1", launcher)
-            self.assertNotIn("simion_rf_drive.lua", launcher)
+        self.assertIn("execution/resources/rf_store_worker.ps1", runner)
+        self.assertNotIn("simion_rf_drive.lua", runner)
 
     @unittest.skipUnless(shutil.which("pwsh"), "PowerShell 7 required")
 

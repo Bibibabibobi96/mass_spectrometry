@@ -41,6 +41,17 @@ class ComsolSourceDomainTests(unittest.TestCase):
         cls.receipt = Path(
             cls.runtime["particle_source"]["volume_snapshot_receipt"]["path"]
         )
+        recorded = cls.runtime["particle_source"]["recorded_source_receipt"]
+        cls.recorded_source_options = dict(
+            recorded_source_receipt_path=Path(recorded["path"]),
+            expected_recorded_receipt_sha256=recorded["sha256"],
+            volume_snapshot_receipt_path=cls.receipt,
+        )
+        cls.recorded_source_arguments = [
+            "--recorded-source-receipt", recorded["path"],
+            "--expected-recorded-receipt-sha256", recorded["sha256"],
+            "--volume-snapshot-receipt", str(cls.receipt),
+        ]
 
     @unittest.skipUnless(shutil.which("pwsh"), "PowerShell 7 required")
     def test_finite_consumer_passes_comsol_policy_to_real_preflight(self):
@@ -72,7 +83,7 @@ ConvertTo-Json -InputObject @($preflightArguments) -Compress
             self.assertEqual(args.returncode, 0, args.stdout + args.stderr)
             actual = subprocess.run(
                 [sys.executable, *json.loads(args.stdout),
-                 "--volume-snapshot-receipt", str(self.receipt)],
+                 *self.recorded_source_arguments],
                 cwd=REPO, capture_output=True, text=True, encoding="utf-8", timeout=30,
             )
             self.assertNotEqual(actual.returncode, 0)
@@ -87,7 +98,7 @@ ConvertTo-Json -InputObject @($preflightArguments) -Compress
                 self.source,
                 self.resolved,
                 solver="comsol",
-                volume_snapshot_receipt_path=self.receipt,
+                **self.recorded_source_options,
             )
 
     def test_existing_unselected_or_simion_preflight_does_not_gain_comsol_policy(self):
@@ -97,7 +108,7 @@ ConvertTo-Json -InputObject @($preflightArguments) -Compress
                     self.source,
                     self.resolved,
                     solver=solver,
-                    volume_snapshot_receipt_path=self.receipt,
+                    **self.recorded_source_options,
                 )
                 self.assertEqual(metadata["particle_count"], 100)
                 self.assertNotIn("comsol_domain_validation", metadata)
@@ -119,7 +130,7 @@ ConvertTo-Json -InputObject @($preflightArguments) -Compress
             self.source,
             resolved,
             solver="comsol",
-            volume_snapshot_receipt_path=self.receipt,
+            **self.recorded_source_options,
         )
         self.assertEqual(metadata["comsol_domain_validation"]["particle_count"], 100)
         self.assertEqual(metadata["comsol_domain_validation"]["z_min_mm"], -3.0)
@@ -210,8 +221,7 @@ ConvertTo-Json -InputObject @($preflightArguments) -Compress
                     str(self.source),
                     "--resolved-design",
                     str(resolved),
-                    "--volume-snapshot-receipt",
-                    str(self.receipt),
+                    *self.recorded_source_arguments,
                     "--solver",
                     "comsol",
                     "--output",
@@ -250,6 +260,12 @@ ConvertTo-Json -InputObject @($preflightArguments) -Compress
             receipt.unlink()
         if mode == "undeclared":
             resolved["particle_source"].pop("volume_snapshot_receipt")
+        if mode in {"recorded_missing", "recorded_tampered"}:
+            binding = resolved["particle_source"]["recorded_source_receipt"]
+            damaged = self.root / "recorded-receipt.json"
+            if mode == "recorded_tampered":
+                damaged.write_bytes(Path(binding["path"]).read_bytes() + b" ")
+            binding["path"] = str(damaged)
         snapshot = self.root / "resolved_runtime.json"
         snapshot.write_text(json.dumps(resolved), encoding="utf-8")
         design = self.root / "resolved_design.json"
@@ -275,7 +291,7 @@ ConvertTo-Json -InputObject @($preflightArguments) -Compress
             return "'" + str(value).replace("'", "''") + "'"
 
         script = self.root / "source_prepare.ps1"
-        body = "\n$ErrorActionPreference='Stop';Set-StrictMode -Version Latest\n$repoRoot=@@REPO@@;$runner=@@RUNNER@@;$testRoot=@@ROOT@@\n. (Join-Path $repoRoot 'src/msplatform/execution/resources/run_artifact_support.ps1')\n$inputDir=Join-Path $testRoot 'inputs';New-Item -ItemType Directory -Path $inputDir -Force|Out-Null\n$compiledRuntime=Get-Content -LiteralPath @@IR@@ -Raw -Encoding UTF8|ConvertFrom-Json -Depth 100\n$particleSourceInput=@@SOURCE@@;$sourceFamilyInput=$null;$OperatingPointId='fixture'\nif(@@CONFLICT@@){$sourceFamilyInput=Join-Path $testRoot 'family.json';'{}'|Set-Content -LiteralPath $sourceFamilyInput -Encoding utf8}\n$codeRoot=$repoRoot;$resolved=@@DESIGN@@;$python=@@PYTHON@@\n$tokens=$null;$errors=$null;$ast=[System.Management.Automation.Language.Parser]::ParseFile($runner,[ref]$tokens,[ref]$errors)\nif($errors.Count){throw 'production runner parse failed'}\n$start=@($ast.FindAll({param($node)$node-is[System.Management.Automation.Language.AssignmentStatementAst]-and$node.Left-is[System.Management.Automation.Language.VariableExpressionAst]-and$node.Left.VariablePath.UserPath-eq'particleSource'},$true))[0].Extent.StartOffset\n$end=@($ast.FindAll({param($node)$node-is[System.Management.Automation.Language.AssignmentStatementAst]-and$node.Left-is[System.Management.Automation.Language.VariableExpressionAst]-and$node.Left.VariablePath.UserPath-eq'sourceMeta'},$true))[0].Extent.EndOffset\n$source=Get-Content -LiteralPath $runner -Raw -Encoding UTF8\nInvoke-Expression $source.Substring($start,$end-$start)\nif(-not$sourceMeta.source_volume_snapshot){throw 'actual preflight missed snapshot semantics'}\nif(-not$volumeSnapshotReceipt-or-not(Test-Path -LiteralPath $volumeSnapshotReceipt)){throw 'frozen receipt absent'}\nif([string]$volumeReceiptIdentity.sha256-ne[string]$compiledRuntime.particle_source.volume_snapshot_receipt.sha256){throw 'receipt identity differs'}\nWrite-Output 'ACTUAL_COMSOL_SOURCE_PREPARE=PASS SNAPSHOT=true'\n"
+        body = "\n$ErrorActionPreference='Stop';Set-StrictMode -Version Latest\n$repoRoot=@@REPO@@;$runner=@@RUNNER@@;$testRoot=@@ROOT@@\n. (Join-Path $repoRoot 'src/msplatform/execution/resources/run_artifact_support.ps1')\n$inputDir=Join-Path $testRoot 'inputs';New-Item -ItemType Directory -Path $inputDir -Force|Out-Null\n$compiledRuntime=Get-Content -LiteralPath @@IR@@ -Raw -Encoding UTF8|ConvertFrom-Json -Depth 100\n$particleSourceInput=@@SOURCE@@;$sourceFamilyInput=$null;$OperatingPointId='fixture'\nif(@@CONFLICT@@){$sourceFamilyInput=Join-Path $testRoot 'family.json';'{}'|Set-Content -LiteralPath $sourceFamilyInput -Encoding utf8}\n$codeRoot=$repoRoot;$resolved=@@DESIGN@@;$python=@@PYTHON@@\n$tokens=$null;$errors=$null;$ast=[System.Management.Automation.Language.Parser]::ParseFile($runner,[ref]$tokens,[ref]$errors)\nif($errors.Count){throw 'production runner parse failed'}\n$start=@($ast.FindAll({param($node)$node-is[System.Management.Automation.Language.AssignmentStatementAst]-and$node.Left-is[System.Management.Automation.Language.VariableExpressionAst]-and$node.Left.VariablePath.UserPath-eq'sourceExtension'},$true))[0].Extent.StartOffset\n$end=@($ast.FindAll({param($node)$node-is[System.Management.Automation.Language.AssignmentStatementAst]-and$node.Left-is[System.Management.Automation.Language.VariableExpressionAst]-and$node.Left.VariablePath.UserPath-eq'sourceMeta'},$true))[0].Extent.EndOffset\n$source=Get-Content -LiteralPath $runner -Raw -Encoding UTF8\nInvoke-Expression $source.Substring($start,$end-$start)\nif(-not$sourceMeta.source_volume_snapshot){throw 'actual preflight missed snapshot semantics'}\nif($sourceMeta.source_storage_format-cne'release_state_parquet_v1'-or $sourceMeta.source_sha256-cne$compiledRuntime.particle_source.sha256-or $sourceMeta.recorded_source_receipt_sha256-cne$compiledRuntime.particle_source.recorded_source_receipt.sha256){throw 'typed source or recorded origin binding lost'}\nif(-not$volumeSnapshotReceipt-or-not(Test-Path -LiteralPath $volumeSnapshotReceipt)){throw 'frozen receipt absent'}\nif([string]$volumeReceiptIdentity.sha256-ne[string]$compiledRuntime.particle_source.volume_snapshot_receipt.sha256){throw 'receipt identity differs'}\nWrite-Output 'ACTUAL_COMSOL_SOURCE_PREPARE=PASS SNAPSHOT=true'\n"
         replacements = {
             "REPO": quote(REPO),
             "RUNNER": quote(REPO / "src/msplatform/applications/resources/run_finite_3d_transport.ps1"),
@@ -309,7 +325,7 @@ ConvertTo-Json -InputObject @($preflightArguments) -Compress
     def test_actual_comsol_source_prepare_rejects_missing_changed_or_conflicting_receipt(
         self,
     ):
-        for mode in ("missing", "tampered", "undeclared", "conflict"):
+        for mode in ("missing", "tampered", "undeclared", "conflict", "recorded_missing", "recorded_tampered"):
             with self.subTest(mode=mode):
                 with tempfile.TemporaryDirectory() as temporary:
                     self.root = Path(temporary)
@@ -320,7 +336,9 @@ ConvertTo-Json -InputObject @($preflightArguments) -Compress
                 expected = {
                     "missing": "Run input is missing",
                     "tampered": "Resolved COMSOL volume receipt differs from its frozen identity",
-                    "undeclared": "source plane differs from resolved design",
+                    "undeclared": "recorded RF source requires its explicit physical volume receipt",
+                    "recorded_missing": "Run input is missing",
+                    "recorded_tampered": "Resolved COMSOL recorded particle receipt differs from its frozen identity",
                     "conflict": "volume-source receipt cannot be combined with an energy override",
                 }
                 self.assertIn(expected[mode], execution.stdout + execution.stderr)

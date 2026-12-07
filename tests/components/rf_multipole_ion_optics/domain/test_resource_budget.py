@@ -802,8 +802,10 @@ function Get-FiniteComsolWriterCompletion {param($State,$RunId)
  if($scenario-like'receipt_unknown*'){throw 'receipt-unknown'}
  return @{operations=@();resource_releases=@()}
 }
-function Invoke-ResourceBudgetedProcess {param($Limits,$RunDir,$UsagePath,$FilePath,$ArgumentList)
+function Invoke-ResourceBudgetedProcess {param($Limits,$RunDir,$TrackedScratch,$UsagePath,$FilePath,$ArgumentList)
  if($Limits.wall_clock_seconds-ne30){throw 'resolved-limits-not-forwarded'}
+ if($RunDir-cne$physicalRun-or$TrackedScratch-cne$privateWork-or
+    -not(Test-Path -LiteralPath $sourceWirePath -PathType Leaf)){throw 'Physical run, private wire or scratch accounting changed'}
  $carrier=ConvertFrom-Json -InputObject $ArgumentList[([Array]::IndexOf($ArgumentList,'-HostContextJson')+1)] -AsHashtable
  if(@(Compare-Object @('workspace','python_executable','host_state_path','policy_path') @($carrier.Keys)).Count-or@($carrier.Values|Where-Object{[string]::IsNullOrWhiteSpace([string]$_)}).Count){throw 'Incomplete explicit host carrier'}
  if($carrier.python_executable-ne'@@PYTHON@@'-or$ArgumentList[([Array]::IndexOf($ArgumentList,'-WorkingDirectory')+1)]-ne$codeRoot-or$ArgumentList[([Array]::IndexOf($ArgumentList,'-ComsolLauncherPath')+1)]-ne(Join-Path $env:COMSOL_64_ROOT 'bin/win64/comsolmphserver.exe')-or$ArgumentList[([Array]::IndexOf($ArgumentList,'-MatlabRootPath')+1)]-ne$env:MATLAB_R2025B_ROOT){throw 'Actual deployment argv was not carried'}
@@ -815,11 +817,19 @@ $env:COMSOL_64_ROOT=Join-Path '@@CODE@@' 'TEST_ONLY_COMSOL'
 $env:MATLAB_R2025B_ROOT=Join-Path '@@CODE@@' 'TEST_ONLY_MATLAB'
 $script:HostResourceExecutionContext=@{workspace='@@CODE@@';python_executable='@@PYTHON@@';host_state_path=(Join-Path '@@CODE@@' host.sqlite3);policy_path='@@POLICY@@'}
 $RunId='fixture';$resolvedBudget=@{limits=[pscustomobject]@{wall_clock_seconds=30}};$runDir='.';$resourceUsage='unused';$pwsh='unused';$codeRoot='@@CODE@@';$task='unused';$report='unused';$workspacePaths=@{host_resource_state_path='unused'}
+$physicalRun=Join-Path $codeRoot 'artifact-run'
+$privateWork=Join-Path $codeRoot 'native-work'
+$null=New-Item -ItemType Directory -Path $physicalRun,$privateWork
+$sourceWirePath=Join-Path $privateWork 'finite_source_wire.csv'
+$solverSourceWire=$sourceWirePath
 foreach($scenario in @('success','child_failure','postprocess_denied','receipt_unknown','receipt_unknown_native_failure','inherited_light','inherited_heavy')){
  $script:events=@()
- $workerState=@{host_lease=@{inherited=($scenario-like'inherited_*');heavy=($scenario-eq'inherited_heavy');token='prepare';role='COMSOL';stage='prepare';environment_set=$false;completed_work_processes=@();state_path='unused'};native_attempted=$false;wrapper_observation=$null;launcher_receipt='unused';writer_unknown=$false}
+ [IO.File]::WriteAllText($sourceWirePath,'private inert wire')
+ $workerState=@{artifact_run_dir=$physicalRun;native_work=$privateWork;host_lease=@{inherited=($scenario-like'inherited_*');heavy=($scenario-eq'inherited_heavy');token='prepare';role='COMSOL';stage='prepare';environment_set=$false;completed_work_processes=@();state_path='unused'};native_attempted=$false;wrapper_observation=$null;launcher_receipt='unused';writer_unknown=$false}
  $caught='';$failure=$null;try{& $dispatch}catch{$failure=$_;$caught=$_.Exception.Message}
  $sequence=$script:events-join','
+ $stopProved=$scenario-in@('success','postprocess_denied','inherited_heavy')
+ if((Test-Path -LiteralPath $sourceWirePath)-eq$stopProved){throw "Private wire cleanup no longer tracks proven stop: $scenario"}
  switch($scenario){
  'success' {if($caught-or$sequence-ne'release:prepare,child-start,receipt-check,enter:postprocess'){throw "success:$caught/$sequence"}}
  'child_failure' {if($caught-ne'child-original-failure'-or$sequence-ne'release:prepare,child-start'){throw "primary:$caught/$sequence"}}
@@ -2579,6 +2589,7 @@ foreach($fail in @($false,$true)){
 . '{REPO_ROOT / "src/msplatform/execution/resources/resource_process_support.ps1"}'
 function Get-RunDirectoryBytes {{ param($RunDir) return [int64]128 }}
 $runDir='{root}';$runRoot=$runDir;$run=$runDir;$RunDirectory=$runDir;$OutputDirectory=$runDir;$phaseDirectory=$runDir
+$meterRunDir=$runDir;$observedRunDir=$runDir
 $usage=Join-Path $runDir 'usage.json'
 $usagePath=$usage
 $item=@{{path=$usage}}
@@ -2592,7 +2603,9 @@ function Complete-ResourceUsage {{
     @{{status='running';peak_run_directory_bytes=0;limits=@{{fixture=42}}}} |
         ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $UsagePath
     $script:boundUsagePath=$UsagePath
-    & $actualComplete @PSBoundParameters
+    $script:boundRunDir=$RunDir
+    $script:completedUsage=& $actualComplete @PSBoundParameters
+    return $script:completedUsage
 }}
 $count=0
 foreach($folder in @('src/msplatform','tools/repository')){{
@@ -2621,9 +2634,11 @@ foreach($folder in @('src/msplatform','tools/repository')){{
             $node.GetCommandName()-eq'Complete-ResourceUsage'
         }},$true))
         foreach($call in $calls){{
-            $completed=. ([scriptblock]::Create($call.Extent.Text))
+            $script:boundUsagePath=$null;$script:boundRunDir=$null;$script:completedUsage=$null
+            $null=. ([scriptblock]::Create($call.Extent.Text))
+            if($boundRunDir-ne$runDir-or-not$boundUsagePath){{throw ('Usage finalization did not bind physical run/receipt: '+$source.FullName)}}
             $receipt=Get-Content -LiteralPath $boundUsagePath -Raw|ConvertFrom-Json
-            if($completed-ne$true-or$receipt.status-ne'completed'-or
+            if($completedUsage-ne$true-or$receipt.status-ne'completed'-or
                 $receipt.final_retained_bytes-ne128-or$receipt.limits.fixture-ne42){{
                 throw ('Completion receipt changed: '+$source.FullName)
             }}
