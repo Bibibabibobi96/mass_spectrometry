@@ -13,7 +13,7 @@ from msplatform.execution.recorded_file_removal import write_json_atomic
 from msplatform.execution.retention import classify_file
 from msplatform.execution.run_session import RunSession
 from msplatform.io.file_identity import guarded_file_identity
-from msplatform.io.manifest_records import file_record, validate_file_record
+from msplatform.io.manifest_records import file_record, validate_file_record, verify_record
 from msplatform.storage import ArtifactStore
 
 _FILE_OPTIONS = {
@@ -226,9 +226,39 @@ def _read_worker_completion(session: RunSession, receipt: Path, run_id: str, *,
     return document
 
 
+def _verify_budget_refusal(session, receipt, completed, failure, native_work, baseline, budget):
+    """Allow only an observed stopped prepare refusal under owner evidence capacity."""
+    authorized, compact = budget
+    summary = completed["summary"]
+    refused = summary.get("admission_failure")
+    writer = completed["writer_completion"]
+    exception = completed["exception"]
+    if (failure is None or completed["status"] != "failed" or summary.get("failure_stage") != "prepare"
+            or not isinstance(refused, dict) or set(refused) != {"reason", "required_new_bytes", "authorized_new_bytes"}
+            or refused["reason"] != "new_payload_budget_insufficient"
+            or type(refused["required_new_bytes"]) is not int or refused["required_new_bytes"] < compact
+            or type(refused["authorized_new_bytes"]) is not int or refused["authorized_new_bytes"] != authorized
+            or not isinstance(exception, dict) or not exception.get("message")
+            or summary.get("failure_reason") != exception["message"]
+            or writer != {"operations": [], "resource_releases": []}
+            or "configuration_contribution" in completed or completed["output_paths"]
+            or [session.canonical_path(path) for path in completed["required_output_paths"]]
+            != [session.artifact_run_dir / "summary.json"]):
+        raise ValueError("RF analysis refusal does not bind a stopped, pre-science budget rejection")
+    entries = {path for path in session.artifact_run_dir.rglob("*")}
+    if entries != baseline.keys() | {receipt} or receipt.is_symlink() or any(native_work.iterdir()):
+        raise ValueError("RF analysis refusal cannot publish new payload or private worker output")
+    for path, record in baseline.items():
+        if path.is_symlink() or (record is None and not path.is_dir()):
+            raise ValueError("RF analysis refusal changed an owner path")
+        if record is not None:
+            verify_record("RF budget refusal owner file", record)
+
+
 def _execute_worker(session: RunSession, *, script: Path, arguments: _NativeArguments, run_id: str,
                     input_paths: Sequence[Path], use_job: bool = False,
-                    configuration_role: str | None = None) -> dict[str, Any]:
+                    configuration_role: str | None = None,
+                    refusal_budget: tuple[int, int] | None = None) -> dict[str, Any]:
     native_work = session.native_work_directory()
     package = dict(native_work=str(native_work), artifact_run_dir=str(session.artifact_run_dir), run_dir=str(session.run_dir),
         run_directory=str(session.run_dir), input_dir=str(session.input_dir), result_dir=str(session.result_dir),
@@ -257,6 +287,9 @@ def _execute_worker(session: RunSession, *, script: Path, arguments: _NativeArgu
     if configuration_path is not None:
         paths.append(session.run_config)
     records = [file_record(path, "required_evidence") for path in dict.fromkeys(paths) if path.is_file()]
+    baseline = ({path: file_record(path) if path.is_file() else None
+                 for path in session.artifact_run_dir.rglob("*")}
+                if refusal_budget is not None else None)
     validate_recorded_writer_completions(input_paths)
     failure = None
     try:
@@ -306,6 +339,8 @@ def _execute_worker(session: RunSession, *, script: Path, arguments: _NativeArgu
             allow_configuration_contribution=configuration_path is not None)
         if failure is not None and completed["status"] == "success":
             raise ValueError("RF worker failed after reporting success")
+        if refusal_budget is not None:
+            _verify_budget_refusal(session, receipt, completed, failure, native_work, baseline, refusal_budget)
         session.mark_native_work_writer_uncertain(False)
         outputs = [session.canonical_path(path) for path in completed["output_paths"]]
         required = [session.canonical_path(path) for path in completed["required_output_paths"]]

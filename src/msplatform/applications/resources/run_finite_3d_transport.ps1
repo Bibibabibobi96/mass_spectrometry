@@ -956,7 +956,10 @@ function Invoke-FiniteComsolAnalysisChild {
     [long]$resultAndCloseout=[long]$analysisBudget.limits.compact_final_retained_bytes
     [long]$requiredNew=$codeBytes+$inputBytes+$inventoryBytes+$resultAndCloseout
     [long]$commitment=[long]$analysisBudget.limits.transient_run_directory_bytes
-    if($commitment-lt$requiredNew){throw "Analysis new-payload budget is insufficient: required=$requiredNew (code=$codeBytes inputs=$inputBytes inventory=$inventoryBytes results_and_closeout=$resultAndCloseout), authorized=$commitment; referenced native/CSV new bytes=0."}
+    if($commitment-lt$requiredNew){
+      $state.admission_failure=@{reason='new_payload_budget_insufficient';required_new_bytes=$requiredNew;authorized_new_bytes=$commitment}
+      throw "Analysis new-payload budget is insufficient: required=$requiredNew (code=$codeBytes inputs=$inputBytes inventory=$inventoryBytes results_and_closeout=$resultAndCloseout), authorized=$commitment; referenced native/CSV new bytes=0."
+    }
     $forecast=@{copied_source_bytes=$codeBytes;frozen_small_input_bytes=$inputBytes;code_inventory_bytes=$inventoryBytes;
       result_and_closeout_allowance_bytes=$resultAndCloseout;required_new_bytes=$requiredNew;committed_new_bytes=$commitment;
       referenced_native_and_csv_new_bytes=0;authority='explicit analysis engineering budget; no parent native commitment'}
@@ -1017,6 +1020,7 @@ function Invoke-FiniteComsolAnalysisChild {
     if(-not$state.finalization_started){
       $failed=@{schema_version=1;role='multipole_finite_3d_transport_summary';failure_stage=$state.phase;
         failure_reason=$failure.Exception.Message;recovery_action='repair_analysis_and_create_new_analysis_child'}
+      if($state.Contains('admission_failure')){$failed.admission_failure=$state.admission_failure}
       try{$null=Write-FiniteComsolCompletion -Context $storeRequest -State $state -RunId $RunId -Status failed -Summary $failed -OriginalFailure $failure `
         -Outputs @((Get-ChildItem -LiteralPath $package.result_dir -File|ForEach-Object FullName)) -Required @($package.summary)}catch{$failure.Exception.Data['failure_closure_error']=$_.Exception.Message}
     }

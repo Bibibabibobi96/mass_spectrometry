@@ -687,9 +687,20 @@ $source.stage_evidence|ConvertTo-Json -Depth 20 -Compress
             outcome, result, child = self.invoke(root, manifest, transient=1)
             self.assertNotEqual(outcome.returncode, 0)
             self.assertIn('new-payload budget is insufficient', outcome.stdout+outcome.stderr)
-            self.assertEqual(json.loads(result.read_text(encoding='utf-8-sig'))['failure_stage'], 'prepare')
-            self.assertEqual(json.loads((child/'run_manifest.json').read_text(encoding='utf-8-sig'))['status'], 'failed')
-            self.assertFalse((child/'logs/comsol_launcher_completion.json').exists())
+            summary = json.loads(result.read_text(encoding="utf-8-sig"))
+            receipt = json.loads((child / "results/store_worker_completion.json").read_text(encoding="utf-8-sig"))
+            self.assertEqual((summary["failure_stage"], receipt["status"], receipt["writers_stopped"]), ("prepare", "failed", True))
+            refusal = summary["admission_failure"]
+            self.assertEqual(refusal, receipt["summary"]["admission_failure"])
+            self.assertEqual(refusal["authorized_new_bytes"], 1)
+            self.assertGreater(refusal["required_new_bytes"], 1)
+            self.assertEqual(receipt["writer_completion"], {"operations": [], "resource_releases": []})
+            self.assertNotIn("configuration_contribution", receipt)
+            request = json.loads((child / "inputs/execution_request.json").read_text(encoding="utf-8-sig"))
+            self.assertEqual(request["capacity"]["committed_new_bytes"], 1)
+            self.assertEqual(json.loads((child / "run_manifest.json").read_text(encoding="utf-8-sig"))["status"], "failed")
+            self.assertFalse((child / "logs/comsol_launcher_completion.json").exists())
+            self.assertFalse(list((child / "results").glob("*.parquet")))
             self.assertEqual(manifest.read_bytes(), before)
 
     def test_public_wrapper_rejects_scientific_override_before_parent_or_solver_work(self):

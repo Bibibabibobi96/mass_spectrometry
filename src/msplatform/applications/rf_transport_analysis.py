@@ -7,13 +7,14 @@ from importlib.resources import files
 from pathlib import Path
 
 from msplatform.contracts.artifact_naming import validate_run_id
+from msplatform.execution.capacity_policy import capture_capacity_policy
 from msplatform.execution.completion import no_particle_batch_completion_api
 from msplatform.execution.native_source_guard import guard_historical_run
-from msplatform.execution.owner import run_managed_stage
+from msplatform.execution.owner import run_managed_stage, standalone_native_store
 from msplatform.execution.rf_worker import (
     _execute_worker, _json, _worker_paths, _limits_from_budget, _limits_from_interface, _project_options,
 )
-from msplatform.io.manifest_records import file_record, require_completed_terminal_publication
+from msplatform.io.manifest_records import file_record, guarded_input_records, require_completed_terminal_publication
 
 
 def _selected_run(path: Path) -> str:
@@ -59,16 +60,50 @@ def _analyse(script_name, action, mode, options, *, context, artifact_store, run
             guards.enter_context(guard_historical_run(file_record(parent, "required_evidence"),
                 expected_project="rf_multipole_ion_optics", expected_mode=source_mode,
                 stopped_receipt_record=file_record(stopped_receipt, "required_evidence")))
-        return run_managed_stage(context, artifact_store=artifact_store,
-            descriptor={"project": "rf_multipole_ion_optics", "mode": mode, "software": ["Python 3.11"]},
-            run_id=run_id, payload={"calculation": action, "arguments": arguments},
-            committed_new_bytes=limits["transient_run_directory_bytes"], commitment_inputs=commitments,
-            retention=retention, expected_operation_ids=(), operation_dependencies={},
-            action=partial(_execute_worker, script=script, arguments=arguments, run_id=run_id, input_paths=paths,
-                           configuration_role=configuration_role),
-            action_record=file_record(Path(_execute_worker.__code__.co_filename).resolve(), "required_evidence"),
-            expected_relative_paths=("inputs/store_worker_request.json", "results/store_worker_completion.json"),
-            use_short_execution_path=True, completion_api=no_particle_batch_completion_api)
+        authorized = limits["transient_run_directory_bytes"]
+        compact = limits.get("compact_final_retained_bytes")
+        # This is only a lower bound: the worker still computes and authenticates
+        # the complete forecast from the selected producer and original budget.
+        refusal_only = (not recorded_interface and type(authorized) is int and type(compact) is int
+                        and 0 <= authorized < compact)
+        payload = {"calculation": action, "arguments": arguments}
+
+        def dispatch():
+            return run_managed_stage(context, artifact_store=artifact_store,
+                descriptor={"project": "rf_multipole_ion_optics", "mode": mode, "software": ["Python 3.11"]},
+                run_id=run_id, payload=payload,
+                committed_new_bytes=authorized, commitment_inputs=commitments,
+                retention=retention, expected_operation_ids=(), operation_dependencies={},
+                action=partial(_execute_worker, script=script, arguments=arguments, run_id=run_id, input_paths=paths,
+                               configuration_role=configuration_role,
+                               refusal_budget=(authorized, compact) if refusal_only else None),
+                action_record=file_record(Path(_execute_worker.__code__.co_filename).resolve(), "required_evidence"),
+                expected_relative_paths=("inputs/store_worker_request.json", "results/store_worker_completion.json"),
+                use_short_execution_path=True, completion_api=no_particle_batch_completion_api)
+
+        if not refusal_only:
+            return dispatch()
+
+        # An authorized scientific budget below its own compact result allowance
+        # cannot fund even the managed owner's error evidence. Do not treat the
+        # separate owner reservation as permission to produce scientific output.
+        policy = capture_capacity_policy(context.capacity_policy_path)
+        evidence_bytes = policy["snapshot"]["light_evidence_budget_bytes"]
+        if type(evidence_bytes) is not int or evidence_bytes <= 0:
+            raise ValueError("RF analysis refusal requires a positive integer owner evidence budget")
+        policy_source = policy["source_record"]
+        commitments.append(policy_source)
+        paths.append(Path(policy_source["path"]))
+        payload["refusal_closeout"] = {"reserved_owner_evidence_bytes": evidence_bytes,
+                                       "capacity_policy_source": policy_source}
+        with guarded_input_records([policy_source]), standalone_native_store(artifact_store,
+                task_key="standalone:" + run_id, budget=evidence_bytes) as scope:
+            result = dispatch()
+            if result["status"] != "failed":
+                raise ValueError("RF analysis refusal cannot publish a successful Store result")
+            scope["reported_status"] = result["status"]
+        return dict(result, store_run_id=scope["parent_run_id"], store_run_path=None)
+
 
 
 def compare_rf_cross_solver(mode, comsol_manifest: Path, simion_manifest: Path, *, context, artifact_store,

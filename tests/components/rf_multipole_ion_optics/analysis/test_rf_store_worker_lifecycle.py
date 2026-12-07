@@ -18,6 +18,136 @@ from msplatform.execution.context import load_environment
 from msplatform.execution.owner import recover_store_stage
 
 
+class RfAnalysisRefusalBudgetTests(unittest.TestCase):
+    def test_owner_reserves_failure_evidence_only_below_proven_lower_bound(self):
+        from types import SimpleNamespace
+        from msplatform.execution.capacity_policy import load_capacity_policy
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            policy = root / "capacity.json"
+            policy.write_text(json.dumps(dict(load_capacity_policy(), light_evidence_budget_bytes=32768)), encoding="utf-8")
+            context = SimpleNamespace(python_executable=Path(sys.executable), workspace=root, capacity_policy_path=policy)
+            store = ArtifactStore(root / "store")
+            for authorized in (9, 10, 11):
+                with self.subTest(authorized=authorized), patch.object(recorded, "run_managed_stage",
+                        return_value={"status": "failed"}) as dispatch:
+                    with patch.object(recorded, "standalone_native_store") as owner:
+                        owner.return_value.__enter__.return_value = {"parent_run_id": "test-evidence"}
+                        recorded._analyse("run_finite_3d_transport.ps1", "rf_recorded_finite_analysis", "test",
+                            {}, context=context, artifact_store=store,
+                            run_id="20261207_210000__test__python__refusal-budget",
+                            limits=dict(transient_run_directory_bytes=authorized, compact_final_retained_bytes=10),
+                            retention={})
+                    stage = dispatch.call_args.kwargs
+                    self.assertEqual(stage["committed_new_bytes"], authorized)
+                    self.assertEqual("refusal_closeout" in stage["payload"], authorized == 9)
+                    if authorized == 9:
+                        self.assertEqual(owner.call_args.kwargs["budget"], 32768)
+                        self.assertEqual(stage["action"].keywords["refusal_budget"], (9, 10))
+                    else:
+                        owner.assert_not_called()
+                        self.assertIsNone(stage["action"].keywords.get("refusal_budget"))
+
+    def test_stopped_refusal_can_seal_but_unknown_writer_or_payload_cannot(self):
+        from msplatform.execution import owner, rf_worker
+        from msplatform.execution.capacity_policy import load_capacity_policy
+        from msplatform.execution.context import ExecutionContext
+        from msplatform.io.manifest_records import verify_record
+
+        child = """import json
+from pathlib import Path
+import sys
+scenario = sys.argv[1]
+request = json.loads(Path(sys.argv[2]).read_text(encoding="utf-8"))
+package = request["package"]
+results = Path(package["result_dir"])
+reason = "Analysis new-payload budget is insufficient"
+receipt = dict(schema_version=1, role="rf_store_worker_completion", run_id=request["run_id"],
+    status="failed", summary=dict(failure_stage="prepare", failure_reason=reason,
+        admission_failure=dict(reason="new_payload_budget_insufficient", authorized_new_bytes=1, required_new_bytes=200)),
+    output_paths=[], required_output_paths=[package["summary"]],
+    exception=dict(type="RuntimeError", message=reason),
+    writer_completion=dict(operations=[], resource_releases=[]), writers_stopped=scenario != "unknown")
+if scenario == "payload":
+    (Path(package["native_work"]) / "extra.bin").write_bytes(b"must not be discarded")
+if scenario == "public_payload":
+    (results / "extra.bin").write_bytes(b"must not be published")
+if scenario == "false_success":
+    receipt.update(status="success", exception=None)
+(results / "store_worker_completion.json").write_text(json.dumps(receipt), encoding="utf-8")
+sys.exit(0 if scenario == "false_success" else 19)
+"""
+        @contextmanager
+        def verify_bytes(path, *, expected_bytes, expected_sha256):
+            descriptor = dict(path=str(path), bytes=expected_bytes, sha256=expected_sha256)
+            verify_record("inert worker source", descriptor)
+            yield
+            verify_record("inert worker source", descriptor)
+
+        observe = rf_worker.run_observed_process
+        for scenario in ("stopped", "unknown", "payload", "public_payload", "false_success"):
+            with self.subTest(scenario=scenario), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory).resolve()
+                policy = root / "capacity.json"
+                policy.write_text(json.dumps(dict(load_capacity_policy(), minimum_free_gib=0)), encoding="utf-8")
+                context = ExecutionContext(workspace=root, python_executable=Path(sys.executable),
+                    powershell_executable=Path(sys.executable), tools={}, host_state_path=root / "host.sqlite3",
+                    policy_path=root / "unused-host-policy.json", capacity_policy_path=policy)
+                store = ArtifactStore(root / "store")
+                run_id = "20261207_210000__test__python__rf-refusal"
+                parent = root / "parent.json"
+                parent.write_text(json.dumps(dict(role="simulation_run_manifest", project="rf_multipole_ion_optics",
+                    run_id="original")), encoding="utf-8")
+                budget = root / "budget.json"
+                budget.write_text(json.dumps(dict(pilot_authorization=dict(limits=dict(transient_run_directory_bytes=1,
+                    compact_final_retained_bytes=100, wall_clock_seconds_by_solver={"comsol": 10})))), encoding="utf-8")
+                before = (parent.read_bytes(), budget.read_bytes())
+                scratch = []
+
+                def observe_child(command, **launch):
+                    request = Path(command[-1])
+                    package = json.loads(request.read_bytes())["package"]
+                    scratch.append(Path(package["native_work"]))
+                    return observe([sys.executable, "-c", child, scenario, str(request)], **launch)
+
+                def run():
+                    return recorded.reanalyze_finite_transport(parent, budget, context=context,
+                        artifact_store=store, run_id=run_id)
+
+                with (patch.object(owner, "path_capacity", return_value={"legacy_windows_compatible": True}),
+                        patch.object(owner, "create_execution_alias",
+                            side_effect=lambda _context, path, **_kwargs: {"execution_alias": str(path)}),
+                        patch.object(owner, "remove_execution_alias"),
+                        patch.object(rf_worker, "guarded_file_identity", side_effect=verify_bytes),
+                        patch.object(rf_worker, "run_observed_process", side_effect=observe_child)):
+                    if scenario == "stopped":
+                        result = run()
+                        self.assertEqual(result["status"], "failed")
+                    else:
+                        with self.assertRaises((ValueError, RuntimeError)):
+                            run()
+
+                run_dir = next(store.root.rglob(f"runs/{run_id}/summary.json")).parent
+                summary = json.loads((run_dir / "summary.json").read_bytes())
+                manifest = json.loads((run_dir / "run_manifest.json").read_bytes())
+                if scenario == "stopped":
+                    self.assertEqual(manifest["status"], "failed")
+                    self.assertEqual(summary["failure_stage"], "prepare")
+                    self.assertEqual(summary["admission_failure"]["authorized_new_bytes"], 1)
+                    self.assertFalse(scratch[0].exists())
+                else:
+                    self.assertEqual(manifest["status"], "checkpoint")
+                    self.assertTrue(scratch[0].exists())
+                    if scenario == "payload":
+                        self.assertEqual((scratch[0] / "extra.bin").read_bytes(), b"must not be discarded")
+                execution = json.loads((run_dir / "inputs/execution_request.json").read_bytes())
+                self.assertEqual(execution["capacity"]["committed_new_bytes"], 1)
+                self.assertEqual(execution["payload"]["refusal_closeout"]["capacity_policy_source"]["path"], str(policy))
+                self.assertFalse((run_dir / "logs/comsol_launcher_completion.json").exists())
+                self.assertEqual((parent.read_bytes(), budget.read_bytes()), before)
+
+
 @unittest.skipUnless(shutil.which("pwsh"), "PowerShell required for RF receipt transport")
 class RfMassFilterConfigurationTests(unittest.TestCase):
     def test_scientific_configuration_is_published_only_after_verified_stop(self):
