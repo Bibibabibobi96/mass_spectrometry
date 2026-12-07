@@ -184,6 +184,89 @@ class NativeStageWriterAttributionTests(unittest.TestCase):
         return dict(status="success", summary={}, output_paths=[], required_output_paths=[],
                     retention_preserve_paths=[], manifest_extra_fields={})
 
+    def test_caught_stopped_failure_does_not_poison_successful_sibling_publication(self):
+        from contextlib import nullcontext
+        from msplatform.execution.native_source_guard import guard_stopped_store_evidence
+
+        first_id, failure_id, last_id = (PARENT + "-first", PARENT + "-failure", PARENT + "-last")
+        original = RuntimeError("original stopped sibling failure")
+
+        def failed(_session):
+            raise original
+
+        with (
+            patch.object(owner, "path_capacity", return_value={"legacy_windows_compatible": True}),
+            (nullcontext() if os.name == "nt" else
+             patch("msplatform.execution.native_source_guard.guarded_file_identity", _hold_bytes)),
+        ):
+            with owner.standalone_native_store(self.store, task_key="caught-sibling", budget=1024**2) as scope:
+                self._stage(first_id, (), lambda _: self._result())
+                with self.assertRaises(RuntimeError) as caught:
+                    self._stage(failure_id, (), failed)
+                self.assertIs(caught.exception, original)
+                self._stage(last_id, (), lambda _: self._result())
+                first, failure, last = (self.store.native_run_status(rid) for rid in (first_id, failure_id, last_id))
+            self.assertEqual(scope["produced"], [asset["asset_id"] for asset in (first, failure, last)])
+            parent = self.store.inspect_run(scope["parent_run_id"])
+            receipt = json.loads((parent / "run_manifest.json").read_bytes())
+            self.assertEqual(receipt["execution_status"], "succeeded")
+            self.assertCountEqual(receipt["required_assets"], [first["asset_id"], last["asset_id"]])
+            parent_evidence = json.loads((parent / f"native-result-{failure_id}.json").read_bytes())
+            self.assertEqual(parent_evidence["status"], "failed")
+            self.assertEqual(parent_evidence["exception"]["message"], str(original))
+            self.assertEqual(failure["state"], "failed")
+            with guard_stopped_store_evidence(self.store, parent_evidence["manifest"]) as (manifest, _):
+                self.assertEqual((manifest["run_id"], manifest["status"]), (failure_id, "failed"))
+
+    def test_caught_unknown_writer_or_unsealed_failure_still_blocks_parent(self):
+        for kind in ("unknown", "unsealed", "explicit"):
+            with self.subTest(kind=kind):
+                failure_id = PARENT + "-" + kind
+                original = RuntimeError("original " + kind + " action failure")
+                scratch = []
+
+                def fail_seal(**_kwargs):
+                    raise OSError("incomplete terminal seal")
+
+                def failed(session):
+                    if kind == "unknown":
+                        work = session.native_work_directory()
+                        (work / "vendor-live").write_bytes(b"preserve")
+                        scratch.append(work)
+                        session.mark_native_work_writer_uncertain(True)
+                    if kind == "unsealed":
+                        session._store_seal = fail_seal
+                    raise original
+
+                with patch.object(owner, "path_capacity", return_value={"legacy_windows_compatible": True}):
+                    with self.assertRaises(KeyError) as blocked:
+                        with owner.standalone_native_store(self.store, task_key=kind, budget=1024**2) as scope:
+                            with self.assertRaises(RuntimeError) as caught:
+                                self._stage(failure_id, (), failed)
+                            self.assertIs(caught.exception, original)
+                            failure = self.store.native_run_status(failure_id)
+                            if kind == "explicit":
+                                scope["required_source_assets"].add(failure["asset_id"])
+                    self.assertEqual(blocked.exception.args, (failure["asset_id"],))
+                    self.assertEqual(failure["state"], "failed" if kind == "explicit" else "publishing")
+                    self.assertEqual(self.store.run_status(scope["parent_run_id"])["publication_status"], "unpublished")
+                    if scratch:
+                        self.assertEqual((scratch[0] / "vendor-live").read_bytes(), b"preserve")
+
+    def test_propagated_stopped_error_still_fails_the_parent(self):
+        original = RuntimeError("propagated child error")
+
+        def failed(_session):
+            raise original
+
+        with patch.object(owner, "path_capacity", return_value={"legacy_windows_compatible": True}):
+            with self.assertRaises(RuntimeError) as caught:
+                with owner.standalone_native_store(self.store, task_key="propagated", budget=1024**2) as scope:
+                    self._stage(PARENT + "-propagated", (), failed)
+        self.assertIs(caught.exception, original)
+        status = self.store.run_status(scope["parent_run_id"])
+        self.assertEqual((status["execution_status"], status["publication_status"]), ("failed", "unpublished"))
+
     def test_group_terminal_recovery_replays_only_agreed_stopped_workers(self):
         for terminal_status in ("success", "failed"):
             with self.subTest(terminal_status=terminal_status):

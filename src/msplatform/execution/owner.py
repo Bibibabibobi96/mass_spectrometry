@@ -50,7 +50,8 @@ def managed_native_store(store, *, task_key: str, lifetime, account):
     if not isinstance(task_key, str) or not task_key or not callable(account):
         raise ValueError("native Store stage requires its actual task key and accounting callback")
     token = _STORE_STAGE.set(dict(store=store, task_key=task_key, lifetime=lifetime, account=account,
-                                  produced=[], retain_source_assets=False, required_source_assets=set()))
+                                  produced=[], sealed_stopped_failures=set(), retain_source_assets=False,
+                                  required_source_assets=set()))
     try:
         yield
     finally:
@@ -227,8 +228,11 @@ def standalone_native_store(store, *, task_key: str, budget: int, required_asset
                         account(work)
                         status = scope['reported_status']
                         if status == 'success':
+                            # Retain exact stopped failures for diagnosis, not as ready
+                            # dependencies. Pending/unknown stages still block publication.
+                            produced = (asset for asset in scope['produced'] if asset not in scope['sealed_stopped_failures'])
                             _, published = store.publish_run(work,
-                                required_assets=tuple(dict.fromkeys((*required_assets, *scope['produced'],
+                                required_assets=tuple(dict.fromkeys((*required_assets, *produced,
                                     *sorted(scope['required_source_assets'])))), run_id=parent_id)
                             scope['published_path'] = published
                         elif status in {'failed', 'cancelled', 'interrupted'}:
@@ -929,6 +933,8 @@ def run_managed_stage(context: ExecutionContext, *, descriptor: Mapping[str, Any
                 resume_action="resume_finalization")
         outcome = _finalize(session, request, completion, completion_api=completion_api)
         finalized = True
+        if completion["status"] != "success":
+            store_scope["sealed_stopped_failures"].add(_asset)
         if primary is not None:
             raise primary
         return outcome
