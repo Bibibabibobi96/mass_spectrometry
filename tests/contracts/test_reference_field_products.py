@@ -23,6 +23,9 @@ class ReferenceFieldProductTests(unittest.TestCase):
         self.document = read_trace_author(ROOT / 'research/reference_trace/inputs/uniform_e.toml').to_dict()
 
     def test_upstream_survives_downstream_failure_and_retry_with_same_identity(self):
+        class DerivedRequest(ReferenceTraceRequest):
+            pass
+
         with tempfile.TemporaryDirectory() as directory:
             document = self.document
             field = ReferenceFieldRequest(document['frame_id'], document['field_source'])
@@ -31,9 +34,9 @@ class ReferenceFieldProductTests(unittest.TestCase):
             store = ArtifactStore(directory)
             with store.claim_verified(reference.asset_id) as path:
                 original = (path / 'field.json').read_bytes()
-            request = ReferenceTraceRequest(document, field_reference=reference,
+            request = DerivedRequest(document, field_reference=reference,
                 input_provenance={'parameter_author': {'sha256': 'A' * 64}, 'ordinal': 0})
-            with patch('msplatform.compute.reference_trace.trace_particles', side_effect=RuntimeError('downstream failed')):
+            with patch('msplatform.applications.reference_trace.trace_particles', side_effect=RuntimeError('downstream failed')):
                 with self.assertRaisesRegex(RuntimeError, 'downstream failed'):
                     run_reference_trace(request, artifact_root=directory)
             with store.claim_verified(reference.asset_id) as path:

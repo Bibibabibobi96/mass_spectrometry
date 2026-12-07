@@ -528,7 +528,7 @@ class ScientificCoreBoundaryTests(unittest.TestCase):
              "from msplatform.fields import FieldRegion, PiecewiseUniformField"),
             ("msplatform.tracing", "from msplatform.physics import GasEnvironment"),
             ("msplatform.results.particle_data", "from msplatform.analysis.particle_census import partition_cohort"),
-            ("msplatform.compute.reference_trace", "from msplatform.storage import ArtifactStore"),
+            ("msplatform.applications.reference_trace", "from msplatform.storage import ArtifactStore"),
             ("msplatform.applications.reflectron_compensation", "from msplatform.storage import ArtifactStore"),
             ("msplatform.storage.store", "import os; windows = os.name == 'nt'"),
             ("msplatform.storage.store", "from msplatform.execution.file_lock import process_file_lock"),

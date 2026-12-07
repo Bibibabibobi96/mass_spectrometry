@@ -435,6 +435,8 @@ def _execute(session: RunSession, *, artifact_store: Any, request: Mapping[str, 
                      "-RunId", session.run_id, "-PythonExe", str(session.context.python_executable),
                      "-RepoRoot", request["repository_root"]]
         arguments.extend(_native._controller_arguments(request))
+        if (simion := session.context.tools.get("simion")) is not None:
+            arguments.extend(("-SimionExe", str(simion)))
         binding_record = None
         if native_family_binding is not None:
             from msplatform.execution.recorded_file_removal import write_json_atomic

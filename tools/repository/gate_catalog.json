@@ -1393,6 +1393,10 @@
                 "reason": "public_tracing_changed"
               },
               {
+                "exact": "src/msplatform/applications/reference_trace.py",
+                "reason": "reference_chain_changed"
+              },
+              {
                 "exact": "src/msplatform/results/managed_trace.py",
                 "reason": "published_trace_reanalysis_changed"
               },

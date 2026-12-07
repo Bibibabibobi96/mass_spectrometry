@@ -519,9 +519,15 @@ weight = {weight}
     print('INSTALLED_REFERENCE_THREE_SPECIES=PASS ion_positive=1 ion_negative=1 electron=1 independent_e_oracle=1 cold_read=1', flush=True)
     reference_purelib = pathlib.Path(sysconfig.get_path('purelib')).resolve()
     for name in ('msplatform.fields', 'msplatform.physics', 'msplatform.inputs.tracing_author', 'msplatform.results.particle_data',
-                 'msplatform.storage', 'msplatform.tracing', 'msplatform.compute.reference_trace', 'msplatform.compute.api'):
+                 'msplatform.storage', 'msplatform.tracing', 'msplatform.compute.reference_trace',
+                 'msplatform.applications.reference_trace', 'msplatform.compute.api'):
         module = importlib.import_module(name)
         assert pathlib.Path(module.__file__).resolve().is_relative_to(reference_purelib), name
+    reference_application = importlib.import_module('msplatform.applications.reference_trace')
+    for name in ('ReferenceFieldReference', 'ReferenceFieldRequest', 'ReferenceTraceRequest',
+                 'prepare_reference_field', 'run_reference_trace'):
+        assert all(getattr(importlib.import_module(public), name) is getattr(reference_application, name)
+                   for public in ('msplatform.compute.reference_trace', 'msplatform.compute.api')), name
     print('INSTALLED_REFERENCE_ORIGINS=PASS', flush=True)
     print('INSTALLED_REFERENCE_TRACING=PASS real_dop853=1 independent_e_oracle=1 complete_readback=1 reuse=1 author_snapshot=1', flush=True)
     print('REFERENCE_RESULT=' + json.dumps({'run_id': reference_first['run_id'],

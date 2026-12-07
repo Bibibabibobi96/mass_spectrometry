@@ -88,6 +88,12 @@ class PublicTraceEntryTests(unittest.TestCase):
     def test_reference_implementation_does_not_export_generic_entry_points(self):
         reference = importlib.import_module('msplatform.inputs.reference_trace_contract')
         computation = importlib.import_module('msplatform.compute.reference_trace')
+        application = importlib.import_module('msplatform.applications.reference_trace')
+        api = importlib.import_module('msplatform.compute.api')
+        for name in ('ReferenceFieldReference', 'ReferenceFieldRequest', 'ReferenceTraceRequest',
+                     'prepare_reference_field', 'run_reference_trace'):
+            self.assertIs(getattr(computation, name), getattr(application, name), name)
+            self.assertIs(getattr(api, name), getattr(application, name), name)
         self.assertIsNone(importlib.util.find_spec('msplatform.workflows'))
         for name in ('TraceAuthorSnapshot', 'read_trace_author', 'validate_trace_input'):
             self.assertFalse(hasattr(reference, name), name)

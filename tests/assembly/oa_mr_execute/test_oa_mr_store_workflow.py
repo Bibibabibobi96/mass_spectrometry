@@ -9,7 +9,7 @@ import stat
 import subprocess
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from msplatform.execution.context import ExecutionContext
 from msplatform.execution.resources import resource_path
@@ -24,6 +24,47 @@ from msplatform.execution.owner import recover_store_stage
 
 PWSH = shutil.which("pwsh")
 RUN_ID = "20261128_120000__test__simion__oa-mr-store"
+
+
+class OaMrControllerExecutableTests(unittest.TestCase):
+    def test_configured_simion_executable_reaches_controller_only_via_host_context(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            executable = root / "Non-default SIMION" / "simion.exe"
+            request = {"repository_root": str(root)}
+            sources = {}
+            for name in ("request", "controller", "transport", "wire"):
+                path = root / name
+                path.write_text(name, encoding="utf-8")
+                sources[name + "_record"] = file_record(path, "required_evidence")
+            for name, tools in (("configured", {"simion": executable}),
+                                ("unconfigured", {}), ("not a tool alias", {"simion_exe": executable})):
+                with self.subTest(name=name):
+                    context = ExecutionContext(workspace=root, python_executable=Path(sys.executable),
+                        powershell_executable=root / "pwsh", tools=tools, host_state_path=root / "host.sqlite3",
+                        policy_path=root / "host-policy.json")
+                    directory = root / name
+                    directory.mkdir()
+                    session = Mock(spec=RunSession)
+                    session.context = context
+                    session.input_dir = directory
+                    session.run_id = RUN_ID
+                    session.capacity_session = {}
+                    session.run_process.return_value = {"observation": {"exit_code": 1}}
+                    with (patch.object(transport, "_controller_arguments", return_value=["-DataPath", "science"]),
+                          patch.object(application, "declare_stage_payload", return_value=[]),
+                          self.assertRaisesRegex(RuntimeError, "scientific controller failed")):
+                        application._execute(session, artifact_store=Mock(root=root), request=request,
+                                             retention={}, committed_new_bytes=0, **sources)
+                    session.run_process.assert_called_once()
+                    launch = session.run_process.call_args.kwargs
+                    self.assertEqual(launch["executable"], context.powershell_executable)
+                    expected = ["-SimionExe", str(executable)] if "simion" in tools else []
+                    self.assertEqual(launch["arguments"], ["-NoLogo", "-NoProfile", "-NonInteractive", "-File",
+                        sources["controller_record"]["path"], "-RunId", RUN_ID, "-PythonExe",
+                        str(context.python_executable), "-RepoRoot", str(root), "-DataPath", "science", *expected])
+                    self.assertEqual(context.tools, tools)
+                    self.assertEqual(request, {"repository_root": str(root)})
 
 
 @unittest.skipUnless(os.name == "nt" and PWSH, "Windows PowerShell 7 required")
