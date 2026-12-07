@@ -355,13 +355,19 @@ try{
   $contract.accelerator.focus_y_anchor.project_y_mm=$acceleratorY
   Write-RunJson -Path $conditionContract -Depth 100 -Value $contract
   $runConfig=Get-Content -LiteralPath $package.run_config -Raw -Encoding UTF8|ConvertFrom-Json -AsHashtable
-  $runConfig.inputs=[ordered]@{condition=$frozenCondition;context=$frozenContext;condition_contract=$conditionContract}
+  # Add scientific bindings without dropping the managed execution request
+  # or the earlier phase's already declared evidence.
+  $runConfig.inputs.condition=$frozenCondition
+  $runConfig.inputs.context=$frozenContext
+  $runConfig.inputs.condition_contract=$conditionContract
   $runConfig.inputs.native_family_manifest=[string]$nativeFamilyManifest.path
   if($ConditionWorkpointStatePath){$runConfig.inputs.condition_workpoint_handoff=$ConditionWorkpointStatePath}
   $runConfig.inputs.accelerator_component_contract=$frozenOaComponentContract
   $runConfig.inputs.composition_plan=$CompositionPlanPath
   if($LocalScopePath){$runConfig.inputs.local_scope=$LocalScopePath}
-  $runConfig.parameters=[ordered]@{K=$k;accelerator_y_mm=$acceleratorY;execution='strict_serial_existing_runners'}
+  $runConfig.parameters.K=$k
+  $runConfig.parameters.accelerator_y_mm=$acceleratorY
+  $runConfig.parameters.execution='strict_serial_existing_runners'
   Write-RunJson -Path $package.run_config -Depth 12 -Value $runConfig
 
   $reusedPair=$null

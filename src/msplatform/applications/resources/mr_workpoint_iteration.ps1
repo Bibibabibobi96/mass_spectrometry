@@ -1915,13 +1915,16 @@ try {
       -Destination (Join-Path $package.input_dir 'resume_parent_checkpoint_manifest.json')
   }
   $configuration = Get-Content -LiteralPath $package.run_config -Raw | ConvertFrom-Json -AsHashtable
-  $configuration.inputs = [ordered]@{
+  # Overlay the grouped inputs; the managed owner and early native family
+  # records are still required by terminal publication and checkpoint recovery.
+  $groupedInputs = [ordered]@{
     local_model_recovery_policy=$frozenRecoveryPolicy
     contract=$frozenContract;initial_workpoint=$frozenProposal
     initial_workpoint_manifest=$frozenInitialManifest
     controller_source=$controllerSource;controller_state_source=$controllerStateSource;controller_transport_source=$controllerTransportSource;workflow_source=$workflowSource
     checkpoint_source=$checkpointSource
   }
+  foreach($name in $groupedInputs.Keys){$configuration.inputs[$name]=$groupedInputs[$name]}
   if($bootstrapPath){$configuration.inputs.workpoint_bootstrap=$bootstrapPath}
   if($null-ne$mirrorVoltageVariation){$configuration.inputs.terminal_time_mirror_voltage_variation=$mirrorVoltageVariation}
   if($frozenContinuationManifest){
@@ -1930,13 +1933,14 @@ try {
   }
   if ($frozenResumeChildManifest) { $configuration.inputs.resume_successful_child_manifest=$frozenResumeChildManifest }
   if ($frozenResumeParentManifest) { $configuration.inputs.resume_parent_checkpoint=$frozenResumeParentManifest }
-  $configuration.parameters = [ordered]@{
+  $groupedParameters = [ordered]@{
     execution='real_single_center_child_flights'
     corridor_field='native_full_corridor_at_0p25_mm'
     field_update='native_fast_adjust'
     child_runner='msplatform.compute.oa_mr.OaMrContinuousFlightRequest'
     stopping_authority='contract.downstream_fixed_grid_workpoint_profile.automatic_iteration'
   }
+  foreach($name in $groupedParameters.Keys){$configuration.parameters[$name]=$groupedParameters[$name]}
   if($staticFieldMode){
     $configuration.inputs.field_provider_request=$FieldProviderRequestPath
     if($ResponseFieldBindingPath){$configuration.inputs.response_field_binding=$ResponseFieldBindingPath}
