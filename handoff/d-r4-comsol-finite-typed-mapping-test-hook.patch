@@ -1,0 +1,46 @@
+diff --git a/tests/components/rf_multipole_ion_optics/analysis/test_comsol_finite_release_mapping.py b/tests/components/rf_multipole_ion_optics/analysis/test_comsol_finite_release_mapping.py
+--- a/tests/components/rf_multipole_ion_optics/analysis/test_comsol_finite_release_mapping.py
++++ b/tests/components/rf_multipole_ion_optics/analysis/test_comsol_finite_release_mapping.py
+@@ -52,7 +52,7 @@
+             ps = root/'admit.ps1'
+             ps.write_text(script, encoding='utf-8')
+             command = ['pwsh', '-NoProfile', '-File', str(ps), str(REPO), sys.executable, str(manifest)]
+-            outcome = subprocess.run(command, capture_output=True, text=True, timeout=30)
++            outcome = subprocess.run(command, cwd=REPO, capture_output=True, text=True, timeout=30)
+             self.assertEqual(outcome.returncode, 0, outcome.stdout + outcome.stderr)
+             binding_record = json.loads(outcome.stdout)['exports']['mapping']
+             self.assertEqual(binding_record, {**file_record(typed), 'format': RELEASE_MAPPING_FORMAT})
+@@ -81,9 +81,9 @@
+             private_request, matlab_wire = root/'request.json', root/'mapping.json'
+             source = worker.read_text(encoding='utf-8').split('  $projection=@"\n', 1)[1].split('\n"@', 1)[0]
+             args = [sys.executable, '-B', '-c', source, str(binding), str(private_request), str(matlab_wire)]
+-            options = dict(capture_output=True, text=True, timeout=20,
++            options = dict(capture_output=True, text=True,
+                            env={**os.environ, 'PYTHONPATH': str(REPO/'src')})
+-            outcome = subprocess.run(args, **options)
++            outcome = subprocess.run(args, cwd=REPO, timeout=20, **options)
+             self.assertEqual(outcome.returncode, 0, outcome.stdout + outcome.stderr)
+             self.assertEqual(json.loads(matlab_wire.read_bytes()),
+                 dict(native_scope='complete_cohort', native_order=[1], source_ids=[17],
+@@ -93,10 +93,10 @@
+             changed = bytearray(typed.read_bytes())
+             changed[len(changed)//2] ^= 1
+             typed.write_bytes(changed)
+-            outcome = subprocess.run(args, **options)
++            outcome = subprocess.run(args, cwd=REPO, timeout=20, **options)
+             self.assertNotEqual(outcome.returncode, 0)
+             self.assertIn('Original finite release mapping FileRecord differs', outcome.stderr)
+-            outcome = subprocess.run(command, capture_output=True, text=True, timeout=30)
++            outcome = subprocess.run(command, cwd=REPO, capture_output=True, text=True, timeout=30)
+             self.assertNotEqual(outcome.returncode, 0)
+             self.assertIn('parent small identity differs', outcome.stderr)
+ 
+@@ -163,7 +163,7 @@
+             entry = Path(temporary) / 'closeout.ps1'
+             entry.write_text(script, encoding='utf-8')
+             completed = subprocess.run(['pwsh', '-NoProfile', '-File', str(entry), str(REPO),
+-                                        sys.executable, temporary], capture_output=True, text=True, timeout=60)
++                                        sys.executable, temporary], cwd=REPO, capture_output=True, text=True, timeout=60)
+             self.assertEqual(completed.returncode, 0, completed.stdout + completed.stderr)
+             from msplatform.io.comsol_finite_observations import read_release_mapping
+ 
