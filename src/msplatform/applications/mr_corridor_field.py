@@ -1,6 +1,7 @@
 """Admit, freeze and publish an explicit same-mesh MR stationary-field candidate."""
 from __future__ import annotations
 import argparse
+from copy import deepcopy
 import json
 import math
 import shutil
@@ -164,26 +165,63 @@ def resolve_completed_provider(request: dict[str, Any], manifest: Path) -> str |
     return str(binding_path.resolve()) if binding["authority"] == expected["voltage_authority"] else None
 
 
+def _require_managed_checkpoint(run: Path, session) -> dict[str, Any]:
+    """Only the active Store action may use the parent's initialization checkpoint."""
+    from msplatform.execution.native_artifact_controls import (
+        current_native_artifact_scope, native_stage_writer_for_process,
+    )
+
+    scope = current_native_artifact_scope()
+    if (run != session.artifact_run_dir or run.name != session.run_id or scope is None
+            or native_stage_writer_for_process(scope, run_id=session.run_id, run_directory=run) is None):
+        raise ValueError("corridor provider requires its active Store stage writer")
+    config_path = run / "run_config.json"
+    if any(path.is_symlink() for path in (config_path, run / "run_manifest.json", session.execution_request)):
+        raise ValueError("managed corridor checkpoint must use ordinary files")
+    config = load_json_object(config_path)
+    checkpoint = load_json_object(run / "run_manifest.json")
+    request = load_json_object(session.execution_request)
+    identity = dict(run_id=run.name, project="multi_reflection_tof", mode="same_mesh_ps_field_provider")
+    if (config.get("schema_version") != 2 or checkpoint.get("schema_version") != 2
+            or checkpoint.get("role") != "simulation_run_manifest" or checkpoint.get("status") != "checkpoint"
+            or checkpoint.get("run_config", {}).get("path") != str(config_path)
+            or request.get("schema_version") != 2 or request.get("role") != "managed_stage_request"
+            or request.get("payload", {}).get("scientific_child") != identity["mode"]
+            or request.get("payload", {}).get("store_managed") is not True
+            or config.get("inputs", {}).get("execution_request") != str(session.execution_request)
+            or any(any(document.get(key) != value for key, value in identity.items())
+                   for document in (config, checkpoint, request.get("stage", {})))):
+        raise ValueError("managed corridor checkpoint identity differs")
+    return config
+
+
 def prepare(
     request_path: Path,
     run: Path,
     *,
     repository_root: Path,
     runner_path: Path,
+    managed_session=None,
+    compiled_plan: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Freeze one explicit request, project runner and installed native closure."""
-    plan = compile_request(load_json_object(request_path))
-    managed = run.is_dir() and (run / "run_config.json").is_file()
-    if run.exists() and not managed:
-        raise ValueError("prepare requires a new run or its active managed Store package")
-    if not managed and (run.parent.name != "runs" or run.parent.parent.name != "multi_reflection_tof"):
-        raise ValueError("standalone preparation requires an MR project run identity")
+    managed = managed_session is not None
     if managed:
-        owner = load_json_object(run / "run_config.json")
-        if (owner.get("run_id") != run.name or owner.get("project") != "multi_reflection_tof"
-                or owner.get("mode") != "same_mesh_ps_field_provider"
-                or (run / "run_manifest.json").exists()):
-            raise ValueError("managed provider package identity differs")
+        config = _require_managed_checkpoint(run, managed_session)
+        attempted = (run / "inputs" / name for name in
+                     ("plan.json", "request.json", "code", "provider.stdout.log", "corridor.launcher.json"))
+        if any(path.exists() or path.is_symlink() for path in attempted):
+            raise ValueError("managed corridor provider already has prepared inputs or an attempt")
+        if compiled_plan is None or compiled_plan["artifact_retention"] != config["artifact_retention"]:
+            raise ValueError("managed corridor provider requires its admitted plan and retention")
+        plan = deepcopy(compiled_plan)
+    else:
+        plan = compile_request(load_json_object(request_path))
+        if run.exists() or compiled_plan is not None:
+            raise ValueError("prepare requires a new manual run or its active managed Store package")
+        if run.parent.name != "runs" or run.parent.parent.name != "multi_reflection_tof":
+            raise ValueError("standalone preparation requires an MR project run identity")
+        config = dict(inputs={}, parameters={})
     repository_root = repository_root.resolve(strict=True)
     plan.update(
         run_id=run.name,
@@ -227,7 +265,6 @@ def prepare(
                         ("frozen_input.json", plan.pop("voltage_authority")),
                         ("resolved_geometry.json", plan.pop("geometry"))):
         write_json_atomic(inputs / name, value)
-    write_json_atomic(inputs / "plan.json", plan)
     for window in plan["refinement_windows"]:
         receipt = run / window["receipt_directory"]
         local = receipt / "inputs"
@@ -251,7 +288,6 @@ def prepare(
             artifact_retention=plan["artifact_retention"],
             parameters=local_plan, inputs={p.name:str(p) for p in local.iterdir() if p.is_file()}))
     write_json_atomic(inputs / "plan.json", plan)
-    config = load_json_object(run / "run_config.json") if managed else dict(inputs={}, parameters={})
     config.update(schema_version=2, run_id=run.name, project="multi_reflection_tof",
                   mode="same_mesh_ps_field_provider", artifact_retention=plan["artifact_retention"])
     config["parameters"] = dict(config.get("parameters", {}), **plan)
@@ -267,10 +303,14 @@ def samples_product(result, path):
                 metadata={key: result[key] for key in ("scalar_grid_format", "scalar_grid_role", "mask_sha256")})
 
 
-def finalize(run: Path, *, private_work: Path) -> dict[str, Any]:
+def finalize(run: Path, *, private_work: Path, managed_session=None) -> dict[str, Any]:
     """Accept only the stopped same-mesh writer; stage every level before publishing any."""
     from msplatform.adapters.comsol.native_execution import require_launcher_completion
 
+    if managed_session is not None:
+        _require_managed_checkpoint(run, managed_session)
+    elif (run / "run_manifest.json").exists():
+        raise ValueError("terminal provider identity cannot be overwritten")
     inputs = run / "inputs"
     plan = load_json_object(inputs / "plan.json")
     usage = load_json_object(inputs / "provider_usage.json")
@@ -278,8 +318,6 @@ def finalize(run: Path, *, private_work: Path) -> dict[str, Any]:
     windows = plan["refinement_windows"]
     authority = load_json_object(inputs / "frozen_input.json")
     geometry = load_json_object(inputs / "resolved_geometry.json")
-    if (run / "run_manifest.json").exists():
-        raise ValueError("terminal provider identity cannot be overwritten")
     if usage["outcome"] not in {"success", "failed", "interrupted"}:
         raise ValueError("unknown corridor writer outcome")
     status = usage["outcome"]

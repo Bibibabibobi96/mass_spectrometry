@@ -38,12 +38,20 @@ INERT = inert_wire_source() + r'''
 import json,sys,time
 from pathlib import Path
 p=json.loads(Path(sys.argv[1]).read_text(encoding='utf-8'))
+
+def await_file(path):
+    target=Path(path)
+    deadline=time.monotonic()+120
+    while not target.is_file():
+        if time.monotonic()>=deadline:raise RuntimeError('inert tracing barrier timed out: '+str(target))
+        time.sleep(.05)
+    return target
+
 if p['kind']=='build':
     Path(p['iob']).write_bytes(b'INERT_NOT_IOB')
     print('SINGLE_REFLECTION_IOB=PASS',flush=True)
 elif p['kind']=='verify':print('SINGLE_REFLECTION_IOB_REOPEN=PASS',flush=True)
 else:
-    time.sleep(p.get('delay',0))
     for ion,row in enumerate(p['rows'],1):
         pid,t=row['particle_id'],row['instrument_time_us']
         state=' '.join(f'{a}_mm={row["position_"+a+"_mm"]:.17g}' for a in 'xyz')+' '+' '.join(f'v{a}_mm_per_us={row["velocity_"+a+"_m_s"]/1000:.17g}' for a in 'xyz')
@@ -53,17 +61,88 @@ else:
         print(f'TRACE: non_detector_splat ion={ion} instance=3 t={t+1:.17g} {xyz} zmax=0')
         print("\n".join(terminal_wire_lines(row,ion,p["native_run"],t+1,3)))
     if p.get('partial'):
-        deadline=time.monotonic()+120
-        while not Path(p['wait_for_completion']).is_file():
-            if time.monotonic()>=deadline:raise RuntimeError('unit_0001 completion signal timed out')
-            time.sleep(.05)
+        await_file(p['wait_for_ready'])
         sys.exit(7)
+    if p.get('ready_signal'):
+        Path(p['ready_signal']).touch(exist_ok=False)
+        receipt=json.loads(await_file(p['wait_for_failure_observation']).read_bytes())
+        assert receipt['operation_id']=='tracing_fly__unit_0002'
+        assert receipt['exit_code']==7 and receipt['root_process_id']>0
+        assert receipt['root_process_started_at_utc_ticks']>0
     print(f'status,Fly completed. {len(p["rows"])} splats',flush=True)
-    if p.get('completion_signal'):Path(p['completion_signal']).write_text('complete\n',encoding='utf-8')
 '''
 
 
+_TRACING_FIXTURE_RUN_PREFIX = '20261104_120000__test__python__tracing'
+_FAILED_TRACE_RUN_ID = _TRACING_FIXTURE_RUN_PREFIX + '-failed'
+_TRACING_FAILING_FLY = 'tracing_fly__unit_0002'
+
+
+def _is_failed_trace_wave(session):
+    return session.run_id == _FAILED_TRACE_RUN_ID
+
+
+def _fixture_wave_barrier(session, name, *, partial, ready):
+    failed = _is_failed_trace_wave(session)
+    if partial != (failed and name == _TRACING_FAILING_FLY):
+        raise ValueError('inert partial child differs from failed wave identity')
+    if partial:
+        return {'partial': True, 'wait_for_ready': str(ready)}
+    if failed and name == 'tracing_fly__unit_0001':
+        return {'ready_signal': str(ready),
+                'wait_for_failure_observation': str(ready.with_suffix('.observed.json'))}
+    return {}
+
+
+def _add_fixture_failure_observer(source, signal):
+    marker = '      $batchFailureDetected=$true'
+    if source.count(marker) != 1:
+        raise ValueError('inert fixture could not find the one pending-cancellation boundary')
+    observer = r'''
+      foreach($fixtureFailed in $failedThisCycle){
+        if($fixtureFailed.name -ceq 'tracing_fly__unit_0002' -and $fixtureFailed.exit_code -eq 7 -and
+            $fixtureFailed.specification.PSObject.Properties.Name -contains 'exclusive_resource_key' -and
+            $fixtureFailed.specification.exclusive_resource_key -ceq 'inert-failure-barrier'){
+          $fixtureSignal='__INERT_FAILURE_OBSERVATION__'
+          $fixtureEvidence=@{operation_id=[string]$fixtureFailed.name;exit_code=[int]$fixtureFailed.exit_code;
+            root_process_id=[int]$fixtureFailed.root_process_id;
+            root_process_started_at_utc_ticks=[int64]$fixtureFailed.root_process_started_at_utc_ticks}
+          [IO.File]::WriteAllText("$fixtureSignal.tmp",($fixtureEvidence|ConvertTo-Json -Compress))
+          [IO.File]::Move("$fixtureSignal.tmp",$fixtureSignal)
+        }
+      }'''
+    return source.replace(marker, marker + observer.replace(
+        '__INERT_FAILURE_OBSERVATION__', str(signal).replace("'", "''")), 1)
+
+
 class TracingUnitPlanTests(unittest.TestCase):
+    def test_failed_wave_payload_exactly_matches_grouped_inert_transport(self):
+        from tests.contracts.test_support.grouped_tracing_fixture import grouped_inert_transport
+
+        operations = tuple(f'tracing_fly__unit_{index:04d}' for index in range(1, 5))
+        specs = [{'operation_id': name, 'scheduler_batch': {'index': i}, 'arguments': []}
+                 for i, name in enumerate(operations, 1)]
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            ready = root / 'unit_0001.ready'
+            group = grouped_inert_transport(lambda _session, rows, **_kwargs: rows,
+                lambda session, name, _argv, *, partial_log: _fixture_wave_barrier(
+                    session, name, partial=partial_log, ready=ready), [], is_failed=_is_failed_trace_wave)
+            for label in ('failed', 'resumed', 'fresh', 'failed-after-reuse'):
+                session = SimpleNamespace(run_id=_TRACING_FIXTURE_RUN_PREFIX+'-'+label,
+                    expected_operation_ids=operations, log_dir=root)
+                by_name = {item['operation_id']: item['arguments'] for item in group(session, specs)}
+                with self.subTest(label=label):
+                    self.assertEqual(by_name[_TRACING_FAILING_FLY],
+                        {'partial': True, 'wait_for_ready': str(ready)} if label == 'failed' else {})
+                    self.assertEqual(by_name[operations[0]], {'ready_signal': str(ready),
+                        'wait_for_failure_observation': str(ready.with_suffix('.observed.json'))}
+                        if label == 'failed' else {})
+                    self.assertEqual([by_name[name] for name in operations[2:]], [{}, {}])
+                    with self.assertRaisesRegex(ValueError, 'failed wave identity'):
+                        _fixture_wave_barrier(session, operations[2], partial=True, ready=ready)
+
+
     def test_recovery_record_selector_separates_current_v2_and_exact_legacy_v1(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -325,6 +404,20 @@ class TracingUnitOwnerTests(unittest.TestCase):
                 if name=='batch_process_owner.ps1':
                     marker=". (Join-Path $PSScriptRoot 'simion_dispatch_support.ps1')"
                     text=text.replace(marker,marker+"\nfunction Assert-HostResourceHeavyStage {}\nfunction Get-SystemCpuPercent {return 0}\n")
+                    # Reserve the same fixture-only scheduler slot for units 2 and 4.
+                    # Unit 4 must be pending when the real owner observes unit 2's failure.
+                    prepare_marker = '  $prepare={param($observed)'
+                    self.assertEqual(text.count(prepare_marker), 1)
+                    text = text.replace(prepare_marker, """  if($request.run_id -ceq '__FAILED_TRACE_RUN_ID__'){
+    foreach($fixtureSpec in $specifications){
+      if($fixtureSpec.name -in @('tracing_fly__unit_0002','tracing_fly__unit_0004')){
+        $fixtureSpec | Add-Member -NotePropertyName exclusive_resource_key -NotePropertyValue 'inert-failure-barrier'
+      }
+    }
+  }
+""".replace('__FAILED_TRACE_RUN_ID__', _FAILED_TRACE_RUN_ID) + prepare_marker)
+                if name=='simion_dispatch_support.ps1':
+                    text = _add_fixture_failure_observer(text, root/'unit_0001.observed.json')
                 (copied/name).write_text(text,encoding='utf-8',newline='\n')
             actual_single,actual_group=RunSession.run_process,RunSession.run_process_group
             from msplatform.execution.simion_dispatch import plan_simion_dispatch as actual_plan
@@ -334,10 +427,7 @@ class TracingUnitOwnerTests(unittest.TestCase):
                 value={'kind':'fly' if name.startswith('tracing_fly') else ('build' if name.startswith('build_') else 'verify')}
                 if value['kind']=='fly':
                     value.update(native_run=key,rows=read_component_particle_states(session.input_dir/'canonical_source_states.parquet')[low:high],
-                        partial=partial_log,delay=5 if 'failed' in session.run_id and (index==1 or partial_log) else .2)
-                    if 'failed' in session.run_id:
-                        if index==1:value['completion_signal']=str(root/'unit_0001.complete')
-                        if partial_log:value['wait_for_completion']=str(root/'unit_0001.complete')
+                        **_fixture_wave_barrier(session, name, partial=partial_log, ready=root/'unit_0001.ready'))
                 else:value['iob']=str(session.run_dir/'units'/key/'simion/tracing/instrument.iob')
                 target=session.declare_file(session.input_dir/(name+'.inert.json'),'required_evidence')
                 target.write_text(json.dumps(value),encoding='utf-8')
@@ -349,7 +439,7 @@ class TracingUnitOwnerTests(unittest.TestCase):
                 kwargs.update(arguments=payload(session,name,kwargs['arguments']),executable=Path(sys.executable),role='GATE',stage='unclassified')
                 return actual_single(session,name,**kwargs)
             from tests.contracts.test_support.grouped_tracing_fixture import grouped_inert_transport
-            group=grouped_inert_transport(actual_group,payload,calls,
+            group=grouped_inert_transport(actual_group,payload,calls,is_failed=_is_failed_trace_wave,
                 sort_failed=lambda row:{3:0,2:1,1:2,4:3}[row['scheduler_batch']['index']])
             def dispatch(*args,**kwargs):
                 value=actual_plan(*args,**kwargs)
@@ -362,7 +452,7 @@ class TracingUnitOwnerTests(unittest.TestCase):
                 raise RuntimeError('INERT_FAIL_AFTER_REUSE')
             store=ArtifactStore(root/'store')
             def failed_run(label):
-                run_id='20261104_120000__test__python__tracing-'+label
+                run_id=_TRACING_FIXTURE_RUN_PREFIX+'-'+label
                 with store._db() as db:
                     asset_id=db.execute('SELECT asset_id FROM native_run_ids WHERE run_id=?',(run_id,)).fetchone()[0]
                 return Path(store.asset_status(asset_id)['path'])/'runs'/run_id
@@ -371,7 +461,7 @@ class TracingUnitOwnerTests(unittest.TestCase):
                 if recovery is not None:
                     inspected=inspect_tracing_recovery(graph,recovery)
                     graph=case.plan(unit_size=25,reused_unit_keys=inspected['reused_unit_keys'],field_manifest_record=artifact.reference['manifest'])
-                run_id='20261104_120000__test__python__tracing-'+label
+                run_id=_TRACING_FIXTURE_RUN_PREFIX+'-'+label
                 action=partial(execute_tracing,tracing_identity=tracing_applicability,recovery_preparer=prepare_tracing_recovery_for_session,fields_reference=artifact,particles=case.packet,propagation=case.policy,
                     observations=copy.deepcopy(case.observations),numerics=case.numerics,limits={},unit_size=25,recovery_reference=recovery,
                     downstream_reuse_validator=require_downstream_reuse)
@@ -397,13 +487,29 @@ class TracingUnitOwnerTests(unittest.TestCase):
                     RunSession,'run_process_group',new=group),patch('msplatform.applications.simion_tracing_plan.plan_tracing_execution',wraps=plan_tracing_execution),patch(
                     'msplatform.execution.simion_dispatch.plan_simion_dispatch',side_effect=dispatch),patch(
                     'msplatform.execution.processes.resource_path',side_effect=lambda name:copied/name if name=='batch_process_owner.ps1' else real_resource(name)):
-                with self.assertRaisesRegex(Exception,'batch wave failed'):run('failed')
+                with self.assertRaisesRegex(Exception, 'batch wave failed') as wave_failure:
+                    run('failed')
                 predecessor=failed_run('failed')
                 reference=file_record(predecessor/'run_manifest.json','required_evidence')
                 index=json.loads((predecessor/'logs/tracing_units.json').read_text())
                 self.assertEqual((index['schema_version'],index['role']),(2,'simion_tracing_units'))
                 self.assertFalse((predecessor/'logs/tracking_units.json').exists())
-                self.assertEqual([row['complete'] for row in index['units']],[True,False,True,False])
+                complete_flags = [row['complete'] for row in index['units']]
+                if complete_flags != [True, False, True, False]:
+                    diagnostics = {'wave_notes': getattr(wave_failure.exception, '__notes__', [])}
+                    for row in index['units']:
+                        process = Path(row['process_record']['path'])
+                        stdout = Path(row['stdout_record']['path'])
+                        stderr = stdout.with_name(stdout.name.replace('.stdout.log', '.stderr.log'))
+                        diagnostics[row['key']] = {
+                            'process': process.read_text(encoding='utf-8-sig') if process.is_file() else None,
+                            'completion_banner': any(line.startswith('status,Fly completed.') for line in
+                                stdout.read_text(encoding='utf-8-sig').splitlines()) if stdout.is_file() else False,
+                            'stderr': stderr.read_text(encoding='utf-8-sig', errors='replace')[-4096:]
+                                if stderr.is_file() else None,
+                        }
+                    self.fail(f'Expected complete unit flags [True, False, True, False], got {complete_flags}; '
+                              f'actual owner evidence: {diagnostics!r}')
                 selected_record=file_record(Path(sys.executable),'solver_native_binary')
                 self.assertEqual(index['native_executable_identity'],{key:selected_record[key] for key in ('bytes','sha256')})
                 self.assertEqual([name for rid,name in calls if rid.endswith('failed') and name.startswith('tracing_fly')],

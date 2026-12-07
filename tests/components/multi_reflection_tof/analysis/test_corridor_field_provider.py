@@ -673,6 +673,114 @@ class RefinementWindowProviderTest(unittest.TestCase):
             self.assertEqual(request_path.read_bytes(), original)
 
     def test_managed_store_prepare_preserves_owner_metadata_without_legacy_capacity(self):
+        from contextlib import contextmanager
+        from msplatform.applications import mr_field_execution as execution
+        from msplatform.execution import owner
+        from msplatform.execution.capacity_policy import load_capacity_policy
+        from msplatform.execution.context import ExecutionContext
+        from msplatform.io.manifest_records import file_record, verify_record
+        from msplatform.io.strict_json import load_json_object
+        from msplatform.storage import ArtifactStore
+
+        request_path = self.root / "managed-request.json"
+        self.request["artifact_budget_bytes"] = 64 * 1024 * 1024
+        self.write(request_path, self.request)
+        policy = self.root / "capacity.json"
+        self.write(policy, dict(load_capacity_policy(), minimum_free_gib=0))
+        workspace = Path(__file__).resolve().parents[4]
+        context = ExecutionContext(workspace=workspace, python_executable=Path(sys.executable),
+            powershell_executable=Path(sys.executable), tools={}, host_state_path=self.root / "host.sqlite3",
+            policy_path=self.root / "not_used_host_policy.json", capacity_policy_path=policy)
+        store = ArtifactStore(self.root / "store")
+        run_id = "20261007_000020__test__python__managed-provider"
+        projected = compile_request(self.request)
+        authority = projected["voltage_authority"]
+        launched = []
+
+        @contextmanager
+        def verify_bytes(path, *, expected_bytes, expected_sha256):
+            record = dict(path=str(path), bytes=expected_bytes, sha256=expected_sha256)
+            verify_record("inert corridor request", record)
+            yield
+            verify_record("inert corridor request", record)
+
+        def inert_invoke(session, *, operation_id, script, arguments, after_process, source_records, **_):
+            run = session.artifact_run_dir
+            route = load_json_object(session.execution_request)
+            checkpoint = (run / "run_manifest.json").read_bytes()
+            config = load_json_object(session.run_config)
+            persisted = load_json_object(run / "inputs/plan.json")
+            for name in ("request.json", "plan.json", "run_corridor_field_provider.ps1"):
+                record, = [record for record in source_records if Path(record["path"]) == run / "inputs" / name]
+                verify_record("prepared corridor authority", record)
+            self.assertEqual(json.loads(checkpoint)["status"], "checkpoint")
+            self.assertNotIn("RequestPath", arguments)
+            self.assertIs(arguments["ManagedPrepared"], True)
+            self.assertTrue(config["parameters"]["store_managed"])
+            self.assertEqual(config["inputs"]["execution_request"], str(session.execution_request))
+            self.assertIn("owner_authority_0", config["inputs"])
+            self.assertEqual(config["paths"]["artifact_root"], str(store.root))
+            self.assertNotIn("capacity_ledger_lifecycle", config)
+            self.assertEqual(route["payload"]["scientific_child"], "same_mesh_ps_field_provider")
+            self.assertEqual(config["artifact_retention"], self.retention)
+            self.assertNotIn("candidate_authority", persisted)
+            self.assertNotIn("voltage_authority", persisted)
+            self.assertEqual(load_json_object(run / "inputs/frozen_input.json"), authority)
+            self.assertEqual(load_json_object(run / "inputs/request.json"), self.request)
+            self.assertEqual(load_json_object(run / "windows/window-001/run_config.json")["project"],
+                             "multi_reflection_tof")
+            with self.assertRaisesRegex(ValueError, "already has prepared inputs"):
+                prepare(request_path, run, repository_root=workspace, runner_path=script,
+                        managed_session=session, compiled_plan=projected)
+            # A foreign or terminal receipt is not a Store checkpoint, even in this real session.
+            for mutation in ({"project": "another"}, {"status": "success"}):
+                self.write(run / "run_manifest.json", {**json.loads(checkpoint), **mutation})
+                try:
+                    with self.assertRaisesRegex(ValueError, "checkpoint identity differs"):
+                        finalize(run, private_work=Path(arguments["PrivateScalarWork"]), managed_session=session)
+                finally:
+                    (run / "run_manifest.json").write_bytes(checkpoint)
+            # A deterministic Python decoy reports its own PID, then is waited.
+            child = subprocess.run([sys.executable, "-c", "import os,time;print(os.getpid(),time.time_ns())"],
+                                   cwd=run, check=True, capture_output=True, text=True, timeout=15)
+            pid, ns = map(int, child.stdout.split())
+            ticks = ns // 100 + 621355968000000000
+            private = Path(arguments["PrivateScalarWork"])
+            _simulate_stopped_wire(run, persisted, private)
+            receipt = run / "inputs/corridor.launcher.json"
+            observed = load_json_object(receipt)
+            observed["operations"][0]["observation"].update(process_id=pid, process_started_at_utc_ticks=ticks)
+            self.write(receipt, observed)
+            session._active.add(operation_id)
+            session._record_process(operation_id, dict(observation=dict(exit_code=0, root_process_id=pid,
+                root_process_started_at_utc_ticks=ticks), host_release=observed["host_release"]))
+            after_process()
+            self.assertEqual((run / "run_manifest.json").read_bytes(), checkpoint)
+            launched.append((run, private))
+            return load_json_object(run / "summary.json")
+
+        with (patch.object(execution, "guarded_file_identity", side_effect=verify_bytes),
+              patch.object(owner, "path_capacity", return_value={"legacy_windows_compatible": True}),
+              patch.object(owner, "create_execution_alias",
+                           side_effect=lambda _context, path, **_: {"execution_alias": str(path)}),
+              patch.object(owner, "remove_execution_alias"),
+              patch.object(execution._powershell, "invoke", side_effect=inert_invoke),
+              owner.standalone_native_store(store, task_key="inert-corridor", budget=96 * 1024 * 1024)):
+            result = execution.run_provider(context, artifact_store=store, kind="field_comsol",
+                arguments=dict(RequestPath=str(request_path), RunId=run_id, Approved=True, PythonExe=sys.executable,
+                               WorkspaceRoot=str(workspace), ArtifactRoot=str(store.root)),
+                policy=file_record(policy, "required_evidence"), limits={})
+
+        self.assertEqual(result["status"], "success")
+        (run, private), = launched
+        self.assertFalse(private.exists())
+        parent = load_json_object(run / "run_manifest.json")
+        self.assertEqual(parent["status"], "success")
+        self.assertEqual(parent["products"]["samples"]["data"]["scalar_grid"]["path"],
+                         str(run / "inputs/field_samples.h5"))
+        self.assertEqual(len(list(run.rglob("*.h5"))), 3)
+
+    def test_forged_managed_config_without_store_checkpoint_cannot_prepare(self):
         request_path = self.root / "managed-request.json"
         self.write(request_path, self.request)
         run = self.root / "store/native-stage/runs/20261007_000020__test__python__managed-provider"
@@ -681,28 +789,12 @@ class RefinementWindowProviderTest(unittest.TestCase):
         self.write(execution_request, {"owner": "fixture"})
         self.write(run / "run_config.json", dict(schema_version=2, run_id=run.name,
             project="multi_reflection_tof", mode="same_mesh_ps_field_provider",
-            inputs={"execution_request": str(execution_request)}, parameters={"store_managed": True},
-            paths={"artifact_root": "owner-root"},
-            artifact_retention={"policy_version": 1, "class": "compact"}))
-        repo = Path(__file__).resolve().parents[4]
-        projected = compile_request(self.request)
-        self.assertNotIn("candidate_authority", projected)
-        authority = projected["voltage_authority"]
-        prepare(request_path, run, repository_root=repo,
-            runner_path=repo / "src/msplatform/applications/resources/run_corridor_field_provider.ps1")
-        persisted = json.loads((run / "inputs/plan.json").read_text(encoding="utf-8"))
-        self.assertNotIn("candidate_authority", persisted)
-        self.assertNotIn("voltage_authority", persisted)
-        self.assertEqual(json.loads((run / "inputs/frozen_input.json").read_text(encoding="utf-8")), authority)
-        self.assertEqual(json.loads((run / "inputs/request.json").read_text(encoding="utf-8")), self.request)
-        config = json.loads((run / "run_config.json").read_text(encoding="utf-8"))
-        self.assertEqual(config["inputs"]["execution_request"], str(execution_request))
-        self.assertTrue(config["parameters"]["store_managed"])
-        self.assertNotIn("capacity_ledger_lifecycle", config)
-        self.assertEqual(config["paths"]["artifact_root"], "owner-root")
-        self.assertEqual(config["artifact_retention"], self.retention)
-        window_config = json.loads((run / "windows/window-001/run_config.json").read_text(encoding="utf-8"))
-        self.assertEqual(window_config["project"], "multi_reflection_tof")
+            inputs={"execution_request": str(execution_request)}, parameters={"store_managed": True}))
+        workspace = Path(__file__).resolve().parents[4]
+        with self.assertRaisesRegex(ValueError, "new manual run or its active managed Store package"):
+            prepare(request_path, run, repository_root=workspace,
+                    runner_path=workspace / "src/msplatform/applications/resources/run_corridor_field_provider.ps1")
+        self.assertFalse((run / "inputs/plan.json").exists())
 
     def private_for(self, run):
         return self.root / ("private-" + run.name)

@@ -140,23 +140,42 @@ def _crop_action(session, *, crop_labels, **action):
         session.discard_native_work()
 
 
-def _corridor_action(session, **action):
+def _corridor_action(session, *, request_path, compiled_plan, **action):
     """Own the whole stopped-writer scalar transfer, including every local window."""
     from msplatform.adapters.comsol.native_execution import observe_private_comsol_writer, validate_stopped_cold_launcher
     from msplatform.applications import mr_corridor_field
 
+    mr_corridor_field.prepare(request_path, session.artifact_run_dir,
+        repository_root=session.context.workspace, runner_path=action["script"],
+        managed_session=session, compiled_plan=compiled_plan)
+    prepared = [file_record(session.input_dir / name, "required_evidence")
+                for name in ("request.json", "plan.json", "run_corridor_field_provider.ps1")]
     work = session.native_work_directory()
     completion = session.input_dir / "corridor.launcher.json"
+    closeout_error = None
 
     def finish():
-        validate_stopped_cold_launcher(completion, session.run_id)
-        mr_corridor_field.finalize(session.artifact_run_dir, private_work=work)
+        nonlocal closeout_error
+        if not completion.is_file():
+            return  # The process error must survive pre-launch failure.
+        try:
+            validate_stopped_cold_launcher(completion, session.run_id)
+            mr_corridor_field.finalize(session.artifact_run_dir, private_work=work, managed_session=session)
+        except (OSError, KeyError, ValueError) as error:
+            closeout_error = error
 
     try:
         with observe_private_comsol_writer(session, completion):
-            summary = _powershell.invoke(session, **dict(action, arguments={
-                **action["arguments"], "PrivateScalarWork": str(work)
-            }, after_process=finish))
+            try:
+                summary = _powershell.invoke(session, **dict(action, arguments={
+                    **action["arguments"], "PrivateScalarWork": str(work), "ManagedPrepared": True,
+                }, source_records=[*action["source_records"], *prepared], after_process=finish))
+            except BaseException as error:
+                if closeout_error is not None:
+                    error.add_note(f"Corridor closeout also failed: {closeout_error}")
+                raise
+            if closeout_error is not None:
+                raise closeout_error
         status = summary["status"]
         value = _powershell.result(session, summary, status, include_all=True)
         if status == "success":
@@ -204,9 +223,10 @@ def run_provider(context: ExecutionContext, *, artifact_store: ArtifactStore,
                  reason='Native static PA payloads retained for downstream consumers.'))
         # RunId belongs to the Store descriptor; neither native action accepts it.
         native_arguments = {name: value for name, value in arguments.items() if name != 'RunId'}
-        action_record = file_record(Path(_powershell.__file__), 'required_evidence')
+        bridge_record = file_record(Path(_powershell.__file__), 'required_evidence')
+        provider_action_record = file_record(Path(__file__), 'required_evidence')
         records = [request_record, file_record(Path(provider.__file__), 'required_evidence'),
-                   file_record(Path(__file__), 'required_evidence'), action_record]
+                   provider_action_record, bridge_record]
         crop_labels = [
             label for label in plan.get("execution_order", ())
             if kind == "field_simion"
@@ -214,11 +234,13 @@ def run_provider(context: ExecutionContext, *, artifact_store: ArtifactStore,
             and "reuse_source" not in plan["levels"][label]
         ]
         if kind == "field_comsol":
-            invoke = _corridor_action
+            native_arguments.pop("RequestPath")
+            invoke = partial(_corridor_action, request_path=request_path, compiled_plan=plan)
+            action_record = provider_action_record
         elif crop_labels:
-            invoke = partial(_crop_action, crop_labels=crop_labels)
+            invoke, action_record = partial(_crop_action, crop_labels=crop_labels), provider_action_record
         else:
-            invoke = partial(_powershell.action, include_all=True)
+            invoke, action_record = partial(_powershell.action, include_all=True), bridge_record
         return run_managed_stage(context,
             descriptor=dict(project='multi_reflection_tof', mode=mode, software=software),
             run_id=arguments['RunId'], payload=dict(store_managed=True, scientific_child=mode),

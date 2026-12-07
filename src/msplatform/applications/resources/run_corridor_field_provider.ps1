@@ -6,6 +6,7 @@ param(
     [Parameter(Mandatory=$true)][string]$PythonExe,
     [Parameter(Mandatory=$true)][string]$PrivateScalarWork,
     [switch]$Approved,
+    [switch]$ManagedPrepared,
     [switch]$Child
 )
 Set-StrictMode -Version Latest
@@ -53,15 +54,31 @@ if($Child){
     return # Public PS entry returns on success and throws on failure, not LASTEXITCODE.
 }
 if($env:MASS_SPECTROMETRY_HOST_RESOURCE_TOKEN){throw 'Field provider must run outside a held SIMION/host lease; release the caller stage first.'}
-if(-not(Test-Path -LiteralPath $preparedConfig)){
+if($ManagedPrepared){
+    if($RequestPath-or-not$Approved){throw 'Managed corridor requires its already admitted request and plan.'}
+    $checkpoint=Get-Content -LiteralPath (Join-Path $RunDirectory 'run_manifest.json') -Raw | ConvertFrom-Json
+    $owner=Get-Content -LiteralPath $preparedConfig -Raw | ConvertFrom-Json
+    if($checkpoint.role-cne'simulation_run_manifest'-or$checkpoint.status-cne'checkpoint'-or
+       $checkpoint.run_id-cne(Split-Path -Leaf $RunDirectory)-or$checkpoint.run_id-cne$owner.run_id-or
+       $checkpoint.project-cne'multi_reflection_tof'-or$checkpoint.mode-cne'same_mesh_ps_field_provider'-or
+       $owner.project-cne$checkpoint.project-or$owner.mode-cne$checkpoint.mode){
+        throw 'Managed corridor checkpoint differs from the prepared owner.'
+    }
+}elseif(-not(Test-Path -LiteralPath $preparedConfig)){
     if(-not $RequestPath){throw 'New preparation requires RequestPath.'}
     & $python -I -B -m msplatform.applications.mr_corridor_field --request $RequestPath --run-directory $RunDirectory --repository-root $repo --runner-path (Join-Path $packageRoot 'applications/resources/run_corridor_field_provider.ps1')
     if($LASTEXITCODE -ne 0){throw 'Corridor field preparation failed.'}
 }elseif($RequestPath){throw 'Prepared input is frozen; omit RequestPath when approving that run.'}
 if(-not $Approved){return}
 $inputs=Join-Path $RunDirectory 'inputs'
-if((Test-Path (Join-Path $RunDirectory 'run_manifest.json')) -or (Test-Path (Join-Path $inputs 'provider.stdout.log'))){throw 'Existing attempt/terminal identity; no automatic retry.'}
-$plan=Get-Content (Join-Path $inputs 'plan.json') -Raw | ConvertFrom-Json
+if(((-not$ManagedPrepared) -and (Test-Path (Join-Path $RunDirectory 'run_manifest.json'))) -or
+   (Test-Path (Join-Path $inputs 'provider.stdout.log')) -or (Test-Path (Join-Path $inputs 'corridor.launcher.json'))){
+    throw 'Existing attempt/terminal identity; no automatic retry.'
+}
+$plan=Get-Content -LiteralPath (Join-Path $inputs 'plan.json') -Raw | ConvertFrom-Json
+if($plan.run_id-cne(Split-Path -Leaf $RunDirectory)-or$plan.run_directory-cne$RunDirectory){
+    throw 'Corridor plan is not bound to the prepared run.'
+}
 $null=New-Item -ItemType Directory -Path (Join-Path $PrivateScalarWork 'parent')
 for($i=1;$i -le @($plan.refinement_windows).Count;$i++){
     $null=New-Item -ItemType Directory -Path (Join-Path $PrivateScalarWork ('window-{0:D3}' -f $i))
