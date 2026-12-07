@@ -8047,7 +8047,6 @@
           "test_analyze_comsol_particle_state_metrics": 0.000461,
           "test_analyze_simion_mass_scan": 0.247284,
           "test_compare_particle_state_evidence": 1.014345,
-          "test_compare_rf_input_energy": 0.002732,
           "test_comsol_analysis_recovery": 160.225967,
           "test_comsol_finite_request": 3.273276,
           "test_comsol_mass_filter_contract": 0.770951,

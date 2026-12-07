@@ -222,6 +222,18 @@ class RecordedRFComparisonTests(unittest.TestCase):
                 self.assertIn("rf-recorded-comparison", result.stderr)
                 self.assertEqual(path.read_bytes(), b'{"original":true}')
 
+    def test_retired_input_energy_report_is_not_installed(self):
+        module = "msplatform.analysis.compare_rf_input_energy"
+        result = subprocess.run(
+            [sys.executable, "-I", "-B", "-m", module, "--help"],
+            cwd=self.root,
+            capture_output=True,
+            text=True,
+            timeout=20,
+        )
+        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("No module named " + module, result.stderr)
+
     def test_source_model_rejects_other_structural_variants_before_publication(self):
         for variant in ("quadrupole", "hexapole"):
             with self.subTest(variant=variant):

@@ -38,7 +38,6 @@ class Phase4DesignConsumerTests(unittest.TestCase):
         managed = (
             REPO_ROOT
             / "src/msplatform/visualization/rf_response_comparison.py",
-            REPO_ROOT / "src/msplatform/analysis" / "compare_rf_input_energy.py",
         )
         for path in managed:
             source = path.read_text(encoding="utf-8")
@@ -49,7 +48,6 @@ class Phase4DesignConsumerTests(unittest.TestCase):
             if path.name in {
                 "response_comparison.py",
                 "rf_response_comparison.py",
-                "compare_rf_input_energy.py",
             }:
                 continue
             source = path.read_text(encoding="utf-8")
