@@ -62,6 +62,10 @@ class MrRepositoryGateTests(unittest.TestCase):
             path = self.test_root / relative
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text("# Dispatch fixture, never imported.\n")
+        standalone_helper = self.root / "tests/test_support/standalone_lua.py"
+        standalone_helper.parent.mkdir(parents=True, exist_ok=True)
+        (self.root / "tests/__init__.py").touch()
+        shutil.copyfile(REPO / "tests/test_support/standalone_lua.py", standalone_helper)
         lua_root = self.test_root / "simion"
         lua_root.mkdir()
         for name in ("test_mr_transport_plane_events.lua", "test_mr_electrode_voltages.lua", "test_mirror_cycle_counter.lua"):
@@ -73,20 +77,28 @@ class MrRepositoryGateTests(unittest.TestCase):
             "if($env:MR_GATE_FAIL-eq'lua'){exit 7};exit 0\n")
 
     def run_gate(self, *, level="Static", selected=(), changed=(), preflight=False,
-                 validated=False, registry=False, fail=""):
+                 validated=False, registry=False, fail="", lua="probe", env_lua=None, path=None):
         self.calls_path.unlink(missing_ok=True)
         quote = lambda value: "'" + str(value).replace("'", "''") + "'"
-        command = f"& {quote(self.gate)} -PythonExe {quote(sys.executable)} -LuaExe {quote(self.lua)} -Level {quote(level)}"
+        command = f"& {quote(self.gate)} -PythonExe {quote(sys.executable)} -Level {quote(level)}"
+        if lua is not None:
+            command += " -LuaExe " + quote(self.lua if lua == "probe" else lua)
         for name, enabled in (("PreflightOnly", preflight), ("PreflightValidated", validated), ("OwnerContractsPrevalidated", registry)):
             if enabled:
                 command += " -" + name
         for name, modules in (("SelectedTestModules", selected), ("ChangedTestModules", changed)):
             if modules:
                 command += " -" + name + " @(" + ",".join(map(quote, modules)) + ")"
+        environment = dict(os.environ, MR_GATE_CALLS=str(self.calls_path), MR_GATE_FAIL=fail,
+            MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH=str(self.root / "never-created-host.sqlite3"),
+            ProgramFiles=str(self.root / "no-vendor"))
+        environment.pop("SIMION_LUA_EXE", None)
+        if env_lua is not None:
+            environment["SIMION_LUA_EXE"] = str(env_lua)
+        if path is not None:
+            environment["PATH"] = str(path)
         result = subprocess.run([PWSH, "-NoProfile", "-NonInteractive", "-Command", command], cwd=self.root,
-            env=dict(os.environ, MR_GATE_CALLS=str(self.calls_path), MR_GATE_FAIL=fail,
-                MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH=str(self.root / "never-created-host.sqlite3"),
-                ProgramFiles=str(self.root / "no-vendor")),
+            env=environment,
             capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30)
         calls = [json.loads(line) for line in self.calls_path.read_text().splitlines()] if self.calls_path.exists() else []
         self.assertFalse((self.root / "never-created-host.sqlite3").exists())
@@ -147,6 +159,38 @@ class MrRepositoryGateTests(unittest.TestCase):
             self.assertIn(message, result.stderr)
             self.assertEqual(calls[-1], ["exit"])
             self.assertNotIn("PROJECT_GATE=PASS", result.stdout)
+
+    def test_software_core_and_preflight_never_infer_simion_lua(self):
+        vendor = self.root / "no-vendor" / "SIMION-2020"
+        vendor.mkdir(parents=True)
+        decoy = vendor / "lua.exe"
+        shutil.copy2(sys.executable, decoy)
+        if os.name != "nt":
+            shutil.copy2(decoy, vendor / "lua")
+        empty_path = self.root / "empty-path"
+        empty_path.mkdir()
+        for mode in (dict(level="Core"), dict(preflight=True, registry=True)):
+            with self.subTest(mode=mode):
+                for search_path in (empty_path, vendor):
+                    result, calls = self.run_gate(lua=None, path=search_path, **mode)
+                    self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                    self.assertIn("MRTOF_PLAIN_LUA=SKIP", result.stdout)
+                    self.assertFalse(any(call[0] == "lua" for call in calls))
+
+                result, calls = self.run_gate(lua=None, env_lua=self.lua, path=empty_path, **mode)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertEqual(sum(call[0] == "lua" for call in calls), 3)
+
+                for options in (dict(lua=decoy), dict(lua=None, env_lua=decoy)):
+                    result, calls = self.run_gate(path=empty_path, **options, **mode)
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn("requires a standalone Lua interpreter", result.stderr)
+                    self.assertFalse(any(call[0] == "lua" for call in calls))
+
+        result, calls = self.run_gate(level="Core", lua=self.root / "missing-lua")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Explicit Lua executable is missing", result.stderr)
+        self.assertFalse(any(call[0] == "lua" for call in calls))
 
     def test_mr_preflight_has_no_retired_solidworks_writer_dependency(self):
         self.assertNotIn("mr_cad_worker.ps1", self.gate.read_text(encoding="utf-8"))

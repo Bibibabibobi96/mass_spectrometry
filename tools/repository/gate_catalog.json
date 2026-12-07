@@ -5458,6 +5458,7 @@
           "exact": "tools/repository/mr_verify.ps1",
           "reason": "mr_repository_gate_dispatch_changed"
         },
+        {"exact": "tests/test_support/standalone_lua.py", "reason": "standalone_lua_test_helper_changed"},
         {
           "regex": "^src/msplatform/(?:applications/ip_prism_field_theory|results/(?:export|ip_prism_records))\\.py$",
           "reason": "mr_ip_prism_field_theory_products_changed"
@@ -5870,7 +5871,10 @@
             "dependency_profile": "locked"
           },
           {
-            "matches": [{"exact": "tools/repository/mr_verify.ps1", "reason": "mr_repository_gate_dispatch_changed"}],
+            "matches": [
+              {"exact": "tools/repository/mr_verify.ps1", "reason": "mr_repository_gate_dispatch_changed"},
+              {"exact": "tests/test_support/standalone_lua.py", "reason": "standalone_lua_test_helper_changed"}
+            ],
             "modules": ["tests/components/multi_reflection_tof/analysis/test_mr_repository_gate.py"],
             "dependency_profile": "locked"
           },

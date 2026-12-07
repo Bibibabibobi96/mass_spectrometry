@@ -126,16 +126,18 @@ try {
   if ($LuaExe -and -not (Test-Path -LiteralPath $LuaExe -PathType Leaf)) {
     throw "Explicit Lua executable is missing: $LuaExe"
   }
-  if (-not $LuaExe) {
-    foreach ($commandName in @('lua', 'lua5.1')) {
-      $candidate = Get-Command -Name $commandName -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
-      if ($candidate) { $LuaExe = $candidate.Source; break }
-    }
-  }
-  if (-not $LuaExe -and $env:ProgramFiles) {
-    $installedLua = Join-Path $env:ProgramFiles 'SIMION-2020\lua.exe'
-    if (Test-Path -LiteralPath $installedLua -PathType Leaf) { $LuaExe = $installedLua }
-  }
+  # Use the same software-only interpreter policy as the Python witnesses.
+  $resolveLua = @'
+import os
+import sys
+from tests.test_support.standalone_lua import standalone_lua
+
+if len(sys.argv) > 1 and sys.argv[1]:
+    os.environ["SIMION_LUA_EXE"] = sys.argv[1]
+print(standalone_lua() or "")
+'@
+  $LuaExe = & $python -P -c $resolveLua $LuaExe
+  if ($LASTEXITCODE -ne 0) { throw 'MR-TOF requires a standalone Lua interpreter.' }
   if ($LuaExe) {
     Push-Location $repoRoot
     try {

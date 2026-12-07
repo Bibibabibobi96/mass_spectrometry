@@ -2433,6 +2433,11 @@ ConvertTo-Json -InputObject $results -Depth 16 -Compress
             for name in ("simion_rf_drive_kernel", "simion_transport_callbacks")])
         self.assertEqual(stages["dual_cone_tandem_quadrupole_static"]["command"]["script"],
                          "tools/repository/dual_cone_verify.ps1")
+        mr = stages["multi_reflection_tof_static"]["command"]
+        self.assertEqual(mr["script"], "tools/repository/mr_verify.ps1")
+        self.assertEqual(mr["parameters"]["Level"], "Core")
+        self.assertEqual(mr["parameters"]["ChangedTestModules"], [
+            "tests.components.multi_reflection_tof.analysis.test_mr_repository_gate"])
         for name in ("simion_dirichlet_native", "livelink_environment", "livelink_resource_stages_tests"):
             self.assertNotIn(name, stages)
 
