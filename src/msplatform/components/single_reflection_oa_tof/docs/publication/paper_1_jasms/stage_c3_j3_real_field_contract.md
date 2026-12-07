@@ -19,8 +19,8 @@ C3_J3只检验一个问题：C2_J3中理想轴向的三区局部控制方向，�
 1. N=1贯通：五个点均能构建、运行、记录grid2/exit/reflectron/detector事件和完整数值身份。失败即`FAIL_STOP`，不得把缺失事件当作零导数。
 2. N=100步长平台：以同一冻结100离子执行cohort完成五点。该cohort是按源粒子ID顺序取得的前100个实际传输terminal handoff，不读取探测器结果；完整1000离子母cohort及上游损失仍为分母。拟合`+h/-h`与`+2h/-2h`的中心差分，并与独立导出轴场积分器比较。每个可比较方向的相对导数偏差必须不超过5%；五点事件拓扑和母cohort损失分类必须稳定。
 
-独立参考的每一点必须通过唯一 single-flight 入口以`BuildOnly + ProgramAxisFieldExport`建立新的 immutable
-field-only run；它必须绑定与对应真实PA点逐字节相同的 Candidate，使用相同有效脉冲时刻，并输出
+独立参考的每一点都须有可校验的只读 field-only 记录；旧导出入口已退役，目前没有受支持的等价生成入口。
+如恢复研究，原件或新记录都须绑定与对应真实PA点逐字节相同的 Candidate，使用相同有效脉冲时刻，并包含
 `repeller → grid2`的五实例 Workbench 总轴场。积分器只读取同一真实PA点、同一粒子的
 `pre_pulse_state(z,v_z)`并积分到该点记录的共同`local_accelerator_exit`面。它以
 `dt=1e-4, 5e-5, 2.5e-5 µs`重算中心导数；最细两档相对差必须不超过1%，否则独立参考未收敛，阶段只能
@@ -36,7 +36,7 @@ N=1只允许使用`terminal_handoff_smoke_source_particle_id`明确登记的一�
 
 历史 N=100 campaign 由
 [固定脉冲导数合同](../../../../../../../docs/history/integrations/20261024__legacy-family-retirement/paper1_c3_j3_s1_fixed_pulse_derivative_n100.json)
-绑定；该只读合同保留原步长、容差和粒子选择，不恢复旧执行入口。后续新运行须沿当前工作流显式准备输入，并满足本页门槛。
+绑定；该只读合同保留原步长、容差和粒子选择，不恢复旧执行入口。现行记录分析的 `--axis-manifest` 只读已有场记录，不生成缺失的场；单个派生值不能补足独立参考。
 
 ## 结论格式
 
