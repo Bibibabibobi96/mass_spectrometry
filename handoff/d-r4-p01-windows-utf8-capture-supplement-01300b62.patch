@@ -1,0 +1,16 @@
+diff --git a/tests/components/multi_reflection_tof/analysis/test_mr_condition_execution.py b/tests/components/multi_reflection_tof/analysis/test_mr_condition_execution.py
+index f117a1b..01e3425 100644
+--- a/tests/components/multi_reflection_tof/analysis/test_mr_condition_execution.py
++++ b/tests/components/multi_reflection_tof/analysis/test_mr_condition_execution.py
+@@ -427,8 +427,10 @@ class MrConditionExecutionTests(unittest.TestCase):
+                     actual.replace(envelope)
+                     completed = subprocess.run([pwsh, "-NoProfile", "-File", str(waiter),
+                         str(support), str(envelope), str(result_path)],
+-                        cwd=root, capture_output=True, text=True, timeout=15, check=False)
++                        cwd=root, capture_output=True, encoding="utf-8", timeout=15, check=False)
+                     try:
++                        self.assertIsInstance(completed.stdout, str)
++                        self.assertIsInstance(completed.stderr, str)
+                         if expected is not None:
+                             self.assertNotEqual(completed.returncode, 0)
+                             self.assertIn("Scientific action broker failed", completed.stderr)
