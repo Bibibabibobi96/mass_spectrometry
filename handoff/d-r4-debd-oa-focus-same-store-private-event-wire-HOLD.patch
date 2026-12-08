@@ -1,0 +1,138 @@
+diff --git a/src/msplatform/applications/oa_focus_flight.py b/src/msplatform/applications/oa_focus_flight.py
+index e27d223446bac988f464f95e5de7aaee402a91b6..fbd2c4c8003f1f93e25a577f04dc2450343cfa44 100644
+--- a/src/msplatform/applications/oa_focus_flight.py
++++ b/src/msplatform/applications/oa_focus_flight.py
+@@ -15,7 +15,6 @@
+ import json
+ from importlib.resources import files
+ from pathlib import Path
+-from tempfile import mkdtemp
+ 
+ from msplatform.adapters.simion.oa_focus_flight import flight_arguments
+ from msplatform.applications.oa_focus_model import prepare_focus_plan
+@@ -139,7 +138,7 @@
+             run_config=str(session.run_config), summary=str(session.run_dir/'summary.json'))))
+     session.add_input('action_transport', file_record(transport, 'required_evidence'))
+     session.run_process('action', executable=session.context.powershell_executable, arguments=flight_arguments(script=script, transport=transport, arguments=arguments),
+-        role=role, stage='flight', limits=limits,
++        role=role, stage='flight', limits=limits, run_in_native_work=True,
+         immutable_input_records=[file_record(script, 'required_evidence'),
+             file_record(transport, 'required_evidence'), frozen, *source_records])
+ 
+@@ -159,12 +158,8 @@
+     records = [*records, *frozen_code]
+     try:
+         controller = _copy_focus_flight_runtime(session, runtime_records, limits=limits)
+-        private_wire_dir = Path(mkdtemp(prefix='oa-focus-native-wire-')).resolve()
+-        if private_wire_dir.is_relative_to(session.artifact_run_dir.resolve()):
+-            private_wire_dir.rmdir()
+-            raise ValueError('Focus native wire directory must be outside the published run')
+         arguments = dict(arguments, RuntimeControllerPath=controller,
+-                         EventsWire=private_wire_dir/'events.csv')
++                         EventsWire=session.native_work_directory()/'events.csv')
+         _run_native_flight(session, script=script, arguments=arguments, limits=limits,
+             source_records=records, role='SIMION', launcher_record=launcher_record)
+         publication_path = session.artifact_run_dir/'results/action_publication.json'
+diff --git a/src/msplatform/applications/resources/component_focus_flight_action.ps1 b/src/msplatform/applications/resources/component_focus_flight_action.ps1
+index d3420d6a99c504879336da7a9b54873b557ff0d8..26366d3440e3b60063118df22ed4cdb97e1810ae 100644
+--- a/src/msplatform/applications/resources/component_focus_flight_action.ps1
++++ b/src/msplatform/applications/resources/component_focus_flight_action.ps1
+@@ -63,11 +63,12 @@
+ $result=Get-Content -Raw (Join-Path $family 'results\component_focus_pa_result.json')|ConvertFrom-Json;$disposition=if($null-ne$result.PSObject.Properties['disposition']){[string]$result.disposition}else{''};$published=(@('published','hit')-contains$disposition)-or($result.status-eq'published'-and$result.action_required-eq'complete');if(-not$published){throw 'Focus PA is not a published cache generation'}
+  $plan=Join-Path $family 'results\component_focus_pa_plan.json';if(-not(Test-Path $plan)){throw 'Provider focus PA plan is missing'};$planDocument=Get-Content -Raw $plan|ConvertFrom-Json -Depth 30;$electrodeCount=[int]$planDocument.electrode_count;$generation=(Resolve-Path $result.generation_directory).Path;$manifestPath=if(Test-Path -LiteralPath (Join-Path $generation 'cache_manifest.json')){Join-Path $generation 'cache_manifest.json'}else{Join-Path $generation 'focus_manifest.json'};$manifest=Get-Content -Raw $manifestPath|ConvertFrom-Json;$expectedNames=@('orthogonal_accelerator_focus.pa#')+@(0..$electrodeCount|ForEach-Object{"orthogonal_accelerator_focus.pa$_"})+@(1..$electrodeCount|ForEach-Object{"orthogonal_accelerator_focus.response$_.pa"})+@('orthogonal_accelerator_focus.standalone_responses.json');$expectedNames=@($expectedNames|Sort-Object);if((@($manifest.files|ForEach-Object{$_.name})-join ',')-ne($expectedNames-join ',')){throw 'Published provider cache inventory lacks its exact standalone response bank'};$controller=(Resolve-Path -LiteralPath $RuntimeControllerPath).Path;if([IO.Path]::GetFullPath($controller).StartsWith([IO.Path]::GetFullPath($generation)+[IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase)){throw 'Flight refuses a controller inside the published cache generation'};$runtimeDirectory=Split-Path -Parent $controller;$runtimeNames=@(Get-ChildItem -LiteralPath $runtimeDirectory -File|ForEach-Object{$_.Name}|Sort-Object);$expectedRuntimeNames=@(0..$electrodeCount|ForEach-Object{"orthogonal_accelerator_focus.pa$_"});if(($runtimeNames-join ',')-ne(($expectedRuntimeNames|Sort-Object)-join ',')){throw 'Private runtime family inventory differs from the provider electrode namespace'}
+ $campaign=(Resolve-Path -LiteralPath $CampaignPath).Path;$package=Get-Content -LiteralPath $PackagePath -Raw -Encoding UTF8|ConvertFrom-Json
++if(-not [IO.Path]::IsPathFullyQualified($EventsWire)){throw 'Focus requires its managed native wire path'}
+ $wireDir=Get-Item -LiteralPath ([IO.Path]::GetDirectoryName($EventsWire))
+-$tempRoot=(Resolve-Path -LiteralPath ([IO.Path]::GetTempPath())).Path.TrimEnd([IO.Path]::DirectorySeparatorChar)
++$workRoot=(Resolve-Path -LiteralPath (Join-Path $artifactRoot 'work')).Path
+ if(-not $wireDir.PSIsContainer -or ($wireDir.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+-   $wireDir.Parent.FullName.TrimEnd([IO.Path]::DirectorySeparatorChar)-ine$tempRoot -or
+-   $wireDir.Name-notlike'oa-focus-native-wire-*'-or [IO.Path]::GetFileName($EventsWire)-cne'events.csv'){
++   $wireDir.Parent.FullName-ine$workRoot -or $wireDir.FullName-ine(Get-Location).ProviderPath -or
++   [IO.Path]::GetFileName($EventsWire)-cne'events.csv'){
+  throw 'Focus requires a private owner-created native wire directory'
+ }
+ try{$run=$package.run_dir;$inputs=$package.input_dir;$solver=Join-Path $run 'simion';$results=$package.result_dir;$logs=$package.log_dir
+@@ -90,9 +91,7 @@
+    $analysisResult=Get-Content -Raw -LiteralPath $analysis|ConvertFrom-Json
+    if($analysisResult.status-notin@('candidate_complete','candidate_incomplete')-or
+       -not(Test-Path -LiteralPath $observationTable -PathType Leaf)){throw 'Component focus analysis evidence is invalid'}
+- # Only reached after the actual Fly receipt and successful typed publication.
+- Remove-Item -LiteralPath $events -Force
+- [IO.Directory]::Delete([IO.Path]::GetDirectoryName($events),$false)
++ # RunSession retires the private wire only after the observed owner drains.
+  $storeAssetId=if($null-ne$result.PSObject.Properties['store_asset_id']){[string]$result.store_asset_id}else{''}
+  $cacheManifest=if(Test-Path -LiteralPath (Join-Path $generation 'cache_manifest.json')){Join-Path $generation 'cache_manifest.json'}else{Join-Path $generation 'focus_manifest.json'}
+  $summary=Join-Path $run 'summary.json';@{schema_version=1;role='orthogonal_accelerator_component_focus';status=[string]$analysisResult.status;qualification='candidate_prototype_numeric_component_focus_only';cache_key=$result.cache_key;generation_sha256=$result.generation_sha256;pa_build_run_manifest_sha256=(Get-FileHash (Join-Path $family 'run_manifest.json') -Algorithm SHA256).Hash;cache_manifest_sha256=(Get-FileHash $cacheManifest -Algorithm SHA256).Hash;store_asset_id=$storeAssetId;runtime_controller_path=$controller;runtime_controller_bytes=(Get-Item -LiteralPath $controller).Length;pa_cache_policy='published_standalone_responses__shared_private_native_fast_adjust_family'}|ConvertTo-Json|Set-Content $summary -Encoding utf8
+diff --git a/tests/components/orthogonal_accelerator/analysis/test_focus_flight_calculation.py b/tests/components/orthogonal_accelerator/analysis/test_focus_flight_calculation.py
+index 398e22774ac626e26721d82a40cd0a1bade46c13..883159b2f0d8669d2d4cb257c989f9c1a3ed2c5c 100644
+--- a/tests/components/orthogonal_accelerator/analysis/test_focus_flight_calculation.py
++++ b/tests/components/orthogonal_accelerator/analysis/test_focus_flight_calculation.py
+@@ -135,7 +135,8 @@
+                                 **{f'focus_runtime_pa{i}': record for i, record in enumerate(members)})
+         manifest = write(producer/'run_manifest.json', parent)
+         request = replace(self.request, pa_build_manifest=file_record(manifest), runtime_controller=controller)
+-        context = SimpleNamespace(workspace=self.root, python_executable=Path('python'), tools={'simion': Path('simion')})
++        context = SimpleNamespace(workspace=self.root, python_executable=Path('python'),
++                                  powershell_executable=Path('pwsh'), tools={'simion': Path('simion')})
+         stage = dict(limits=dict(transient_run_directory_bytes=1048576), artifact_retention={})
+         held = []
+ 
+@@ -151,15 +152,19 @@
+ 
+         action_root = self.root/'foreign cwd'/'private stage'
+         outputs, source_inputs, accounted = {}, {}, []
++        scratch = self.store.root/'work'/'owned-leaf'
++        scratch.mkdir(parents=True)
+         session = SimpleNamespace(input_dir=action_root/'inputs', artifact_run_dir=action_root,
+-            result_dir=action_root/'results', log_dir=action_root/'logs',
++            result_dir=action_root/'results', log_dir=action_root/'logs', native_work_directory=lambda: scratch,
++            run_dir=action_root, run_config=action_root/'run_config.json', context=context,
+             add_input=source_inputs.__setitem__, canonical_path=Path,
+             declare_file=lambda path, role: outputs.setdefault(str(path), role) and path,
+             _account_store_growth=lambda primary: accounted.append(primary))
+ 
+-        def inert_fly(active_session, *, arguments, source_records, **_):
+-            self.assertIs(active_session, session)
+-            runtime = arguments['RuntimeControllerPath']
++        def inert_fly(operation_id, *, arguments, immutable_input_records, run_in_native_work, **_):
++            self.assertEqual(operation_id, 'action')
++            self.assertTrue(run_in_native_work)
++            runtime = Path(arguments[arguments.index('-RuntimeControllerPath')+1])
+             self.assertEqual(runtime.parent, session.input_dir/'focus_flight_runtime')
+             self.assertNotEqual(runtime, controller)
+             self.assertEqual(runtime.read_bytes(), controller.read_bytes())
+@@ -167,9 +172,9 @@
+             # The disposable vendor copy can be written without touching producer or its guards.
+             runtime.write_bytes(b'VENDOR_WRITE')
+             self.assertEqual(controller.read_bytes(), b'INERT_NOT_NATIVE')
+-            self.assertFalse(any(str(runtime.parent) in record['path'] for record in source_records))
+-            wire = arguments['EventsWire']
+-            self.addCleanup(wire.parent.rmdir)
++            self.assertFalse(any(str(runtime.parent) in record['path'] for record in immutable_input_records))
++            wire = Path(arguments[arguments.index('-EventsWire')+1])
++            self.assertEqual(wire, scratch/'events.csv')
+             self.assertFalse(wire.is_relative_to(action_root))
+             self.assertFalse(wire.exists())
+             summary = write(action_root/'summary.json', dict(status='candidate_complete'))
+@@ -188,7 +193,7 @@
+             patch.object(app, 'guard_store_manifests', return_value=nullcontext()),
+             patch('msplatform.execution.native_source_guard.guard_ready_store_evidence', side_effect=prove_original),
+             patch.object(app, 'run_managed_stage', side_effect=submit_action) as submit,
+-            patch.object(app, '_run_native_flight', side_effect=inert_fly) as fly,
++            patch.object(session, 'run_process', create=True, side_effect=inert_fly) as fly,
+         ):
+             result = calculate(request, context=context, artifact_store=self.store, run_id='exact-label')
+             self.assertEqual(result['status'], 'success')
+@@ -196,8 +201,9 @@
+             self.assertIs(args['artifact_store'], self.store)
+             self.assertEqual(args['descriptor']['mode'], 'component_focus_flight')
+             self.assertEqual(args['expected_operation_ids'], ['action'])
+-            self.assertEqual(fly.call_args.kwargs['arguments']['FieldMode'], 'native')
+-            self.assertEqual(fly.call_args.kwargs['arguments']['RunId'], 'exact-label')
++            argv = fly.call_args.kwargs['arguments']
++            self.assertEqual(argv[argv.index('-FieldMode')+1], 'native')
++            self.assertEqual(argv[argv.index('-RunId')+1], 'exact-label')
+             script_path = Path(args['action'].keywords['script']).resolve(strict=True)
+             self.assertEqual(script_path.parts[-3:],
+                 ('applications', 'resources', 'component_focus_flight_action.ps1'))
