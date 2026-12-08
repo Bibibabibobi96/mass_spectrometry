@@ -407,6 +407,8 @@ class CoarseRawPreparationTests(unittest.TestCase):
             with patch("msplatform.execution.owner.run_managed_stage", return_value={"admitted": True}) as managed:
                 self.assertEqual(native_pa_stages.run_store_coarse_raw(**common), {"admitted": True})
                 self.assertEqual(managed.call_args.kwargs["action"].keywords["script"], installed)
+                self.assertNotIn('-PreparedIdentityPath', managed.call_args.kwargs['action'].keywords['action_arguments'])
+                self.assertNotIn('-PreparedGemPath', managed.call_args.kwargs['action'].keywords['action_arguments'])
                 records = {Path(row["path"]): row for row in managed.call_args.kwargs["commitment_inputs"]}
                 for path in expected:
                     self.assertEqual(records[path]["sha256"], file_sha256(path))
@@ -414,10 +416,11 @@ class CoarseRawPreparationTests(unittest.TestCase):
 
     def test_explicit_preparation_preserves_pinned_native_geometry_and_plan(self):
         import hashlib
-        from contextlib import redirect_stdout
-        from io import StringIO
+        import math
         from msplatform.adapters.simion.coarse_raw_pa import derive
-        from msplatform.applications.native_pa_stages import _prepare_action
+        from msplatform.applications.native_pa_stages import run_store_coarse_raw
+        from msplatform.adapters.simion.pa_identity import canonical_pa_family_cache_key
+        from msplatform.storage import ArtifactStore
         from msplatform.components.multi_reflection_tof.accelerator_requirements import read_accelerator_geometry_authority
         from msplatform.inputs.mr_physical_model import read_current_physical_model
         repository = PROJECT.parents[3]
@@ -438,25 +441,38 @@ class CoarseRawPreparationTests(unittest.TestCase):
             self.assertEqual(identity['gem']['sha256'],
                 'EBF5C659009E119B457C8761B514F1B4CA75A51D33CBC69DDB44D09C6682F7B6')
             self.assertEqual(hashlib.sha256(gem.encode('utf-8')).hexdigest().upper(), identity['gem']['sha256'])
-            output, gem_output = root/'identity.json', root/'analyzer.gem'
-            with redirect_stdout(StringIO()):
-                result = _prepare_action(['--accelerator-component-contract', str(provider),
-                    '--accelerator-geometry-profile-id', profile, '--contract', str(contract),
-                    '--simion-executable', str(executable_identity), '--simion-release', 'SIMION 2020',
-                    '--identity-output', str(output), '--gem-output', str(gem_output)])
-            self.assertEqual(result, 0)
-            self.assertEqual(json.loads(output.read_text(encoding='utf-8')), identity)
-            self.assertEqual(gem_output.read_bytes(), gem.encode('utf-8'))
-            # Old authors are evidence only, never current native preparation.
-            rejected_output = root/'rejected/identity.json'
-            rejected_gem = root/'rejected/analyzer.gem'
-            with self.assertRaisesRegex(ValueError, 'schema 2'):
-                _prepare_action(['--accelerator-component-contract', str(provider),
-                    '--accelerator-geometry-profile-id', profile,
-                    '--contract', str(Path(__file__).with_name('fixtures')/'mr_physical_model_v1.json'),
-                    '--simion-executable', str(executable_identity), '--simion-release', 'SIMION 2020',
-                    '--identity-output', str(rejected_output), '--gem-output', str(rejected_gem)])
-            self.assertFalse(rejected_output.parent.exists())
+            args = dict(store=ArtifactStore(root/'store'), workspace=root, python_executable=Path(sys.executable),
+                powershell_executable=executable_identity, host_state_path=root/'host.sqlite3',
+                policy_path=repository/'src/msplatform/execution/resources/host_resource_policy.json',
+                execution_root=root/'aliases', accelerator_contract=provider, accelerator_profile_id=profile,
+                run_id='20261129_000002__build__simion__coarse-plan', simion=executable_identity,
+                store_root=root/'store', artifact_root=root/'payload', contract=contract)
+            with patch('msplatform.execution.owner.run_managed_stage') as stage:
+                run_store_coarse_raw(**args)
+                action = stage.call_args.kwargs['action']
+                self.assertEqual(action.keywords['prepared_identity'], identity)
+                self.assertEqual(canonical_pa_family_cache_key(action.keywords['prepared_identity']),
+                                 canonical_pa_family_cache_key(identity))
+                self.assertEqual(action.keywords['prepared_gem'].encode('utf-8'), gem.encode('utf-8'))
+                self.assertEqual(stage.call_args.kwargs['committed_new_bytes'],
+                                 16 * math.prod(identity['geometry']['grid_shape']) + 1048576)
+                stage.reset_mock()
+                with self.assertRaisesRegex(ValueError, 'schema 2'):
+                    run_store_coarse_raw(**dict(args, contract=Path(__file__).with_name('fixtures')/'mr_physical_model_v1.json'))
+                stage.assert_not_called()
+
+                selected = root/'selected-oa.json'
+                selected.write_bytes(provider.read_bytes())
+                def source_changed(*args, **kwargs):
+                    value = derive(*args, **kwargs)
+                    data = selected.read_bytes()
+                    selected.write_bytes(data.replace(b'{', b'[', 1))
+                    self.assertEqual(len(selected.read_bytes()), len(data))
+                    return value
+                with patch('msplatform.adapters.simion.coarse_raw_pa.derive', side_effect=source_changed):
+                    with self.assertRaisesRegex(AssertionError, 'coarse-raw preparation source SHA-256 changed'):
+                        run_store_coarse_raw(**dict(args, accelerator_contract=selected))
+                stage.assert_not_called()
 
             with self.assertRaises(ValueError):
                 read_accelerator_geometry_authority(document,
@@ -468,6 +484,8 @@ class CoarseRawStoreVerticalTests(unittest.TestCase):
     def test_real_powershell_managed_stage_builds_then_reuses_store_assets(self):
         from msplatform.applications.native_pa_stages import run_store_coarse_raw
         from msplatform.storage import ArtifactStore
+        from msplatform.execution.manifest_verification import verify_run_manifest
+        from msplatform.io.manifest_records import record_path
 
         repository = PROJECT.parents[3]
         with TemporaryDirectory(prefix="coarse_store_vertical_") as temporary:
@@ -490,35 +508,25 @@ class CoarseRawStoreVerticalTests(unittest.TestCase):
             )
             simion = root / "inert-simion.cmd"
             simion.write_text(f'@"{sys.executable}" "{fake}" %*\n', encoding="utf-8")
-            accelerator = root / "accelerator.json"
-            accelerator.write_text("{}\n", encoding="utf-8")
-            contract = root / "contract.json"
-            contract.write_text("{}\n", encoding="utf-8")
+            accelerator = repository / 'src/msplatform/components/orthogonal_accelerator/component_contract.json'
+            contract = PROJECT / 'config/mr_physical_model_v2.json'
             store = ArtifactStore(root / "store")
-
-            def prepare(*arguments, **_kwargs):
-                argv = arguments[0]
-                identity_path = Path(argv[argv.index("--identity-output") + 1])
-                gem_path = Path(argv[argv.index("--gem-output") + 1])
-                identity_path.write_text(json.dumps({
-                    "geometry": {"grid_shape": [1, 1, 1]}, "gem": {}, "basis_namespace": {},
-                    "mesh": {"mm_per_gu": [1, 1, 1]},
-                    "grid_phase": {"analyzer_origin_mm": [0, 0, 0]}, "surface": "none",
-                    "simion_identity": {"release": "2020"}, "refine_policy": {}, "builder_identity": {},
-                }), encoding="utf-8")
-                gem_path.write_text("INERT-GEM\n", encoding="utf-8")
-                return subprocess.CompletedProcess(argv, 0), None
-
+            prepared = {
+                "geometry": {"grid_shape": [1, 1, 1]}, "gem": {}, "basis_namespace": {},
+                "mesh": {"mm_per_gu": [1, 1, 1]},
+                "grid_phase": {"analyzer_origin_mm": [0, 0, 0]}, "surface": "none",
+                "simion_identity": {"release": "2020"}, "refine_policy": {}, "builder_identity": {},
+            }
             common = dict(
                 store=store, workspace=root, python_executable=python,
                 powershell_executable=Path(shutil.which("pwsh") or "pwsh"),
                 host_state_path=root / "host.sqlite3",
                 policy_path=repository / "src/msplatform/execution/resources/host_resource_policy.json",
                 execution_root=root / "aliases",
-                accelerator_contract=accelerator, accelerator_profile_id="fixture", simion=simion,
+                accelerator_contract=accelerator, accelerator_profile_id="closed_two_zone_compact_mr_axial_r3_gap1_4mm", simion=simion,
                 store_root=root / "store", artifact_root=root / "payload", contract=contract,
             )
-            with patch("msplatform.applications.native_pa_stages.run_observed_process", side_effect=prepare), \
+            with patch("msplatform.adapters.simion.coarse_raw_pa.derive", return_value=(prepared, "INERT-GEM\n")), \
                  patch.dict(os.environ, {"MASS_SPECTROMETRY_HOST_RESOURCE_TOKEN": ""}):
                 first = run_store_coarse_raw(
                     run_id="20261129_000000__build__simion__coarse-store-first", **common,
@@ -539,6 +547,30 @@ class CoarseRawStoreVerticalTests(unittest.TestCase):
             self.assertEqual(calls.read_text(encoding="utf-8"), native_calls)
             store.inspect_run(first["store_run_id"])
             store.inspect_run(second["store_run_id"])
+
+            for result in (first, second):
+                manifest_path = Path(result['manifest']['path'])
+                manifest = json.loads(manifest_path.read_text(encoding='utf-8-sig'))
+                named = {key:record_path(manifest['inputs'][key], base_dir=manifest_path.parent)
+                         for key in ('coarse_raw_identity', 'coarse_raw_gem')}
+                identity, gem = named.values()
+                self.assertEqual(identity, manifest_path.parent/'inputs/coarse_raw_identity.json')
+                self.assertEqual(gem, manifest_path.parent/'inputs/mrtof_analyzer.gem')
+                self.assertEqual(json.loads(identity.read_text(encoding='utf-8')), prepared)
+                self.assertEqual(gem.read_bytes(), b'INERT-GEM\n')
+                self.assertTrue(set(named.values()).isdisjoint(
+                    record_path(row, base_dir=manifest_path.parent) for row in manifest['outputs']))
+                verify_run_manifest(manifest_path, require_mode='native_analyzer_symmetric_coarse_raw')
+            raw = gem.read_bytes()
+            gem.write_bytes(b'X' + raw[1:])
+            try:
+                with self.assertRaisesRegex(AssertionError, 'coarse_raw_gem SHA-256 changed'):
+                    verify_run_manifest(manifest_path)
+                gem.unlink()
+                with self.assertRaisesRegex(AssertionError, 'coarse_raw_gem is missing'):
+                    verify_run_manifest(manifest_path)
+            finally:
+                gem.write_bytes(raw)
 
 
 @unittest.skipUnless(shutil.which("pwsh"), "PowerShell Core 7 is required")
