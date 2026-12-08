@@ -118,9 +118,10 @@ class MrConditionExecutionTests(unittest.TestCase):
                 original = request.read_bytes()
                 store, context = object(), object()
                 arguments = self._field_arguments(kind, request)
-                policy, limits, retention = {"policy": "original"}, {"threads": 2}, {"class": "solver_review"}
+                policy, limits = {"policy": "original"}, {"threads": 2}
+                retention = {"policy_version": 1, "class": "solver_review", "reason": "fixture"}
                 result = {"status": "success", "software_fixture": True}
-                plan = dict(committed_new_bytes=12345, artifact_budget_bytes=12345, artifact_retention=retention)
+                plan = dict(committed_new_bytes=123456, artifact_budget_bytes=234567, artifact_retention=retention)
                 with patch.object(owner, "current_managed_native_store", return_value={"store": store}), \
                         patch.object(provider, "compile_request", return_value=plan), \
                         patch.object(owner, "run_managed_stage", return_value=result) as managed:
@@ -133,20 +134,36 @@ class MrConditionExecutionTests(unittest.TestCase):
                 self.assertEqual(launch["run_id"], "original-run")
                 self.assertEqual(launch["expected_operation_ids"], ["field_action"])
                 self.assertEqual(launch["operation_dependencies"], {})
-                self.assertEqual(launch["committed_new_bytes"], 12345)
+                if kind == "field_comsol":
+                    self.assertEqual(launch["committed_new_bytes"], 234567)
+                    self.assertEqual(launch["retention"], retention)
+                else:
+                    self.assertEqual(launch["committed_new_bytes"], 123456)
+                    self.assertEqual(launch["retention"]["policy_version"], 1)
+                    self.assertEqual(launch["retention"]["class"], "solver_review")
                 self.assertEqual(launch["commitment_inputs"][0], policy)
                 self.assertEqual(launch["commitment_inputs"][1], file_record(script, "required_evidence"))
                 self.assertIn(file_record(request, "required_evidence"), launch["commitment_inputs"])
                 self.assertEqual(launch["protected_paths"], [request.resolve()])
                 action = launch["action"]
-                self.assertIs(action.func, powershell_action.action)
-                self.assertEqual(launch["action_record"], file_record(Path(powershell_action.__file__), "required_evidence"))
+                expected_arguments = {k: v for k, v in arguments.items() if k != "RunId"}
+                if kind == "field_comsol":
+                    self.assertIs(action.func, owner._corridor_action)
+                    self.assertEqual(action.keywords["request_path"], request.resolve())
+                    self.assertIs(action.keywords["compiled_plan"], plan)
+                    self.assertNotIn("include_all", action.keywords)
+                    expected_arguments.pop("RequestPath")
+                    action_owner = owner
+                else:
+                    self.assertIs(action.func, powershell_action.action)
+                    self.assertTrue(action.keywords["include_all"])
+                    action_owner = powershell_action
+                self.assertEqual(launch["action_record"], file_record(Path(action_owner.__file__), "required_evidence"))
                 self.assertIn(file_record(Path(owner.__file__), "required_evidence"), launch["commitment_inputs"])
                 self.assertEqual(action.keywords["script"], script)
                 self.assertEqual(action.keywords["operation_id"], "field_action")
-                self.assertEqual(action.keywords["arguments"], {k:v for k,v in arguments.items() if k != "RunId"})
+                self.assertEqual(action.keywords["arguments"], expected_arguments)
                 self.assertEqual(action.keywords["limits"], limits)
-                self.assertTrue(action.keywords["include_all"])
                 self.assertIs(launch["artifact_store"], store)
                 self.assertTrue(launch["use_short_execution_path"])
                 self.assertIs(launch["completion_api"], owner.no_particle_batch_completion_api)
@@ -498,7 +515,7 @@ class MrConditionExecutionTests(unittest.TestCase):
             self.assertEqual(source.read_bytes(), b'{"physical_request":true}')
             self.assertEqual(session.declarations, [(path.resolve(), "required_evidence")
                 for path in (envelope, source, output, Path(str(envelope) + ".complete"))])
-            self.assertNotIn("msplatform.compute", Path(broker.__file__).read_text())
+            self.assertNotIn("msplatform.compute", Path(broker.__file__).read_text(encoding="utf-8"))
             self.assertFalse(hasattr(broker, "recover_native_condition_publication"))
 
     def test_source_broker_uses_current_application_without_retired_resource(self):
@@ -521,7 +538,7 @@ class MrConditionExecutionTests(unittest.TestCase):
                 broker._serve_oa_mr_requests(context, store, session, root, stop, options)
             execute.assert_called_once_with(context, artifact_store=store, run_id="same-source-run", arguments=arguments, **options)
             self.assertEqual(json.loads(output.read_text()), {"status": "success", "run_id": "same-source-run"})
-            self.assertNotIn("run_publish_bunch_source.ps1", Path(broker.__file__).read_text())
+            self.assertNotIn("run_publish_bunch_source.ps1", Path(broker.__file__).read_text(encoding="utf-8"))
             self.assertEqual(session.declarations, [(path.resolve(), "required_evidence")
                 for path in (envelope, source, output, Path(str(envelope) + ".complete"))])
             with patch.object(broker, "current_managed_native_store", return_value={"store": store}), \
@@ -549,7 +566,7 @@ class MrConditionExecutionTests(unittest.TestCase):
         self.assertIn("Phase-eq'prepare'", self.source)
         self.assertIn("condition_resume", owner)
         self.assertIn("fixed_grid_manifest=$fixedMirrorManifest", self.source)
-        self.assertIn("--release-spec $releaseSpec", self.source)
+        self.assertIn("$focusDesignCode $frozenOaRequest $releaseSpec $focusDesignPath", self.source)
         self.assertIn("accelerator_safe_exit_only=$true", self.source)
         self.assertNotIn("ContinuationRunManifest=$context", self.source)
 
@@ -970,7 +987,8 @@ function Complete-FailedRun {
             run_results.mkdir(parents=True)
             run_inputs.mkdir(parents=True)
             run_config = run / "run_config.json"
-            run_config.write_text(json.dumps({"run_id": run_id}), encoding="utf-8")
+            run_config.write_text(json.dumps({"run_id": run_id, "inputs": {},
+                                              "parameters": {"store_managed": True}}), encoding="utf-8")
             (run / "summary.json").write_text('{"status":"checkpoint"}', encoding="utf-8")
             package = run_inputs / "package.json"
             package.write_text(json.dumps({"run_dir": str(run), "input_dir": str(run_inputs),
@@ -1346,7 +1364,7 @@ class NativeConditionStoreTests(unittest.TestCase):
                            exercise_broker: bool = False, exercise_safe_exit: bool = False,
                            exercise_candidate_workpoint: bool = False,
                            exercise_source: bool = False, exercise_fixed_grid: bool = False,
-                           exercise_screening: bool = False, exercise_field: str = '',
+                           exercise_screening: bool = False, exercise_simion_field: bool = False,
                            fail_source: bool = False, fail_screening: bool = False,
                            fail_field: bool = False):
         from msplatform.applications.mr_condition_execution import run_condition
@@ -1533,17 +1551,13 @@ class NativeConditionStoreTests(unittest.TestCase):
                         manifest = Path(result["manifest"]["path"])
                         if result["run_directory"] != str(manifest.parent) or not manifest.is_file():
                             raise RuntimeError("screening did not return its exact Store manifest")
-                if exercise_field and operation_id == "workpoint_assessment_action" and not fail_candidate:
+                if exercise_simion_field and operation_id == "workpoint_assessment_action" and not fail_candidate:
                     child_id = run_id.split("__", 1)[0] + "__test__python__fixture-field"
                     provider_request = session.declare_file(session.input_dir/"fixture_field_request.json", "required_evidence")
                     provider_request.write_text("{}", encoding="utf-8")
                     arguments = dict(RunId=child_id, RequestPath=str(provider_request), Approved=True,
-                        PythonExe=str(self.context.python_executable))
-                    if exercise_field == "simion":
-                        arguments["HostContextJson"] = "{}"
-                    else:
-                        arguments.update(WorkspaceRoot=str(self.context.workspace), ArtifactRoot=str(self.store.root))
-                    result = request_child("field_"+exercise_field, "field", child_id, arguments)
+                        PythonExe=str(self.context.python_executable), HostContextJson="{}")
+                    result = request_child("field_simion", "field", child_id, arguments)
                     child_failed = result.get("status") != "success"
                     if not fail_field:
                         if child_failed:
@@ -1552,8 +1566,7 @@ class NativeConditionStoreTests(unittest.TestCase):
                         request = json.loads((Path(result["run_directory"])/"inputs/execution_request.json").read_text(encoding="utf-8-sig"))
                         if config["artifact_retention"]["class"] != "solver_review":
                             raise RuntimeError("provider retention was compacted")
-                        expected_budget = 123456 if exercise_field == "simion" else 234567
-                        if request["capacity"]["committed_new_bytes"] != expected_budget:
+                        if request["capacity"]["committed_new_bytes"] != 123456:
                             raise RuntimeError("provider declared budget differs")
                 failed = (child_failed
                           or (fail_continuation and operation_id == "continuation_action")
@@ -1684,9 +1697,6 @@ class NativeConditionStoreTests(unittest.TestCase):
                 "msplatform.applications.oa_mr._run_oa_mr", new=fake_run_oa_mr), patch(
                 "msplatform.applications.mr_bunch_screening._admit", new=recorded_screening_admission), patch(
                 "msplatform.applications.mr_bunch_screening._verify"), patch(
-                "msplatform.applications.mr_corridor_field.compile_request", return_value={
-                    "artifact_budget_bytes": 234567,
-                    "artifact_retention": {"policy_version": 1, "class": "solver_review", "reason": "fixture"}}), patch(
                 "msplatform.applications.mr_native_field.compile_request", return_value={
                     "committed_new_bytes": 123456}), (patch(
                         'msplatform.applications.mr_workpoint_audit._hold_trial_sources') if exercise_screening else nullcontext()):
@@ -1887,27 +1897,26 @@ class NativeConditionStoreTests(unittest.TestCase):
         recovered = recover_managed_native_store_stage(self.store, asset_id, context=self.context)
         self.assertFalse(recovered)
 
-    def test_field_providers_keep_declared_budget_and_solver_review_retention(self) -> None:
-        for ordinal, kind in enumerate(("simion", "comsol"), start=14):
-            with self.subTest(kind=kind):
-                result, operations = self.invoke_prism_chain(
-                    f"20261128_0100{ordinal}__test__python__store-field-{kind}", exercise_field=kind)
-                self.assertEqual(result["status"], "success")
-                self.assertIn("field_action", [name for _, name in operations])
-                field = self.broker_results["field"]
-                manifest = json.loads(Path(field["manifest"]["path"]).read_text(encoding="utf-8-sig"))
-                self.assertEqual(manifest["mode"], "native_static_field_provider" if kind == "simion"
-                    else "same_mesh_ps_field_provider")
-                config = json.loads((Path(field["run_directory"])/"run_config.json").read_text(encoding="utf-8-sig"))
-                self.assertEqual(config["artifact_retention"]["class"], "solver_review")
-                sealed = {Path(row["path"]) for row in manifest["outputs"]}
-                self.assertIn(Path(field["run_directory"])/"simion/field.pa", sealed)
-                self.assertIn(Path(field["run_directory"])/"windows/window-001/run_manifest.json", sealed)
+    def test_simion_field_provider_keeps_declared_budget_and_solver_review_retention(self) -> None:
+        # Only SIMION publishes PA/window fixtures. The current COMSOL HDF5 closeout is
+        # exercised in test_corridor_field_provider with its real managed preparation.
+        result, operations = self.invoke_prism_chain(
+            "20261128_010014__test__python__store-field-simion", exercise_simion_field=True)
+        self.assertEqual(result["status"], "success")
+        self.assertIn("field_action", [name for _, name in operations])
+        field = self.broker_results["field"]
+        manifest = json.loads(Path(field["manifest"]["path"]).read_text(encoding="utf-8-sig"))
+        self.assertEqual(manifest["mode"], "native_static_field_provider")
+        config = json.loads((Path(field["run_directory"])/"run_config.json").read_text(encoding="utf-8-sig"))
+        self.assertEqual(config["artifact_retention"]["class"], "solver_review")
+        sealed = {Path(row["path"]) for row in manifest["outputs"]}
+        self.assertIn(Path(field["run_directory"])/"simion/field.pa", sealed)
+        self.assertIn(Path(field["run_directory"])/"windows/window-001/run_manifest.json", sealed)
 
     def test_field_failure_preserves_failed_provider_stage(self) -> None:
         result, operations = self.invoke_prism_chain(
             "20261128_010016__test__python__store-field-failure",
-            exercise_field="simion", fail_field=True)
+            exercise_simion_field=True, fail_field=True)
         self.assertEqual(result["status"], "failed")
         self.assertIn("field_action", [name for _, name in operations])
         self.assertEqual(self.broker_results["field"]["status"], "failed")
