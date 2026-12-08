@@ -558,8 +558,13 @@ class CoarseRawStoreVerticalTests(unittest.TestCase):
                 self.assertEqual(gem, manifest_path.parent/'inputs/mrtof_analyzer.gem')
                 self.assertEqual(json.loads(identity.read_text(encoding='utf-8')), prepared)
                 self.assertEqual(gem.read_bytes(), b'INERT-GEM\n')
-                self.assertTrue(set(named.values()).isdisjoint(
-                    record_path(row, base_dir=manifest_path.parent) for row in manifest['outputs']))
+                outputs = {record_path(row, base_dir=manifest_path.parent) for row in manifest['outputs']}
+                self.assertTrue(outputs.isdisjoint(
+                    record_path(row, base_dir=manifest_path.parent) for row in manifest['inputs'].values()))
+                for key in (*named, 'capacity_policy', 'execution_request', 'native_action_package', 'owner_authority_0'):
+                    self.assertEqual(manifest['inputs'][key]['retention_role'], 'required_evidence')
+                self.assertTrue({'summary.json', 'pa_family_cache_publication.json',
+                                 'global_fallback_cache_publication.json'} <= {path.name for path in outputs})
                 verify_run_manifest(manifest_path, require_mode='native_analyzer_symmetric_coarse_raw')
             raw = gem.read_bytes()
             gem.write_bytes(b'X' + raw[1:])

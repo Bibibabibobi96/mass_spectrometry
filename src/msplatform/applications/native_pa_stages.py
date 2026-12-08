@@ -25,7 +25,7 @@ def _store_coarse_action(session, *, script: Path, action_arguments: Sequence[st
                          prepared_gem: str) -> dict[str, Any]:
     """Run the reviewed PowerShell scientific action inside its Store stage."""
     from msplatform.execution.recorded_file_removal import write_json_atomic
-    from msplatform.execution.retention import classify_file
+    from msplatform.execution.stage_sources import declare_stage_payload
     identity = session.input_dir / 'coarse_raw_identity.json'
     gem = session.input_dir / 'mrtof_analyzer.gem'
     prepared_records = {}
@@ -38,7 +38,6 @@ def _store_coarse_action(session, *, script: Path, action_arguments: Sequence[st
             stream.write(content)
         prepared_records[name] = file_record(target, 'required_evidence')
     session.add_inputs(prepared_records.items())
-    prepared_paths = {Path(record['path']) for record in prepared_records.values()}
     package = session.declare_file(session.input_dir / 'native_action_package.json', 'required_evidence')
     write_json_atomic(package, {'run_dir': str(session.run_dir), 'artifact_run_dir': str(session.artifact_run_dir), 'input_dir': str(session.input_dir), 'result_dir': str(session.result_dir), 'log_dir': str(session.log_dir), 'run_config': str(session.run_config), 'summary': str(session.artifact_run_dir / 'summary.json')})
     package_record = file_record(package, 'required_evidence')
@@ -47,18 +46,12 @@ def _store_coarse_action(session, *, script: Path, action_arguments: Sequence[st
                          *prepared_records.values(), *source_records]
     immutable_records = list({str(Path(record['path']).resolve()): record for record in immutable_records}.values())
 
-    def declare_action_files():
-        for path in session.artifact_run_dir.rglob('*'):
-            if path.is_file() and path.name != 'run_manifest.json' and (str(path) not in session.file_roles):
-                session.declare_file(path, classify_file(path))
-        return [path for path in session.artifact_run_dir.rglob('*')
-                if path.is_file() and path.name != 'run_manifest.json' and path not in prepared_paths]
     try:
         session.run_process('native_action', executable=session.context.powershell_executable, arguments=['-NoProfile', '-NonInteractive', '-File', str(script), '-PackagePath', str(package), *action_arguments, '-PreparedIdentityPath', str(identity), '-PreparedGemPath', str(gem)], role='GATE', stage='native_analyzer_coarse_raw', limits=None, environment={'MASS_SPECTROMETRY_HOST_RESOURCE_TOKEN': '', 'MASS_SPECTROMETRY_HOST_EXECUTION_LEASE_OWNER_PID': '', 'MASS_SPECTROMETRY_HOST_EXECUTION_LEASE_ROLE': ''}, immutable_input_records=immutable_records)
     except BaseException as failure:
-        failure.failure_output_paths = declare_action_files()
+        failure.failure_output_paths = declare_stage_payload(session)
         raise
-    outputs = declare_action_files()
+    outputs = declare_stage_payload(session)
     summary = json.loads((session.artifact_run_dir / 'summary.json').read_text(encoding='utf-8-sig'))
     return {'status': 'success' if summary.get('status') == 'success' else 'failed', 'summary': summary, 'output_paths': outputs, 'required_output_paths': [session.artifact_run_dir / 'summary.json'], 'retention_preserve_paths': [], 'manifest_extra_fields': {}}
 
