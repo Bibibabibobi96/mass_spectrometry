@@ -450,10 +450,12 @@ class SourceMappingAndBootstrapTest(unittest.TestCase):
         self.assertFalse(metadata["mass_axis"]["absolute_calibration"])
         self.assertEqual(metadata["mass_axis"]["nominal_mass_amu"], 524.0)
         self.assertEqual(metadata["mass_axis"]["reference_tof_us"], float(tof.mean()))
-        legacy_metrics, _ = compute_peak_metrics(tof, 524.0)
+        expected_metrics, _ = compute_peak_metrics(tof, 524.0)
+        # Current publication names this resolution explicitly; every value stays exact.
+        expected_metrics["nominal_mass_resolution_fwhm"] = expected_metrics.pop("mass_resolution")
         self.assertEqual(
             {key: value for key, value in result["metrics"].items() if key != "analysis_metadata"},
-            legacy_metrics,
+            expected_metrics,
         )
         self.assertEqual(spectrum_columns, [
             "tof_grid_us", "tof_density", "tof_intensity_normalized",
