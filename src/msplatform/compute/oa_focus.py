@@ -2,17 +2,14 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Mapping
 
-@dataclass(frozen=True)
-class FocusAdjustmentRequest:
-    pa_build_manifest: Mapping
-    runtime_controller: Path
-    campaign: Mapping
-    release_spec: Mapping
-    initial_flight_manifest: Mapping
-    maximum_trials: int = 7
+from msplatform.inputs.oa_focus_request import (
+    FocusAdjustmentRequest as FocusAdjustmentRequest,
+    FocusControllerRequest as FocusControllerRequest,
+    FocusFieldContrastRequest as FocusFieldContrastRequest,
+    FocusMrHandoffRequest as FocusMrHandoffRequest,
+)
 
 
 @dataclass(frozen=True)
@@ -54,15 +51,6 @@ def calculate_focus_adjustment_step(request: FocusAdjustmentStepRequest, *, arti
 
 
 @dataclass(frozen=True)
-class FocusFieldContrastRequest:
-    pa_build_manifest: Mapping
-    runtime_controller: Path
-    campaign: Mapping
-    release_spec: Mapping
-    native_flight_manifest: Mapping
-
-
-@dataclass(frozen=True)
 class FocusDesignRequest:
     request: Mapping
     release: Mapping
@@ -73,20 +61,3 @@ def calculate_focus_design(request: FocusDesignRequest):
     from msplatform.components.orthogonal_accelerator.focus_design import design_focus
 
     return design_focus(dict(request.request),dict(request.release),geometry_profile=dict(request.geometry_profile))
-
-
-@dataclass(frozen=True)
-class FocusControllerRequest:
-    campaign: Mapping
-    mesh_mm_per_gu: tuple[float,float,float]
-    materialize_private_runtime: bool = False
-    runtime_checkpoint: Mapping | None = None
-
-
-@dataclass(frozen=True)
-class FocusMrHandoffRequest:
-    pa_build_manifest: Mapping
-    runtime_controller: Path
-    campaign: Mapping
-    release_spec: Mapping
-    accepted_flight_manifest: Mapping

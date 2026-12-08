@@ -2325,7 +2325,7 @@
                 "reason": "mr_current_condition_grid_consumers_changed"
               },
               {
-                "regex": "^src/msplatform/(?:applications/resources/mr_condition\\.ps1|components/multi_reflection_tof/config/(?:condition_grid|mr_condition_store_policy)\\.json)$",
+                "regex": "^src/msplatform/(?:applications/(?:resources/mr_condition\\.ps1|oa_focus_submission\\.py)|inputs/oa_focus_request\\.py|components/multi_reflection_tof/config/(?:condition_grid|mr_condition_store_policy)\\.json)$",
                 "reason": "mr_current_condition_execution_changed"
               }
             ],
@@ -4688,7 +4688,7 @@
           "reason": "installed_paired_pulse_analysis_changed"
         },
         {
-          "regex": "^src/msplatform/(?:(?:applications/(?:oa_focus_adjustment|oa_focus_handoff|oa_focus_results|oa_focus_flight)|adapters/simion/oa_focus_(?:source|events)|results/oa_focus|compute/oa_focus))\\.py$",
+          "regex": "^src/msplatform/(?:(?:applications/(?:oa_focus_adjustment|oa_focus_handoff|oa_focus_results|oa_focus_flight|oa_focus_field_contrast|oa_focus_submission)|inputs/oa_focus_request|adapters/simion/oa_focus_(?:source|events)|results/oa_focus|compute/oa_focus))\\.py$",
           "reason": "installed_oa_focus_dependency_changed"
         },
         {
@@ -5349,7 +5349,7 @@
           "reason": "installed_oa_backend_changed"
         },
         {
-          "regex": "^src/msplatform/(?:(?:applications/(?:oa_focus_adjustment|oa_focus_handoff|oa_focus_results|oa_focus_flight)|adapters/simion/oa_focus_(?:source|events)|results/oa_focus|compute/oa_focus))\\.py$",
+          "regex": "^src/msplatform/(?:(?:applications/(?:oa_focus_adjustment|oa_focus_handoff|oa_focus_results|oa_focus_flight|oa_focus_field_contrast|oa_focus_submission)|inputs/oa_focus_request|adapters/simion/oa_focus_(?:source|events)|results/oa_focus|compute/oa_focus))\\.py$",
           "reason": "installed_oa_focus_dependency_changed"
         },
         {
@@ -5589,7 +5589,7 @@
           "reason": "scientific_csv_reader_changed"
         },
         {
-          "regex": "^src/msplatform/(?:(?:applications/(?:oa_focus_adjustment|oa_focus_handoff|oa_focus_results|oa_focus_flight)|adapters/simion/oa_focus_(?:source|events)|results/oa_focus|compute/oa_focus))\\.py$",
+          "regex": "^src/msplatform/(?:(?:applications/(?:oa_focus_adjustment|oa_focus_handoff|oa_focus_results|oa_focus_flight|oa_focus_field_contrast|oa_focus_submission)|inputs/oa_focus_request|adapters/simion/oa_focus_(?:source|events)|results/oa_focus|compute/oa_focus))\\.py$",
           "reason": "installed_oa_focus_dependency_changed"
         },
         {
@@ -6832,7 +6832,7 @@
           "reason": "direct_oa_compute_and_retired_design_entry_changed"
         },
         {
-          "regex": "^src/msplatform/(?:(?:applications/(?:oa_focus_adjustment|oa_focus_handoff|oa_focus_results|oa_focus_flight)|adapters/simion/oa_focus_(?:source|events)|results/oa_focus|compute/oa_focus))\\.py$",
+          "regex": "^src/msplatform/(?:(?:applications/(?:oa_focus_adjustment|oa_focus_handoff|oa_focus_results|oa_focus_flight|oa_focus_field_contrast|oa_focus_submission)|inputs/oa_focus_request|adapters/simion/oa_focus_(?:source|events)|results/oa_focus|compute/oa_focus))\\.py$",
           "reason": "installed_oa_focus_dependency_changed"
         },
         {

@@ -169,7 +169,7 @@ class ComponentFocusFastAdjustTests(unittest.TestCase):
         self.assertIn('failure.failure_output_paths', app)
         self.assertNotIn('run_component_focus_pa.ps1', app)
         self.assertNotIn('New-RunPackage', app)
-        self.assertIn('msplatform.cli oa-focus-adjustment --request', owner)
+        self.assertIn('-I -B -m msplatform.applications.oa_focus_submission oa-focus-adjustment ', owner)
         self.assertNotIn("action='fast-adjust'", owner)
         self.assertFalse((PROJECT.parents[1]/'workflows/oa_focus_fast_adjust.py').exists())
         self.assertFalse((PROJECT.parents[1]/'workflows/resources/component_focus_fast_adjust_action.ps1').exists())

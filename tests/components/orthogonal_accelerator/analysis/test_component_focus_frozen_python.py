@@ -99,7 +99,8 @@ class ComponentFocusEntrypointTests(unittest.TestCase):
         source = REPO/'src/msplatform/applications/resources/mr_condition.ps1'
         owner=source.read_text(encoding='utf8')
         for command in ('oa-focus-controller','oa-focus-flight','oa-focus-field-contrast','oa-focus-adjustment','oa-focus-mr-handoff'):
-            self.assertIn('msplatform.cli '+command+' --request',owner)
+            self.assertIn('-I -B -m msplatform.applications.oa_focus_submission '+command+' ',owner)
+            self.assertNotIn('msplatform.cli '+command,owner)
         self.assertIn('MASS_SPECTROMETRY_HOST_CONTEXT_JSON',owner)
         self.assertIn('MASS_SPECTROMETRY_EXECUTION_ROOT',owner)
         flight=(REPO/'src/msplatform/applications/oa_focus_flight.py').read_text(encoding='utf8')

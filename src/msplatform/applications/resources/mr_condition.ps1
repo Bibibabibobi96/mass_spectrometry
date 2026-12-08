@@ -494,7 +494,7 @@ try{
     if($AcceleratorRuntimeCheckpoint){$controllerInputs.runtime_checkpoint=Get-OaFocusFileRecord $AcceleratorRuntimeCheckpoint}
     Write-RunJson -Path $controllerRequest -Depth 20 -Value $controllerInputs
     $controllerResultPath=Join-Path $package.input_dir 'oa_focus_controller_result.json'
-    & $python -I -B -m msplatform.cli oa-focus-controller --request $controllerRequest --artifact-root $storeRoot --host-context $focusHostPath --run-id ($providerId+'__pa') --output $controllerResultPath|Out-Host
+    & $python -I -B -m msplatform.applications.oa_focus_submission oa-focus-controller $controllerRequest $storeRoot $focusHostPath ($providerId+'__pa') $controllerResultPath|Out-Host
     if($LASTEXITCODE-ne0){throw 'Independent OA response-bank controller failed.'}
     $controllerResult=Get-Content -LiteralPath $controllerResultPath -Raw -Encoding UTF8|ConvertFrom-Json -AsHashtable
     $paManifest=[string]$controllerResult.manifest.path
@@ -504,7 +504,7 @@ try{
     $flightInputs=[ordered]@{pa_build_manifest=(Get-OaFocusFileRecord $paManifest);runtime_controller=[string]$paResult.runtime_controller_path;campaign=(Get-OaFocusFileRecord $focusCampaign);release_spec=(Get-OaFocusFileRecord $releaseSpec)}
     Write-RunJson -Path $flightRequest -Depth 20 -Value $flightInputs
     $flightResultPath=Join-Path $package.input_dir 'oa_focus_flight_result.json'
-    & $python -I -B -m msplatform.cli oa-focus-flight --request $flightRequest --artifact-root $storeRoot --host-context $focusHostPath --run-id ($providerId+'__n100') --output $flightResultPath|Out-Host
+    & $python -I -B -m msplatform.applications.oa_focus_submission oa-focus-flight $flightRequest $storeRoot $focusHostPath ($providerId+'__n100') $flightResultPath|Out-Host
     if($LASTEXITCODE-ne0){throw 'Independent original-birth OA focus flight failed.'}
     $flightResult=Get-Content -LiteralPath $flightResultPath -Raw -Encoding UTF8|ConvertFrom-Json -AsHashtable
     $acceptedManifest=[string]$flightResult.manifest.path
@@ -515,13 +515,13 @@ try{
       $contrastInputs=[ordered]@{pa_build_manifest=$flightInputs.pa_build_manifest;runtime_controller=$flightInputs.runtime_controller;campaign=$flightInputs.campaign;release_spec=$flightInputs.release_spec;native_flight_manifest=(Get-OaFocusFileRecord $acceptedManifest)}
       Write-RunJson -Path $contrastRequest -Depth 20 -Value $contrastInputs
       $contrastResultPath=Join-Path $package.input_dir 'oa_focus_contrast_result.json'
-      & $python -I -B -m msplatform.cli oa-focus-field-contrast --request $contrastRequest --artifact-root $storeRoot --host-context $focusHostPath --run-id ($providerId+'__field-contrast__r01') --contrast-run-prefix $providerId --output $contrastResultPath|Out-Host
+      & $python -I -B -m msplatform.applications.oa_focus_submission oa-focus-field-contrast $contrastRequest $storeRoot $focusHostPath ($providerId+'__field-contrast__r01') $contrastResultPath $providerId|Out-Host
       if($LASTEXITCODE-ne0){throw 'Independent same-birth OA field contrast failed.'}
       $adjustmentRequest=Join-Path $package.input_dir 'oa_focus_adjustment_request.json'
       $adjustmentInputs=[ordered]@{pa_build_manifest=$flightInputs.pa_build_manifest;runtime_controller=$flightInputs.runtime_controller;campaign=$flightInputs.campaign;release_spec=$flightInputs.release_spec;initial_flight_manifest=(Get-OaFocusFileRecord $acceptedManifest);maximum_trials=7}
       Write-RunJson -Path $adjustmentRequest -Depth 20 -Value $adjustmentInputs
       $adjustmentResultPath=Join-Path $package.input_dir 'oa_focus_adjustment_result.json'
-      & $python -I -B -m msplatform.cli oa-focus-adjustment --request $adjustmentRequest --artifact-root $storeRoot --host-context $focusHostPath --run-id ($providerId+'__fast-adjust__r01') --trial-run-prefix $providerId --output $adjustmentResultPath|Out-Host
+      & $python -I -B -m msplatform.applications.oa_focus_submission oa-focus-adjustment $adjustmentRequest $storeRoot $focusHostPath ($providerId+'__fast-adjust__r01') $adjustmentResultPath $providerId|Out-Host
       if($LASTEXITCODE-ne0){throw 'Independent bounded OA Fast-Adjust calculation failed.'}
       $adjustmentResult=Get-Content -LiteralPath $adjustmentResultPath -Raw -Encoding UTF8|ConvertFrom-Json -AsHashtable
       $adjustmentRun=Split-Path -Parent ([string]$adjustmentResult.manifest.path)
@@ -540,7 +540,7 @@ try{
       accepted_flight_manifest=(Get-OaFocusFileRecord $acceptedManifest)
     })
     $providerResultPath=Join-Path $package.input_dir 'oa_provider_result.json'
-    & $python -I -B -m msplatform.cli oa-focus-mr-handoff --request $handoffRequest --artifact-root $storeRoot --host-context $focusHostPath --run-id ($providerId+'__handoff') --output $providerResultPath|Out-Host
+    & $python -I -B -m msplatform.applications.oa_focus_submission oa-focus-mr-handoff $handoffRequest $storeRoot $focusHostPath ($providerId+'__handoff') $providerResultPath|Out-Host
     if($LASTEXITCODE-ne0){throw 'Independent accepted OA-to-MR scientific handoff failed.'}
     $providerResult=Get-Content -LiteralPath $providerResultPath -Raw -Encoding UTF8|ConvertFrom-Json -AsHashtable
     $providerRun=(Resolve-Path -LiteralPath ([string]$providerResult.run_directory)).Path

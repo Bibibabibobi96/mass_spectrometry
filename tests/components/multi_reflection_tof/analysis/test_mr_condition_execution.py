@@ -551,7 +551,7 @@ class MrConditionExecutionTests(unittest.TestCase):
 
     def test_physical_stages_delegate_to_existing_runners_in_order(self) -> None:
         stages = [
-            "msplatform.cli oa-focus-controller",
+            "msplatform.applications.oa_focus_submission oa-focus-controller",
             "$safeExitRequest=[ordered]@",
             "MASS_SPECTROMETRY_OA_MR_BROKER_DIRECTORY",
         ]
@@ -954,14 +954,14 @@ function Complete-FailedRun {
                 "    host=json.loads(Path(host_path).read_text(encoding='utf-8-sig'))\n"
                 "    (root/'stripe_transport.json').write_text(json.dumps({'workspace':host['workspace'],'store':store_path,'powershell':host['powershell_executable']}))\n"
                 "    Path(output_path).write_text(json.dumps({'manifest':{'path':str(run/'run_manifest.json')}}));raise SystemExit(0)\n"
-                "assert 'msplatform.cli' in args\n"
-                'def option(name): return args[args.index(name)+1]\n'
-                "command=args[args.index('msplatform.cli')+1]\n"
-                "output=Path(option('--output'))\n"
-                "request=json.loads(Path(option('--request')).read_text(encoding='utf-8-sig'))\n"
+                "assert args[:4]==['-I','-B','-m','msplatform.applications.oa_focus_submission']\n"
+                "command,request_path,store_path,host_path,run_id,output_path,*prefix=args[4:]\n"
+                "assert not prefix and request_path and store_path and host_path\n"
+                "output=Path(output_path)\n"
+                "request=json.loads(Path(request_path).read_text(encoding='utf-8-sig'))\n"
                 "assert 'arguments' not in request and 'run_id' not in request\n"
-                "host=json.loads(Path(option('--host-context')).read_text(encoding='utf-8-sig'))\n"
-                "run=root/'artifacts/components/orthogonal_accelerator/runs'/option('--run-id')\n"
+                "host=json.loads(Path(host_path).read_text(encoding='utf-8-sig'))\n"
+                "run=root/'artifacts/components/orthogonal_accelerator/runs'/run_id\n"
                 "(run/'results').mkdir(parents=True,exist_ok=True)\n"
                 "manifest=run/'run_manifest.json'\n"
                 "manifest.write_text('{}',encoding='utf8')\n"
@@ -976,8 +976,8 @@ function Complete-FailedRun {
                 "    assert request['accepted_flight_manifest']['exists']\n"
                 "    path=run/'results/mrtof_runtime_receipt.json';path.write_text(json.dumps(receipt),encoding='utf8')\n"
                 '    import hashlib\n'
-                "    manifest.write_text(json.dumps({'project':'orthogonal_accelerator','mode':'component_focus_mr_handoff','status':'success','run_id':option('--run-id'),'outputs':[{'path':str(path),'bytes':path.stat().st_size,'sha256':hashlib.sha256(path.read_bytes()).hexdigest()}]}),encoding='utf8')\n"
-                "    (run/'transport.json').write_text(json.dumps({'workspace':host['workspace'],'store':option('--artifact-root'),'powershell':host['powershell_executable']}),encoding='utf8')\n"
+                "    manifest.write_text(json.dumps({'project':'orthogonal_accelerator','mode':'component_focus_mr_handoff','status':'success','run_id':run_id,'outputs':[{'path':str(path),'bytes':path.stat().st_size,'sha256':hashlib.sha256(path.read_bytes()).hexdigest()}]}),encoding='utf8')\n"
+                "    (run/'transport.json').write_text(json.dumps({'workspace':host['workspace'],'store':store_path,'powershell':host['powershell_executable']}),encoding='utf8')\n"
                 "else: raise AssertionError('unexpected independent focus operation '+command)\n"
                 "output.write_text(json.dumps({'run_directory':str(run),'manifest':{'path':str(manifest)}}),encoding='utf8')\n",
                 encoding="utf-8",

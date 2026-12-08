@@ -800,37 +800,12 @@ def _run_oa_focus_design(args) -> int:
 
 
 def _run_oa_focus_request(args) -> int:
-    from msplatform.compute.api import calculate
-    from msplatform.compute.oa_focus import (
-        FocusAdjustmentRequest, FocusControllerRequest, FocusFieldContrastRequest, FocusMrHandoffRequest,
-    )
-    from msplatform.inputs.oa_focus_request import FocusFlightRequest
-    from msplatform.execution.context import execution_context_from_record
-    from msplatform.execution.recorded_file_removal import write_json_atomic
-    from msplatform.io.strict_json import load_json_object
-    from msplatform.storage import ArtifactStore
+    from msplatform.applications.oa_focus_submission import submit_focus_file
 
-    inputs = load_json_object(args.request)
-    if "runtime_controller" in inputs:
-        inputs["runtime_controller"] = Path(inputs["runtime_controller"])
-    if args.command == "oa-focus-controller" and "mesh_mm_per_gu" in inputs:
-        if not isinstance(inputs["mesh_mm_per_gu"], list):
-            raise ValueError("mesh_mm_per_gu must be an explicit three-axis array")
-        inputs["mesh_mm_per_gu"] = tuple(inputs["mesh_mm_per_gu"])
-    request_type = {
-        "oa-focus-controller": FocusControllerRequest,
-        "oa-focus-flight": FocusFlightRequest,
-        "oa-focus-adjustment": FocusAdjustmentRequest,
-        "oa-focus-field-contrast": FocusFieldContrastRequest,
-        "oa-focus-mr-handoff": FocusMrHandoffRequest,
-    }[args.command]
-    options = {name: getattr(args, name) for name in ("trial_run_prefix", "contrast_run_prefix")
-               if getattr(args, name, None) is not None}
-    result = calculate(request_type(**inputs), context=execution_context_from_record(args.host_context),
-                       artifact_store=ArtifactStore(args.artifact_root.absolute()), run_id=args.run_id, **options)
-    if args.output is not None:
-        write_json_atomic(args.output, result)
-    return _report_native_stage_result(result)
+    return submit_focus_file(args.command, args.request, args.artifact_root, args.host_context,
+                             args.run_id, args.output,
+                             trial_run_prefix=getattr(args, "trial_run_prefix", None),
+                             contrast_run_prefix=getattr(args, "contrast_run_prefix", None))
 
 
 def _run_oa_focus_recorded(args) -> int:

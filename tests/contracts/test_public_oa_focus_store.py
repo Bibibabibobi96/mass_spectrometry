@@ -17,6 +17,84 @@ from tests.contracts.test_support.oa_focus_native_input import make_focus_native
 
 
 class PublicOaFocusStoreTests(unittest.TestCase):
+    def test_focus_submission_keeps_typed_owner_and_worker_status(self):
+        from contextlib import redirect_stderr, redirect_stdout
+        from io import StringIO
+        from msplatform import cli
+        from msplatform.applications.oa_focus_submission import _main
+        from msplatform.compute import oa_focus as public_types
+        from msplatform.inputs import oa_focus_request as input_types
+
+        routes = (
+            ("oa-focus-controller", "oa_focus_controller.build_focus_controller", "FocusControllerRequest",
+             {"campaign": {"sha256": "campaign"}, "mesh_mm_per_gu": [1, 2, 3]}, None),
+            ("oa-focus-flight", "oa_focus_flight.fly_focus", "FocusFlightRequest", {}, None),
+            ("oa-focus-adjustment", "oa_focus_adjustment.adjust_focus", "FocusAdjustmentRequest",
+             {"initial_flight_manifest": {"sha256": "initial"}}, "trial_run_prefix"),
+            ("oa-focus-field-contrast", "oa_focus_field_contrast.contrast_focus_fields", "FocusFieldContrastRequest",
+             {"native_flight_manifest": {"sha256": "native"}}, "contrast_run_prefix"),
+            ("oa-focus-mr-handoff", "oa_focus_handoff.publish_focus_handoff", "FocusMrHandoffRequest",
+             {"accepted_flight_manifest": {"sha256": "accepted"}}, None),
+        )
+        request_path, store_path, host_path, output = map(Path, ("frozen request.json", "store root",
+                                                               "frozen host.json", "result file.json"))
+        for command, owner, name, inputs, prefix in routes:
+            with self.subTest(command=command):
+                request_type = getattr(input_types, name)
+                if name != "FocusFlightRequest":
+                    self.assertIs(getattr(public_types, name), request_type)
+                record = {} if name == "FocusControllerRequest" else {
+                    "pa_build_manifest": {"sha256": "bank"}, "runtime_controller": "held runtime.pa0",
+                    "campaign": {"sha256": "campaign"}, "release_spec": {"sha256": "release"},
+                }
+                record.update(inputs)
+                expected_inputs = dict(record)
+                if "runtime_controller" in expected_inputs:
+                    expected_inputs["runtime_controller"] = Path(expected_inputs["runtime_controller"])
+                if "mesh_mm_per_gu" in expected_inputs:
+                    expected_inputs["mesh_mm_per_gu"] = tuple(expected_inputs["mesh_mm_per_gu"])
+                keys = {prefix: "condition prefix"} if prefix else {}
+                argv = [command, str(request_path), str(store_path), str(host_path), "child-id", str(output)]
+                public = [command, "--request", str(request_path), "--artifact-root", str(store_path),
+                          "--host-context", str(host_path), "--run-id", "child-id", "--output", str(output)]
+                if prefix:
+                    argv += [keys[prefix]]
+                    public += ["--" + prefix.replace("_", "-"), keys[prefix]]
+                with patch("msplatform.io.strict_json.load_json_object", side_effect=lambda _: dict(record)) as read, \
+                        patch("msplatform.execution.context.execution_context_from_record") as context, \
+                        patch("msplatform.storage.ArtifactStore") as store, \
+                        patch("msplatform.execution.recorded_file_removal.write_json_atomic") as sink, \
+                        patch("msplatform.applications." + owner) as stage:
+                    for status, code in (("success", 0), ("failed", 1), ("interrupted", 1), ("cancelled", 1),
+                                         ("unknown", 2)):
+                        payload = {"status": status, "manifest": {"path": "结果.json"}}
+                        stage.return_value = payload
+                        for entry in (_main, cli.main):
+                            for mock in (read, context, store, stage, sink):
+                                mock.reset_mock()
+                            with redirect_stdout(StringIO()) as out, redirect_stderr(StringIO()) as err:
+                                try:
+                                    actual = entry(argv if entry is _main else public)
+                                except SystemExit as error:
+                                    actual = error.code
+                            self.assertEqual(actual, code, err.getvalue())
+                            self.assertEqual(json.loads(out.getvalue()), payload)
+                            if code == 2:
+                                self.assertIn("unsupported execution status", err.getvalue())
+                            read.assert_called_once_with(request_path)
+                            context.assert_called_once_with(host_path)
+                            store.assert_called_once_with(store_path.absolute())
+                            stage.assert_called_once_with(request_type(**expected_inputs), context=context.return_value,
+                                                          artifact_store=store.return_value, run_id="child-id", **keys)
+                            sink.assert_called_once_with(output, payload)
+                    stage.side_effect = ValueError("foreign Store source")
+                    sink.reset_mock()
+                    with redirect_stdout(StringIO()) as out, redirect_stderr(StringIO()) as err:
+                        self.assertEqual(_main(argv), 2)
+                    self.assertEqual(out.getvalue(), "")
+                    self.assertIn("foreign Store source", err.getvalue())
+                    sink.assert_not_called()
+
     def test_inert_geometry_uses_selected_run_outputs_and_private_work(self):
         import subprocess
         from msplatform.adapters.simion.geometry_plan import plan_geometry_build

@@ -403,25 +403,15 @@ def calculate(request: OaDesignRequest | ReferenceTraceRequest | ReferenceFieldR
         if execution_options:
             raise TypeError("focus design does not accept execution options")
         return calculate_focus_design(request)
-    if isinstance(request, FocusControllerRequest):
-        from msplatform.applications.oa_focus_controller import build_focus_controller
-        return build_focus_controller(request, **execution_options)
-    if isinstance(request, FocusFlightRequest):
-        from msplatform.applications.oa_focus_flight import fly_focus
-        return fly_focus(request, **execution_options)
-    if isinstance(request, FocusAdjustmentRequest):
-        from msplatform.applications.oa_focus_adjustment import adjust_focus
-        return adjust_focus(request, **execution_options)
+    if isinstance(request, (FocusControllerRequest, FocusFlightRequest, FocusAdjustmentRequest,
+                            FocusFieldContrastRequest, FocusMrHandoffRequest)):
+        from msplatform.applications.oa_focus_submission import execute_focus_request
+
+        return execute_focus_request(request, **execution_options)
     if isinstance(request, FocusTraceAnalysisRequest):
         return calculate_focus_trace_analysis(request, **execution_options)
     if isinstance(request, FocusAdjustmentStepRequest):
         return calculate_focus_adjustment_step(request, **execution_options)
-    if isinstance(request, FocusFieldContrastRequest):
-        from msplatform.applications.oa_focus_field_contrast import contrast_focus_fields
-        return contrast_focus_fields(request, **execution_options)
-    if isinstance(request, FocusMrHandoffRequest):
-        from msplatform.applications.oa_focus_handoff import publish_focus_handoff
-        return publish_focus_handoff(request, **execution_options)
     from .oa_field_reanalysis import (
         OaFieldSweepReanalysisRequest, OaIdealFieldMatrixReanalysisRequest,
         reanalyze_oa_field_sweep, reanalyze_oa_ideal_field_matrix,
