@@ -610,16 +610,12 @@ def plan_field_workbench(compiled: CompiledSimionGeometry, *, field_design: dict
 
 
 def plan_assembly_background_geometry(compiled: Mapping[str, Any], *, run_directory: Path) -> NativeStagePlan:
-    """Build only raw field constraints and their mask; never produce an IOB."""
-    from .generic_geometry import validate_assembly_background_geometry
-    validate_assembly_background_geometry(compiled)
+    """Plan admitted raw field constraints and their mask; never produce an IOB."""
     return _plan_assembly_field_geometry(compiled, run_directory=run_directory, name='background')
 
 
 def plan_assembly_local_geometry(compiled: Mapping[str, Any], *, run_directory: Path) -> NativeStagePlan:
-    """Plan one exact-sheet local raw PA; no solve, IOB or collision install."""
-    from .generic_geometry import validate_assembly_local_geometry
-    validate_assembly_local_geometry(compiled)
+    """Plan one admitted exact-sheet local raw PA; no solve, IOB or collision install."""
     return _plan_assembly_field_geometry(compiled, run_directory=run_directory, name='local')
 
 

@@ -9,7 +9,6 @@ from collections.abc import Mapping
 from fractions import Fraction
 from typing import Any
 
-from msplatform.assembly.resolve_assembly import assembly_geometry_members
 from msplatform.contracts.rigid_transform import RigidTransform
 from msplatform.adapters.simion.gem_primitives import centered_box3d, cylinder_z, format_number, grounded_pa_face_lines
 
@@ -466,13 +465,6 @@ def _canonical_contact_proof(first, second):
     return _polygon_contact_proof(first, second) or _box_face_contact_proof(first, second)
 
 
-def render_assembly_gem(assembly: Mapping[str, Any], *, domain: Mapping[str, Any], pitch_mm: float,
-                        boundary: str) -> dict[str, Any]:
-    """Render the actual source-validated provider members."""
-    members = assembly_geometry_members(assembly)
-    return _render_assembly_members_gem(assembly, members, domain=domain, pitch_mm=pitch_mm, boundary=boundary)
-
-
 def _sheet_bounds(member: Mapping[str, Any]) -> tuple[int, list[float], list[float], dict[str, Any]]:
     """Resolve only axis-aligned rectangular sheets and filled circular sheets."""
     shape = member['shape']
@@ -512,7 +504,7 @@ def _sheet_bounds(member: Mapping[str, Any]) -> tuple[int, list[float], list[flo
     return axis, [world[i] - span[i] for i in range(3)], [world[i] + span[i] for i in range(3)], predicate
 
 
-def render_assembly_background_gem(assembly: Mapping[str, Any], *, domain: Mapping[str, Any],
+def render_assembly_background_gem(assembly: Mapping[str, Any], members: tuple[dict, ...], *, domain: Mapping[str, Any],
                                    pitch_mm: float | list[float], boundary: str,
                                    ideal_surface_rows: list[dict[str, Any]],
                                    group_static_voltages: list[dict[str, Any]] | None = None) -> dict[str, Any]:
@@ -527,7 +519,7 @@ def render_assembly_background_gem(assembly: Mapping[str, Any], *, domain: Mappi
     by numerical options; their overlap permission applies only to those actual
     workpoint fields, never to independently driven unit response bases.
     """
-    return _render_field_members_gem(assembly, assembly_geometry_members(assembly), domain=domain,
+    return _render_field_members_gem(assembly, members, domain=domain,
         pitch_mm=pitch_mm, boundary=boundary, ideal_surface_rows=ideal_surface_rows,
         group_static_voltages=group_static_voltages)
 
@@ -611,7 +603,7 @@ def _render_field_members_gem(assembly, members, *, domain, pitch_mm, boundary,
     return result
 
 
-def render_assembly_local_gem(assembly: Mapping[str, Any], *, domain: Mapping[str, Any],
+def render_assembly_local_gem(assembly: Mapping[str, Any], members: tuple[dict, ...], *, domain: Mapping[str, Any],
                             pitch_mm: list[float], dimensions: list[int],
                             active_window: Mapping[str, Any], ideal_surface_rows: list[dict[str, Any]],
                             group_static_voltages: list[dict[str, Any]]) -> dict[str, Any]:
@@ -640,7 +632,6 @@ def render_assembly_local_gem(assembly: Mapping[str, Any], *, domain: Mapping[st
     active_hi = _vector(active_window['maximum_mm'], 'active window maximum')
     if any(not lo[i] < active_lo[i] < active_hi[i] < hi[i] for i in range(3)):
         raise ValueError('local active window must be strictly inside the solve domain')
-    members = assembly_geometry_members(assembly)
     selected, inventory = [], []
     for member in members:
         if member['representation_role'] == 'ideal_surface':

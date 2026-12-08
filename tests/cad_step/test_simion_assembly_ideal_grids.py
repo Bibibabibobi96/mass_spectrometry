@@ -7,6 +7,7 @@ import unittest
 
 from msplatform import assembly, components
 from msplatform.adapters.simion.assembly_geometry import render_assembly_background_gem
+from msplatform.assembly.resolve_assembly import assembly_geometry_members
 from msplatform.adapters.simion.assembly_geometry import _gem_shape, _pieces
 from msplatform.assembly.resolve_assembly import assembly_geometry_members
 from msplatform.components.shape_query import shape_relation
@@ -59,7 +60,8 @@ class BackgroundIdealGridTests(unittest.TestCase):
         cls.static = workpoints['requests']['off']['group_voltages']
 
     def render(self, rows=None):
-        return render_assembly_background_gem(self.snapshot, domain=self.domain, pitch_mm=2,
+        return render_assembly_background_gem(self.snapshot, assembly_geometry_members(self.snapshot),
+                domain=self.domain, pitch_mm=2,
             boundary='native_zero_neumann', ideal_surface_rows=self.rows if rows is None else rows,
             group_static_voltages=self.static)
 
@@ -99,7 +101,7 @@ class BackgroundIdealGridTests(unittest.TestCase):
 
     def test_field_plan_authenticates_source_and_never_creates_workbench(self):
         from types import SimpleNamespace
-        from msplatform.adapters.simion.generic_geometry import compile_assembly_background_geometry
+        from msplatform.applications.assembly_fields import compile_assembly_background_geometry
         from msplatform.adapters.simion.native_plans import plan_assembly_background_geometry
         numerics = dict(domain=self.domain,pitch_mm=2,boundary='native_zero_neumann',
                         ideal_surface_rows=self.rows)
@@ -113,17 +115,18 @@ class BackgroundIdealGridTests(unittest.TestCase):
         self.assertIn('field_constraints',spec)
         self.assertIn('projected_node_mask',spec)
         self.assertIn('static_electrode_voltages',spec)
+        from msplatform.applications.assembly_fields import validate_assembly_background_geometry
         forged = copy.deepcopy(compiled)
         forged['rendered']['ideal_surface_projection'][0]['native_id'] = 999
         with self.assertRaisesRegex(ValueError,'differs from canonical'):
-            plan_assembly_background_geometry(forged,run_directory=(Path.cwd() / 'field-plan-test'))
+            validate_assembly_background_geometry(forged)
         with self.assertRaisesRegex(ValueError,'unique, known and finite'):
             compile_assembly_background_geometry(SimpleNamespace(**self.snapshot),
                 numerics=numerics,group_static_voltages=[*self.static,self.static[0]])
 
     def test_explicit_axis_pitch_keeps_all_solid_groups_and_exact_domain(self):
         from types import SimpleNamespace
-        from msplatform.adapters.simion.generic_geometry import compile_assembly_background_geometry
+        from msplatform.applications.assembly_fields import compile_assembly_background_geometry
         from msplatform.adapters.simion.native_plans import plan_assembly_background_geometry
         pitch = [4, 4, 0.5]
         rows = self.fine_rows
@@ -175,26 +178,29 @@ class BackgroundIdealGridTests(unittest.TestCase):
         self.assertFalse(any(path.endswith(('.iob', '.fly2')) for path in plan.declared_outputs))
 
     def test_axis_pitch_rejects_bad_axes_and_does_not_change_collision_grid_api(self):
-        from msplatform.adapters.simion.assembly_geometry import render_assembly_gem
+        from msplatform.adapters.simion.assembly_geometry import _render_assembly_members_gem
         rows = self.fine_rows
         for pitch in ([4, 4], [4, 4, 0], [4, True, 0.5], [4, 4, float('nan')], [4, 4, 0.7], [0.5, 4, 4]):
             with self.subTest(pitch=pitch), self.assertRaises(ValueError):
-                render_assembly_background_gem(self.snapshot, domain=self.domain, pitch_mm=pitch,
+                render_assembly_background_gem(self.snapshot, assembly_geometry_members(self.snapshot),
+                domain=self.domain, pitch_mm=pitch,
                     boundary='native_zero_neumann', ideal_surface_rows=rows,
                     group_static_voltages=self.static)
         with self.assertRaisesRegex(ValueError, 'nearest numerical row'):
-            render_assembly_background_gem(self.snapshot, domain=self.domain, pitch_mm=[4, 4, 0.5],
+            render_assembly_background_gem(self.snapshot, assembly_geometry_members(self.snapshot),
+                domain=self.domain, pitch_mm=[4, 4, 0.5],
                 boundary='native_zero_neumann', ideal_surface_rows=self.rows,
                 group_static_voltages=self.static)
         with self.assertRaisesRegex(ValueError, 'positive and finite'):
-            render_assembly_gem(self.snapshot, domain=self.domain, pitch_mm=[4, 4, 0.5],
+            _render_assembly_members_gem(self.snapshot, assembly_geometry_members(self.snapshot), domain=self.domain, pitch_mm=[4, 4, 0.5],
                                 boundary='native_zero_neumann')
 
     def test_overlap_requires_current_equal_static_drives(self):
         for static in ([], [dict(row,voltage_v=1) if row['instance_id']=='oa' else row
                             for row in self.static]):
             with self.subTest(static=static), self.assertRaisesRegex(ValueError,'conductor solids overlap'):
-                render_assembly_background_gem(self.snapshot,domain=self.domain,pitch_mm=2,
+                render_assembly_background_gem(self.snapshot, assembly_geometry_members(self.snapshot),
+                domain=self.domain,pitch_mm=2,
                     boundary='native_zero_neumann',ideal_surface_rows=self.rows,group_static_voltages=static)
 
 

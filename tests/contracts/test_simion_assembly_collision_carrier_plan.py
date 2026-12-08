@@ -2,7 +2,6 @@
 from pathlib import Path
 import tempfile
 import unittest
-from unittest.mock import patch
 from msplatform.adapters.simion.tracing_workbench import plan_assembly_pulse_collision_carriers
 from msplatform.io.manifest_records import file_record
 from msplatform.io.scientific_parquet import publish_rows
@@ -37,8 +36,7 @@ class CarrierPlanTests(unittest.TestCase):
         args = dict(background_geometry=self.geometry,source_records=self.sources,
             source_report_records=self.reports,source_report_binding=self.sources,
             projection_mask_record=file_record(self.mask,'required_evidence'),run_directory=self.root/'run')
-        with patch('msplatform.adapters.simion.generic_geometry.validate_assembly_background_geometry'):
-            return plan_assembly_pulse_collision_carriers(**(args|changes))
+        return plan_assembly_pulse_collision_carriers(**(args|changes))
 
     def test_exact_three_operations_metadata_and_no_writes(self):
         plan = self.plan()

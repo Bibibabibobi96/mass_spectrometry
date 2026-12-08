@@ -1,6 +1,7 @@
 """Protect selected assembly field sources throughout the native field action."""
 from __future__ import annotations
 
+import copy
 from pathlib import Path
 from typing import Any, Callable, Mapping
 
@@ -412,7 +413,6 @@ def _request_assembly(inputs):
 
 def compile_simion_assembly_background(request: NativeTraceRequest) -> dict:
     """Compile the field-only background from the original frozen Assembly input."""
-    from msplatform.adapters.simion.generic_geometry import compile_assembly_background_geometry
     from msplatform.assembly.electrostatic_domain import ElectrostaticDomain
 
     if not isinstance(request, NativeTraceRequest):
@@ -459,7 +459,6 @@ def compile_simion_assembly_local(request: NativeTraceRequest, *, instance_id: s
 
 def _compile_simion_local_geometry(background, numerics, instance_id):
     from types import SimpleNamespace
-    from msplatform.adapters.simion.generic_geometry import compile_assembly_local_geometry
 
     patches = numerics.get('local_patches')
     source = background['source_snapshot']
@@ -503,3 +502,71 @@ def compile_simion_pulse_assembly(request):
     numerics = request.to_dict()['numerics']['geometry']
     return {'background': background, **{role: _compile_simion_local_geometry(background, numerics, local_names[role])
                                         for role in ('oa', 'tof')}}, local_names
+
+
+def compile_assembly_background_geometry(assembly: Any, *, numerics: Mapping[str, Any],
+                                         group_static_voltages: list[dict[str, Any]]) -> dict[str, Any]:
+    """Compile an explicit field-only coarse projection, never collision geometry.
+
+    The application binds constant drives and domain to its frozen experiment.
+    Numerical sheet rows affect only the PA constraints, not physical members.
+    """
+    from msplatform.adapters.simion.assembly_geometry import render_assembly_background_gem
+    from msplatform.assembly.resolve_assembly import assembly_geometry_members
+    required = {'domain', 'pitch_mm', 'boundary', 'ideal_surface_rows'}
+    if not isinstance(numerics, Mapping) or set(numerics) != required:
+        raise ValueError('background geometry requires explicit domain, pitch, boundary and sheet rows')
+    if numerics['boundary'] != 'native_zero_neumann':
+        raise ValueError('background field supports explicit native_zero_neumann only')
+    snapshot = {name: copy.deepcopy(getattr(assembly, name)) for name in
+                ('composition_plan', 'components_resolved', 'components_source')}
+    rendered = render_assembly_background_gem(snapshot, assembly_geometry_members(snapshot), **dict(numerics),
+                                              group_static_voltages=group_static_voltages)
+    return dict(schema_version=1, role='simion_assembly_background_field_geometry',
+                source_snapshot=snapshot, numerics=copy.deepcopy(dict(numerics)),
+                group_static_voltages=copy.deepcopy(group_static_voltages), rendered=rendered)
+
+
+def validate_assembly_background_geometry(compiled: Mapping[str, Any]) -> None:
+    """Rebuild all source-bound fields before admitting any native operation."""
+    from types import SimpleNamespace
+    if not isinstance(compiled, Mapping) or set(compiled) != {
+            'schema_version', 'role', 'source_snapshot', 'numerics', 'group_static_voltages', 'rendered'}:
+        raise ValueError('unsupported background geometry contract')
+    rebuilt = compile_assembly_background_geometry(SimpleNamespace(**compiled['source_snapshot']),
+        numerics=compiled['numerics'], group_static_voltages=compiled['group_static_voltages'])
+    if rebuilt != compiled:
+        raise ValueError('background geometry differs from canonical source projection')
+
+
+def compile_assembly_local_geometry(assembly: Any, *, numerics: Mapping[str, Any],
+                                    group_static_voltages: list[dict[str, Any]]) -> dict[str, Any]:
+    """Compile one local field grid from the entire frozen Assembly, without I/O.
+
+    Solve-box clipping is numerical only. Original sheets must occupy exact
+    native rows; original solids keep their source CSG and collision authority.
+    """
+    from msplatform.adapters.simion.assembly_geometry import render_assembly_local_gem
+    from msplatform.assembly.resolve_assembly import assembly_geometry_members
+    required = {'domain', 'pitch_mm', 'dimensions', 'active_window', 'ideal_surface_rows'}
+    if not isinstance(numerics, Mapping) or set(numerics) != required:
+        raise ValueError('local geometry requires explicit domain, grid, active window and sheet rows')
+    snapshot = {name: copy.deepcopy(getattr(assembly, name)) for name in
+                ('composition_plan', 'components_resolved', 'components_source')}
+    rendered = render_assembly_local_gem(snapshot, assembly_geometry_members(snapshot), **dict(numerics),
+                                        group_static_voltages=group_static_voltages)
+    return dict(schema_version=1, role='simion_assembly_local_field_geometry',
+        source_snapshot=snapshot, numerics=copy.deepcopy(dict(numerics)),
+        group_static_voltages=copy.deepcopy(group_static_voltages), rendered=rendered)
+
+
+def validate_assembly_local_geometry(compiled: Mapping[str, Any]) -> None:
+    """Rebuild local source selection, clipping and exact rows before dispatch."""
+    from types import SimpleNamespace
+    if not isinstance(compiled, Mapping) or set(compiled) != {
+            'schema_version', 'role', 'source_snapshot', 'numerics', 'group_static_voltages', 'rendered'}:
+        raise ValueError('unsupported local geometry contract')
+    rebuilt = compile_assembly_local_geometry(SimpleNamespace(**compiled['source_snapshot']),
+        numerics=compiled['numerics'], group_static_voltages=compiled['group_static_voltages'])
+    if rebuilt != compiled:
+        raise ValueError('local geometry differs from canonical source projection')

@@ -263,9 +263,15 @@ def build_geometry(compiled: CompiledSimionGeometry | Mapping[str, Any], *, cont
     from msplatform.execution.owner import current_managed_native_store, run_managed_stage
     from msplatform.execution.stage_policy import read_stage_policy
 
+    from msplatform.applications.assembly_fields import (
+        validate_assembly_background_geometry, validate_assembly_local_geometry,
+    )
+
     assembly_projections = {
-        'simion_assembly_background_field_geometry': (plan_assembly_background_geometry, execute_assembly_background_geometry),
-        'simion_assembly_local_field_geometry': (plan_assembly_local_geometry, execute_assembly_local_geometry),
+        'simion_assembly_background_field_geometry': (validate_assembly_background_geometry,
+            plan_assembly_background_geometry, execute_assembly_background_geometry),
+        'simion_assembly_local_field_geometry': (validate_assembly_local_geometry,
+            plan_assembly_local_geometry, execute_assembly_local_geometry),
     }
     projection = assembly_projections.get(compiled.get('role')) if isinstance(compiled, Mapping) else None
     if projection is None and not isinstance(compiled, CompiledSimionGeometry):
@@ -286,7 +292,8 @@ def build_geometry(compiled: CompiledSimionGeometry | Mapping[str, Any], *, cont
     planning_root = context.execution_root / "geometry-plan"
     if projection:
         compiled_payload = copy.deepcopy(dict(compiled))
-        planner, executor = projection
+        validate, planner, executor = projection
+        validate(compiled_payload)
         plan = planner(compiled_payload, run_directory=planning_root)
         execution_inputs = {'compiled': compiled_payload}
     else:

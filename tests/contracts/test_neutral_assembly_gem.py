@@ -3,7 +3,8 @@ import copy
 import importlib.util
 import unittest
 from unittest.mock import patch
-from msplatform.adapters.simion.assembly_geometry import render_assembly_gem
+from msplatform.adapters.simion.assembly_geometry import _render_assembly_members_gem
+from msplatform.assembly.resolve_assembly import assembly_geometry_members
 
 
 def member(instance, group, name, shape, translation=(0,0,0), rotation=((1,0,0),(0,1,0),(0,0,1))):
@@ -21,8 +22,7 @@ class NeutralAssemblyGemTests(unittest.TestCase):
         self.members=[member('b','cylinder','rod',self.cylinder,(8,0,0)),member('a','box','solid',self.box,(-8,0,0))]
 
     def render(self, members=None, **kwargs):
-        with patch('msplatform.adapters.simion.assembly_geometry.assembly_geometry_members',return_value=copy.deepcopy(self.members if members is None else members)):
-            return render_assembly_gem(self.assembly,domain=kwargs.get('domain',self.domain),pitch_mm=kwargs.get('pitch_mm',1),boundary=kwargs.get('boundary','grounded_faces'))
+        return _render_assembly_members_gem(self.assembly, copy.deepcopy(self.members if members is None else members), domain=kwargs.get('domain',self.domain),pitch_mm=kwargs.get('pitch_mm',1),boundary=kwargs.get('boundary','grounded_faces'))
 
     def test_mapping_pose_header_and_source_witness(self):
         before=copy.deepcopy((self.assembly,self.members));result=self.render()
@@ -97,20 +97,20 @@ class NeutralAssemblyGemTests(unittest.TestCase):
         pose=dict(schema_version=1,role='rigid_transform',from_frame_id='toy_local',to_frame_id='world',rotation=[[0,0,1],[0,1,0],[-1,0,0]],translation_mm=[3,4,5])
         recipe=dict(schema_version=5,role='assembly_composition',assembly_definition_id='axis_test',assembly_frame_id='world',position_tolerance_mm=1e-6,angular_tolerance_rad=1e-6,instances=[dict(instance_id='part',component_id='toy_axis_cylinder',transform=pose)],connections=[],containments=[])
         product=assembly.assemble(recipe,{'part':component});snapshot=dict(composition_plan=product.composition_plan,components_resolved=product.components_resolved,components_source=product.components_source)
-        result=render_assembly_gem(snapshot,domain=self.domain,pitch_mm=1,boundary='native_zero_neumann')
+        result=_render_assembly_members_gem(snapshot, assembly_geometry_members(snapshot), domain=self.domain,pitch_mm=1,boundary='native_zero_neumann')
         self.assertIn('locate(5,4,5) { rotate_y(90)',result['gem'])
         self.assertEqual([(row['instance_id'],row['electrode_group_id']) for row in result['electrode_mapping']],[('part','body')])
         self.assertEqual(result['members'][0]['source_refs'],['/width_mm'])
         stale=copy.deepcopy(snapshot);stale['components_source']['part']['width_mm']=3
         with self.assertRaisesRegex(ValueError,'source differs'):
-            render_assembly_gem(stale,domain=self.domain,pitch_mm=1,boundary='native_zero_neumann')
+            _render_assembly_members_gem(stale, assembly_geometry_members(stale), domain=self.domain,pitch_mm=1,boundary='native_zero_neumann')
     def test_real_bare_rf_round_rods_keep_provider_identity_and_pose(self):
         from tests.contracts.test_geometry_members import real_snapshot
         from msplatform.assembly.resolve_assembly import compile_assembly_layout
         snapshot=real_snapshot();plan=snapshot['composition_plan']
         snapshot['composition_plan']=compile_assembly_layout(plan['composition'],plan['components'],local_scope=dict(instance_ids=['multipole'],research_scope='RF solids',boundary_assumptions='explicit selected scope'))
         domain=dict(frame_id=plan['composition']['assembly_frame_id'],minimum_mm=[-1000]*3,maximum_mm=[1000]*3)
-        before=copy.deepcopy(snapshot);result=render_assembly_gem(snapshot,domain=domain,pitch_mm=1,boundary='native_zero_neumann')
+        before=copy.deepcopy(snapshot);result=_render_assembly_members_gem(snapshot, assembly_geometry_members(snapshot), domain=domain,pitch_mm=1,boundary='native_zero_neumann')
         self.assertEqual(snapshot,before);self.assertEqual(len(result['members']),32)
         self.assertEqual(len(result['electrode_mapping']),8);self.assertEqual(result['gem'].count('rotate_y(90)'),32)
         self.assertEqual({m['instance_id'] for m in result['members']},{'multipole'})
@@ -118,7 +118,7 @@ class NeutralAssemblyGemTests(unittest.TestCase):
         self.assertTrue(all(m['source_refs']==[m['member_id']] for m in result['members']))
         changed=copy.deepcopy(snapshot);changed['components_source']['multipole']['geometry_mm']['inscribed_radius_r0']+=1
         with self.assertRaisesRegex(ValueError,'RF resolved design or interface differs'):
-            render_assembly_gem(changed,domain=domain,pitch_mm=1,boundary='native_zero_neumann')
+            _render_assembly_members_gem(changed, assembly_geometry_members(changed), domain=domain,pitch_mm=1,boundary='native_zero_neumann')
 
     def test_round_rod_rejects_elliptical_mixed_and_bad_extents(self):
         rod=dict(kind='rod',center_xy_mm=[1,2],z_min_mm=-2,z_max_mm=2,radius_mm=1)

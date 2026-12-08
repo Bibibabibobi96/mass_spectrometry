@@ -3,6 +3,7 @@ import copy
 import math
 from pathlib import Path
 import tempfile
+import sys
 import unittest
 from unittest.mock import patch
 
@@ -37,9 +38,7 @@ class LocalGeometryFixture:
                                       voltage_v=0) for m in self.members])
 
     def render(self, **changes):
-        with patch('msplatform.adapters.simion.assembly_geometry.assembly_geometry_members',
-                   return_value=copy.deepcopy(self.members)):
-            return render_assembly_local_gem(self.assembly, **(self.options | changes))
+        return render_assembly_local_gem(self.assembly, tuple(copy.deepcopy(self.members)), **(self.options | changes))
 
 
 class LocalGeometryTests(LocalGeometryFixture, unittest.TestCase):
@@ -49,7 +48,7 @@ class LocalGeometryTests(LocalGeometryFixture, unittest.TestCase):
         from msplatform.components.registry import ProviderDescriptor, register_provider
         from msplatform.contracts.machine_contracts import ContractError
         from tests.contracts.test_support import registered_component as toy
-        from msplatform.adapters.simion.generic_geometry import (
+        from msplatform.applications.assembly_fields import (
             compile_assembly_background_geometry, compile_assembly_local_geometry,
             validate_assembly_background_geometry, validate_assembly_local_geometry,
         )
@@ -86,6 +85,15 @@ class LocalGeometryTests(LocalGeometryFixture, unittest.TestCase):
                         ideal_surface_rows=[dict(instance_id='part', member_id='sheet', row_index=3)])
         compiled = compile_assembly_background_geometry(design, numerics=numerics, group_static_voltages=static)
         validate_assembly_background_geometry(compiled)
+        from msplatform.applications.simion_operations import build_geometry
+        rendered_forgery = copy.deepcopy(compiled)
+        rendered_forgery['rendered']['ideal_surface_projection'][0]['native_id'] = 999
+        context = SimpleNamespace(tools={'simion': Path(sys.executable)}, execution_root=Path.cwd())
+        with patch('msplatform.execution.stage_policy.read_stage_policy', return_value=({}, None)), \
+                patch('msplatform.execution.owner.run_managed_stage') as launch:
+            with self.assertRaisesRegex(ValueError, 'differs from canonical source projection'):
+                build_geometry(rendered_forgery, context=context)
+            launch.assert_not_called()
         forged = copy.deepcopy(compiled)
         forged['source_snapshot']['composition_plan']['composition']['instances'][0]['transform']['translation_mm'][0] += 1
         with self.assertRaises(ValueError):
@@ -126,9 +134,8 @@ class LocalGeometryTests(LocalGeometryFixture, unittest.TestCase):
         self.assertEqual(result['active_window'], self.window)
 
     def test_background_still_refuses_crossing_solids(self):
-        with patch('msplatform.adapters.simion.assembly_geometry.assembly_geometry_members',
-                   return_value=self.members[:2]), self.assertRaisesRegex(ValueError, 'strictly inside'):
-            render_assembly_background_gem(self.assembly, domain=self.domain, pitch_mm=[1, 1, 1],
+        with self.assertRaisesRegex(ValueError, 'strictly inside'):
+            render_assembly_background_gem(self.assembly, tuple(self.members[:2]), domain=self.domain, pitch_mm=[1, 1, 1],
                 boundary='native_zero_neumann', ideal_surface_rows=self.options['ideal_surface_rows'])
 
     def test_off_grid_sheet_is_refused_without_snapping(self):
@@ -212,8 +219,7 @@ class LocalGeometryTests(LocalGeometryFixture, unittest.TestCase):
         rendered = self.render()
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary) / 'not_created'
-            with patch('msplatform.adapters.simion.generic_geometry.validate_assembly_local_geometry'):
-                plan = plan_assembly_local_geometry(dict(rendered=rendered), run_directory=root)
+            plan = plan_assembly_local_geometry(dict(rendered=rendered), run_directory=root)
             self.assertFalse(root.exists())
             self.assertEqual([op['operation_id'] for op in plan.operations], ['geometry_local'])
             spec = next(value for path, value in plan.materializations.items() if path.endswith('_build.lua'))
@@ -275,16 +281,15 @@ class LocalGeometryTests(LocalGeometryFixture, unittest.TestCase):
                 context=SimpleNamespace(tools={'simion': Path('/solver')}), canonical_path=Path,
                 expected_operation_ids=('geometry_local',), declare_file=Mock(), add_input=Mock(),
                 native_work_directory=lambda: private, run_process=native, writers_stopped=writer_stopped)
-            with patch('msplatform.adapters.simion.generic_geometry.validate_assembly_local_geometry'):
-                if not writer_stopped:
-                    with self.assertRaisesRegex(ValueError, 'writer has not stopped'):
-                        execute_assembly_local_geometry(session, compiled=compiled, limits={})
-                    self.assertTrue(wire.is_file())
-                    self.assertTrue(mask_wire.is_file())
-                    self.assertFalse(table.exists())
-                    self.assertFalse(mask.exists())
-                    return
-                result = execute_assembly_local_geometry(session, compiled=compiled, limits={})
+            if not writer_stopped:
+                with self.assertRaisesRegex(ValueError, 'writer has not stopped'):
+                    execute_assembly_local_geometry(session, compiled=compiled, limits={})
+                self.assertTrue(wire.is_file())
+                self.assertTrue(mask_wire.is_file())
+                self.assertFalse(table.exists())
+                self.assertFalse(mask.exists())
+                return
+            result = execute_assembly_local_geometry(session, compiled=compiled, limits={})
             self.assertEqual(list(read_projected_nodes(mask)), [
                 dict(x_gu=2,y_gu=3,z_gu=4,sheet_native_id=1,actual_native_id=1,is_extra_projected_node=True),
                 dict(x_gu=1,y_gu=2,z_gu=3,sheet_native_id=1,actual_native_id=2,is_extra_projected_node=False),

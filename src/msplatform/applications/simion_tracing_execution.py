@@ -713,6 +713,8 @@ def execute_assembly_pulse(session, *, plan, compiled, geometry, workpoints, dri
     if any(original_plan_source[key] != frozen_plan_source[key] for key in ('bytes', 'sha256')):
         raise ValueError('Assembly pulse tracing plan source copy differs')
     borrowed.extend((original_plan_source, *plan['source_provenance']['clock_records'].values()))
+    from msplatform.applications.assembly_fields import validate_assembly_background_geometry
+    validate_assembly_background_geometry(compiled['background'])
     carrier = plan_assembly_pulse_collision_carriers(background_geometry=compiled['background'],
         source_records=off, source_report_records=reports, source_report_binding=off,
         projection_mask_record=workpoints['background']['projection_mask'], run_directory=session.run_dir)

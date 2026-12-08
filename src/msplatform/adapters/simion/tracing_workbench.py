@@ -381,14 +381,12 @@ def plan_assembly_pulse_collision_carriers(*, background_geometry: Mapping[str, 
         projection_mask_record: Mapping[str, Any], run_directory: Path) -> NativeStagePlan:
     """Plan detached collision-only slots from caller-protected solved sources.
 
-    The caller authenticates the report and its interpretation while holding the
+    The caller admits the background geometry and authenticates the report and its interpretation while holding the
     source records protected. This planner reads only the sparse mask, never a
     PA, and neither materializes files nor launches native operations.
     """
     from msplatform.io.simion_projected_nodes import read_projected_nodes
-    from msplatform.adapters.simion.generic_geometry import validate_assembly_background_geometry
     from msplatform.io.manifest_records import validate_file_record, verify_record
-    validate_assembly_background_geometry(background_geometry)
     roles = ('background', 'oa', 'tof')
     if set(source_records) != set(roles) or set(source_report_binding) != set(roles) or set(source_report_records) != set(roles):
         raise ValueError('carrier sources require exact background, oa and tof roles')
