@@ -1,0 +1,31 @@
+diff --git a/src/msplatform/applications/oa_focus_flight.py b/src/msplatform/applications/oa_focus_flight.py
+index fbd2c4c8003f1f93e25a577f04dc2450343cfa44..abaae9eddb5901b82447265d13d6a52c2d4ab341 100644
+--- a/src/msplatform/applications/oa_focus_flight.py
++++ b/src/msplatform/applications/oa_focus_flight.py
+@@ -137,8 +137,10 @@
+             input_dir=str(session.input_dir), result_dir=str(session.result_dir), log_dir=str(session.log_dir),
+             run_config=str(session.run_config), summary=str(session.run_dir/'summary.json'))))
+     session.add_input('action_transport', file_record(transport, 'required_evidence'))
++    scratch = str(session.native_work_directory())
+     session.run_process('action', executable=session.context.powershell_executable, arguments=flight_arguments(script=script, transport=transport, arguments=arguments),
+         role=role, stage='flight', limits=limits, run_in_native_work=True,
++        environment=dict.fromkeys(('TEMP', 'TMP', 'TMPDIR'), scratch),
+         immutable_input_records=[file_record(script, 'required_evidence'),
+             file_record(transport, 'required_evidence'), frozen, *source_records])
+ 
+diff --git a/tests/components/orthogonal_accelerator/analysis/test_focus_flight_calculation.py b/tests/components/orthogonal_accelerator/analysis/test_focus_flight_calculation.py
+index 883159b2f0d8669d2d4cb257c989f9c1a3ed2c5c..d5fb2e11f1fa290b9e4c2fc77f0feb630ec3d2ce 100644
+--- a/tests/components/orthogonal_accelerator/analysis/test_focus_flight_calculation.py
++++ b/tests/components/orthogonal_accelerator/analysis/test_focus_flight_calculation.py
+@@ -161,9 +161,10 @@
+             declare_file=lambda path, role: outputs.setdefault(str(path), role) and path,
+             _account_store_growth=lambda primary: accounted.append(primary))
+ 
+-        def inert_fly(operation_id, *, arguments, immutable_input_records, run_in_native_work, **_):
++        def inert_fly(operation_id, *, arguments, immutable_input_records, run_in_native_work, environment, **_):
+             self.assertEqual(operation_id, 'action')
+             self.assertTrue(run_in_native_work)
++            self.assertEqual(environment, dict.fromkeys(('TEMP', 'TMP', 'TMPDIR'), str(scratch)))
+             runtime = Path(arguments[arguments.index('-RuntimeControllerPath')+1])
+             self.assertEqual(runtime.parent, session.input_dir/'focus_flight_runtime')
+             self.assertNotEqual(runtime, controller)
