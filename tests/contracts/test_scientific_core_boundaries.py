@@ -103,11 +103,7 @@ OA_CALCULATION_EDGES = {
     "applications.oa_two_zone_simion": {
         "adapters.simion.detector_census": {"analyze_simion_log"},
         "adapters.simion.oa_component_pa": {"compile_component_pa_plan"},
-        "components.single_reflection_oa_tof.functional_acceptance": {"assess_functional_transport"},
         "components.single_reflection_oa_tof.particle_source": {"validate_particle_source"},
-    },
-    "results.oa_two_zone_products": {
-        "components.single_reflection_oa_tof.functional_acceptance": {"assess_functional_transport"},
     },
 }
 

@@ -31,7 +31,7 @@ msplatform results export-csv --kind oa-ideal-acceptance --table equations --ref
 这是首个设计切面，不是 Candidate 总控/三 native stage 退役完成；当前二区设计缺少三区侧开口，
 现有 split projection 继续明确拒绝，不能借此宣称 DA07/DA08 或 C-F01 等价已完成。
 
-有限 transport 接受度统一由组件 `functional_acceptance` 定义，现存 Candidate 结构检查与
+有限 transport 结果验收统一由 `results.oa_two_zone_products` 校验，现存 Candidate 结构检查与
 SIMION 完成检查共用 `compute.oa_acceptance` 的证据读取。结构检查显式验证 N100/Q8，
 源身份验证与未知损失仍保持。SIMION 阶段复用绑定新验证代码；COMSOL/CAD 阶段身份不变。
 定向10项通过，含惰性整合发布和冻结源防篡改。适用范围是本功能检查。

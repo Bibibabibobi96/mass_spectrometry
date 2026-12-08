@@ -17,7 +17,6 @@ from msplatform.adapters.simion.oa_component_pa import compile_component_pa_plan
 from msplatform.results.artifacts import open_artifact
 from msplatform.execution.pa_producer_handoffs import freeze_pa_producer_handoffs, plan_stopped_pa_producer_handoffs
 from msplatform.adapters.simion.detector_census import analyze_simion_log
-from msplatform.components.single_reflection_oa_tof.functional_acceptance import assess_functional_transport
 from msplatform.components.single_reflection_oa_tof.particle_source import validate_particle_source
 from msplatform.execution.inputs import enumerate_python_sources, freeze_python_package
 from msplatform.io.manifest_records import freeze_file
@@ -465,7 +464,7 @@ def analyze_transport(log: Path, ion: Path, contract: Path, particles: Path, dia
     write_json_atomic(diagnostics, published_census if complete else census)
     if not complete:
         raise RuntimeError('SIMION N=100 transport census failed')
-    from msplatform.results.oa_two_zone_products import write_transport_particles
+    from msplatform.results.oa_two_zone_products import assess_functional_transport, write_transport_particles
     particle_record = write_transport_particles(particles, particle_rows)
     record = lambda path: file_record(path.resolve(), 'required_evidence')
     write_json_atomic(transport, dict(schema_version=2, role='oa_tof_simion_n100_transport_summary', status='success',

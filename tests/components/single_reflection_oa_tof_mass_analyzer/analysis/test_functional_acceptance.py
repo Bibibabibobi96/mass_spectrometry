@@ -9,7 +9,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from msplatform.components.single_reflection_oa_tof.functional_acceptance import assess_functional_transport
+from msplatform.results.oa_two_zone_products import assess_functional_transport
 from msplatform.compute.oa_acceptance import TransportAcceptanceRequest, assess_transport_files
 from msplatform.io.file_identity import file_sha256
 
