@@ -10,7 +10,7 @@ from msplatform.assembly.models.oa_tof.split_geometry import split_geometry_fact
 import copy
 import json
 from pathlib import Path
-from typing import Callable, Mapping
+from typing import Callable, Mapping, Sequence
 
 from msplatform.execution.executable_identity import windows_binary_version
 from msplatform.adapters.simion.prepared_model import require_prepared_model, model_geometry
@@ -143,12 +143,35 @@ def _finish_single_flight_collection(source, provenance, flight, *, evidence, st
     return result
 
 
+def attach_terminal_evidence(result: dict, log_paths: Sequence[str | Path],
+                             batches: Sequence[Mapping]) -> dict:
+    """Bind raw callbacks to collected terminal states without changing taxonomy.
+
+    Old frozen logs explicitly lack this wire. A current producer declares v1
+    and must supply it completely; absence cannot fall back to legacy evidence.
+    """
+    from msplatform.adapters.simion.terminal_recording import collect_terminal_evidence
+    from msplatform.contracts.particle_events import UNITS
+    from msplatform.results.terminal_facts import attach_terminal_facts
+
+    declarations = [batch.get('build_metadata', {}).get('terminal_evidence') for batch in batches]
+    if all(item is None for item in declarations):
+        result['terminal_evidence'] = dict(schema_version=1, status='legacy_absent', units=dict(UNITS))
+        return result
+    if any(not isinstance(item, dict) or set(item) != {'schema_version', 'native_run'}
+           or type(item['schema_version']) is not int or item['schema_version'] != 1 for item in declarations):
+        raise ValueError('terminal evidence producer declarations differ')
+    bindings = [dict(native_run=item['native_run'], expected_particle_ids=batch['expected_particle_ids'])
+                for item, batch in zip(declarations, batches, strict=True)]
+    recorded = collect_terminal_evidence(log_paths, bindings, require_v1=True)
+    return attach_terminal_facts(result, recorded)
+
+
 def collect_tracing_logs(log_paths, *, source_rows: dict, source_provenance: dict,
                           flight: dict, batches, cohort_scope='complete') -> dict:
     """Collect scientific observations and independent raw terminal evidence."""
     result = collect_tracing_observations(log_paths, source_rows=source_rows,
         source_provenance=source_provenance, flight=flight, batches=batches,cohort_scope=cohort_scope)
-    from msplatform.adapters.simion.terminal_recording import attach_terminal_evidence
     return attach_terminal_evidence(result, log_paths, batches)
 
 

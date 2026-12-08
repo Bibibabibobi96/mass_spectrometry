@@ -273,7 +273,8 @@ class NativeExecutionTests(unittest.TestCase):
             self.assertIn("applications/mr_geometry_admission.py", mr_owners["geometry"])
             self.assertNotIn("applications/mr_geometry_admission.py", mr_owners["model"])
         trace_paths = {"applications/tracing_field_binding.py", "applications/ip_hs1_admission.py",
-                       "applications/simion_tracing_execution.py", "results/terminal_facts.py"}
+                       "applications/simion_tracing_execution.py", "results/terminal_facts.py",
+                       "contracts/particle_events.py"}
         traced = dict(trace_application_sha256="trace-source", owner_sources=owners)
         self.assertEqual(_stage_implementation(traced, "trace")["trace_application_sha256"], "trace-source")
         self.assertTrue(trace_paths <= _stage_implementation(traced, "trace")["owner_sources"].keys())

@@ -32,7 +32,8 @@ class NativeComputeRequestTests(unittest.TestCase):
                          "applications/tracing_recovery.py", "applications/tracing_field_binding.py",
                          "applications/simion_model_execution.py", "applications/simion_tracing_execution.py",
                          "applications/simion_tracing_plan.py",
-                         "results/simion_tracing_units.py", "results/terminal_facts.py", "results/comsol_field_source.py",
+                         "results/simion_tracing_units.py", "results/terminal_facts.py", "contracts/particle_events.py",
+                         "results/comsol_field_source.py",
                          "applications/scalar_world_tracing.py", "inputs/dual_cone_tracing.py",
                          "applications/dual_cone_native.py", "assembly/dual_cone_source_placement.py",
                          "io/simion_surface_samples.py", "io/scientific_parquet.py",
@@ -96,6 +97,17 @@ class NativeComputeRequestTests(unittest.TestCase):
                 after_operation = keys()
                 for stage in after_trace:
                     self.assertNotEqual(after_trace[stage], after_operation[stage])
+                terminal_schema = package / "contracts/particle_events.py"
+                schema_bytes = terminal_schema.read_bytes()
+                terminal_schema.write_bytes(schema_bytes + b"\n# changed terminal snapshot contract\n")
+                schema_changed = keys()
+                self.assertNotEqual(after_operation["trace"], schema_changed["trace"])
+                for stage in ("geometry", "model", "field"):
+                    self.assertEqual(after_operation[stage], schema_changed[stage])
+                terminal_schema.unlink()
+                with self.assertRaises(FileNotFoundError):
+                    implementation()
+                terminal_schema.write_bytes(schema_bytes)
                 selected.unlink()
                 with self.assertRaises(FileNotFoundError):
                     implementation()

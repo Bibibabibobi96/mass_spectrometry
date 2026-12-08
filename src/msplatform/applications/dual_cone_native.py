@@ -1002,6 +1002,7 @@ def _prepare_execution_inputs(session, *, request, selected_plan, model_projecti
     recorder_path.parent.mkdir(parents=True, exist_ok=True)
     freeze_file(native_resource_path("native_terminal_recording.lua"), recorder_path)
     from msplatform.adapters.simion.terminal_recording import append_terminal_recorder
+    from msplatform.contracts.particle_events import validate_terminal_snapshot
     from msplatform.results.terminal_facts import reconcile_terminal_evidence
 
     freeze_file(Path(inspect.getsourcefile(append_terminal_recorder)), parser_path)
@@ -1010,6 +1011,9 @@ def _prepare_execution_inputs(session, *, request, selected_plan, model_projecti
     facts_path = session.declare_file(frozen / "terminal_facts.py", "required_evidence")
     freeze_file(Path(inspect.getsourcefile(reconcile_terminal_evidence)), facts_path)
     bind("native_terminal_facts", facts_path)
+    schema_path = session.declare_file(frozen / "particle_events.py", "required_evidence")
+    freeze_file(Path(inspect.getsourcefile(validate_terminal_snapshot)), schema_path)
+    bind("native_terminal_snapshot_contract", schema_path)
     program_record = receipt["inputs"]["simion_program"]
     program_path = Path(program_record.get("frozen_path", program_record.get("path")))
     original_program = file_record(session.canonical_path(program_path), "required_evidence")

@@ -40,6 +40,7 @@ def _tracing_native_source_paths(plan):
     package = Path(__file__).resolve().parents[1]
     sources = package / 'adapters' / 'simion'
     resources['terminal_facts.py'] = package / 'results' / 'terminal_facts.py'
+    resources['particle_events.py'] = package / 'contracts' / 'particle_events.py'
     for name in ('terminal_recording.py', 'tracing_program.py', 'trajectory_quality.py', 'tracing_execution.py'):
         resources[name] = sources / name
     resources['native_run_path.lua'] = native_path

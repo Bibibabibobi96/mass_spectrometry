@@ -67,7 +67,7 @@ def _native_owner_sources(inputs, *, geometry_role=None):
     stages["trace"].update({"execution/native_worker_evidence.py", "particle_release/realization.py"})
     if inputs["particle_tracer"] == "simion":
         stages["trace"].update({"applications/tracing_recovery.py", "applications/simion_tracing_plan.py", "results/simion_tracing_units.py",
-                                "results/terminal_facts.py"})
+                                "results/terminal_facts.py", "contracts/particle_events.py"})
         if geometry_role in {"simion_independent_rf_geometry", "simion_independent_oa_geometry",
                              "simion_rf_ip_geometry", "simion_ip_mr_complete_geometry",
                              "simion_neutral_world_collision_geometry", "simion_neutral_multi_domain_collision_geometry"}:

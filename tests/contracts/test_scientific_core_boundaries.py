@@ -196,10 +196,6 @@ def _target_error(target: str, dependencies: set[str], source_domain: str, sourc
         if source_module == "msplatform.adapters.simion.gas_runtime" and target in {
                 "msplatform.gas.field", "msplatform.gas.field.GasField"}:
             return None
-        if source_module == "msplatform.adapters.simion.terminal_recording" and _named_import_edge(target, {
-                "results.terminal_facts": {"CLOCKS", "COORDINATES", "EVENTS", "UNITS", "attach_terminal_facts",
-                                           "validate_terminal_snapshot"}}):
-            return None
         if (len(parts) > 1 and source_domain in {"applications", "compute", "adapters", "inputs"}
                 and parts[1] in {"backends", "workflows"}):
             return f"{source_domain} imports a retired execution or technology owner: {target}"

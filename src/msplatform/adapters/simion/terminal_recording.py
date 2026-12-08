@@ -5,9 +5,7 @@ import json
 from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
 
-from msplatform.results.terminal_facts import (
-    CLOCKS, COORDINATES, EVENTS, UNITS, attach_terminal_facts, validate_terminal_snapshot,
-)
+from msplatform.contracts.particle_events import CLOCKS, COORDINATES, EVENTS, validate_terminal_snapshot
 
 PREFIX = 'SIMION_TERMINAL_V1:'
 KEYS = frozenset(('schema_version', 'particle_id', 'ion', 'native_run', 'ion_run',
@@ -62,26 +60,6 @@ public_terminal_recorder.install(segment,{
 })
 '''
 
-
-
-def attach_terminal_evidence(result: dict, log_paths: Sequence[str | Path],
-                             batches: Sequence[Mapping]) -> dict:
-    """Bind raw callbacks to collected terminal states without changing taxonomy.
-
-    Old frozen logs explicitly lack this wire. A current producer declares v1
-    and must supply it completely; absence cannot fall back to legacy evidence.
-    """
-    declarations = [batch.get('build_metadata', {}).get('terminal_evidence') for batch in batches]
-    if all(item is None for item in declarations):
-        result['terminal_evidence'] = dict(schema_version=1, status='legacy_absent', units=dict(UNITS))
-        return result
-    if any(not isinstance(item, dict) or set(item) != {'schema_version', 'native_run'}
-           or type(item['schema_version']) is not int or item['schema_version'] != 1 for item in declarations):
-        raise ValueError('terminal evidence producer declarations differ')
-    bindings = [dict(native_run=item['native_run'], expected_particle_ids=batch['expected_particle_ids'])
-                for item, batch in zip(declarations, batches, strict=True)]
-    recorded = collect_terminal_evidence(log_paths, bindings, require_v1=True)
-    return attach_terminal_facts(result, recorded)
 
 
 def _finalize_records(rows):

@@ -286,7 +286,7 @@ obs.initialize();obs.tstep_adjust();assert(ion_time_step>0 and ion_time_step<10)
                 collect_rf_tracing_logs([bad_log],source_rows={state['particle_id']:state},
                     source_provenance=plan['source_provenance'],flight=plan['flight'],batches=[dict(
                         source_row_range=[1,1],expected_particle_ids=[state['particle_id']],build_metadata=controls['build_metadata'])])
-            from msplatform.adapters.simion.terminal_recording import attach_terminal_evidence
+            from msplatform.applications.simion_tracing_execution import attach_terminal_evidence
             attach_terminal_evidence(collected, [log], [dict(expected_particle_ids=[state['particle_id']],build_metadata=controls['build_metadata'])])
             from msplatform.applications.simion_tracing_execution import build_simion_trace_result
             from msplatform.physics import CONSTANTS

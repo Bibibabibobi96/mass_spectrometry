@@ -6,8 +6,9 @@ from pathlib import Path
 import unittest
 
 from msplatform.adapters.simion.terminal_recording import (
-    attach_terminal_evidence, collect_terminal_evidence, parse_terminal_wire,
+    collect_terminal_evidence, parse_terminal_wire,
 )
+from msplatform.applications.simion_tracing_execution import attach_terminal_evidence
 from msplatform.results.terminal_facts import reconcile_terminal_evidence
 
 
@@ -29,6 +30,10 @@ class TerminalEvidenceTests(unittest.TestCase):
     def test_current_technical_and_fact_owners_retire_old_module(self):
         import importlib.util
         from msplatform.adapters.simion.terminal_recording import append_terminal_recorder
+        from msplatform.adapters.simion import terminal_recording
+        from msplatform.contracts.particle_events import validate_terminal_snapshot
+        self.assertFalse(hasattr(terminal_recording, 'attach_terminal_evidence'))
+        self.assertEqual(validate_terminal_snapshot.__module__, 'msplatform.contracts.particle_events')
         self.assertIsNone(importlib.util.find_spec('msplatform.backends'))
         self.assertEqual(append_terminal_recorder.__module__, 'msplatform.adapters.simion.terminal_recording')
         self.assertEqual(reconcile_terminal_evidence.__module__, 'msplatform.results.terminal_facts')

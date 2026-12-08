@@ -2,48 +2,16 @@
 from __future__ import annotations
 
 import copy
-import math
 from collections.abc import Mapping
 
-EVENTS = ('initialize', 'other_actions_before', 'other_actions_after', 'terminate')
-COORDINATES = ('x_mm', 'y_mm', 'z_mm', 'vx_mm_per_us', 'vy_mm_per_us', 'vz_mm_per_us')
-CLOCKS = ('raw_birth_us', 'raw_tof_us', 'raw_step_us', 'source_origin_us',
-          'pipeline_clock_us', 'instrument_time_us')
-UNITS = {'time': 'us', 'position': 'mm', 'velocity': 'mm/us'}
-
-
-def validate_terminal_snapshot(value):
-    if not isinstance(value, Mapping):
-        raise ValueError('terminal snapshot must be an object')
-    row = dict(value)
-    for name in ('particle_id', 'ion', 'capture_sequence'):
-        if name in row and (type(row[name]) is not int or row[name] < (0 if name == 'capture_sequence' else 1)):
-            raise ValueError('invalid terminal ' + name)
-    for name in ('ion_run', 'instance', 'splat', 'grouped'):
-        if name in row and row[name] is not None and type(row[name]) is not int:
-            raise ValueError('invalid terminal ' + name)
-    if row.get('instance') is not None and row['instance'] < 0:
-        raise ValueError('invalid terminal instance')
-    if row.get('ion_run') is not None and row['ion_run'] < 1:
-        raise ValueError('invalid terminal ion_run')
-    if row.get('grouped') not in (None, 0, 1):
-        raise ValueError('invalid terminal grouped')
-    if 'native_run' in row and (not isinstance(row['native_run'], str) or not row['native_run']):
-        raise ValueError('invalid terminal native_run')
-    if 'event' in row and row['event'] not in EVENTS:
-        raise ValueError('invalid terminal event')
-    for name in (*CLOCKS, *COORDINATES):
-        if name in row and row[name] is not None and (type(row[name]) not in (int, float) or not math.isfinite(row[name])):
-            raise ValueError('nonfinite or invalid terminal ' + name)
-    return copy.deepcopy(row)
-
+from msplatform.contracts.particle_events import CLOCKS, COORDINATES, UNITS, validate_terminal_snapshot as _validate_terminal_snapshot
 
 
 def reconcile_terminal_evidence(terminal: Mapping, pre_action: Mapping | None = None,
                                 post_action: Mapping | None = None, request: Mapping | None = None,
                                 native_event: Mapping | None = None) -> dict:
     """Preserve recorded facts and report relationships without assigning cause."""
-    values = [None if x is None else validate_terminal_snapshot(x) for x in (terminal, pre_action, post_action, request, native_event)]
+    values = [None if x is None else _validate_terminal_snapshot(x) for x in (terminal, pre_action, post_action, request, native_event)]
     terminal, pre, post, request, native = values
     if terminal is None:
         raise ValueError('terminal snapshot required')
