@@ -3,7 +3,6 @@ from __future__ import annotations
 
 from contextlib import contextmanager, nullcontext
 import json
-from pathlib import Path
 import shutil
 
 from msplatform.adapters.simion.field_intervention import analyze_field_intervention
