@@ -162,12 +162,14 @@ def run(root, lua_provider):
     from msplatform.applications.capability_planning import compile_admitted_simion_geometry as compile_assembly_geometry
     from msplatform.adapters.simion import generic_geometry
     import msplatform.capabilities as capability_module
-    import msplatform.components.geometry_members as geometry_members_module
+    import msplatform.components.geometry_members as component_geometry_module
+    import msplatform.assembly.resolve_assembly as geometry_members_module
     from msplatform.capabilities import capabilities
-    from msplatform.components.geometry_members import assembly_geometry_members
+    from msplatform.assembly.resolve_assembly import assembly_geometry_members
     purelib=Path(sysconfig.get_paths()['purelib']).resolve()
-    for module in (assembly,components,simion,generic_geometry,capability_module,geometry_members_module):
+    for module in (assembly,components,simion,generic_geometry,capability_module,component_geometry_module,geometry_members_module):
         assert Path(module.__file__).resolve().is_relative_to(purelib),module.__file__
+    assert not hasattr(component_geometry_module, 'assembly_geometry_members')
     provider=Path(root)/'installed_registered_component.py'
     spec=importlib.util.spec_from_file_location('installed_registered_component',provider)
     module=importlib.util.module_from_spec(spec);sys.modules[spec.name]=module;spec.loader.exec_module(module)

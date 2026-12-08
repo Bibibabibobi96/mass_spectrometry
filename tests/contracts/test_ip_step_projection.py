@@ -1,5 +1,5 @@
 """Canonical IP STEP planning: pure source identity, not a CAD qualification."""
-from msplatform.components.geometry_members import assembly_geometry_members
+from msplatform.assembly.resolve_assembly import assembly_geometry_members
 import copy
 import unittest
 from tests.assembly.rf_ip import test_ip_compiler as fixtures

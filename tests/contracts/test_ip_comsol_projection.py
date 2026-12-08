@@ -7,7 +7,7 @@ from tests.assembly.rf_ip import test_ip_compiler as fixtures
 from tests.components.ion_processor import test_electrode_contours as contours
 from msplatform.assembly.factory import assemble
 from msplatform.components.catalog import resolve_component
-from msplatform.components.geometry_members import assembly_geometry_members
+from msplatform.assembly.resolve_assembly import assembly_geometry_members
 from msplatform.adapters.comsol.assembly_geometry import project_assembly_geometry
 from msplatform.adapters.comsol.ip_prism import certify_ip_prism
 

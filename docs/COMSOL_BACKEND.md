@@ -19,7 +19,7 @@
 
 ## Complete Assembly geometry stage
 
-`msplatform.components.geometry_members.assembly_geometry_members` is the provider-aware
+`msplatform.assembly.resolve_assembly.assembly_geometry_members` is the provider-aware
 complete-member traversal used by CAD and the COMSOL projection. Component
 providers retain physical geometry; the traversal retains source references,
 scientific groups and explicit instance poses. STEP applies its own representation

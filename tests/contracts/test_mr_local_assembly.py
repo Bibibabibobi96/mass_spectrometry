@@ -6,7 +6,7 @@ import unittest
 
 from msplatform.assembly.factory import assemble
 from msplatform.components.catalog import resolve_component
-from msplatform.components.geometry_members import assembly_geometry_members
+from msplatform.assembly.resolve_assembly import assembly_geometry_members
 from msplatform.particle_release.authoring import ReleaseRealization
 
 ROOT = Path(__file__).resolve().parents[2]

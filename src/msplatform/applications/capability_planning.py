@@ -17,7 +17,7 @@ def compile_admitted_simion_geometry(instrument, *, numerics, split_facts=None):
     representation = numerics.get('representation') if isinstance(numerics, Mapping) else None
     if representation in ('neutral_world_collision', 'neutral_multi_domain_collision'):
         from msplatform.adapters.simion import generic_geometry
-        from msplatform.components.geometry_members import assembly_geometry_members
+        from msplatform.assembly.resolve_assembly import assembly_geometry_members
 
         if representation == 'neutral_world_collision':
             generic_geometry.validate_neutral_world_numerics(numerics)
@@ -72,7 +72,7 @@ def _plan_geometry_build(compiled, *, run_directory, seed_record, native_path_re
     if (geometry.get('role') in {'simion_neutral_world_collision_geometry',
                                  'simion_neutral_multi_domain_collision_geometry'}
             and 'producer_validated_members' not in geometry):
-        from msplatform.components.geometry_members import assembly_geometry_members
+        from msplatform.assembly.resolve_assembly import assembly_geometry_members
 
         snapshot = copy.deepcopy(geometry['source_snapshot'])
         members = assembly_geometry_members(snapshot)

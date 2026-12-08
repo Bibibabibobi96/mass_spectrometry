@@ -304,7 +304,7 @@ class ContactGeometryTests(unittest.TestCase):
     def test_selected_canonical_mr_pair_relations(self):
         from msplatform.assembly.factory import assemble
         from msplatform.components.catalog import resolve_component
-        from msplatform.components.geometry_members import assembly_geometry_members
+        from msplatform.assembly.resolve_assembly import assembly_geometry_members
         from tests.contracts.test_ip_mr_model import current_fixture
         fixture=current_fixture()
         assembly=assemble(fixture['composition'],{k:resolve_component(v) for k,v in fixture['component_requests'].items()})

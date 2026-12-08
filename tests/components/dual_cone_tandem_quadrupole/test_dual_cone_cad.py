@@ -10,7 +10,7 @@ import unittest
 
 from msplatform import assembly, components
 from msplatform.contracts.rigid_transform import RigidTransform, FramedPosition
-from msplatform.components.geometry_members import assembly_geometry_members
+from msplatform.assembly.resolve_assembly import assembly_geometry_members
 from msplatform.applications.cad_projection import step_member_names
 
 

@@ -1091,9 +1091,9 @@ owners or native COMSOL operations. This candidate predates the MR polygon
 renderer extension and does not qualify it. Full Repository and the complete
 15-minute software target remain open; no same-scope speedup is inferred.
 
-The current shared physical-member traversal is owned by
-`msplatform.components.geometry_members`; CAD and COMSOL consume that same
-provider-aware implementation. Neutral Assembly data does not import provider
+The shared Assembly member traversal is owned by
+`msplatform.assembly.resolve_assembly.assembly_geometry_members`. CAD and COMSOL
+consume that same traversal; individual provider member projection remains in Components. Neutral Assembly data does not import provider
 geometry. The complete MR analyzer CAD projection retains its source CSG and
 requires a connected OA to match the declared canonical geometry and relative
 pose; it never invents a second OA. Complete MR STEP export and independent

@@ -18,7 +18,7 @@ from unittest.mock import patch
 
 from msplatform import assembly, components, examples
 from msplatform.adapters.simion.gem_domain import _numerical_box, render_frontend_domain
-from msplatform.components.geometry_members import assembly_geometry_members
+from msplatform.assembly.resolve_assembly import assembly_geometry_members
 from msplatform.components.shape_query import query_members
 from msplatform.contracts.machine_contracts import ContractError
 from msplatform.contracts.rigid_transform import RigidTransform, FramedPosition

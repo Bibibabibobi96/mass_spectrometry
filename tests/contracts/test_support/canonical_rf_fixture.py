@@ -2,7 +2,7 @@
 import copy,json
 from pathlib import Path
 from msplatform import assembly,components
-from msplatform.components.geometry_members import assembly_geometry_members
+from msplatform.assembly.resolve_assembly import assembly_geometry_members
 
 REPO=Path(__file__).resolve().parents[3]
 

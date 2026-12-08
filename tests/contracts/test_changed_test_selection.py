@@ -3364,6 +3364,7 @@ ConvertTo-Json -InputObject @($results) -Depth 8|Set-Content -LiteralPath $Repor
 
     def test_shared_geometry_changes_select_cad_and_comsol_consumers(self) -> None:
         paths = ["src/msplatform/components/geometry_members.py",
+                 "src/msplatform/assembly/resolve_assembly.py",
                  "src/msplatform/adapters/comsol/assembly_geometry.py",
                  "src/msplatform/adapters/comsol/geometry_execution.py",
                  "src/msplatform/applications/comsol_tracing.py",
@@ -3381,6 +3382,7 @@ ConvertTo-Json -InputObject @($results) -Depth 8|Set-Content -LiteralPath $Repor
                          "tests/contracts/test_ip_step_projection.py", "tests/contracts/test_mr_step_projection.py",
                          "tests/contracts/test_step_probe_culling.py",
                          "tests/contracts/test_step_probe_culling_kernel.py"} <= set(selected[0]["Modules"]))
+        self.assertTrue(set(selected[0]["Modules"]) <= set(selected[1]["Modules"]))
 
     def test_joint_geometry_changes_select_actual_consumers(self) -> None:
         common = "machine_contracts"

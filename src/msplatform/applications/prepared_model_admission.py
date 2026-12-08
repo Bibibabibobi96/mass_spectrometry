@@ -34,7 +34,7 @@ def compile_admitted_prepared_model(compiled, components_resolved, *, drive, phy
     """Compile the same model with its application-owned mechanical admission."""
     if isinstance(compiled, CompiledSimionGeometry) and compiled.frontend_geometry.get('role') in {
             'simion_neutral_world_collision_geometry', 'simion_neutral_multi_domain_collision_geometry'}:
-        from msplatform.components.geometry_members import assembly_geometry_members
+        from msplatform.assembly.resolve_assembly import assembly_geometry_members
 
         geometry = compiled.frontend_geometry
         if 'producer_validated_members' in geometry:

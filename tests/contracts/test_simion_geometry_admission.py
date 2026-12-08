@@ -197,7 +197,7 @@ print(module.__file__)
         from msplatform.adapters.simion import assembly_geometry, geometry_plan
         from msplatform.adapters.simion.resources import STRUCTURAL_SEEDS
         from msplatform.capabilities import capabilities
-        from msplatform.components.geometry_members import assembly_geometry_members
+        from msplatform.assembly.resolve_assembly import assembly_geometry_members
 
         design, world, multi = current_neutral_numerics()
         root = Path.cwd() / 'neutral-raw-capability'
@@ -246,7 +246,7 @@ print(module.__file__)
                         injected = capabilities(dict(query, arguments=dict(supplied, **{field: ()})))
                         self.assertEqual(injected['contract_status'], 'rejected')
                         self.assertIn('unexpected keyword argument', injected['reason']['message'])
-                    from msplatform.components.geometry_members import assembly_geometry_members
+                    from msplatform.assembly.resolve_assembly import assembly_geometry_members
 
                     snapshot = compiled.frontend_geometry['source_snapshot']
                     members = assembly_geometry_members(snapshot)
@@ -264,7 +264,7 @@ print(module.__file__)
         from types import SimpleNamespace
         from msplatform.adapters.simion import assembly_geometry
         from msplatform.applications.simion_operations import build_geometry
-        from msplatform.components import geometry_members
+        from msplatform.assembly import resolve_assembly as geometry_members
 
         design, world, multi = current_neutral_numerics()
         limits = dict(wall_clock_seconds=120, transient_run_directory_bytes=1048576,

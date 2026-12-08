@@ -11,7 +11,7 @@ from msplatform.applications.simion_operations import (
 )
 from msplatform.capabilities import capabilities
 from msplatform.io.file_identity import canonical_json_sha256
-from msplatform.components.geometry_members import assembly_geometry_members
+from msplatform.assembly.resolve_assembly import assembly_geometry_members
 from tests.contracts.test_simion_geometry_admission import current_neutral_numerics
 
 

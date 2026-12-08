@@ -3,7 +3,7 @@ import copy
 import unittest
 from unittest.mock import patch
 from tests.contracts.test_geometry_members import real_snapshot
-from msplatform.components.geometry_members import assembly_geometry_members
+from msplatform.assembly.resolve_assembly import assembly_geometry_members
 from msplatform.adapters.comsol.assembly_geometry import project_assembly_geometry
 
 

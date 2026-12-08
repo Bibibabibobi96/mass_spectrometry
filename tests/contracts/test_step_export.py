@@ -96,7 +96,7 @@ print('CAD_ADAPTER_IMPORT=PASS')
                                  1e-6 * report['exported_members'][0]['surface_area_mm2'])
 
     def test_root_member_collision_rejects_before_engine_import_without_mutation(self):
-        from msplatform.components.geometry_members import assembly_geometry_members
+        from msplatform.assembly.resolve_assembly import assembly_geometry_members
         from msplatform.applications.cad_projection import step_member_names
         snapshot = real_snapshot()
         before = copy.deepcopy(snapshot)
@@ -140,7 +140,7 @@ print('CAD_ADAPTER_IMPORT=PASS')
                 step_export_filename(dict(options, name=name))
 
     def test_member_labels_use_physical_rod_segment_and_instance_not_iteration(self):
-        from msplatform.components.geometry_members import assembly_geometry_members
+        from msplatform.assembly.resolve_assembly import assembly_geometry_members
         from msplatform.applications.cad_projection import step_member_names, _label_token
         from msplatform.assembly.resolve_assembly import compile_assembly_layout
         snapshot = real_snapshot()
@@ -207,7 +207,7 @@ print(json.dumps(dict(root=model.name,members=rows,volume_mm3=compound.Volume(),
 
     @unittest.skipUnless(importlib.util.find_spec('cadquery'), 'optional CadQuery engine unavailable')
     def test_actual_stepcaf_cold_names_and_compound_keep_all_solids(self):
-        from msplatform.components.geometry_members import assembly_geometry_members
+        from msplatform.assembly.resolve_assembly import assembly_geometry_members
         snapshot = real_snapshot()
         before = copy.deepcopy(snapshot)
         name = "RF to TOF O'Brien-v2"
@@ -246,7 +246,7 @@ print(json.dumps(dict(root=model.name,members=rows,volume_mm3=compound.Volume(),
 
     @unittest.skipUnless(importlib.util.find_spec('cadquery'), 'optional CadQuery engine unavailable')
     def test_writer_failure_removes_partial_output_and_preserves_source(self):
-        from msplatform.components.geometry_members import assembly_geometry_members
+        from msplatform.assembly.resolve_assembly import assembly_geometry_members
         snapshot = real_snapshot()
         before = copy.deepcopy(snapshot)
         detector = next(m for m in assembly_geometry_members(snapshot) if m['member_id']=='detector')
@@ -301,7 +301,7 @@ print(json.dumps(dict(root=model.name,members=rows,volume_mm3=compound.Volume(),
         annulus=_shape(cq,fixtures[2][0])
         self.assertFalse(annulus.isInside((2,-3,3),1e-7))
         self.assertTrue(annulus.isInside((4,-3,3),1e-7))
-        from msplatform.components.geometry_members import assembly_geometry_members
+        from msplatform.assembly.resolve_assembly import assembly_geometry_members
         members=assembly_geometry_members(real_snapshot())
         shield=next(m for m in members if m['member_id']=='grounded_shield')
         body=_shape(cq,shield['shape'])
@@ -362,7 +362,7 @@ print(json.dumps(dict(root=model.name,members=rows,volume_mm3=compound.Volume(),
 
     @unittest.skipUnless(importlib.util.find_spec('cadquery'),'optional CadQuery engine unavailable')
     def test_public_inspection_cold_step_probes_no_export_tools_or_writes(self):
-        from msplatform.components.geometry_members import assembly_geometry_members
+        from msplatform.assembly.resolve_assembly import assembly_geometry_members
         from msplatform.contracts.rigid_transform import RigidTransform, FramedPosition
         snapshot = real_snapshot()
         shield = next(m for m in assembly_geometry_members(snapshot) if m['member_id']=='grounded_shield')

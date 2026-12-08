@@ -7,7 +7,7 @@ from pathlib import Path
 from msplatform.adapters.simion import assembly_geometry as subject
 from msplatform.assembly.factory import assemble
 from msplatform.components.catalog import resolve_component
-from msplatform.components.geometry_members import assembly_geometry_members
+from msplatform.assembly.resolve_assembly import assembly_geometry_members
 from msplatform.contracts.rigid_transform import RigidTransform
 from msplatform.adapters.simion.mr_geometry import _extrude_polygon_bands
 

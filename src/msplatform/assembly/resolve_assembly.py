@@ -6,6 +6,7 @@ into the declared assembly frame; connection checks compare those world surfaces
 from __future__ import annotations
 
 import copy
+from collections.abc import Mapping
 import math
 from typing import Any
 
@@ -248,6 +249,37 @@ def read_historical_assembly_plan(plan: dict) -> dict:
     if {key: value for key, value in plan.items() if key != 'input_files'} != expected:
         raise ContractError("historical assembly plan differs from its frozen geometry facts")
     return copy.deepcopy(plan)
+
+
+def assembly_geometry_members(assembly: Mapping[str, Any]) -> tuple[dict, ...]:
+    """Resolve complete members and retain each explicit local-to-Assembly pose."""
+    from msplatform.components.geometry_members import project_provider_members
+    from msplatform.components.registry import component_descriptor
+
+    if not isinstance(assembly, Mapping) or set(assembly) != {'composition_plan', 'components_resolved', 'components_source'}:
+        raise ValueError('complete Assembly snapshot with component sources required')
+    plan, components = assembly['composition_plan'], assembly['components_resolved']
+    sources = assembly['components_source']
+    machine_contracts.validate_composition_plan_contract(plan)
+    selected = plan['scope']['instance_ids']
+    if not selected or set(plan['components']) != set(components) or set(sources) != set(components):
+        raise ValueError('complete parent Assembly source/resolved coverage differs')
+    if compile_assembly_layout(plan['composition'], plan['components'], local_scope=plan.get('local_scope')) != plan:
+        raise ValueError('CAD Assembly plan differs from its canonical parent layout')
+    poses = {row['instance_id']: row['transform'] for row in plan['composition']['instances']}
+    result = []
+    for instance in selected:
+        interface = plan['components'][instance]
+        resolved = components[instance]
+        result.extend(project_provider_members(instance, interface, resolved, sources[instance], poses[instance]))
+    for instance in selected:
+        descriptor = component_descriptor(plan['components'][instance]['component_id'])
+        if descriptor.validate_connections is not None:
+            arguments = copy.deepcopy((plan, components, sources, poses))
+            descriptor.validate_connections(instance, *arguments)
+            if arguments != (plan, components, sources, poses):
+                raise ValueError('provider connection validation mutated its source')
+    return tuple(result)
 
 
 def read_current_assembly_plan(plan: dict) -> dict:

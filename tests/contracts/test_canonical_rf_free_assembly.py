@@ -34,7 +34,7 @@ class CanonicalFreeAssemblyTests(unittest.TestCase):
             assembly.assemble(recipe,obj.components)
         recipe=copy.deepcopy(obj.composition_plan['composition']);recipe['connections']=[];recipe['instances'][1]['transform']['translation_mm']=[0,0,0]
         overlap=assembly.assemble(recipe,obj.components)
-        from msplatform.components.geometry_members import assembly_geometry_members
+        from msplatform.assembly.resolve_assembly import assembly_geometry_members
         snap=dict(composition_plan=overlap.composition_plan,components_resolved=overlap.components_resolved,components_source=overlap.components_source)
         self.assertEqual(len(list(assembly_geometry_members(snap))),64)
         _,nums=compile_case(*make_assembly())

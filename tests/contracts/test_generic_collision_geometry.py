@@ -35,7 +35,7 @@ class GenericCollisionGeometryTests(unittest.TestCase):
         detached_source = self.assembly.components_source
         detached_source['item']['width_mm']=7
         self.assertEqual(result.frontend_geometry['source_snapshot']['components_source']['item']['width_mm'],2)
-        from msplatform.components.geometry_members import assembly_geometry_members
+        from msplatform.assembly.resolve_assembly import assembly_geometry_members
 
         snapshot = result.frontend_geometry['source_snapshot']
         seed=dict(path=str(Path.cwd()/'seed.iob'),bytes=STRUCTURAL_SEEDS[1][0],sha256=STRUCTURAL_SEEDS[1][1])
@@ -73,7 +73,7 @@ class GenericCollisionGeometryTests(unittest.TestCase):
     def test_real_rf_all_scientific_groups_have_source_derived_witnesses(self):
         import itertools
         from msplatform import assembly, components, examples
-        from msplatform.components.geometry_members import assembly_geometry_members
+        from msplatform.assembly.resolve_assembly import assembly_geometry_members
         from msplatform.components.shape_query import query_members
         from msplatform.contracts.rigid_transform import RigidTransform, FramedPosition
         example = examples.load_example_document('rf_split_oatof_native_small_v1')

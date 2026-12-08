@@ -1,46 +1,15 @@
-"""Provider-owned full-Assembly physical member traversal without backend kernels."""
+"""Provider-owned physical members and their explicitly supplied instance poses."""
 from __future__ import annotations
 
 import copy
-from collections.abc import Mapping
-from typing import Any
 
-from msplatform.assembly.resolve_assembly import compile_assembly_layout
-from msplatform.contracts.machine_contracts import validate_composition_plan_contract
 from msplatform.components.catalog import _from_provider
 from msplatform.components.registry import component_descriptor, provider_descriptor
 from msplatform.contracts.rigid_transform import RigidTransform
 
 
-def assembly_geometry_members(assembly: Mapping[str, Any]) -> tuple[dict, ...]:
-    """Resolve complete members and retain each explicit local-to-Assembly pose."""
-    if not isinstance(assembly, Mapping) or set(assembly) != {'composition_plan', 'components_resolved', 'components_source'}:
-        raise ValueError('complete Assembly snapshot with component sources required')
-    plan, components = assembly['composition_plan'], assembly['components_resolved']
-    sources = assembly['components_source']
-    validate_composition_plan_contract(plan)
-    selected = plan['scope']['instance_ids']
-    if not selected or set(plan['components']) != set(components) or set(sources) != set(components):
-        raise ValueError('complete parent Assembly source/resolved coverage differs')
-    if compile_assembly_layout(plan['composition'], plan['components'], local_scope=plan.get('local_scope')) != plan:
-        raise ValueError('CAD Assembly plan differs from its canonical parent layout')
-    poses = {row['instance_id']: row['transform'] for row in plan['composition']['instances']}
-    result = []
-    for instance in selected:
-        interface = plan['components'][instance]
-        resolved = components[instance]
-        result.extend(_provider_members(instance, interface, resolved, sources[instance], poses[instance]))
-    for instance in selected:
-        descriptor = component_descriptor(plan['components'][instance]['component_id'])
-        if descriptor.validate_connections is not None:
-            arguments = copy.deepcopy((plan, components, sources, poses))
-            descriptor.validate_connections(instance, *arguments)
-            if arguments != (plan, components, sources, poses):
-                raise ValueError('provider connection validation mutated its source')
-    return tuple(result)
-
-
-def _provider_members(instance, interface, resolved, source, pose):
+def project_provider_members(instance, interface, resolved, source, pose):
+    """Project one admitted provider; whole-Assembly traversal has a separate owner."""
     result = []
     descriptor = component_descriptor(interface['component_id'])
     _from_provider(descriptor.provider_id, resolved, interface, source_design=source)
@@ -79,4 +48,4 @@ def component_geometry_members(component):
     if interface.get("component_id") != instance:
         raise ValueError("Component interface differs from its registered identity")
     pose = RigidTransform.identity(interface["local_frame_id"]).to_contract()
-    return _provider_members(instance, interface, component.resolved_design, component.source_design, pose)
+    return project_provider_members(instance, interface, component.resolved_design, component.source_design, pose)

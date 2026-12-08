@@ -5,7 +5,7 @@ from collections.abc import Mapping
 
 from msplatform.adapters.cadquery.step import STEP_REPRESENTATIONS, _require_exchange_face, step_export_filename
 from msplatform.components.cad_geometry import _validate_shape
-from msplatform.components.geometry_members import assembly_geometry_members as _assembly_geometry_members
+from msplatform.assembly.resolve_assembly import assembly_geometry_members as _assembly_geometry_members
 
 
 def _label_token(value: str) -> str:

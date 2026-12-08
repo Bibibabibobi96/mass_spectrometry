@@ -66,7 +66,7 @@ def _seal_neutral_geometry_for_publication(compiled: CompiledSimionGeometry) -> 
     """Revalidate the current member authority before binding the producer projection."""
     from dataclasses import replace
     from msplatform.adapters.simion import generic_geometry
-    from msplatform.components.geometry_members import assembly_geometry_members
+    from msplatform.assembly.resolve_assembly import assembly_geometry_members
 
     geometry = compiled.frontend_geometry
     role = geometry['role']

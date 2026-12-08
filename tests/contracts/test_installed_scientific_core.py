@@ -2351,7 +2351,7 @@ else:raise AssertionError('posed source accepted an unbound frame')
 source_world,source_registration=dual_source_placement(cone['source_spec'],device_to_world,source_to_device=registration)
 assert source_world.from_frame_id==cone['source_spec']['frame_id'] and source_world.to_frame_id=='installed_lab'
 from msplatform import components as dual_components, assembly as dual_assembly
-from msplatform.components.geometry_members import assembly_geometry_members as dual_cad_members
+from msplatform.assembly.resolve_assembly import assembly_geometry_members as dual_cad_members
 from msplatform.adapters.cadquery import geometry as dual_cad_geometry, step as dual_cad_step
 from msplatform.applications import cad_projection as dual_cad_projection
 from msplatform.applications.cad_projection import step_member_names as dual_cad_names
@@ -3422,7 +3422,7 @@ with patch('subprocess.Popen', side_effect=AssertionError('hidden native action'
         assert 'state_handoff' in str(retired_layout_error)
     else:
         raise AssertionError('installed assembly accepted the retired author transport edge')
-    from msplatform.components.geometry_members import assembly_geometry_members
+    from msplatform.assembly.resolve_assembly import assembly_geometry_members
     oa_members = assembly_geometry_members(dict(composition_plan=oa_assembly.composition_plan,
                                                components_resolved=oa_assembly.components_resolved,
                                                components_source=oa_assembly.components_source))
@@ -3587,7 +3587,7 @@ with patch('subprocess.Popen', side_effect=AssertionError('hidden native action'
 # Full installed RF–IP geometry request; the baseline comes from the existing
 # versioned IP fixture, and the physical selection is explicit.
 from msplatform.adapters.comsol import ip_prism as installed_ip_prism
-from msplatform.components.geometry_members import assembly_geometry_members
+from msplatform.assembly.resolve_assembly import assembly_geometry_members
 ip_comsol_pure = pathlib.Path(sysconfig.get_path('purelib')).resolve()
 ip_prism_path = pathlib.Path(installed_ip_prism.__file__).resolve()
 assert ip_prism_path == ip_comsol_pure/'msplatform/adapters/comsol/ip_prism.py'

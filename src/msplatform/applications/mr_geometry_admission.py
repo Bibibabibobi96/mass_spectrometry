@@ -10,8 +10,7 @@ from msplatform.adapters.simion.mr_compiler import render_complete_mr_geometry
 from msplatform.adapters.simion.oa_compiler import compile_independent_accelerators
 from msplatform.adapters.simion.rf_compiler import compile_independent_multipoles
 from msplatform.assembly.model import Assembly
-from msplatform.assembly.resolve_assembly import compile_assembly_layout
-from msplatform.components.geometry_members import assembly_geometry_members
+from msplatform.assembly.resolve_assembly import compile_assembly_layout, assembly_geometry_members
 from msplatform.components.orthogonal_accelerator.geometry_members import iter_geometry_members
 from msplatform.io.file_identity import canonical_json_sha256
 

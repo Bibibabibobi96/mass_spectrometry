@@ -4,7 +4,7 @@ import importlib.util
 from pathlib import Path
 from msplatform.assembly.factory import assemble
 from msplatform.components.catalog import resolve_component
-from msplatform.components.geometry_members import assembly_geometry_members
+from msplatform.assembly.resolve_assembly import assembly_geometry_members
 from msplatform.components.shape_query import shape_bounds
 from msplatform.contracts.rigid_transform import RigidTransform
 from msplatform.adapters.simion import assembly_geometry as target

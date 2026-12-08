@@ -40,7 +40,7 @@ class RegisteredCollisionGeometryTests(unittest.TestCase):
         compiled=compile_geometry(product,numerics=numerics)
         self.assertEqual(len(compiled.frontend_geometry['physical_samples']),3)
         seed=dict(path=str(Path.cwd()/'seed.iob'),bytes=STRUCTURAL_SEEDS[1][0],sha256=STRUCTURAL_SEEDS[1][1]); root=Path.cwd()/'generic-plan-test'
-        from msplatform.components.geometry_members import assembly_geometry_members
+        from msplatform.assembly.resolve_assembly import assembly_geometry_members
         snapshot = compiled.frontend_geometry['source_snapshot']
         canonical = snapshot['composition_plan']
         members = assembly_geometry_members(snapshot)

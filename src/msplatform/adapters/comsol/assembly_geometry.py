@@ -10,7 +10,7 @@ import math
 from collections.abc import Mapping
 
 from msplatform.assembly.geometry_primitives import world_bounds
-from msplatform.components.geometry_members import assembly_geometry_members
+from msplatform.assembly.resolve_assembly import assembly_geometry_members
 
 
 def _supported(shape: Mapping, *, ideal: bool) -> None:

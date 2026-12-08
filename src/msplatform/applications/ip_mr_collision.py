@@ -4,7 +4,7 @@ import copy
 import json
 from pathlib import Path
 from typing import Any, Mapping, Sequence
-from msplatform.components.geometry_members import assembly_geometry_members
+from msplatform.assembly.resolve_assembly import assembly_geometry_members
 from msplatform.io.manifest_records import verify_record
 from msplatform.io.file_identity import canonical_json_sha256
 from msplatform.adapters.simion.model_types import CompiledSimionGeometry
