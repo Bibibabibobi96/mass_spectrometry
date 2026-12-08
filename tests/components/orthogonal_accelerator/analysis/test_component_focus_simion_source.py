@@ -114,11 +114,33 @@ function Invoke-FocusFrozenPython {param($Python,$CodeRoot,$OriginsPath,$Module,
  @{module=$Module;arguments=$Arguments;code_root=$CodeRoot;origins=$OriginsPath;python=$Python}|ConvertTo-Json -Depth 20 -Compress
 }
 Invoke-Expression $calls[0].Extent.Text
+$nativeFly=$ast.Find({param($n)$n-is[Management.Automation.Language.FunctionDefinitionAst]-and$n.Name-eq'Invoke-OaFocusNativeFly'},$true)
+if($null-eq$nativeFly){throw 'Missing the native Fly command owner'}
+Invoke-Expression $nativeFly.Extent.Text
+function ConvertTo-GateProcessArgument {param($Path) $Path}
+function Invoke-ResourceBudgetedProcess {
+ param($Limits,$RunDir,$UsagePath,$FilePath,[string[]]$ArgumentList,$WorkingDirectory,
+       $RedirectStandardOutput,$RedirectStandardError,$Environment,[switch]$RequireImmutableInputDrain,
+       $ProcessObservationMetadata)
+ $script:launch=@{executable=$FilePath;arguments=$ArgumentList;events=$Environment.MSPLATFORM_OA_FOCUS_EVENTS_WIRE;
+                    immutable_drain=$RequireImmutableInputDrain.IsPresent}
+ throw 'inert launch captured'
+}
+try {
+ Invoke-OaFocusNativeFly -SimionExe (Join-Path $Root 'simion.exe') -Solver $Root -RunDir $Root -Logs $Root -RunId 'inert' -TrajectoryQuality 7 -Fly $fly -Iob (Join-Path $Root 'component_focus.iob') -EventsWire (Join-Path $Root 'events.csv')
+} catch {if($_.Exception.Message-ne'inert launch captured'){throw}}
+$script:launch|ConvertTo-Json -Compress
 """,encoding='utf-8')
    repo=project_root.parents[3]
+   (root/'simion.exe').write_bytes(b'INERT; NEVER EXECUTED')
    selected=subprocess.run([shutil.which('pwsh'),'-NoProfile','-File',str(harness),str(repo),str(root),sys.executable],cwd=root,capture_output=True,text=True,encoding='utf-8',timeout=30)
    self.assertEqual(selected.returncode,0,selected.stdout+selected.stderr)
-   call=json.loads(selected.stdout)
+   call,launch=(json.loads(line) for line in selected.stdout.splitlines())
+   self.assertEqual(Path(launch['executable']),root/'simion.exe')
+   self.assertEqual(launch['arguments'],['--nogui','--noprompt','fly','--trajectory-quality','7',
+     '--particles',str(fly),'--programs','1','--retain-trajectories','0',str(root/'component_focus.iob')])
+   self.assertTrue(launch['immutable_drain'])
+   self.assertEqual(launch['events'],str(root/'events.csv'))
    self.assertEqual(call['module'],'msplatform.applications.oa_focus_flight')
    self.assertEqual(call['arguments'],['--release-receipt',str(receipt),'--campaign',str(campaign_path),'--provider-plan',str(root/'component_focus_pa_plan.json'),'--resolved-projection',str(projection),'--fly2',str(fly),'--source-states',str(source_states),'--receipt',str(root/'projection_receipt.json')])
    self.assertEqual(call['code_root'],str(root/'frozen code'))
@@ -130,7 +152,6 @@ Invoke-Expression $calls[0].Extent.Text
   runner=(project_root.parents[3]/'src/msplatform/applications/resources'/'component_focus_flight_action.ps1').read_text(encoding='utf-8')
   builder=(project_root.parents[3]/'src/msplatform/adapters/simion/resources'/'build_component_focus_iob.lua').read_text(encoding='utf-8')
   self.assertIn("component_focus_input.fly2",runner)
-  self.assertIn("fly --trajectory-quality $($c.numerics.trajectory_quality) --particles $fly --programs 1 --retain-trajectories 0 $iob",runner)
   self.assertIn("cp(fly,output:gsub('%.iob$','.fly2'))",builder)
   self.assertIn("origin_x,origin_y,origin_z",builder)
   self.assertIn("[Parameter(Mandatory)][string]$PABuildRunPath",runner)

@@ -4,6 +4,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Mapping
 
+from msplatform.applications.oa_focus_submission import submit_focus_file as submit_focus_file
+
 from msplatform.inputs.oa_focus_request import (
     FocusAdjustmentRequest as FocusAdjustmentRequest,
     FocusControllerRequest as FocusControllerRequest,

@@ -98,7 +98,7 @@ class FocusFlightCalculationTests(unittest.TestCase):
 
     def test_relative_source_record_is_not_resolved_from_ambient_directory(self):
         with ExitStack() as stack,self.assertRaisesRegex(ValueError,'absolute recorded path'):
-            app._hold(stack,dict(self.request.campaign,path='campaign.json'))
+            app._admit(stack, replace(self.request, campaign=dict(self.request.campaign, path='campaign.json')))
 
     def test_current_same_store_submission_has_one_fixed_operation(self):
         selected_manifest = Path(self.request.pa_build_manifest['path'])

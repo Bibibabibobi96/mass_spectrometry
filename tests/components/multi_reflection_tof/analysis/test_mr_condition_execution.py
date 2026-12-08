@@ -814,7 +814,22 @@ class MrConditionExecutionTests(unittest.TestCase):
         self.assertIn("import msplatform;print(Path(msplatform.__file__).resolve().parent)", self.source)
         self.assertNotIn("'workflows/resources'", self.source)
         self.assertIn("$simionResources=Join-Path $packageRoot 'adapters/simion/resources'", self.source)
-        self.assertIn("--artifact-root $storeRoot --host-context $focusHostPath",self.source)
+        # Each isolated submission uses one explicit Store and managed host context.
+        for operation, request, result in (
+            ("controller", "$controllerRequest", "$controllerResultPath"),
+            ("flight", "$flightRequest", "$flightResultPath"),
+            ("field-contrast", "$contrastRequest", "$contrastResultPath"),
+            ("adjustment", "$adjustmentRequest", "$adjustmentResultPath"),
+            ("mr-handoff", "$handoffRequest", "$providerResultPath"),
+        ):
+            with self.subTest(operation=operation):
+                calls = [line for line in self.source.splitlines()
+                         if f"-m msplatform.applications.oa_focus_submission oa-focus-{operation} " in line]
+                self.assertEqual(len(calls), 1)
+                self.assertIn(f"{request} $storeRoot $focusHostPath", calls[0])
+                self.assertIn(result, calls[0])
+                self.assertIn("$python -I -B", calls[0])
+                self.assertNotIn("msplatform.cli", calls[0])
         self.assertIn("'workspace','python_executable','host_state_path','policy_path'", self.source)
         self.assertNotIn("'msplatform.cli','mr-stripe-seed'", self.source)
         self.assertIn("'-I','-B','-m','msplatform.applications.mr_analysis'", self.source)
@@ -827,7 +842,6 @@ class MrConditionExecutionTests(unittest.TestCase):
         self.assertIn("run_id=$safeExitId;repository_root=$workspaceRoot", self.source)
         self.assertIn("composition_plan_path=$CompositionPlanPath;native_system_runtime_bundle_path=$nativeBundle", self.source)
         self.assertIn("if($LocalScopePath){$safeExitRequest.local_scope_path=$LocalScopePath}", self.source)
-        self.assertIn("--artifact-root $storeRoot --host-context $focusHostPath",self.source)
         self.assertIn("oa_provider_result.json", self.source)
         self.assertNotIn("projects\\orthogonal_accelerator", self.source)
         self.assertNotIn("Resolve-RunArtifactRoot -ArtifactRoot $artifactRoot -OwnerKind assembly", self.source)

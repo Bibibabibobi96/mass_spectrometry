@@ -36,7 +36,7 @@ class FocusGeometryBoundaryTests(unittest.TestCase):
         self.assertEqual(plan['numerical_domain']['mirror_axes'],['x'])
 
     def test_retired_backend_and_workflow_compilers_are_absent(self):
-        for name in ('msplatform.backends.simion.oa_focus_plan','msplatform.backends.simion.oa_focus_model_projection','msplatform.workflows.oa_focus_model_projection'):
+        for name in ('msplatform.backends', 'msplatform.workflows'):
             self.assertIsNone(importlib.util.find_spec(name))
 
 

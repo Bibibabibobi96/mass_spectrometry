@@ -800,7 +800,7 @@ def _run_oa_focus_design(args) -> int:
 
 
 def _run_oa_focus_request(args) -> int:
-    from msplatform.applications.oa_focus_submission import submit_focus_file
+    from msplatform.compute.oa_focus import submit_focus_file
 
     return submit_focus_file(args.command, args.request, args.artifact_root, args.host_context,
                              args.run_id, args.output,

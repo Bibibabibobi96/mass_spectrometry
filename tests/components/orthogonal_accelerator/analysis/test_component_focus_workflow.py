@@ -144,8 +144,7 @@ class ComponentFocusWorkflowTests(unittest.TestCase):
         self.assertEqual(plan,witness['pa_plan_scientific'])
 
     def test_retired_outer_entry_and_duplicate_recovery_are_absent(self):
-        for name in ('oa_focus_component','oa_focus_controller','oa_focus_workflow','oa_focus_mr_runtime_receipt','historical_oa_focus_receipt'):
-            self.assertIsNone(importlib.util.find_spec('msplatform.workflows.'+name))
+        self.assertIsNone(importlib.util.find_spec('msplatform.workflows'))
         self.assertIsNotNone(importlib.util.find_spec('msplatform.applications.historical_oa_focus_receipt'))
         with tempfile.TemporaryDirectory() as name:
             root=Path(name)

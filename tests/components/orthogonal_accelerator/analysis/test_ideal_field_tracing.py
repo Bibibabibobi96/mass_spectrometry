@@ -100,7 +100,7 @@ class IdealFieldTracingTests(unittest.TestCase):
     def test_capability_view_comes_from_the_same_real_preflight(self) -> None:
         _, recipe, _ = case()
         result = capability_api.capabilities(dict(schema_version=1, operation="trace_reference",
-                                                  arguments=dict(recipe=recipe)))
+                                                  arguments=dict(inputs=recipe)))
         self.assertEqual(result["contract_status"], "accepted", result)
         view = result["component_views"][0]
         self.assertEqual((view["component_id"], view["variant_id"], view["model_id"]),
