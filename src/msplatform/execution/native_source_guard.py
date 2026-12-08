@@ -772,6 +772,31 @@ def store_manifest_asset(store: Any, manifest_path: Path) -> str | None:
 
 
 @contextmanager
+def guard_supplied_native_stage_manifests(store: Any, records: Iterable[Mapping[str, Any]]):
+    """Hold sources in the supplied Store without opening a Store inferred from input."""
+    owned = []
+    for record in records:
+        manifest = record_path(record).resolve(strict=True)
+        if manifest.is_relative_to(store.root) and manifest.relative_to(store.root).parts[:2] == (
+            "assets", "native_stage",
+        ):
+            owned.append(record)
+            continue
+        for ancestor in manifest.parents:
+            if manifest.relative_to(ancestor).parts[:2] != ("assets", "native_stage"):
+                continue
+            # A missing ownership marker cannot turn an incomplete Store into an archive.
+            for control in (".msplatform-store", "catalog.sqlite"):
+                try:
+                    (ancestor / control).lstat()
+                except FileNotFoundError:
+                    continue
+                raise ValueError("native-stage input belongs to a different ArtifactStore")
+    with guard_store_manifests(store, owned):
+        yield
+
+
+@contextmanager
 def guard_store_manifests(store: Any, records: Iterable[Mapping[str, Any]]):
     """Hold selected Store or historical parents through outer publication."""
     from msplatform.io.manifest_records import require_completed_terminal_publication

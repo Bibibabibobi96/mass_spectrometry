@@ -1,14 +1,14 @@
 """Publish explicit read-only OA field reanalysis with the common ArtifactStore lifecycle."""
 from __future__ import annotations
 
-from contextlib import ExitStack, contextmanager, nullcontext
+from contextlib import contextmanager, nullcontext
 import json
 from pathlib import Path
 import shutil
 
 from msplatform.adapters.simion.field_intervention import analyze_field_intervention
 from msplatform.results.oa_field_history import select_sweep_history, select_matrix_history
-from msplatform.execution.native_source_guard import guard_historical_run
+from msplatform.execution.native_source_guard import guard_historical_run, guard_supplied_native_stage_manifests
 from msplatform.execution.owner import _publish_analysis_payload, store_growth_accountant
 from msplatform.io.manifest_records import verify_record
 from msplatform.results.oa_field_diagnostic_tables import write_particle_table, write_matrix_table
@@ -18,19 +18,8 @@ _MODE = 'simion_field_idealization_sweep'
 
 
 @contextmanager
-def _guard_field_source(manifest, mode):
-    path = Path(manifest['path']).resolve(strict=True)
-    with ExitStack() as guards:
-        for candidate in path.parents:
-            try:
-                relative = path.relative_to(candidate)
-            except ValueError:
-                continue
-            if relative.parts[:2] == ('assets', 'native_stage'):
-                from msplatform.storage import ArtifactStore
-                from msplatform.execution.native_source_guard import guard_store_manifests
-                guards.enter_context(guard_store_manifests(ArtifactStore(candidate), [manifest]))
-                break
+def _guard_field_source(artifact_store, manifest, mode):
+    with guard_supplied_native_stage_manifests(artifact_store, (manifest,)):
         with guard_historical_run(manifest, expected_project=_PROJECT, expected_mode=mode) as source:
             yield source
 
@@ -46,7 +35,7 @@ def reanalyze_sweep(request, *, artifact_store, budget_bytes: int) -> dict:
         raise ValueError('budget_bytes must be a positive integer')
     manifest = dict(request.source_manifest)
     detector_radius_mm = request.detector_radius_mm
-    with _guard_field_source(manifest, _MODE) as source:
+    with _guard_field_source(artifact_store, manifest, _MODE) as source:
         count, seed, cases, records = select_sweep_history(source, manifest)
 
         def materialize(work, reservation, _run_id):
@@ -99,7 +88,7 @@ def reanalyze_matrix(request, *, artifact_store, budget_bytes: int) -> dict:
         raise ValueError('budget_bytes must be a positive integer')
     manifest = dict(request.source_manifest)
     detector_radius_mm = request.detector_radius_mm
-    with _guard_field_source(manifest, 'simion_ideal_field_matrix') as source:
+    with _guard_field_source(artifact_store, manifest, 'simion_ideal_field_matrix') as source:
         count, seed, records = select_matrix_history(source, manifest)
 
         def materialize(work, reservation, _run_id):

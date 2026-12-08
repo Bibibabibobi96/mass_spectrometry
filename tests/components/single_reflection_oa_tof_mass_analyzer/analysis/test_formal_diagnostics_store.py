@@ -80,6 +80,55 @@ def exported_data_fixture(root, *, formal=False):
     return OaCrossSolverReanalysisRequest(file_record(diagnostic/'run_manifest.json'),file_record(flight/'run_manifest.json'),(18,52,97)),diagnostic,flight,contract
 
 
+class FormalSourceBoundaryTests(unittest.TestCase):
+    def test_foreign_stage_fails_before_claim_or_publication(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            store = ArtifactStore(root / 'output')
+            foreign = ArtifactStore(root / 'foreign')
+            archive = root / 'archive' / 'assets' / 'native_stage' / 'run_manifest.json'
+            # A nested archive-shaped directory must not hide its enclosing writable Store.
+            manifest = foreign.root / 'assets' / 'native_stage' / 'nested' / 'assets' / 'native_stage' / 'run_manifest.json'
+            for source in (archive, manifest):
+                source.parent.mkdir(parents=True, exist_ok=True)
+                source.write_text('{}', encoding='utf-8')
+            request = OaCrossSolverReanalysisRequest(file_record(archive), file_record(manifest), (1,))
+            for marker_present in (True, False):
+                if not marker_present:
+                    (foreign.root / '.msplatform-store').unlink()
+                    self.assertTrue((foreign.root / 'catalog.sqlite').is_file())
+                with (self.subTest(marker_present=marker_present),
+                      mock.patch.object(ArtifactStore, '__init__', side_effect=AssertionError('opened input Store')),
+                      mock.patch.object(ArtifactStore, 'claim_verified') as claim,
+                      mock.patch.object(ArtifactStore, 'begin_run') as publish,
+                      mock.patch.object(ArtifactStore, 'reserve') as reserve,
+                      self.assertRaisesRegex(ValueError, 'different ArtifactStore')):
+                    reanalyze_oa_cross_solver(request, artifact_store=store, budget_bytes=1)
+                claim.assert_not_called()
+                publish.assert_not_called()
+                reserve.assert_not_called()
+            self.assertFalse((root / 'archive' / '.msplatform-store').exists())
+
+    def test_shared_guard_routes_owned_and_unmarked_without_reopening(self):
+        from msplatform.execution.native_source_guard import guard_supplied_native_stage_manifests
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            store = ArtifactStore(root / 'store')
+            owned = store.root / 'assets' / 'native_stage' / 'run_manifest.json'
+            archived = root / 'archive' / 'assets' / 'native_stage' / 'run_manifest.json'
+            for path in (owned, archived):
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text('{}', encoding='utf-8')
+            owned_record, archive_record = file_record(owned), file_record(archived)
+            with mock.patch('msplatform.execution.native_source_guard.guard_store_manifests') as claim:
+                with guard_supplied_native_stage_manifests(store, (archive_record, owned_record)):
+                    claim.assert_called_once_with(store, [owned_record])
+                    claim.return_value.__exit__.assert_not_called()
+                claim.return_value.__exit__.assert_called_once()
+            self.assertFalse((root / 'archive' / '.msplatform-store').exists())
+
+
 @unittest.skipUnless(__import__('os').name=='nt','Windows immutable historical input guards')
 class FormalDiagnosticsStoreTests(unittest.TestCase):
     def test_exported_data_comparison_publication_preserves_sources_without_native(self):

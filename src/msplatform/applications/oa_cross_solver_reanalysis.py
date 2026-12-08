@@ -6,12 +6,11 @@ import json
 from pathlib import Path
 import shutil
 
-from msplatform.execution.native_source_guard import guard_historical_run, guard_store_manifests
+from msplatform.execution.native_source_guard import guard_historical_run, guard_supplied_native_stage_manifests
 from msplatform.execution.owner import store_growth_accountant
 from msplatform.io.file_identity import guarded_file_identity
 from msplatform.io.manifest_records import file_record, verify_record, guarded_input_records
 from msplatform.results.oa_cross_solver_history import PROJECT, MODE, FORMAL_MODE, select_exported_history
-from msplatform.storage import ArtifactStore
 from msplatform.applications.vector_field_samples import compare_vector_sample_files
 from importlib.resources import files
 import pandas as pd
@@ -108,12 +107,8 @@ def reanalyze_exports(request, *, artifact_store, budget_bytes):
     if type(budget_bytes) is not int or budget_bytes <= 0:
         raise ValueError('budget_bytes must be a positive integer')
     with ExitStack() as guards:
-        for record in (request.diagnostic_manifest, request.flight_manifest):
-            path = Path(record['path']).resolve(strict=True)
-            for candidate in path.parents:
-                if path.relative_to(candidate).parts[:2] == ('assets','native_stage'):
-                    guards.enter_context(guard_store_manifests(ArtifactStore(candidate), [record]))
-                    break
+        guards.enter_context(guard_supplied_native_stage_manifests(
+            artifact_store, (request.diagnostic_manifest, request.flight_manifest)))
         diagnostic_path = Path(request.diagnostic_manifest['path'])
         guards.enter_context(guarded_file_identity(diagnostic_path, expected_bytes=request.diagnostic_manifest['bytes'],
             expected_sha256=request.diagnostic_manifest['sha256']))
