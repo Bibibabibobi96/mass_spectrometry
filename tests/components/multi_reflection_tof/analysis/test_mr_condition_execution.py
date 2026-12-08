@@ -852,6 +852,8 @@ class MrConditionExecutionTests(unittest.TestCase):
 @unittest.skipUnless(shutil.which("pwsh"), "PowerShell 7 is required")
 class MrConditionPreparationTests(unittest.TestCase):
     def test_new_oa_provider_and_real_phased_prism_handoff(self) -> None:
+        from msplatform.execution.recorded_file_removal import write_json_atomic
+
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
             repo = root / "repo"
@@ -1069,6 +1071,7 @@ function Complete-FailedRun {
             def invoke_prepare(outcome="success", state=state_path):
                 for stale in broker_directory.glob("*.request.json"):
                     stale.unlink()
+                (broker_directory / (safe_exit_id + ".request.json.complete")).unlink(missing_ok=True)
                 (run_results / (safe_exit_id + "_oa_mr_store_result.json")).unlink(missing_ok=True)
                 def serve_request():
                     deadline = time.monotonic() + 30
@@ -1101,7 +1104,9 @@ function Complete-FailedRun {
                             "error": {"message": "INERT_SAFE_EXIT_FAILURE"}}
                     elif outcome == "wrong_run":
                         result["run_id"] = "wrong-run"
-                    Path(envelope["output_path"]).write_text(json.dumps(result), encoding="utf-8")
+                    output = Path(envelope["output_path"])
+                    write_json_atomic(output, result)
+                    write_json_atomic(Path(str(requests[0]) + ".complete"), {"output": str(output)})
 
                 broker = Thread(target=serve_request, daemon=True)
                 broker.start()
