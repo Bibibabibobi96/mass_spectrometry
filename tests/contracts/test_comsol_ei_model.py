@@ -16,6 +16,7 @@ from unittest.mock import patch
 from msplatform import cli
 from msplatform.adapters.comsol import ei_model, model_execution, wehnelt_model
 from msplatform.adapters.comsol.resources import native_resource_path
+from msplatform.components.apertured_tube_electron_impact_ion_source.resolve_contract import resolve_ei_build_request
 from msplatform.execution.context import ExecutionContext
 from msplatform.execution.capacity_policy import load_capacity_policy as _capacity_policy
 from msplatform.execution.processes import ProcessExecutionError
@@ -69,23 +70,24 @@ class EiModelTests(unittest.TestCase):
                 self.assertIs(owner.call_args.kwargs['artifact_store'], store)
 
     def test_resolver_preserves_editable_physics_and_numerical_values(self):
+        self.assertFalse(hasattr(ei_model, "resolve_ei_build_request"))
         baseline, modes = inputs()
         baseline["electrodes_V"]["cathode"] -= 1
         modes["modes"]["build_only_smoke"]["mesh"]["automatic_level"] = 4
         original = copy.deepcopy((baseline, modes))
-        resolved = ei_model.resolve_ei_build_request(baseline, modes, mode_id="build_only_smoke")
+        resolved = resolve_ei_build_request(baseline, modes, mode_id="build_only_smoke")
         self.assertEqual(resolved["physical"], baseline)
         self.assertEqual(resolved["numerical"], modes["modes"]["build_only_smoke"])
         self.assertEqual((baseline, modes), original)
         with self.assertRaisesRegex(ValueError, "unknown numerical mode"):
-            ei_model.resolve_ei_build_request(baseline, modes, mode_id="missing")
+            resolve_ei_build_request(baseline, modes, mode_id="missing")
         with self.assertRaisesRegex(ValueError, "build_only"):
-            ei_model.resolve_ei_build_request(baseline, modes, mode_id="functional_reference", evidence_particle_count=100)
+            resolve_ei_build_request(baseline, modes, mode_id="functional_reference", evidence_particle_count=100)
 
     def test_action_uses_canonical_frozen_topology_and_two_launcher_processes(self):
         with tempfile.TemporaryDirectory() as directory:
             session = InertComsolSession(Path(directory), model_relative_paths=ei_model.NATIVE_MODEL.model_relative_paths)
-            resolved = ei_model.resolve_ei_build_request(*inputs(), mode_id="build_only_smoke")
+            resolved = resolve_ei_build_request(*inputs(), mode_id="build_only_smoke")
             result = model_execution.execute_unsolved_model(session, resolved=resolved, limits={"explicit": 1}, spec=ei_model.NATIVE_MODEL)
             self.assertEqual([row[0] for row in session.calls], ["build_model", "verify_model"])
             for operation, call in session.calls:
@@ -113,14 +115,14 @@ class EiModelTests(unittest.TestCase):
         for failure, message in (("solved", "unsolved"), ("exit", "native exit"), ("tamper", "changed")):
             with self.subTest(failure=failure), tempfile.TemporaryDirectory() as directory:
                 session = InertComsolSession(Path(directory), model_relative_paths=ei_model.NATIVE_MODEL.model_relative_paths, failure=failure)
-                resolved = ei_model.resolve_ei_build_request(*inputs(), mode_id="build_only_smoke")
+                resolved = resolve_ei_build_request(*inputs(), mode_id="build_only_smoke")
                 with self.assertRaisesRegex((ValueError, AssertionError), message):
                     model_execution.execute_unsolved_model(session, resolved=resolved, limits={}, spec=ei_model.NATIVE_MODEL)
 
     def test_failure_preserves_and_declares_known_runtime_diagnostics(self):
         with tempfile.TemporaryDirectory() as directory:
             session = InertComsolSession(Path(directory), model_relative_paths=ei_model.NATIVE_MODEL.model_relative_paths, failure="process")
-            resolved = ei_model.resolve_ei_build_request(*inputs(), mode_id="build_only_smoke")
+            resolved = resolve_ei_build_request(*inputs(), mode_id="build_only_smoke")
             with self.assertRaisesRegex(RuntimeError, "inert original"):
                 model_execution.execute_unsolved_model(session, resolved=resolved, limits={}, spec=ei_model.NATIVE_MODEL)
             path = session.run_dir / "comsol_runtime/build_model/comsol_tmp/inert.tmp"
@@ -131,7 +133,7 @@ class EiModelTests(unittest.TestCase):
     def test_diagnostic_collection_failure_does_not_replace_original_process_error(self):
         with tempfile.TemporaryDirectory() as directory:
             session = InertComsolSession(Path(directory), model_relative_paths=ei_model.NATIVE_MODEL.model_relative_paths, failure="process")
-            resolved = ei_model.resolve_ei_build_request(*inputs(), mode_id="build_only_smoke")
+            resolved = resolve_ei_build_request(*inputs(), mode_id="build_only_smoke")
             with patch.object(model_execution, "declare_runtime_files", side_effect=OSError("inert secondary diagnostics")):
                 with self.assertRaisesRegex(RuntimeError, "inert original") as caught:
                     model_execution.execute_unsolved_model(session, resolved=resolved, limits={}, spec=ei_model.NATIVE_MODEL)

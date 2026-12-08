@@ -134,7 +134,7 @@ def select_native_capability_plan(operation: str, result: dict):
         result["execution_prerequisites"] = ["execution_owner_and_stage_policy", "explicit_COMSOL_and_MATLAB", "native_save_and_fresh_reopen"]
         result["limitations"] = ["geometry_only_no_fields_or_scientific_qualification"]
     elif operation == "build_ei_model":
-        from msplatform.adapters.comsol.ei_model import resolve_ei_build_request
+        from msplatform.components.apertured_tube_electron_impact_ion_source.resolve_contract import resolve_ei_build_request
         validator, scope = resolve_ei_build_request, "resolved_EI_build_only_request_not_native_model"
         result["execution_prerequisites"] = ["execution_owner_and_stage_policy", "explicit_COMSOL_and_MATLAB", "native_save_and_fresh_reopen"]
         result["limitations"] = ["unsolved_collision_counting_model_not_heavy_ion_source_or_scientific_qualification"]

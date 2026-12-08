@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import argparse
+import copy
 import json
 import math
 from pathlib import Path
-from typing import Any
+from typing import Any, Mapping
 
+from msplatform.contracts.machine_contracts import ContractError as MachineContractError
 from msplatform.io import strict_json
 
 
@@ -378,6 +380,16 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     return 0
 
+
+
+def resolve_ei_build_request(baseline: Mapping[str, Any], modes: Mapping[str, Any], *, mode_id: str,
+                             evidence_particle_count: int | None = None) -> dict:
+    """Resolve exactly the same build-only applicability for query and execution."""
+    resolved = resolve_contract(copy.deepcopy(dict(baseline)), copy.deepcopy(dict(modes)),
+                                mode_id, evidence_particle_count)
+    if resolved["numerical"]["execution_mode"] != "build_only":
+        raise MachineContractError("build_ei_model currently implements only the selected build_only mode")
+    return resolved
 
 if __name__ == "__main__":
     raise SystemExit(main())

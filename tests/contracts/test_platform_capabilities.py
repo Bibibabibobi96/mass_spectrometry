@@ -49,7 +49,11 @@ class EIBuildCapabilitiesTests(unittest.TestCase):
              patch.object(Path, "write_text", side_effect=AssertionError("write")):
             result = self.query(self.arguments)
         self.assertEqual(result["contract_status"], "accepted", result)
-        self.assertEqual(result["validator"], "msplatform.adapters.comsol.ei_model.resolve_ei_build_request")
+        self.assertEqual(result["validator"],
+                         "msplatform.components.apertured_tube_electron_impact_ion_source"
+                         ".resolve_contract.resolve_ei_build_request")
+        self.assertEqual(result["operation"], "build_ei_model")
+        self.assertEqual(result["software_scope"], "resolved_EI_build_only_request_not_native_model")
         self.assertEqual(result["execution_readiness"], "not_assessed")
         self.assertEqual(result["native_qualification"], "not_granted")
         self.assertIn("native_save_and_fresh_reopen", result["execution_prerequisites"])
