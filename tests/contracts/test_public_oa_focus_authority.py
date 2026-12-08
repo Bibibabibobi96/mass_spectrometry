@@ -15,6 +15,60 @@ from tests.contracts.test_support.oa_focus_native_input import make_focus_native
 
 
 class PublicOaFocusAuthorityTests(unittest.TestCase):
+    def test_contrast_holds_canonical_source_before_new_stage(self):
+        from contextlib import contextmanager, nullcontext
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from msplatform.applications import oa_focus_field_contrast as owner
+        from msplatform.inputs.oa_focus import hold_focus_source
+        from msplatform.io.file_identity import file_sha256
+
+        helper = Path(hold_focus_source.__code__.co_filename).resolve()
+        source = Path(owner.__file__).resolve()
+        request = SimpleNamespace(pa_build_manifest={}, native_flight_manifest={}, campaign={}, release_spec={})
+        live = set()
+
+        @contextmanager
+        def held(path, *, expected_bytes, expected_sha256):
+            self.assertEqual(path.stat().st_size, expected_bytes)
+            self.assertEqual(file_sha256(path), expected_sha256)
+            live.add(path)
+            try:
+                yield
+            finally:
+                live.remove(path)
+
+        def launch(*args, **kwargs):
+            self.assertIn(helper, live)
+            self.assertIn(str(helper), {row["path"] for row in kwargs["commitment_inputs"]})
+            return {"status": "success"}
+
+        def fail_helper(path, **options):
+            if path == helper:
+                raise ValueError("helper source changed")
+            return held(path, **options)
+
+        with patch.object(owner, "read_stage_policy", return_value=(
+                {"limits": {"transient_run_directory_bytes": 1, "wall_clock_seconds": 1}, "artifact_retention": {}},
+                {"path": "policy"})), \
+                patch.object(owner, "guard_store_manifests", return_value=nullcontext()), \
+                patch.object(owner, "_admit", side_effect=lambda *_: (
+                    source, source, source, source, [{"path": "component_focus_pa_plan.json"}])), \
+                patch.object(owner, "_flight_analysis", return_value=(source, source)), \
+                patch.object(owner, "_birth_projection", return_value={}), \
+                patch.object(owner, "run_managed_stage", side_effect=launch) as stage:
+            with patch("msplatform.inputs.oa_focus.guarded_file_identity", side_effect=held):
+                self.assertEqual(owner.contrast_focus_fields(request, context=None, artifact_store=None,
+                                                            run_id="fixture")["status"], "success")
+            self.assertFalse(live)
+            stage.reset_mock()
+            with patch("msplatform.inputs.oa_focus.guarded_file_identity", side_effect=fail_helper):
+                with self.assertRaisesRegex(ValueError, "helper source changed"):
+                    owner.contrast_focus_fields(request, context=None, artifact_store=None, run_id="fixture")
+            stage.assert_not_called()
+            self.assertFalse(live)
+
+
     def test_exact_focus_source_rejects_relative_and_tampered_records(self):
         from msplatform.inputs.oa_focus import hold_focus_source
         from msplatform.io.manifest_records import file_record

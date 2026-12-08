@@ -11,7 +11,7 @@ import time
 
 from msplatform.analysis.oa_focus_contrast import compare_legacy_focus_analyses
 from msplatform.applications.oa_focus_flight import (
-    _admit, _bound, _hold, _flight_analysis, flight_context_before_deadline,
+    _admit, _bound, _flight_analysis, flight_context_before_deadline,
 )
 from msplatform.execution.completion import no_particle_batch_completion_api
 from msplatform.io.manifest_records import freeze_file
@@ -21,6 +21,7 @@ from msplatform.execution.recorded_file_removal import write_json_atomic
 from msplatform.execution.stage_policy import read_stage_policy
 from msplatform.io.file_identity import file_sha256
 from msplatform.io.manifest_records import file_record
+from msplatform.inputs.oa_focus import hold_focus_source
 
 _MODES=('zone1_ideal','zone2_ideal','full_ideal')
 
@@ -128,9 +129,10 @@ def contrast_focus_fields(request, *, context, artifact_store, run_id, contrast_
         from msplatform.inputs import oa_focus_request
         implementation_records = [
             file_record(Path(owner).resolve()) for owner in
-            (__file__, oa_focus_contrast.__file__, oa_focus_flight.__file__, oa_focus_request.__file__)
+            (__file__, oa_focus_contrast.__file__, oa_focus_flight.__file__, oa_focus_request.__file__,
+             hold_focus_source.__code__.co_filename)
         ]
-        for record in implementation_records:_hold(stack,record)
+        for record in implementation_records:hold_focus_source(stack,record)
         records += [file_record(native),file_record(analysis),*implementation_records]
         result=run_managed_stage(context,descriptor=dict(project='orthogonal_accelerator',
             mode='component_focus_field_contrast',software=['SIMION 2020','Python 3.11']),run_id=run_id,
