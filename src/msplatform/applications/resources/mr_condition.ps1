@@ -483,7 +483,8 @@ try{
     $focusHostPath=Join-Path $package.input_dir 'oa_focus_execution_context.json'
     Write-RunJson -Path $focusHostPath -Depth 20 -Value $focusHost
     $focusDesignPath=Join-Path $package.input_dir 'oa_focus_design.json'
-    & $python -I -B -m msplatform.cli oa-focus-design --request $frozenOaRequest --release-spec $releaseSpec --output $focusDesignPath|Out-Host
+    $focusDesignCode='from pathlib import Path; import sys; from msplatform.applications.oa_focus_model import prepare_focus_design; from msplatform.execution.recorded_file_removal import write_json_atomic; request, release, output = map(Path, sys.argv[1:]); write_json_atomic(output, prepare_focus_design(request, release))'
+    & $python -I -B -c $focusDesignCode $frozenOaRequest $releaseSpec $focusDesignPath|Out-Host
     if($LASTEXITCODE-ne0){throw 'Explicit OA two-zone focus design failed.'}
     $focusDesign=Get-Content -LiteralPath $focusDesignPath -Raw -Encoding UTF8|ConvertFrom-Json -AsHashtable
     $focusCampaign=Join-Path $package.input_dir 'oa_focus_campaign.json'
