@@ -1,0 +1,24 @@
+diff --git a/tests/simion/test_dirichlet_patch_basis.py b/tests/simion/test_dirichlet_patch_basis.py
+index bcbc40d2a9c3d9273acb169c17573a095ff36367..445fcac512dd2181f62276ffd8c3eb986ab45bbf 100644
+--- a/tests/simion/test_dirichlet_patch_basis.py
++++ b/tests/simion/test_dirichlet_patch_basis.py
+@@ -16,6 +16,7 @@ from msplatform.adapters.simion.native_io import _ASYNC_IO_PRELUDE, apply_native
+ ROOT = Path(__file__).resolve().parents[2]
+ SIMION = Path(os.environ.get("SIMION_EXE", r"C:\Program Files\SIMION-2020\simion.exe"))
+ FIXTURE = Path(__file__).with_name("test_dirichlet_patch_basis_fixture.lua")
++SOLVER_AUTHORIZED = os.environ.get("SIMION_SOLVER_TEST_AUTHORIZED") == "1"
+ BUILDER = ROOT / "src/msplatform/adapters/simion/resources/build_dirichlet_patch_basis.lua"
+ GEM2PA = ROOT / "src/msplatform/adapters/simion/resources/run_gem2pa.ps1"
+ 
+@@ -218,7 +219,10 @@ def run_native_fixture(command, *, root, timeout=120, observation=None, disable_
+             raise close_failure
+ 
+ 
+-@unittest.skipUnless(SIMION.is_file(), "official SIMION Lua CLI unavailable")
++@unittest.skipUnless(
++    SIMION.is_file() and SOLVER_AUTHORIZED,
++    "real SIMION regression requires the public host lease and explicit authorization",
++)
+ class DirichletPatchBasisTest(unittest.TestCase):
+     @classmethod
+     def setUpClass(cls):
