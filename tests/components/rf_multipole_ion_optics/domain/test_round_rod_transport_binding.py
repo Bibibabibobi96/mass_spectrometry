@@ -127,6 +127,57 @@ class RoundRodBindingTest(unittest.TestCase):
 
 
 class CurrentRoundRodScreenTests(unittest.TestCase):
+    def test_comsol_sample_wire_requires_descendant_stop_evidence(self):
+        from types import SimpleNamespace
+        from msplatform.adapters.comsol import rf_round_rod_field as adapter
+
+        for mode in ("success", "stopped_failure", "unknown"):
+            with self.subTest(mode=mode), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary)
+                work = root / "native-work"
+                work.mkdir()
+                wire = work / "round_rod_samples.csv"
+                completion = root / "round_rod.launcher.json"
+                report = root / "comsol_round_rod_field_screen.txt"
+                design = root / "design.json"
+                contract = root / "contract.json"
+                for path in (design, contract):
+                    path.write_text("{}", encoding="utf-8")
+                markers = []
+
+                def process(*args, **kwargs):
+                    self.assertEqual(markers, [True])
+                    self.assertEqual(kwargs["environment"]["MULTIPOLE_ROUND_ROD_SAMPLES"], str(wire))
+                    wire.write_text("sample\n1\n", encoding="utf-8")
+                    report.write_text("STATUS=PASS\n", encoding="utf-8")
+                    if mode != "unknown":
+                        completion.write_text(json.dumps(dict(
+                            schema_version=1, role="comsol_launcher_completion", run_id="probe",
+                            operations=[dict(operation_id="native", observation=dict(
+                                exit_confirmed=True, returncode=9 if mode == "stopped_failure" else 0,
+                                process_id=12, process_started_at_utc_ticks=34))],
+                            host_release=dict(inherited=True, token="probe-token", result=None, error=None))),
+                            encoding="utf-8")
+                    if mode == "stopped_failure":
+                        raise RuntimeError("inert primary failure")
+
+                session = SimpleNamespace(declare_file=lambda path, role: path, input_dir=root, log_dir=root,
+                    run_dir=root, run_id="probe", environment={"MASS_SPECTROMETRY_HOST_CONTEXT_JSON": "inert"},
+                    context=SimpleNamespace(powershell_executable=root / "pwsh", tools={
+                        "comsol_launcher": root / "comsol", "matlab_root": root / "matlab"}),
+                    run_process=process, mark_native_work_writer_uncertain=markers.append)
+                with patch.object(adapter, "freeze_native_sources", return_value=(root / "launcher.ps1", [])):
+                    kwargs = dict(design_path=design, contract_path=contract, samples_path=wire, limits={})
+                    if mode == "success":
+                        self.assertEqual(adapter.solve_screen(session, **kwargs), (report, completion))
+                    else:
+                        error = self.assertRaisesRegex(RuntimeError, "inert primary failure") if mode == "stopped_failure" else self.assertRaises(FileNotFoundError)
+                        with error:
+                            adapter.solve_screen(session, **kwargs)
+                self.assertEqual(markers, [True] if mode == "unknown" else [True, False])
+                self.assertTrue(wire.is_file())
+                self.assertEqual(list(root.glob("*.csv")), [])
+
     def test_inert_field_action_full_grid_and_transport_source_contract(self):
         from msplatform.applications import rf_round_rod_field as app
         from tests.components.rf_multipole_ion_optics.domain.test_failed_run_manifest import AnalyticSession
@@ -135,6 +186,8 @@ class CurrentRoundRodScreenTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             root=Path(temporary); session=AnalyticSession(root/'run');session.expected_operation_ids=('solve_field',)
             session.run_dir=root/'run'
+            scratch = root / 'native-work'; scratch.mkdir()
+            session.native_work_directory = lambda: scratch
             author=root/'author.json';author.write_text(json.dumps(contract,indent=3)+'\n',encoding='utf-8'); author_record=file_record(author,'required_evidence');author_bytes=author.read_bytes()
             session.log_dir=root/'run/logs';session.log_dir.mkdir()
             native_output = []
@@ -165,7 +218,9 @@ class CurrentRoundRodScreenTests(unittest.TestCase):
             _, rows = run_round_rod_transport.read_source_samples(session.run_dir, manifest)
             self.assertEqual(rows, [{key: float(value) for key, value in row.items()}
                                     for row in csv.DictReader(io.StringIO(native_output[0][1]))])
-            self.assertFalse(native_output[0][0].exists())
+            self.assertEqual(native_output[0][0], scratch / "round_rod_samples.csv")
+            self.assertTrue(native_output[0][0].is_file())
+            self.assertNotIn(str(native_output[0][0]), result["output_paths"])
             app._audit_full_grid(rows,contract)
             with self.assertRaisesRegex(ValueError,'incomplete'):app._audit_full_grid(rows[:-1],contract)
             with self.assertRaisesRegex(ValueError,'identity'):app._audit_full_grid(rows+[rows[0]],contract)

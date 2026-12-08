@@ -7,7 +7,6 @@ from functools import partial
 import json
 import math
 from pathlib import Path
-from tempfile import TemporaryDirectory
 
 from msplatform.adapters.comsol.rf_round_rod_field import solve_screen
 from msplatform.analysis.analyze_round_rod_screen import analyze
@@ -79,11 +78,10 @@ def _action(session, *, selection, contract, limits, implementation, author_reco
     session.add_input('field_screen', file_record(contract_path, 'required_evidence'))
     samples = session.declare_file(session.result_dir / SAMPLE_FILENAME, 'required_evidence')
     metrics_path = session.declare_file(session.result_dir / 'round_rod_field_screen_metrics.json', 'required_evidence')
-    with TemporaryDirectory(prefix='rrw_', dir=session.run_dir) as private:
-        wire = Path(private) / 'samples.csv'
-        report, completion = solve_screen(session, design_path=design_path, contract_path=contract_path,
-                                          samples_path=wire, limits=limits)
-        rows = read_native_screen_csv(wire)
+    wire = session.native_work_directory() / 'round_rod_samples.csv'
+    report, completion = solve_screen(session, design_path=design_path, contract_path=contract_path,
+                                      samples_path=wire, limits=limits)
+    rows = read_native_screen_csv(wire)
     _audit_full_grid(rows, contract)
     _validated_selected_samples(rows, contract, selection['resolved_design'])
     metrics = analyze(rows, contract)
