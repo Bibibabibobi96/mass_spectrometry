@@ -250,6 +250,17 @@ def read_historical_assembly_plan(plan: dict) -> dict:
     return copy.deepcopy(plan)
 
 
+def read_current_assembly_plan(plan: dict) -> dict:
+    """Admit current embedded layout facts without reopening their author paths."""
+    machine_contracts.validate_composition_plan_contract(plan)
+    expected = compile_assembly_layout(plan["composition"], plan["components"], local_scope=plan.get("local_scope"))
+    if "input_files" in plan:
+        expected["input_files"] = plan["input_files"]
+    if plan != expected:
+        raise ContractError("assembly plan differs from its frozen direct inputs")
+    return copy.deepcopy(plan)
+
+
 def derive_assembly_scope(parent_plan: dict, *, local_scope: dict | None = None) -> dict:
     """Validate a frozen full parent and derive its explicitly selected scope.
 

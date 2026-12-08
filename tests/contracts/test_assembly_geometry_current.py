@@ -10,7 +10,7 @@ from msplatform.adapters.comsol.assembly_geometry import project_assembly_geomet
 from msplatform.components.geometry_members import assembly_geometry_members
 from msplatform.inputs.assembly import capture_assembly_sources, capture_recorded_assembly_sources
 from msplatform.inputs.tracing_author import read_trace_author
-from msplatform.results.assembly import read_current_assembly_plan
+from msplatform.assembly.resolve_assembly import read_current_assembly_plan
 
 
 class AssemblyGeometryCurrentTests(unittest.TestCase):
@@ -24,7 +24,9 @@ class AssemblyGeometryCurrentTests(unittest.TestCase):
         original = copy.deepcopy(snapshot)
         plan = snapshot['composition_plan']
         self.assertEqual(plan['schema_version'], 9)
-        self.assertEqual(read_current_assembly_plan(plan), plan)
+        admitted = read_current_assembly_plan(plan)
+        self.assertEqual(admitted, plan)
+        self.assertIsNot(admitted['composition'], plan['composition'])
         members = assembly_geometry_members(snapshot)
         self.assertEqual(len(members), 45)
         cad = resolve_step_projection(snapshot, representation='physical_solids',
@@ -41,6 +43,8 @@ class AssemblyGeometryCurrentTests(unittest.TestCase):
                 broken['composition_plan']['schema_version'] = 6
             else:
                 broken['composition_plan']['composition']['instances'][0]['transform']['translation_mm'][0] += 1
+            with self.subTest(mode=mode, operation='read_current_assembly_plan'), self.assertRaises(ValueError):
+                read_current_assembly_plan(broken['composition_plan'])
             for operation in (assembly_geometry_members, lambda value: resolve_step_projection(value,
                     representation='physical_solids', options={'write_pcurves': True, 'precision_mode': 0}),
                     lambda value: project_assembly_geometry(value,
