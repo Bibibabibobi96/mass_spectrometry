@@ -1674,6 +1674,71 @@ class RefinedPayloadPublicationTest(unittest.TestCase):
         self.assertTrue((self.root / "results/field_binding.json").is_file())
 
 
+class PairedMirrorCompositionPlannerTest(unittest.TestCase):
+    def members(self, root):
+        def record(path):
+            return dict(path=str(path), exists=True, bytes=64, sha256='A' * 64,
+                        retention_role='solver_native_binary')
+        sources = {key: record(root / (key + '.json'))
+                   for key in ('source_request', 'physical_model', 'numerical_contract')}
+        members = {}
+        for index, group in enumerate('BCDE', 2):
+            levels = {}
+            regional = {}
+            for label in ('parent', 'window_0', 'window_1'):
+                path = root / group / label / ('c0_static.pa' if label == 'parent' else 'c0_local.pa')
+                level = dict(pa_path=str(path), grid=dict(origin_mm=[0, 0, 0], pitch_mm=[1, 1, 1],
+                                                        dimensions=[3, 3, 3], symmetry='x'))
+                if label != 'parent':
+                    level.update(level_label=label, parent_label='parent', active_box_mm=[[-1, 1]] * 3)
+                levels[label] = level
+                regional[label] = record(path)
+            members[group] = dict(schema_version=2, role='mrtof_paired_mirror_response_member',
+                response_group=group, active_electrode_ids=[index, index + 5], basis_normalization_v=10000.,
+                fly_authorized=False, qualification_passed=False, source_records=copy.deepcopy(sources),
+                parent=levels['parent'], refinement_windows=[levels['window_0'], levels['window_1']],
+                regional_pa_records=regional)
+        return members
+
+    def test_four_responses_produce_ordered_existing_composer_wire(self):
+        root = Path(tempfile.gettempdir()) / 'inert-mirror-plan'
+        members = self.members(root)
+        target = root / 'new-run'
+        plan = native.plan_paired_mirror_composition(members, [0., -5000., -2500., 3000., 6000.], target)
+        self.assertEqual(plan['execution_order'], ['parent', 'window_0', 'window_1'])
+        self.assertFalse(plan['fly_authorized'])
+        self.assertFalse(plan['qualification_passed'])
+        self.assertFalse(plan['refine_performed'])
+        for label in plan['execution_order']:
+            composition = plan['levels'][label]['composition']
+            self.assertEqual(composition['base_pa'], members['B']['regional_pa_records'][label]['path'])
+            self.assertEqual([row['coefficient'] for row in composition['responses']], [-1.5, -.25, .3, .6])
+            self.assertEqual([row['path'] for row in composition['responses']],
+                             [members[group]['regional_pa_records'][label]['path'] for group in 'BCDE'])
+
+    def test_rejects_identity_layout_voltage_or_alias_drift(self):
+        root = Path(tempfile.gettempdir()) / 'inert-mirror-plan'
+        original = self.members(root)
+        for change in ('source', 'grid', 'box', 'parent', 'normalization', 'group', 'record', 'alias', 'schema'):
+            members = copy.deepcopy(original)
+            if change == 'source': members['C']['source_records']['source_request']['sha256'] = 'B' * 64
+            if change == 'grid': members['C']['refinement_windows'][0]['grid']['pitch_mm'][0] = 2
+            if change == 'box': members['C']['refinement_windows'][0]['active_box_mm'][0][0] = -2
+            if change == 'parent': members['C']['refinement_windows'][0]['parent_label'] = 'window_1'
+            if change == 'normalization': members['C']['basis_normalization_v'] = 1.
+            if change == 'group': members['C']['active_electrode_ids'] = [2, 7]
+            if change == 'record': del members['C']['regional_pa_records']['parent']
+            if change == 'alias':
+                members['C']['regional_pa_records']['parent'] = copy.deepcopy(members['B']['regional_pa_records']['parent'])
+                members['C']['parent']['pa_path'] = members['B']['parent']['pa_path']
+            if change == 'schema': members['C']['schema_version'] = 1
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                native.plan_paired_mirror_composition(members, [0., 1., 2., 3., 4.], root / 'new-run')
+        for voltages in ([1., 1., 2., 3., 4.], [0., 1., 2., 3., float('nan')], [0., 1.]):
+            with self.subTest(voltages=voltages), self.assertRaises(ValueError):
+                native.plan_paired_mirror_composition(original, voltages, root / 'new-run')
+
+
 class NativeProviderCloseoutTest(unittest.TestCase):
     """Execute the actual runner catch/finally, without entering a native stage."""
 

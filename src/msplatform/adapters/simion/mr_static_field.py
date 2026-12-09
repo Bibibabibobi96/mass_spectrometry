@@ -8,7 +8,9 @@ from __future__ import annotations
 import copy
 import json
 import math
+import os
 from pathlib import Path
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 from msplatform.io.file_identity import file_sha256
@@ -354,6 +356,115 @@ def prepare_composition(plan: dict[str, Any], run_directory: Path, *, source_bin
 
 
 
+
+
+def plan_paired_mirror_composition(members: Mapping[str, Any], mirror_voltages_v: Sequence[float],
+                                   run_directory: Path) -> dict[str, Any]:
+    """Plan one unqualified fixed mirror from already-held regional responses.
+
+    B is both the baseline and its own response: its correction removes that
+    baseline before adding the requested B voltage. The composer checks the
+    actual common conductor flags and fractional surfaces while writing.
+    """
+    from msplatform.io.manifest_records import validate_file_record
+
+    groups = ('B', 'C', 'D', 'E')
+    if not isinstance(members, Mapping) or set(members) != set(groups):
+        raise ValueError('paired mirror requires exactly B, C, D and E')
+    if (isinstance(mirror_voltages_v, (str, bytes)) or not isinstance(mirror_voltages_v, Sequence)
+            or len(mirror_voltages_v) != 5 or any(type(v) not in (int, float) or not math.isfinite(v)
+                                                  for v in mirror_voltages_v)
+            or mirror_voltages_v[0] != 0):
+        raise ValueError('paired mirror requires five finite voltages and grounded A')
+
+    def path_key(path):
+        if not isinstance(path, str) or not path or not os.path.isabs(path) or '..' in Path(path).parts:
+            raise ValueError('paired mirror requires explicit absolute non-escaping paths')
+        return os.path.normcase(os.path.normpath(path))
+
+    root = os.fspath(run_directory)
+    path_key(root)
+    reference = members['B']
+    if not isinstance(reference, Mapping):
+        raise ValueError('paired mirror B member is invalid')
+    source = reference.get('source_records')
+    if not isinstance(source, Mapping):
+        raise ValueError('paired mirror requires shared source records')
+    for key in ('source_request', 'physical_model', 'numerical_contract'):
+        validate_file_record(source.get(key), 'paired mirror ' + key)
+    windows = reference.get('refinement_windows')
+    if not isinstance(windows, list) or not windows:
+        raise ValueError('paired mirror requires ordered regional windows')
+    labels = ['parent', *(row.get('level_label') if isinstance(row, Mapping) else None for row in windows)]
+    if (any(not isinstance(label, str) or not label or label in ('.', '..')
+            or '/' in label or '\\' in label for label in labels) or len(set(labels)) != len(labels)):
+        raise ValueError('paired mirror level labels must be distinct direct names')
+    signature = [(row.get('level_label'), row.get('parent_label'), row.get('active_box_mm'), row.get('grid'))
+                 for row in windows]
+    if any(parent not in labels or parent == label or not isinstance(box, list) or not isinstance(grid, Mapping)
+           for label, parent, box, grid in signature):
+        raise ValueError('paired mirror window parents differ')
+    parents = {label: parent for label, parent, _, _ in signature}
+    for label in parents:
+        lineage = set()
+        current = label
+        while current != 'parent':
+            if current in lineage or current not in parents:
+                raise ValueError('paired mirror window parent graph is cyclic')
+            lineage.add(current)
+            current = parents[current]
+    parent = reference.get('parent')
+    if not isinstance(parent, Mapping) or not isinstance(parent.get('grid'), Mapping):
+        raise ValueError('paired mirror parent grid is missing')
+    inputs = {}
+    seen = set()
+    for index, group in enumerate(groups, 2):
+        member = members[group]
+        if (not isinstance(member, Mapping) or type(member.get('schema_version')) is not int
+                or member['schema_version'] != 2
+                or member.get('role') != 'mrtof_paired_mirror_response_member'
+                or member.get('response_group') != group or member.get('active_electrode_ids') != [index, index + 5]
+                or type(member.get('basis_normalization_v')) not in (int, float)
+                or member['basis_normalization_v'] != 10000.0
+                or member.get('fly_authorized') is not False or member.get('qualification_passed') is not False
+                or not isinstance(member.get('source_records'), Mapping)
+                or any(member['source_records'].get(key) != source[key]
+                       for key in ('source_request', 'physical_model', 'numerical_contract'))):
+            raise ValueError('paired mirror response identity or source differs: ' + group)
+        actual = member.get('refinement_windows')
+        if (not isinstance(member.get('parent'), Mapping) or member['parent'].get('grid') != parent['grid']
+                or not isinstance(actual, list) or any(not isinstance(row, Mapping) for row in actual)
+                or [(row.get('level_label'), row.get('parent_label'), row.get('active_box_mm'), row.get('grid'))
+                    for row in actual] != signature):
+            raise ValueError('paired mirror regional grid or priority differs: ' + group)
+        records = member.get('regional_pa_records')
+        if not isinstance(records, Mapping) or set(records) != set(labels):
+            raise ValueError('paired mirror regional PA records differ: ' + group)
+        inputs[group] = {}
+        for label, level in zip(labels, (member['parent'], *actual), strict=True):
+            record = validate_file_record(records[label], 'paired mirror regional PA')
+            key = path_key(record['path'])
+            if key != path_key(level.get('pa_path')) or key in seen:
+                raise ValueError('paired mirror regional PA aliases or path differs')
+            seen.add(key)
+            inputs[group][label] = record
+    levels, receipts = {}, {}
+    for label, original in zip(labels, (parent, *windows), strict=True):
+        output = os.path.join(root, 'simion', label, 'c0_static.pa' if label == 'parent' else 'c0_local.pa')
+        receipt = os.path.join(root, 'results', label + '_composition_receipt.json')
+        if path_key(output) in seen or path_key(receipt) in seen:
+            raise ValueError('paired mirror output aliases a source')
+        level = copy.deepcopy(dict(original))
+        level['composition'] = dict(base_pa=inputs['B'][label]['path'], responses=[
+            dict(path=inputs[group][label]['path'], coefficient=float(mirror_voltages_v[index]) / 10000.0
+                 - (1.0 if group == 'B' else 0.0))
+            for index, group in enumerate(groups, 1)])
+        levels[label] = level
+        receipts[label] = receipt
+    return dict(operation='compose', refine_performed=False, execution_order=labels, levels=levels,
+                materialization=dict(receipts=receipts), source_records=copy.deepcopy(dict(source)),
+                regional_pa_records=inputs, mirror_voltages_v=list(mirror_voltages_v),
+                fly_authorized=False, qualification_passed=False)
 
 
 def compose_run(plan: dict[str, Any], run_directory: Path) -> None:

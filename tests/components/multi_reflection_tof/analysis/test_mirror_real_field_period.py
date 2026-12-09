@@ -14,7 +14,7 @@ from msplatform.components.multi_reflection_tof.mirror_period_comparison import 
 )
 
 
-from msplatform.adapters.simion.mirror_period_observations import read_period_events
+from msplatform.adapters.simion.mirror_period_observations import read_native_l1_events, read_period_events
 
 
 class MirrorRealFieldPeriodTest(unittest.TestCase):
@@ -135,6 +135,55 @@ class MirrorRealFieldPeriodTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "duplicate"):
                 read_period_events(log, particle_count=9)
             self.assertEqual(log.read_bytes(), original)
+
+    def test_strict_period_requires_independent_energy_and_complete_stopped_cohort(self) -> None:
+        line = ("MRTOF_MIRROR_PERIOD ion=1 target_energy_ev=100 period_us=10 turns=2 "
+                "x_mm=0 y_mm=280 z_mm=0 vx_mm_us=0 vy_mm_us=0 vz_mm_us=1 "
+                "reference_energy_ev=100 launch_energy_ev=100 nominal_readback_delta_ev=0 relativity=0")
+        with tempfile.TemporaryDirectory() as directory:
+            log = Path(directory) / 'flight.log'
+            log.write_text(line + '\nFly completed. 1 splats\n', encoding='utf-8')
+            event = read_period_events(log, particle_count=1, require_energy_reference=True)[1]
+            self.assertEqual(event['launch_energy_ev'], 100.)
+            for bad in (line.replace('launch_energy_ev=100', 'launch_energy_ev=101'),
+                        line.replace('launch_energy_ev=100 ', ''),
+                        line + '\nMRTOF_MIRROR_PERIOD_TERMINAL ion=1'):
+                log.write_text(bad + '\nFly completed. 1 splats\n', encoding='utf-8')
+                with self.assertRaises(ValueError):
+                    read_period_events(log, particle_count=1, require_energy_reference=True)
+            log.write_text('Fly completed. 1 splats\n', encoding='utf-8')
+            with self.assertRaises(ValueError):
+                read_period_events(log, particle_count=1, require_energy_reference=True)
+
+    def test_native_l1_retains_y_and_rejects_bad_or_incomplete_observation(self) -> None:
+        particles = [dict(particle_id=i, direction_z=1 if i <= 5 else -1,
+                          probe_kind='center', energy_ev=100.) for i in range(1, 11)]
+        contract = dict(particles=particles, probe_y_mm=280.)
+        lines = []
+        for row in particles:
+            for phase, turns in (('first_return', 1), ('full_return', 2)):
+                vz = row['direction_z'] * (-1 if turns == 1 else 1)
+                lines.append(f"MRTOF_NATIVE_L1 ion={row['particle_id']} phase={phase} "
+                             f"direction_z={row['direction_z']} probe_kind=center energy_ev=100 "
+                             f"time_us={turns} turns={turns} x_mm=0 y_mm=281 vx_mm_us=0 "
+                             f"vy_mm_us=0 vz_mm_us={vz} reference_energy_ev=100 launch_energy_ev=100 "
+                             "nominal_readback_delta_ev=0 relativity=0")
+        with tempfile.TemporaryDirectory() as directory:
+            log = Path(directory) / 'flight.log'
+            def read(rows, completion='Fly completed. 10 splats'):
+                log.write_text('\n'.join([*rows, completion, '']), encoding='utf-8')
+                return read_native_l1_events(log, contract=contract)
+            events = read(lines)
+            self.assertEqual(len(events), 20)
+            self.assertEqual(events[1, 'first_return']['y_mm'], 281.)
+            for bad, completion in ((lines[:-1], 'Fly completed. 10 splats'),
+                                    (lines + [lines[0]], 'Fly completed. 10 splats'),
+                                    ([lines[0].replace('launch_energy_ev=100', 'launch_energy_ev=101'), *lines[1:]], 'Fly completed. 10 splats'),
+                                    ([lines[0].replace('launch_energy_ev=100 ', ''), *lines[1:]], 'Fly completed. 10 splats'),
+                                    (lines, 'MRTOF_NATIVE_L1_TERMINAL ion=1\nFly completed. 10 splats')):
+                with self.subTest(case=completion, count=len(bad)):
+                    with self.assertRaises(ValueError):
+                        read(bad, completion)
 
     def test_fixed_grid_point_qualification_is_not_collapsed_to_secant_diagnostic(self) -> None:
         qualification = "secant_model_proposal_fixed_grid_validation_only__not_accepted"
