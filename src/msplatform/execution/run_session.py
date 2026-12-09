@@ -348,7 +348,8 @@ class RunSession:
                     stdout_role: str = "required_evidence",
                     immutable_input_records: Sequence[Mapping[str, Any]] = (),
                     window_style: str = "Hidden",
-                    run_in_native_work: bool = False) -> dict[str, Any]:
+                    run_in_native_work: bool = False,
+                    child_owns_host_grants: bool = False) -> dict[str, Any]:
         """Run one declared operation, optionally metering its existing private scratch."""
         if type(run_in_native_work) is not bool:
             raise ValueError("run_in_native_work requires a boolean")
@@ -387,7 +388,8 @@ class RunSession:
                 stdout_path=stdout, stderr_path=stderr, usage_path=usage,
                 role=role, stage=stage, run_id=self.run_id, limits=limits,
                 environment=actual_environment, window_style=window_style,
-                immutable_input_records=immutable_input_records)
+                immutable_input_records=immutable_input_records,
+                child_owns_host_grants=child_owns_host_grants)
             self.renew_capacity()
             if self._native_work_path is not None:
                 self._store_account(self._native_work_path)
@@ -405,6 +407,8 @@ class RunSession:
             protected = dict(immutable_session) if immutable_input_records else {}
             if run_in_native_work:
                 protected["_native_work_session"] = self
+            if child_owns_host_grants:
+                protected["child_owns_host_grants"] = True
             receipt = run_observed_process(self.context, executable=executable, arguments=arguments,
                 working_directory=working_directory, run_directory=self.artifact_run_dir,
                 stdout_path=stdout, stderr_path=stderr, usage_path=usage,

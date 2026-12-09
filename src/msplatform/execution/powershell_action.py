@@ -47,7 +47,8 @@ def result(session, summary: dict, status: str, include_all: bool = False) -> di
 def invoke(session, *, operation_id: str, script: Path, arguments: Mapping[str, Any],
                        limits: Mapping[str, Any], source_records: list[dict],
                        stage: str, environment: Mapping[str, str] | None = None,
-                       after_process: Callable[[], None] | None = None) -> dict:
+                       after_process: Callable[[], None] | None = None,
+                       child_owns_host_grants: bool = False) -> dict:
     package = session.declare_file(session.input_dir/(operation_id+'_package.json'), 'required_evidence')
     write_json_atomic(package, dict(run_dir=str(session.run_dir), artifact_run_dir=str(session.artifact_run_dir),
         input_dir=str(session.input_dir), result_dir=str(session.result_dir), log_dir=str(session.log_dir),
@@ -57,11 +58,12 @@ def invoke(session, *, operation_id: str, script: Path, arguments: Mapping[str, 
     argv = ['-NoProfile', '-NonInteractive', '-File', str(script), '-PackagePath', str(package)]
     append_arguments(argv, arguments)
     records = [file_record(script, 'required_evidence'), file_record(package, 'required_evidence'), *source_records]
+    grant_options = {"child_owns_host_grants": True} if child_owns_host_grants else {}
     try:
         try:
             session.run_process(operation_id, executable=session.context.powershell_executable,
                 arguments=argv, role='GATE', stage=stage, limits=limits,
-                environment=dict(environment or {}), immutable_input_records=unique_records(records))
+                environment=dict(environment or {}), immutable_input_records=unique_records(records), **grant_options)
         finally:
             if after_process is not None:
                 after_process()
@@ -85,9 +87,9 @@ def invoke(session, *, operation_id: str, script: Path, arguments: Mapping[str, 
 
 def action(session, *, operation_id: str, script: Path, arguments: Mapping[str, Any],
            limits: Mapping[str, Any], source_records: list[dict], stage: str,
-           include_all: bool = False) -> dict:
+           include_all: bool = False, child_owns_host_grants: bool = False) -> dict:
     summary = invoke(session, operation_id=operation_id, script=script, arguments=arguments,
-        limits=limits, source_records=source_records, stage=stage)
+        limits=limits, source_records=source_records, stage=stage, child_owns_host_grants=child_owns_host_grants)
     return result(session, summary, 'failed' if summary.get('status') == 'failed' else 'success',
                   include_all=include_all)
 

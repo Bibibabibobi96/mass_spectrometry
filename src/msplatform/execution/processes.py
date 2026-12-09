@@ -98,12 +98,17 @@ def _prepare_process_request(
     usage_path: Path, role: str, stage: str, run_id: str,
     limits: Mapping[str, Any] | None, environment: Mapping[str, str] | None = None,
     immutable_input_records: Sequence[Mapping[str, Any]] = (),
-    window_style: str = "Hidden",
+    window_style: str = "Hidden", child_owns_host_grants: bool = False,
 ) -> dict[str, Any]:
     """Validate and freeze the original single-process owner request."""
     if not isinstance(window_style, str) or window_style not in {"Hidden", "Normal"}:
         raise ValueError("window_style requires exactly Hidden or Normal")
-    inherited_host_token(context)
+    inherited = inherited_host_token(context)
+    if type(child_owns_host_grants) is not bool:
+        raise ValueError("child_owns_host_grants requires a boolean")
+    if child_owns_host_grants and (role != "GATE" or limits is None or inherited
+            or (environment or {}).get("MASS_SPECTROMETRY_HOST_RESOURCE_TOKEN")):
+        raise ValueError("A grant-owning child requires a bounded GATE wrapper without an inherited token")
     paths = dict(executable=executable, working_directory=working_directory,
                  run_directory=run_directory, stdout_path=stdout_path,
                  stderr_path=stderr_path, usage_path=usage_path)
@@ -119,6 +124,8 @@ def _prepare_process_request(
                "argument_line": subprocess.list2cmdline(list(arguments)), "role": role,
                "stage": stage, "run_id": run_id, "limits": None if limits is None else dict(limits),
                "environment": {} if environment is None else dict(environment), "window_style": window_style}
+    if child_owns_host_grants:
+        request["child_owns_host_grants"] = True
     if immutable_input_records:
         records = [dict(record) for record in immutable_input_records]
         seen = set()
@@ -147,6 +154,7 @@ def run_observed_process(
     window_style: str = "Hidden",
     operation_id: str | None = None,
     _native_work_session: Any = None,
+    child_owns_host_grants: bool = False,
 ) -> dict[str, Any]:
     """Execute one explicit process under the unchanged owner, without a timeout.
 
@@ -158,9 +166,11 @@ def run_observed_process(
         working_directory=working_directory, run_directory=run_directory, stdout_path=stdout_path,
         stderr_path=stderr_path, usage_path=usage_path, role=role, stage=stage, run_id=run_id,
         limits=limits, environment=environment, immutable_input_records=immutable_input_records,
-        window_style=window_style)
+        window_style=window_style, child_owns_host_grants=child_owns_host_grants)
     from msplatform.execution.native_artifact_controls import current_native_artifact_scope
     scope = current_native_artifact_scope()
+    if child_owns_host_grants and scope is None:
+        raise ValueError("A grant-owning child requires the protected native Store scope")
     if scope is not None:
         if not operation_id:
             raise ValueError("native artifact protection requires an explicit operation ID")

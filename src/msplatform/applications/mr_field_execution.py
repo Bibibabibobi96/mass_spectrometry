@@ -358,9 +358,11 @@ def run_provider(context: ExecutionContext, *, artifact_store: ArtifactStore,
             invoke = partial(_corridor_action, request_path=request_path, compiled_plan=plan)
             action_record = provider_action_record
         elif crop_labels:
-            invoke, action_record = partial(_crop_action, crop_labels=crop_labels), provider_action_record
+            invoke = partial(_crop_action, crop_labels=crop_labels, child_owns_host_grants=True)
+            action_record = provider_action_record
         else:
-            invoke, action_record = partial(_powershell.action, include_all=True), bridge_record
+            invoke = partial(_powershell.action, include_all=True, child_owns_host_grants=True)
+            action_record = bridge_record
         return run_managed_stage(context,
             descriptor=dict(project='multi_reflection_tof', mode=mode, software=software),
             run_id=arguments['RunId'], payload=dict(store_managed=True, scientific_child=mode),

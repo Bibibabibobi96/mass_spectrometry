@@ -938,6 +938,72 @@ class NativeArtifactControlsTests(unittest.TestCase):
             self.assertEqual(summarize_native_workers(published)["observed_completed_worker_count"], 1)
 
     @unittest.skipUnless(os.name == "nt" and shutil.which("pwsh"), "Windows PowerShell required")
+    def test_bounded_wrapper_retains_its_store_writer_without_lending_its_host_grant(self) -> None:
+        from unittest.mock import patch
+        from msplatform.execution.context import ExecutionContext
+        from msplatform.execution.native_artifact_controls import protect_native_controls
+        from msplatform.execution.processes import run_observed_process
+        from msplatform.execution.resources import resource_path
+
+        context = ExecutionContext(workspace=self.root, python_executable=Path(sys.executable).resolve(),
+            powershell_executable=Path(shutil.which("pwsh")).resolve(), tools={},
+            host_state_path=self.root / "isolated-host.sqlite", policy_path=resource_path("host_resource_policy.json"))
+        host = {name: str(getattr(context, name)) for name in
+                ("workspace", "python_executable", "host_state_path", "policy_path")}
+        worker = self.root / "child.ps1"
+        worker.write_text("""
+param([string]$HostLease,[string]$HostContextJson)
+Set-StrictMode -Version Latest
+$ErrorActionPreference='Stop'
+if($env:MASS_SPECTROMETRY_HOST_RESOURCE_TOKEN){throw 'Unexpected wrapper token'}
+. $HostLease -HostContext ($HostContextJson|ConvertFrom-Json -AsHashtable)
+$lease=Enter-HostExecutionLease -Role SIMION -Stage prepare -RunId 'fixture-inner'
+try{
+    if($lease.inherited){throw 'Expected independently admitted child'}
+    Write-Output ('OWNED='+$lease.token)
+}finally{
+    $released=Exit-HostResourceStage -Lease $lease -PassThru
+    if($released.status-cne'released'){throw 'Child grant did not release'}
+}
+Write-Output 'CHILD_RELEASED'
+""", encoding="utf-8")
+        limits = dict(wall_clock_seconds=90, transient_run_directory_bytes=16 * 1024**2,
+            process_tree_working_set_bytes=1024**3, minimum_system_available_memory_bytes=256 * 1024**2,
+            compact_final_retained_bytes=16 * 1024**2, automatic_retry_count=0)
+        stdout = self.root / "stdout.log"
+        options = dict(executable=context.powershell_executable, working_directory=self.root,
+            run_directory=self.root, stdout_path=stdout, stderr_path=self.root / "stderr.log",
+            usage_path=self.root / "usage.json", role="GATE", stage="mr_native_condition",
+            run_id="fixture-outer", limits=limits, operation_id="provider_probe", child_owns_host_grants=True,
+            arguments=["-NoProfile", "-File", str(worker), "-HostLease", str(resource_path("host_execution_lease.ps1")),
+                       "-HostContextJson", json.dumps(host)])
+        # The test has its own host ledger; do not borrow the test runner's lease.
+        independent_environment = dict.fromkeys(("MASS_SPECTROMETRY_HOST_RESOURCE_TOKEN",
+            "MASS_SPECTROMETRY_HOST_EXECUTION_LEASE_OWNER_PID", "MASS_SPECTROMETRY_HOST_EXECUTION_LEASE_ROLE"), "")
+        with patch.dict(os.environ, independent_environment):
+            with self.assertRaisesRegex(ValueError, "protected native Store scope"):
+                run_observed_process(context, **options)
+            run, work = self.store.begin_run()
+            with self.store.run_writer(run), self.store.claim_token(self.asset) as (claim, _), self.store.reserve(16 * 1024**2) as reservation:
+                self.store.mark_running(run)
+                with protect_native_controls(self.store, run_id=run, claim_ids=(claim,),
+                                             reservation_ids=(reservation,), work_directory=work):
+                    receipt = run_observed_process(context, **options)
+                self.store.finish_run(run, "failed", reason="inert ownership fixture leaves no scientific result")
+        release = receipt["host_release"]
+        output = stdout.read_text(encoding="utf-8-sig")
+        self.assertEqual(receipt["observation"]["exit_code"], 0)
+        self.assertFalse(release["inherited"])
+        self.assertEqual(release["result"]["status"], "released")
+        self.assertIn("CHILD_RELEASED", output)
+        self.assertRegex(output, r"OWNED=[0-9a-f]{32}")
+        self.assertNotIn(release["token"], output)
+        with closing(sqlite3.connect(context.host_state_path)) as db:
+            self.assertEqual(json.loads(db.execute("SELECT document FROM state WHERE id=1").fetchone()[0])["records"], [])
+        with self.store._db() as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM native_bindings WHERE state='active'").fetchone()[0], 0)
+
+    @unittest.skipUnless(os.name == "nt" and shutil.which("pwsh"), "Windows PowerShell required")
     def test_real_batch_owner_protects_complete_worker_set(self) -> None:
         from unittest.mock import patch
         from msplatform.execution.native_artifact_controls import protect_native_controls

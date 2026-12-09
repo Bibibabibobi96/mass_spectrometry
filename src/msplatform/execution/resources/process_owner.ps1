@@ -36,7 +36,19 @@ function Test-NativeParentAlive {
 }
 $guards=[Collections.Generic.List[string]]::new()
 try{
-  $lease=Enter-HostExecutionLease -Role $request.role -Stage $request.stage -RunId $request.run_id
+  if($request.ContainsKey('child_owns_host_grants')){
+    if($request.child_owns_host_grants-isnot[bool]-or-not$request.child_owns_host_grants-or
+       $request.role-cne'GATE'-or$null-eq$request.limits-or-not$request.ContainsKey('native_artifact')-or
+       $env:MASS_SPECTROMETRY_HOST_RESOURCE_TOKEN-or$request.environment['MASS_SPECTROMETRY_HOST_RESOURCE_TOKEN']){
+      throw 'A grant-owning child requires a bounded protected GATE wrapper without an inherited token.'
+    }
+    # Keep this wrapper registered to its own light lease, but do not lend
+    # that grant to a provider that acquires the individual solver grants.
+    $budget=Get-HostResourceBudget -Role $request.role -Stage $request.stage
+    $lease=Enter-HostResourceStage -Role $request.role -Stage $request.stage -RunId $request.run_id -Budget $budget -NoEnvironment
+  }else{
+    $lease=Enter-HostExecutionLease -Role $request.role -Stage $request.stage -RunId $request.run_id
+  }
   if($request.ContainsKey('native_artifact')){
     $native=$request.native_artifact
     if($lease.inherited){throw 'Protected native operation requires its own non-inherited host owner.'}
