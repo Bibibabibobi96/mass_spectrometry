@@ -30,6 +30,14 @@ def render(value):
 
 
 class AssemblyPulseSelectionTests(unittest.TestCase):
+    def test_assembly_accepts_canonical_uppercase_source_digest(self):
+        baseline = binding()
+        canonical = dict(baseline, physical_source_sha256=baseline['physical_source_sha256'].upper())
+        self.assertEqual(render(canonical), render(baseline))
+        for invalid in ('G' * 64, 'A' * 63, 1):
+            with self.subTest(invalid=invalid), self.assertRaisesRegex(ValueError, 'physical source SHA-256'):
+                render(dict(baseline, physical_source_sha256=invalid))
+
     def test_rejects_clock_overlap_and_unsupported_window(self):
         for mutate, error in (
             (lambda b: b.update(clock_epoch_id='other'), 'clock mismatch'),

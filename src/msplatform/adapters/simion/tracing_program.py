@@ -76,7 +76,8 @@ def render_assembly_pulse_selection(binding: Mapping[str, Any], *, clock_epoch_i
             or not isinstance(clock_epoch_id, str) or not clock_epoch_id
             or binding['clock_epoch_id'] != clock_epoch_id):
         raise ValueError('assembly pulse clock mismatch or incomplete binding')
-    if not re.fullmatch('[0-9a-f]{64}', str(binding['physical_source_sha256'])):
+    physical_source = binding['physical_source_sha256']
+    if not isinstance(physical_source, str) or not re.fullmatch('[0-9a-fA-F]{64}', physical_source):
         raise ValueError('frozen physical source SHA-256 required')
     roles = binding['roles']
     if not isinstance(roles, list) or len(roles) != 3:
