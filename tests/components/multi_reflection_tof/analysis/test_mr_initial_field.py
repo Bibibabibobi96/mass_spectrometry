@@ -18,6 +18,7 @@ from msplatform.adapters.simion.mr_geometry import resolve_mr_geometry
 from msplatform.applications import mr_initial_field as initial
 from msplatform.applications import mr_native_field as native
 from msplatform.applications import mr_operating_point as operating
+from msplatform.applications import mr_field_execution as fields
 from msplatform.applications.mr_field_execution import _hold_focused_mirror_sources, plan_focused_mirror_sampling
 from msplatform.applications.oa_focus_model import derive_focus_pa
 from msplatform.components.orthogonal_accelerator.two_zone_geometry import load_geometry_profile
@@ -164,6 +165,55 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
                 for label, count in (('parent', 3), ('window_0', 7), ('parent', 3))])
             with self.assertRaisesRegex(ValueError, 'not a native grid node'):
                 plan_focused_mirror_sampling(author, x_grid=dict(x, step_mm=.5, count=5), z_grid=z)
+
+    def test_focused_response_dispatches_the_sealed_request_and_lattice_without_rematerializing(self):
+        from msplatform.storage import ArtifactStore
+
+        model = read_current_physical_model(Path(self.request["physical_model"]["path"])).document
+        numerical = copy.deepcopy(model)
+        numerical["simion"]["numerical_profiles"]["native_static_field"]["target_layout"] = {
+            "parent": {"pitch_mm": [1.] * 3}, "windows": [{"pitch_mm": [.5] * 3} for _ in range(5)],
+        }
+        store = ArtifactStore(self.root / "store")
+        work = store.new_work()
+        for role in ("physical_model", "oa_component_contract", "oa_provider_plan"):
+            (work / f"{role}.json").write_bytes(Path(self.request[role]["path"]).read_bytes())
+        (work / "numerical_contract.json").write_text(json.dumps(numerical))
+        input_id = store.put_asset("conditions", "fixture", work)
+        focus = operating.Workpoint("oa-focus", operating.Design("fixture-assembly", input_id),
+                                    operating.Step.OA_FOCUS, None)
+        composition = json.loads(self.paths["composition_plan"].read_text())
+        controls = {k: self.request[k] for k in ("oa_geometry_profile_id", "surface_allowance_bytes_per_level",
+                    "resource_limits", "resource_budget", "refine_iteration_budget")}
+        controls.update(grid=dict(parent=dict(box_mm=[0, -162, -360, 96, 478, 360], pitch_mm=[1.] * 3),
+                                  windows=dict(five_region_margin_mm=5.)), maximum_committed_new_bytes=10**14)
+        options = dict(context=object(), controls=controls, x_grid=dict(start_mm=-15, step_mm=1, count=31),
+                       z_grid=dict(start_mm=-350, step_mm=1, count=701), committed_new_bytes=10**14)
+        with self.assertRaisesRegex(ValueError, "explicit native approval"):
+            fields.run_focused_mirror_response(store, focus, **options)
+
+        def inspect_request(req, *, artifact_store, focused_input_asset, oa_focus_run, **kwargs):
+            self.assertIs(artifact_store, store)
+            self.assertEqual(oa_focus_run, focus.run)
+            with store.claim_verified(focused_input_asset) as root:
+                self.assertEqual(req.request, root / "request.json")
+                authored = json.loads(req.request.read_text())
+                self.assertEqual(authored["composition_plan"], file_record(root / "composition_plan.json"))
+                self.assertEqual(json.loads((root / "composition_plan.json").read_text()), composition)
+                sampling = json.loads(req.sampling_plan.read_text())
+                self.assertEqual(sampling["source_request"], file_record(req.request))
+                self.assertEqual(sum(row["count"] for row in sampling["regional_ownership"]), 701)
+                self.assertNotIn("exact_k_manifest", authored)
+            return focused_input_asset
+
+        # Substitute admitted OA and final managed launch boundaries only;
+        # the native input compiler, lattice ownership and both Store seals are real.
+        with patch.object(operating, "hold_published_workpoint", return_value=nullcontext(focus)), patch.object(
+                operating, "resolve_focused_assembly", return_value=composition), patch.object(
+                fields, "run_mirror_response_basis", side_effect=inspect_request) as runner:
+            result = fields.run_focused_mirror_response(store, focus, approved_native=True, **options)
+            self.assertEqual(fields.run_focused_mirror_response(store, focus, approved_native=True, **options), result)
+            self.assertEqual(runner.call_count, 2)
 
     def test_geometry_derived_five_region_grid_uses_existing_field_compiler(self):
         from msplatform.components.multi_reflection_tof.native_field_science import plan_five_region_mirror_grid

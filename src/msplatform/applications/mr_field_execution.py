@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from functools import partial
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager
 from datetime import datetime
 from importlib.resources import files
 from pathlib import Path
@@ -618,6 +618,57 @@ def plan_focused_mirror_sampling(source_request: Path, *, x_grid: Mapping, z_gri
     return plan
 
 
+@contextmanager
+def _hold_focused_mirror_request(store, oa, *, controls, x_grid, z_grid):
+    """Bind the native request and physical sampling plan at a stable Store path."""
+    from msplatform.applications.mr_initial_field import GEOMETRY_MIRROR_RESPONSE_ROLE
+    from msplatform.applications.mr_operating_point import hold_published_workpoint, resolve_focused_assembly
+    from msplatform.execution.recorded_file_removal import write_json_atomic
+    from msplatform.inputs.mr_operations import MirrorResponseBasisRequest
+    from msplatform.io.file_identity import canonical_json_sha256
+
+    with hold_published_workpoint(store, oa.run) as saved:
+        if saved != oa:
+            raise ValueError('Mirror response requires the same sealed OA focus')
+        composition = resolve_focused_assembly(store, saved)
+        with store.claim_verified(saved.design.inputs) as inputs:
+            source = dict(controls, schema_version=1, role=GEOMETRY_MIRROR_RESPONSE_ROLE,
+                          response_groups=['B', 'C', 'D', 'E'], basis_normalization_v=10000.,
+                          diagnostic_ground_oa_detector=True)
+            source.update({role: file_record(inputs / (role + '.json')) for role in _MIRROR_GEOMETRY_INPUTS})
+            key = 'mr-focused-response:' + canonical_json_sha256([oa.run, source, x_grid, z_grid])
+            with store.claim_key(key) as cached:
+                if cached is not None:
+                    asset, root = cached
+                    yield asset, MirrorResponseBasisRequest(root / 'request.json', root / 'sampling_plan.json')
+                    return
+            with store.inplace_asset('conditions', key) as (asset, root, _, seal):
+                assembly_path = root / 'composition_plan.json'
+                request_path = root / 'request.json'
+                sampling_path = root / 'sampling_plan.json'
+                write_json_atomic(assembly_path, composition)
+                write_json_atomic(request_path, dict(source, composition_plan=file_record(assembly_path)))
+                try:
+                    plan = plan_focused_mirror_sampling(request_path, x_grid=x_grid, z_grid=z_grid)
+                except (OSError, ValueError) as failure:
+                    seal(failure_reason=str(failure))
+                    raise
+                write_json_atomic(sampling_path, plan)
+                seal()
+                yield asset, MirrorResponseBasisRequest(request_path, sampling_path)
+
+
+def run_focused_mirror_response(store, oa, *, context, controls, x_grid, z_grid, committed_new_bytes,
+                                approved_native=False, run_id=None):
+    """Run the existing guarded regional solver directly from the saved OA focus."""
+    if approved_native is not True:
+        raise ValueError('Focused mirror response requires explicit native approval')
+    with _hold_focused_mirror_request(store, oa, controls=controls, x_grid=x_grid, z_grid=z_grid) as (asset, req):
+        return run_mirror_response_basis(req, context=context, artifact_store=store,
+            approved_native=approved_native, run_id=run_id, committed_new_bytes=committed_new_bytes,
+            oa_focus_run=oa.run, focused_input_asset=asset)
+
+
 def _admit_mirror_response_member(held, artifact_store, record, *, group, expected, source, source_record):
     from msplatform.applications.mr_condition_sources import enter_native_stage, stage_output
     from msplatform.io.manifest_records import record_path
@@ -684,7 +735,7 @@ def _mirror_provider_process_limits(limits):
 
 
 def run_mirror_response_basis(request, *, context, artifact_store, approved_native=False,
-                              run_id=None, committed_new_bytes=None, oa_focus_run=None):
+                              run_id=None, committed_new_bytes=None, oa_focus_run=None, focused_input_asset=None):
     """Publish four distinct paired responses and one sampled basis under one Store owner."""
     from msplatform.applications.mr_condition_sources import enter_native_stage, registered_native_manifest_record
     from msplatform.applications.mr_initial_field import (
@@ -740,8 +791,14 @@ def run_mirror_response_basis(request, *, context, artifact_store, approved_nati
         source = load_json_object(Path(source_guard['path']))
         sampling = load_json_object(Path(sampling_record['path']))
         fresh = source.get('role') == GEOMETRY_MIRROR_RESPONSE_ROLE
-        if fresh != (oa_focus_run is not None):
-            raise ValueError('Geometry-first response requires its sealed OA focus workpoint')
+        if fresh != (oa_focus_run is not None) or fresh != (focused_input_asset is not None):
+            raise ValueError('Geometry-first response requires its sealed OA focus workpoint and solver input')
+        if fresh:
+            archive = held.enter_context(artifact_store.claim_verified(focused_input_asset))
+            if (Path(source_guard['path']), Path(sampling_record['path'])) != (
+                archive / 'request.json', archive / 'sampling_plan.json',
+            ) or Path(source['composition_plan']['path']) != archive / 'composition_plan.json':
+                raise ValueError('Focused response paths differ from the sealed solver input')
         source_record = validate_file_record(sampling.get('source_request'), 'sampling source request')
         if any(source_record.get(key) != source_guard.get(key) for key in ('path', 'bytes', 'sha256', 'exists')):
             raise ValueError('Mirror sampling plan must bind the exact source request')
@@ -755,7 +812,7 @@ def run_mirror_response_basis(request, *, context, artifact_store, approved_nati
             bound[key] = current
         if fresh:
             design, bound['oa_focus_manifest'] = _hold_focused_mirror_sources(held, artifact_store, oa_focus_run, bound)
-            source_assets = (design.assembly, design.inputs)
+            source_assets = (design.assembly, design.inputs, focused_input_asset)
             plans = compile_geometry_mirror_responses(source)
         else:
             exact = registered_native_manifest_record(artifact_store, bound['exact_k_manifest']['path'])
