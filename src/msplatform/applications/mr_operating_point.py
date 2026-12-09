@@ -9,6 +9,7 @@ from contextlib import AbstractContextManager, ExitStack, contextmanager
 from dataclasses import dataclass, replace
 from enum import Enum
 import math
+from pathlib import Path
 from typing import TYPE_CHECKING, Protocol
 
 from msplatform.components.orthogonal_accelerator.accelerator_time_focus import (
@@ -18,7 +19,32 @@ from msplatform.contracts.rigid_transform import FramedPosition, FramedVector, P
 
 if TYPE_CHECKING:
     from msplatform.components.multi_reflection_tof.mirror_l0 import MirrorL0Design
-    from msplatform.components.multi_reflection_tof.mirror_sampled_axis import AxisBasis
+    from msplatform.components.multi_reflection_tof.mirror_sampled_axis import AxisBasis, AxisFieldResponseBasis
+
+
+def read_mirror_axis_field(
+    points: Path, responses: Mapping[str, Path], *,
+    sampler: str, frame: str, normalization_v: float,
+) -> "AxisFieldResponseBasis":
+    """Read each field response at the exact points sent to the solver."""
+    import numpy as np
+
+    from msplatform.components.multi_reflection_tof.mirror_sampled_axis import GROUPS, AxisFieldResponseBasis
+    from msplatform.io.paired_field_samples import POINTS, read_paired_field_points, read_paired_field_samples
+
+    if set(responses) != set(GROUPS):
+        raise ValueError("mirror axis field requires one response for each B–E electrode group")
+    ordered = read_paired_field_points(points, coordinate_frame=frame).sort_values("point_id").reset_index(drop=True)
+    if (ordered[["x_mm", "y_mm"]] != 0.0).any().any():
+        raise ValueError("mirror response points are off the local symmetry axis")
+    columns = []
+    for group in GROUPS:
+        field = read_paired_field_samples(responses[group], sampler=sampler, coordinate_frame=frame)
+        field = field.sort_values("point_id").reset_index(drop=True)
+        if not field[list(POINTS)].equals(ordered):
+            raise ValueError(f"{group} response differs from the requested mirror axis points")
+        columns.append(field["Ez_V_per_m"].to_numpy() * 1e-3)
+    return AxisFieldResponseBasis(ordered["z_mm"].to_numpy(), np.column_stack(columns), normalization_v)
 
 
 def mirror_turning_bands(

@@ -7,7 +7,7 @@ import unittest
 from msplatform.applications.mr_operating_point import (
     Design, Step, Workpoint, align_oa_focus, design_oa_seed, hold_published_workpoint,
     mirror_turning_bands, place_observed_oa_focus, publish_oa_focus_workpoint,
-    publish_workpoint, solve_mirror_seed, solve_operating_point,
+    publish_workpoint, read_mirror_axis_field, solve_mirror_seed, solve_operating_point,
 )
 from msplatform.contracts.rigid_transform import FramedPosition, PlaneSurface, RigidTransform
 
@@ -155,6 +155,39 @@ class OperatingPointTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "no observed focus crossing"):
             place_observed_oa_focus(
                 analyze([exit_event]), birth, symmetry_axis_point=axis_point, oa_pose=mount)
+
+    def test_axis_field_uses_requested_parquet_points_and_rejects_other_spacing(self):
+        from math import pi
+
+        import numpy as np
+        import pandas as pd
+
+        from msplatform.components.multi_reflection_tof.mirror_sampled_axis import GROUPS, reduced_period_from_basis
+        from msplatform.io.paired_field_samples import write_paired_field_points, write_paired_field_samples
+
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            for spacing in (1., .5):
+                z = np.arange(-8., 8. + spacing, spacing)
+                points = pd.DataFrame(dict(point_id=np.arange(len(z), dtype=np.int64),
+                                           x_mm=0., y_mm=0., z_mm=z))
+                point_file = root / f"points_{spacing}.parquet"
+                write_paired_field_points(point_file, points, coordinate_frame="mr")
+                responses = {}
+                for index, group in enumerate(GROUPS):
+                    path = root / f"{group}_{spacing}.parquet"
+                    field = points.assign(Ex_V_per_m=0., Ey_V_per_m=0.,
+                                          Ez_V_per_m=-2000. * z if index == 0 else 0.)
+                    write_paired_field_samples(path, field.iloc[::-1], sampler="simion", coordinate_frame="mr")
+                    responses[group] = path
+                basis = read_mirror_axis_field(point_file, responses, sampler="simion", frame="mr", normalization_v=1.)
+                period, turns = reduced_period_from_basis(basis, 9., (1., 0., 0., 0.))
+                self.assertEqual(turns, (-3., 3.))
+                self.assertAlmostEqual(period, pi)
+                if spacing == .5:
+                    responses[GROUPS[-1]] = root / f"{GROUPS[-1]}_1.0.parquet"
+                    with self.assertRaisesRegex(ValueError, "differs from the requested mirror axis points"):
+                        read_mirror_axis_field(point_file, responses, sampler="simion", frame="mr", normalization_v=1.)
 
     def test_traces_and_cold_reads_actual_oa_stage_without_a_private_format(self):
         from math import sqrt
