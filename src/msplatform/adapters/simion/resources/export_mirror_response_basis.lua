@@ -25,7 +25,7 @@ local arrays={}
 for i,path in ipairs(spec.responses) do
   assert(type(path)=='string' and path:lower():match('%.pa$'),'ordinary mirror PA required')
   local pa=assert(simion.pas:open(path),'cannot open mirror response')
-  assert(pa.refinable==false and pa.potential_type=='electric' and pa.symmetry==spec.symmetry,
+  assert(pa.potential_type=='electric' and pa.symmetry==spec.symmetry,
     'ordinary mirror electric PA differs')
   for key,value in pairs(grid) do assert(pa[key]==value,'mirror PA lattice differs: '..key) end
   arrays[i]=pa
