@@ -10,7 +10,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from msplatform.applications.mr_mirror_diagnostic import (
-    _compose_worker, _diagnostic_action, _hold_prepared_field, _materialization_bytes, _materialize_action,
+    _compose_worker, _diagnostic_action, _hold_member_geometry, _hold_prepared_field, _materialization_bytes, _materialize_action,
     _proposal_voltages, _publish_materialized_field, _run_probe,
 )
 from msplatform.adapters.simion.mr_static_field import compose_run
@@ -19,6 +19,27 @@ from msplatform.io.manifest_records import file_record
 
 
 class MirrorNativeProposalTests(unittest.TestCase):
+    def test_member_geometry_selects_unique_output_when_also_input(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'resolved_geometry.json'
+            path.write_text('{}', encoding='utf-8')
+            geometry = file_record(path, 'lightweight_optional')
+            manifest = {'inputs': {'resolved_geometry': geometry}, 'outputs': [geometry]}
+            def guard(records, *, outputs_only=False):
+                candidates = manifest['outputs'] if outputs_only else [*manifest['outputs'], *manifest['inputs'].values()]
+                for record in records:
+                    if candidates.count(record) != 1:
+                        raise ValueError('selected record is not uniquely bound by the stopped manifest')
+            self.assertEqual(_hold_member_geometry(manifest, guard), geometry)
+            manifest['outputs'].append(geometry)
+            with self.assertRaisesRegex(ValueError, 'not uniquely bound'):
+                _hold_member_geometry(manifest, guard)
+            manifest['outputs'].clear()
+            self.assertEqual(_hold_member_geometry(manifest, guard), geometry)
+            manifest['inputs']['duplicate'] = geometry
+            with self.assertRaisesRegex(ValueError, 'not uniquely bound'):
+                _hold_member_geometry(manifest, guard)
+
     def test_native_diagnostic_complete_three_energy_flow_remains_unqualified(self):
         from msplatform.components.multi_reflection_tof.mirror_period_comparison import build_period_probe_contract
 

@@ -34,6 +34,8 @@
 本机现有一套为 1,088,423,144 B，实际原生峰值与停止证据须由首次运行记录。失败周期门槛不派后续 L1。
 原生、采样轨迹共用同一返回映射 reducer；观察解析、三尺度比较和源／预算拒绝已做定向软件验证，
 不代表真实 Store、Workbench、碰撞、OA 母群或工作点接续已通过。
+首次公共调用在同一几何记录同时列为输入和输出时被唯一性保护拒绝，尚未物化或启动 SIMION。
+调用方现通过已有输出选择器持有该唯一输出，重复输出仍拒绝；未改共享保护或原封清单。
 
 区域碰撞实例采用同一套已合成层，不把 B/C/D/E 四响应伪称四个碰撞角色。区域入口通过
 SIMION 官方 [instance_adjust](https://simion.com/info/workbench_program_extensions.html#segment.instance_adjust)

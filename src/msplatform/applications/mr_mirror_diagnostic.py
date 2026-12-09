@@ -52,6 +52,14 @@ def _proposal_voltages(proposal: Mapping, *, response_record: Mapping,
     return list(map(float, values))
 
 
+def _hold_member_geometry(manifest, hold):
+    record = manifest['inputs']['resolved_geometry']
+    # Select the unique output if this same record was also declared as input.
+    # The source guard still checks its sealed identity and rejects duplicates.
+    hold([record], outputs_only=record in manifest['outputs'])
+    return record
+
+
 def _hold_proposal_sources(held: ExitStack, store, *, response_manifest: Path, proposal_path: Path):
     """Hold the real same-Store sample, its exact B--E producers and proposal.
 
@@ -110,7 +118,7 @@ def _hold_proposal_sources(held: ExitStack, store, *, response_manifest: Path, p
         geometry = absolute_stage_record(raw_geometry, root)
         if Path(geometry['path']) != Path(member['geometry_authority_path']):
             raise ValueError('Native mirror geometry escapes its sealed producer: ' + group)
-        hold([raw_geometry])
+        _hold_member_geometry(manifest, hold)
         if load_json_object(Path(geometry['path'])) != plans[group]['resolved_geometry']:
             raise ValueError('Native mirror geometry differs from the compiled source: ' + group)
         if geometry_record is None:
