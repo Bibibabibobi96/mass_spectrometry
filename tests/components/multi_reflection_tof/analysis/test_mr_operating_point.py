@@ -355,6 +355,8 @@ class OperatingPointTests(unittest.TestCase):
                 self.assertEqual(drift, Workpoint(drift_run, design, Step.DRIFT_PERIOD, mirror_run))
                 tuned = json.loads((cold.inspect_run(drift_run) / "drift_period.json").read_text())
                 self.assertNotEqual(tuned["turning_bands_mm"], result["turning_bands_mm"])
+                self.assertEqual(tuned["reference_state"], json.loads(
+                    (published / "oa_focus.json").read_text())["reference_state"])
                 expected = mirror_turning_bands(field, (1.05, 0., 0., 0.),
                     result["energies_per_charge_v"], margin_mm=.01)
                 self.assertEqual(tuned["turning_bands_mm"], [list(band) for band in expected])
@@ -451,8 +453,11 @@ class OperatingPointTests(unittest.TestCase):
             oa = Workpoint("oa", design, Step.OA_FOCUS, None)
             mirror = Workpoint("mirror", design, Step.MIRROR, oa.run)
             drift = Workpoint("drift", design, Step.DRIFT_PERIOD, mirror.run)
-            store = SimpleNamespace(inspect_run=lambda _: root,
-                                    claim_verified=lambda _: nullcontext(root))
+            def inspect(run):
+                self.assertEqual(run, drift.run, "P1 must not reopen the earlier runs")
+                return root
+
+            store = SimpleNamespace(inspect_run=inspect, claim_verified=lambda _: nullcontext(root))
             (root / "composition_plan.json").write_text("{}")
             pose = RigidTransform("mr", "assembly", ((0, -1, 0), (1, 0, 0), (0, 0, 1)), (4., 6., 30.))
             mass = 100 * AMU_KG
@@ -468,12 +473,12 @@ class OperatingPointTests(unittest.TestCase):
             focus = dict(frame_id="assembly", position_mm=list(pose.transform_position(
                 FramedPosition("mr", (0., -50., 0.))).coordinates_mm),
                 velocity_m_s=[0., 0., -speed], mass_kg=mass, charge_state=1)
-            (root / "oa_focus.json").write_text(json.dumps({"reference_state": focus}))
             saved_drift = root / "drift_period.json"
-            saved_drift.write_text(json.dumps({"target_slow_energy_per_charge_v": 5.}))
+            result = {"target_slow_energy_per_charge_v": 5., "reference_state": focus}
+            saved_drift.write_text(json.dumps(result))
             composition = dict(composition=dict(instances=[dict(
                 component_id="multi_reflection_tof", transform=pose.to_contract())]))
-            registry = {v.run: v for v in (oa, mirror, drift)}
+            registry = {drift.run: drift}
             with patch("msplatform.applications.mr_operating_point.hold_published_workpoint",
                        side_effect=lambda _store, key: nullcontext(registry[key])), patch(
                 "msplatform.assembly.resolve_assembly.read_current_assembly_plan", return_value=composition,
@@ -482,12 +487,11 @@ class OperatingPointTests(unittest.TestCase):
                 ray = plan_first_prism_seed(store, drift)
                 self.assertAlmostEqual(ray.prism_bias_v, sqrt(5 * 4000))
                 self.assertEqual((ray.entry_edge_index, ray.exit_edge_index), (2, 0))
-                saved_drift.write_text("{}")
+                saved_drift.write_text(json.dumps({"reference_state": focus}))
                 with self.assertRaisesRegex(ValueError, "drift-energy target is absent"):
                     plan_first_prism_seed(store, drift)
-                saved_drift.write_text(json.dumps({"target_slow_energy_per_charge_v": 5.}))
                 focus["position_mm"][1] += 3.
-                (root / "oa_focus.json").write_text(json.dumps({"reference_state": focus}))
+                saved_drift.write_text(json.dumps(result))
                 with self.assertRaisesRegex(ValueError, "reference ray inside the gap"):
                     plan_first_prism_seed(store, drift)
 

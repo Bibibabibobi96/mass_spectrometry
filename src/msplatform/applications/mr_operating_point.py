@@ -360,6 +360,10 @@ def publish_drift_period_workpoint(store, work, mirror: Workpoint, *, run_id: st
         if saved != mirror or saved.step is not Step.MIRROR:
             raise ValueError("drift-period tuning requires the sealed sampled mirror workpoint")
         upstream = load_json_object(store.inspect_run(saved.run) / "mirror.json")
+        focus = held.enter_context(hold_published_workpoint(store, saved.previous_run))
+        if focus.step is not Step.OA_FOCUS or focus.design != saved.design:
+            raise ValueError("drift-period tuning requires the same measured OA focus")
+        reference = load_json_object(store.inspect_run(focus.run) / "oa_focus.json")["reference_state"]
         response_run = upstream["response_run"]
         response = store.native_run_status(response_run)
         source, _, _, basis, _ = hold_sampled_mirror_response_pair(
@@ -373,7 +377,7 @@ def publish_drift_period_workpoint(store, work, mirror: Workpoint, *, run_id: st
             margin_mm=upstream["turning_margin_mm"],
         )
         write_json_atomic(work / "drift_period.json", dict(
-            result, response_run=response_run, turning_bands_mm=bands,
+            result, response_run=response_run, turning_bands_mm=bands, reference_state=reference,
         ))
         return publish_workpoint(store, work, saved.design, Step.DRIFT_PERIOD, saved,
                                  run_id=run_id, required_assets=(response["asset_id"],))
@@ -390,16 +394,12 @@ def plan_first_prism_seed(store, drift: Workpoint):
         current = held.enter_context(hold_published_workpoint(store, drift.run))
         if current != drift or current.step is not Step.DRIFT_PERIOD:
             raise ValueError("first prism requires the sealed drift-period workpoint")
-        mirror = held.enter_context(hold_published_workpoint(store, current.previous_run))
-        oa = held.enter_context(hold_published_workpoint(store, mirror.previous_run))
-        if (mirror.step, oa.step) != (Step.MIRROR, Step.OA_FOCUS) or mirror.design != oa.design or oa.design != drift.design:
-            raise ValueError("first prism requires the same measured OA focus")
-        focus = load_json_object(store.inspect_run(oa.run) / "oa_focus.json")["reference_state"]
-        drift_result = load_json_object(store.inspect_run(current.run) / "drift_period.json")
-        slow = drift_result.get("target_slow_energy_per_charge_v")
-        inputs = held.enter_context(store.claim_verified(oa.design.inputs))
+        result = load_json_object(store.inspect_run(current.run) / "drift_period.json")
+        focus = result["reference_state"]
+        slow = result.get("target_slow_energy_per_charge_v")
+        inputs = held.enter_context(store.claim_verified(current.design.inputs))
         contract = read_current_physical_model(inputs / "physical_model.json").document
-        to_mr = _mr_mount(store, oa.design).inverse()
+        to_mr = _mr_mount(store, current.design).inverse()
     x, y, z = to_mr.transform_position(FramedPosition(focus["frame_id"], tuple(focus["position_mm"]))).coordinates_mm
     _, vy, vz = to_mr.transform_vector(FramedVector(focus["frame_id"], tuple(focus["velocity_m_s"]))).components
     block = contract["prism_transport"]
