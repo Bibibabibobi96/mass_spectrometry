@@ -171,6 +171,21 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
             native.prepare_run(admitted, stage)
             gem = next((stage / "simion/parent").glob("*.gem"))
             self.assertEqual(gem.read_text(encoding="utf-8"), flight_plan["levels"]["parent"]["gem"])
+            bound = native.field_binding_spec(admitted, stage)
+            self.assertEqual(bound["role"], "mrtof_native_scalar_field_binding")
+            self.assertNotIn("instances", bound)
+            self.assertFalse(bound["fly_authorized"])
+            self.assertEqual(Path(bound["parent"]["pa_path"]), gem.with_name("c0_static.pa"))
+            self.assertEqual([(row["level_label"], row["parent_label"]) for row in bound["refinement_windows"]],
+                             [(label, admitted["levels"][label]["parent_label"])
+                              for label in admitted["window_labels"]])
+            from msplatform.applications.static_field_binding import load_binding
+            descriptor = stage / "field_binding.json"
+            descriptor.write_text(json.dumps(bound), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "unsupported static COMSOL field binding"):
+                load_binding(descriptor)
+            with self.assertRaisesRegex(ValueError, "cannot publish collision instances"):
+                native.field_binding_spec(dict(admitted, collision_instances=[{"role": "accelerator"}]), stage)
             (frozen / "request.json").write_text(json.dumps(dict(field_request, detector_voltage_v=21.876)),
                                                  encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "differs from its frozen request"):

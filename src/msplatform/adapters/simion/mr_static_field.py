@@ -546,9 +546,10 @@ def binding_spec(plan: dict[str, Any], run_directory: Path, *, identity_metadata
         }
 
     is_response = plan.get("role") == "mrtof_mirror_response_basis_plan"
-    if is_response and (plan.get("collision_instances") != [] or replacement_occupancy
+    scalar_only = plan.get("role") == "mrtof_geometry_transport_field_plan"
+    if (is_response or scalar_only) and (plan.get("collision_instances") != [] or replacement_occupancy
             or plan.get("fly_authorized") is not False or plan.get("qualification_passed") is not False):
-        raise ValueError("mirror response member must be a no-Fly basis without collision instances")
+        raise ValueError("standalone scalar fields cannot publish collision instances or flight qualification")
     parent = level("parent")
     windows = []
     for label in plan["window_labels"]:
@@ -560,7 +561,7 @@ def binding_spec(plan: dict[str, Any], run_directory: Path, *, identity_metadata
             active_box_mm=spec["active_box_mm"],
             parent_manifest=parent_source["manifest"] if parent_source else manifest,
         )
-        if is_response:
+        if is_response or scalar_only:
             window.update(level_label=label, parent_label=spec["parent_label"])
         windows.append(window)
     if is_response:
@@ -590,6 +591,10 @@ def binding_spec(plan: dict[str, Any], run_directory: Path, *, identity_metadata
         if windows:
             member["refinement_windows"] = windows
         return member
+    if scalar_only:
+        return dict(schema_version=1, role="mrtof_native_scalar_field_binding", manifest=manifest,
+                    parent=parent, refinement_windows=windows, fly_authorized=False,
+                    qualification_passed=False)
     if replacement_occupancy:
         instances = [
             {
