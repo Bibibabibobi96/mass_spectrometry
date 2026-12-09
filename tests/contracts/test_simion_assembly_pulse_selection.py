@@ -7,6 +7,7 @@ import unittest
 
 from msplatform.adapters.simion.tracing_program import render_assembly_pulse_selection, render_native_pulse_scalar
 from msplatform.adapters.simion.rf_tracing_program import render_assembly_pulse_controls
+from msplatform.adapters.simion.particle_source_wire import render_restart_fly2
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -64,20 +65,25 @@ class AssemblyPulseSelectionTests(unittest.TestCase):
             native(off, dict(on, refinement_windows=list(reversed(on["refinement_windows"]))))
         if not LUA.is_file():
             self.skipTest("standalone Lua unavailable")
-        plan = dict(rows=[dict(particle_id=91, instrument_time_us=4, particle_birth_time_us=4,
+        plan = dict(rows=[dict(particle_id=91, instrument_time_us=78, particle_birth_time_us=12,
                           velocity_x_m_s=1000, velocity_y_m_s=0, velocity_z_m_s=0)],
                     absolute_deadlines_us_by_particle_id={91:104},
-                    flight=dict(maximum_step_us=3, trajectory_quality=8),
+                    flight=dict(maximum_step_us=20, trajectory_quality=8),
                     observations=dict(plane_observations=[]))
         program, metadata = render_assembly_pulse_controls(plan, scalar_fields=(off,on),
             collision_slots=["physical_mirror","physical_detector"],
-            drive=dict(pulse=dict(mode="timed", time_us=5, width_us=2), clock=dict(clock_epoch_id="experiment")),
+            drive=dict(pulse=dict(mode="timed", time_us=80, width_us=5), clock=dict(clock_epoch_id="experiment")),
             geometry=dict(ideal_surface_projections=[]),
             native_sources={name:(RESOURCES/name).read_text(encoding='utf-8') for name in (
                 'rf_tracing.lua','pulse_timing_hook.lua','voltage_waveforms.lua','scalar_field_adapter.lua',
                 'split_scalar_field.lua')})
         self.assertEqual(metadata["native_instance_observations"]["slot_roles"],
                          ["physical_mirror","physical_detector"])
+        self.assertEqual(metadata["source_clock"]["original_birth_times_us"], [12])
+        row = plan["rows"][0]
+        fly2 = render_restart_fly2([dict(
+            mass_amu="100", charge_state="1", position_x_mm="-4", position_y_mm="4", position_z_mm="4",
+            **{f"velocity_{axis}_m_s": str(row[f"velocity_{axis}_m_s"]) for axis in "xyz"})])
         source = r"""
 local unpack=unpack or table.unpack
 local query={}
@@ -95,21 +101,30 @@ local carrier={scale=2,pa={dx_mm=0.5,dy_mm=1,dz_mm=1},wb_to_pa_orient=function(_
 simion.wb.instances[2]=carrier
 PROGRAM
 assert(segment.instance_adjust==nil)
-ion_number=1;ion_instance=2;ion_px_mm=-4;ion_py_mm=4;ion_pz_mm=4
+local beam
+local function standard_beam(b) beam=b; return b end
+local function vector(...) return {...} end
+local function particles(p) assert(p.coordinates==0 and #p==1) end
+FLY_SOURCE
+assert(beam.tob==0 and beam.velocity[1]==1)
+ion_number=1;ion_instance=2;ion_px_mm,ion_py_mm,ion_pz_mm=unpack(beam.position)
 local function check(elapsed, y, expected)
   ion_time_of_flight=elapsed;ion_py_mm=y
   segment.efield_adjust()
   assert(ion_instance==2 and ion_dvoltsx_gu==expected)
 end
-check(0.99,4,2)
+check(beam.tob,4,2)
+check(1.99,4,2)
 assert(query[#query-1]=='2_off.pa' and query[#query]=='2_on.pa')
-ion_time_of_flight=0.5;ion_time_step=3;segment.tstep_adjust()
-assert(ion_time_step==0.5) -- cap immediately before the ON edge
-check(1,4,20)
-check(3,4,2)
-check(1,6,30)
-check(1,7,10)
-""".replace("PROGRAM", program)
+ion_time_of_flight=0;ion_time_step=20;segment.tstep_adjust()
+assert(ion_time_step==2) -- cannot jump from 78 us past the pulse
+check(2,4,20)
+ion_time_step=20;segment.tstep_adjust()
+assert(ion_time_step==5) -- cannot jump past the 85 us OFF edge
+check(7,4,2)
+check(2,6,30)
+check(2,7,10)
+""".replace("PROGRAM", program).replace("FLY_SOURCE", fly2)
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory)/'replay.lua'
             path.write_text(source, encoding='utf-8')
