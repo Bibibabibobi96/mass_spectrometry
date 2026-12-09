@@ -16,53 +16,36 @@ from msplatform.inputs.mr_operations import MirrorResponseBasisRequest
 
 class MirrorResponseOwnerTests(unittest.TestCase):
     def test_native_authorization_and_tool_fail_before_store(self):
-        request = MirrorResponseBasisRequest(request=Path('request.json'), sampling_plan=Path('sampling.json'))
+        request = MirrorResponseBasisRequest(request=Path('request.json'))
         store = object()
         for approved, tools in ((False, {'simion': Path('missing')}), (True, {})):
             with self.subTest(approved=approved, tools=tools), self.assertRaises(ValueError):
                 owner.run_mirror_response_basis(request, context=SimpleNamespace(tools=tools),
                     artifact_store=store, approved_native=approved, committed_new_bytes=1)
 
-    def test_sampling_scope_binds_axis_and_full_slot_and_z(self):
-        model = {'mirror': {'beam_slot_width_mm': 30., 'theory_requirements': {
-            'real_3d_l0_voltage_family_profile': {'axis_probe_y_mm': 280.}}}}
-        grid = {'box_mm': [0., 270., -20., 20., 300., 20.], 'pitch_mm': [.5, .5, .5],
-                'dimensions': [41, 61, 81]}
-        def ownership(count):
-            return [dict(level_label='window_0', count=count)]
-        plan = dict(schema_version=2, role='mr_mirror_response_sampling_plan', source_request={}, axis_y_mm=280.,
-                    x_grid=dict(start_mm=-15., step_mm=.5, count=61),
-                    z_grid=dict(start_mm=-20., step_mm=.5, count=81), regional_ownership=ownership(81))
-        owner._validate_mirror_sampling_scope(plan, model, grid)
-        decimated = dict(plan, x_grid=dict(start_mm=-15., step_mm=1.5, count=21),
-                         z_grid=dict(start_mm=-20., step_mm=1., count=41), regional_ownership=ownership(41))
-        owner._validate_mirror_sampling_scope(decimated, model, grid)
-        missing_center = dict(plan, x_grid=dict(start_mm=-15., step_mm=2., count=16))
-        with self.assertRaisesRegex(ValueError, 'x=0 axis'):
-            owner._validate_mirror_sampling_scope(missing_center, model, grid)
-        for mutation in ({'schema_version': 1}, {'axis_y_mm': 279.},
-                         {'x_grid': dict(start_mm=-14.5, step_mm=.5, count=60)},
-                         {'z_grid': dict(start_mm=-20.5, step_mm=.5, count=81)}):
-            bad = copy.deepcopy(plan); bad.update(mutation)
-            with self.subTest(mutation=mutation), self.assertRaises(ValueError):
-                owner._validate_mirror_sampling_scope(bad, model, grid)
-
-    def test_sampling_validation_is_bound_to_varied_geometry_not_old_dimensions(self):
-        new_model = {'mirror': {'beam_slot_width_mm': 24., 'theory_requirements': {
-            'real_3d_l0_voltage_family_profile': {'axis_probe_y_mm': 202.}}}}
-        new_lattice = {'box_mm': [0., 180., -24., 16., 220., 24.], 'pitch_mm': [.5, 1., 1.],
-                       'dimensions': [33, 41, 49]}
-        sample = dict(schema_version=2, role='mr_mirror_response_sampling_plan', source_request={},
-                      axis_y_mm=202., x_grid=dict(start_mm=-12., step_mm=1., count=25),
-                      z_grid=dict(start_mm=-24., step_mm=1., count=49),
-                      regional_ownership=[dict(level_label='mirror_turn', count=20),
-                                          dict(level_label='parent', count=29)])
-        owner._validate_mirror_sampling_scope(sample, new_model, new_lattice)
-        self.assertNotEqual(new_model['mirror']['beam_slot_width_mm'], 30.)
-        previous_model = copy.deepcopy(new_model)
-        previous_model['mirror']['beam_slot_width_mm'] = 30.
-        with self.assertRaisesRegex(ValueError, 'exact slot'):
-            owner._validate_mirror_sampling_scope(sample, previous_model, new_lattice)
+    def test_sampling_is_derived_from_current_geometry_and_frozen_spacing(self):
+        for width, y, z0, z1 in ((4., 12.5, 0., 15.), (6.3, 202., -24.25, 30.25)):
+            with self.subTest(width=width, y=y, z0=z0, z1=z1):
+                model = {'mirror': {'beam_slot_width_mm': width, 'theory_requirements': {
+                    'real_3d_l0_voltage_family_profile': {
+                        'axis_probe_y_mm': y, 'response_grid_spacing_mm': .5}}}}
+                grid = dict(origin_mm=[0., y-2, z0-.5], pitch_mm=[.5]*3,
+                            dimensions=[17, 9, 130], symmetry='x')
+                window = dict(level_label='window_0', parent_label='parent', grid=grid,
+                              active_box_mm=[[-width/2, width/2], [y-1, y+1], [z0, z1]])
+                members = {group: dict(parent={'grid': grid}, refinement_windows=[window]) for group in 'BCDE'}
+                source = {'sha256': 'MODEL_SOURCE'}
+                sampling = owner._mirror_sampling_plan(members, model, source)
+                intervals = int(width)
+                self.assertEqual(sampling['x_grid'], dict(start_mm=-intervals*.5, step_mm=.5,
+                                                        count=2*intervals+1))
+                self.assertEqual(sampling['z_grid']['start_mm'], z0)
+                self.assertEqual(sampling['z_grid']['step_mm'], .5)
+                self.assertEqual(sampling['axis_y_mm'], y)
+                self.assertEqual(sampling['source_request'], source)
+                self.assertEqual(sampling['regional_ownership'], [
+                    dict(level_label='window_0', count=sampling['z_grid']['count'])])
+                self.assertEqual(model['mirror']['beam_slot_width_mm'], width)
 
     def test_regional_sampling_binds_priority_exact_seams_and_native_nodes(self):
         from copy import deepcopy
@@ -80,30 +63,24 @@ class MirrorResponseOwnerTests(unittest.TestCase):
         plan=dict(axis_y_mm=12.5,x_grid=dict(start_mm=-2.,step_mm=.5,count=9),
                   z_grid=dict(start_mm=0.,step_mm=.5,count=31))
         expected=[dict(level_label=f'window_{index}',count=6 if index<4 else 7) for index in range(5)]
-        owner._validate_mirror_sampling_scope(
-            dict(plan, schema_version=2, role='mr_mirror_response_sampling_plan', source_request={},
-                 regional_ownership=expected),
-            {'mirror': {'beam_slot_width_mm': 4., 'theory_requirements':
-                        {'real_3d_l0_voltage_family_profile': {'axis_probe_y_mm': 12.5}}}},
-            {'box_mm': [0.,10.,0.,4.,14.,15.], 'pitch_mm': parent['pitch_mm'], 'dimensions':parent['dimensions']},
-        )
-        result=owner._mirror_regional_segments(members,plan,expected)
+        plan['regional_ownership'] = expected
+        result = owner._mirror_regional_segments(members, plan)
         self.assertEqual([level for level,_,_ in result],[f'window_{i}' for i in range(5)])
         self.assertEqual(result[1][2],dict(start=0,step=1,count=6))
         self.assertEqual(result[-1][2],dict(start=0,step=1,count=7))
         bad=deepcopy(members);bad['E']['refinement_windows'].reverse()
         with self.assertRaisesRegex(ValueError,'priority differ'):
-            owner._mirror_regional_segments(bad,plan,expected)
+            owner._mirror_regional_segments(bad, plan)
         with self.assertRaisesRegex(ValueError,'declared seam'):
-            owner._mirror_regional_segments(members,plan,expected[::-1])
+            owner._mirror_regional_segments(members, dict(plan, regional_ownership=expected[::-1]))
         bad=deepcopy(members)
         for member in bad.values():member['refinement_windows'][0]['active_box_mm'][0][1]=1.
         with self.assertRaisesRegex(ValueError,'multiple regional'):
-            owner._mirror_regional_segments(bad,plan,expected)
+            owner._mirror_regional_segments(bad, plan)
         bad=deepcopy(members)
         for member in bad.values():member['refinement_windows'][0]['grid']['origin_mm'][2]+=.25
         with self.assertRaisesRegex(ValueError,'not a native grid node'):
-            owner._mirror_regional_segments(bad,plan,expected)
+            owner._mirror_regional_segments(bad, plan)
 
     def test_sampling_action_uses_one_guarded_operation_and_only_parquet_outputs(self):
         from msplatform.io.manifest_records import file_record
@@ -303,6 +280,9 @@ dofile(exporter)
             model = load_json_object(model_path)
             y = model['mirror']['theory_requirements']['real_3d_l0_voltage_family_profile']['axis_probe_y_mm']
             edge = model['mirror']['beam_slot_width_mm'] / 2
+            step = model['mirror']['theory_requirements']['real_3d_l0_voltage_family_profile']['response_grid_spacing_mm']
+            self.assertEqual(step, .5)
+            xs = [i*step for i in range(-int(edge/step), int(edge/step)+1)]
             source = dict(physical_model=file_record(model_path, 'required_evidence'), exact_k_manifest=exact)
             for name in ('numerical_contract','oa_component_contract','composition_plan','oa_provider_plan'):
                 opaque = root / (name + '.json')
@@ -311,22 +291,19 @@ dofile(exporter)
             source_path = root / 'response-author.json'
             source_path.write_text(json.dumps(source), encoding='utf-8')
             source_record = file_record(source_path, 'required_evidence')
-            labels = ('parent', 'window_0')
-            spans = [dict(level_label=name, count=3) for name in labels]
-            sampling = dict(schema_version=2, role='mr_mirror_response_sampling_plan', source_request=source_record,
-                            axis_y_mm=y, x_grid=dict(start_mm=-edge, step_mm=edge, count=3),
-                            z_grid=dict(start_mm=0., step_mm=1., count=6), regional_ownership=spans)
-            sample_path = root / 'sampling.json'
-            sample_path.write_text(json.dumps(sampling), encoding='utf-8')
+            labels = ('parent', 'window_0', 'window_1')
             field_limits = dict(limits)
             field_limits['wall_clock_seconds_by_solver'] = {'simion': field_limits.pop('wall_clock_seconds')}
             levels = {
-                name: dict(box_mm=[0., y, float(z), edge * 2, y + 1, end], pitch_mm=[edge, 1., 1.],
-                           dimensions=[3, 2, end - z + 1], resource_limits=field_limits)
-                for name,z,end in (('parent',0,5), ('window_0',3,5))
+                name: dict(box_mm=[0., y, float(z), edge * 2, y + 1, end], pitch_mm=[step, 1., .5],
+                           dimensions=[round(2*edge/step)+1, 2, round((end-z)/.5)+1], resource_limits=field_limits)
+                for name,z,end in (('parent',0,2.5), ('window_0',0,1), ('window_1',1.5,2.5))
             }
-            levels['window_0'].update(name='inert-window', parent_label='parent', active_box_mm=[[-edge,edge],[y,y+1],[3.,5.]])
-            plans = {group: dict(levels=levels, window_labels=['window_0'], active_electrode_ids=[i,i+5])
+            for name in labels[1:]:
+                box = levels[name]['box_mm']
+                levels[name].update(name=name, parent_label='parent',
+                                    active_box_mm=[[-edge,edge],[y,y+1],[box[2],box[5]]])
+            plans = {group: dict(levels=levels, window_labels=list(labels[1:]), active_electrode_ids=[i,i+5])
                      for i, group in enumerate('BCDE', 2)}
 
             def member_action(session, *, group):
@@ -377,7 +354,7 @@ import sys
 from msplatform.applications import mr_analysis as a, mr_field_execution as owner
 def inert(held, store, *, response_manifest):
     _, _, axis, _, transverse = owner.hold_sampled_mirror_response_pair(held, store, response_manifest)
-    assert axis.z_mm.tolist() == list(range(6)) and not transverse.electrode_mask.any()
+    assert axis.z_mm.tolist() == [i*.5 for i in range(6)] and not transverse.electrode_mask.any()
     row = dict(e_slice_index=0,e_voltage_v=52.,mirror_voltages_v=[0.,1.,2.,3.,52.],
                normalized_period_slopes_per_v=[0.,0.,0.],reduced_periods_mm_per_sqrt_v=[2.,2.,2.],
                turning_points_mm=[[-1.,1.]]*3,optimizer_success=True,optimizer_message='INERT_ONLY',
@@ -405,8 +382,9 @@ for kind in ('axis','field'):
               (('potential_v','ez_v_per_mm') if kind=='axis' else ('potential_v','ex_v_per_mm','ey_v_per_mm','ez_v_per_mm'))]
     with (d / (kind+'_wire.csv')).open('x',encoding='utf-8',newline='') as f:
         out=csv.writer(f);out.writerow(names)
-        for x in ((0,) if kind=='axis' else {(-edge,0,edge)!r}):
-            for z in range({offset},{offset+3}):
+        for x in ((0,) if kind=='axis' else {xs!r}):
+            for index in range({offset},{offset+3}):
+                z = index * .5
                 out.writerow([z]+[z,-z]*4 if kind=='axis' else [x,z,0]+[z,0,0,-z]*4)
 print('MIRROR_RESPONSE_SAMPLE=PASS')
 """
@@ -419,7 +397,7 @@ print('MIRROR_RESPONSE_SAMPLE=PASS')
 
             with (patch('msplatform.applications.mr_initial_field.compile_mirror_response_request',
                         return_value={'plans':plans}), patch.object(RunSession, 'run_process', observed)):
-                sample = calculate(MirrorResponseBasisRequest(source_path,sample_path,members), context=ctx,
+                sample = calculate(MirrorResponseBasisRequest(source_path, members), context=ctx,
                     artifact_store=store, approved_native=True, committed_new_bytes=budget,
                     run_id='20261208_175810__test__python__inert-response')
                 response_path = Path(sample['manifest']['path'])
@@ -654,7 +632,6 @@ print('MIRROR_RESPONSE_SAMPLE=PASS')
                 source[name] = file_record(path, 'required_evidence')
             request_path = root/'request.json'; request_path.write_text(json.dumps(source), encoding='utf8')
             source_record = file_record(request_path, 'required_evidence')
-            sample_path = root/'sample.json'; sample_path.write_text(json.dumps({'source_request': source_record, 'regional_ownership': [{'level_label': 'window_0', 'count': 3}]}), encoding='utf8')
             old_path = root/'old_b.json'; old_path.write_text('{}', encoding='utf8')
             tool = root/'inert.exe'; tool.write_bytes(b'')
             policy_path = root/'host.json'; policy_path.write_text(json.dumps({'stages': {'SIMION/mirror_response_sampling': 'p'},
@@ -694,7 +671,7 @@ print('MIRROR_RESPONSE_SAMPLE=PASS')
                 captures['operations'] = kwargs['expected_operation_ids']
                 captures['sample_action'] = kwargs['action']
                 return {'status': 'success'}
-            request = MirrorResponseBasisRequest(request=request_path, sampling_plan=sample_path, members={'B': old_path})
+            request = MirrorResponseBasisRequest(request=request_path, members={'B': old_path})
             cleared = dict.fromkeys(('MASS_SPECTROMETRY_HOST_RESOURCE_TOKEN',
                 'MASS_SPECTROMETRY_HOST_EXECUTION_LEASE_OWNER_PID', 'MASS_SPECTROMETRY_HOST_EXECUTION_LEASE_ROLE'), '')
             with (patch.dict(os.environ, cleared),
@@ -703,8 +680,9 @@ print('MIRROR_RESPONSE_SAMPLE=PASS')
                   patch('msplatform.applications.mr_condition_sources.enter_native_stage', return_value=(None, {'outputs': []}, None, None, lambda *a, **k: None)),
                   patch('msplatform.applications.mr_initial_field.compile_mirror_response_request', return_value=plans),
                   patch('msplatform.inputs.mr_physical_model.read_current_physical_model', return_value=SimpleNamespace(document={})),
-                  patch.object(owner, '_validate_mirror_sampling_scope'),
-                  patch.object(owner, '_planned_mirror_levels'), patch.object(owner, '_mirror_regional_segments'),
+                  patch.object(owner, '_planned_mirror_levels'),
+                  patch.object(owner, '_mirror_sampling_plan', return_value={
+                      'regional_ownership': [{'level_label': 'window_0', 'count': 3}]}),
                   patch.object(owner, '_admit_mirror_response_member', side_effect=admit),
                   patch('msplatform.execution.owner.standalone_native_store', side_effect=scope),
                   patch.object(owner, 'run_provider', side_effect=run_child), patch.object(owner, 'run_managed_stage', side_effect=run_sample)):
@@ -725,7 +703,7 @@ print('MIRROR_RESPONSE_SAMPLE=PASS')
                 wrong = root/'wrong.json'; wrong.write_text('{}', encoding='utf8')
                 with self.assertRaisesRegex(ValueError, 'wrong member'):
                     owner.run_mirror_response_basis(MirrorResponseBasisRequest(request=request_path,
-                        sampling_plan=sample_path, members={'B': wrong}), context=context, artifact_store=store,
+                        members={'B': wrong}), context=context, artifact_store=store,
                         approved_native=True, committed_new_bytes=70, run_id='20261208_120000__sim__simion__sample')
 
     def test_member_admission_rejects_wrong_group_and_holds_ordinary_pa(self):
