@@ -163,6 +163,39 @@ class Design:
     inputs: str  # Sealed physical and numerical inputs for this operating point.
 
 
+def publish_mirror_axis_points(
+    store, *, frame: str, extent_mm: tuple[float, float], spacing_mm: float,
+) -> str:
+    """Create the one exact requested axis grid for the solver and all consumers."""
+    import numpy as np
+    import pandas as pd
+
+    from msplatform.io.file_identity import canonical_json_sha256
+    from msplatform.io.paired_field_samples import write_paired_field_points
+
+    lower, upper = extent_mm
+    if not all(math.isfinite(value) for value in (lower, upper, spacing_mm)) or not (
+        lower < 0.0 < upper and spacing_mm > 0.0
+    ):
+        raise ValueError("mirror axis grid must cross zero with positive finite spacing")
+    bounds = lower / spacing_mm, upper / spacing_mm
+    # Keep the declared spacing. Changing it with linspace would silently
+    # move both the coordinates and the original source-plane location.
+    if not all(math.isfinite(value) and math.isclose(value, round(value), rel_tol=0.0, abs_tol=1e-10)
+               for value in bounds):
+        raise ValueError("mirror axis grid endpoints must be whole multiples of its spacing")
+    start, stop = map(round, bounds)
+    key = "mr-axis-points:" + canonical_json_sha256([frame, start, stop, float(spacing_mm)])
+    with store.claim_key(key) as existing:
+        if existing is not None:
+            return existing[0]
+    points = pd.DataFrame(dict(point_id=np.arange(stop - start + 1, dtype=np.int64),
+                               x_mm=0.0, y_mm=0.0, z_mm=np.arange(start, stop + 1) * spacing_mm))
+    work = store.new_work()
+    write_paired_field_points(work / "points.parquet", points, coordinate_frame=frame)
+    return store.put_asset("field_points", key, work)
+
+
 def mirror_axis_response_key(
     design: Design, points_asset: str, *, group: str, sampler: str,
     frame: str, normalization_v: float,

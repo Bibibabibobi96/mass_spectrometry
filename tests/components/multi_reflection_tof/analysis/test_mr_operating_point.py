@@ -6,7 +6,8 @@ import unittest
 
 from msplatform.applications.mr_operating_point import (
     Design, Step, Workpoint, align_oa_focus, design_oa_seed, hold_published_workpoint,
-    mirror_axis_response_key, mirror_turning_bands, place_observed_oa_focus, publish_oa_focus_workpoint,
+    mirror_axis_response_key, mirror_turning_bands, place_observed_oa_focus,
+    publish_mirror_axis_points, publish_oa_focus_workpoint,
     publish_sampled_mirror_workpoint, publish_workpoint, read_mirror_axis_field,
     solve_mirror_seed, solve_operating_point,
 )
@@ -161,10 +162,9 @@ class OperatingPointTests(unittest.TestCase):
         from math import pi
 
         import numpy as np
-        import pandas as pd
 
         from msplatform.components.multi_reflection_tof.mirror_sampled_axis import GROUPS, reduced_period_from_basis
-        from msplatform.io.paired_field_samples import write_paired_field_points, write_paired_field_samples
+        from msplatform.io.paired_field_samples import read_paired_field_points, write_paired_field_samples
         from msplatform.storage import ArtifactStore
 
         with TemporaryDirectory() as folder:
@@ -178,12 +178,13 @@ class OperatingPointTests(unittest.TestCase):
             design = Design(*ids)
             controls = dict(sampler="simion", frame="mr", normalization_v=1.)
             for spacing in (1., .5):
-                z = np.arange(-8., 8. + spacing, spacing)
-                points = pd.DataFrame(dict(point_id=np.arange(len(z), dtype=np.int64),
-                                           x_mm=0., y_mm=0., z_mm=z))
-                work = store.new_work()
-                write_paired_field_points(work / "points.parquet", points, coordinate_frame="mr")
-                point_asset = store.put_asset("field_points", f"points-{spacing}", work)
+                point_asset = publish_mirror_axis_points(store, frame="mr", extent_mm=(-7., 8.), spacing_mm=spacing)
+                self.assertEqual(publish_mirror_axis_points(
+                    store, frame="mr", extent_mm=(-7., 8.), spacing_mm=spacing), point_asset)
+                with store.claim_verified(point_asset) as point_dir:
+                    points = read_paired_field_points(point_dir / "points.parquet", coordinate_frame="mr")
+                z = points["z_mm"].to_numpy()
+                np.testing.assert_array_equal(z, np.arange(-7., 8. + spacing, spacing))
                 responses = {}
                 for index, group in enumerate(GROUPS):
                     work = store.new_work()
@@ -217,6 +218,8 @@ class OperatingPointTests(unittest.TestCase):
                         read_mirror_axis_field(store, design, point_asset, **controls)
                 else:
                     coarse_last = responses[GROUPS[-1]]
+            with self.assertRaisesRegex(ValueError, "whole multiples"):
+                publish_mirror_axis_points(store, frame="mr", extent_mm=(-7.25, 8.), spacing_mm=.5)
 
     def test_traces_and_cold_reads_actual_oa_stage_without_a_private_format(self):
         from math import pi, sqrt
