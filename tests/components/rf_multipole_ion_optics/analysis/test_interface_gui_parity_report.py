@@ -63,16 +63,17 @@ class InterfaceGuiParityReportTests(unittest.TestCase):
             report.parent.mkdir()
             report.write_text('TEST_ONLY damaged textual report; JSON/observations remain', encoding='utf-8')
             command = READER + r"""
-$actual=Read-InterfaceGuiParityReport -Path REPORT -ExpectedParticleIds @(9,41) -ObservationRoot OBS -ExpectedHits 1
+$actual=Read-InterfaceGuiParityReport -ExpectedParticleIds @(9,41) -ObservationRoot OBS -ExpectedHits 1
 if(-not$actual.source_binding_verified-or-not$actual.native_birth_echo_unavailable_saved_observation-or$actual.observed_state_parity_verified-or$actual.numerical_equivalence_status-cne'NOT_EVALUATED'){throw 'diagnostics promoted or unavailable echo erased'}
-# Only the existing native invocation is replaced; actual normal call -> reader
-# -> public-summary assignment executes from the original CLI AST.
-function Invoke-InterfaceComsolTask {param($Task,$Report,$Stage,$State);if($Stage-cne'gui'-or$Report-cne REPORT){throw 'GUI report binding differs'};$script:called=$true}
-$source=[IO.File]::ReadAllText(ENTRY)
+# Execute the actual native call operands, report consumer and summary assignment.
+# Only the proprietary launcher is inert; stopped-call custody is tested separately.
+function Invoke-InterfaceComsolTask {param($Task,$Report,$Stage,$State,$TrackedScratch,$RunConfigPath);if($Stage-cne'gui'-or$Report-cne REPORT){throw 'GUI report binding differs'};$script:called=$true}
 $call=$ast.Find({param($n)$n-is[Management.Automation.Language.CommandAst]-and$n.GetCommandName()-eq'Invoke-InterfaceComsolTask'-and$n.Extent.Text.Contains('-Stage gui')},$true)
 $consume=$ast.Find({param($n)$n-is[Management.Automation.Language.AssignmentStatementAst]-and$n.Left.Extent.Text-eq'$guiParity'},$true)
-$frozenCodeRoot='frozen';$guiVerifyReport=REPORT;$ownerState=@{};$solverSummary=@{source_ids=@(9,41);hits=1};$package=@{artifact_run_dir=PARENT}
-. ([scriptblock]::Create($source.Substring($call.Extent.StartOffset,$consume.Extent.EndOffset-$call.Extent.StartOffset)))
+$frozenCodeRoot='frozen';$guiVerifyReport=REPORT;$ownerState=@{};$solverSummary=@{hits=1};$package=@{artifact_run_dir=PARENT}
+$nativeScratch=PARENT;$configDraft=Join-Path PARENT 'run_config.json';$rawSourceEvidence=@{source_ids=@(9,41)}
+. ([scriptblock]::Create($call.Extent.Text))
+. ([scriptblock]::Create($consume.Extent.Text))
 $summary=$ast.Find({param($n)$n-is[Management.Automation.Language.AssignmentStatementAst]-and$n.Left.Extent.Text-eq'$publicSummary.gui_verification'},$true)
 $publicSummary=@{};. ([scriptblock]::Create($summary.Extent.Text))
 if(-not$script:called-or$publicSummary.gui_verification.observed_state_parity_verified-or-not$publicSummary.gui_verification.original_acceptance_verified){throw 'normal CLI did not preserve distinct GUI acceptance/diagnostics'}
@@ -80,7 +81,7 @@ $original=Get-Content (Join-Path OBS 'gui_verification.json') -Raw
 $unpaired=$original|ConvertFrom-Json -AsHashtable;$unpaired.common_stored_time_count=0;$unpaired.compared_finite_state_count=0
 foreach($key in @('maximum_position_error_mm','maximum_velocity_error_m_s','rms_position_component_error_mm','rms_velocity_component_error_m_s')){$unpaired[$key]=@()}
 $unpaired|ConvertTo-Json -Depth 32|Set-Content (Join-Path OBS 'gui_verification.json')
-$empty=Read-InterfaceGuiParityReport -Path REPORT -ExpectedParticleIds @(9,41) -ObservationRoot OBS -ExpectedHits 1
+$empty=Read-InterfaceGuiParityReport -ExpectedParticleIds @(9,41) -ObservationRoot OBS -ExpectedHits 1
 if($empty.observed_state_parity_verified-or$empty.compared_finite_state_count-ne0){throw 'empty shared observation was promoted to equivalence'}
 $original|Set-Content (Join-Path OBS 'gui_verification.json')
 foreach($kind in @('binding','science','echo','ids','parity','numerical','null_error','acceptance')){
@@ -96,16 +97,16 @@ foreach($kind in @('binding','science','echo','ids','parity','numerical','null_e
   'acceptance'{$bad.original_acceptance.hits=0;$expected='*acceptance is contradictory*'}
  }
  $bad|ConvertTo-Json -Depth 32|Set-Content (Join-Path OBS 'gui_verification.json')
- $caught=$false;try{$null=Read-InterfaceGuiParityReport -Path REPORT -ExpectedParticleIds @(9,41) -ObservationRoot OBS -ExpectedHits 1}catch{if($_.Exception.Message-notlike$expected){throw};$caught=$true}
+ $caught=$false;try{$null=Read-InterfaceGuiParityReport -ExpectedParticleIds @(9,41) -ObservationRoot OBS -ExpectedHits 1}catch{if($_.Exception.Message-notlike$expected){throw};$caught=$true}
  if(-not$caught){throw ('invalid report accepted: '+$kind)}
 }
 $original|Set-Content (Join-Path OBS 'gui_verification.json')
 Move-Item -LiteralPath (Join-Path OBS 'gui_verification.json') -Destination (Join-Path OBS 'gui_verification.saved')
-$caught=$false;try{$null=Read-InterfaceGuiParityReport -Path REPORT -ExpectedParticleIds @(9,41) -ObservationRoot OBS}catch{if($_.Exception.Message-notlike'*retained MAT*without COMSOL*'){throw};$caught=$true}
+$caught=$false;try{$null=Read-InterfaceGuiParityReport -ExpectedParticleIds @(9,41) -ObservationRoot OBS}catch{if($_.Exception.Message-notlike'*retained MAT*without COMSOL*'){throw};$caught=$true}
 if(-not$caught){throw 'retained observations did not identify zero-Compute analysis recovery'}
 Move-Item -LiteralPath (Join-Path OBS 'gui_verification.saved') -Destination (Join-Path OBS 'gui_verification.json')
 Remove-Item -LiteralPath (Join-Path OBS 'gui_observations_computed.mat')
-$caught=$false;try{$null=Read-InterfaceGuiParityReport -Path REPORT -ExpectedParticleIds @(9,41) -ObservationRoot OBS}catch{if($_.Exception.Message-notlike'*original observations are missing*'){throw};$caught=$true}
+$caught=$false;try{$null=Read-InterfaceGuiParityReport -ExpectedParticleIds @(9,41) -ObservationRoot OBS}catch{if($_.Exception.Message-notlike'*original observations are missing*'){throw};$caught=$true}
 if(-not$caught){throw 'missing actual observation accepted'}
 """
             command = command.replace('ENTRY', literal(CLI)).replace('REPORT', literal(report))
@@ -122,22 +123,23 @@ if(-not$caught){throw 'missing actual observation accepted'}
             receipt = dict(role='comsol_launcher_completion', run_id='fixture',
                            operations=[dict(operation_id='TEST_ONLY_stopped_native_fixture', observation=dict(
                                exit_confirmed=True, returncode=2))],
-                           host_release=dict(inherited=False, token='TEST_ONLY_fixture'))
+                           host_release=dict(inherited=False, token='TEST_ONLY_fixture', result={}, error=None))
             (root / 'logs/gui_completion.json').write_text(json.dumps(receipt), encoding='utf-8')
             command = READER + r"""
 . (Join-Path REPO 'src/msplatform/execution/resources/rf_store_worker.ps1')
 # Select the actual saved-GUI consumer without executing a finalizer or native task.
 function Invoke-InterfaceComsolTask {throw 'AnalyzeOnly must not invoke native'}
-$source=[IO.File]::ReadAllText(ENTRY)
-$start=$source.IndexOf("        `$guiEvidence=Join-Path")
-$end=$source.IndexOf('        Write-InterfaceCompletion -Status success -Summary $result',$start)
-if($start-lt0-or$end-lt$start){throw 'actual AnalyzeOnly GUI re-read block is missing'}
-$parentRoot=PARENT;$raw=@{source_ids=@(9,41)};$config=@{run_id='fixture'};$result=@{gui_verified=$false;new_solve_calls=0}
-. ([scriptblock]::Create($source.Substring($start,$end-$start)))
+$reader=$ast.Find({param($node)$node-is[Management.Automation.Language.AssignmentStatementAst]-and$node.Left.Extent.Text-ceq'$savedGui'},$true)
+$block=$reader.Parent
+while($block-and$block-isnot[Management.Automation.Language.IfStatementAst]){$block=$block.Parent}
+if(-not$block){throw 'actual AnalyzeOnly GUI re-read block is missing'}
+$parentRoot=PARENT;$config=@{run_id='fixture'};$result=@{gui_verified=$false;new_solve_calls=0}
+$guiIds=Join-Path $parentRoot 'protected_gui_ids.json';Set-Content -LiteralPath $guiIds -Value '[9,41]'
+. ([scriptblock]::Create($block.Extent.Text))
 if($guiWriter.operations.Count-ne1-or$guiWriter.operations[0].observation.returncode-ne2-or-not$guiWriter.operations[0].observation.exit_confirmed){throw 'GUI failed native completion was erased'}
-if($guiWriter.resource_releases.Count-ne1-or$guiWriter.resource_releases[0].release_id-cne'saved-gui'-or$guiWriter.resource_releases[0].completion_receipt.run_id-cne'fixture'){throw 'GUI release binding differs'}
+if($guiWriter.resource_releases.Count-ne1-or$guiWriter.resource_releases[0].release_id-cne'saved-gui'-or$guiWriter.resource_releases[0].completion_receipt.host_release.token-cne'TEST_ONLY_fixture'){throw 'GUI release binding differs'}
 if($result.gui_verified-or$result.gui_verification.status-cne'FAIL'-or$result.gui_verification.numerical_equivalence_status-cne'NOT_EVALUATED'-or$result.new_solve_calls-ne0){throw 'AnalyzeOnly changed old failed acceptance or invoked Compute'}
-$caught=$false;try{$null=Read-InterfaceGuiParityReport -Path 'unused' -ExpectedParticleIds @(9,41) -ObservationRoot (Join-Path $parentRoot 'results') -ExpectedHits 1}catch{if($_.Exception.Message-notlike'*original count/hit acceptance failed*'){throw};$caught=$true}
+$caught=$false;try{$null=Read-InterfaceGuiParityReport -ExpectedParticleIds @(9,41) -ObservationRoot (Join-Path $parentRoot 'results') -ExpectedHits 1}catch{if($_.Exception.Message-notlike'*original count/hit acceptance failed*'){throw};$caught=$true}
 if(-not$caught){throw 'normal acceptance failure was hidden'}
 """
             command = command.replace('ENTRY', literal(CLI)).replace('PARENT', literal(root))

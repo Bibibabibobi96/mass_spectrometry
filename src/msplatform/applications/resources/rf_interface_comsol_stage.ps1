@@ -96,7 +96,7 @@ $executionCapacityPaths = @('inputs/frozen_python_package.ps1') +
 . (Join-Path $packageRoot 'adapters/comsol/launcher/rf_interface_task.ps1')
 
 function Read-InterfaceGuiParityReport {
-    param([string]$Path,[long[]]$ExpectedParticleIds,[Parameter(Mandatory)][string]$ObservationRoot,
+    param([long[]]$ExpectedParticleIds,[Parameter(Mandatory)][string]$ObservationRoot,
       [int]$ExpectedHits=-1,[bool]$RequireAcceptance=$true)
     $jsonPath=Join-Path $ObservationRoot 'gui_verification.json'
     if(-not(Test-Path -LiteralPath $jsonPath -PathType Leaf)){
@@ -503,7 +503,7 @@ with guarded_input_records([json.loads(state_record)]):
             $guiWriter=@{operations=@($guiReceipt.operations|ForEach-Object{@{operation_id=$_.operation_id;observation=$_.observation;resource_release_id=$guiReleaseId}});resource_releases=@($guiReleases.ToArray())}
             if($guiWriter.operations.Count-ne1){throw 'Saved GUI actual operation count is unconfirmed.'}
             $parentNativeSummary=Get-Content (Join-Path $parentRoot 'results/solver_summary.json') -Raw -Encoding UTF8|ConvertFrom-Json
-            $savedGui=Read-InterfaceGuiParityReport -Path (Join-Path $parentRoot 'logs/comsol_gui_compute_report.txt') -ExpectedParticleIds @((Get-Content -LiteralPath $guiIds -Raw -Encoding UTF8|ConvertFrom-Json)) -ObservationRoot (Join-Path $parentRoot 'results') -ExpectedHits ([int]$parentNativeSummary.hits) -RequireAcceptance $false
+            $savedGui=Read-InterfaceGuiParityReport -ExpectedParticleIds @((Get-Content -LiteralPath $guiIds -Raw -Encoding UTF8|ConvertFrom-Json)) -ObservationRoot (Join-Path $parentRoot 'results') -ExpectedHits ([int]$parentNativeSummary.hits) -RequireAcceptance $false
             $result.gui_verification=$savedGui;$result.gui_verified=$savedGui.original_acceptance_verified
             $result.parent_gui_launcher_returncode=[int]$guiWriter.operations[0].observation.returncode
             $result.recovery_action='Existing GUI Compute observations re-read; original count/hit PASS or FAIL preserved, numerical equivalence NOT_EVALUATED.'
@@ -1087,7 +1087,7 @@ $frozenCountPolicy = Get-FrozenPythonPackageFile -Package $frozenPythonPackage -
     }
     if($null-ne$guiFailure){throw $guiFailure}
     $failureStage='comsol_gui_observed_parity_report'
-    $guiParity=Read-InterfaceGuiParityReport -Path $guiVerifyReport -ExpectedParticleIds @($rawSourceEvidence.source_ids) -ObservationRoot (Join-Path $package.artifact_run_dir 'results') -ExpectedHits ([int]$solverSummary.hits)
+    $guiParity=Read-InterfaceGuiParityReport -ExpectedParticleIds @($rawSourceEvidence.source_ids) -ObservationRoot (Join-Path $package.artifact_run_dir 'results') -ExpectedHits ([int]$solverSummary.hits)
     foreach ($name in $environmentNames | Where-Object {
         $_ -ne 'RFQUAD_RUN_CONFIG'
     }) {

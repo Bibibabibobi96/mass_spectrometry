@@ -159,7 +159,6 @@ parity.saved_native_birth_observation=savedBirth;parity.computed_native_birth_ob
 parity.native_birth_echo_unavailable_saved_observation=savedBirth.native_birth_echo_unavailable_saved_observation;
 parity.per_id_acceptance_difference_count=nnz(savedHits~=hits);
 writeGuiJson(fullfile(observationRoot,'gui_verification.json'),parity);
-fprintf(fid,'GUI_PARITY_JSON=%s\n',jsonencode(parity));
 fprintf(fid, 'PARTICLES=%d\n', numel(current.records));
 fprintf(fid, 'HITS=%d\n', sum(hits));
 fprintf(fid, 'TRANSMISSION=%.12g\n', mean(hits));

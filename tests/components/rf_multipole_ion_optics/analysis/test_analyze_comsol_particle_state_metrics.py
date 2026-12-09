@@ -123,8 +123,8 @@ $gui=Join-Path $Root 'private/gui_mapping.json'
 $rawSourceEvidence=Open-InterfaceRawSourceEvidence -ArtifactRunDir $Root -ExpectedParticles 2 -MappingPath $mapping -GuiMapping $gui
 try{
   $solverSummary=@{hits=0;source_ids=@(2,1)}
-  function Read-InterfaceGuiParityReport {param($Path,$ExpectedParticleIds,$ObservationRoot,$ExpectedHits) return $ExpectedParticleIds -join ','}
-  $guiVerifyReport='irrelevant';$package=@{artifact_run_dir=$Root}
+  function Read-InterfaceGuiParityReport {param($ExpectedParticleIds,$ObservationRoot,$ExpectedHits) return $ExpectedParticleIds -join ','}
+  $package=@{artifact_run_dir=$Root}
   $guiCall=@($ast.FindAll({param($n)$n-is[Management.Automation.Language.AssignmentStatementAst]-and$n.Left.Extent.Text-ceq'$guiParity'},$true))
   if($guiCall.Count-ne1){throw 'Actual live GUI ID binding is not unique.'}
   . ([scriptblock]::Create($guiCall[0].Extent.Text))
