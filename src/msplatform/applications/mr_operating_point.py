@@ -9,7 +9,6 @@ from contextlib import AbstractContextManager, ExitStack, contextmanager
 from dataclasses import dataclass, replace
 from enum import Enum
 import math
-from pathlib import Path
 from typing import TYPE_CHECKING, Protocol
 
 from msplatform.components.orthogonal_accelerator.accelerator_time_focus import (
@@ -19,32 +18,7 @@ from msplatform.contracts.rigid_transform import FramedPosition, FramedVector, P
 
 if TYPE_CHECKING:
     from msplatform.components.multi_reflection_tof.mirror_l0 import MirrorL0Design
-    from msplatform.components.multi_reflection_tof.mirror_sampled_axis import AxisBasis, AxisFieldResponseBasis
-
-
-def _read_mirror_axis_field(
-    points: Path, responses: Mapping[str, Path], *,
-    sampler: str, frame: str, normalization_v: float,
-) -> "AxisFieldResponseBasis":
-    """Read each field response at the exact points sent to the solver."""
-    import numpy as np
-
-    from msplatform.components.multi_reflection_tof.mirror_sampled_axis import GROUPS, AxisFieldResponseBasis
-    from msplatform.io.paired_field_samples import POINTS, read_paired_field_points, read_paired_field_samples
-
-    if set(responses) != set(GROUPS):
-        raise ValueError("mirror axis field requires one response for each B–E electrode group")
-    ordered = read_paired_field_points(points, coordinate_frame=frame).sort_values("point_id").reset_index(drop=True)
-    if (ordered[["x_mm", "y_mm"]] != 0.0).any().any():
-        raise ValueError("mirror response points are off the local symmetry axis")
-    columns = []
-    for group in GROUPS:
-        field = read_paired_field_samples(responses[group], sampler=sampler, coordinate_frame=frame)
-        field = field.sort_values("point_id").reset_index(drop=True)
-        if not field[list(POINTS)].equals(ordered):
-            raise ValueError(f"{group} response differs from the requested mirror axis points")
-        columns.append(field["Ez_V_per_m"].to_numpy() * 1e-3)
-    return AxisFieldResponseBasis(ordered["z_mm"].to_numpy(), np.column_stack(columns), normalization_v)
+    from msplatform.components.multi_reflection_tof.mirror_sampled_axis import AxisBasis
 
 
 def mirror_turning_bands(
@@ -161,90 +135,6 @@ class Step(str, Enum):
 class Design:
     assembly: str  # Sealed geometry and authored Assembly before the OA focus adjustment.
     inputs: str  # Sealed physical and numerical inputs for this operating point.
-
-
-def publish_mirror_axis_points(
-    store, *, frame: str, extent_mm: tuple[float, float], spacing_mm: float,
-) -> str:
-    """Create the one exact requested axis grid for the solver and all consumers."""
-    import numpy as np
-    import pandas as pd
-
-    from msplatform.io.file_identity import canonical_json_sha256
-    from msplatform.io.paired_field_samples import write_paired_field_points
-
-    lower, upper = extent_mm
-    if not all(math.isfinite(value) for value in (lower, upper, spacing_mm)) or not (
-        lower < 0.0 < upper and spacing_mm > 0.0
-    ):
-        raise ValueError("mirror axis grid must cross zero with positive finite spacing")
-    bounds = lower / spacing_mm, upper / spacing_mm
-    # Keep the declared spacing. Changing it with linspace would silently
-    # move both the coordinates and the original source-plane location.
-    if not all(math.isfinite(value) and math.isclose(value, round(value), rel_tol=0.0, abs_tol=1e-10)
-               for value in bounds):
-        raise ValueError("mirror axis grid endpoints must be whole multiples of its spacing")
-    start, stop = map(round, bounds)
-    key = "mr-axis-points:" + canonical_json_sha256([frame, start, stop, float(spacing_mm)])
-    with store.claim_key(key) as existing:
-        if existing is not None:
-            return existing[0]
-    points = pd.DataFrame(dict(point_id=np.arange(stop - start + 1, dtype=np.int64),
-                               x_mm=0.0, y_mm=0.0, z_mm=np.arange(start, stop + 1) * spacing_mm))
-    work = store.new_work()
-    write_paired_field_points(work / "points.parquet", points, coordinate_frame=frame)
-    return store.put_asset("field_points", key, work)
-
-
-def mirror_axis_response_key(
-    design: Design, points_asset: str, *, group: str, sampler: str,
-    frame: str, normalization_v: float,
-) -> str:
-    """Shared Store key for the producer and reader of one isolated drive response."""
-    from msplatform.components.multi_reflection_tof.mirror_sampled_axis import GROUPS
-    from msplatform.io.file_identity import canonical_json_sha256
-
-    if group not in GROUPS or sampler not in {"simion", "comsol"} or not frame:
-        raise ValueError("invalid mirror response group, sampler or frame")
-    normalization = float(normalization_v)
-    if not math.isfinite(normalization) or normalization <= 0.0:
-        raise ValueError("mirror response normalization must be positive and finite")
-    return "mr-axis-response:" + canonical_json_sha256([
-        design.assembly, design.inputs, points_asset, group, sampler, frame, normalization,
-    ])
-
-
-@contextmanager
-def _hold_mirror_axis_field(
-    store, design: Design, points_asset: str, *, sampler: str, frame: str, normalization_v: float,
-):
-    """Load stopped, verified responses for this design, grid and isolated drive."""
-    from msplatform.components.multi_reflection_tof.mirror_sampled_axis import GROUPS
-
-    with ExitStack() as held:
-        for role in (design.assembly, design.inputs):
-            held.enter_context(store.claim_verified(role))
-        points = held.enter_context(store.claim_verified(points_asset))
-        responses = {}
-        assets = [points_asset]
-        for group in GROUPS:
-            key = mirror_axis_response_key(design, points_asset, group=group, sampler=sampler,
-                                           frame=frame, normalization_v=normalization_v)
-            asset = held.enter_context(store.claim_key(key))
-            if asset is None:
-                raise ValueError(f"missing sealed {group} response for this design, grid and drive")
-            assets.append(asset[0])
-            responses[group] = asset[1] / "samples.parquet"
-        yield _read_mirror_axis_field(points / "points.parquet", responses, sampler=sampler,
-                                      frame=frame, normalization_v=normalization_v), tuple(assets)
-
-
-def read_mirror_axis_field(
-    store, design: Design, points_asset: str, *, sampler: str, frame: str, normalization_v: float,
-) -> "AxisFieldResponseBasis":
-    with _hold_mirror_axis_field(store, design, points_asset, sampler=sampler, frame=frame,
-                                 normalization_v=normalization_v) as (field, _):
-        return field
 
 
 @dataclass(frozen=True)
@@ -385,13 +275,14 @@ def solve_mirror_seed(
 
 
 def publish_sampled_mirror_workpoint(
-    store, work, oa: Workpoint, *, run_id: str, points_asset: str, sampler: str, frame: str,
-    normalization_v: float, seed_voltages_v: Sequence[float], voltage_bounds_v: Mapping[str, Sequence[float]],
+    store, work, oa: Workpoint, *, run_id: str, response_run: str,
+    seed_voltages_v: Sequence[float], voltage_bounds_v: Mapping[str, Sequence[float]],
     energy_offsets_v: tuple[float, float], slope_step_v: float, slope_tolerance_per_v: float,
     margin_mm: float, jacobian_relative_step: float, least_squares_relative_tolerance: float,
     maximum_evaluations: int,
 ) -> str:
-    """Fit one finite-field mirror member, holding the seed's E voltage fixed."""
+    """Fit directly against the stopped regional response published for this OA focus."""
+    from msplatform.applications.mr_field_execution import hold_sampled_mirror_response_pair
     from msplatform.components.multi_reflection_tof.mirror_sampled_axis import (
         GROUPS, solve_fixed_e_l0_member,
     )
@@ -416,8 +307,12 @@ def publish_sampled_mirror_workpoint(
                    for pair in voltage_bounds_v.values())
             or not voltage_bounds_v[GROUPS[-1]][0] <= seed[-1] <= voltage_bounds_v[GROUPS[-1]][1]):
         raise ValueError("sampled mirror requires valid B–E bounds and an E seed inside its bounds")
-    with _hold_mirror_axis_field(store, oa.design, points_asset, sampler=sampler, frame=frame,
-                                 normalization_v=normalization_v) as (field, assets):
+    response = store.native_run_status(response_run)
+    if response is None or response["state"] != "ready":
+        raise ValueError("mirror fit requires the stopped regional response in the same Store")
+    manifest_path = response["path"] / "runs" / response_run / "run_manifest.json"
+    with ExitStack() as held:
+        _, _, _, field, _ = hold_sampled_mirror_response_pair(held, store, manifest_path, oa_focus_run=oa.run)
         fitted = solve_fixed_e_l0_member(
             field, e_voltage_v=seed[-1], start_bcd_v=seed[:3], energies_v=energies,
             derivative_step_v=slope_step_v, bounds=voltage_bounds_v, slope_gate_per_v=slope_tolerance_per_v,
@@ -433,12 +328,10 @@ def publish_sampled_mirror_workpoint(
             "voltages_v": volts, "energies_per_charge_v": energies,
             "normalized_period_slopes_per_v": fitted["normalized_period_slopes_per_v"],
             "reduced_period_mm_per_sqrt_v": fitted["reduced_periods_mm_per_sqrt_v"][1],
-            "turning_bands_mm": bands, "points_asset": points_asset,
-            "response_assets": dict(zip(GROUPS, assets[1:], strict=True)),
-            "sampler": sampler, "frame": frame, "normalization_v": normalization_v,
+            "turning_bands_mm": bands, "response_run": response_run,
         })
         return publish_workpoint(store, work, oa.design, Step.MIRROR, oa,
-                                 run_id=run_id, required_assets=assets)
+                                 run_id=run_id, required_assets=(response["asset_id"],))
 
 
 @contextmanager
@@ -461,16 +354,12 @@ def hold_published_workpoint(store, run: str):
         } <= manifest["files"].keys():
             raise ValueError("OA focus workpoint lacks its recorded particle result")
     elif step is Step.MIRROR:
-        from msplatform.components.multi_reflection_tof.mirror_sampled_axis import GROUPS
-
         if not summary["previous_run"] or "mirror.json" not in manifest["files"]:
             raise ValueError("sampled mirror workpoint lacks its recorded field result")
         mirror = load_json_object(root / "mirror.json")
-        responses = mirror["response_assets"]
-        if set(responses) != set(GROUPS) or not {
-            mirror["points_asset"], *responses.values(),
-        } <= set(manifest["required_assets"]):
-            raise ValueError("sampled mirror workpoint lacks its retained field responses or grid")
+        response = store.native_run_status(mirror["response_run"])
+        if response is None or response["state"] != "ready" or response["asset_id"] not in manifest["required_assets"]:
+            raise ValueError("sampled mirror workpoint lacks its retained regional response")
     else:
         raise ValueError(f"{step.value} has no supported scientific result reader")
     design = Design(summary["assembly"], summary["conditions"])

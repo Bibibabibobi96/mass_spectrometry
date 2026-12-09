@@ -6,9 +6,8 @@ import unittest
 
 from msplatform.applications.mr_operating_point import (
     Design, Step, Workpoint, align_oa_focus, design_oa_seed, hold_published_workpoint,
-    mirror_axis_response_key, mirror_turning_bands, place_observed_oa_focus, plan_refined_mirror_field,
-    publish_mirror_axis_points, publish_oa_focus_workpoint,
-    publish_sampled_mirror_workpoint, publish_workpoint, read_mirror_axis_field,
+    mirror_turning_bands, place_observed_oa_focus, plan_refined_mirror_field, publish_oa_focus_workpoint,
+    publish_sampled_mirror_workpoint, publish_workpoint,
     solve_mirror_seed, solve_operating_point,
 )
 from msplatform.contracts.rigid_transform import FramedPosition, PlaneSurface, RigidTransform
@@ -198,80 +197,16 @@ class OperatingPointTests(unittest.TestCase):
             place_observed_oa_focus(
                 analyze([exit_event]), birth, symmetry_axis_point=axis_point, oa_pose=mount)
 
-    def test_axis_field_uses_requested_parquet_points_and_rejects_other_spacing(self):
-        from math import pi
-
-        import numpy as np
-
-        from msplatform.components.multi_reflection_tof.mirror_sampled_axis import GROUPS, reduced_period_from_basis
-        from msplatform.io.paired_field_samples import read_paired_field_points, write_paired_field_samples
-        from msplatform.storage import ArtifactStore
-
-        with TemporaryDirectory() as folder:
-            root = Path(folder)
-            store = ArtifactStore(root / "store")
-            ids = []
-            for role in ("geometry", "conditions"):
-                work = store.new_work()
-                (work / "input.json").write_text("{}", encoding="utf-8")
-                ids.append(store.put_asset(role, role, work))
-            design = Design(*ids)
-            controls = dict(sampler="simion", frame="mr", normalization_v=1.)
-            for spacing in (1., .5):
-                point_asset = publish_mirror_axis_points(store, frame="mr", extent_mm=(-7., 8.), spacing_mm=spacing)
-                self.assertEqual(publish_mirror_axis_points(
-                    store, frame="mr", extent_mm=(-7., 8.), spacing_mm=spacing), point_asset)
-                with store.claim_verified(point_asset) as point_dir:
-                    points = read_paired_field_points(point_dir / "points.parquet", coordinate_frame="mr")
-                z = points["z_mm"].to_numpy()
-                np.testing.assert_array_equal(z, np.arange(-7., 8. + spacing, spacing))
-                responses = {}
-                for index, group in enumerate(GROUPS):
-                    work = store.new_work()
-                    field = points.assign(Ex_V_per_m=0., Ey_V_per_m=0.,
-                                          Ez_V_per_m=-2000. * z if index == 0 else 0.)
-                    write_paired_field_samples(work / "samples.parquet", field.iloc[::-1],
-                                               sampler="simion", coordinate_frame="mr")
-                    if index == 0:
-                        wrong_key = mirror_axis_response_key(design, point_asset, group=GROUPS[1], **controls)
-                        store.put_asset("field_samples", wrong_key, work)
-                        with self.assertRaisesRegex(ValueError, "missing sealed mirror_B"):
-                            read_mirror_axis_field(store, design, point_asset, **controls)
-                        work = store.new_work()
-                        write_paired_field_samples(work / "samples.parquet", field.iloc[::-1],
-                                                   sampler="simion", coordinate_frame="mr")
-                    key = mirror_axis_response_key(design, point_asset, group=group, **controls)
-                    responses[group] = store.put_asset("field_samples", key, work)
-                basis = read_mirror_axis_field(store, design, point_asset, **controls)
-                period, turns = reduced_period_from_basis(basis, 9., (1., 0., 0., 0.))
-                self.assertEqual(turns, (-3., 3.))
-                self.assertAlmostEqual(period, pi)
-                with self.assertRaisesRegex(ValueError, "missing sealed mirror_B"):
-                    read_mirror_axis_field(store, design, point_asset, **dict(controls, normalization_v=2.))
-                if spacing == .5:
-                    work = store.new_work()
-                    with store.claim_verified(coarse_last) as coarse:
-                        (work / "samples.parquet").write_bytes((coarse / "samples.parquet").read_bytes())
-                    key = mirror_axis_response_key(design, point_asset, group=GROUPS[-1], **controls)
-                    store.put_asset("field_samples", key, work)
-                    with self.assertRaisesRegex(ValueError, "differs from the requested mirror axis points"):
-                        read_mirror_axis_field(store, design, point_asset, **controls)
-                else:
-                    coarse_last = responses[GROUPS[-1]]
-            with self.assertRaisesRegex(ValueError, "whole multiples"):
-                publish_mirror_axis_points(store, frame="mr", extent_mm=(-7.25, 8.), spacing_mm=.5)
-
     def test_traces_and_cold_reads_actual_oa_stage_without_a_private_format(self):
         from math import pi, sqrt
 
         import numpy as np
-        import pandas as pd
+        from unittest.mock import patch
 
         from msplatform.components.multi_reflection_tof.mirror_l0 import MirrorL0Design
-        from msplatform.components.multi_reflection_tof.mirror_sampled_axis import GROUPS
+        from msplatform.components.multi_reflection_tof.mirror_sampled_axis import GROUPS, AxisFieldResponseBasis
         from msplatform.contracts.particle_physics import AMU_KG, ELEMENTARY_CHARGE_C
         from msplatform.inputs.tracing_author import read_trace_author
-        from msplatform.io.paired_field_samples import write_paired_field_points, write_paired_field_samples
         from msplatform.results.particle_data import read_particle_data, write_particle_data
         from msplatform.storage import ArtifactStore
         from msplatform.tracing import trace_particles
@@ -344,35 +279,47 @@ class OperatingPointTests(unittest.TestCase):
                 solve_mirror_seed(cold, point, geometry,
                     **dict(options, maximum_evaluations=1, slope_tolerance_per_v=1e-14))
             z = np.arange(-240., 241.)
-            samples = pd.DataFrame(dict(point_id=np.arange(len(z), dtype=np.int64), x_mm=0., y_mm=0., z_mm=z))
-            work = cold.new_work()
-            write_paired_field_points(work / "points.parquet", samples, coordinate_frame="mr")
-            point_asset = cold.put_asset("field_points", "mirror-points", work)
-            controls = dict(sampler="simion", frame="mr", normalization_v=1.)
-            responses = []
-            for index, group in enumerate(GROUPS):
-                work = cold.new_work()
-                write_paired_field_samples(work / "samples.parquet", samples.assign(
-                    Ex_V_per_m=0., Ey_V_per_m=0., Ez_V_per_m=-640. * z if index == 0 else 0.),
-                    sampler="simion", coordinate_frame="mr")
-                response_key = mirror_axis_response_key(design, point_asset, group=group, **controls)
-                responses.append(cold.put_asset("field_samples", response_key, work))
+            # Software-only staged response: replace the native evidence reader, not the
+            # numerical fit, Store activation, checkpoint publication or cold reopen.
+            response_run = "mirror-responses"
+            with cold.inplace_asset("native_stage", response_run, run_id=response_run) as (
+                response_asset, response_root, _, seal,
+            ):
+                response_manifest = response_root / "runs" / response_run / "run_manifest.json"
+                response_manifest.parent.mkdir(parents=True)
+                response_manifest.write_text("{}", encoding="utf-8")
+                seal()
+            field = AxisFieldResponseBasis(z, np.column_stack((-6400. * z, *(0. * z for _ in range(3)))), 10000.)
+            def admitted_response(held, received_store, path, *, oa_focus_run):
+                self.assertIs(received_store, cold)
+                self.assertEqual((path, oa_focus_run), (response_manifest, run))
+                held.enter_context(cold.claim_verified(response_asset))
+                return None, None, None, field, None
+
             mirror_run, work = cold.begin_run()
-            with cold.run_writer(mirror_run):
+            with cold.run_writer(mirror_run), patch(
+                "msplatform.applications.mr_field_execution.hold_sampled_mirror_response_pair",
+                side_effect=admitted_response,
+            ) as reader:
                 cold.mark_running(mirror_run)
-                self.assertEqual(publish_sampled_mirror_workpoint(cold, work, point, run_id=mirror_run,
-                    points_asset=point_asset, seed_voltages_v=(1., 0., 0., 0.), energy_offsets_v=(-100., 100.),
+                options = dict(run_id=mirror_run, seed_voltages_v=(1., 0., 0., 0.),
+                    energy_offsets_v=(-100., 100.),
                     voltage_bounds_v=dict(zip(GROUPS, ((.5, 1.5), *[(-1., 1.)] * 3), strict=True)),
                     slope_step_v=1., slope_tolerance_per_v=1e-8, margin_mm=.01,
-                    jacobian_relative_step=1e-4, least_squares_relative_tolerance=1e-8,
-                    maximum_evaluations=10, **controls), mirror_run)
+                    jacobian_relative_step=1e-4, least_squares_relative_tolerance=1e-8, maximum_evaluations=10)
+                with self.assertRaisesRegex(ValueError, "same Store"):
+                    publish_sampled_mirror_workpoint(cold, work, point, response_run="absent", **options)
+                reader.assert_not_called()
+                self.assertEqual(publish_sampled_mirror_workpoint(
+                    cold, work, point, response_run=response_run, **options), mirror_run)
+                reader.assert_called_once()
             with hold_published_workpoint(cold, mirror_run) as mirror_point:
                 self.assertEqual(mirror_point, Workpoint(mirror_run, design, Step.MIRROR, run))
                 mirror_root = cold.inspect_run(mirror_run)
                 result = json.loads((mirror_root / "mirror.json").read_text(encoding="utf-8"))
                 self.assertAlmostEqual(result["reduced_period_mm_per_sqrt_v"], pi / sqrt(.32))
                 manifest = json.loads((mirror_root / "run_manifest.json").read_text(encoding="utf-8"))
-                self.assertEqual(set(manifest["required_assets"]), {point_asset, *responses, *assets[:2]})
+                self.assertEqual(set(manifest["required_assets"]), {response_asset, *assets[:2]})
             refined = plan_refined_mirror_field(cold, mirror_point, **mesh)
             self.assertEqual([w["pitch_mm"] for w in refined["windows"]], mesh["local_pitches_mm"])
             self.assertLess(refined["windows"][0]["active_box_mm"][2][0], result["turning_bands_mm"][1][0])
