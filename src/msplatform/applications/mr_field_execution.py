@@ -554,6 +554,39 @@ def plan_transport_pulse(held, store, *, field_manifests, field_request, drive, 
     return dict(program=program, observations=observations, carrier=carrier, collision=collision)
 
 
+def plan_transport_workbench(prepared, *, carrier_records, geometry_identity, source_identity,
+                             source_rows, run_directory, native_path_resource):
+    """Mount the generated world carrier at frozen physical coordinates."""
+    from msplatform.adapters.simion.tracing_workbench import plan_assembly_pulse_tracing_workbench
+
+    carrier, witness, state = map(Path, prepared['carrier'].declared_outputs)
+    expected = dict(source_record=carrier, witness_record=witness, state_record=state)
+    if 'surface_record' in carrier_records:
+        expected['surface_record'] = carrier.with_suffix('.pa-surf')
+    if set(carrier_records) != set(expected) or any(
+            Path(carrier_records[key]['path']).resolve() != path.resolve() for key, path in expected.items()):
+        raise ValueError('World workbench requires the planned collision carrier and witnesses.')
+
+    mesh = prepared['collision']
+    x0, y0, z0, x1, y1, z1 = mesh['box_mm']
+    grid = dict(zip(("nx", "ny", "nz", "dx_mm", "dy_mm", "dz_mm"),
+                    (*mesh["dimensions"], *mesh["pitch_mm"]), strict=True))
+    samples = mesh['physical_samples']
+    world = dict(carrier_records, role='world', x_mirror=True, grid=grid,
+        placement=dict(x_mm=x0, y_mm=y0, z_mm=z0, az_deg=0, el_deg=0, rt_deg=0, scale=1),
+        active_box_mm=[[-x1, x1], [y0, y1], [z0, z1]], physical_samples=samples)
+    probes = []
+    for metal in (True, False):
+        sample = next(row for row in samples if row['metal'] == metal)
+        x, y, z = (origin + step * i for origin, step, i in
+                   zip((x0, y0, z0), mesh['pitch_mm'], sample['gu'], strict=True))
+        probes.append(dict(label=sample['label'], scope='raw_domain', point_mm=[-x, y, z],
+                           expected_instance=1, expected_electrode=metal))
+    return plan_assembly_pulse_tracing_workbench(instances=[world], geometry_identity=geometry_identity,
+        source_identity=source_identity, cold_probes=probes, run_directory=run_directory,
+        program=prepared['program'], native_source_rows=source_rows, native_path_resource=native_path_resource)
+
+
 def hold_sampled_mirror_response_pair(held: ExitStack, artifact_store: ArtifactStore, response_manifest: Path,
                                       *, oa_focus_run=None):
     """Reopen a stopped same-Store regional response without accepting legacy CSV."""

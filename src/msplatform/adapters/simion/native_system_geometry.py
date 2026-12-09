@@ -253,6 +253,7 @@ def build_static_c0_gem(
         "geom_compare_scope": "frozen physical expression only; no mesh/field/trajectory qualification",
     }
     if collision_only:
+        report["box_mm"] = bounds
         report["pitch_mm"] = pitch
         report["physical_samples"] = physical_samples
         report["collision_native_ids"] = [

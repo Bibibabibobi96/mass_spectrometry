@@ -298,6 +298,27 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
                 self.assertIn("mirror_x=true", spec)
                 self.assertTrue(all(row["label"] in spec for row in sampled))
                 self.assertIn("off/c0_static.pa", prepared["program"])
+                world, witnesses, state = map(Path, carrier.declared_outputs)
+                artifact_paths = dict(source_record=world, surface_record=world.with_suffix(".pa-surf"),
+                                      witness_record=witnesses, state_record=state)
+                for path in artifact_paths.values():
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.write_bytes(path.name.encode())  # files stand in for a licensed producer
+                mount = dict(geometry_identity=file_record(gem), source_identity=file_record(frozen / "request.json"),
+                    source_rows=[{}], run_directory=stage, native_path_resource=resources / "native_run_path.lua")
+                files = {key:file_record(path) for key, path in artifact_paths.items()}
+                with self.assertRaisesRegex(ValueError, "planned collision carrier"):
+                    fields.plan_transport_workbench(prepared,
+                        carrier_records=dict(files, source_record=file_record(gem)), **mount)
+                with patch("msplatform.adapters.simion.tracing_workbench.render_restart_fly2",
+                           return_value="particles{coordinates=0}"):
+                    workbench = fields.plan_transport_workbench(prepared, carrier_records=files, **mount)
+                workbench_spec = workbench.materializations[str(stage / "inputs/tracing_iob.lua")]
+                self.assertIn(str(world), workbench_spec)
+                self.assertIn("1_instance_seed.iob", workbench_spec)
+                self.assertIn("x_mirror=true", workbench_spec)
+                self.assertTrue(all(row["label"] in workbench_spec for row in sampled))
+                self.assertEqual(workbench.operations[-1]["success_marker"], "ASSEMBLY_PULSE_TRACING_IOB_REOPEN=PASS")
                 self.assertEqual(prepared["observations"]["native_instance_observations"]["slot_roles"], ["world"])
             sources = dict(status="success", project="multi_reflection_tof",
                            outputs=[file_record(p) for p in sorted(paths)])
