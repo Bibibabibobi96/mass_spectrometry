@@ -233,7 +233,15 @@ try{
         $stage=$label+'_gem2pa';$timer=[Diagnostics.Stopwatch]::StartNew()
         $step=Invoke-ResourceBudgetedProcess @processArgs -ArgumentList @('--nogui','--noprompt','gem2pa',($basename+'.gem'),($basename+'.pa')) -RedirectStandardOutput (Join-Path $RunDirectory ('logs/'+$stage+'.log')) -RedirectStandardError (Join-Path $RunDirectory ('logs/'+$stage+'.stderr.log'))
         $timings[$stage]=$timer.Elapsed.TotalSeconds
-        if($step.exit_code-ne0-or-not(Test-Path -LiteralPath $pa)-or-not(Test-Path -LiteralPath ($pa+'-surf'))){throw 'gem2pa failed or PA/fractional companion absent.'}
+        if($step.exit_code-ne0-or-not(Test-Path -LiteralPath $pa -PathType Leaf)){throw 'gem2pa failed or ordinary PA absent.'}
+        $sidecar=$pa+'-surf'
+        $emptySurface=-not(Test-Path -LiteralPath $sidecar)
+        # Only the response binding contract already supports an explicitly
+        # empty local fractional surface. Verify that state in SIMION itself.
+        if($emptySurface-and(-not$isResponse-or$label-eq'parent'-or$level.ContainsKey('crop'))){throw 'Required fractional companion absent.'}
+        if(-not$emptySurface-and(-not(Test-Path -LiteralPath $sidecar -PathType Leaf)-or(Get-Item -LiteralPath $sidecar).Length-le0)){
+            throw 'Fractional companion is not a nonempty file.'
+        }
         $heavy=Get-HostResourceBudget -Role SIMION -Stage pa_refine
         foreach($key in $level.resource_budget.Keys){$heavy[$key]=$level.resource_budget[$key]}
         $lease=Update-HostResourceStage -Lease $lease -Stage pa_refine -Budget $heavy -RetainedMemoryBytes 0
@@ -256,10 +264,24 @@ try{
             if($label-eq'parent'){$arguments=@($arguments[0..3])+@('--skipped-point='+$skippedPointText)+@($arguments[4])}
             else{$arguments+=@($skippedPointText)}
         }
+        if($emptySurface){
+            if(-not$plan.refine_options.ContainsKey('skipped_point')){$arguments+=@('default')}
+            $arguments+=@('verify_empty_fractional_surface')
+        }
         $step=Invoke-ResourceBudgetedProcess @processArgs -ArgumentList $arguments -RedirectStandardOutput (Join-Path $RunDirectory ('logs/'+$stage+'.log')) -RedirectStandardError (Join-Path $RunDirectory ('logs/'+$stage+'.stderr.log'))
         $timings[$stage]=$timer.Elapsed.TotalSeconds
         if($null-ne$parentGuard){$parentGuard.Dispose();$parentGuard=$null}
-        if($step.exit_code-ne0-or-not(Test-Path -LiteralPath ($pa+'-surf'))){throw 'Native Refine failed or fractional companion lost.'}
+        if($step.exit_code-ne0-or-not(Test-Path -LiteralPath $pa -PathType Leaf)){throw 'Native Refine failed or ordinary PA absent.'}
+        if($emptySurface){
+            $nodes=[int64]$level.dimensions[0]*$level.dimensions[1]*$level.dimensions[2]
+            $evidence="DIRICHLET_PATCH_EMPTY_SURFACE=PASS before=$nodes after=$nodes"
+            if((Test-Path -LiteralPath $sidecar)-or-not(Select-String -LiteralPath (Join-Path $RunDirectory ('logs/'+$stage+'.log')) -Pattern ('^'+[regex]::Escape($evidence)+'$') -Quiet)){
+                throw 'Missing complete zero-offset evidence for absent fractional companion.'
+            }
+            $levelStatus[$label].fractional_surface='verified_empty'
+        }elseif(-not(Test-Path -LiteralPath $sidecar -PathType Leaf)-or(Get-Item -LiteralPath $sidecar).Length-le0){
+            throw 'Fractional companion lost during Native Refine.'
+        }
         $levelStatus[$label].refine_completed=$true
         if($label-eq'parent'){$parentDone=$true}
         $observed=Get-Content -LiteralPath $usage -Raw|ConvertFrom-Json

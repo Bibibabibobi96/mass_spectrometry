@@ -63,34 +63,56 @@ function source:potential_vc() return 3 end
 function source:close() end
 local target={nx=3,ny=3,nz=3,dx_mm=1,dy_mm=1,dz_mm=1}
 function target:point(x,y,z,p,e) if p==nil then return 0,false end end
+local opens=0
 function target:save() end
+function target:points()
+ local i=-1
+ return function()
+  i=i+1
+  if i==27 or (mode=='short_surface' and i==26) then return nil end
+  return i%3,math.floor(i/3)%3,math.floor(i/9)
+ end
+end
+function target:surface_info(x,y,z)
+ if x==1 and (mode=='nonempty_raw' or (opens==2 and mode=='nonempty_saved')) then return 0.2,nil,nil end
+end
 function target:close() end
 function target:refine(options)
  if mode=='default' then assert(options==nil)
- elseif mode=='convergence' then assert(options.convergence==1e-5 and options.skipped_point==nil)
+ elseif mode=='convergence' or arg[8] then assert(options.convergence==1e-5 and options.skipped_point==nil)
  else assert(options.convergence==1e-5 and options.skipped_point==(mode=='1')) end
  print('MOCK_REFINE_POLICY=PASS')
 end
 simion={pas={}}
-function simion.pas:open(path) return path=='target.pa' and target or source end
+function simion.pas:open(path)
+ if path=='target.pa' then opens=opens+1;return target end
+ return source
+end
 arg={'target.pa','source.pa','0,0,0','0,0,0','x_mirror_five_faces'}
 if mode~='default' then arg[6]='1e-5' end
-if mode~='default' and mode~='convergence' then arg[7]=mode end
+if mode=='empty_surface' or mode=='nonempty_raw' or mode=='nonempty_saved' or mode=='short_surface' then
+ arg[7]='default';arg[8]='verify_empty_fractional_surface'
+elseif mode~='default' and mode~='convergence' then arg[7]=mode end
 dofile(adapter)
 '''
         with tempfile.TemporaryDirectory() as directory:
             fixture = Path(directory) / "fixture.lua"
             fixture.write_text(code, encoding="utf-8")
-            for mode in ("default", "convergence", "0", "1", "false", "2"):
+            failures = {"false": "must be 0 or 1", "2": "must be 0 or 1",
+                        "nonempty_raw": "fractional surface offsets", "nonempty_saved": "fractional surface offsets",
+                        "short_surface": "fractional surface scan incomplete"}
+            for mode in ("default", "convergence", "0", "1", "empty_surface", *failures):
                 with self.subTest(mode=mode):
                     run = subprocess.run([str(lua), str(fixture), str(adapter), mode], cwd=directory,
                                          capture_output=True, text=True, timeout=30)
-                    if mode in ("false", "2"):
+                    if mode in failures:
                         self.assertNotEqual(run.returncode, 0)
-                        self.assertIn("must be 0 or 1", run.stderr)
+                        self.assertIn(failures[mode], run.stderr)
                     else:
                         self.assertEqual(run.returncode, 0, run.stdout+run.stderr)
                         self.assertIn("MOCK_REFINE_POLICY=PASS", run.stdout)
+                        if mode == "empty_surface":
+                            self.assertIn("DIRICHLET_PATCH_EMPTY_SURFACE=PASS before=27 after=27", run.stdout)
 
 
 if __name__ == "__main__":
