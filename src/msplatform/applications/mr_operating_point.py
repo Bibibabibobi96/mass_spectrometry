@@ -4,16 +4,41 @@ Each operation publishes its complete input for the next operation as a stopped
 Store run. This coordinator deals in sealed run references, not intermediate
 files, solver commands, numerical defaults or legacy workflow state.
 """
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from contextlib import AbstractContextManager, ExitStack, contextmanager
 from dataclasses import dataclass, replace
 from enum import Enum
-from typing import Protocol
+import math
+from typing import TYPE_CHECKING, Protocol
 
 from msplatform.components.orthogonal_accelerator.accelerator_time_focus import (
     AcceleratorState, solve_axial_time_focus,
 )
 from msplatform.contracts.rigid_transform import FramedPosition, PlaneSurface, RigidTransform
+
+if TYPE_CHECKING:
+    from msplatform.components.multi_reflection_tof.mirror_sampled_axis import AxisBasis
+
+
+def mirror_turning_bands(
+    axis: "AxisBasis", voltages_v: Sequence[float],
+    axial_energies_per_charge_v: Sequence[float], *, margin_mm: float,
+) -> tuple[tuple[float, float], tuple[float, float]]:
+    """Find both finest PA bands using the candidate axial energies and field."""
+    from msplatform.components.multi_reflection_tof.mirror_sampled_axis import first_mirror_turns
+
+    if not math.isfinite(margin_mm) or margin_mm < 0.0:
+        raise ValueError("mirror turn margin must be finite and nonnegative")
+    potential = axis.potential(voltages_v)
+    turns = [first_mirror_turns(potential, energy) for energy in axial_energies_per_charge_v]
+    if not turns:
+        raise ValueError("mirror refinement requires at least one axial energy")
+    negative, positive = zip(*turns, strict=True)
+    left = min(negative) - margin_mm, max(negative) + margin_mm
+    right = min(positive) - margin_mm, max(positive) + margin_mm
+    if not potential.x[0] <= left[0] <= left[1] < 0.0 < right[0] <= right[1] <= potential.x[-1]:
+        raise ValueError("mirror turning bands extend outside the sampled field or across its center")
+    return left, right
 
 
 def design_oa_seed(

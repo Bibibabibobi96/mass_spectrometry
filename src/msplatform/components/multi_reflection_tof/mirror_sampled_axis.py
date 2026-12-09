@@ -112,15 +112,21 @@ def _first_turn(interpolator: CubicSpline | PPoly, energy: float, direction: int
     raise ModelContractError("real-field voltage trial has no retained first mirror turn")
 
 
+def first_mirror_turns(potential: PPoly, axial_energy_per_charge_v: float) -> tuple[float, float]:
+    """Find the first turning point reached in each direction from the central plane."""
+    energy = float(axial_energy_per_charge_v)
+    if not math.isfinite(energy) or energy <= 0.0:
+        raise ModelContractError("real-field mirror energy must be positive")
+    return (_first_turn(potential, energy, -1, float(potential.x[0])),
+            _first_turn(potential, energy, 1, float(potential.x[-1])))
+
+
 def reduced_period_from_basis(
     basis: AxisBasis, energy_ev: float, voltages_v: Sequence[float],
 ) -> tuple[float, tuple[float, float]]:
     energy = float(energy_ev)
-    if not math.isfinite(energy) or energy <= 0.0:
-        raise ModelContractError("real-field mirror energy must be positive")
     potential = basis.potential(voltages_v)
-    left = _first_turn(potential, energy, -1, float(basis.z_mm[0]))
-    right = _first_turn(potential, energy, 1, float(basis.z_mm[-1]))
+    left, right = first_mirror_turns(potential, energy)
 
     def side(turn: float) -> float:
         length = abs(turn)

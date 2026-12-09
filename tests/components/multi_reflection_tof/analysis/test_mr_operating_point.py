@@ -5,7 +5,7 @@ import unittest
 
 from msplatform.applications.mr_operating_point import (
     Design, Step, Workpoint, align_oa_focus, design_oa_seed, hold_published_workpoint,
-    publish_workpoint, solve_operating_point,
+    mirror_turning_bands, publish_workpoint, solve_operating_point,
 )
 from msplatform.contracts.rigid_transform import FramedPosition, PlaneSurface, RigidTransform
 
@@ -101,6 +101,31 @@ class OperatingPointTests(unittest.TestCase):
                 self.assertAlmostEqual(state.intermediate_relative_v, gap2)
                 self.assertAlmostEqual(state.nominal_energy_per_charge_v, energy)
                 self.assertAlmostEqual(pose.translation_mm[2], drift)
+
+    def test_mirror_refinement_follows_axial_energy_and_field_not_fixed_z(self):
+        from math import pi, sqrt
+        import numpy as np
+        from msplatform.components.multi_reflection_tof.mirror_sampled_axis import (
+            AxisFieldResponseBasis, reduced_period_from_basis,
+        )
+
+        # E_z=-2z gives potential z². With four times the drive the
+        # same axial energies turn at half the distance from the center.
+        z = np.asarray([-10., -6., -2., 0., 1., 3., 6., 10.])
+        responses = np.column_stack((-2. * z, np.zeros((len(z), 3))))
+        field = AxisFieldResponseBasis(z, responses, 1.)
+        for drive, expected in ((1., ((-3.25, -1.75), (1.75, 3.25))),
+                                (4., ((-1.75, -.75), (.75, 1.75)))):
+            with self.subTest(drive=drive):
+                actual = mirror_turning_bands(field, (drive, 0., 0., 0.),
+                                              (4., 9.), margin_mm=.25)
+                np.testing.assert_allclose(actual, expected, rtol=0., atol=1e-12)
+                period, turns = reduced_period_from_basis(field, 9., (drive, 0., 0., 0.))
+                self.assertAlmostEqual(period, pi / sqrt(drive))
+                np.testing.assert_allclose(turns, (actual[0][0] + .25, actual[1][1] - .25),
+                                           rtol=0., atol=1e-12)
+        with self.assertRaisesRegex(ValueError, "no retained first mirror turn"):
+            mirror_turning_bands(field, (1., 0., 0., 0.), (121.,), margin_mm=0.)
 
     def test_store_checkpoint_reopens_with_dependency_and_rejects_modified_payload(self):
         from msplatform.storage import ArtifactStore
