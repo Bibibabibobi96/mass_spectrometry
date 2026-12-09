@@ -517,6 +517,36 @@ def hold_transport_field(held: ExitStack, store: ArtifactStore, manifest_path: P
     return read_native_scalar_binding(output('results/field_binding.json'), hold=hold)
 
 
+def plan_transport_pulse(held, store, *, field_manifests, field_request, drive, oa_instance,
+                         oa_electrodes, trace_plan, trace_geometry, native_sources):
+    """Prepare one continuous Program with the exact OA drive and physically independent collision GEM."""
+    from msplatform.adapters.simion.native_system_geometry import build_static_c0_gem
+    from msplatform.adapters.simion.rf_tracing_program import render_assembly_pulse_controls
+    from msplatform.assembly.models.oa_tof.split_fields import split_scalar_workpoints
+
+    if (set(field_manifests) != {'off', 'on'} or set(field_request) != {
+            'source_request', 'analyzer_voltages_v', 'detector_voltage_v'}):
+        raise ValueError('Transport needs two explicit phase manifests and one common physical condition')
+    phases = split_scalar_workpoints(dict(groups={oa_instance: drive['groups'][oa_instance]}))
+    if (set(oa_electrodes) != set(drive['groups'][oa_instance])
+            or any(type(i) is not int or i <= 0 for i in oa_electrodes.values())
+            or len(set(oa_electrodes.values())) != len(oa_electrodes)):
+        raise ValueError('Transport drive must cover the authoritative OA groups once')
+    requests = {phase: dict(field_request, schema_version=1, role='mr_geometry_transport_field_request',
+                oa_voltages_v={str(number): values[(oa_instance, group)] for group, number in oa_electrodes.items()})
+                for phase, values in phases.items()}
+    off, on = (hold_transport_field(held, store, field_manifests[phase], request=requests[phase])
+               for phase in ('off', 'on'))
+    program, observations = render_assembly_pulse_controls(trace_plan, scalar_fields=(off, on),
+        collision_slots=['world'], drive=drive, geometry=trace_geometry, native_sources=native_sources)
+    grid = off['grid']
+    collision_gem, collision = build_static_c0_gem(off['geometry'], off['authority'],
+        dict(box_mm=off['authority']['boundary_contract']['box_mm'],
+             pitch_mm=grid['pitch_mm'], dimensions=grid['dimensions'],
+             mirror_axes=['x'], surface='fractional'), boundary_mode='grounded_enclosure', collision_only=True)
+    return dict(program=program, observations=observations, collision_gem=collision_gem, collision=collision)
+
+
 def hold_sampled_mirror_response_pair(held: ExitStack, artifact_store: ArtifactStore, response_manifest: Path,
                                       *, oa_focus_run=None):
     """Reopen a stopped same-Store regional response without accepting legacy CSV."""

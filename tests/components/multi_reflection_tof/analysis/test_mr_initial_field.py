@@ -227,6 +227,33 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
             self.assertEqual(scalar["records"]["scalar_pa"], file_record(Path(bound["parent"]["pa_path"])))
             self.assertEqual([row["name"] for row in scalar["refinement_windows"]],
                              [row["name"] for row in bound["refinement_windows"]])
+            oa_electrodes = {f"group_{i}": i for i in oa_drive}
+            drive = dict(pulse=dict(mode="timed", time_us=80, width_us=5), clock=dict(clock_epoch_id="fixture"),
+                        groups=dict(accelerator={group: dict(kind="pulse", off_voltage_v=0., on_voltage_v=oa_drive[i])
+                                                 for group, i in oa_electrodes.items()}))
+            field_manifests = dict(off=self.root / "off/run_manifest.json", on=manifest)
+            off = dict(scalar, sources=dict(scalar["sources"], scalar_pa=str(self.root / "off/c0_static.pa")))
+            trace_plan = dict(rows=[dict(particle_id=91, instrument_time_us=78, particle_birth_time_us=12,
+                              velocity_x_m_s=1000, velocity_y_m_s=0, velocity_z_m_s=0)],
+                              absolute_deadlines_us_by_particle_id={91:104},
+                              flight=dict(maximum_step_us=20, trajectory_quality=8),
+                              observations=dict(plane_observations=[]))
+            common = {k: field_request[k] for k in ("source_request", "analyzer_voltages_v", "detector_voltage_v")}
+            resources = REPO / "src/msplatform/adapters/simion/resources"
+            with patch.object(fields, "hold_transport_field", side_effect=[off, scalar]) as protect, ExitStack() as held:
+                prepared = fields.plan_transport_pulse(held, store, field_manifests=field_manifests,
+                    field_request=common, drive=drive, oa_instance="accelerator", oa_electrodes=oa_electrodes,
+                    trace_plan=trace_plan, trace_geometry=dict(ideal_surface_projections=[]),
+                    native_sources={name:(resources/name).read_text(encoding="utf-8") for name in (
+                        "rf_tracing.lua", "pulse_timing_hook.lua", "voltage_waveforms.lua",
+                        "scalar_field_adapter.lua", "split_scalar_field.lua")})
+                self.assertEqual([row.args[2] for row in protect.call_args_list], list(field_manifests.values()))
+                self.assertEqual(protect.call_args_list[0].kwargs["request"]["oa_voltages_v"],
+                                 {str(i): 0. for i in oa_drive})
+                self.assertEqual(protect.call_args_list[1].kwargs["request"], field_request)
+                self.assertEqual(prepared["collision_gem"], occupied)
+                self.assertIn("off/c0_static.pa", prepared["program"])
+                self.assertEqual(prepared["observations"]["native_instance_observations"]["slot_roles"], ["world"])
             sources = dict(status="success", project="multi_reflection_tof",
                            outputs=[file_record(p) for p in sorted(paths)])
             manifest_record = file_record(manifest)
