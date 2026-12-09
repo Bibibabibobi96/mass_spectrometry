@@ -179,11 +179,33 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
             self.assertEqual([(row["level_label"], row["parent_label"]) for row in bound["refinement_windows"]],
                              [(label, admitted["levels"][label]["parent_label"])
                               for label in admitted["window_labels"]])
-            from msplatform.applications.static_field_binding import load_binding
-            descriptor = stage / "field_binding.json"
+            from msplatform.applications.static_field_binding import load_binding, read_native_scalar_binding
+            descriptor = stage / "results/field_binding.json"
+            descriptor.parent.mkdir()
             descriptor.write_text(json.dumps(bound), encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "unsupported static COMSOL field binding"):
                 load_binding(descriptor)
+            levels = [bound["parent"], *bound["refinement_windows"]]
+            # Inert payload identity fixture: no simulated field or native qualification.
+            for level in levels:
+                for name in ("pa_path", "surface_path"):
+                    Path(level[name]).write_bytes(name.encode())
+            paths = {Path(level[key]) for level in levels for key in (
+                "pa_path", "surface_path", "voltage_authority_path", "geometry_authority_path", "numerical_plan_path"
+            )} | {descriptor, frozen / "numerical_contract.json"}
+            manifest = stage / "run_manifest.json"
+            manifest.write_text(json.dumps(dict(status="success", outputs=[file_record(p) for p in sorted(paths)])),
+                                encoding="utf-8")
+            scalar = read_native_scalar_binding(descriptor)
+            self.assertEqual(scalar["records"]["scalar_pa"], file_record(Path(bound["parent"]["pa_path"])))
+            self.assertEqual([row["name"] for row in scalar["refinement_windows"]],
+                             [row["name"] for row in bound["refinement_windows"]])
+            original_descriptor = descriptor.read_text(encoding="utf-8")
+            altered = original_descriptor.replace('"name": "a"', '"name": "x"', 1)
+            self.assertNotEqual(altered, original_descriptor)
+            descriptor.write_text(altered, encoding="utf-8")
+            with self.assertRaisesRegex(AssertionError, "native scalar descriptor SHA-256 changed"):
+                read_native_scalar_binding(descriptor)
             with self.assertRaisesRegex(ValueError, "cannot publish collision instances"):
                 native.field_binding_spec(dict(admitted, collision_instances=[{"role": "accelerator"}]), stage)
             (frozen / "request.json").write_text(json.dumps(dict(field_request, detector_voltage_v=21.876)),

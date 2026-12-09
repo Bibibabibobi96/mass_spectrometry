@@ -252,16 +252,8 @@ def _load_native_level(spec: dict[str, Any]) -> dict[str, Any]:
                 records={**records, "surface": records.get("surface")})
 
 
-def _load_native_binding(binding: dict[str, Any], *, pure_response: bool = False) -> dict[str, Any]:
-    """Consume sealed native static fields, with independent explicit collision assets."""
-    provider = binding.get("accelerator_provider")
-    ip_replacement = provider == "ion_processor"
-    required = {"schema_version", "role", "parent", "refinement_windows", "instances"}
-    if ip_replacement:
-        required |= {"accelerator_provider", "assembly_scope", "replacement_assembly"}
-    optional = {"consumer_view", "local_domain_update", "response_level_reuse"} if ip_replacement else {"consumer_view"}
-    if (binding.get("schema_version") != 1 or set(binding) - optional != required):
-        raise ValueError("unsupported native static binding declaration")
+def _load_native_scalar_levels(binding: dict[str, Any]) -> tuple[dict, list[dict]]:
+    """Resolve ordered scalar levels and their sealed solve ancestry."""
     base = _load_native_level(binding["parent"])
     view = _native_codec.validate_native_consumer_view(binding.get("consumer_view"))
     contract = _read(Path(_read(Path(base["numerical_plan_path"]))["numerical_contract_path"])) if view else None
@@ -352,6 +344,42 @@ def _load_native_binding(binding: dict[str, Any], *, pure_response: bool = False
                 raise ValueError("native boundary source contains a self-reference or cycle")
             visited.add(index)
             index = parents[index]
+    return base, windows
+
+
+@_within_record_lookup
+def read_native_scalar_binding(path: Path) -> dict[str, Any]:
+    """Resolve scalar-only handoff records; the caller must guard their bytes before use."""
+    binding = _read(path)
+    owner = path.resolve().parent.parent / "run_manifest.json"
+    if (set(binding) != {"schema_version", "role", "manifest", "parent", "refinement_windows",
+                         "fly_authorized", "qualification_passed"}
+            or type(binding["schema_version"]) is not int or binding["schema_version"] != 1
+            or binding["role"] != "mrtof_native_scalar_field_binding"
+            or binding["manifest"] != str(owner)
+            or binding["fly_authorized"] is not False or binding["qualification_passed"] is not False
+            or not isinstance(binding["refinement_windows"], list)
+            or any(row.get("manifest") != str(owner)
+                   for row in (binding["parent"], *binding["refinement_windows"]))):
+        raise ValueError("scalar field binding requires its single owner and no collision qualification")
+    descriptor = _record(owner, path)
+    verify_record("native scalar descriptor", descriptor, base_dir=owner.parent)
+    base, windows = _load_native_scalar_levels(binding)
+    return dict(base, refinement_windows=windows, descriptor_record=descriptor)
+
+
+def _load_native_binding(binding: dict[str, Any], *, pure_response: bool = False) -> dict[str, Any]:
+    """Consume sealed native static fields, with independent explicit collision assets."""
+    provider = binding.get("accelerator_provider")
+    ip_replacement = provider == "ion_processor"
+    required = {"schema_version", "role", "parent", "refinement_windows", "instances"}
+    if ip_replacement:
+        required |= {"accelerator_provider", "assembly_scope", "replacement_assembly"}
+    optional = {"consumer_view", "local_domain_update", "response_level_reuse"} if ip_replacement else {"consumer_view"}
+    if (binding.get("schema_version") != 1 or set(binding) - optional != required):
+        raise ValueError("unsupported native static binding declaration")
+    base, windows = _load_native_scalar_levels(binding)
+    authority, geometry = base["authority"], base["geometry"]
     instances = binding["instances"]
     roles = ["global_fallback", "native_corridor",
              "ion_processor_collision" if ip_replacement else "accelerator", "detector"]
