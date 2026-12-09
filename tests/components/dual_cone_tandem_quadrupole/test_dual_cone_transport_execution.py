@@ -367,7 +367,11 @@ class TracingBoundaryTests(unittest.TestCase):
                     numerics=request()["numerics"], source_count=2, source_particle_ids=[7, 101], limits={},
                     final_state=final, immutable_input_records=[file_record(iob, "required_evidence")], native_run="current-dual")
                 if scenario == "valid":
-                    metrics, transmitted = analyze_transport_flight(session, **arguments)
+                    from unittest.mock import patch
+                    frozen = final.read_bytes()
+                    with patch("tempfile.TemporaryDirectory", side_effect=AssertionError("secondary temporary CSV")):
+                        metrics, transmitted = analyze_transport_flight(session, **arguments)
+                    self.assertEqual(final.read_bytes(), frozen)
                     self.assertEqual(metrics["terminal_code_counts"], {"1": 1, "3": 1})
                     self.assertEqual([row["ion_number"] for row in transmitted], ["7"])
                     evidence = metrics["terminal_evidence"]
