@@ -53,6 +53,7 @@ $isConsumerView=$plan.operation-eq'crop_view'
 $isCollisionOverlay=$plan.operation-eq'collision_overlay'
 $occupancyNames=@('collision','ip_collision','detector','analyzer_collision_patch')
 $isResponse=$plan.ContainsKey('response_basis')-and$null-ne$plan.response_basis
+$isMirrorResponse=$plan['role']-ceq'mrtof_mirror_response_basis_plan'
 $newLevels=@($plan.execution_order|Where-Object{-not$plan.levels[$_].ContainsKey('reuse_source')})
 $cropWork=$null
 $croppedLevels=@($newLevels|Where-Object{$isConsumerView-or$plan.levels[$_].ContainsKey('crop')})
@@ -238,7 +239,7 @@ try{
         $emptySurface=-not(Test-Path -LiteralPath $sidecar)
         # Only the response binding contract already supports an explicitly
         # empty local fractional surface. Verify that state in SIMION itself.
-        if($emptySurface-and(-not$isResponse-or$label-eq'parent'-or$level.ContainsKey('crop'))){throw 'Required fractional companion absent.'}
+        if($emptySurface-and(-not$isMirrorResponse-or$label-eq'parent'-or$level.ContainsKey('crop'))){throw 'Required fractional companion absent.'}
         if(-not$emptySurface-and(-not(Test-Path -LiteralPath $sidecar -PathType Leaf)-or(Get-Item -LiteralPath $sidecar).Length-le0)){
             throw 'Fractional companion is not a nonempty file.'
         }
@@ -274,7 +275,7 @@ try{
         if($step.exit_code-ne0-or-not(Test-Path -LiteralPath $pa -PathType Leaf)){throw 'Native Refine failed or ordinary PA absent.'}
         if($emptySurface){
             $nodes=[int64]$level.dimensions[0]*$level.dimensions[1]*$level.dimensions[2]
-            $evidence="DIRICHLET_PATCH_EMPTY_SURFACE=PASS before=$nodes after=$nodes"
+            $evidence="DIRICHLET_PATCH_EMPTY_SURFACE=PASS nodes=$nodes"
             if((Test-Path -LiteralPath $sidecar)-or-not(Select-String -LiteralPath (Join-Path $RunDirectory ('logs/'+$stage+'.log')) -Pattern ('^'+[regex]::Escape($evidence)+'$') -Quiet)){
                 throw 'Missing complete zero-offset evidence for absent fractional companion.'
             }
@@ -317,7 +318,7 @@ try{
     $windowDone=(-not$isConsumerView-and-not$isCollisionOverlay)-and(@($plan.window_labels|Where-Object{-not$levelStatus[$_].completed}).Count-eq0)
     }
     $stage='binding_publication'
-    if($isResponse){$responseBasis=Join-Path $RunDirectory 'results/response_basis.json'}else{$fieldBinding=Join-Path $RunDirectory 'results/field_binding.json'}
+    if($isResponse-or$isMirrorResponse){$responseBasis=Join-Path $RunDirectory 'results/response_basis.json'}else{$fieldBinding=Join-Path $RunDirectory 'results/field_binding.json'}
     & {
         & $python -I -B -m $module --plan $planPath --run-directory $RunDirectory --binding
         if($LASTEXITCODE-ne0){throw 'Native binding metadata failed.'}

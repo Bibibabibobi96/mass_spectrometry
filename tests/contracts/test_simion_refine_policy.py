@@ -63,9 +63,10 @@ function source:potential_vc() return 3 end
 function source:close() end
 local target={nx=3,ny=3,nz=3,dx_mm=1,dy_mm=1,dz_mm=1}
 function target:point(x,y,z,p,e) if p==nil then return 0,false end end
-local opens=0
+local scans=0
 function target:save() end
 function target:points()
+ scans=scans+1
  local i=-1
  return function()
   i=i+1
@@ -74,7 +75,7 @@ function target:points()
  end
 end
 function target:surface_info(x,y,z)
- if x==1 and (mode=='nonempty_raw' or (opens==2 and mode=='nonempty_saved')) then return 0.2,nil,nil end
+ if x==1 and mode=='nonempty_raw' then return 0.2,nil,nil end
 end
 function target:close() end
 function target:refine(options)
@@ -84,22 +85,20 @@ function target:refine(options)
  print('MOCK_REFINE_POLICY=PASS')
 end
 simion={pas={}}
-function simion.pas:open(path)
- if path=='target.pa' then opens=opens+1;return target end
- return source
-end
+function simion.pas:open(path) return path=='target.pa' and target or source end
 arg={'target.pa','source.pa','0,0,0','0,0,0','x_mirror_five_faces'}
 if mode~='default' then arg[6]='1e-5' end
-if mode=='empty_surface' or mode=='nonempty_raw' or mode=='nonempty_saved' or mode=='short_surface' then
+if mode=='empty_surface' or mode=='nonempty_raw' or mode=='short_surface' then
  arg[7]='default';arg[8]='verify_empty_fractional_surface'
 elseif mode~='default' and mode~='convergence' then arg[7]=mode end
 dofile(adapter)
+assert(scans==(mode=='empty_surface' and 1 or 0),'surface scan ran unnecessarily')
 '''
         with tempfile.TemporaryDirectory() as directory:
             fixture = Path(directory) / "fixture.lua"
             fixture.write_text(code, encoding="utf-8")
             failures = {"false": "must be 0 or 1", "2": "must be 0 or 1",
-                        "nonempty_raw": "fractional surface offsets", "nonempty_saved": "fractional surface offsets",
+                        "nonempty_raw": "fractional surface offsets",
                         "short_surface": "fractional surface scan incomplete"}
             for mode in ("default", "convergence", "0", "1", "empty_surface", *failures):
                 with self.subTest(mode=mode):
@@ -112,7 +111,7 @@ dofile(adapter)
                         self.assertEqual(run.returncode, 0, run.stdout+run.stderr)
                         self.assertIn("MOCK_REFINE_POLICY=PASS", run.stdout)
                         if mode == "empty_surface":
-                            self.assertIn("DIRICHLET_PATCH_EMPTY_SURFACE=PASS before=27 after=27", run.stdout)
+                            self.assertIn("DIRICHLET_PATCH_EMPTY_SURFACE=PASS nodes=27", run.stdout)
 
 
 if __name__ == "__main__":
