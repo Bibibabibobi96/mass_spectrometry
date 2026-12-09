@@ -222,6 +222,53 @@ def _stripe_on_target_state(
     return materialized, state, kappa_prime
 
 
+def solve_sampled_drift_period(contract, axis_basis, mirror, e_bracket_v, *, e_tolerance_v):
+    """Close the declared stripe-on return phase while preserving the measured OA energy."""
+    from .mirror_sampled_axis import GROUPS, solve_fixed_e_l0_member
+
+    target = resolve_drift_phase_contract(contract).target_period_ratio
+    selector = contract["mirror"]["theory_requirements"]["exact_k_operating_point_selection"]
+    ratio_tol = _finite(selector["maximum_abs_numerical_k_residual"], "K residual tolerance")
+    voltage_tol = _finite(e_tolerance_v, "E voltage tolerance")
+    iterations = _positive_integer(selector["maximum_root_iterations"], "root iterations")
+    opts = mirror["fit_options"]
+    seed = mirror["voltages_v"]
+    low, high = map(float, e_bracket_v)
+    lower, upper = opts["bounds"][GROUPS[-1]]
+    if not lower <= low < high <= upper or ratio_tol <= 0 or voltage_tol <= 0:
+        raise ModelContractError("K solve requires a valid E-voltage bracket and positive tolerances")
+    energy = opts["energies_v"][1]
+    shape = build_native_stripe_shape_selection(contract).shape_root
+
+    def evaluate(voltage):
+        fitted = solve_fixed_e_l0_member(axis_basis, e_voltage_v=voltage, start_bcd_v=seed[:3], **opts)
+        if not fitted["l0_feasible"]:
+            raise ModelContractError("K solve left the qualified sampled mirror family")
+        period = fitted["reduced_periods_mm_per_sqrt_v"][1]
+        stripe, state, kappa_prime = _stripe_on_target_state(contract, shape,
+            energy_per_charge_v=energy, mirror_reduced_period_mm_per_sqrt_v=period)
+        return dict(voltages_v=fitted["mirror_voltages_v"][1:], axial_energy_per_charge_v=energy,
+                    reduced_period_mm_per_sqrt_v=period,
+                    normalized_period_slopes_per_v=fitted["normalized_period_slopes_per_v"],
+                    turning_points_mm=fitted["turning_points_mm"], stripe_seed_biases_v=stripe.stripe_biases_v, stripe_spatial_return_derivative=kappa_prime,
+                    target_period_ratio=target, calculated_period_ratio=state.predicted_oscillation_count,
+                    residual=_finite(state.predicted_oscillation_count - target, "K residual"))
+
+    left, right = evaluate(low), evaluate(high)
+    if abs(left["residual"]) <= ratio_tol:
+        return left
+    if abs(right["residual"]) <= ratio_tol:
+        return right
+    if left["residual"] * right["residual"] > 0:
+        raise ModelContractError("The declared E-voltage bracket does not contain the target drift-period ratio")
+    voltage = brentq(lambda value: evaluate(value)["residual"], low, high,
+                     xtol=voltage_tol, maxiter=iterations)
+    result = evaluate(voltage)
+    if abs(result["residual"]) > ratio_tol:
+        raise ModelContractError("Sampled mirror does not close the declared drift-period ratio")
+    return result
+
+
 def _slope_tolerance(contract: dict[str, Any], energies: tuple[float, float, float]) -> float:
     budget = contract["mirror"]["theory_requirements"]["l0_acceptance_budget"]
     return derive_mirror_l0_slope_tolerance_per_v(

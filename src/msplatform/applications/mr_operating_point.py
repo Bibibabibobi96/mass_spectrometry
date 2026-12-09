@@ -313,13 +313,11 @@ def publish_sampled_mirror_workpoint(
     manifest_path = response["path"] / "runs" / response_run / "run_manifest.json"
     with ExitStack() as held:
         _, _, _, field, _ = hold_sampled_mirror_response_pair(held, store, manifest_path, oa_focus_run=oa.run)
-        fitted = solve_fixed_e_l0_member(
-            field, e_voltage_v=seed[-1], start_bcd_v=seed[:3], energies_v=energies,
-            derivative_step_v=slope_step_v, bounds=voltage_bounds_v, slope_gate_per_v=slope_tolerance_per_v,
-            jacobian_relative_step=jacobian_relative_step,
-            least_squares_relative_tolerance=least_squares_relative_tolerance,
-            maximum_function_evaluations=maximum_evaluations,
-        )
+        fit_options = dict(energies_v=energies, derivative_step_v=slope_step_v, bounds=voltage_bounds_v,
+                           slope_gate_per_v=slope_tolerance_per_v, jacobian_relative_step=jacobian_relative_step,
+                           least_squares_relative_tolerance=least_squares_relative_tolerance,
+                           maximum_function_evaluations=maximum_evaluations)
+        fitted = solve_fixed_e_l0_member(field, e_voltage_v=seed[-1], start_bcd_v=seed[:3], **fit_options)
         if not fitted["l0_feasible"]:
             raise ValueError("sampled mirror voltage fit did not satisfy the declared slope tolerance")
         volts = fitted["mirror_voltages_v"][1:]
@@ -328,9 +326,35 @@ def publish_sampled_mirror_workpoint(
             "voltages_v": volts, "energies_per_charge_v": energies,
             "normalized_period_slopes_per_v": fitted["normalized_period_slopes_per_v"],
             "reduced_period_mm_per_sqrt_v": fitted["reduced_periods_mm_per_sqrt_v"][1],
-            "turning_bands_mm": bands, "response_run": response_run,
+            "turning_bands_mm": bands, "response_run": response_run, "fit_options": fit_options,
         })
         return publish_workpoint(store, work, oa.design, Step.MIRROR, oa,
+                                 run_id=run_id, required_assets=(response["asset_id"],))
+
+
+def publish_drift_period_workpoint(store, work, mirror: Workpoint, *, run_id: str, e_bracket_v, e_tolerance_v) -> str:
+    """Retune the held finite-field mirror to the same run's declared drift phase."""
+    from msplatform.applications.mr_field_execution import hold_sampled_mirror_response_pair
+    from msplatform.components.multi_reflection_tof.mirror_exact_k import solve_sampled_drift_period
+    from msplatform.execution.recorded_file_removal import write_json_atomic
+    from msplatform.inputs.mr_physical_model import read_current_physical_model
+    from msplatform.io.strict_json import load_json_object
+
+    with ExitStack() as held:
+        saved = held.enter_context(hold_published_workpoint(store, mirror.run))
+        if saved != mirror or saved.step is not Step.MIRROR:
+            raise ValueError("drift-period tuning requires the sealed sampled mirror workpoint")
+        upstream = load_json_object(store.inspect_run(saved.run) / "mirror.json")
+        response_run = upstream["response_run"]
+        response = store.native_run_status(response_run)
+        source, _, _, basis, _ = hold_sampled_mirror_response_pair(
+            held, store, response["path"] / "runs" / response_run / "run_manifest.json",
+            oa_focus_run=saved.previous_run,
+        )
+        contract = read_current_physical_model(source["physical_model"]["path"]).document
+        result = solve_sampled_drift_period(contract, basis, upstream, e_bracket_v, e_tolerance_v=e_tolerance_v)
+        write_json_atomic(work / "drift_period.json", dict(result, response_run=response_run))
+        return publish_workpoint(store, work, saved.design, Step.DRIFT_PERIOD, saved,
                                  run_id=run_id, required_assets=(response["asset_id"],))
 
 
@@ -353,13 +377,14 @@ def hold_published_workpoint(store, run: str):
             "particle_data/terminal_states.parquet", "particle_data/events.parquet",
         } <= manifest["files"].keys():
             raise ValueError("OA focus workpoint lacks its recorded particle result")
-    elif step is Step.MIRROR:
-        if not summary["previous_run"] or "mirror.json" not in manifest["files"]:
-            raise ValueError("sampled mirror workpoint lacks its recorded field result")
-        mirror = load_json_object(root / "mirror.json")
-        response = store.native_run_status(mirror["response_run"])
+    elif step in (Step.MIRROR, Step.DRIFT_PERIOD):
+        record = "mirror.json" if step is Step.MIRROR else "drift_period.json"
+        if not summary["previous_run"] or record not in manifest["files"]:
+            raise ValueError(f"{step.value} workpoint lacks its recorded result")
+        data = load_json_object(root / record)
+        response = store.native_run_status(data["response_run"])
         if response is None or response["state"] != "ready" or response["asset_id"] not in manifest["required_assets"]:
-            raise ValueError("sampled mirror workpoint lacks its retained regional response")
+            raise ValueError(f"{step.value} workpoint lacks its retained regional response")
     else:
         raise ValueError(f"{step.value} has no supported scientific result reader")
     design = Design(summary["assembly"], summary["conditions"])
