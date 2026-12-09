@@ -280,11 +280,13 @@ if($errors.Count){throw ($errors|Out-String)}
 $choice=@($ast.FindAll({param($node) $node-is[Management.Automation.Language.IfStatementAst]-and $node.Extent.Text.Contains('$responseBasis=Join-Path')},$true))
 if($choice.Count-ne1){throw 'Response publication choice not unique.'}
 $mode=@($ast.FindAll({param($node) $node-is[Management.Automation.Language.AssignmentStatementAst]-and $node.Left.Extent.Text-eq'$isResponse'},$true))
-if($mode.Count-ne1){throw 'Response mode assignment not unique.'}
+$mirrorMode=@($ast.FindAll({param($node) $node-is[Management.Automation.Language.AssignmentStatementAst]-and $node.Left.Extent.Text-eq'$isMirrorResponse'},$true))
+if($mode.Count-ne1-or$mirrorMode.Count-ne1){throw 'Response mode assignment not unique.'}
 $RunDirectory=$Root
 $rows=@()
-foreach($plan in @(@{},@{response_basis=$null},@{response_basis=@{axis='s1'}})){
+foreach($plan in @(@{},@{response_basis=$null},@{response_basis=@{axis='s1'}},@{role='mrtof_mirror_response_basis_plan'})){
  . ([scriptblock]::Create($mode[0].Extent.Text))
+ . ([scriptblock]::Create($mirrorMode[0].Extent.Text))
  $fieldBinding=$null;$responseBasis=$null
  . ([scriptblock]::Create($choice[0].Extent.Text))
  $rows+=@{response=$isResponse;field_binding=$fieldBinding;response_basis=$responseBasis}
@@ -295,14 +297,16 @@ $rows|ConvertTo-Json -Compress
                                     cwd=REPO_ROOT, timeout=30, capture_output=True,
                                     text=True, encoding='utf-8')
             self.assertEqual(result.returncode, 0, result.stderr)
-            ordinary, ordinary_null, basis = json.loads(result.stdout)
+            ordinary, ordinary_null, basis, mirror = json.loads(result.stdout)
             self.assertEqual(ordinary, ordinary_null)
             self.assertTrue(ordinary['field_binding'].endswith('field_binding.json'))
             self.assertIsNone(ordinary['response_basis'])
             self.assertIsNone(basis['field_binding'])
             self.assertTrue(basis['response_basis'].endswith('response_basis.json'))
+            self.assertIsNone(mirror['field_binding'])
+            self.assertTrue(mirror['response_basis'].endswith('response_basis.json'))
 
-    def execute(self, order, parents, crops=(), failure='', reused=(), skipped_point=None):
+    def execute(self, order, parents, crops=(), failure='', reused=(), skipped_point=None, mirror=False):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             levels = {}
@@ -326,6 +330,8 @@ $rows|ConvertTo-Json -Compress
                         window_labels=[label for label in order if label != 'parent'],
                         committed_new_bytes=10000, final_retained_estimate_bytes=9000,
                         refine_options=dict(convergence=1e-5))
+            if mirror:
+                plan['role'] = 'mrtof_mirror_response_basis_plan'
             if skipped_point is not None:
                 plan['refine_options']['skipped_point'] = skipped_point
             (root / 'plan.json').write_text(json.dumps(plan), encoding='utf-8')
@@ -342,7 +348,10 @@ foreach($fn in @($ast.EndBlock.Statements|Where-Object {$_-is[Management.Automat
 }
 $loop=@($ast.FindAll({param($node) $node-is[Management.Automation.Language.ForEachStatementAst]-and $node.Extent.Text.Contains('$level=$plan.levels[$label]')},$true))
 if($loop.Count-ne1){throw 'Execution loop not unique.'}
+$mirrorMode=@($ast.FindAll({param($node) $node-is[Management.Automation.Language.AssignmentStatementAst]-and $node.Left.Extent.Text-eq'$isMirrorResponse'},$true))
+if($mirrorMode.Count-ne1){throw 'Mirror response mode assignment not unique.'}
 $plan=Get-Content -LiteralPath (Join-Path $Root 'plan.json') -Raw|ConvertFrom-Json -AsHashtable
+. ([scriptblock]::Create($mirrorMode[0].Extent.Text))
 $isConsumerView=$false
 $RunDirectory=$Root;$pkg=@{run_dir=$Root};$runId='fixture';$exe='mock';$frozen=@{builder='builder.lua';crop_adapter='crop.lua'}
 $lease=$null;$parentGuard=$null;$parentDone=$false;$windowDone=$false
@@ -365,7 +374,7 @@ function Invoke-ResourceBudgetedProcess {
  if($ArgumentList[2]-eq'gem2pa'){
   $pa=Join-Path $WorkingDirectory $ArgumentList[4]
   [IO.File]::WriteAllBytes($pa,(New-Object byte[] 64))
-  [IO.File]::WriteAllText($pa+'-surf','surface')
+  if(-not$isMirrorResponse-or$label-eq'parent'){[IO.File]::WriteAllText($pa+'-surf','surface')}
  }elseif($ArgumentList[2]-eq'lua'-and$ArgumentList[3]-eq'crop.lua'){
   if($TrackedScratch-ne$cropWork-or(Split-Path -Parent $ArgumentList[5])-ne$cropWork){
    throw 'Native crop samples escaped the metered private owner.'
@@ -407,6 +416,12 @@ finally{if($parentGuard){$parentGuard.Dispose()}}
         result = self.execute(['parent', 'window'], {'window': 'parent'})
         self.assertIsNone(result['error'])
         self.assertEqual(len(result['calls']), 4)
+        self.assertTrue(result['levels']['window']['completed'])
+
+    def test_mirror_response_window_without_surface_uses_actual_mode(self):
+        result = self.execute(['parent', 'window'], {'window': 'parent'}, mirror=True)
+        self.assertIsNone(result['error'])
+        self.assertTrue(result['levels']['parent']['completed'])
         self.assertTrue(result['levels']['window']['completed'])
 
     def test_explicit_skipped_point_transports_parent_cli_and_local_lua(self):

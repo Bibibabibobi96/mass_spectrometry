@@ -285,8 +285,16 @@ class MrConditionExecutionTests(unittest.TestCase):
                     session.file_roles[str(path)] = role
                     return path
                 session.declare_file = declare
-                inputs, calls = [], []
-                session.add_input = lambda *args: inputs.append(args)
+                session.canonical_path = lambda path: (root / path).resolve()
+                config = {"inputs": {}}
+                transport.write_json_atomic(session.run_config, config)
+
+                def add_input(name, record):
+                    config["inputs"][name] = str(session.canonical_path(record["path"]))
+                    transport.write_json_atomic(session.run_config, config)
+
+                session.add_input = add_input
+                calls = []
                 failure = ProcessExecutionError("original native observation", {"host_release": {"status": "unknown"}})
                 def run_process(*args, **kwargs):
                     calls.append((args, kwargs))
@@ -309,6 +317,7 @@ class MrConditionExecutionTests(unittest.TestCase):
                     result = transport.action(session, **kwargs)
                     self.assertEqual(result["status"], status)
                     self.assertIn(session.log_dir / "native.log", result["output_paths"])
+                    self.assertNotIn(session.input_dir / "field_action_package.json", result["output_paths"])
                 argv = calls[0][1]["arguments"]
                 self.assertEqual(argv, ["-NoProfile", "-NonInteractive", "-File", str(script),
                     "-PackagePath", str(session.input_dir / "field_action_package.json"),
