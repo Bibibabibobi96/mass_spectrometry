@@ -5,6 +5,7 @@ import math
 from collections.abc import Mapping, Sequence
 from typing import Any
 
+from msplatform.contracts.particle_events import COORDINATES
 from msplatform.contracts.particle_state import binary64_serialization_close
 from msplatform.contracts.particle_physics import CONSTANTS
 
@@ -152,6 +153,14 @@ def native_result_rows(source_rows: Mapping[int, Mapping[str, Any]], collection:
         result['detail'] = 'native_category=' + str(category) + '; native_instance=' + str(native_terminal['instance'])
         if category in {'programmatic_age_stop', 'programmatic_deadline_stop', 'timeout_splat'}:
             result['stop_reason'] = 'time_limit'
+        if category == 'programmatic_age_stop':
+            request = taxonomy[pid].get('request')
+            # A late callback can bound a time stop, but cannot witness the exact deadline.
+            if (isinstance(request, Mapping) and request.get('preaction_splat') == 0
+                    and request.get('deadline_instrument_time_us') == request.get('callback_instrument_time_us')
+                    == final['instrument_time_us'] and request.get('callback_instance') == final['instance']
+                    and all(request.get('callback_' + key) == final[key] for key in COORDINATES)):
+                result['detail'] += '; alive_at_time_limit'
         if detected:
             binding = detection[0][1]
             result.update(physical_outcome='detected', component_id=binding['component_id'],

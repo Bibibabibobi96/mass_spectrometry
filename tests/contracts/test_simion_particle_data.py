@@ -177,6 +177,43 @@ class SimionParticleDataTests(unittest.TestCase):
             build_simion_trace_result(child, collection, backend_version='SIMION 8.2', observation_bindings=bindings,
                 observation_times_us=[1.5], constants=CONSTANTS, detector_instance=4)
 
+    def test_native_age_stop_distinguishes_exact_live_deadline_from_unproven_liveness(self):
+        source, collection, _ = self.collected_fixture()
+        pid = 7
+        collection.update(native_shared_states=[], canonical_events=[])
+        collection.pop('plane_observations')
+        for name, owner in (('native_terminals', collection),
+                            ('particle_outcomes', collection['census']['terminal_taxonomy']),
+                            ('particle_evidence', collection['terminal_evidence'])):
+            owner[name] = [row for row in owner[name] if row['particle_id'] == pid]
+        evidence = collection['terminal_evidence']['particle_evidence'][0]['raw']['records'][-1]
+        state = 'x_mm=1 y_mm=0 z_mm=0 vx_mm_per_us=1 vy_mm_per_us=0 vz_mm_per_us=0'
+        identity = 'ion=1 particle_id=7 preaction_splat=0 callback_instance=4'
+        clock = 'callback_instrument_time_us=2 deadline_instrument_time_us=2'
+        native = ' '.join(phase + '_' + value for phase in ('callback', 'terminal') for value in state.split())
+        age = (f'PROGRAMMATIC_AGE_STOP_V1: {identity} {clock} {native} '
+               'terminal_instance=4 terminal_instrument_time_us=2')
+        conflict = (f'TRACING_AGE_STOP_CONFLICT_V1: {identity} {clock} {state}\n'
+                    f'NATIVE_PREACTION_CONTACT_V1: ion=1 particle_id=7 splat=-1 instance=4 '
+                    f'callback_instrument_time_us=2 {state}\n'
+                    'TRACE: non_detector_splat ion=1 instance=4 t=2 x=1 y=0 z=0 zmax=0')
+        for name, line, alive in (
+                ('exact', age, True), ('late', age.replace('deadline_instrument_time_us=2', 'deadline_instrument_time_us=1.75'), False),
+                ('other_slot', age.replace('callback_instance=4', 'callback_instance=3'), False),
+                ('other_state', age.replace('callback_x_mm=1', 'callback_x_mm=0'), False),
+                ('native_contact', conflict, False)):
+            with self.subTest(name=name):
+                log = SimpleNamespace(read_text=lambda **kwargs: line)
+                taxonomy = read_native_events([log], 100., [pid])['terminal_outcomes'][pid]
+                evidence['splat'] = -1 if name == 'native_contact' else 1
+                collection['census']['terminal_taxonomy']['particle_outcomes'] = [taxonomy]
+                terminal = native_result_rows({pid: source[pid]}, collection, backend_version='SIMION 8.2',
+                    observation_bindings={}, observation_times_us=(), constants=CONSTANTS,
+                    detector_instance=None)['terminal_rows'][0]
+                self.assertEqual('alive_at_time_limit' in terminal['detail'], alive)
+                self.assertEqual(terminal['stop_reason'], 'normal' if name == 'native_contact' else 'time_limit')
+                self.assertEqual(terminal['physical_outcome'], 'unknown')
+
     def test_zero_hit_and_incomplete_or_contradictory_evidence(self):
         source, collection, bindings = self.collected_fixture()
         collection['census']['terminal_taxonomy']['particle_outcomes'][0]['category'] = 'programmatic_age_stop'
