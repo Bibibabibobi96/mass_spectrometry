@@ -518,10 +518,12 @@ def hold_transport_field(held: ExitStack, store: ArtifactStore, manifest_path: P
 
 
 def plan_transport_pulse(held, store, *, field_manifests, field_request, drive, oa_instance,
-                         oa_electrodes, trace_plan, trace_geometry, native_sources):
+                         oa_electrodes, trace_plan, trace_geometry, native_sources,
+                         run_directory, native_path_resource):
     """Prepare one continuous Program with the exact OA drive and physically independent collision GEM."""
     from msplatform.adapters.simion.native_system_geometry import build_static_c0_gem
     from msplatform.adapters.simion.rf_tracing_program import render_assembly_pulse_controls
+    from msplatform.adapters.simion.tracing_workbench import plan_world_collision_carrier
     from msplatform.assembly.models.oa_tof.split_fields import split_scalar_workpoints
 
     if (set(field_manifests) != {'off', 'on'} or set(field_request) != {
@@ -544,7 +546,12 @@ def plan_transport_pulse(held, store, *, field_manifests, field_request, drive, 
         dict(box_mm=off['authority']['boundary_contract']['box_mm'],
              pitch_mm=grid['pitch_mm'], dimensions=grid['dimensions'],
              mirror_axes=['x'], surface='fractional'), boundary_mode='grounded_enclosure', collision_only=True)
-    return dict(program=program, observations=observations, collision_gem=collision_gem, collision=collision)
+    carrier_grid = dict(zip(("nx", "ny", "nz", "dx_mm", "dy_mm", "dz_mm"),
+                            (*collision["dimensions"], *collision["pitch_mm"]), strict=True))
+    carrier = plan_world_collision_carrier(gem=collision_gem, grid=carrier_grid,
+        physical_samples=collision["physical_samples"], run_directory=run_directory,
+        native_path_resource=native_path_resource, x_mirror=True)
+    return dict(program=program, observations=observations, carrier=carrier, collision=collision)
 
 
 def hold_sampled_mirror_response_pair(held: ExitStack, artifact_store: ArtifactStore, response_manifest: Path,

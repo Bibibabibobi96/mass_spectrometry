@@ -168,6 +168,17 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
             self.assertEqual(occupancy["dimensions"][2], 2 * parent["dimensions"][2] - 1)
             rings = [row for row in occupancy["oa_bodies"] if row["name"].startswith("oa_ring_")]
             self.assertEqual(len(rings), 15)
+            frames = [row for row in occupancy["oa_bodies"] if row["name"].startswith(("oa_ring_", "oa_grid_frame_"))]
+            sampled = occupancy["physical_samples"]
+            self.assertEqual(len(sampled), 3 * len(frames))
+            triples = iter(sampled)
+            for frame, (low, high, hole) in zip(frames, zip(triples, triples, triples, strict=True), strict=True):
+                self.assertEqual([low["electrode_id"], high["electrode_id"]],
+                                 [frame["native_electrode_id"]] * 2)
+                self.assertEqual(high["gu"], [*low["gu"][:2], low["gu"][2] + 1])
+                self.assertEqual([low["metal"], high["metal"], hole["metal"]], [True, True, False])
+                self.assertEqual(hole["gu"][1:], low["gu"][1:])
+                self.assertLess(hole["gu"][0], low["gu"][0])
             for row in rings:
                 lo, hi = row["box_mm"][2], row["box_mm"][5]
                 for shift in (0.0, 0.25):
@@ -266,6 +277,7 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
                 prepared = fields.plan_transport_pulse(held, store, field_manifests=field_manifests,
                     field_request=common, drive=drive, oa_instance="accelerator", oa_electrodes=oa_electrodes,
                     trace_plan=trace_plan, trace_geometry=dict(ideal_surface_projections=[]),
+                    run_directory=stage, native_path_resource=resources / "native_run_path.lua",
                     native_sources={name:(resources/name).read_text(encoding="utf-8") for name in (
                         "rf_tracing.lua", "pulse_timing_hook.lua", "voltage_waveforms.lua",
                         "scalar_field_adapter.lua", "split_scalar_field.lua")})
@@ -273,7 +285,18 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
                 self.assertEqual(protect.call_args_list[0].kwargs["request"]["oa_voltages_v"],
                                  {str(i): 0. for i in oa_drive})
                 self.assertEqual(protect.call_args_list[1].kwargs["request"], field_request)
-                self.assertEqual(prepared["collision_gem"], occupied)
+                carrier = prepared["carrier"]
+                self.assertEqual(carrier.materializations[str(stage / "inputs/world_collision.gem")], occupied)
+                raw, conversion = carrier.operations
+                self.assertEqual(raw["success_marker"], "BUILD_GEOMETRY=PASS ROLE=world")
+                self.assertEqual(conversion["success_marker"], "RAW_COLLISION_BUILD=PASS")
+                self.assertEqual(conversion["arguments"][-2:], ["-", "x"])
+                self.assertEqual(conversion["arguments"][5], raw["outputs"][0])
+                self.assertNotIn(raw["outputs"][0], carrier.declared_outputs)
+                self.assertIn(conversion["outputs"][0], carrier.declared_outputs)
+                spec = carrier.materializations[str(stage / "inputs/world_collision.lua")]
+                self.assertIn("mirror_x=true", spec)
+                self.assertTrue(all(row["label"] in spec for row in sampled))
                 self.assertIn("off/c0_static.pa", prepared["program"])
                 self.assertEqual(prepared["observations"]["native_instance_observations"]["slot_roles"], ["world"])
             sources = dict(status="success", project="multi_reflection_tof",

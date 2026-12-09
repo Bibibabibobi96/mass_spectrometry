@@ -254,6 +254,36 @@ def _plan_neutral_multi_tracing_workbench(compiled, *, admission, run_directory,
     return NativeStagePlan(materials,(dict(source_record=seed_record,destination=str(seed)),),ops,(str(output),*bootstraps))
 
 
+def plan_world_collision_carrier(*, gem, grid, physical_samples, run_directory, native_path_resource,
+                                 x_mirror=False):
+    """Rasterize mounted solids and retain only the standalone collision carrier."""
+    from msplatform.adapters.simion.native_plan_primitives import native_ascii_path, operation
+
+    root = native_ascii_path(run_directory)
+    path_resource = native_ascii_path(native_path_resource)
+    gem_path, spec_path = root / "inputs/world_collision.gem", root / "inputs/world_collision.lua"
+    raw = root / "simion/raw_geometry/world.pa#"
+    carrier = root / "simion/collision/world.pa"
+    witness = root / "results/world_surface.csv"
+    state = root / "results/world_surface_state.json"
+    raw_surface, surface = raw.with_suffix(".pa-surf"), carrier.with_suffix(".pa-surf")
+    spec = dict(schema_version=1, role="simion_frontend_raw_geometry", domain_id="world",
+                gem=str(gem_path), output=str(raw), grid=grid, physical_samples=physical_samples,
+                mirror_x=x_mirror, fractional_surface=str(raw_surface), surface_witnesses=str(witness),
+                surface_state=str(state))
+    raster = operation("raster_world_collision", "prepare",
+        ["lua", str(native_resource_path("build_frontend_geometry.lua")), str(spec_path)],
+        [str(raw), str(witness), str(state)], "BUILD_GEOMETRY=PASS ROLE=world")
+    convert = operation("build_world_collision", "prepare",
+        ["lua", str(native_resource_path("raw_collision_pa.lua")), "build", str(raw), str(carrier),
+         str(path_resource), str(state), "-", *(["x"] if x_mirror else [])],
+        [str(carrier)], "RAW_COLLISION_BUILD=PASS")
+    raster["optional_surface"] = str(raw_surface)
+    convert["optional_surface"] = str(surface)
+    return NativeStagePlan({str(gem_path): gem, str(spec_path): "return " + lua_value(spec) + "\n"},
+                           (), (raster, convert), (str(carrier), str(witness), str(state)))
+
+
 def plan_assembly_pulse_tracing_workbench(*, instances, geometry_identity, source_identity,
         cold_probes, run_directory, program, native_source_rows, native_path_resource):
     """Plan a pulse workbench with either one world carrier or split carriers.

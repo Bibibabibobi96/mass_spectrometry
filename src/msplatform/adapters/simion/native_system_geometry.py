@@ -79,13 +79,14 @@ def build_static_c0_gem(
     if collision_only:
         # A Fly collision needs two marked rows. Subdivide only the axial
         # spacing of this carrier so movable thin rings cannot drop to one row.
-        oa_rings = authority["assembly"]["accelerator_resolved_electrodes"]["rings"]
-        ring_thicknesses = [row["outer_box_mm"]["z_max_mm"] - row["outer_box_mm"]["z_min_mm"]
-                            for row in oa_rings]
-        if ring_thicknesses:
-            thickness = min(ring_thicknesses)
+        accelerator = authority["assembly"]["accelerator_resolved_electrodes"]
+        frames = [row[key] for rows, key in ((accelerator["rings"], "outer_box_mm"),
+                                             (accelerator["grid_supports"], "frame_outer_box_mm"))
+                  for row in rows]
+        if frames:
+            thickness = min(row["z_max_mm"] - row["z_min_mm"] for row in frames)
             if not math.isfinite(thickness) or thickness <= 0:
-                raise ValueError("Collision rings require finite positive axial thickness.")
+                raise ValueError("Collision frames require finite positive axial thickness.")
             subdivisions = max(1, math.ceil(2 * pitch[2] / thickness))
             pitch = [*pitch[:2], pitch[2] / subdivisions]
             dimensions = _grid_shape(bounds, pitch)
@@ -118,6 +119,7 @@ def build_static_c0_gem(
     if offset[0] != 0 or oa["acceleration_direction"] != "-z":
         raise ValueError("OA x mirror/axis mapping differs.")
     records = []
+    physical_samples = []
 
     def component_box(box: dict) -> list[float]:
         return [float(box[f"{axis}_{side}_mm"]) + offset[i] for side in ("min", "max") for i, axis in enumerate("xyz")]
@@ -138,6 +140,24 @@ def build_static_c0_gem(
             cut = component_box(item[hole])
             if hole == "aperture_box_mm":
                 # Existing OA emitter extends cuts through both frame ends; never enlarge x/y.
+                if collision_only:
+                    def interior_index(axis, lo, hi):
+                        i = round(((lo + hi) / 2 - bounds[axis]) / pitch[axis])
+                        return i if lo < bounds[axis] + i * pitch[axis] < hi else None
+
+                    x_metal = interior_index(0, cut[3], body[3])
+                    x_void = interior_index(0, max(bounds[0], cut[0]), cut[3])
+                    y = interior_index(1, cut[1], cut[4])
+                    first_z = math.ceil((body[2] - bounds[2]) / pitch[2])
+                    last_z = math.floor((body[5] - bounds[2]) / pitch[2])
+                    if None in (x_metal, x_void, y) or last_z <= first_z:
+                        raise ValueError(f"Collision grid cannot witness both metal rows and aperture of {name}.")
+                    z = (first_z + last_z - 1) // 2
+                    for label, x, z, eid in (("metal-low", x_metal, z, voltage),
+                                              ("metal-high", x_metal, z + 1, voltage),
+                                              ("aperture", x_void, z, 0)):
+                        physical_samples.append(dict(label=name + "-" + label, gu=[x, y, z],
+                            electrode_id=eid, potential_v=eid, metal=eid != 0))
                 padding = body[5] - body[2]
                 cut[2] -= padding
                 cut[5] += padding
@@ -234,6 +254,7 @@ def build_static_c0_gem(
     }
     if collision_only:
         report["pitch_mm"] = pitch
+        report["physical_samples"] = physical_samples
         report["collision_native_ids"] = [
             dict(native_electrode_id=i, component_namespace="analyzer", electrode_group_id=group)
             for group, i in analyzer_collision_ids.items() if i in ids
