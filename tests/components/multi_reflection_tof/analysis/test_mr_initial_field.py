@@ -178,6 +178,13 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'every resolved conductor'):
                 initial.compile_geometry_transport_field(focused_request, analyzer_voltages_v=voltages,
                     oa_voltages_v={repeller: 123.25}, detector_voltage_v=21.875)
+            far_pose = dict(transform, translation_mm=[value - 400.0 * outward for value, outward in
+                zip(oa['transform']['translation_mm'], edge['upstream_outward_normal'], strict=True)])
+            focus_file.write_text(json.dumps(dict(oa_pose=far_pose)), encoding='utf-8')
+            changed.write_text(json.dumps(operating.resolve_focused_assembly(store, point)), encoding='utf-8')
+            with self.assertRaisesRegex(ValueError, 'transport conductor oa_enclosure'):
+                initial.compile_geometry_transport_field(dict(focused_request, composition_plan=file_record(changed)),
+                    analyzer_voltages_v=voltages, oa_voltages_v=oa_drive, detector_voltage_v=21.875)
             transverse = next(i for i, extent in enumerate(edge['upstream_outward_normal']) if abs(extent) < 1e-12)
             transform['translation_mm'][transverse] += 10.0
             focus_file.write_text(json.dumps(dict(oa_pose=transform)), encoding='utf-8')

@@ -288,6 +288,15 @@ def compile_geometry_transport_field(
         base, response_group=None, numerical_contract=numerical, exact_k_record=None,
         transport_drive=(analyzer_voltages_v, oa_voltages_v, detector_voltage_v),
     )
+    parent = plan["levels"]["parent"]
+    report = parent["geometry_report"]
+    bounds = parent["box_mm"]
+    bodies = [(row["name"], row["box_mm"]) for row in report["oa_bodies"]]
+    bodies.append(("detector", report["detector"]["box"]))
+    for name, box in bodies:
+        if (max(abs(box[0]), abs(box[3])) >= bounds[3]
+                or any(box[a] <= bounds[a] or box[a + 3] >= bounds[a + 3] for a in (1, 2))):
+            raise ValueError(f"transport conductor {name} touches or exceeds the grounded parent grid")
     if type(budget) is not int or plan["committed_new_bytes"] > budget:
         raise ValueError("transport field exceeds the explicit byte budget")
     return plan
