@@ -222,6 +222,7 @@ $execution=Invoke-IsolatedFrozenPythonModule -Python $python -Package $package `
                     self.assertFalse(any(Path(path).parts[2] in retired_roots for path in document['files']))
 
     def test_comsol_canonical_state_to_response_uses_one_frozen_analysis_package(self) -> None:
+        from msplatform.io.comsol_deterministic_release_mapping import FORMAT, publish_wire
         from msplatform.io.rf_transport_observations import STATE_SCHEMA, publish_state_wire
 
         runner = REPO_ROOT / "src/msplatform/applications/resources/rf_mass_filter_comsol_stage.ps1"
@@ -242,6 +243,7 @@ $execution=Invoke-IsolatedFrozenPythonModule -Python $python -Package $package `
                                               provider_root='src/msplatform', resource_suffixes=('.schema.json',)))
         files.add('src/msplatform/execution/resources/frozen_python_package.ps1')
         files.add('src/msplatform/applications/resources/rf_comsol_numerics.ps1')
+        files.add('src/msplatform/execution/resources/rf_store_worker.ps1')
         state_relative = "src/msplatform/analysis/analyze_comsol_particle_state_metrics.py"
         helper_relative = "src/msplatform/execution/resources/frozen_python_package.ps1"
         mode_path = REPO_ROOT / "src/msplatform/components/rf_multipole/config/modes/quadrupole_mass_filter_reference.json"
@@ -265,9 +267,23 @@ $execution=Invoke-IsolatedFrozenPythonModule -Python $python -Package $package `
             private.mkdir()
             cases = []
             for index, mass in enumerate(masses):
-                state, raw, summary = (results / f"case_{index}_{name}" for name in ("state.parquet", "raw.json", "summary.json"))
+                state, raw, summary, mapping = (results / f"case_{index}_{name}" for name in
+                                                ("state.parquet", "raw.json", "summary.json", "release_source_mapping.parquet"))
                 raw.write_text(json.dumps(dict(role="rf_quadrupole_comsol_raw_solver_metadata",
-                                               mode="mass_filter_reference", mass_Th=mass)), encoding="utf-8")
+                                               mode="mass_filter_reference", mass_Th=mass, release_mapping_format=FORMAT)),
+                               encoding="utf-8")
+                ids = list(range(1, 5))
+                mapping_wire = private / f"case_{index}_release_wire.json"
+                mapping_wire.write_text(json.dumps(dict(
+                    native_scope="complete_cohort", source_ids=ids, native_order=ids,
+                    source_birth_s=[1e-6] * len(ids), source_weights=[1.] * len(ids), source_color=[0.] * len(ids),
+                    source_initial_position_mm=[[1.] * 3 for _ in ids],
+                    source_initial_velocity_m_s=[[1.] * 3 for _ in ids],
+                    release_group_count=1,
+                    release_files=[dict(relative_path="runtime/particle_001.txt", source_rows=ids, birth_s=1e-6)],
+                )), encoding="utf-8")
+                publish_wire(mapping_wire, mapping)
+                mapping_wire.unlink()
                 wire = private / f"case_{index}_state_wire.csv"
                 with wire.open("w", newline="", encoding="utf-8") as stream:
                     writer = csv.writer(stream)
@@ -278,7 +294,8 @@ $execution=Invoke-IsolatedFrozenPythonModule -Python $python -Package $package `
                         for pid in range(1, 5) for event in ("source", "terminal"))
                 publish_state_wire(wire, state, solver="COMSOL", prepared_count=4)
                 wire.unlink()
-                cases.append(dict(mass_Th=mass, raw_metadata=str(raw), particle_state=str(state), solver_summary=str(summary)))
+                cases.append(dict(mass_Th=mass, raw_metadata=str(raw), particle_state=str(state),
+                                  solver_summary=str(summary), release_source_mapping=str(mapping)))
             scan = inputs / "scan.json"
             scan.write_text(json.dumps(dict(cases=cases)), encoding="utf-8")
             receipt = root / "receipt.json"
@@ -297,6 +314,7 @@ $resultDir = {_ps(results)}
 $scanConfig = {_ps(scan)}
 $sources = @{{mode={_ps(frozen_mode)}}}
 $cases = (Get-Content -LiteralPath $scanConfig -Raw | ConvertFrom-Json).cases
+. (Join-Path $packageRoot 'execution/resources/rf_store_worker.ps1')
 {setup}
 $analysisBlock = [ScriptBlock]::Create(@'
 {analysis}
@@ -347,11 +365,13 @@ try {{ . $analysisBlock }} catch {{ $missing=$_.Exception.Message }}
                 target = root / relative
                 target.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(REPO_ROOT / relative, target)
-            command = [sys.executable, '-I', '-B', '-c', code, str(root), *(['unused'] * 9)]
+            origins_path = root / 'worker-origins.json'
+            command = [sys.executable, '-I', '-S', '-B', '-c', code, str(root), *(['unused'] * 8),
+                       str(origins_path), 'rf_transport_parquet_v1', 'null', 'null', '']
             result = subprocess.run(command, cwd=root, capture_output=True, text=True,
                                     encoding='utf-8', timeout=60, check=False)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            origins = json.loads((root / 'unused').read_text(encoding='utf-8'))
+            origins = json.loads(origins_path.read_text(encoding='utf-8'))
             self.assertTrue(all(Path(path).is_relative_to(root) for path in origins.values()))
             self.assertTrue(Path(origins['msplatform.contracts.particle_physics']).is_relative_to(root / 'src'))
             event_owner = root / 'src/msplatform/components/rf_multipole/event_table.py'
@@ -703,6 +723,8 @@ $result | ConvertTo-Json -Depth 12 | Set-Content -LiteralPath {_ps(result_path)}
 
 
     def test_mass_filter_analysis_packages_and_failure_boundaries(self) -> None:
+        from msplatform.io.rf_transport_observations import STATE_SCHEMA, publish_state_wire
+
         mode_path = PROJECT_ROOT / "config" / "modes" / "quadrupole_mass_filter_reference.json"
         baseline_path = PROJECT_ROOT / "variants" / "quadrupole" / "config" / "baseline.json"
         mode = json.loads(mode_path.read_text(encoding="utf-8"))
@@ -721,14 +743,18 @@ $result | ConvertTo-Json -Depth 12 | Set-Content -LiteralPath {_ps(result_path)}
                     (0, mass, 1, 0, 0, 0, 0, 0, 2, 1, 0) for mass in masses
                 )
             for status in ("PASS", "FAIL"):
-                with (root / f"{status}.csv").open("w", newline="", encoding="utf-8") as stream:
-                    writer = csv.DictWriter(stream, fieldnames=("particle_id", "event", "status"))
-                    writer.writeheader()
+                wire = root / f"{status}-state-wire.csv"
+                with wire.open("w", newline="", encoding="utf-8") as stream:
+                    writer = csv.writer(stream)
+                    writer.writerow(STATE_SCHEMA.names[:-2])
                     writer.writerows(
-                        {"particle_id": index, "event": "terminal", "status":
-                         "transmitted" if status == "PASS" and mass == center else "lost"}
-                        for index, mass in enumerate(masses, 1)
+                        [index, event, "alive" if event == "source" else (
+                            "transmitted" if status == "PASS" and mass == center else "lost"), "none",
+                         *([1.] * 9), 2., .1, 0., .1]
+                        for index, mass in enumerate(masses, 1) for event in ("source", "terminal")
                     )
+                publish_state_wire(wire, root / f"{status}.parquet", solver="SIMION")
+                wire.unlink()
             poison_root = root / "poison"
             poison = poison_root / "common" / "analysis" / "peak_metrics.py"
             poison.parent.mkdir(parents=True)
@@ -789,7 +815,7 @@ $analysisBlock = [ScriptBlock]::Create(@'
 {analysis_block}
 {chr(39)}@)
 foreach ($status in @('PASS','FAIL')) {{
-    $particleStateCsv = Join-Path $fixtureRoot "$status.csv"
+    $particleStateTable = Join-Path $fixtureRoot "$status.parquet"
     $massResponseTable = Join-Path $fixtureRoot "$status-response.parquet"
     $massMetricsJson = Join-Path $fixtureRoot "$status-metrics.json"
     $massResponseFigure = Join-Path $fixtureRoot "$status-figure.png"

@@ -82,7 +82,8 @@ $a.GemIncludePaths=@();$blocked=$false;try{New-RfSimionFieldIdentity @a|Out-Null
 $ErrorActionPreference='Stop';Set-StrictMode -Version Latest
 $root=$env:RF_TEST_ROOT;$physicalRunDir=$root;$solverDir=$root;$runConfig=Join-Path $root 'run_config.json'
 New-Item -ItemType Directory (Join-Path $root 'inputs')|Out-Null
-'{"inputs":{}}'|Set-Content $runConfig
+$scientificConfig=[ordered]@{inputs=[ordered]@{}}
+$scientificConfig|ConvertTo-Json -Depth 5 -Compress|Set-Content $runConfig
 $workflowRequestPath=Join-Path $root 'request.json';$workflowRequest=@{capacity=@{protected_paths=@()}}
 $continuationCapacity=@{};$continuationChain=@();$continuationPredecessor='';$NativeFieldRunPath='explicit-producer'
 $gem='gem';$simion='exe';$python='python';$codeRoot=$env:RF_TEST_REPO;$repoRoot=$codeRoot

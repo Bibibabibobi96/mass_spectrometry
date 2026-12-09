@@ -421,7 +421,13 @@ if(@($functions|Where-Object Name -CEQ 'Complete-FailedRun').Count){throw 'Repla
 $ast=[Management.Automation.Language.Parser]::ParseFile($env:RF_INTERFACE_RUNNER,[ref]$null,[ref]$null)
 $parameter=@($ast.ParamBlock.Parameters|Where-Object{$_.Name.VariablePath.UserPath-ceq'StartupAttempts'})
 if($parameter.Count-ne1-or$parameter[0].DefaultValue.Value-ne1){throw 'Normal entry must default to one attempt'}
-$adapter=@($ast.FindAll({param($n)$n-is[Management.Automation.Language.FunctionDefinitionAst]-and$n.Name-ceq'Invoke-InterfaceComsolTask'},$true))
+$runnerText=$ast.Extent.Text
+if(-not$runnerText.Contains('. (Join-Path $packageRoot ''adapters/comsol/launcher/rf_interface_task.ps1'')')-or
+   -not$runnerText.Contains('. (Get-FrozenPythonPackageFile -Package $frozenPythonPackage -RelativePath ''src/msplatform/adapters/comsol/launcher/rf_interface_task.ps1'')')){
+  throw 'Runner does not load the current and frozen native adapter'
+}
+$adapterAst=[Management.Automation.Language.Parser]::ParseFile($env:RF_INTERFACE_ADAPTER,[ref]$null,[ref]$null)
+$adapter=@($adapterAst.FindAll({param($n)$n-is[Management.Automation.Language.FunctionDefinitionAst]-and$n.Name-ceq'Invoke-InterfaceComsolTask'},$true))
 if($adapter.Count-ne1){throw 'Native adapter is ambiguous'}
 $calls=@($adapter[0].Body.FindAll({param($n)$n-is[Management.Automation.Language.CommandAst]-and$n.InvocationOperator-eq[Management.Automation.Language.TokenKind]::Ampersand-and$n.Extent.Text.Contains('run_comsol_r2025b.ps1')},$true))
 if($calls.Count-ne1){throw 'Expected one shared launcher call'}
@@ -429,7 +435,8 @@ $elements=@($calls[0].CommandElements);$index=@(0..($elements.Count-1)|Where-Obj
 if($index.Count-ne1-or$elements[$index[0]+1].VariablePath.UserPath-cne'StartupAttempts'){throw 'Shared launcher lost explicit attempt selection'}
 'ATTEMPT_SELECTION=PASS'
 """
-        result = _run_pwsh(command, dict(os.environ, RF_INTERFACE_RUNNER=str(RUNNER)))
+        result = _run_pwsh(command, dict(os.environ, RF_INTERFACE_RUNNER=str(RUNNER),
+                                         RF_INTERFACE_ADAPTER=str(REPO_ROOT / "src/msplatform/adapters/comsol/launcher/rf_interface_task.ps1")))
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn("ATTEMPT_SELECTION=PASS", result.stdout)
 
