@@ -28,12 +28,14 @@ def append_arguments(argv: list[str], arguments: Mapping[str, Any]) -> None:
             argv.extend([option, str(value)])
 
 def declare_files(session, include_all: bool = False) -> list[Path]:
-    for path in session.artifact_run_dir.rglob('*'):
-        if path.is_file() and path != session.artifact_run_dir/'run_manifest.json' and str(path) not in session.file_roles:
+    root = session.artifact_run_dir
+    files = [path for path in root.rglob('*') if path != root/'run_manifest.json' and path.is_file()]
+    for path in files:
+        if str(path) not in session.file_roles:
             session.declare_file(path, classify_file(path))
     if include_all:
-        return [path for path in session.artifact_run_dir.rglob('*')
-                if path.is_file() and path != session.artifact_run_dir/'run_manifest.json']
+        inputs = {session.canonical_path(path) for path in load_json_object(session.run_config)['inputs'].values()}
+        return [path for path in files if path.resolve() not in inputs]
     return [path for path in (session.artifact_run_dir/'summary.json', *session.result_dir.rglob('*'),
             *session.log_dir.rglob('*')) if path.is_file()]
 

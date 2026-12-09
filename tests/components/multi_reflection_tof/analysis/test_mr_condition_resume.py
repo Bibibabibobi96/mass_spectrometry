@@ -59,6 +59,26 @@ def _condition_stage(ctx,store,name,point,model,handoff,parent):
 
 
 class ConditionResumeTests(unittest.TestCase):
+    def test_powershell_all_outputs_exclude_bound_inputs_not_outputs_inside_inputs_dir(self):
+        from msplatform.execution.powershell_action import declare_files
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / 'inputs').mkdir()
+            request = root / 'inputs/execution_request.json'
+            samples = root / 'inputs/field_samples.h5'
+            config = root / 'run_config.json'
+            for path in (request, samples):
+                path.write_bytes(b'file')
+            config.write_text(json.dumps({'inputs': {'execution_request': str(request)}}), encoding='utf-8')
+            roles = {}
+            session = SimpleNamespace(artifact_run_dir=root, run_config=config, file_roles=roles,
+                canonical_path=lambda path: Path(path).resolve(), declare_file=lambda path, role: roles.update({str(path): role}))
+            outputs = declare_files(session, include_all=True)
+            self.assertNotIn(request, outputs)
+            self.assertIn(samples, outputs)
+            self.assertIn(str(request), roles)
+
     def test_absent_previous_manifest_has_no_store_or_execution_effect(self):
         point=MrConditionPoint(25.5,-55.)
         with patch.object(admission,'_hold_stage') as source:
@@ -84,7 +104,7 @@ class ConditionResumeTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root=Path(directory);asset=root/'assets/native_stage/ab/a';run=asset/'runs/condition';(run/'inputs').mkdir(parents=True);(run/'results').mkdir()
             config=run/'run_config.json';config.write_text(json.dumps(dict(schema_version=2,run_id='condition',project='multi_reflection_tof',mode='mr_condition')))
-            request=run/'inputs/request.json';request.write_text(json.dumps(dict(schema_version=1,role='run_artifact_workflow_request',package={},prepared={})))
+            request=run/'inputs/execution_request.json';request.write_text(json.dumps(dict(schema_version=1,role='run_artifact_workflow_request',package={},prepared={})))
             completion=run/'results/execution_completion.json';completion.write_text(json.dumps(dict(schema_version=1,role='run_artifact_workflow_completion',package={})))
             summary=run/'summary.json';summary.write_text('{}')
             manifest=run/'run_manifest.json';manifest.write_text(json.dumps(dict(schema_version=2,role='simulation_run_manifest',run_id='condition',project='multi_reflection_tof',mode='mr_condition',status='interrupted',run_config=file_record(config),inputs={'execution_request':file_record(request)},outputs=[file_record(completion),file_record(summary)])))

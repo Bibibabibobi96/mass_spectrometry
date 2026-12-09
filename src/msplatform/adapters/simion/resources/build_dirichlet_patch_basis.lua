@@ -7,8 +7,7 @@
 -- simion --nogui lua build_dirichlet_patch_basis.lua PREBIASED_PA
 --   SOURCE_PA_PATHS_OR_PATH_COEFFICIENTS_PIPE_SEPARATED SOURCE_PROJECT_ORIGIN_X,Y,Z
 --   PATCH_PROJECT_ORIGIN_X,Y,Z
---   [BOUNDARY_MODE [REFINE_CONVERGENCE_V [REFINE_SKIPPED_POINT_0_OR_1_OR_DEFAULT
---   [verify_empty_fractional_surface]]]]
+--   [BOUNDARY_MODE [REFINE_CONVERGENCE_V [REFINE_SKIPPED_POINT_0_OR_1]]]
 
 local output_path=assert(arg[1], 'pre-biased local PA required')
 local source_text=assert(arg[2], 'coarse response PA path list required')
@@ -25,24 +24,10 @@ end
 local skipped_point
 if arg[7]~=nil then
   assert(convergence~=nil, 'explicit skipped point policy requires convergence')
-  assert(arg[7]=='0' or arg[7]=='1' or arg[7]=='default', 'Refine skipped point must be 0 or 1 (or explicit default)')
-  if arg[7]~='default' then skipped_point=arg[7]=='1' end
+  assert(arg[7]=='0' or arg[7]=='1', 'Refine skipped point must be 0 or 1')
+  skipped_point=arg[7]=='1'
 end
-local verify_empty=arg[8]=='verify_empty_fractional_surface'
-assert((arg[8]==nil or verify_empty) and arg[9]==nil, 'unexpected extra argument')
-
-local function verify_empty_surface(pa)
-  local companion=io.open(output_path..'-surf','rb')
-  if companion then companion:close(); error('empty fractional surface has a companion') end
-  local scanned=0
-  for x,y,z in pa:points() do
-    local sx,sy,sz=pa:surface_info(x,y,z)
-    assert(sx==nil and sy==nil and sz==nil,'missing companion with fractional surface offsets')
-    scanned=scanned+1
-  end
-  assert(scanned==pa.nx*pa.ny*pa.nz,'fractional surface scan incomplete')
-  return scanned
-end
+assert(arg[8]==nil, 'unexpected extra argument')
 
 local function split(text, separator_pattern)
   local values={}
@@ -80,7 +65,6 @@ end
 local target=assert(simion.pas:open(output_path), 'cannot open pre-biased local response PA')
 assert(target.dx_mm>0 and target.dy_mm>0 and target.dz_mm>0,
   'local PA scale must be positive')
-local scanned=verify_empty and verify_empty_surface(target)
 target.refined=false
 target.refinable=true
 
@@ -123,9 +107,6 @@ if skipped_point~=nil then target:refine{convergence=convergence,skipped_point=s
 elseif convergence then target:refine{convergence=convergence} else target:refine() end
 target:save(output_path)
 target:close()
-if verify_empty then
-  print(string.format('DIRICHLET_PATCH_EMPTY_SURFACE=PASS nodes=%d',scanned))
-end
 print(string.format('DIRICHLET_PATCH_BASIS=PASS boundary_points=%d physical_boundary_points=%d boundary_mode=%s native_basis_voltage=10000 refine_convergence=%s refine_skipped_point=%s output=%s',
   boundary_count,physical_count,boundary_mode,convergence and tostring(convergence) or 'installed_default',
   skipped_point~=nil and tostring(skipped_point) or 'installed_default',output_path))

@@ -248,10 +248,10 @@ def enter_native_stage(stack, store, record, *, mode=None, ready=None):
     config = _read(config_record['path'])
     if any(config.get(name) != manifest.get(name) for name in ('run_id','project','mode')):
         raise ValueError('Resume source configuration identity differs')
-    request_record = manifest.get('inputs', {}).get('execution_request')
-    if not isinstance(request_record, Mapping):
-        raise ValueError('Current resume source lacks its execution request')
-    hold([request_record])
+    request_record = absolute_stage_record(manifest.get('inputs', {}).get('execution_request'), path.parent)
+    if Path(request_record['path']) != path.parent / 'inputs/execution_request.json':
+        raise ValueError('Resume source execution request escapes its own run')
+    # The Store guard already holds this canonical input for the whole read.
     request = _read(request_record['path'])
     from msplatform.execution.native_source_guard import select_stage_terminal_record
 
