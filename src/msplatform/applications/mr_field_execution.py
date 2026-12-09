@@ -551,7 +551,15 @@ def plan_transport_pulse(held, store, *, field_manifests, field_request, drive, 
     carrier = plan_world_collision_carrier(gem=collision_gem, grid=carrier_grid,
         physical_samples=collision["physical_samples"], run_directory=run_directory,
         native_path_resource=native_path_resource, x_mirror=True)
-    return dict(program=program, observations=observations, carrier=carrier, collision=collision)
+    collision_nodes = math.prod(collision['dimensions'])
+    field_nodes = sum(math.prod(level['grid']['dimensions']) for phase in (off, on)
+                      for level in (phase, *phase['refinement_windows']))
+    # The payload floor covers raw+carrier construction and both live phase stacks;
+    # the existing RunSession limits still account for surface and solver overhead.
+    capacity_floor = dict(transient_run_directory_bytes=16 * collision_nodes,
+        process_tree_working_set_bytes=10 * max(2 * collision_nodes, collision_nodes + field_nodes))
+    return dict(program=program, observations=observations, carrier=carrier, collision=collision,
+                capacity_floor=capacity_floor)
 
 
 def plan_transport_workbench(prepared, *, carrier_records, geometry_identity, source_identity,
@@ -585,6 +593,99 @@ def plan_transport_workbench(prepared, *, carrier_records, geometry_identity, so
     return plan_assembly_pulse_tracing_workbench(instances=[world], geometry_identity=geometry_identity,
         source_identity=source_identity, cold_probes=probes, run_directory=run_directory,
         program=prepared['program'], native_source_rows=source_rows, native_path_resource=native_path_resource)
+
+
+def prepare_transport_workbench(session, prepared, *, geometry_identity, source_identity, source_rows,
+                                limits, allow_asynchronous_io, borrowed=()):
+    """Produce and cold-reopen the world workbench inside the current RunSession."""
+    from msplatform.adapters.simion.resources import native_resource_path
+    from msplatform.adapters.simion.tracing_execution import require_tracing_workbench_completion, tracing_prepare_arguments
+    from msplatform.applications.simion_tracing_execution import _unique_inputs
+    from msplatform.execution.resources import resource_path
+    from msplatform.io.manifest_records import freeze_file, verify_record
+
+    for key, floor in prepared['capacity_floor'].items():
+        if type(limits.get(key)) is not int or limits[key] < floor:
+            raise ValueError(f'Transport {key} is below the array payload floor ({floor} bytes).')
+
+    executable = session.context.tools['simion']
+    native_dir = session.input_dir / 'native_sources'
+    resources = ("build_frontend_geometry.lua", "gem2pa_geometry.lua", "raw_collision_pa.lua",
+                 "build_tracing_iob.lua", "iob_core.lua")
+    frozen = []
+
+    def owned(path, role='required_evidence'):
+        out = session.declare_file(Path(path), role)
+        out.parent.mkdir(parents=True, exist_ok=True)
+        return out
+
+    for name, source in [(name, native_resource_path(name)) for name in resources] + [
+            ('native_run_path.lua', resource_path('native_run_path.lua'))]:
+        frozen.append(freeze_file(source, owned(native_dir / name), retention_role='required_evidence'))
+    native_path = native_dir / 'native_run_path.lua'
+
+    def materialize(plan):
+        paths = {}
+        for path, content in plan.materializations.items():
+            target = owned(path)
+            with target.open('x', encoding='utf-8', newline='\n') as stream:
+                stream.write(content)
+            paths[Path(path)] = file_record(target, 'required_evidence')
+        return paths
+
+    def run(operation, records, restore=()):
+        phase = operation['operation_id']
+        argv = tracing_prepare_arguments(operation, native_source_directory=native_dir,
+            resource_names=(*resources, "native_run_path.lua"), executable=executable, allow_asynchronous_io=allow_asynchronous_io)
+        guards = _unique_inputs([*frozen, *borrowed, *records])
+        for row in restore:
+            verify_record('transport IOB companion before save', row)
+        session.run_process(phase, executable=executable, arguments=argv[1:], role=operation['role'],
+                            stage=operation['stage'], limits=limits, immutable_input_records=guards)
+        for row in restore:
+            verify_record('transport IOB companion restored after save', row)
+        ordinal = session.expected_operation_ids.index(phase) + 1
+        require_tracing_workbench_completion((session.log_dir / f'operation_{ordinal:04d}.stdout.log').read_bytes(),
+                                              operation)
+
+    carrier = prepared['carrier']
+    controls = materialize(carrier)
+    raster, translate = carrier.operations
+    raw = owned(raster['outputs'][0], 'large_optional')
+    raw_surface = owned(raster['optional_surface'], 'large_optional')
+    path, witness, state = (owned(path, 'solver_native_binary' if Path(path).suffix == '.pa' else 'required_evidence')
+                            for path in carrier.declared_outputs)
+    surface = owned(translate['optional_surface'], 'solver_native_binary')
+    run(raster, list(controls.values()))
+    inputs = [file_record(raw, 'solver_native_binary'), file_record(state)]
+    if raw_surface.exists():
+        inputs.append(file_record(raw_surface, 'solver_native_binary'))
+    run(translate, inputs)
+    records = dict(source_record=file_record(path, 'solver_native_binary'), witness_record=file_record(witness),
+                   state_record=file_record(state))
+    if surface.exists():
+        records['surface_record'] = file_record(surface, 'solver_native_binary')
+    workbench = plan_transport_workbench(prepared, carrier_records=records, geometry_identity=geometry_identity,
+        source_identity=source_identity, source_rows=source_rows, run_directory=session.run_dir,
+        native_path_resource=native_path)
+    controls = materialize(workbench)
+    seeds = []
+    for row in workbench.input_copies:
+        original = row['source_record']
+        copied = freeze_file(Path(original['path']), owned(row['destination']), retention_role='required_evidence')
+        if any(copied[key] != original[key] for key in ('bytes', 'sha256')):
+            raise ValueError('The transport structural seed changed during freezing.')
+        seeds.append(copied)
+    retained_inputs = [geometry_identity, source_identity, *records.values(), *seeds]
+    iob = Path(workbench.declared_outputs[0])
+    for item in workbench.declared_outputs:
+        owned(item, 'solver_native_binary')
+    companions = tuple(controls[iob.with_suffix(suffix)] for suffix in ('.lua', '.fly2'))
+    run(workbench.operations[0], [*retained_inputs, *(row for row in controls.values() if row not in companions)],
+        restore=companions)
+    retained_inputs.append(file_record(session.canonical_path(iob)))
+    run(workbench.operations[1], [*retained_inputs, *controls.values()])
+    return iob, _unique_inputs([*retained_inputs, *controls.values(), *borrowed, *frozen])
 
 
 def hold_sampled_mirror_response_pair(held: ExitStack, artifact_store: ArtifactStore, response_manifest: Path,

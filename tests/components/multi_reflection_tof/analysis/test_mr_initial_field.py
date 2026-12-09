@@ -319,6 +319,50 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
                 self.assertIn("x_mirror=true", workbench_spec)
                 self.assertTrue(all(row["label"] in workbench_spec for row in sampled))
                 self.assertEqual(workbench.operations[-1]["success_marker"], "ASSEMBLY_PULSE_TRACING_IOB_REOPEN=PASS")
+                from msplatform.adapters.simion.tracing_workbench import plan_world_collision_carrier
+                owned = self.root / "owned"
+                action_carrier = plan_world_collision_carrier(gem=occupied, grid=dict(zip(
+                    ("nx","ny","nz","dx_mm","dy_mm","dz_mm"), (*occupancy["dimensions"], *occupancy["pitch_mm"]), strict=True)),
+                    physical_samples=sampled, run_directory=owned, native_path_resource=resources / "native_run_path.lua",
+                    x_mirror=True)
+                log_dir = owned / "logs"
+                log_dir.mkdir(parents=True)
+                phases = {operation["operation_id"]: (operation["outputs"], operation.get("optional_surface"),
+                    operation["success_marker"]) for operation in action_carrier.operations}
+                iob_path = owned / "simion/tracing/instrument.iob"
+                phases["build_tracing_iob"] = ([str(iob_path)], None, "ASSEMBLY_PULSE_TRACING_IOB=PASS")
+                phases["verify_tracing_iob"] = ([], None, "ASSEMBLY_PULSE_TRACING_IOB_REOPEN=PASS")
+                observed = []
+                def child(phase, **kwargs):
+                    outputs, surface, marker = phases[phase]
+                    observed.append((phase, kwargs))
+                    for output in [*outputs, *([surface] if surface else [])]:
+                        Path(output).write_bytes(Path(output).name.encode())
+                    (log_dir / f"operation_{len(observed):04d}.stdout.log").write_text(marker, encoding="ascii")
+                session = SimpleNamespace(run_dir=owned, input_dir=owned / "inputs", log_dir=log_dir,
+                    context=SimpleNamespace(tools={"simion": owned / "not-a-real-solver.exe"}),
+                    declare_file=lambda path, role: Path(path), canonical_path=Path, run_process=child,
+                    expected_operation_ids=tuple(phases))
+                launch = dict(geometry_identity=mount["geometry_identity"], source_identity=mount["source_identity"],
+                              source_rows=[{}], allow_asynchronous_io=None)
+                prepared = dict(prepared, carrier=action_carrier)
+                bounds = prepared["capacity_floor"]
+                self.assertEqual(bounds["transient_run_directory_bytes"], 16 * occupancy["nodes"])
+                with self.assertRaisesRegex(ValueError, "array payload floor"):
+                    fields.prepare_transport_workbench(session, prepared, **launch,
+                        limits=dict(bounds, process_tree_working_set_bytes=bounds["process_tree_working_set_bytes"] - 1))
+                self.assertEqual(observed, [])
+                with patch("msplatform.adapters.simion.tracing_workbench.render_restart_fly2",
+                           return_value="particles{coordinates=0}"):
+                    iob, guards = fields.prepare_transport_workbench(session, prepared, **launch, limits=bounds)
+                self.assertEqual(iob, iob_path)
+                self.assertEqual(tuple(phase for phase, _ in observed), tuple(phases))
+                self.assertTrue(all(step["arguments"][step["arguments"].index("lua") + 1]
+                                    .startswith(str(session.input_dir / "native_sources")) for _, step in observed))
+                frozen_helper = str(session.input_dir / "native_sources/native_run_path.lua")
+                self.assertTrue(all(frozen_helper in step["arguments"] for _, step in observed[1:]))
+                self.assertIn(str(iob), [row["path"] for row in guards])
+                self.assertFalse(any(row["path"].endswith(".pa#") for row in guards))
                 self.assertEqual(prepared["observations"]["native_instance_observations"]["slot_roles"], ["world"])
             sources = dict(status="success", project="multi_reflection_tof",
                            outputs=[file_record(p) for p in sorted(paths)])
