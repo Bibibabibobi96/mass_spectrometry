@@ -11,6 +11,7 @@ therefore explicit call inputs obtained by consumers from a frozen project contr
 from __future__ import annotations
 
 import math
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from typing import Any, Mapping, Sequence
 
@@ -683,12 +684,15 @@ def refine_sampled_gamma_family(
     l1: Mapping[str, Any],
     real: Mapping[str, Any],
     trace_controls: Mapping[str, float],
+    workers: int = 1,
 ) -> dict[str, Any]:
     """Refine and screen a verified, ordered sampled L0 family; never qualify native operation.
 
     The caller authenticates the five-region response bases and the contracted
     L0 family/controls. This function does not choose or regenerate that family.
     """
+    if type(workers) is not int or workers < 1:
+        raise RealFieldL1Error("L1 screen workers must be a positive integer")
     if (family["axis_period_authority"] != "integrated_piecewise_linear_sampled_Ez"
             or family["axis_basis_schema_version"] != 2
             or real["axis_period_authority_source"]
@@ -732,14 +736,15 @@ def refine_sampled_gamma_family(
             raise RealFieldL1Error("L0 family member lacks exact grounded A and four finite B–E voltages")
     position = float(l1["position_probe_mm"])
     angle = float(l1["angle_probe_rad"])
-    endpoints = [
-        _screen_sampled_gamma_endpoint(
+    def endpoint(item):
+        index, row = item
+        return _screen_sampled_gamma_endpoint(
             index, row, response_basis=response_basis, nominal_energy_ev=energies[1],
             position_probe_mm=position, angle_probe_rad=angle, largest_probe_scale=scales[-1],
             trace_controls=trace_controls,
         )
-        for index, row in feasible
-    ]
+    with ThreadPoolExecutor(max_workers=workers, thread_name_prefix="mr-l1") as pool:
+        endpoints = list(pool.map(endpoint, feasible))
     stable = sorted(
         (row for row in endpoints if row["field_consistent_endpoint_status"] == "stable_gamma_preflight_complete"),
         key=lambda row: row["mirror_voltages_v"][-1],
@@ -752,8 +757,8 @@ def refine_sampled_gamma_family(
     step = float(family["period_slope_derivative_step_ev"])
     slope_gate = float(family["maximum_abs_normalized_period_slope_per_v"])
     numerics = family["numerics"]
-    roots = [
-        _refine_sampled_gamma_bracket(
+    def refine(bracket):
+        return _refine_sampled_gamma_bracket(
             bracket, axis_basis=axis_basis, response_basis=response_basis, energies_ev=energies,
             derivative_step_ev=step, voltage_bounds_v=family["voltage_bounds_v"], slope_gate_per_v=slope_gate,
             jacobian_relative_step=float(numerics["voltage_jacobian_relative_step"]),
@@ -763,8 +768,8 @@ def refine_sampled_gamma_family(
             trace_controls=trace_controls, trace_half_tolerance=trace_tolerance,
             e_voltage_tolerance_v=e_tolerance, maximum_root_iterations=iterations,
         )
-        for bracket in brackets
-    ]
+    with ThreadPoolExecutor(max_workers=workers, thread_name_prefix="mr-gamma") as pool:
+        roots = list(pool.map(refine, brackets))
     metrics = real["ranking_metric_tolerances"]
     metric_tolerances = tuple(float(metrics[key]) for key in (
         "absolute_Tbar_xx_us_per_mm2", "minimum_stability_margin",

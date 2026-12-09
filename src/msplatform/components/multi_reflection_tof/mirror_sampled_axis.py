@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import math
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from typing import Any, Mapping, Sequence
 
@@ -302,8 +303,11 @@ def solve_sampled_l0_family(
     voltage_bounds_v: Mapping[str, Sequence[float]],
     maximum_abs_normalized_period_slope_per_v: float,
     numerical_profile: Mapping[str, Any],
+    *, workers: int = 1,
 ) -> dict[str, Any]:
     """Generate an ordered finite-field L0 family from an explicit analytic seed."""
+    if type(workers) is not int or workers < 1:
+        raise ModelContractError("L0 family workers must be a positive integer")
     slope_tolerance = float(maximum_abs_normalized_period_slope_per_v)
     if not math.isfinite(slope_tolerance) or slope_tolerance <= 0.0:
         raise ModelContractError("real-field mirror slope tolerance must be positive")
@@ -430,7 +434,9 @@ def solve_sampled_l0_family(
     members.append(base_member)
     below = sorted((value for value in e_values if value < base[3]), reverse=True)
     above = sorted(value for value in e_values if value > base[3])
-    for branch, direction in (("lower_E", below), ("upper_E", above)):
+    def sweep(branch_and_direction):
+        branch, direction = branch_and_direction
+        branch_members = []
         start = center_start.copy()
         seed_e = float(base[3])
         for order, e_voltage in enumerate(direction, start=1):
@@ -443,10 +449,15 @@ def solve_sampled_l0_family(
                 predictor_condition_number=predictor_condition_number,
                 predictor_status=predictor_status,
             )
-            members.append(member)
+            branch_members.append(member)
             if member["reduced_periods_mm_per_sqrt_v"]:
                 seed_e = float(e_voltage)
             start = next_start
+        return branch_members
+
+    with ThreadPoolExecutor(max_workers=workers, thread_name_prefix="mr-l0") as pool:
+        for branch_members in pool.map(sweep, (("lower_E", below), ("upper_E", above))):
+            members.extend(branch_members)
     members.sort(key=lambda item: item["mirror_voltages_v"][-1])
     for index, member in enumerate(members):
         member["e_slice_index"] = index

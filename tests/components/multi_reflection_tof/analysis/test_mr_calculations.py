@@ -30,6 +30,7 @@ from msplatform.execution.context import ExecutionContext
 from msplatform.execution.owner import recover_store_stage
 from msplatform.execution.resources import resource_path
 from msplatform.execution.run_session import RunSession
+from msplatform.io.manifest_records import file_record
 from msplatform.storage import ArtifactStore
 
 PWSH = shutil.which("pwsh")
@@ -49,7 +50,7 @@ class MrRequestAdmissionTests(unittest.TestCase):
             axial_energy_per_charge_v=4034.552,
             design=SimpleNamespace(electrode_voltages_v=(0., -730., 630., 920., 4640.)),
         )
-        exact_input = {'path': 'frozen-physical-model.json'}
+        exact_input = file_record(model_path, 'required_evidence')
         exact_output = {'path': 'summary.json'}
         manifest = {'inputs': {'physical_model': exact_input}, 'outputs': [exact_output]}
         family_report, screen_report = {'family': 'seeded'}, {'qualification': 'diagnostic'}
@@ -78,8 +79,10 @@ class MrRequestAdmissionTests(unittest.TestCase):
             self.assertEqual(family_args[1][1], 4034.552)
             self.assertEqual(family_args[3], exact_point.design.electrode_voltages_v[1:])
             self.assertGreater(family_args[4]['mirror_E'][0], max(family_args[1]))
+            self.assertEqual(solve_family.call_args.kwargs['workers'], 4)
             self.assertLess(family_args[5], 1.e-6)
             measured = screen.call_args.kwargs
+            self.assertEqual(measured['workers'], 4)
             self.assertIs(measured['sampled_potential_axis'], held_potential)
             self.assertIs(measured['response_basis'], held_slice)
             self.assertIs(measured['family'], family_report)
@@ -95,6 +98,10 @@ class MrRequestAdmissionTests(unittest.TestCase):
         from msplatform.inputs.mr_operations import SampledMirrorVoltageScreenRequest
 
         request = SampledMirrorVoltageScreenRequest(Path("sealed-response/run_manifest.json"))
+        self.assertEqual(request.workers, 4)
+        for invalid in (0, -1, True, 1.5):
+            with self.assertRaisesRegex(ValueError, 'positive integer'):
+                SampledMirrorVoltageScreenRequest(request.response_manifest, workers=invalid)
         store, context = object(), object()
         with patch.object(mr_analysis, "sampled_mirror_voltage_screen", return_value={"status": "success"}) as action:
             result = calculate(request, context=context, artifact_store=store, run_id="screen")

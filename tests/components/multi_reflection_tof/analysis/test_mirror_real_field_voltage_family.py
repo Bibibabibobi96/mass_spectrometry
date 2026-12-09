@@ -128,6 +128,7 @@ class MirrorRealFieldVoltageFamilyTest(unittest.TestCase):
                 with self.assertRaises(ValueError):read_mirror_axis_response_samples(path,groups=GROUPS)
 
     def test_l0_fixed_e_sweeps_insert_seed_and_close_bcd_against_independent_oracle(self):
+        from threading import Barrier, get_ident
         from msplatform.components.multi_reflection_tof import mirror_sampled_axis as axis
 
         def expected(e):
@@ -149,10 +150,23 @@ class MirrorRealFieldVoltageFamilyTest(unittest.TestCase):
             "continuation_predictor": "implicit_tangent_from_three_slope_jacobian",
         }
         bounds = {**dict.fromkeys(GROUPS[:3], (-4., 4.)), GROUPS[-1]: (-2., 2.)}
+        rendezvous = Barrier(2, timeout=5)
+        identities = [None, None]
+        solve_member = axis.solve_fixed_e_l0_member
+
+        def concurrent_member(*args, **kwargs):
+            e = kwargs['e_voltage_v']
+            if e in (0., 1.):
+                identities[int(e)] = get_ident()
+                rendezvous.wait()
+            return solve_member(*args, **kwargs)
+
         with (patch.object(axis, "normalized_slopes", side_effect=slopes),
+              patch.object(axis, "solve_fixed_e_l0_member", side_effect=concurrent_member),
               patch.object(axis, "reduced_period_from_basis", return_value=(2., (-0.5, 0.5)))):
             report = solve_sampled_l0_family(basis, (20., 25., 30.), .1, (0., 0., 0., .3),
-                                             bounds, 1e-10, numerical)
+                                             bounds, 1e-10, numerical, workers=4)
+        self.assertNotEqual(identities[0], identities[1])
         self.assertEqual(report["e_voltage_slices_v"], [-2., -1., 0., .3, 1., 2.])
         self.assertEqual(report["feasible_member_count"], 6)
         self.assertTrue(report["continuation_seed_point"]["used_as_seed_only"])

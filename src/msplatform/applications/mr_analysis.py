@@ -142,7 +142,7 @@ def stripe_operating_seed(request: StripeOperatingSeedRequest, **execution):
 
 
 def screen_sampled_mirror_voltages(
-    held: ExitStack, artifact_store, *, response_manifest: Path,
+    held: ExitStack, artifact_store, *, response_manifest: Path, workers: int = 4,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """Screen finite-field mirror voltages from one sealed regional response pair."""
     from msplatform.applications.mr_condition_sources import (
@@ -198,6 +198,7 @@ def screen_sampled_mirror_voltages(
         sampled_axial_field, energy_nodes_v,
         requirements['global_l0_search_profile']['period_slope_derivative_step_v'],
         exact_k_point.design.electrode_voltages_v[1:], voltage_bounds, slope_tolerance, family_profile,
+        workers=workers,
     )
     transverse_profile = requirements['real_3d_l1_screen_profile']
     trajectory_profile = model['simion']['trajectory_profiles'][transverse_profile['screen_trajectory_profile_id']]
@@ -205,6 +206,7 @@ def screen_sampled_mirror_voltages(
         sampled_potential_axis=sampled_potential, axis_basis=sampled_axial_field,
         response_basis=sampled_transverse_field, family=voltage_family,
         l1=requirements['l1_screen_profile'], real=transverse_profile,
+        workers=workers,
         trace_controls=dict(
             particle_mass_th=species['mass_th'], particle_charge_e=species['charge_e'],
             relative_tolerance=transverse_profile['surrogate_relative_tolerance'],
@@ -251,7 +253,7 @@ def sampled_mirror_voltage_screen(
         code_records = {name: guard_source_file(held, path) for name, path in modules.items()}
         operation = 'screen_sampled_mirror_voltages'
         action = partial(_execute_sampled_mirror_screen, operation=operation,
-                         response_record=record, code_records=code_records, limits=limits)
+                         response_record=record, code_records=code_records, limits=limits, workers=request.workers)
         enter_native_stage(held, artifact_store, record, mode='mirror_paired_response_samples', ready=True)
         response_asset = artifact_store.native_run_status(Path(record['path']).parent.name)['asset_id']
         with standalone_native_store(artifact_store, task_key='mirror-voltage-screen:' + run_id,
@@ -260,7 +262,7 @@ def sampled_mirror_voltage_screen(
                 context, artifact_store=artifact_store,
                 descriptor=dict(project='multi_reflection_tof', mode='sampled_mirror_voltage_screen',
                                 software=['Python 3.11', 'SciPy']),
-                run_id=run_id, payload=dict(response_manifest=record), committed_new_bytes=budget,
+                run_id=run_id, payload=dict(response_manifest=record, workers=request.workers), committed_new_bytes=budget,
                 commitment_inputs=[policy_record, record, *code_records.values()],
                 retention=stage_policy['artifact_retention'], expected_operation_ids=(operation,),
                 operation_dependencies={}, action=action, action_record=code_records[__name__],
@@ -272,7 +274,7 @@ def sampled_mirror_voltage_screen(
                     store_run_path=str(published) if published is not None else None)
 
 
-def _execute_sampled_mirror_screen(session, *, operation, response_record, code_records, limits):
+def _execute_sampled_mirror_screen(session, *, operation, response_record, code_records, limits, workers):
     from msplatform.execution.stage_sources import declare_stage_payload
     from msplatform.io.manifest_records import file_record, verify_record
 
@@ -289,7 +291,7 @@ def _execute_sampled_mirror_screen(session, *, operation, response_record, code_
     try:
         session.run_process(operation, executable=session.context.python_executable,
             arguments=['-I', '-B', '-m', __name__, '--sampled-mirror-screen', response_record['path'],
-                       response_record['sha256'], str(response_record['bytes'])],
+                       response_record['sha256'], str(response_record['bytes']), str(workers)],
             role='GATE', stage='theory_compute', limits=limits,
             immutable_input_records=[response_record, *code_records.values()], run_in_native_work=True)
         verify_record('unchanged managed summary checkpoint', checkpoint)
@@ -297,6 +299,7 @@ def _execute_sampled_mirror_screen(session, *, operation, response_record, code_
         if (terminal.get('role') != 'mrtof_sampled_mirror_voltage_screen'
                 or terminal.get('run_id') != session.run_id or terminal.get('status') != 'success'
                 or terminal.get('response_manifest') != response_record
+                or terminal.get('workers') != workers
                 or terminal.get('qualification_passed') is not False):
             raise ValueError('Mirror screen worker did not publish its bound diagnostic receipt')
         for path, key in zip(result_paths, ('voltage_family_members', 'gamma_endpoints'), strict=True):
@@ -311,7 +314,7 @@ def _execute_sampled_mirror_screen(session, *, operation, response_record, code_
         raise
 
 
-def _sampled_mirror_screen_worker(response_manifest: str, expected_sha256: str, expected_bytes: int) -> int:
+def _sampled_mirror_screen_worker(response_manifest: str, expected_sha256: str, expected_bytes: int, workers: int = 4) -> int:
     import os
     from msplatform.applications.mr_condition_sources import registered_native_manifest_record
     from msplatform.execution.host_resource_python import ensure_heavy_entry
@@ -319,9 +322,12 @@ def _sampled_mirror_screen_worker(response_manifest: str, expected_sha256: str, 
     from msplatform.results.mr_mirror_family import publish_sampled_gamma_endpoints, publish_sampled_voltage_family
     from msplatform.storage import ArtifactStore
 
+    if type(workers) is not int or workers < 1:
+        raise ValueError('Mirror screen workers must be a positive integer')
     if not os.environ.get('MASS_SPECTROMETRY_HOST_RESOURCE_TOKEN'):
         raise ValueError('Sampled mirror screen is an internal managed invocation')
     ensure_heavy_entry('msplatform.applications.mr_analysis')
+    print(f'MR_SCREEN_WORKERS={workers}', flush=True)
     root = Path(os.environ['MASS_SPECTROMETRY_ARTIFACT_ROOT']).resolve(strict=True)
     run = Path(os.environ['MASS_SPECTROMETRY_RUN_DIRECTORY']).resolve(strict=True)
     if (not (root / '.msplatform-store').is_file() or not run.is_relative_to(root / 'assets/native_stage')
@@ -347,13 +353,14 @@ def _sampled_mirror_screen_worker(response_manifest: str, expected_sha256: str, 
                 or response_record['bytes'] != expected_bytes):
             raise ValueError('Sampled mirror screen worker requires the exact admitted response')
         family, transverse_screen = screen_sampled_mirror_voltages(
-            held, store, response_manifest=Path(response_manifest))
+            held, store, response_manifest=Path(response_manifest), workers=workers)
         family_receipt = publish_sampled_voltage_family(family, run / 'results/mirror_voltage_family.parquet')
         screen_receipt = publish_sampled_gamma_endpoints(
             transverse_screen, family, run / 'results/mirror_gamma_endpoints.parquet')
         summary = dict(schema_version=1, role='mrtof_sampled_mirror_voltage_screen',
                        run_id=run.name, status='success', qualification_passed=False,
-                       response_manifest=response_record, voltage_family=family_receipt, transverse_screen=screen_receipt)
+                       response_manifest=response_record, workers=workers,
+                       voltage_family=family_receipt, transverse_screen=screen_receipt)
         write_json_atomic(receipt_path, summary, allow_nan=False, replace=False)
     return 0
 
@@ -594,6 +601,6 @@ def _stripe_submission_worker(argv: list[str]) -> int:
 
 if __name__ == "__main__":
     import sys
-    if len(sys.argv) == 5 and sys.argv[1] == "--sampled-mirror-screen":
-        raise SystemExit(_sampled_mirror_screen_worker(sys.argv[2], sys.argv[3], int(sys.argv[4])))
+    if len(sys.argv) == 6 and sys.argv[1] == "--sampled-mirror-screen":
+        raise SystemExit(_sampled_mirror_screen_worker(sys.argv[2], sys.argv[3], int(sys.argv[4]), int(sys.argv[5])))
     raise SystemExit(_stripe_submission_worker(sys.argv[1:]))

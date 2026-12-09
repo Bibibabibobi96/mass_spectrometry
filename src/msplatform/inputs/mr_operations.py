@@ -27,6 +27,11 @@ class MirrorResponseBasisRequest:
 @dataclass(frozen=True)
 class SampledMirrorVoltageScreenRequest:
     response_manifest: Path
+    workers: int = 4
+
+    def __post_init__(self) -> None:
+        if type(self.workers) is not int or self.workers < 1:
+            raise ValueError("Mirror screen workers must be a positive integer")
 
 @dataclass(frozen=True)
 class StripeOperatingSeedRequest:

@@ -235,7 +235,7 @@ class ContinuousSampledGammaTests(unittest.TestCase):
                                for e in (10., 0.)],
                       feasible_member_count=2)
         return dict(sampled_potential_axis=potential, axis_basis=axis, response_basis=basis,
-                    family=family, l1=l1, real=real, trace_controls=TRACE)
+                    family=family, l1=l1, real=real, trace_controls=TRACE, workers=4)
 
     def test_bounded_solve_keeps_bracket_ordinals_and_physical_rejections(self):
         inputs = self.inputs()
