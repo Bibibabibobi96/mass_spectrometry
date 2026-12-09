@@ -171,6 +171,32 @@ return assembly_selection
 ''')
 
 
+def render_native_pulse_scalar(off: dict, on: dict, *, scalar_adapter_source: str,
+                               scalar_composer_source: str) -> str:
+    """Bind two sealed scalar hierarchies independently of collision slots."""
+    from msplatform.adapters.simion.lua_serialization import (
+        _scalar_field_lua_fields, _scalar_refinement_windows_lua,
+    )
+
+    def layout(field):
+        return [tuple(level.get(key) for key in ("mode", "grid", "name", "active_box_mm",
+                                                  "native_solver_numerics"))
+                for level in (field, *field["refinement_windows"])]
+
+    if (off["geometry"] != on["geometry"] or layout(off) != layout(on)
+            or any(row[0] != "native_static_pa" for row in layout(off))):
+        raise ValueError("native pulse endpoints must use identical geometry and scalar routing")
+    serialized = [
+        "{ " + _scalar_field_lua_fields(field) + ", refinement_windows = "
+        + _scalar_refinement_windows_lua(field["refinement_windows"]) + " }"
+        for field in (off, on)
+    ]
+    return ("local adapter=(function()\n" + scalar_adapter_source + "\nend)()\n"
+            "local composer=(function()\n" + scalar_composer_source + "\nend)()\n"
+            "return function(pulse) return composer.new(adapter,pulse,{off=" + serialized[0]
+            + ",on=" + serialized[1] + "}) end\n")
+
+
 def validate_native_field_observation(spec: dict, *, particle_ids: list[int],
         source_instances: tuple[str, ...], domain_ids: list[str], clock_epoch_id: str,
         flight: dict) -> dict:

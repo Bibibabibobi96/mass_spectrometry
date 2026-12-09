@@ -5,7 +5,7 @@ import subprocess
 import tempfile
 import unittest
 
-from msplatform.adapters.simion.tracing_program import render_assembly_pulse_selection
+from msplatform.adapters.simion.tracing_program import render_assembly_pulse_selection, render_native_pulse_scalar
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -43,6 +43,59 @@ class AssemblyPulseSelectionTests(unittest.TestCase):
             mutate(value)
             with self.subTest(error=error), self.assertRaisesRegex(ValueError, error):
                 render(value)
+
+    def test_mirrored_hierarchy_does_not_own_collision_slots(self):
+        grid = dict(origin_mm=[0, 0, 0], pitch_mm=[1, 1, 1], dimensions=[21, 21, 21], symmetry="x")
+        def endpoint(phase):
+            levels = [dict(mode="native_static_pa", grid=grid, sources={"scalar_pa": f"{i}_{phase}.pa"})
+                      for i in (1, 2, 3)]
+            for level, name, box in zip(levels[1:], ("fine", "medium"), ([[3, 5]]*3, [[2, 6]]*3), strict=True):
+                level.update(name=name, active_box_mm=[[-box[0][1], box[0][1]], *box[1:]])
+            return dict(levels[0], geometry={"assembly": "same geometry"}, refinement_windows=levels[1:])
+        off, on = endpoint("off"), endpoint("on")
+        def native(first, second):
+            return render_native_pulse_scalar(first, second,
+                scalar_adapter_source=(RESOURCES/'scalar_field_adapter.lua').read_text(encoding='utf-8'),
+                scalar_composer_source=(RESOURCES/'split_scalar_field.lua').read_text(encoding='utf-8'))
+        with self.assertRaisesRegex(ValueError, "identical geometry"):
+            native(off, dict(on, geometry={"assembly": "moved geometry"}))
+        with self.assertRaisesRegex(ValueError, "scalar routing"):
+            native(off, dict(on, refinement_windows=list(reversed(on["refinement_windows"]))))
+        if not LUA.is_file():
+            self.skipTest("standalone Lua unavailable")
+        source = r"""
+local unpack=unpack or table.unpack
+local query={}
+simion={early_access=function() end,pas={}}
+function simion.pas:open(path)
+  local coefficient=tonumber(path:sub(1,1))*(path:find('_on') and 10 or 1)
+  return {path=path,symmetry='3dplanar[x]',nx=21,ny=21,nz=21,dx_mm=1,dy_mm=1,dz_mm=1,
+    potential=function(_,x,y,z) assert(x>=0);return coefficient*x end,
+    inside_vc=function(_,x,y,z) return math.abs(x)<20 and y<20 and z<20 end,
+    field_vc=function(_,x,y,z) query[#query+1]=path;return x<0 and -coefficient or coefficient,0,0 end}
+end
+local factory=(function()
+FACTORY
+end)()
+local hook=dofile(HOOK)
+local pulse=hook.compile_physical{voltage_waveforms=dofile(WAVEFORM),
+  pulse_time_us=5,pulse_width_us=2,pulse_mode=function() return 1 end}
+local field=factory(pulse)
+-- An independent physical carrier has a different pitch and no matching scalar PA.
+local carrier={scale=2,pa={dx_mm=0.5,dy_mm=1,dz_mm=1},wb_to_pa_orient=function(_,x,y,z) return x,y,z end}
+assert(field(carrier,-4,4,4,4.99)==2)
+assert(query[#query-1]=='2_off.pa' and query[#query]=='2_on.pa')
+assert(field(carrier,-4,4,4,5)==20)
+assert(field(carrier,-4,4,4,7)==2)
+assert(field(carrier,-4,6,4,5)==30)
+assert(field(carrier,-4,7,4,5)==10)
+""".replace("FACTORY", native(off, on)).replace("HOOK", repr((RESOURCES/'pulse_timing_hook.lua').as_posix())).replace(
+            "WAVEFORM", repr((RESOURCES/'voltage_waveforms.lua').as_posix()))
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory)/'replay.lua'
+            path.write_text(source, encoding='utf-8')
+            result = subprocess.run([str(LUA), str(path)], cwd=path.parent, capture_output=True, text=True, timeout=15)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     @unittest.skipUnless(LUA.is_file(), 'standalone Lua unavailable')
     def test_same_position_native_endpoints_canonical_clock_and_disjoint_windows(self):
