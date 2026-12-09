@@ -647,6 +647,7 @@ def run_mirror_response_basis(request, *, context, artifact_store, approved_nati
     """Publish four distinct paired responses and one sampled basis under one Store owner."""
     from msplatform.applications.mr_condition_sources import enter_native_stage, registered_native_manifest_record
     from msplatform.applications.mr_initial_field import compile_mirror_response_request
+    from msplatform.execution.native_artifact_controls import current_native_artifact_scope
     from msplatform.execution.owner import standalone_native_store
     from msplatform.execution.recorded_file_removal import write_json_atomic
     from msplatform.execution.stage_policy import read_stage_policy
@@ -753,9 +754,13 @@ def run_mirror_response_basis(request, *, context, artifact_store, approved_nati
             return dict(original, wall_clock_seconds=min(original['wall_clock_seconds'], remaining))
         with standalone_native_store(artifact_store, task_key='mirror-response:' + run_id,
                                      budget=committed_new_bytes, required_assets=(exact_asset, *reused_assets)) as scope:
+            controls = current_native_artifact_scope()
+            if (controls is None or controls['store'] is not artifact_store
+                    or controls['run_id'] != scope['parent_run_id']):
+                raise ValueError('Mirror response requires its protected Store parent')
             for group in missing:
                 member_run = run_id + '__' + group.lower()
-                member_request = Path(scope['work_directory']) / ('mirror_response_' + group + '.json')
+                member_request = controls['work_directory'] / ('mirror_response_' + group + '.json')
                 write_json_atomic(member_request, dict(schema_version=1, role='mr_mirror_response_member_request',
                     source_request=source_record, response_group=group))
                 child = run_provider(context, artifact_store=artifact_store, kind='field_simion',

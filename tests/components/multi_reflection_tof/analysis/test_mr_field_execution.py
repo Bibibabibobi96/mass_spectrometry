@@ -639,6 +639,10 @@ print('MIRROR_RESPONSE_SAMPLE=PASS')
                 owner._mirror_provider_process_limits(bad)
 
     def test_explicit_member_reuse_runs_only_missing_groups_and_keeps_source_assets(self):
+        from msplatform.execution.native_artifact_controls import (
+            current_native_artifact_scope,
+            protect_native_controls,
+        )
         from msplatform.io.manifest_records import file_record
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -670,7 +674,9 @@ print('MIRROR_RESPONSE_SAMPLE=PASS')
             @contextmanager
             def scope(_store, *, task_key, budget, required_assets):
                 captures['required_assets'] = required_assets
-                yield {'work_directory': root, 'parent_run_id': 'parent', 'reported_status': 'success'}
+                with protect_native_controls(_store, run_id='parent', claim_ids=(),
+                        reservation_ids=(), work_directory=root):
+                    yield {'parent_run_id': 'parent', 'reported_status': 'success'}
             def admit(_held, _store, record, *, group, **_kwargs):
                 captures['admitted'].append(group)
                 if group == 'B' and 'wrong' in record['path']:
@@ -678,6 +684,9 @@ print('MIRROR_RESPONSE_SAMPLE=PASS')
                 return {'group': group}, {'path': record['path'], 'exists': True, 'bytes': 1, 'sha256': 'A'*64}
             def run_child(_context, *, arguments, **_kwargs):
                 group = arguments['RunId'].rsplit('__', 1)[-1].upper()
+                request_path = Path(arguments['RequestPath'])
+                self.assertEqual(request_path.parent, current_native_artifact_scope()['work_directory'])
+                self.assertEqual(json.loads(request_path.read_bytes())['response_group'], group)
                 captures['children'].append(group)
                 return {'status': 'success', 'writers_confirmed': True,
                         'manifest': {'path': str(root/(group+'.json'))}}
