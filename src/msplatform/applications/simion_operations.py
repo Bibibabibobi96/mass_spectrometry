@@ -5,6 +5,7 @@ from msplatform.assembly.models.oa_tof.split_geometry import split_geometry_fact
 
 import copy
 import os
+import re
 from contextlib import contextmanager
 from collections.abc import Mapping, Sequence
 from pathlib import Path
@@ -730,7 +731,9 @@ def validate_assembly_workpoint_sources(inputs, compiled, geometries, fields):
     from msplatform.io.strict_json import load_json_object
 
     physical_sha = inputs['physical_input']['sha256']
-    roles = (role for role in ('background', 'oa', 'tof') if role in fields)
+    all_roles = ('background', 'oa', 'tof')
+    complete = set(fields) == set(geometries) == set(all_roles)
+    roles = (role for role in all_roles if role in fields)
     workpoints = {}
     def artifact_record(source, key):
         return dict(source.data_records[key], path=str(source.data_path(key)))
@@ -766,7 +769,13 @@ def validate_assembly_workpoint_sources(inputs, compiled, geometries, fields):
             raise ContractError(f'{role} workpoint receipt does not bind the published PA bytes')
         if role == 'background':
             parent = identity['source_identity']
-            if (parent.get('physical_sha256') != physical_sha or parent.get('compiled_geometry_sha256') != compiled_hash
+            # For a complete closed field family the original author SHA is
+            # provenance, not a constraint on the next particle cohort.
+            # Partial reuse still feeds new Refine stages from that author.
+            producer_sha = parent.get('physical_sha256')
+            if (not isinstance(producer_sha, str) or not re.fullmatch('[0-9a-fA-F]{64}', producer_sha)
+                    or (not complete and producer_sha != physical_sha)
+                    or parent.get('compiled_geometry_sha256') != compiled_hash
                     or parent.get('geometry_manifest_sha256') != geometry.reference['manifest']['sha256']):
                 raise ContractError('Assembly background differs from the original frozen physical source')
         elif (identity.get('source_identity') != parent or identity.get('parent_source_identity') != parent

@@ -135,7 +135,7 @@ class AssemblyWorkpointSnapshots(unittest.TestCase):
         from types import SimpleNamespace
         from msplatform.applications import assembly_fields, native_tracing, simion_operations
         from msplatform.io.file_identity import canonical_json_sha256
-        from msplatform.io.manifest_records import file_record
+        from msplatform.io.manifest_records import file_record, verify_record
 
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
@@ -189,6 +189,7 @@ class AssemblyWorkpointSnapshots(unittest.TestCase):
                 report['local_operating_workpoints' if local else 'field_only_workpoints'] = [
                     {'workpoint': name, **record} for name, record in own_points.items()]
                 art.data_path('workpoints').write_text(json.dumps(report), encoding='utf-8')
+                art.data_records['workpoints'] = file_record(art.data_path('workpoints'))
                 if not local:
                     points = own_points
 
@@ -210,6 +211,10 @@ class AssemblyWorkpointSnapshots(unittest.TestCase):
             def trace(_request, _particles, *, geometry_sources, field_sources, **_kwargs):
                 self.assertEqual(geometry_sources, geom)
                 self.assertEqual(field_sources, field)
+                for artifact in (*geometry_sources.values(), *field_sources.values()):
+                    for label, record in artifact.data_records.items():
+                        verify_record(label, record)
+                simion_operations.validate_assembly_workpoint_sources(_request, compiled, geometry_sources, field_sources)
                 calls.append(('trace', 'all'))
                 return 'trajectory'
 
@@ -241,6 +246,47 @@ class AssemblyWorkpointSnapshots(unittest.TestCase):
                 calls.clear()
                 self.assertEqual(run(('background', 'oa', 'tof'))[0], 'trajectory')
                 self.assertEqual(calls, [('trace', 'all')])
+
+                # The old receipt remains unchanged when only the consuming
+                # cohort and its full physical author hash differ.
+                inputs['release'] = {'particle_count': 4}
+                inputs['physical_input']['sha256'] = 'D' * 64
+                calls.clear()
+                self.assertEqual(run(('background', 'oa', 'tof'))[0], 'trajectory')
+                self.assertEqual(calls, [('trace', 'all')])
+                self.assertEqual(parent['physical_sha256'], 'A' * 64)
+                calls.clear()
+                with self.assertRaisesRegex(ValueError, 'original frozen physical source'):
+                    run(('background', 'oa'))
+                self.assertEqual(calls, [])
+
+                for target, key, alternate in (
+                    (groups['oa']['plate'], 'on_voltage_v', 3),
+                    (compiled['oa']['rendered']['domain'], 'minimum_mm', [2, 1, 1]),
+                ):
+                    saved = target[key]
+                    target[key] = alternate
+                    with self.assertRaisesRegex(ValueError, 'frozen Assembly geometry and workpoints'):
+                        run(('background', 'oa', 'tof'))
+                    target[key] = saved
+                    self.assertEqual(calls, [])
+
+                def seal_parent_workpoints(value):
+                    item = field['oa']
+                    path = item.data_path('workpoints')
+                    report = json.loads(path.read_bytes())
+                    report['identity']['parent_workpoints'] = value
+                    report['identity_sha256'] = item.metadata['field_identity_sha256'] = canonical_json_sha256(report['identity'])
+                    path.write_text(json.dumps(report), encoding='utf-8')
+                    item.data_records['workpoints'] = file_record(path)
+
+                seal_parent_workpoints({'off': {'record': field['tof'].data_records['off']}})
+                with self.assertRaisesRegex(ValueError, 'selected background workpoints'):
+                    run(('background', 'oa', 'tof'))
+                seal_parent_workpoints(points)
+                self.assertEqual(calls, [])
+                inputs['physical_input']['sha256'] = 'A' * 64
+
                 for role, field_name, expected in (
                     ('background', 'source_identity', 'original frozen physical source'),
                     ('oa', 'parent_workpoints', 'selected background workpoints'),
