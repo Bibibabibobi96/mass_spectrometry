@@ -215,7 +215,9 @@ Write-Output 'CLOC_SNAPSHOT=PASS'
                   -Value $listPath -Encoding UTF8
                 $document=[ordered]@{header=[ordered]@{cloc_version='2.02-test-double'}}
                 foreach($path in @(Get-Content -LiteralPath $listPath -Encoding UTF8)){
-                  $normalized=$path.Replace('\','/').ToLowerInvariant()
+                  $testRoot=Split-Path -Parent $PSScriptRoot
+                  $relative=[IO.Path]::GetRelativePath($testRoot,$path).Replace('\','/').ToLowerInvariant()
+                  $normalized='/'+($relative -replace '^\.tmp/cloc_[a-f0-9]{8}/(?:base|current)/','')
                   if(
                     $normalized-match '/(artifacts|generated|vendor|third_party|runs)/' -or
                     $normalized-match '/docs/history/' -or
@@ -467,6 +469,101 @@ Write-Output 'CLOC_SNAPSHOT=PASS'
                 sums["total"],
                 sums["production"] + sums["tests"] + sums["unclassified"],
             )
+
+    def test_scratch_is_owned_and_restores_temp_after_success_and_failure(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            parent = Path(temporary).resolve()
+            root = parent / "checkout"
+            root.mkdir()
+            self._initialize_repo(root)
+            scratch = root / ".tmp"
+            scratch.mkdir()
+            (scratch / "keep").write_text("unrelated scratch", encoding="utf-8")
+            outside = parent / "outside"
+            outside.mkdir()
+            fake_cloc = self._write_fake_cloc(root)
+            probe = r"""
+                Add-Content -LiteralPath (Join-Path $PSScriptRoot 'scratch.log') -Value $env:TEMP
+                if((Split-Path -Parent $env:TEMP) -cne $env:CLOC_TEST_SCRATCH -or
+                   (Split-Path -Leaf $env:TEMP) -cnotmatch '^cloc_[a-f0-9]{8}$' -or
+                   $env:TMP -cne $env:TEMP -or $env:TMPDIR -cne $env:TEMP){
+                    throw 'CLOC inherited an unowned temporary directory'
+                }
+                if($Arguments -contains '--version'){
+                    Set-Content -LiteralPath (Join-Path $env:TEMP 'version.probe') -Value 'owned'
+                }else{
+                    if(Get-ChildItem -LiteralPath $env:TEMP -Filter '*.tar' -File){
+                        throw 'Snapshot archive still exists after extraction'
+                    }
+                    if($env:CLOC_TEST_FAIL){
+                        throw 'Deliberate CLOC failure after snapshot extraction'
+                    }
+                }
+            """
+            source = fake_cloc.read_text(encoding="utf-8")
+            anchor = "$ErrorActionPreference='Stop'"
+            fake_cloc.write_text(source.replace(anchor, anchor + "\n" + textwrap.dedent(probe), 1),
+                                 encoding="utf-8")
+            env = {"TEMP": str(outside), "TMP": str(parent), "TMPDIR": str(outside),
+                   "CLOC_TEST_SCRATCH": str(scratch), "CLOC_TEST_REPORT": str(REPORT_SCRIPT),
+                   "CLOC_TEST_EXE": str(fake_cloc), "CLOC_TEST_ROOT": str(root), "CLOC_TEST_FAIL": ""}
+            if os.name != "nt":
+                # Preserve the reporter's Windows tar path while exercising actual archive extraction.
+                system = parent / "system"
+                tar = system / "System32/tar.exe"
+                tar.parent.mkdir(parents=True)
+                tar.write_text(
+                    '#!/bin/sh\n'
+                    'test "$TEMP" = "$TMP" && test "$TEMP" = "$TMPDIR" && '
+                    'test "${TEMP%/*}" = "$CLOC_TEST_SCRATCH" && '
+                    'test -f "$TEMP/version.probe" || exit 98\n'
+                    'exec tar "$@"\n', encoding="utf-8",
+                )
+                tar.chmod(0o755)
+                env["SystemRoot"] = str(system)
+            command = ["pwsh", "-NoProfile", "-Command", r"""
+if($env:CLOC_TEST_FAIL){Remove-Item Env:TMPDIR}
+$before=@($env:TEMP,$env:TMP,$env:TMPDIR)
+$beforeHasTmpDir=Test-Path Env:TMPDIR
+$failure=$null
+try{
+    & $env:CLOC_TEST_REPORT -Base HEAD -Current HEAD -ClocExe $env:CLOC_TEST_EXE -RepoRoot $env:CLOC_TEST_ROOT
+}catch{$failure=$_}
+if($beforeHasTmpDir -ne (Test-Path Env:TMPDIR) -or
+   ($before -join '|') -cne (@($env:TEMP,$env:TMP,$env:TMPDIR) -join '|')){
+    throw 'Caller temporary environment changed'
+}
+Write-Output 'CLOC_TEST_ENV_RESTORED'
+if($null-ne$failure){[Console]::Error.WriteLine($failure.Exception.Message); exit 1}
+"""]
+            for fail in (False, True):
+                with self.subTest(fail=fail), patch.dict(os.environ, dict(env, CLOC_TEST_FAIL="yes" if fail else "")):
+                    completed = _run(command, root)
+                    self.assertEqual(completed.returncode != 0, fail, completed.stderr)
+                    self.assertIn("CLOC_TEST_ENV_RESTORED", completed.stdout)
+                    if fail:
+                        self.assertIn("Deliberate CLOC failure", completed.stderr)
+                    else:
+                        self.assertIn("CLOC_DELTA=PASS", completed.stdout)
+                    self.assertEqual([p.name for p in scratch.iterdir()], ["keep"])
+                    self.assertEqual(list(outside.iterdir()), [])
+            log = fake_cloc.with_name("scratch.log")
+            before = log.read_bytes()
+            scratch.rename(root / ".tmp-saved")
+            if os.name == "nt":
+                with patch.dict(os.environ, {"CLOC_TEST_LINK": str(scratch), "CLOC_TEST_OUTSIDE": str(outside)}):
+                    junction = _run(["pwsh", "-NoProfile", "-Command",
+                                     "New-Item -ItemType Junction -Path $env:CLOC_TEST_LINK -Target $env:CLOC_TEST_OUTSIDE"], root)
+                self.assertEqual(junction.returncode, 0, junction.stderr)
+            else:
+                scratch.symlink_to(outside, target_is_directory=True)
+            with patch.dict(os.environ, env):
+                refused = _run(command, root)
+            self.assertNotEqual(refused.returncode, 0, refused.stdout)
+            self.assertIn("CLOC scratch must be a real directory under the checkout", refused.stderr)
+            self.assertIn("CLOC_TEST_ENV_RESTORED", refused.stdout)
+            self.assertEqual(log.read_bytes(), before)  # The counter's version probe never ran.
+            self.assertEqual(list(outside.iterdir()), [])
 
     def test_missing_cloc_fails_without_fallback(self) -> None:
         completed = _run(

@@ -191,6 +191,7 @@ function New-CommitSnapshot {
   $windowsTar=Join-Path $env:SystemRoot 'System32/tar.exe'
   & $windowsTar -xf $ArchivePath -C $Destination
   if($LASTEXITCODE-ne 0){throw "Could not extract commit snapshot: $Commit"}
+  Remove-Item -LiteralPath $ArchivePath -Force -ErrorAction Stop
 }
 
 function Get-SnapshotFiles {
@@ -558,37 +559,47 @@ if($null-eq$clocCommand){
   throw "CLOC_UNAVAILABLE: '$ClocExe' was not found. Install/authorize cloc; no fallback counter is permitted."
 }
 $ClocExe=$clocCommand.Source
-$versionResult=Invoke-ClocText @('--version')
-$clocVersion=$versionResult.stdout.Trim()
-if($versionResult.exit_code-ne 0 -and $ClocExe-eq$workspaceCloc -and
-   (Test-Path -LiteralPath $workspaceClocScript -PathType Leaf)){
-  $ClocExe=$workspaceClocScript
-  $versionResult=Invoke-ClocText @('--version')
-  $clocVersion=$versionResult.stdout.Trim()
+$shortTempParent=Join-Path $repoPath '.tmp'
+if(-not(Get-Item -LiteralPath $shortTempParent -Force -ErrorAction SilentlyContinue)){
+  New-Item -ItemType Directory -Path $shortTempParent|Out-Null
 }
-if($versionResult.exit_code-ne 0 -or [string]::IsNullOrWhiteSpace($clocVersion)){
-  throw "CLOC_UNAVAILABLE: '$ClocExe --version' failed."
-}
-$createdUtc=[DateTimeOffset]::UtcNow.ToString('o')
-$classifierSha=(Get-FileHash -LiteralPath $PSCommandPath -Algorithm SHA256).Hash.ToLowerInvariant()
-$languageDefinitionSha=(
-  Get-FileHash -LiteralPath $languageDefinitionPath -Algorithm SHA256
-).Hash.ToLowerInvariant()
-$worktreeStatus=@(Invoke-GitText @('status','--porcelain=v1','--untracked-files=all'))
-$trackedDirtyCount=@($worktreeStatus|Where-Object{-not$_.StartsWith('?? ')}).Count
-$untrackedCount=@($worktreeStatus|Where-Object{$_.StartsWith('?? ')}).Count
-$worktreeDirty=($worktreeStatus.Count-gt 0).ToString().ToLowerInvariant()
-
-$baseSha=Resolve-Commit $Base
-$shortTempParent=Join-Path (Split-Path -Qualifier $repoPath) 'tmp'
-if(-not(Test-Path -LiteralPath $shortTempParent -PathType Container)){
-  $shortTempParent=[IO.Path]::GetTempPath()
+$scratchItem=Get-Item -LiteralPath $shortTempParent -Force
+if(-not$scratchItem.PSIsContainer -or
+   ($scratchItem.Attributes -band [IO.FileAttributes]::ReparsePoint)){
+  throw "CLOC scratch must be a real directory under the checkout: $shortTempParent"
 }
 $temporaryRoot=Join-Path $shortTempParent (
   "cloc_"+[guid]::NewGuid().ToString('N').Substring(0,8)
 )
 New-Item -ItemType Directory -Path $temporaryRoot|Out-Null
+$tempEnvironment=@{}
 try{
+  foreach($name in @('TEMP','TMP','TMPDIR')){
+    $tempEnvironment[$name]=[Environment]::GetEnvironmentVariable($name,'Process')
+    [Environment]::SetEnvironmentVariable($name,$temporaryRoot,'Process')
+  }
+  $versionResult=Invoke-ClocText @('--version')
+  $clocVersion=$versionResult.stdout.Trim()
+  if($versionResult.exit_code-ne 0 -and $ClocExe-eq$workspaceCloc -and
+     (Test-Path -LiteralPath $workspaceClocScript -PathType Leaf)){
+    $ClocExe=$workspaceClocScript
+    $versionResult=Invoke-ClocText @('--version')
+    $clocVersion=$versionResult.stdout.Trim()
+  }
+  if($versionResult.exit_code-ne 0 -or [string]::IsNullOrWhiteSpace($clocVersion)){
+    throw "CLOC_UNAVAILABLE: '$ClocExe --version' failed."
+  }
+  $createdUtc=[DateTimeOffset]::UtcNow.ToString('o')
+  $classifierSha=(Get-FileHash -LiteralPath $PSCommandPath -Algorithm SHA256).Hash.ToLowerInvariant()
+  $languageDefinitionSha=(
+    Get-FileHash -LiteralPath $languageDefinitionPath -Algorithm SHA256
+  ).Hash.ToLowerInvariant()
+  $worktreeStatus=@(Invoke-GitText @('status','--porcelain=v1','--untracked-files=all'))
+  $trackedDirtyCount=@($worktreeStatus|Where-Object{-not$_.StartsWith('?? ')}).Count
+  $untrackedCount=@($worktreeStatus|Where-Object{$_.StartsWith('?? ')}).Count
+  $worktreeDirty=($worktreeStatus.Count-gt 0).ToString().ToLowerInvariant()
+
+  $baseSha=Resolve-Commit $Base
   $baseRoot=Join-Path $temporaryRoot 'base'
   New-Item -ItemType Directory -Path $baseRoot|Out-Null
   New-CommitSnapshot -Commit $baseSha -Destination $baseRoot `
@@ -720,7 +731,18 @@ try{
       }else{0})
   }
 }finally{
-  if(Test-Path -LiteralPath $temporaryRoot){
-    Remove-Item -LiteralPath $temporaryRoot -Recurse -Force
+  foreach($name in $tempEnvironment.Keys){
+    $original=$tempEnvironment[$name]
+    if($null-eq$original){$original=[NullString]::Value}
+    [Environment]::SetEnvironmentVariable($name,$original,'Process')
+  }
+  $scratchItem=Get-Item -LiteralPath $shortTempParent -Force -ErrorAction SilentlyContinue
+  if($null-ne$scratchItem -and $scratchItem.PSIsContainer -and
+     -not($scratchItem.Attributes -band [IO.FileAttributes]::ReparsePoint)){
+    $runItem=Get-Item -LiteralPath $temporaryRoot -Force -ErrorAction SilentlyContinue
+    if($null-ne$runItem -and $runItem.PSIsContainer -and
+       -not($runItem.Attributes -band [IO.FileAttributes]::ReparsePoint)){
+      Remove-Item -LiteralPath $temporaryRoot -Recurse -Force
+    }
   }
 }
