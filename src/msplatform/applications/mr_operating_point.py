@@ -430,9 +430,9 @@ def second_prism_entry_from_trace(
 ):
     """Read P2's reference state from one continuous original-birth particle product.
 
-    Require the actual P1 exit before the declared mirror interface. Directed
-    outbound and return observations on that interface prove a reversal without imposing
-    a nominal turn position. The result is a measurement, never a new birth.
+    Require the P1 exit and two directed crossings of the negative mirror's
+    physical entrance before P2. This proves a turn, not its exact position.
+    The result is a measurement, never a new birth.
     """
     from msplatform.components.multi_reflection_tof.prism_handoff import prism_station_bounds
     from msplatform.results.particle_data import read_particle_data
@@ -450,28 +450,32 @@ def second_prism_entry_from_trace(
         raise ValueError("second-prism entry requires a completed trace in the mounted frame")
     if len({first_prism_exit_id, mirror_interface_id, second_prism_entry_id}) != 3:
         raise ValueError("P1 exit, mirror interface and P2 entry must be distinct")
+    mirror_face_mm = physical_model["mirror"]["inner_face_z_mm"]
+    if not math.isfinite(mirror_face_mm) or mirror_face_mm <= 0:
+        raise ValueError("negative mirror entrance requires a positive inner-face distance")
+    planes = {first_prism_exit_id: p1_exit["coordinate_mm"], mirror_interface_id: -mirror_face_mm,
+              second_prism_entry_id: entry_z}
     selected = (row for row in data["events"] if row["particle_id"] == reference_particle_id
-                and row["event_kind"] == "observation")
+                and row["event_kind"] == "observation" and row["surface_id"] in planes)
     exited_p1 = entered = returned = None
     for row in selected:
         axial = to_mr.transform_vector(FramedVector(
             to_mr.from_frame_id, tuple(row["velocity_m_s"]))).components[2]
-        if row["surface_id"] == first_prism_exit_id and exited_p1 is None and axial < 0.0:
-            z = to_mr.transform_position(FramedPosition(
-                to_mr.from_frame_id, tuple(value * 1e3 for value in row["position_m"]))).coordinates_mm[2]
-            if not math.isclose(z, p1_exit["coordinate_mm"], rel_tol=0.0, abs_tol=plane_tolerance_mm):
-                raise ValueError("P1 observation is outside the resolved exit")
+        surface = row["surface_id"]
+        _, y, z = to_mr.transform_position(FramedPosition(
+            to_mr.from_frame_id, tuple(value * 1e3 for value in row["position_m"]))).coordinates_mm
+        if not math.isclose(z, planes[surface], rel_tol=0.0, abs_tol=plane_tolerance_mm):
+            raise ValueError(f"{surface} observation is outside its physical plane")
+        if surface == first_prism_exit_id and exited_p1 is None and axial < 0.0:
             exited_p1 = row["time_s"]
-        elif row["surface_id"] == mirror_interface_id:
+        elif surface == mirror_interface_id:
             if entered is None and exited_p1 is not None and row["time_s"] > exited_p1 and axial < 0.0:
                 entered = row["time_s"]
             elif entered is not None and returned is None and axial > 0.0 and row["time_s"] > entered:
                 returned = row["time_s"]
-        elif (row["surface_id"] == second_prism_entry_id and returned is not None
+        elif (surface == second_prism_entry_id and returned is not None
               and row["time_s"] > returned and axial > 0.0):
-            _, y, z = to_mr.transform_position(FramedPosition(
-                to_mr.from_frame_id, tuple(value * 1e3 for value in row["position_m"]))).coordinates_mm
-            if y_min <= y <= y_max and math.isclose(z, entry_z, rel_tol=0.0, abs_tol=plane_tolerance_mm):
+            if y_min <= y <= y_max:
                 return row
             raise ValueError("second-prism observation is outside the resolved upstream prism entrance")
     raise ValueError("second-prism entry lacks a same-particle P1 exit and ordered mirror observations")

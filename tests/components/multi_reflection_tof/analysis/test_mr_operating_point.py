@@ -391,12 +391,13 @@ class OperatingPointTests(unittest.TestCase):
         with TemporaryDirectory() as folder:
             write_particle_data(Path(folder), result, metadata=dict(schema_version=3,
                 frame_id="assembly", clock=inputs["clock"], species=inputs["species"]))
-            to_mr = RigidTransform("assembly", "mr", ((0, 0, -1), (0, 1, 0), (1, 0, 0)), (10., 20., 30.))
+            to_mr = RigidTransform("assembly", "mr", ((0, 0, -1), (0, 1, 0), (1, 0, 0)), (10., 20., 0.))
             physical_model = {"prism_transport": {"second_prism": {"electrode_id": 17},
-                "first_prism": {"target_interface": {"axis": "z", "coordinate_mm": 29.5}}},
+                "first_prism": {"target_interface": {"axis": "z", "coordinate_mm": -.5}}},
+                "mirror": {"inner_face_z_mm": 2.},
                 "prisms": {"electrodes": [{"id": 17, "station": "P2"}],
                            "ground_shields": [{"station": "P2", "prism_clearance_polygon_yz_mm": [
-                               [19., 29.], [21., 29.], [20., 30.5]]}]}}
+                               [19., -1.], [21., -1.], [20., .5]]}]}}
             options = dict(to_mr=to_mr, first_prism_exit_id="p1_exit", mirror_interface_id="negative_mirror",
                            second_prism_entry_id="entry",
                            physical_model=physical_model, plane_tolerance_mm=1e-8)
@@ -407,9 +408,13 @@ class OperatingPointTests(unittest.TestCase):
                                               **dict(options, first_prism_exit_id="unobserved"))
             with self.assertRaisesRegex(ValueError, "same-particle"):
                 second_prism_entry_from_trace(Path(folder), reference_particle_id=2, **options)
+            physical_model["mirror"]["inner_face_z_mm"] = 2.2
+            with self.assertRaisesRegex(ValueError, "negative_mirror observation is outside its physical plane"):
+                second_prism_entry_from_trace(Path(folder), reference_particle_id=1, **options)
+            physical_model["mirror"]["inner_face_z_mm"] = 2.
             physical_model["prisms"]["ground_shields"][0]["prism_clearance_polygon_yz_mm"] = [
-                [19., 29.5], [21., 29.5], [20., 30.5]]
-            with self.assertRaisesRegex(ValueError, "outside the resolved upstream prism entrance"):
+                [19., -.5], [21., -.5], [20., .5]]
+            with self.assertRaisesRegex(ValueError, "entry observation is outside its physical plane"):
                 second_prism_entry_from_trace(Path(folder), reference_particle_id=1, **options)
 
     def test_drift_root_keeps_frozen_energy_and_requires_a_valid_bracket(self):
