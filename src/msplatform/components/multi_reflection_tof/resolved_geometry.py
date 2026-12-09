@@ -18,7 +18,9 @@ from functools import lru_cache
 from typing import Any
 
 from msplatform.contracts.machine_contracts import ModelContractError
-from msplatform.components.multi_reflection_tof.physical_model import derive_two_zone_placement
+from msplatform.components.multi_reflection_tof.physical_model import (
+    derive_two_zone_placement, mirror_and_ion_foil_slot_widths_mm,
+)
 from msplatform.components.multi_reflection_tof.physical_model import validate_detector_return_path
 from msplatform.components.orthogonal_accelerator.two_zone_geometry import (
     ClosedTwoZoneGeometry, resolve_closed_two_zone_geometry, validate_geometry_profile,
@@ -935,9 +937,8 @@ def resolve_geometry(
         raise ModelContractError("resolved geometry requires the MR-TOF project frame")
 
     mirror = contract["mirror"]
-    slot_width = _number(mirror["beam_slot_width_mm"], "mirror.beam_slot_width_mm")
-    if slot_width != 30.0:
-        raise ModelContractError("mirror beam slot is the fixed 30 mm CAD constraint")
+    stripe = contract["dual_stripe"]
+    slot_width, foil_slot_width = mirror_and_ion_foil_slot_widths_mm(mirror, stripe)
     width_x = _number(mirror["outer_width_x_mm"], "mirror.outer_width_x_mm")
     length_y = _number(mirror["length_y_mm"], "mirror.length_y_mm")
     centre_y = _number(mirror["centre_y_mm"], "mirror.centre_y_mm")
@@ -950,8 +951,8 @@ def resolve_geometry(
     gaps = tuple(_number(value, "mirror.inter_electrode_gaps_mm") for value in mirror["inter_electrode_gaps_mm"])
     if len(thicknesses) != 5 or len(gaps) != 4 or min(thicknesses) <= 0.0 or min(gaps) <= 0.0:
         raise ModelContractError("mirror requires five positive thicknesses and four positive gaps")
-    if not width_x > slot_width or length_y <= 0.0 or inner <= 0.0 or inner_clearance <= 0.0:
-        raise ModelContractError("mirror envelope cannot contain its fixed beam slot")
+    if min(length_y, inner, inner_clearance) <= 0.0:
+        raise ModelContractError("mirror length, inner face and Stripe clearance must be positive")
     slot = mirror["beam_slot"]
     if slot.get("axis") != "x":
         raise ModelContractError("mirror mechanical slot must be the documented x-wide longitudinal through-slot")
@@ -961,8 +962,8 @@ def resolve_geometry(
         )
     slot_x = _number(slot["centre_x_mm"], "mirror.beam_slot.centre_x_mm")
     slot_length_y = _number(slot["length_y_mm"], "mirror.beam_slot.length_y_mm")
-    if not 0.0 < slot_length_y < length_y or abs(slot_x) + slot_width / 2.0 > width_x / 2.0:
-        raise ModelContractError("mirror slot must be a bounded 30-mm x opening within the CAD envelope")
+    if not 0.0 < slot_length_y < length_y or abs(slot_x) + slot_width / 2.0 >= width_x / 2.0:
+        raise ModelContractError("mirror slot must leave conducting side walls and end bridges")
     slot_y0, slot_y1 = centre_y - slot_length_y / 2.0, centre_y + slot_length_y / 2.0
 
     inner_shield = mirror["grounded_inner_shield"]
@@ -1029,12 +1030,7 @@ def resolve_geometry(
         {"id": 10, "role": "outer_closed_e_voltage", "box": Box(-width_x / 2.0, y0, -active_outer_z - outer_closure_thickness, width_x / 2.0, y1, -active_outer_z).as_list()},
     ]
 
-    stripe = contract["dual_stripe"]
-    if _number(stripe["beam_slot_width_mm"], "dual_stripe.beam_slot_width_mm") != 4.0:
-        raise ModelContractError("Ion-Foil beam slot is the fixed 4 mm CAD constraint")
     thickness_x = _number(stripe["thickness_x_mm"], "dual_stripe.thickness_x_mm")
-    if thickness_x <= 4.0:
-        raise ModelContractError("physical Stripe body must enclose the 4 mm beam slot")
     y_span = tuple(_number(value, "dual_stripe.y_span_mm") for value in stripe["y_span_mm"])
     if len(y_span) != 2 or not y_span[0] < y_span[1]:
         raise ModelContractError("dual_stripe.y_span_mm must be ordered")
@@ -1125,14 +1121,14 @@ def resolve_geometry(
     mirror_stripe_clearance = inner - max_abs_stripe_z
     if mirror_stripe_clearance < inner_clearance:
         raise ModelContractError("outer Stripe profile overlaps the required grounded-inner-shield clearance")
-    # The native Ion-Foil body is one conductor: the 4-mm central channel is
+    # The native Ion-Foil body is one conductor: its central channel is
     # open only between the two CAD-measured y-end bridges.  Cutting it across
     # the whole drift length would falsely create two disconnected plates.
     stripe_slot = Box(
-        -2.0,
+        -foil_slot_width / 2.0,
         y_span[0] + bridge_from_min,
         min(stripe_z) - 1.0,
-        2.0,
+        foil_slot_width / 2.0,
         y_span[1] - bridge_from_max,
         max(stripe_z) + 1.0,
     )

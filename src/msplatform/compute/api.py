@@ -46,7 +46,8 @@ if TYPE_CHECKING:
     from .ion_processor import IonProcessorNativeRequest, IonProcessorWholeUnitReplayRequest
     from msplatform.inputs.mr_operations import (
         BunchPulseScheduleRequest, ExactKOperatingPointRequest, FixedGridVoltageCorrectionRequest,
-        MirrorFamilyRequest, MrNativeFamilyRequest, StripeOperatingSeedRequest, TimestepConvergenceRequest,
+        MirrorFamilyRequest, MirrorResponseBasisRequest, MrNativeFamilyRequest,
+        SampledMirrorVoltageScreenRequest, StripeOperatingSeedRequest, TimestepConvergenceRequest,
     )
     from .oa_focus import FocusAdjustmentStepRequest, FocusTraceAnalysisRequest
     from .oa_acceptance import TransportAcceptanceRequest
@@ -92,7 +93,8 @@ def calculate(request: OaDesignRequest | ReferenceTraceRequest | ReferenceFieldR
                        | PairedStaticFieldRequest | PairedAcceleratorPulseRequest
                        | TrajectoryAnalysisRequest | TrajectoryComparisonRequest
                        | OaTwoZoneComsolRequest | OaTwoZoneSimionEvaluationRequest
-                       | MirrorFamilyRequest | ExactKOperatingPointRequest | StripeOperatingSeedRequest
+                       | MirrorFamilyRequest | MirrorResponseBasisRequest | SampledMirrorVoltageScreenRequest
+                       | ExactKOperatingPointRequest | StripeOperatingSeedRequest
                        | FixedGridVoltageCorrectionRequest | TimestepConvergenceRequest
                        | BunchPulseScheduleRequest | MrConditionGridRequest | MrNativeFamilyRequest
                        | SimionLayoutRegistrationRequest | SimionLayoutPlaceholderRequest | OaMrContinuousFlightRequest
@@ -322,13 +324,19 @@ def calculate(request: OaDesignRequest | ReferenceTraceRequest | ReferenceFieldR
         return calculate_ideal_rf_mass_filter_analysis(request, **execution_options)
     from msplatform.inputs.mr_operations import (
         BunchPulseScheduleRequest, ExactKOperatingPointRequest, FixedGridVoltageCorrectionRequest,
-        MirrorFamilyRequest, StripeOperatingSeedRequest, TimestepConvergenceRequest,
+        MirrorFamilyRequest, MirrorResponseBasisRequest, SampledMirrorVoltageScreenRequest,
+        StripeOperatingSeedRequest, TimestepConvergenceRequest,
     )
-    if type(request) in (MirrorFamilyRequest, ExactKOperatingPointRequest, StripeOperatingSeedRequest,
+    if type(request) is MirrorResponseBasisRequest:
+        from msplatform.applications.mr_field_execution import run_mirror_response_basis
+        return run_mirror_response_basis(request, **execution_options)
+    if type(request) in (MirrorFamilyRequest, SampledMirrorVoltageScreenRequest,
+                         ExactKOperatingPointRequest, StripeOperatingSeedRequest,
                          FixedGridVoltageCorrectionRequest, TimestepConvergenceRequest, BunchPulseScheduleRequest):
         from msplatform.applications import mr_analysis
         operations = {
             MirrorFamilyRequest: mr_analysis.mirror_family,
+            SampledMirrorVoltageScreenRequest: mr_analysis.sampled_mirror_voltage_screen,
             ExactKOperatingPointRequest: mr_analysis.exact_k_operating_point,
             StripeOperatingSeedRequest: mr_analysis.stripe_operating_seed,
             FixedGridVoltageCorrectionRequest: mr_analysis.fixed_grid_voltage_correction,

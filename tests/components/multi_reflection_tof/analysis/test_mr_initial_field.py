@@ -1,0 +1,266 @@
+"""Current OA/MR geometry and GEM compilation; exact-K alone is a software stub.
+
+No PA, solver, Store or field qualification is produced by these tests.
+"""
+from __future__ import annotations
+
+import copy
+import json
+import math
+from pathlib import Path
+import tempfile
+from types import SimpleNamespace
+import unittest
+from unittest.mock import patch
+
+from msplatform.adapters.simion.mr_geometry import resolve_mr_geometry
+from msplatform.applications import mr_initial_field as initial
+from msplatform.applications.oa_focus_model import derive_focus_pa
+from msplatform.components.orthogonal_accelerator.two_zone_geometry import load_geometry_profile
+from msplatform.inputs.mr_physical_model import read_current_physical_model
+from msplatform.io.manifest_records import file_record
+from tests.components.multi_reflection_tof.analysis.test_mr_provider_trial_transport import _plans, REPO
+from tests.components.multi_reflection_tof.test_support.mr_geometry_inputs import geometry_authority
+
+
+class PairedMirrorResponseFieldTests(unittest.TestCase):
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temporary.cleanup)
+        self.root = Path(self.temporary.name)
+        _, composition, _ = _plans()
+        model_path = REPO / 'src/msplatform/components/multi_reflection_tof/config/mr_physical_model_v2.json'
+        contract_path = REPO / 'src/msplatform/components/orthogonal_accelerator/component_contract.json'
+        model = read_current_physical_model(model_path).document
+        authority = geometry_authority(model)
+        campaign = REPO / 'src/msplatform/components/orthogonal_accelerator/config/two_zone_component_focus_campaign.json'
+        profile_id = json.loads(campaign.read_text(encoding='utf-8'))['geometry_profile_id']
+        self.assertEqual(profile_id, authority['geometry_profile_id'])
+        provider = derive_focus_pa(campaign, geometry_profile=load_geometry_profile(profile_id),
+                                   mesh_mm_per_gu=[0.25, 0.25, 0.1])
+        geometry = resolve_mr_geometry(model, accelerator_geometry_authority=authority)
+        solids = [s['box'] for key in ('mirror_electrodes', 'mirror_ground_shields', 'mirror_e_closures')
+                  for s in geometry[key]]
+        self.assertTrue(solids)
+        # Numerical bounds for a software-only fixture, enclosing all actual mirror solids.
+        # The three local grids are small; no field array is allocated here.
+        xmax = math.ceil(max(4, *(max(abs(b[0]), abs(b[3])) for b in solids))) + 4
+        ymin = math.floor(min(-4, *(b[1] for b in solids))) - 4
+        zmin = math.floor(min(-4, *(b[2] for b in solids))) - 4
+        ymax = math.ceil(max(4, *(b[4] for b in solids))) + 4
+        zmax = math.ceil(max(4, *(b[5] for b in solids))) + 4
+        self.paths = {}
+        for key, value in (('composition_plan', composition), ('oa_provider_plan', provider),
+                           ('exact_k_manifest', {'software_stub': 'no sealed exact-K source'})):
+            path = self.root / (key + '.json')
+            path.write_text(json.dumps(value), encoding='utf-8')
+            self.paths[key] = path
+        self.request = {'schema_version': 1, 'role': 'mr_initial_bare_mirror_field_request',
+            'physical_model': file_record(model_path.resolve()),
+            'oa_component_contract': file_record(contract_path.resolve()),
+            **{name: file_record(path.resolve()) for name, path in self.paths.items()},
+            'oa_geometry_profile_id': profile_id, 'diagnostic_ground_oa_detector': True,
+            'grid': {'parent': {'box_mm': [0, ymin, zmin, xmax, ymax, zmax], 'pitch_mm': [0.5, 1, 1]},
+                'windows': [
+                    {'name': 'a', 'box_mm': [0, -2, -2, 2, 2, 2], 'pitch_mm': [0.04, 0.2, 0.04],
+                     'active_box_mm': [[-0.4, 0.4], [-0.4, 0.4], [-0.4, 0.4]], 'parent_label': 'parent'},
+                    {'name': 'b', 'box_mm': [0, -2, -2, 2, 2, 2], 'pitch_mm': [0.04, 0.2, 0.04],
+                     'active_box_mm': [[-0.4, 0.4], [-0.4, 0.4], [-0.4, 0.4]], 'parent_label': 'parent'},
+                    {'name': 'c', 'box_mm': [0, -2, -2, 2, 2, 2], 'pitch_mm': [0.25, 0.25, 0.1],
+                     'active_box_mm': [[-0.5, 0.5], [-0.5, 0.5], [-0.5, 0.5]], 'parent_label': 'parent'}]},
+            'surface_allowance_bytes_per_level': 1024 * 1024,
+            'refine_iteration_budget': {'maximum_iterations_per_level': 5000},
+            'resource_budget': {'memory_bytes': 8 * 1024**3},
+            'resource_limits': {'automatic_retry_count': 0}}
+        # A=0 is a nonphysical software stub, never an admitted Store source.
+        selected = SimpleNamespace(design=SimpleNamespace(electrode_voltages_v=[0., -100., -200., -300., -400.]))
+        self.loader = patch.object(initial, 'load_managed_exact_k_operating_point', return_value=selected)
+        self.loader.start()
+        self.addCleanup(self.loader.stop)
+
+    def test_geometry_derived_five_region_grid_uses_existing_field_compiler(self):
+        from msplatform.components.multi_reflection_tof.native_field_science import plan_five_region_mirror_grid
+
+        model = read_current_physical_model(Path(self.request["physical_model"]["path"])).document
+        authority = geometry_authority(model)
+        parent_box = [0, -162, -360, 96, 478, 360]
+        request = copy.deepcopy(self.request)
+        request.update(role="mr_mirror_response_field_request", response_groups=["B", "C", "D", "E"],
+                       basis_normalization_v=10000., maximum_committed_new_bytes=10**14)
+        for varied in (False, True):
+            with self.subTest(varied=varied):
+                physical = copy.deepcopy(model)
+                if varied:
+                    physical["mirror"].update(beam_slot_width_mm=24., outer_width_x_mm=131., length_y_mm=608.)
+                    physical["dual_stripe"]["beam_slot_width_mm"] = 5.5
+                physical_path = self.root / "physical.json"
+                physical_path.write_text(json.dumps(physical), encoding="utf-8")
+                request["physical_model"] = file_record(physical_path)
+                geometry = resolve_mr_geometry(physical, accelerator_geometry_authority=authority)
+                parent_pitch = [.8, 2., 1.25] if varied else [1.] * 3
+                local_pitch = [.4, .8, .35] if varied else [.5] * 3
+                grid = plan_five_region_mirror_grid(geometry, parent_box, margin_mm=5.,
+                                                     parent_pitch_mm=parent_pitch, local_pitch_mm=local_pitch)
+                request["grid"] = dict(parent=grid["parent"], windows={"five_region_margin_mm": 5.})
+                by_z = grid["windows"][::-1]
+                cuts = [w["active_box_mm"][2][1] for w in by_z[:-1]]
+                if varied:
+                    self.assertNotEqual(cuts, [-131, -72, 72, 131])
+                    self.assertAlmostEqual(by_z[-1]["box_mm"][3], 17.2)
+                else:
+                    self.assertEqual(cuts, [-131, -72, 72, 131])
+                    self.assertEqual(by_z[-1]["box_mm"][1:4], [-147., 97., 20.])
+                for low, high in zip(by_z[:-1], by_z[1:], strict=True):
+                    self.assertEqual(low["active_box_mm"][2][1], high["active_box_mm"][2][0])
+                    self.assertLess(high["box_mm"][2], low["active_box_mm"][2][1])
+                    self.assertGreater(low["box_mm"][5], low["active_box_mm"][2][1])
+                physical["simion"]["numerical_profiles"]["native_static_field"]["target_layout"] = {
+                    "parent": {"pitch_mm": grid["parent"]["pitch_mm"]},
+                    "windows": [{"pitch_mm": w["pitch_mm"]} for w in grid["windows"]],
+                }
+                numerical_path = self.root / "numerical.json"
+                numerical_path.write_text(json.dumps(physical), encoding="utf-8")
+                request["numerical_contract"] = file_record(numerical_path)
+                plans = initial.compile_mirror_response_request(request)["plans"]
+                for plan in plans.values():
+                    self.assertEqual(plan["execution_order"], ["parent", *(f"window_{i}" for i in range(5))])
+                    self.assertEqual(plan["levels"]["parent"]["pitch_mm"], parent_pitch)
+                    self.assertTrue(all(plan["levels"][label]["pitch_mm"] == local_pitch
+                                        for label in plan["window_labels"]))
+                    self.assertEqual([plan["levels"][label]["box_mm"] for label in plan["window_labels"]],
+                                     [w["box_mm"] for w in grid["windows"]])
+                    self.assertFalse(plan["fly_authorized"])
+        with self.subTest("off-quantum spacing"):
+            off_quantum = copy.deepcopy(physical)
+            for window in off_quantum["simion"]["numerical_profiles"]["native_static_field"]["target_layout"]["windows"]:
+                window["pitch_mm"][2] = .355
+            invalid_path = self.root / "off-quantum.json"
+            invalid_path.write_text(json.dumps(off_quantum), encoding="utf-8")
+            invalid = dict(request, numerical_contract=file_record(invalid_path))
+            with self.assertRaisesRegex(ValueError, "integer multiple of spacing_quantum_mm"):
+                initial.compile_mirror_response_request(invalid)
+        request["grid"]["parent"]["box_mm"][3] = 4
+        with self.assertRaisesRegex(ValueError, "outside the grounded parent"):
+            initial.compile_mirror_response_request(request)
+
+    def test_paired_response_plans_bind_only_each_mirror_group(self):
+        request = copy.deepcopy(self.request)
+        request.update(role='mr_mirror_response_field_request', response_groups=['B', 'C', 'D', 'E'],
+                       basis_normalization_v=10000., numerical_contract=request['physical_model'],
+                       maximum_committed_new_bytes=10**14)
+        result = initial.compile_mirror_response_request(request)
+        self.assertEqual(list(result['plans']), ['B', 'C', 'D', 'E'])
+        for index, (group, plan) in enumerate(result['plans'].items(), 1):
+            volts = plan['candidate_authority']['analyzer_electrode_voltages_v']
+            self.assertEqual([i+1 for i, value in enumerate(volts) if value], [index+1, index+6])
+            self.assertEqual([value for value in volts if value], [10000., 10000.])
+            self.assertEqual(plan['active_electrode_ids'], [index+1, index+6])
+            self.assertEqual(plan['response_group'], group)
+            self.assertFalse(plan['initial_bare_mirror'])
+            self.assertFalse(plan['qualification_passed'])
+            self.assertTrue(all(row['voltage_v'] == 0 for row in plan['candidate_authority']['component_voltages_v']))
+            self.assertIn('10000', plan['levels']['parent']['gem'])
+        self.assertEqual(result['committed_new_bytes'], sum(p['committed_new_bytes'] for p in result['plans'].values()))
+        for change in (dict(response_groups=['B', 'C', 'D', 'D']),
+                       dict(basis_normalization_v=1), dict(maximum_committed_new_bytes=1)):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                initial.compile_mirror_response_request(dict(request, **change))
+        with patch.object(initial, 'require_same_exact_k_contract', side_effect=ValueError('mixed authority')):
+            with self.assertRaisesRegex(ValueError, 'mixed authority'):
+                initial.compile_mirror_response_request(request)
+
+    def test_response_accepts_same_science_distinct_numerical_contract(self):
+        original_path = Path(self.request['physical_model']['path'])
+        before = original_path.read_bytes()
+        numerical = json.loads(before)
+        numerical['simion']['numerical_profiles']['native_static_field']['target_layout'] = {
+            'parent': {'pitch_mm': [.5, .5, .5]}, 'windows': []}
+        numerical_path = self.root / 'distinct_numerical_model.json'
+        numerical_path.write_text(json.dumps(numerical), encoding='utf-8')
+        numerical_record = file_record(numerical_path.resolve())
+        self.assertNotEqual(numerical_record['sha256'], self.request['physical_model']['sha256'])
+        request = copy.deepcopy(self.request)
+        request['grid']['parent']['pitch_mm'] = [.5, .5, .5]
+        request['grid']['windows'] = []
+        request.update(role='mr_mirror_response_field_request', response_groups=['B', 'C', 'D', 'E'],
+                       basis_normalization_v=10000., numerical_contract=numerical_record,
+                       maximum_committed_new_bytes=10**14)
+        result = initial.compile_mirror_response_request(request)
+        dimensions = result['plans']['B']['levels']['parent']['dimensions']
+        expected_bytes = math.prod(dimensions) * 8 + 56
+        for index, plan in enumerate(result['plans'].values(), 1):
+            self.assertEqual(plan['source_records']['physical_model']['sha256'], self.request['physical_model']['sha256'])
+            self.assertEqual(plan['source_records']['numerical_contract']['sha256'], numerical_record['sha256'])
+            self.assertEqual(plan['levels']['parent']['capacity_basis']['pa_node_bytes'], expected_bytes)
+            volts = plan['candidate_authority']['analyzer_electrode_voltages_v']
+            self.assertEqual([i+1 for i, value in enumerate(volts) if value], [index+1, index+6])
+        self.assertEqual(result['committed_new_bytes'], sum(plan['committed_new_bytes'] for plan in result['plans'].values()))
+        self.assertEqual(original_path.read_bytes(), before)
+
+    def test_regional_member_admits_windows_and_binds_only_retained_ordinary_pas(self):
+        from msplatform.adapters.simion.mr_static_field import binding_spec
+        from msplatform.applications.mr_native_field import compile_request
+
+        source = copy.deepcopy(self.request)
+        source.update(role='mr_mirror_response_field_request', response_groups=['B', 'C', 'D', 'E'],
+                      basis_normalization_v=10000., numerical_contract=source['physical_model'],
+                      maximum_committed_new_bytes=10**14)
+        # A later, larger window provides the earlier high-priority window's
+        # solve boundary. Priority and execution order therefore differ.
+        source['grid']['windows'][0]['parent_label'] = 'window_2'
+        parent_source = self.root / 'response.json'
+        parent_source.write_text(json.dumps(source), encoding='utf-8')
+        request = dict(schema_version=1, role='mr_mirror_response_member_request',
+                       source_request=file_record(parent_source.resolve()), response_group='B')
+        plan = compile_request(request)
+        self.assertEqual(plan['window_labels'], ['window_0', 'window_1', 'window_2'])
+        self.assertEqual(plan['execution_order'], ['parent', 'window_1', 'window_2', 'window_0'])
+        self.assertFalse(plan['fly_authorized'])
+        self.assertFalse(plan['qualification_passed'])
+        self.assertEqual(plan['collision_instances'], [])
+        self.assertEqual(plan['source_records']['source_request'], request['source_request'])
+        source['grid']['windows'][0]['parent_label'] = 'parent'
+        source['grid']['windows'][2]['parent_label'] = 'window_1'
+        source['grid']['windows'][2]['box_mm'][3] = 1.25  # Inside the 1.28-mm retained boundary, on the 0.25-mm lattice.
+        parent_source.write_text(json.dumps(source), encoding='utf-8')
+        with self.assertRaisesRegex(ValueError, 'cropped solve parent'):
+            compile_request(dict(request, source_request=file_record(parent_source.resolve())))
+
+        # Small inert retained-file fixtures exercise descriptor custody only,
+        # without allocating an actual physical field or claiming PA validity.
+        for label in plan['execution_order']:
+            level = plan['levels'][label]
+            level['capacity_basis']['pa_node_bytes'] = 100
+            if 'crop' in level:
+                level['crop']['expected_consumer_pa_bytes'] = 100
+            directory = self.root / 'simion' / label
+            directory.mkdir(parents=True)
+            if label == 'parent':
+                (directory / 'c0_static.pa').write_bytes(bytes(100))
+            else:
+                (directory / 'c0_local.pa').write_bytes(bytes(100))
+        cropped = plan['levels']['window_0']
+        cropped['consumer_grid'] = dict(box_mm=cropped['box_mm'], dimensions=[21, 21, 101],
+                                        pitch_mm=cropped['pitch_mm'])
+        cropped['crop'] = {'expected_consumer_pa_bytes': 90}
+        window = self.root / 'simion/window_0/c0_local.pa'
+        with self.assertRaisesRegex(ValueError, 'retained PA: window_0'):
+            binding_spec(plan, self.root, identity_metadata={})
+        window.write_bytes(bytes(90))
+        member = binding_spec(plan, self.root, identity_metadata={})
+        self.assertEqual(member['schema_version'], 2)
+        self.assertEqual([row['level_label'] for row in member['refinement_windows']], plan['window_labels'])
+        bound = member['refinement_windows'][0]
+        self.assertEqual(bound['name'], 'a')
+        self.assertEqual(bound['parent_label'], 'window_2')
+        self.assertEqual(bound['parent_manifest'], member['manifest'])
+        self.assertEqual(bound['pa_path'], str(window.resolve()))
+        self.assertEqual(bound['active_box_mm'], cropped['active_box_mm'])
+        self.assertEqual(bound['grid']['dimensions'], cropped['consumer_grid']['dimensions'])
+        window.unlink()
+        with self.assertRaisesRegex(ValueError, 'retained PA: window_0'):
+            binding_spec(plan, self.root, identity_metadata={})
+
+
+if __name__ == '__main__':
+    unittest.main()

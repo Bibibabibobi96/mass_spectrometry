@@ -12,6 +12,7 @@ from pathlib import Path
 import shutil
 import sys
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -36,6 +37,134 @@ RUN_ID = "20261128_120000__analysis__python__mirror-l0-l1-family"
 
 
 class MrRequestAdmissionTests(unittest.TestCase):
+    def test_sampled_screening_uses_the_held_current_model_and_exact_k_as_a_seed_only(self):
+        model_path = mr_analysis._contract(None)
+        response_path = Path('/sealed/regional-response/run_manifest.json')
+        exact_path = Path('/sealed/exact-k/run_manifest.json')
+        exact_record = {'path': str(exact_path)}
+        source_records = {'exact_k_manifest': exact_record, 'physical_model': {'path': str(model_path)}}
+        held_potential, held_axis = object(), object()
+        held_slice = SimpleNamespace(probe_y_mm=280.)
+        exact_point = SimpleNamespace(
+            axial_energy_per_charge_v=4034.552,
+            design=SimpleNamespace(electrode_voltages_v=(0., -730., 630., 920., 4640.)),
+        )
+        exact_input = {'path': 'frozen-physical-model.json'}
+        exact_output = {'path': 'summary.json'}
+        manifest = {'inputs': {'physical_model': exact_input}, 'outputs': [exact_output]}
+        family_report, screen_report = {'family': 'seeded'}, {'qualification': 'diagnostic'}
+        store = object()
+        with (ExitStack() as held,
+              patch('msplatform.applications.mr_field_execution.hold_sampled_mirror_response_pair',
+                    return_value=(source_records, [], held_potential, held_axis, held_slice)) as open_responses,
+              patch('msplatform.applications.mr_condition_sources.registered_native_manifest_record',
+                    return_value=exact_record),
+              patch('msplatform.applications.mr_condition_sources.same_stage_record', return_value=True) as same_seal,
+              patch('msplatform.applications.mr_condition_sources.enter_native_stage',
+                    return_value=(exact_record, manifest, {}, {'schema_version': 3}, lambda *a, **k: None)) as open_exact,
+              patch('msplatform.applications.mr_exact_k.load_managed_exact_k_operating_point',
+                    return_value=exact_point),
+              patch('msplatform.components.multi_reflection_tof.mirror_sampled_axis.solve_sampled_l0_family',
+                    return_value=family_report) as solve_family,
+              patch('msplatform.components.multi_reflection_tof.mirror_sampled_l1.refine_sampled_gamma_family',
+                    return_value=screen_report) as screen):
+            result = mr_analysis.screen_sampled_mirror_voltages(held, store, response_manifest=response_path)
+            self.assertEqual(result, (family_report, screen_report))
+            open_responses.assert_called_once_with(held, store, response_path)
+            open_exact.assert_called_once_with(held, store, exact_record,
+                mode='analytic_mirror_exact_k_operating_point', ready=True)
+            family_args = solve_family.call_args.args
+            self.assertIs(family_args[0], held_axis)
+            self.assertEqual(family_args[1][1], 4034.552)
+            self.assertEqual(family_args[3], exact_point.design.electrode_voltages_v[1:])
+            self.assertGreater(family_args[4]['mirror_E'][0], max(family_args[1]))
+            self.assertLess(family_args[5], 1.e-6)
+            measured = screen.call_args.kwargs
+            self.assertIs(measured['sampled_potential_axis'], held_potential)
+            self.assertIs(measured['response_basis'], held_slice)
+            self.assertIs(measured['family'], family_report)
+            self.assertEqual(measured['trace_controls']['particle_mass_th'], 524.)
+            self.assertEqual(measured['trace_controls']['maximum_step_us'], 0.004)
+            same_seal.return_value = False
+            with self.assertRaisesRegex(ValueError, 'different exact-K seal'):
+                mr_analysis.screen_sampled_mirror_voltages(held, store, response_manifest=response_path)
+            solve_family.assert_called_once()
+            screen.assert_called_once()
+
+    def test_public_sampled_mirror_request_dispatches_without_a_solver_option(self):
+        from msplatform.inputs.mr_operations import SampledMirrorVoltageScreenRequest
+
+        request = SampledMirrorVoltageScreenRequest(Path("sealed-response/run_manifest.json"))
+        store, context = object(), object()
+        with patch.object(mr_analysis, "sampled_mirror_voltage_screen", return_value={"status": "success"}) as action:
+            result = calculate(request, context=context, artifact_store=store, run_id="screen")
+        self.assertEqual(result, {"status": "success"})
+        action.assert_called_once_with(request, context=context, artifact_store=store, run_id="screen")
+
+    def test_managed_sampled_mirror_worker_publishes_actual_parquet_and_rejects_another_source(self):
+        from msplatform.results.mr_mirror_family import read_sampled_gamma_endpoints, read_sampled_voltage_family
+
+        member = dict(e_slice_index=0, e_voltage_v=52., mirror_voltages_v=[0., 1., 2., 3., 52.],
+            normalized_period_slopes_per_v=[1.e-9, 2.e-9, 3.e-9], reduced_periods_mm_per_sqrt_v=[2., 2., 2.],
+            turning_points_mm=[[-1., 1.]] * 3, optimizer_success=True, optimizer_message='ok', function_evaluations=7,
+            l0_feasible=True, continuation_branch='inserted_seed_slice', continuation_order=0, seed_e_voltage_v=52.,
+            predictor_condition_number=None, predictor_status='not_applicable_seed_slice')
+        family = dict(member_count=1, actual_e_slice_count=1, feasible_member_count=1,
+                      members=[member], e_voltage_slices_v=[52.])
+        endpoint = dict(member, source_index=0, field_consistent_endpoint_status='gamma_preflight_failed',
+                        gamma_preflight_error='no stable endpoint')
+        screen_report = dict(field_consistent_endpoints=[endpoint], bracket_count=0)
+        with tempfile.TemporaryDirectory() as directory:
+            store_root = Path(directory)
+            (store_root / '.msplatform-store').touch()
+            run = store_root / 'assets/native_stage/demo/runs/mirror-screen'
+            run.mkdir(parents=True)
+            work = store_root / 'work' / ('a' * 32)
+            work.mkdir(parents=True)
+            summary_path = run / 'summary.json'
+            checkpoint = dict(schema_version=1, status='checkpoint', role='run_package_initialization_summary',
+                              reason='Run package initialized; action has not executed')
+            summary_path.write_text(json.dumps(checkpoint), encoding='utf-8')
+            initial_bytes = summary_path.read_bytes()
+            selected = str(store_root / 'upstream/run_manifest.json')
+            record = {'path': selected, 'sha256': 'a' * 64, 'bytes': 132}
+            config = dict(run_id=run.name, project='multi_reflection_tof', mode='sampled_mirror_voltage_screen',
+                          inputs={'sampled_mirror_response_manifest': record['path']})
+            (run / 'run_config.json').write_text(json.dumps(config), encoding='utf-8')
+            with (patch.dict(os.environ, {'MASS_SPECTROMETRY_HOST_RESOURCE_TOKEN': 'fixture',
+                        'MASS_SPECTROMETRY_ARTIFACT_ROOT': str(store_root),
+                        'MASS_SPECTROMETRY_RUN_DIRECTORY': str(run)}),
+                  patch('msplatform.execution.host_resource_python.ensure_heavy_entry'),
+                  patch('msplatform.applications.mr_analysis.Path.cwd', return_value=work),
+                  patch('msplatform.storage.ArtifactStore', return_value=object()),
+                  patch('msplatform.applications.mr_condition_sources.registered_native_manifest_record',
+                        side_effect=[dict(record, sha256='b' * 64), record]),
+                  patch.object(mr_analysis, 'screen_sampled_mirror_voltages',
+                               return_value=(family, screen_report)) as scientific_screen):
+                with self.assertRaisesRegex(ValueError, 'exact admitted response'):
+                    mr_analysis._sampled_mirror_screen_worker(selected, record['sha256'], record['bytes'])
+                self.assertFalse((run / 'results').exists())
+                with patch('msplatform.applications.mr_analysis.Path.cwd', return_value=run):
+                    with self.assertRaisesRegex(ValueError, 'initialized owner checkpoint'):
+                        mr_analysis._sampled_mirror_screen_worker(selected, record['sha256'], record['bytes'])
+                summary_path.write_text(json.dumps(dict(checkpoint, status='success')), encoding='utf-8')
+                with self.assertRaisesRegex(ValueError, 'initialized owner checkpoint'):
+                    mr_analysis._sampled_mirror_screen_worker(selected, record['sha256'], record['bytes'])
+                self.assertFalse((run / 'results').exists())
+                summary_path.write_bytes(initial_bytes)
+                self.assertEqual(mr_analysis._sampled_mirror_screen_worker(selected, record['sha256'], record['bytes']), 0)
+                with self.assertRaisesRegex(ValueError, 'initialized owner checkpoint'):
+                    mr_analysis._sampled_mirror_screen_worker(selected, record['sha256'], record['bytes'])
+                scientific_screen.assert_called_once()
+            self.assertEqual(summary_path.read_bytes(), initial_bytes)
+            summary = json.loads((work / 'sampled_mirror_receipt.json').read_text(encoding='utf-8'))
+            self.assertFalse(summary['qualification_passed'])
+            self.assertEqual(summary['response_manifest'], record)
+            restored = read_sampled_voltage_family(summary['voltage_family'], run / 'results/mirror_voltage_family.parquet')
+            self.assertEqual(restored, family)
+            self.assertEqual(read_sampled_gamma_endpoints(summary['transverse_screen'], restored,
+                                                          run / 'results/mirror_gamma_endpoints.parquet'), [endpoint])
+
     def test_retired_entry_and_independent_recovery_have_no_module(self):
         self.assertIsNone(importlib.util.find_spec("msplatform.workflows"))
         for name in ("recover_mr_study_stage", "recover_mr_study_publication", "run_mr_study"):

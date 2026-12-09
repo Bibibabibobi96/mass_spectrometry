@@ -2,15 +2,19 @@ from __future__ import annotations
 
 import math
 import unittest
+from unittest.mock import patch
 
 import numpy as np
 
 from msplatform.components.multi_reflection_tof.mirror_sampled_axis import (
     AxisFieldResponseBasis,
     AxisResponseBasis,
+    GROUPS,
     normalized_slopes,
     reduced_period_from_basis,
+    solve_sampled_l0_family,
 )
+from msplatform.contracts.machine_contracts import ModelContractError
 
 
 class MirrorRealFieldVoltageFamilyTest(unittest.TestCase):
@@ -90,6 +94,77 @@ class MirrorRealFieldVoltageFamilyTest(unittest.TestCase):
                          ','.join(columns)+'\n'+'0,'+','.join(['0']*8)+'\n'+'0,'+','.join(['0']*8)+'\n'):
                 path.write_text(text)
                 with self.assertRaises(ValueError):read_mirror_axis_response_samples(path,groups=GROUPS)
+
+    def test_l0_fixed_e_sweeps_insert_seed_and_close_bcd_against_independent_oracle(self):
+        from msplatform.components.multi_reflection_tof import mirror_sampled_axis as axis
+
+        def expected(e):
+            return np.array([1 + e / 3, 1 - e / 4, e / 2])
+
+        def slopes(_basis, voltages, _energies, _derivative_step):
+            return tuple((np.asarray(voltages[:3]) - expected(voltages[3])) * 1e-5)
+
+        z = np.array([-1., 0., 1.])
+        basis = AxisFieldResponseBasis(z, np.zeros((3, 4)), 1.)
+        numerical = {
+            "axis_basis_schema_version": 2,
+            "axis_period_authority": "integrated_piecewise_linear_sampled_Ez",
+            "e_voltage_slice_count": 5,
+            "voltage_jacobian_scheme": "three_point_central",
+            "voltage_jacobian_relative_step": 1e-4,
+            "least_squares_relative_tolerance": 1e-12,
+            "maximum_function_evaluations_per_e_slice": 50,
+            "continuation_predictor": "implicit_tangent_from_three_slope_jacobian",
+        }
+        bounds = {**dict.fromkeys(GROUPS[:3], (-4., 4.)), GROUPS[-1]: (-2., 2.)}
+        with (patch.object(axis, "normalized_slopes", side_effect=slopes),
+              patch.object(axis, "reduced_period_from_basis", return_value=(2., (-0.5, 0.5)))):
+            report = solve_sampled_l0_family(basis, (20., 25., 30.), .1, (0., 0., 0., .3),
+                                             bounds, 1e-10, numerical)
+        self.assertEqual(report["e_voltage_slices_v"], [-2., -1., 0., .3, 1., 2.])
+        self.assertEqual(report["feasible_member_count"], 6)
+        self.assertTrue(report["continuation_seed_point"]["used_as_seed_only"])
+        self.assertEqual(report["members"][2]["seed_e_voltage_v"], .3)
+        self.assertEqual(report["members"][4]["seed_e_voltage_v"], .3)
+        for index, member in enumerate(report["members"]):
+            self.assertEqual(member["e_slice_index"], index)
+            self.assertEqual(member["mirror_voltages_v"][0], 0.)
+            np.testing.assert_allclose(member["mirror_voltages_v"][1:4], expected(member["e_voltage_v"]),
+                                       rtol=0., atol=1e-8)
+        with self.assertRaisesRegex(ModelContractError, "outside its bounds"):
+            solve_sampled_l0_family(basis, (20., 25., 30.), .1, (0., 0., 0., 3.),
+                                    bounds, 1e-10, numerical)
+
+    def test_sampled_voltage_family_publishes_member_rows_once_and_reopens_exactly(self):
+        import tempfile
+        from pathlib import Path
+        from msplatform.results.mr_mirror_family import publish_sampled_voltage_family, read_sampled_voltage_family
+
+        successful = dict(e_slice_index=0, e_voltage_v=50., mirror_voltages_v=[0., 1., 2., 3., 50.],
+            normalized_period_slopes_per_v=[1.e-9, 2.e-9, 3.e-9], reduced_periods_mm_per_sqrt_v=[2., 2., 2.],
+            turning_points_mm=[[-1., 1.]] * 3, optimizer_success=True, optimizer_message='ok',
+            function_evaluations=7, l0_feasible=True, continuation_branch='inserted_seed_slice',
+            continuation_order=0, seed_e_voltage_v=50., predictor_condition_number=None,
+            predictor_status='not_applicable_seed_slice')
+        rejected = dict(successful, e_slice_index=1, e_voltage_v=51., mirror_voltages_v=[0., 1., 2., 3., 51.],
+            normalized_period_slopes_per_v=[None, None, None], reduced_periods_mm_per_sqrt_v=[],
+            turning_points_mm=[], l0_feasible=False, continuation_branch='upper_E', continuation_order=1,
+            predictor_condition_number=3.1, predictor_status='implicit_tangent')
+        report = dict(member_count=2, feasible_member_count=1, actual_e_slice_count=2,
+                      e_voltage_slices_v=[50., 51.], members=[successful, rejected])
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'mirror_voltage_family.parquet'
+            compact = publish_sampled_voltage_family(report, path)
+            self.assertNotIn('members', compact)
+            self.assertNotIn('e_voltage_slices_v', compact)
+            self.assertEqual(read_sampled_voltage_family(compact, path), report)
+            self.assertEqual(list(path.parent.iterdir()), [path])
+            with self.assertRaisesRegex(ModelContractError, 'counts differ'):
+                read_sampled_voltage_family(dict(compact, feasible_member_count=2), path)
+            raw = path.read_bytes()
+            path.write_bytes(bytes([raw[0] ^ 1]) + raw[1:])
+            with self.assertRaisesRegex((ValueError, AssertionError), 'sha256|hash|SHA'):
+                read_sampled_voltage_family(compact, path)
 
     def test_retired_leaf_is_not_an_import_alias(self):
         import importlib.util

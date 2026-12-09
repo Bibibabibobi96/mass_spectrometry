@@ -245,6 +245,7 @@ def emit_refinement_inputs(plan, run_directory, *, local_domain_source, source_b
         if "crop" in level:
             consumer = copy.deepcopy(level)
             consumer.update(consumer.pop("consumer_grid"))
+            consumer["numerical_contract_path"] = level["numerical_contract_path"]
             consumer["full_solve_plan_path"] = str((inputs / (label + "_plan.json")).resolve())
             consumer["crop"]["receipt_path"] = str(
                 (run_directory / "results" / (label + "_crop_receipt.json")).resolve()
@@ -414,7 +415,10 @@ def binding_spec(plan: dict[str, Any], run_directory: Path, *, identity_metadata
         return {
             "manifest": manifest,
             "pa_path": str(path.resolve()),
-            "surface_path": str(path.resolve()) + "-surf",
+            "surface_path": (
+                None if plan.get("role") == "mrtof_mirror_response_basis_plan" and not Path(str(path) + "-surf").is_file()
+                else str(path.resolve()) + "-surf"
+            ),
             "voltage_authority_path": str((run_directory / "inputs/frozen_input.json").resolve()),
             "geometry_authority_path": str((run_directory / "inputs/resolved_geometry.json").resolve()),
             "numerical_plan_path": str(
@@ -430,6 +434,10 @@ def binding_spec(plan: dict[str, Any], run_directory: Path, *, identity_metadata
             },
         }
 
+    is_response = plan.get("role") == "mrtof_mirror_response_basis_plan"
+    if is_response and (plan.get("collision_instances") != [] or replacement_occupancy
+            or plan.get("fly_authorized") is not False or plan.get("qualification_passed") is not False):
+        raise ValueError("mirror response member must be a no-Fly basis without collision instances")
     parent = level("parent")
     windows = []
     for label in plan["window_labels"]:
@@ -441,7 +449,36 @@ def binding_spec(plan: dict[str, Any], run_directory: Path, *, identity_metadata
             active_box_mm=spec["active_box_mm"],
             parent_manifest=parent_source["manifest"] if parent_source else manifest,
         )
+        if is_response:
+            window.update(level_label=label, parent_label=spec["parent_label"])
         windows.append(window)
+    if is_response:
+        if windows:
+            # Keep authored routing priority, not topological solve order. Bind
+            # only the owner's real post-crop files; the Store seals their bytes.
+            root = run_directory.resolve(strict=True)
+            for label, bound in zip(("parent", *plan["window_labels"]), (parent, *windows), strict=True):
+                spec = plan["levels"][label]
+                path = root / "simion" / label / ("c0_static.pa" if label == "parent" else "c0_local.pa")
+                expected = (spec["crop"]["expected_consumer_pa_bytes"] if "crop" in spec
+                            else spec["capacity_basis"]["pa_node_bytes"])
+                if ("reuse_source" in spec or bound["manifest"] != manifest
+                        or Path(bound["pa_path"]) != path or not path.is_file()
+                        or path.stat().st_size != expected):
+                    raise ValueError(f"Mirror response level does not bind its retained PA: {label}")
+        member = dict(schema_version=2 if windows else 1, role="mrtof_paired_mirror_response_member",
+                      manifest=manifest, parent=parent,
+                      response_group=plan["response_group"],
+                      active_electrode_ids=copy.deepcopy(plan["active_electrode_ids"]),
+                      basis_normalization_v=plan["basis_normalization_v"],
+                      source_records=copy.deepcopy(plan["source_records"]),
+                      geometry_authority_path=parent["geometry_authority_path"],
+                      numerical_plan_path=parent["numerical_plan_path"],
+                      voltage_authority_path=parent["voltage_authority_path"],
+                      fly_authorized=False, qualification_passed=False)
+        if windows:
+            member["refinement_windows"] = windows
+        return member
     if replacement_occupancy:
         instances = [
             {
@@ -518,3 +555,82 @@ def binding_spec(plan: dict[str, Any], run_directory: Path, *, identity_metadata
     if plan.get("operation") == "compose":
         result["materialization"] = copy.deepcopy(plan["materialization"])
     return result
+
+
+def plan_mirror_response_sampling(members, sampling_plan, *, work_directory, exporter_path):
+    """Freeze one sequential four-PA sampler; the caller holds all source guards."""
+    import math
+    from msplatform.adapters.simion.lua_serialization import lua_literal
+    from msplatform.io.manifest_records import validate_file_record
+
+    groups = ("B", "C", "D", "E")
+    if not isinstance(members, dict) or set(members) != set(groups):
+        raise ValueError("four B--E response members required")
+    keys = {"schema_version", "role", "source_request", "axis_y_mm", "x_grid", "z_grid"}
+    if (not isinstance(sampling_plan, dict) or set(sampling_plan) != keys
+            or type(sampling_plan["schema_version"]) is not int or sampling_plan["schema_version"] != 1
+            or sampling_plan["role"] != "mr_mirror_response_sampling_plan"):
+        raise ValueError("closed mirror sampling plan required")
+    source = validate_file_record(sampling_plan["source_request"], "sampling source request")
+    paths, grid = [], None
+    for index, name in enumerate(groups, 2):
+        member = members[name]
+        if (member.get("schema_version") != 1 or member.get("role") != "mrtof_paired_mirror_response_member"
+                or member.get("response_group") != name or member.get("active_electrode_ids") != [index, index + 5]
+                or member.get("basis_normalization_v") != 10000.0 or member.get("fly_authorized") is not False
+                or member.get("qualification_passed") is not False
+                or member.get("source_records", {}).get("source_request") != source):
+            raise ValueError("mirror response member identity differs")
+        parent = member["parent"]
+        if grid is None:
+            grid = parent["grid"]
+        if parent["grid"] != grid:
+            raise ValueError("mirror response grids differ")
+        path = Path(parent["pa_path"])
+        if not path.is_absolute():
+            raise ValueError("response PA path must be absolute")
+        paths.append(str(path))
+    if len({p.casefold().replace('\\', '/') for p in paths}) != 4:
+        raise ValueError("response PA paths alias")
+    origin, pitch, dimensions = grid["origin_mm"], grid["pitch_mm"], grid["dimensions"]
+    if (grid.get("symmetry") != "x" or len(origin) != 3 or len(pitch) != 3 or len(dimensions) != 3
+            or origin[0] != 0 or any(type(v) not in (int, float) or not math.isfinite(v) for v in origin + pitch)
+            or any(v <= 0 for v in pitch) or any(type(v) is not int or v < 2 for v in dimensions)):
+        raise ValueError("invalid mirror response grid")
+    for key, minimum in (("x_grid", 2), ("z_grid", 3)):
+        value = sampling_plan[key]
+        if (not isinstance(value, dict) or set(value) != {"start", "step", "count"}
+                or any(type(value[k]) is not int for k in value)
+                or value["step"] <= 0 or value["count"] < minimum):
+            raise ValueError("sample nodes must be increasing integral grid indices")
+    x, z = sampling_plan["x_grid"], sampling_plan["z_grid"]
+    xend = x["start"] + (x["count"] - 1) * x["step"]
+    zend = z["start"] + (z["count"] - 1) * z["step"]
+    y = sampling_plan["axis_y_mm"]
+    if type(y) not in (int, float) or not math.isfinite(y):
+        raise ValueError("sample axis y must be finite")
+    yg = (y - origin[1]) / pitch[1]
+    if (abs(yg - round(yg)) >= 1e-8 or not 0 <= round(yg) < dimensions[1]
+            or max(abs(x["start"]), abs(xend)) >= dimensions[0]
+            or z["start"] < 0 or zend >= dimensions[2]):
+        raise ValueError("sample nodes lie outside the response grid")
+    work, exporter = Path(work_directory), Path(exporter_path)
+    if not work.is_absolute() or not work.is_dir() or not exporter.is_absolute():
+        raise ValueError("absolute existing work directory and exporter path required")
+    spec_path, axis, field = (work / name for name in ("mirror_sampling.lua", "axis_wire.csv", "field_wire.csv"))
+    targets = [str(p).casefold().replace('\\', '/') for p in (spec_path, axis, field)]
+    if len(set(targets + [p.casefold().replace('\\', '/') for p in paths])) != 7:
+        raise ValueError("sampling outputs alias an input")
+    if any(p.exists() for p in (spec_path, axis, field)):
+        raise FileExistsError("sampling work outputs already exist")
+    spec = dict(schema_version=1, role="mr_mirror_response_sampling",
+                groups=["mirror_" + name for name in groups], responses=paths,
+                origin_mm=origin, pitch_mm=pitch,
+                grid=dict(zip(("nx", "ny", "nz", "dx_mm", "dy_mm", "dz_mm"), dimensions + pitch)),
+                symmetry="3dplanar[x]", mirror_axes="x", axis_y_mm=y,
+                x_grid=x, z_grid=z, axis_output=str(axis), field_output=str(field))
+    with spec_path.open("x", encoding="utf-8", newline="\n") as stream:
+        stream.write("return " + lua_literal(spec) + "\n")
+    return dict(spec=spec, spec_path=str(spec_path), arguments=["--nogui", "--noprompt", "lua", str(exporter), str(spec_path)],
+                axis_wire=str(axis), field_wire=str(field),
+                sample_counts=dict(axis=z["count"], field=x["count"] * z["count"]))

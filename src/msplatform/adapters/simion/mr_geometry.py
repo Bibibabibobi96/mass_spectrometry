@@ -8,6 +8,7 @@ from typing import Any, Iterable, Mapping
 
 from msplatform.components.multi_reflection_tof import physical_model
 from msplatform.contracts.machine_contracts import ModelContractError
+from msplatform.contracts.native_grid import _grid_shape
 from msplatform.components.multi_reflection_tof.geometry_contract import CENTRAL_GROUND_ELECTRODE_ID
 from msplatform.components.multi_reflection_tof.mirror_geometry_parameters import derive_mirror_boundaries
 
@@ -348,11 +349,9 @@ def assembly_grid_plan(box: list, pitch: list, boundary: str, convergence: float
     if any(isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v) for v in pitch):
         raise ValueError("finite numeric assembly input required")
     pitch = [float(v) for v in pitch]
-    if any(v <= 0 or abs(v / 0.01 - round(v / 0.01)) > 1e-8 for v in pitch):
-        raise ValueError("MR grid must use positive 0.01 mm quanta")
-    dimensions = [round((box[a + 3] - box[a]) / pitch[a]) + 1 for a in range(3)]
-    if any(abs((dimensions[a] - 1) * pitch[a] - (box[a + 3] - box[a])) > 1e-8 for a in range(3)):
-        raise ValueError("assembly domain must align to its numerical grid")
+    if len(pitch) != 3 or any(v <= 0 for v in pitch):
+        raise ValueError("MR grid requires three positive spacings")
+    dimensions = _grid_shape(box, pitch)
     return {
         "box_mm": box,
         "pitch_mm": pitch,

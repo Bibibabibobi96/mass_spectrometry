@@ -2,13 +2,18 @@
 from __future__ import annotations
 
 from functools import partial
+from contextlib import ExitStack
+from datetime import datetime
 from importlib.resources import files
 from pathlib import Path
 from typing import Any, Literal, Mapping
 import csv
 import json
 import math
+from decimal import Decimal
+import os
 import re
+import time
 
 from msplatform.execution import powershell_action as _powershell
 from msplatform.execution.completion import no_particle_batch_completion_api
@@ -20,11 +25,124 @@ from msplatform.storage import ArtifactStore
 from msplatform.io.strict_json import load_json_object
 
 
+_MIRROR_RESPONSE_EXPORTER = 'adapters/simion/resources/export_mirror_response_basis.lua'
+
 _CROP_COLUMNS = (
     "stage", "kind", "index", "x_grid", "y_grid", "z_grid", "node_potential_v",
     "electrode", "potential_vc_v", "ex_v_per_mm", "ey_v_per_mm", "ez_v_per_mm",
     "surface_x", "surface_y", "surface_z",
 )
+
+
+def _physical_sample_axis(row):
+    """Regional samples are authored in mm, not on the coarse parent lattice."""
+    if (not isinstance(row, Mapping) or set(row) != {"start_mm", "step_mm", "count"}
+            or any(type(row[key]) not in (int, float) or not math.isfinite(row[key])
+                   for key in ("start_mm", "step_mm"))
+            or row["step_mm"] <= 0 or type(row["count"]) is not int or row["count"] < 2):
+        raise ValueError("Regional mirror sampling requires a finite increasing physical lattice in mm")
+    return Decimal(str(row["start_mm"])), Decimal(str(row["step_mm"])), row["count"]
+
+
+def _validate_mirror_sampling_scope(sampling_plan, model, grid):
+    """Require the frozen axis and full requested physical sample extent."""
+    expected = {'schema_version', 'role', 'source_request', 'axis_y_mm', 'x_grid', 'z_grid', 'regional_ownership'}
+    if (not isinstance(sampling_plan, Mapping) or set(sampling_plan) != expected
+            or type(sampling_plan['schema_version']) is not int or sampling_plan['schema_version'] != 2
+            or sampling_plan['role'] != 'mr_mirror_response_sampling_plan'):
+        raise ValueError('Mirror sampling requires its closed explicit regional plan')
+    spans = sampling_plan['regional_ownership']
+    if (not isinstance(spans, list) or not spans
+            or any(not isinstance(row, dict) or set(row) != {'level_label', 'count'}
+                   or not isinstance(row['level_label'], str) or not row['level_label']
+                   or type(row['count']) is not int or row['count'] < 3 for row in spans)):
+        raise ValueError('Mirror sampling requires explicit ordered regional ownership')
+    axis = model['mirror']['theory_requirements']['real_3d_l0_voltage_family_profile']['axis_probe_y_mm']
+    width = model['mirror']['beam_slot_width_mm']
+    if (type(sampling_plan['axis_y_mm']) not in (int, float)
+            or not math.isfinite(sampling_plan['axis_y_mm']) or sampling_plan['axis_y_mm'] != axis
+            or type(width) not in (int, float) or not math.isfinite(width) or width <= 0):
+        raise ValueError('Mirror sampling axis or frozen beam slot differs')
+    x0, dx, nx = _physical_sample_axis(sampling_plan["x_grid"])
+    z0, dz, nz = _physical_sample_axis(sampling_plan["z_grid"])
+    x1, z1 = x0 + dx * (nx - 1), z0 + dz * (nz - 1)
+    bx0, by0, bz0, bx1, by1, bz1 = map(lambda value: Decimal(str(value)), grid["box_mm"])
+    half_width = Decimal(str(width)) / 2
+    if (bx0 != 0 or not by0 <= Decimal(str(axis)) <= by1
+            or x0 != -half_width or x1 != half_width or x1 > bx1
+            or not bz0 <= z0 < z1 <= bz1):
+        raise ValueError("Mirror samples must cover the exact slot and declared parent z extent")
+    if (-x0) % dx != 0:
+        raise ValueError("Mirror sample x grid must include the x=0 axis")
+    if sum(row["count"] for row in spans) != nz:
+        raise ValueError("Mirror sampling regional ownership must cover its exact authored z lattice")
+
+
+def _mirror_regional_segments(members, sampling_plan, expected):
+    """Project a declared physical sampling lattice onto the current PA owners."""
+    from itertools import groupby
+
+    reference = members['B']
+    parent = reference['parent']['grid']
+    windows = reference['refinement_windows']
+    levels = {'parent': parent, **{window['level_label']: window['grid'] for window in windows}}
+    # All four responses must sample the same geometry/priority, not merely
+    # have equally-sized arrays whose rows happen to line up.
+    signature = [(row['level_label'], row['parent_label'], row['active_box_mm'], row['grid']) for row in windows]
+    if not windows or len(levels) != len(windows) + 1:
+        raise ValueError('Regional mirror sample requires distinct ordered window levels')
+    for member in members.values():
+        if (member['parent']['grid'] != parent or signature != [
+                (row['level_label'], row['parent_label'], row['active_box_mm'], row['grid'])
+                for row in member['refinement_windows']]):
+            raise ValueError('Mirror response regional grids or priority differ')
+    dec = lambda value: Decimal(str(value))
+    def sequence(name):
+        start, step, count = _physical_sample_axis(sampling_plan[name])
+        return [start + step * i for i in range(count)]
+    xs, zs, y = sequence("x_grid"), sequence("z_grid"), dec(sampling_plan["axis_y_mm"])
+    boxes = [(row['level_label'],tuple(tuple(map(dec,edge)) for edge in row['active_box_mm'])) for row in windows]
+    def owner(x,z):
+        for label,box in boxes:
+            if all(lo <= point <= hi for point,(lo,hi) in zip((x,y,z),box,strict=True)):
+                return label  # The same inclusive first-match rule as field evaluation.
+        return 'parent'
+    owners = []
+    for z in zs:
+        labels = {owner(x,z) for x in xs}
+        if len(labels) != 1:
+            raise ValueError('Mirror sampling row crosses multiple regional PA owners')
+        owners.append(labels.pop())
+    spans = [(label,len(tuple(rows))) for label,rows in groupby(owners)]
+    if expected != [dict(level_label=label, count=count) for label,count in spans]:
+        raise ValueError('Mirror sampling ownership differs from the explicitly declared seam nodes')
+    def local_indices(coords, grid, axis):
+        lo, delta = dec(grid['origin_mm'][axis]),dec(grid['pitch_mm'][axis])
+        values = [(x-lo)/delta for x in coords]
+        if any(i != i.to_integral_value() for i in values):
+            raise ValueError('Mirror regional sample is not a native grid node')
+        return [int(i) for i in values]
+    def index_range(coords, grid, axis):
+        values=local_indices(coords,grid,axis)
+        step=values[1]-values[0]
+        if step <= 0 or any(b-a != step for a,b in zip(values,values[1:])):
+            raise ValueError('Mirror regional sample does not have a fixed native stride')
+        return dict(start=values[0],step=step,count=len(values))
+    result, offset = [], 0
+    for label,count in spans:
+        grid=levels[label]
+        if count < 3 or grid['origin_mm'][0] != 0 or grid['symmetry'] != 'x':
+            raise ValueError('Mirror regional sample requires three native z nodes and mirrored x')
+        yg=local_indices([y],grid,1)[0]
+        x=index_range(xs,grid,0)
+        z=index_range(zs[offset:offset+count],grid,2)
+        nx,ny,nz=grid['dimensions']
+        if (not 0 <= yg < ny or max(abs(x['start']),abs(x['start']+(x['count']-1)*x['step'])) >= nx
+                or z['start'] < 0 or z['start']+(count-1)*z['step'] >= nz):
+            raise ValueError('Mirror regional sample escapes its selected PA grid')
+        result.append((label, x, z))
+        offset += count
+    return result
 
 
 def _read_crop_samples(wire, receipt):
@@ -217,6 +335,8 @@ def run_provider(context: ExecutionContext, *, artifact_store: ArtifactStore,
     with guarded_file_identity(request_path, expected_bytes=request_record['bytes'],
                                expected_sha256=request_record['sha256']):
         plan = provider.compile_request(json.loads(request_path.read_text(encoding='utf-8-sig')))
+        if kind == 'field_simion' and plan.get('role') == 'mrtof_mirror_response_basis_plan':
+            mode = 'mirror_response_field_provider'
         budget = int(plan['committed_new_bytes' if kind == 'field_simion' else 'artifact_budget_bytes'])
         retention = (dict(plan['artifact_retention']) if kind == 'field_comsol' else
             dict(policy_version=1, **{'class': 'solver_review'},
@@ -253,3 +373,415 @@ def run_provider(context: ExecutionContext, *, artifact_store: ArtifactStore,
             action_record=action_record,
             protected_paths=[request_path], use_short_execution_path=True,
             completion_api=no_particle_batch_completion_api, artifact_store=artifact_store)
+
+
+def _sample_mirror_responses(session, *, members, sampling_plan, sources, exporter, limits,
+                             reused_groups=(), new_groups=()):
+    """Use one observed SIMION operation, then publish only verified Parquet."""
+    from msplatform.adapters.simion.mr_static_field import plan_mirror_response_sampling
+    from msplatform.execution.stage_sources import declare_stage_payload
+    from msplatform.io.manifest_records import freeze_file
+    from msplatform.io.mirror_axis_response_samples import read_mirror_axis_response_samples, write_mirror_axis_response_samples
+    from msplatform.io.mirror_field_response_samples import read_mirror_field_response_samples, write_mirror_field_response_samples
+
+    from numpy import concatenate
+
+    session.add_inputs(sources.items())
+    work = session.native_work_directory()
+    expected = sampling_plan['regional_ownership']
+    pieces = _mirror_regional_segments(members, sampling_plan, expected)
+    axis_parts, field_parts, count_rows = [], [], []
+    groups = ['mirror_B', 'mirror_C', 'mirror_D', 'mirror_E']
+    try:
+        for ordinal,(label,x,z) in enumerate(pieces,1):
+            work_slice = work/f'slice_{ordinal:02d}'
+            work_slice.mkdir()
+            projection = {}
+            for group, member in members.items():
+                level = (member['parent'] if label == 'parent' else next(
+                    row for row in member['refinement_windows'] if row['level_label'] == label))
+                projection[group] = dict(member,schema_version=1,parent=level,pa_record=member['regional_pa_records'][label])
+            adapted = {**sampling_plan, 'schema_version':1, 'x_grid':x, 'z_grid':z}
+            del adapted['regional_ownership']
+            sample = plan_mirror_response_sampling(projection,adapted,work_directory=work_slice,exporter_path=exporter)
+            spec_path = Path(sample['spec_path'])
+            name = f'mirror_sampling_spec_{ordinal:02d}'
+            frozen = session.declare_file(session.input_dir/(name+'.lua'),'required_evidence')
+            frozen.parent.mkdir(parents=True, exist_ok=True)
+            freeze_file(spec_path,frozen)
+            session.add_input(name,file_record(frozen,'required_evidence'))
+            records = [*sources.values(), file_record(spec_path,'required_evidence'), file_record(exporter,'required_evidence')]
+            records += [row['pa_record'] for row in projection.values()]
+            op = f'sample_mirror_responses_{ordinal:02d}'
+            session.run_process(op,executable=session.context.tools['simion'],arguments=sample['arguments'],
+                role='SIMION',stage='mirror_response_sampling',limits=limits,
+                immutable_input_records=_powershell.unique_records(records),run_in_native_work=True)
+            if not session.writers_stopped:
+                raise ValueError('Mirror sampling writer has not stopped')
+            log=session.canonical_path(session.log_dir/f'operation_{ordinal:04d}.stdout.log')
+            if 'MIRROR_RESPONSE_SAMPLE=PASS' not in log.read_text(encoding='utf-8-sig'):
+                raise ValueError('Native mirror sampler did not report completed sampling')
+            axis_values=read_mirror_axis_response_samples(Path(sample['axis_wire']),groups=groups)
+            field_values=read_mirror_field_response_samples(Path(sample['field_wire']),groups=groups)
+            spec=sample['spec']
+            def coordinates(name, dimension):
+                sequence=spec[name]
+                return [spec['origin_mm'][dimension]+spec['pitch_mm'][dimension]*
+                        (sequence['start']+i*sequence['step']) for i in range(sequence['count'])]
+            xs,zs=coordinates('x_grid',0),coordinates('z_grid',2)
+            if (axis_values['z_mm'].tolist()!=zs or field_values['z_mm'].tolist()!=zs
+                    or field_values['x_mm'].tolist()!=xs):
+                raise ValueError('Mirror response sampling output differs from the frozen grid')
+            center=xs.index(0.)
+            if (not (axis_values['response_v']==field_values['potential_v'][center]).all()
+                    or not (axis_values['ez_response_v_per_mm']==field_values['field_v_per_mm'][center,:,:,2]).all()):
+                raise ValueError('Mirror axis response differs from the x=0 slice')
+            if field_parts and (field_parts[-1]['x_mm'].tolist()!=xs or field_parts[-1]['z_mm'][-1]>=zs[0]):
+                raise ValueError('Mirror regional samples have changed x or a repeated seam')
+            axis_parts.append(axis_values)
+            field_parts.append(field_values)
+            count_rows.append(sample['sample_counts'])
+        axis_values,field_values=axis_parts[0],field_parts[0]
+        if len(pieces)>1:
+            axis_values={key:concatenate([part[key] for part in axis_parts]) for key in axis_values}
+            field_values={key:(field_values[key] if key=='x_mm' else
+                          concatenate([part[key] for part in field_parts],axis=0 if key=='z_mm' else 1))
+                          for key in field_values}
+        axis=session.declare_file(session.result_dir/'mirror_axis_response_basis.parquet','required_evidence')
+        field=session.declare_file(session.result_dir/'mirror_l1_response_basis.parquet','required_evidence')
+        write_mirror_axis_response_samples(axis_values,axis,groups=groups)
+        write_mirror_field_response_samples(field_values,field,groups=groups)
+        summary=dict(schema_version=2,role='mrtof_paired_mirror_sampled_response_basis',status='success',
+            qualification='sampled_response_basis__not_an_operating_point_or_native_qualification',
+            fly_authorized=False,qualification_passed=False,basis_normalization_v=10000.,
+            reused_groups=list(reused_groups),new_groups=list(new_groups),
+            units=dict(position='mm',potential='V',electric_field='V/mm'),
+            sample_counts={key:sum(row[key] for row in count_rows) for key in count_rows[0]},sources=sources,
+            regional_ownership=expected,
+            outputs=dict(axis=file_record(axis,'required_evidence'),field=file_record(field,'required_evidence')))
+        return dict(status='success',summary=summary,output_paths=declare_stage_payload(session),
+                    required_output_paths=[axis,field],retention_preserve_paths=[],manifest_extra_fields={})
+    except BaseException as failure:
+        failure.failure_output_paths = declare_stage_payload(session)
+        raise
+    finally:
+        if session.writers_stopped:
+            session.discard_native_work()
+
+
+def hold_sampled_mirror_response_pair(held: ExitStack, artifact_store: ArtifactStore, response_manifest: Path):
+    """Reopen a stopped same-Store regional response without accepting legacy CSV."""
+    from msplatform.applications.mr_condition_sources import (
+        absolute_stage_record,
+        enter_native_stage,
+        registered_native_manifest_record,
+        same_stage_record,
+    )
+    from msplatform.components.multi_reflection_tof.mirror_sampled_axis import (
+        GROUPS,
+        AxisFieldResponseBasis,
+        AxisResponseBasis,
+    )
+    from msplatform.components.multi_reflection_tof.mirror_sampled_l1 import ResponseBasis
+    from msplatform.io.manifest_records import guarded_input_records
+    from msplatform.io.mirror_axis_response_samples import read_mirror_axis_response_samples
+    from msplatform.io.mirror_field_response_samples import read_mirror_field_response_samples
+
+    manifest_record = registered_native_manifest_record(artifact_store, str(response_manifest))
+    _, manifest, _, summary, hold_records = enter_native_stage(
+        held, artifact_store, manifest_record, mode='mirror_paired_response_samples', ready=True,
+    )
+    regional_ownership = summary.get('regional_ownership')
+    if (
+        manifest.get('project') != 'multi_reflection_tof'
+        or summary.get('schema_version') != 2
+        or summary.get('role') != 'mrtof_paired_mirror_sampled_response_basis'
+        or summary.get('status') != 'success'
+        or summary.get('fly_authorized') is not False
+        or summary.get('qualification_passed') is not False
+        or summary.get('basis_normalization_v') != 10000.0
+        or not isinstance(regional_ownership, list) or not regional_ownership
+    ):
+        raise ValueError('Mirror analysis requires a current, explicitly regional sampled response pair')
+
+    run_root = Path(manifest_record['path']).parent
+    sources = summary.get('sources')
+    if not isinstance(sources, Mapping) or any(
+        key not in sources or key not in manifest['inputs']
+        or not same_stage_record(sources[key], manifest['inputs'][key], run_root)
+        for key in ('sampling_plan', 'physical_model', 'numerical_contract', 'exact_k_manifest')
+    ):
+        raise ValueError('Sampled mirror response differs from its sealed source records')
+    source_records = {key: manifest['inputs'][key] for key in (
+        'sampling_plan', 'physical_model', 'numerical_contract', 'exact_k_manifest',
+    )}
+    for key, record in tuple(source_records.items()):
+        source_records[key] = absolute_stage_record(record, run_root)
+    exact = registered_native_manifest_record(artifact_store, source_records['exact_k_manifest']['path'])
+    if not same_stage_record(exact, source_records['exact_k_manifest']):
+        raise ValueError('Sampled mirror response differs from the exact-K Store generation')
+    enter_native_stage(held, artifact_store, exact, mode='analytic_mirror_exact_k_operating_point', ready=True)
+    held.enter_context(guarded_input_records([
+        source_records[key] for key in ('sampling_plan', 'physical_model', 'numerical_contract')
+    ]))
+    sampling_plan = load_json_object(Path(source_records['sampling_plan']['path']))
+    probe_y_mm = sampling_plan.get('axis_y_mm')
+    if (sampling_plan.get('schema_version') != 2 or sampling_plan.get('regional_ownership') != regional_ownership
+            or type(probe_y_mm) not in (float, int) or not math.isfinite(probe_y_mm)):
+        raise ValueError('Sampled mirror response ownership differs from the frozen sampling plan')
+
+    publications = summary.get('outputs')
+    if not isinstance(publications, Mapping) or set(publications) != {'axis', 'field'}:
+        raise ValueError('Sampled mirror response must declare one axis and one field Parquet')
+    response_paths = {}
+    for role, filename in (
+        ('axis', 'mirror_axis_response_basis.parquet'),
+        ('field', 'mirror_l1_response_basis.parquet'),
+    ):
+        publication = absolute_stage_record(publications[role], run_root)
+        if Path(publication['path']) != run_root / 'results' / filename:
+            raise ValueError('Sampled mirror response output escapes its canonical Parquet role')
+        matches = [record for record in manifest['outputs'] if same_stage_record(record, publication, run_root)]
+        if len(matches) != 1:
+            raise ValueError('Sampled mirror response output is not uniquely bound by its manifest')
+        hold_records(matches, outputs_only=True)
+        response_paths[role] = Path(publication['path'])
+
+    normalization_v = summary['basis_normalization_v']
+    axis = read_mirror_axis_response_samples(response_paths['axis'], groups=GROUPS)
+    field = read_mirror_field_response_samples(response_paths['field'], groups=GROUPS)
+    for name, actual in (("x_grid", field["x_mm"]), ("z_grid", field["z_mm"]),
+                         ("z_grid", axis["z_mm"])):
+        start, step, count = _physical_sample_axis(sampling_plan.get(name))
+        if len(actual) != count or any(
+            not math.isclose(float(value), float(start + i * step), rel_tol=0, abs_tol=1e-10)
+            for i, value in enumerate(actual)
+        ):
+            raise ValueError("Sampled mirror response coordinates differ from the frozen physical lattice")
+    return (
+        source_records, regional_ownership,
+        AxisResponseBasis(axis['z_mm'], axis['response_v'], normalization_v),
+        AxisFieldResponseBasis(axis['z_mm'], axis['ez_response_v_per_mm'], normalization_v),
+        ResponseBasis(normalization_v=normalization_v, probe_y_mm=probe_y_mm, **field),
+    )
+
+
+def _planned_mirror_levels(plan):
+    """Project the exact stored grid and published priority of a compiled plan."""
+    levels=plan['levels']
+    def grid(label):
+        row=levels[label].get('consumer_grid',levels[label])
+        return dict(origin_mm=row['box_mm'][:3],pitch_mm=row['pitch_mm'],dimensions=row['dimensions'],symmetry='x')
+    return dict(parent=dict(grid=grid('parent')),refinement_windows=[
+        dict(level_label=label,parent_label=levels[label]['parent_label'],active_box_mm=levels[label]['active_box_mm'],
+             grid=grid(label),name=levels[label]['name']) for label in plan.get('window_labels',[])])
+
+
+def _admit_mirror_response_member(held, artifact_store, record, *, group, expected, source, source_record):
+    from msplatform.applications.mr_condition_sources import enter_native_stage, stage_output
+    from msplatform.io.manifest_records import record_path
+
+    _, manifest, _, _, hold = enter_native_stage(held, artifact_store, record,
+        mode='mirror_response_field_provider', ready=True)
+    descriptor_record, member = stage_output(held, manifest, hold, 'response_basis.json')
+    if (member.get('role') != 'mrtof_paired_mirror_response_member'
+            or member.get('response_group') != group
+            or member.get('active_electrode_ids') != expected['active_electrode_ids']
+            or member.get('basis_normalization_v') != 10000.
+            or member.get('fly_authorized') is not False or member.get('qualification_passed') is not False
+            or member.get('source_records', {}).get('source_request') != source_record
+            or any(member['source_records'].get(key) != source[key] for key in ('physical_model', 'numerical_contract'))):
+        raise ValueError('Mirror response member identity differs: ' + group)
+    layout=_planned_mirror_levels(expected)
+    windows=layout['refinement_windows']
+    observed=member.get('refinement_windows',[])
+    if (member.get('schema_version')!=(2 if windows else 1) or member['parent']['grid']!=layout['parent']['grid']
+            or not isinstance(observed,list) or len(observed)!=len(windows)
+            or any(any(got.get(key)!=value for key,value in wanted.items()) for got,wanted in zip(observed,windows,strict=True))):
+        raise ValueError('Mirror response member grid or regional priority differs: '+group)
+    root=Path(record['path']).parent
+    levels=[('parent',member['parent']),*((row['level_label'],row) for row in observed)]
+    pa_outputs=[row for row in manifest['outputs'] if record_path(row,base_dir=root).suffix.lower()=='.pa']
+    selected={}
+    for label,level in levels:
+        pa=Path(level['pa_path']).resolve(strict=True)
+        matches=[row for row in pa_outputs if record_path(row,base_dir=root)==pa]
+        if len(matches)!=1 or any(row==matches[0] for row in selected.values()):
+            raise ValueError('Mirror response member requires unique sealed ordinary PA levels: '+group)
+        if windows:
+            basename='c0_static.pa' if label=='parent' else 'c0_local.pa'
+            if (pa!=root/'simion'/label/basename
+                    or level.get('manifest')!=str(root/'run_manifest.json')
+                    or (label!='parent' and level.get('parent_manifest')!=str(root/'run_manifest.json'))):
+                raise ValueError('Mirror response member PA escapes its sealed level: '+label)
+        selected[label]=matches[0]
+    if len(selected)!=len(pa_outputs):
+        raise ValueError('Mirror response member contains extra ordinary PA levels: '+group)
+    hold(list(selected.values()),outputs_only=True)
+    member['pa_record']=selected['parent']
+    if windows:
+        member['regional_pa_records']=selected
+    return member,descriptor_record
+
+
+def _mirror_provider_process_limits(limits):
+    """Project the field contract's SIMION duration into the managed process cap."""
+    required = {'wall_clock_seconds_by_solver', 'transient_run_directory_bytes',
+                'process_tree_working_set_bytes', 'minimum_system_available_memory_bytes',
+                'compact_final_retained_bytes','automatic_retry_count'}
+    if not isinstance(limits, Mapping) or set(limits) != required:
+        raise ValueError('Mirror response fields require their exact common bounded limits')
+    values = {name: limits[name] for name in required - {'wall_clock_seconds_by_solver'}}
+    by_solver = limits['wall_clock_seconds_by_solver']
+    seconds = by_solver.get('simion') if isinstance(by_solver, Mapping) else None
+    if (type(seconds) is not int or seconds <= 0
+            or type(values['automatic_retry_count']) is not int or values['automatic_retry_count'] != 0
+            or any(type(value) is not int or value <= 0 for name,value in values.items()
+                   if name != 'automatic_retry_count')):
+        raise ValueError('Mirror response fields require their exact common bounded SIMION limits')
+    return dict(values,wall_clock_seconds=seconds)
+
+
+def run_mirror_response_basis(request, *, context, artifact_store, approved_native=False,
+                              run_id=None, committed_new_bytes=None):
+    """Publish four distinct paired responses and one sampled basis under one Store owner."""
+    from msplatform.applications.mr_condition_sources import enter_native_stage, registered_native_manifest_record
+    from msplatform.applications.mr_initial_field import compile_mirror_response_request
+    from msplatform.execution.owner import standalone_native_store
+    from msplatform.execution.recorded_file_removal import write_json_atomic
+    from msplatform.execution.stage_policy import read_stage_policy
+    from msplatform.execution.stage_sources import guard_source_file
+    from msplatform.contracts.artifact_naming import validate_run_id
+    from msplatform.inputs.mr_operations import MirrorResponseBasisRequest
+    from msplatform.inputs.mr_physical_model import read_current_physical_model
+    from msplatform.io.manifest_records import validate_file_record
+
+    if type(request) is not MirrorResponseBasisRequest:
+        raise TypeError('expected MirrorResponseBasisRequest')
+    if approved_native is not True or not context.tools.get('simion'):
+        raise ValueError('Mirror response basis requires explicit native approval and SIMION')
+    if not Path(context.tools['simion']).is_file():
+        raise FileNotFoundError('The explicit SIMION executable does not exist')
+    if os.environ.get('MASS_SPECTROMETRY_HOST_RESOURCE_TOKEN'):
+        raise ValueError('Mirror response basis cannot inherit an outer host resource token')
+    if current_managed_native_store() is not None:
+        raise ValueError('Mirror response basis requires its own reservation')
+    if type(committed_new_bytes) is not int or committed_new_bytes <= 0:
+        raise ValueError('Mirror response basis requires an explicit positive commitment')
+    if request.members is not None and not isinstance(request.members, Mapping):
+        raise ValueError('Mirror response reuse requires an explicit member mapping')
+    supplied = dict(request.members or {})
+    groups = ('B', 'C', 'D', 'E')
+    if set(supplied) - set(groups):
+        raise ValueError('Mirror response reuse has an unknown group')
+    supplied = {group: Path(path).resolve(strict=True) for group, path in supplied.items()}
+    if len(set(supplied.values())) != len(supplied):
+        raise ValueError('Mirror response reuse cannot alias member stages')
+    stage, policy = read_stage_policy(context, 'mr_mirror_response_basis', required_roles=('required_evidence', 'solver_native_binary'))
+    limits = stage['limits']
+    run_id = run_id or datetime.now().strftime('%Y%m%d_%H%M%S') + '__sim__simion__mirror-response-basis'
+    validate_run_id(run_id)
+    for suffix in ('b', 'c', 'd', 'e', 'samples'):
+        validate_run_id(run_id + '__' + suffix)
+    with ExitStack() as held:
+        host_policy_record = guard_source_file(held, context.policy_path)
+        host_policy = load_json_object(context.policy_path)
+        profile_name = host_policy.get('stages', {}).get('SIMION/mirror_response_sampling')
+        profile = host_policy.get('profiles', {}).get(profile_name, {})
+        if (type(profile.get('memory_bytes')) is not int
+                or profile['memory_bytes'] < limits['process_tree_working_set_bytes']):
+            raise ValueError('Mirror sampling requires an explicit host stage profile covering its memory cap')
+        source_guard = guard_source_file(held, Path(request.request))
+        sampling_record = guard_source_file(held, Path(request.sampling_plan))
+        source = load_json_object(Path(source_guard['path']))
+        sampling = load_json_object(Path(sampling_record['path']))
+        source_record = validate_file_record(sampling.get('source_request'), 'sampling source request')
+        if any(source_record.get(key) != source_guard.get(key) for key in ('path', 'bytes', 'sha256', 'exists')):
+            raise ValueError('Mirror sampling plan must bind the exact source request')
+        bound = {'source_request': source_record, 'sampling_plan': sampling_record, 'host_policy': host_policy_record}
+        for key in ('physical_model', 'numerical_contract', 'oa_component_contract', 'composition_plan',
+                    'oa_provider_plan', 'exact_k_manifest'):
+            record = source[key]
+            current = guard_source_file(held, Path(record['path']))
+            if any(current.get(name) != record.get(name) for name in ('path', 'bytes', 'sha256', 'exists')):
+                raise ValueError('Mirror response source record differs: ' + key)
+            bound[key] = current
+        exact = registered_native_manifest_record(artifact_store, bound['exact_k_manifest']['path'])
+        _, exact_manifest, _, _, exact_hold = enter_native_stage(held, artifact_store, exact,
+            mode='analytic_mirror_exact_k_operating_point', ready=True)
+        exact_hold(list(exact_manifest['outputs']), outputs_only=True)
+        exact_asset = artifact_store.native_run_status(Path(exact['path']).parent.name)['asset_id']
+        plans = compile_mirror_response_request(source)
+        model = read_current_physical_model(Path(bound['physical_model']['path'])).document
+        _validate_mirror_sampling_scope(sampling, model, plans['plans']['B']['levels']['parent'])
+        if any(not plan.get('window_labels') for plan in plans['plans'].values()):
+            raise ValueError('Mirror response requires a regional field plan for every group')
+        layout = {group: _planned_mirror_levels(plan) for group, plan in plans['plans'].items()}
+        expected = sampling['regional_ownership']
+        _mirror_regional_segments(layout, sampling, expected)  # Check before any field starts.
+        operations = [f'sample_mirror_responses_{i:02d}' for i in range(1, len(expected) + 1)]
+        source_limits = plans['plans']['B']['levels']['parent']['resource_limits']
+        field_limits = _mirror_provider_process_limits(source_limits)
+        if any(level['resource_limits'] != source_limits
+               for plan in plans['plans'].values() for level in plan['levels'].values()):
+            raise ValueError('Mirror response fields require their exact common bounded limits')
+        missing = tuple(group for group in groups if group not in supplied)
+        required_bytes = sum(plans['plans'][group]['committed_new_bytes'] for group in missing)
+        if committed_new_bytes < required_bytes + limits['transient_run_directory_bytes']:
+            raise ValueError('Mirror response commitment must include missing plans and the full sampling budget')
+        members, reused_assets = {}, []
+        for group in groups:
+            if group not in supplied:
+                continue
+            record = registered_native_manifest_record(artifact_store, str(supplied[group]))
+            member, descriptor_record = _admit_mirror_response_member(held, artifact_store, record,
+                group=group, expected=plans['plans'][group], source=source, source_record=source_record)
+            members[group] = member
+            bound['member_' + group], bound['member_descriptor_' + group] = record, descriptor_record
+            reused_assets.append(artifact_store.native_run_status(Path(record['path']).parent.name)['asset_id'])
+        host = {name: str(getattr(context, name)) for name in
+                ('workspace', 'python_executable', 'powershell_executable', 'host_state_path', 'policy_path', 'execution_root')}
+        host['tools'] = {name: str(path) for name, path in context.tools.items()}
+        exporter = Path(str(files('msplatform').joinpath(_MIRROR_RESPONSE_EXPORTER))).resolve(strict=True)
+        exporter_record = guard_source_file(held, exporter)
+        owner_record = guard_source_file(held, Path(__file__))
+        deadline = time.monotonic() + limits['wall_clock_seconds']
+        def remaining_limits(original):
+            remaining = math.floor(deadline - time.monotonic())
+            if remaining <= 0:
+                raise TimeoutError('Mirror response case wall budget exhausted before the next stage')
+            return dict(original, wall_clock_seconds=min(original['wall_clock_seconds'], remaining))
+        with standalone_native_store(artifact_store, task_key='mirror-response:' + run_id,
+                                     budget=committed_new_bytes, required_assets=(exact_asset, *reused_assets)) as scope:
+            for group in missing:
+                member_run = run_id + '__' + group.lower()
+                member_request = Path(scope['work_directory']) / ('mirror_response_' + group + '.json')
+                write_json_atomic(member_request, dict(schema_version=1, role='mr_mirror_response_member_request',
+                    source_request=source_record, response_group=group))
+                child = run_provider(context, artifact_store=artifact_store, kind='field_simion',
+                    arguments=dict(RequestPath=str(member_request), RunId=member_run, Approved=True,
+                        PythonExe=str(context.python_executable), HostContextJson=json.dumps(host)),
+                    policy=policy, limits=remaining_limits(field_limits))
+                if child.get('status') != 'success' or child.get('writers_confirmed') is not True:
+                    raise ValueError('Mirror response member did not finish and stop: ' + group)
+                record = registered_native_manifest_record(artifact_store, child['manifest']['path'])
+                member, descriptor_record = _admit_mirror_response_member(held, artifact_store, record,
+                    group=group, expected=plans['plans'][group], source=source, source_record=source_record)
+                members[group] = member
+                bound['member_' + group] = record
+                bound['member_descriptor_' + group] = descriptor_record
+            sample_id = run_id + '__samples'
+            sampling_limits = remaining_limits(limits)
+            result = run_managed_stage(context, artifact_store=artifact_store,
+                descriptor=dict(project='multi_reflection_tof', mode='mirror_paired_response_samples', software=['SIMION 2020', 'Python 3.11']),
+                run_id=sample_id, payload=dict(source_records=bound, qualification='not_an_operating_point'),
+                committed_new_bytes=limits['transient_run_directory_bytes'], commitment_inputs=[policy, owner_record, exporter_record, *bound.values()],
+                retention=stage['artifact_retention'], expected_operation_ids=operations,
+                operation_dependencies={op:[prior] for prior,op in zip(operations,operations[1:])},
+                action=partial(_sample_mirror_responses, members=members, sampling_plan=sampling, sources=bound,
+                               exporter=exporter, limits=sampling_limits,
+                               reused_groups=tuple(group for group in groups if group in supplied),
+                               new_groups=missing), action_record=owner_record,
+                use_short_execution_path=True, completion_api=no_particle_batch_completion_api)
+            scope['reported_status'] = result['status']
+        return dict(result, store_run_id=scope['parent_run_id'])

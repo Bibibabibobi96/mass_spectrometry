@@ -14,6 +14,7 @@ from msplatform.adapters.simion.mr_geometry import _box, _number
 from msplatform.adapters.simion.mr_geometry import _analyzer_geometry_lines
 from msplatform.adapters.simion.mr_geometry import resolve_mr_geometry as resolve_geometry
 from msplatform.contracts.machine_contracts import ModelContractError
+from msplatform.contracts.native_grid import _grid_shape
 
 
 def build_static_c0_gem(
@@ -44,10 +45,9 @@ def build_static_c0_gem(
         or any(bounds[i + 3] <= bounds[i] for i in range(3))
     ):
         raise ValueError("Finite positive C0 numerical grid required.")
-    dimensions = [round((bounds[i + 3] - bounds[i]) / pitch[i]) + 1 for i in range(3)]
+    dimensions = _grid_shape(bounds, pitch)
     if (
         dimensions != plan["dimensions"]
-        or any((dimensions[i] - 1) * pitch[i] != bounds[i + 3] - bounds[i] for i in range(3))
         or plan["mirror_axes"] != ["x"]
         or plan["surface"] != "fractional"
     ):

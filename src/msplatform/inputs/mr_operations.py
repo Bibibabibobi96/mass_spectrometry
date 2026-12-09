@@ -16,6 +16,18 @@ class ExactKOperatingPointRequest:
     contract: Path | None = None
 
 
+
+@dataclass(frozen=True)
+class MirrorResponseBasisRequest:
+    request: Path
+    sampling_plan: Path
+    members: Mapping[str, Path] | None = None
+
+
+@dataclass(frozen=True)
+class SampledMirrorVoltageScreenRequest:
+    response_manifest: Path
+
 @dataclass(frozen=True)
 class StripeOperatingSeedRequest:
     mirror_manifest: Path | None = None

@@ -15,6 +15,7 @@ from typing import Any
 
 from msplatform.execution import retention as _records
 from msplatform.io.file_identity import file_sha256
+from msplatform.io.manifest_records import validate_file_record
 from msplatform.results import static_field_lineage as _lineage
 from msplatform.applications import static_field_binding as _admission
 from msplatform.assembly.models import mr_static_field as _assembly
@@ -624,6 +625,32 @@ def _compile_refinement_plan(request, source, authority, geometry, geometry_path
 
 def compile_request(request: dict[str, Any]) -> dict[str, Any]:
     """Validate a native source and derive one four-coordinate candidate."""
+    if request.get("role") == "mr_mirror_response_member_request":
+        if (set(request) != {"schema_version", "role", "source_request", "response_group"}
+                or type(request["schema_version"]) is not int or request["schema_version"] != 1
+                or request["response_group"] not in ("B", "C", "D", "E")):
+            raise ValueError("mirror response member requires its closed schema and B/C/D/E group")
+        source = validate_file_record(request["source_request"], "mirror response request")
+        _records.verify_record("mirror response request", source)
+        source_path = Path(source["path"]).resolve(strict=True)
+        from msplatform.applications.mr_initial_field import compile_mirror_response_request
+
+        plan = compile_mirror_response_request(_native.read(source_path))["plans"][request["response_group"]]
+        if (plan.get("role") != "mrtof_mirror_response_basis_plan"
+                or plan.get("response_group") != request["response_group"]
+                or plan.get("collision_instances") != []
+                or plan.get("fly_authorized") is not False or plan.get("qualification_passed") is not False):
+            raise ValueError("mirror response member must be a no-Fly basis without collision instances")
+        # The source compiler already validates the explicitly authored grids,
+        # bounds, budget and all dependencies. The native owner cannot use a
+        # cropped consumer PA as the full Dirichlet source of another solve.
+        levels = plan["levels"]
+        if any("crop" in levels[levels[label]["parent_label"]] for label in plan["window_labels"]):
+            raise ValueError("mirror response window cannot use a cropped solve parent")
+        plan["source_records"]["source_request"] = source
+        plan["inputs"]["source_request"] = str(source_path)
+        plan["protected_paths"] = sorted(set(plan["protected_paths"] + [str(source_path)]))
+        return plan
     if "collision_overlay_update" in request:
         return _compile_collision_overlay(request)
     if "reuse_response_basis_path" in request:
@@ -788,6 +815,14 @@ def compile_request(request: dict[str, Any]) -> dict[str, Any]:
 def prepare_run(plan: dict[str, Any], run_directory: Path) -> dict[str, Any]:
     """Emit full-solve GEMs and consumer plans, without PA I/O or solver calls."""
     inputs = run_directory / "inputs"
+    if plan.get("role") == "mrtof_mirror_response_basis_plan":
+        source = validate_file_record(plan["source_records"]["source_request"], "mirror response request")
+        _records.verify_record("mirror response request", source)
+        _records.verify_record("frozen mirror response request", dict(source, path=str(inputs / "source_request.json")))
+        rebuilt = compile_request(dict(schema_version=1, role="mr_mirror_response_member_request",
+                                       source_request=source, response_group=plan["response_group"]))
+        if rebuilt != plan:
+            raise ValueError("mirror response member plan differs from its guarded source")
     if plan.get("operation") == "collision_overlay":
         source = _admission.load_binding(inputs / "source_binding.json")
         _records.verify_record("collision overlay frozen source", dict(plan["source_binding_record"],
@@ -1271,7 +1306,7 @@ def main() -> None:
         if plan.get("operation") == "refine":
             _native.write_json(args.run_directory / "results/pa_payload_validation.json",
                                _native.validate_refined_field_payloads(plan, args.run_directory))
-        path = args.run_directory / "results" / ("response_basis.json" if plan.get("response_basis") is not None else "field_binding.json")
+        path = args.run_directory / "results" / ("response_basis.json" if plan.get("response_basis") is not None or plan.get("role") == "mrtof_mirror_response_basis_plan" else "field_binding.json")
         _native.write_json(path, field_binding_spec(plan, args.run_directory))
         print(str(path.resolve()))
 

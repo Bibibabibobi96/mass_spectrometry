@@ -388,6 +388,17 @@ def derive_compact_accelerator_acceptance_design(
     return result
 
 
+def mirror_and_ion_foil_slot_widths_mm(mirror: dict, stripe: dict) -> tuple[float, float]:
+    """Resolve two independent apertures within their own conducting bodies."""
+    mirror_width = _number(mirror.get("beam_slot_width_mm"), "mirror.beam_slot_width_mm")
+    foil_width = _number(stripe.get("beam_slot_width_mm"), "dual_stripe.beam_slot_width_mm")
+    if not 0.0 < mirror_width < _number(mirror.get("outer_width_x_mm"), "mirror.outer_width_x_mm"):
+        raise ModelContractError("mirror beam slot must be positive and narrower than the mirror body")
+    if not 0.0 < foil_width < _number(stripe.get("thickness_x_mm"), "dual_stripe.thickness_x_mm"):
+        raise ModelContractError("Ion-Foil beam slot must be positive and leave conducting side walls")
+    return mirror_width, foil_width
+
+
 def validate_physical_contents(
     data: dict[str, Any], *, inherited_detector_return_path: dict[str, Any] | None = None,
     inherited_mirror_power_supply_limits_v: dict[str, dict[str, float]] | None = None,
@@ -409,13 +420,10 @@ def validate_physical_contents(
     if frame.get("frame_id") != "astral.xyz.reflection_z.drift_y.transverse_x.v2":
         raise ModelContractError("candidate must use the documented Astral coordinate frame")
     mirror = data.get("mirror", {})
-    if _number(mirror.get("beam_slot_width_mm"), "beam_slot_width_mm") != 30.0:
-        raise ModelContractError("CAD mirror beam slot is a fixed 30 mm mechanical constraint")
     stripe = data.get("dual_stripe", {})
     if stripe.get("physical_electrode_count") != 4 or stripe.get("theoretical_response_count") != 2:
         raise ModelContractError("dual stripe requires four physical electrodes and two responses")
-    if _number(stripe.get("beam_slot_width_mm"), "ion_foil_beam_slot_width_mm") != 4.0:
-        raise ModelContractError("CAD Ion-Foil beam slot is a fixed 4 mm mechanical constraint")
+    mirror_and_ion_foil_slot_widths_mm(mirror, stripe)
     if _number(stripe["minimum_width_mm"], "minimum_width_mm") <= 0.0:
         raise ModelContractError("stripe widths must remain positive")
     if _number(stripe["maximum_width_mm"], "maximum_width_mm") < _number(stripe["minimum_width_mm"], "minimum_width_mm"):
