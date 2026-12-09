@@ -488,6 +488,35 @@ def _hold_focused_mirror_sources(held, store, run, records):
     return point.design, guard_source_file(held, store.inspect_run(run) / 'run_manifest.json')
 
 
+def hold_transport_field(held: ExitStack, store: ArtifactStore, manifest_path: Path, *, request: Mapping) -> dict:
+    """Hold one exact transport field from its successful registered producer."""
+    from msplatform.applications.mr_condition_sources import (
+        enter_native_stage, registered_native_manifest_record,
+    )
+    from msplatform.applications.static_field_binding import read_native_scalar_binding
+
+    record = registered_native_manifest_record(store, str(manifest_path))
+    _, manifest, _, _, hold = enter_native_stage(
+        held, store, record, mode='native_static_field_provider', ready=True,
+    )
+    if (manifest.get('project') != 'multi_reflection_tof'
+            or request.get('role') != 'mr_geometry_transport_field_request'):
+        raise ValueError('Transport field requires its current MR producer and request')
+    root = Path(record['path']).parent
+
+    def output(relative):
+        path = root / relative
+        matches = [r for r in manifest['outputs'] if Path(r['path']) == path]
+        if len(matches) != 1:
+            raise ValueError('Transport field lacks its canonical ' + relative)
+        hold(matches, outputs_only=True)
+        return path
+
+    if load_json_object(output('inputs/request.json')) != request:
+        raise ValueError('Transport field differs from the exact requested source or drive')
+    return read_native_scalar_binding(output('results/field_binding.json'), hold=hold)
+
+
 def hold_sampled_mirror_response_pair(held: ExitStack, artifact_store: ArtifactStore, response_manifest: Path,
                                       *, oa_focus_run=None):
     """Reopen a stopped same-Store regional response without accepting legacy CSV."""

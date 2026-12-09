@@ -192,7 +192,7 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
                     Path(level[name]).write_bytes(name.encode())
             paths = {Path(level[key]) for level in levels for key in (
                 "pa_path", "surface_path", "voltage_authority_path", "geometry_authority_path", "numerical_plan_path"
-            )} | {descriptor, frozen / "numerical_contract.json"}
+            )} | {descriptor, frozen / "numerical_contract.json", frozen / "request.json"}
             manifest = stage / "run_manifest.json"
             manifest.write_text(json.dumps(dict(status="success", outputs=[file_record(p) for p in sorted(paths)])),
                                 encoding="utf-8")
@@ -200,6 +200,31 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
             self.assertEqual(scalar["records"]["scalar_pa"], file_record(Path(bound["parent"]["pa_path"])))
             self.assertEqual([row["name"] for row in scalar["refinement_windows"]],
                              [row["name"] for row in bound["refinement_windows"]])
+            sources = dict(status="success", project="multi_reflection_tof",
+                           outputs=[file_record(p) for p in sorted(paths)])
+            manifest_record = file_record(manifest)
+
+            def hold(records, *, outputs_only):
+                self.assertTrue(outputs_only)
+                for record in records:
+                    self.assertIn(record, sources["outputs"])
+                    self.assertEqual(file_record(Path(record["path"])), record)
+
+            from msplatform.applications import mr_condition_sources as stage_sources
+            with (patch.object(stage_sources, "registered_native_manifest_record", return_value=manifest_record),
+                  patch.object(stage_sources, "enter_native_stage",
+                               return_value=(manifest_record, sources, None, None, hold)) as enter,
+                  ExitStack() as held):
+                field = fields.hold_transport_field(held, store, manifest, request=field_request)
+                enter.assert_called_once_with(held, store, manifest_record, mode="native_static_field_provider", ready=True)
+                self.assertEqual(field, scalar)
+                with self.assertRaisesRegex(ValueError, "exact requested source or drive"):
+                    fields.hold_transport_field(held, store, manifest,
+                                                request=dict(field_request, detector_voltage_v=21.876))
+                scalar_pa = Path(field["sources"]["scalar_pa"])
+                scalar_pa.write_bytes(b"X" * scalar_pa.stat().st_size)
+                with self.assertRaises(AssertionError):
+                    fields.hold_transport_field(held, store, manifest, request=field_request)
             original_descriptor = descriptor.read_text(encoding="utf-8")
             altered = original_descriptor.replace('"name": "a"', '"name": "x"', 1)
             self.assertNotEqual(altered, original_descriptor)

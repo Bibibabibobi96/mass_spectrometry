@@ -348,8 +348,8 @@ def _load_native_scalar_levels(binding: dict[str, Any]) -> tuple[dict, list[dict
 
 
 @_within_record_lookup
-def read_native_scalar_binding(path: Path) -> dict[str, Any]:
-    """Resolve scalar-only handoff records; the caller must guard their bytes before use."""
+def read_native_scalar_binding(path: Path, *, hold=None) -> dict[str, Any]:
+    """Resolve scalar-only metadata, holding its field payloads when consumed."""
     binding = _read(path)
     owner = path.resolve().parent.parent / "run_manifest.json"
     if (set(binding) != {"schema_version", "role", "manifest", "parent", "refinement_windows",
@@ -364,6 +364,11 @@ def read_native_scalar_binding(path: Path) -> dict[str, Any]:
         raise ValueError("scalar field binding requires its single owner and no collision qualification")
     descriptor = _record(owner, path)
     verify_record("native scalar descriptor", descriptor, base_dir=owner.parent)
+    if hold is not None:
+        paths = {Path(spec[key]) for spec in (binding["parent"], *binding["refinement_windows"])
+                 for key in ("pa_path", "surface_path", "voltage_authority_path",
+                             "geometry_authority_path", "numerical_plan_path") if spec[key] is not None}
+        hold([_sealed_record(owner, item) for item in sorted(paths)], outputs_only=True)
     base, windows = _load_native_scalar_levels(binding)
     return dict(base, refinement_windows=windows, descriptor_record=descriptor)
 
