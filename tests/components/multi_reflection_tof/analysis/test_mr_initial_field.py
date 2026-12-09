@@ -265,7 +265,11 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
                         groups=dict(accelerator={group: dict(kind="pulse", off_voltage_v=0., on_voltage_v=oa_drive[i])
                                                  for group, i in oa_electrodes.items()}))
             field_manifests = dict(off=self.root / "off/run_manifest.json", on=manifest)
-            off = dict(scalar, sources=dict(scalar["sources"], scalar_pa=str(self.root / "off/c0_static.pa")))
+            off_pa = self.root / "off/c0_static.pa"
+            off_pa.parent.mkdir()
+            off_pa.write_bytes(b"held OFF test payload")
+            off = dict(scalar, sources=dict(scalar["sources"], scalar_pa=str(off_pa)),
+                       records=dict(scalar["records"], scalar_pa=file_record(off_pa, "solver_native_binary")))
             trace_plan = dict(rows=[dict(particle_id=91, instrument_time_us=78, particle_birth_time_us=12,
                               velocity_x_m_s=1000, velocity_y_m_s=0, velocity_z_m_s=0)],
                               absolute_deadlines_us_by_particle_id={91:104},
@@ -366,7 +370,13 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
                                     .startswith(str(session.input_dir / "native_sources")) for _, step in observed))
                 frozen_helper = str(session.input_dir / "native_sources/native_run_path.lua")
                 self.assertTrue(all(frozen_helper in step["arguments"] for _, step in observed[1:]))
-                self.assertIn(str(iob), [row["path"] for row in guards])
+                sealed_iob = file_record(iob, "solver_native_binary")
+                reopened = observed[-1][1]["immutable_input_records"]
+                for rows in (guards, reopened):
+                    self.assertEqual([row for row in rows if row["path"] == str(iob)], [sealed_iob])
+                self.assertTrue({str(off_pa), scalar["records"]["scalar_pa"]["path"]} <= {row["path"] for row in guards})
+                self.assertEqual(len(prepared["field_records"]), 2 * sum(
+                    int(row["records"]["surface"] is not None) + 1 for row in (scalar, *scalar["refinement_windows"])))
                 self.assertFalse(any(Path(row["path"]).is_relative_to(scratch) for row in guards))
                 self.assertFalse(list(owned.rglob("*.csv")))
                 self.assertEqual([step["run_in_native_work"] for _, step in observed], [True, True, False, False])

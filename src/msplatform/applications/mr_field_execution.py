@@ -552,14 +552,19 @@ def plan_transport_pulse(held, store, *, field_manifests, field_request, drive, 
         physical_samples=collision["physical_samples"], run_directory=run_directory,
         native_work_directory=native_work_directory, native_path_resource=native_path_resource, x_mirror=True)
     collision_nodes = math.prod(collision['dimensions'])
-    field_nodes = sum(math.prod(level['grid']['dimensions']) for phase in (off, on)
-                      for level in (phase, *phase['refinement_windows']))
+    field_levels = tuple(level for phase in (off, on) for level in (phase, *phase['refinement_windows']))
+    field_nodes = sum(math.prod(level['grid']['dimensions']) for level in field_levels)
+    field_records = tuple(level['records'][key] for level in field_levels for key in ('scalar_pa', 'surface')
+                          if level['records'][key] is not None)
+    if any(Path(level['sources'][key]) != Path(level['records'][key]['path'])
+           for level in field_levels for key in ('scalar_pa', 'surface') if level['sources'][key] is not None):
+        raise ValueError('Transport fields must use exactly the guarded native files.')
     # The payload floor covers raw+carrier construction and both live phase stacks;
     # the existing RunSession limits still account for surface and solver overhead.
     capacity_floor = dict(transient_run_directory_bytes=16 * collision_nodes,
         process_tree_working_set_bytes=10 * max(2 * collision_nodes, collision_nodes + field_nodes))
     return dict(program=program, observations=observations, carrier=carrier, collision=collision,
-                capacity_floor=capacity_floor)
+                capacity_floor=capacity_floor, field_records=field_records)
 
 
 def plan_transport_workbench(prepared, *, carrier_records, geometry_identity, source_identity,
@@ -691,9 +696,10 @@ def prepare_transport_workbench(session, prepared, *, geometry_identity, source_
     companions = tuple(controls[iob.with_suffix(suffix)] for suffix in ('.lua', '.fly2'))
     run(workbench.operations[0], [*verification_inputs, *(row for row in controls.values() if row not in companions)],
         restore=companions)
-    retained_inputs.append(file_record(session.canonical_path(iob)))
-    run(workbench.operations[1], [*verification_inputs, *controls.values()])
-    return iob, _unique_inputs([*retained_inputs, *controls.values(), *borrowed, *frozen])
+    iob_record = file_record(session.canonical_path(iob), 'solver_native_binary')
+    run(workbench.operations[1], [*verification_inputs, *controls.values(), iob_record])
+    return iob, _unique_inputs([*retained_inputs, *controls.values(), *borrowed, *frozen,
+                                iob_record, *prepared['field_records']])
 
 
 def hold_sampled_mirror_response_pair(held: ExitStack, artifact_store: ArtifactStore, response_manifest: Path,
