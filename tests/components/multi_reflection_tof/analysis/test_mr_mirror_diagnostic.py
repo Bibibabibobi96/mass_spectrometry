@@ -154,11 +154,13 @@ class MirrorNativeProposalTests(unittest.TestCase):
                     (self.log_dir/f'operation_{ordinal:04d}.stdout.log').write_text(marker, encoding='utf-8')
             session = Session()
             import time
-            with patch('msplatform.adapters.simion.oa_mr_trial.prepare_mirror_diagnostic_wire', return_value=wire):
+            with patch('msplatform.adapters.simion.oa_mr_trial.prepare_mirror_diagnostic_wire', return_value=wire) as prepare:
                 probe_path, log = _run_probe(session, label='period', probe={'role': 'fixture'}, binding={},
                     trajectory={}, maximum_flight=1., limits={'wall_clock_seconds': 60},
                     deadline=time.monotonic()+60, operation_ids=('period_build','period_verify','period_fly'),
                     field_records=[])
+            from msplatform.execution.resources import resource_path
+            self.assertEqual(prepare.call_args.kwargs['native_run_path'], resource_path('native_run_path.lua'))
             self.assertTrue(session.assert_not_held)
             self.assertTrue(session.assert_held)
             self.assertTrue(probe_path.is_file())

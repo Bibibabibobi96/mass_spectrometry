@@ -202,6 +202,7 @@ for _,candidate in ipairs({1,2,3}) do ion_instance=candidate;segment.instance_ad
     def test_regional_mirror_wire_plans_current_levels_and_rejects_bad_sources(self):
         from copy import deepcopy
         from msplatform.adapters.simion.oa_mr_trial import prepare_mirror_diagnostic_wire
+        from msplatform.execution.resources import resource_path
         grid = dict(origin_mm=[0.,0.,0.],pitch_mm=[1.,1.,1.],dimensions=[201,401,401])
         parent = dict(pa_path=r'C:\fields\parent.pa',grid=grid)
         windows = [dict(name='near',level_label='near',parent_label='parent',
@@ -218,7 +219,8 @@ for _,candidate in ipairs({1,2,3}) do ion_instance=candidate;segment.instance_ad
                      particles=[dict(particle_id=1,time_of_birth_us=0,target_energy_ev=26,
                                      position_project_mm=[0,25,0],direction_project=[0,0,1])])
         kwargs = dict(binding=binding,probe=probe,trajectory_profile=dict(trajectory_quality=1,maximum_step_us=1),
-                      maximum_flight_us=2,run_directory=r'C:\scratch\diagnostic')
+                      maximum_flight_us=2,run_directory=r'C:\scratch\diagnostic',
+                      native_run_path=resource_path('native_run_path.lua'))
         result = prepare_mirror_diagnostic_wire(**kwargs)
         spec = next(v for k,v in result['materializations'].items() if k.endswith('regional_iob.lua'))
         controls = next(v for k,v in result['materializations'].items() if k.endswith('operating_point.lua'))
@@ -230,6 +232,10 @@ for _,candidate in ipairs({1,2,3}) do ion_instance=candidate;segment.instance_ad
         reordered['refinement_windows'][0]['parent_label']='far'
         prepare_mirror_diagnostic_wire(**dict(kwargs,binding=reordered))
         self.assertEqual(len(result['source_copies']),4)
+        native_path = str(resource_path('native_run_path.lua'))
+        self.assertIn(native_path, result['build_arguments'])
+        self.assertIn(native_path, result['verify_arguments'])
+        self.assertTrue(any(item.get('path') == native_path for item in result['required_sources']))
         for mutate in ('same_path','missing_level','missing_receipt','outside_halo'):
             bad=deepcopy(binding)
             if mutate=='same_path': bad['refinement_windows'][0]['pa_path']=parent['pa_path']

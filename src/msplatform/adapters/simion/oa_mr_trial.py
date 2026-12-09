@@ -131,13 +131,12 @@ def write_trial_inputs(*, accelerator_pulse_mode, accelerator_pulse_requested, a
 
 
 def prepare_mirror_diagnostic_wire(*, binding, probe, trajectory_profile, maximum_flight_us,
-                                   run_directory, workbench_directory=None):
+                                   run_directory, native_run_path, workbench_directory=None):
     """Plan the regional bare-mirror diagnostic; caller authenticates held sources."""
     from pathlib import Path
     from msplatform.adapters.simion.lua_serialization import lua_value
     from msplatform.adapters.simion.particle_source_wire import render_standard_beams
     from msplatform.adapters.simion.resources import native_resource_path, structural_seed_path
-    from msplatform.execution.resources import resource_path
     from msplatform.io.manifest_records import file_record
     import math
     import ntpath
@@ -218,7 +217,7 @@ def prepare_mirror_diagnostic_wire(*, binding, probe, trajectory_profile, maximu
                           ke=particle['energy_ev'] if role[1]=='native_l1' else particle['target_energy_ev'],cwf=1,color=0))
     root=Path(run_directory); wbroot=Path(workbench_directory or run_directory)
     iob=wbroot/'mirror_diagnostic.iob'; seed=root/'inputs'/'seed.iob'; spec_path=root/'inputs'/'regional_iob.lua'
-    native_path=resource_path('native_run_path.lua'); wrapper=native_resource_path('build_tracing_iob.lua')
+    native_path=Path(native_run_path); wrapper=native_resource_path('build_tracing_iob.lua')
     slots=[0,*range(len(windows),0,-1)]
     rows=[]
     for index,level_index in enumerate(slots,1):
