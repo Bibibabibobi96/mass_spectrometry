@@ -441,11 +441,11 @@ def _options(raw: dict, *, resolved: bool = False) -> None:
                 or raw['field_assembly_strategy'] != 'native_domain_composition'
                 or raw['numerics'].get('geometry', {}).get('representation') != 'assembly_background'):
             raise ValueError('Assembly workpoints require frozen physical SIMION vacuum background tracing')
-        from .native_trace_assets import validate_assembly_workpoints
+        from .native_trace_assets import validate_assembly_workpoints, validate_assembly_workpoint_roles
         if resolved:
             validate_assembly_workpoints(source['assembly_workpoints'])
         else:
-            _keys(source['assembly_workpoints'], {'background', 'oa', 'tof'}, 'Assembly workpoints')
+            validate_assembly_workpoint_roles(source['assembly_workpoints'])
             for row in source['assembly_workpoints'].values():
                 _keys(row, {'geometry', 'fields'}, 'Assembly workpoint')
                 for reference in row.values():
