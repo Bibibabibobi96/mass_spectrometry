@@ -300,7 +300,7 @@ class GasFlowContractTests(unittest.TestCase):
             from msplatform.adapters.simion.gas_runtime import materialize_gas_runtime
             from msplatform.io.manifest_records import file_record
 
-            paths = dict(field_csv=csv_path, field_metadata=metadata_path, science=csv_path.parent / "science_resolved.json",
+            paths = dict(field_grid=csv_path, field_metadata=metadata_path, science=csv_path.parent / "science_resolved.json",
                          numerics=NUMERICS_PATH, geometry=GEOMETRY_PATH)
             data = read_gas_field_data(csv_path, metadata_path, csv_path.parent / "science_resolved.json", NUMERICS_PATH, GEOMETRY_PATH)
             field, metadata = prepare_cfd_gas_field(data, interface=interface,
@@ -310,7 +310,7 @@ class GasFlowContractTests(unittest.TestCase):
             self.assertRegex(manifest["runtime_lua"]["sha256"], r"^[0-9a-f]{64}$")
             self.assertEqual(manifest["source"]["kind"], "validated_comsol_axisymmetric_rz")
             self.assertEqual(
-                manifest["source"]["field_csv"]["sha256"].lower(),
+                manifest["source"]["field_grid"]["sha256"].lower(),
                 hashlib.sha256(csv_path.read_bytes()).hexdigest(),
             )
             self.assertEqual(

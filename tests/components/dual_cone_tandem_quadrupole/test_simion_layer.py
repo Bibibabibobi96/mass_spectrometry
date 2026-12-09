@@ -257,7 +257,7 @@ print('COLD_DUAL_CONE_GEOMETRY=PASS')
         retired = subprocess.run([sys.executable, '-m', 'msplatform.backends.simion.dual_cone_geometry'],
             cwd=PROJECT.parents[3], capture_output=True, text=True, encoding='utf8', timeout=15, check=False)
         self.assertNotEqual(retired.returncode, 0)
-        self.assertIn('No module named msplatform.backends.simion.dual_cone_geometry', retired.stderr)
+        self.assertIn("No module named 'msplatform.backends'", retired.stderr)
 
     def test_science_contract_makes_simion_the_only_trajectory_authority(self) -> None:
         science = load(PROJECT / "config" / "ion_transport_science.json")

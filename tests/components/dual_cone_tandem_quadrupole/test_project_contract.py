@@ -86,6 +86,9 @@ if($null-ne$observation.usage){throw 'Unbudgeted observation created usage outpu
                 # remains exercised by the shared owner and gas operation tests.
                 from dataclasses import replace
 
+                matlab = root / "bin" / "matlab.exe"
+                matlab.parent.mkdir()
+                matlab.write_bytes(b"fixture path only; not executed")
                 context = replace(context, tools=dict(comsol_launcher=Path(sys.executable), matlab_root=root))
                 policy = root / "stages.json"
                 policy.write_text(
@@ -122,9 +125,8 @@ if($null-ne$observation.usage){throw 'Unbudgeted observation created usage outpu
         self.assertEqual(boundary.call_args.kwargs["committed_new_bytes"], 64 * 1024**2)
 
     def test_retired_python_integrator_is_not_an_active_entry(self) -> None:
-        profiles = (PROJECT_ROOT / "config/execution_profiles.json").read_text(encoding="utf-8")
+        self.assertFalse((PROJECT_ROOT / "config/execution_profiles.json").exists())
         descriptor = (PROJECT_ROOT / "config/project.json").read_text(encoding="utf-8")
-        self.assertNotIn("pressure_drag_screening", profiles)
         self.assertNotIn("pressure_drag_screening", descriptor)
         for relative in (
             "analysis/reduced_order_transport.py",
