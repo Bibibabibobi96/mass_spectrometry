@@ -121,15 +121,38 @@ function ConvertTo-GateProcessArgument {param($Path) $Path}
 function Invoke-ResourceBudgetedProcess {
  param($Limits,$RunDir,$UsagePath,$FilePath,[string[]]$ArgumentList,$WorkingDirectory,
        $RedirectStandardOutput,$RedirectStandardError,$Environment,[switch]$RequireImmutableInputDrain,
-       $ProcessObservationMetadata)
+       $ProcessObservationMetadata,[scriptblock]$OnStartFailure)
+ $marker=Join-Path $Root 'fly-writer-active'
+ if(-not(Test-Path -LiteralPath $marker -PathType Leaf)){throw 'Fly start was not recorded before the external call'}
  $script:launch=@{executable=$FilePath;arguments=$ArgumentList;events=$Environment.MSPLATFORM_OA_FOCUS_EVENTS_WIRE;
                     immutable_drain=$RequireImmutableInputDrain.IsPresent}
- throw 'inert launch captured'
+ if($script:mode-eq'no_start'){& $OnStartFailure;throw 'inert OS start failure'}
+ if($script:mode-ne'no_stop'){
+   $sample=@{ancestry_complete=$true;active_process_ids=@();unknown_ancestry_process_ids=@()}
+   $start=@{identity_status='known';actual_image_status='known';actual_image_path=$FilePath;requested_executable=$FilePath;
+       operation=$ProcessObservationMetadata;root_process_id=101;root_process_started_at_utc_ticks=200}
+   $stop=@{wait_phase='immutable_drain_confirmed_empty';wait_reason='confirmed_empty';root_exit_confirmed=$true;
+       sample=$sample;root_process_id=101;root_process_started_at_utc_ticks=200}
+   if($script:mode-eq'wrong_stop'){$stop.root_process_started_at_utc_ticks=201}
+   @{process_start=$start;last_process_observation=$stop}|ConvertTo-Json -Depth 20|Set-Content -LiteralPath $UsagePath -Encoding utf8
+ }
+ @{root_process_id=101;root_process_started_at_utc_ticks=200;resource_budget_exceeded=$false;
+   exit_code=[int]($script:mode-eq'nonzero')}
 }
-try {
- Invoke-OaFocusNativeFly -SimionExe (Join-Path $Root 'simion.exe') -Solver $Root -RunDir $Root -Logs $Root -RunId 'inert' -TrajectoryQuality 7 -Fly $fly -Iob (Join-Path $Root 'component_focus.iob') -EventsWire (Join-Path $Root 'events.csv')
-} catch {if($_.Exception.Message-ne'inert launch captured'){throw}}
-$script:launch|ConvertTo-Json -Compress
+$cases=@{}
+foreach($mode in @('success','nonzero','no_start','no_stop','wrong_stop')){
+ $script:mode=$mode
+ $errorText=$null
+ try {
+   Invoke-OaFocusNativeFly -SimionExe (Join-Path $Root 'simion.exe') -Solver $Root -RunDir $Root -Logs $Root -RunId 'inert' -TrajectoryQuality 7 -Fly $fly -Iob (Join-Path $Root 'component_focus.iob') -EventsWire (Join-Path $Root 'events.csv')
+ } catch {$errorText=$_.Exception.Message}
+ $marker=Join-Path $Root 'fly-writer-active'
+ $cases[$script:mode]=@{error=$errorText;marker=(Test-Path -LiteralPath $marker)}
+ [IO.File]::Delete($marker)
+ [IO.File]::Delete((Join-Path $Root 'focus_fly_process.json'))
+}
+$script:launch.cases=$cases
+$script:launch|ConvertTo-Json -Depth 8 -Compress
 """,encoding='utf-8')
    repo=project_root.parents[3]
    (root/'simion.exe').write_bytes(b'INERT; NEVER EXECUTED')
@@ -141,6 +164,13 @@ $script:launch|ConvertTo-Json -Compress
      '--particles',str(fly),'--programs','1','--retain-trajectories','0',str(root/'component_focus.iob')])
    self.assertTrue(launch['immutable_drain'])
    self.assertEqual(launch['events'],str(root/'events.csv'))
+   self.assertEqual(launch['cases'],{
+     'success': {'error': None, 'marker': False},
+     'nonzero': {'error': 'SIMION flight failed', 'marker': False},
+     'no_start': {'error': 'inert OS start failure', 'marker': False},
+     'no_stop': {'error': 'Focus Fly process receipt is missing', 'marker': True},
+     'wrong_stop': {'error': 'Focus Fly native process stop is unverified', 'marker': True},
+   })
    self.assertEqual(call['module'],'msplatform.applications.oa_focus_flight')
    self.assertEqual(call['arguments'],['--release-receipt',str(receipt),'--campaign',str(campaign_path),'--provider-plan',str(root/'component_focus_pa_plan.json'),'--resolved-projection',str(projection),'--fly2',str(fly),'--source-states',str(source_states),'--receipt',str(root/'projection_receipt.json')])
    self.assertEqual(call['code_root'],str(root/'frozen code'))

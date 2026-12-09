@@ -34,11 +34,13 @@ function Invoke-OaFocusNativeFly {
           '--retain-trajectories','0',(ConvertTo-GateProcessArgument $Iob))
  $operation=@{run_id=$RunId;role='SIMION';stage='oa_focus_fly'}
  # The existing outer action owns the heavy lease and budget. Observe the actual Fly child here.
+ $active=Join-Path ([IO.Path]::GetDirectoryName($wire)) 'fly-writer-active'
+ [IO.File]::Open($active,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None).Dispose()
  $observed=Invoke-ResourceBudgetedProcess -Limits $null -RunDir $RunDir -UsagePath $usage `
    -FilePath $selected -ArgumentList $argv -WorkingDirectory $Solver `
    -RedirectStandardOutput (Join-Path $Logs 'focus.log') -RedirectStandardError (Join-Path $Logs 'focus.stderr.log') `
-   -Environment @{MSPLATFORM_OA_FOCUS_EVENTS_WIRE=$wire} -RequireImmutableInputDrain -ProcessObservationMetadata $operation
- if($observed.exit_code-ne0-or$observed.resource_budget_exceeded){throw 'SIMION flight failed'}
+   -Environment @{MSPLATFORM_OA_FOCUS_EVENTS_WIRE=$wire} -RequireImmutableInputDrain -ProcessObservationMetadata $operation `
+   -OnStartFailure ({ [IO.File]::Delete($active) }.GetNewClosure())
  if(-not(Test-Path -LiteralPath $usage -PathType Leaf)){throw 'Focus Fly process receipt is missing'}
  $receipt=Get-Content -LiteralPath $usage -Raw -Encoding utf8|ConvertFrom-Json -AsHashtable
  $start=$receipt.process_start;$stop=$receipt.last_process_observation;$sample=$stop.sample
@@ -58,16 +60,20 @@ function Invoke-OaFocusNativeFly {
     @($sample.active_process_ids).Count-ne0-or@($sample.unknown_ancestry_process_ids).Count-ne0){
    throw 'Focus Fly native process stop is unverified'
  }
+ [IO.File]::Delete($active)
+ if($observed.exit_code-ne0-or$observed.resource_budget_exceeded){throw 'SIMION flight failed'}
 }
 $family=(Resolve-Path $PABuildRunPath).Path;$paManifest=Get-Content -LiteralPath (Join-Path $family 'run_manifest.json') -Raw -Encoding UTF8|ConvertFrom-Json;$paStatus=[string]$paManifest.status;if($paStatus-notin@('success','checkpoint')){throw 'Provider focus-PA manifest is neither reusable success nor retained runtime checkpoint'};& $python -I -B -c 'from msplatform.execution.manifest_verification import main; from msplatform.adapters.simion.native_completion import retention_api; main(retention_api=retention_api)' (Join-Path $family 'run_manifest.json') --require-status $paStatus --require-project orthogonal_accelerator --require-mode component_focus_pa_build;if($LASTEXITCODE-ne0){throw 'Provider focus-PA manifest verification failed'}
 $result=Get-Content -Raw (Join-Path $family 'results\component_focus_pa_result.json')|ConvertFrom-Json;$disposition=if($null-ne$result.PSObject.Properties['disposition']){[string]$result.disposition}else{''};$published=(@('published','hit')-contains$disposition)-or($result.status-eq'published'-and$result.action_required-eq'complete');if(-not$published){throw 'Focus PA is not a published cache generation'}
  $plan=Join-Path $family 'results\component_focus_pa_plan.json';if(-not(Test-Path $plan)){throw 'Provider focus PA plan is missing'};$planDocument=Get-Content -Raw $plan|ConvertFrom-Json -Depth 30;$electrodeCount=[int]$planDocument.electrode_count;$generation=(Resolve-Path $result.generation_directory).Path;$manifestPath=if(Test-Path -LiteralPath (Join-Path $generation 'cache_manifest.json')){Join-Path $generation 'cache_manifest.json'}else{Join-Path $generation 'focus_manifest.json'};$manifest=Get-Content -Raw $manifestPath|ConvertFrom-Json;$expectedNames=@('orthogonal_accelerator_focus.pa#')+@(0..$electrodeCount|ForEach-Object{"orthogonal_accelerator_focus.pa$_"})+@(1..$electrodeCount|ForEach-Object{"orthogonal_accelerator_focus.response$_.pa"})+@('orthogonal_accelerator_focus.standalone_responses.json');$expectedNames=@($expectedNames|Sort-Object);if((@($manifest.files|ForEach-Object{$_.name})-join ',')-ne($expectedNames-join ',')){throw 'Published provider cache inventory lacks its exact standalone response bank'};$controller=(Resolve-Path -LiteralPath $RuntimeControllerPath).Path;if([IO.Path]::GetFullPath($controller).StartsWith([IO.Path]::GetFullPath($generation)+[IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase)){throw 'Flight refuses a controller inside the published cache generation'};$runtimeDirectory=Split-Path -Parent $controller;$runtimeNames=@(Get-ChildItem -LiteralPath $runtimeDirectory -File|ForEach-Object{$_.Name}|Sort-Object);$expectedRuntimeNames=@(0..$electrodeCount|ForEach-Object{"orthogonal_accelerator_focus.pa$_"});if(($runtimeNames-join ',')-ne(($expectedRuntimeNames|Sort-Object)-join ',')){throw 'Private runtime family inventory differs from the provider electrode namespace'}
 $campaign=(Resolve-Path -LiteralPath $CampaignPath).Path;$package=Get-Content -LiteralPath $PackagePath -Raw -Encoding UTF8|ConvertFrom-Json
-$wireDir=Get-Item -LiteralPath ([IO.Path]::GetDirectoryName($EventsWire))
-$tempRoot=(Resolve-Path -LiteralPath ([IO.Path]::GetTempPath())).Path.TrimEnd([IO.Path]::DirectorySeparatorChar)
+if(-not[IO.Path]::IsPathFullyQualified($EventsWire)){throw 'Focus requires an absolute events wire path'}
+$wireDir=Get-Item -LiteralPath ([IO.Path]::GetDirectoryName([IO.Path]::GetFullPath($EventsWire)))
+$workRoot=Get-Item -LiteralPath (Join-Path $artifactRoot 'work')
 if(-not $wireDir.PSIsContainer -or ($wireDir.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
-   $wireDir.Parent.FullName.TrimEnd([IO.Path]::DirectorySeparatorChar)-ine$tempRoot -or
-   $wireDir.Name-notlike'oa-focus-native-wire-*'-or [IO.Path]::GetFileName($EventsWire)-cne'events.csv'){
+   -not $workRoot.PSIsContainer -or ($workRoot.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+   $wireDir.Parent.FullName-ine$workRoot.FullName -or $wireDir.FullName-ine(Get-Location).ProviderPath -or
+   [IO.Path]::GetFileName($EventsWire)-cne'events.csv'){
  throw 'Focus requires a private owner-created native wire directory'
 }
 try{$run=$package.run_dir;$inputs=$package.input_dir;$solver=Join-Path $run 'simion';$results=$package.result_dir;$logs=$package.log_dir
@@ -90,9 +96,6 @@ try{$run=$package.run_dir;$inputs=$package.input_dir;$solver=Join-Path $run 'sim
    $analysisResult=Get-Content -Raw -LiteralPath $analysis|ConvertFrom-Json
    if($analysisResult.status-notin@('candidate_complete','candidate_incomplete')-or
       -not(Test-Path -LiteralPath $observationTable -PathType Leaf)){throw 'Component focus analysis evidence is invalid'}
- # Only reached after the actual Fly receipt and successful typed publication.
- Remove-Item -LiteralPath $events -Force
- [IO.Directory]::Delete([IO.Path]::GetDirectoryName($events),$false)
  $storeAssetId=if($null-ne$result.PSObject.Properties['store_asset_id']){[string]$result.store_asset_id}else{''}
  $cacheManifest=if(Test-Path -LiteralPath (Join-Path $generation 'cache_manifest.json')){Join-Path $generation 'cache_manifest.json'}else{Join-Path $generation 'focus_manifest.json'}
  $summary=Join-Path $run 'summary.json';@{schema_version=1;role='orthogonal_accelerator_component_focus';status=[string]$analysisResult.status;qualification='candidate_prototype_numeric_component_focus_only';cache_key=$result.cache_key;generation_sha256=$result.generation_sha256;pa_build_run_manifest_sha256=(Get-FileHash (Join-Path $family 'run_manifest.json') -Algorithm SHA256).Hash;cache_manifest_sha256=(Get-FileHash $cacheManifest -Algorithm SHA256).Hash;store_asset_id=$storeAssetId;runtime_controller_path=$controller;runtime_controller_bytes=(Get-Item -LiteralPath $controller).Length;pa_cache_policy='published_standalone_responses__shared_private_native_fast_adjust_family'}|ConvertTo-Json|Set-Content $summary -Encoding utf8

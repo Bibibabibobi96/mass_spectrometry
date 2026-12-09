@@ -15,7 +15,6 @@ import time
 import json
 from importlib.resources import files
 from pathlib import Path
-from tempfile import mkdtemp
 
 from msplatform.adapters.simion.oa_focus_flight import flight_arguments
 from msplatform.applications.oa_focus_model import prepare_focus_plan
@@ -139,7 +138,7 @@ def _run_native_flight(session, *, script: Path, arguments: Mapping[str, Any],
             run_config=str(session.run_config), summary=str(session.run_dir/'summary.json'))))
     session.add_input('action_transport', file_record(transport, 'required_evidence'))
     session.run_process('action', executable=session.context.powershell_executable, arguments=flight_arguments(script=script, transport=transport, arguments=arguments),
-        role=role, stage='flight', limits=limits,
+        role=role, stage='flight', limits=limits, run_in_native_work=True,
         immutable_input_records=[file_record(script, 'required_evidence'),
             file_record(transport, 'required_evidence'), frozen, *source_records])
 
@@ -159,14 +158,22 @@ def _execute(session, *, arguments, limits, records, script, launcher_record, im
     records = [*records, *frozen_code]
     try:
         controller = _copy_focus_flight_runtime(session, runtime_records, limits=limits)
-        private_wire_dir = Path(mkdtemp(prefix='oa-focus-native-wire-')).resolve()
-        if private_wire_dir.is_relative_to(session.artifact_run_dir.resolve()):
-            private_wire_dir.rmdir()
-            raise ValueError('Focus native wire directory must be outside the published run')
+        private_wire_dir = session.native_work_directory()
         arguments = dict(arguments, RuntimeControllerPath=controller,
                          EventsWire=private_wire_dir/'events.csv')
-        _run_native_flight(session, script=script, arguments=arguments, limits=limits,
-            source_records=records, role='SIMION', launcher_record=launcher_record)
+        try:
+            _run_native_flight(session, script=script, arguments=arguments, limits=limits,
+                source_records=records, role='SIMION', launcher_record=launcher_record)
+        finally:
+            # Outer PowerShell exit is not proof of inner Fly drain.
+            try:
+                (private_wire_dir/'fly-writer-active').lstat()
+            except FileNotFoundError:
+                pass  # The action did not reach Fly, or it proved the writer stopped.
+            except OSError:
+                session.mark_native_work_writer_uncertain(True)
+            else:
+                session.mark_native_work_writer_uncertain(True)
         publication_path = session.artifact_run_dir/'results/action_publication.json'
         publication = _read(publication_path)
         if publication.get('role') != 'oa_focus_action_publication' or not isinstance(publication.get('outputs'), list):

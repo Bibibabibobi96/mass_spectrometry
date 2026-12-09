@@ -150,10 +150,13 @@ class FocusFlightCalculationTests(unittest.TestCase):
             yield parent, hold
 
         action_root = self.root/'foreign cwd'/'private stage'
+        native_work = self.store.new_work()
+        self.addCleanup(self.store.discard_work, native_work)
         outputs, source_inputs, accounted = {}, {}, []
         session = SimpleNamespace(input_dir=action_root/'inputs', artifact_run_dir=action_root,
             result_dir=action_root/'results', log_dir=action_root/'logs',
             add_input=source_inputs.__setitem__, canonical_path=Path,
+            native_work_directory=lambda: native_work,
             declare_file=lambda path, role: outputs.setdefault(str(path), role) and path,
             _account_store_growth=lambda primary: accounted.append(primary))
 
@@ -169,7 +172,7 @@ class FocusFlightCalculationTests(unittest.TestCase):
             self.assertEqual(controller.read_bytes(), b'INERT_NOT_NATIVE')
             self.assertFalse(any(str(runtime.parent) in record['path'] for record in source_records))
             wire = arguments['EventsWire']
-            self.addCleanup(wire.parent.rmdir)
+            self.assertEqual(wire, native_work/'events.csv')
             self.assertFalse(wire.is_relative_to(action_root))
             self.assertFalse(wire.exists())
             summary = write(action_root/'summary.json', dict(status='candidate_complete'))
@@ -215,6 +218,29 @@ class FocusFlightCalculationTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'field_mode'):
             calculate(replace(request, field_mode='three_zone'), context=context,
                                    artifact_store=self.store, run_id='bad')
+
+    def test_unknown_inner_fly_stop_marks_the_existing_store_owner(self):
+        for started in (False, True):
+            with self.subTest(started=started):
+                work = self.store.new_work()
+                self.addCleanup(self.store.discard_work, work)
+                observed_uncertainty = []
+                session = SimpleNamespace(artifact_run_dir=self.root/'empty run', log_dir=self.root/'empty logs',
+                    add_input=lambda *_: None, native_work_directory=lambda: work,
+                    mark_native_work_writer_uncertain=observed_uncertainty.append)
+
+                def fail_before_publication(_session, *, arguments, **_kwargs):
+                    self.assertEqual(arguments['EventsWire'], work/'events.csv')
+                    if started:
+                        (work/'fly-writer-active').touch()
+                    raise RuntimeError('inert Fly failure')
+
+                with (patch.object(app, '_copy_focus_flight_runtime', return_value=work/'fixture.pa0'),
+                      patch.object(app, '_run_native_flight', side_effect=fail_before_publication)):
+                    with self.assertRaisesRegex(RuntimeError, 'inert Fly failure'):
+                        app._execute(session, arguments={}, limits={}, records=[{}], script=Path('fixture.ps1'),
+                                     launcher_record={}, implementation_records=[], runtime_records=[])
+                self.assertEqual(observed_uncertainty, [True] if started else [])
 
     def test_both_real_controllers_use_public_named_flight_without_old_dispatch(self):
         for name in ('oa_focus_adjustment.py','oa_focus_field_contrast.py'):
@@ -271,6 +297,7 @@ class FocusFlightActionPublicationTests(unittest.TestCase):
         self.assertEqual(transport.read_bytes(), expected_bytes)
         self.assertEqual(inputs['action_transport'], file_record(transport, 'required_evidence'))
         self.assertIn(inputs['action_transport'], calls[0][1]['immutable_input_records'])
+        self.assertIs(calls[0][1]['run_in_native_work'], True)
 
         frozen.unlink()
         del inputs['action_transport']
