@@ -388,7 +388,8 @@ def _sample_mirror_responses(session, *, members, sampling_plan, sources, export
 
     from numpy import concatenate
 
-    session.add_inputs(sources.items())
+    # A sealed upstream output is required evidence when this sampler consumes it.
+    session.add_inputs((name, dict(record, retention_role="required_evidence")) for name, record in sources.items())
     work = session.native_work_directory()
     expected = sampling_plan['regional_ownership']
     pieces = _mirror_regional_segments(members, sampling_plan, expected)
