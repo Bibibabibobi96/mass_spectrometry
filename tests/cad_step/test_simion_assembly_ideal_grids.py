@@ -9,7 +9,6 @@ from msplatform import assembly, components
 from msplatform.adapters.simion.assembly_geometry import render_assembly_background_gem
 from msplatform.assembly.resolve_assembly import assembly_geometry_members
 from msplatform.adapters.simion.assembly_geometry import _gem_shape, _pieces
-from msplatform.assembly.resolve_assembly import assembly_geometry_members
 from msplatform.components.shape_query import shape_relation
 from msplatform.contracts.rigid_transform import RigidTransform
 
