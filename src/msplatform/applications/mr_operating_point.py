@@ -6,9 +6,33 @@ files, solver commands, numerical defaults or legacy workflow state.
 """
 from collections.abc import Callable
 from contextlib import AbstractContextManager, ExitStack, contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import Enum
 from typing import Protocol
+
+from msplatform.contracts.rigid_transform import FramedPosition, RigidTransform
+
+
+def align_oa_focus(
+    focus: FramedPosition,
+    symmetry_axis_point: FramedPosition,
+    oa_pose: RigidTransform,
+) -> RigidTransform:
+    """Translate the resolved mounting pose so OA focus meets the MR axis.
+
+    The OA calculation supplies its local focal point. MR geometry supplies
+    the target point on its axis; neither an exit gap nor a grid is authority.
+    """
+    projected = oa_pose.transform_position(focus)
+    if projected.frame_id != symmetry_axis_point.frame_id:
+        raise ValueError("the MR symmetry-axis point must be in the OA pose's destination frame")
+    return replace(oa_pose, translation_mm=tuple(
+        old + (target - position)
+        for old, target, position in zip(
+            oa_pose.translation_mm, symmetry_axis_point.coordinates_mm,
+            projected.coordinates_mm, strict=True,
+        )
+    ))
 
 
 class Step(str, Enum):

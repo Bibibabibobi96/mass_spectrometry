@@ -4,8 +4,10 @@ from tempfile import TemporaryDirectory
 import unittest
 
 from msplatform.applications.mr_operating_point import (
-    Design, Step, Workpoint, hold_published_workpoint, publish_workpoint, solve_operating_point,
+    Design, Step, Workpoint, align_oa_focus, hold_published_workpoint,
+    publish_workpoint, solve_operating_point,
 )
+from msplatform.contracts.rigid_transform import FramedPosition, RigidTransform
 
 
 class RecordedCalculations:
@@ -53,6 +55,33 @@ class OperatingPointTests(unittest.TestCase):
     def solve(self, *, design=None, resume=None):
         return solve_operating_point(design or self.design, self.calculations,
                                      self.calculations.hold_workpoint, resume=resume)
+
+    def test_alignment_consumes_calculated_focus_even_after_geometry_changes(self):
+        from msplatform.components.orthogonal_accelerator.accelerator_time_focus import accelerator_state
+
+        mount = RigidTransform("oa", "mr", ((0, 0, 1), (0, 1, 0), (-1, 0, 0)), (3, 5, 7))
+        for gap1, gap2, repeller, intermediate, target_z in (
+            (10.0, 20.0, 30.0, 20.0, 60.0),
+            (30.0, 70.0, 100.0, 70.0, 270.0),
+        ):
+            with self.subTest(gap1=gap1, gap2=gap2):
+                result = accelerator_state(repeller, intermediate, gap1, gap2)
+                focal_distance = result.first_order_focus_drift_mm
+                self.assertAlmostEqual(focal_distance, gap1 + 2.0 * gap2)
+                focus = FramedPosition("oa", (0, 0, -focal_distance))
+                axis_point = FramedPosition("mr", (0, 0, target_z))
+                aligned = align_oa_focus(focus, axis_point, mount)
+                self.assertEqual(aligned.rotation, mount.rotation)
+                for actual, expected in zip(aligned.transform_position(focus).coordinates_mm,
+                                            axis_point.coordinates_mm, strict=True):
+                    self.assertAlmostEqual(actual, expected)
+                self.assertAlmostEqual(aligned.transform_position(
+                    FramedPosition("oa", (0, 0, 0))).coordinates_mm[0], focal_distance)
+
+    def test_alignment_rejects_an_axis_point_in_a_different_frame(self):
+        with self.assertRaisesRegex(ValueError, "destination frame"):
+            align_oa_focus(FramedPosition("oa", (0, 0, 0)), FramedPosition("global", (0, 0, 0)),
+                           RigidTransform.identity("oa"))
 
     def test_store_checkpoint_reopens_with_dependency_and_rejects_modified_payload(self):
         from msplatform.storage import ArtifactStore
