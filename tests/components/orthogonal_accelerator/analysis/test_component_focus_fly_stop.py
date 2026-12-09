@@ -29,7 +29,6 @@ $script:solver=Join-Path $Root 'solver λ directory'
 $null=[IO.Directory]::CreateDirectory($script:solver)
 $script:inputFly=Join-Path $script:solver 'birth λ packet.fly2'
 $script:inputIob=Join-Path $script:solver 'focus μ model.iob'
-$script:wire=Join-Path $Root 'private λ wire.csv'
 [IO.File]::WriteAllText($selected,'inert: not an executable')
 function Invoke-ResourceBudgetedProcess {
  param($Limits,$RunDir,$UsagePath,$FilePath,$ArgumentList,$WorkingDirectory,
@@ -92,6 +91,9 @@ function Invoke-ResourceBudgetedProcess {
 $script:calls=0
 foreach($mode in @('ok','late_child','unknown_family','wrong_image','unknown_image','reused_pid','parent_only','missing','stale','existing_wire','relative_wire')){
  $script:scenario=$mode
+ $wireDir=Join-Path $Root ("wire-"+$mode)
+ $null=[IO.Directory]::CreateDirectory($wireDir)
+ $script:wire=Join-Path $wireDir 'private λ wire.csv'
  $usage=Join-Path $Root 'focus_fly_process.json'
  if(Test-Path -LiteralPath $usage){Remove-Item -LiteralPath $usage}
  if(Test-Path -LiteralPath $wire){Remove-Item -LiteralPath $wire}
@@ -118,6 +120,11 @@ foreach($mode in @('ok','late_child','unknown_family','wrong_image','unknown_ima
  if($script:calls-ne($before+$(if($mode-in@('stale','relative_wire','existing_wire')){0}else{1}))){
    throw "Unexpected number of Fly launches in $mode"
  }
+ $marker=Join-Path $wireDir 'fly-writer-active'
+ if($mode-in@('late_child','unknown_family','wrong_image','unknown_image','reused_pid','parent_only','missing')-and-not(Test-Path -LiteralPath $marker -PathType Leaf)){
+   throw "Unverified Fly lost its active marker in $mode"
+ }
+ if($mode-eq'ok'-and(Test-Path -LiteralPath $marker)){throw 'Verified Fly retained its active marker'}
 }
 'FOCUS_FLY_STOP_CASES=11'
 """
