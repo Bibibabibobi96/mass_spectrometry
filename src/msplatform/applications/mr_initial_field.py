@@ -71,8 +71,18 @@ def _compile_mirror_request(request: Mapping[str, Any], *, response_group: str, 
     point = load_managed_exact_k_operating_point(paths["exact_k_manifest"], paths["physical_model"])
     numerical_path = _input(numerical_contract, 'numerical_contract')
     numerical_model = read_current_physical_model(numerical_path).document
-    require_same_exact_k_contract(model, numerical_model)
-    load_managed_exact_k_operating_point(paths['exact_k_manifest'], numerical_path)
+    numerical = numerical_model["simion"]["numerical_profiles"]["native_static_field"]
+    # Exact-K is admitted against the original physical model above. This
+    # operation may replace only the mesh layout, whose pitches and bounds
+    # are checked below and whose source bytes are recorded separately.
+    downstream = copy.deepcopy(numerical_model)
+    original_layout = model["simion"]["numerical_profiles"]["native_static_field"]
+    downstream_layout = downstream["simion"]["numerical_profiles"]["native_static_field"]
+    if "target_layout" in original_layout:
+        downstream_layout["target_layout"] = original_layout["target_layout"]
+    else:
+        downstream_layout.pop("target_layout", None)
+    require_same_exact_k_contract(model, downstream)
     paths['numerical_contract'] = numerical_path
     profile_id = request["oa_geometry_profile_id"]
     if not isinstance(profile_id, str) or not profile_id:
@@ -107,7 +117,6 @@ def _compile_mirror_request(request: Mapping[str, Any], *, response_group: str, 
     grid = request["grid"]
     if not isinstance(grid, Mapping) or set(grid) != {"parent", "windows"}:
         raise ValueError("initial field requires explicit parent and ordered windows")
-    numerical = numerical_model["simion"]["numerical_profiles"]["native_static_field"]
     target = numerical.get("target_layout")
     if (not isinstance(target, dict) or set(target) != {"parent", "windows"}
             or not isinstance(target["windows"], list)):

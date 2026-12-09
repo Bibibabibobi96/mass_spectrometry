@@ -197,6 +197,12 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
         self.assertEqual(result['committed_new_bytes'], sum(plan['committed_new_bytes'] for plan in result['plans'].values()))
         self.assertEqual(original_path.read_bytes(), before)
 
+        numerical["mirror"]["beam_slot_width_mm"] = 24.0
+        numerical_path.write_text(json.dumps(numerical), encoding="utf-8")
+        request["numerical_contract"] = file_record(numerical_path)
+        with self.assertRaisesRegex(ValueError, "downstream contract changed one or more exact-K inputs"):
+            initial.compile_mirror_response_request(request)
+
     def test_regional_member_admits_windows_and_binds_only_retained_ordinary_pas(self):
         from msplatform.adapters.simion.mr_static_field import binding_spec
         from msplatform.applications.mr_native_field import compile_request
