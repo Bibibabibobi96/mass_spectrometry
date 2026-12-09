@@ -148,6 +148,34 @@ function Read-InterfaceGuiParityReport {
     if($RequireAcceptance-and-not$value.original_acceptance_verified){throw 'GUI original count/hit acceptance failed; preserve FAIL and observations, do not rerun Compute for analysis.'}
     return $value
 }
+function Get-InterfaceGuiSummary {
+    param([Parameter(Mandatory)]$GuiParity,[string]$Report)
+    $compact=[ordered]@{
+        role=$guiParity.role;status=$guiParity.status;scientific_result=$guiParity.scientific_result
+        source_binding_verified=$guiParity.source_binding_verified
+        gui_operation_completed=$guiParity.gui_operation_completed
+        original_acceptance_verified=$guiParity.original_acceptance_verified
+        observed_state_parity_verified=$guiParity.observed_state_parity_verified
+        numerical_equivalence_status=$guiParity.numerical_equivalence_status
+        native_birth_echo_unavailable_saved_observation=$guiParity.native_birth_echo_unavailable_saved_observation
+        particles=$guiParity.particles
+        common_stored_time_count=$guiParity.common_stored_time_count
+        compared_finite_state_count=$guiParity.compared_finite_state_count
+        active_mask_difference_count=$guiParity.active_mask_difference_count
+        terminal_observation_difference_count=$guiParity.terminal_observation_difference_count
+        project_outcome_difference_count=$guiParity.project_outcome_difference_count
+        maximum_position_error_mm=$(if($guiParity.compared_finite_state_count){$guiParity.maximum_position_error_mm})
+        maximum_velocity_error_m_s=$(if($guiParity.compared_finite_state_count){$guiParity.maximum_velocity_error_m_s})
+        rms_position_component_error_mm=$(if($guiParity.compared_finite_state_count){$guiParity.rms_position_component_error_mm})
+        rms_velocity_component_error_m_s=$(if($guiParity.compared_finite_state_count){$guiParity.rms_velocity_component_error_m_s})
+        original_acceptance=[ordered]@{
+            particles=$guiParity.original_acceptance.particles;expected_particles=$guiParity.original_acceptance.expected_particles
+            hits=$guiParity.original_acceptance.hits;expected_hits=$guiParity.original_acceptance.expected_hits
+        }
+    }
+    if($Report){$compact.report=$Report}
+    return $compact
+}
 function Write-InterfaceCompletion {
     param([string]$Status,[Collections.IDictionary]$Summary,[string[]]$Outputs=@(),$Failure=$null)
     $operations=[Collections.Generic.List[object]]::new();$releases=[Collections.Generic.List[object]]::new()
@@ -503,8 +531,34 @@ with guarded_input_records([json.loads(state_record)]):
             $guiWriter=@{operations=@($guiReceipt.operations|ForEach-Object{@{operation_id=$_.operation_id;observation=$_.observation;resource_release_id=$guiReleaseId}});resource_releases=@($guiReleases.ToArray())}
             if($guiWriter.operations.Count-ne1){throw 'Saved GUI actual operation count is unconfirmed.'}
             $parentNativeSummary=Get-Content (Join-Path $parentRoot 'results/solver_summary.json') -Raw -Encoding UTF8|ConvertFrom-Json
-            $savedGui=Read-InterfaceGuiParityReport -ExpectedParticleIds @((Get-Content -LiteralPath $guiIds -Raw -Encoding UTF8|ConvertFrom-Json)) -ObservationRoot (Join-Path $parentRoot 'results') -ExpectedHits ([int]$parentNativeSummary.hits) -RequireAcceptance $false
-            $result.gui_verification=$savedGui;$result.gui_verified=$savedGui.original_acceptance_verified
+            $sameStore=Test-RfStorePathWithin $parent (Join-Path $pathContext.artifact_root 'assets/native_stage')
+            $reportRecord=$null
+            $reportHold=$null
+            $manifestHold=$null
+            try {
+                if($sameStore){
+                    # The Python owner has already claimed this managed parent.
+                    $manifestHold=[IO.File]::Open($parent,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read)
+                    Assert-RfStoreFileRecord $references[0].manifest_record
+                    $parentDocument=Get-Content -LiteralPath $parent -Raw -Encoding UTF8|ConvertFrom-Json -AsHashtable
+                    $reports=@($parentDocument.outputs|Where-Object{$_.path-ceq$guiEvidence})
+                    if($reports.Count-ne1){throw 'Parent GUI report is not bound to its stopped manifest.'}
+                    $reportRecord=$reports[0]
+                    $reportHold=[IO.File]::Open($guiEvidence,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read)
+                    Assert-RfStoreFileRecord $reportRecord
+                }
+                $savedGui=Read-InterfaceGuiParityReport -ExpectedParticleIds @((Get-Content -LiteralPath $guiIds -Raw -Encoding UTF8|ConvertFrom-Json)) -ObservationRoot (Join-Path $parentRoot 'results') -ExpectedHits ([int]$parentNativeSummary.hits) -RequireAcceptance $false
+                if($reportRecord){
+                    $result.gui_verification=Get-InterfaceGuiSummary $savedGui
+                    $result.parent_gui_report=$reportRecord
+                }else{
+                    $result.gui_verification=$savedGui
+                }
+                $result.gui_verified=$savedGui.original_acceptance_verified
+            }finally{
+                if($null-ne$reportHold){$reportHold.Dispose()}
+                if($null-ne$manifestHold){$manifestHold.Dispose()}
+            }
             $result.parent_gui_launcher_returncode=[int]$guiWriter.operations[0].observation.returncode
             $result.recovery_action='Existing GUI Compute observations re-read; original count/hit PASS or FAIL preserved, numerical equivalence NOT_EVALUATED.'
         }
@@ -1119,30 +1173,7 @@ $frozenCountPolicy = Get-FrozenPythonPackageFile -Package $frozenPythonPackage -
         $package.summary)
     $publicSummary=Get-Content $package.summary -Raw -Encoding UTF8|ConvertFrom-Json -AsHashtable
     $publicSummary.execution_status='completed';$publicSummary.data_validity='valid';$publicSummary.scientific_result='NOT_EVALUATED'
-    $publicSummary.gui_verification=[ordered]@{
-        report='results/gui_verification.json'
-        role=$guiParity.role;status=$guiParity.status;scientific_result=$guiParity.scientific_result
-        source_binding_verified=$guiParity.source_binding_verified
-        gui_operation_completed=$guiParity.gui_operation_completed
-        original_acceptance_verified=$guiParity.original_acceptance_verified
-        observed_state_parity_verified=$guiParity.observed_state_parity_verified
-        numerical_equivalence_status=$guiParity.numerical_equivalence_status
-        native_birth_echo_unavailable_saved_observation=$guiParity.native_birth_echo_unavailable_saved_observation
-        particles=$guiParity.particles
-        common_stored_time_count=$guiParity.common_stored_time_count
-        compared_finite_state_count=$guiParity.compared_finite_state_count
-        active_mask_difference_count=$guiParity.active_mask_difference_count
-        terminal_observation_difference_count=$guiParity.terminal_observation_difference_count
-        project_outcome_difference_count=$guiParity.project_outcome_difference_count
-        maximum_position_error_mm=$(if($guiParity.compared_finite_state_count){$guiParity.maximum_position_error_mm})
-        maximum_velocity_error_m_s=$(if($guiParity.compared_finite_state_count){$guiParity.maximum_velocity_error_m_s})
-        rms_position_component_error_mm=$(if($guiParity.compared_finite_state_count){$guiParity.rms_position_component_error_mm})
-        rms_velocity_component_error_m_s=$(if($guiParity.compared_finite_state_count){$guiParity.rms_velocity_component_error_m_s})
-        original_acceptance=[ordered]@{
-            particles=$guiParity.original_acceptance.particles;expected_particles=$guiParity.original_acceptance.expected_particles
-            hits=$guiParity.original_acceptance.hits;expected_hits=$guiParity.original_acceptance.expected_hits
-        }
-    }
+    $publicSummary.gui_verification=Get-InterfaceGuiSummary $guiParity -Report 'results/gui_verification.json'
     Write-InterfaceCompletion -Status success -Summary $publicSummary -Outputs $outputs
     "STATUS=PASS RUN_ID=$RunId HITS=$($solverSummary.hits) TRANSMISSION=$($solverSummary.transmission)"
 } catch {

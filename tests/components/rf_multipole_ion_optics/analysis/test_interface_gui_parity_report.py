@@ -50,6 +50,8 @@ $t=$null;$e=$null;$ast=[Management.Automation.Language.Parser]::ParseFile(ENTRY,
 if($e.Count){throw 'actual CLI parse failed'}
 $f=$ast.Find({param($n)$n-is[Management.Automation.Language.FunctionDefinitionAst]-and$n.Name-eq'Read-InterfaceGuiParityReport'},$true)
 . ([scriptblock]::Create($f.Extent.Text))
+$summaryFunction=$ast.Find({param($n)$n-is[Management.Automation.Language.FunctionDefinitionAst]-and$n.Name-ceq'Get-InterfaceGuiSummary'},$true)
+. ([scriptblock]::Create($summaryFunction.Extent.Text))
 """
 
 
@@ -178,13 +180,36 @@ if(-not$caught){throw 'missing actual observation accepted'}
 . (Join-Path REPO 'src/msplatform/execution/resources/rf_store_worker.ps1')
 # Select the actual saved-GUI consumer without executing a finalizer or native task.
 function Invoke-InterfaceComsolTask {throw 'AnalyzeOnly must not invoke native'}
-$reader=$ast.Find({param($node)$node-is[Management.Automation.Language.AssignmentStatementAst]-and$node.Left.Extent.Text-ceq'$savedGui'},$true)
-$block=$reader.Parent
-while($block-and$block-isnot[Management.Automation.Language.IfStatementAst]){$block=$block.Parent}
+$block=$ast.Find({param($node)$node-is[Management.Automation.Language.IfStatementAst]-and$node.Clauses[0].Item1.Extent.Text-ceq'$guiIds'-and$node.Extent.Text.Contains('$savedGui=Read-InterfaceGuiParityReport')},$true)
 if(-not$block){throw 'actual AnalyzeOnly GUI re-read block is missing'}
 $parentRoot=PARENT;$config=@{run_id='fixture'};$result=@{gui_verified=$false;new_solve_calls=0}
+$pathContext=@{artifact_root=(Join-Path PARENT 'unrelated-store')}
 $guiIds=Join-Path $parentRoot 'protected_gui_ids.json';Set-Content -LiteralPath $guiIds -Value '[9,41]'
+$parent=Join-Path $parentRoot 'run_manifest.json'
 . ([scriptblock]::Create($block.Extent.Text))
+if(-not$result.gui_verification.Contains('terminal_outcomes')-or$result.Contains('parent_gui_report')){
+    throw 'detached report format changed'
+}
+$pathContext.artifact_root=Join-Path PARENT 'store'
+$parentRoot=Join-Path $pathContext.artifact_root 'assets/native_stage/component/test-asset/runs/fixture'
+$null=New-Item -ItemType Directory -Force -Path $parentRoot
+Copy-Item -LiteralPath (Join-Path PARENT 'results'),(Join-Path PARENT 'logs') -Destination $parentRoot -Recurse
+$parent=Join-Path $parentRoot 'run_manifest.json'
+$guiEvidence=Join-Path $parentRoot 'results/gui_verification.json'
+$reportRecord=New-RfStoreFileRecord -Path $guiEvidence
+@{outputs=@($reportRecord)}|ConvertTo-Json -Depth 8|Set-Content -LiteralPath $parent
+$references=@(@{manifest_record=(New-RfStoreFileRecord -Path $parent)})
+. ([scriptblock]::Create($block.Extent.Text))
+if($result.gui_verification.Contains('terminal_outcomes')-or
+   $result.parent_gui_report.sha256-cne$reportRecord.sha256-or$result.gui_verification.Contains('report')){
+    throw 'same-Store postprocess did not select one compact bound report'
+}
+$original=[IO.File]::ReadAllBytes($guiEvidence)
+Add-Content -LiteralPath $guiEvidence -Value ' '
+$caught=$false
+try{. ([scriptblock]::Create($block.Extent.Text))}catch{if($_.Exception.Message-notlike'*source identity differs*'-and$_.Exception.Message-notlike'*input identity differs*'){throw};$caught=$true}
+if(-not$caught){throw 'changed parent GUI report was accepted'}
+[IO.File]::WriteAllBytes($guiEvidence,$original)
 if($guiWriter.operations.Count-ne1-or$guiWriter.operations[0].observation.returncode-ne2-or-not$guiWriter.operations[0].observation.exit_confirmed){throw 'GUI failed native completion was erased'}
 if($guiWriter.resource_releases.Count-ne1-or$guiWriter.resource_releases[0].release_id-cne'saved-gui'-or$guiWriter.resource_releases[0].completion_receipt.host_release.token-cne'TEST_ONLY_fixture'){throw 'GUI release binding differs'}
 if($result.gui_verified-or$result.gui_verification.status-cne'FAIL'-or$result.gui_verification.numerical_equivalence_status-cne'NOT_EVALUATED'-or$result.new_solve_calls-ne0){throw 'AnalyzeOnly changed old failed acceptance or invoked Compute'}
