@@ -8,7 +8,7 @@ from msplatform.applications.mr_operating_point import (
     Design, Step, Workpoint, align_oa_focus, design_oa_seed, hold_published_workpoint,
     mirror_turning_bands, place_observed_oa_focus, plan_first_prism_seed, plan_refined_mirror_field, publish_oa_focus_workpoint,
     publish_drift_period_workpoint, publish_sampled_mirror_workpoint, publish_workpoint,
-    solve_mirror_seed, solve_operating_point,
+    second_prism_entry_from_trace, solve_mirror_seed, solve_operating_point,
 )
 from msplatform.contracts.rigid_transform import FramedPosition, PlaneSurface, RigidTransform
 
@@ -369,6 +369,32 @@ class OperatingPointTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "incomplete or modified"):
                 with hold_published_workpoint(cold, run):
                     self.fail("modified workpoint reached the consumer")
+
+    def test_second_prism_entry_uses_the_same_continuous_reflected_particle(self):
+        from msplatform.inputs.tracing_author import read_trace_author
+        from msplatform.results.particle_data import write_particle_data
+        from msplatform.tracing import trace_particles
+
+        template = Path(__file__).resolve().parents[4] / "research/reference_trace/inputs/uniform_e.toml"
+        inputs = read_trace_author(template).to_dict()
+        inputs["frame_id"] = "assembly"
+        inputs["field_source"]["electric_field_v_m"] = [100., 0., 0.]
+        inputs["numerics"].update(end_time_s=3e-5, max_step_s=1e-7)
+        inputs["initial_states"][0].update(position_m=[0., 0., 0.], velocity_m_s=[-1e3, 0., 0.])
+        inputs["surfaces"] = [dict(surface_id=name, component_id="reference_cell", electrode_id=None,
+                                   axis=0, position_m=x, kind="observation")
+                              for name, x in (("negative_mirror", -.002), ("entry", -.001))]
+        result = trace_particles(inputs)
+        self.assertEqual([row["crossing_direction"] for row in result.events], [-1, -1, 1, 1])
+        with TemporaryDirectory() as folder:
+            write_particle_data(Path(folder), result, metadata=dict(schema_version=3,
+                frame_id="assembly", clock=inputs["clock"], species=inputs["species"]))
+            to_mr = RigidTransform("assembly", "mr", ((0, 0, -1), (0, 1, 0), (1, 0, 0)), (10., 20., 30.))
+            options = dict(to_mr=to_mr, mirror_interface_id="negative_mirror", second_prism_entry_id="entry")
+            row = second_prism_entry_from_trace(Path(folder), reference_particle_id=1, **options)
+            self.assertEqual(row, result.events[-1])
+            with self.assertRaisesRegex(ValueError, "same-particle"):
+                second_prism_entry_from_trace(Path(folder), reference_particle_id=2, **options)
 
     def test_drift_root_keeps_frozen_energy_and_requires_a_valid_bracket(self):
         from math import pi

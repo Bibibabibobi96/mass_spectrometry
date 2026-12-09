@@ -423,6 +423,41 @@ def plan_first_prism_seed(store, drift: Workpoint):
                                      charge_sign=sign, voltage_bounds_v=bounds)
 
 
+def second_prism_entry_from_trace(
+    directory, *, reference_particle_id: int, to_mr: RigidTransform,
+    mirror_interface_id: str, second_prism_entry_id: str,
+):
+    """Read P2's reference state from one continuous original-birth particle product.
+
+    The declared mirror interface must lie on both legs before P2. Directed
+    outbound and return observations on it prove a reversal without imposing
+    a nominal turn position. The result is a measurement, never a new birth.
+    """
+    from msplatform.results.particle_data import read_particle_data
+
+    data = read_particle_data(directory)
+    if (data["metadata"]["frame_id"] != to_mr.from_frame_id
+            or data["execution_status"] != "succeeded" or data["data_integrity"]["status"] != "complete"):
+        raise ValueError("second-prism entry requires a completed trace in the mounted frame")
+    if mirror_interface_id == second_prism_entry_id:
+        raise ValueError("mirror interface and second-prism entry must be distinct")
+    selected = (row for row in data["events"] if row["particle_id"] == reference_particle_id
+                and row["event_kind"] == "observation")
+    entered = returned = None
+    for row in selected:
+        axial = to_mr.transform_vector(FramedVector(
+            to_mr.from_frame_id, tuple(row["velocity_m_s"]))).components[2]
+        if row["surface_id"] == mirror_interface_id:
+            if entered is None and axial < 0.0:
+                entered = row["time_s"]
+            elif entered is not None and returned is None and axial > 0.0 and row["time_s"] > entered:
+                returned = row["time_s"]
+        elif (row["surface_id"] == second_prism_entry_id and returned is not None
+              and row["time_s"] > returned and axial > 0.0):
+            return row
+    raise ValueError("second-prism entry lacks a same-particle outbound and return mirror observation")
+
+
 @contextmanager
 def hold_published_workpoint(store, run: str):
     """Cold-open a successful same-Store step and hold its required assets."""
