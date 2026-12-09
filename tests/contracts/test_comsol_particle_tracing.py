@@ -381,6 +381,9 @@ class ComsolParticleTracingTests(unittest.TestCase):
                         self.assertEqual(evidence.name,'assembly_native_observations.parquet')
                         self.assertEqual(pq.read_table(evidence)['particle_id'].to_pylist(), [9, 9])
                         self.assertNotIn('release', products)
+                        self.assertNotIn('integrity', products)
+                        self.assertFalse((root/'results/particle_integrity.json').exists())
+                        self.assertTrue(Path(products['particle_data_execution_json']['path']).is_file())
                         initial = pq.read_table(products['particle_data_initial_states_parquet']['path'])
                         self.assertEqual(initial['particle_id'].to_pylist(), [9])
                         self.assertEqual(initial['lineage_status'].to_pylist(), ['primary_birth'])
@@ -494,6 +497,32 @@ class ComsolParticleTracingTests(unittest.TestCase):
             write(1)
             with self.assertRaisesRegex(ValueError, 'verified detector contract'):
                 read_observations(path, **{**kwargs, 'detector_contract': None})
+
+    def test_native_detector_stop_must_match_flag_transition(self):
+        source = [{'particle_id': 9, 'species_id': 'ion', 'time_s': 0.,
+                   'position_m': [.001, .002, .003], 'velocity_m_s': [1., 2., 3.]}]
+        detector = {'surface_id': 'detector_active_face', 'instance_id': 'tof',
+                    'member_id': 'detector', 'normal': [0, 0, 1]}
+        times = [10., 11., 12., 13.]
+        kwargs = dict(initial_states=source, epoch_us=10, backend_version='COMSOL 6.4',
+                      observation_times_us=times, position_atol_m=1e-12, velocity_atol_m_s=1e-9,
+                      boundary_policy='metal_and_outer_freeze_ideal_pass', detector_contract=detector)
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'native.csv'
+            for stop in (10.5, 11., 11.5, 12., 12.5):
+                with self.subTest(stop=stop):
+                    with path.open('w', newline='', encoding='utf-8') as stream:
+                        writer = csv.writer(stream)
+                        writer.writerow((*COLUMNS, 'detector_flag'))
+                        for time in times:
+                            writer.writerow([9, 1, time, 1, 2, 3, 1, 2, 3, 1, 2, stop, int(time >= 12)])
+                    if 11 <= stop <= 12:
+                        hit = read_observations(path, **kwargs)
+                        self.assertEqual(hit.events[0]['time_s'], (stop - 10) * 1e-6)
+                        self.assertEqual(hit.terminal_states[0]['electrode_id'], 'detector')
+                    else:
+                        with self.assertRaisesRegex(ValueError, 'transition contradicts terminal Freeze time'):
+                            read_observations(path, **kwargs)
 
     def test_realistic_observations_preserve_missing_terminal_and_initial_binding(self):
         source = [{'particle_id': 9, 'species_id': 'ion', 'time_s': 0.0,

@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
+from msplatform.contracts.particle_state import binary64_serialization_close
 from msplatform.results.model import TraceResult
 
 _COLUMNS = ('particle_id', 'native_particle_index', 'instrument_time_us', 'x_mm', 'y_mm', 'z_mm',
@@ -154,8 +155,15 @@ def read_observations(path: Path, *, initial_states: list[dict], epoch_us: float
                 detected = False
             else:
                 detected = flags[-1] == 1.0
-                if detected and not frozen:
-                    raise ValueError('native detector flag contradicts terminal Freeze status')
+                if detected:
+                    if not frozen:
+                        raise ValueError('native detector flag contradicts terminal Freeze status')
+                    first = flags.index(1.0)
+                    stop_us = final['stop_s'] / 1e-6 + epoch_us
+                    lower, upper = observation_times_us[max(0, first - 1)], observation_times_us[first]
+                    if ((stop_us < lower and not binary64_serialization_close(stop_us, lower))
+                            or (stop_us > upper and not binary64_serialization_close(stop_us, upper))):
+                        raise ValueError('native detector flag transition contradicts terminal Freeze time')
         else:
             detected = False
         state = final['state'] if complete else None

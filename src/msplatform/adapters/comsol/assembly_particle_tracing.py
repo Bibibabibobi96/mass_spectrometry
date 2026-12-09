@@ -519,7 +519,7 @@ def _execute_particle_trace(session: Any, *, background: OpenedArtifact, plan: d
     from msplatform.execution.recorded_file_removal import write_json_atomic
     from msplatform.io.manifest_records import file_record, guarded_input_records, verify_record
     from msplatform.physics import CONSTANTS
-    from msplatform.results.particle_data import write_particle_data, read_particle_data, summarize_particle_data
+    from msplatform.results.particle_data import write_particle_data, read_particle_data
 
     launcher, code = freeze_native_sources(session, ('comsolstartup.m', 'trace_assembly_particles.m', 'oatof_cpt_solver_policy.m'))
     model = dict(background.data_records['model'], path=str(background.data_locations['model']))
@@ -618,16 +618,13 @@ def _execute_particle_trace(session: Any, *, background: OpenedArtifact, plan: d
             'initial_state_basis': 'native_birth_verified', 'frame_id': plan['background']['projection']['assembly_frame_id'],
             'clock': {'basis': 'experiment_relative', 'unit': 's', **plan['source']['clock']},
             'species': plan['source']['species']})
-        canonical = read_particle_data(session.result_dir)
-        summary = session.declare_file(session.result_dir / 'particle_integrity.json', 'required_evidence')
-        write_json_atomic(summary, {'execution_status': result.execution_status, 'data_integrity': result.data_integrity,
-                                    'statistics': summarize_particle_data(canonical)})
-        records = {'observations': file_record(output, 'required_evidence'), 'integrity': file_record(summary, 'required_evidence'),
+        read_particle_data(session.result_dir)
+        records = {'observations': file_record(output, 'required_evidence'),
                    'native_facts': file_record(facts, 'required_evidence'),
                    'plan': plan_record, 'clock_epoch': frozen_epoch}
         for name, particle_path in particle_paths.items():
             records['particle_data_' + name.replace('.', '_')] = file_record(particle_path, 'required_evidence')
-        products = [str(output), str(summary), str(facts)] + [str(path) for path in particle_paths.values()]
+        products = [str(output), str(facts)] + [str(path) for path in particle_paths.values()]
         return {'status': 'success', 'summary': {'native_execution': 'succeeded', 'data_integrity': result.data_integrity},
                 'output_paths': products, 'required_output_paths': products,
                 'retention_preserve_paths': [], 'manifest_extra_fields': {'products': {'trajectory': {
