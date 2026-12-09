@@ -132,6 +132,93 @@ class AssemblyAcceptedObservationTests(unittest.TestCase):
             self.assertNotIn('plane_observation_authority', not_requested)
             self.assertIsNone(collect([zero], [92], not_requested))
 
+    def test_selected_field_and_accepted_slot_crossing_share_exact_callback_endpoint(self):
+        from tests.contracts.test_simion_assembly_pulse_selection import binding
+        from tests.test_support.standalone_lua import standalone_lua
+
+        lua = standalone_lua()
+        if lua is None:
+            self.skipTest('standalone Lua unavailable')
+        args = arguments()
+        args['binding'] = binding()
+        args['binding']['clock_epoch_id'] = 'world'
+        args['plan']['observations']['plane_observations'] = []
+        args['geometry']['ideal_surface_projections'] = [
+            dict(instance_id='oa', member_id='sheet', axis=0, world_coordinate_mm=5,
+                 minimum_mm=[5, 3, 3], maximum_mm=[5, 5, 5], inclusion=dict(kind='rectangle'))]
+        program, _ = render_assembly_pulse_controls(**args)
+        prefix = '''
+segment={};simion={workbench_program=function() end,early_access=function() end,pas={},wb={instances={}}}
+sim_grouped=0;ion_number=1;ion_time_step=.1;ion_mass=100;ion_charge=1;ion_splat=0
+ion_py_mm=4;ion_pz_mm=4;ion_vx_mm=1;ion_vy_mm=0;ion_vz_mm=0
+function simion.pas:open(path)
+  local scale=tonumber(path:sub(1,1))*(path:find('_on') and 10 or 1)
+  local function potential(_,x,y,z) return scale*(x-2*y+3*z) end
+  return {symmetry='3dplanar',nx=21,ny=21,nz=21,dx_mm=1,dy_mm=1,dz_mm=1,
+    potential=potential,potential_vc=potential,inside_vc=function() return true end,
+    field_vc=function() return scale,-2*scale,3*scale end}
+end
+for i=1,3 do
+  simion.wb.instances[i]={scale=1,pa={dx_mm=1,dy_mm=1,dz_mm=1},
+    wb_to_pa_orient=function(_,x,y,z) return x,y,z end}
+end
+'''
+        suffix = '''
+local function query(t,x,expected_slot,scale)
+  ion_time_of_flight=t;ion_px_mm=x
+  local winner=0
+  for i=1,3 do
+    ion_instance=i;segment.instance_adjust()
+    if ion_instance~=0 then assert(winner==0);winner=ion_instance end
+  end
+  assert(winner==expected_slot)
+  ion_instance=winner;segment.efield_adjust()
+  assert(ion_dvoltsx_gu==-scale and ion_dvoltsy_gu==2*scale and ion_dvoltsz_gu==-3*scale)
+end
+segment.initialize_run()
+query(0,4,2,2);segment.initialize()
+if arg[1]=='pre' then
+  query(.25,4,2,2);segment.other_actions()
+  query(.5,6,1,1);segment.other_actions()
+  query(.75,7,1,1);segment.other_actions()
+  segment.terminate()
+  return
+end
+query(.5,4,2,2);segment.other_actions()
+query(1,4,2,20);segment.other_actions()
+query(1.5,6,1,10);segment.other_actions()
+query(1.75,7,1,10);segment.other_actions()
+segment.terminate()
+'''
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'seam.lua'
+            path.write_text(prefix + program + suffix, encoding='utf-8')
+            result = subprocess.run([str(lua), str(path)], cwd=path.parent,
+                                    capture_output=True, text=True, timeout=30)
+            pre = subprocess.run([str(lua), str(path), 'pre'], cwd=path.parent,
+                                 capture_output=True, text=True, timeout=30)
+        for run in (result, pre):
+            self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+
+        def records(marker, stdout=result.stdout):
+            return [json.loads(line.split(': ', 1)[1]) for line in stdout.splitlines()
+                    if line.startswith(marker + ': ')]
+
+        transition, = records('ASSEMBLY_NATIVE_INSTANCE_TRANSITION_V1')
+        self.assertEqual((transition['particle_id'], transition['old_instance'], transition['new_instance']),
+                         (91, 2, 1))
+        self.assertEqual((transition['start_time_us'], transition['instrument_time_us']), (5, 5.5))
+        self.assertEqual((transition['start_position_mm'], transition['position_mm']), ([4, 4, 4], [6, 4, 4]))
+        crossing, = records('ASSEMBLY_IDEAL_SURFACE_CROSSING_V1')
+        self.assertEqual((crossing['particle_id'], crossing['member_id'], crossing['instrument_time_us']),
+                         (91, 'sheet', 5.25))
+        self.assertEqual(crossing['position_mm'], [5, 4, 4])
+        self.assertEqual((crossing['start_time_us'], crossing['end_time_us']), (5, 5.5))
+        pre_crossing, = records('ASSEMBLY_IDEAL_SURFACE_CROSSING_V1', pre.stdout)
+        self.assertEqual(pre_crossing['position_mm'], crossing['position_mm'])
+        self.assertEqual(pre_crossing['instrument_time_us'], 4.375)
+        self.assertLess(pre_crossing['end_time_us'], args['drive']['pulse']['time_us'])
+
     @unittest.skipUnless(LUA.is_file(),'standalone Lua unavailable')
     def test_committed_crossings_slots_aperture_duplicates_and_terminal(self):
         program,_=render(arguments())
