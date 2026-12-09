@@ -66,6 +66,27 @@ class MirrorRealFieldVoltageFamilyTest(unittest.TestCase):
         with self.assertRaises(Exception):
             basis.potential((1.0, 2.0, 3.0))
 
+    def test_unconverged_cell_integrals_do_not_become_a_period(self) -> None:
+        from types import SimpleNamespace
+        from msplatform.components.multi_reflection_tof import mirror_sampled_axis as axis
+        z = np.linspace(-10.0, 10.0, 41)
+        response = np.zeros((len(z), 4))
+        response[:, 0] = -20000.0 * z
+        basis = AxisFieldResponseBasis(z, response, 10000.0)
+        with patch.object(axis, "quad_vec", return_value=(np.ones(10), 1.0, SimpleNamespace(success=False))):
+            with self.assertRaisesRegex(ModelContractError, "quadrature did not converge"):
+                reduced_period_from_basis(basis, 25.0, (1.0, 0.0, 0.0, 0.0))
+
+    def test_internal_negative_kinetic_path_is_still_rejected(self) -> None:
+        from scipy.interpolate import PPoly
+        z = np.arange(-3.0, 4.0)
+        potential = PPoly(np.array([[-1., 0., 0., 0., 0., 1.],
+                                   [1.5, 2., 0., 0., 2., 0.5]]), z)
+        basis = AxisResponseBasis(z, np.zeros((len(z), 4)), 10000.0)
+        with patch.object(AxisResponseBasis, "potential", return_value=potential):
+            with self.assertRaisesRegex(ModelContractError, "materially negative kinetic energy"):
+                reduced_period_from_basis(basis, 1.0, (1.0, 0.0, 0.0, 0.0))
+
     def test_exact_recorded_axis_cells_feed_the_existing_potential_and_field_models(self):
         import csv
         import tempfile

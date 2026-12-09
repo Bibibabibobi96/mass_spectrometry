@@ -2,12 +2,11 @@
 from __future__ import annotations
 
 import math
-import warnings
 from dataclasses import dataclass
 from typing import Any, Mapping, Sequence
 
 import numpy as np
-from scipy.integrate import IntegrationWarning, quad
+from scipy.integrate import quad_vec
 from scipy.interpolate import CubicSpline, PPoly
 from scipy.optimize import least_squares, root as scipy_root
 
@@ -129,29 +128,44 @@ def reduced_period_from_basis(
         if derivative <= 0.0:
             raise ModelContractError("real-field mirror turn is not a simple crossing")
 
-        def integrand(t: float) -> float:
-            if t <= 1e-10:
-                return 2.0 * math.sqrt(length / derivative)
+        points = np.asarray([0.0, *sorted(
+            math.sqrt(abs(turn - z) / length) for z in potential.x
+            if min(0.0, turn) < z < max(0.0, turn)), 1.0])
+        widths = np.diff(points)
+        cell = int(np.searchsorted(potential.x, turn, side="left" if turn > 0 else "right") - 1)
+        coefficients = potential.c[:, cell]
+        at_turn = [float(np.polyval(np.polyder(coefficients, order), turn - potential.x[cell]))
+                   / math.factorial(order) for order in range(1, len(coefficients))]
+
+        def integrand(u: float) -> np.ndarray:
+            t = points[:-1] + widths * u
             z = turn - sign * length * t * t
-            kinetic = energy - float(potential(z))
+            kinetic = energy - potential(z)
+            # Factor out t**2 in the turning cell instead of subtracting two
+            # nearly equal potentials. This is the same cell polynomial.
+            factor = sum(-coefficient * (-sign * length) ** order * t[0] ** (2 * order - 2)
+                         for order, coefficient in enumerate(at_turn, start=1))
+            kinetic[0] = factor * t[0] * t[0]
             negative_tolerance = max(1.0e-12, energy * 1.0e-12)
-            if kinetic < -negative_tolerance:
+            if np.any(kinetic < -negative_tolerance):
                 raise ModelContractError(
                     "real-field period path contains materially negative kinetic energy"
                 )
-            return 2.0 * length * t / math.sqrt(max(kinetic, 1e-14))
+            values = 2.0 * length * t / np.sqrt(np.maximum(kinetic, 1e-14))
+            values[t <= 1e-10] = 2.0 * math.sqrt(length / derivative)
+            values[0] = 2.0 * length / math.sqrt(max(factor, 1e-14))
+            return widths * values
 
-        # The reconstructed field is piecewise polynomial. Supply its native
-        # cell interfaces explicitly instead of rediscovering every seam.
-        points = sorted(math.sqrt(abs(turn - z) / length) for z in potential.x
-                        if min(0.0, turn) < z < max(0.0, turn))
-        with warnings.catch_warnings():
-            warnings.simplefilter("error", IntegrationWarning)
-            try:
-                return float(quad(integrand, 0.0, 1.0, epsabs=1e-7, epsrel=1e-8,
-                                  points=points, limit=200 + len(points))[0])
-            except IntegrationWarning as exc:
-                raise ModelContractError("real-field period quadrature did not converge") from exc
+        # Integrate the same native cells together. Dividing both tolerances
+        # by the cell count bounds their summed error by the original limits.
+        values, _, info = quad_vec(
+            integrand, 0.0, 1.0, epsabs=1e-7 / len(widths),
+            epsrel=1e-8 / len(widths), norm="max", quadrature="gk21",
+            limit=200 + len(widths), full_output=True,
+        )
+        if not info.success:
+            raise ModelContractError("real-field period quadrature did not converge")
+        return float(np.sum(values))
 
     return side(left) + side(right), (left, right)
 
