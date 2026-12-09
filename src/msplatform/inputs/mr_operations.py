@@ -20,6 +20,7 @@ class ExactKOperatingPointRequest:
 @dataclass(frozen=True)
 class MirrorResponseBasisRequest:
     request: Path
+    sampling_plan: Path
     members: Mapping[str, Path] | None = None
 
 
