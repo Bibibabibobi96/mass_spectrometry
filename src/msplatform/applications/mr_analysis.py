@@ -172,7 +172,7 @@ def screen_sampled_mirror_voltages(
     )
     if exact_k_summary.get('schema_version') != 3 or 'physical_model' not in exact_k_manifest['inputs']:
         raise ValueError('Sampled mirror screening requires the current exact-K physical-model identity')
-    hold_exact_k(list(exact_k_manifest['inputs'].values()))
+    held.enter_context(guarded_input_records(list(exact_k_manifest['inputs'].values())))
     hold_exact_k(exact_k_manifest['outputs'], outputs_only=True)
 
     model_path = Path(source_records['physical_model']['path'])
