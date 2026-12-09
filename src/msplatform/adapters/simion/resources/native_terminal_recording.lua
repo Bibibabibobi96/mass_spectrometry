@@ -1,5 +1,44 @@
 -- Bounded raw native callback evidence. This module does not infer a terminal cause.
 local M = {}
+-- SIMION velocity components are mm/us, ion_mass is u (amu), result is eV.
+-- Official installed examples/lens_properties/lensutil.lua:get_ke uses this
+-- conversion in initialize/other_actions/terminate. No nominal-energy input.
+function M.kinetic_energy_ev(vx_mm_per_us,vy_mm_per_us,vz_mm_per_us,mass_u)
+  local values={vx_mm_per_us,vy_mm_per_us,vz_mm_per_us,mass_u}
+  for index=1,4 do
+    local value=values[index]
+    assert(type(value)=='number' and value==value and math.abs(value)<math.huge,
+      'native kinetic energy requires finite actual velocity and mass')
+  end
+  assert(mass_u>0,'native kinetic energy requires positive mass in u')
+  local speed=math.sqrt(vx_mm_per_us^2+vy_mm_per_us^2+vz_mm_per_us^2)
+  assert(speed<math.huge,'native kinetic energy speed overflow')
+  assert(simion and type(simion.speed_to_ke)=='function','official SIMION speed_to_ke is required')
+  local energy=simion.speed_to_ke(speed,mass_u)
+  assert(type(energy)=='number' and energy==energy and energy>=0 and energy<math.huge,
+    'official SIMION kinetic energy must be finite and nonnegative')
+  return energy
+end
+-- Independent launch reference: only frozen inputs, never a particle observation.
+-- Call before particle creation in the same Workbench mode as the launch.
+function M.launch_energy_reference_ev(nominal_ev,mass_u,direction)
+  assert(type(nominal_ev)=='number' and nominal_ev>0 and nominal_ev<math.huge,
+    'launch reference requires positive finite frozen energy')
+  assert(type(direction)=='table','launch reference requires frozen direction')
+  assert(simion and type(simion.ke_to_speed)=='function','official SIMION ke_to_speed is required')
+  local norm=0
+  for index=1,3 do
+    local value=direction[index]
+    assert(type(value)=='number' and value==value and math.abs(value)<math.huge,
+      'launch reference requires finite frozen direction')
+    norm=norm+value*value
+  end
+  assert(math.abs(norm-1)<=16*2^-52,'launch reference requires unit frozen direction')
+  assert(type(mass_u)=='number' and mass_u>0 and mass_u<math.huge,'launch reference requires frozen mass in u')
+  local speed=simion.ke_to_speed(nominal_ev,mass_u)
+  assert(type(speed)=='number' and speed>0 and speed<math.huge,'official launch speed must be positive finite')
+  return M.kinetic_energy_ev(speed*direction[1],speed*direction[2],speed*direction[3],mass_u)
+end
 local keys = {'schema_version','particle_id','ion','native_run','ion_run','capture_sequence','event',
   'raw_birth_us','raw_tof_us','raw_step_us','source_origin_us','pipeline_clock_us','instrument_time_us',
   'instance','x_mm','y_mm','z_mm','vx_mm_per_us','vy_mm_per_us','vz_mm_per_us','splat','grouped'}

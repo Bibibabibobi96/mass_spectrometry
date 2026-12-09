@@ -285,6 +285,30 @@ def l1_probe_at_energy(
     xm = trace("position_negative", -position_probe_mm, 0.0)
     ap = trace("angle_positive", 0.0, angle_probe_rad)
     am = trace("angle_negative", 0.0, -angle_probe_rad)
+    return l1_map_from_returns(
+        (center, xp, xm, ap, am), energy_per_charge_v=energy_per_charge_v,
+        launch_direction=launch_direction, position_probe_mm=position_probe_mm,
+        angle_probe_rad=angle_probe_rad,
+    )
+
+
+def l1_map_from_returns(
+    returns: Sequence[TraceResult], *, energy_per_charge_v: float,
+    launch_direction: int, position_probe_mm: float, angle_probe_rad: float,
+) -> dict[str, Any]:
+    """Reduce five observed returns with the same map used by sampled traces.
+
+    The producer owns source/clock authentication and stopping evidence. This
+    numerical reduction alone never grants field or workpoint qualification.
+    """
+    if (len(returns) != 5 or launch_direction not in (-1, 1)
+            or any(not math.isfinite(value) or value <= 0 for value in (
+                energy_per_charge_v, position_probe_mm, angle_probe_rad))
+            or any(not isinstance(row, TraceResult)
+                   or not all(math.isfinite(value) for value in vars(row).values())
+                   or not 0 < row.first_return_time_us < row.full_period_us for row in returns)):
+        raise RealFieldL1Error("L1 requires five finite ordered returns and positive probes")
+    center, xp, xm, ap, am = returns
     matrix = np.asarray([
         [
             (xp.first_return_x_mm - xm.first_return_x_mm) / (2.0 * position_probe_mm),
@@ -752,8 +776,11 @@ def refine_sampled_gamma_family(
         (row for row in endpoints if row["field_consistent_endpoint_status"] == "stable_gamma_preflight_complete"),
         key=lambda row: row["mirror_voltages_v"][-1],
     )
+    original_e = [float(row["mirror_voltages_v"][-1]) for row in members]
     brackets = [(left, right) for left, right in zip(stable, stable[1:], strict=False)
-                if left["gamma_objective"] * right["gamma_objective"] < 0]
+                if left["gamma_objective"] * right["gamma_objective"] < 0
+                and not any(left["mirror_voltages_v"][-1] < e < right["mirror_voltages_v"][-1]
+                            for e in original_e)]
     if not brackets:
         raise RealFieldL1Error("field-consistent real-field family contains no stable gamma root bracket")
     trace_tolerance = math.sin(math.radians(target_tolerance))

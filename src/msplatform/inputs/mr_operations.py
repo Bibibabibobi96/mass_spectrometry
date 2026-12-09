@@ -33,6 +33,13 @@ class SampledMirrorVoltageScreenRequest:
         if type(self.workers) is not int or self.workers < 1:
             raise ValueError("Mirror screen workers must be a positive integer")
 
+
+@dataclass(frozen=True)
+class MirrorNativeDiagnosticsRequest:
+    response_manifest: Path
+    voltage_proposal: Path
+    prepared_field_manifest: Path | None = None
+
 @dataclass(frozen=True)
 class StripeOperatingSeedRequest:
     mirror_manifest: Path | None = None

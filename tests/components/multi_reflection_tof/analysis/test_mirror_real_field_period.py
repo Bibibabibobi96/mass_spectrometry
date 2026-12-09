@@ -8,6 +8,10 @@ import unittest
 from pathlib import Path
 
 from msplatform.components.multi_reflection_tof.mirror_period_comparison import (
+    analyze_native_l1_events,
+    build_native_l1_probe_contract,
+    build_period_probe_contract,
+    compare_native_l1_scales,
     compare_period_events,
     fixed_grid_point_qualification,
     load_exact_k_point,
@@ -18,6 +22,65 @@ from msplatform.adapters.simion.mirror_period_observations import read_native_l1
 
 
 class MirrorRealFieldPeriodTest(unittest.TestCase):
+    def test_native_l1_uses_frozen_probes_and_shared_return_reducer(self) -> None:
+        source = dict(path='source.json', exists=True, bytes=1, sha256='A' * 64)
+        period = build_period_probe_contract(energy_centers_ev=[100., 200., 300.], derivative_step_ev=1.,
+            nominal_energy_ev=200., particle_mass_th=2., particle_charge_e=1., probe_y_mm=280.,
+            mirror_voltages_v=[0., -1., -2., 3., 4.], theory_periods_us=[10.] * 9,
+            theory_normalized_period_slopes_per_v=[0.] * 3, source_records={'model': source},
+            source_particle_id=1, time_of_birth_us=0.)
+        for energy in (100., 200., 300.):
+            probe = build_native_l1_probe_contract(period, period_probe_sha256='B' * 64,
+                position_probe_mm=.1, angle_probe_rad=.01, energy_center_ev=energy)
+            self.assertEqual(len(probe['particles']), 10)
+            self.assertEqual({row['energy_ev'] for row in probe['particles']}, {energy})
+            self.assertEqual({row['direction_z'] for row in probe['particles']}, {-1, 1})
+        profile = dict(probe_convergence_scale_factors=[1., 2., 4.], position_probe_mm=.1,
+            angle_probe_rad=.01, maximum_adjacent_gamma_change_degrees=.001,
+            maximum_adjacent_relative_Tbar_change=.01, target_gamma_degrees=90.,
+            maximum_gamma_target_residual_degrees=.01)
+        observations = []
+        for index, scale in enumerate(profile['probe_convergence_scale_factors']):
+            probe = build_native_l1_probe_contract(period, period_probe_sha256='B' * 64,
+                position_probe_mm=.1 * scale, angle_probe_rad=.01 * scale)
+            events = {}
+            for particle in probe['particles']:
+                direction = particle['direction_z']
+                kind = particle['probe_kind']
+                first_x = particle['initial_alpha_rad']
+                first_alpha = -particle['initial_x_mm']
+                for phase, turns in (('first_return', 1), ('full_return', 2)):
+                    vz = direction * (-1 if turns == 1 else 1)
+                    events[particle['particle_id'], phase] = dict(particle_id=particle['particle_id'], phase=phase,
+                        turns=turns, energy_ev=200., time_us=float(turns), x_mm=first_x, y_mm=281.,
+                        vx_mm_us=first_alpha, vy_mm_us=0., vz_mm_us=vz, reference_energy_ev=200.25,
+                        launch_energy_ev=200.25, nominal_readback_delta_ev=.25, relativity=0)
+            sha = str(index + 1) * 64
+            analysis = analyze_native_l1_events(probe, events, native_probe_sha256=sha)
+            self.assertEqual(analysis['directions']['-1']['gamma_degrees'], 90.)
+            self.assertEqual(analysis['directions']['1']['particles']['center']['first_return']['y_mm'], 281.)
+            self.assertIn('not_candidate', analysis['qualification'])
+            observations.append(dict(probe=probe, probe_sha256=sha, analysis=analysis))
+        compared = compare_native_l1_scales(profile, observations,
+            native_profile={'tbar_relative_change_absolute_floor_us_per_mm2': 1e-6})
+        self.assertEqual(compared['probe_convergence']['status'], 'pass')
+        import copy
+        bad = copy.deepcopy(observations)
+        bad[-1]['analysis']['directions']['1']['gamma_degrees'] += .1
+        self.assertEqual(compare_native_l1_scales(profile, bad,
+            native_profile={'tbar_relative_change_absolute_floor_us_per_mm2': 1e-6})['probe_convergence']['status'], 'fail')
+        bad = copy.deepcopy(observations)
+        bad[-1]['probe_sha256'] = 'F' * 64
+        with self.assertRaisesRegex(ValueError, 'identity'):
+            compare_native_l1_scales(profile, bad, native_profile={'tbar_relative_change_absolute_floor_us_per_mm2': 1e-6})
+        for mutate in ('energy', 'missing', 'probe'):
+            changed_events, changed_probe = copy.deepcopy(events), copy.deepcopy(probe)
+            if mutate == 'energy': changed_events[1, 'first_return']['launch_energy_ev'] = 201.
+            if mutate == 'missing': del changed_events[1, 'first_return']
+            if mutate == 'probe': changed_probe['particles'][0]['initial_x_mm'] = 99.
+            with self.subTest(mutate=mutate), self.assertRaises(ValueError):
+                analyze_native_l1_events(changed_probe, changed_events, native_probe_sha256='3' * 64)
+
     def test_loads_explicit_selection_from_multiple_exact_k_roots(self) -> None:
         point = {"mirror_voltages_v": [0.0, -1.0, -2.0, 3.0, 4.0]}
         l0 = {"electrode_voltages_v": point["mirror_voltages_v"]}

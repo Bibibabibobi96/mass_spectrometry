@@ -13,7 +13,7 @@ NATIVE_RESOURCES = frozenset({
     "native_terminal_recording.lua",
     "collision_hs1_gas.lua", "collision_sds_binding.lua", "rf_ip_gas_selection.lua", "rf_ip_tracing_hs1.lua",
     "mr_transport.lua", "mr_electrode_voltages.lua", "run_iob_flight.lua", "build_native_corridor_iob.lua",
-    "mirror_cycle_counter.lua",
+    "mirror_cycle_counter.lua", "mr_mirror_diagnostic.lua",
     "export_axis_basis.lua",
     "export_axis_field_profiles.lua", "export_accelerator_vector_field_samples.lua",
     "ip_runtime.lua", "ip_build_workbench.lua", "ip_probe_native_field.lua", "ip_extraction_force_audit.lua",

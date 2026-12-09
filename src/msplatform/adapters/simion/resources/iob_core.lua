@@ -20,7 +20,8 @@ local neutral_sampled_tracing=spec.role=='neutral_sampled_tracing_iob' or spec.r
 local sampled_tracing=spec.role=='ip_mr_sampled_tracing_iob' or neutral_sampled_tracing
 local assembly_pulse_tracing=spec.role=='assembly_pulse_tracing_iob'
 local static_tracing=spec.role=='static_world_tracing_iob'
-local component_tracing=assembly_pulse_tracing or static_tracing or sampled_tracing or joint_ip_tracing or spec.role=='independent_rf_tracing_iob' or spec.role=='independent_oa_tracing_iob' or spec.role=='dual_cone_tracing_iob'
+local regional_static=spec.role=='regional_static_tracing_iob'
+local component_tracing=regional_static or assembly_pulse_tracing or static_tracing or sampled_tracing or joint_ip_tracing or spec.role=='independent_rf_tracing_iob' or spec.role=='independent_oa_tracing_iob' or spec.role=='dual_cone_tracing_iob'
 local tracing_role=component_tracing
 local independent_oa=spec.role=='independent_oa_geometry_iob_build'
 local joint_rf_ip=spec.role=='rf_ip_geometry_iob_build'
@@ -243,6 +244,11 @@ local function verify_fractional_component(item,row)
       for j=1,3 do expected=expected+row.rotation[k][j]*pitch[j]*q[j] end
       assert(near(value,expected),'RF point differs from original rigid transform')
     end
+  end
+  if regional_static then
+    assert(row.path:match('%.pa$') and item.pa.potential_type=='electric' and item.pa.symmetry=='3dplanar[x]',
+      'regional static tracing requires an electric x-symmetric standalone PA')
+    return
   end
   local static_voltages=nil
   if static_tracing then
@@ -535,7 +541,7 @@ if mode=='verify' or mode=='verify_geometry' or mode=='verify_model' or mode=='v
     -- The complete RF slot path/grid/pose, electrode map, metal/vacuum and
     -- fractional witnesses were checked above. TOF interface/priority probe
     -- definitions do not describe an independent RF instrument.
-    print((neutral_sampled_tracing and 'NEUTRAL_SAMPLED_TRACING_COLD=PASS INSTANCES=' or sampled_tracing and 'IP_MR_SAMPLED_TRACING_COLD=PASS INSTANCES=' or joint_ip_tracing and 'RF_IP_TRACING_COLD=PASS INSTANCES=' or dual_cone and 'DUAL_CONE_TRACING_COLD=PASS INSTANCES=' or spec.role=='independent_oa_tracing_iob' and 'INDEPENDENT_OA_TRACING_COLD=PASS INSTANCES=' or 'INDEPENDENT_RF_TRACING_COLD=PASS INSTANCES=')..count..' FLY=False REFINE=False')
+    print((regional_static and 'REGIONAL_STATIC_TRACING_COLD=PASS INSTANCES=' or neutral_sampled_tracing and 'NEUTRAL_SAMPLED_TRACING_COLD=PASS INSTANCES=' or sampled_tracing and 'IP_MR_SAMPLED_TRACING_COLD=PASS INSTANCES=' or joint_ip_tracing and 'RF_IP_TRACING_COLD=PASS INSTANCES=' or dual_cone and 'DUAL_CONE_TRACING_COLD=PASS INSTANCES=' or spec.role=='independent_oa_tracing_iob' and 'INDEPENDENT_OA_TRACING_COLD=PASS INSTANCES=' or 'INDEPENDENT_RF_TRACING_COLD=PASS INSTANCES=')..count..' FLY=False REFINE=False')
     return
   end
   -- SIMION 2020 official lua_simion.wb.html#simion.wb..find_at:

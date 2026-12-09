@@ -150,6 +150,23 @@ class ResponseBasisTests(unittest.TestCase):
 
 
 class TrajectoryTests(unittest.TestCase):
+    def test_observed_returns_use_the_same_transverse_reduction(self) -> None:
+        def result(x, alpha, extra):
+            return sampled.TraceResult(1., 2. + extra, x, alpha, 0., 0.)
+        dx, da = .01, .001
+        returns = (result(0., 0., 0.), result(0., -.5*dx, 3*dx*dx),
+                   result(0., .5*dx, 3*dx*dx), result(2*da, 0., 12*da*da),
+                   result(-2*da, 0., 12*da*da))
+        report = sampled.l1_map_from_returns(returns, energy_per_charge_v=100.,
+            launch_direction=1, position_probe_mm=dx, angle_probe_rad=da)
+        self.assertAlmostEqual(report['gamma_degrees'], 90.)
+        self.assertAlmostEqual(report['determinant'], 1.)
+        self.assertAlmostEqual(report['Tbar_xx_us_per_mm2'], 3., places=8)
+        for bad in (returns[:-1], (sampled.TraceResult(2., 1., 0., 0., 0., 0.), *returns[1:])):
+            with self.assertRaises(RealFieldL1Error):
+                sampled.l1_map_from_returns(bad, energy_per_charge_v=100.,
+                    launch_direction=1, position_probe_mm=dx, angle_probe_rad=da)
+
     def test_l1_probe_reports_failed_probe_identity(self) -> None:
         field = CombinedField(harmonic_basis(), (1.0, 0.0, 0.0, 0.0))
         with patch(
@@ -205,6 +222,18 @@ class TrajectoryTests(unittest.TestCase):
 
 
 class ContinuousSampledGammaTests(unittest.TestCase):
+    def test_root_bracket_cannot_cross_a_rejected_original_slice(self):
+        inputs = self.inputs()
+        inputs['family']['members'].append(dict(l0_feasible=False, mirror_voltages_v=[0., 1., 2., 3., 5.]))
+        def gamma(_basis, voltages, **_kwargs):
+            return dict(objective_mean_trace_half=-1. if voltages[-1] == 0 else 1.,
+                        directional_gamma_degrees=[90., 90.])
+        with (patch.object(sampled, '_gamma_sample', side_effect=gamma),
+              patch.object(sampled, '_refine_sampled_gamma_bracket') as refine,
+              self.assertRaisesRegex(RealFieldL1Error, 'no stable gamma root bracket')):
+            sampled.refine_sampled_gamma_family(**inputs)
+        refine.assert_not_called()
+
     def inputs(self):
         basis = harmonic_basis()
         centre = int(np.flatnonzero(basis.x_mm == 0)[0])

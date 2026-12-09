@@ -324,12 +324,15 @@ def calculate(request: OaDesignRequest | ReferenceTraceRequest | ReferenceFieldR
         return calculate_ideal_rf_mass_filter_analysis(request, **execution_options)
     from msplatform.inputs.mr_operations import (
         BunchPulseScheduleRequest, ExactKOperatingPointRequest, FixedGridVoltageCorrectionRequest,
-        MirrorFamilyRequest, MirrorResponseBasisRequest, SampledMirrorVoltageScreenRequest,
+        MirrorFamilyRequest, MirrorNativeDiagnosticsRequest, MirrorResponseBasisRequest, SampledMirrorVoltageScreenRequest,
         StripeOperatingSeedRequest, TimestepConvergenceRequest,
     )
     if type(request) is MirrorResponseBasisRequest:
         from msplatform.applications.mr_field_execution import run_mirror_response_basis
         return run_mirror_response_basis(request, **execution_options)
+    if type(request) is MirrorNativeDiagnosticsRequest:
+        from msplatform.applications.mr_mirror_diagnostic import run_native_diagnostics
+        return run_native_diagnostics(request, **execution_options)
     if type(request) in (MirrorFamilyRequest, SampledMirrorVoltageScreenRequest,
                          ExactKOperatingPointRequest, StripeOperatingSeedRequest,
                          FixedGridVoltageCorrectionRequest, TimestepConvergenceRequest, BunchPulseScheduleRequest):

@@ -128,3 +128,134 @@ def write_trial_inputs(*, accelerator_pulse_mode, accelerator_pulse_requested, a
     priority_path = sidecar_path.parent / "native_corridor_priority_contract.lua"
     priority_path.write_text(priority_lua, encoding="utf-8", newline="\n")
     return scientific_event_output, locator_path, priority_path, writer_path, reconciliation_path
+
+
+def prepare_mirror_diagnostic_wire(*, binding, probe, trajectory_profile, maximum_flight_us,
+                                   run_directory, workbench_directory=None):
+    """Plan the regional bare-mirror diagnostic; caller authenticates held sources."""
+    from pathlib import Path
+    from msplatform.adapters.simion.lua_serialization import lua_value
+    from msplatform.adapters.simion.particle_source_wire import render_standard_beams
+    from msplatform.adapters.simion.resources import native_resource_path, structural_seed_path
+    from msplatform.execution.resources import resource_path
+    from msplatform.io.manifest_records import file_record
+    import math
+    import ntpath
+
+    if binding.get('schema_version') != 1 or binding.get('role') != 'mrtof_paired_mirror_operating_field':
+        raise ValueError('current composed mirror field binding required')
+    voltages = binding.get('mirror_voltages_v')
+    if not isinstance(voltages, (list, tuple)) or len(voltages) != 5 or any(
+        isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v) for v in voltages
+    ) or voltages[0] != 0:
+        raise ValueError('five finite mirror voltages with grounded A required')
+    if probe.get('status') != 'prepared' or probe.get('mirror_voltages_v') != list(voltages):
+        raise ValueError('prepared probe must bind the same mirror voltages')
+    probe_roles = {'mrtof_bare_mirror_real_field_period_probe': (2, 'period'),
+                   'mrtof_native_simion_transverse_l1_probe': (1, 'native_l1')}
+    role = probe_roles.get(probe.get('role'))
+    if not role or probe.get('schema_version') != role[0]:
+        raise ValueError('current period or native L1 probe required')
+    quality, step, flight = (_finite(trajectory_profile['trajectory_quality'], 'quality'),
+                             _finite(trajectory_profile['maximum_step_us'], 'maximum step'),
+                             _finite(maximum_flight_us, 'maximum flight'))
+    if min(quality, step, flight) <= 0:
+        raise ValueError('positive flight controls required')
+    windows = binding.get('refinement_windows')
+    parent = binding.get('parent')
+    if not isinstance(parent, dict) or not isinstance(windows, list) or not 1 <= len(windows) <= 9:
+        raise ValueError('one parent and ordered refinement windows required')
+    levels = [parent, *windows]
+    if len({ntpath.normcase(ntpath.normpath(str(level.get('pa_path', '')))) for level in levels}) != len(levels):
+        raise ValueError('regional PA paths must be unique')
+    names = set()
+    def scalar(level, window=False):
+        path = level.get('pa_path')
+        grid = level.get('grid')
+        if not isinstance(path, str) or not Path(path).is_absolute() or not path.lower().endswith('.pa'):
+            raise ValueError('absolute composed PA path required')
+        if not isinstance(grid, dict):
+            raise ValueError('complete regional grid required')
+        origin, pitch, dims = (grid.get(k) for k in ('origin_mm', 'pitch_mm', 'dimensions'))
+        if any(not isinstance(x, (list, tuple)) or len(x) != 3 for x in (origin, pitch, dims)):
+            raise ValueError('regional grid triples required')
+        if any(isinstance(v, bool) or not isinstance(v, (int,float)) or not math.isfinite(v) for v in [*origin,*pitch]) or any(v <= 0 for v in pitch) or any(type(v) is not int or v < 3 for v in dims) or origin[0] != 0:
+            raise ValueError('invalid x-symmetric grid')
+        value = dict(mode='native_static_pa', scalar_pa=path, origin_mm=origin, pitch_mm=pitch, dimensions=dims, symmetry='x')
+        if window:
+            name=level.get('name'); box=level.get('active_box_mm')
+            if not isinstance(name,str) or not name or name in names or not isinstance(box,list) or len(box)!=3:
+                raise ValueError('unique regional window and active box required')
+            names.add(name)
+            for i,axis in enumerate(box):
+                if not isinstance(axis,(list,tuple)) or len(axis)!=2 or any(isinstance(v,bool) or not isinstance(v,(int,float)) or not math.isfinite(v) for v in axis) or axis[0]>=axis[1]:
+                    raise ValueError('invalid active box')
+                lower=(axis[0]-origin[i])/pitch[i]; upper=(axis[1]-origin[i])/pitch[i]
+                if i==0: lower=0; upper=max(abs(axis[0]),abs(axis[1]))/pitch[0]
+                if (i!=0 and math.floor(lower)-1<0) or math.ceil(upper)+1>=dims[i]:
+                    raise ValueError('active box lacks gradient halo')
+            value.update(name=name,active_box_mm=box)
+        return value
+    scalar_levels=[scalar(parent), *(scalar(w,True) for w in windows)]
+    labels=[parent.get('level_label','parent'), *(w.get('level_label') for w in windows)]
+    if any(not isinstance(v,str) or not v for v in labels) or len(set(labels))!=len(labels):
+        raise ValueError('unique level labels required')
+    for i,w in enumerate(windows):
+        if w.get('parent_label') not in labels or w.get('parent_label') == labels[i+1]:
+            raise ValueError('window parent must name a different declared level')
+    if not isinstance(binding.get('geometry_record'),dict) or not isinstance(binding.get('materialization_receipts'),list) or len(binding['materialization_receipts'])!=len(levels):
+        raise ValueError('geometry and one composition receipt per level required')
+    particles=probe.get('particles')
+    if not isinstance(particles,list) or not particles or [p.get('particle_id') for p in particles] != list(range(1,len(particles)+1)):
+        raise ValueError('ordered complete probe particle IDs required')
+    beams=[]
+    for particle in particles:
+        xyz=particle['position_project_mm']; direction=particle['direction_project']
+        if len(xyz)!=3 or len(direction)!=3 or particle.get('time_of_birth_us')!=0:
+            raise ValueError('explicit probe position, direction and epoch required')
+        beams.append(dict(tob=0,mass=probe['particle_mass_th'],charge=probe['particle_charge_e'],
+                          x=xyz[0],y=xyz[1],z=xyz[2],direction=direction,
+                          ke=particle['energy_ev'] if role[1]=='native_l1' else particle['target_energy_ev'],cwf=1,color=0))
+    root=Path(run_directory); wbroot=Path(workbench_directory or run_directory)
+    iob=wbroot/'mirror_diagnostic.iob'; seed=root/'inputs'/'seed.iob'; spec_path=root/'inputs'/'regional_iob.lua'
+    native_path=resource_path('native_run_path.lua'); wrapper=native_resource_path('build_tracing_iob.lua')
+    slots=[0,*range(len(windows),0,-1)]
+    rows=[]
+    for index,level_index in enumerate(slots,1):
+        field=scalar_levels[level_index]; origin=field['origin_mm']; pitch=field['pitch_mm']; dims=field['dimensions']
+        rows.append(dict(role=labels[level_index],instance_index=index,priority_number=index,path=field['scalar_pa'],
+                         grid=dict(zip(('nx','ny','nz'),dims),**dict(zip(('dx_mm','dy_mm','dz_mm'),pitch))),
+                         rotation=[[1,0,0],[0,1,0],[0,0,1]],
+                         placement=dict(x_mm=origin[0],y_mm=origin[1],z_mm=origin[2],az_deg=0,el_deg=0,rt_deg=0,scale=1)))
+    boots=[str(seed.parent/f'iob_seed_placeholder_{i:02d}.pa0') for i in range(1,len(rows)+1)]
+    spec=dict(schema_version=1,role='regional_static_tracing_iob',instances=rows,seed_iob=str(seed),
+              output_iob=str(iob),bootstrap_paths=boots,response_fields=[])
+    routing=dict(parent_index=1,windows=[dict(instance_index=slots.index(i),active_box_mm=windows[i-1]['active_box_mm']) for i in range(1,len(levels))])
+    # Python slot offsets are zero-based; Lua WB indices are one-based.
+    for row in routing['windows']: row['instance_index']+=1
+    field=dict(scalar_levels[0],refinement_windows=scalar_levels[1:],
+               collision_pa_path=parent['pa_path'],
+               collision_geometry_pa_paths=[window['pa_path'] for window in windows])
+    operating=dict(schema_version=1,role='mr_mirror_native_diagnostic',dynamics=dict(kinematics='nonrelativistic',relativity=0),
+                   probe_kind=role[1],probe_contract=probe,trajectory_quality=quality,maximum_step_us=step,
+                   maximum_flight_us=flight,static_field=field,instance_routing=routing)
+    program=iob.with_suffix('.lua'); fly2=iob.with_suffix('.fly2'); seed_source=structural_seed_path(len(rows))
+    materials={str(spec_path):'return '+lua_value(spec)+'\n',str(program.with_suffix('.operating_point.lua')):'return '+lua_value(operating)+'\n',str(fly2):render_standard_beams(beams)}
+    copies={str(seed):str(seed_source),str(program):str(native_resource_path('mr_mirror_diagnostic.lua')),
+            str(program.with_suffix('.scalar_field_adapter.lua')):str(native_resource_path('scalar_field_adapter.lua')),
+            str(program.with_suffix('.native_terminal_recording.lua')):str(native_resource_path('native_terminal_recording.lua'))}
+    args=lambda mode:['--nogui','--noprompt','lua',str(wrapper),str(spec_path),mode,str(native_path)]
+    required=[binding['geometry_record'],*binding['materialization_receipts'],
+              *(file_record(path,'required_evidence') for path in [seed_source, wrapper,
+                native_resource_path('iob_core.lua'),native_path,
+                native_resource_path('run_iob_flight.lua'),
+                native_resource_path('mr_mirror_diagnostic.lua'),
+                native_resource_path('scalar_field_adapter.lua'),
+                native_resource_path('native_terminal_recording.lua')])]
+    return dict(materializations=materials,source_copies=copies,required_sources=required,
+                build_arguments=args('build'),verify_arguments=args('verify'),
+                flight_arguments=['--nogui','--noprompt','lua',str(native_resource_path('run_iob_flight.lua')),str(iob)],
+                workbench=str(iob),built_companions=[str(program),str(fly2),
+                    str(program.with_suffix('.operating_point.lua')),
+                    str(program.with_suffix('.scalar_field_adapter.lua')),
+                    str(program.with_suffix('.native_terminal_recording.lua'))])

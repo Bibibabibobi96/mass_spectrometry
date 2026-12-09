@@ -26,6 +26,22 @@
 实际封存采样步长为 1 mm，不能冒充当前科学筛选合同的 0.5 mm；公开筛选现于计算前拒绝该不符。
 原样本与日志保留为诊断输入，不改旧身份。局部区间独立诊断 17 次细化、2170.656 秒后未达 Γ 门槛，
 最佳试点双向约 90.4504°，不是工作点；它不证明其它连续分支无解。该次进程自然退出 0、租约已释放。
+后续 Γ 区间也不能跨过原族中已拒绝的切片；拒绝记录仍保留，不因过滤后相邻就认定连续。
+
+当前公共 `calculate(MirrorNativeDiagnosticsRequest(...))` 可提交一个明确未合格的五电压作者 proposal，
+绑定同 Store 的原 response、exact-K 和物理模型，再分为单套 PA 物化及 bare-mirror period/L1 观察。
+它不把 1 mm 诊断当作 0.5 mm 科学筛选通过。已封物化可显式冷复用，预算分别计一套 PA／附件及声明开销；
+本机现有一套为 1,088,423,144 B，实际原生峰值与停止证据须由首次运行记录。失败周期门槛不派后续 L1。
+原生、采样轨迹共用同一返回映射 reducer；观察解析、三尺度比较和源／预算拒绝已做定向软件验证，
+不代表真实 Store、Workbench、碰撞、OA 母群或工作点接续已通过。
+
+区域碰撞实例采用同一套已合成层，不把 B/C/D/E 四响应伪称四个碰撞角色。区域入口通过
+SIMION 官方 [instance_adjust](https://simion.com/info/workbench_program_extensions.html#segment.instance_adjust)
+仅将不应使用的当前候选 `ion_instance` 置 0；按原 active-box 顺序只保留目标层，避免 PA halo
+覆盖与电场责任区不一致。官方 [Multiple PAs](https://simion.com/info/multiple_pas.html#programmatically-controlling-pa-instance-priority)
+及本机 SIMION 2020 `examples/bender_cut/bend.lua` 提供该支持路径（8.2，自 2017-02-14；2026-12-09 查阅）。
+冷开只证明路径、网格和位姿；槽位不充当优先级证据，假对象测试不充当实际碰撞选择实证。
+能量读回使用同一公共 recorder 的三速度／质量官方转换；显式经典动力学、原 1e-9 eV 门槛不变。
 
 2026-12-01：历史prepared-run的聚合完成证据读取不再调用 `git show` 或接受 `trusted_repo_root`。仅接受manifest绑定且当前字节经校验的已审阅固定版本；未知／篡改版本保守重算。28项续跑测试通过，含禁止Git调用断言，未启动商业native。
 
