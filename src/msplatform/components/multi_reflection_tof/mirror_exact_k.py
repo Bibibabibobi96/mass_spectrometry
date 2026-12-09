@@ -238,6 +238,10 @@ def solve_sampled_drift_period(contract, axis_basis, mirror, e_bracket_v, *, e_t
     if not lower <= low < high <= upper or ratio_tol <= 0 or voltage_tol <= 0:
         raise ModelContractError("K solve requires a valid E-voltage bracket and positive tolerances")
     energy = opts["energies_v"][1]
+    slow_energy = _finite(contract["prism_transport"]["energy_partition"]["drift_kinetic_energy_ev"],
+                          "source slow energy")
+    if slow_energy <= 0.0:
+        raise ModelContractError("K solve requires a positive source slow energy")
     shape = build_native_stripe_shape_selection(contract).shape_root
 
     def evaluate(voltage):
@@ -248,7 +252,7 @@ def solve_sampled_drift_period(contract, axis_basis, mirror, e_bracket_v, *, e_t
         stripe, state, kappa_prime = _stripe_on_target_state(contract, shape,
             energy_per_charge_v=energy, mirror_reduced_period_mm_per_sqrt_v=period)
         return dict(voltages_v=fitted["mirror_voltages_v"][1:], axial_energy_per_charge_v=energy,
-                    reduced_period_mm_per_sqrt_v=period,
+                    target_slow_energy_per_charge_v=slow_energy, reduced_period_mm_per_sqrt_v=period,
                     normalized_period_slopes_per_v=fitted["normalized_period_slopes_per_v"],
                     turning_points_mm=fitted["turning_points_mm"], stripe_seed_biases_v=stripe.stripe_biases_v, stripe_spatial_return_derivative=kappa_prime,
                     target_period_ratio=target, calculated_period_ratio=state.predicted_oscillation_count,

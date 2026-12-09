@@ -385,6 +385,7 @@ class OperatingPointTests(unittest.TestCase):
         # voltage changes the mirror period without changing birth energy.
         axis = AxisFieldResponseBasis(z, np.column_stack((-2*z, 0*z, 0*z, -2*z)), 1.)
         contract = dict(nominal=dict(target_drift_period_ratio=2.5, fast_path_symmetry=OPPOSITE_MIRROR_TURN),
+                        prism_transport=dict(energy_partition=dict(drift_kinetic_energy_ev=5.)),
                         mirror=dict(theory_requirements=dict(exact_k_operating_point_selection=dict(
                             maximum_abs_numerical_k_residual=1e-7, maximum_root_iterations=50))))
         mirror = dict(voltages_v=[1., 0., 0., .6], fit_options=dict(
@@ -405,6 +406,7 @@ class OperatingPointTests(unittest.TestCase):
             solved = mirror_exact_k.solve_sampled_drift_period(contract, axis, mirror, (.5, 1.5), e_tolerance_v=1e-10)
             self.assertAlmostEqual(solved["voltages_v"][-1], 1., places=5)
             self.assertEqual(solved["axial_energy_per_charge_v"], 9.)
+            self.assertEqual(solved["target_slow_energy_per_charge_v"], 5.)
             self.assertAlmostEqual(solved["calculated_period_ratio"], 2.5)
             with self.assertRaisesRegex(ValueError, "does not contain"):
                 mirror_exact_k.solve_sampled_drift_period(contract, axis, mirror, (1.3, 1.5), e_tolerance_v=1e-10)
@@ -433,7 +435,6 @@ class OperatingPointTests(unittest.TestCase):
             # assembly. The prism is still defined in MR coordinates.
             contract = {"prism_transport": {"first_prism": {"electrode_id": 16,
                 "entry_reference": {"direction_project": [0, 0, -1]}},
-                "energy_partition": {"drift_kinetic_energy_ev": 5},
                 "two_prism_injection_l0": {"voltage_polarity_contract": {
                     "current_initial_search_window_v": {"prism_1": [100, 300]}}}},
                 "prisms": {"electrodes": [{"id": 16, "x_bands_mm": [[-12, -2], [2, 12]],
@@ -442,6 +443,8 @@ class OperatingPointTests(unittest.TestCase):
                 FramedPosition("mr", (0., -50., 0.))).coordinates_mm),
                 velocity_m_s=[0., 0., -speed], mass_kg=mass, charge_state=1)
             (root / "oa_focus.json").write_text(json.dumps({"reference_state": focus}))
+            saved_drift = root / "drift_period.json"
+            saved_drift.write_text(json.dumps({"target_slow_energy_per_charge_v": 5.}))
             composition = dict(composition=dict(instances=[dict(
                 component_id="multi_reflection_tof", transform=pose.to_contract())]))
             registry = {v.run: v for v in (oa, mirror, drift)}
@@ -453,6 +456,10 @@ class OperatingPointTests(unittest.TestCase):
                 ray = plan_first_prism_seed(store, drift)
                 self.assertAlmostEqual(ray.prism_bias_v, sqrt(5 * 4000))
                 self.assertEqual((ray.entry_edge_index, ray.exit_edge_index), (2, 0))
+                saved_drift.write_text("{}")
+                with self.assertRaisesRegex(ValueError, "drift-energy target is absent"):
+                    plan_first_prism_seed(store, drift)
+                saved_drift.write_text(json.dumps({"target_slow_energy_per_charge_v": 5.}))
                 focus["position_mm"][1] += 3.
                 (root / "oa_focus.json").write_text(json.dumps({"reference_state": focus}))
                 with self.assertRaisesRegex(ValueError, "reference ray inside the gap"):

@@ -395,6 +395,8 @@ def plan_first_prism_seed(store, drift: Workpoint):
         if (mirror.step, oa.step) != (Step.MIRROR, Step.OA_FOCUS) or mirror.design != oa.design or oa.design != drift.design:
             raise ValueError("first prism requires the same measured OA focus")
         focus = load_json_object(store.inspect_run(oa.run) / "oa_focus.json")["reference_state"]
+        drift_result = load_json_object(store.inspect_run(current.run) / "drift_period.json")
+        slow = drift_result.get("target_slow_energy_per_charge_v")
         inputs = held.enter_context(store.claim_verified(oa.design.inputs))
         contract = read_current_physical_model(inputs / "physical_model.json").document
         to_mr = _mr_mount(store, oa.design).inverse()
@@ -409,9 +411,8 @@ def plan_first_prism_seed(store, drift: Workpoint):
         raise ValueError("first-prism planar seed needs matched faces and a reference ray inside the gap")
     triangle = list(zip(front[::2], front[1::2], strict=True))
     energy = focus["mass_kg"] * (vy**2 + vz**2) / (2 * abs(focus["charge_state"]) * ELEMENTARY_CHARGE_C)
-    slow = block["energy_partition"]["drift_kinetic_energy_ev"]
-    if not 0 < slow < energy:
-        raise ValueError("first-prism drift-energy target lies outside the measured planar energy")
+    if type(slow) not in (int, float) or not 0 < slow < energy:
+        raise ValueError("first-prism drift-energy target is absent or outside the measured planar energy")
     bounds = block["two_prism_injection_l0"]["voltage_polarity_contract"]["current_initial_search_window_v"]["prism_1"]
     sign = 1 if focus["charge_state"] > 0 else -1
     if sign < 0:
