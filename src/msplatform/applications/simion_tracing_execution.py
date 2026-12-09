@@ -865,9 +865,21 @@ def execute_assembly_pulse(session, *, plan, compiled, geometry, workpoints, dri
             iob_record = file_record(session.canonical_path(iob), 'solver_native_binary')
             verify_record('saved Assembly tracing IOB', iob_record)
             borrowed.append(iob_record)
+    return fly_assembly_pulse(session, plan=plan, geometry=geometry, drive=drive, physical_sha=physical_sha,
+        iob=iob, binary=binary, build_metadata=build_metadata, records=records,
+        immutable_inputs=(*borrowed, *solved_records), limits=limits, allow_asynchronous_io=allow_asynchronous_io)
+
+
+def fly_assembly_pulse(session, *, plan, geometry, drive, physical_sha, iob, binary, build_metadata,
+                       records, immutable_inputs, limits, allow_asynchronous_io):
+    """Fly the cold-verified workbench and publish the existing typed trace product."""
+    from msplatform.adapters.simion.tracing_collection import collect_tracing_logs
+    from msplatform.io.manifest_records import file_record
+
+    executable = session.context.tools['simion']
     args = tracing_fly_arguments(executable, iob, allow_asynchronous_io=allow_asynchronous_io)
     session.run_process('fly', executable=executable, arguments=args[1:], role='SIMION', stage='fly', limits=limits,
-                        immutable_input_records=_unique_inputs([*borrowed, *solved_records, *records.values()]))
+                        immutable_input_records=_unique_inputs([*immutable_inputs, *records.values()]))
     ordinal = session.expected_operation_ids.index('fly') + 1
     stdout = session.log_dir/f'operation_{ordinal:04d}.stdout.log'
     records['native_stdout'] = file_record(session.canonical_path(stdout), 'required_evidence')

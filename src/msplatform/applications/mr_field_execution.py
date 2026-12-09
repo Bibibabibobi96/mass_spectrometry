@@ -702,6 +702,30 @@ def prepare_transport_workbench(session, prepared, *, geometry_identity, source_
                                 iob_record, *prepared['field_records']])
 
 
+def execute_transport_pulse(session, *, prepared, trace_plan, geometry, drive, physical_sha,
+                            geometry_identity, source_identity, limits, allow_asynchronous_io, borrowed=()):
+    """Continue the managed MR run from preparation to a single native Fly."""
+    from msplatform.adapters.simion.resources import native_resource_path
+    from msplatform.adapters.simion.terminal_recording import append_terminal_recorder
+    from msplatform.applications.simion_tracing_execution import fly_assembly_pulse
+    from msplatform.io.manifest_records import verify_record
+
+    recorder = native_resource_path('native_terminal_recording.lua')
+    recorder_record = file_record(recorder, 'required_evidence')
+    program = append_terminal_recorder(prepared['program'], recorder_source=recorder.read_text(encoding='utf-8-sig'),
+                                       native_run=session.run_id)
+    verify_record('transport terminal recorder', recorder_record)
+    binary = file_record(session.context.tools['simion'], 'solver_native_binary')
+    iob, guards = prepare_transport_workbench(session, dict(prepared, program=program),
+        geometry_identity=geometry_identity, source_identity=source_identity,
+        source_rows=trace_plan['native_source_rows'], limits=limits, allow_asynchronous_io=allow_asynchronous_io,
+        borrowed=(*borrowed, recorder_record))
+    metadata = dict(prepared['observations'], terminal_evidence=dict(schema_version=1, native_run=session.run_id))
+    return fly_assembly_pulse(session, plan=trace_plan, geometry=geometry, drive=drive, physical_sha=physical_sha,
+        iob=iob, binary=binary, build_metadata=metadata, records={}, immutable_inputs=guards,
+        limits=limits, allow_asynchronous_io=allow_asynchronous_io)
+
+
 def hold_sampled_mirror_response_pair(held: ExitStack, artifact_store: ArtifactStore, response_manifest: Path,
                                       *, oa_focus_run=None):
     """Reopen a stopped same-Store regional response without accepting legacy CSV."""

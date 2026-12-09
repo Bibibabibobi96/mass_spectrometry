@@ -83,6 +83,44 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
         self.loader.start()
         self.addCleanup(self.loader.stop)
 
+    def test_transport_fly_uses_prepared_iob_and_common_publication(self):
+        from msplatform.applications import simion_tracing_execution as shared
+
+        binary = self.root / "fixture.exe"
+        iob = self.root / "fixture.iob"
+        for path in (binary, iob):
+            path.write_bytes(path.name.encode())
+        sealed_iob = file_record(iob, "solver_native_binary")
+        calls = []
+        ids = ("raster_world_collision", "build_world_collision", "build_tracing_iob", "verify_tracing_iob", "fly")
+        def child(name, **args):
+            calls.append((name, args))
+            (self.root / "operation_0005.stdout.log").write_bytes(b"synthetic test receipt")
+        session = SimpleNamespace(run_id="transport-test", context=SimpleNamespace(tools={"simion": binary}),
+            expected_operation_ids=ids, log_dir=self.root, canonical_path=Path, run_process=child)
+        plan = dict(rows=[dict(particle_id=42)], native_source_rows=[{"native_row": 42}],
+                    flight={}, source_provenance={})
+        payload = dict(prepared=dict(program="-- pulse", observations={}), trace_plan=plan,
+                       geometry=dict(native_frame_id="instrument"), drive=dict(clock={}), physical_sha="fixture",
+                       geometry_identity={}, source_identity={}, limits={}, allow_asynchronous_io=None)
+        publisher = SimpleNamespace(data_integrity={"status": "synthetic"})
+        with (patch.object(fields, "prepare_transport_workbench", return_value=(iob, [sealed_iob])) as prepare,
+              patch("msplatform.adapters.simion.tracing_collection.collect_tracing_logs", return_value={}) as collect,
+              patch.object(shared, "_publish_split_particle_data", return_value=(publisher, "test")) as publish,
+              patch.object(shared, "_publish_tracing_collection", create=True, return_value={}) as publish_facts):
+            result = fields.execute_transport_pulse(session, **payload)
+            self.assertEqual([name for name, _ in calls], ["fly"])
+            self.assertIn(str(iob), calls[0][1]["arguments"])
+            self.assertEqual(calls[0][1]["immutable_input_records"], [sealed_iob])
+            self.assertIn('native_run="transport-test"', prepare.call_args.args[1]["program"])
+            self.assertEqual(prepare.call_args.kwargs["source_rows"], plan["native_source_rows"])
+            self.assertEqual(collect.call_args.kwargs["batches"][0]["build_metadata"]["terminal_evidence"]["native_run"],
+                             "transport-test")
+            self.assertIs(publish.call_args.args[1], plan)
+            self.assertEqual(publish_facts.call_args.kwargs["execution_ids"], [42])
+            self.assertEqual(result["summary"]["native_calls"], len(ids))
+            self.assertEqual(result["summary"]["refine_calls"], 0)
+
     def test_measured_focus_updates_the_assembly_gap_without_moving_mr(self):
         original = json.loads(self.paths['composition_plan'].read_text(encoding='utf-8'))
         source_file = self.root / 'composition_plan.json'
