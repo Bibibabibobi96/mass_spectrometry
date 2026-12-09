@@ -2,16 +2,57 @@
 import copy
 import json
 from pathlib import Path
+import tempfile
 import unittest
 
 from msplatform import assembly, components
+from msplatform.applications.native_tracing import preflight_native
 from msplatform.particle_release import sample_release
 from msplatform.inputs.tracing_author import read_trace_author, validate_trace_input
+from msplatform.physics import CONSTANTS
 from msplatform.adapters.comsol.assembly_trace_inputs import compile_comsol_inputs
 from msplatform.adapters.comsol.assembly_electrostatic_model import _check_report, validate_request
 
 
 class ComsolNativeExampleTests(unittest.TestCase):
+    def test_center_first_release_uses_shared_generator_authority_in_both_preflights(self):
+        examples = Path(__file__).resolve().parents[2] / 'src/msplatform/examples'
+        names = ('oa_split_tof_native_small_v1.json', 'oa_split_tof_comsol_small_v1.json')
+        rows = []
+        with tempfile.TemporaryDirectory() as directory:
+            for name in names:
+                with self.subTest(author=name):
+                    raw = json.loads((examples / name).read_bytes())
+                    release = raw['release']['release_spec']
+                    center = release['geometry']['center_mm']
+                    release['geometry'] = dict(shape='cylinder', center_mm=center, axis='z',
+                                               radius_mm=0.25, height_mm=0.25)
+                    release['sampling'] = dict(strategy='center_first_halton_cylinder_v1',
+                                               kinetic_energy={'center_ev': 5.0, 'full_width_ev': 0.0},
+                                               nominal_direction=[0, 0, 1], angular_full_width_deg=0.0)
+                    path = Path(directory) / name
+                    path.write_text(json.dumps(raw), encoding='utf-8')
+                    inputs = read_trace_author(path).to_dict()
+                    result = preflight_native(inputs, check_host=False)
+                    self.assertTrue(result['implemented'])
+                    self.assertFalse(result['native_verified'])
+                    batch = sample_release(inputs['resolved_release'])
+                    self.assertEqual(batch.rows[0]['position_z_mm'], center[2])
+                    self.assertGreater(batch.rows[0]['velocity_z_m_s'], 0.0)
+                    rows.append(batch.rows)
+                    release['sampling']['constants_id'] = 'unknown_constants_version'
+                    path.write_text(json.dumps(raw), encoding='utf-8')
+                    with self.assertRaisesRegex(ValueError, 'Halton sampling fields are invalid'):
+                        read_trace_author(path)
+            self.assertEqual(rows[0], rows[1])
+            raw = json.loads((examples / names[1]).read_bytes())
+            self.assertEqual(raw['release']['release_spec']['sampling']['constants_id'], CONSTANTS['version'])
+            raw['release']['release_spec']['sampling']['constants_id'] = 'unknown_constants_version'
+            path = Path(directory) / names[1]
+            path.write_text(json.dumps(raw), encoding='utf-8')
+            with self.assertRaises(ValueError):
+                read_trace_author(path)
+
     def test_shared_field_domain_drives_both_native_workpoints(self):
         root = Path(__file__).resolve().parents[2] / 'src/msplatform/examples'
         inputs = read_trace_author(root / 'oa_split_tof_comsol_small_v1.json').to_dict()

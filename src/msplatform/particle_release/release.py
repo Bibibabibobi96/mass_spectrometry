@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any, Callable, Mapping
 
 from ._history import receipt_reader
+from msplatform.contracts.particle_physics import CONSTANTS
 from msplatform.io.file_identity import file_sha256
 from msplatform.particle_release.cylinder import (
     GAUSSIAN_STRATEGY,
@@ -34,6 +35,7 @@ from msplatform.particle_release.continuous_axial_volume import (
     validate_materialized_continuous_axial_volume_release,
 )
 from msplatform.particle_release.dotnet_box import (
+    CONSTANTS_ID as DOTNET_BOX_CONSTANTS_ID,
     STRATEGY as DOTNET_BOX_STRATEGY, generate_dotnet_box_states, validate_dotnet_box_spec,
     materialize_dotnet_box, validate_materialized_dotnet_box,
 )
@@ -65,6 +67,7 @@ class ReleaseHandler:
     generate: ReleaseGenerator
     materialize: ReleaseMaterializer
     validate_receipt: ReceiptValidator
+    constants_version: str | None = None
 
 
 def _materialize_cylinder(spec: Mapping[str, Any], state_table: Path, receipt: Path, spec_record: Mapping[str, Any] | None) -> dict[str, Any]:
@@ -75,11 +78,11 @@ def _materialize_cylinder(spec: Mapping[str, Any], state_table: Path, receipt: P
 RELEASE_HANDLER_REGISTRY: dict[tuple[str, str], ReleaseHandler] = {
     ("box", DOTNET_BOX_STRATEGY): ReleaseHandler(
         validate_dotnet_box_spec, generate_dotnet_box_states,
-        materialize_dotnet_box, validate_materialized_dotnet_box,
+        materialize_dotnet_box, validate_materialized_dotnet_box, DOTNET_BOX_CONSTANTS_ID,
     ),
     ("cylinder", HALTON_STRATEGY): ReleaseHandler(
         validate_cylinder_release_spec, generate_cylinder_release_states,
-        _materialize_cylinder, validate_materialized_cylinder_release,
+        _materialize_cylinder, validate_materialized_cylinder_release, CONSTANTS["version"],
     ),
     ("cylinder", THERMAL_TRANSVERSE_STRATEGY): ReleaseHandler(
         validate_cylinder_release_spec, generate_cylinder_release_states,
@@ -137,6 +140,12 @@ def validate_release_spec(spec: Mapping[str, Any]) -> None:
     handler.validate(spec)
 
 
+def validated_release_constants_version(spec: Mapping[str, Any]) -> str | None:
+    """Return the constants authority declared by the validated generator."""
+    validate_release_spec(spec)
+    return RELEASE_HANDLER_REGISTRY[_release_key(spec)].constants_version
+
+
 def generate_release_states(spec: Mapping[str, Any]) -> list[dict[str, Any]]:
     """Generate canonical states through the closed shape/strategy registry."""
     validate_release_spec(spec)
@@ -184,4 +193,5 @@ def validate_materialized_release(receipt_path: Path) -> dict[str, Any]:
 __all__ = [
     "ROLE", "RELEASE_HANDLER_REGISTRY", "SAMPLER_REGISTRY", "generate_release_states", "materialize_release",
     "materialize_release_from_file", "validate_materialized_release", "validate_release_spec",
+    "validated_release_constants_version",
 ]

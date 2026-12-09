@@ -9,6 +9,7 @@ from msplatform.adapters.comsol.assembly_electrostatic_model import validate_req
 from msplatform.adapters.comsol.geometry_execution import resolve_geometry_request
 from msplatform.assembly.electrostatic_domain import ElectrostaticDomain
 from msplatform.contracts.rigid_transform import FramedPosition, FramedVector, RigidTransform
+from msplatform.particle_release.release import validated_release_constants_version
 from msplatform.physics import CONSTANTS
 
 
@@ -96,7 +97,7 @@ def compile_comsol_inputs(instrument: Any, particles: Any, *, composition: dict,
         raise ValueError('COMSOL requires one species and common birth time per batch')
     releases = release.get('species_requests', [release])
     selected = [item for item in releases if item['species_id'] == rows[0]['species_id']]
-    if len(selected) != 1 or selected[0]['release_spec']['sampling'].get('constants_id') != CONSTANTS['version']:
+    if len(selected) != 1 or validated_release_constants_version(selected[0]['release_spec']) != CONSTANTS['version']:
         raise ValueError('COMSOL source constants version must match the actual birth generator')
     tracing = numerics['tracing']
     validation = tracing['birth_validation']
