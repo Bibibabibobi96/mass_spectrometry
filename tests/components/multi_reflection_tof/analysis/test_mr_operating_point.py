@@ -5,7 +5,7 @@ import unittest
 
 from msplatform.applications.mr_operating_point import (
     Design, Step, Workpoint, align_oa_focus, design_oa_seed, hold_published_workpoint,
-    mirror_turning_bands, publish_workpoint, solve_operating_point,
+    mirror_turning_bands, place_observed_oa_focus, publish_workpoint, solve_operating_point,
 )
 from msplatform.contracts.rigid_transform import FramedPosition, PlaneSurface, RigidTransform
 
@@ -126,6 +126,33 @@ class OperatingPointTests(unittest.TestCase):
                                            rtol=0., atol=1e-12)
         with self.assertRaisesRegex(ValueError, "no retained first mirror turn"):
             mirror_turning_bands(field, (1., 0., 0., 0.), (121.,), margin_mm=0.)
+
+    def test_mirror_starts_from_observed_focus_and_mr_axial_velocity(self):
+        from msplatform.analysis.oa_focus_events import focus_plane_measurements
+        from msplatform.contracts.particle_physics import AMU_KG, ELEMENTARY_CHARGE_C
+
+        birth = dict(particle_id=7, species_id="reference", mass_kg=40 * AMU_KG, charge_state=2,
+                     position_m=(0., 0., .01), velocity_m_s=(0., 0., 0.), time_s=0.)
+        terminal = dict(birth, position_m=(0., 0., -.02), time_s=9e-6)
+        exit_event = dict(birth, event_kind="observation", surface_id="exit", event_sequence=1,
+                          position_m=(0., 0., 0.), velocity_m_s=(100., 200., -300.), time_s=1e-6)
+        focus_event = dict(exit_event, surface_id="focus", event_sequence=2,
+                           position_m=(.002, .003, -.010), time_s=2e-6)
+        mount = RigidTransform("oa", "mr", ((0, 0, 1), (0, 1, 0), (-1, 0, 0)), (3, 5, 7))
+        axis_point = FramedPosition("mr", (0., 0., 30.))
+        def analyze(events):
+            return focus_plane_measurements([birth], [terminal], events, frame_id="oa",
+                exit_surface_id="exit", focus_surface_id="focus", exit_z_m=0.,
+                focus_z_m=-.010, plane_tolerance_m=1e-8)
+
+        pose, energy = place_observed_oa_focus(
+            analyze([exit_event, focus_event]), birth, symmetry_axis_point=axis_point, oa_pose=mount)
+        self.assertEqual(pose.transform_position(FramedPosition("oa", (2., 3., -10.))), axis_point)
+        expected = 0.5 * birth["mass_kg"] * 100.**2 / (2. * ELEMENTARY_CHARGE_C)
+        self.assertAlmostEqual(energy, expected)
+        with self.assertRaisesRegex(ValueError, "no observed focus crossing"):
+            place_observed_oa_focus(
+                analyze([exit_event]), birth, symmetry_axis_point=axis_point, oa_pose=mount)
 
     def test_store_checkpoint_reopens_with_dependency_and_rejects_modified_payload(self):
         from msplatform.storage import ArtifactStore

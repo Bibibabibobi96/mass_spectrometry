@@ -4,7 +4,7 @@ Each operation publishes its complete input for the next operation as a stopped
 Store run. This coordinator deals in sealed run references, not intermediate
 files, solver commands, numerical defaults or legacy workflow state.
 """
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from contextlib import AbstractContextManager, ExitStack, contextmanager
 from dataclasses import dataclass, replace
 from enum import Enum
@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Protocol
 from msplatform.components.orthogonal_accelerator.accelerator_time_focus import (
     AcceleratorState, solve_axial_time_focus,
 )
-from msplatform.contracts.rigid_transform import FramedPosition, PlaneSurface, RigidTransform
+from msplatform.contracts.rigid_transform import FramedPosition, FramedVector, PlaneSurface, RigidTransform
 
 if TYPE_CHECKING:
     from msplatform.components.multi_reflection_tof.mirror_sampled_axis import AxisBasis
@@ -88,6 +88,36 @@ def align_oa_focus(
             projected.coordinates_mm, strict=True,
         )
     ))
+
+
+def place_observed_oa_focus(
+    measurements: Mapping, reference_birth: Mapping, *,
+    symmetry_axis_point: FramedPosition, oa_pose: RigidTransform,
+) -> tuple[RigidTransform, float]:
+    """Use the selected focus-plane observation, not a terminal state or ideal seed."""
+    from msplatform.contracts.particle_physics import AMU_KG, kinetic_energy_ev_from_speed_m_s
+
+    if measurements["role"] != "oa_focus_plane_measurements":
+        raise ValueError("MR needs OA focus-plane observations")
+    particle_id = reference_birth["particle_id"]
+    observation = next((row for row in measurements["selected_focus_states"]
+                        if row["particle_id"] == particle_id), None)
+    if observation is None:
+        raise ValueError("OA reference particle has no observed focus crossing")
+    if observation["species_id"] != reference_birth["species_id"]:
+        raise ValueError("OA focus crossing differs from the reference species")
+    charge_state = reference_birth["charge_state"]
+    if type(charge_state) is not int or charge_state <= 0:
+        raise ValueError("MR mirror design requires a positively charged reference particle")
+    frame = measurements["frame_id"]
+    focus = FramedPosition(frame, tuple(1e3 * x for x in observation["position_m"]))
+    pose = align_oa_focus(focus, symmetry_axis_point, oa_pose)
+    axial_speed = pose.transform_vector(
+        FramedVector(frame, tuple(observation["velocity_m_s"]))
+    ).components[2]
+    return pose, kinetic_energy_ev_from_speed_m_s(
+        reference_birth["mass_kg"] / AMU_KG, abs(axial_speed)
+    ) / charge_state
 
 
 class Step(str, Enum):
