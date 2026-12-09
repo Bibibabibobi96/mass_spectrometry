@@ -141,10 +141,15 @@ def reduced_period_from_basis(
                 )
             return 2.0 * length * t / math.sqrt(max(kinetic, 1e-14))
 
+        # The reconstructed field is piecewise polynomial. Supply its native
+        # cell interfaces explicitly instead of rediscovering every seam.
+        points = sorted(math.sqrt(abs(turn - z) / length) for z in potential.x
+                        if min(0.0, turn) < z < max(0.0, turn))
         with warnings.catch_warnings():
             warnings.simplefilter("error", IntegrationWarning)
             try:
-                return float(quad(integrand, 0.0, 1.0, epsabs=1e-7, epsrel=1e-8, limit=200)[0])
+                return float(quad(integrand, 0.0, 1.0, epsabs=1e-7, epsrel=1e-8,
+                                  points=points, limit=200 + len(points))[0])
             except IntegrationWarning as exc:
                 raise ModelContractError("real-field period quadrature did not converge") from exc
 

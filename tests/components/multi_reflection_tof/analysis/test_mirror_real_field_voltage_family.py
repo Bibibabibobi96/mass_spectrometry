@@ -49,6 +49,17 @@ class MirrorRealFieldVoltageFamilyTest(unittest.TestCase):
         self.assertAlmostEqual(period, math.pi, places=5)
         self.assertEqual(turns, (-5.0, 5.0))
 
+    def test_native_cell_interfaces_keep_period_within_force_bounds(self) -> None:
+        z = np.arange(-329.0, 330.0)
+        response = np.zeros((len(z), 4))
+        response[:, 0] = -1000.0 * z * (1.0 + 0.01 * np.cos(z))
+        basis = AxisFieldResponseBasis(z, response, 10000.0)
+        period, turns = reduced_period_from_basis(basis, 4000.0, (1.0, 0.0, 0.0, 0.0))
+        # The restoring force stays between the two harmonic force bounds.
+        self.assertGreater(period, math.pi / math.sqrt(0.0505))
+        self.assertLess(period, math.pi / math.sqrt(0.0495))
+        self.assertAlmostEqual(turns[0], -turns[1], places=9)
+
     def test_rejects_voltage_vector_with_wrong_dimension(self) -> None:
         z = np.linspace(-10.0, 10.0, 41)
         basis = AxisResponseBasis(z, np.zeros((len(z), 4)), 10000.0)
