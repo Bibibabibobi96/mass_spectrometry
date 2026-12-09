@@ -18,6 +18,7 @@ from msplatform.components.multi_reflection_tof.mirror_exact_k import (
     exact_k_contract_projection,
     EXACT_K_SELECTOR_STATUS,
     ManagedExactKOperatingPoint,
+    _stripe_on_target_state,
     _td_over_t0,
 )
 from msplatform.components.multi_reflection_tof.mirror_l0 import (
@@ -101,6 +102,19 @@ class MirrorExactKOperatingPointTest(unittest.TestCase):
         ]
         with self.assertRaises(ModelContractError):
             exact_k_contract_projection(malformed)
+
+    def test_stripe_on_low_energy_node_resolves_the_fast_phase_endpoint(self) -> None:
+        _, state, kappa_prime = _stripe_on_target_state(
+            self.contract,
+            self.shape.shape_root,
+            energy_per_charge_v=3500.0,
+            mirror_reduced_period_mm_per_sqrt_v=8.99,
+        )
+        slow_energy = self.contract["prism_transport"]["energy_partition"]["drift_kinetic_energy_ev"]
+        self.assertAlmostEqual(state.turning_pseudopotential_v, slow_energy, places=9)
+        self.assertTrue(math.isfinite(state.predicted_oscillation_count))
+        self.assertGreater(state.predicted_oscillation_count, 0.0)
+        self.assertTrue(math.isfinite(kappa_prime))
 
     def test_td_over_t0_uses_exact_orthogonal_energy_partition_with_axial_width(self) -> None:
         kappa = 1.4892272347854711

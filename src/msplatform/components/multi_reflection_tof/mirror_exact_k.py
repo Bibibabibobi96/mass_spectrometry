@@ -16,14 +16,17 @@ from msplatform.io.file_identity import canonical_json_sha256
 from msplatform.contracts.drift_phase_contract import resolve_drift_phase_contract
 from .dual_stripe_l0 import NativeStripeSpatialShapeRoot, materialize_native_stripe_spatial_return_root
 from .constraint_classification import classify_constraint_system
-from .joint_mirror_stripe_l0 import StripeHardBoundary, derive_coupled_drift_state, spatial_return_kappa_derivative_residual
+from .joint_mirror_stripe_l0 import (
+    derive_coupled_drift_state,
+    spatial_return_kappa_derivative_residual,
+    stripes_from_contract,
+)
 from .mirror_family_receipt import ManagedMirrorFamily, ManagedMirrorRoot
 from .mirror_geometry_parameters import derive_mirror_boundaries
 from .mirror_l0 import (MirrorL0Design, derive_mirror_l0_slope_tolerance_per_v, effective_axial_width_mm,
     reduced_period, three_point_report, three_point_normalized_period_slopes_per_v)
 from .mirror_l1 import map_at_energy, refine_l0_gamma_intersection, screen_l1_fixed_geometry
 from .stripe_shape_selection import build_native_stripe_shape_selection, load_native_stripe_shape_selection
-from .resolved_geometry import compile_dual_stripe_path_length_evaluator
 from msplatform.contracts.machine_contracts import ModelContractError
 from msplatform.components.multi_reflection_tof.physical_model import derive_mirror_voltage_bounds, derive_operating_energy_envelope
 
@@ -195,14 +198,7 @@ def _stripe_on_target_state(
         mirror_reduced_period_mm_per_sqrt_v=mirror_reduced_period_mm_per_sqrt_v,
         axial_energy_per_charge_v=energy_per_charge_v,
     )
-    widths = tuple(
-        compile_dual_stripe_path_length_evaluator(contract, name)
-        for name in ("set_1", "set_2")
-    )
-    stripes = tuple(
-        StripeHardBoundary(bias, width)
-        for bias, width in zip(materialized.stripe_biases_v, widths, strict=True)
-    )
+    stripes = stripes_from_contract(contract, materialized.stripe_biases_v)
     target_ratio = resolve_drift_phase_contract(contract).target_period_ratio
     state = derive_coupled_drift_state(
         mirror_reduced_period_mm_per_sqrt_v=mirror_reduced_period_mm_per_sqrt_v,
