@@ -1194,7 +1194,7 @@ class SameSolverNumericalConvergenceTests(unittest.TestCase):
 
     @unittest.skipUnless(os.name == "nt" and shutil.which("pwsh"), "Windows Store worker required")
     def test_store_worker_success_preserves_decision_and_source_identity(self) -> None:
-        with tempfile.TemporaryDirectory() as temporary, patch.dict(os.environ, private_host_environment()):
+        with tempfile.TemporaryDirectory() as temporary, patch.dict(os.environ, private_host_environment(), clear=True):
             root = Path(temporary)
             store, context = self.make_store_comparison_fixture(root)
             run_id = "20261129_120000__analysis__python__rf-store-convergence"
@@ -1229,7 +1229,7 @@ class SameSolverNumericalConvergenceTests(unittest.TestCase):
 
     @unittest.skipUnless(os.name == "nt" and shutil.which("pwsh"), "Windows Store worker required")
     def test_store_worker_scientific_fail_is_not_execution_success(self) -> None:
-        with tempfile.TemporaryDirectory() as temporary, patch.dict(os.environ, private_host_environment()):
+        with tempfile.TemporaryDirectory() as temporary, patch.dict(os.environ, private_host_environment(), clear=True):
             root = Path(temporary)
             store, context = self.make_store_comparison_fixture(root, refined_tof_scale=1.02)
             run_id = "20261129_120001__analysis__python__rf-store-convergence-fail"
@@ -1241,7 +1241,7 @@ class SameSolverNumericalConvergenceTests(unittest.TestCase):
 
     @unittest.skipUnless(os.name == "nt" and shutil.which("pwsh"), "Windows Store worker required")
     def test_store_worker_failure_and_seal_recovery_do_not_replay_science(self) -> None:
-        with tempfile.TemporaryDirectory() as temporary, patch.dict(os.environ, private_host_environment()):
+        with tempfile.TemporaryDirectory() as temporary, patch.dict(os.environ, private_host_environment(), clear=True):
             root = Path(temporary)
             store, context = self.make_store_comparison_fixture(root)
             failed_id = "20261129_120002__analysis__python__rf-store-convergence-error"
@@ -1805,7 +1805,7 @@ class MassResponseStoreWorkerTests(unittest.TestCase):
         return store, context
 
     def test_three_store_sources_execute_real_response_worker(self):
-        with tempfile.TemporaryDirectory() as temporary, patch.dict(os.environ, private_host_environment()):
+        with tempfile.TemporaryDirectory() as temporary, patch.dict(os.environ, private_host_environment(), clear=True):
             root = Path(temporary)
             store, context = self.make_fixture(root, typed_solvers=frozenset({"COMSOL", "SIMION"}))
             run_id = "20261129_140000__analysis__python__rf-store-response"
@@ -1856,7 +1856,7 @@ class MassResponseStoreWorkerTests(unittest.TestCase):
                     pass
 
     def test_three_store_source_identity_mismatch_fails_closed(self):
-        with tempfile.TemporaryDirectory() as temporary, patch.dict(os.environ, private_host_environment()):
+        with tempfile.TemporaryDirectory() as temporary, patch.dict(os.environ, private_host_environment(), clear=True):
             root = Path(temporary)
             store, context = self.make_fixture(root)
             run_id = "20261129_140001__analysis__python__rf-store-response-mismatch"

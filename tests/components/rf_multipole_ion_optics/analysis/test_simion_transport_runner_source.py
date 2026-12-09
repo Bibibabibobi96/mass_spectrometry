@@ -8,9 +8,11 @@ import os
 import shutil
 import subprocess
 import sys
+import sysconfig
 import tempfile
 import unittest
 from tests.components.rf_multipole_ion_optics.test_support.capacity_fixture import capacity_fixture_source
+from tests.components.rf_multipole_ion_optics.analysis.test_comsol_analysis_recovery import private_host_environment
 from pathlib import Path
 from msplatform.contracts.particle_count_policy import POLICY_PATH
 
@@ -1416,7 +1418,7 @@ exit 0
             fixture_source = capacity_fixture_source(REPO_ROOT, root/"fixture_source")
             shutil.copytree(REPO_ROOT / "src/msplatform/adapters/simion/resources",
                             fixture_source / "src/msplatform/adapters/simion/resources", dirs_exist_ok=True)
-            environment = os.environ.copy()
+            environment = private_host_environment()
             # Exercise the governed project layout in an isolated artifact tree.
             artifact_workspace = root / "artifacts"
             artifact_root = artifact_workspace / "components" / "rf_multipole_ion_optics"
@@ -1424,34 +1426,35 @@ exit 0
             initialize_capacity_ledger(artifact_workspace, objects=[])
             run_id = "20260725_120000__test__simion__source-preflight"
             venv = root / "venv"
+            # Reuse the gate's installed dependencies; the package under test
+            # is the private capacity fixture, not a separately built wheel.
             subprocess.run(
-                [sys.executable, "-m", "venv", str(venv)],
+                [sys.executable, "-m", "venv", "--system-site-packages", "--without-pip", str(venv)],
                 check=True, capture_output=True, text=True, cwd=root, timeout=60,
             )
             selected_python = venv / "Scripts/python.exe"
-            wheelhouse = Path(os.environ["MASS_SPECTROMETRY_WHEELHOUSE"])
-            subprocess.run(
-                [str(selected_python), "-m", "pip", "install", "--no-index", "--find-links", str(wheelhouse),
-                 "setuptools==65.5.0", "wheel==0.38.4"],
-                check=True, capture_output=True, text=True, cwd=root, timeout=60,
+            private_site = venv / "Lib/site-packages"
+            dependency_sites = dict.fromkeys(
+                str(Path(sysconfig.get_path(name)).resolve()) for name in ("purelib", "platlib")
             )
-            subprocess.run(
-                [str(selected_python), "-m", "pip", "install", "--no-index", "--find-links", str(wheelhouse),
-                 "-c", str(REPO_ROOT / "requirements-lock.txt"), os.environ["MASS_SPECTROMETRY_RF_CANDIDATE_WHEEL"]],
-                check=True, capture_output=True, text=True, cwd=root, timeout=120,
+            (private_site / "gate_dependencies.pth").write_text(
+                "\n".join(dependency_sites) + "\n", encoding="utf-8"
             )
-            subprocess.run([str(selected_python), "-m", "pip", "check"],
-                check=True, capture_output=True, text=True, cwd=root, timeout=30)
             shutil.copytree(
                 fixture_source / "src/msplatform",
-                venv / "Lib/site-packages/msplatform", dirs_exist_ok=True,
+                private_site / "msplatform", dirs_exist_ok=True,
             )
             origin = subprocess.run(
-                [str(selected_python), "-I", "-c", "import msplatform; print(msplatform.__file__)"],
+                [str(selected_python), "-I", "-B", "-c",
+                 "import json,msplatform,pyarrow; print(json.dumps({"
+                 "'msplatform':msplatform.__file__,'pyarrow':pyarrow.__file__}))"],
                 check=True, capture_output=True, text=True, cwd=root, timeout=30,
             )
-            self.assertEqual(Path(origin.stdout.strip()).resolve(),
-                (venv / "Lib/site-packages/msplatform/__init__.py").resolve())
+            import pyarrow
+            origins = json.loads(origin.stdout)
+            self.assertEqual(Path(origins["msplatform"]).resolve(),
+                (private_site / "msplatform/__init__.py").resolve())
+            self.assertEqual(Path(origins["pyarrow"]).resolve(), Path(pyarrow.__file__).resolve())
             store_root = root / "store"
             from tests.contracts.test_simion_layout_registration import registered_layout_fixture
             from msplatform.storage import ArtifactStore
@@ -1500,9 +1503,9 @@ exit 0
             self.assertNotIn("STATUS=PASS", result.stdout)
             from msplatform.storage import ArtifactStore
             store = ArtifactStore(store_root)
-            with store._db() as db:
-                asset = db.execute("SELECT asset_id FROM native_run_ids WHERE run_id=?", (run_id,)).fetchone()[0]
-            run = store.asset_status(asset)["path"] / "runs" / run_id
+            native = store.native_run_status(run_id)
+            self.assertIsNotNone(native, process_diagnostics)
+            run = store.asset_status(native["asset_id"])["path"] / "runs" / run_id
             for filename in ("run_config.json", "summary.json", "run_manifest.json"):
                 self.assertTrue(
                     (run / filename).is_file(),
