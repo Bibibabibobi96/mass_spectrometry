@@ -799,12 +799,7 @@ def execute_assembly_pulse(session, *, plan, compiled, geometry, workpoints, dri
     program = append_terminal_recorder(program, recorder_source=native_sources['native_terminal_recording.lua'],
                                        native_run=session.run_id)
     build_metadata['terminal_evidence'] = dict(schema_version=1, native_run=session.run_id)
-    freeze('tracing_protocol', session.input_dir/'tracing_protocol.json',
-           text=json.dumps(build_metadata, indent=2, allow_nan=False) + '\n')
-    source_path = session.declare_file(session.input_dir/'source_provenance.json', 'required_evidence')
-    write_json_atomic(source_path, plan['source_provenance'], allow_nan=False)
-    records['source_provenance'] = file_record(session.canonical_path(source_path), 'required_evidence')
-    session.add_input('source_provenance', records['source_provenance'])
+    records.update(bind_assembly_pulse_evidence(session, plan, build_metadata))
     materialize(carrier, 'carrier_control_')
     carrier_records = {}
     for role, operation in zip(roles, carrier.operations, strict=True):
@@ -868,6 +863,20 @@ def execute_assembly_pulse(session, *, plan, compiled, geometry, workpoints, dri
     return fly_assembly_pulse(session, plan=plan, geometry=geometry, drive=drive, physical_sha=physical_sha,
         iob=iob, binary=binary, build_metadata=build_metadata, records=records,
         immutable_inputs=(*borrowed, *solved_records), limits=limits, allow_asynchronous_io=allow_asynchronous_io)
+
+
+def bind_assembly_pulse_evidence(session, plan, build_metadata):
+    """Bind the actual birth projection and recorder protocol before the workbench runs."""
+    from msplatform.io.manifest_records import file_record
+
+    records = {}
+    for name, value in (('tracing_protocol', build_metadata), ('source_provenance', plan['source_provenance'])):
+        path = session.declare_file(session.input_dir / (name + '.json'), 'required_evidence')
+        with path.open('x', encoding='utf-8', newline='\n') as stream:
+            stream.write(json.dumps(value, indent=2, allow_nan=False) + '\n')
+        records[name] = file_record(session.canonical_path(path), 'required_evidence')
+    session.add_inputs(records.items())
+    return records
 
 
 def fly_assembly_pulse(session, *, plan, geometry, drive, physical_sha, iob, binary, build_metadata,

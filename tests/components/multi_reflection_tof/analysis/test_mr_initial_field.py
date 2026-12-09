@@ -91,15 +91,16 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
         for path in (binary, iob):
             path.write_bytes(path.name.encode())
         sealed_iob = file_record(iob, "solver_native_binary")
-        calls = []
+        calls, bound = [], {}
         ids = ("raster_world_collision", "build_world_collision", "build_tracing_iob", "verify_tracing_iob", "fly")
         def child(name, **args):
             calls.append((name, args))
             (self.root / "operation_0005.stdout.log").write_bytes(b"synthetic test receipt")
         session = SimpleNamespace(run_id="transport-test", context=SimpleNamespace(tools={"simion": binary}),
-            expected_operation_ids=ids, log_dir=self.root, canonical_path=Path, run_process=child)
+            expected_operation_ids=ids, log_dir=self.root, canonical_path=Path, run_process=child,
+            input_dir=self.root, declare_file=lambda path, role: path, add_inputs=bound.update)
         plan = dict(rows=[dict(particle_id=42)], native_source_rows=[{"native_row": 42}],
-                    flight={}, source_provenance={})
+                    flight={}, source_provenance={"software_fixture": 42})
         payload = dict(prepared=dict(program="-- pulse", observations={}), trace_plan=plan,
                        geometry=dict(native_frame_id="instrument"), drive=dict(clock={}), physical_sha="fixture",
                        geometry_identity={}, source_identity={}, limits={}, allow_asynchronous_io=None)
@@ -111,7 +112,15 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
             result = fields.execute_transport_pulse(session, **payload)
             self.assertEqual([name for name, _ in calls], ["fly"])
             self.assertIn(str(iob), calls[0][1]["arguments"])
-            self.assertEqual(calls[0][1]["immutable_input_records"], [sealed_iob])
+            self.assertEqual(set(bound), {"source_provenance", "tracing_protocol"})
+            self.assertEqual(prepare.call_args.kwargs["borrowed"][-2:], tuple(bound.values()))
+            self.assertEqual(calls[0][1]["immutable_input_records"], [sealed_iob, *bound.values()])
+            self.assertEqual(json.loads(Path(bound["source_provenance"]["path"]).read_text(encoding="utf-8")),
+                             plan["source_provenance"])
+            self.assertEqual(json.loads(Path(bound["tracing_protocol"]["path"]).read_text(encoding="utf-8"))
+                             ["terminal_evidence"]["native_run"], session.run_id)
+            self.assertEqual(result["manifest_extra_fields"]["products"]["trajectory"]["data"]["source_provenance"],
+                             bound["source_provenance"])
             self.assertIn('native_run="transport-test"', prepare.call_args.args[1]["program"])
             self.assertEqual(prepare.call_args.kwargs["source_rows"], plan["native_source_rows"])
             self.assertEqual(collect.call_args.kwargs["batches"][0]["build_metadata"]["terminal_evidence"]["native_run"],
