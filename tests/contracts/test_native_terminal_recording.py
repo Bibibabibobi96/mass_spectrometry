@@ -265,15 +265,22 @@ for _,candidate in ipairs({1,2,3}) do ion_instance=candidate;segment.instance_ad
                          " for i,row in ipairs(spec.instances) do\n local path=mode:match('^verify')and row.path or spec.bootstrap_paths[i]")
                 .replace(' slots[1]=item\nend',
                          " if failure=='foreign' and i==2 then item.pa.path=item.pa.path..'.foreign' end\n slots[i]=item\n end\nend"))
-            code=code[:code.index('arg={arg[1],mode,arg[5]}')]+"assert(loadfile(arg[5]..'/iob_core.lua'))()(spec,mode,function(path)return path end)\n"
+            code=code.replace('function simion.wb:save(path)',
+                "function simion.wb:save(path) for i=1,#spec.instances do assert(slots[i].pa.refinable==false,'unprotected build PA') end")
+            code=code.replace('open=function(_,path)return pa(path)end',
+                "open=function(_,path)local p=pa(path);if path then table.insert(simion.pas,p) end;return p end")
+            code=code.replace('local item={pa=pa(path),x=0',
+                "local selected=pa(path);if mode=='verify' then for _,p in ipairs(simion.pas) do if p.path==norm(path) then selected=p end end end;if failure=='replaced' and mode=='verify' then selected=pa(path) end;if failure=='flag' and mode=='verify' then selected.refinable=true end;local item={pa=selected,x=0")
+            code=code[:code.index('arg={arg[1],mode,arg[5]}')]+"function simion.wb:load(path) simion.command(path) end\nassert(loadfile(arg[5]..'/iob_core.lua'))()(spec,mode,function(path)return path end)\n"
             script=root/'harness.lua';script.write_text(code,encoding='utf-8');request=root/'spec.lua';request.write_text('return '+lua_value(spec),encoding='utf-8')
             def run(mode, failure='valid'):
                 return subprocess.run([str(lua),str(script),str(request),mode,failure,'unused',str(resource)],
                                       cwd=root,capture_output=True,text=True,encoding='utf-8',timeout=30)
             for mode in ('build','verify'):
                 result=run(mode);self.assertEqual(result.returncode,0,result.stderr)
+                self.assertIn('REGIONAL_STATIC_PA_GUARD_'+('BUILD' if mode=='build' else 'REOPEN')+'=PASS',result.stdout)
             self.assertIn('REGIONAL_STATIC_TRACING_COLD=PASS',result.stdout)
-            for failure in ('wrong_type','foreign'):
+            for failure in ('wrong_type','foreign','replaced','flag'):
                 result=run('verify',failure);self.assertNotEqual(result.returncode,0)
 
     def test_bounded_snapshots_order_nulls_and_callback_errors(self):

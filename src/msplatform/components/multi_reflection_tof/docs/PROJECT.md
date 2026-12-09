@@ -41,6 +41,11 @@ SIMION 官方 [instance_adjust](https://simion.com/info/workbench_program_extens
 覆盖与电场责任区不一致。官方 [Multiple PAs](https://simion.com/info/multiple_pas.html#programmatically-controlling-pa-instance-priority)
 及本机 SIMION 2020 `examples/bender_cut/bend.lua` 提供该支持路径（8.2，自 2017-02-14；2026-12-09 查阅）。
 冷开只证明路径、网格和位姿；槽位不充当优先级证据，假对象测试不充当实际碰撞选择实证。
+官方 [I341](https://simion.com/issue/341) 与 [I351](https://simion.com/issue/351) 说明加载 IOB 时
+未精炼 PA 可触发 Refine 提示，普通 `.pa` 的状态不能仅由扩展名判断。区域 IOB 构建在载入后、
+保存 Workbench 前将实际 PA 的 `refinable` 仅设为内存 false；冷开先预载同一对象并设 false，
+再核重开后的对象身份与内存标志，不保存或改写封存 PA。该软件守卫及假对象回归不证明实际
+SIMION 加载行为、无求场或源未写，首次受控原生运行须另行核验。
 能量读回使用同一公共 recorder 的三速度／质量官方转换；显式经典动力学、原 1e-9 eV 门槛不变。
 
 2026-12-01：历史prepared-run的聚合完成证据读取不再调用 `git show` 或接受 `trusted_repo_root`。仅接受manifest绑定且当前字节经校验的已审阅固定版本；未知／篡改版本保守重算。28项续跑测试通过，含禁止Git调用断言，未启动商业native。

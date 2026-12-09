@@ -454,8 +454,40 @@ if mode=='verify' or mode=='verify_geometry' or mode=='verify_model' or mode=='v
   end -- solved response-field checks are not geometry checks
   -- A separate process opens the saved workbench; never replace its PA paths,
   -- placements or particle controls while checking the persisted assembly.
-  simion.command('"'..spec.output_iob..'"')
+  local regional_preloaded={}
+  if regional_static then
+    -- Same official in-memory protection used by run_iob_flight.lua.  Keep the
+    -- PA resident for wb:load; no PA is saved or refined here.
+    local function key(path) return assert(path):gsub('\\','/'):lower() end
+    for index,row in ipairs(spec.instances) do
+      local target=key(row.path)
+      for previous=1,index-1 do
+        assert(key(spec.instances[previous].path)~=target,'duplicate regional PA path')
+      end
+      local found
+      for n=1,#simion.pas do
+        local candidate=simion.pas[n]
+        if candidate.path and key(candidate.path)==target then
+          assert(not found,'ambiguous regional PA inventory');found=candidate
+        end
+      end
+      found=found or assert(simion.pas:open(row.path),'regional PA preload failed')
+      found.refinable=false
+      assert(found.refinable==false,'regional PA RAM-only protection failed')
+      regional_preloaded[index]=found
+    end
+    simion.wb:load(spec.output_iob)
+  else
+    simion.command('"'..spec.output_iob..'"')
+  end
   assert(#simion.wb.instances==count,'saved workbench must contain the declared slots')
+  if regional_static then
+    for index,expected in ipairs(regional_preloaded) do
+      assert(simion.wb.instances[index].pa==expected and expected.refinable==false,
+        'regional Workbench replaced protected PA')
+    end
+    print('REGIONAL_STATIC_PA_GUARD_REOPEN=PASS INSTANCES='..count..' PA_SAVE=False')
+  end
   -- Keep the official setter, but loaded IOBs may retain absolute ../
   -- spellings in its getter. Compare full absolute lexical identities only;
   -- do not change a slot or introduce another PA transport mechanism.
@@ -706,6 +738,12 @@ for index,row in ipairs(spec.instances) do
   local item=simion.wb.instances[index]
   item.pa.filename=row.path
   item.pa:load()
+  if regional_static then
+    -- pa:load reads the composed array into the existing seed instance; the
+    -- protection is RAM-only and is never persisted to the source PA.
+    item.pa.refinable=false
+    assert(item.pa.refinable==false,'regional PA RAM-only protection failed')
+  end
   item:_debug_update_size()
   for _,key in ipairs({'nx','ny','nz','dx_mm','dy_mm','dz_mm'}) do
     assert(item.pa[key]==row.grid[key],
@@ -717,6 +755,9 @@ for index,row in ipairs(spec.instances) do
   if independent_component then item.ox,item.oy,item.oz=0,0,0;verify_fractional_component(item,row) end
   -- The provider's two-dimensional domains are cylindrical. nz_use belongs
   -- only to planar-2D extrusion (SIMION lua_simion.wb instance.nz_use).
+end
+if regional_static then
+  print('REGIONAL_STATIC_PA_GUARD_BUILD=PASS INSTANCES='..count..' PA_SAVE=False')
 end
 -- Saving a seed-derived workbench can replace its Program/FLY2 companions.
 -- Preserve the prepared bytes, as in the established local frontend builder.
