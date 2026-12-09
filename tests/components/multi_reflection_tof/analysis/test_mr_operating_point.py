@@ -7,7 +7,8 @@ import unittest
 from msplatform.applications.mr_operating_point import (
     Design, Step, Workpoint, align_oa_focus, design_oa_seed, hold_published_workpoint,
     mirror_axis_response_key, mirror_turning_bands, place_observed_oa_focus, publish_oa_focus_workpoint,
-    publish_workpoint, read_mirror_axis_field, solve_mirror_seed, solve_operating_point,
+    publish_sampled_mirror_workpoint, publish_workpoint, read_mirror_axis_field,
+    solve_mirror_seed, solve_operating_point,
 )
 from msplatform.contracts.rigid_transform import FramedPosition, PlaneSurface, RigidTransform
 
@@ -218,11 +219,16 @@ class OperatingPointTests(unittest.TestCase):
                     coarse_last = responses[GROUPS[-1]]
 
     def test_traces_and_cold_reads_actual_oa_stage_without_a_private_format(self):
-        from math import sqrt
+        from math import pi, sqrt
+
+        import numpy as np
+        import pandas as pd
 
         from msplatform.components.multi_reflection_tof.mirror_l0 import MirrorL0Design
+        from msplatform.components.multi_reflection_tof.mirror_sampled_axis import GROUPS
         from msplatform.contracts.particle_physics import AMU_KG, ELEMENTARY_CHARGE_C
         from msplatform.inputs.tracing_author import read_trace_author
+        from msplatform.io.paired_field_samples import write_paired_field_points, write_paired_field_samples
         from msplatform.results.particle_data import read_particle_data, write_particle_data
         from msplatform.storage import ArtifactStore
         from msplatform.tracing import trace_particles
@@ -290,6 +296,33 @@ class OperatingPointTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "declared slope tolerance"):
                 solve_mirror_seed(cold, point, geometry,
                     **dict(options, maximum_evaluations=1, slope_tolerance_per_v=1e-14))
+            z = np.arange(-8., 8.5, .5)
+            samples = pd.DataFrame(dict(point_id=np.arange(len(z), dtype=np.int64), x_mm=0., y_mm=0., z_mm=z))
+            work = cold.new_work()
+            write_paired_field_points(work / "points.parquet", samples, coordinate_frame="mr")
+            point_asset = cold.put_asset("field_points", "mirror-points", work)
+            controls = dict(sampler="simion", frame="mr", normalization_v=1.)
+            responses = []
+            for index, group in enumerate(GROUPS):
+                work = cold.new_work()
+                write_paired_field_samples(work / "samples.parquet", samples.assign(
+                    Ex_V_per_m=0., Ey_V_per_m=0., Ez_V_per_m=-2e6 * z if index == 0 else 0.),
+                    sampler="simion", coordinate_frame="mr")
+                response_key = mirror_axis_response_key(design, point_asset, group=group, **controls)
+                responses.append(cold.put_asset("field_samples", response_key, work))
+            mirror_run, work = cold.begin_run()
+            with cold.run_writer(mirror_run):
+                cold.mark_running(mirror_run)
+                self.assertEqual(publish_sampled_mirror_workpoint(cold, work, point, run_id=mirror_run,
+                    points_asset=point_asset, voltages_v=(1., 0., 0., 0.), energy_offsets_v=(-100., 100.),
+                    slope_step_v=1., slope_tolerance_per_v=1e-8, margin_mm=.01, **controls), mirror_run)
+            with hold_published_workpoint(cold, mirror_run) as mirror_point:
+                self.assertEqual(mirror_point, Workpoint(mirror_run, design, Step.MIRROR, run))
+                mirror_root = cold.inspect_run(mirror_run)
+                result = json.loads((mirror_root / "mirror.json").read_text(encoding="utf-8"))
+                self.assertAlmostEqual(result["reduced_period_mm_per_sqrt_v"], pi / sqrt(1000.))
+                manifest = json.loads((mirror_root / "run_manifest.json").read_text(encoding="utf-8"))
+                self.assertEqual(set(manifest["required_assets"]), {point_asset, *responses, *assets[:2]})
             (published / "oa_focus.json").write_text("{}", encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "incomplete or modified"):
                 with hold_published_workpoint(cold, run):

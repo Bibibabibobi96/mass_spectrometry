@@ -181,9 +181,10 @@ def mirror_axis_response_key(
     ])
 
 
-def read_mirror_axis_field(
+@contextmanager
+def _hold_mirror_axis_field(
     store, design: Design, points_asset: str, *, sampler: str, frame: str, normalization_v: float,
-) -> "AxisFieldResponseBasis":
+):
     """Load stopped, verified responses for this design, grid and isolated drive."""
     from msplatform.components.multi_reflection_tof.mirror_sampled_axis import GROUPS
 
@@ -192,15 +193,25 @@ def read_mirror_axis_field(
             held.enter_context(store.claim_verified(role))
         points = held.enter_context(store.claim_verified(points_asset))
         responses = {}
+        assets = [points_asset]
         for group in GROUPS:
             key = mirror_axis_response_key(design, points_asset, group=group, sampler=sampler,
                                            frame=frame, normalization_v=normalization_v)
             asset = held.enter_context(store.claim_key(key))
             if asset is None:
                 raise ValueError(f"missing sealed {group} response for this design, grid and drive")
+            assets.append(asset[0])
             responses[group] = asset[1] / "samples.parquet"
-        return _read_mirror_axis_field(points / "points.parquet", responses, sampler=sampler,
-                                       frame=frame, normalization_v=normalization_v)
+        yield _read_mirror_axis_field(points / "points.parquet", responses, sampler=sampler,
+                                      frame=frame, normalization_v=normalization_v), tuple(assets)
+
+
+def read_mirror_axis_field(
+    store, design: Design, points_asset: str, *, sampler: str, frame: str, normalization_v: float,
+) -> "AxisFieldResponseBasis":
+    with _hold_mirror_axis_field(store, design, points_asset, sampler=sampler, frame=frame,
+                                 normalization_v=normalization_v) as (field, _):
+        return field
 
 
 @dataclass(frozen=True)
@@ -302,6 +313,47 @@ def solve_mirror_seed(
     return solution
 
 
+def publish_sampled_mirror_workpoint(
+    store, work, oa: Workpoint, *, run_id: str, points_asset: str, sampler: str, frame: str,
+    normalization_v: float, voltages_v: Sequence[float], energy_offsets_v: tuple[float, float],
+    slope_step_v: float, slope_tolerance_per_v: float, margin_mm: float,
+) -> str:
+    """Seal the mirror result after evaluating the prepared field, not the ideal seed."""
+    from msplatform.components.multi_reflection_tof.mirror_sampled_axis import (
+        GROUPS, normalized_slopes, reduced_period_from_basis,
+    )
+    from msplatform.execution.recorded_file_removal import write_json_atomic
+    from msplatform.io.strict_json import load_json_object
+
+    with hold_published_workpoint(store, oa.run) as saved:
+        if saved != oa or saved.step is not Step.OA_FOCUS:
+            raise ValueError("sampled mirror requires the sealed OA focus result")
+        center = load_json_object(store.inspect_run(saved.run) / "oa_focus.json")["axial_energy_per_charge_v"]
+    low, high = energy_offsets_v
+    if not all(math.isfinite(value) for value in (low, center, high, slope_step_v, slope_tolerance_per_v)):
+        raise ValueError("sampled mirror energies and tolerances must be finite")
+    if not (low < 0.0 < high and 0.0 < slope_step_v < center + low and slope_tolerance_per_v > 0.0):
+        raise ValueError("sampled mirror requires a positive bracket and slope tolerance")
+    energies = center + low, center, center + high
+    volts = tuple(float(value) for value in voltages_v)
+    with _hold_mirror_axis_field(store, oa.design, points_asset, sampler=sampler, frame=frame,
+                                 normalization_v=normalization_v) as (field, assets):
+        slopes = normalized_slopes(field, volts, energies, slope_step_v)
+        if any(not math.isfinite(slope) or abs(slope) > slope_tolerance_per_v for slope in slopes):
+            raise ValueError("sampled mirror voltage trial did not satisfy the declared slope tolerance")
+        period, _ = reduced_period_from_basis(field, center, volts)
+        bands = mirror_turning_bands(field, volts, energies, margin_mm=margin_mm)
+        write_json_atomic(work / "mirror.json", {
+            "voltages_v": volts, "energies_per_charge_v": energies,
+            "normalized_period_slopes_per_v": slopes, "reduced_period_mm_per_sqrt_v": period,
+            "turning_bands_mm": bands, "points_asset": points_asset,
+            "response_assets": dict(zip(GROUPS, assets[1:], strict=True)),
+            "sampler": sampler, "frame": frame, "normalization_v": normalization_v,
+        })
+        return publish_workpoint(store, work, oa.design, Step.MIRROR, oa,
+                                 run_id=run_id, required_assets=assets)
+
+
 @contextmanager
 def hold_published_workpoint(store, run: str):
     """Cold-open a successful same-Store step and hold its required assets."""
@@ -315,13 +367,25 @@ def hold_published_workpoint(store, run: str):
         raise ValueError("published run is not an MR workpoint")
     manifest = load_json_object(root / "run_manifest.json")
     step = Step(summary["step"])
-    if step is not Step.OA_FOCUS:
+    if step is Step.OA_FOCUS:
+        if summary["previous_run"] is not None or not {
+            "oa_focus.json", "particle_data/execution.json", "particle_data/initial_states.parquet",
+            "particle_data/terminal_states.parquet", "particle_data/events.parquet",
+        } <= manifest["files"].keys():
+            raise ValueError("OA focus workpoint lacks its recorded particle result")
+    elif step is Step.MIRROR:
+        from msplatform.components.multi_reflection_tof.mirror_sampled_axis import GROUPS
+
+        if not summary["previous_run"] or "mirror.json" not in manifest["files"]:
+            raise ValueError("sampled mirror workpoint lacks its recorded field result")
+        mirror = load_json_object(root / "mirror.json")
+        responses = mirror["response_assets"]
+        if set(responses) != set(GROUPS) or not {
+            mirror["points_asset"], *responses.values(),
+        } <= set(manifest["required_assets"]):
+            raise ValueError("sampled mirror workpoint lacks its retained field responses or grid")
+    else:
         raise ValueError(f"{step.value} has no supported scientific result reader")
-    if summary["previous_run"] is not None or not {
-        "oa_focus.json", "particle_data/execution.json", "particle_data/initial_states.parquet",
-        "particle_data/terminal_states.parquet", "particle_data/events.parquet",
-    } <= manifest["files"].keys():
-        raise ValueError("OA focus workpoint lacks its recorded particle result")
     design = Design(summary["assembly"], summary["conditions"])
     if not {design.assembly, design.inputs} <= set(manifest["required_assets"]):
         raise ValueError("published MR workpoint does not retain its design assets")
