@@ -274,14 +274,21 @@ def hold_published_workpoint(store, run: str):
     if summary.get("role") != "mr_operating_point":
         raise ValueError("published run is not an MR workpoint")
     manifest = load_json_object(root / "run_manifest.json")
+    step = Step(summary["step"])
+    if step is not Step.OA_FOCUS:
+        raise ValueError(f"{step.value} has no supported scientific result reader")
+    if summary["previous_run"] is not None or not {
+        "oa_focus.json", "particle_data/execution.json", "particle_data/initial_states.parquet",
+        "particle_data/terminal_states.parquet", "particle_data/events.parquet",
+    } <= manifest["files"].keys():
+        raise ValueError("OA focus workpoint lacks its recorded particle result")
     design = Design(summary["assembly"], summary["conditions"])
     if not {design.assembly, design.inputs} <= set(manifest["required_assets"]):
         raise ValueError("published MR workpoint does not retain its design assets")
     with ExitStack() as held:
         for asset in manifest["required_assets"]:
             held.enter_context(store.claim(asset))
-        yield Workpoint(run, design,
-                        Step(summary["step"]), summary["previous_run"])
+        yield Workpoint(run, design, step, summary["previous_run"])
 
 
 class Calculations(Protocol):

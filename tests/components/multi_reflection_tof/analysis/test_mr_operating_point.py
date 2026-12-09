@@ -241,6 +241,8 @@ class OperatingPointTests(unittest.TestCase):
                 self.assertAlmostEqual(proof["oa_pose"]["translation_mm"][2], 13.)
                 self.assertEqual(read_particle_data(published / "particle_data")["events"], result.events)
                 self.assertIn(assets[2], json.loads((published / "run_manifest.json").read_text())["required_assets"])
+                cold.collect(target_bytes=1)
+                self.assertEqual(cold.asset_status(design.assembly)["state"], "ready")
             options = dict(energy_offsets_v=(-100., 100.),
                            lower_voltages_v=(-2500., 1., 10., 4101.),
                            upper_voltages_v=(-1., 5000., 8000., 12000.),
@@ -260,8 +262,12 @@ class OperatingPointTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "declared slope tolerance"):
                 solve_mirror_seed(cold, point, geometry,
                     **dict(options, maximum_evaluations=1, slope_tolerance_per_v=1e-14))
+            (published / "oa_focus.json").write_text("{}", encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "incomplete or modified"):
+                with hold_published_workpoint(cold, run):
+                    self.fail("modified workpoint reached the consumer")
 
-    def test_store_checkpoint_reopens_with_dependency_and_rejects_modified_payload(self):
+    def test_sealed_summary_alone_cannot_resume_or_complete_the_workflow(self):
         from msplatform.storage import ArtifactStore
 
         with TemporaryDirectory() as folder:
@@ -274,22 +280,18 @@ class OperatingPointTests(unittest.TestCase):
             (settings_work / "conditions.json").write_text("{}", encoding="utf-8")
             settings = store.put_asset("conditions", "physics-a", settings_work)
             design = Design(asset, settings)
-            run, work = store.begin_run()
-            with store.run_writer(run):
-                store.mark_running(run)
-                (work / "oa_focus.json").write_text('{"focus_y_mm":4.0}', encoding="utf-8")
-                self.assertEqual(publish_workpoint(store, work, design, Step.OA_FOCUS, None,
-                                                   run_id=run, required_assets=()), run)
-            reopened = ArtifactStore(root / "store")
-            with hold_published_workpoint(reopened, run) as point:
-                self.assertEqual(point, Workpoint(run, design, Step.OA_FOCUS, None))
-                reopened.collect(target_bytes=1)
-                self.assertEqual(reopened.asset_status(asset)["state"], "ready")
-            output = reopened.inspect_run(run) / "oa_focus.json"
-            output.write_text('{"focus_y_mm":5.0}', encoding="utf-8")
-            with self.assertRaisesRegex(ValueError, "incomplete or modified"):
-                with hold_published_workpoint(reopened, run):
-                    self.fail("modified workpoint reached the consumer")
+            for step, message in ((Step.OA_FOCUS, "lacks its recorded particle result"),
+                                  (Step.DETECTOR_FOCUS, "no supported scientific result reader")):
+                run, work = store.begin_run()
+                with store.run_writer(run):
+                    store.mark_running(run)
+                    publish_workpoint(store, work, design, step, None, run_id=run, required_assets=())
+                reopened = ArtifactStore(root / "store")
+                reopened.inspect_run(run)  # Storage is valid; the scientific result is not.
+                with self.assertRaisesRegex(ValueError, message):
+                    solve_operating_point(design, self.calculations,
+                        lambda saved: hold_published_workpoint(reopened, saved), resume=run)
+                self.assertEqual(self.calculations.calls, [])
 
     def test_from_start_each_step_supplies_its_direct_successor(self):
         end = self.solve()
