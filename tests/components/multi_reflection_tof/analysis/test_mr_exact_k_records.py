@@ -36,6 +36,9 @@ def archive(root, *, current=False):
         status=science.EXACT_K_SUMMARY_STATUS,
         qualification='solver_neutral_2d_system_selection__not_simion_voltage_authority',
         input={('physical_model' if current else 'contract'):file_record(contract), 'mirror_manifest':file_record(parent)})
+    if current:
+        value['scientific_status'] = value['status']
+        value['status'] = 'success'
     summary.write_text(json.dumps(value), encoding='utf8')
     manifest = root / 'run_manifest.json'
     document = dict(schema_version=2, project='multi_reflection_tof',
@@ -59,6 +62,25 @@ class ExactKRecordTests(unittest.TestCase):
             self.assertNotIn('contract', value['input'])
             self.assertFalse((root / 'simion_candidate_two_zone.json').exists())
             self.assertEqual({p: p.read_bytes() for p in root.iterdir()}, before)
+
+    def test_current_summary_rejects_failed_execution_or_missing_wrong_scientific_status(self):
+        for mutation in ('failed', 'missing', 'wrong'):
+            with self.subTest(mutation=mutation), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                manifest, document, value = archive(root, current=True)
+                if mutation == 'failed':
+                    value['status'] = 'failed'
+                elif mutation == 'missing':
+                    del value['scientific_status']
+                else:
+                    value['scientific_status'] = 'not_an_exact_k_point'
+                summary = root / 'summary.json'
+                summary.write_text(json.dumps(value), encoding='utf8')
+                document['outputs'] = [file_record(summary)]
+                manifest.write_text(json.dumps(document), encoding='utf8')
+                records = read_exact_k_records(manifest)
+                with self.assertRaisesRegex(ValueError, 'not an accepted'):
+                    read_exact_k_summary(records, expected_status=science.EXACT_K_SUMMARY_STATUS)
 
     def test_exact_record_read_preserves_bytes_and_rejects_missing_or_changed_sources(self):
         with tempfile.TemporaryDirectory() as directory:

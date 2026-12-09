@@ -70,18 +70,20 @@ def read_exact_k_summary(records: dict[str, Any], *, expected_status: str) -> di
     """Read the original summary and require its exact recorded ancestry."""
     contract_record, parent_record = records["contract_record"], records["parent_record"]
     summary = _load_json(records["summary_path"], "exact-K summary")
+    current = records["model_identity_version"] == 3
+    scientific_status = summary.get("scientific_status") if current else summary.get("status")
     if (
         type(summary.get("schema_version")) is not int
         or summary.get("schema_version") != records["model_identity_version"]
         or summary.get("role") != "mrtof_exact_k_mirror_energy_operating_point"
-        or summary.get("status") != expected_status
+        or (current and summary.get("status") != "success")
+        or scientific_status != expected_status
         or summary.get("qualification") != "solver_neutral_2d_system_selection__not_simion_voltage_authority"
     ):
         raise ValueError("exact-K summary is not an accepted solver-neutral Candidate")
     identity = summary.get("input")
     if not isinstance(identity, dict):
         raise ValueError("exact-K summary lacks input identity")
-    current = records["model_identity_version"] == 3
     key = "physical_model" if current else "contract"
     forbidden = "contract" if current else "physical_model"
     if forbidden in identity:
