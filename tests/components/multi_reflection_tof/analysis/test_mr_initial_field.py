@@ -156,6 +156,33 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
             for value in ('123.25', '345.125', '55.375', '21.875'):
                 self.assertIn(value, flight_plan['levels']['parent']['gem'])
             self.assertFalse(flight_plan['fly_authorized'])
+            from msplatform.adapters.simion.native_system_geometry import build_static_c0_gem
+            occupied, occupancy = build_static_c0_gem(
+                flight_plan["resolved_geometry"], flight_plan["candidate_authority"], flight_plan["levels"]["parent"],
+                boundary_mode="grounded_enclosure", collision_only=True,
+            )
+            self.assertEqual(occupancy["outer_ground_faces"], [])
+            oa_local_shift = flight_plan["candidate_authority"]["assembly"]["accelerator_resolved_electrodes"][
+                "local_to_pa_translation_mm"]
+            self.assertEqual(occupancy["oa_project_offset_mm"], [a + b for a, b in zip(origin, oa_local_shift, strict=True)])
+            self.assertNotIn("grid_sheet", occupied)
+            self.assertIn("oa_grid_frame_", occupied)
+            self.assertIn("namespace=detector", occupied)
+            self.assertNotIn("123.25", occupied)
+            mapping = occupancy["collision_native_ids"]
+            self.assertEqual(len({row["native_electrode_id"] for row in mapping}), len(mapping))
+            self.assertEqual({row["component_namespace"] for row in mapping}, {"analyzer", "accelerator", "detector"})
+            repeller_id, = (row["native_electrode_id"] for row in mapping
+                            if row["component_namespace"] == "accelerator" and row["component_electrode_id"] == repeller)
+            self.assertIn(f"e({repeller_id})", occupied)
+            changed_drive = copy.deepcopy(flight_plan["candidate_authority"])
+            changed_drive["analyzer_electrode_voltages_v"] = [7] * 20
+            for row in changed_drive["component_voltages_v"]:
+                row["voltage_v"] = -9
+            other, _ = build_static_c0_gem(flight_plan["resolved_geometry"], changed_drive,
+                                         flight_plan["levels"]["parent"], boundary_mode="grounded_enclosure",
+                                         collision_only=True)
+            self.assertEqual(other, occupied)
             field_request = dict(schema_version=1, role="mr_geometry_transport_field_request",
                 source_request=file_record(author), analyzer_voltages_v=voltages,
                 oa_voltages_v={str(key): value for key, value in oa_drive.items()}, detector_voltage_v=21.875)
