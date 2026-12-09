@@ -16,6 +16,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 
 from msplatform.analysis.particle_census import partition_cohort, subset_efficiency
+from msplatform.io.strict_json import load_json_object
 
 
 def _data_version(metadata: Mapping[str, Any]) -> int:
@@ -128,9 +129,12 @@ def read_particle_data(directory: Path) -> dict[str, Any]:
         dtype = np.dtype("int64" if name == "particle_id" else "float64")
         if values.shape != shape or values.dtype != dtype or not np.all(np.isfinite(values)):
             raise ValueError(f"invalid trajectory {name}")
-    data.update(json.loads((directory / "execution.json").read_text(encoding="utf-8")))
-    if data.get("schema_version") != version:
+    execution = load_json_object(directory / "execution.json")
+    if set(execution) != {"schema_version", "execution_status", "data_integrity"}:
+        raise ValueError("execution metadata keys differ from its contract")
+    if type(execution["schema_version"]) is not int or execution["schema_version"] != version:
         raise ValueError("execution and scientific data versions disagree")
+    data.update(execution)
     if "species" not in common:
         common["species_status"] = "kind_unrecorded"
     data["metadata"] = common

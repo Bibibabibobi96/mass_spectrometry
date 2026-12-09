@@ -43,6 +43,21 @@ class NativeParticleDataTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "versions disagree"):
                 read_particle_data(root)
 
+    def test_execution_metadata_cannot_replace_typed_outputs(self):
+        result, metadata = self.result()
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            write_particle_data(root, result, metadata=metadata)
+            path = root / "execution.json"
+            execution = json.loads(path.read_text(encoding="utf-8"))
+            for key in ("terminal_states", "events"):
+                with self.subTest(key=key):
+                    path.write_text(json.dumps({**execution, key: []}), encoding="utf-8")
+                    with self.assertRaisesRegex(ValueError, "execution metadata keys"):
+                        read_particle_data(root)
+            path.write_text(json.dumps(execution), encoding="utf-8")
+            self.assertEqual(read_particle_data(root)["terminal_states"], result.terminal_states)
+
     def test_birth_cannot_be_asserted_as_legacy_snapshot_or_secondary_lineage(self):
         result, metadata = self.result()
         with tempfile.TemporaryDirectory() as directory:
