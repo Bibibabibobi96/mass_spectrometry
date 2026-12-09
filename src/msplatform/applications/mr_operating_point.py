@@ -17,6 +17,7 @@ from msplatform.components.orthogonal_accelerator.accelerator_time_focus import 
 from msplatform.contracts.rigid_transform import FramedPosition, FramedVector, PlaneSurface, RigidTransform
 
 if TYPE_CHECKING:
+    from msplatform.components.multi_reflection_tof.mirror_l0 import MirrorL0Design
     from msplatform.components.multi_reflection_tof.mirror_sampled_axis import AxisBasis
 
 
@@ -195,6 +196,44 @@ def publish_oa_focus_workpoint(
     })
     return publish_workpoint(store, work, design, Step.OA_FOCUS, None,
                              run_id=run_id, required_assets=field_assets)
+
+
+def solve_mirror_seed(
+    store, oa: Workpoint, geometry: "MirrorL0Design", *,
+    energy_offsets_v: tuple[float, float],
+    lower_voltages_v: Sequence[float], upper_voltages_v: Sequence[float],
+    slope_step_v: float, slope_tolerance_per_v: float,
+    maximum_evaluations: int,
+) -> dict[str, object]:
+    """Solve the ideal mirror's initial voltages from the preceding OA result.
+
+    This is an input to field calculation, not a validated field checkpoint.
+    """
+    from msplatform.components.multi_reflection_tof.mirror_l0 import optimize_fixed_geometry_voltages
+    from msplatform.io.strict_json import load_json_object
+
+    with hold_published_workpoint(store, oa.run) as saved:
+        if saved != oa or saved.step is not Step.OA_FOCUS:
+            raise ValueError("mirror seed requires the sealed OA focus result")
+        record = load_json_object(store.inspect_run(saved.run) / "oa_focus.json")
+        center = record["axial_energy_per_charge_v"]
+    low_offset, high_offset = energy_offsets_v
+    energies = center + low_offset, center, center + high_offset
+    if not all(math.isfinite(energy) for energy in energies) or not 0 < energies[0] < center < energies[-1]:
+        raise ValueError("mirror energy points must bracket the measured axial energy and stay positive")
+
+    solution = optimize_fixed_geometry_voltages(
+        geometry.transverse_half_gap_mm, geometry.transition_z_mm,
+        geometry.electrode_voltages_v[1:], lower_voltages_v, upper_voltages_v,
+        slope_step_v, slope_tolerance_per_v, energies,
+        terminal_electrode_plane_z_mm=geometry.terminal_electrode_plane_z_mm,
+        maximum_function_evaluations=maximum_evaluations,
+    )
+    if not solution["optimizer"]["success"] or any(
+        abs(slope) > slope_tolerance_per_v for slope in solution["normalized_period_slopes_per_v"]
+    ):
+        raise ValueError("mirror seed voltage solve did not satisfy the declared slope tolerance")
+    return solution
 
 
 @contextmanager

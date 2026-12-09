@@ -7,7 +7,7 @@ import unittest
 from msplatform.applications.mr_operating_point import (
     Design, Step, Workpoint, align_oa_focus, design_oa_seed, hold_published_workpoint,
     mirror_turning_bands, place_observed_oa_focus, publish_oa_focus_workpoint,
-    publish_workpoint, solve_operating_point,
+    publish_workpoint, solve_mirror_seed, solve_operating_point,
 )
 from msplatform.contracts.rigid_transform import FramedPosition, PlaneSurface, RigidTransform
 
@@ -157,6 +157,10 @@ class OperatingPointTests(unittest.TestCase):
                 analyze([exit_event]), birth, symmetry_axis_point=axis_point, oa_pose=mount)
 
     def test_traces_and_cold_reads_actual_oa_stage_without_a_private_format(self):
+        from math import sqrt
+
+        from msplatform.components.multi_reflection_tof.mirror_l0 import MirrorL0Design
+        from msplatform.contracts.particle_physics import AMU_KG, ELEMENTARY_CHARGE_C
         from msplatform.inputs.tracing_author import read_trace_author
         from msplatform.results.particle_data import read_particle_data, write_particle_data
         from msplatform.storage import ArtifactStore
@@ -166,7 +170,8 @@ class OperatingPointTests(unittest.TestCase):
         inputs = read_trace_author(template).to_dict()
         inputs["frame_id"] = "oa"
         inputs["field_source"]["electric_field_v_m"] = [0., 0., 0.]
-        inputs["initial_states"][0].update(position_m=[.001, 0., .002], velocity_m_s=[0., 0., -10000.])
+        speed = sqrt(2 * 4000 * ELEMENTARY_CHARGE_C / (100 * AMU_KG))
+        inputs["initial_states"][0].update(position_m=[.001, 0., .002], velocity_m_s=[0., 0., -speed])
         inputs["surfaces"] = [dict(surface_id=name, component_id="reference_cell",
             electrode_id=None, axis=2, position_m=z, kind="observation")
             for name, z in (("exit", 0.), ("focus", -.003))]
@@ -203,6 +208,25 @@ class OperatingPointTests(unittest.TestCase):
                 self.assertAlmostEqual(proof["oa_pose"]["translation_mm"][2], 13.)
                 self.assertEqual(read_particle_data(published / "particle_data")["events"], result.events)
                 self.assertIn(assets[2], json.loads((published / "run_manifest.json").read_text())["required_assets"])
+            options = dict(energy_offsets_v=(-100., 100.),
+                           lower_voltages_v=(-2500., 1., 10., 4101.),
+                           upper_voltages_v=(-1., 5000., 8000., 12000.),
+                           slope_step_v=1., slope_tolerance_per_v=1e-3, maximum_evaluations=80)
+            solved = []
+            for scale in (1., 1.5):
+                geometry = MirrorL0Design(62.5 * scale,
+                    tuple(scale * z for z in (0., 250., 300., 350., 400.)),
+                    (0., -500., 1000., 2500., 6000.))
+                seed = solve_mirror_seed(cold, point, geometry, **options)
+                self.assertEqual(seed["transition_z_mm"], list(geometry.transition_z_mm))
+                for actual, expected in zip(seed["three_point"]["energies_v"], (3900., 4000., 4100.), strict=True):
+                    self.assertAlmostEqual(actual, expected)
+                self.assertGreater(seed["electrode_voltages_v"][-1], 4100.)
+                solved.append(seed["three_point"]["turning_points_mm"][1])
+            self.assertGreater(solved[1], solved[0])
+            with self.assertRaisesRegex(ValueError, "declared slope tolerance"):
+                solve_mirror_seed(cold, point, geometry,
+                    **dict(options, maximum_evaluations=1, slope_tolerance_per_v=1e-14))
 
     def test_store_checkpoint_reopens_with_dependency_and_rejects_modified_payload(self):
         from msplatform.storage import ArtifactStore
