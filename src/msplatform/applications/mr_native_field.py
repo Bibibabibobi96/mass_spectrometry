@@ -656,6 +656,30 @@ def compile_request(request: dict[str, Any]) -> dict[str, Any]:
         plan["inputs"]["source_request"] = str(source_path)
         plan["protected_paths"] = sorted(set(plan["protected_paths"] + [str(source_path)]))
         return plan
+    if request.get("role") == "mr_geometry_transport_field_request":
+        if (set(request) != {"schema_version", "role", "source_request", "analyzer_voltages_v",
+                             "oa_voltages_v", "detector_voltage_v"}
+                or type(request["schema_version"]) is not int or request["schema_version"] != 1
+                or not isinstance(request["oa_voltages_v"], dict)
+                or any(not isinstance(key, str) or not key.isascii() or not key.isdecimal() or str(int(key)) != key
+                       for key in request["oa_voltages_v"])):
+            raise ValueError("transport field requires its closed request and canonical OA electrode IDs")
+        source = validate_file_record(request["source_request"], "transport geometry request")
+        _records.verify_record("transport geometry request", source)
+        source_path = Path(source["path"]).resolve(strict=True)
+        from msplatform.applications.mr_initial_field import compile_geometry_transport_field
+
+        plan = compile_geometry_transport_field(_native.read(source_path),
+            analyzer_voltages_v=request["analyzer_voltages_v"],
+            oa_voltages_v={int(key): voltage for key, voltage in request["oa_voltages_v"].items()},
+            detector_voltage_v=request["detector_voltage_v"])
+        levels = plan["levels"]
+        if any("crop" in levels[levels[label]["parent_label"]] for label in plan["window_labels"]):
+            raise ValueError("transport field window cannot use a cropped solve parent")
+        plan["source_records"]["source_request"] = source
+        plan["inputs"]["source_request"] = str(source_path)
+        plan["protected_paths"] = sorted(set(plan["protected_paths"] + [str(source_path)]))
+        return plan
     if "collision_overlay_update" in request:
         return _compile_collision_overlay(request)
     if "reuse_response_basis_path" in request:
@@ -828,6 +852,11 @@ def prepare_run(plan: dict[str, Any], run_directory: Path) -> dict[str, Any]:
                                        source_request=source, response_group=plan["response_group"]))
         if rebuilt != plan:
             raise ValueError("mirror response member plan differs from its guarded source")
+    if plan.get("role") == "mrtof_geometry_transport_field_plan":
+        source = plan["source_records"]["source_request"]
+        _records.verify_record("frozen transport geometry request", dict(source, path=str(inputs / "source_request.json")))
+        if compile_request(_native.read(inputs / "request.json")) != plan:
+            raise ValueError("transport field plan differs from its frozen request")
     if plan.get("operation") == "collision_overlay":
         source = _admission.load_binding(inputs / "source_binding.json")
         _records.verify_record("collision overlay frozen source", dict(plan["source_binding_record"],

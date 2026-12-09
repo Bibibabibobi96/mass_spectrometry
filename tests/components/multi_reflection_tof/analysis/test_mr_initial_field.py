@@ -156,6 +156,25 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
             for value in ('123.25', '345.125', '55.375', '21.875'):
                 self.assertIn(value, flight_plan['levels']['parent']['gem'])
             self.assertFalse(flight_plan['fly_authorized'])
+            field_request = dict(schema_version=1, role="mr_geometry_transport_field_request",
+                source_request=file_record(author), analyzer_voltages_v=voltages,
+                oa_voltages_v={str(key): value for key, value in oa_drive.items()}, detector_voltage_v=21.875)
+            admitted = native.compile_request(field_request)
+            self.assertEqual(admitted["levels"], flight_plan["levels"])
+            stage = self.root / "transport"
+            frozen = stage / "inputs"
+            frozen.mkdir(parents=True)
+            (frozen / "source_request.json").write_bytes(author.read_bytes())
+            (frozen / "request.json").write_text(json.dumps(field_request), encoding="utf-8")
+            numerical_path = Path(focused_request["numerical_contract"]["path"])
+            (frozen / "numerical_contract.json").write_bytes(numerical_path.read_bytes())
+            native.prepare_run(admitted, stage)
+            gem = next((stage / "simion/parent").glob("*.gem"))
+            self.assertEqual(gem.read_text(encoding="utf-8"), flight_plan["levels"]["parent"]["gem"])
+            (frozen / "request.json").write_text(json.dumps(dict(field_request, detector_voltage_v=21.876)),
+                                                 encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "differs from its frozen request"):
+                native.prepare_run(admitted, stage)
             with self.assertRaisesRegex(ValueError, 'every resolved conductor'):
                 initial.compile_geometry_transport_field(focused_request, analyzer_voltages_v=voltages,
                     oa_voltages_v={repeller: 123.25}, detector_voltage_v=21.875)
