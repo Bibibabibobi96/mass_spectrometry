@@ -162,6 +162,41 @@ def publish_workpoint(store, work, design: Design, step: Step, previous: Workpoi
     return run
 
 
+def publish_oa_focus_workpoint(
+    store, work, design: Design, *, run_id: str, reference_particle_id: int,
+    exit_surface_id: str, focus_surface_id: str,
+    exit_z_m: float, focus_z_m: float, plane_tolerance_m: float,
+    symmetry_axis_point: FramedPosition, oa_pose: RigidTransform,
+    field_assets: tuple[str, ...] = (),
+) -> str:
+    """Finish the OA stage from particle data written in the same managed run."""
+    from msplatform.analysis.oa_focus_events import focus_plane_measurements
+    from msplatform.execution.recorded_file_removal import write_json_atomic
+    from msplatform.results.particle_data import read_particle_data
+
+    data = read_particle_data(work / "particle_data")
+    if data["execution_status"] != "succeeded" or data["data_integrity"]["status"] != "complete":
+        raise ValueError("MR needs a completed OA trace with intact particle data")
+    initial = data["initial_states"]
+    birth = next((row for row in initial if row["particle_id"] == reference_particle_id), None)
+    if birth is None:
+        raise ValueError("OA trace does not contain the designated reference birth")
+    measured = focus_plane_measurements(
+        initial, data["terminal_states"], data["events"], frame_id=data["metadata"]["frame_id"],
+        exit_surface_id=exit_surface_id, focus_surface_id=focus_surface_id,
+        exit_z_m=exit_z_m, focus_z_m=focus_z_m, plane_tolerance_m=plane_tolerance_m,
+    )
+    pose, axial_energy = place_observed_oa_focus(
+        measured, birth, symmetry_axis_point=symmetry_axis_point, oa_pose=oa_pose,
+    )
+    write_json_atomic(work / "oa_focus.json", {
+        "oa_pose": pose.to_contract(), "reference_particle_id": reference_particle_id,
+        "axial_energy_per_charge_v": axial_energy,
+    })
+    return publish_workpoint(store, work, design, Step.OA_FOCUS, None,
+                             run_id=run_id, required_assets=field_assets)
+
+
 @contextmanager
 def hold_published_workpoint(store, run: str):
     """Cold-open a successful same-Store step and hold its required assets."""

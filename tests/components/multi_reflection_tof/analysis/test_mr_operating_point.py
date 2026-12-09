@@ -1,11 +1,13 @@
 from contextlib import contextmanager
+import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
 from msplatform.applications.mr_operating_point import (
     Design, Step, Workpoint, align_oa_focus, design_oa_seed, hold_published_workpoint,
-    mirror_turning_bands, place_observed_oa_focus, publish_workpoint, solve_operating_point,
+    mirror_turning_bands, place_observed_oa_focus, publish_oa_focus_workpoint,
+    publish_workpoint, solve_operating_point,
 )
 from msplatform.contracts.rigid_transform import FramedPosition, PlaneSurface, RigidTransform
 
@@ -153,6 +155,54 @@ class OperatingPointTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "no observed focus crossing"):
             place_observed_oa_focus(
                 analyze([exit_event]), birth, symmetry_axis_point=axis_point, oa_pose=mount)
+
+    def test_traces_and_cold_reads_actual_oa_stage_without_a_private_format(self):
+        from msplatform.inputs.tracing_author import read_trace_author
+        from msplatform.results.particle_data import read_particle_data, write_particle_data
+        from msplatform.storage import ArtifactStore
+        from msplatform.tracing import trace_particles
+
+        template = Path(__file__).resolve().parents[4] / "research/reference_trace/inputs/uniform_e.toml"
+        inputs = read_trace_author(template).to_dict()
+        inputs["frame_id"] = "oa"
+        inputs["field_source"]["electric_field_v_m"] = [0., 0., 0.]
+        inputs["initial_states"][0].update(position_m=[.001, 0., .002], velocity_m_s=[0., 0., -10000.])
+        inputs["surfaces"] = [dict(surface_id=name, component_id="reference_cell",
+            electrode_id=None, axis=2, position_m=z, kind="observation")
+            for name, z in (("exit", 0.), ("focus", -.003))]
+        result = trace_particles(inputs)
+        metadata = dict(schema_version=3, frame_id="oa", clock=inputs["clock"], species=inputs["species"])
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            store = ArtifactStore(root / "store")
+            assets = []
+            for role in ("geometry", "conditions", "fields"):
+                work = store.new_work()
+                (work / "input.json").write_text("{}", encoding="utf-8")
+                assets.append(store.put_asset(role, role, work))
+            design = Design(*assets[:2])
+            run, work = store.begin_run()
+            with store.run_writer(run):
+                store.mark_running(run)
+                products = work / "particle_data"
+                products.mkdir()
+                write_particle_data(products, result, metadata=metadata)
+                mount = RigidTransform("oa", "mr", ((1, 0, 0), (0, 1, 0), (0, 0, 1)), (0, 0, 0))
+                self.assertEqual(publish_oa_focus_workpoint(
+                    store, work, design, run_id=run, reference_particle_id=1,
+                    exit_surface_id="exit", focus_surface_id="focus", exit_z_m=0., focus_z_m=-.003,
+                    plane_tolerance_m=1e-9, symmetry_axis_point=FramedPosition("mr", (0., 0., 10.)),
+                    oa_pose=mount, field_assets=(assets[2],),
+                ), run)
+            cold = ArtifactStore(root / "store")
+            with hold_published_workpoint(cold, run) as point:
+                self.assertEqual(point.step, Step.OA_FOCUS)
+                published = cold.inspect_run(run)
+                proof = json.loads((published / "oa_focus.json").read_text(encoding="utf-8"))
+                self.assertAlmostEqual(proof["oa_pose"]["translation_mm"][0], -1.)
+                self.assertAlmostEqual(proof["oa_pose"]["translation_mm"][2], 13.)
+                self.assertEqual(read_particle_data(published / "particle_data")["events"], result.events)
+                self.assertIn(assets[2], json.loads((published / "run_manifest.json").read_text())["required_assets"])
 
     def test_store_checkpoint_reopens_with_dependency_and_rejects_modified_payload(self):
         from msplatform.storage import ArtifactStore
