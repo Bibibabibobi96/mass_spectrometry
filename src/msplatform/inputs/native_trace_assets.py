@@ -203,9 +203,14 @@ def _check_assembly_manifest(document: dict, *, role: str, member: str) -> None:
         _hash(record.get('sha256'))
 
 
+def validate_assembly_workpoint_roles(value: Mapping[str, Any]) -> None:
+    if (not isinstance(value, Mapping) or 'background' not in value
+            or set(value) - {'background', 'oa', 'tof'}):
+        raise ValueError('Assembly workpoints require background and permit OA and TOF pairs')
+
+
 def _assembly_workpoints(value: Mapping[str, Any], transform) -> dict:
-    if not isinstance(value, Mapping) or set(value) != {'background', 'oa', 'tof'}:
-        raise ValueError('Assembly workpoints require background, oa and tof')
+    validate_assembly_workpoint_roles(value)
     result = {}
     for role, row in value.items():
         if not isinstance(row, Mapping) or set(row) != {'geometry', 'fields'}:
@@ -218,7 +223,7 @@ def _assembly_workpoints(value: Mapping[str, Any], transform) -> dict:
 
 
 def freeze_assembly_workpoints(value: Mapping[str, Any], author_path: Path) -> dict:
-    """Freeze only the six explicitly selected small owner manifests."""
+    """Freeze only the explicitly selected small owner manifests."""
     return _assembly_workpoints(value, lambda reference, **options:
                                 _freeze_reference(reference, author_path, **options))
 

@@ -724,6 +724,64 @@ def _solve_assembly_workpoints(geometry, *, request, compiled, context, artifact
     return artifact_reader.open_artifact({'manifest': result['manifest'], 'product_id': 'fields'}, expected_kind='field_bundle')
 
 
+def validate_assembly_workpoint_sources(inputs, compiled, geometries, fields):
+    """Verify selected, already guarded Assembly source pairs before consumption."""
+    from msplatform.io.file_identity import canonical_json_sha256
+    from msplatform.io.strict_json import load_json_object
+
+    physical_sha = inputs['physical_input']['sha256']
+    roles = (role for role in ('background', 'oa', 'tof') if role in fields)
+    workpoints = {}
+    def artifact_record(source, key):
+        return dict(source.data_records[key], path=str(source.data_path(key)))
+    for role in roles:
+        geometry, field = geometries[role], fields[role]
+        technical_role = 'background' if role == 'background' else 'local'
+        expected_purpose = 'field_constraints_not_collision' if role == 'background' else 'exact_local_field_geometry'
+        expected_boundary = 'native_zero_neumann' if role == 'background' else 'same_condition_parent_dirichlet'
+        compiled_hash = canonical_json_sha256(compiled[role])
+        rendered = compiled[role]['rendered']
+        receipt = load_json_object(field.data_path('workpoints'))
+        identity = receipt['identity']
+        expected_voltages = _assembly_workpoint_voltages(inputs['drive']['groups'], rendered['electrode_mapping'])
+        if (geometry.metadata.get('raw_purpose') != expected_purpose
+                or canonical_json_sha256(load_json_object(geometry.data_path('compiled_' + technical_role))) != compiled_hash
+                or field.metadata.get('scope') != 'assembly_' + technical_role
+                or receipt.get('status') != 'success'
+                or receipt.get('identity_sha256') != canonical_json_sha256(identity)
+                or receipt['identity_sha256'] != field.metadata.get('field_identity_sha256')
+                or identity['boundary_policy'] != expected_boundary
+                or identity['refine_convergence_v'] != inputs['numerics']['fields'].get(technical_role + '_refine_convergence_v')
+                or identity['origin_mm'] != rendered['domain']['minimum_mm']
+                or identity['native_voltages_v'] != {name: list(vector.values()) for name, vector in expected_voltages.items()}
+                or identity['sources']['raw_geometry'] != artifact_record(geometry, technical_role + '_field.pa#')
+                or identity['sources']['projection_mask'] != artifact_record(geometry, technical_role + '_projected_nodes.parquet')):
+            raise ContractError(f'{role} fields do not match the frozen Assembly geometry and workpoints')
+        point_records = {name: {'record': artifact_record(field, name)} for name in ('off', 'on')}
+        for name in ('off', 'on'):
+            if name + '_surface' in field.data_records:
+                point_records[name]['native_surface_record'] = artifact_record(field, name + '_surface')
+        output_key = 'field_only_workpoints' if role == 'background' else 'local_operating_workpoints'
+        if receipt[output_key] != [{'workpoint': name, **row} for name, row in point_records.items()]:
+            raise ContractError(f'{role} workpoint receipt does not bind the published PA bytes')
+        if role == 'background':
+            parent = identity['source_identity']
+            if (parent.get('physical_sha256') != physical_sha or parent.get('compiled_geometry_sha256') != compiled_hash
+                    or parent.get('geometry_manifest_sha256') != geometry.reference['manifest']['sha256']):
+                raise ContractError('Assembly background differs from the original frozen physical source')
+        elif (identity.get('source_identity') != parent or identity.get('parent_source_identity') != parent
+                or identity.get('parent_workpoints') != workpoints['background']['points']
+                or identity.get('parent_origin_mm') != compiled['background']['rendered']['domain']['minimum_mm']):
+            raise ContractError(f'{role} local solve is not bound to the selected background workpoints')
+        workpoints[role] = dict(points=point_records, report=artifact_record(field, 'workpoints'),
+            witness=artifact_record(geometry, technical_role + '_surface.parquet'),
+            surface_state=artifact_record(geometry, technical_role + '_surface_state.json'),
+            projection_mask=artifact_record(geometry, technical_role + '_projected_nodes.parquet'),
+            compiled_record=artifact_record(geometry, 'compiled_' + technical_role),
+            off_voltages=expected_voltages['off'])
+    return workpoints
+
+
 def trace_assembly_pulse(request: NativeTraceRequest, particles, *, geometry_sources, field_sources,
                          propagation, observations, clock_records, context, artifact_store=None):
     """Trace original births through one authenticated three-domain SIMION Assembly."""
@@ -738,9 +796,7 @@ def trace_assembly_pulse(request: NativeTraceRequest, particles, *, geometry_sou
     from msplatform.assembly.detector_surface import resolve_detector_surface
     from msplatform.execution.owner import run_managed_stage
     from msplatform.execution.stage_policy import read_stage_policy
-    from msplatform.io.file_identity import canonical_json_sha256
     from msplatform.io.manifest_records import file_record
-    from msplatform.io.strict_json import load_json_object
     from msplatform.particle_release.realization import particle_document
 
     inputs = request.to_dict()
@@ -772,54 +828,7 @@ def trace_assembly_pulse(request: NativeTraceRequest, particles, *, geometry_sou
     with _native_store_scope(context, artifact_store, task_key='simion-assembly-pulse-trace', budget=budget,
                              records=clock_records.values(), sources=sources) as store:
         _clock_reference({'drive': drive}, clock_files)
-        workpoints = {}
-        def artifact_record(source, key):
-            return dict(source.data_records[key], path=str(source.data_path(key)))
-        for role in roles:
-            geometry, field = geometries[role], fields[role]
-            technical_role = 'background' if role == 'background' else 'local'
-            expected_purpose = 'field_constraints_not_collision' if role == 'background' else 'exact_local_field_geometry'
-            expected_boundary = 'native_zero_neumann' if role == 'background' else 'same_condition_parent_dirichlet'
-            compiled_hash = canonical_json_sha256(compiled[role])
-            rendered = compiled[role]['rendered']
-            receipt = load_json_object(field.data_path('workpoints'))
-            identity = receipt['identity']
-            expected_voltages = _assembly_workpoint_voltages(inputs['drive']['groups'], rendered['electrode_mapping'])
-            if (geometry.metadata.get('raw_purpose') != expected_purpose
-                    or canonical_json_sha256(load_json_object(geometry.data_path('compiled_' + technical_role))) != compiled_hash
-                    or field.metadata.get('scope') != 'assembly_' + technical_role
-                    or receipt.get('status') != 'success'
-                    or receipt.get('identity_sha256') != canonical_json_sha256(identity)
-                    or receipt['identity_sha256'] != field.metadata.get('field_identity_sha256')
-                    or identity['boundary_policy'] != expected_boundary
-                    or identity['refine_convergence_v'] != inputs['numerics']['fields'].get(technical_role + '_refine_convergence_v')
-                    or identity['origin_mm'] != rendered['domain']['minimum_mm']
-                    or identity['native_voltages_v'] != {name: list(vector.values()) for name, vector in expected_voltages.items()}
-                    or identity['sources']['raw_geometry'] != artifact_record(geometry, technical_role + '_field.pa#')
-                    or identity['sources']['projection_mask'] != artifact_record(geometry, technical_role + '_projected_nodes.parquet')):
-                raise ContractError(f'{role} fields do not match the frozen Assembly geometry and workpoints')
-            point_records = {name: {'record': artifact_record(field, name)} for name in ('off', 'on')}
-            for name in ('off', 'on'):
-                if name + '_surface' in field.data_records:
-                    point_records[name]['native_surface_record'] = artifact_record(field, name + '_surface')
-            output_key = 'field_only_workpoints' if role == 'background' else 'local_operating_workpoints'
-            if receipt[output_key] != [{'workpoint': name, **row} for name, row in point_records.items()]:
-                raise ContractError(f'{role} workpoint receipt does not bind the published PA bytes')
-            if role == 'background':
-                parent = identity['source_identity']
-                if (parent.get('physical_sha256') != physical_sha or parent.get('compiled_geometry_sha256') != compiled_hash
-                        or parent.get('geometry_manifest_sha256') != geometry.reference['manifest']['sha256']):
-                    raise ContractError('Assembly background differs from the original frozen physical source')
-            elif (identity.get('source_identity') != parent or identity.get('parent_source_identity') != parent
-                    or identity.get('parent_workpoints') != workpoints['background']['points']
-                    or identity.get('parent_origin_mm') != compiled['background']['rendered']['domain']['minimum_mm']):
-                raise ContractError(f'{role} local solve is not bound to the selected background workpoints')
-            workpoints[role] = dict(points=point_records, report=artifact_record(field, 'workpoints'),
-                witness=artifact_record(geometry, technical_role + '_surface.parquet'),
-                surface_state=artifact_record(geometry, technical_role + '_surface_state.json'),
-                projection_mask=artifact_record(geometry, technical_role + '_projected_nodes.parquet'),
-                compiled_record=artifact_record(geometry, 'compiled_' + technical_role),
-                off_voltages=expected_voltages['off'])
+        workpoints = validate_assembly_workpoint_sources(inputs, compiled, geometries, fields)
 
         background = compiled['background']['rendered']
         detector = resolve_detector_surface(instrument, background['physical_members'])

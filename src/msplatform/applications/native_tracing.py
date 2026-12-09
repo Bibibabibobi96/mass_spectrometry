@@ -169,8 +169,10 @@ def _run_simion_assembly_pulse_stages(inputs, instrument, particles, *, context,
     compiled, instance_ids = compile_simion_pulse_assembly(request)
     declared = inputs['field_source'].get('assembly_workpoints')
     geometry, fields, keys, receipts = {}, {}, {}, {}
-    for role, spec in compiled.items():
-        if declared is not None:
+    if declared is not None:
+        for role in compiled:
+            if role not in declared:
+                continue
             for name, kind, output in (('geometry', 'geometry_artifact', geometry), ('fields', 'field_bundle', fields)):
                 reference = declared[role][name]['reference']
                 key = canonical_json_sha256(dict(stage='assembly_explicit_' + name, role=role,
@@ -180,20 +182,25 @@ def _run_simion_assembly_pulse_stages(inputs, instrument, particles, *, context,
                 receipts[role + '_' + name]['execution_kind'] = 'explicit_reference_validation'
                 if output[role].reference != reference:
                     raise ValueError('reused Assembly artifact differs from the declared manifest')
+            keys[role] = fields[role].reference['manifest']['sha256']
+        if len(fields) < len(compiled):
+            simion.validate_assembly_workpoint_sources(inputs, compiled, geometry, fields)
+    for role, spec in compiled.items():
+        if role in fields:
+            continue
+        geometry_key = canonical_json_sha256(dict(stage='simion_assembly_raw_pa', compiled=spec,
+                                                   implementation=implementation))
+        geometry[role], receipts[role + '_geometry'] = stage_cache(role + '_geometry', geometry_key,
+            'geometry_artifact', lambda: invoke(lambda: simion.build_geometry(spec, context=context)))
+        key = canonical_json_sha256(dict(stage='simion_assembly_workpoints', role=role, geometry=geometry_key,
+            parent=keys.get('background'), drive=inputs['drive']['groups'],
+            numerics=inputs['numerics']['fields'], implementation=implementation))
+        if role == 'background':
+            produce = lambda: invoke(lambda: simion.solve_assembly_background(geometry[role], request=request, context=context))
         else:
-            geometry_key = canonical_json_sha256(dict(stage='simion_assembly_raw_pa', compiled=spec,
-                                                       implementation=implementation))
-            geometry[role], receipts[role + '_geometry'] = stage_cache(role + '_geometry', geometry_key,
-                'geometry_artifact', lambda: invoke(lambda: simion.build_geometry(spec, context=context)))
-            key = canonical_json_sha256(dict(stage='simion_assembly_workpoints', role=role, geometry=geometry_key,
-                parent=keys.get('background'), drive=inputs['drive']['groups'],
-                numerics=inputs['numerics']['fields'], implementation=implementation))
-            if role == 'background':
-                produce = lambda: invoke(lambda: simion.solve_assembly_background(geometry[role], request=request, context=context))
-            else:
-                produce = lambda: invoke(lambda: simion.solve_assembly_local(geometry[role], request=request,
-                    instance_id=instance_ids[role], background=fields['background'], context=context))
-            fields[role], receipts[role + '_fields'] = stage_cache(role + '_fields', key, 'field_bundle', produce)
+            produce = lambda: invoke(lambda: simion.solve_assembly_local(geometry[role], request=request,
+                instance_id=instance_ids[role], background=fields['background'], context=context))
+        fields[role], receipts[role + '_fields'] = stage_cache(role + '_fields', key, 'field_bundle', produce)
         keys[role] = fields[role].reference['manifest']['sha256']
     propagation, observations = _flight_request(inputs, instrument, particles)
     clock_files = dict(clock_authority=file_record(resources/'instrument_clock_authority_v1.json'),

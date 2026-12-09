@@ -117,3 +117,144 @@ class AssemblyWorkpointSnapshots(unittest.TestCase):
             changed = copy.deepcopy(raw); changed.pop('physical_input')
             with self.assertRaises(ValueError):
                 _options(changed, resolved=True)
+
+    def test_background_only_and_exact_pairs_are_admitted_but_orphan_local_is_not(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            available = manifests(root)
+            for roles in (('background',), ('background', 'oa'), ('background', 'tof')):
+                frozen = freeze_field_source(dict(kind='simion_native', assembly_workpoints={
+                    role: available[role] for role in roles}), root / 'author.json')['assembly_workpoints']
+                self.assertEqual(set(assembly_workpoints_identity(frozen)), set(roles))
+            for bad in ({}, {'oa': available['oa']}, {'background': {'geometry': available['background']['geometry']}}):
+                with self.assertRaises(ValueError):
+                    freeze_field_source(dict(kind='simion_native', assembly_workpoints=bad), root / 'author.json')
+
+    def test_partial_dispatch_only_generates_tof_after_real_workpoint_validation(self):
+        from contextlib import ExitStack
+        from types import SimpleNamespace
+        from msplatform.applications import assembly_fields, native_tracing, simion_operations
+        from msplatform.io.file_identity import canonical_json_sha256
+        from msplatform.io.manifest_records import file_record
+
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            geom, field, compiled = {}, {}, {}
+            groups = {'oa': {'plate': dict(kind='pulse', off_voltage_v=1, on_voltage_v=2)}}
+            inputs = dict(drive={'groups': groups}, physical_input={'sha256': 'A' * 64},
+                          numerics={'fields': {'background_refine_convergence_v': .01,
+                                              'local_refine_convergence_v': .02}, 'tracing': {'simion': {}}})
+            for name in ('instrument_clock_authority_v1.json', 'instrument_epoch_v1.json'):
+                (root / name).write_text('{}', encoding='utf-8')
+            parent, points = None, None
+
+            def artifact(role, member, metadata, files):
+                manifest = {'path': str(root / f'{role}-{member}.json'), 'sha256': canonical_json_sha256([role, member])}
+                directory = root / f'{role}-{member}'
+                directory.mkdir()
+                paths = {name: directory / name for name in files}
+                for name, value in files.items():
+                    paths[name].write_text(json.dumps(value), encoding='utf-8')
+                records = {name: file_record(path) for name, path in paths.items()}
+                return SimpleNamespace(reference={'manifest': manifest, 'product_id': member},
+                                       metadata=metadata, data_path=paths.__getitem__, data_records=records)
+
+            for role in ('background', 'oa', 'tof'):
+                local = role != 'background'
+                kind = 'local' if local else role
+                order = [{'instance_id': 'oa', 'electrode_group_id': 'plate', 'native_id': 1}]
+                origin = [0, 0, 0] if not local else [1, 1, 1]
+                compiled[role] = {'role': role, 'rendered': {'domain': {'minimum_mm': origin}, 'electrode_mapping': order}}
+                geom[role] = geometry = artifact(role, 'geometry', {'raw_purpose': (
+                    'exact_local_field_geometry' if local else 'field_constraints_not_collision')},
+                    {'compiled_' + kind: compiled[role], kind + '_field.pa#': 'raw',
+                     kind + '_projected_nodes.parquet': 'mask', kind + '_surface.parquet': 'witness',
+                     kind + '_surface_state.json': 'surface'})
+                if not local:
+                    parent = dict(physical_sha256='A' * 64, compiled_geometry_sha256=canonical_json_sha256(compiled[role]),
+                                  geometry_manifest_sha256=geometry.reference['manifest']['sha256'])
+                identity = dict(source_identity=parent, origin_mm=origin,
+                    refine_convergence_v=.02 if local else .01,
+                    boundary_policy='same_condition_parent_dirichlet' if local else 'native_zero_neumann',
+                    native_voltages_v={'off': [1], 'on': [2]},
+                    sources={'raw_geometry': geometry.data_records[kind + '_field.pa#'],
+                             'projection_mask': geometry.data_records[kind + '_projected_nodes.parquet']})
+                if local:
+                    identity.update(parent_source_identity=parent, parent_workpoints=points, parent_origin_mm=[0, 0, 0])
+                field[role] = art = artifact(role, 'fields',
+                    {'scope': 'assembly_' + kind, 'field_identity_sha256': canonical_json_sha256(identity)},
+                    {'workpoints': {}, 'off': 'off', 'on': 'on'})
+                own_points = {name: {'record': art.data_records[name]} for name in ('off', 'on')}
+                report = dict(status='success', identity=identity, identity_sha256=canonical_json_sha256(identity))
+                report['local_operating_workpoints' if local else 'field_only_workpoints'] = [
+                    {'workpoint': name, **record} for name, record in own_points.items()]
+                art.data_path('workpoints').write_text(json.dumps(report), encoding='utf-8')
+                if not local:
+                    points = own_points
+
+            calls = []
+            explicit = {art.reference['manifest']['path']: art for art in (*geom.values(), *field.values())}
+            def resolve(reference, **_kwargs):
+                return explicit[reference['manifest']['path']]
+
+            def solve(geometry, *, instance_id, background, **_kwargs):
+                self.assertIs(geometry, geom['tof'])
+                self.assertIs(background, field['background'])
+                calls.append(('solve', instance_id))
+                return field['tof']
+
+            def build(spec, **_kwargs):
+                calls.append(('build', spec['role']))
+                return geom[spec['role']]
+
+            def trace(_request, _particles, *, geometry_sources, field_sources, **_kwargs):
+                self.assertEqual(geometry_sources, geom)
+                self.assertEqual(field_sources, field)
+                calls.append(('trace', 'all'))
+                return 'trajectory'
+
+            def run(roles):
+                inputs['field_source'] = {'assembly_workpoints': {
+                    role: {'geometry': {'reference': geom[role].reference}, 'fields': {'reference': field[role].reference}}
+                    for role in roles}}
+                return native_tracing._run_simion_assembly_pulse_stages(
+                    inputs, None, (), context=None, invoke=lambda action: action(),
+                    stage_cache=lambda _name, _key, _kind, produce: (produce(), {}),
+                    implementation={}, resources=root)
+
+            with ExitStack() as stack:
+                for module, name, side_effect in [
+                    (native_tracing.native_trace_request, 'NativeTraceRequest', lambda source: source),
+                    (assembly_fields, 'compile_simion_pulse_assembly', lambda _request: (compiled, {'oa': 'oa', 'tof': 'tof'})),
+                    (native_tracing, '_flight_request', lambda *args: ({}, {})),
+                    (native_tracing, 'particle_document', lambda _: {}),
+                    (native_tracing, '_trace_cache_key', lambda **_: 'trace'),
+                    (simion_operations, 'build_geometry', build),
+                    (simion_operations, 'solve_assembly_local', solve),
+                    (simion_operations, 'solve_assembly_background', lambda *args, **kwargs: self.fail('background solved')),
+                    (simion_operations, 'trace_assembly_pulse', trace),
+                ]:
+                    stack.enter_context(patch.object(module, name, side_effect=side_effect))
+                stack.enter_context(patch('msplatform.results.artifacts.open_artifact', side_effect=resolve))
+                self.assertEqual(run(('background', 'oa'))[0], 'trajectory')
+                self.assertEqual(calls, [('build', 'tof'), ('solve', 'tof'), ('trace', 'all')])
+                calls.clear()
+                self.assertEqual(run(('background', 'oa', 'tof'))[0], 'trajectory')
+                self.assertEqual(calls, [('trace', 'all')])
+                for role, field_name, expected in (
+                    ('background', 'source_identity', 'original frozen physical source'),
+                    ('oa', 'parent_workpoints', 'selected background workpoints'),
+                ):
+                    calls.clear()
+                    report_path = field[role].data_path('workpoints')
+                    report = json.loads(report_path.read_text(encoding='utf-8'))
+                    report['identity'][field_name] = {}
+                    report['identity_sha256'] = field[role].metadata['field_identity_sha256'] = canonical_json_sha256(report['identity'])
+                    report_path.write_text(json.dumps(report), encoding='utf-8')
+                    with self.assertRaisesRegex(ValueError, expected):
+                        run(('background', 'oa'))
+                    self.assertEqual(calls, [])
+                    if role == 'background':
+                        report['identity'][field_name] = parent
+                        report['identity_sha256'] = field[role].metadata['field_identity_sha256'] = canonical_json_sha256(report['identity'])
+                        report_path.write_text(json.dumps(report), encoding='utf-8')
