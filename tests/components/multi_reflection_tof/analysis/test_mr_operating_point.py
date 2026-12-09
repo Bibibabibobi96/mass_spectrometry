@@ -1,7 +1,11 @@
 from contextlib import contextmanager
+from pathlib import Path
+from tempfile import TemporaryDirectory
 import unittest
 
-from msplatform.applications.mr_operating_point import Design, Step, Workpoint, solve_operating_point
+from msplatform.applications.mr_operating_point import (
+    Design, Step, Workpoint, hold_published_workpoint, publish_workpoint, solve_operating_point,
+)
 
 
 class RecordedCalculations:
@@ -49,6 +53,36 @@ class OperatingPointTests(unittest.TestCase):
     def solve(self, *, design=None, resume=None):
         return solve_operating_point(design or self.design, self.calculations,
                                      self.calculations.hold_workpoint, resume=resume)
+
+    def test_store_checkpoint_reopens_with_dependency_and_rejects_modified_payload(self):
+        from msplatform.storage import ArtifactStore
+
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            store = ArtifactStore(root / "store")
+            asset_work = store.new_work()
+            (asset_work / "geometry.json").write_text("{}", encoding="utf-8")
+            asset = store.put_asset("geometry", "resolved-assembly-a", asset_work)
+            settings_work = store.new_work()
+            (settings_work / "conditions.json").write_text("{}", encoding="utf-8")
+            settings = store.put_asset("conditions", "physics-a", settings_work)
+            design = Design(asset, settings)
+            run, work = store.begin_run()
+            with store.run_writer(run):
+                store.mark_running(run)
+                (work / "oa_focus.json").write_text('{"focus_y_mm":4.0}', encoding="utf-8")
+                self.assertEqual(publish_workpoint(store, work, design, Step.OA_FOCUS, None,
+                                                   run_id=run, required_assets=()), run)
+            reopened = ArtifactStore(root / "store")
+            with hold_published_workpoint(reopened, run) as point:
+                self.assertEqual(point, Workpoint(run, design, Step.OA_FOCUS, None))
+                reopened.collect(target_bytes=1)
+                self.assertEqual(reopened.asset_status(asset)["state"], "ready")
+            output = reopened.inspect_run(run) / "oa_focus.json"
+            output.write_text('{"focus_y_mm":5.0}', encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "incomplete or modified"):
+                with hold_published_workpoint(reopened, run):
+                    self.fail("modified workpoint reached the consumer")
 
     def test_from_start_each_step_supplies_its_direct_successor(self):
         end = self.solve()

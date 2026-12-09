@@ -5,7 +5,7 @@ Store run. This coordinator deals in sealed run references, not intermediate
 files, solver commands, numerical defaults or legacy workflow state.
 """
 from collections.abc import Callable
-from contextlib import AbstractContextManager, ExitStack
+from contextlib import AbstractContextManager, ExitStack, contextmanager
 from dataclasses import dataclass
 from enum import Enum
 from typing import Protocol
@@ -33,6 +33,46 @@ class Workpoint:
     design: Design
     step: Step
     previous_run: str | None
+
+
+def publish_workpoint(store, work, design: Design, step: Step, previous: Workpoint | None,
+                      *, run_id: str, required_assets: tuple[str, ...]) -> str:
+    """Seal a completed step inside its managed writer, with its input assets."""
+    from msplatform.execution.recorded_file_removal import write_json_atomic
+
+    if previous is not None and previous.design != design:
+        raise ValueError("previous MR workpoint belongs to a different design")
+    write_json_atomic(work / "summary.json", {
+        "role": "mr_operating_point", "step": step.value,
+        "assembly": design.assembly, "conditions": design.inputs,
+        "previous_run": previous.run if previous is not None else None,
+    })
+    run, _ = store.publish_run(
+        work, run_id=run_id, required_assets=(design.assembly, design.inputs, *required_assets)
+    )
+    return run
+
+
+@contextmanager
+def hold_published_workpoint(store, run: str):
+    """Cold-open a successful same-Store step and hold its required assets."""
+    from msplatform.io.strict_json import load_json_object
+
+    root = store.inspect_run(run)
+    if store.run_status(run)["execution_status"] != "succeeded":
+        raise ValueError("MR workpoint requires a successful publication")
+    summary = load_json_object(root / "summary.json")
+    if summary.get("role") != "mr_operating_point":
+        raise ValueError("published run is not an MR workpoint")
+    manifest = load_json_object(root / "run_manifest.json")
+    design = Design(summary["assembly"], summary["conditions"])
+    if not {design.assembly, design.inputs} <= set(manifest["required_assets"]):
+        raise ValueError("published MR workpoint does not retain its design assets")
+    with ExitStack() as held:
+        for asset in manifest["required_assets"]:
+            held.enter_context(store.claim(asset))
+        yield Workpoint(run, design,
+                        Step(summary["step"]), summary["previous_run"])
 
 
 class Calculations(Protocol):
