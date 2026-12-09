@@ -348,12 +348,14 @@ def solve_mirror_seed(
 
 def publish_sampled_mirror_workpoint(
     store, work, oa: Workpoint, *, run_id: str, points_asset: str, sampler: str, frame: str,
-    normalization_v: float, voltages_v: Sequence[float], energy_offsets_v: tuple[float, float],
-    slope_step_v: float, slope_tolerance_per_v: float, margin_mm: float,
+    normalization_v: float, seed_voltages_v: Sequence[float], voltage_bounds_v: Mapping[str, Sequence[float]],
+    energy_offsets_v: tuple[float, float], slope_step_v: float, slope_tolerance_per_v: float,
+    margin_mm: float, jacobian_relative_step: float, least_squares_relative_tolerance: float,
+    maximum_evaluations: int,
 ) -> str:
-    """Seal the mirror result after evaluating the prepared field, not the ideal seed."""
+    """Fit one finite-field mirror member, holding the seed's E voltage fixed."""
     from msplatform.components.multi_reflection_tof.mirror_sampled_axis import (
-        GROUPS, normalized_slopes, reduced_period_from_basis,
+        GROUPS, solve_fixed_e_l0_member,
     )
     from msplatform.execution.recorded_file_removal import write_json_atomic
     from msplatform.io.strict_json import load_json_object
@@ -368,17 +370,31 @@ def publish_sampled_mirror_workpoint(
     if not (low < 0.0 < high and 0.0 < slope_step_v < center + low and slope_tolerance_per_v > 0.0):
         raise ValueError("sampled mirror requires a positive bracket and slope tolerance")
     energies = center + low, center, center + high
-    volts = tuple(float(value) for value in voltages_v)
+    seed = tuple(float(value) for value in seed_voltages_v)
+    if len(seed) != len(GROUPS) or not all(math.isfinite(value) for value in seed):
+        raise ValueError("sampled mirror requires four finite B–E seed voltages")
+    if (set(voltage_bounds_v) != set(GROUPS)
+            or any(len(pair) != 2 or not all(math.isfinite(value) for value in pair) or pair[0] >= pair[1]
+                   for pair in voltage_bounds_v.values())
+            or not voltage_bounds_v[GROUPS[-1]][0] <= seed[-1] <= voltage_bounds_v[GROUPS[-1]][1]):
+        raise ValueError("sampled mirror requires valid B–E bounds and an E seed inside its bounds")
     with _hold_mirror_axis_field(store, oa.design, points_asset, sampler=sampler, frame=frame,
                                  normalization_v=normalization_v) as (field, assets):
-        slopes = normalized_slopes(field, volts, energies, slope_step_v)
-        if any(not math.isfinite(slope) or abs(slope) > slope_tolerance_per_v for slope in slopes):
-            raise ValueError("sampled mirror voltage trial did not satisfy the declared slope tolerance")
-        period, _ = reduced_period_from_basis(field, center, volts)
+        fitted = solve_fixed_e_l0_member(
+            field, e_voltage_v=seed[-1], start_bcd_v=seed[:3], energies_v=energies,
+            derivative_step_v=slope_step_v, bounds=voltage_bounds_v, slope_gate_per_v=slope_tolerance_per_v,
+            jacobian_relative_step=jacobian_relative_step,
+            least_squares_relative_tolerance=least_squares_relative_tolerance,
+            maximum_function_evaluations=maximum_evaluations,
+        )
+        if not fitted["l0_feasible"]:
+            raise ValueError("sampled mirror voltage fit did not satisfy the declared slope tolerance")
+        volts = fitted["mirror_voltages_v"][1:]
         bands = mirror_turning_bands(field, volts, energies, margin_mm=margin_mm)
         write_json_atomic(work / "mirror.json", {
             "voltages_v": volts, "energies_per_charge_v": energies,
-            "normalized_period_slopes_per_v": slopes, "reduced_period_mm_per_sqrt_v": period,
+            "normalized_period_slopes_per_v": fitted["normalized_period_slopes_per_v"],
+            "reduced_period_mm_per_sqrt_v": fitted["reduced_periods_mm_per_sqrt_v"][1],
             "turning_bands_mm": bands, "points_asset": points_asset,
             "response_assets": dict(zip(GROUPS, assets[1:], strict=True)),
             "sampler": sampler, "frame": frame, "normalization_v": normalization_v,

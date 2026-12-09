@@ -317,8 +317,11 @@ class OperatingPointTests(unittest.TestCase):
             with cold.run_writer(mirror_run):
                 cold.mark_running(mirror_run)
                 self.assertEqual(publish_sampled_mirror_workpoint(cold, work, point, run_id=mirror_run,
-                    points_asset=point_asset, voltages_v=(1., 0., 0., 0.), energy_offsets_v=(-100., 100.),
-                    slope_step_v=1., slope_tolerance_per_v=1e-8, margin_mm=.01, **controls), mirror_run)
+                    points_asset=point_asset, seed_voltages_v=(1., 0., 0., 0.), energy_offsets_v=(-100., 100.),
+                    voltage_bounds_v=dict(zip(GROUPS, ((.5, 1.5), *[(-1., 1.)] * 3), strict=True)),
+                    slope_step_v=1., slope_tolerance_per_v=1e-8, margin_mm=.01,
+                    jacobian_relative_step=1e-4, least_squares_relative_tolerance=1e-8,
+                    maximum_evaluations=10, **controls), mirror_run)
             with hold_published_workpoint(cold, mirror_run) as mirror_point:
                 self.assertEqual(mirror_point, Workpoint(mirror_run, design, Step.MIRROR, run))
                 mirror_root = cold.inspect_run(mirror_run)
