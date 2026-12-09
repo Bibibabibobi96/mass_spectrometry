@@ -573,6 +573,12 @@ assert(opens==2 and crops==1)
                 results.mkdir(parents=True)
                 work.mkdir()
                 summary_path = run / "summary.json"
+                inputs = run / "inputs"
+                inputs.mkdir()
+                source_input = inputs / "source.json"
+                source_input.write_text("{}", encoding="utf-8")
+                run_config = run / "run_config.json"
+                run_config.write_text(json.dumps({"inputs": {"source": "inputs/source.json"}}), encoding="utf-8")
                 wire = work / "window_0_crop_samples.csv"
                 summary = {"status": "success", "levels": {"window_0": {"crop_completed": True}}}
 
@@ -584,6 +590,7 @@ assert(opens==2 and crops==1)
                     log_dir = run / "logs"
 
                     def __init__(self):
+                        self.run_config = run_config
                         self.transitions = []
                         self.file_roles = {}
                         self.discards = 0
@@ -599,6 +606,10 @@ assert(opens==2 and crops==1)
                             raise AssertionError("discard before verified stop")
                         self.discards += 1
                         shutil.rmtree(work)
+
+                    def canonical_path(self, path):
+                        path = Path(path)
+                        return (self.artifact_run_dir / path).resolve() if not path.is_absolute() else path.resolve()
 
                     def declare_file(self, path, role):
                         if not path.is_relative_to(run):
@@ -642,6 +653,7 @@ assert(opens==2 and crops==1)
                 self.assertEqual(list(run.rglob("*.parquet")), [witness])
                 self.assertEqual(list(run.rglob("*.csv")), [])
                 self.assertIn(witness, result["output_paths"])
+                self.assertNotIn(source_input, result["output_paths"])
                 self.assertEqual(read_table(witness).num_rows, 218 + 2 * crop_receipt["fractional_witness_count"])
                 report = json.loads(summary_path.read_text())
                 self.assertEqual(report["crop_witnesses"], {
