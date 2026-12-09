@@ -114,7 +114,7 @@ def _mirror_regional_segments(members, sampling_plan, expected):
             raise ValueError('Mirror sampling row crosses multiple regional PA owners')
         owners.append(labels.pop())
     spans = [(label,len(tuple(rows))) for label,rows in groupby(owners)]
-    if expected != [dict(level_label=label, count=count) for label,count in spans]:
+    if expected is not None and expected != [dict(level_label=label, count=count) for label,count in spans]:
         raise ValueError('Mirror sampling ownership differs from the explicitly declared seam nodes')
     def local_indices(coords, grid, axis):
         lo, delta = dec(grid['origin_mm'][axis]),dec(grid['pitch_mm'][axis])
@@ -598,6 +598,24 @@ def _planned_mirror_levels(plan):
     return dict(parent=dict(grid=grid('parent')),refinement_windows=[
         dict(level_label=label,parent_label=levels[label]['parent_label'],active_box_mm=levels[label]['active_box_mm'],
              grid=grid(label),name=levels[label]['name']) for label in plan.get('window_labels',[])])
+
+
+def plan_focused_mirror_sampling(source_request: Path, *, x_grid: Mapping, z_grid: Mapping) -> dict:
+    """Compile the sampler's native ownership from one physical lattice and focused field request."""
+    from msplatform.applications.mr_initial_field import compile_geometry_mirror_responses
+    from msplatform.inputs.mr_physical_model import read_current_physical_model
+
+    source = load_json_object(source_request)
+    plans = compile_geometry_mirror_responses(source)['plans']
+    model = read_current_physical_model(Path(source['physical_model']['path'])).document
+    axis = model['mirror']['theory_requirements']['real_3d_l0_voltage_family_profile']['axis_probe_y_mm']
+    plan = dict(schema_version=2, role='mr_mirror_response_sampling_plan', source_request=file_record(source_request),
+                axis_y_mm=axis, x_grid=dict(x_grid), z_grid=dict(z_grid))
+    regions = _mirror_regional_segments({group: _planned_mirror_levels(member) for group, member in plans.items()},
+                                      plan, None)
+    plan['regional_ownership'] = [dict(level_label=label, count=z['count']) for label, _, z in regions]
+    _validate_mirror_sampling_scope(plan, model, plans['B']['levels']['parent'])
+    return plan
 
 
 def _admit_mirror_response_member(held, artifact_store, record, *, group, expected, source, source_record):

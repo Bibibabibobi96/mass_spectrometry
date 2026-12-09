@@ -18,7 +18,7 @@ from msplatform.adapters.simion.mr_geometry import resolve_mr_geometry
 from msplatform.applications import mr_initial_field as initial
 from msplatform.applications import mr_native_field as native
 from msplatform.applications import mr_operating_point as operating
-from msplatform.applications.mr_field_execution import _hold_focused_mirror_sources
+from msplatform.applications.mr_field_execution import _hold_focused_mirror_sources, plan_focused_mirror_sampling
 from msplatform.applications.oa_focus_model import derive_focus_pa
 from msplatform.components.orthogonal_accelerator.two_zone_geometry import load_geometry_profile
 from msplatform.inputs.mr_physical_model import read_current_physical_model
@@ -144,6 +144,26 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
             focus_file.write_text(json.dumps(dict(oa_pose=transform)), encoding='utf-8')
             with self.assertRaisesRegex(ValueError, 'mating faces differ'):
                 operating.resolve_focused_assembly(store, point)
+
+    def test_sampling_ownership_is_derived_on_the_same_physical_lattice(self):
+        parent = dict(box_mm=[0, -2, -6, 4, 2, 6], pitch_mm=[1, 1, 1], dimensions=[5, 5, 13])
+        local = dict(box_mm=[0, -1, -4, 2, 1, 4], pitch_mm=[.5, .5, .5], dimensions=[5, 5, 17],
+                     parent_label='parent', name='center', active_box_mm=[[-2, 2], [-1, 1], [-3, 3]])
+        member = dict(levels=dict(parent=parent, window_0=local), window_labels=['window_0'])
+        plans = dict(plans={group: member for group in 'BCDE'})
+        model = dict(mirror=dict(beam_slot_width_mm=2, theory_requirements=dict(
+            real_3d_l0_voltage_family_profile=dict(axis_probe_y_mm=0))))
+        author = self.root / 'focused_author.json'
+        author.write_text(json.dumps({'physical_model': self.request['physical_model']}), encoding='utf-8')
+        x, z = dict(start_mm=-1, step_mm=1, count=3), dict(start_mm=-6, step_mm=1, count=13)
+        with patch.object(initial, 'compile_geometry_mirror_responses', return_value=plans), patch(
+                'msplatform.inputs.mr_physical_model.read_current_physical_model', return_value=SimpleNamespace(document=model)):
+            plan = plan_focused_mirror_sampling(author, x_grid=x, z_grid=z)
+            self.assertEqual(plan['source_request'], file_record(author))
+            self.assertEqual(plan['regional_ownership'], [dict(level_label=label, count=count)
+                for label, count in (('parent', 3), ('window_0', 7), ('parent', 3))])
+            with self.assertRaisesRegex(ValueError, 'not a native grid node'):
+                plan_focused_mirror_sampling(author, x_grid=dict(x, step_mm=.5, count=5), z_grid=z)
 
     def test_geometry_derived_five_region_grid_uses_existing_field_compiler(self):
         from msplatform.components.multi_reflection_tof.native_field_science import plan_five_region_mirror_grid
