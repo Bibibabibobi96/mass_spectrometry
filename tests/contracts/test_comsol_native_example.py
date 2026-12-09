@@ -8,6 +8,8 @@ import unittest
 from msplatform import assembly, components
 from msplatform.applications.native_tracing import preflight_native
 from msplatform.particle_release import sample_release
+from msplatform.particle_release.release import validated_release_constants_version
+from msplatform.applications.comsol_tracing import compile_trace_requirements
 from msplatform.inputs.tracing_author import read_trace_author, validate_trace_input
 from msplatform.physics import CONSTANTS
 from msplatform.adapters.comsol.assembly_trace_inputs import compile_comsol_inputs
@@ -63,7 +65,8 @@ class ComsolNativeExampleTests(unittest.TestCase):
         def compile_input(physics, numerics):
             return compile_comsol_inputs(instrument, particles, composition=inputs['composition'],
                 drive=inputs['drive'], physics=physics, numerics=numerics,
-                release=inputs['resolved_release'], recording=inputs['recording'], species=inputs['species'])
+                release=inputs['resolved_release'], recording=inputs['recording'], species=inputs['species'],
+                validated_release_constants_version=validated_release_constants_version)
 
         legacy = compile_input(inputs['physics'], inputs['numerics'])
         physics = copy.deepcopy(inputs['physics'])
@@ -128,7 +131,15 @@ class ComsolNativeExampleTests(unittest.TestCase):
         result = compile_comsol_inputs(instrument, sample_release(inputs['resolved_release']),
             composition=inputs['composition'], drive=inputs['drive'], physics=inputs['physics'],
             numerics=inputs['numerics'], release=inputs['resolved_release'],
-            recording=inputs['recording'], species=inputs['species'])
+            recording=inputs['recording'], species=inputs['species'],
+            validated_release_constants_version=validated_release_constants_version)
+        public = compile_trace_requirements(inputs, instrument, sample_release(inputs['resolved_release']))
+        self.assertEqual(json.dumps(public, sort_keys=True), json.dumps(result, sort_keys=True))
+        invalid = copy.deepcopy(inputs)
+        release = invalid['resolved_release']
+        release.get('species_requests', [release])[0]['release_spec']['sampling']['constants_id'] = 'unknown_constants_version'
+        with self.assertRaises(ValueError):
+            compile_trace_requirements(invalid, instrument, sample_release(inputs['resolved_release']))
         self.assertEqual(len(result['projection']['members']), 45)
         self.assertEqual(len(result['requests']['off']['group_voltages']), 43)
         self.assertEqual(len(result['source']['rows']), 3)

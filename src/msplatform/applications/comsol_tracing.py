@@ -11,6 +11,7 @@ from uuid import uuid4
 from msplatform.adapters.comsol import geometry_execution
 from msplatform.adapters.comsol.assembly_trace_inputs import compile_comsol_inputs
 from msplatform.assembly.model import Assembly
+from msplatform.particle_release.release import validated_release_constants_version
 from msplatform.contracts.machine_contracts import ContractError
 from msplatform.execution.completion import no_particle_batch_completion_api
 from msplatform.execution.context import ExecutionContext
@@ -65,7 +66,8 @@ def compile_trace_requirements(inputs, instrument, particles):
     """Project the selected tracing science into the COMSOL input codec."""
     return compile_comsol_inputs(instrument, particles, composition=inputs["composition"],
         drive=inputs["drive"], physics=inputs["physics"], numerics=inputs["numerics"],
-        release=inputs["resolved_release"], recording=inputs["recording"], species=inputs["species"])
+        release=inputs["resolved_release"], recording=inputs["recording"], species=inputs["species"],
+        validated_release_constants_version=validated_release_constants_version)
 
 
 def run_comsol_stages(inputs: dict, instrument: Any, particles: Any, *, context: Any,

@@ -75,9 +75,57 @@ $nativeScratch=PARENT;$configDraft=Join-Path PARENT 'run_config.json';$rawSource
 . ([scriptblock]::Create($call.Extent.Text))
 . ([scriptblock]::Create($consume.Extent.Text))
 $summary=$ast.Find({param($n)$n-is[Management.Automation.Language.AssignmentStatementAst]-and$n.Left.Extent.Text-eq'$publicSummary.gui_verification'},$true)
-$publicSummary=@{};. ([scriptblock]::Create($summary.Extent.Text))
-if(-not$script:called-or$publicSummary.gui_verification.observed_state_parity_verified-or-not$publicSummary.gui_verification.original_acceptance_verified){throw 'normal CLI did not preserve distinct GUI acceptance/diagnostics'}
-$original=Get-Content (Join-Path OBS 'gui_verification.json') -Raw
+$publicSummary=@{}
+$project=[scriptblock]::Create($summary.Extent.Text)
+. $project
+. (Join-Path REPO 'src/msplatform/execution/resources/run_artifact_support.ps1')
+. (Join-Path REPO 'src/msplatform/execution/resources/rf_store_worker.ps1')
+$reportPath=Join-Path OBS 'gui_verification.json'
+$original=Get-Content -LiteralPath $reportPath -Raw
+$snapshots=@((Join-Path OBS 'gui_observations_saved.mat'),(Join-Path OBS 'gui_observations_computed.mat'))
+$snapshotHashes=@(Get-FileHash -LiteralPath $snapshots | ForEach-Object Hash)
+$receiptPath=Join-Path OBS 'store_worker_completion.json'
+$request=@{package=@{run_dir=PARENT;artifact_run_dir=PARENT;result_dir=OBS};run_id='fixture';result_path=PARENT}
+$sizes=@()
+foreach($count in @(2,1000)){
+ if($count -eq 1000){
+  $large=$original|ConvertFrom-Json -AsHashtable
+  $large.particles=$count;$large.particle_ids=@(1..$count)
+  $large.original_acceptance.particles=$count;$large.original_acceptance.expected_particles=$count
+  $large.terminal_outcomes=@(1..$count|ForEach-Object{@{particle_id=$_;status='unknown'}})
+  $large.per_particle_diagnostics=@(1..$count|ForEach-Object{@{particle_id=$_;shared_finite_state_count=1}})
+  $large|ConvertTo-Json -Depth 32|Set-Content -LiteralPath $reportPath
+  $guiParity=Read-InterfaceGuiParityReport -ExpectedParticleIds @(1..$count) -ObservationRoot OBS -ExpectedHits 1
+  . $project
+ }
+ $reportHash=(Get-FileHash -LiteralPath $reportPath).Hash
+ $publicSummary | ConvertTo-Json -Depth 32 | Set-Content -LiteralPath (Join-Path PARENT 'summary.json')
+ Write-RfStoreWorkerCompletion -Request $request -Status success -Summary $publicSummary -OutputPaths (@($reportPath)+$snapshots) `
+    -WriterCompletion @{operations=@();resource_releases=@()} -WritersStopped $true
+ $receipt=Get-Content -LiteralPath $receiptPath -Raw|ConvertFrom-Json -AsHashtable
+ $diskSummary=Get-Content -LiteralPath (Join-Path PARENT 'summary.json') -Raw|ConvertFrom-Json -AsHashtable
+ $compact=$diskSummary.gui_verification
+ if(-not$script:called-or$compact.observed_state_parity_verified-or-not$compact.original_acceptance_verified-or
+    $compact.scientific_result-cne'NOT_EVALUATED'-or$compact.numerical_equivalence_status-cne'NOT_EVALUATED'-or
+    $compact.status-cne'PASS'-or$compact.original_acceptance.hits-ne1-or$compact.particles-ne$count-or
+    $compact.maximum_velocity_error_m_s-ne0.03-or$compact.active_mask_difference_count-ne1){
+  throw 'normal CLI did not preserve distinct GUI acceptance/diagnostics'
+ }
+ if($compact.report-cne'results/gui_verification.json'-or$receipt.output_paths-notcontains$reportPath-or
+    ($compact|ConvertTo-Json -Depth 32 -Compress)-cne($receipt.summary.gui_verification|ConvertTo-Json -Depth 32 -Compress)){
+  throw 'worker receipt does not retain the same bounded summary and canonical report'
+ }
+ if(@('particle_ids','terminal_outcomes','per_particle_diagnostics')|Where-Object{$compact.Contains($_)}){
+  throw 'summary copied per-particle evidence'
+ }
+ if((Get-FileHash -LiteralPath $reportPath).Hash-cne$reportHash-or
+    ((Get-FileHash -LiteralPath $snapshots|ForEach-Object Hash)-join',')-cne($snapshotHashes-join',')){
+  throw 'summary mutated sealed GUI evidence'
+ }
+ $sizes+=@((Get-Item -LiteralPath $receiptPath).Length)
+}
+if($sizes[1]-$sizes[0]-gt16-or$sizes[1]-gt4096){throw 'receipt grows with cohort'}
+$original|Set-Content -LiteralPath $reportPath
 $unpaired=$original|ConvertFrom-Json -AsHashtable;$unpaired.common_stored_time_count=0;$unpaired.compared_finite_state_count=0
 foreach($key in @('maximum_position_error_mm','maximum_velocity_error_m_s','rms_position_component_error_mm','rms_velocity_component_error_m_s')){$unpaired[$key]=@()}
 $unpaired|ConvertTo-Json -Depth 32|Set-Content (Join-Path OBS 'gui_verification.json')
@@ -111,6 +159,7 @@ if(-not$caught){throw 'missing actual observation accepted'}
 """
             command = command.replace('ENTRY', literal(CLI)).replace('REPORT', literal(report))
             command = command.replace('OBS', literal(root / 'results')).replace('PARENT', literal(root))
+            command = command.replace('REPO', literal(PROJECT.parents[3]))
             result = run_command(command)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 

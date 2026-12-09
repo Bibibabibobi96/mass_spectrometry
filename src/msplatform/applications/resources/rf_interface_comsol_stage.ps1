@@ -1119,7 +1119,30 @@ $frozenCountPolicy = Get-FrozenPythonPackageFile -Package $frozenPythonPackage -
         $package.summary)
     $publicSummary=Get-Content $package.summary -Raw -Encoding UTF8|ConvertFrom-Json -AsHashtable
     $publicSummary.execution_status='completed';$publicSummary.data_validity='valid';$publicSummary.scientific_result='NOT_EVALUATED'
-    $publicSummary.gui_verification=$guiParity
+    $publicSummary.gui_verification=[ordered]@{
+        report='results/gui_verification.json'
+        role=$guiParity.role;status=$guiParity.status;scientific_result=$guiParity.scientific_result
+        source_binding_verified=$guiParity.source_binding_verified
+        gui_operation_completed=$guiParity.gui_operation_completed
+        original_acceptance_verified=$guiParity.original_acceptance_verified
+        observed_state_parity_verified=$guiParity.observed_state_parity_verified
+        numerical_equivalence_status=$guiParity.numerical_equivalence_status
+        native_birth_echo_unavailable_saved_observation=$guiParity.native_birth_echo_unavailable_saved_observation
+        particles=$guiParity.particles
+        common_stored_time_count=$guiParity.common_stored_time_count
+        compared_finite_state_count=$guiParity.compared_finite_state_count
+        active_mask_difference_count=$guiParity.active_mask_difference_count
+        terminal_observation_difference_count=$guiParity.terminal_observation_difference_count
+        project_outcome_difference_count=$guiParity.project_outcome_difference_count
+        maximum_position_error_mm=$(if($guiParity.compared_finite_state_count){$guiParity.maximum_position_error_mm})
+        maximum_velocity_error_m_s=$(if($guiParity.compared_finite_state_count){$guiParity.maximum_velocity_error_m_s})
+        rms_position_component_error_mm=$(if($guiParity.compared_finite_state_count){$guiParity.rms_position_component_error_mm})
+        rms_velocity_component_error_m_s=$(if($guiParity.compared_finite_state_count){$guiParity.rms_velocity_component_error_m_s})
+        original_acceptance=[ordered]@{
+            particles=$guiParity.original_acceptance.particles;expected_particles=$guiParity.original_acceptance.expected_particles
+            hits=$guiParity.original_acceptance.hits;expected_hits=$guiParity.original_acceptance.expected_hits
+        }
+    }
     Write-InterfaceCompletion -Status success -Summary $publicSummary -Outputs $outputs
     "STATUS=PASS RUN_ID=$RunId HITS=$($solverSummary.hits) TRANSMISSION=$($solverSummary.transmission)"
 } catch {

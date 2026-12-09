@@ -9,12 +9,12 @@ from msplatform.adapters.comsol.assembly_electrostatic_model import validate_req
 from msplatform.adapters.comsol.geometry_execution import resolve_geometry_request
 from msplatform.assembly.electrostatic_domain import ElectrostaticDomain
 from msplatform.contracts.rigid_transform import FramedPosition, FramedVector, RigidTransform
-from msplatform.particle_release.release import validated_release_constants_version
 from msplatform.physics import CONSTANTS
 
 
 def compile_comsol_inputs(instrument: Any, particles: Any, *, composition: dict, drive: dict, physics: dict,
-                          numerics: dict, release: dict, recording: dict, species: list[dict]) -> dict:
+                          numerics: dict, release: dict, recording: dict, species: list[dict],
+                          validated_release_constants_version: Any) -> dict:
     """Resolve one real source batch, complete field requests and pulse timing.
 
     This validates compilation only; geometry, mesh, field and CPT execution and
