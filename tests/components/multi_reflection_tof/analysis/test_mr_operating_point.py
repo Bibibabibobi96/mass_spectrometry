@@ -4,10 +4,10 @@ from tempfile import TemporaryDirectory
 import unittest
 
 from msplatform.applications.mr_operating_point import (
-    Design, Step, Workpoint, align_oa_focus, hold_published_workpoint,
+    Design, Step, Workpoint, align_oa_focus, design_oa_seed, hold_published_workpoint,
     publish_workpoint, solve_operating_point,
 )
-from msplatform.contracts.rigid_transform import FramedPosition, RigidTransform
+from msplatform.contracts.rigid_transform import FramedPosition, PlaneSurface, RigidTransform
 
 
 class RecordedCalculations:
@@ -82,6 +82,25 @@ class OperatingPointTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "destination frame"):
             align_oa_focus(FramedPosition("oa", (0, 0, 0)), FramedPosition("global", (0, 0, 0)),
                            RigidTransform.identity("oa"))
+
+    def test_oa_seed_solves_voltages_and_placement_from_the_supplied_geometry(self):
+        oa_exit = PlaneSurface("oa", (0, 0, 0), (0, 0, -1))
+        target = FramedPosition("mr", (0, 0, 0))
+        mount = RigidTransform("oa", "mr", ((1, 0, 0), (0, 1, 0), (0, 0, 1)), (0, 0, 0))
+        # In a uniform field the focus drift is twice the distance from the
+        # launch point to the exit. Check independently against that result.
+        for gap1, gap2, energy in ((10., 20., 25.), (30., 70., 85.)):
+            drift = gap1 + 2. * gap2
+            with self.subTest(gap1=gap1, gap2=gap2):
+                state, pose = design_oa_seed(
+                    oa_exit, target, mount, gap1_mm=gap1, gap2_mm=gap2,
+                    release_position_mm=gap1 / 2., exit_energy_per_charge_v=energy,
+                    focus_drift_after_exit_mm=drift, gap1_drop_bounds_v=(gap1 / 2., gap1 * 1.5),
+                )
+                self.assertAlmostEqual(state.repeller_relative_v, gap1 + gap2)
+                self.assertAlmostEqual(state.intermediate_relative_v, gap2)
+                self.assertAlmostEqual(state.nominal_energy_per_charge_v, energy)
+                self.assertAlmostEqual(pose.translation_mm[2], drift)
 
     def test_store_checkpoint_reopens_with_dependency_and_rejects_modified_payload(self):
         from msplatform.storage import ArtifactStore

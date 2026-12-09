@@ -9,7 +9,9 @@ from typing import Any,Mapping
 
 from msplatform.contracts.particle_physics import speed_m_s_from_kinetic_energy_ev
 from msplatform.particle_release.release import validate_release_spec
-from msplatform.components.orthogonal_accelerator.accelerator_time_focus import accelerator_state,time_to_plane_s
+from msplatform.components.orthogonal_accelerator.accelerator_time_focus import (
+    PhysicsContractError, accelerator_state, solve_axial_time_focus, time_to_plane_s,
+)
 from msplatform.components.orthogonal_accelerator.focus_campaign import validate_campaign
 from msplatform.components.orthogonal_accelerator.two_zone_geometry import validate_geometry_profile,resolve_closed_two_zone_geometry,ClosedTwoZoneGeometry
 
@@ -90,40 +92,12 @@ def _operating_point(request: dict[str, Any], release: dict[str, Any], *, geomet
         raise FocusDesignError("release centre is outside provider first acceleration gap")
     target = -offset
 
-    def state_for(drop: float):
-        repeller = energy + drop * release_position / gap1
-        grid1 = repeller - drop
-        return accelerator_state(repeller, grid1, gap1, gap2, exit_v=0.0,
-                                 release_position_mm=release_position,
-                                 require_downstream_focus=False, zero_tolerance_mm=0.0)
-
-    # A small deterministic bracket scan avoids assuming the caller's old
-    # voltage point.  The first physical root is the only candidate in this
-    # design; no trial PA or flight is needed to derive it.
-    previous_drop, previous_value = lower, state_for(lower).first_order_focus_drift_mm - target
-    root: float | None = lower if previous_value == 0.0 else None
-    if root is None:
-        for index in range(1, 201):
-            candidate = lower + (upper - lower) * index / 200.0
-            value = state_for(candidate).first_order_focus_drift_mm - target
-            if value == 0.0 or previous_value * value < 0.0:
-                left, right = previous_drop, candidate
-                for _ in range(100):
-                    middle = (left + right) / 2.0
-                    middle_value = state_for(middle).first_order_focus_drift_mm - target
-                    if abs(middle_value) <= 1.0e-10:
-                        left = right = middle
-                        break
-                    if previous_value * middle_value <= 0.0:
-                        right = middle
-                    else:
-                        left, previous_value = middle, middle_value
-                root = (left + right) / 2.0
-                break
-            previous_drop, previous_value = candidate, value
-    if root is None:
-        raise FocusDesignError("provider time-focus voltage root is not bracketed")
-    state = state_for(root)
+    try:
+        state = solve_axial_time_focus(energy, target, gap1, gap2,
+                                      release_position_mm=release_position,
+                                      gap1_drop_bounds_v=(lower, upper))
+    except PhysicsContractError as error:
+        raise FocusDesignError(str(error)) from error
     voltages = [0.0, state.repeller_relative_v, state.intermediate_relative_v, 0.0]
     voltages.extend(
         state.intermediate_relative_v * index / (ring_count + 1)

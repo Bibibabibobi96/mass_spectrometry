@@ -10,7 +10,37 @@ from dataclasses import dataclass, replace
 from enum import Enum
 from typing import Protocol
 
-from msplatform.contracts.rigid_transform import FramedPosition, RigidTransform
+from msplatform.components.orthogonal_accelerator.accelerator_time_focus import (
+    AcceleratorState, solve_axial_time_focus,
+)
+from msplatform.contracts.rigid_transform import FramedPosition, PlaneSurface, RigidTransform
+
+
+def design_oa_seed(
+    exit_plane: PlaneSurface,
+    symmetry_axis_point: FramedPosition,
+    oa_pose: RigidTransform,
+    *,
+    gap1_mm: float,
+    gap2_mm: float,
+    release_position_mm: float,
+    exit_energy_per_charge_v: float,
+    focus_drift_after_exit_mm: float,
+    gap1_drop_bounds_v: tuple[float, float],
+) -> tuple[AcceleratorState, RigidTransform]:
+    """Solve the axial OA design and place its ideal focal point on the MR axis.
+
+    This is the numerical seed for a real-field solve, not a measured focus.
+    """
+    state = solve_axial_time_focus(
+        exit_energy_per_charge_v, focus_drift_after_exit_mm, gap1_mm, gap2_mm,
+        release_position_mm=release_position_mm, gap1_drop_bounds_v=gap1_drop_bounds_v,
+    )
+    focus = FramedPosition(exit_plane.frame_id, tuple(
+        x + n * state.first_order_focus_drift_mm
+        for x, n in zip(exit_plane.center_mm, exit_plane.normal, strict=True)
+    ))
+    return state, align_oa_focus(focus, symmetry_axis_point, oa_pose)
 
 
 def align_oa_focus(
