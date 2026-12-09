@@ -6,7 +6,7 @@ import unittest
 
 from msplatform.applications.mr_operating_point import (
     Design, Step, Workpoint, align_oa_focus, design_oa_seed, hold_published_workpoint,
-    mirror_turning_bands, place_observed_oa_focus, publish_oa_focus_workpoint,
+    mirror_axis_response_key, mirror_turning_bands, place_observed_oa_focus, publish_oa_focus_workpoint,
     publish_workpoint, read_mirror_axis_field, solve_mirror_seed, solve_operating_point,
 )
 from msplatform.contracts.rigid_transform import FramedPosition, PlaneSurface, RigidTransform
@@ -164,30 +164,58 @@ class OperatingPointTests(unittest.TestCase):
 
         from msplatform.components.multi_reflection_tof.mirror_sampled_axis import GROUPS, reduced_period_from_basis
         from msplatform.io.paired_field_samples import write_paired_field_points, write_paired_field_samples
+        from msplatform.storage import ArtifactStore
 
         with TemporaryDirectory() as folder:
             root = Path(folder)
+            store = ArtifactStore(root / "store")
+            ids = []
+            for role in ("geometry", "conditions"):
+                work = store.new_work()
+                (work / "input.json").write_text("{}", encoding="utf-8")
+                ids.append(store.put_asset(role, role, work))
+            design = Design(*ids)
+            controls = dict(sampler="simion", frame="mr", normalization_v=1.)
             for spacing in (1., .5):
                 z = np.arange(-8., 8. + spacing, spacing)
                 points = pd.DataFrame(dict(point_id=np.arange(len(z), dtype=np.int64),
                                            x_mm=0., y_mm=0., z_mm=z))
-                point_file = root / f"points_{spacing}.parquet"
-                write_paired_field_points(point_file, points, coordinate_frame="mr")
+                work = store.new_work()
+                write_paired_field_points(work / "points.parquet", points, coordinate_frame="mr")
+                point_asset = store.put_asset("field_points", f"points-{spacing}", work)
                 responses = {}
                 for index, group in enumerate(GROUPS):
-                    path = root / f"{group}_{spacing}.parquet"
+                    work = store.new_work()
                     field = points.assign(Ex_V_per_m=0., Ey_V_per_m=0.,
                                           Ez_V_per_m=-2000. * z if index == 0 else 0.)
-                    write_paired_field_samples(path, field.iloc[::-1], sampler="simion", coordinate_frame="mr")
-                    responses[group] = path
-                basis = read_mirror_axis_field(point_file, responses, sampler="simion", frame="mr", normalization_v=1.)
+                    write_paired_field_samples(work / "samples.parquet", field.iloc[::-1],
+                                               sampler="simion", coordinate_frame="mr")
+                    if index == 0:
+                        wrong_key = mirror_axis_response_key(design, point_asset, group=GROUPS[1], **controls)
+                        store.put_asset("field_samples", wrong_key, work)
+                        with self.assertRaisesRegex(ValueError, "missing sealed mirror_B"):
+                            read_mirror_axis_field(store, design, point_asset, **controls)
+                        work = store.new_work()
+                        write_paired_field_samples(work / "samples.parquet", field.iloc[::-1],
+                                                   sampler="simion", coordinate_frame="mr")
+                    key = mirror_axis_response_key(design, point_asset, group=group, **controls)
+                    responses[group] = store.put_asset("field_samples", key, work)
+                basis = read_mirror_axis_field(store, design, point_asset, **controls)
                 period, turns = reduced_period_from_basis(basis, 9., (1., 0., 0., 0.))
                 self.assertEqual(turns, (-3., 3.))
                 self.assertAlmostEqual(period, pi)
+                with self.assertRaisesRegex(ValueError, "missing sealed mirror_B"):
+                    read_mirror_axis_field(store, design, point_asset, **dict(controls, normalization_v=2.))
                 if spacing == .5:
-                    responses[GROUPS[-1]] = root / f"{GROUPS[-1]}_1.0.parquet"
+                    work = store.new_work()
+                    with store.claim_verified(coarse_last) as coarse:
+                        (work / "samples.parquet").write_bytes((coarse / "samples.parquet").read_bytes())
+                    key = mirror_axis_response_key(design, point_asset, group=GROUPS[-1], **controls)
+                    store.put_asset("field_samples", key, work)
                     with self.assertRaisesRegex(ValueError, "differs from the requested mirror axis points"):
-                        read_mirror_axis_field(point_file, responses, sampler="simion", frame="mr", normalization_v=1.)
+                        read_mirror_axis_field(store, design, point_asset, **controls)
+                else:
+                    coarse_last = responses[GROUPS[-1]]
 
     def test_traces_and_cold_reads_actual_oa_stage_without_a_private_format(self):
         from math import sqrt

@@ -22,7 +22,7 @@ if TYPE_CHECKING:
     from msplatform.components.multi_reflection_tof.mirror_sampled_axis import AxisBasis, AxisFieldResponseBasis
 
 
-def read_mirror_axis_field(
+def _read_mirror_axis_field(
     points: Path, responses: Mapping[str, Path], *,
     sampler: str, frame: str, normalization_v: float,
 ) -> "AxisFieldResponseBasis":
@@ -161,6 +161,46 @@ class Step(str, Enum):
 class Design:
     assembly: str  # Sealed resolved geometry, including the OA and detector poses.
     inputs: str  # Sealed physical and numerical inputs for this operating point.
+
+
+def mirror_axis_response_key(
+    design: Design, points_asset: str, *, group: str, sampler: str,
+    frame: str, normalization_v: float,
+) -> str:
+    """Shared Store key for the producer and reader of one isolated drive response."""
+    from msplatform.components.multi_reflection_tof.mirror_sampled_axis import GROUPS
+    from msplatform.io.file_identity import canonical_json_sha256
+
+    if group not in GROUPS or sampler not in {"simion", "comsol"} or not frame:
+        raise ValueError("invalid mirror response group, sampler or frame")
+    normalization = float(normalization_v)
+    if not math.isfinite(normalization) or normalization <= 0.0:
+        raise ValueError("mirror response normalization must be positive and finite")
+    return "mr-axis-response:" + canonical_json_sha256([
+        design.assembly, design.inputs, points_asset, group, sampler, frame, normalization,
+    ])
+
+
+def read_mirror_axis_field(
+    store, design: Design, points_asset: str, *, sampler: str, frame: str, normalization_v: float,
+) -> "AxisFieldResponseBasis":
+    """Load stopped, verified responses for this design, grid and isolated drive."""
+    from msplatform.components.multi_reflection_tof.mirror_sampled_axis import GROUPS
+
+    with ExitStack() as held:
+        for role in (design.assembly, design.inputs):
+            held.enter_context(store.claim_verified(role))
+        points = held.enter_context(store.claim_verified(points_asset))
+        responses = {}
+        for group in GROUPS:
+            key = mirror_axis_response_key(design, points_asset, group=group, sampler=sampler,
+                                           frame=frame, normalization_v=normalization_v)
+            asset = held.enter_context(store.claim_key(key))
+            if asset is None:
+                raise ValueError(f"missing sealed {group} response for this design, grid and drive")
+            responses[group] = asset[1] / "samples.parquet"
+        return _read_mirror_axis_field(points / "points.parquet", responses, sampler=sampler,
+                                       frame=frame, normalization_v=normalization_v)
 
 
 @dataclass(frozen=True)
