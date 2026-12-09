@@ -74,7 +74,14 @@ def build_static_c0_gem(
         raise ValueError("Complete finite component voltage authority required.")
     if collision_only and boundary_mode != "grounded_enclosure":
         raise ValueError("Collision carrier must cover the full frozen enclosure.")
-    collision_ids = {key: i for i, key in enumerate(sorted(components), start=21)} if collision_only else {}
+    analyzer_collision_ids = {}
+    collision_ids = {}
+    if collision_only:
+        from msplatform.components.multi_reflection_tof.assembly_interface import _component_electrodes, _scientific_groups
+
+        groups = _scientific_groups(geometry, _component_electrodes(geometry))
+        analyzer_collision_ids = {group["electrode_group_id"]: i for i, group in enumerate(groups, 1)}
+        collision_ids = {key: i for i, key in enumerate(sorted(components), len(groups) + 1)}
     lines = [
         "; Frozen collision occupancy, no field solution." if collision_only else
         "; Frozen C0 ordinary static geometry; no field or trajectory qualification.",
@@ -85,9 +92,9 @@ def build_static_c0_gem(
         + ",surface=fractional)",
         "locate(" + ",".join(_number(-v) for v in bounds[:3]) + ") {",
     ]
-    analyzer = _analyzer_geometry_lines(geometry)
+    analyzer = _analyzer_geometry_lines(geometry, native_group_ids=analyzer_collision_ids or None)
     ids = [int(v) for v in re.findall(r"\be\((\d+)\)", "\n".join(analyzer))]
-    if any(not 1 <= v <= 20 for v in ids):
+    if not collision_only and any(not 1 <= v <= 20 for v in ids):
         raise ValueError("Analyzer geometry ID outside its own 20-slot namespace.")
     for line in analyzer:
         lines.append(line if collision_only else
@@ -215,8 +222,8 @@ def build_static_c0_gem(
     }
     if collision_only:
         report["collision_native_ids"] = [
-            dict(native_electrode_id=i, component_namespace="analyzer", component_electrode_id=i)
-            for i in sorted(set(ids))
+            dict(native_electrode_id=i, component_namespace="analyzer", electrode_group_id=group)
+            for group, i in analyzer_collision_ids.items() if i in ids
         ] + [
             dict(native_electrode_id=native_id, component_namespace=namespace, component_electrode_id=electrode)
             for (namespace, electrode), native_id in collision_ids.items()

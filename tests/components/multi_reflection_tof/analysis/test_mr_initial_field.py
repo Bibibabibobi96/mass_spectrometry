@@ -172,6 +172,13 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
             mapping = occupancy["collision_native_ids"]
             self.assertEqual(len({row["native_electrode_id"] for row in mapping}), len(mapping))
             self.assertEqual({row["component_namespace"] for row in mapping}, {"analyzer", "accelerator", "detector"})
+            grounds = {row["electrode_group_id"]: row["native_electrode_id"] for row in mapping
+                       if row["component_namespace"] == "analyzer"}
+            ground_ids = [grounds[key] for key in (
+                "central_ground", "positive_mirror_ground_shield", "negative_mirror_ground_shield")]
+            self.assertEqual(len(set(ground_ids)), 3)
+            self.assertTrue(all(f"e({native_id})" in occupied for native_id in ground_ids))
+            self.assertNotIn("detector", grounds)  # detector is mounted separately, not duplicated
             repeller_id, = (row["native_electrode_id"] for row in mapping
                             if row["component_namespace"] == "accelerator" and row["component_electrode_id"] == repeller)
             self.assertIn(f"e({repeller_id})", occupied)
