@@ -159,7 +159,7 @@ class Step(str, Enum):
 
 @dataclass(frozen=True)
 class Design:
-    assembly: str  # Sealed resolved geometry, including the OA and detector poses.
+    assembly: str  # Sealed geometry.json, including the resolved OA and detector poses.
     inputs: str  # Sealed physical and numerical inputs for this operating point.
 
 
@@ -442,6 +442,26 @@ def hold_published_workpoint(store, run: str):
         for asset in manifest["required_assets"]:
             held.enter_context(store.claim(asset))
         yield Workpoint(run, design, step, summary["previous_run"])
+
+
+def plan_refined_mirror_field(
+    store, mirror: Workpoint, *, parent_box_mm: list[float], parent_pitch_mm: list[float],
+    local_pitches_mm: list[list[float]], margin_mm: float,
+) -> dict:
+    """Use the sealed mirror result and its own geometry to plan the next PA solve."""
+    from msplatform.components.multi_reflection_tof.native_field_science import plan_five_region_mirror_grid
+    from msplatform.io.strict_json import load_json_object
+
+    with hold_published_workpoint(store, mirror.run) as saved:
+        if saved != mirror or saved.step is not Step.MIRROR:
+            raise ValueError("regional mirror field needs the saved sampled mirror result")
+        result = load_json_object(store.inspect_run(saved.run) / "mirror.json")
+        with store.claim_verified(saved.design.assembly) as assembly:
+            geometry = load_json_object(assembly / "geometry.json")
+        return plan_five_region_mirror_grid(
+            geometry, parent_box_mm, parent_pitch_mm=parent_pitch_mm, local_pitches_mm=local_pitches_mm,
+            margin_mm=margin_mm, turn_bands_mm=result["turning_bands_mm"],
+        )
 
 
 class Calculations(Protocol):

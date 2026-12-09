@@ -6,12 +6,26 @@ import unittest
 
 from msplatform.applications.mr_operating_point import (
     Design, Step, Workpoint, align_oa_focus, design_oa_seed, hold_published_workpoint,
-    mirror_axis_response_key, mirror_turning_bands, place_observed_oa_focus,
+    mirror_axis_response_key, mirror_turning_bands, place_observed_oa_focus, plan_refined_mirror_field,
     publish_mirror_axis_points, publish_oa_focus_workpoint,
     publish_sampled_mirror_workpoint, publish_workpoint, read_mirror_axis_field,
     solve_mirror_seed, solve_operating_point,
 )
 from msplatform.contracts.rigid_transform import FramedPosition, PlaneSurface, RigidTransform
+
+
+def mirror_mesh_fixture():
+    def solid(z_min, z_max):
+        return {"box": [-8., -16., z_min, 8., 16., z_max]}
+
+    mirror = [(110., 119.), (132., 141.), (156., 165.), (180., 189.), (202., 211.)]
+    geometry = dict(mirror_slot=[-8., -20., -211., 8., 20., 211.],
+                    central_ground_electrodes=[solid(-31., 31.)],
+                    stripe_electrodes=[solid(-85., -78.), solid(78., 85.)],
+                    mirror_electrodes=[solid(a, b) for a, b in mirror] + [solid(-b, -a) for a, b in mirror],
+                    mirror_ground_shields=[], mirror_e_closures=[], prism_ground_shields=[], prism_electrodes=[])
+    return geometry, dict(parent_box_mm=[0., -80., -240., 32., 80., 240.], parent_pitch_mm=[4.] * 3,
+                          local_pitches_mm=[[.25] * 3, [.5] * 3, [1.] * 3, [.5] * 3, [.25] * 3], margin_mm=12.)
 
 
 class RecordedCalculations:
@@ -136,24 +150,13 @@ class OperatingPointTests(unittest.TestCase):
         from msplatform.components.multi_reflection_tof.mirror_sampled_axis import AxisFieldResponseBasis
         from msplatform.components.multi_reflection_tof.native_field_science import plan_five_region_mirror_grid
 
-        def solid(z_min, z_max):
-            return {"box": [-8., -16., z_min, 8., 16., z_max]}
-
-        mirror = [(110., 119.), (132., 141.), (156., 165.), (180., 189.), (202., 211.)]
-        geometry = dict(mirror_slot=[-8., -20., -211., 8., 20., 211.],
-                        central_ground_electrodes=[solid(-31., 31.)],
-                        stripe_electrodes=[solid(-85., -78.), solid(78., 85.)],
-                        mirror_electrodes=[solid(a, b) for a, b in mirror] + [solid(-b, -a) for a, b in mirror],
-                        mirror_ground_shields=[], mirror_e_closures=[], prism_ground_shields=[], prism_electrodes=[])
+        geometry, settings = mirror_mesh_fixture()
         z = np.arange(-240., 241.)
         field = AxisFieldResponseBasis(z, np.column_stack((-2. * z, np.zeros((z.size, 3)))), 1.)
         bands = mirror_turning_bands(field, (1., 0., 0., 0.), (111.**2, 180.**2), margin_mm=1.)
-        pitches = [[.25] * 3, [.5] * 3, [1.] * 3, [.5] * 3, [.25] * 3]
-        bounds = [0., -80., -240., 32., 80., 240.]
-        settings = dict(parent_pitch_mm=[4.] * 3, local_pitches_mm=pitches, margin_mm=12.)
-        initial = plan_five_region_mirror_grid(geometry, bounds, **settings)["windows"]
-        refined = plan_five_region_mirror_grid(geometry, bounds, turn_bands_mm=bands, **settings)["windows"]
-        self.assertEqual([w["pitch_mm"] for w in refined], pitches)
+        initial = plan_five_region_mirror_grid(geometry, **settings)["windows"]
+        refined = plan_five_region_mirror_grid(geometry, turn_bands_mm=bands, **settings)["windows"]
+        self.assertEqual([w["pitch_mm"] for w in refined], settings["local_pitches_mm"])
         self.assertLess(refined[0]["active_box_mm"][2][0], initial[0]["active_box_mm"][2][0])
         self.assertGreater(refined[-1]["active_box_mm"][2][1], initial[-1]["active_box_mm"][2][1])
         for window, band in zip((refined[-1], refined[0]), bands, strict=True):
@@ -166,7 +169,7 @@ class OperatingPointTests(unittest.TestCase):
             self.assertLess(high["box_mm"][2], cut)
             self.assertGreater(low["box_mm"][5], cut)
         with self.assertRaisesRegex(ValueError, "cannot cover the sampled turns"):
-            plan_five_region_mirror_grid(geometry, bounds, turn_bands_mm=((-181., -95.), (95., 181.)), **settings)
+            plan_five_region_mirror_grid(geometry, turn_bands_mm=((-181., -95.), (95., 181.)), **settings)
 
     def test_mirror_starts_from_observed_focus_and_mr_axial_velocity(self):
         from msplatform.analysis.oa_focus_events import focus_plane_measurements
@@ -284,13 +287,17 @@ class OperatingPointTests(unittest.TestCase):
             for name, z in (("exit", 0.), ("focus", -.003))]
         result = trace_particles(inputs)
         metadata = dict(schema_version=3, frame_id="oa", clock=inputs["clock"], species=inputs["species"])
+        resolved_geometry, mesh = mirror_mesh_fixture()
         with TemporaryDirectory() as folder:
             root = Path(folder)
             store = ArtifactStore(root / "store")
             assets = []
             for role in ("geometry", "conditions", "fields"):
                 work = store.new_work()
-                (work / "input.json").write_text("{}", encoding="utf-8")
+                if role == "geometry":
+                    (work / "geometry.json").write_text(json.dumps(resolved_geometry), encoding="utf-8")
+                else:
+                    (work / "input.json").write_text("{}", encoding="utf-8")
                 assets.append(store.put_asset(role, role, work))
             design = Design(*assets[:2])
             run, work = store.begin_run()
@@ -336,7 +343,7 @@ class OperatingPointTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "declared slope tolerance"):
                 solve_mirror_seed(cold, point, geometry,
                     **dict(options, maximum_evaluations=1, slope_tolerance_per_v=1e-14))
-            z = np.arange(-8., 8.5, .5)
+            z = np.arange(-240., 241.)
             samples = pd.DataFrame(dict(point_id=np.arange(len(z), dtype=np.int64), x_mm=0., y_mm=0., z_mm=z))
             work = cold.new_work()
             write_paired_field_points(work / "points.parquet", samples, coordinate_frame="mr")
@@ -346,7 +353,7 @@ class OperatingPointTests(unittest.TestCase):
             for index, group in enumerate(GROUPS):
                 work = cold.new_work()
                 write_paired_field_samples(work / "samples.parquet", samples.assign(
-                    Ex_V_per_m=0., Ey_V_per_m=0., Ez_V_per_m=-2e6 * z if index == 0 else 0.),
+                    Ex_V_per_m=0., Ey_V_per_m=0., Ez_V_per_m=-640. * z if index == 0 else 0.),
                     sampler="simion", coordinate_frame="mr")
                 response_key = mirror_axis_response_key(design, point_asset, group=group, **controls)
                 responses.append(cold.put_asset("field_samples", response_key, work))
@@ -363,9 +370,14 @@ class OperatingPointTests(unittest.TestCase):
                 self.assertEqual(mirror_point, Workpoint(mirror_run, design, Step.MIRROR, run))
                 mirror_root = cold.inspect_run(mirror_run)
                 result = json.loads((mirror_root / "mirror.json").read_text(encoding="utf-8"))
-                self.assertAlmostEqual(result["reduced_period_mm_per_sqrt_v"], pi / sqrt(1000.))
+                self.assertAlmostEqual(result["reduced_period_mm_per_sqrt_v"], pi / sqrt(.32))
                 manifest = json.loads((mirror_root / "run_manifest.json").read_text(encoding="utf-8"))
                 self.assertEqual(set(manifest["required_assets"]), {point_asset, *responses, *assets[:2]})
+            refined = plan_refined_mirror_field(cold, mirror_point, **mesh)
+            self.assertEqual([w["pitch_mm"] for w in refined["windows"]], mesh["local_pitches_mm"])
+            self.assertLess(refined["windows"][0]["active_box_mm"][2][0], result["turning_bands_mm"][1][0])
+            with self.assertRaisesRegex(ValueError, "saved sampled mirror"):
+                plan_refined_mirror_field(cold, point, **mesh)
             (published / "oa_focus.json").write_text("{}", encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "incomplete or modified"):
                 with hold_published_workpoint(cold, run):

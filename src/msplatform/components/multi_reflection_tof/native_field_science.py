@@ -329,6 +329,7 @@ def plan_five_region_mirror_grid(
         if not first <= left_min <= left_max < 0 < right_min <= right_max <= last:
             raise ValueError("sampled turns extend beyond the usable outer mirror windows")
     for i, (low, high) in enumerate(overlaps):
+        midpoint = (low + high) / 2.0
         support = max(pitches[i][2], pitches[i + 1][2])
         low, high = low + support, high - support
         if turn_bands_mm is not None and i == 0:
@@ -338,7 +339,7 @@ def plan_five_region_mirror_grid(
         if not low < high:
             raise ValueError("five-region handoff lacks interpolation support or cannot cover the sampled turns")
         if not low < cuts[i] < high:
-            cuts[i] = (low + high) / 2.0
+            cuts[i] = midpoint if low < midpoint < high else (low + high) / 2.0
     endpoints = [first, *cuts, last]
     if any(a >= b for a, b in zip(endpoints[:-1], endpoints[1:], strict=True)):
         raise ValueError("five-region handoffs must be ordered from negative to positive z")
