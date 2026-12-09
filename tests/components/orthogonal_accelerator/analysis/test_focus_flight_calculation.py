@@ -150,8 +150,8 @@ class FocusFlightCalculationTests(unittest.TestCase):
             yield parent, hold
 
         action_root = self.root/'foreign cwd'/'private stage'
-        native_work = self.store.new_work()
-        self.addCleanup(self.store.discard_work, native_work)
+        native_work = self.store.root/'work'/'same-store'
+        native_work.mkdir(parents=True)
         outputs, source_inputs, accounted = {}, {}, []
         session = SimpleNamespace(input_dir=action_root/'inputs', artifact_run_dir=action_root,
             result_dir=action_root/'results', log_dir=action_root/'logs',
@@ -222,8 +222,8 @@ class FocusFlightCalculationTests(unittest.TestCase):
     def test_unknown_inner_fly_stop_marks_the_existing_store_owner(self):
         for started in (False, True):
             with self.subTest(started=started):
-                work = self.store.new_work()
-                self.addCleanup(self.store.discard_work, work)
+                work = self.store.root/'work'/f'uncertain-{started}'
+                work.mkdir(parents=True)
                 observed_uncertainty = []
                 session = SimpleNamespace(artifact_run_dir=self.root/'empty run', log_dir=self.root/'empty logs',
                     add_input=lambda *_: None, native_work_directory=lambda: work,
