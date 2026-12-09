@@ -166,26 +166,17 @@ class LiveLinkResourceStageTests(unittest.TestCase):
             (comsol / "resolve_comsol_64.ps1").write_text(
                 "function Get-Comsol64Launcher { return $env:FAKE_LAUNCHER }", encoding="utf-8"
             )
-            (comsol / "livelink_environment.ps1").write_text(
-                "function Get-ComsolRuntimeWritePaths { param($UserProfile,$TempPath) return @() }\n"
-                "function Assert-ComsolRuntimeWriteAccess { param($Paths) }", encoding="utf-8"
-            )
-            if storage:
-                environment_source = (ROOT / "src/msplatform/adapters/comsol/launcher/livelink_environment.ps1").read_text(encoding="utf-8")
-                (comsol / "livelink_environment.ps1").write_text(
-                    environment_source + "\nfunction Get-ComsolRuntimeWritePaths { param($UserProfile,$TempPath) return @() }\n",
-                    encoding="utf-8")
-                if storage == 'denied':
-                    with (comsol / "livelink_environment.ps1").open('a', encoding='utf-8') as stream:
-                        stream.write(r"""
-# TEST_ONLY one filesystem permission result; real Assert and all other probes remain.
+            environment_source = (ROOT / "src/msplatform/adapters/comsol/launcher/livelink_environment.ps1").read_text(encoding="utf-8")
+            (comsol / "livelink_environment.ps1").write_text(environment_source + r"""
+# TEST_ONLY record where the real probes run; simulate denial only for one owned path.
 $script:originalWriteProbe=${function:Test-ComsolDirectoryWriteAccess}
 function Test-ComsolDirectoryWriteAccess {
  param($Path)
- if((Split-Path -Leaf $Path)-eq'comsol_recovery'){return $false}
+ Add-Content -LiteralPath $env:STAGE_WRITE_PROBES -Value $Path -Encoding utf8
+ if($env:STAGE_STORAGE -eq 'denied' -and (Split-Path -Leaf $Path) -eq 'comsol_recovery'){return $false}
  return & $script:originalWriteProbe -Path $Path
 }
-""")
+""", encoding="utf-8")
             shutil.copy2(ROOT / "src/msplatform/adapters/comsol/launcher/livelink_failure_classification.ps1", comsol)
             shutil.copy2(ROOT / "src/msplatform/adapters/comsol/launcher/run_comsol_r2025b.ps1", comsol)
             (root / "launcher.exe").write_bytes(b"test double; never executed")
@@ -219,6 +210,15 @@ if ($env:OBSERVATION_SCENARIO) {
         $worker.WaitForExit()
         if($worker.ExitCode-ne0){throw 'TEST_ONLY owned worker failed'}
     }
+}
+if ($env:STAGE_STORAGE) {
+    $owned = Join-Path $PSScriptRoot 'owned run with spaces'
+    if ($env:TEMP -cne (Join-Path $owned 'comsol_tmp') -or
+        $env:TMP -cne (Join-Path $owned 'comsol_tmp') -or
+        $env:MATLAB_PREFDIR -cne (Join-Path $owned 'matlab_prefs')) {
+        throw 'TEST_ONLY real launcher child did not inherit owned COMSOL/MATLAB directories'
+    }
+    [IO.File]::AppendAllText($env:STAGE_EVENTS, "owned_environment_inherited`n")
 }
 if ($env:CRASH_SCENARIO -ne 'no_report') {
     $status=if($env:CRASH_SCENARIO -eq 'success'){'PASS'}else{'FAIL'}
@@ -329,7 +329,12 @@ $sentinel=$null
 if($env:OBSERVATION_SCENARIO-eq'critical'){
  $sentinel=Start-Process -FilePath (Get-Process -Id $PID).Path -WindowStyle Hidden -PassThru -ArgumentList @('-NoProfile','-Command','Start-Sleep -Seconds 60')
 }
+$before=@($env:TEMP,$env:TMP,$env:MATLAB_PREFDIR)
 try { & $path @arguments } finally {
+ $after=@($env:TEMP,$env:TMP,$env:MATLAB_PREFDIR)
+ for ($i=0; $i -lt $before.Count; $i++) {
+   if ($before[$i] -cne $after[$i]) { throw 'COMSOL launcher leaked a process-local storage override' }
+ }
  if($null-ne$sentinel){
   if($sentinel.HasExited){throw 'Physical-danger cleanup stopped an unrelated sibling'}
   Stop-Process -Id $sentinel.Id -Force;$sentinel.WaitForExit()
@@ -342,6 +347,15 @@ try { & $path @arguments } finally {
                                STAGE_ASSEMBLY_MODE=assembly_mode or '',
                                CRASH_SCENARIO=crash_scenario or '', OBSERVATION_SCENARIO=observation_scenario or '')
             environment.update(STAGE_COMPLETION='1' if completion else '0', STAGE_RELEASE=release, STAGE_STORAGE=storage)
+            profile, temp = root / "external profile", root / "external temp"
+            for location in (profile, temp):
+                location.mkdir()
+            probes = root / "write_probes.txt"
+            environment.update(USERPROFILE=str(profile), TEMP=str(temp), TMP=str(temp), TMPDIR=str(temp),
+                               STAGE_WRITE_PROBES=str(probes))
+            environment.pop('MATLAB_PREFDIR', None)
+            if storage == 'owned' and crash_scenario != 'success':
+                environment['MATLAB_PREFDIR'] = str(profile / 'original MATLAB settings')
             if bootstrap_projection:
                 execution_root = root / 'short launch files'
                 execution_root.mkdir()
@@ -364,6 +378,19 @@ try { & $path @arguments } finally {
             self.assertIn(probe, completed.stdout, output)
             self.assertIn(probe, completed.stderr, output)
             entries = events.read_text(encoding="utf-8-sig").splitlines() if events.exists() else []
+            actual_probes = probes.read_text(encoding="utf-8-sig").splitlines() if probes.exists() else []
+            expected_storage = None
+            if scenario != 'prelaunch_failure' and storage and storage != 'collision':
+                expected_storage = root / 'owned run with spaces'
+            elif scenario != 'prelaunch_failure' and observation_scenario in ('ordinary', 'metric_failure'):
+                expected_storage = root
+            self.assertEqual(actual_probes, [] if expected_storage is None else [
+                str(expected_storage / child) for child in ('comsol_tmp', 'comsol_recovery', 'comsol_prefs', 'comsol_configuration', 'comsol_workspace', 'matlab_prefs')], output)
+            # A real pwsh child may initialize its own profile files (e.g. AppData).
+            # The probe transcript, not the whole profile contents, measures this launcher.
+            self.assertFalse((profile / '.comsol').exists(), output)
+            self.assertEqual(list(profile.glob('.mass_spectrometry_write_probe_*')), [], output)
+            self.assertEqual(list(temp.glob('.mass_spectrometry_write_probe_*')), [], output)
             if bootstrap_projection:
                 self.assertEqual(list(execution_root.iterdir()), [])
                 self.assertEqual(startup.read_bytes(), b'% frozen startup test')
@@ -380,6 +407,8 @@ try { & $path @arguments } finally {
                     self.assertGreater(operation['observation']['process_id'], 0)
                     self.assertGreater(operation['observation']['process_started_at_utc_ticks'], 0)
                     if crash_scenario:
+                        if storage and storage not in ('denied', 'collision'):
+                            self.assertIn('owned_environment_inherited', entries, output)
                         identities = [entry.split(':')[1:] for entry in entries if entry.startswith('launcher_identity:')]
                         self.assertEqual(identities, [[str(operation['observation']['process_id']), str(operation['observation']['process_started_at_utc_ticks'])]])
                 self.assertEqual(receipt['host_release']['token'], 'isolated-test')
@@ -408,7 +437,10 @@ try { & $path @arguments } finally {
                         self.assertTrue((owned / 'comsol_recovery').is_dir())
                         arguments = [] if storage == 'denied' else json.loads(next(e.split(':', 1)[1] for e in entries
                                                     if e.startswith('launcher_arguments:')))
-                        for option, child in (() if storage == 'denied' else (('-tmpdir', 'comsol_tmp'), ('-recoverydir', 'comsol_recovery'))):
+                        managed_paths = (('-tmpdir', 'comsol_tmp'), ('-recoverydir', 'comsol_recovery'),
+                                         ('-prefsdir', 'comsol_prefs'), ('-configuration', 'comsol_configuration'),
+                                         ('-data', 'comsol_workspace'))
+                        for option, child in (() if storage == 'denied' else managed_paths):
                             self.assertEqual(arguments.count(option), 1)
                             self.assertLess(arguments.index(option), arguments.index('matlab'))
                             self.assertEqual(arguments[arguments.index(option) + 1], str(owned / child))
@@ -446,6 +478,12 @@ try { & $path @arguments } finally {
                     self.assertFalse(source.exists())
                     self.assertEqual(destination.read_bytes(), expected)
             return completed.returncode, entries, output
+
+    def test_no_run_directory_keeps_unowned_receipt_without_probing_vendor_paths(self) -> None:
+        code, entries, output = self.run_scenario('success', completion=True)
+        self.assertEqual(code, 0, output)
+        self.assertEqual(entries.count('launch'), 1)
+        self.assertEqual(entries[-1], 'exit')
 
     def test_owned_storage_uses_official_argv_and_actual_launcher_completion(self) -> None:
         code, entries, output = self.run_scenario('success', storage='owned',

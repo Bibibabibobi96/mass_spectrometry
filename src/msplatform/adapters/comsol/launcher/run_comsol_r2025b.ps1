@@ -94,12 +94,12 @@ if ($completionFile -and (Test-Path -LiteralPath $completionFile)) {
 $launcherCompletions = [Collections.Generic.List[object]]::new()
 $taskFailure = $null
 $runtimeStorage = @{owned=$false;run_directory=$null;temporary_directory=$null;recovery_directory=$null}
+$ownedDirectories = [ordered]@{}
 $resourceLease = Enter-HostResourceStage -Role COMSOL -Stage prepare `
     -Budget $stageBudgets.prepare -RunId $RunId
 try {
 $bootstrapDir = Join-Path $PSScriptRoot '../matlab'
 $failureClassifier = Join-Path $PSScriptRoot 'livelink_failure_classification.ps1'
-$environmentPreflight = Join-Path $PSScriptRoot 'livelink_environment.ps1'
 . (Join-Path $PSScriptRoot 'resolve_comsol_64.ps1')
 $launcher = if ($ComsolLauncherPath) { [IO.Path]::GetFullPath($ComsolLauncherPath) } else { Get-Comsol64Launcher }
 $matlabRoot = if ($MatlabRootPath) { [IO.Path]::GetFullPath($MatlabRootPath) } else { Get-MatlabR2025bRoot }
@@ -112,22 +112,33 @@ if (-not (Test-Path -LiteralPath $matlabRoot -PathType Container)) {
     throw "MATLAB R2025b root not found: $matlabRoot"
 }
 . $failureClassifier
-. $environmentPreflight
 
-$runtimeWritePaths = @(Get-ComsolRuntimeWritePaths -UserProfile $env:USERPROFILE -TempPath $env:TEMP)
 if ($RunDir) {
+    # Do not probe (create files in) vendor profile or Windows temp directories.
+    . (Join-Path $PSScriptRoot 'livelink_environment.ps1')
     # Consume the caller's existing native execution representation, not a new alias.
     $storageRoot = [IO.Path]::GetFullPath($RunDir)
     $runtimeStorage.run_directory = $storageRoot
     $runtimeStorage.temporary_directory = Join-Path $storageRoot 'comsol_tmp'
     $runtimeStorage.recovery_directory = Join-Path $storageRoot 'comsol_recovery'
-    foreach ($storagePath in @($runtimeStorage.temporary_directory, $runtimeStorage.recovery_directory)) {
+    $ownedDirectories = [ordered]@{
+        '-tmpdir' = $runtimeStorage.temporary_directory
+        '-recoverydir' = $runtimeStorage.recovery_directory
+        '-prefsdir' = Join-Path $storageRoot 'comsol_prefs'
+        '-configuration' = Join-Path $storageRoot 'comsol_configuration'
+        '-data' = Join-Path $storageRoot 'comsol_workspace'
+        matlab_preferences = Join-Path $storageRoot 'matlab_prefs'
+    }
+    foreach ($storagePath in @($storageRoot) + @($ownedDirectories.Values)) {
+        $existing = Get-Item -LiteralPath $storagePath -Force -ErrorAction SilentlyContinue
+        if ($existing -and ($existing.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+            throw "COMSOL storage cannot be a reparse point: $storagePath"
+        }
         $null = [IO.Directory]::CreateDirectory($storagePath)
     }
-    $runtimeWritePaths += @($runtimeStorage.temporary_directory, $runtimeStorage.recovery_directory)
+    Assert-ComsolRuntimeWriteAccess -Paths @($ownedDirectories.Values)
+    $runtimeStorage.owned = $true
 }
-Assert-ComsolRuntimeWriteAccess -Paths $runtimeWritePaths
-$runtimeStorage.owned = [bool]$RunDir
 
 function Get-ComsolServerProcessIds {
     return @(Get-Process -Name 'comsolmphserver' -ErrorAction SilentlyContinue |
@@ -189,6 +200,7 @@ if (-not (Test-Path -LiteralPath $reportDir)) {
 }
 
 $oldMatlabPath = $env:MATLABPATH
+$previousChildEnvironment = @{}
 $bootstrapProjection = $null
 $bootstrapProjectionHandle = $null
 try {
@@ -219,6 +231,14 @@ try {
     $env:MATLABPATH = if ($oldMatlabPath) { "$bootstrapDir;$oldMatlabPath" } else { $bootstrapDir }
     $env:COMSOL_MATLAB_TASK = $task
     $env:COMSOL_BOOTSTRAP_REPORT = $report
+    if ($runtimeStorage.owned) {
+        $childEnvironment = @{TEMP=$runtimeStorage.temporary_directory; TMP=$runtimeStorage.temporary_directory;
+                              MATLAB_PREFDIR=$ownedDirectories.matlab_preferences}
+        foreach ($name in $childEnvironment.Keys) {
+            $previousChildEnvironment[$name] = [Environment]::GetEnvironmentVariable($name, 'Process')
+            Set-Item -LiteralPath "Env:$name" -Value $childEnvironment[$name]
+        }
+    }
 
     for ($attempt = 1; $attempt -le $StartupAttempts; $attempt++) {
         if ($attempt -gt 1) {
@@ -236,9 +256,10 @@ try {
         if ($AssemblyScalabilityMode -ne 'auto') {
             $launcherArguments += @('-memoptassem', $AssemblyScalabilityMode)
         }
-        if ($runtimeStorage.owned) {
-            $launcherArguments += @('-tmpdir', $runtimeStorage.temporary_directory,
-                                    '-recoverydir', $runtimeStorage.recovery_directory)
+        foreach ($option in $ownedDirectories.Keys) {
+            if ($option.StartsWith('-')) {
+                $launcherArguments += @($option, $ownedDirectories[$option])
+            }
         }
         $launcherArguments += @(
             '-login', 'auto', 'matlab',
@@ -436,6 +457,13 @@ try {
 }
 finally {
     $env:MATLABPATH = $oldMatlabPath
+    foreach ($name in $previousChildEnvironment.Keys) {
+        if ($null -eq $previousChildEnvironment[$name]) {
+            Remove-Item -LiteralPath "Env:$name" -ErrorAction SilentlyContinue
+        } else {
+            Set-Item -LiteralPath "Env:$name" -Value $previousChildEnvironment[$name]
+        }
+    }
     Remove-Item Env:COMSOL_MATLAB_TASK -ErrorAction SilentlyContinue
     Remove-Item Env:COMSOL_BOOTSTRAP_REPORT -ErrorAction SilentlyContinue
     if ($bootstrapProjectionHandle) { $bootstrapProjectionHandle.Dispose() }
