@@ -446,7 +446,7 @@ print('MIRROR_RESPONSE_SAMPLE=PASS')
                 bad_id = '20261208_175812__test__python__changed-response'
                 axis_path.write_bytes(bytes([original[0]^1])+original[1:])
                 try:
-                    with self.assertRaisesRegex((ValueError, OSError), 'integrity|SHA|sha256|record|changed'):
+                    with self.assertRaisesRegex((ValueError, OSError), 'integrity|SHA|sha256|record|changed|published asset is incomplete or modified'):
                         calculate(screen_request,context=ctx,artifact_store=store,run_id=bad_id)
                     self.assertIsNone(store.native_run_status(bad_id))
                     self.assertEqual(len(operations),3)
@@ -686,7 +686,10 @@ print('MIRROR_RESPONSE_SAMPLE=PASS')
                 captures['sample_action'] = kwargs['action']
                 return {'status': 'success'}
             request = MirrorResponseBasisRequest(request=request_path, sampling_plan=sample_path, members={'B': old_path})
-            with (patch('msplatform.execution.stage_policy.read_stage_policy', return_value=({'limits': stage_limits, 'artifact_retention': {}}, {})),
+            cleared = dict.fromkeys(('MASS_SPECTROMETRY_HOST_RESOURCE_TOKEN',
+                'MASS_SPECTROMETRY_HOST_EXECUTION_LEASE_OWNER_PID', 'MASS_SPECTROMETRY_HOST_EXECUTION_LEASE_ROLE'), '')
+            with (patch.dict(os.environ, cleared),
+                  patch('msplatform.execution.stage_policy.read_stage_policy', return_value=({'limits': stage_limits, 'artifact_retention': {}}, {})),
                   patch('msplatform.applications.mr_condition_sources.registered_native_manifest_record', side_effect=lambda _s, p: {'path': str(p)}),
                   patch('msplatform.applications.mr_condition_sources.enter_native_stage', return_value=(None, {'outputs': []}, None, None, lambda *a, **k: None)),
                   patch('msplatform.applications.mr_initial_field.compile_mirror_response_request', return_value=plans),
@@ -696,6 +699,11 @@ print('MIRROR_RESPONSE_SAMPLE=PASS')
                   patch.object(owner, '_admit_mirror_response_member', side_effect=admit),
                   patch('msplatform.execution.owner.standalone_native_store', side_effect=scope),
                   patch.object(owner, 'run_provider', side_effect=run_child), patch.object(owner, 'run_managed_stage', side_effect=run_sample)):
+                with patch.dict(os.environ, MASS_SPECTROMETRY_HOST_RESOURCE_TOKEN='outer-fixture-token'):
+                    with self.assertRaisesRegex(ValueError, 'cannot inherit an outer host resource token'):
+                        owner.run_mirror_response_basis(request, context=context, artifact_store=store,
+                            approved_native=True, committed_new_bytes=70, run_id='20261208_120000__sim__simion__sample')
+                self.assertEqual(captures, {'children': [], 'admitted': []})
                 result = owner.run_mirror_response_basis(request, context=context, artifact_store=store,
                     approved_native=True, committed_new_bytes=70, run_id='20261208_120000__sim__simion__sample')
                 self.assertEqual(result['status'], 'success')

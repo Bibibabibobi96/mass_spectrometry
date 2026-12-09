@@ -19,7 +19,6 @@ PROVIDER = "src/msplatform/components/multi_reflection_tof/provider.py"
 ENTRY = r'''import json, pathlib, sys
 from msplatform.components.multi_reflection_tof import provider, physical_model, resolved_geometry
 from msplatform.inputs.mr_physical_model import read_current_physical_model
-from msplatform.components.multi_reflection_tof.assembly_interface import resolve_assembly_interface as mr_interface
 from msplatform.components.orthogonal_accelerator.assembly_interface import resolve_assembly_interface as oa_interface
 from msplatform.applications.oa_focus_model import derive_focus_pa
 from msplatform.applications import static_field_binding as collision_overlay
@@ -55,16 +54,26 @@ requirements = resolved_geometry.build_two_zone_accelerator_requirements(contrac
 authority = {'accelerator_requirements': requirements, 'geometry_profile': profile, 'geometry_profile_id': profile_id}
 source = {'contract': contract, 'accelerator_requirements': requirements, 'geometry_profile': profile}
 result = provider.resolve_component(source, geometry_profile_id=profile_id)
-assert result['assembly_interface']['schema_version'] == 3
+assert result['assembly_interface']['schema_version'] == 5
 assert len(result['assembly_interface']['component_electrodes']) == 22
 plan = json.loads((inputs / 'plan.json').read_text(encoding='utf-8'))
 campaign = inputs / 'campaign.json'
 provider_plan = derive_focus_pa(campaign, geometry_profile=profile, mesh_mm_per_gu=[0.25, 0.25, 0.1])
-direct = resolve_oa_mr_direct_pose(provider_plan, plan)
-plan['components'][direct['oa_instance_id']] = oa_interface(provider_plan['requirements'], geometry_profile_id=profile_id, geometry_profile=profile)
-plan['components'][direct['mr_instance_id']] = mr_interface(result['resolved_design'], geometry_profile_id=profile_id, schema_version=3)
-plan = compile_assembly_layout(plan['composition'], plan['components'])
-assert plan['schema_version'] == 7
+try:
+    resolve_oa_mr_direct_pose(provider_plan, plan)
+except ValueError as error:
+    assert 'version 9' in str(error)
+else:
+    raise AssertionError('historical plan admitted for current execution')
+composition = json.loads((inputs / 'composition.json').read_bytes())
+interfaces = {
+    'orthogonal_accelerator': oa_interface(provider_plan['requirements'], geometry_profile_id=profile_id, geometry_profile=profile),
+    'multi_reflection_tof': result['assembly_interface'],
+}
+plan = compile_assembly_layout(composition, {
+    row['instance_id']: interfaces[row['component_id']] for row in composition['instances']
+})
+assert plan['schema_version'] == 9
 assert resolve_accelerator_iob_origin(contract, provider_plan, plan, accelerator_geometry_authority=authority, mr_source_design=source) == (0.0, -72.25, -6.0)
 print('MR_FROZEN_CONSUMER_PASS')
 '''
@@ -85,6 +94,8 @@ Invoke-IsolatedFrozenPythonModule -Python $Python -Package $c.package -Module fr
 
 class MrProviderFreezeTests(unittest.TestCase):
     def test_actual_oa_mr_selection_is_isolated_and_fail_closed(self):
+        from tests.components.multi_reflection_tof.analysis import test_mr_provider_trial_transport
+
         pwsh = shutil.which('pwsh')
         if not pwsh:
             self.skipTest('PowerShell 7 unavailable')
@@ -110,6 +121,9 @@ class MrProviderFreezeTests(unittest.TestCase):
             }.items():
                 shutil.copyfile(source, fixture / name)
                 self.assertEqual((fixture / name).read_bytes(), source.read_bytes())
+            _, current, _ = test_mr_provider_trial_transport._plans()
+            composition_bytes = json.dumps(current['composition'], sort_keys=True).encode('utf-8')
+            (fixture / 'composition.json').write_bytes(composition_bytes)
             provider = snapshot / PROVIDER
             self.assertEqual(provider.read_bytes(), (ROOT / PROVIDER).read_bytes())
             # Add only an explicitly inventoried test entry after the real freezer.
@@ -165,6 +179,7 @@ class MrProviderFreezeTests(unittest.TestCase):
             self.assertNotEqual(no_collision_backfill.returncode, 0, no_collision_backfill.stdout + no_collision_backfill.stderr)
             self.assertIn('msplatform.applications.static_field_binding', no_collision_backfill.stderr)
             collision.write_bytes(collision_original)
+            self.assertEqual((fixture / 'composition.json').read_bytes(), composition_bytes)
             for name, source in {'physical_model.json': ROOT / 'src/msplatform/components/multi_reflection_tof/config/mr_physical_model_v2.json', 'oa.json': ROOT / 'src/msplatform/components/orthogonal_accelerator/component_contract.json', 'campaign.json': ROOT / 'src/msplatform/components/orthogonal_accelerator/config/two_zone_component_focus_campaign.json', 'plan.json': ROOT / 'tests/assembly/fixtures/oa_mr_gap30_current_plan.json'}.items():
                 self.assertEqual((fixture / name).read_bytes(), source.read_bytes())
 

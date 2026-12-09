@@ -1,6 +1,5 @@
 from __future__ import annotations
 from tests.components.multi_reflection_tof.test_support.mr_geometry_inputs import geometry_authority, pure_geometry_inputs
-from msplatform.components.orthogonal_accelerator.two_zone_geometry import load_geometry_profile
 
 import copy
 import json
@@ -354,58 +353,48 @@ class MRTransportPhysicsTests(unittest.TestCase):
             resolve_geometry(contract, **pure_geometry_inputs(contract))
 
     def test_provider_local_accelerator_pose_uses_frozen_oa_mr_parent(self) -> None:
-        contract = read_current_physical_model(PROJECT.parents[3] / "src/msplatform/components/multi_reflection_tof/config/mr_physical_model_v2.json").document
-        provider_plan = derive_oa_provider_plan(
-            PROJECT.parent / "orthogonal_accelerator/config/two_zone_component_focus_campaign.json"
-        , geometry_profile=load_geometry_profile(json.loads((PROJECT.parent / "orthogonal_accelerator/config/two_zone_component_focus_campaign.json").read_text(encoding="utf-8"))["geometry_profile_id"]), mesh_mm_per_gu=[0.25, 0.25, 0.1])
-        composition_plan = json.loads((
-            PROJECT.parents[3] / "tests/assembly/fixtures/oa_mr_gap30_current_plan.json"
-        ).read_text(encoding="utf-8"))
         from msplatform.components.orthogonal_accelerator.assembly_interface import resolve_assembly_interface
-        with patch("msplatform.applications.oa_mr_geometry.resolve_oa_assembly_interface",
-                   wraps=resolve_assembly_interface) as publisher:
-            origin = resolve_accelerator_iob_origin(contract, provider_plan, composition_plan, accelerator_geometry_authority=geometry_authority(contract))
-        self.assertEqual(publisher.call_args.kwargs["schema_version"], 1)
-        self.assertEqual(origin, (0.0, -72.25, -6.0))
-        resolved = resolve_geometry(contract, **pure_geometry_inputs(contract))
-        prism2 = next(item for item in resolved["prism_ground_shields"] if item["station"] == "central_ground_left")
-        self.assertGreaterEqual(min(point[0] for point in prism2["outer_polygon_yz_mm"]) - (-55.0 + 17.0), contract["accelerator"]["minimum_clearance_to_central_prism_ground_shield_y_mm"])
+        from tests.components.multi_reflection_tof.analysis import test_mr_provider_trial_transport
 
-        frozen = json.dumps(composition_plan, sort_keys=True)
-        direct = resolve_oa_mr_direct_pose(provider_plan, composition_plan)
-        current_oa = resolve_assembly_interface(provider_plan["requirements"],
-            geometry_profile_id=provider_plan["layout"]["geometry_profile_id"],
-            geometry_profile=geometry_authority(contract)["geometry_profile"])
-        self.assertEqual(current_oa["schema_version"], 3)
-        self.assertEqual(composition_plan["schema_version"], 7)
-        self.assertEqual(composition_plan["components"][direct["oa_instance_id"]]["schema_version"], 1)
-        mixed_version = copy.deepcopy(composition_plan)
-        mixed_version["components"][direct["oa_instance_id"]] = current_oa
-        with self.assertRaisesRegex(ValueError, "one explicit supported component interface version"):
-            resolve_oa_mr_direct_pose(provider_plan, mixed_version)
-        unknown_version = copy.deepcopy(composition_plan)
-        unknown_version["components"][direct["oa_instance_id"]]["schema_version"] = 999
-        with self.assertRaisesRegex(ValueError, r"components\.oa_two_zone.*schema_version"):
-            resolve_oa_mr_direct_pose(provider_plan, unknown_version)
-        from msplatform.components.multi_reflection_tof.assembly_interface import resolve_assembly_interface as mr_interface
-        current_plan = copy.deepcopy(composition_plan)
-        current_plan["components"][direct["oa_instance_id"]] = current_oa
-        current_plan["components"][direct["mr_instance_id"]] = mr_interface(
-            resolved, geometry_profile_id=provider_plan["layout"]["geometry_profile_id"], schema_version=3)
-        current_plan = compile_assembly_layout(current_plan["composition"], current_plan["components"])
-        self.assertEqual(current_plan["schema_version"], 7)
-        current_bytes = json.dumps(current_plan, sort_keys=True)
+        historical, composition_plan, contract = test_mr_provider_trial_transport._plans()
         oa_authority = geometry_authority(contract)
         source_design = {"contract": contract, "accelerator_requirements": oa_authority["accelerator_requirements"],
                          "geometry_profile": oa_authority["geometry_profile"]}
+        campaign = PROJECT.parent / "orthogonal_accelerator/config/two_zone_component_focus_campaign.json"
+        provider_plan = derive_oa_provider_plan(campaign, geometry_profile=oa_authority["geometry_profile"],
+                                               mesh_mm_per_gu=[0.25, 0.25, 0.1])
+
+        def origin_for(plan):
+            return resolve_accelerator_iob_origin(
+                contract, provider_plan, plan, accelerator_geometry_authority=oa_authority,
+                mr_source_design=source_design)
+
+        frozen = json.dumps(composition_plan, sort_keys=True)
+        self.assertEqual(composition_plan["schema_version"], 9)
+        direct = resolve_oa_mr_direct_pose(provider_plan, composition_plan)
+        self.assertEqual(composition_plan["components"][direct["oa_instance_id"]]["schema_version"], 5)
+        with patch("msplatform.applications.oa_mr_geometry.resolve_oa_assembly_interface",
+                   wraps=resolve_assembly_interface) as publisher:
+            origin = origin_for(composition_plan)
+        self.assertEqual(publisher.call_args.kwargs["schema_version"], 5)
+        self.assertEqual(origin, (0.0, -72.25, -6.0))
+        resolved = resolve_geometry(contract, **pure_geometry_inputs(contract))
+        prism2 = next(item for item in resolved["prism_ground_shields"] if item["station"] == "central_ground_left")
+        self.assertGreaterEqual(min(point[0] for point in prism2["outer_polygon_yz_mm"]) - (-55.0 + 17.0),
+                                contract["accelerator"]["minimum_clearance_to_central_prism_ground_shield_y_mm"])
+
+        with self.assertRaisesRegex(ValueError, "version 9"):
+            resolve_oa_mr_direct_pose(provider_plan, historical)
+        for rejected_version in (3, 999):
+            broken = copy.deepcopy(composition_plan)
+            broken["components"][direct["oa_instance_id"]]["schema_version"] = rejected_version
+            with self.subTest(rejected_version=rejected_version), self.assertRaisesRegex(ValueError, "schema_version"):
+                resolve_oa_mr_direct_pose(provider_plan, broken)
         with self.assertRaisesRegex(ModelContractError, "requires explicit provider source"):
-            resolve_accelerator_iob_origin(contract, provider_plan, current_plan,
-                accelerator_geometry_authority=oa_authority)
-        self.assertEqual(resolve_accelerator_iob_origin(contract, provider_plan, current_plan,
-            accelerator_geometry_authority=oa_authority, mr_source_design=source_design), origin)
-        self.assertEqual(json.dumps(current_plan, sort_keys=True), current_bytes)
+            resolve_accelerator_iob_origin(contract, provider_plan, composition_plan,
+                                           accelerator_geometry_authority=oa_authority)
         for mutation in ("missing", "changed"):
-            bad = copy.deepcopy(current_plan)
+            bad = copy.deepcopy(composition_plan)
             groups = bad["components"][direct["mr_instance_id"]]["component_electrodes"]
             if mutation == "missing":
                 groups.pop()
@@ -414,8 +403,7 @@ class MRTransportPhysicsTests(unittest.TestCase):
             bad = compile_assembly_layout(bad["composition"], bad["components"])
             with self.subTest(mutation=mutation), self.assertRaisesRegex(
                     ModelContractError, "interfaces differ"):
-                resolve_accelerator_iob_origin(contract, provider_plan, bad,
-                    accelerator_geometry_authority=oa_authority, mr_source_design=source_design)
+                origin_for(bad)
         self.assertEqual(direct["oa_translation_mm"], (0., -55., -6.))
         self.assertEqual(direct["exit_project_mm"], (0., -55., 0.))
         legacy = copy.deepcopy(composition_plan)
@@ -434,13 +422,14 @@ class MRTransportPhysicsTests(unittest.TestCase):
         legacy_bytes = json.dumps(legacy, sort_keys=True)
         with patch("msplatform.adapters.simion.two_zone_electrodes.render_closed_two_zone_local_pa",
                    side_effect=AssertionError("IOB pose query must not render a discarded GEM")):
-            self.assertEqual(resolve_accelerator_iob_origin(contract, provider_plan, legacy, accelerator_geometry_authority=geometry_authority(contract)), origin)
+            self.assertEqual(origin_for(legacy), origin)
         self.assertEqual(json.dumps(legacy, sort_keys=True), legacy_bytes)
         unknown = copy.deepcopy(legacy)
         unknown["components"][direct["oa_instance_id"]]["local_frame_id"] = "unknown_oa_frame"
         for instance in unknown["composition"]["instances"]:
             if instance["instance_id"] == direct["oa_instance_id"]:
                 instance["transform"]["from_frame_id"] = "unknown_oa_frame"
+        unknown = compile_assembly_layout(unknown["composition"], unknown["components"])
         with self.assertRaisesRegex(ModelContractError, "unsupported OA component coordinate frame"):
             resolve_oa_mr_direct_pose(provider_plan, unknown)
         for rotation in (((1, 0, 0), (0, 1, 0), (0, 0, 1)),
@@ -450,7 +439,7 @@ class MRTransportPhysicsTests(unittest.TestCase):
                 moved = reframe_oa_mr_plan(composition_plan, rotation)
                 before = json.dumps(moved, sort_keys=True)
                 moved_direct = resolve_oa_mr_direct_pose(provider_plan, moved)
-                actual = resolve_accelerator_iob_origin(contract, provider_plan, moved, accelerator_geometry_authority=geometry_authority(contract))
+                actual = origin_for(moved)
                 if rotation[0][0] in (0, 1):
                     self.assertEqual(actual, origin)
                     self.assertEqual(moved_direct["exit_project_mm"], direct["exit_project_mm"])
@@ -464,12 +453,13 @@ class MRTransportPhysicsTests(unittest.TestCase):
         rotated_recipe["instances"][0]["transform"]["rotation"] = [[-1, 0, 0], [0, -1, 0], [0, 0, 1]]
         rotated = compile_assembly_layout(rotated_recipe, composition_plan["components"])
         with self.assertRaisesRegex(ModelContractError, "identity relative rotation"):
-            resolve_accelerator_iob_origin(contract, provider_plan, rotated, accelerator_geometry_authority=geometry_authority(contract))
+            origin_for(rotated)
 
         drifted_exit = copy.deepcopy(composition_plan)
         drifted_exit["components"]["oa_two_zone"]["ports"]["axial_exit"]["cross_section"]["width_mm"] += 1
+        drifted_exit = compile_assembly_layout(drifted_exit["composition"], drifted_exit["components"])
         with self.assertRaisesRegex(ModelContractError, "interfaces differ"):
-            resolve_accelerator_iob_origin(contract, provider_plan, drifted_exit, accelerator_geometry_authority=geometry_authority(contract))
+            origin_for(drifted_exit)
 
 
 
