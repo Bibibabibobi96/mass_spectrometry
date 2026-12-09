@@ -6,6 +6,7 @@ import tempfile
 import unittest
 
 from msplatform.adapters.simion.tracing_program import render_assembly_pulse_selection, render_native_pulse_scalar
+from msplatform.adapters.simion.rf_tracing_program import render_assembly_pulse_controls
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -63,10 +64,25 @@ class AssemblyPulseSelectionTests(unittest.TestCase):
             native(off, dict(on, refinement_windows=list(reversed(on["refinement_windows"]))))
         if not LUA.is_file():
             self.skipTest("standalone Lua unavailable")
+        plan = dict(rows=[dict(particle_id=91, instrument_time_us=4, particle_birth_time_us=4,
+                          velocity_x_m_s=1000, velocity_y_m_s=0, velocity_z_m_s=0)],
+                    absolute_deadlines_us_by_particle_id={91:104},
+                    flight=dict(maximum_step_us=3, trajectory_quality=8),
+                    observations=dict(plane_observations=[]))
+        program, metadata = render_assembly_pulse_controls(plan, scalar_fields=(off,on),
+            collision_slots=["physical_mirror","physical_detector"],
+            drive=dict(pulse=dict(mode="timed", time_us=5, width_us=2), clock=dict(clock_epoch_id="experiment")),
+            geometry=dict(ideal_surface_projections=[]),
+            native_sources={name:(RESOURCES/name).read_text(encoding='utf-8') for name in (
+                'rf_tracing.lua','pulse_timing_hook.lua','voltage_waveforms.lua','scalar_field_adapter.lua',
+                'split_scalar_field.lua')})
+        self.assertEqual(metadata["native_instance_observations"]["slot_roles"],
+                         ["physical_mirror","physical_detector"])
         source = r"""
 local unpack=unpack or table.unpack
 local query={}
-simion={early_access=function() end,pas={}}
+segment={}
+simion={early_access=function() end,workbench_program=function() end,pas={},wb={instances={}}}
 function simion.pas:open(path)
   local coefficient=tonumber(path:sub(1,1))*(path:find('_on') and 10 or 1)
   return {path=path,symmetry='3dplanar[x]',nx=21,ny=21,nz=21,dx_mm=1,dy_mm=1,dz_mm=1,
@@ -74,23 +90,26 @@ function simion.pas:open(path)
     inside_vc=function(_,x,y,z) return math.abs(x)<20 and y<20 and z<20 end,
     field_vc=function(_,x,y,z) query[#query+1]=path;return x<0 and -coefficient or coefficient,0,0 end}
 end
-local factory=(function()
-FACTORY
-end)()
-local hook=dofile(HOOK)
-local pulse=hook.compile_physical{voltage_waveforms=dofile(WAVEFORM),
-  pulse_time_us=5,pulse_width_us=2,pulse_mode=function() return 1 end}
-local field=factory(pulse)
--- An independent physical carrier has a different pitch and no matching scalar PA.
+-- The physical electrode carrier is unrelated to the scalar field hierarchy.
 local carrier={scale=2,pa={dx_mm=0.5,dy_mm=1,dz_mm=1},wb_to_pa_orient=function(_,x,y,z) return x,y,z end}
-assert(field(carrier,-4,4,4,4.99)==2)
+simion.wb.instances[2]=carrier
+PROGRAM
+assert(segment.instance_adjust==nil)
+ion_number=1;ion_instance=2;ion_px_mm=-4;ion_py_mm=4;ion_pz_mm=4
+local function check(elapsed, y, expected)
+  ion_time_of_flight=elapsed;ion_py_mm=y
+  segment.efield_adjust()
+  assert(ion_instance==2 and ion_dvoltsx_gu==expected)
+end
+check(0.99,4,2)
 assert(query[#query-1]=='2_off.pa' and query[#query]=='2_on.pa')
-assert(field(carrier,-4,4,4,5)==20)
-assert(field(carrier,-4,4,4,7)==2)
-assert(field(carrier,-4,6,4,5)==30)
-assert(field(carrier,-4,7,4,5)==10)
-""".replace("FACTORY", native(off, on)).replace("HOOK", repr((RESOURCES/'pulse_timing_hook.lua').as_posix())).replace(
-            "WAVEFORM", repr((RESOURCES/'voltage_waveforms.lua').as_posix()))
+ion_time_of_flight=0.5;ion_time_step=3;segment.tstep_adjust()
+assert(ion_time_step==0.5) -- cap immediately before the ON edge
+check(1,4,20)
+check(3,4,2)
+check(1,6,30)
+check(1,7,10)
+""".replace("PROGRAM", program)
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory)/'replay.lua'
             path.write_text(source, encoding='utf-8')

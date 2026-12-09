@@ -174,16 +174,30 @@ def _native_birth_program_prefix(plan, domains):
         + 'local rf_step_cap_us='+lua_value(plan['flight']['maximum_step_us'])+'\n')
 
 
-def render_assembly_pulse_controls(plan, *, binding, drive, geometry, native_sources):
-    """Use the shared native birth/terminal Program with explicit Assembly PA selection."""
-    from msplatform.adapters.simion.tracing_program import render_assembly_pulse_selection
+def render_assembly_pulse_controls(plan, *, binding=None, drive, geometry, native_sources,
+                                   scalar_fields=None, collision_slots=None):
+    """Use one birth/terminal Program for both spatial field-selection modes."""
+    from msplatform.adapters.simion.tracing_program import render_assembly_pulse_selection, render_native_pulse_scalar
     from msplatform.contracts.pulse import validate_pulse_timing
 
     pulse = drive['pulse']
     validate_pulse_timing(pulse)
     if pulse['mode'] != 'timed':
         raise ValueError('this Assembly representative requires its original timed pulse')
-    slots = [row['name'] for row in binding['roles']]
+    sources = dict(scalar_adapter_source=native_sources['scalar_field_adapter.lua'],
+                   scalar_composer_source=native_sources['split_scalar_field.lua'])
+    if scalar_fields is None:
+        if binding is None or collision_slots is not None:
+            raise ValueError('field-selected Assembly requires its single coupled binding')
+        slots = [row['name'] for row in binding['roles']]
+        module = render_assembly_pulse_selection(binding, clock_epoch_id=drive['clock']['clock_epoch_id'], **sources)
+    else:
+        if (binding is not None or not isinstance(collision_slots, list) or not collision_slots
+                or any(not isinstance(name, str) or not name for name in collision_slots)
+                or len(set(collision_slots)) != len(collision_slots)):
+            raise ValueError('independent scalar selection requires only explicit physical collision slots')
+        slots = collision_slots
+        module = render_native_pulse_scalar(*scalar_fields, **sources)
     program = 'simion.workbench_program()\n' + _native_birth_program_prefix(plan, slots)
     program += 'local rf_trajectory_quality='+lua_value(plan['flight']['trajectory_quality'])+'\n'
     program += 'local rf_grouped=nil\nlocal rf_static_operating=true\nlocal rf_committed_observations=true\n'
@@ -194,23 +208,27 @@ def render_assembly_pulse_controls(plan, *, binding, drive, geometry, native_sou
         'pulse_mode=function() return 1 end,pulse_time_us='+lua_value(pulse['time_us'])
         + ',pulse_width_us='+lua_value(pulse['width_us'])+'}\n')
     program += 'assembly_pulse.instrument_time_us=single_flight_instrument_time_us\n'
-    module = render_assembly_pulse_selection(binding, clock_epoch_id=drive['clock']['clock_epoch_id'],
-        scalar_adapter_source=native_sources['scalar_field_adapter.lua'],
-        scalar_composer_source=native_sources['split_scalar_field.lua'])
-    program += '\nlocal assembly_field=(function()\n'+module+'\nend)().new(assembly_pulse)\n'
-    program += '''function segment.instance_adjust()
+    if scalar_fields is None:
+        program += '\nlocal assembly_field=(function()\n'+module+'\nend)().new(assembly_pulse)\n'
+        program += '''function segment.instance_adjust()
   if ion_instance~=0 and ion_instance~=assembly_field.instance_adjust(ion_px_mm,ion_py_mm,ion_pz_mm) then
     ion_instance=0
   end
 end
-function segment.efield_adjust()
+'''
+        field_call = 'assembly_field.efield_adjust(instance,ion_px_mm,ion_py_mm,ion_pz_mm)'
+    else:
+        program += '\nlocal assembly_field=(function()\n'+module+'\nend)()(assembly_pulse)\n'
+        field_call = 'assembly_field(instance,ion_px_mm,ion_py_mm,ion_pz_mm,single_flight_instrument_time_us())'
+    program += '''function segment.efield_adjust()
   if ion_instance==0 then return end
   local instance=assert(simion.wb.instances[ion_instance],'selected Assembly PA instance missing')
-  ion_dvoltsx_gu,ion_dvoltsy_gu,ion_dvoltsz_gu=assembly_field.efield_adjust(instance,ion_px_mm,ion_py_mm,ion_pz_mm)
+  ion_dvoltsx_gu,ion_dvoltsy_gu,ion_dvoltsz_gu=''' + field_call + '''
 end
 local assembly_previous_tstep=segment.tstep_adjust
 function segment.tstep_adjust()
-  assembly_previous_tstep(); ion_time_step=assembly_field.cap_timestep(ion_time_step)
+  assembly_previous_tstep()
+  ion_time_step=assembly_pulse.cap_timestep_at(single_flight_instrument_time_us(),ion_time_step)
 end
 '''
     definitions = plan['observations']['plane_observations']
