@@ -638,7 +638,10 @@ def _refine_sampled_gamma_bracket(
             maximum_function_evaluations=maximum_function_evaluations,
         )
         if not member["l0_feasible"]:
-            raise RealFieldL1Error("gamma continuation trial left the L0 family")
+            return dict(member, status="coarse_gamma_root_rejected", gamma_root=None,
+                        root_history=history, source_bracket_member_indices=source_bracket_member_indices,
+                        terminal_e_voltage_bracket_width_v=right_e_voltage_v - left_e_voltage_v,
+                        failure_reason="gamma continuation trial left the L0 family")
         gamma = _gamma_sample(
             response_basis, member["mirror_voltages_v"], nominal_energy_v=energies_ev[1],
             position_probe_mm=position_probe_mm, angle_probe_rad=angle_probe_rad,

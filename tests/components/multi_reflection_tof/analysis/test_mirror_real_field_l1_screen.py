@@ -287,6 +287,41 @@ class ContinuousSampledGammaTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "unexpected optimizer defect"):
                 sampled.refine_sampled_gamma_family(**inputs)
 
+    def test_rejected_l0_trial_is_retained_without_discarding_an_independent_root(self):
+        inputs = self.inputs()
+        inputs['family']['members'].append(dict(l0_feasible=True, mirror_voltages_v=[0., 1., 2., 3., 5.]))
+        inputs['family']['feasible_member_count'] = 3
+
+        def gamma(_basis, voltages, **_kwargs):
+            e = voltages[-1]
+            objective = -1. if e in (0., 10.) else (1. if e == 5. else 0.)
+            return dict(objective_mean_trace_half=objective, directional_gamma_degrees=[90., 90.])
+
+        def member(_basis, *, e_voltage_v, **_kwargs):
+            passed = e_voltage_v > 5.
+            return dict(l0_feasible=passed, mirror_voltages_v=[0., 2., 3., 4., e_voltage_v],
+                        normalized_period_slopes_per_v=[1e-9 if passed else 1e-6]*3,
+                        reduced_periods_mm_per_sqrt_v=[2.]*3, turning_points_mm=[[-1., 1.]]*3,
+                        optimizer_success=passed, function_evaluations=3 if passed else 120)
+
+        with (patch.object(sampled, '_gamma_sample', side_effect=gamma),
+              patch.object(sampled, 'solve_fixed_e_l0_member', side_effect=member),
+              patch.object(sampled, 'evaluate_member', return_value=dict(
+                  status='screen_pass_diagnostic_only', hard_gate_failures=[],
+                  selection_metrics=dict(maximum_absolute_Tbar_xx_us_per_mm2=.1,
+                      minimum_transverse_stability_margin=.9, sampled_peak_field_v_per_mm=2.,
+                      maximum_absolute_mirror_voltage_v=10.))) as evaluate):
+            result = sampled.refine_sampled_gamma_family(**inputs)
+        rejected, accepted = result['roots']
+        self.assertFalse(rejected['l0_feasible'])
+        self.assertEqual(rejected['failure_reason'], 'gamma continuation trial left the L0 family')
+        self.assertEqual(rejected['source_bracket_member_indices'], [2, 3])
+        self.assertEqual(rejected['normalized_period_slopes_per_v'], [1e-6]*3)
+        self.assertEqual(rejected['function_evaluations'], 120)
+        self.assertTrue(accepted['l0_feasible'])
+        evaluate.assert_called_once()
+        self.assertEqual(result['fixed_0p25mm_validation_candidates']['selected_root_indices'], [1])
+
     def test_gamma_endpoints_keep_observation_and_failure_against_linear_family_identity(self):
         import tempfile
         from pathlib import Path
