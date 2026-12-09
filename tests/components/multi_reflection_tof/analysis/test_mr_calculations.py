@@ -43,7 +43,9 @@ class MrRequestAdmissionTests(unittest.TestCase):
         response_path = Path('/sealed/regional-response/run_manifest.json')
         exact_path = Path('/sealed/exact-k/run_manifest.json')
         exact_record = {'path': str(exact_path)}
-        source_records = {'exact_k_manifest': exact_record, 'physical_model': {'path': str(model_path)}}
+        source_records = {'exact_k_manifest': exact_record, 'physical_model': {'path': str(model_path)},
+                          'sampling_plan': {'path': '/sealed/sampling.json'}}
+        sampling_plan = {'x_grid': {'step_mm': .5}, 'z_grid': {'step_mm': .5}}
         held_potential, held_axis = object(), object()
         held_slice = SimpleNamespace(probe_y_mm=280.)
         exact_point = SimpleNamespace(
@@ -65,6 +67,7 @@ class MrRequestAdmissionTests(unittest.TestCase):
                     return_value=(exact_record, manifest, {}, {'schema_version': 3}, lambda *a, **k: None)) as open_exact,
               patch('msplatform.applications.mr_exact_k.load_managed_exact_k_operating_point',
                     return_value=exact_point),
+              patch.object(mr_analysis, 'read_stage_json', return_value=sampling_plan),
               patch('msplatform.components.multi_reflection_tof.mirror_sampled_axis.solve_sampled_l0_family',
                     return_value=family_report) as solve_family,
               patch('msplatform.components.multi_reflection_tof.mirror_sampled_l1.refine_sampled_gamma_family',
@@ -88,6 +91,11 @@ class MrRequestAdmissionTests(unittest.TestCase):
             self.assertIs(measured['family'], family_report)
             self.assertEqual(measured['trace_controls']['particle_mass_th'], 524.)
             self.assertEqual(measured['trace_controls']['maximum_step_us'], 0.004)
+            sampling_plan['z_grid']['step_mm'] = 1.
+            with self.assertRaisesRegex(ValueError, 'spacing differs'):
+                mr_analysis.screen_sampled_mirror_voltages(held, store, response_manifest=response_path)
+            solve_family.assert_called_once()
+            screen.assert_called_once()
             same_seal.return_value = False
             with self.assertRaisesRegex(ValueError, 'different exact-K seal'):
                 mr_analysis.screen_sampled_mirror_voltages(held, store, response_manifest=response_path)

@@ -186,6 +186,10 @@ def screen_sampled_mirror_voltages(
     requirements = model['mirror']['theory_requirements']
     budget = requirements['l0_acceptance_budget']
     family_profile = requirements['real_3d_l0_voltage_family_profile']
+    sampling_plan = read_stage_json(Path(source_records['sampling_plan']['path']))
+    spacing = family_profile['response_grid_spacing_mm']
+    if any(sampling_plan[name]['step_mm'] != spacing for name in ('x_grid', 'z_grid')):
+        raise ValueError('Sampled mirror screen spacing differs from its frozen response-grid contract')
     if sampled_transverse_field.probe_y_mm != float(family_profile['axis_probe_y_mm']):
         raise ValueError('Sampled mirror response probe plane differs from the current physical model')
     species = model['particle_source']['species']
