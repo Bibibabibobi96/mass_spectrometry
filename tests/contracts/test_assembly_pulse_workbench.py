@@ -1,4 +1,4 @@
-"""Pure three-slot pulse workbench projection; no native execution."""
+"""Pure pulse workbench projection; no native execution."""
 import copy
 import tempfile
 import unittest
@@ -43,6 +43,32 @@ class AssemblyPulseWorkbenchTests(unittest.TestCase):
             self.assertEqual(plan.operations[1]['success_marker'],'ASSEMBLY_PULSE_TRACING_IOB_REOPEN=PASS')
             self.assertEqual(args['instances'][0].keys(),self.arguments(Path(directory))['instances'][0].keys())
             self.assertFalse(any('refine' in str(op).lower() for op in plan.operations))
+
+    def test_one_mirrored_world_slot_uses_shared_builder_and_cold_reopen(self):
+        with tempfile.TemporaryDirectory() as directory:
+            args = self.arguments(Path(directory))
+            world = args['instances'][0]
+            world.update(role='world', x_mirror=True, active_box_mm=[[-40, 40], [0, 40], [0, 40]])
+            args['instances'] = [world]
+            args['cold_probes'] = [
+                dict(scope='raw_domain', label='metal', point_mm=[-15, 9, 15],
+                     expected_instance=1, expected_electrode=True),
+                dict(scope='raw_domain', label='vacuum', point_mm=[-15, 15, 15],
+                     expected_instance=1, expected_electrode=False),
+            ]
+            plan = self.plan(args)
+            spec = plan.materializations[str(args['run_directory']/'inputs/tracing_iob.lua')]
+            self.assertIn('1_instance_seed.iob', spec)
+            self.assertIn('x_mirror=true', spec)
+            self.assertEqual(len(plan.operations[0]['outputs']), 2)
+            self.assertEqual(plan.operations[1]['success_marker'], 'ASSEMBLY_PULSE_TRACING_IOB_REOPEN=PASS')
+            bad = copy.deepcopy(args)
+            bad['instances'][0]['placement']['x_mm'] = 1
+            with self.assertRaisesRegex(ValueError, 'symmetry plane'):
+                self.plan(bad)
+            args['cold_probes'].pop()
+            with self.assertRaisesRegex(ValueError, 'metal and one vacuum'):
+                self.plan(args)
 
     def test_rejects_bad_roles_overlap_grid_companions_identity_and_missing_probe(self):
         with tempfile.TemporaryDirectory() as directory:

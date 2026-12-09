@@ -256,7 +256,7 @@ def _plan_neutral_multi_tracing_workbench(compiled, *, admission, run_directory,
 
 def plan_assembly_pulse_tracing_workbench(*, instances, geometry_identity, source_identity,
         cold_probes, run_directory, program, native_source_rows, native_path_resource):
-    """Plan an explicit background/OA/TOF collision workbench, never solve or Fly.
+    """Plan a pulse workbench with either one world carrier or split carriers.
 
     Rows carry manifest-bound collision PA, surface state/offsets and witness
     records. The solved OFF/ON arrays belong to the Program binding, not slots.
@@ -273,16 +273,18 @@ def plan_assembly_pulse_tracing_workbench(*, instances, geometry_identity, sourc
         raise ValueError('assembly pulse workbench requires an absolute run directory')
     identities = {name: validate_file_record(value, name) for name, value in
                   [('geometry', geometry_identity), ('source', source_identity)]}
-    if not isinstance(instances, list) or len(instances) != 3:
-        raise ValueError('assembly pulse requires exactly background, oa and tof slots')
+    if not isinstance(instances, list) or len(instances) not in (1, 3):
+        raise ValueError('assembly pulse requires a world slot or background, oa and tof slots')
+    count = len(instances)
+    roles = ('world',) if count == 1 else ('background', 'oa', 'tof')
     def vector(value):
         return isinstance(value, list) and len(value) == 3 and all(
             type(v) in (int, float) and math.isfinite(v) for v in value)
     rows = copy.deepcopy(instances)
     boxes = []
-    for index, (role, row) in enumerate(zip(('background', 'oa', 'tof'), rows), 1):
+    for index, (role, row) in enumerate(zip(roles, rows, strict=True), 1):
         if row.get('role') != role:
-            raise ValueError('assembly pulse role order must be background, oa, tof')
+            raise ValueError('assembly pulse collision roles differ from declared slot order')
         record = validate_file_record(row['source_record'], role)
         if Path(record['path']).suffix.lower() != '.pa' or not Path(record['path']).is_absolute():
             raise ValueError('assembly collision carrier requires an absolute standalone .pa')
@@ -298,6 +300,11 @@ def plan_assembly_pulse_tracing_workbench(*, instances, geometry_identity, sourc
                 or not vector([pose[k] for k in ('x_mm','y_mm','z_mm')])
                 or any(pose[k] != 0 for k in ('az_deg','el_deg','rt_deg')) or pose['scale'] != 1):
             raise ValueError('assembly pulse collision slots require world-aligned unscaled placement')
+        mirrored = count == 1 and row.get('x_mirror') is True
+        if mirrored and pose['x_mm'] != 0:
+            raise ValueError('mirrored collision carrier must use the instrument symmetry plane')
+        if count == 3 and row.get('x_mirror'):
+            raise ValueError('split collision carriers do not use the world mirror')
         row['rotation'] = [[1,0,0],[0,1,0],[0,0,1]]
         witness = validate_file_record(row['witness_record'], role+' witnesses')
         state = validate_file_record(row['state_record'], role+' surface state')
@@ -323,20 +330,22 @@ def plan_assembly_pulse_tracing_workbench(*, instances, geometry_identity, sourc
         for axis, (lower, upper) in enumerate(box):
             origin = pose[('x_mm','y_mm','z_mm')[axis]]
             end = origin+(grid[('nx','ny','nz')[axis]]-1)*grid[('dx_mm','dy_mm','dz_mm')[axis]]
+            if mirrored and axis == 0:
+                origin = -end
             if lower < origin or upper > end:
                 raise ValueError('active box outside collision PA')
         boxes.append(box)
     for box in boxes[1:]:
         if any(a[0]<b[0] or a[1]>b[1] for a,b in zip(box,boxes[0])):
             raise ValueError('local active box outside background')
-    if all(max(a[0],b[0]) <= min(a[1],b[1]) for a,b in zip(boxes[1],boxes[2])):
+    if count == 3 and all(max(a[0],b[0]) <= min(a[1],b[1]) for a,b in zip(boxes[1],boxes[2])):
         raise ValueError('ambiguous overlapping local active boxes')
     if not isinstance(cold_probes,list) or not cold_probes:
         raise ValueError('explicit raw-domain cold probes required')
     covered = set()
     for probe in cold_probes:
         if (probe.get('scope') not in ('raw_domain','disjoint_interior') or not vector(probe.get('point_mm'))
-                or type(probe.get('expected_instance')) is not int or probe['expected_instance'] not in (1,2,3)
+                or type(probe.get('expected_instance')) is not int or not 1 <= probe['expected_instance'] <= count
                 or type(probe.get('expected_electrode')) is not bool or not probe.get('label')):
             raise ValueError('cold probes require raw static instance and electrode expectations')
         selected = rows[probe['expected_instance']-1]
@@ -345,6 +354,8 @@ def plan_assembly_pulse_tracing_workbench(*, instances, geometry_identity, sourc
             for axis, key in enumerate(('x_mm','y_mm','z_mm')):
                 lo = row['placement'][key]
                 hi = lo+(row['grid'][('nx','ny','nz')[axis]]-1)*row['grid'][('dx_mm','dy_mm','dz_mm')[axis]]
+                if row.get('x_mirror') is True and axis == 0:
+                    lo = -hi
                 if not (lo < point[axis] < hi if strict else lo <= point[axis] <= hi):
                     return False
             return True
@@ -354,12 +365,15 @@ def plan_assembly_pulse_tracing_workbench(*, instances, geometry_identity, sourc
                 in_raw(other) for other in rows[probe['expected_instance']:]):
             raise ValueError('cold disjoint interior probe overlaps a higher-priority raw domain')
         covered.add((probe['scope'],probe['expected_instance']))
-    if any((scope,index) not in covered for scope in ('raw_domain','disjoint_interior') for index in (1,2,3)):
+    if count == 3 and any((scope,index) not in covered for scope in ('raw_domain','disjoint_interior')
+                          for index in range(1, count + 1)):
         raise ValueError('cold probes must cover all raw domains and disjoint interiors')
-    seed = root/'inputs/structural_seed/3_instance_seed.iob'
+    if count == 1 and {probe['expected_electrode'] for probe in cold_probes} != {False, True}:
+        raise ValueError('world carrier cold probes require one metal and one vacuum witness')
+    seed = root/'inputs/structural_seed'/f'{count}_instance_seed.iob'
     output = root/'simion/tracing/instrument.iob'
     spec_path = root/'inputs/tracing_iob.lua'
-    bootstraps = tuple(str(seed.parent/f'iob_seed_placeholder_{i:02d}.pa0') for i in range(1,4))
+    bootstraps = tuple(str(seed.parent/f'iob_seed_placeholder_{i:02d}.pa0') for i in range(1, count + 1))
     spec = dict(schema_version=1, role='assembly_pulse_tracing_iob', instances=rows,
                 input_identities=identities, cold_static_probes=copy.deepcopy(cold_probes),
                 seed_iob=str(seed), output_iob=str(output), response_fields=[], bootstrap_paths=list(bootstraps))
@@ -371,7 +385,7 @@ def plan_assembly_pulse_tracing_workbench(*, instances, geometry_identity, sourc
         outputs=[str(output),*bootstraps] if mode=='build' else [],success_marker=marker)
         for name,mode,marker in [('build_tracing_iob','build','ASSEMBLY_PULSE_TRACING_IOB=PASS'),
                                 ('verify_tracing_iob','verify','ASSEMBLY_PULSE_TRACING_IOB_REOPEN=PASS')])
-    return NativeStagePlan(materials,(dict(source_record=file_record(structural_seed_path(3),'required_evidence'),
+    return NativeStagePlan(materials,(dict(source_record=file_record(structural_seed_path(count),'required_evidence'),
         destination=str(seed)),),operations,(str(output),*bootstraps))
 
 def plan_assembly_pulse_collision_carriers(*, background_geometry: Mapping[str, Any],
