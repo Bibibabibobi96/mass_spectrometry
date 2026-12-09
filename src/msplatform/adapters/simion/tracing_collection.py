@@ -387,6 +387,8 @@ def read_native_events(
             if (not all(math.isfinite(v) for v in values.values())
                     or values['callback_instrument_time_us']<values['deadline_instrument_time_us']):
                 raise ValueError('programmatic age stop request precedes deadline or is nonfinite')
+            if values['callback_instrument_time_us'] > values['terminal_instrument_time_us']:
+                raise ValueError('programmatic age stop request follows actual native terminal')
             for key in ('callback_instance','terminal_instance'):
                 if int(fields[key])<0 or str(int(fields[key]))!=fields[key]:
                     raise ValueError('programmatic age stop native instance differs')

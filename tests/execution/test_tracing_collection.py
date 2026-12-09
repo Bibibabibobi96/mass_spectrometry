@@ -84,6 +84,27 @@ class TracingCollectionTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "raw terminal"):
                 self.collect()
 
+    def test_programmatic_age_stop_requires_causal_callback(self):
+        state = "x_mm=2 y_mm=3 z_mm=4 vx_mm_per_us=1 vy_mm_per_us=2 vz_mm_per_us=3"
+        for callback, error in ((7.5, None), (7.75, None), (8, None),
+                                (7.25, "precedes deadline"), (8.25, "follows actual native terminal")):
+            with self.subTest(callback=callback):
+                clock = f"callback_instrument_time_us={callback} deadline_instrument_time_us=7.5"
+                before = " ".join("callback_" + value for value in state.split())
+                terminal = " ".join("terminal_" + value for value in state.split())
+                self.lines[2] = (
+                    "PROGRAMMATIC_AGE_STOP_V1: ion=1 particle_id=41 preaction_splat=0 "
+                    f"callback_instance=3 {clock} {before} "
+                    f"terminal_instance=3 terminal_instrument_time_us=8 {terminal}"
+                )
+                self.log.write_text("\n".join(self.lines) + "\n", encoding="utf-8")
+                if error is None:
+                    outcome = collection.read_native_events([self.log], 100., [41])["terminal_outcomes"][41]
+                    self.assertEqual(outcome["category"], "programmatic_age_stop")
+                else:
+                    with self.assertRaisesRegex(ValueError, error):
+                        collection.read_native_events([self.log], 100., [41])
+
     def test_batch_and_source_birth_mismatch_rejected(self):
         with self.subTest("batch identity"):
             self.batch["expected_particle_ids"] = [99]
