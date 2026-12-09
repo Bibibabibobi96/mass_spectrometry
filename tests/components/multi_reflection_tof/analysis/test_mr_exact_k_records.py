@@ -207,10 +207,20 @@ print('EXACT_K_SCIENCE_COLD=PASS')
         cold = subprocess.run([sys.executable, '-B', '-c', code], cwd=CONTRACT.parents[5], capture_output=True,
             text=True, encoding='utf8', timeout=15, check=False)
         self.assertEqual(cold.returncode, 0, cold.stdout + cold.stderr)
-        old = subprocess.run([sys.executable, '-B', '-m', 'msplatform.workflows.mr_design.mirror_exact_k_operating_point', '--help'],
-            cwd=CONTRACT.parents[5], capture_output=True, text=True, encoding='utf8', timeout=15, check=False)
-        self.assertNotEqual(old.returncode, 0)
-        self.assertIn('No module named msplatform.workflows.mr_design.mirror_exact_k_operating_point', old.stderr)
+        retired = """
+from importlib.util import find_spec
+target = 'msplatform.workflows.mr_design.mirror_exact_k_operating_point'
+try:
+    spec = find_spec(target)
+except ModuleNotFoundError as error:
+    if not error.name or (error.name != target and not target.startswith(error.name + '.')):
+        raise
+else:
+    assert spec is None, target + ' is still importable'
+"""
+        old = subprocess.run([sys.executable, '-B', '-c', retired], cwd=CONTRACT.parents[5],
+            capture_output=True, text=True, encoding='utf8', timeout=15, check=False)
+        self.assertEqual(old.returncode, 0, old.stdout + old.stderr)
 
     def test_worker_admits_actual_frozen_mirror_records_before_numerical_search(self):
         from tests.components.multi_reflection_tof.analysis.test_mirror_l0_l1_runner import MirrorL0L1RunnerTests
