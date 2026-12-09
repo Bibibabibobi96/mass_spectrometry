@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
+from msplatform.contracts.particle_events import terminal_outcome
 from msplatform.contracts.particle_state import binary64_serialization_close
 from msplatform.results.model import TraceResult
 
@@ -166,19 +167,20 @@ def read_observations(path: Path, *, initial_states: list[dict], epoch_us: float
                         raise ValueError('native detector flag transition contradicts terminal Freeze time')
         else:
             detected = False
+        outcome, reason = terminal_outcome(detected=detected, time_limit=not frozen)
         state = final['state'] if complete else None
         terminals.append({'particle_id': pid, 'species_id': initial['species_id'],
                           'position_m': None if state is None else [v * 1e-3 for v in state[:3]],
                           'velocity_m_s': None if state is None else state[3:],
                           'time_s': final['stop_s'] if frozen else final['time_s'],
-                          'physical_outcome': 'unknown', 'stop_reason': 'normal' if frozen else 'time_limit',
+                          'physical_outcome': outcome, 'stop_reason': reason,
                           'started': bool(final and final['status'] != 0), 'component_id': None, 'electrode_id': None, 'surface_id': None,
                           'attribution_method': 'unavailable', 'attribution_status': 'unavailable',
                           'backend_version': backend_version, 'native_termination_code': None if final is None else str(final['status']),
                           'native_entity_id': None, 'detail': None if final is None else f"native_stop_time_s={final['stop_s']}"})
         if detected:
             terminal = terminals[-1]
-            terminal.update(physical_outcome='detected', component_id=detector_contract['instance_id'],
+            terminal.update(component_id=detector_contract['instance_id'],
                             electrode_id=detector_contract['member_id'], surface_id=detector_contract['surface_id'],
                             attribution_method='native_detector_wall_auxiliary', attribution_status='known')
             normal_velocity = sum(a * b for a, b in zip(terminal['velocity_m_s'], detector_contract['normal'], strict=True))

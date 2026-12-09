@@ -64,10 +64,11 @@ def _native_owner_sources(inputs, *, geometry_role=None):
     if 'field_domain' in inputs['physics']:
         common.add('assembly/electrostatic_domain.py')
     stages = {name: set(common) for name in ("geometry", "model", "field", "trace")}
-    stages["trace"].update({"execution/native_worker_evidence.py", "particle_release/realization.py"})
+    stages["trace"].update({"execution/native_worker_evidence.py", "particle_release/realization.py",
+                            "contracts/particle_events.py"})
     if inputs["particle_tracer"] == "simion":
         stages["trace"].update({"applications/tracing_recovery.py", "applications/simion_tracing_plan.py", "results/simion_tracing_units.py",
-                                "results/terminal_facts.py", "contracts/particle_events.py"})
+                                "results/terminal_facts.py"})
         if geometry_role in {"simion_independent_rf_geometry", "simion_independent_oa_geometry",
                              "simion_rf_ip_geometry", "simion_ip_mr_complete_geometry",
                              "simion_neutral_world_collision_geometry", "simion_neutral_multi_domain_collision_geometry"}:
