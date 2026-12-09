@@ -10,7 +10,7 @@ import copy
 import json
 import math
 from pathlib import Path
-from typing import Any, Mapping
+from typing import Any, Mapping, Sequence
 
 from msplatform.adapters.simion.mr_geometry import assembly_grid_plan, ordinary_pa_file_bytes, resolve_mr_geometry
 from msplatform.adapters.simion.native_system_geometry import build_static_c0_gem
@@ -57,8 +57,10 @@ def _box(value: object) -> list[float]:
     return [float(v) for v in value]
 
 
-def _compile_mirror_request(request: Mapping[str, Any], *, response_group: str, numerical_contract: object,
-                            exact_k_record: object | None) -> dict[str, Any]:
+def _compile_mirror_request(request: Mapping[str, Any], *, response_group: str | None, numerical_contract: object,
+                            exact_k_record: object | None,
+                            transport_drive: tuple[Sequence[float], Mapping[int, float], float] | None = None,
+                            ) -> dict[str, Any]:
     required = {"schema_version", "role", "physical_model", "oa_component_contract",
                 "oa_geometry_profile_id", "composition_plan", "oa_provider_plan",
                 "diagnostic_ground_oa_detector", "grid", "surface_allowance_bytes_per_level",
@@ -148,13 +150,21 @@ def _compile_mirror_request(request: Mapping[str, Any], *, response_group: str, 
         windows = projected["windows"]
     if not isinstance(windows, list) or len(windows) != len(target["windows"]):
         raise ValueError("initial windows must match the current frozen numerical layout")
-    response_voltages = [0.0] * 20
-    position = {'B': 1, 'C': 2, 'D': 3, 'E': 4}[response_group]
-    response_voltages[position] = response_voltages[position + 5] = 10000.0
-    authority = dict(analyzer_electrode_voltages_v=response_voltages,
-        component_voltages_v=[dict(component_namespace="accelerator", component_electrode_id=i, voltage_v=0.0)
+    if transport_drive is None:
+        analyzer = [0.0] * 20
+        position = {'B': 1, 'C': 2, 'D': 3, 'E': 4}[response_group]
+        analyzer[position] = analyzer[position + 5] = 10000.0
+        oa_drive, detector_drive = dict.fromkeys(ids, 0.0), 0.0
+    else:
+        analyzer, oa_drive, detector_drive = transport_drive
+        if (len(analyzer) != 20 or set(oa_drive) != set(ids)
+                or any(type(v) not in (int, float) or not math.isfinite(v)
+                       for v in [*analyzer, *oa_drive.values(), detector_drive])):
+            raise ValueError("transport field requires finite voltages for every resolved conductor")
+    authority = dict(analyzer_electrode_voltages_v=list(analyzer),
+        component_voltages_v=[dict(component_namespace="accelerator", component_electrode_id=i, voltage_v=oa_drive[i])
                               for i in ids] + [dict(component_namespace="detector",
-                                                    component_electrode_id=detector["id"], voltage_v=0.0)],
+                                                    component_electrode_id=detector["id"], voltage_v=detector_drive)],
         boundary_contract=dict(mode="grounded_enclosure", voltage_v=0, box_mm=parent_box),
         assembly=dict(accelerator_resolved_electrodes=electrodes, accelerator_iob_origin_mm=list(origin),
                       accelerator_geometry_authority=oa, detector=detector))
@@ -248,9 +258,38 @@ def _compile_mirror_request(request: Mapping[str, Any], *, response_group: str, 
         **numerics, diagnostic_ground_oa_detector=True, fly_authorized=False, qualification_passed=False,
         collision_instances=[], collision_qualification="not_produced_by_bare_mirror_compiler", automatic_retry_count=0)
     plan['source_records']['numerical_contract'] = copy.deepcopy(dict(numerical_contract))
-    plan['response_group'] = response_group
-    plan['basis_normalization_v'] = 10000.0
-    plan['active_electrode_ids'] = [position + 1, position + 6]
+    if transport_drive is None:
+        plan['response_group'] = response_group
+        plan['basis_normalization_v'] = 10000.0
+        plan['active_electrode_ids'] = [position + 1, position + 6]
+    else:
+        plan.update(role="mrtof_geometry_transport_field_plan", diagnostic_ground_oa_detector=False,
+                    qualification="assembly_transport_field_plan__not_a_published_field_or_native_qualification")
+    return plan
+
+
+def compile_geometry_transport_field(
+    geometry_request: Mapping[str, Any], *, analyzer_voltages_v: Sequence[float],
+    oa_voltages_v: Mapping[int, float], detector_voltage_v: float,
+) -> dict[str, Any]:
+    """Compile one real phase of the mounted assembly, using the diagnostic's grids.
+
+    Pulse timing chooses between separately sealed field phases; neither an
+    isolated mirror response nor the diagnostic's grounded OA is a flight field.
+    """
+    if geometry_request.get("role") != GEOMETRY_MIRROR_RESPONSE_ROLE:
+        raise ValueError("transport field requires the current geometry-first request")
+    base = dict(geometry_request, role="mr_mirror_response_field_request")
+    numerical = base.pop("numerical_contract")
+    base.pop("response_groups")
+    base.pop("basis_normalization_v")
+    budget = base.pop("maximum_committed_new_bytes")
+    plan = _compile_mirror_request(
+        base, response_group=None, numerical_contract=numerical, exact_k_record=None,
+        transport_drive=(analyzer_voltages_v, oa_voltages_v, detector_voltage_v),
+    )
+    if type(budget) is not int or plan["committed_new_bytes"] > budget:
+        raise ValueError("transport field exceeds the explicit byte budget")
     return plan
 
 

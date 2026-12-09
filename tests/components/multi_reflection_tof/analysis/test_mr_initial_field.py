@@ -140,6 +140,25 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
             self.assertEqual(member['levels'], after['plans']['B']['levels'])
             self.assertEqual(member['candidate_authority'], after['plans']['B']['candidate_authority'])
             self.assertFalse(member['fly_authorized'])
+            oa_drive = {row['component_electrode_id']: 0. for row in before['component_voltages_v']
+                        if row['component_namespace'] == 'accelerator'}
+            repeller = before['assembly']['accelerator_resolved_electrodes']['repeller']['component_electrode_id']
+            oa_drive[repeller] = 123.25
+            voltages = [0.] * 20
+            voltages[1] = voltages[6] = 345.125
+            voltages[15] = 55.375
+            flight_plan = initial.compile_geometry_transport_field(focused_request, analyzer_voltages_v=voltages,
+                oa_voltages_v=oa_drive, detector_voltage_v=21.875)
+            self.assertEqual(flight_plan['candidate_authority']['analyzer_electrode_voltages_v'], voltages)
+            self.assertEqual(flight_plan['candidate_authority']['assembly']['accelerator_iob_origin_mm'], origin)
+            self.assertEqual(flight_plan['window_labels'], member['window_labels'])
+            self.assertFalse(flight_plan['diagnostic_ground_oa_detector'])
+            for value in ('123.25', '345.125', '55.375', '21.875'):
+                self.assertIn(value, flight_plan['levels']['parent']['gem'])
+            self.assertFalse(flight_plan['fly_authorized'])
+            with self.assertRaisesRegex(ValueError, 'every resolved conductor'):
+                initial.compile_geometry_transport_field(focused_request, analyzer_voltages_v=voltages,
+                    oa_voltages_v={repeller: 123.25}, detector_voltage_v=21.875)
             transverse = next(i for i, extent in enumerate(edge['upstream_outward_normal']) if abs(extent) < 1e-12)
             transform['translation_mm'][transverse] += 10.0
             focus_file.write_text(json.dumps(dict(oa_pose=transform)), encoding='utf-8')
