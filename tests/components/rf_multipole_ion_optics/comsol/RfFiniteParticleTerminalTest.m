@@ -81,11 +81,11 @@ classdef RfFiniteParticleTerminalTest < matlab.unittest.TestCase
    if strcmp(deterministicCase,'radial'),terminalX(i)=21;end
    terminalIndex=numel(t)*ones(1,3);hit=false(1,3);hit(i)=strcmp(deterministicCase,'accepted');
    enclosure=struct('outer_half_width_mm',20);maxRodRadius=zeros(1,3);rfFrequencyHz=1.1e6;rfPhaseRad=0.;
-   stateRows=cell(0,17);terminalOutcomes=cell(3,1);
+   stateRows=cell(0,19);
    eval(terminalBody);
    namesStart=strfind(text,"stateNames={'particle_id'");
-   writeLine="writetable(cell2table(stateRows,'VariableNames',stateNames),particleStatePath);";
-   writeStart=strfind(text,writeLine);writer=text(namesStart(1):writeStart(1)+strlength(writeLine)-1);
+   writerEnd=strfind(text,'% The solved model was already persisted');
+   writer=text(namesStart(1):writerEnd(1)-1);
    namesEnd=strfind(text(namesStart(1):end),';');eval(text(namesStart(1):namesStart(1)+namesEnd(1)-1));
    interface=struct('particle_state_columns',{stateNames});
    folder=testCase.applyFixture(matlab.unittest.fixtures.TemporaryFolderFixture);particleStatePath=fullfile(folder.Folder,'state.csv');
@@ -97,9 +97,11 @@ classdef RfFiniteParticleTerminalTest < matlab.unittest.TestCase
    testCase.verifyEqual(rows.particle_id,i);testCase.verifyEqual(rows.time_us,t(end)*1e6,'AbsTol',1e-9);
    testCase.verifyEqual(rows.elapsed_time_us,(t(end)-ions(i,1)*1e-6)*1e6,'AbsTol',1e-9);
    testCase.verifyEqual(rows.rf_phase_rad,mod(2*pi*rfFrequencyHz*t(end),2*pi),'AbsTol',1e-9);
-   if strcmp(deterministicCase,'radial')
-    testCase.verifyEqual(terminalOutcomes{i}.acceptance_status,'rejected');testCase.verifyEqual(terminalOutcomes{i}.acceptance_reason,'radial_escape');
-   end
+   expectedAcceptance='unresolved';expectedAcceptanceReason='none';
+   if strcmp(deterministicCase,'accepted'),expectedAcceptance='accepted';end
+   if strcmp(deterministicCase,'radial'),[expectedAcceptance,expectedAcceptanceReason]=acceptanceFixture('radial_escape');end
+   testCase.verifyEqual(rows.acceptance_status,string(expectedAcceptance));
+   testCase.verifyEqual(rows.acceptance_reason,string(expectedAcceptanceReason));
   end
   function legacyMissingObservationCannotInventCause(testCase)
    testCase.verifyError(@()classify_finite_particle_terminal(struct(),false),'rf:TerminalObservation');

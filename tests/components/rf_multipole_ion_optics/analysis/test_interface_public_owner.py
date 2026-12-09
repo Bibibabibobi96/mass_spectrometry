@@ -116,6 +116,8 @@ if($null-eq$failure-or$failure.Exception.Message-cne'inert unknown process stop'
                 if event == "terminal":
                     row.update(time_us=1.25, elapsed_time_us=1.)
                 row["rf_phase_rad"] = (2 * math.pi * 1.1e6 * row["time_us"] * 1e-6) % (2 * math.pi)
+                if event == "terminal":
+                    row.update(acceptance_status="accepted", acceptance_reason="none")
                 rows.append(row)
             from msplatform.io.comsol_deterministic_release_mapping import FORMAT, publish_wire
             from msplatform.io.rf_transport_observations import publish_state_wire
@@ -124,7 +126,7 @@ if($null-eq$failure-or$failure.Exception.Message-cne'inert unknown process stop'
             scratch.mkdir()
             state = scratch / "state.csv"
             with state.open("w", newline="", encoding="utf-8") as stream:
-                writer = csv.DictWriter(stream, fieldnames=PARTICLE_STATE_COLUMNS)
+                writer = csv.DictWriter(stream, fieldnames=(*PARTICLE_STATE_COLUMNS, "acceptance_status", "acceptance_reason"))
                 writer.writeheader()
                 writer.writerows(rows)
             typed = root / "run/results/state.parquet"

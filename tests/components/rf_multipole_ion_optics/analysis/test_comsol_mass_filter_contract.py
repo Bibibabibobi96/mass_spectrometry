@@ -75,7 +75,7 @@ if($outputs.Count-ne8){throw 'Existing three outputs and mapping must remain for
             results = root / "results"
             results.mkdir()
             typed = results / "particle_state.parquet"
-            header = STATE_SCHEMA.names[:-2]
+            header = STATE_SCHEMA.names
             fields = ["-0.0", "1.25", "2.5", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12"]
             rows = [
                 [1, "source", "alive", "none", *fields],
@@ -88,7 +88,11 @@ if($outputs.Count-ne8){throw 'Existing three outputs and mapping must remain for
 
             def write(rows):
                 with wire.open("w", encoding="utf-8", newline="") as stream:
-                    csv.writer(stream).writerows([header, *rows])
+                    csv.writer(stream).writerows([header, *(
+                        [*row, *(("accepted" if row[2] == "transmitted" else "unresolved", "none")
+                                 if row[1] == "terminal" else ("", ""))]
+                        for row in rows
+                    )])
 
             write(rows)
             raw = {"role": "rf_quadrupole_comsol_raw_solver_metadata", "mass_amu": 101.5}
@@ -101,7 +105,8 @@ if($outputs.Count-ne8){throw 'Existing three outputs and mapping must remain for
                              [tuple(r[:4]) for r in rows])
             self.assertEqual(decoded[0]["time_us"].hex(), float("-0.0").hex())
             self.assertTrue(math.isnan(decoded[-1]["kinetic_energy_eV"]))
-            self.assertTrue(all(r["acceptance_status"] is None for r in decoded))
+            self.assertEqual([r["acceptance_status"] for r in decoded],
+                             [None, None, None, "accepted", None, "unresolved"])
             self.assertEqual(list(results.iterdir()), [typed])
             bad = results / "malformed.parquet"
             for invalid in (rows[:-1], [*rows, rows[-1]], [*rows[:-1], [3, *rows[-1][1:]]]):

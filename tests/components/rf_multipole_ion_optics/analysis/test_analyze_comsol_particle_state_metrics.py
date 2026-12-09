@@ -15,7 +15,7 @@ from msplatform.analysis.analyze_comsol_particle_state_metrics import derive
 
 class ComsolParticleStateMetricsTests(unittest.TestCase):
     def test_interface_and_mass_compact_summaries_keep_native_evidence_unchanged(self):
-        from msplatform.io.rf_transport_observations import STATE_SCHEMA, publish_state_wire
+        from msplatform.io.rf_transport_observations import STATE_SCHEMA, publish_state_wire, read_states
 
         with tempfile.TemporaryDirectory() as temporary:
             directory = Path(temporary)
@@ -25,11 +25,14 @@ class ComsolParticleStateMetricsTests(unittest.TestCase):
             state.parent.mkdir()
             with wire.open("w", newline="", encoding="utf-8") as stream:
                 writer = csv.writer(stream)
-                writer.writerow(STATE_SCHEMA.names[:-2])
-                writer.writerows([[identity, event, status, "none", *([0.] * 9), 2., .1, 0., .1]
-                                  for identity, event, status in (
-                                      (2, "source", "alive"), (2, "terminal", "unknown"),
-                                      (1, "source", "alive"), (1, "terminal", "transmitted"))])
+                writer.writerow(STATE_SCHEMA.names)
+                writer.writerows([[identity, event, status, reason, *([0.] * 9), 2., .1, 0., .1, *labels]
+                                  for identity, event, status, reason, labels in (
+                                      (2, "source", "alive", "none", ("", "")),
+                                      (2, "terminal", "unknown", "ended_without_loss_evidence",
+                                       ("rejected", "radial_escape")),
+                                      (1, "source", "alive", "none", ("", "")),
+                                      (1, "terminal", "transmitted", "acceptance_surface", ("accepted", "none")))])
             publish_state_wire(wire, state, solver="COMSOL", prepared_count=2)
             raw = dict(role="rf_quadrupole_comsol_raw_solver_metadata", native_order=[2, 1],
                        source_ids=[1, 2], source_birth_s=[0.00001, 0.00002], release_group_count=2,
@@ -37,8 +40,6 @@ class ComsolParticleStateMetricsTests(unittest.TestCase):
                        source_initial_velocity_m_s=[[1., 0., 0.], [2., 0., 0.]],
                        source_weights=[1., 1.], source_color=[2, 1],
                        release_files=[dict(relative_path="runtime/particle_001.txt", source_rows=[2])],
-                       terminal_outcomes=[dict(particle_id=2, reason="ended_without_loss_evidence",
-                                               acceptance_status="rejected", acceptance_reason="radial_escape")],
                        mass_Th=101.5, mesh_elements_total=9037)
             source = directory / "solver_raw_metadata.json"
             summary = directory / "solver_summary.json"
@@ -60,7 +61,16 @@ class ComsolParticleStateMetricsTests(unittest.TestCase):
                     output_energy_standard_deviation_eV=None,
                 ))
                 self.assertEqual(source.read_bytes(), original)
-                self.assertEqual(json.loads(source.read_bytes())["terminal_outcomes"], raw["terminal_outcomes"])
+                self.assertNotIn("terminal_outcomes", json.loads(source.read_bytes()))
+                outcomes = [
+                    (row["particle_id"], row["status"], row["terminal_reason"],
+                     row["acceptance_status"], row["acceptance_reason"])
+                    for row in read_states(state) if row["event"] == "terminal"
+                ]
+                self.assertEqual(outcomes, [
+                    (2, "unknown", "ended_without_loss_evidence", "rejected", "radial_escape"),
+                    (1, "transmitted", "acceptance_surface", "accepted", "none"),
+                ])
             for wrong in ([1], [1, 1], [2, 3], [True, 2]):
                 summary.unlink(missing_ok=True)
                 source.write_text(json.dumps({**raw, "source_ids": wrong}), encoding="utf-8")

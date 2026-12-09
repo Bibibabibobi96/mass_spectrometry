@@ -287,10 +287,11 @@ $execution=Invoke-IsolatedFrozenPythonModule -Python $python -Package $package `
                 wire = private / f"case_{index}_state_wire.csv"
                 with wire.open("w", newline="", encoding="utf-8") as stream:
                     writer = csv.writer(stream)
-                    writer.writerow(STATE_SCHEMA.names[:-2])
+                    writer.writerow(STATE_SCHEMA.names)
                     writer.writerows([pid, event, "alive" if event == "source" else (
                         "transmitted" if mass == center else "lost"), "none",
-                        *([1.] * 9), 2., .1, 0., .1]
+                        *([1.] * 9), 2., .1, 0., .1,
+                        *(("", "") if event == "source" else ("accepted" if mass == center else "unresolved", "none"))]
                         for pid in range(1, 5) for event in ("source", "terminal"))
                 publish_state_wire(wire, state, solver="COMSOL", prepared_count=4)
                 wire.unlink()

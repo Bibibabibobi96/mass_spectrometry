@@ -472,24 +472,24 @@ end
 
 if writeDetailedOutputs && ~publishedInterface,rawExport.run;end
 
-stateRows=cell(0,17);terminalOutcomes=cell(nP,1);
+stateRows=cell(0,19);
 for i=1:nP
     record=particleRecords{i};t=record.time_s;x=record.position_mm(:,1);y=record.position_mm(:,2);z=record.position_mm(:,3);
     vx=record.velocity_m_s(:,1);vy=record.velocity_m_s(:,2);vz=record.velocity_m_s(:,3);
     sourceState=struct('t_s',ions(i,1)*1e-6,'x_mm',initialPositionMm(i,1),'y_mm',initialPositionMm(i,2), ...
         'z_mm',initialPositionMm(i,3),'vx_m_s',initialVelocityMS(i,1),'vy_m_s',initialVelocityMS(i,2),'vz_m_s',initialVelocityMS(i,3));
     stateRows(end+1,:)=particleStateRow(i,'source','alive','none',sourceState,ions(i,1)*1e-6,rfFrequencyHz,rfPhaseRad, ...
-        source.mass_amu,hypot(sourceState.x_mm,sourceState.y_mm),hypot(sourceState.x_mm,sourceState.y_mm)); %#ok<AGROW>
+        source.mass_amu,hypot(sourceState.x_mm,sourceState.y_mm),hypot(sourceState.x_mm,sourceState.y_mm),'',''); %#ok<AGROW>
 
     [rodState,rodFound]=interpolateParticlePlane(t,x,y,z,vx,vy,vz,interface.planes.rod_exit.z_mm);
     if rodFound
         stateRows(end+1,:)=particleStateRow(i,'rod_exit','alive','none',rodState,ions(i,1)*1e-6,rfFrequencyHz,rfPhaseRad, ...
-            source.mass_amu,hypot(rodState.x_mm,rodState.y_mm),maxRodRadius(i)); %#ok<AGROW>
+            source.mass_amu,hypot(rodState.x_mm,rodState.y_mm),maxRodRadius(i),'',''); %#ok<AGROW>
     end
     [handoffState,handoffFound]=interpolateParticlePlane(t,x,y,z,vx,vy,vz,interface.planes.handoff.z_mm);
     if handoffFound
         stateRows(end+1,:)=particleStateRow(i,'handoff','transmitted','none',handoffState,ions(i,1)*1e-6,rfFrequencyHz,rfPhaseRad, ...
-            source.mass_amu,hypot(handoffState.x_mm,handoffState.y_mm),maxRodRadius(i)); %#ok<AGROW>
+            source.mass_amu,hypot(handoffState.x_mm,handoffState.y_mm),maxRodRadius(i),'',''); %#ok<AGROW>
     end
 
     finalSample=terminalIndex(i); terminalState=struct('t_s',t(finalSample),'x_mm',terminalX(i),'y_mm',terminalY(i), ...
@@ -502,18 +502,16 @@ for i=1:nP
     end
     outcome=classify_finite_particle_terminal(record,hit(i),rejectionReason);
     terminalStatus=outcome.status;terminalReason=outcome.reason;
-    outcome.particle_id=i;terminalOutcomes{i}=outcome;
     stateRows(end+1,:)=particleStateRow(i,'terminal',terminalStatus,terminalReason,terminalState,ions(i,1)*1e-6,rfFrequencyHz,rfPhaseRad, ...
-        source.mass_amu,terminalRadius,maxRodRadius(i)); %#ok<AGROW>
+        source.mass_amu,terminalRadius,maxRodRadius(i),outcome.acceptance_status,outcome.acceptance_reason); %#ok<AGROW>
 end
 stateNames={'particle_id','event','status','terminal_reason','time_us','elapsed_time_us','rf_phase_rad','axial_z_mm', ...
     'transverse_x_mm','transverse_y_mm','velocity_axial_m_s','velocity_x_m_s','velocity_y_m_s','kinetic_energy_eV', ...
     'radial_position_mm','divergence_angle_deg','max_rod_radius_mm'};
 assert(isequal(stateNames(:),cellstr(string(interface.particle_state_columns(:)))),'Interface column contract mismatch.');
-writetable(cell2table(stateRows,'VariableNames',stateNames),particleStatePath);
+writetable(cell2table(stateRows,'VariableNames',[stateNames,{'acceptance_status','acceptance_reason'}]),particleStatePath);
 
 % The solved model was already persisted before extraction; no second save is needed.
-result.terminal_outcomes=terminalOutcomes;
 rawMetadataPath=fullfile(resultsOutputDir,'solver_raw_metadata.json'); fid=fopen(rawMetadataPath,'w'); fprintf(fid,'%s',jsonencode(result,'PrettyPrint',true)); fclose(fid);
 if writeDetailedOutputs
     trajectoryFile=fopen(trajectoryPath,'w'); assert(trajectoryFile>=0,'Could not open trajectory CSV.');
@@ -546,14 +544,14 @@ for j=2:numel(valid)
 end
 end
 
-function row=particleStateRow(particleId,event,status,reason,state,birthTimeS,frequencyHz,phaseRad,massAmu,radiusMm,maxRodRadiusMm)
+function row=particleStateRow(particleId,event,status,reason,state,birthTimeS,frequencyHz,phaseRad,massAmu,radiusMm,maxRodRadiusMm,acceptanceStatus,acceptanceReason)
 speed2=state.vx_m_s^2+state.vy_m_s^2+state.vz_m_s^2;
 physics=repository_particle_physics();
 energyEv=0.5*massAmu*physics.atomic_mass_constant_kg*speed2/physics.elementary_charge_c;
 divergenceDeg=atan2d(hypot(state.vx_m_s,state.vy_m_s),state.vz_m_s);
 row={particleId,event,status,reason,state.t_s*1e6,(state.t_s-birthTimeS)*1e6, ...
     mod(2*pi*frequencyHz*state.t_s+phaseRad,2*pi),state.z_mm,state.x_mm,state.y_mm, ...
-    state.vz_m_s,state.vx_m_s,state.vy_m_s,energyEv,radiusMm,divergenceDeg,maxRodRadiusMm};
+    state.vz_m_s,state.vx_m_s,state.vy_m_s,energyEv,radiusMm,divergenceDeg,maxRodRadiusMm,acceptanceStatus,acceptanceReason};
 end
 
 function value=requireStruct(parent,fieldName)

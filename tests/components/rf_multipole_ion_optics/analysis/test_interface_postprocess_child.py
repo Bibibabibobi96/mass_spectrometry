@@ -143,12 +143,14 @@ sys.addaudithook(dependency_boundary)
                 if event == "terminal":
                     row.update(time_us=1.25, elapsed_time_us=1.)
                 row["rf_phase_rad"] = (2 * math.pi * 1.1e6 * row["time_us"] * 1e-6) % (2 * math.pi)
+                if event == "terminal":
+                    row.update(acceptance_status="accepted", acceptance_reason="none")
                 rows.append(row)
             wire = root / "state.csv"
             state = root / "results/particle_state.parquet"
             state.parent.mkdir()
             with wire.open("w", newline="", encoding="utf-8") as stream:
-                writer = csv.DictWriter(stream, fieldnames=PARTICLE_STATE_COLUMNS)
+                writer = csv.DictWriter(stream, fieldnames=(*PARTICLE_STATE_COLUMNS, "acceptance_status", "acceptance_reason"))
                 writer.writeheader()
                 writer.writerows(rows)
             publish_state_wire(wire, state, solver="COMSOL", prepared_count=1)
@@ -297,12 +299,14 @@ if(-not$ownerState.writer_unknown){throw 'unknown writer failed to retain protec
                 if event == "terminal":
                     row.update(time_us=1.25, elapsed_time_us=1.)
                 row["rf_phase_rad"] = (2 * math.pi * 1.1e6 * row["time_us"] * 1e-6) % (2 * math.pi)
+                if event == "terminal":
+                    row.update(acceptance_status="accepted", acceptance_reason="none")
                 rows.append(row)
             wire = root / "fixture.csv"
             state = root / "results/particle_state.parquet"
             state.parent.mkdir()
             with wire.open("w", newline="", encoding="utf-8") as stream:
-                writer = csv.DictWriter(stream, fieldnames=PARTICLE_STATE_COLUMNS)
+                writer = csv.DictWriter(stream, fieldnames=(*PARTICLE_STATE_COLUMNS, "acceptance_status", "acceptance_reason"))
                 writer.writeheader()
                 writer.writerows(rows)
             publish_state_wire(wire, state, solver="COMSOL", prepared_count=1)

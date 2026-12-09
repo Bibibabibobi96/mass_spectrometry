@@ -95,7 +95,7 @@ def publish_state_wire(wire: Path, target: Path, *, solver: str, prepared_count:
     prepared = prepared_count is not None
     if prepared and (solver != "COMSOL" or type(prepared_count) is not int or prepared_count <= 0):
         raise ValueError("COMSOL prepared state requires its positive frozen cohort size")
-    header = {"SIMION": _SIMION_WIRE, "COMSOL": _SIMION_WIRE if prepared else _STATE_COLUMNS}[solver]
+    header = {"SIMION": _SIMION_WIRE, "COMSOL": _STATE_COLUMNS}[solver]
 
     def rows():
         seen: dict[int, set[str]] = {}
@@ -103,13 +103,24 @@ def publish_state_wire(wire: Path, target: Path, *, solver: str, prepared_count:
             values = {name: float(raw[name]) for name in _STATE_VALUES}
             if solver == "SIMION" and not all(math.isfinite(value) for value in values.values()):
                 raise ValueError("nonfinite SIMION state")
-            acceptance = ({name: raw[name] for name in _ACCEPTANCE} if solver == "COMSOL" and not prepared
+            acceptance = ({name: raw[name] for name in _ACCEPTANCE} if solver == "COMSOL"
                           else dict.fromkeys(_ACCEPTANCE))
             identity = parse_positive_int64(raw["particle_id"], error_message="invalid RF particle ID")
             if prepared:
                 event = raw["event"]
                 if identity > prepared_count or event not in {"source", "rod_exit", "handoff", "terminal"}:
                     raise ValueError("COMSOL prepared state lies outside the declared cohort or event contract")
+                decision = tuple(acceptance.values())
+                if event == "terminal":
+                    status, reason = decision
+                    if ((status == "accepted") != (raw["status"] == "transmitted")
+                            or not ((status in {"accepted", "unresolved"} and reason == "none")
+                                    or (status == "rejected" and reason in {"backward_escape", "radial_escape"}))):
+                        raise ValueError("COMSOL prepared terminal acceptance evidence is invalid")
+                elif decision == ("", ""):
+                    acceptance = dict.fromkeys(_ACCEPTANCE)
+                else:
+                    raise ValueError("COMSOL prepared acceptance evidence requires a terminal event")
                 events = seen.setdefault(identity, set())
                 if event in events:
                     raise ValueError("COMSOL prepared state repeats a particle event")
