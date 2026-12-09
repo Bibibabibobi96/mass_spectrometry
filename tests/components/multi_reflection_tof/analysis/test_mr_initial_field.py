@@ -277,7 +277,8 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
                 prepared = fields.plan_transport_pulse(held, store, field_manifests=field_manifests,
                     field_request=common, drive=drive, oa_instance="accelerator", oa_electrodes=oa_electrodes,
                     trace_plan=trace_plan, trace_geometry=dict(ideal_surface_projections=[]),
-                    run_directory=stage, native_path_resource=resources / "native_run_path.lua",
+                    run_directory=stage, native_work_directory=self.root / "private",
+                    native_path_resource=resources / "native_run_path.lua",
                     native_sources={name:(resources/name).read_text(encoding="utf-8") for name in (
                         "rf_tracing.lua", "pulse_timing_hook.lua", "voltage_waveforms.lua",
                         "scalar_field_adapter.lua", "split_scalar_field.lua")})
@@ -321,9 +322,12 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
                 self.assertEqual(workbench.operations[-1]["success_marker"], "ASSEMBLY_PULSE_TRACING_IOB_REOPEN=PASS")
                 from msplatform.adapters.simion.tracing_workbench import plan_world_collision_carrier
                 owned = self.root / "owned"
+                scratch = self.root / "scratch"
+                scratch.mkdir()
                 action_carrier = plan_world_collision_carrier(gem=occupied, grid=dict(zip(
                     ("nx","ny","nz","dx_mm","dy_mm","dz_mm"), (*occupancy["dimensions"], *occupancy["pitch_mm"]), strict=True)),
-                    physical_samples=sampled, run_directory=owned, native_path_resource=resources / "native_run_path.lua",
+                    physical_samples=sampled, run_directory=owned, native_work_directory=scratch,
+                    native_path_resource=resources / "native_run_path.lua",
                     x_mirror=True)
                 log_dir = owned / "logs"
                 log_dir.mkdir(parents=True)
@@ -337,12 +341,13 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
                     outputs, surface, marker = phases[phase]
                     observed.append((phase, kwargs))
                     for output in [*outputs, *([surface] if surface else [])]:
-                        Path(output).write_bytes(Path(output).name.encode())
+                        path = Path(output)
+                        path.write_bytes(b"1,2,3,nil,0.125,nil\n" if path.suffix == ".csv" else path.name.encode())
                     (log_dir / f"operation_{len(observed):04d}.stdout.log").write_text(marker, encoding="ascii")
                 session = SimpleNamespace(run_dir=owned, input_dir=owned / "inputs", log_dir=log_dir,
                     context=SimpleNamespace(tools={"simion": owned / "not-a-real-solver.exe"}),
                     declare_file=lambda path, role: Path(path), canonical_path=Path, run_process=child,
-                    expected_operation_ids=tuple(phases))
+                    expected_operation_ids=tuple(phases), native_work_directory=lambda: scratch)
                 launch = dict(geometry_identity=mount["geometry_identity"], source_identity=mount["source_identity"],
                               source_rows=[{}], allow_asynchronous_io=None)
                 prepared = dict(prepared, carrier=action_carrier)
@@ -362,7 +367,14 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
                 frozen_helper = str(session.input_dir / "native_sources/native_run_path.lua")
                 self.assertTrue(all(frozen_helper in step["arguments"] for _, step in observed[1:]))
                 self.assertIn(str(iob), [row["path"] for row in guards])
-                self.assertFalse(any(row["path"].endswith(".pa#") for row in guards))
+                self.assertFalse(any(Path(row["path"]).is_relative_to(scratch) for row in guards))
+                self.assertFalse(list(owned.rglob("*.csv")))
+                self.assertEqual([step["run_in_native_work"] for _, step in observed], [True, True, False, False])
+                from msplatform.io.simion_surface_samples import read_surface_samples
+                self.assertEqual(read_surface_samples(owned / "results/world_surface.parquet"),
+                                 [(1, 2, 3, None, 0.125, None)])
+                self.assertIn(str(scratch / "world_surface.csv"),
+                              (owned / "inputs/tracing_iob.lua").read_text(encoding="utf-8"))
                 self.assertEqual(prepared["observations"]["native_instance_observations"]["slot_roles"], ["world"])
             sources = dict(status="success", project="multi_reflection_tof",
                            outputs=[file_record(p) for p in sorted(paths)])
