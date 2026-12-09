@@ -42,11 +42,17 @@ def mirror_turning_bands(
     return left, right
 
 
+def _mr_focus_target(mr_pose: RigidTransform, station_y_mm: float) -> FramedPosition:
+    """Select a station on the intersection of MR's x=0 and z=0 planes."""
+    return mr_pose.transform_position(FramedPosition(mr_pose.from_frame_id, (0., station_y_mm, 0.)))
+
+
 def design_oa_seed(
     exit_plane: PlaneSurface,
-    symmetry_axis_point: FramedPosition,
     oa_pose: RigidTransform,
     *,
+    mr_pose: RigidTransform,
+    mr_focus_y_mm: float,
     gap1_mm: float,
     gap2_mm: float,
     release_position_mm: float,
@@ -66,7 +72,7 @@ def design_oa_seed(
         x + n * state.first_order_focus_drift_mm
         for x, n in zip(exit_plane.center_mm, exit_plane.normal, strict=True)
     ))
-    return state, align_oa_focus(focus, symmetry_axis_point, oa_pose)
+    return state, align_oa_focus(focus, _mr_focus_target(mr_pose, mr_focus_y_mm), oa_pose)
 
 
 def align_oa_focus(
@@ -93,7 +99,7 @@ def align_oa_focus(
 
 def place_observed_oa_focus(
     measurements: Mapping, reference_birth: Mapping, *,
-    symmetry_axis_point: FramedPosition, oa_pose: RigidTransform, mr_pose: RigidTransform,
+    mr_focus_y_mm: float, oa_pose: RigidTransform, mr_pose: RigidTransform,
 ) -> tuple[RigidTransform, dict, float]:
     """Use the selected focus-plane observation, not a terminal state or ideal seed."""
     from msplatform.contracts.particle_physics import AMU_KG, kinetic_energy_ev_from_speed_m_s
@@ -112,7 +118,7 @@ def place_observed_oa_focus(
         raise ValueError("MR mirror design requires a positively charged reference particle")
     frame = measurements["frame_id"]
     focus = FramedPosition(frame, tuple(1e3 * x for x in observation["position_m"]))
-    pose = align_oa_focus(focus, symmetry_axis_point, oa_pose)
+    pose = align_oa_focus(focus, _mr_focus_target(mr_pose, mr_focus_y_mm), oa_pose)
     position = pose.transform_position(focus)
     velocity = pose.transform_vector(FramedVector(frame, tuple(observation["velocity_m_s"])))
     axial_speed = mr_pose.inverse().transform_vector(velocity).components[2]
@@ -180,12 +186,13 @@ def publish_oa_focus_workpoint(
     store, work, design: Design, *, run_id: str, reference_particle_id: int,
     exit_surface_id: str, focus_surface_id: str,
     exit_z_m: float, focus_z_m: float, plane_tolerance_m: float,
-    symmetry_axis_point: FramedPosition, oa_pose: RigidTransform,
+    oa_pose: RigidTransform,
     field_assets: tuple[str, ...] = (),
 ) -> str:
     """Finish the OA stage from particle data written in the same managed run."""
     from msplatform.analysis.oa_focus_events import focus_plane_measurements
     from msplatform.execution.recorded_file_removal import write_json_atomic
+    from msplatform.inputs.mr_physical_model import read_current_physical_model
     from msplatform.results.particle_data import read_particle_data
 
     data = read_particle_data(work / "particle_data")
@@ -200,10 +207,15 @@ def publish_oa_focus_workpoint(
         exit_surface_id=exit_surface_id, focus_surface_id=focus_surface_id,
         exit_z_m=exit_z_m, focus_z_m=focus_z_m, plane_tolerance_m=plane_tolerance_m,
     )
-    pose, reference, axial_energy = place_observed_oa_focus(
-        measured, birth, symmetry_axis_point=symmetry_axis_point, oa_pose=oa_pose,
-        mr_pose=_mr_mount(store, design),
-    )
+    with store.claim_verified(design.inputs) as inputs:
+        placement = read_current_physical_model(inputs / "physical_model.json").document["accelerator"]
+        coordinates = placement["focus_project_position_mm"]
+        if coordinates[0] != 0 or coordinates[2] != 0 or placement["focus_plane_constraint"] != "z=0":
+            raise ValueError("OA focus target is outside the MR symmetry axis")
+        pose, reference, axial_energy = place_observed_oa_focus(
+            measured, birth, mr_focus_y_mm=placement["focus_y_anchor"]["project_y_mm"],
+            oa_pose=oa_pose, mr_pose=_mr_mount(store, design),
+        )
     write_json_atomic(work / "oa_focus.json", {
         "oa_pose": pose.to_contract(), "reference_particle_id": reference_particle_id,
         "mirror_axial_energy_per_charge_v": axial_energy, "reference_state": reference,
