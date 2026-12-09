@@ -5,7 +5,7 @@ import math
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from msplatform.contracts.particle_events import COORDINATES
+from msplatform.contracts.particle_events import COORDINATES, terminal_outcome
 from msplatform.contracts.particle_state import binary64_serialization_close
 from msplatform.contracts.particle_physics import CONSTANTS
 
@@ -45,6 +45,31 @@ def _state_row(pid: int, species: str, state: Mapping[str, Any], *, backend_vers
                 physical_outcome='unknown', stop_reason='normal', component_id=None, electrode_id=None,
                 surface_id=None, attribution_method='unavailable', attribution_status='unavailable', started=True,
                 backend_version=backend_version, native_termination_code=None, native_entity_id=None, detail=None)
+
+
+def _assembly_native_contact(outcome, phases, observed):
+    """Bind native contact by capture order; terminate and action clocks can differ."""
+    contact = outcome.get('native_preaction_contact')
+    pre, post, final = (phases.get(event) for event in
+                        ('other_actions_before', 'other_actions_after', 'terminate'))
+    if (outcome['category'] != 'native_splat_observed' or observed.get('reason') != 'unknown'
+            or outcome.get('request_boundary') is not None or outcome.get('accepted_endpoint') is not None
+            or not all(isinstance(row, Mapping) for row in (contact, pre, post, final))):
+        return False
+    first_line, terminal_line = contact.get('raw_line_number'), observed.get('raw_line_number')
+    instance = observed['instance']
+    return (type(first_line) is int and type(terminal_line) is int and 0 < first_line < terminal_line
+            and contact.get('log') == observed.get('log') is not None
+            and contact.get('reason') == 'native_splat_minus_one'
+            and type(instance) is int and instance > 0
+            and all(row.get('instance') == instance and row.get('particle_id') == observed['particle_id']
+                    and row.get('ion') == observed['ion'] for row in (contact, pre, post, final))
+            and pre['capture_sequence'] < post['capture_sequence'] < final['capture_sequence']
+            and pre['native_run'] == post['native_run'] == final['native_run']
+            and pre['ion_run'] == post['ion_run'] == final['ion_run']
+            and pre['splat'] == post['splat'] == -1 and final['splat'] in (None, -1)
+            and contact['instrument_time_us'] == pre['instrument_time_us'] == post['instrument_time_us']
+            and all(contact[key] == pre[key] == post[key] == final[key] for key in COORDINATES))
 
 
 def native_result_rows(source_rows: Mapping[int, Mapping[str, Any]], collection: Mapping[str, Any], *,
@@ -151,8 +176,13 @@ def native_result_rows(source_rows: Mapping[int, Mapping[str, Any]], collection:
         result['native_termination_code'] = None if final['splat'] is None else str(final['splat'])
         category = taxonomy[pid]['category']
         result['detail'] = 'native_category=' + str(category) + '; native_instance=' + str(native_terminal['instance'])
-        if category in {'programmatic_age_stop', 'programmatic_deadline_stop', 'timeout_splat'}:
-            result['stop_reason'] = 'time_limit'
+        time_limit = category in {'programmatic_age_stop', 'programmatic_deadline_stop', 'timeout_splat'}
+        surface_contact = (collection.get('tracing_kind') == 'assembly_pulse' and not native_detector
+            and not detection and _assembly_native_contact(taxonomy[pid], phases, native_terminal))
+        result['physical_outcome'], result['stop_reason'] = terminal_outcome(detected=detected,
+            surface_contact=surface_contact, time_limit=time_limit)
+        if surface_contact:
+            result['detail'] += '; native_preaction_contact'
         if category == 'programmatic_age_stop':
             request = taxonomy[pid].get('request')
             # A late callback can bound a time stop, but cannot witness the exact deadline.
@@ -163,7 +193,7 @@ def native_result_rows(source_rows: Mapping[int, Mapping[str, Any]], collection:
                 result['detail'] += '; alive_at_time_limit'
         if detected:
             binding = detection[0][1]
-            result.update(physical_outcome='detected', component_id=binding['component_id'],
+            result.update(component_id=binding['component_id'],
                           electrode_id=binding['electrode_id'], surface_id=binding['surface_id'],
                           attribution_method='declared_plane_observation', attribution_status='known')
         terminal_rows.append(result)

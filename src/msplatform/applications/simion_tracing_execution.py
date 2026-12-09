@@ -69,6 +69,9 @@ def _finish_rf_tracing_collection(source_provenance, flight, cohort_scope, *,
         result['assembly_observations']['raw_logs'] = [str(path) for path in logs]
         result['census']['role']='assembly_full_mother_census'
         result['census']['terminal_taxonomy']['role']='assembly_raw_terminal_taxonomy'
+        for row in outcomes:
+            if row['particle_id'] in contacts:
+                row['native_preaction_contact'] = contacts[row['particle_id']]
     if strict_birth_and_observations:
         result.update(observation_complete=not incomplete and (observation is None or observation['status']=='complete'),observation_incomplete=incomplete,uncommitted_observations=dict(shared=diagnostic_shared,planes=diagnostic_planes))
     if ip_mr:

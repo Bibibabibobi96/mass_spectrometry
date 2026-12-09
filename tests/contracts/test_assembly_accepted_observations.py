@@ -338,6 +338,110 @@ class AssemblyObservationPublicationTests(unittest.TestCase):
         return build_simion_trace_result({91: source}, collection, backend_version='fixture',
             observation_bindings=bindings, observation_times_us=[], constants=CONSTANTS, detector_instance=4)
 
+    def test_confirmed_native_contact_joins_later_terminate_and_cold_reads(self):
+        from msplatform.applications.simion_tracing_execution import collect_tracing_logs
+        from msplatform.contracts.particle_events import CLOCKS, COORDINATES
+        from msplatform.results.particle_data import read_particle_data, write_particle_data
+        from tests.contracts.test_support.species import fixture_ion_species
+
+        args = arguments()
+        args['plan']['observations']['plane_observations'] = []
+        _, metadata = render(args)
+        metadata['terminal_evidence'] = dict(schema_version=1, native_run='fixture-run')
+        pid = 91
+        source = dict(particle_id=pid, parent_particle_id=None, generation=0, species_id='ion',
+                      mass_amu=100, charge_state=1, particle_weight=1, instrument_time_us=4,
+                      position_x_mm=-1, position_y_mm=0, position_z_mm=0,
+                      velocity_x_m_s=1000, velocity_y_m_s=0, velocity_z_m_s=0)
+        provenance = dict(schema_version=2, state_kind='source_birth', execution_particle_ids=[pid],
+                          mother_particle_ids=[pid], mother_records=[dict(particle_id=pid, particle_birth_time_us=4)],
+                          target_frame_id='world', mother_fates=[], clock_authority_sha256='A'*64, clock_records={})
+        birth = dict(event='source_release', reason='none', particle_id=pid, ion=1, instance=2,
+                     instrument_time_us=4, x_mm=-1, y_mm=0, z_mm=0, vx_mm_per_us=1, vy_mm_per_us=0,
+                     vz_mm_per_us=0, mass_amu=100, charge_state=1)
+        contact = dict(birth, event='preaction_contact', reason='native_splat_minus_one',
+                       instrument_time_us=6, x_mm=-.5)
+        terminal = dict(contact, event='terminal', reason='unknown', instrument_time_us=6.000821)
+
+        def snapshot(row, event, sequence, splat):
+            return dict({key: None for key in CLOCKS}, **{key: row[key] for key in COORDINATES},
+                        schema_version=1, particle_id=pid, ion=1, native_run='fixture-run', ion_run=1,
+                        capture_sequence=sequence, event=event, instance=row['instance'], splat=splat,
+                        grouped=0) | {'instrument_time_us': row['instrument_time_us']}
+
+        raw = [snapshot(birth, 'initialize', 0, None), snapshot(contact, 'other_actions_before', 7, -1),
+               snapshot(contact, 'other_actions_after', 8, -1), snapshot(terminal, 'terminate', 9, None)]
+        batch = dict(source_row_range=[1, 1], expected_particle_ids=[pid], build_metadata=metadata)
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            log = root / 'native.log'
+            for case in ('contact', 'same_callback_clock', 'earlier_terminal_clock', 'absent', 'wrong_slot', 'wrong_time', 'wrong_state', 'after_terminal',
+                         'missing_before', 'script_action', 'deadline'):
+                with self.subTest(case=case):
+                    mark, end, phases = dict(contact), dict(terminal), copy.deepcopy(raw)
+                    if case in ('same_callback_clock', 'earlier_terminal_clock'):
+                        end['instrument_time_us'] = 6. if case == 'same_callback_clock' else 5.999179
+                        phases[-1]['instrument_time_us'] = end['instrument_time_us']
+                    if case == 'wrong_slot':
+                        mark['instance'] = 1
+                    if case == 'wrong_time':
+                        mark['instrument_time_us'] = 5.999999
+                    if case == 'wrong_state':
+                        mark['vx_mm_per_us'] = 2.
+                    if case == 'missing_before':
+                        phases.pop(1)
+                    if case == 'script_action':
+                        phases[2]['splat'] = 1
+                    lines = ['RF_DYNAMICS_V1: {"grouped":0,"repulsion":"none","relativity":0,"segment_global":1}',
+                             'RF_NATIVE_STATE_V1: ' + json.dumps(birth)]
+                    if case not in {'absent', 'after_terminal'}:
+                        lines.append('RF_NATIVE_STATE_V1: ' + json.dumps(mark))
+                    if case == 'deadline':
+                        end['reason'] = 'deadline'
+                        lines.append('RF_NATIVE_STATE_V1: ' + json.dumps(dict(end, event='deadline_endpoint',
+                                     reason='absolute_deadline', instrument_time_us=104)))
+                    lines.extend('SIMION_TERMINAL_V1: ' + json.dumps(row) for row in phases)
+                    lines.append('RF_NATIVE_STATE_V1: ' + json.dumps(end))
+                    if case == 'after_terminal':
+                        lines.append('RF_NATIVE_STATE_V1: ' + json.dumps(mark))
+                    log.write_text('\n'.join([*lines, 'status,Fly completed. 1 splats', '']), encoding='utf-8')
+                    collection = collect_tracing_logs([log], source_rows={pid: source}, source_provenance=provenance,
+                        flight=dict(tracing_kind='assembly_pulse'), batches=[batch])
+                    result = build_simion_trace_result({pid: source}, collection, backend_version='fixture',
+                        observation_bindings={}, observation_times_us=[], constants=CONSTANTS, detector_instance=3)
+                    row, = result.terminal_states
+                    expected = 'surface_hit' if case in ('contact', 'same_callback_clock', 'earlier_terminal_clock') else 'unknown'
+                    self.assertEqual(row['physical_outcome'], expected)
+                    self.assertEqual(row['time_s'], end['instrument_time_us'] * 1e-6)
+                    if expected == 'surface_hit':
+                        evidence, = collection['terminal_evidence']['particle_evidence']
+                        snapshots = {item['event']: item for item in evidence['raw']['records']}
+                        self.assertEqual(snapshots['other_actions_before']['instrument_time_us'], 6.)
+                        self.assertEqual(snapshots['terminate']['instrument_time_us'], end['instrument_time_us'])
+                    self.assertTrue(all(row[key] is None for key in
+                                        ('component_id', 'electrode_id', 'surface_id', 'native_entity_id')))
+                    self.assertEqual(result.events, [])
+                    if case == 'contact':
+                        write_particle_data(root, result, metadata=dict(schema_version=2,
+                            initial_state_basis='native_birth_verified', frame_id='world',
+                            clock=dict(basis='experiment_relative', unit='s'),
+                            species=fixture_ion_species(result.initial_states)))
+                        self.assertEqual(read_particle_data(root)['terminal_states'], [row])
+                        for key in ('request_boundary', 'accepted_endpoint'):
+                            invalid = copy.deepcopy(collection)
+                            invalid['census']['terminal_taxonomy']['particle_outcomes'][0][key] = {}
+                            refused = build_simion_trace_result({pid: source}, invalid, backend_version='fixture',
+                                observation_bindings={}, observation_times_us=[], constants=CONSTANTS, detector_instance=3)
+                            self.assertEqual(refused.terminal_states[0]['physical_outcome'], 'unknown')
+                        detected_plane = copy.deepcopy(collection)
+                        detected_plane['plane_observations'] = dict(status='complete', rows=[
+                            dict(state(5), observation_id='detector', direction='outward',
+                                 method='accepted_step_linear_interpolation')])
+                        refused = build_simion_trace_result({pid: source}, detected_plane, backend_version='fixture',
+                            observation_bindings=_particle_observation_bindings(plan(FACE), GEOMETRY),
+                            observation_times_us=[], constants=CONSTANTS, detector_instance=3)
+                        self.assertEqual(refused.terminal_states[0]['physical_outcome'], 'unknown')
+
     def test_generic_plane_only_not_a_detector(self):
         result = self.result(PORT)
         self.assertEqual(result.data_integrity['detector_observation']['status'], 'not_requested')

@@ -1,8 +1,8 @@
 """Engineering-unit section-event columns shared by RF and IP observations.
 
 This deployed event protocol is distinct from neutral transfer-state snapshots
-and from SI initial/terminal particle-data products. Event vocabulary and scientific
-acceptance belong to each component, not to this column-order contract.
+and from SI initial/terminal particle-data products. Native evidence and scientific
+acceptance remain with their producers; neutral terminal outcomes are shared.
 """
 
 import copy
@@ -60,3 +60,14 @@ def validate_terminal_snapshot(value):
         if name in row and row[name] is not None and (type(row[name]) not in (int, float) or not math.isfinite(row[name])):
             raise ValueError('nonfinite or invalid terminal ' + name)
     return copy.deepcopy(row)
+
+
+
+def terminal_outcome(*, detected: bool, surface_contact: bool = False, time_limit: bool = False) -> tuple[str, str]:
+    """Project verified evidence into the common SI outcome and stop reason.
+
+    No native code, coordinate, entity association, or missing observation
+    establishes evidence here. Those facts are admitted by the source owner.
+    """
+    physical = 'detected' if detected else 'surface_hit' if surface_contact else 'unknown'
+    return physical, 'time_limit' if time_limit else 'normal'
