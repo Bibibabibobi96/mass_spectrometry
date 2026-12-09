@@ -472,7 +472,24 @@ def _sample_mirror_responses(session, *, members, sampling_plan, sources, export
             session.discard_native_work()
 
 
-def hold_sampled_mirror_response_pair(held: ExitStack, artifact_store: ArtifactStore, response_manifest: Path):
+_MIRROR_GEOMETRY_INPUTS = ('physical_model', 'numerical_contract', 'oa_component_contract', 'oa_provider_plan')
+
+
+def _hold_focused_mirror_sources(held, store, run, records):
+    from msplatform.applications.mr_operating_point import hold_published_workpoint, resolve_focused_assembly
+    from msplatform.execution.stage_sources import guard_source_file
+
+    point = held.enter_context(hold_published_workpoint(store, run))
+    inputs = held.enter_context(store.claim_verified(point.design.inputs)).resolve(strict=True)
+    if any(not Path(records[key]['path']).resolve(strict=True).is_relative_to(inputs) for key in _MIRROR_GEOMETRY_INPUTS):
+        raise ValueError('Mirror response conditions differ from the sealed OA focus inputs')
+    if load_json_object(Path(records['composition_plan']['path'])) != resolve_focused_assembly(store, point):
+        raise ValueError('Mirror response assembly differs from the measured OA mount')
+    return point.design, guard_source_file(held, store.inspect_run(run) / 'run_manifest.json')
+
+
+def hold_sampled_mirror_response_pair(held: ExitStack, artifact_store: ArtifactStore, response_manifest: Path,
+                                      *, oa_focus_run=None):
     """Reopen a stopped same-Store regional response without accepting legacy CSV."""
     from msplatform.applications.mr_condition_sources import (
         absolute_stage_record,
@@ -509,24 +526,27 @@ def hold_sampled_mirror_response_pair(held: ExitStack, artifact_store: ArtifactS
 
     run_root = Path(manifest_record['path']).parent
     sources = summary.get('sources')
+    source_names = ('sampling_plan', 'physical_model', 'numerical_contract', 'exact_k_manifest')
+    if oa_focus_run is not None:
+        source_names = ('sampling_plan', *_MIRROR_GEOMETRY_INPUTS, 'composition_plan', 'oa_focus_manifest')
     if not isinstance(sources, Mapping) or any(
         key not in sources or key not in manifest['inputs']
         or not same_stage_record(sources[key], manifest['inputs'][key], run_root)
-        for key in ('sampling_plan', 'physical_model', 'numerical_contract', 'exact_k_manifest')
+        for key in source_names
     ):
         raise ValueError('Sampled mirror response differs from its sealed source records')
-    source_records = {key: manifest['inputs'][key] for key in (
-        'sampling_plan', 'physical_model', 'numerical_contract', 'exact_k_manifest',
-    )}
-    for key, record in tuple(source_records.items()):
-        source_records[key] = absolute_stage_record(record, run_root)
-    exact = registered_native_manifest_record(artifact_store, source_records['exact_k_manifest']['path'])
-    if not same_stage_record(exact, source_records['exact_k_manifest']):
-        raise ValueError('Sampled mirror response differs from the exact-K Store generation')
-    enter_native_stage(held, artifact_store, exact, mode='analytic_mirror_exact_k_operating_point', ready=True)
-    held.enter_context(guarded_input_records([
-        source_records[key] for key in ('sampling_plan', 'physical_model', 'numerical_contract')
-    ]))
+    source_records = {key: absolute_stage_record(manifest['inputs'][key], run_root) for key in source_names}
+    if oa_focus_run is None:
+        exact = registered_native_manifest_record(artifact_store, source_records['exact_k_manifest']['path'])
+        if not same_stage_record(exact, source_records['exact_k_manifest']):
+            raise ValueError('Sampled mirror response differs from the exact-K Store generation')
+        enter_native_stage(held, artifact_store, exact, mode='analytic_mirror_exact_k_operating_point', ready=True)
+    held.enter_context(guarded_input_records([record for key, record in source_records.items()
+                                             if key not in ('exact_k_manifest', 'oa_focus_manifest')]))
+    if oa_focus_run is not None:
+        _, focus = _hold_focused_mirror_sources(held, artifact_store, oa_focus_run, source_records)
+        if not same_stage_record(focus, source_records['oa_focus_manifest']):
+            raise ValueError('Sampled mirror response differs from the OA focus workpoint')
     sampling_plan = load_json_object(Path(source_records['sampling_plan']['path']))
     probe_y_mm = sampling_plan.get('axis_y_mm')
     if (sampling_plan.get('schema_version') != 2 or sampling_plan.get('regional_ownership') != regional_ownership
@@ -646,10 +666,12 @@ def _mirror_provider_process_limits(limits):
 
 
 def run_mirror_response_basis(request, *, context, artifact_store, approved_native=False,
-                              run_id=None, committed_new_bytes=None):
+                              run_id=None, committed_new_bytes=None, oa_focus_run=None):
     """Publish four distinct paired responses and one sampled basis under one Store owner."""
     from msplatform.applications.mr_condition_sources import enter_native_stage, registered_native_manifest_record
-    from msplatform.applications.mr_initial_field import compile_mirror_response_request
+    from msplatform.applications.mr_initial_field import (
+        GEOMETRY_MIRROR_RESPONSE_ROLE, compile_geometry_mirror_responses, compile_mirror_response_request,
+    )
     from msplatform.execution.native_artifact_controls import current_native_artifact_scope
     from msplatform.execution.owner import standalone_native_store
     from msplatform.execution.recorded_file_removal import write_json_atomic
@@ -699,23 +721,31 @@ def run_mirror_response_basis(request, *, context, artifact_store, approved_nati
         sampling_record = guard_source_file(held, Path(request.sampling_plan))
         source = load_json_object(Path(source_guard['path']))
         sampling = load_json_object(Path(sampling_record['path']))
+        fresh = source.get('role') == GEOMETRY_MIRROR_RESPONSE_ROLE
+        if fresh != (oa_focus_run is not None):
+            raise ValueError('Geometry-first response requires its sealed OA focus workpoint')
         source_record = validate_file_record(sampling.get('source_request'), 'sampling source request')
         if any(source_record.get(key) != source_guard.get(key) for key in ('path', 'bytes', 'sha256', 'exists')):
             raise ValueError('Mirror sampling plan must bind the exact source request')
         bound = {'source_request': source_guard, 'sampling_plan': sampling_record, 'host_policy': host_policy_record}
-        for key in ('physical_model', 'numerical_contract', 'oa_component_contract', 'composition_plan',
-                    'oa_provider_plan', 'exact_k_manifest'):
+        roles = (*_MIRROR_GEOMETRY_INPUTS, 'composition_plan')
+        for key in roles if fresh else (*roles, 'exact_k_manifest'):
             record = source[key]
             current = guard_source_file(held, Path(record['path']))
             if any(current.get(name) != record.get(name) for name in ('path', 'bytes', 'sha256', 'exists')):
                 raise ValueError('Mirror response source record differs: ' + key)
             bound[key] = current
-        exact = registered_native_manifest_record(artifact_store, bound['exact_k_manifest']['path'])
-        _, exact_manifest, _, _, exact_hold = enter_native_stage(held, artifact_store, exact,
-            mode='analytic_mirror_exact_k_operating_point', ready=True)
-        exact_hold(list(exact_manifest['outputs']), outputs_only=True)
-        exact_asset = artifact_store.native_run_status(Path(exact['path']).parent.name)['asset_id']
-        plans = compile_mirror_response_request(source)
+        if fresh:
+            design, bound['oa_focus_manifest'] = _hold_focused_mirror_sources(held, artifact_store, oa_focus_run, bound)
+            source_assets = (design.assembly, design.inputs)
+            plans = compile_geometry_mirror_responses(source)
+        else:
+            exact = registered_native_manifest_record(artifact_store, bound['exact_k_manifest']['path'])
+            _, exact_manifest, _, _, exact_hold = enter_native_stage(held, artifact_store, exact,
+                mode='analytic_mirror_exact_k_operating_point', ready=True)
+            exact_hold(list(exact_manifest['outputs']), outputs_only=True)
+            source_assets = (artifact_store.native_run_status(Path(exact['path']).parent.name)['asset_id'],)
+            plans = compile_mirror_response_request(source)
         model = read_current_physical_model(Path(bound['physical_model']['path'])).document
         _validate_mirror_sampling_scope(sampling, model, plans['plans']['B']['levels']['parent'])
         if any(not plan.get('window_labels') for plan in plans['plans'].values()):
@@ -756,7 +786,7 @@ def run_mirror_response_basis(request, *, context, artifact_store, approved_nati
                 raise TimeoutError('Mirror response case wall budget exhausted before the next stage')
             return dict(original, wall_clock_seconds=min(original['wall_clock_seconds'], remaining))
         with standalone_native_store(artifact_store, task_key='mirror-response:' + run_id,
-                                     budget=committed_new_bytes, required_assets=(exact_asset, *reused_assets)) as scope:
+                                     budget=committed_new_bytes, required_assets=(*source_assets, *reused_assets)) as scope:
             controls = current_native_artifact_scope()
             if (controls is None or controls['store'] is not artifact_store
                     or controls['run_id'] != scope['parent_run_id']):

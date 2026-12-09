@@ -30,6 +30,8 @@ from msplatform.contracts.native_grid import _grid_shape, validate_generation_gr
 from msplatform.inputs.mr_physical_model import read_current_physical_model
 from msplatform.io.manifest_records import record_path, validate_file_record, verify_record
 
+GEOMETRY_MIRROR_RESPONSE_ROLE = "mr_geometry_mirror_response_field_request"
+
 
 def _input(value: object, label: str) -> Path:
     record = validate_file_record(value, label)
@@ -272,7 +274,7 @@ def compile_mirror_response_request(request: Mapping[str, Any]) -> dict[str, Any
 
 def compile_geometry_mirror_responses(request: Mapping[str, Any]) -> dict[str, Any]:
     """Compile isolated mirror drives from geometry before any operating point exists."""
-    if not isinstance(request, Mapping) or request.get("role") != "mr_geometry_mirror_response_field_request":
+    if not isinstance(request, Mapping) or request.get("role") != GEOMETRY_MIRROR_RESPONSE_ROLE:
         raise ValueError("expected a geometry-first mirror response request")
     return _compile_mirror_responses(dict(request, role="mr_mirror_response_field_request"), exact_k_record=None)
 

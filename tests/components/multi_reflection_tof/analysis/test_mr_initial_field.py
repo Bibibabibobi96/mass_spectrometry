@@ -5,7 +5,7 @@ No PA, solver, Store or field qualification is produced by these tests.
 from __future__ import annotations
 
 import copy
-from contextlib import nullcontext
+from contextlib import ExitStack, nullcontext
 import json
 import math
 from pathlib import Path
@@ -16,7 +16,9 @@ from unittest.mock import patch
 
 from msplatform.adapters.simion.mr_geometry import resolve_mr_geometry
 from msplatform.applications import mr_initial_field as initial
+from msplatform.applications import mr_native_field as native
 from msplatform.applications import mr_operating_point as operating
+from msplatform.applications.mr_field_execution import _hold_focused_mirror_sources
 from msplatform.applications.oa_focus_model import derive_focus_pa
 from msplatform.components.orthogonal_accelerator.two_zone_geometry import load_geometry_profile
 from msplatform.inputs.mr_physical_model import read_current_physical_model
@@ -95,7 +97,10 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
         focus_file.write_text(json.dumps(dict(oa_pose=transform)), encoding='utf-8')
         design = operating.Design('geometry', 'inputs')
         point = operating.Workpoint('oa-focus', design, operating.Step.OA_FOCUS, None)
-        store = SimpleNamespace(inspect_run=lambda _: self.root, claim_verified=lambda _: nullcontext(self.root))
+        inputs = self.root / 'inputs'
+        inputs.mkdir()
+        store = SimpleNamespace(inspect_run=lambda _: self.root, claim_verified=lambda asset:
+                                nullcontext(inputs if asset == design.inputs else self.root))
         with patch.object(operating, 'hold_published_workpoint', side_effect=lambda *_: nullcontext(point)):
             fitted = operating.resolve_focused_assembly(store, point)
             self.assertEqual(fitted['components'], original['components'])
@@ -104,16 +109,36 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
             self.assertEqual(json.loads(source_file.read_text(encoding='utf-8')), original)
             changed = self.root / 'focused_composition_plan.json'
             changed.write_text(json.dumps(fitted), encoding='utf-8')
+            (self.root / 'run_manifest.json').write_text('{}', encoding='utf-8')
+            sources = {'composition_plan': file_record(changed)}
+            for key in ('physical_model', 'numerical_contract', 'oa_component_contract', 'oa_provider_plan'):
+                source = inputs / (key + '.json')
+                source.write_text('{}', encoding='utf-8')
+                sources[key] = file_record(source)
+            with ExitStack() as held:
+                self.assertEqual(_hold_focused_mirror_sources(held, store, point.run, sources)[0], design)
+            with ExitStack() as held, self.assertRaisesRegex(ValueError, 'sealed OA focus inputs'):
+                _hold_focused_mirror_sources(held, store, point.run, dict(sources, physical_model=file_record(changed)))
+            with ExitStack() as held, self.assertRaisesRegex(ValueError, 'differs from the measured OA mount'):
+                _hold_focused_mirror_sources(held, store, point.run, dict(sources, composition_plan=file_record(source_file)))
             request = dict(self.request, role='mr_geometry_mirror_response_field_request',
                            response_groups=['B', 'C', 'D', 'E'], basis_normalization_v=10000.,
                            numerical_contract=self.request['physical_model'], maximum_committed_new_bytes=10**14)
             request.pop('exact_k_manifest')
             before = initial.compile_geometry_mirror_responses(request)['plans']['B']['candidate_authority']
-            after = initial.compile_geometry_mirror_responses(dict(request, composition_plan=file_record(changed)))
+            focused_request = dict(request, composition_plan=file_record(changed))
+            after = initial.compile_geometry_mirror_responses(focused_request)
             origin = after['plans']['B']['candidate_authority']['assembly']['accelerator_iob_origin_mm']
             delta = [a - b for a, b in zip(origin, before['assembly']['accelerator_iob_origin_mm'], strict=True)]
             for actual, expected in zip(delta, edge['upstream_outward_normal'], strict=True):
                 self.assertAlmostEqual(actual, 2.0 * expected)
+            author = self.root / 'mirror_response.json'
+            author.write_text(json.dumps(focused_request), encoding='utf-8')
+            member = native.compile_request(dict(schema_version=1, role='mr_mirror_response_member_request',
+                                                  source_request=file_record(author), response_group='B'))
+            self.assertEqual(member['levels'], after['plans']['B']['levels'])
+            self.assertEqual(member['candidate_authority'], after['plans']['B']['candidate_authority'])
+            self.assertFalse(member['fly_authorized'])
             transverse = next(i for i, extent in enumerate(edge['upstream_outward_normal']) if abs(extent) < 1e-12)
             transform['translation_mm'][transverse] += 10.0
             focus_file.write_text(json.dumps(dict(oa_pose=transform)), encoding='utf-8')

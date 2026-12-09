@@ -633,9 +633,14 @@ def compile_request(request: dict[str, Any]) -> dict[str, Any]:
         source = validate_file_record(request["source_request"], "mirror response request")
         _records.verify_record("mirror response request", source)
         source_path = Path(source["path"]).resolve(strict=True)
-        from msplatform.applications.mr_initial_field import compile_mirror_response_request
+        from msplatform.applications.mr_initial_field import (
+            GEOMETRY_MIRROR_RESPONSE_ROLE, compile_geometry_mirror_responses, compile_mirror_response_request,
+        )
 
-        plan = compile_mirror_response_request(_native.read(source_path))["plans"][request["response_group"]]
+        author = _native.read(source_path)
+        compiler = (compile_geometry_mirror_responses if author.get("role") == GEOMETRY_MIRROR_RESPONSE_ROLE
+                    else compile_mirror_response_request)
+        plan = compiler(author)["plans"][request["response_group"]]
         if (plan.get("role") != "mrtof_mirror_response_basis_plan"
                 or plan.get("response_group") != request["response_group"]
                 or plan.get("collision_instances") != []
