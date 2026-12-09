@@ -701,7 +701,7 @@ def run_mirror_response_basis(request, *, context, artifact_store, approved_nati
         source_record = validate_file_record(sampling.get('source_request'), 'sampling source request')
         if any(source_record.get(key) != source_guard.get(key) for key in ('path', 'bytes', 'sha256', 'exists')):
             raise ValueError('Mirror sampling plan must bind the exact source request')
-        bound = {'source_request': source_record, 'sampling_plan': sampling_record, 'host_policy': host_policy_record}
+        bound = {'source_request': source_guard, 'sampling_plan': sampling_record, 'host_policy': host_policy_record}
         for key in ('physical_model', 'numerical_contract', 'oa_component_contract', 'composition_plan',
                     'oa_provider_plan', 'exact_k_manifest'):
             record = source[key]
