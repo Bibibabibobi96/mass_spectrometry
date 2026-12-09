@@ -5,6 +5,7 @@ No PA, solver, Store or field qualification is produced by these tests.
 from __future__ import annotations
 
 import copy
+from contextlib import nullcontext
 import json
 import math
 from pathlib import Path
@@ -15,6 +16,7 @@ from unittest.mock import patch
 
 from msplatform.adapters.simion.mr_geometry import resolve_mr_geometry
 from msplatform.applications import mr_initial_field as initial
+from msplatform.applications import mr_operating_point as operating
 from msplatform.applications.oa_focus_model import derive_focus_pa
 from msplatform.components.orthogonal_accelerator.two_zone_geometry import load_geometry_profile
 from msplatform.inputs.mr_physical_model import read_current_physical_model
@@ -77,6 +79,46 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
         self.loader = patch.object(initial, 'load_managed_exact_k_operating_point', return_value=selected)
         self.loader.start()
         self.addCleanup(self.loader.stop)
+
+    def test_measured_focus_updates_the_assembly_gap_without_moving_mr(self):
+        original = json.loads(self.paths['composition_plan'].read_text(encoding='utf-8'))
+        source_file = self.root / 'composition_plan.json'
+        oa = next(row for row in original['composition']['instances']
+                  if row['component_id'] == 'orthogonal_accelerator')
+        mr = next(row for row in original['composition']['instances']
+                  if row['component_id'] == 'multi_reflection_tof')
+        edge = original['connection_checks'][0]
+        transform = copy.deepcopy(oa['transform'])
+        transform['translation_mm'] = [value + 2.0 * outward for value, outward in
+            zip(transform['translation_mm'], edge['upstream_outward_normal'], strict=True)]
+        focus_file = self.root / 'oa_focus.json'
+        focus_file.write_text(json.dumps(dict(oa_pose=transform)), encoding='utf-8')
+        design = operating.Design('geometry', 'inputs')
+        point = operating.Workpoint('oa-focus', design, operating.Step.OA_FOCUS, None)
+        store = SimpleNamespace(inspect_run=lambda _: self.root, claim_verified=lambda _: nullcontext(self.root))
+        with patch.object(operating, 'hold_published_workpoint', side_effect=lambda *_: nullcontext(point)):
+            fitted = operating.resolve_focused_assembly(store, point)
+            self.assertEqual(fitted['components'], original['components'])
+            self.assertIn(mr, fitted['composition']['instances'])
+            self.assertAlmostEqual(fitted['connection_checks'][0]['gap_mm'], edge['gap_mm'] - 2.0)
+            self.assertEqual(json.loads(source_file.read_text(encoding='utf-8')), original)
+            changed = self.root / 'focused_composition_plan.json'
+            changed.write_text(json.dumps(fitted), encoding='utf-8')
+            request = dict(self.request, role='mr_geometry_mirror_response_field_request',
+                           response_groups=['B', 'C', 'D', 'E'], basis_normalization_v=10000.,
+                           numerical_contract=self.request['physical_model'], maximum_committed_new_bytes=10**14)
+            request.pop('exact_k_manifest')
+            before = initial.compile_geometry_mirror_responses(request)['plans']['B']['candidate_authority']
+            after = initial.compile_geometry_mirror_responses(dict(request, composition_plan=file_record(changed)))
+            origin = after['plans']['B']['candidate_authority']['assembly']['accelerator_iob_origin_mm']
+            delta = [a - b for a, b in zip(origin, before['assembly']['accelerator_iob_origin_mm'], strict=True)]
+            for actual, expected in zip(delta, edge['upstream_outward_normal'], strict=True):
+                self.assertAlmostEqual(actual, 2.0 * expected)
+            transverse = next(i for i, extent in enumerate(edge['upstream_outward_normal']) if abs(extent) < 1e-12)
+            transform['translation_mm'][transverse] += 10.0
+            focus_file.write_text(json.dumps(dict(oa_pose=transform)), encoding='utf-8')
+            with self.assertRaisesRegex(ValueError, 'mating faces differ'):
+                operating.resolve_focused_assembly(store, point)
 
     def test_geometry_derived_five_region_grid_uses_existing_field_compiler(self):
         from msplatform.components.multi_reflection_tof.native_field_science import plan_five_region_mirror_grid

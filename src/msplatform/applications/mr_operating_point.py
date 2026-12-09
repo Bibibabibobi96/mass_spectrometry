@@ -159,7 +159,7 @@ class Step(str, Enum):
 
 @dataclass(frozen=True)
 class Design:
-    assembly: str  # Sealed geometry.json, including the resolved OA and detector poses.
+    assembly: str  # Sealed geometry and authored Assembly before the OA focus adjustment.
     inputs: str  # Sealed physical and numerical inputs for this operating point.
 
 
@@ -306,6 +306,44 @@ def publish_oa_focus_workpoint(
     })
     return publish_workpoint(store, work, design, Step.OA_FOCUS, None,
                              run_id=run_id, required_assets=field_assets)
+
+
+def resolve_focused_assembly(store, oa: Workpoint) -> dict:
+    """Feed the measured OA mount directly into ordinary Assembly compilation."""
+    from msplatform.assembly.resolve_assembly import compile_assembly_layout, read_current_assembly_plan
+    from msplatform.io.strict_json import load_json_object
+
+    with hold_published_workpoint(store, oa.run) as saved:
+        if saved != oa or saved.step is not Step.OA_FOCUS:
+            raise ValueError("mirror assembly requires the sealed OA focus workpoint")
+        focus = load_json_object(store.inspect_run(saved.run) / "oa_focus.json")
+        with store.claim_verified(saved.design.assembly) as assembly:
+            source = read_current_assembly_plan(load_json_object(assembly / "composition_plan.json"))
+    composition = source["composition"]
+    mounts = [member for member in composition["instances"] if member["component_id"] == "orthogonal_accelerator"]
+    if len(mounts) != 1:
+        raise ValueError("MR mirror assembly requires one OA mount")
+    original = RigidTransform.from_contract(mounts[0]["transform"])
+    measured = RigidTransform.from_contract(focus["oa_pose"])
+    if (measured.from_frame_id, measured.to_frame_id, measured.rotation) != (
+            original.from_frame_id, original.to_frame_id, original.rotation):
+        raise ValueError("OA focusing must preserve its authored mount frames and orientation")
+    mounts[0]["transform"] = measured.to_contract()
+    oa_id = mounts[0]["instance_id"]
+    components = source["components"]
+    edges = [edge for edge in composition["connections"]
+             if edge["upstream"] == {"instance_id": oa_id, "port_id": "axial_exit"}
+             and edge["downstream"]["port_id"] == "accelerator_entry"
+             and components[edge["downstream"]["instance_id"]]["component_id"] == "multi_reflection_tof"]
+    if len(edges) != 1:
+        raise ValueError("MR mirror assembly requires one OA exit to MR entry connection")
+    edge = edges[0]
+    original_edge = next(check for check in source["connection_checks"]
+                         if check["connection_id"] == edge["connection_id"])
+    edge["gap_mm"] = original_edge["gap_mm"] - sum((after - before) * normal
+        for after, before, normal in zip(measured.translation_mm, original.translation_mm,
+                                        original_edge["upstream_outward_normal"], strict=True))
+    return compile_assembly_layout(composition, components)
 
 
 def solve_mirror_seed(
