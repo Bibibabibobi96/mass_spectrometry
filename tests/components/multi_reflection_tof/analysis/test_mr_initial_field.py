@@ -100,7 +100,7 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
                 parent_pitch = [.8, 2., 1.25] if varied else [1.] * 3
                 local_pitch = [.4, .8, .35] if varied else [.5] * 3
                 grid = plan_five_region_mirror_grid(geometry, parent_box, margin_mm=5.,
-                                                     parent_pitch_mm=parent_pitch, local_pitch_mm=local_pitch)
+                                                     parent_pitch_mm=parent_pitch, local_pitches_mm=[local_pitch] * 5)
                 request["grid"] = dict(parent=grid["parent"], windows={"five_region_margin_mm": 5.})
                 by_z = grid["windows"][::-1]
                 cuts = [w["active_box_mm"][2][1] for w in by_z[:-1]]

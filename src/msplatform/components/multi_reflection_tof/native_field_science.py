@@ -227,15 +227,17 @@ def _solid_aabb(solid: dict[str, Any]) -> list[float]:
 
 def plan_five_region_mirror_grid(
     geometry: dict[str, Any], parent_box_mm: list[float], *, margin_mm: float,
-    parent_pitch_mm: list[float], local_pitch_mm: list[float], phase_y_mm: float = 0.0,
+    parent_pitch_mm: list[float], local_pitches_mm: list[list[float]], phase_y_mm: float = 0.0,
+    turn_bands_mm: tuple[tuple[float, float], tuple[float, float]] | None = None,
 ) -> dict[str, Any]:
     """Project five local windows on the resolved geometry and requested meshes.
 
-    Their overlapping solve boxes are distinct from their field-selection ranges.
-    No coordinates here predict the energy-dependent particle turning points.
+    Pitches follow native selection order (positive turn through negative turn).
+    Supplied turning bands come from the previous sampled field, not the geometry.
     """
-    pitches = (parent_pitch_mm, local_pitch_mm)
-    if any(len(pitch) != 3 or any(_finite(v) <= 0 for v in pitch) for pitch in pitches):
+    pitches = local_pitches_mm[::-1]
+    if len(pitches) != 5 or any(len(pitch) != 3 or any(_finite(v) <= 0 for v in pitch)
+                                for pitch in (parent_pitch_mm, *pitches)):
         raise ValueError("five-region pitches require three positive spacings in mm")
     if _finite(margin_mm) <= 0:
         raise ValueError("five-region margin must be positive")
@@ -245,7 +247,6 @@ def plan_five_region_mirror_grid(
     _grid_shape(parent_box_mm, parent_pitch_mm)
     phase_y_mm = _finite(phase_y_mm)
     dec = lambda value: Decimal(str(value))
-    x_pitch, y_pitch, z_pitch = local_pitch_mm
 
     def lattice(value, axis, spacing, rounder):
         origin, pitch = dec(parent_box_mm[axis]), dec(spacing[axis])
@@ -254,39 +255,41 @@ def plan_five_region_mirror_grid(
     def nearest(value, spacing):
         return lattice(value, 2, spacing, lambda ratio: math.floor(ratio + Decimal("0.5")))
 
-    def validate_box(box):
+    def validate_box(box, spacing):
         if any(box[i] < parent_box_mm[i] or box[i + 3] > parent_box_mm[i + 3] for i in range(3)):
             raise ValueError("five-region solve box extends beyond its parent")
-        if min(_grid_shape(box, local_pitch_mm)) < 3:
+        if min(_grid_shape(box, spacing)) < 3:
             raise ValueError("five-region solve box has no room for interpolation support")
         return box
 
-    def solve_box(boxes, half_x):
+    def solve_box(boxes, half_x, spacing):
         raw = [0., min(b[1] for b in boxes) - margin_mm, min(b[2] for b in boxes) - margin_mm,
                half_x, max(b[4] for b in boxes) + margin_mm, max(b[5] for b in boxes) + margin_mm]
-        return validate_box([lattice(v, i % 3, local_pitch_mm, math.floor if i < 3 else math.ceil)
-                             for i, v in enumerate(raw)])
+        return validate_box([lattice(v, i % 3, spacing, math.floor if i < 3 else math.ceil)
+                             for i, v in enumerate(raw)], spacing)
 
     mirror_roles = ("mirror_electrodes", "mirror_ground_shields", "mirror_e_closures")
     central = [*geometry["central_ground_electrodes"], *geometry["stripe_electrodes"],
                *geometry["prism_ground_shields"],
                *(p for prism in geometry["prism_electrodes"] for p in prism["parts"])]
     central_bounds = [_solid_aabb(s) for s in central]
-    central_box = solve_box(central_bounds, max(max(abs(b[0]), abs(b[3])) for b in central_bounds) + margin_mm)
+    central_box = solve_box(central_bounds, max(max(abs(b[0]), abs(b[3])) for b in central_bounds) + margin_mm,
+                            pitches[2])
     half_x = max(abs(geometry["mirror_slot"][0]), abs(geometry["mirror_slot"][3])) + margin_mm
     ground_z = [z for s in geometry["central_ground_electrodes"] if (z := _section_z(s, phase_y_mm))]
     stripe_z = [z for s in geometry["stripe_electrodes"] if (z := _section_z(s, phase_y_mm))]
     if not ground_z or not stripe_z:
         raise ValueError("five-region phase plane must cross central ground and Stripe bodies")
 
-    def side(sign):
+    def side(sign, turn_pitch, bridge_pitch):
         def reflect(interval):
             return interval if sign > 0 else (-interval[1], -interval[0])
 
         mirrors = [s for role in mirror_roles for s in geometry[role] if reflect((s["box"][2], s["box"][5]))[0] > 0]
         if not mirrors:
             raise ValueError("five-region layout has no resolved mirror on one side")
-        mirror_box = solve_box([s["box"] for s in mirrors], half_x)
+        solids = [s["box"] for s in mirrors]
+        mirror_box = solve_box(solids, half_x, turn_pitch)
         ground = max(reflect(z)[1] for z in ground_z)
         stripe_limits = [reflect(z)[0] for z in stripe_z if reflect(z)[0] > 0]
         if not stripe_limits:
@@ -301,18 +304,18 @@ def plan_five_region_mirror_grid(
             midpoint = (lower + upper) / 2.0
             coarse_node = nearest(midpoint, parent_pitch_mm)
             target = coarse_node if lower < coarse_node < upper else midpoint
-            node = nearest(sign * target, local_pitch_mm)
+            node = nearest(sign * target, bridge_pitch)
             if not lower < node * sign < upper:
-                node = nearest(sign * midpoint, local_pitch_mm)
+                node = nearest(sign * midpoint, bridge_pitch)
             if not lower < node * sign < upper:
                 raise ValueError("five-region grid has no interior bridge node in a resolved gap")
             limits.append(node)
-        bridge_box = list(mirror_box)
+        bridge_box = solve_box(solids, half_x, bridge_pitch)
         bridge_box[2], bridge_box[5] = sorted(limits)
-        return mirror_box, validate_box(bridge_box)
+        return mirror_box, validate_box(bridge_box, bridge_pitch)
 
-    negative, negative_bridge = side(-1)
-    positive, positive_bridge = side(1)
+    negative, negative_bridge = side(-1, pitches[0], pitches[1])
+    positive, positive_bridge = side(1, pitches[4], pitches[3])
     boxes = [negative, negative_bridge, central_box, positive_bridge, positive]
     overlaps = [(max(a[2], b[2]), min(a[5], b[5]))
                 for a, b in zip(boxes[:-1], boxes[1:], strict=True)]
@@ -320,21 +323,33 @@ def plan_five_region_mirror_grid(
     # actual negative-side geometry also has room for those interfaces.
     positive_cuts = [nearest((lo + hi) / 2.0, parent_pitch_mm) for lo, hi in overlaps[2:]]
     cuts = [-positive_cuts[1], -positive_cuts[0], *positive_cuts]
+    first, last = negative[2] + 2 * pitches[0][2], positive[5] - 2 * pitches[4][2]
+    if turn_bands_mm is not None:
+        (left_min, left_max), (right_min, right_max) = (tuple(map(_finite, band)) for band in turn_bands_mm)
+        if not first <= left_min <= left_max < 0 < right_min <= right_max <= last:
+            raise ValueError("sampled turns extend beyond the usable outer mirror windows")
     for i, (low, high) in enumerate(overlaps):
-        if not low + z_pitch < cuts[i] < high - z_pitch:
+        support = max(pitches[i][2], pitches[i + 1][2])
+        low, high = low + support, high - support
+        if turn_bands_mm is not None and i == 0:
+            low = max(low, left_max)
+        if turn_bands_mm is not None and i == 3:
+            high = min(high, right_min)
+        if not low < high:
+            raise ValueError("five-region handoff lacks interpolation support or cannot cover the sampled turns")
+        if not low < cuts[i] < high:
             cuts[i] = (low + high) / 2.0
-    if any(not lo + z_pitch < cut < hi - z_pitch for cut, (lo, hi) in zip(cuts, overlaps, strict=True)):
-        raise ValueError("five-region handoff lacks interpolation support in the adjacent overlap")
-    endpoints = [negative[2] + 2 * z_pitch, *cuts, positive[5] - 2 * z_pitch]
+    endpoints = [first, *cuts, last]
     if any(a >= b for a, b in zip(endpoints[:-1], endpoints[1:], strict=True)):
         raise ValueError("five-region handoffs must be ordered from negative to positive z")
     labels = ("mirror_turn_negative", "stripe_mirror_bridge_negative", "central_transport",
               "stripe_mirror_bridge_positive", "mirror_turn_positive")
     # Inclusive first-match ownership: the higher-z window wins a shared endpoint.
     windows = [
-        dict(name=name, box_mm=box, pitch_mm=list(local_pitch_mm), parent_label="parent",
-             active_box_mm=[[-box[3] + 2 * x_pitch, box[3] - 2 * x_pitch],
-                            [box[1] + 2 * y_pitch, box[4] - 2 * y_pitch], [low, high]])
-        for name, box, low, high in zip(labels[::-1], boxes[::-1], endpoints[-2::-1], endpoints[:0:-1], strict=True)
+        dict(name=name, box_mm=box, pitch_mm=list(spacing), parent_label="parent",
+             active_box_mm=[[-box[3] + 2 * spacing[0], box[3] - 2 * spacing[0]],
+                            [box[1] + 2 * spacing[1], box[4] - 2 * spacing[1]], [low, high]])
+        for name, box, spacing, low, high in zip(labels[::-1], boxes[::-1], local_pitches_mm,
+                                                endpoints[-2::-1], endpoints[:0:-1], strict=True)
     ]
     return dict(parent=dict(box_mm=list(parent_box_mm), pitch_mm=list(parent_pitch_mm)), windows=windows)

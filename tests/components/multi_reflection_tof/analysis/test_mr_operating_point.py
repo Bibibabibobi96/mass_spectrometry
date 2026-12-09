@@ -131,6 +131,43 @@ class OperatingPointTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "no retained first mirror turn"):
             mirror_turning_bands(field, (1., 0., 0., 0.), (121.,), margin_mm=0.)
 
+    def test_five_pa_grid_uses_separate_pitches_and_contains_sampled_turns(self):
+        import numpy as np
+        from msplatform.components.multi_reflection_tof.mirror_sampled_axis import AxisFieldResponseBasis
+        from msplatform.components.multi_reflection_tof.native_field_science import plan_five_region_mirror_grid
+
+        def solid(z_min, z_max):
+            return {"box": [-8., -16., z_min, 8., 16., z_max]}
+
+        mirror = [(110., 119.), (132., 141.), (156., 165.), (180., 189.), (202., 211.)]
+        geometry = dict(mirror_slot=[-8., -20., -211., 8., 20., 211.],
+                        central_ground_electrodes=[solid(-31., 31.)],
+                        stripe_electrodes=[solid(-85., -78.), solid(78., 85.)],
+                        mirror_electrodes=[solid(a, b) for a, b in mirror] + [solid(-b, -a) for a, b in mirror],
+                        mirror_ground_shields=[], mirror_e_closures=[], prism_ground_shields=[], prism_electrodes=[])
+        z = np.arange(-240., 241.)
+        field = AxisFieldResponseBasis(z, np.column_stack((-2. * z, np.zeros((z.size, 3)))), 1.)
+        bands = mirror_turning_bands(field, (1., 0., 0., 0.), (111.**2, 180.**2), margin_mm=1.)
+        pitches = [[.25] * 3, [.5] * 3, [1.] * 3, [.5] * 3, [.25] * 3]
+        bounds = [0., -80., -240., 32., 80., 240.]
+        settings = dict(parent_pitch_mm=[4.] * 3, local_pitches_mm=pitches, margin_mm=12.)
+        initial = plan_five_region_mirror_grid(geometry, bounds, **settings)["windows"]
+        refined = plan_five_region_mirror_grid(geometry, bounds, turn_bands_mm=bands, **settings)["windows"]
+        self.assertEqual([w["pitch_mm"] for w in refined], pitches)
+        self.assertLess(refined[0]["active_box_mm"][2][0], initial[0]["active_box_mm"][2][0])
+        self.assertGreater(refined[-1]["active_box_mm"][2][1], initial[-1]["active_box_mm"][2][1])
+        for window, band in zip((refined[-1], refined[0]), bands, strict=True):
+            lower, upper = window["active_box_mm"][2]
+            self.assertLessEqual(lower, band[0])
+            self.assertGreaterEqual(upper, band[1])
+        for high, low in zip(refined[:-1], refined[1:], strict=True):
+            cut = high["active_box_mm"][2][0]
+            self.assertEqual(cut, low["active_box_mm"][2][1])
+            self.assertLess(high["box_mm"][2], cut)
+            self.assertGreater(low["box_mm"][5], cut)
+        with self.assertRaisesRegex(ValueError, "cannot cover the sampled turns"):
+            plan_five_region_mirror_grid(geometry, bounds, turn_bands_mm=((-181., -95.), (95., 181.)), **settings)
+
     def test_mirror_starts_from_observed_focus_and_mr_axial_velocity(self):
         from msplatform.analysis.oa_focus_events import focus_plane_measurements
         from msplatform.contracts.particle_physics import AMU_KG, ELEMENTARY_CHARGE_C

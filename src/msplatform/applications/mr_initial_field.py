@@ -141,17 +141,14 @@ def _compile_mirror_request(request: Mapping[str, Any], *, response_group: str, 
     windows = grid["windows"]
     if isinstance(windows, Mapping) and set(windows) == {"five_region_margin_mm"}:
         widths = target["windows"]
-        if (len(widths) != 5 or any(not isinstance(w, Mapping) or set(w) != {"pitch_mm"} for w in widths)
-                or not isinstance(widths[0]["pitch_mm"], list) or len(widths[0]["pitch_mm"]) != 3):
+        if len(widths) != 5 or any(not isinstance(w, Mapping) or set(w) != {"pitch_mm"} for w in widths):
             raise ValueError("geometry-derived five regions require five uncropped target grids")
-        pitch = widths[0]["pitch_mm"]
-        if any(w["pitch_mm"] != pitch for w in widths):
-            raise ValueError("geometry-derived five regions require one common local pitch vector")
-        for spacing in (grid["parent"]["pitch_mm"], pitch):
+        pitches = [w["pitch_mm"] for w in widths]
+        for spacing in (grid["parent"]["pitch_mm"], *pitches):
             validate_generation_grid_pitch(numerical_model, spacing)
         projected = plan_five_region_mirror_grid(
             geometry, parent_box, parent_pitch_mm=grid["parent"]["pitch_mm"],
-            local_pitch_mm=pitch, margin_mm=windows["five_region_margin_mm"],
+            local_pitches_mm=pitches, margin_mm=windows["five_region_margin_mm"],
         )
         windows = projected["windows"]
     if not isinstance(windows, list) or len(windows) != len(target["windows"]):
