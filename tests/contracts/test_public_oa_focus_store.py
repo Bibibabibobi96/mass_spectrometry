@@ -22,6 +22,7 @@ class PublicOaFocusStoreTests(unittest.TestCase):
         from io import StringIO
         from msplatform import cli
         from msplatform.applications.oa_focus_submission import _main
+        from msplatform.execution.context import execution_context_from_record
         from msplatform.compute import oa_focus as public_types
         from msplatform.inputs import oa_focus_request as input_types
 
@@ -36,8 +37,16 @@ class PublicOaFocusStoreTests(unittest.TestCase):
             ("oa-focus-mr-handoff", "oa_focus_handoff.publish_focus_handoff", "FocusMrHandoffRequest",
              {"accepted_flight_manifest": {"sha256": "accepted"}}, None),
         )
-        request_path, store_path, host_path, output = map(Path, ("frozen request.json", "store root",
-                                                               "frozen host.json", "result file.json"))
+        temporary = tempfile.TemporaryDirectory(prefix="oa-focus-submit-")
+        self.addCleanup(temporary.cleanup)
+        root = Path(temporary.name)
+        request_path, store_path, host_path, output = (
+            root / name for name in ("frozen request.json", "store root", "frozen host.json", "result file.json")
+        )
+        host_path.write_text(json.dumps({key: str(root / key) for key in
+            ("workspace", "python_executable", "powershell_executable", "host_state_path", "policy_path")}),
+            encoding="utf-8")
+        expected_context = execution_context_from_record(host_path)
         for command, owner, name, inputs, prefix in routes:
             with self.subTest(command=command):
                 request_type = getattr(input_types, name)
@@ -48,6 +57,7 @@ class PublicOaFocusStoreTests(unittest.TestCase):
                     "campaign": {"sha256": "campaign"}, "release_spec": {"sha256": "release"},
                 }
                 record.update(inputs)
+                request_path.write_text(json.dumps(record), encoding="utf-8")
                 expected_inputs = dict(record)
                 if "runtime_controller" in expected_inputs:
                     expected_inputs["runtime_controller"] = Path(expected_inputs["runtime_controller"])
@@ -60,18 +70,13 @@ class PublicOaFocusStoreTests(unittest.TestCase):
                 if prefix:
                     argv += [keys[prefix]]
                     public += ["--" + prefix.replace("_", "-"), keys[prefix]]
-                with patch("msplatform.io.strict_json.load_json_object", side_effect=lambda _: dict(record)) as read, \
-                        patch("msplatform.execution.context.execution_context_from_record") as context, \
-                        patch("msplatform.storage.ArtifactStore") as store, \
-                        patch("msplatform.execution.recorded_file_removal.write_json_atomic") as sink, \
-                        patch("msplatform.applications." + owner) as stage:
+                with patch("msplatform.applications." + owner) as stage:
                     for status, code in (("success", 0), ("failed", 1), ("interrupted", 1), ("cancelled", 1),
                                          ("unknown", 2)):
                         payload = {"status": status, "manifest": {"path": "结果.json"}}
                         stage.return_value = payload
                         for entry in (_main, cli.main):
-                            for mock in (read, context, store, stage, sink):
-                                mock.reset_mock()
+                            stage.reset_mock()
                             with redirect_stdout(StringIO()) as out, redirect_stderr(StringIO()) as err:
                                 try:
                                     actual = entry(argv if entry is _main else public)
@@ -81,19 +86,19 @@ class PublicOaFocusStoreTests(unittest.TestCase):
                             self.assertEqual(json.loads(out.getvalue()), payload)
                             if code == 2:
                                 self.assertIn("unsupported execution status", err.getvalue())
-                            read.assert_called_once_with(request_path)
-                            context.assert_called_once_with(host_path)
-                            store.assert_called_once_with(store_path.absolute())
-                            stage.assert_called_once_with(request_type(**expected_inputs), context=context.return_value,
-                                                          artifact_store=store.return_value, run_id="child-id", **keys)
-                            sink.assert_called_once_with(output, payload)
+                            stage.assert_called_once()
+                            actual_store = stage.call_args.kwargs["artifact_store"]
+                            self.assertEqual(actual_store.root, store_path.resolve())
+                            stage.assert_called_once_with(request_type(**expected_inputs), context=expected_context,
+                                                          artifact_store=actual_store, run_id="child-id", **keys)
+                            self.assertEqual(json.loads(output.read_text(encoding="utf-8")), payload)
                     stage.side_effect = ValueError("foreign Store source")
-                    sink.reset_mock()
+                    output.unlink()
                     with redirect_stdout(StringIO()) as out, redirect_stderr(StringIO()) as err:
                         self.assertEqual(_main(argv), 2)
                     self.assertEqual(out.getvalue(), "")
                     self.assertIn("foreign Store source", err.getvalue())
-                    sink.assert_not_called()
+                    self.assertFalse(output.exists())
 
     def test_inert_geometry_uses_selected_run_outputs_and_private_work(self):
         import subprocess
