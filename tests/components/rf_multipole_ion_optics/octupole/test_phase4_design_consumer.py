@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Any
 
 from msplatform.inputs.rf_runtime import resolve_runtime_profile
-from msplatform.contracts.particle_count_policy import validate_prefix_particle_sources
+from msplatform.io.rf_transport_source import read_recorded_rf_source
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[4] / "src" / "msplatform" / "components" / "rf_multipole"
@@ -62,17 +62,17 @@ class CurrentRuntimeConsumerTests(unittest.TestCase):
                     str(
                         REPO_ROOT
                         / "src/msplatform/components/rf_multipole/config/sources/"
-                        "rf_multipole_family_mother_sample_v1_100.csv"
+                        "rf_multipole_family_mother_sample_v1_100.parquet"
                     ),
-                    "0125C3AB02B2321EF26A3A913CF6EC04325FD0D48597D2CB439D0CE42411662F",
+                    "77A3CFE1B1F345F340C7209BA964F5F3D345B3B80CA90F6652FE526765BDAEB1",
                 ),
                 (
                     str(
                         REPO_ROOT
                         / "src/msplatform/components/rf_multipole/config/sources/"
-                        "rf_multipole_family_mother_sample_v1_1000.csv"
+                        "rf_multipole_family_mother_sample_v1_1000.parquet"
                     ),
-                    "CE68A6B47DC5726D9C45CBE28E4397A2321D782FAED265067824891AAF4D0FBF",
+                    "090C119F132E50AE9376131D4843735DDAD2EEF5F920D182AA5D5AABE79D4A78",
                 ),
             },
         )
@@ -128,20 +128,35 @@ class CurrentRuntimeConsumerTests(unittest.TestCase):
         n1000 = profiles['family_mother_sample_v1_n1000']
         self.assertEqual(
             n100["sha256"],
-            "0125C3AB02B2321EF26A3A913CF6EC04325FD0D48597D2CB439D0CE42411662F",
+            "77A3CFE1B1F345F340C7209BA964F5F3D345B3B80CA90F6652FE526765BDAEB1",
         )
         self.assertEqual(
             n1000["sha256"],
-            "CE68A6B47DC5726D9C45CBE28E4397A2321D782FAED265067824891AAF4D0FBF",
+            "090C119F132E50AE9376131D4843735DDAD2EEF5F920D182AA5D5AABE79D4A78",
         )
-        validate_prefix_particle_sources(
-            REPO_ROOT / n100["path"],
-            REPO_ROOT / n1000["path"],
-            expected_n100_sha256=n100["sha256"],
-            expected_n1000_sha256=n1000["sha256"],
-        )
+        rows_by_count = {}
+        for count, profile, receipt_sha in (
+            (100, n100, "F17E9E4F9F93A3464353FD40EB7FDCCCE2AEE474E20D12BE276A18C3D6B08054"),
+            (1000, n1000, "50CD24E78E5093CEEEE31A9F73EFA826E8366CEB3432331542BBF969C92764AB"),
+        ):
+            path = REPO_ROOT / profile["path"]
+            receipt_binding = profile["recorded_source_receipt"]
+            self.assertEqual(receipt_binding["sha256"], receipt_sha)
+            receipt, rows = read_recorded_rf_source(
+                path, REPO_ROOT / receipt_binding["path"],
+                expected_receipt_sha256=receipt_sha,
+            )
+            self.assertEqual(profile["canonical_table_format"], "release_state_parquet_v1")
+            self.assertEqual(profile["particle_count"], count)
+            self.assertEqual(receipt["particle_source"]["path"], path.name)
+            for field in ("sha256", "canonical_table_format", "particle_count",
+                          "canonical_states_sha256", "ordered_particle_ids_sha256"):
+                self.assertEqual(receipt["particle_source"][field], profile[field])
+            self.assertEqual(len(rows), count)
+            rows_by_count[count] = rows
+        self.assertEqual(rows_by_count[100], rows_by_count[1000][:100])
 
-    def test_volume_snapshot_runtime_binds_csv_and_generator_receipt(self) -> None:
+    def test_volume_snapshot_runtime_binds_parquet_and_generator_receipt(self) -> None:
         resolved = resolve_runtime_profile(
             REPO_ROOT,
             "rf_multipole_ion_optics",
@@ -149,6 +164,8 @@ class CurrentRuntimeConsumerTests(unittest.TestCase):
         )
         source = resolved["particle_source"]
         self.assertEqual(source["profile_id"], "octupole_continuous_axial_volume_snapshot_v1_n100")
+        self.assertEqual(Path(source["path"]).suffix, ".parquet")
+        self.assertEqual(source["canonical_table_format"], "release_state_parquet_v1")
         self.assertIn("volume_snapshot_receipt", source)
         receipt = source["volume_snapshot_receipt"]
         self.assertTrue(Path(receipt["path"]).is_file())
