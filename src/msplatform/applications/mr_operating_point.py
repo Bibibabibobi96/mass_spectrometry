@@ -425,7 +425,7 @@ def plan_first_prism_seed(store, drift: Workpoint):
 
 def second_prism_entry_from_trace(
     directory, *, reference_particle_id: int, to_mr: RigidTransform,
-    mirror_interface_id: str, second_prism_entry_id: str,
+    mirror_interface_id: str, second_prism_entry_id: str, physical_model: dict, plane_tolerance_mm: float,
 ):
     """Read P2's reference state from one continuous original-birth particle product.
 
@@ -433,7 +433,12 @@ def second_prism_entry_from_trace(
     outbound and return observations on it prove a reversal without imposing
     a nominal turn position. The result is a measurement, never a new birth.
     """
+    from msplatform.components.multi_reflection_tof.prism_handoff import prism_station_bounds
     from msplatform.results.particle_data import read_particle_data
+
+    if not math.isfinite(plane_tolerance_mm) or plane_tolerance_mm <= 0:
+        raise ValueError("second-prism entry needs a positive finite plane tolerance")
+    y_min, y_max, entry_z, _ = prism_station_bounds(physical_model, "second_prism")
 
     data = read_particle_data(directory)
     if (data["metadata"]["frame_id"] != to_mr.from_frame_id
@@ -454,7 +459,11 @@ def second_prism_entry_from_trace(
                 returned = row["time_s"]
         elif (row["surface_id"] == second_prism_entry_id and returned is not None
               and row["time_s"] > returned and axial > 0.0):
-            return row
+            _, y, z = to_mr.transform_position(FramedPosition(
+                to_mr.from_frame_id, tuple(value * 1e3 for value in row["position_m"]))).coordinates_mm
+            if y_min <= y <= y_max and math.isclose(z, entry_z, rel_tol=0.0, abs_tol=plane_tolerance_mm):
+                return row
+            raise ValueError("second-prism observation is outside the resolved upstream prism entrance")
     raise ValueError("second-prism entry lacks a same-particle outbound and return mirror observation")
 
 

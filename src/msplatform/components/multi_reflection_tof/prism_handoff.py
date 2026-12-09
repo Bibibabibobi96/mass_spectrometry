@@ -41,6 +41,20 @@ def prism_handoff_event_prefix(events: list[dict[str, Any]], *, clean_phase: boo
         return events[:planes[0]+1]
     return events[:turns[0] + 1]
 
+def prism_station_bounds(contract: dict[str, Any], prism: str) -> tuple[float, float, float, float]:
+    """Return the clearance envelope (y min/max, z min/max) at a named prism."""
+    electrode_id = contract["prism_transport"][prism]["electrode_id"]
+    geometry = contract["prisms"]
+    electrode, = (row for row in geometry["electrodes"] if row["id"] == electrode_id)
+    shield, = (row for row in geometry["ground_shields"] if row["station"] == electrode["station"])
+    y, z = zip(*((_finite(y, "prism clearance y"), _finite(z, "prism clearance z"))
+                 for y, z in shield["prism_clearance_polygon_yz_mm"]), strict=True)
+    bounds = min(y), max(y), min(z), max(z)
+    if not bounds[0] < bounds[1] or not bounds[2] < bounds[3]:
+        raise ModelContractError("prism clearance envelope must have positive y and z extent")
+    return bounds
+
+
 def audit_two_prism_voltage_definition(contract: dict[str, Any]) -> dict[str, Any]:
     """Classify whether the two pre-Stripe prism voltages are structurally defined.
 
