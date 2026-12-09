@@ -190,9 +190,16 @@ def publish_oa_focus_workpoint(
     pose, axial_energy = place_observed_oa_focus(
         measured, birth, symmetry_axis_point=symmetry_axis_point, oa_pose=oa_pose,
     )
+    observation = next(row for row in measured["selected_focus_states"] if row["particle_id"] == reference_particle_id)
+    position = pose.transform_position(FramedPosition(measured["frame_id"],
+                                                       tuple(1000. * x for x in observation["position_m"])))
+    velocity = pose.transform_vector(FramedVector(measured["frame_id"], tuple(observation["velocity_m_s"])))
     write_json_atomic(work / "oa_focus.json", {
         "oa_pose": pose.to_contract(), "reference_particle_id": reference_particle_id,
         "axial_energy_per_charge_v": axial_energy,
+        "reference_state": dict(frame_id=position.frame_id, position_mm=position.coordinates_mm,
+                                velocity_m_s=velocity.components, mass_kg=birth["mass_kg"],
+                                charge_state=birth["charge_state"]),
     })
     return publish_workpoint(store, work, design, Step.OA_FOCUS, None,
                              run_id=run_id, required_assets=field_assets)
@@ -356,6 +363,53 @@ def publish_drift_period_workpoint(store, work, mirror: Workpoint, *, run_id: st
         write_json_atomic(work / "drift_period.json", dict(result, response_run=response_run))
         return publish_workpoint(store, work, saved.design, Step.DRIFT_PERIOD, saved,
                                  run_id=run_id, required_assets=(response["asset_id"],))
+
+
+def plan_first_prism_seed(store, drift: Workpoint):
+    """Seed P1 from the measured focus and geometry, not a frozen nominal launch."""
+    from msplatform.assembly.resolve_assembly import read_current_assembly_plan
+    from msplatform.components.multi_reflection_tof.prism_analytic import solve_triangular_prism_seed
+    from msplatform.contracts.particle_physics import ELEMENTARY_CHARGE_C
+    from msplatform.inputs.mr_physical_model import read_current_physical_model
+    from msplatform.io.strict_json import load_json_object
+
+    with ExitStack() as held:
+        current = held.enter_context(hold_published_workpoint(store, drift.run))
+        if current != drift or current.step is not Step.DRIFT_PERIOD:
+            raise ValueError("first prism requires the sealed drift-period workpoint")
+        mirror = held.enter_context(hold_published_workpoint(store, current.previous_run))
+        oa = held.enter_context(hold_published_workpoint(store, mirror.previous_run))
+        if (mirror.step, oa.step) != (Step.MIRROR, Step.OA_FOCUS) or mirror.design != oa.design or oa.design != drift.design:
+            raise ValueError("first prism requires the same measured OA focus")
+        focus = load_json_object(store.inspect_run(oa.run) / "oa_focus.json")["reference_state"]
+        inputs = held.enter_context(store.claim_verified(oa.design.inputs))
+        contract = read_current_physical_model(inputs / "physical_model.json").document
+        assembly = held.enter_context(store.claim_verified(oa.design.assembly))
+        composition = read_current_assembly_plan(load_json_object(assembly / "composition_plan.json"))["composition"]
+    mr, = (row for row in composition["instances"] if row["component_id"] == "multi_reflection_tof")
+    to_mr = RigidTransform.from_contract(mr["transform"]).inverse()
+    x, y, z = to_mr.transform_position(FramedPosition(focus["frame_id"], tuple(focus["position_mm"]))).coordinates_mm
+    _, vy, vz = to_mr.transform_vector(FramedVector(focus["frame_id"], tuple(focus["velocity_m_s"]))).components
+    block = contract["prism_transport"]
+    reference = block["first_prism"]
+    prism, = (row for row in contract["prisms"]["electrodes"] if row["id"] == reference["electrode_id"])
+    left, right = sorted(prism["x_bands_mm"])
+    front, back = prism["polygons_yz_mm"]
+    if front != back or not left[1] < x < right[0]:
+        raise ValueError("first-prism planar seed needs matched faces and a reference ray inside the gap")
+    triangle = list(zip(front[::2], front[1::2], strict=True))
+    energy = focus["mass_kg"] * (vy**2 + vz**2) / (2 * abs(focus["charge_state"]) * ELEMENTARY_CHARGE_C)
+    slow = block["energy_partition"]["drift_kinetic_energy_ev"]
+    if not 0 < slow < energy:
+        raise ValueError("first-prism drift-energy target lies outside the measured planar energy")
+    bounds = block["two_prism_injection_l0"]["voltage_polarity_contract"]["current_initial_search_window_v"]["prism_1"]
+    sign = 1 if focus["charge_state"] > 0 else -1
+    if sign < 0:
+        bounds = (-bounds[1], -bounds[0])
+    z_sign = reference["entry_reference"]["direction_project"][2]
+    target = (math.sqrt(slow / energy), math.copysign(math.sqrt(1. - slow / energy), z_sign))
+    return solve_triangular_prism_seed(triangle, (y, z), (vy, vz), target, energy,
+                                     charge_sign=sign, voltage_bounds_v=bounds)
 
 
 @contextmanager

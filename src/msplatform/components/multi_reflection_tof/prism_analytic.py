@@ -414,6 +414,38 @@ def hard_boundary_bias_for_face_order_and_target_direction_v(
     return charge_sign * (energy - inside_energy)
 
 
+def solve_triangular_prism_seed(
+    triangle_yz_mm, ray_origin_yz_mm, incident_direction_yz, target_direction_yz,
+    kinetic_energy_per_charge_v, *, charge_sign, voltage_bounds_v,
+) -> TriangularHardBoundaryTrace:
+    """Choose the unique allowed analytic bias that reaches the requested direction."""
+    vertices = _triangle_vertices(triangle_yz_mm)
+    origin = _point_yz(ray_origin_yz_mm, "prism incident position")
+    incident = _unit_yz(incident_direction_yz, "prism incident direction")
+    target = _unit_yz(target_direction_yz, "prism target direction")
+    low, high = (_number(x, "prism voltage bound") for x in voltage_bounds_v)
+    if not low < high:
+        raise PrismAnalyticError("prism voltage bounds must increase")
+    _, entry = _first_triangle_edge_hit(origin, incident, vertices)
+    solutions = []
+    for exit_edge in (index for index in range(3) if index != entry):
+        try:
+            bias = hard_boundary_bias_for_face_order_and_target_direction_v(vertices, incident, target,
+                kinetic_energy_per_charge_v, entry_edge_index=entry, exit_edge_index=exit_edge, charge_sign=charge_sign)
+            if low <= bias <= high:
+                ray = trace_triangular_hard_boundary_prism(vertices, origin, incident, kinetic_energy_per_charge_v,
+                                                          bias, charge_sign=charge_sign)
+                if (ray.status == "transmitted" and ray.entry_edge_index == entry and ray.exit_edge_index == exit_edge
+                    and all(math.isclose(found, wanted, rel_tol=0., abs_tol=1e-10)
+                            for found, wanted in zip(ray.resulting_unit_direction_yz, target, strict=True))):
+                    solutions.append(ray)
+        except PrismAnalyticError:
+            continue
+    if len(solutions) != 1:
+        raise PrismAnalyticError("prism requires one transmitted ray within the declared voltage bounds")
+    return solutions[0]
+
+
 def _unit_yz(value: Any, label: str) -> tuple[float, float]:
     y, z = _point_yz(value, label)
     magnitude = math.hypot(y, z)
