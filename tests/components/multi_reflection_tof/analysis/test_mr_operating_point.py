@@ -188,14 +188,21 @@ class OperatingPointTests(unittest.TestCase):
                 exit_surface_id="exit", focus_surface_id="focus", exit_z_m=0.,
                 focus_z_m=-.010, plane_tolerance_m=1e-8)
 
-        pose, energy = place_observed_oa_focus(
-            analyze([exit_event, focus_event]), birth, symmetry_axis_point=axis_point, oa_pose=mount)
+        mr_identity = RigidTransform.identity("mr")
+        pose, _, energy = place_observed_oa_focus(
+            analyze([exit_event, focus_event]), birth, symmetry_axis_point=axis_point, oa_pose=mount, mr_pose=mr_identity)
         self.assertEqual(pose.transform_position(FramedPosition("oa", (2., 3., -10.))), axis_point)
         expected = 0.5 * birth["mass_kg"] * 100.**2 / (2. * ELEMENTARY_CHARGE_C)
         self.assertAlmostEqual(energy, expected)
+        rotated = RigidTransform("mr", "assembly", ((0, 0, 1), (0, 1, 0), (-1, 0, 0)), (6., 7., 8.))
+        _, observed, rotated_energy = place_observed_oa_focus(
+            analyze([exit_event, focus_event]), birth, symmetry_axis_point=rotated.transform_position(axis_point),
+            oa_pose=mount.then(rotated), mr_pose=rotated)
+        self.assertNotAlmostEqual(abs(observed["velocity_m_s"][2]), 100.)
+        self.assertAlmostEqual(rotated_energy, expected)
         with self.assertRaisesRegex(ValueError, "no observed focus crossing"):
             place_observed_oa_focus(
-                analyze([exit_event]), birth, symmetry_axis_point=axis_point, oa_pose=mount)
+                analyze([exit_event]), birth, symmetry_axis_point=axis_point, oa_pose=mount, mr_pose=mr_identity)
 
     def test_traces_and_cold_reads_actual_oa_stage_without_a_private_format(self):
         from math import pi, sqrt
@@ -242,12 +249,14 @@ class OperatingPointTests(unittest.TestCase):
                 products.mkdir()
                 write_particle_data(products, result, metadata=metadata)
                 mount = RigidTransform("oa", "mr", ((1, 0, 0), (0, 1, 0), (0, 0, 1)), (0, 0, 0))
-                self.assertEqual(publish_oa_focus_workpoint(
-                    store, work, design, run_id=run, reference_particle_id=1,
-                    exit_surface_id="exit", focus_surface_id="focus", exit_z_m=0., focus_z_m=-.003,
-                    plane_tolerance_m=1e-9, symmetry_axis_point=FramedPosition("mr", (0., 0., 10.)),
-                    oa_pose=mount, field_assets=(assets[2],),
-                ), run)
+                with patch("msplatform.applications.mr_operating_point._mr_mount",
+                           return_value=RigidTransform.identity("mr")):
+                    self.assertEqual(publish_oa_focus_workpoint(
+                        store, work, design, run_id=run, reference_particle_id=1,
+                        exit_surface_id="exit", focus_surface_id="focus", exit_z_m=0., focus_z_m=-.003,
+                        plane_tolerance_m=1e-9, symmetry_axis_point=FramedPosition("mr", (0., 0., 10.)),
+                        oa_pose=mount, field_assets=(assets[2],),
+                    ), run)
             cold = ArtifactStore(root / "store")
             with hold_published_workpoint(cold, run) as point:
                 self.assertEqual(point.step, Step.OA_FOCUS)
@@ -258,6 +267,7 @@ class OperatingPointTests(unittest.TestCase):
                 self.assertEqual(proof["reference_state"]["frame_id"], "mr")
                 self.assertAlmostEqual(proof["reference_state"]["position_mm"][2], 10.)
                 self.assertAlmostEqual(proof["reference_state"]["velocity_m_s"][2], -speed)
+                self.assertAlmostEqual(proof["mirror_axial_energy_per_charge_v"], 4000.)
                 self.assertEqual(read_particle_data(published / "particle_data")["events"], result.events)
                 self.assertIn(assets[2], json.loads((published / "run_manifest.json").read_text())["required_assets"])
                 cold.collect(target_bytes=1)

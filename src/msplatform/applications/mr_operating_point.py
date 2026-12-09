@@ -93,8 +93,8 @@ def align_oa_focus(
 
 def place_observed_oa_focus(
     measurements: Mapping, reference_birth: Mapping, *,
-    symmetry_axis_point: FramedPosition, oa_pose: RigidTransform,
-) -> tuple[RigidTransform, float]:
+    symmetry_axis_point: FramedPosition, oa_pose: RigidTransform, mr_pose: RigidTransform,
+) -> tuple[RigidTransform, dict, float]:
     """Use the selected focus-plane observation, not a terminal state or ideal seed."""
     from msplatform.contracts.particle_physics import AMU_KG, kinetic_energy_ev_from_speed_m_s
 
@@ -113,12 +113,15 @@ def place_observed_oa_focus(
     frame = measurements["frame_id"]
     focus = FramedPosition(frame, tuple(1e3 * x for x in observation["position_m"]))
     pose = align_oa_focus(focus, symmetry_axis_point, oa_pose)
-    axial_speed = pose.transform_vector(
-        FramedVector(frame, tuple(observation["velocity_m_s"]))
-    ).components[2]
-    return pose, kinetic_energy_ev_from_speed_m_s(
+    position = pose.transform_position(focus)
+    velocity = pose.transform_vector(FramedVector(frame, tuple(observation["velocity_m_s"])))
+    axial_speed = mr_pose.inverse().transform_vector(velocity).components[2]
+    reference = dict(frame_id=position.frame_id, position_mm=position.coordinates_mm,
+                     velocity_m_s=velocity.components, mass_kg=reference_birth["mass_kg"], charge_state=charge_state)
+    return pose, reference, kinetic_energy_ev_from_speed_m_s(
         reference_birth["mass_kg"] / AMU_KG, abs(axial_speed)
     ) / charge_state
+
 
 
 class Step(str, Enum):
@@ -163,6 +166,16 @@ def publish_workpoint(store, work, design: Design, step: Step, previous: Workpoi
     return run
 
 
+def _mr_mount(store, design: Design) -> RigidTransform:
+    from msplatform.assembly.resolve_assembly import read_current_assembly_plan
+    from msplatform.io.strict_json import load_json_object
+
+    with store.claim_verified(design.assembly) as assembly:
+        composition = read_current_assembly_plan(load_json_object(assembly / "composition_plan.json"))["composition"]
+    mr, = (row for row in composition["instances"] if row["component_id"] == "multi_reflection_tof")
+    return RigidTransform.from_contract(mr["transform"])
+
+
 def publish_oa_focus_workpoint(
     store, work, design: Design, *, run_id: str, reference_particle_id: int,
     exit_surface_id: str, focus_surface_id: str,
@@ -187,19 +200,13 @@ def publish_oa_focus_workpoint(
         exit_surface_id=exit_surface_id, focus_surface_id=focus_surface_id,
         exit_z_m=exit_z_m, focus_z_m=focus_z_m, plane_tolerance_m=plane_tolerance_m,
     )
-    pose, axial_energy = place_observed_oa_focus(
+    pose, reference, axial_energy = place_observed_oa_focus(
         measured, birth, symmetry_axis_point=symmetry_axis_point, oa_pose=oa_pose,
+        mr_pose=_mr_mount(store, design),
     )
-    observation = next(row for row in measured["selected_focus_states"] if row["particle_id"] == reference_particle_id)
-    position = pose.transform_position(FramedPosition(measured["frame_id"],
-                                                       tuple(1000. * x for x in observation["position_m"])))
-    velocity = pose.transform_vector(FramedVector(measured["frame_id"], tuple(observation["velocity_m_s"])))
     write_json_atomic(work / "oa_focus.json", {
         "oa_pose": pose.to_contract(), "reference_particle_id": reference_particle_id,
-        "axial_energy_per_charge_v": axial_energy,
-        "reference_state": dict(frame_id=position.frame_id, position_mm=position.coordinates_mm,
-                                velocity_m_s=velocity.components, mass_kg=birth["mass_kg"],
-                                charge_state=birth["charge_state"]),
+        "mirror_axial_energy_per_charge_v": axial_energy, "reference_state": reference,
     })
     return publish_workpoint(store, work, design, Step.OA_FOCUS, None,
                              run_id=run_id, required_assets=field_assets)
@@ -261,7 +268,7 @@ def solve_mirror_seed(
         if saved != oa or saved.step is not Step.OA_FOCUS:
             raise ValueError("mirror seed requires the sealed OA focus result")
         record = load_json_object(store.inspect_run(saved.run) / "oa_focus.json")
-        center = record["axial_energy_per_charge_v"]
+        center = record["mirror_axial_energy_per_charge_v"]
     low_offset, high_offset = energy_offsets_v
     energies = center + low_offset, center, center + high_offset
     if not all(math.isfinite(energy) for energy in energies) or not 0 < energies[0] < center < energies[-1]:
@@ -299,7 +306,7 @@ def publish_sampled_mirror_workpoint(
     with hold_published_workpoint(store, oa.run) as saved:
         if saved != oa or saved.step is not Step.OA_FOCUS:
             raise ValueError("sampled mirror requires the sealed OA focus result")
-        center = load_json_object(store.inspect_run(saved.run) / "oa_focus.json")["axial_energy_per_charge_v"]
+        center = load_json_object(store.inspect_run(saved.run) / "oa_focus.json")["mirror_axial_energy_per_charge_v"]
     low, high = energy_offsets_v
     if not all(math.isfinite(value) for value in (low, center, high, slope_step_v, slope_tolerance_per_v)):
         raise ValueError("sampled mirror energies and tolerances must be finite")
@@ -367,7 +374,6 @@ def publish_drift_period_workpoint(store, work, mirror: Workpoint, *, run_id: st
 
 def plan_first_prism_seed(store, drift: Workpoint):
     """Seed P1 from the measured focus and geometry, not a frozen nominal launch."""
-    from msplatform.assembly.resolve_assembly import read_current_assembly_plan
     from msplatform.components.multi_reflection_tof.prism_analytic import solve_triangular_prism_seed
     from msplatform.contracts.particle_physics import ELEMENTARY_CHARGE_C
     from msplatform.inputs.mr_physical_model import read_current_physical_model
@@ -384,10 +390,7 @@ def plan_first_prism_seed(store, drift: Workpoint):
         focus = load_json_object(store.inspect_run(oa.run) / "oa_focus.json")["reference_state"]
         inputs = held.enter_context(store.claim_verified(oa.design.inputs))
         contract = read_current_physical_model(inputs / "physical_model.json").document
-        assembly = held.enter_context(store.claim_verified(oa.design.assembly))
-        composition = read_current_assembly_plan(load_json_object(assembly / "composition_plan.json"))["composition"]
-    mr, = (row for row in composition["instances"] if row["component_id"] == "multi_reflection_tof")
-    to_mr = RigidTransform.from_contract(mr["transform"]).inverse()
+        to_mr = _mr_mount(store, oa.design).inverse()
     x, y, z = to_mr.transform_position(FramedPosition(focus["frame_id"], tuple(focus["position_mm"]))).coordinates_mm
     _, vy, vz = to_mr.transform_vector(FramedVector(focus["frame_id"], tuple(focus["velocity_m_s"]))).components
     block = contract["prism_transport"]
