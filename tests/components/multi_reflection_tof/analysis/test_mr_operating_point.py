@@ -344,7 +344,7 @@ class OperatingPointTests(unittest.TestCase):
             ) as reader, patch("msplatform.inputs.mr_physical_model.read_current_physical_model",
                                return_value=SimpleNamespace(document={"model_fixture": True})), patch(
                 "msplatform.components.multi_reflection_tof.mirror_exact_k.solve_sampled_drift_period",
-                return_value=dict(calculated_period_ratio=2.5),
+                return_value=dict(calculated_period_ratio=2.5, voltages_v=(1.05, 0., 0., 0.)),
             ) as solver:
                 cold.mark_running(drift_run)
                 self.assertEqual(publish_drift_period_workpoint(cold, drift_work, mirror_point,
@@ -353,6 +353,16 @@ class OperatingPointTests(unittest.TestCase):
                 self.assertEqual(solver.call_args.args[2]["response_run"], response_run)
             with hold_published_workpoint(cold, drift_run) as drift:
                 self.assertEqual(drift, Workpoint(drift_run, design, Step.DRIFT_PERIOD, mirror_run))
+                tuned = json.loads((cold.inspect_run(drift_run) / "drift_period.json").read_text())
+                self.assertNotEqual(tuned["turning_bands_mm"], result["turning_bands_mm"])
+                expected = mirror_turning_bands(field, (1.05, 0., 0., 0.),
+                    result["energies_per_charge_v"], margin_mm=.01)
+                self.assertEqual(tuned["turning_bands_mm"], [list(band) for band in expected])
+            from msplatform.components.multi_reflection_tof.native_field_science import plan_five_region_mirror_grid
+            with patch("msplatform.components.multi_reflection_tof.native_field_science.plan_five_region_mirror_grid",
+                       wraps=plan_five_region_mirror_grid) as planner:
+                plan_refined_mirror_field(cold, drift, **mesh)
+                self.assertEqual(planner.call_args.kwargs["turn_bands_mm"], tuned["turning_bands_mm"])
             with self.assertRaisesRegex(ValueError, "saved sampled mirror"):
                 plan_refined_mirror_field(cold, point, **mesh)
             (published / "oa_focus.json").write_text("{}", encoding="utf-8")

@@ -340,7 +340,8 @@ def publish_sampled_mirror_workpoint(
             "voltages_v": volts, "energies_per_charge_v": energies,
             "normalized_period_slopes_per_v": fitted["normalized_period_slopes_per_v"],
             "reduced_period_mm_per_sqrt_v": fitted["reduced_periods_mm_per_sqrt_v"][1],
-            "turning_bands_mm": bands, "response_run": response_run, "fit_options": fit_options,
+            "turning_bands_mm": bands, "turning_margin_mm": margin_mm,
+            "response_run": response_run, "fit_options": fit_options,
         })
         return publish_workpoint(store, work, oa.design, Step.MIRROR, oa,
                                  run_id=run_id, required_assets=(response["asset_id"],))
@@ -367,7 +368,13 @@ def publish_drift_period_workpoint(store, work, mirror: Workpoint, *, run_id: st
         )
         contract = read_current_physical_model(source["physical_model"]["path"]).document
         result = solve_sampled_drift_period(contract, basis, upstream, e_bracket_v, e_tolerance_v=e_tolerance_v)
-        write_json_atomic(work / "drift_period.json", dict(result, response_run=response_run))
+        bands = mirror_turning_bands(
+            basis, result["voltages_v"], upstream["energies_per_charge_v"],
+            margin_mm=upstream["turning_margin_mm"],
+        )
+        write_json_atomic(work / "drift_period.json", dict(
+            result, response_run=response_run, turning_bands_mm=bands,
+        ))
         return publish_workpoint(store, work, saved.design, Step.DRIFT_PERIOD, saved,
                                  run_id=run_id, required_assets=(response["asset_id"],))
 
@@ -454,17 +461,18 @@ def hold_published_workpoint(store, run: str):
 
 
 def plan_refined_mirror_field(
-    store, mirror: Workpoint, *, parent_box_mm: list[float], parent_pitch_mm: list[float],
+    store, workpoint: Workpoint, *, parent_box_mm: list[float], parent_pitch_mm: list[float],
     local_pitches_mm: list[list[float]], margin_mm: float,
 ) -> dict:
     """Use the sealed mirror result and its own geometry to plan the next PA solve."""
     from msplatform.components.multi_reflection_tof.native_field_science import plan_five_region_mirror_grid
     from msplatform.io.strict_json import load_json_object
 
-    with hold_published_workpoint(store, mirror.run) as saved:
-        if saved != mirror or saved.step is not Step.MIRROR:
-            raise ValueError("regional mirror field needs the saved sampled mirror result")
-        result = load_json_object(store.inspect_run(saved.run) / "mirror.json")
+    with hold_published_workpoint(store, workpoint.run) as saved:
+        if saved != workpoint or saved.step not in (Step.MIRROR, Step.DRIFT_PERIOD):
+            raise ValueError("regional mirror field needs the saved sampled mirror or tuned drift result")
+        record = "mirror.json" if saved.step is Step.MIRROR else "drift_period.json"
+        result = load_json_object(store.inspect_run(saved.run) / record)
         with store.claim_verified(saved.design.assembly) as assembly:
             geometry = load_json_object(assembly / "geometry.json")
         return plan_five_region_mirror_grid(
