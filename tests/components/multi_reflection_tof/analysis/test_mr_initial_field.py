@@ -162,6 +162,21 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
                 boundary_mode="grounded_enclosure", collision_only=True,
             )
             self.assertEqual(occupancy["outer_ground_faces"], [])
+            parent = flight_plan["levels"]["parent"]
+            self.assertEqual(parent["pitch_mm"], [0.5, 1, 1])
+            self.assertEqual(occupancy["pitch_mm"], [0.5, 1, 0.5])
+            self.assertEqual(occupancy["dimensions"][2], 2 * parent["dimensions"][2] - 1)
+            rings = [row for row in occupancy["oa_bodies"] if row["name"].startswith("oa_ring_")]
+            self.assertEqual(len(rings), 15)
+            for row in rings:
+                lo, hi = row["box_mm"][2], row["box_mm"][5]
+                for shift in (0.0, 0.25):
+                    # Geometry can move off the parent lattice without moving
+                    # or regenerating the field grid.
+                    origin_z = parent["box_mm"][2]
+                    pitch_z = occupancy["pitch_mm"][2]
+                    self.assertGreaterEqual(math.floor((hi + shift - origin_z) / pitch_z)
+                                            - math.ceil((lo + shift - origin_z) / pitch_z), 1)
             oa_local_shift = flight_plan["candidate_authority"]["assembly"]["accelerator_resolved_electrodes"][
                 "local_to_pa_translation_mm"]
             self.assertEqual(occupancy["oa_project_offset_mm"], [a + b for a, b in zip(origin, oa_local_shift, strict=True)])

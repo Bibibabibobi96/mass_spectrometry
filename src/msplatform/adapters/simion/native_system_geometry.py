@@ -77,6 +77,18 @@ def build_static_c0_gem(
     analyzer_collision_ids = {}
     collision_ids = {}
     if collision_only:
+        # A Fly collision needs two marked rows. Subdivide only the axial
+        # spacing of this carrier so movable thin rings cannot drop to one row.
+        oa_rings = authority["assembly"]["accelerator_resolved_electrodes"]["rings"]
+        ring_thicknesses = [row["outer_box_mm"]["z_max_mm"] - row["outer_box_mm"]["z_min_mm"]
+                            for row in oa_rings]
+        if ring_thicknesses:
+            thickness = min(ring_thicknesses)
+            if not math.isfinite(thickness) or thickness <= 0:
+                raise ValueError("Collision rings require finite positive axial thickness.")
+            subdivisions = max(1, math.ceil(2 * pitch[2] / thickness))
+            pitch = [*pitch[:2], pitch[2] / subdivisions]
+            dimensions = _grid_shape(bounds, pitch)
         from msplatform.components.multi_reflection_tof.assembly_interface import _component_electrodes, _scientific_groups
 
         groups = _scientific_groups(geometry, _component_electrodes(geometry))
@@ -221,6 +233,7 @@ def build_static_c0_gem(
         "geom_compare_scope": "frozen physical expression only; no mesh/field/trajectory qualification",
     }
     if collision_only:
+        report["pitch_mm"] = pitch
         report["collision_native_ids"] = [
             dict(native_electrode_id=i, component_namespace="analyzer", electrode_group_id=group)
             for group, i in analyzer_collision_ids.items() if i in ids
