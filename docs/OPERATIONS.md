@@ -316,6 +316,8 @@ git diff --stat
 .\tools\repository\verify.ps1
 ```
 
+默认复用现有工作区和工作树，不为每个任务、代理或测试另建一份。只有确需隔离并行改动、且现有工作树不能复用时才新建；开工时明确负责人和回收条件。任务结束并保留必要的提交与验收证据后，立即用 `git worktree remove` 回收。仍在使用或有未保存改动的工作树不强删。
+
 独立工作树复用其他checkout的Python 3.11时，提交前将该解释器目录置于当前进程PATH首位；
 提交钩子依次选择本checkout的`.venv`和PATH中的`python`并验证版本。
 
