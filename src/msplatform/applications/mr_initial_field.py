@@ -55,9 +55,10 @@ def _box(value: object) -> list[float]:
     return [float(v) for v in value]
 
 
-def _compile_mirror_request(request: Mapping[str, Any], *, response_group: str, numerical_contract: object) -> dict[str, Any]:
+def _compile_mirror_request(request: Mapping[str, Any], *, response_group: str, numerical_contract: object,
+                            exact_k_record: object | None) -> dict[str, Any]:
     required = {"schema_version", "role", "physical_model", "oa_component_contract",
-                "oa_geometry_profile_id", "composition_plan", "oa_provider_plan", "exact_k_manifest",
+                "oa_geometry_profile_id", "composition_plan", "oa_provider_plan",
                 "diagnostic_ground_oa_detector", "grid", "surface_allowance_bytes_per_level",
                 "resource_budget", "resource_limits", "refine_iteration_budget"}
     if (not isinstance(request, Mapping) or set(request) != required
@@ -65,16 +66,14 @@ def _compile_mirror_request(request: Mapping[str, Any], *, response_group: str, 
             or request["role"] != "mr_mirror_response_field_request"
             or request["diagnostic_ground_oa_detector"] is not True):
         raise ValueError("mirror response request requires its exact closed diagnostic contract")
-    names = ("physical_model", "oa_component_contract", "composition_plan", "oa_provider_plan", "exact_k_manifest")
+    names = ("physical_model", "oa_component_contract", "composition_plan", "oa_provider_plan")
     paths = {name: _input(request[name], name) for name in names}
     model = read_current_physical_model(paths["physical_model"]).document
-    point = load_managed_exact_k_operating_point(paths["exact_k_manifest"], paths["physical_model"])
     numerical_path = _input(numerical_contract, 'numerical_contract')
     numerical_model = read_current_physical_model(numerical_path).document
     numerical = numerical_model["simion"]["numerical_profiles"]["native_static_field"]
-    # Exact-K is admitted against the original physical model above. This
-    # operation may replace only the mesh layout, whose pitches and bounds
-    # are checked below and whose source bytes are recorded separately.
+    # This operation may replace only the mesh layout, whose pitches and
+    # bounds are checked below and whose source bytes are recorded separately.
     downstream = copy.deepcopy(numerical_model)
     original_layout = model["simion"]["numerical_profiles"]["native_static_field"]
     downstream_layout = downstream["simion"]["numerical_profiles"]["native_static_field"]
@@ -108,12 +107,6 @@ def _compile_mirror_request(request: Mapping[str, Any], *, response_group: str, 
     ids = [item["component_electrode_id"] for item in components]
     if len(set(ids)) != len(ids):
         raise ValueError("initial OA geometry has ambiguous electrode identities")
-    scale = model["simion"]["nonaccelerator_scale"]
-    if isinstance(scale, bool) or not isinstance(scale, (int, float)) or not math.isfinite(scale) or scale <= 0:
-        raise ValueError("initial mirror requires the positive frozen physical voltage scale")
-    mirror = [float(v) * float(scale) for v in point.design.electrode_voltages_v]
-    if len(mirror) != 5 or any(not math.isfinite(v) for v in mirror):
-        raise ValueError("admitted exact-K source must contain five finite mirror voltages")
     grid = request["grid"]
     if not isinstance(grid, Mapping) or set(grid) != {"parent", "windows"}:
         raise ValueError("initial field requires explicit parent and ordered windows")
@@ -232,12 +225,19 @@ def _compile_mirror_request(request: Mapping[str, Any], *, response_group: str, 
         retained += levels[label]["final_retained_estimate_bytes"]
     inputs = {k: str(v) for k, v in paths.items()}
     inputs.update(numerical_contract=str(paths.get("numerical_contract", paths["physical_model"])), initial_field_compiler=str(Path(__file__).resolve()))
+    records = {k: copy.deepcopy(dict(request[k])) for k in names}
+    protected = [str(p) for p in paths.values()]
+    if exact_k_record is not None:
+        exact_k = _input(exact_k_record, "exact_k_manifest")
+        inputs["exact_k_manifest"] = str(exact_k)
+        records["exact_k_manifest"] = copy.deepcopy(dict(exact_k_record))
+        protected.extend((str(exact_k), str(exact_k.parent)))
     plan = dict(schema_version=1, role="mrtof_mirror_response_basis_plan", operation="refine", run_id=None,
         initial_bare_mirror=False,
         qualification="paired_mirror_response_basis__not_an_operating_point_or_native_qualification",
         project="multi_reflection_tof", inputs=inputs,
-        source_records={k: copy.deepcopy(dict(request[k])) for k in names},
-        protected_paths=[str(p) for p in paths.values()] + [str(paths["exact_k_manifest"].parent), str(Path(__file__).resolve())],
+        source_records=records,
+        protected_paths=[*protected, str(Path(__file__).resolve())],
         candidate_authority=authority,
         resolved_geometry=geometry, levels=levels, window_labels=labels, execution_order=order,
         target_layout=copy.deepcopy(target), committed_new_bytes=peak, final_retained_estimate_bytes=retained,
@@ -253,7 +253,31 @@ def _compile_mirror_request(request: Mapping[str, Any], *, response_group: str, 
 
 
 def compile_mirror_response_request(request: Mapping[str, Any]) -> dict[str, Any]:
-    """Compile four paired-mirror response plans; no field is produced here."""
+    """Preserve exact-K admission for the existing continuation route."""
+    if not isinstance(request, Mapping) or "exact_k_manifest" not in request or "physical_model" not in request:
+        raise ValueError("continuation mirror response requires its exact-K source and physical model")
+    base = dict(request)
+    exact_k = base.pop("exact_k_manifest")
+    physical = _input(base["physical_model"], "physical_model")
+    model = read_current_physical_model(physical).document
+    point = load_managed_exact_k_operating_point(_input(exact_k, "exact_k_manifest"), physical)
+    scale = model["simion"]["nonaccelerator_scale"]
+    if isinstance(scale, bool) or not isinstance(scale, (int, float)) or not math.isfinite(scale) or scale <= 0:
+        raise ValueError("initial mirror requires the positive frozen physical voltage scale")
+    mirror = [float(v) * float(scale) for v in point.design.electrode_voltages_v]
+    if len(mirror) != 5 or any(not math.isfinite(v) for v in mirror):
+        raise ValueError("admitted exact-K source must contain five finite mirror voltages")
+    return _compile_mirror_responses(base, exact_k_record=exact_k)
+
+
+def compile_geometry_mirror_responses(request: Mapping[str, Any]) -> dict[str, Any]:
+    """Compile isolated mirror drives from geometry before any operating point exists."""
+    if not isinstance(request, Mapping) or request.get("role") != "mr_geometry_mirror_response_field_request":
+        raise ValueError("expected a geometry-first mirror response request")
+    return _compile_mirror_responses(dict(request, role="mr_mirror_response_field_request"), exact_k_record=None)
+
+
+def _compile_mirror_responses(request: Mapping[str, Any], *, exact_k_record: object | None) -> dict[str, Any]:
     if (not isinstance(request, Mapping) or request.get('role') != 'mr_mirror_response_field_request'
             or request.get('response_groups') != ['B', 'C', 'D', 'E']
             or type(request.get('basis_normalization_v')) not in (int, float)
@@ -266,7 +290,8 @@ def compile_mirror_response_request(request: Mapping[str, Any]) -> dict[str, Any
     base.pop('response_groups')
     base.pop('basis_normalization_v')
     maximum = base.pop('maximum_committed_new_bytes')
-    plans = {group: _compile_mirror_request(base, response_group=group, numerical_contract=numerical_contract)
+    plans = {group: _compile_mirror_request(base, response_group=group, numerical_contract=numerical_contract,
+                                            exact_k_record=exact_k_record)
              for group in ('B', 'C', 'D', 'E')}
     total = sum(plan['committed_new_bytes'] for plan in plans.values())
     if total > maximum:

@@ -149,6 +149,22 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
                        basis_normalization_v=10000., numerical_contract=request['physical_model'],
                        maximum_committed_new_bytes=10**14)
         result = initial.compile_mirror_response_request(request)
+        geometry_request = dict(request, role="mr_geometry_mirror_response_field_request")
+        geometry_request.pop("exact_k_manifest")
+        with patch.object(initial, "load_managed_exact_k_operating_point", side_effect=AssertionError("K not solved")):
+            fresh = initial.compile_geometry_mirror_responses(geometry_request)
+        self.assertEqual(fresh["committed_new_bytes"], result["committed_new_bytes"])
+        for group, geometry_plan in fresh["plans"].items():
+            continued = result["plans"][group]
+            for key in ("levels", "resolved_geometry", "execution_order", "candidate_authority"):
+                self.assertEqual(geometry_plan[key], continued[key])
+            self.assertNotIn("exact_k_manifest", geometry_plan["source_records"])
+        with self.assertRaisesRegex(ValueError, "continuation mirror response requires"):
+            initial.compile_mirror_response_request(geometry_request)
+        with self.assertRaisesRegex(ValueError, "expected a geometry-first mirror response request"):
+            initial.compile_geometry_mirror_responses(request)
+        with self.assertRaisesRegex(ValueError, "exact closed diagnostic contract"):
+            initial.compile_geometry_mirror_responses(dict(geometry_request, exact_k_manifest=request["exact_k_manifest"]))
         self.assertEqual(list(result['plans']), ['B', 'C', 'D', 'E'])
         for index, (group, plan) in enumerate(result['plans'].items(), 1):
             volts = plan['candidate_authority']['analyzer_electrode_voltages_v']
