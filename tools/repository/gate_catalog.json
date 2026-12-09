@@ -8546,6 +8546,7 @@
       "repository_gate_group": "regression",
       "owner_kind": "component",
       "matches": [
+        {"prefix": "tests/components/dual_cone_tandem_quadrupole/", "reason": "dual_cone_test_changed"},
         {"exact": "tests/test_support/standalone_lua.py", "reason": "standalone_lua_test_helper_changed"},
         {
           "exact": "src/msplatform/applications/comsol_gas_flow.py",

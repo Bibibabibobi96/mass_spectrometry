@@ -2415,6 +2415,19 @@ ConvertTo-Json -InputObject $results -Depth 16 -Compress
                 self.assertTrue(all((REPO_ROOT / module).is_file() for module in selected["Modules"]))
                 self.assertEqual(len(selected["Modules"]), len(set(selected["Modules"])))
 
+    def test_dual_cone_test_changes_select_owning_static_gate(self) -> None:
+        paths = ["tests/components/dual_cone_tandem_quadrupole/" + name for name in (
+            "test_gas_flow_contract.py", "test_project_contract.py", "test_simion_layer.py")]
+        with tempfile.TemporaryDirectory(prefix="dual_cone_test_plan_") as directory:
+            for index, path in enumerate(paths):
+                with self.subTest(path=path):
+                    request = Path(directory) / f"plan_{index}.json"
+                    write_planned_request(REPO_ROOT, request, [path])
+                    stages = {row["name"]: row for row in json.loads(
+                        request.read_text(encoding="utf-8-sig"))["stages"] if row["selected"]}
+                    self.assertEqual(stages["dual_cone_tandem_quadrupole_static"]["command"]["script"],
+                                     "tools/repository/dual_cone_verify.ps1")
+
     def test_standalone_lua_helper_selects_its_software_consumers(self) -> None:
         with tempfile.TemporaryDirectory(prefix="standalone_lua_plan_") as directory:
             request = Path(directory) / "plan.json"
