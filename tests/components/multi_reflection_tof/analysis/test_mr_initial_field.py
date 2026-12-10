@@ -137,6 +137,7 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
             "simion.exe", "births.json", "field_request.json", "off.json", "on.json"))
         for path in (binary, source, off, on):
             path.write_text("{}", encoding="utf-8")
+        source.write_text(json.dumps({"rows": [{"particle_id": 91}]}), encoding="utf-8")
         author.write_text(json.dumps({key:self.request[key] for key in
                                      ("physical_model", "composition_plan")}), encoding="utf-8")
         context = SimpleNamespace(tools={"simion": binary})
@@ -168,7 +169,9 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
         product = dict(metadata={})
         traced = dict(status="success", required_output_paths=["fixture"], manifest_extra_fields={
             "products":{"trajectory": product}})
-        field_pair = (object(), object())
+        field_geometry = dict(two_prism_low_field_reference_section=dict(
+            axis="z", open_project_z_interval_mm=[12., 18.], reference_plane_project_z_mm=15.))
+        field_pair = (dict(geometry=field_geometry), object())
         calls = []
         def solve_fields(*args, **kwargs):
             self.assertEqual(kwargs["field_manifests"], {"off": off})
@@ -230,7 +233,7 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
             phase_origin = prepare.call_args.kwargs["mirror_turn"]
             self.assertEqual(phase_origin["particle_id"], 91)
             self.assertEqual(phase_origin["frame_id"], planner.call_args.kwargs["geometry"]["native_frame_id"])
-            self.assertIn("p2_low_field_reference", actual_planes)
+            self.assertEqual(actual_planes["p2_low_field_reference"].center_mm[2], 15.)
             self.assertIn("mirror_cycle_counter.lua", prepare.call_args.kwargs["native_sources"])
             self.assertEqual(measure.call_args.args[0], session.result_dir / "particle_data")
             self.assertEqual(measure.call_args.kwargs["reference_particle_id"], 91)
@@ -246,27 +249,31 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "no bound detector"):
             read_native_events([log], 1., [91], [1], detector_instance=None)
 
-    def test_p2_observer_rebuilds_with_the_current_prism_and_mirror_geometry(self):
+    def test_p2_observer_uses_resolved_reference_interval_and_current_mirror_bounds(self):
         from copy import deepcopy
         from msplatform.inputs.mr_physical_model import read_current_physical_model
 
         model = read_current_physical_model(self.request["physical_model"]["path"]).document
+        field = dict(two_prism_low_field_reference_section=dict(
+            axis="z", open_project_z_interval_mm=[9., 11.], reference_plane_project_z_mm=10.))
         first_plane, first = operating.second_prism_phase_origin_observation(
-            model, frame_id="fixture", reference_particle_id=691)
+            model, field, frame_id="fixture", reference_particle_id=691)
         modified = deepcopy(model)
-        p2_electrode_id = modified["prism_transport"]["second_prism"]["electrode_id"]
-        electrode, = (item for item in modified["prisms"]["electrodes"] if item["id"] == p2_electrode_id)
-        shield, = (item for item in modified["prisms"]["ground_shields"] if item["station"] == electrode["station"])
-        shield["cross_aperture"]["z_mm"][1] += 8.
         modified["mirror"]["electrode_thicknesses_mm"][-1] += 11.
+        field["two_prism_low_field_reference_section"].update(
+            open_project_z_interval_mm=[10., 18.], reference_plane_project_z_mm=14.)
         second_plane, second = operating.second_prism_phase_origin_observation(
-            modified, frame_id="fixture", reference_particle_id=691)
-        self.assertAlmostEqual(second_plane.center_mm[2] - first_plane.center_mm[2], 4.)
+            modified, field, frame_id="fixture", reference_particle_id=691)
+        self.assertEqual((first_plane.center_mm[2], second_plane.center_mm[2]), (10., 14.))
         self.assertAlmostEqual(second["mirror_regions"]["positive"]["z_max_mm"] -
                                first["mirror_regions"]["positive"]["z_max_mm"], 11.)
         self.assertAlmostEqual(second["mirror_regions"]["negative"]["z_min_mm"] -
                                first["mirror_regions"]["negative"]["z_min_mm"], -11.)
         self.assertEqual(second["target_half_oscillation_count"], first["target_half_oscillation_count"])
+        field["two_prism_low_field_reference_section"]["reference_plane_project_z_mm"] = 18.
+        with self.assertRaisesRegex(ValueError, 'resolved P2 reference section'):
+            operating.second_prism_phase_origin_observation(
+                modified, field, frame_id="fixture", reference_particle_id=691)
 
     def test_passive_plane_uses_the_existing_accepted_step_reader(self):
         from msplatform.adapters.simion.tracing_observations import read_plane_observations

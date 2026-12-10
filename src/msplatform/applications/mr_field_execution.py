@@ -876,24 +876,9 @@ def trace_prism_transport(context, *, artifact_store, drift, field_manifests, fi
             dict(p1=seed.prism_bias_v, p2=base[PS_GROUPS['p2'][0] - 1], s1=s1, s2=s2),
             mirror_voltages_v=[0., *drift_result['voltages_v']])
         field_request = dict(field_request, analyzer_voltages_v=voltages['analyzer_electrode_voltages_v'])
-        planes = prism_transport_observation_planes(model, frame_id=frame)
-        phase_plane, phase_origin = second_prism_phase_origin_observation(
-            model, frame_id=frame, reference_particle_id=reference_particle_id)
-        planes[phase_origin['arm_observation_id']] = phase_plane
-        geometry = dict(role='simion_assembly_pulse_geometry', composition_plan=composition,
-                        native_frame_id=frame, birth_instance_id=oa, ideal_surface_projections=[],
-                        passive_observation_planes={mr: planes})
-        observations = dict(plane_observations=[
-            dict(schema_version=3, observation_id=name, source_instance_id=mr, surface_id=name,
-                 particle_id=reference_particle_id, max_records=max_plane_records)
-            for name in planes], observation_times_us=[])
-        plan = plan_assembly_pulse_trace(particles=load_json_object(Path(source_record['path'])), geometry=geometry,
-            drive=drive, clock_records=clock_records, propagation=propagation, observations=observations, numerics=numerics)
-        if reference_particle_id not in {row['particle_id'] for row in plan['rows']}:
+        particles = load_json_object(Path(source_record['path']))
+        if reference_particle_id not in {row['particle_id'] for row in particles['rows']}:
             raise ValueError('MR prism transport reference particle is absent from the frozen birth cohort')
-        ids = ('raster_world_collision', 'build_world_collision', 'build_tracing_iob', 'verify_tracing_iob', 'fly')
-        plan['expected_operation_ids'] = ids
-        physical_sha = canonical_json_sha256(dict(field_request=field_request, drive=drive))
 
         if set(field_manifests) != {'off', 'on'}:
             field_manifests = solve_transport_fields(context, artifact_store=artifact_store,
@@ -904,6 +889,22 @@ def trace_prism_transport(context, *, artifact_store, drift, field_manifests, fi
                          for key in ('off', 'on')]
         fields = hold_transport_fields(held, artifact_store, field_manifests=field_manifests,
             field_request=field_request, drive=drive, oa_instance=oa, oa_electrodes=oa_electrodes)
+        planes = prism_transport_observation_planes(model, frame_id=frame)
+        phase_plane, phase_origin = second_prism_phase_origin_observation(
+            model, fields[0]['geometry'], frame_id=frame, reference_particle_id=reference_particle_id)
+        planes[phase_origin['arm_observation_id']] = phase_plane
+        geometry = dict(role='simion_assembly_pulse_geometry', composition_plan=composition,
+                        native_frame_id=frame, birth_instance_id=oa, ideal_surface_projections=[],
+                        passive_observation_planes={mr: planes})
+        observations = dict(plane_observations=[
+            dict(schema_version=3, observation_id=name, source_instance_id=mr, surface_id=name,
+                 particle_id=reference_particle_id, max_records=max_plane_records)
+            for name in planes], observation_times_us=[])
+        plan = plan_assembly_pulse_trace(particles=particles, geometry=geometry,
+            drive=drive, clock_records=clock_records, propagation=propagation, observations=observations, numerics=numerics)
+        ids = ('raster_world_collision', 'build_world_collision', 'build_tracing_iob', 'verify_tracing_iob', 'fly')
+        plan['expected_operation_ids'] = ids
+        physical_sha = canonical_json_sha256(dict(field_request=field_request, drive=drive))
 
         def execute(session):
             prepared = plan_transport_pulse(scalar_fields=fields, drive=drive,
