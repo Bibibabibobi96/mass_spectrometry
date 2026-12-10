@@ -218,16 +218,18 @@ COMSOL `gas_field` 及 SDS 输入身份；运行准入时在来源保护下重�
 
 ## 原生追踪的工程执行控制
 
-Python `calculate(request, tracing_execution={...})` 可显式提供 `unit_size`、
-`recovery_reference` 和 `dispatch_profiles`；CLI 对应 `--tracing-execution <json>`。
-旧 `--tracking-execution`、`tracking_execution=` 和 SIMION `track()` 公开名已退出，不能启动新运行。
-这些字段随执行和恢复记录保存。
-`recovery_reference` 是明确的历史轨迹 manifest 文件记录，运行时会在来源保护下验证；
-失败或中断 predecessor 的单位索引与所需记录须由封存停止证据保护；短进程 guard 和 RF→IP 公共 Store 惰性部分重放已验证；
-跨资产且缺独立来源保护的输入明确拒绝，商业原生重放未验证；
-单位划分保留原始粒子 ID 和完整母群，不把分批结果当作新出生。调度 profile 不改变科学缓存键；
-单位划分与恢复来源身份纳入追踪复用判断。当前仅支持单母群、非 discovery 的 SIMION 原生场链；
-参考、SDS、标量桥和多 case 等未接该控制的路径会提前拒绝。多单位碰撞的商业求解结果尚未验证。
+新运行默认单发。对可独立追踪的 SIMION 母群，使用 `tracing_execution={"parallel": true}`
+（CLI 传入 `--tracing-execution <json>`）显式开启并发。不需要填写批大小、批数或并发数；
+没有匹配的资源记录时，先跑首批，实测后只重划尚未启动的粒子。可传入 `dispatch_profiles` 提供已记录的资源资料。
+
+普通 SIMION 原生场追踪中途失败时，用相同的科学输入和原 Store，提交
+`{"recovery_reference":{"path":"<停止的原生 run_manifest.json 的绝对路径>","bytes":123,"sha256":"<文件 SHA-256>"}}`。
+不要同时填 `parallel` 或 `unit_size`。恢复按直接前序运行封存的粒子范围和 ID 重建原批次；
+只重跑没有完整退出证据的批次，已完成的批次不再启动。前序仍在写、最终分批未封存、
+记录被修改或科学输入不相同均拒绝。已有显式 `unit_size` 仍可用于固定分批，但恢复时必须与原范围一致。
+
+这里的失败恢复使用普通追踪入口 `trace_particles`，不是 OA–SRTOF 三域脉冲专用入口。
+旧 `--tracking-execution`、`tracking_execution=` 和 SIMION `track()` 公开名已退出。
 
 ## 独立 OA 焦点研究
 

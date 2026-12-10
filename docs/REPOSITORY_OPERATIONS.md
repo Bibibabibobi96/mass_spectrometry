@@ -548,7 +548,7 @@ establish the cause of the historical CI failure.
 停止后收尾分别由`ArtifactStore.recover_run_publication(run_id)`与`execution.owner.recover_managed_native_store_stage(store, stage, context=...)`承接父run和native stage；
 旧`execution.resume_run`、`execution.owner.resume_finalization`及公共PowerShell workflow adapter均已删除，execution不反向导入后端猜测策略。恢复核对原writer、发布记录、绑定和payload身份，不回调科学动作。
 Store writer锁、claim、reservation及原失败原因继续受保护；ready重读幂等，缺件、篡改或活动writer拒绝。
-不完整单元重跑用`track(..., recovery_reference=...)`的新运行身份，不能将其冒充收尾或native checkpoint。
+普通 SIMION 追踪用 `trace_particles(..., recovery_reference=...)` 建立新运行，只重跑前序未完成的批次；这不是原运行的发布收尾或求解器 checkpoint。
 
 `msplatform.capabilities.capabilities({"schema_version":1,"operation":...,"arguments":...}, environment=None)`复用实际纯
 provider／compiler／planner检验明确输入，不执行原生动作。规划参数及`software_scope`明确区别于执行API；
