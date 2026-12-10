@@ -323,7 +323,8 @@ def _execute_tracing_units(session, *, applicability_sha256, model, plan, design
                             compiled, field_workbench, borrowed, frozen, native_path, sources,
                             resource_names, small, records, limits, allow_asynchronous_io,
                             recovery, dispatch_profiles, executable_identity, ip_mr_admission=None, neutral_admission=None,
-                            discovery_resolver: Callable[..., dict] | None = None, dispatch_identity=None, initial_dispatch=None):
+                            discovery_resolver: Callable[..., dict] | None = None, dispatch_identity=None, initial_dispatch=None,
+                            tracing_identity: Callable[..., str] | None = None):
     """Prepare whole units, dispatch actual Fly operations, then collect once."""
     import json
     from msplatform.io.manifest_records import file_record,verify_record
@@ -451,6 +452,7 @@ def _execute_tracing_units(session, *, applicability_sha256, model, plan, design
             tail = plan['units'][1:]
             tail_rows = pending_rows(tail)
             index['units'].extend(tail_rows)
+            index['applicability_sha256'] = _require_admission(tracing_identity, 'tracing source identity')(plan)
             write_json_atomic(index_path, index)
             for unit, row in zip(tail, tail_rows, strict=True):
                 prepare_unit(unit, row)
@@ -1770,7 +1772,8 @@ def _execute_tracing_bound_source(session,*,source,model,document,compiled,geome
             compiled=compiled,field_workbench=field_workbench,borrowed=borrowed,frozen=frozen,
             native_path=native_path,sources=sources,resource_names=resource_names,small=small,
             records=records,limits=limits,allow_asynchronous_io=allow_asynchronous_io,
-            recovery=recovery,dispatch_profiles=dispatch_profiles,executable_identity=executable_identity,ip_mr_admission=ip_mr_admission,neutral_admission=neutral_admission, discovery_resolver=discovery_resolver, dispatch_identity=dispatch_identity, initial_dispatch=initial_dispatch)
+            recovery=recovery,dispatch_profiles=dispatch_profiles,executable_identity=executable_identity,ip_mr_admission=ip_mr_admission,neutral_admission=neutral_admission, discovery_resolver=discovery_resolver, dispatch_identity=dispatch_identity, initial_dispatch=initial_dispatch,
+            tracing_identity=tracing_identity)
     if neutral_code_guards:
         from msplatform.io.manifest_records import verify_record
         for record in neutral_code_guards:
