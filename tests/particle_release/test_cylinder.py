@@ -12,6 +12,7 @@ from msplatform.contracts.particle_physics import AMU_KG, BOLTZMANN_CONSTANT_J_K
 
 from msplatform.particle_release.cylinder import (
     apply_controlled_slow_energy_pair,
+    CONTROLLED_AXIS_PAIR_STRATEGY,
     GAUSSIAN_STRATEGY,
     HALTON_STRATEGY,
     THERMAL_TRANSVERSE_STRATEGY,
@@ -66,6 +67,43 @@ def thermal_spec(count: int = 100) -> dict:
         "axial_kinetic_energy": {"distribution": "positive_truncated_gaussian", "mean_ev": 5.0, "sigma_ev": 1.0},
         "transverse_temperature_k": 300.0}
     return spec
+
+
+class ControlledAxisPairReleaseTests(unittest.TestCase):
+    def test_exact_author_rows_round_trip_through_current_release_receipt(self):
+        from msplatform.io.release_state_table import read_release_state_table
+
+        default = halton_spec(3)
+        for axis, extent in (("z", 0.25), ("x", 0.75)):
+            with self.subTest(axis=axis):
+                spec = copy.deepcopy(default)
+                spec["sampling"].update(strategy=CONTROLLED_AXIS_PAIR_STRATEGY,
+                                        controlled_axis=axis, controlled_axis_half_span_mm=extent)
+                center = generate_release_states(default)[0]
+                rows = generate_release_states(spec)
+                position = f"{axis}_mm"
+                self.assertEqual(rows, [center, dict(center, particle_id=2, **{position: center[position]-extent}),
+                                        dict(center, particle_id=3, **{position: center[position]+extent})])
+                self.assertNotEqual(rows, generate_release_states(default))
+                with tempfile.TemporaryDirectory() as folder:
+                    root = Path(folder)
+                    authored, table, receipt = (root/"spec.json", root/"births.parquet", root/"receipt.json")
+                    authored.write_text(json.dumps(spec), encoding="utf-8")
+                    materialize_release_from_file(authored, table, receipt)
+                    verified = validate_materialized_release(receipt)
+                    self.assertEqual(verified["release_spec"], spec)
+                    self.assertEqual(read_release_state_table(table), rows)
+
+    def test_rejects_unset_or_invalid_extent_axis_and_non_triplet(self):
+        for count, axis, extent in ((2, "z", .1), (4, "z", .1), (3, True, .1),
+                                    (3, "q", .1), (3, "z", None), (3, "z", 0.),
+                                    (3, "z", .6), (3, "x", 1.01)):
+            with self.subTest(count=count, axis=axis, extent=extent):
+                spec = halton_spec(count)
+                spec["sampling"].update(strategy=CONTROLLED_AXIS_PAIR_STRATEGY,
+                                        controlled_axis=axis, controlled_axis_half_span_mm=extent)
+                with self.assertRaises(ValueError):
+                    validate_release_spec(spec)
 
 
 class ThermalTransverseCylinderTests(unittest.TestCase):

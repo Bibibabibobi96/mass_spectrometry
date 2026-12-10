@@ -16,6 +16,7 @@ from typing import Any, Callable, Mapping
 from ._history import receipt_reader
 from msplatform.io.file_identity import file_sha256
 from msplatform.particle_release.cylinder import (
+    CONTROLLED_AXIS_PAIR_STRATEGY,
     GAUSSIAN_STRATEGY,
     HALTON_STRATEGY,
     THERMAL_TRANSVERSE_STRATEGY,
@@ -78,6 +79,10 @@ RELEASE_HANDLER_REGISTRY: dict[tuple[str, str], ReleaseHandler] = {
         materialize_dotnet_box, validate_materialized_dotnet_box,
     ),
     ("cylinder", HALTON_STRATEGY): ReleaseHandler(
+        validate_cylinder_release_spec, generate_cylinder_release_states,
+        _materialize_cylinder, validate_materialized_cylinder_release,
+    ),
+    ("cylinder", CONTROLLED_AXIS_PAIR_STRATEGY): ReleaseHandler(
         validate_cylinder_release_spec, generate_cylinder_release_states,
         _materialize_cylinder, validate_materialized_cylinder_release,
     ),
