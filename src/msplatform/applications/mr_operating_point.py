@@ -519,6 +519,27 @@ def second_prism_entry_from_trace(
     raise ValueError("second-prism entry lacks a same-particle P1 exit and ordered mirror observations")
 
 
+def hold_first_prism_trajectory(held, store, reference, *, drift_run):
+    """Reopen the one registered continuous trajectory without copying particle data."""
+    from pathlib import Path
+    from msplatform.applications.mr_condition_sources import registered_native_manifest_record, same_stage_record
+    from msplatform.results.artifacts import open_artifact
+
+    path = Path(reference["manifest"]["path"])
+    record = registered_native_manifest_record(store, str(path))
+    status = store.native_run_status(path.parent.name)
+    if (not same_stage_record(record, reference["manifest"]) or status is None or status["state"] != "ready"):
+        raise ValueError("first prism requires its exact stopped trajectory in the same Store")
+    asset = status["asset_id"]
+    held.enter_context(store.claim(asset))
+    trajectory = open_artifact(reference, expected_kind="trajectory_result")
+    if (trajectory.producer["mode"] != "mr_prism_transport" or trajectory.producer["status"] != "success"
+            or trajectory.metadata.get("drift_workpoint") != drift_run
+            or trajectory.metadata.get("second_prism_entry", {}).get("surface_id") != "second_prism_entry"):
+        raise ValueError("first prism requires its successful matching P2 entry evidence")
+    return trajectory, asset
+
+
 @contextmanager
 def hold_published_workpoint(store, run: str):
     """Cold-open a successful same-Store step and hold its required assets."""
@@ -546,6 +567,9 @@ def hold_published_workpoint(store, run: str):
         response = store.native_run_status(data["response_run"])
         if response is None or response["state"] != "ready" or response["asset_id"] not in manifest["required_assets"]:
             raise ValueError(f"{step.value} workpoint lacks its retained regional response")
+    elif step is Step.FIRST_PRISM:
+        if not summary["previous_run"] or "first_prism.json" not in manifest["files"]:
+            raise ValueError("first prism workpoint lacks its trajectory reference")
     else:
         raise ValueError(f"{step.value} has no supported scientific result reader")
     design = Design(summary["assembly"], summary["conditions"])
@@ -554,6 +578,11 @@ def hold_published_workpoint(store, run: str):
     with ExitStack() as held:
         for asset in manifest["required_assets"]:
             held.enter_context(store.claim(asset))
+        if step is Step.FIRST_PRISM:
+            reference = load_json_object(root / "first_prism.json")["trajectory"]
+            _, asset = hold_first_prism_trajectory(held, store, reference, drift_run=summary["previous_run"])
+            if asset not in manifest["required_assets"]:
+                raise ValueError("first prism workpoint does not retain its native trajectory")
         yield Workpoint(run, design, step, summary["previous_run"])
 
 

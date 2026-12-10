@@ -142,7 +142,11 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
         context = SimpleNamespace(tools={"simion": binary})
         design = operating.Design("assembly", "inputs")
         drift = operating.Workpoint("drift", design, operating.Step.DRIFT_PERIOD, "mirror")
-        store, parent = SimpleNamespace(inspect_run=lambda run: self.root), {}
+        checkpoint = self.root / "checkpoint"
+        checkpoint.mkdir()
+        store, parent = SimpleNamespace(inspect_run=lambda run: self.root,
+            begin_run=lambda: ("first-prism", checkpoint), run_writer=lambda run: nullcontext(),
+            mark_running=lambda run: None), {}
         (self.root / "run_manifest.json").write_text('{}', encoding="utf-8")
         (self.root / "drift_period.json").write_text(json.dumps(dict(reference_particle_id=91,
             oa_focus_run="oa-focus", voltages_v=[-8, 17, 22, 31], stripe_seed_biases_v=[14, 15],
@@ -187,7 +191,7 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
             self.assertEqual(spec["operation_dependencies"]["fly"], ["verify_tracing_iob"])
             self.assertEqual(spec["expected_operation_ids"][0], "raster_world_collision")
             self.assertIs(spec["action"](session), traced)
-            self.assertEqual(product["metadata"]["second_prism_entry"], entry)
+            self.assertEqual(product["metadata"], dict(second_prism_entry=entry, drift_workpoint="drift"))
             return dict(status="success", manifest=refs[0])
         with (patch.object(operating, "hold_published_workpoint", return_value=nullcontext(drift)),
               patch.object(operating, "first_prism_seed", return_value=SimpleNamespace(prism_bias_v=-37.)) as seed,
@@ -203,13 +207,14 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
               patch.object(fields, "plan_transport_pulse", return_value={}) as prepare,
               patch.object(fields, "execute_transport_pulse", return_value=traced) as fly,
               patch.object(operating, "second_prism_entry_from_trace", return_value=entry) as measure,
-              patch("msplatform.results.artifacts.open_artifact", return_value="trajectory") as read):
+              patch.object(operating, "hold_first_prism_trajectory", return_value=(object(), "native-trajectory")) as read,
+              patch.object(operating, "publish_workpoint", return_value="first-prism") as publish):
             different_source = dict(options["source_record"], sha256="b"*64)
             with self.assertRaisesRegex(ValueError, "requires the original OA birth packet"):
                 fields.trace_prism_transport(context, approved_native=True,
                     **dict(options, source_record=different_source))
             scope.assert_not_called()
-            self.assertEqual(fields.trace_prism_transport(context, approved_native=True, **options), "trajectory")
+            self.assertEqual(fields.trace_prism_transport(context, approved_native=True, **options), "first-prism")
             scope.assert_called_once_with(store, task_key="mr-prism-transport", budget=700)
             self.assertEqual(parent["reported_status"], "success")
             self.assertEqual(held_geometry.call_args.args[2], "oa-focus")
@@ -223,8 +228,13 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
             self.assertIs(prepare.call_args.kwargs["scalar_fields"], field_pair)
             self.assertEqual(measure.call_args.args[0], session.result_dir / "particle_data")
             self.assertEqual(measure.call_args.kwargs["reference_particle_id"], 91)
-            read.assert_called_once_with({"manifest": refs[0], "product_id": "trajectory"},
-                                         expected_kind="trajectory_result")
+            reference = {"manifest": refs[0], "product_id": "trajectory"}
+            self.assertEqual(read.call_args.args[2], reference)
+            self.assertEqual(read.call_args.kwargs, {"drift_run": "drift"})
+            publish.assert_called_once_with(store, checkpoint, design, operating.Step.FIRST_PRISM, drift,
+                run_id="first-prism", required_assets=("native-trajectory",))
+            self.assertEqual(json.loads((checkpoint / "first_prism.json").read_text()), {"trajectory": reference})
+            self.assertEqual([p.name for p in checkpoint.iterdir()], ["first_prism.json"])
         log = self.root / "native.log"
         log.write_text("TRACE: detector_crossing ion=1 t=1 x=0 y=0 z=0\n", encoding="utf-8")
         with self.assertRaisesRegex(ValueError, "no bound detector"):

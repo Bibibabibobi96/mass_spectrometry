@@ -549,6 +549,48 @@ class OperatingPointTests(unittest.TestCase):
                         lambda saved: hold_published_workpoint(reopened, saved), resume=run)
                 self.assertEqual(self.calculations.calls, [])
 
+    def test_first_prism_checkpoint_reopens_exact_trajectory_without_copies(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+
+        with TemporaryDirectory() as folder:
+            from msplatform.storage import ArtifactStore
+            from msplatform.io.manifest_records import file_record
+            root = Path(folder)
+            store = ArtifactStore(root / "store")
+            assets = []
+            for name in ("geometry", "conditions", "evidence"):
+                work = store.new_work()
+                (work / "fixture.json").write_text("{}", encoding="utf-8")
+                assets.append(store.put_asset(name, name, work))
+            design = Design(*assets[:2])
+            drift = Workpoint("drift", design, Step.DRIFT_PERIOD, "mirror")
+            manifest = root / "native" / "run_manifest.json"
+            manifest.parent.mkdir()
+            manifest.write_text("{}", encoding="utf-8")
+            record = file_record(manifest)
+            reference = dict(manifest=record, product_id="trajectory")
+            trajectory = SimpleNamespace(producer=dict(mode="mr_prism_transport", status="success"),
+                metadata=dict(drift_workpoint=drift.run, second_prism_entry=dict(surface_id="second_prism_entry")))
+            run, work = store.begin_run()
+            with store.run_writer(run):
+                store.mark_running(run)
+                (work / "first_prism.json").write_text(json.dumps(dict(trajectory=reference)), encoding="utf-8")
+                publish_workpoint(store, work, design, Step.FIRST_PRISM, drift, run_id=run,
+                                  required_assets=(assets[2],))
+            cold = ArtifactStore(root / "store")
+            with (patch.object(cold, "native_run_status", return_value=dict(state="ready", asset_id=assets[2])),
+                  patch("msplatform.applications.mr_condition_sources.registered_native_manifest_record",
+                        return_value=record),
+                  patch("msplatform.results.artifacts.open_artifact", return_value=trajectory) as opened):
+                with hold_published_workpoint(cold, run) as point:
+                    self.assertEqual(point, Workpoint(run, design, Step.FIRST_PRISM, drift.run))
+                opened.assert_called_once_with(reference, expected_kind="trajectory_result")
+                trajectory.metadata["drift_workpoint"] = "other"
+                with self.assertRaisesRegex(ValueError, "matching P2 entry evidence"):
+                    with hold_published_workpoint(cold, run):
+                        self.fail("unrelated drift was accepted")
+
     def test_from_start_each_step_supplies_its_direct_successor(self):
         end = self.solve()
         self.assertEqual(self.calculations.calls, list(Step))

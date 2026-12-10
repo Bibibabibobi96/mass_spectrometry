@@ -810,8 +810,8 @@ def trace_prism_transport(context, *, artifact_store, drift, field_manifests, fi
     from msplatform.adapters.simion.resources import native_resource_path
     from msplatform.applications.mr_condition_sources import registered_native_manifest_record
     from msplatform.applications.mr_operating_point import (
-        Step, first_prism_seed, hold_published_workpoint, prism_transport_observation_planes,
-        second_prism_entry_from_trace,
+        Step, first_prism_seed, hold_first_prism_trajectory, hold_published_workpoint,
+        prism_transport_observation_planes, publish_workpoint, second_prism_entry_from_trace,
     )
     from msplatform.applications.simion_tracing_plan import plan_assembly_pulse_trace
     from msplatform.components.multi_reflection_tof.voltage_authority import PS_GROUPS, resolve_voltage_authority
@@ -822,7 +822,7 @@ def trace_prism_transport(context, *, artifact_store, drift, field_manifests, fi
     from msplatform.inputs.mr_physical_model import read_current_physical_model
     from msplatform.io.file_identity import canonical_json_sha256
     from msplatform.io.manifest_records import guarded_input_records
-    from msplatform.results.artifacts import open_artifact
+    from msplatform.execution.recorded_file_removal import write_json_atomic
 
     stage, policy = read_stage_policy(context, 'trace', required_roles=('solver_native_binary',))
     runtime = stage.get('runtime', {})
@@ -921,7 +921,8 @@ def trace_prism_transport(context, *, artifact_store, drift, field_manifests, fi
                 raise
             trajectory = traced['manifest_extra_fields']['products']['trajectory']
             # Keep an exact row selector, not a second copy of the trajectory/event table.
-            trajectory['metadata']['second_prism_entry'] = {key: event[key] for key in ('particle_id', 'surface_id', 'time_s')}
+            trajectory['metadata'].update(drift_workpoint=saved.run,
+                second_prism_entry={key: event[key] for key in ('particle_id', 'surface_id', 'time_s')})
             return traced
 
         with standalone_native_store(artifact_store, task_key='mr-prism-transport', budget=budget) as owned:
@@ -941,7 +942,14 @@ def trace_prism_transport(context, *, artifact_store, drift, field_manifests, fi
                 source_references=[{'manifest_record': record} for record in field_parents],
                 use_short_execution_path=True, completion_api=lambda: native_completion, artifact_store=artifact_store)
             owned['reported_status'] = result['status']
-        return open_artifact({'manifest': result['manifest'], 'product_id': 'trajectory'}, expected_kind='trajectory_result')
+        reference = dict(manifest=result['manifest'], product_id='trajectory')
+        _, asset = hold_first_prism_trajectory(held, artifact_store, reference, drift_run=saved.run)
+        run, work = artifact_store.begin_run()
+        with artifact_store.run_writer(run):
+            artifact_store.mark_running(run)
+            write_json_atomic(work / 'first_prism.json', dict(trajectory=reference))
+            return publish_workpoint(artifact_store, work, saved.design, Step.FIRST_PRISM, saved,
+                                     run_id=run, required_assets=(asset,))
 
 
 def hold_sampled_mirror_response_pair(held: ExitStack, artifact_store: ArtifactStore, response_manifest: Path,
