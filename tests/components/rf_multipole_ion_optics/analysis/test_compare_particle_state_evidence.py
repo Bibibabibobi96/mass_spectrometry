@@ -39,7 +39,7 @@ STATE_FIELDS = [
 
 class SplitParticleStateComparisonTests(unittest.TestCase):
     def test_typed_cross_solver_census_matches_both_mode_wires(self):
-        from msplatform.analysis.particle_state_comparison import load_event_table, write_census
+        from msplatform.analysis.particle_state_comparison import load_event_table
         from msplatform.components.rf_multipole.transport_comparison import evaluate_cross_solver
         from msplatform.applications.results_export import export_csv
         from msplatform.results.rf_cross_solver_census import (
@@ -67,9 +67,10 @@ class SplitParticleStateComparisonTests(unittest.TestCase):
                         else "rf_quadrupole_interface_readiness_cross_solver_summary")
                 report.write_text(json.dumps(dict(role=role, census_product=reference)), encoding='utf-8')
                 exported = Path(export_csv("rf-handoff-census", report, self.root/(mode+'-export.csv'))["path"])
-                original = self.root/(mode+'-original.csv')
-                write_census(original, rows, left_label='comsol', right_label='simion')
-                self.assertEqual(exported.read_bytes(), original.read_bytes())
+                with exported.open(encoding='utf-8', newline='') as stream:
+                    decoded = list(csv.DictReader(stream))
+                self.assertEqual(decoded, [{key: '' if value is None else str(value)
+                                             for key, value in row.items()} for row in table.to_pylist()])
                 with self.assertRaisesRegex(ValueError, 'outside'):
                     export_csv("rf-handoff-census", report, directory/'bad.csv')
                 path = directory/reference['path']
@@ -201,7 +202,6 @@ class SplitParticleStateComparisonTests(unittest.TestCase):
         simion = case / "simion.csv"
         particles = case / "particles.dat"
         output = case / "result.json"
-        census = case / "census.csv"
         self.write_state(
             comsol,
             particle_count,
@@ -211,7 +211,7 @@ class SplitParticleStateComparisonTests(unittest.TestCase):
         )
         self.write_state(simion, particle_count, simion_handoffs, source_ids)
         particles.write_text("particle\n" * particle_count, encoding="ascii")
-        from msplatform.analysis.particle_state_comparison import load_event_table, write_census
+        from msplatform.analysis.particle_state_comparison import load_event_table
         from msplatform.components.rf_multipole.transport_comparison import evaluate_cross_solver
         from msplatform.io.file_identity import file_sha256
         mode_path = self.no_collision_mode if analyzer == NO_COLLISION else self.interface_mode
@@ -223,15 +223,12 @@ class SplitParticleStateComparisonTests(unittest.TestCase):
                 simion_particle_state_sha256=file_sha256(simion), mode_contract_sha256=file_sha256(mode_path),
                 particle_source_sha256=file_sha256(particles)))
         output.write_text(json.dumps(report), encoding="utf-8")
-        write_census(census, census_rows, left_label="comsol", right_label="simion")
-        with census.open(encoding="utf-8", newline="") as handle:
-            rows = list(csv.DictReader(handle))
-        return report, rows
+        return report, census_rows
 
 
     def test_exact_recorded_comparison_matches_current_schema3_science(self):
         import hashlib
-        from msplatform.analysis.particle_state_comparison import load_event_table, write_census
+        from msplatform.analysis.particle_state_comparison import load_event_table
         from msplatform.components.rf_multipole.transport_comparison import evaluate_cross_solver
         from msplatform.io.file_identity import file_sha256
         from msplatform.results.rf_cross_solver import validate_comparison_result
@@ -278,8 +275,19 @@ class SplitParticleStateComparisonTests(unittest.TestCase):
                 self.assertEqual(current, expected)
                 validate_comparison_result(current, current['role'], current['mode'])
                 self.assertNotIn('workflow', current)
+                from msplatform.applications.results_export import export_csv
+                from msplatform.results.rf_cross_solver_census import write_cross_solver_census
                 output = self.root/(arm+'-current-census.csv')
-                write_census(output, census, left_label='comsol', right_label='simion')
+                publication = self.root/(arm+'-typed')
+                products = publication/'results'
+                products.mkdir(parents=True)
+                report_path = publication/'summary.json'
+                reference = write_cross_solver_census(products, census, mode=current['mode'])
+                role = ('rf_quadrupole_no_collision_cross_solver_summary' if arm == 'no_collision'
+                        else 'rf_quadrupole_interface_readiness_cross_solver_summary')
+                report_path.write_text(json.dumps(dict(role=role, census_product=reference)),
+                                       encoding='utf-8')
+                export_csv('rf-handoff-census', report_path, output)
                 self.assertEqual(output.read_bytes(), captured[arm+':census.csv'].read_bytes())
                 with self.assertRaises(ValueError):
                     validate_comparison_result(dict(current, workflow=current['mode']), current['role'], current['mode'])

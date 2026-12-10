@@ -4860,11 +4860,11 @@ assert metrics['rms_divergence_relative_difference']==0
 assert [metrics[key] for key in ('paired_mean_position_residual_mm','paired_p95_position_residual_mm','paired_mean_velocity_residual_m_s','paired_p95_velocity_residual_m_s','paired_mean_absolute_tof_residual_us','paired_mean_absolute_energy_residual_eV','paired_mean_absolute_rf_phase_residual_rad')]==[5.,5.,13.,13.,2.,2.,wrapped]
 empty=comparison.aggregate_handoff({key:row for key,row in left.items() if key[1]=='source'},4)
 assert empty==dict(handoff_particles=0,transmission=0.,mean_tof_us=None,p95_tof_us=None,rms_radius_mm=None,p95_radius_mm=None,rms_divergence_deg=None,p95_divergence_deg=None,mean_energy_eV=None,max_rod_radius_mm=None)
-census_path=directory/'census.csv';comparison.write_census(census_path,census,left_label='left',right_label='right')
-expected=('particle_id,pair_status,left_event,right_event,position_residual_mm,velocity_residual_m_s,tof_residual_us,energy_residual_eV,rf_phase_residual_rad\r\n'
- +f'1,paired,1,1,5.0,13.0,2.0,-2.0,{wrapped}\r\n'
- +'2,left_only,1,0,,,,,\r\n3,right_only,0,1,,,,,\r\n4,neither,0,0,,,,,\r\n').encode('utf-8')
-assert census_path.read_bytes()==expected
+assert [tuple(row[key] for key in ('particle_id','pair_status','left_event','right_event')) for row in census]==[
+    (1,'paired',1,1),(2,'left_only',1,0),(3,'right_only',0,1),(4,'neither',0,0)]
+residual_keys=('position_residual_mm','velocity_residual_m_s','tof_residual_us','energy_residual_eV','rf_phase_residual_rad')
+assert [census[0][key] for key in residual_keys]==[5.,13.,2.,-2.,wrapped]
+assert all(row[key]=='' for row in census[1:] for key in residual_keys)
 duplicate=directory/'duplicate.csv';duplicate.write_text(left_text+left_text.splitlines()[-1]+'\n',encoding='utf-8',newline='')
 try:comparison.load_event_table(duplicate)
 except ValueError as error:assert 'duplicate particle event' in str(error)
@@ -4923,7 +4923,17 @@ record,census=comparison.evaluate_cross_solver(states.load_event_table(paths['co
     read('mode'),100,resolved=read('resolved'),policy=read('particle_count_policy'),inputs=identities)
 result.validate_comparison_result(record,record['role'],record['mode'])
 Path(q['output']).write_text(json.dumps(record),encoding='utf-8')
-states.write_census(Path(q['census']),census,left_label='comsol',right_label='simion')
+from msplatform.applications.results_export import export_csv
+from msplatform.results.rf_cross_solver_census import write_cross_solver_census
+census_path=Path(q['census'])
+publication=census_path.parent/'typed-census'
+products=publication/'results';products.mkdir(parents=True)
+typed=write_cross_solver_census(products,census,mode=record['mode'])
+report=publication/'summary.json'
+role=('rf_quadrupole_no_collision_cross_solver_summary' if record['mode']=='transport_no_collision'
+      else 'rf_quadrupole_interface_readiness_cross_solver_summary')
+report.write_text(json.dumps(dict(role=role,census_product=typed)),encoding='utf-8')
+export_csv('rf-handoff-census',report,census_path)
 purelib=Path(sysconfig.get_path('purelib')).resolve()
 origins={m.__name__:str(Path(m.__file__).resolve()) for m in (states,comparison,identity,result)}
 for key,path in origins.items():

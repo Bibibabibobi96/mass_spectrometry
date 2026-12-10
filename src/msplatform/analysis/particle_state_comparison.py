@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import csv
 import math
 from pathlib import Path
 from typing import Any
@@ -259,42 +258,6 @@ def aggregate_comparison(
             [float(row["rf_phase_residual_rad"]) for row in residuals]
         ),
     }
-
-
-def write_census(
-    path: Path,
-    rows: list[dict[str, Any]],
-    *,
-    left_label: str,
-    right_label: str,
-) -> None:
-    serialized = []
-    for source in rows:
-        row = dict(source)
-        row[f"{left_label}_event"] = row.pop("left_event")
-        row[f"{right_label}_event"] = row.pop("right_event")
-        row["pair_status"] = (
-            str(row["pair_status"])
-            .replace("left_only", f"{left_label}_only")
-            .replace("right_only", f"{right_label}_only")
-        )
-        serialized.append(row)
-    fields = [
-        "particle_id",
-        "pair_status",
-        f"{left_label}_event",
-        f"{right_label}_event",
-        "position_residual_mm",
-        "velocity_residual_m_s",
-        "tof_residual_us",
-        "energy_residual_eV",
-        "rf_phase_residual_rad",
-    ]
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("w", encoding="utf-8", newline="") as handle:
-        writer = csv.DictWriter(handle, fieldnames=fields)
-        writer.writeheader()
-        writer.writerows(serialized)
 
 
 def compare_particle_exports(
