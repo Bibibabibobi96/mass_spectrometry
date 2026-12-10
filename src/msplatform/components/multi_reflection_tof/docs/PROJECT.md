@@ -751,6 +751,8 @@ z=0方法／设置／时钟拒绝及真实当前producer输出消费。仅证明
 
 ## 工作点控制决策职责
 
+D 重构候选使用同一 ArtifactStore 的版本 1 工作点，沿装配、条件及上一步的资产身份接续，不读旧草稿。第一棱镜工作点引用一份已封存的连续轨迹；第二棱镜用同一粒子的实测入射位置、速度、质量和电荷，以及当前棱镜几何和明确的 Mirror–Stripe 目标方向，复用同一解析求初值算法。不复制粒子表或重发粒子。不把解析初值当三维工作点：有限场校正、条带、探测器聚焦及公开入口尚未验收。
+
 现行观测、注册重分析的阶段投影、缓存保护身份与棱镜策略的 I/O 准入由
 `applications.mr_workpoint_observation` 拥有；checkpoint 与原生调用消费这一相同边界。
 冻结 `prepared_joint` 的记录守卫由 `results.historical_joint_source` 提供，centroid 指标复核由 `applications.historical_centroid_analysis` 只读执行，

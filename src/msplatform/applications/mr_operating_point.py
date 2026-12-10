@@ -142,16 +142,16 @@ class Step(str, Enum):
 
 @dataclass(frozen=True)
 class Design:
-    assembly: str  # Sealed geometry and authored Assembly before the OA focus adjustment.
-    inputs: str  # Sealed physical and numerical inputs for this operating point.
+    assembly_asset_id: str  # Sealed geometry and authored Assembly before the OA focus adjustment.
+    conditions_asset_id: str  # Sealed physical and numerical inputs for this operating point.
 
 
 @dataclass(frozen=True)
 class Workpoint:
-    run: str
+    run_id: str
     design: Design
     step: Step
-    previous_run: str | None
+    previous_run_id: str | None
 
 
 def publish_workpoint(store, work, design: Design, step: Step, previous: Workpoint | None,
@@ -162,12 +162,12 @@ def publish_workpoint(store, work, design: Design, step: Step, previous: Workpoi
     if previous is not None and previous.design != design:
         raise ValueError("previous MR workpoint belongs to a different design")
     write_json_atomic(work / "summary.json", {
-        "role": "mr_operating_point", "step": step.value,
-        "assembly": design.assembly, "conditions": design.inputs,
-        "previous_run": previous.run if previous is not None else None,
+        "role": "mr_operating_point", "schema_version": 1, "step": step.value,
+        "assembly_asset_id": design.assembly_asset_id, "conditions_asset_id": design.conditions_asset_id,
+        "previous_run_id": previous.run_id if previous is not None else None,
     })
     run, _ = store.publish_run(
-        work, run_id=run_id, required_assets=(design.assembly, design.inputs, *required_assets)
+        work, run_id=run_id, required_assets=(design.assembly_asset_id, design.conditions_asset_id, *required_assets)
     )
     return run
 
@@ -176,7 +176,7 @@ def _mr_mount(store, design: Design) -> RigidTransform:
     from msplatform.assembly.resolve_assembly import read_current_assembly_plan
     from msplatform.io.strict_json import load_json_object
 
-    with store.claim_verified(design.assembly) as assembly:
+    with store.claim_verified(design.assembly_asset_id) as assembly:
         composition = read_current_assembly_plan(load_json_object(assembly / "composition_plan.json"))["composition"]
     mr, = (row for row in composition["instances"] if row["component_id"] == "multi_reflection_tof")
     return RigidTransform.from_contract(mr["transform"])
@@ -231,7 +231,7 @@ def publish_oa_focus_workpoint(
         exit_surface_id=exit_surface_id, focus_surface_id=focus_surface_id,
         exit_z_m=exit_z_m, focus_z_m=focus_z_m, plane_tolerance_m=plane_tolerance_m,
     )
-    with store.claim_verified(design.inputs) as inputs:
+    with store.claim_verified(design.conditions_asset_id) as inputs:
         placement = read_current_physical_model(inputs / "physical_model.json").document["accelerator"]
         coordinates = placement["focus_project_position_mm"]
         if coordinates[0] != 0 or coordinates[2] != 0 or placement["focus_plane_constraint"] != "z=0":
@@ -254,11 +254,11 @@ def resolve_focused_assembly(store, oa: Workpoint) -> dict:
     from msplatform.assembly.resolve_assembly import compile_assembly_layout, read_current_assembly_plan
     from msplatform.io.strict_json import load_json_object
 
-    with hold_published_workpoint(store, oa.run) as saved:
+    with hold_published_workpoint(store, oa.run_id) as saved:
         if saved != oa or saved.step is not Step.OA_FOCUS:
             raise ValueError("mirror assembly requires the sealed OA focus workpoint")
-        focus = load_json_object(store.inspect_run(saved.run) / "oa_focus.json")
-        with store.claim_verified(saved.design.assembly) as assembly:
+        focus = load_json_object(store.inspect_run(saved.run_id) / "oa_focus.json")
+        with store.claim_verified(saved.design.assembly_asset_id) as assembly:
             source = read_current_assembly_plan(load_json_object(assembly / "composition_plan.json"))
     composition = source["composition"]
     mounts = [member for member in composition["instances"] if member["component_id"] == "orthogonal_accelerator"]
@@ -301,10 +301,10 @@ def solve_mirror_seed(
     from msplatform.components.multi_reflection_tof.mirror_l0 import optimize_fixed_geometry_voltages
     from msplatform.io.strict_json import load_json_object
 
-    with hold_published_workpoint(store, oa.run) as saved:
+    with hold_published_workpoint(store, oa.run_id) as saved:
         if saved != oa or saved.step is not Step.OA_FOCUS:
             raise ValueError("mirror seed requires the sealed OA focus result")
-        record = load_json_object(store.inspect_run(saved.run) / "oa_focus.json")
+        record = load_json_object(store.inspect_run(saved.run_id) / "oa_focus.json")
         center = record["mirror_axial_energy_per_charge_v"]
     low_offset, high_offset = energy_offsets_v
     energies = center + low_offset, center, center + high_offset
@@ -340,10 +340,10 @@ def publish_sampled_mirror_workpoint(
     from msplatform.execution.recorded_file_removal import write_json_atomic
     from msplatform.io.strict_json import load_json_object
 
-    with hold_published_workpoint(store, oa.run) as saved:
+    with hold_published_workpoint(store, oa.run_id) as saved:
         if saved != oa or saved.step is not Step.OA_FOCUS:
             raise ValueError("sampled mirror requires the sealed OA focus result")
-        center = load_json_object(store.inspect_run(saved.run) / "oa_focus.json")["mirror_axial_energy_per_charge_v"]
+        center = load_json_object(store.inspect_run(saved.run_id) / "oa_focus.json")["mirror_axial_energy_per_charge_v"]
     low, high = energy_offsets_v
     if not all(math.isfinite(value) for value in (low, center, high, slope_step_v, slope_tolerance_per_v)):
         raise ValueError("sampled mirror energies and tolerances must be finite")
@@ -363,7 +363,7 @@ def publish_sampled_mirror_workpoint(
         raise ValueError("mirror fit requires the stopped regional response in the same Store")
     manifest_path = response["path"] / "runs" / response_run / "run_manifest.json"
     with ExitStack() as held:
-        _, _, _, field, _ = hold_sampled_mirror_response_pair(held, store, manifest_path, oa_focus_run=oa.run)
+        _, _, _, field, _ = hold_sampled_mirror_response_pair(held, store, manifest_path, oa_focus_run=oa.run_id)
         fit_options = dict(energies_v=energies, derivative_step_v=slope_step_v, bounds=voltage_bounds_v,
                            slope_gate_per_v=slope_tolerance_per_v, jacobian_relative_step=jacobian_relative_step,
                            least_squares_relative_tolerance=least_squares_relative_tolerance,
@@ -393,19 +393,19 @@ def publish_drift_period_workpoint(store, work, mirror: Workpoint, *, run_id: st
     from msplatform.io.strict_json import load_json_object
 
     with ExitStack() as held:
-        saved = held.enter_context(hold_published_workpoint(store, mirror.run))
+        saved = held.enter_context(hold_published_workpoint(store, mirror.run_id))
         if saved != mirror or saved.step is not Step.MIRROR:
             raise ValueError("drift-period tuning requires the sealed sampled mirror workpoint")
-        upstream = load_json_object(store.inspect_run(saved.run) / "mirror.json")
-        focus = held.enter_context(hold_published_workpoint(store, saved.previous_run))
+        upstream = load_json_object(store.inspect_run(saved.run_id) / "mirror.json")
+        focus = held.enter_context(hold_published_workpoint(store, saved.previous_run_id))
         if focus.step is not Step.OA_FOCUS or focus.design != saved.design:
             raise ValueError("drift-period tuning requires the same measured OA focus")
-        observed_focus = load_json_object(store.inspect_run(focus.run) / "oa_focus.json")
+        observed_focus = load_json_object(store.inspect_run(focus.run_id) / "oa_focus.json")
         response_run = upstream["response_run"]
         response = store.native_run_status(response_run)
         source, _, _, basis, _ = hold_sampled_mirror_response_pair(
             held, store, response["path"] / "runs" / response_run / "run_manifest.json",
-            oa_focus_run=saved.previous_run,
+            oa_focus_run=saved.previous_run_id,
         )
         contract = read_current_physical_model(source["physical_model"]["path"]).document
         result = solve_sampled_drift_period(contract, basis, upstream, e_bracket_v, e_tolerance_v=e_tolerance_v)
@@ -416,41 +416,52 @@ def publish_drift_period_workpoint(store, work, mirror: Workpoint, *, run_id: st
         write_json_atomic(work / "drift_period.json", dict(
             result, response_run=response_run, turning_bands_mm=bands,
             reference_state=observed_focus["reference_state"],
-            reference_particle_id=observed_focus["reference_particle_id"], oa_focus_run=focus.run,
+            reference_particle_id=observed_focus["reference_particle_id"], oa_focus_run=focus.run_id,
             births_sha256=observed_focus["births_sha256"],
         ))
         return publish_workpoint(store, work, saved.design, Step.DRIFT_PERIOD, saved,
                                  run_id=run_id, required_assets=(response["asset_id"],))
 
 
-def first_prism_seed(drift, contract, to_mr):
-    """Seed P1 from the measured focus, tuned drift energy and current geometry."""
+def _prism_seed(state, contract, to_mr, *, prism_name, target_direction):
     from msplatform.components.multi_reflection_tof.prism_analytic import solve_triangular_prism_seed
     from msplatform.contracts.particle_physics import ELEMENTARY_CHARGE_C
 
-    focus = drift["reference_state"]
-    slow = drift.get("target_slow_energy_per_charge_v")
-    x, y, z = to_mr.transform_position(FramedPosition(focus["frame_id"], tuple(focus["position_mm"]))).coordinates_mm
-    _, vy, vz = to_mr.transform_vector(FramedVector(focus["frame_id"], tuple(focus["velocity_m_s"]))).components
+    frame = state["frame_id"]
+    x, y, z = to_mr.transform_position(FramedPosition(frame, tuple(state["position_mm"]))).coordinates_mm
+    _, vy, vz = to_mr.transform_vector(FramedVector(frame, tuple(state["velocity_m_s"]))).components
     block = contract["prism_transport"]
-    reference = block["first_prism"]
+    reference = block[prism_name]
     prism, = (row for row in contract["prisms"]["electrodes"] if row["id"] == reference["electrode_id"])
     left, right = sorted(prism["x_bands_mm"])
     front, back = prism["polygons_yz_mm"]
     if front != back or not left[1] < x < right[0]:
-        raise ValueError("first-prism planar seed needs matched faces and a reference ray inside the gap")
+        raise ValueError("prism planar seed needs matched faces and a reference ray inside the gap")
     triangle = list(zip(front[::2], front[1::2], strict=True))
-    energy = focus["mass_kg"] * (vy**2 + vz**2) / (2 * abs(focus["charge_state"]) * ELEMENTARY_CHARGE_C)
-    if type(slow) not in (int, float) or not 0 < slow < energy:
-        raise ValueError("first-prism drift-energy target is absent or outside the measured planar energy")
-    bounds = block["two_prism_injection_l0"]["voltage_polarity_contract"]["current_initial_search_window_v"]["prism_1"]
-    sign = 1 if focus["charge_state"] > 0 else -1
+    charge = state["charge_state"]
+    if charge == 0:
+        raise ValueError("prism seed requires a charged reference particle")
+    energy = state["mass_kg"] * (vy**2 + vz**2) / (2 * abs(charge) * ELEMENTARY_CHARGE_C)
+    window = "prism_1" if prism_name == "first_prism" else "prism_2"
+    bounds = block["two_prism_injection_l0"]["voltage_polarity_contract"]["current_initial_search_window_v"][window]
+    sign = 1 if charge > 0 else -1
     if sign < 0:
         bounds = (-bounds[1], -bounds[0])
-    z_sign = reference["entry_reference"]["direction_project"][2]
-    target = (math.sqrt(slow / energy), math.copysign(math.sqrt(1. - slow / energy), z_sign))
-    return solve_triangular_prism_seed(triangle, (y, z), (vy, vz), target, energy,
+    return solve_triangular_prism_seed(triangle, (y, z), (vy, vz), target_direction(energy, vz), energy,
                                      charge_sign=sign, voltage_bounds_v=bounds)
+
+
+def first_prism_seed(drift, contract, to_mr):
+    """Seed P1 from the measured focus, tuned drift energy and current geometry."""
+    slow = drift.get("target_slow_energy_per_charge_v")
+    z_sign = contract["prism_transport"]["first_prism"]["entry_reference"]["direction_project"][2]
+
+    def target(energy, _vz):
+        if type(slow) not in (int, float) or not 0 < slow < energy:
+            raise ValueError("first-prism drift-energy target is absent or outside the measured planar energy")
+        return math.sqrt(slow / energy), math.copysign(math.sqrt(1. - slow / energy), z_sign)
+
+    return _prism_seed(drift["reference_state"], contract, to_mr, prism_name="first_prism", target_direction=target)
 
 
 def prism_transport_observation_planes(physical_model, *, frame_id: str) -> dict[str, PlaneSurface]:
@@ -540,13 +551,19 @@ def hold_first_prism_trajectory(held, store, reference, *, drift_run):
     return trajectory, asset
 
 
-def read_second_prism_entry(store, first_prism: Workpoint) -> dict:
-    """Consume the exact observed entrance from a sealed P1 workpoint."""
+def second_prism_seed(
+    store, first_prism: Workpoint, contract, to_mr: RigidTransform, *,
+    target_tangent_ratio_vy_over_vz: float,
+):
+    """Seed P2 from the saved original ion, not a new birth or an ideal ray."""
     from msplatform.results.particle_data import read_particle_data
 
+    ratio = target_tangent_ratio_vy_over_vz
+    if type(ratio) not in (int, float) or not math.isfinite(ratio) or ratio <= 0:
+        raise ValueError("second prism requires the positive signed target direction from Mirror–Stripe")
     if first_prism.step is not Step.FIRST_PRISM:
         raise ValueError("second prism requires a saved first-prism workpoint")
-    with _hold_workpoint_result(store, first_prism.run) as (saved, trajectory):
+    with _hold_workpoint_result(store, first_prism.run_id) as (saved, trajectory):
         if saved != first_prism:
             raise ValueError("second prism requires the same sealed first-prism workpoint")
         names = ("initial_states.parquet", "terminal_states.parquet", "events.parquet",
@@ -561,11 +578,26 @@ def read_second_prism_entry(store, first_prism: Workpoint) -> dict:
                 or data["metadata"]["frame_id"] != metadata["frame_id"]):
             raise ValueError("second prism requires the completed first-prism trace in its published frame")
         selector = metadata["second_prism_entry"]
+        if selector["surface_id"] != "second_prism_entry":
+            raise ValueError("the sealed first-prism trace selects a different observation")
         rows = [row for row in data["events"] if row["event_kind"] == "observation"
                 and all(row[key] == selector[key] for key in ("particle_id", "surface_id", "time_s"))]
         if len(rows) != 1:
             raise ValueError("the sealed first-prism trace lacks one uniquely selected P2 entry")
-        return rows[0]
+        entry, = rows
+        initial, = (row for row in data["initial_states"] if row["particle_id"] == entry["particle_id"])
+        if initial["species_id"] != entry["species_id"] or entry["time_s"] <= initial["time_s"]:
+            raise ValueError("the P2 entry must follow the birth of the same species and particle")
+        state = dict(frame_id=metadata["frame_id"], position_mm=[v * 1e3 for v in entry["position_m"]],
+                     velocity_m_s=entry["velocity_m_s"], mass_kg=initial["mass_kg"],
+                     charge_state=initial["charge_state"])
+
+        def target(_energy, vz):
+            if vz <= 0:
+                raise ValueError("second prism requires the original ion entering along positive MR z")
+            return ratio, 1.
+
+        return _prism_seed(state, contract, to_mr, prism_name="second_prism", target_direction=target)
 
 
 @contextmanager
@@ -585,29 +617,31 @@ def _hold_workpoint_result(store, run: str):
     summary = load_json_object(root / "summary.json")
     if summary.get("role") != "mr_operating_point":
         raise ValueError("published run is not an MR workpoint")
+    if type(summary.get("schema_version")) is not int or summary["schema_version"] != 1:
+        raise ValueError("unsupported MR workpoint schema version")
     manifest = load_json_object(root / "run_manifest.json")
     step = Step(summary["step"])
     if step is Step.OA_FOCUS:
-        if summary["previous_run"] is not None or not {
+        if summary["previous_run_id"] is not None or not {
             "oa_focus.json", "particle_data/execution.json", "particle_data/initial_states.parquet",
             "particle_data/terminal_states.parquet", "particle_data/events.parquet",
         } <= manifest["files"].keys():
             raise ValueError("OA focus workpoint lacks its recorded particle result")
     elif step in (Step.MIRROR, Step.DRIFT_PERIOD):
         record = "mirror.json" if step is Step.MIRROR else "drift_period.json"
-        if not summary["previous_run"] or record not in manifest["files"]:
+        if not summary["previous_run_id"] or record not in manifest["files"]:
             raise ValueError(f"{step.value} workpoint lacks its recorded result")
         data = load_json_object(root / record)
         response = store.native_run_status(data["response_run"])
         if response is None or response["state"] != "ready" or response["asset_id"] not in manifest["required_assets"]:
             raise ValueError(f"{step.value} workpoint lacks its retained regional response")
     elif step is Step.FIRST_PRISM:
-        if not summary["previous_run"] or "first_prism.json" not in manifest["files"]:
+        if not summary["previous_run_id"] or "first_prism.json" not in manifest["files"]:
             raise ValueError("first prism workpoint lacks its trajectory reference")
     else:
         raise ValueError(f"{step.value} has no supported scientific result reader")
-    design = Design(summary["assembly"], summary["conditions"])
-    if not {design.assembly, design.inputs} <= set(manifest["required_assets"]):
+    design = Design(summary["assembly_asset_id"], summary["conditions_asset_id"])
+    if not {design.assembly_asset_id, design.conditions_asset_id} <= set(manifest["required_assets"]):
         raise ValueError("published MR workpoint does not retain its design assets")
     with ExitStack() as held:
         for asset in manifest["required_assets"]:
@@ -615,10 +649,10 @@ def _hold_workpoint_result(store, run: str):
         trajectory = None
         if step is Step.FIRST_PRISM:
             reference = load_json_object(root / "first_prism.json")["trajectory"]
-            trajectory, asset = hold_first_prism_trajectory(held, store, reference, drift_run=summary["previous_run"])
+            trajectory, asset = hold_first_prism_trajectory(held, store, reference, drift_run=summary["previous_run_id"])
             if asset not in manifest["required_assets"]:
                 raise ValueError("first prism workpoint does not retain its native trajectory")
-        yield Workpoint(run, design, step, summary["previous_run"]), trajectory
+        yield Workpoint(run, design, step, summary["previous_run_id"]), trajectory
 
 
 def plan_refined_mirror_field(
@@ -629,12 +663,12 @@ def plan_refined_mirror_field(
     from msplatform.components.multi_reflection_tof.native_field_science import plan_five_region_mirror_grid
     from msplatform.io.strict_json import load_json_object
 
-    with hold_published_workpoint(store, workpoint.run) as saved:
+    with hold_published_workpoint(store, workpoint.run_id) as saved:
         if saved != workpoint or saved.step not in (Step.MIRROR, Step.DRIFT_PERIOD):
             raise ValueError("regional mirror field needs the saved sampled mirror or tuned drift result")
         record = "mirror.json" if saved.step is Step.MIRROR else "drift_period.json"
-        result = load_json_object(store.inspect_run(saved.run) / record)
-        with store.claim_verified(saved.design.assembly) as assembly:
+        result = load_json_object(store.inspect_run(saved.run_id) / record)
+        with store.claim_verified(saved.design.assembly_asset_id) as assembly:
             geometry = load_json_object(assembly / "geometry.json")
         return plan_five_region_mirror_grid(
             geometry, parent_box_mm, parent_pitch_mm=parent_pitch_mm, local_pitches_mm=local_pitches_mm,
@@ -677,7 +711,7 @@ def solve_operating_point(
     with ExitStack() as held:
         prior = held.enter_context(hold_workpoint(resume)) if resume is not None else None
         if prior is not None:
-            if prior.run != resume or prior.design != design:
+            if prior.run_id != resume or prior.design != design:
                 raise ValueError("saved MR workpoint belongs to a different design or run")
             if not isinstance(prior.step, Step):
                 raise ValueError("saved MR workpoint has an unknown calculation step")
@@ -687,7 +721,7 @@ def solve_operating_point(
 
         for step, run in steps[position:]:
             run_id = run(design, prior)
-            previous_run = prior.run if prior else None
+            previous_run = prior.run_id if prior else None
             if not run_id or run_id == previous_run:
                 raise ValueError(f"{step.value} did not publish a new workpoint")
             point = held.enter_context(hold_workpoint(run_id))

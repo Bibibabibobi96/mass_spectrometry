@@ -290,7 +290,7 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
         inputs = self.root / 'inputs'
         inputs.mkdir()
         store = SimpleNamespace(inspect_run=lambda _: self.root, claim_verified=lambda asset:
-                                nullcontext(inputs if asset == design.inputs else self.root))
+                                nullcontext(inputs if asset == design.conditions_asset_id else self.root))
         with patch.object(operating, 'hold_published_workpoint', side_effect=lambda *_: nullcontext(point)):
             fitted = operating.resolve_focused_assembly(store, point)
             self.assertEqual(fitted['components'], original['components'])
@@ -306,11 +306,11 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
                 source.write_text('{}', encoding='utf-8')
                 sources[key] = file_record(source)
             with ExitStack() as held:
-                self.assertEqual(_hold_focused_mirror_sources(held, store, point.run, sources)[0], design)
+                self.assertEqual(_hold_focused_mirror_sources(held, store, point.run_id, sources)[0], design)
             with ExitStack() as held, self.assertRaisesRegex(ValueError, 'sealed OA focus inputs'):
-                _hold_focused_mirror_sources(held, store, point.run, dict(sources, physical_model=file_record(changed)))
+                _hold_focused_mirror_sources(held, store, point.run_id, dict(sources, physical_model=file_record(changed)))
             with ExitStack() as held, self.assertRaisesRegex(ValueError, 'differs from the measured OA mount'):
-                _hold_focused_mirror_sources(held, store, point.run, dict(sources, composition_plan=file_record(source_file)))
+                _hold_focused_mirror_sources(held, store, point.run_id, dict(sources, composition_plan=file_record(source_file)))
             request = dict(self.request, role='mr_geometry_mirror_response_field_request',
                            response_groups=['B', 'C', 'D', 'E'], basis_normalization_v=10000.,
                            numerical_contract=self.request['physical_model'], maximum_committed_new_bytes=10**14)
@@ -759,7 +759,7 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
 
         def inspect_request(req, *, artifact_store, focused_input_asset, oa_focus_run, **kwargs):
             self.assertIs(artifact_store, store)
-            self.assertEqual(oa_focus_run, focus.run)
+            self.assertEqual(oa_focus_run, focus.run_id)
             with store.claim_verified(focused_input_asset) as root:
                 self.assertEqual(req.request, root / "request.json")
                 authored = json.loads(req.request.read_text())

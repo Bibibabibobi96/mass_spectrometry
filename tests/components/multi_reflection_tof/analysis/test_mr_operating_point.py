@@ -8,7 +8,7 @@ from msplatform.applications.mr_operating_point import (
     Design, Step, Workpoint, align_oa_focus, design_oa_seed, hold_published_workpoint,
     mirror_turning_bands, place_observed_oa_focus, first_prism_seed, plan_refined_mirror_field, publish_oa_focus_workpoint,
     publish_drift_period_workpoint, publish_sampled_mirror_workpoint, publish_workpoint,
-    second_prism_entry_from_trace, solve_mirror_seed, solve_operating_point,
+    second_prism_entry_from_trace, second_prism_seed, solve_mirror_seed, solve_operating_point,
 )
 from msplatform.contracts.rigid_transform import FramedPosition, PlaneSurface, RigidTransform
 
@@ -36,14 +36,14 @@ class RecordedCalculations:
         self.wrong_role_at = None
 
     def _record(self, step, design, previous=None):
-        if previous is not None and previous.run not in self.held:
+        if previous is not None and previous.run_id not in self.held:
             raise AssertionError("prior output lost its Store claim")
         self.calls.append(step)
         if step is self.interrupt_at:
             raise RuntimeError("operator stopped")
         published_step = Step.OA_FOCUS if step is self.wrong_role_at else step
-        identity = f"{design.assembly}/{step.value}/{len(self.calls)}"
-        self.runs[identity] = Workpoint(identity, design, published_step, previous.run if previous else None)
+        identity = f"{design.assembly_asset_id}/{step.value}/{len(self.calls)}"
+        self.runs[identity] = Workpoint(identity, design, published_step, previous.run_id if previous else None)
         return identity
 
     @contextmanager
@@ -273,7 +273,7 @@ class OperatingPointTests(unittest.TestCase):
                 bad_model = json.loads(source.read_text(encoding="utf-8"))
                 bad_model["accelerator"]["focus_project_position_mm"][0] = .5
                 (bad_work / "physical_model.json").write_text(json.dumps(bad_model), encoding="utf-8")
-                bad_design = Design(design.assembly, store.put_asset("conditions", "off-axis", bad_work))
+                bad_design = Design(design.assembly_asset_id, store.put_asset("conditions", "off-axis", bad_work))
                 release = root / "canonical_release.json"
                 wrong = root / "different_release.json"
                 release.write_text(json.dumps(packet), encoding="utf-8")
@@ -305,7 +305,7 @@ class OperatingPointTests(unittest.TestCase):
                 self.assertEqual(read_particle_data(published / "particle_data")["events"], result.events)
                 self.assertIn(assets[2], json.loads((published / "run_manifest.json").read_text())["required_assets"])
                 cold.collect(target_bytes=1)
-                self.assertEqual(cold.asset_status(design.assembly)["state"], "ready")
+                self.assertEqual(cold.asset_status(design.assembly_asset_id)["state"], "ready")
             options = dict(energy_offsets_v=(-100., 100.),
                            lower_voltages_v=(-2500., 1., 10., 4101.),
                            upper_voltages_v=(-1., 5000., 8000., 12000.),
@@ -383,7 +383,7 @@ class OperatingPointTests(unittest.TestCase):
                 cold.mark_running(drift_run)
                 self.assertEqual(publish_drift_period_workpoint(cold, drift_work, mirror_point,
                     run_id=drift_run, e_bracket_v=(-.5, .5), e_tolerance_v=1e-6), drift_run)
-                self.assertEqual(reader.call_args.kwargs["oa_focus_run"], point.run)
+                self.assertEqual(reader.call_args.kwargs["oa_focus_run"], point.run_id)
                 self.assertEqual(solver.call_args.args[2]["response_run"], response_run)
             with hold_published_workpoint(cold, drift_run) as drift:
                 self.assertEqual(drift, Workpoint(drift_run, design, Step.DRIFT_PERIOD, mirror_run))
@@ -441,10 +441,11 @@ class OperatingPointTests(unittest.TestCase):
             options = dict(to_mr=to_mr, physical_model=physical_model, plane_tolerance_mm=1e-8)
             row = second_prism_entry_from_trace(Path(folder), reference_particle_id=1, **options)
             self.assertEqual(row, result.events[-2])
-            from contextlib import nullcontext
             from types import SimpleNamespace
             from unittest.mock import patch
             from msplatform.applications import mr_operating_point
+            from msplatform.components.multi_reflection_tof.prism_analytic import trace_triangular_hard_boundary_prism
+            from msplatform.contracts.particle_physics import ELEMENTARY_CHARGE_C
 
             point = Workpoint("p1", Design("assembly", "inputs"), Step.FIRST_PRISM, "drift")
             selector = {key: row[key] for key in ("particle_id", "surface_id", "time_s")}
@@ -453,12 +454,30 @@ class OperatingPointTests(unittest.TestCase):
                 "trajectories.h5", "execution.json")}
             trajectory = SimpleNamespace(data_path=paths.__getitem__,
                                          metadata=dict(frame_id="assembly", second_prism_entry=selector))
+            triangle = [(19.75, 0.), (20.75, 0.), (19.75, 1.)]
+            face = [coord for point in triangle for coord in point]
+            physical_model["prisms"]["electrodes"][0].update(
+                x_bands_mm=[[0., 5.], [15., 20.]], polygons_yz_mm=[face, face])
+            physical_model["prism_transport"]["two_prism_injection_l0"] = {
+                "voltage_polarity_contract": {"current_initial_search_window_v": {"prism_2": [0.001, 100.]}}}
+            birth = result.initial_states[0]
+            energy = birth["mass_kg"] * row["velocity_m_s"][0]**2 / (
+                2 * abs(birth["charge_state"]) * ELEMENTARY_CHARGE_C)
+            expected_voltage = .05 * energy
+            ray = trace_triangular_hard_boundary_prism(
+                triangle, (20., -1.), (0., 1.), energy, expected_voltage, charge_sign=1)
+            vy, vz = ray.resulting_unit_direction_yz
+            args = (object(), point, physical_model, to_mr)
             with patch.object(mr_operating_point, "_hold_workpoint_result",
                               return_value=nullcontext((point, trajectory))):
-                self.assertEqual(mr_operating_point.read_second_prism_entry(object(), point), row)
+                seed = second_prism_seed(*args, target_tangent_ratio_vy_over_vz=vy / vz)
+                self.assertAlmostEqual(seed.prism_bias_v, expected_voltage)
+                self.assertAlmostEqual(seed.incident_kinetic_energy_per_charge_v, energy)
+                with self.assertRaisesRegex(ValueError, "Mirror–Stripe"):
+                    second_prism_seed(*args, target_tangent_ratio_vy_over_vz=-.1)
                 selector["time_s"] = row["time_s"] + 1.
                 with self.assertRaisesRegex(ValueError, "uniquely selected"):
-                    mr_operating_point.read_second_prism_entry(object(), point)
+                    second_prism_seed(*args, target_tangent_ratio_vy_over_vz=vy / vz)
             with self.assertRaisesRegex(ValueError, "same-particle"):
                 second_prism_entry_from_trace(Path(folder), reference_particle_id=2, **options)
             physical_model["mirror"]["inner_face_z_mm"] = 2.2
@@ -566,6 +585,17 @@ class OperatingPointTests(unittest.TestCase):
                     solve_operating_point(design, self.calculations,
                         lambda saved: hold_published_workpoint(reopened, saved), resume=run)
                 self.assertEqual(self.calculations.calls, [])
+            run, work = store.begin_run()
+            with store.run_writer(run):
+                store.mark_running(run)
+                (work / "summary.json").write_text(json.dumps({
+                    "role": "mr_operating_point", "schema_version": 2, "step": "oa_focus",
+                    "assembly_asset_id": asset, "conditions_asset_id": settings, "previous_run_id": None,
+                }), encoding="utf-8")
+                store.publish_run(work, run_id=run, required_assets=(asset, settings))
+            with self.assertRaisesRegex(ValueError, "unsupported MR workpoint schema version"):
+                with hold_published_workpoint(store, run):
+                    self.fail("unsupported workpoint version was accepted")
 
     def test_first_prism_checkpoint_reopens_exact_trajectory_without_copies(self):
         from types import SimpleNamespace
@@ -589,7 +619,7 @@ class OperatingPointTests(unittest.TestCase):
             record = file_record(manifest)
             reference = dict(manifest=record, product_id="trajectory")
             trajectory = SimpleNamespace(producer=dict(mode="mr_prism_transport", status="success"),
-                metadata=dict(drift_workpoint=drift.run, second_prism_entry=dict(surface_id="second_prism_entry")))
+                metadata=dict(drift_workpoint=drift.run_id, second_prism_entry=dict(surface_id="second_prism_entry")))
             run, work = store.begin_run()
             with store.run_writer(run):
                 store.mark_running(run)
@@ -602,7 +632,7 @@ class OperatingPointTests(unittest.TestCase):
                         return_value=record),
                   patch("msplatform.results.artifacts.open_artifact", return_value=trajectory) as opened):
                 with hold_published_workpoint(cold, run) as point:
-                    self.assertEqual(point, Workpoint(run, design, Step.FIRST_PRISM, drift.run))
+                    self.assertEqual(point, Workpoint(run, design, Step.FIRST_PRISM, drift.run_id))
                 opened.assert_called_once_with(reference, expected_kind="trajectory_result")
                 trajectory.metadata["drift_workpoint"] = "other"
                 with self.assertRaisesRegex(ValueError, "matching P2 entry evidence"):
@@ -615,7 +645,7 @@ class OperatingPointTests(unittest.TestCase):
         history = []
         while end:
             history.append(end.step)
-            end = self.calculations.runs.get(end.previous_run)
+            end = self.calculations.runs.get(end.previous_run_id)
         self.assertEqual(history, list(reversed(Step)))
         self.assertEqual(self.calculations.held, set())
 
@@ -632,7 +662,7 @@ class OperatingPointTests(unittest.TestCase):
         self.assertEqual(self.calculations.calls, list(Step)[4:])
         self.assertEqual(end.step, Step.DETECTOR_FOCUS)
         self.calculations.calls.clear()
-        self.assertEqual(self.solve(resume=end.run), end)
+        self.assertEqual(self.solve(resume=end.run_id), end)
         self.assertEqual(self.calculations.calls, [])
 
     def test_other_geometry_or_conditions_cannot_reuse_old_run(self):
@@ -641,7 +671,7 @@ class OperatingPointTests(unittest.TestCase):
             with self.subTest(changed=changed):
                 self.calculations.calls.clear()
                 with self.assertRaisesRegex(ValueError, "different design"):
-                    self.solve(design=changed, resume=a.run)
+                    self.solve(design=changed, resume=a.run_id)
                 self.assertEqual(self.calculations.calls, [])
                 self.assertEqual(self.solve(design=changed).design, changed)
                 self.assertEqual(self.calculations.calls, list(Step))

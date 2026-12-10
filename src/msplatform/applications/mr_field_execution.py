@@ -480,7 +480,7 @@ def _hold_focused_mirror_sources(held, store, run, records):
     from msplatform.execution.stage_sources import guard_source_file
 
     point = held.enter_context(hold_published_workpoint(store, run))
-    inputs = held.enter_context(store.claim_verified(point.design.inputs)).resolve(strict=True)
+    inputs = held.enter_context(store.claim_verified(point.design.conditions_asset_id)).resolve(strict=True)
     if any(not Path(records[key]['path']).resolve(strict=True).is_relative_to(inputs) for key in _MIRROR_GEOMETRY_INPUTS):
         raise ValueError('Mirror response conditions differ from the sealed OA focus inputs')
     if load_json_object(Path(records['composition_plan']['path'])) != resolve_focused_assembly(store, point):
@@ -843,10 +843,10 @@ def trace_prism_transport(context, *, artifact_store, drift, field_manifests, fi
     author_record = field_request['source_request']
     budget = stage['limits']['transient_run_directory_bytes']
     with ExitStack() as held:
-        saved = held.enter_context(hold_published_workpoint(artifact_store, drift.run))
+        saved = held.enter_context(hold_published_workpoint(artifact_store, drift.run_id))
         if saved != drift or saved.step is not Step.DRIFT_PERIOD:
             raise ValueError('MR prism transport requires a sealed drift workpoint')
-        drift_result = load_json_object(artifact_store.inspect_run(saved.run) / 'drift_period.json')
+        drift_result = load_json_object(artifact_store.inspect_run(saved.run_id) / 'drift_period.json')
         reference_particle_id = drift_result['reference_particle_id']
         if str(drift_result['births_sha256']).upper() != str(source_record['sha256']).upper():
             raise ValueError('MR prism transport requires the original OA birth packet')
@@ -921,7 +921,7 @@ def trace_prism_transport(context, *, artifact_store, drift, field_manifests, fi
                 raise
             trajectory = traced['manifest_extra_fields']['products']['trajectory']
             # Keep an exact row selector, not a second copy of the trajectory/event table.
-            trajectory['metadata'].update(drift_workpoint=saved.run,
+            trajectory['metadata'].update(drift_workpoint=saved.run_id,
                 second_prism_entry={key: event[key] for key in ('particle_id', 'surface_id', 'time_s')})
             return traced
 
@@ -934,7 +934,7 @@ def trace_prism_transport(context, *, artifact_store, drift, field_manifests, fi
                              reference_particle_id=reference_particle_id, plane_tolerance_mm=plane_tolerance_mm),
                 committed_new_bytes=budget,
                 commitment_inputs=[policy, author_record, geometry_record, model_record, source_record,
-                                   file_record(artifact_store.inspect_run(saved.run) / 'run_manifest.json'),
+                                   file_record(artifact_store.inspect_run(saved.run_id) / 'run_manifest.json'),
                                    *clock_records.values(), *field_parents],
                 retention=stage['artifact_retention'], expected_operation_ids=ids,
                 operation_dependencies={child: [previous] for previous, child in zip(ids, ids[1:], strict=False)},
@@ -943,7 +943,7 @@ def trace_prism_transport(context, *, artifact_store, drift, field_manifests, fi
                 use_short_execution_path=True, completion_api=lambda: native_completion, artifact_store=artifact_store)
             owned['reported_status'] = result['status']
         reference = dict(manifest=result['manifest'], product_id='trajectory')
-        _, asset = hold_first_prism_trajectory(held, artifact_store, reference, drift_run=saved.run)
+        _, asset = hold_first_prism_trajectory(held, artifact_store, reference, drift_run=saved.run_id)
         run, work = artifact_store.begin_run()
         with artifact_store.run_writer(run):
             artifact_store.mark_running(run)
@@ -1091,16 +1091,16 @@ def _hold_focused_mirror_request(store, oa, *, controls, x_grid, z_grid):
     from msplatform.inputs.mr_operations import MirrorResponseBasisRequest
     from msplatform.io.file_identity import canonical_json_sha256
 
-    with hold_published_workpoint(store, oa.run) as saved:
+    with hold_published_workpoint(store, oa.run_id) as saved:
         if saved != oa:
             raise ValueError('Mirror response requires the same sealed OA focus')
         composition = resolve_focused_assembly(store, saved)
-        with store.claim_verified(saved.design.inputs) as inputs:
+        with store.claim_verified(saved.design.conditions_asset_id) as inputs:
             source = dict(controls, schema_version=1, role=GEOMETRY_MIRROR_RESPONSE_ROLE,
                           response_groups=['B', 'C', 'D', 'E'], basis_normalization_v=10000.,
                           diagnostic_ground_oa_detector=True)
             source.update({role: file_record(inputs / (role + '.json')) for role in _MIRROR_GEOMETRY_INPUTS})
-            key = 'mr-focused-response:' + canonical_json_sha256([oa.run, source, x_grid, z_grid])
+            key = 'mr-focused-response:' + canonical_json_sha256([oa.run_id, source, x_grid, z_grid])
             with store.claim_key(key) as cached:
                 if cached is not None:
                     asset, root = cached
@@ -1130,7 +1130,7 @@ def run_focused_mirror_response(store, oa, *, context, controls, x_grid, z_grid,
     with _hold_focused_mirror_request(store, oa, controls=controls, x_grid=x_grid, z_grid=z_grid) as (asset, req):
         return run_mirror_response_basis(req, context=context, artifact_store=store,
             approved_native=approved_native, run_id=run_id, committed_new_bytes=committed_new_bytes,
-            oa_focus_run=oa.run, focused_input_asset=asset)
+            oa_focus_run=oa.run_id, focused_input_asset=asset)
 
 
 def _admit_mirror_response_member(held, artifact_store, record, *, group, expected, source, source_record):
@@ -1276,7 +1276,7 @@ def run_mirror_response_basis(request, *, context, artifact_store, approved_nati
             bound[key] = current
         if fresh:
             design, bound['oa_focus_manifest'] = _hold_focused_mirror_sources(held, artifact_store, oa_focus_run, bound)
-            source_assets = (design.assembly, design.inputs, focused_input_asset)
+            source_assets = (design.assembly_asset_id, design.conditions_asset_id, focused_input_asset)
             plans = compile_geometry_mirror_responses(source)
         else:
             exact = registered_native_manifest_record(artifact_store, bound['exact_k_manifest']['path'])
