@@ -195,7 +195,9 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
             scope.assert_called_once_with(store, task_key="mr-prism-transport", budget=700)
             self.assertEqual(parent["reported_status"], "success")
             self.assertNotIn("detector_instance", planner.call_args.kwargs["geometry"])
-            self.assertEqual(len(planner.call_args.kwargs["observations"]["plane_observations"]), 3)
+            observed = planner.call_args.kwargs["observations"]["plane_observations"]
+            actual_planes, = planner.call_args.kwargs["geometry"]["passive_observation_planes"].values()
+            self.assertEqual(set(actual_planes), {row["surface_id"] for row in observed})
             self.assertIs(fly.call_args.kwargs["geometry"], prepare.call_args.kwargs["trace_geometry"])
             self.assertIs(prepare.call_args.kwargs["scalar_fields"], field_pair)
             self.assertEqual(measure.call_args.args[0], session.result_dir / "particle_data")
@@ -420,6 +422,16 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
             self.assertEqual(scalar["records"]["scalar_pa"], file_record(Path(bound["parent"]["pa_path"])))
             self.assertEqual([row["name"] for row in scalar["refinement_windows"]],
                              [row["name"] for row in bound["refinement_windows"]])
+            from msplatform.applications import mr_condition_sources
+            with (patch.object(mr_condition_sources, "registered_native_manifest_record",
+                               return_value=file_record(manifest)),
+                  patch.object(mr_condition_sources, "enter_native_stage",
+                               return_value=(None, dict(project="multi_reflection_tof", outputs=[
+                                   file_record(p) for p in sorted(paths)]), None, None, lambda *a, **kw: None)),
+                  ExitStack() as held):
+                mismatched = dict(field_request, source_request=file_record(source_file))
+                with self.assertRaisesRegex(ValueError, "differs from the exact requested source or drive"):
+                    fields.hold_transport_field(held, store, manifest, request=mismatched)
             oa_electrodes = {f"group_{i}": i for i in oa_drive}
             drive = dict(pulse=dict(mode="timed", time_us=80, width_us=5), clock=dict(clock_epoch_id="fixture"),
                         groups=dict(accelerator={group: dict(kind="pulse", off_voltage_v=0., on_voltage_v=oa_drive[i])
@@ -436,8 +448,14 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
             stations = ("first_prism_exit", "negative_mirror_entrance", "second_prism_entry")
             definitions = [dict(schema_version=3, observation_id=name, source_instance_id=mr["instance_id"],
                                 surface_id=name, particle_id=91, max_records=2) for name in stations]
+            from msplatform.contracts.rigid_transform import RigidTransform
+            pose = RigidTransform.from_contract(mr["transform"])
+            physical_model = read_current_physical_model(Path(focused_request["physical_model"]["path"])).document
+            planes = operating.prism_transport_observation_planes(physical_model, frame_id=pose.from_frame_id)
             trace_geometry = dict(role="simion_assembly_pulse_geometry", composition_plan=composition,
-                                  native_frame_id=composition["assembly_frame_id"], ideal_surface_projections=[])
+                native_frame_id=pose.to_frame_id, ideal_surface_projections=[],
+                passive_observation_planes={mr["instance_id"]: {
+                    name: pose.transform_plane(plane) for name, plane in planes.items()}})
             trace_plan = dict(rows=[dict(particle_id=91, instrument_time_us=78, particle_birth_time_us=12,
                               velocity_x_m_s=1000, velocity_y_m_s=0, velocity_z_m_s=0)],
                               absolute_deadlines_us_by_particle_id={91:104},
@@ -491,7 +509,7 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
                 self.assertEqual(requests_seen, [field_request])
                 self.assertEqual(reserve.call_args.kwargs["budget"], admitted["committed_new_bytes"])
             resources = REPO / "src/msplatform/adapters/simion/resources"
-            options = dict(field_request=common, drive=drive, trace_plan=trace_plan,
+            options = dict(drive=drive, trace_plan=trace_plan,
                 run_directory=stage, native_work_directory=self.root / "private",
                 native_path_resource=resources / "native_run_path.lua",
                 native_sources={name:(resources/name).read_text(encoding="utf-8") for name in (
@@ -500,9 +518,6 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
             with patch.object(fields, "hold_transport_field", side_effect=[off, scalar]) as protect, ExitStack() as held:
                 pair = fields.hold_transport_fields(held, store, field_manifests=field_manifests,
                         field_request=common, drive=drive, oa_instance="accelerator", oa_electrodes=oa_electrodes)
-                with self.assertRaisesRegex(ValueError, "differs from the frozen field geometry"):
-                    fields.plan_transport_pulse(scalar_fields=pair,
-                        trace_geometry=dict(trace_geometry, composition_plan=original), **options)
                 prepared = fields.plan_transport_pulse(scalar_fields=pair, trace_geometry=trace_geometry, **options)
                 from msplatform.applications.simion_tracing_execution import _particle_observation_bindings
 

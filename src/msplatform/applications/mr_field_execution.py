@@ -602,7 +602,7 @@ def solve_transport_fields(context, *, artifact_store, focused_input_asset, fiel
     return manifests
 
 
-def plan_transport_pulse(*, scalar_fields, field_request, drive, trace_plan, trace_geometry, native_sources,
+def plan_transport_pulse(*, scalar_fields, drive, trace_plan, trace_geometry, native_sources,
                          run_directory, native_work_directory, native_path_resource):
     """Prepare one continuous Program with the exact OA drive and physically independent collision GEM."""
     from msplatform.adapters.simion.native_system_geometry import build_static_c0_gem
@@ -610,32 +610,6 @@ def plan_transport_pulse(*, scalar_fields, field_request, drive, trace_plan, tra
     from msplatform.adapters.simion.tracing_workbench import plan_world_collision_carrier
 
     off, on = scalar_fields
-    if any(row.get('schema_version') == 3 for row in trace_plan['observations']['plane_observations']):
-        from msplatform.applications.mr_operating_point import prism_transport_observation_planes
-        from msplatform.contracts.rigid_transform import RigidTransform
-        from msplatform.inputs.mr_physical_model import read_current_physical_model
-        from msplatform.io.manifest_records import verify_record
-
-        source_record = field_request['source_request']
-        verify_record('transport geometry request', source_record)
-        source = load_json_object(Path(source_record['path']))
-        for key in ('physical_model', 'composition_plan'):
-            verify_record(key, source[key])
-        composition = load_json_object(Path(source['composition_plan']['path']))
-        mr_instance, = (row for row in composition['composition']['instances']
-                        if row['component_id'] == 'multi_reflection_tof'
-                        and row['instance_id'] in composition['scope']['instance_ids'])
-        pose = RigidTransform.from_contract(mr_instance['transform'])
-        model = read_current_physical_model(Path(source['physical_model']['path'])).document
-        for key in ('physical_model', 'composition_plan'):
-            verify_record(key, source[key])
-        verify_record('transport geometry request', source_record)
-        planes = prism_transport_observation_planes(model, frame_id=pose.from_frame_id)
-        if trace_geometry['composition_plan'] != composition:
-            raise ValueError('Transport observation assembly differs from the frozen field geometry')
-        if trace_geometry['native_frame_id'] == pose.to_frame_id:
-            planes = {key: pose.transform_plane(plane) for key, plane in planes.items()}
-        trace_geometry['passive_observation_planes'] = {mr_instance['instance_id']: planes}
     program, observations = render_assembly_pulse_controls(trace_plan, scalar_fields=(off, on),
         collision_slots=['world'], drive=drive, geometry=trace_geometry, native_sources=native_sources)
     grid = off['grid']
@@ -880,13 +854,15 @@ def trace_prism_transport(context, *, artifact_store, field_manifests, field_req
         oa, = (key for key in scope if components[key]['component_id'] == 'orthogonal_accelerator')
         mr, = (key for key in scope if components[key]['component_id'] == 'multi_reflection_tof')
         frame = components[mr]['local_frame_id']
-        geometry = dict(role='simion_assembly_pulse_geometry', composition_plan=composition,
-                        native_frame_id=frame, birth_instance_id=oa, ideal_surface_projections=[])
         model = read_current_physical_model(Path(model_record['path'])).document
+        planes = prism_transport_observation_planes(model, frame_id=frame)
+        geometry = dict(role='simion_assembly_pulse_geometry', composition_plan=composition,
+                        native_frame_id=frame, birth_instance_id=oa, ideal_surface_projections=[],
+                        passive_observation_planes={mr: planes})
         observations = dict(plane_observations=[
             dict(schema_version=3, observation_id=name, source_instance_id=mr, surface_id=name,
                  particle_id=reference_particle_id, max_records=max_plane_records)
-            for name in prism_transport_observation_planes(model, frame_id=frame)], observation_times_us=[])
+            for name in planes], observation_times_us=[])
         plan = plan_assembly_pulse_trace(particles=load_json_object(Path(source_record['path'])), geometry=geometry,
             drive=drive, clock_records=clock_records, propagation=propagation, observations=observations, numerics=numerics)
         if reference_particle_id not in {row['particle_id'] for row in plan['rows']}:
@@ -906,7 +882,7 @@ def trace_prism_transport(context, *, artifact_store, field_manifests, field_req
             field_request=field_request, drive=drive, oa_instance=oa, oa_electrodes=oa_electrodes)
 
         def execute(session):
-            prepared = plan_transport_pulse(scalar_fields=fields, field_request=field_request, drive=drive,
+            prepared = plan_transport_pulse(scalar_fields=fields, drive=drive,
                 trace_plan=plan, trace_geometry=geometry,
                 native_sources={key: Path(value['path']).read_text(encoding='utf-8-sig')
                                 for key, value in native_sources.items()},
