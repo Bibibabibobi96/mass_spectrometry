@@ -295,7 +295,7 @@ class SimionParticleDataTests(unittest.TestCase):
             terminal['instance'] = slot
             record = evidence['raw']['records']
             record[-1].update(instance=slot, splat=None)
-            outcome['category'] = 'unknown_native_terminal'
+            outcome['category'] = 'unknown_native_terminal' if pid == 7 else 'native_splat_observed'
             record[1:1] = [dict(record[-1], event=event, splat=splat, instrument_time_us=2.0000000476837158,
                                raw_step_us=4.7683715820313e-08)
                            for event, splat in (('other_actions_before', before), ('other_actions_after', after))]
@@ -304,6 +304,19 @@ class SimionParticleDataTests(unittest.TestCase):
         self.assertEqual([row['physical_outcome'] for row in result['terminal_rows']], [case[-1] for case in cases])
         self.assertEqual([row['native_termination_code'] for row in result['terminal_rows']], ['-1', '-3', None])
         self.assertTrue(all(row['electrode_id'] is None for row in result['terminal_rows']))
+        self.assertIsNone(result['terminal_rows'][0]['component_id'])
+        self.assertIn('native_category=native_splat_observed', result['terminal_rows'][0]['detail'])
+
+        for mismatch in (dict(x_mm=1.01), dict(instance=2), dict(instrument_time_us=2.01)):
+            with self.subTest(mismatch=mismatch):
+                invalid = copy.deepcopy(collection)
+                invalid['terminal_evidence']['particle_evidence'][0]['raw']['records'][2].update(mismatch)
+                terminal = native_result_rows(source, invalid, backend_version='SIMION 8.2',
+                    observation_bindings={}, observation_times_us=(), constants=CONSTANTS,
+                    detector_instance=None)['terminal_rows'][0]
+                self.assertEqual(terminal['physical_outcome'], 'unknown')
+                self.assertIsNone(terminal['native_termination_code'])
+
         witness = Mock(return_value=dict(component_id='mirror', electrode_id='ground', native_entity_id='17'))
         labelled = native_result_rows(source, collection, backend_version='SIMION 8.2',
             observation_bindings={}, observation_times_us=(), constants=CONSTANTS,

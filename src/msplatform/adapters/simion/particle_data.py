@@ -191,7 +191,7 @@ def native_result_rows(source_rows: Mapping[int, Mapping[str, Any]], collection:
                                                step_key='callback_step_us')):
             result.update(physical_outcome='surface_hit', native_termination_code='-1')
         # The common native recorder also covers Programs without an analyzer-specific outcome.
-        if category == 'unknown_native_terminal':
+        if category in {'unknown_native_terminal', 'native_splat_observed'}:
             before, after = (phases.get(name) for name in ('other_actions_before', 'other_actions_after'))
             if (before is not None and after is not None and before['splat'] == after['splat']
                     and final['splat'] in (None, before['splat']) and all(
