@@ -381,6 +381,7 @@ class TracingUnitOwnerTests(unittest.TestCase):
         """Real owner/dispatcher/guards/children, controlled test-only role/CPU seams."""
         case=base_fixture.TracingExecutionPlanTests();case.setUp()
         release = case.case['release']
+        batch_counts = (17, 42, 11, 30)
         particle_ids = release['particle_ids']
         case.packet = base_fixture.particle_release_api.sample_release(
             dict(release, relative_weights={pid: 1. + i / 100 for i, pid in enumerate(particle_ids)})
@@ -423,7 +424,7 @@ class TracingUnitOwnerTests(unittest.TestCase):
             from msplatform.execution.simion_dispatch import plan_simion_dispatch as actual_plan
             calls=[]
             def payload(session,name,argv,*,partial_log=False):
-                key=name.split('__')[-1];index=int(key.split('_')[-1]);low=(index-1)*25;high=index*25
+                key=name.split('__')[-1];index=int(key.split('_')[-1]);low=sum(batch_counts[:index-1]);high=low+batch_counts[index-1]
                 value={'kind':'fly' if name.startswith('tracing_fly') else ('build' if name.startswith('build_') else 'verify')}
                 if value['kind']=='fly':
                     value.update(native_run=key,rows=read_component_particle_states(session.input_dir/'canonical_source_states.parquet')[low:high],
@@ -444,7 +445,7 @@ class TracingUnitOwnerTests(unittest.TestCase):
             def dispatch(*args,**kwargs):
                 value=actual_plan(*args,**kwargs)
                 value['estimation']=dict(kind='exact_resource_profile',per_process_memory_budget_bytes=1024**2,
-                    per_process_cpu_percent=1.,observed_batch_work_units=25)
+                    per_process_cpu_percent=1.,observed_batch_work_units=batch_counts[0])
                 value['limits'].update(maximum_concurrency=2,launch_stagger_seconds=1)
                 return value
             def fail_after_reuse(session,execute_action):
@@ -457,13 +458,17 @@ class TracingUnitOwnerTests(unittest.TestCase):
                     asset_id=db.execute('SELECT asset_id FROM native_run_ids WHERE run_id=?',(run_id,)).fetchone()[0]
                 return Path(store.asset_status(asset_id)['path'])/'runs'/run_id
             def run(label,recovery=None,after_error=False,selected_tool=None):
-                graph=case.plan(unit_size=25,field_manifest_record=artifact.reference['manifest'])
+                field_manifest = artifact.reference['manifest']
+                counts, reused = batch_counts, ()
                 if recovery is not None:
-                    inspected=inspect_tracing_recovery(graph,recovery)
-                    graph=case.plan(unit_size=25,reused_unit_keys=inspected['reused_unit_keys'],field_manifest_record=artifact.reference['manifest'])
+                    unpartitioned = case.plan(field_manifest_record=field_manifest)
+                    inspected = inspect_tracing_recovery(unpartitioned, recovery, restore_partition=True)
+                    counts, reused = inspected['batch_counts'], inspected['reused_unit_keys']
+                    self.assertEqual(counts, batch_counts)
+                graph = case.plan(batch_counts=counts, reused_unit_keys=reused, field_manifest_record=field_manifest)
                 run_id=_TRACING_FIXTURE_RUN_PREFIX+'-'+label
                 action=partial(execute_tracing,tracing_identity=tracing_applicability,recovery_preparer=prepare_tracing_recovery_for_session,fields_reference=artifact,particles=case.packet,propagation=case.policy,
-                    observations=copy.deepcopy(case.observations),numerics=case.numerics,limits={},unit_size=25,recovery_reference=recovery,
+                    observations=copy.deepcopy(case.observations),numerics=case.numerics,limits={},batch_counts=counts,recovery_reference=recovery,
                     downstream_reuse_validator=require_downstream_reuse)
                 if after_error:action=partial(fail_after_reuse,execute_action=action)
                 from dataclasses import replace
@@ -514,7 +519,7 @@ class TracingUnitOwnerTests(unittest.TestCase):
                 self.assertEqual(index['native_executable_identity'],{key:selected_record[key] for key in ('bytes','sha256')})
                 self.assertEqual([name for rid,name in calls if rid.endswith('failed') and name.startswith('tracing_fly')],
                     ['tracing_fly__unit_0003','tracing_fly__unit_0002','tracing_fly__unit_0001'])
-                graph=case.plan(unit_size=25,field_manifest_record=artifact.reference['manifest'])
+                graph=case.plan(batch_counts=batch_counts,field_manifest_record=artifact.reference['manifest'])
                 for key in ('numerics','source_realization','field_manifest_identity'):
                     changed=copy.deepcopy(graph)
                     if key=='numerics':changed[key]['maximum_step_us']*=2
@@ -557,7 +562,12 @@ class TracingUnitOwnerTests(unittest.TestCase):
                 shutil.copyfile(sys.executable,relocated_tool)
                 resumed=run('resumed',reference,selected_tool=relocated_tool)
                 child=Path(resumed['run_directory'])
-                self.assertEqual(len([x for rid,x in calls if rid.endswith('resumed')]),6)
+                resumed_operations = [name for rid, name in calls if rid.endswith('resumed')]
+                self.assertEqual(resumed_operations, [
+                    'build_tracing_iob__unit_0002', 'verify_tracing_iob__unit_0002',
+                    'build_tracing_iob__unit_0004', 'verify_tracing_iob__unit_0004',
+                    'tracing_fly__unit_0002', 'tracing_fly__unit_0004',
+                ])
                 from msplatform.results.simion_trajectory import load_simion_trajectory
                 from msplatform.results.trajectory_product import read_trajectory_product
                 trajectory = read_trajectory_product(dict(
@@ -596,7 +606,7 @@ class TracingUnitOwnerTests(unittest.TestCase):
                 self.assertEqual(fresh_collection['native_calls'],12)
                 completion=json.loads((child/'results/execution_completion.json').read_text())
                 print('TRACING_F1_INERT_PROOF='+json.dumps(dict(native_qualification=False,
-                    mother_count=100,execution_ids=particle_ids,
+                    mother_count=100,execution_ids=particle_ids,frozen_batch_counts=batch_counts,
                     failed_parent_complete=[row['complete'] for row in index['units']],
                     failed_parent_attempt_order=[name for rid,name in calls if rid.endswith('failed') and name.startswith('tracing_fly')],
                     fresh_calls=12,resumed_calls=6,all_reuse_calls=0,refine_calls=0,

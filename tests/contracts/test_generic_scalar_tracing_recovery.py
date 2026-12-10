@@ -185,8 +185,8 @@ class NeutralSampledRecoveryTests(unittest.TestCase):
         before = tracing_runs()
         def track(recovery=None):
             return operations.trace_particles(field, packet, propagation=propagation, observations=dict(plane_observations=[]),
-                                    numerics=numerics, context=context, unit_size=1, recovery_reference=recovery,
-                                    artifact_store=store)
+                                    numerics=numerics, context=context, recovery_reference=recovery,
+                                    artifact_store=store, **({'unit_size': 1} if recovery is None else {}))
         with patch.object(RunSession, 'run_process', new=single), patch.object(RunSession, 'run_process_group', new=group),\
              patch('msplatform.execution.simion_dispatch.plan_simion_dispatch', side_effect=dispatch),\
              patch('msplatform.execution.processes.resource_path', side_effect=lambda name: copied/name if name == 'batch_process_owner.ps1' else real_resource(name)):

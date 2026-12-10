@@ -1713,7 +1713,8 @@ def _execute_tracing_bound_source(session,*,source,model,document,compiled,geome
         replay_path = session.declare_file(session.result_dir/'recovery/simion_whole_unit_replay_plan.json','required_evidence')
         records['recovery_plan'] = file_record(session.canonical_path(replay_path),'required_evidence')
         session.add_input('recovery_plan',records['recovery_plan'])
-        plan.update(partition_tracing_units(plan,unit_size=unit_size,reused_unit_keys=recovery['reused_unit_keys']))
+        plan.update(partition_tracing_units(plan, unit_size=unit_size, batch_counts=batch_counts,
+                                            reused_unit_keys=recovery['reused_unit_keys']))
     applicability = _require_admission(tracing_identity, 'tracing source identity')(plan)
     if expected_tracing_applicability is not None:
         if applicability != expected_tracing_applicability:

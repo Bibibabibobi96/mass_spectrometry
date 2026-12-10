@@ -1471,14 +1471,18 @@ def _trace(fields: OpenedArtifact | Mapping[str, Any],
         if hs1_request is not None:
             raise ContractError('scalar basis requires an original-birth assembly flight')
         graph['scalar_field_basis'] = resolve_scalar_basis(source, model, graph, scalar_field_basis)
-    planned_applicability = tracing_applicability(graph) if (hs1_request is not None or scalar_field_basis is not None
-        or sampled_neutral or observations.get('pulse_discovery') is not None
-        or observations.get('oa_focus_authority') is not None) else None
     if recovery is not None:
-        inspected = inspect_tracing_recovery(graph, recovery)
+        inspected = inspect_tracing_recovery(graph, recovery, restore_partition=unit_size is None)
+        if unit_size is None:
+            batch_counts = inspected['batch_counts']
+            if batch_counts:
+                planning['batch_counts'] = batch_counts
         graph = plan_tracing_execution(model, **planning, reused_unit_keys=inspected["reused_unit_keys"])
         if scalar_field_basis is not None:
             graph['scalar_field_basis'] = resolve_scalar_basis(source, model, graph, scalar_field_basis)
+    planned_applicability = tracing_applicability(graph) if (hs1_request is not None or scalar_field_basis is not None
+        or sampled_neutral or observations.get('pulse_discovery') is not None
+        or observations.get('oa_focus_authority') is not None) else None
     references = [{"manifest_record": source.reference["manifest"]}]
     store_sources = [(source, 'field_bundle')]
     discovery = observations.get('pulse_discovery')
