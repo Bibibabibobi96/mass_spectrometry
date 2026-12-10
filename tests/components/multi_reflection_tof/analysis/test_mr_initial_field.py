@@ -140,16 +140,23 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
         author.write_text(json.dumps({key:self.request[key] for key in
                                      ("physical_model", "composition_plan")}), encoding="utf-8")
         context = SimpleNamespace(tools={"simion": binary})
-        store, parent = object(), {}
+        design = operating.Design("assembly", "inputs")
+        drift = operating.Workpoint("drift", design, operating.Step.DRIFT_PERIOD, "mirror")
+        store, parent = SimpleNamespace(inspect_run=lambda run: self.root), {}
+        (self.root / "run_manifest.json").write_text('{}', encoding="utf-8")
+        (self.root / "drift_period.json").write_text(json.dumps(dict(reference_particle_id=91,
+            oa_focus_run="oa-focus", voltages_v=[-8, 17, 22, 31], stripe_seed_biases_v=[14, 15])),
+            encoding="utf-8")
         stage = dict(limits={"transient_run_directory_bytes": 700}, artifact_retention={}, runtime={})
         policy = file_record(author)
         refs = [file_record(off), file_record(on)]
         session = SimpleNamespace(run_dir=self.root, result_dir=self.root / "results",
                                   native_work_directory=lambda: self.root / "scratch")
-        options = dict(artifact_store=store, field_manifests={"off": off}, focused_input_asset="focus",
-                       field_request={"source_request": file_record(author)}, oa_electrodes={}, source_record=file_record(source),
+        options = dict(artifact_store=store, drift=drift, field_manifests={"off": off}, focused_input_asset="focus",
+                       field_request={"source_request": file_record(author), "analyzer_voltages_v":[2.]*20},
+                       oa_electrodes={}, source_record=file_record(source),
                        drive={}, clock_records={}, propagation={}, numerics={}, max_plane_records=2,
-                       reference_particle_id=91, plane_tolerance_mm=1e-8)
+                       plane_tolerance_mm=1e-8)
         with self.assertRaisesRegex(ValueError, "explicitly approved"):
             fields.trace_prism_transport(context, **options)
         entry = dict(particle_id=91, surface_id="second_prism_entry", time_s=81e-6)
@@ -161,6 +168,8 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
         def solve_fields(*args, **kwargs):
             self.assertEqual(kwargs["field_manifests"], {"off": off})
             self.assertEqual(kwargs["focused_input_asset"], "focus")
+            self.assertEqual(kwargs["field_request"]["analyzer_voltages_v"], [
+                0., -8., 17., 22., 31., 0., -8., 17., 22., 31., 14., 14., 15., 15., 2., -37., 2., 2., 2., 2.])
             calls.append("solve_missing")
             return {"off": off, "on": on}
         def open_fields(*args, **kwargs):
@@ -179,7 +188,10 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
             self.assertIs(spec["action"](session), traced)
             self.assertEqual(product["metadata"]["second_prism_entry"], entry)
             return dict(status="success", manifest=refs[0])
-        with (patch("msplatform.execution.stage_policy.read_stage_policy", return_value=(stage, policy)),
+        with (patch.object(operating, "hold_published_workpoint", return_value=nullcontext(drift)),
+              patch.object(operating, "first_prism_seed", return_value=SimpleNamespace(prism_bias_v=-37.)) as seed,
+              patch.object(fields, "_hold_focused_mirror_sources", return_value=(design, {})) as held_geometry,
+              patch("msplatform.execution.stage_policy.read_stage_policy", return_value=(stage, policy)),
               patch("msplatform.execution.owner.standalone_native_store", side_effect=open_store) as scope,
               patch("msplatform.applications.mr_condition_sources.registered_native_manifest_record", side_effect=refs),
               patch("msplatform.applications.simion_tracing_plan.plan_assembly_pulse_trace",
@@ -194,6 +206,9 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
             self.assertEqual(fields.trace_prism_transport(context, approved_native=True, **options), "trajectory")
             scope.assert_called_once_with(store, task_key="mr-prism-transport", budget=700)
             self.assertEqual(parent["reported_status"], "success")
+            self.assertEqual(held_geometry.call_args.args[2], "oa-focus")
+            self.assertEqual(seed.call_args.args[0]["reference_particle_id"], 91)
+            self.assertEqual(options["field_request"]["analyzer_voltages_v"], [2.]*20)
             self.assertNotIn("detector_instance", planner.call_args.kwargs["geometry"])
             observed = planner.call_args.kwargs["observations"]["plane_observations"]
             actual_planes, = planner.call_args.kwargs["geometry"]["passive_observation_planes"].values()

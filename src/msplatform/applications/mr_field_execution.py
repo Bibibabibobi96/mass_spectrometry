@@ -798,9 +798,9 @@ def execute_transport_pulse(session, *, prepared, trace_plan, geometry, drive, p
         limits=limits, allow_asynchronous_io=allow_asynchronous_io)
 
 
-def trace_prism_transport(context, *, artifact_store, field_manifests, field_request, oa_electrodes,
+def trace_prism_transport(context, *, artifact_store, drift, field_manifests, field_request, oa_electrodes,
                           source_record, drive, clock_records, propagation, numerics, max_plane_records,
-                          reference_particle_id, plane_tolerance_mm,
+                          plane_tolerance_mm,
                           focused_input_asset=None, approved_native=False):
     """Run one original-birth fly through the three physical MR handoff stations."""
     if approved_native is not True:
@@ -810,9 +810,11 @@ def trace_prism_transport(context, *, artifact_store, field_manifests, field_req
     from msplatform.adapters.simion.resources import native_resource_path
     from msplatform.applications.mr_condition_sources import registered_native_manifest_record
     from msplatform.applications.mr_operating_point import (
-        prism_transport_observation_planes, second_prism_entry_from_trace,
+        Step, first_prism_seed, hold_published_workpoint, prism_transport_observation_planes,
+        second_prism_entry_from_trace,
     )
     from msplatform.applications.simion_tracing_plan import plan_assembly_pulse_trace
+    from msplatform.components.multi_reflection_tof.voltage_authority import PS_GROUPS, resolve_voltage_authority
     from msplatform.contracts.rigid_transform import RigidTransform
     from msplatform.execution.owner import standalone_native_store
     from msplatform.execution.resources import resource_path
@@ -833,19 +835,25 @@ def trace_prism_transport(context, *, artifact_store, field_manifests, field_req
         raise ValueError('MR prism transport needs room to record the mirror return')
     if set(field_manifests) - {'off', 'on'} or (set(field_manifests) != {'off', 'on'} and focused_input_asset is None):
         raise ValueError('MR prism transport needs sealed fields or the focused assembly input to produce them')
-    if (type(reference_particle_id) is not int or reference_particle_id <= 0
-            or type(plane_tolerance_mm) not in (int, float) or not math.isfinite(plane_tolerance_mm)
-            or plane_tolerance_mm <= 0):
-        raise ValueError('MR prism transport requires its reference particle and positive plane tolerance')
+    if type(plane_tolerance_mm) not in (int, float) or not math.isfinite(plane_tolerance_mm) or plane_tolerance_mm <= 0:
+        raise ValueError('MR prism transport requires a positive plane tolerance')
     native_sources = {name: file_record(native_resource_path(name), 'required_evidence')
                       for name in ('rf_tracing.lua', 'pulse_timing_hook.lua', 'voltage_waveforms.lua',
                                    'scalar_field_adapter.lua', 'split_scalar_field.lua')}
     author_record = field_request['source_request']
     budget = stage['limits']['transient_run_directory_bytes']
     with ExitStack() as held:
+        saved = held.enter_context(hold_published_workpoint(artifact_store, drift.run))
+        if saved != drift or saved.step is not Step.DRIFT_PERIOD:
+            raise ValueError('MR prism transport requires a sealed drift workpoint')
+        drift_result = load_json_object(artifact_store.inspect_run(saved.run) / 'drift_period.json')
+        reference_particle_id = drift_result['reference_particle_id']
         held.enter_context(guarded_input_records([author_record, source_record, *clock_records.values(),
                                                   *native_sources.values()]))
         author = load_json_object(Path(author_record['path']))
+        design, _ = _hold_focused_mirror_sources(held, artifact_store, drift_result['oa_focus_run'], author)
+        if design != saved.design:
+            raise ValueError('MR transport geometry differs from the saved workpoint')
         geometry_record, model_record = author['composition_plan'], author['physical_model']
         held.enter_context(guarded_input_records([geometry_record, model_record]))
         composition = load_json_object(Path(geometry_record['path']))
@@ -855,6 +863,15 @@ def trace_prism_transport(context, *, artifact_store, field_manifests, field_req
         mr, = (key for key in scope if components[key]['component_id'] == 'multi_reflection_tof')
         frame = components[mr]['local_frame_id']
         model = read_current_physical_model(Path(model_record['path'])).document
+        instance, = (row for row in composition['composition']['instances'] if row['instance_id'] == mr)
+        to_mr = RigidTransform.from_contract(instance['transform']).inverse()
+        seed = first_prism_seed(drift_result, model, to_mr)
+        base = field_request['analyzer_voltages_v']
+        s1, s2 = drift_result['stripe_seed_biases_v']
+        voltages = resolve_voltage_authority(dict(analyzer_electrode_voltages_v=list(base)),
+            dict(p1=seed.prism_bias_v, p2=base[PS_GROUPS['p2'][0] - 1], s1=s1, s2=s2),
+            mirror_voltages_v=[0., *drift_result['voltages_v']])
+        field_request = dict(field_request, analyzer_voltages_v=voltages['analyzer_electrode_voltages_v'])
         planes = prism_transport_observation_planes(model, frame_id=frame)
         geometry = dict(role='simion_assembly_pulse_geometry', composition_plan=composition,
                         native_frame_id=frame, birth_instance_id=oa, ideal_surface_projections=[],
@@ -914,6 +931,7 @@ def trace_prism_transport(context, *, artifact_store, field_manifests, field_req
                              reference_particle_id=reference_particle_id, plane_tolerance_mm=plane_tolerance_mm),
                 committed_new_bytes=budget,
                 commitment_inputs=[policy, author_record, geometry_record, model_record, source_record,
+                                   file_record(artifact_store.inspect_run(saved.run) / 'run_manifest.json'),
                                    *clock_records.values(), *field_parents],
                 retention=stage['artifact_retention'], expected_operation_ids=ids,
                 operation_dependencies={child: [previous] for previous, child in zip(ids, ids[1:], strict=False)},

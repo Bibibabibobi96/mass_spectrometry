@@ -375,7 +375,7 @@ def publish_drift_period_workpoint(store, work, mirror: Workpoint, *, run_id: st
         focus = held.enter_context(hold_published_workpoint(store, saved.previous_run))
         if focus.step is not Step.OA_FOCUS or focus.design != saved.design:
             raise ValueError("drift-period tuning requires the same measured OA focus")
-        reference = load_json_object(store.inspect_run(focus.run) / "oa_focus.json")["reference_state"]
+        observed_focus = load_json_object(store.inspect_run(focus.run) / "oa_focus.json")
         response_run = upstream["response_run"]
         response = store.native_run_status(response_run)
         source, _, _, basis, _ = hold_sampled_mirror_response_pair(
@@ -389,29 +389,21 @@ def publish_drift_period_workpoint(store, work, mirror: Workpoint, *, run_id: st
             margin_mm=upstream["turning_margin_mm"],
         )
         write_json_atomic(work / "drift_period.json", dict(
-            result, response_run=response_run, turning_bands_mm=bands, reference_state=reference,
+            result, response_run=response_run, turning_bands_mm=bands,
+            reference_state=observed_focus["reference_state"],
+            reference_particle_id=observed_focus["reference_particle_id"], oa_focus_run=focus.run,
         ))
         return publish_workpoint(store, work, saved.design, Step.DRIFT_PERIOD, saved,
                                  run_id=run_id, required_assets=(response["asset_id"],))
 
 
-def plan_first_prism_seed(store, drift: Workpoint):
-    """Seed P1 from the measured focus and geometry, not a frozen nominal launch."""
+def first_prism_seed(drift, contract, to_mr):
+    """Seed P1 from the measured focus, tuned drift energy and current geometry."""
     from msplatform.components.multi_reflection_tof.prism_analytic import solve_triangular_prism_seed
     from msplatform.contracts.particle_physics import ELEMENTARY_CHARGE_C
-    from msplatform.inputs.mr_physical_model import read_current_physical_model
-    from msplatform.io.strict_json import load_json_object
 
-    with ExitStack() as held:
-        current = held.enter_context(hold_published_workpoint(store, drift.run))
-        if current != drift or current.step is not Step.DRIFT_PERIOD:
-            raise ValueError("first prism requires the sealed drift-period workpoint")
-        result = load_json_object(store.inspect_run(current.run) / "drift_period.json")
-        focus = result["reference_state"]
-        slow = result.get("target_slow_energy_per_charge_v")
-        inputs = held.enter_context(store.claim_verified(current.design.inputs))
-        contract = read_current_physical_model(inputs / "physical_model.json").document
-        to_mr = _mr_mount(store, current.design).inverse()
+    focus = drift["reference_state"]
+    slow = drift.get("target_slow_energy_per_charge_v")
     x, y, z = to_mr.transform_position(FramedPosition(focus["frame_id"], tuple(focus["position_mm"]))).coordinates_mm
     _, vy, vz = to_mr.transform_vector(FramedVector(focus["frame_id"], tuple(focus["velocity_m_s"]))).components
     block = contract["prism_transport"]

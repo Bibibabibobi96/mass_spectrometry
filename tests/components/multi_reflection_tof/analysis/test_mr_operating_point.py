@@ -6,7 +6,7 @@ import unittest
 
 from msplatform.applications.mr_operating_point import (
     Design, Step, Workpoint, align_oa_focus, design_oa_seed, hold_published_workpoint,
-    mirror_turning_bands, place_observed_oa_focus, plan_first_prism_seed, plan_refined_mirror_field, publish_oa_focus_workpoint,
+    mirror_turning_bands, place_observed_oa_focus, first_prism_seed, plan_refined_mirror_field, publish_oa_focus_workpoint,
     publish_drift_period_workpoint, publish_sampled_mirror_workpoint, publish_workpoint,
     second_prism_entry_from_trace, solve_mirror_seed, solve_operating_point,
 )
@@ -475,59 +475,33 @@ class OperatingPointTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "valid E-voltage bracket"):
                 mirror_exact_k.solve_sampled_drift_period(contract, axis, mirror, (1.3, 3.0), e_tolerance_v=1e-10)
 
-    def test_first_prism_reads_measured_focus_in_the_current_assembly_frame(self):
+    def test_first_prism_uses_measured_focus_in_the_current_assembly_frame(self):
         from math import sqrt
-        from types import SimpleNamespace
-        from unittest.mock import patch
         from msplatform.contracts.particle_physics import AMU_KG, ELEMENTARY_CHARGE_C
 
-        with TemporaryDirectory() as folder:
-            root = Path(folder)
-            design = Design("assembly", "conditions")
-            oa = Workpoint("oa", design, Step.OA_FOCUS, None)
-            mirror = Workpoint("mirror", design, Step.MIRROR, oa.run)
-            drift = Workpoint("drift", design, Step.DRIFT_PERIOD, mirror.run)
-            def inspect(run):
-                self.assertEqual(run, drift.run, "P1 must not reopen the earlier runs")
-                return root
-
-            store = SimpleNamespace(inspect_run=inspect, claim_verified=lambda _: nullcontext(root))
-            (root / "composition_plan.json").write_text("{}")
-            pose = RigidTransform("mr", "assembly", ((0, -1, 0), (1, 0, 0), (0, 0, 1)), (4., 6., 30.))
-            mass = 100 * AMU_KG
-            speed = sqrt(2 * 4005 * ELEMENTARY_CHARGE_C / mass)
-            # The independently stated nominal-y test ray is moved with the
-            # assembly. The prism is still defined in MR coordinates.
-            contract = {"prism_transport": {"first_prism": {"electrode_id": 16,
-                "entry_reference": {"direction_project": [0, 0, -1]}},
-                "two_prism_injection_l0": {"voltage_polarity_contract": {
-                    "current_initial_search_window_v": {"prism_1": [100, 300]}}}},
-                "prisms": {"electrodes": [{"id": 16, "x_bands_mm": [[-12, -2], [2, 12]],
-                    "polygons_yz_mm": [[-42.828, -65, -67.828, -90, -67.828, -40]] * 2}]}}
-            focus = dict(frame_id="assembly", position_mm=list(pose.transform_position(
-                FramedPosition("mr", (0., -50., 0.))).coordinates_mm),
-                velocity_m_s=[0., 0., -speed], mass_kg=mass, charge_state=1)
-            saved_drift = root / "drift_period.json"
-            result = {"target_slow_energy_per_charge_v": 5., "reference_state": focus}
-            saved_drift.write_text(json.dumps(result))
-            composition = dict(composition=dict(instances=[dict(
-                component_id="multi_reflection_tof", transform=pose.to_contract())]))
-            registry = {drift.run: drift}
-            with patch("msplatform.applications.mr_operating_point.hold_published_workpoint",
-                       side_effect=lambda _store, key: nullcontext(registry[key])), patch(
-                "msplatform.assembly.resolve_assembly.read_current_assembly_plan", return_value=composition,
-            ), patch("msplatform.inputs.mr_physical_model.read_current_physical_model",
-                     return_value=SimpleNamespace(document=contract)):
-                ray = plan_first_prism_seed(store, drift)
-                self.assertAlmostEqual(ray.prism_bias_v, sqrt(5 * 4000))
-                self.assertEqual((ray.entry_edge_index, ray.exit_edge_index), (2, 0))
-                saved_drift.write_text(json.dumps({"reference_state": focus}))
-                with self.assertRaisesRegex(ValueError, "drift-energy target is absent"):
-                    plan_first_prism_seed(store, drift)
-                focus["position_mm"][1] += 3.
-                saved_drift.write_text(json.dumps(result))
-                with self.assertRaisesRegex(ValueError, "reference ray inside the gap"):
-                    plan_first_prism_seed(store, drift)
+        pose = RigidTransform("mr", "assembly", ((0, -1, 0), (1, 0, 0), (0, 0, 1)), (4., 6., 30.))
+        mass = 100 * AMU_KG
+        speed = sqrt(2 * 4005 * ELEMENTARY_CHARGE_C / mass)
+        # The independently stated nominal-y test ray is moved with the
+        # assembly. The prism is still defined in MR coordinates.
+        contract = {"prism_transport": {"first_prism": {"electrode_id": 16,
+            "entry_reference": {"direction_project": [0, 0, -1]}},
+            "two_prism_injection_l0": {"voltage_polarity_contract": {
+                "current_initial_search_window_v": {"prism_1": [100, 300]}}}},
+            "prisms": {"electrodes": [{"id": 16, "x_bands_mm": [[-12, -2], [2, 12]],
+                "polygons_yz_mm": [[-42.828, -65, -67.828, -90, -67.828, -40]] * 2}]}}
+        focus = dict(frame_id="assembly", position_mm=list(pose.transform_position(
+            FramedPosition("mr", (0., -50., 0.))).coordinates_mm),
+            velocity_m_s=[0., 0., -speed], mass_kg=mass, charge_state=1)
+        result = {"target_slow_energy_per_charge_v": 5., "reference_state": focus}
+        ray = first_prism_seed(result, contract, pose.inverse())
+        self.assertAlmostEqual(ray.prism_bias_v, sqrt(5 * 4000))
+        self.assertEqual((ray.entry_edge_index, ray.exit_edge_index), (2, 0))
+        with self.assertRaisesRegex(ValueError, "drift-energy target is absent"):
+            first_prism_seed({"reference_state": focus}, contract, pose.inverse())
+        focus["position_mm"][1] += 3.
+        with self.assertRaisesRegex(ValueError, "reference ray inside the gap"):
+            first_prism_seed(result, contract, pose.inverse())
 
     def test_sealed_summary_alone_cannot_resume_or_complete_the_workflow(self):
         from msplatform.storage import ArtifactStore
