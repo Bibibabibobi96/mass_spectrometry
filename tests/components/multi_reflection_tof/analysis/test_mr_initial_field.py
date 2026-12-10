@@ -285,13 +285,14 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
         first_prism = operating.Workpoint("first", design, operating.Step.FIRST_PRISM, drift.run_id)
         model = read_current_physical_model(self.request["physical_model"]["path"]).document
         (self.root / "physical_model.json").write_text(json.dumps(model), encoding="utf-8")
-        (self.root / "drift_period.json").write_text(json.dumps({"reference_state": {"charge_state": 1}}),
-                                                    encoding="utf-8")
+        drift_result = self.root / "drift_period.json"
+        drift_record = dict(reference_state=dict(charge_state=1), target_tangent_ratio_vy_over_vz=.27)
+        drift_result.write_text(json.dumps(drift_record), encoding="utf-8")
         store = Mock()
         store.inspect_run.return_value = self.root
         store.claim_verified.return_value = nullcontext(self.root)
         options = dict(artifact_store=store, first_prism=first_prism, seed_prism_biases_v=(140., -140.),
-            target_tangent_ratio_vy_over_vz=.27, turn_y_tolerance_mm=.005, tangent_ratio_tolerance=.0001,
+            turn_y_tolerance_mm=.005, tangent_ratio_tolerance=.0001,
             voltage_relative_step=.001, maximum_trials=24, approved_native=True)
         origin_y = model["dual_stripe_l0"]["theory_function_coordinate_registration"]["function_y_zero_project_y_mm"]
         requested = []
@@ -310,8 +311,15 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
                            side_effect=lambda _store, run: nullcontext({"drift": drift, "first": first_prism}[run])),
               patch.object(operating, "publish_second_prism_workpoint", return_value="sealed-fit") as publish,
               patch.object(fields, "trace_prism_transport", side_effect=trace) as measured):
+            drift_result.write_text(json.dumps(dict(drift_record, target_tangent_ratio_vy_over_vz=None)),
+                                    encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "positive Mirror-Stripe target"):
+                fields.fit_prism_transport(SimpleNamespace(), **options)
+            measured.assert_not_called()
+            drift_result.write_text(json.dumps(drift_record), encoding="utf-8")
             self.assertEqual(fields.fit_prism_transport(SimpleNamespace(), **options), "sealed-fit")
             self.assertEqual(publish.call_args.args, (store, first_prism))
+            self.assertEqual(publish.call_args.kwargs["targets"]["tangent_ratio_vy_over_vz"], .27)
             pair = requested[publish.call_args.kwargs["trajectory_reference"] - 1]
             self.assertAlmostEqual(pair[0], 131., places=2)
             self.assertAlmostEqual(pair[1], -132., places=2)

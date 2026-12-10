@@ -610,22 +610,29 @@ def hold_first_prism_trajectory(held, store, reference, *, drift_run):
     return trajectory, asset
 
 
-def second_prism_seed(
-    store, first_prism: Workpoint, *,
-    target_tangent_ratio_vy_over_vz: float,
-):
+def prism_target_tangent_ratio(drift_result: dict) -> float:
+    """Read the nominal direction derived by the same drift/Stripe calculation."""
+    ratio = drift_result.get("target_tangent_ratio_vy_over_vz")
+    if type(ratio) not in (int, float) or not math.isfinite(ratio) or ratio <= 0:
+        raise ValueError("saved drift workpoint lacks its positive Mirror-Stripe target direction")
+    return ratio
+
+
+def second_prism_seed(store, first_prism: Workpoint):
     """Seed P2 from the original ion and its sealed design, without overrides."""
     from msplatform.inputs.mr_physical_model import read_current_physical_model
+    from msplatform.io.strict_json import load_json_object
     from msplatform.results.particle_data import read_particle_data
 
-    ratio = target_tangent_ratio_vy_over_vz
-    if type(ratio) not in (int, float) or not math.isfinite(ratio) or ratio <= 0:
-        raise ValueError("second prism requires the positive signed target direction from Mirror–Stripe")
     if first_prism.step is not Step.FIRST_PRISM:
         raise ValueError("second prism requires a saved first-prism workpoint")
-    with _hold_workpoint_result(store, first_prism.run_id) as (saved, trajectory):
+    with _hold_workpoint_result(store, first_prism.run_id) as (saved, trajectory), ExitStack() as held:
         if saved != first_prism:
             raise ValueError("second prism requires the same sealed first-prism workpoint")
+        drift = held.enter_context(hold_published_workpoint(store, saved.previous_run_id))
+        if drift.design != saved.design or drift.step is not Step.DRIFT_PERIOD:
+            raise ValueError("second prism requires the matching drift workpoint")
+        ratio = prism_target_tangent_ratio(load_json_object(store.inspect_run(drift.run_id) / "drift_period.json"))
         names = ("initial_states.parquet", "terminal_states.parquet", "events.parquet",
                  "trajectories.h5", "execution.json")
         paths = [trajectory.data_path("particle_data_" + name.replace(".", "_")) for name in names]

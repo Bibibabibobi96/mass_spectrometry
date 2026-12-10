@@ -980,14 +980,16 @@ def trace_prism_transport(context, *, artifact_store, drift, field_manifests, fi
 
 def fit_prism_transport(
     context, *, artifact_store, first_prism, seed_prism_biases_v,
-    target_tangent_ratio_vy_over_vz, turn_y_tolerance_mm, tangent_ratio_tolerance,
+    turn_y_tolerance_mm, tangent_ratio_tolerance,
     voltage_relative_step, maximum_trials, approved_native=False, **trace_inputs,
 ):
     """Fit and publish the measured P1/P2 result for the next stage."""
     import numpy as np
     from scipy.optimize import least_squares
 
-    from msplatform.applications.mr_operating_point import Step, hold_published_workpoint, publish_second_prism_workpoint
+    from msplatform.applications.mr_operating_point import (
+        Step, hold_published_workpoint, prism_target_tangent_ratio, publish_second_prism_workpoint,
+    )
     from msplatform.components.multi_reflection_tof.prism_handoff import audit_two_prism_voltage_definition
     from msplatform.components.multi_reflection_tof.two_prism_transport import two_prism_initial_search_bounds
     from msplatform.inputs.mr_physical_model import read_current_physical_model
@@ -997,9 +999,8 @@ def fit_prism_transport(
         raise ValueError('MR prism fitting requires an explicitly approved native run')
     if (type(maximum_trials) is not int or maximum_trials < 3
             or any(type(value) not in (float, int) or not math.isfinite(value) or value <= 0
-                   for value in (target_tangent_ratio_vy_over_vz, turn_y_tolerance_mm,
-                                 tangent_ratio_tolerance, voltage_relative_step))):
-        raise ValueError('MR prism fitting requires positive finite targets and controls and at least three trials')
+                   for value in (turn_y_tolerance_mm, tangent_ratio_tolerance, voltage_relative_step))):
+        raise ValueError('MR prism fitting requires positive finite controls and at least three trials')
 
     with hold_published_workpoint(artifact_store, first_prism.run_id) as parent:
         if parent != first_prism or parent.step is not Step.FIRST_PRISM:
@@ -1008,6 +1009,7 @@ def fit_prism_transport(
         if saved.design != parent.design or saved.step is not Step.DRIFT_PERIOD:
             raise ValueError('MR prism fitting requires the sealed drift workpoint')
         drift_result = load_json_object(artifact_store.inspect_run(saved.run_id) / 'drift_period.json')
+        tangent_ratio = prism_target_tangent_ratio(drift_result)
         with artifact_store.claim_verified(saved.design.conditions_asset_id) as inputs:
             model = read_current_physical_model(inputs / 'physical_model.json').document
         definition = audit_two_prism_voltage_definition(model)
@@ -1018,7 +1020,7 @@ def fit_prism_transport(
                                  for value, lo, hi in zip(seed, lower, upper, strict=True)):
             raise ValueError('P1/P2 seed voltages exceed the declared initial search window')
 
-        targets = np.array([definition['target_project_y_mm'], target_tangent_ratio_vy_over_vz])
+        targets = np.array([definition['target_project_y_mm'], tangent_ratio])
         tolerances = np.array([turn_y_tolerance_mm, tangent_ratio_tolerance])
         trials = {}
 

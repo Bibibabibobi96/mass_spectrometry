@@ -491,15 +491,20 @@ class OperatingPointTests(unittest.TestCase):
             vy, vz = ray.resulting_unit_direction_yz
             store = Mock()
             store.claim_verified.return_value = nullcontext(Path(folder))
+            store.inspect_run.return_value = Path(folder)
+            drift_point = Workpoint("drift", point.design, Step.DRIFT_PERIOD, "mirror")
+            drift_result = Path(folder) / "drift_period.json"
+            drift_result.write_text(json.dumps(dict(target_tangent_ratio_vy_over_vz=vy / vz)), encoding="utf-8")
             args = (store, point)
             with (
                 patch.object(mr_operating_point, "_hold_workpoint_result",
                              return_value=nullcontext((point, trajectory))),
+                patch.object(mr_operating_point, "hold_published_workpoint", return_value=nullcontext(drift_point)),
                 patch.object(mr_operating_point, "_mr_mount", return_value=to_mr.inverse()) as mount,
                 patch("msplatform.inputs.mr_physical_model.read_current_physical_model",
                       return_value=SimpleNamespace(document=physical_model)) as read_model,
             ):
-                seed = second_prism_seed(*args, target_tangent_ratio_vy_over_vz=vy / vz)
+                seed = second_prism_seed(*args)
                 self.assertAlmostEqual(seed.prism_bias_v, expected_voltage)
                 self.assertAlmostEqual(seed.incident_kinetic_energy_per_charge_v, energy)
                 mount.assert_called_once_with(store, point.design)
@@ -507,12 +512,14 @@ class OperatingPointTests(unittest.TestCase):
                 read_model.assert_called_once_with(Path(folder) / "physical_model.json")
                 wrong = Workpoint(point.run_id, Design("shifted-mount", "inputs"), point.step, point.previous_run_id)
                 with self.assertRaisesRegex(ValueError, "same sealed first-prism workpoint"):
-                    second_prism_seed(store, wrong, target_tangent_ratio_vy_over_vz=vy / vz)
-                with self.assertRaisesRegex(ValueError, "Mirror–Stripe"):
-                    second_prism_seed(*args, target_tangent_ratio_vy_over_vz=-.1)
+                    second_prism_seed(store, wrong)
+                drift_result.write_text(json.dumps(dict(target_tangent_ratio_vy_over_vz=-.1)), encoding="utf-8")
+                with self.assertRaisesRegex(ValueError, "Mirror-Stripe"):
+                    second_prism_seed(*args)
+                drift_result.write_text(json.dumps(dict(target_tangent_ratio_vy_over_vz=vy / vz)), encoding="utf-8")
                 selector["time_s"] = row["time_s"] + 1.
                 with self.assertRaisesRegex(ValueError, "uniquely selected"):
-                    second_prism_seed(*args, target_tangent_ratio_vy_over_vz=vy / vz)
+                    second_prism_seed(*args)
             with self.assertRaisesRegex(ValueError, "same-particle"):
                 read_prism_transport_observations(Path(folder), reference_particle_id=2, **options)
             physical_model["mirror"]["inner_face_z_mm"] = 2.2
@@ -552,7 +559,8 @@ class OperatingPointTests(unittest.TestCase):
         def fixture_stripes(_contract, shape, *, energy_per_charge_v, mirror_reduced_period_mm_per_sqrt_v):
             self.assertEqual((shape, energy_per_charge_v), ("shape", 9.))
             ratio = (2.5 * pi / 2**.5) / mirror_reduced_period_mm_per_sqrt_v
-            return Record(stripe_biases_v=(-2., -3.)), Record(predicted_oscillation_count=ratio), 0.
+            return Record(stripe_biases_v=(-2., -3.)), Record(
+                predicted_oscillation_count=ratio, nominal_injection_angle_rad=pi/4), 0.
 
         with patch.object(mirror_exact_k, "build_native_stripe_shape_selection",
                           return_value=Record(shape_root="shape")), patch.object(
@@ -562,6 +570,7 @@ class OperatingPointTests(unittest.TestCase):
             self.assertEqual(solved["axial_energy_per_charge_v"], 9.)
             self.assertEqual(solved["target_slow_energy_per_charge_v"], 5.)
             self.assertAlmostEqual(solved["calculated_period_ratio"], 2.5)
+            self.assertAlmostEqual(solved["target_tangent_ratio_vy_over_vz"], 1.)
             with self.assertRaisesRegex(ValueError, "does not contain"):
                 mirror_exact_k.solve_sampled_drift_period(contract, axis, mirror, (1.3, 1.5), e_tolerance_v=1e-10)
             with self.assertRaisesRegex(ValueError, "valid E-voltage bracket"):

@@ -251,8 +251,12 @@ def solve_sampled_drift_period(contract, axis_basis, mirror, e_bracket_v, *, e_t
         period = fitted["reduced_periods_mm_per_sqrt_v"][1]
         stripe, state, kappa_prime = _stripe_on_target_state(contract, shape,
             energy_per_charge_v=energy, mirror_reduced_period_mm_per_sqrt_v=period)
+        entrance_angle = state.nominal_injection_angle_rad
+        if not 0.0 < entrance_angle < math.pi / 2:
+            raise ModelContractError("The Stripe seed must give a finite forward injection angle")
         return dict(voltages_v=fitted["mirror_voltages_v"][1:], axial_energy_per_charge_v=energy,
                     target_slow_energy_per_charge_v=slow_energy, reduced_period_mm_per_sqrt_v=period,
+                    target_tangent_ratio_vy_over_vz=math.tan(entrance_angle),
                     normalized_period_slopes_per_v=fitted["normalized_period_slopes_per_v"],
                     turning_points_mm=fitted["turning_points_mm"], stripe_seed_biases_v=stripe.stripe_biases_v, stripe_spatial_return_derivative=kappa_prime,
                     target_period_ratio=target, calculated_period_ratio=state.predicted_oscillation_count,
