@@ -812,7 +812,7 @@ def trace_prism_transport(context, *, artifact_store, drift, field_manifests, fi
     from msplatform.applications.mr_condition_sources import registered_native_manifest_record
     from msplatform.applications.mr_operating_point import (
         Step, first_prism_seed, hold_first_prism_trajectory, hold_published_workpoint,
-        prism_transport_observation_planes, publish_workpoint, second_prism_entry_from_trace,
+        prism_transport_observation_planes, publish_workpoint, read_prism_transport_observations,
         second_prism_phase_origin_observation,
     )
     from msplatform.applications.simion_tracing_plan import plan_assembly_pulse_trace
@@ -918,9 +918,9 @@ def trace_prism_transport(context, *, artifact_store, drift, field_manifests, fi
                 limits=stage['limits'], allow_asynchronous_io=asynchronous,
                 borrowed=(author_record, model_record, *clock_records.values(), *native_sources.values()))
             try:
-                event = second_prism_entry_from_trace(session.result_dir / 'particle_data',
+                event, post_prism = read_prism_transport_observations(session.result_dir / 'particle_data',
                     reference_particle_id=reference_particle_id, to_mr=RigidTransform.identity(frame),
-                    physical_model=model, plane_tolerance_mm=plane_tolerance_mm)
+                    physical_model=model, plane_tolerance_mm=plane_tolerance_mm, post_prism_declaration=phase_origin)
             except ValueError as failure:
                 # The completed flight remains diagnostic evidence even when it cannot advance the design.
                 failure.failure_output_paths = traced['required_output_paths']
@@ -929,6 +929,8 @@ def trace_prism_transport(context, *, artifact_store, drift, field_manifests, fi
             # Keep an exact row selector, not a second copy of the trajectory/event table.
             trajectory['metadata'].update(drift_workpoint=saved.run_id,
                 second_prism_entry={key: event[key] for key in ('particle_id', 'surface_id', 'time_s')})
+            if post_prism is not None:
+                trajectory['metadata']['post_prism_observation'] = post_prism
             return traced
 
         with standalone_native_store(artifact_store, task_key='mr-prism-transport', budget=budget) as owned:

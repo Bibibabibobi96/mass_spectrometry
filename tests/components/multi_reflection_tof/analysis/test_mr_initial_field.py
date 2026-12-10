@@ -166,6 +166,8 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "explicitly approved"):
             fields.trace_prism_transport(context, **options)
         entry = dict(particle_id=91, surface_id="second_prism_entry", time_s=81e-6)
+        post_prism = dict(reference_time_s=82e-6, turn_time_s=87e-6,
+                          tangent_ratio_vy_over_vz=.07, positive_mirror_turn_y_mm=1.5)
         product = dict(metadata={})
         traced = dict(status="success", required_output_paths=["fixture"], manifest_extra_fields={
             "products":{"trajectory": product}})
@@ -195,7 +197,8 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
             self.assertEqual(spec["operation_dependencies"]["fly"], ["verify_tracing_iob"])
             self.assertEqual(spec["expected_operation_ids"][0], "raster_world_collision")
             self.assertIs(spec["action"](session), traced)
-            self.assertEqual(product["metadata"], dict(second_prism_entry=entry, drift_workpoint="drift"))
+            self.assertEqual(product["metadata"], dict(second_prism_entry=entry, drift_workpoint="drift",
+                                                       post_prism_observation=post_prism))
             return dict(status="success", manifest=refs[0])
         with (patch.object(operating, "hold_published_workpoint", return_value=nullcontext(drift)),
               patch.object(operating, "first_prism_seed", return_value=SimpleNamespace(prism_bias_v=-37.)) as seed,
@@ -210,7 +213,7 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
               patch.object(fields, "hold_transport_fields", side_effect=open_fields),
               patch.object(fields, "plan_transport_pulse", return_value={}) as prepare,
               patch.object(fields, "execute_transport_pulse", return_value=traced) as fly,
-              patch.object(operating, "second_prism_entry_from_trace", return_value=entry) as measure,
+              patch.object(operating, "read_prism_transport_observations", return_value=(entry, post_prism)) as measure,
               patch.object(operating, "hold_first_prism_trajectory", return_value=(object(), "native-trajectory")) as read,
               patch.object(operating, "publish_workpoint", return_value="first-prism") as publish):
             different_source = dict(options["source_record"], sha256="b"*64)

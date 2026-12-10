@@ -507,15 +507,45 @@ def second_prism_phase_origin_observation(physical_model, field_geometry, *, fra
                  target_half_oscillation_count=phase.target_half_oscillation_count))
 
 
-def second_prism_entry_from_trace(
+def _post_prism_observations(events, entry: dict, declaration: dict) -> dict | None:
+    """Pair the localized turn with the first accepted post-P2 crossing."""
+    pid = entry["particle_id"]
+    if declaration["particle_id"] != pid:
+        raise ValueError("post-P2 observation has a different reference particle")
+    rows = [row for row in events if row["particle_id"] == pid]
+    turns = [row for row in rows if row["event_kind"] == "mr_phase_origin"]
+    if not turns:
+        return None
+    if len(turns) != 1:
+        raise ValueError("post-P2 observation needs one localized positive-mirror turn")
+    turn, = turns
+    aperture = declaration["arm_aperture_mm"]
+    arm = next((row for row in rows if row["event_kind"] == "observation"
+                and row["surface_id"] == declaration["arm_observation_id"]
+                and row["crossing_direction"] == 1
+                and all(value > 0.0 for value in row["velocity_m_s"][1:])
+                and all(aperture[axis][0] < coord * 1000.0 < aperture[axis][1]
+                        for axis, coord in zip(("x_mm", "y_mm"), row["position_m"][:2], strict=True))), None)
+    mirror = declaration["mirror_regions"]["positive"]
+    if (arm is None or not entry["time_s"] < arm["time_s"] < turn["time_s"]
+            or arm["component_id"] != turn["component_id"]
+            or not mirror["z_min_mm"] <= turn["position_m"][2] * 1000.0 <= mirror["z_max_mm"]
+            or turn["velocity_m_s"][1] <= 0.0 or turn["velocity_m_s"][2] != 0.0):
+        raise ValueError("localized mirror turn lacks the ordered post-P2 reference crossing")
+    vy, vz = arm["velocity_m_s"][1:]
+    return dict(reference_time_s=arm["time_s"], turn_time_s=turn["time_s"],
+                tangent_ratio_vy_over_vz=vy / vz, positive_mirror_turn_y_mm=turn["position_m"][1] * 1000.0)
+
+
+def read_prism_transport_observations(
     directory, *, reference_particle_id: int, to_mr: RigidTransform,
-    physical_model: dict, plane_tolerance_mm: float,
+    physical_model: dict, plane_tolerance_mm: float, post_prism_declaration: dict | None = None,
 ):
-    """Read P2's reference state from one continuous original-birth particle product.
+    """Read the P2 entry and any post-P2 observations in one continuous flight.
 
     Require the P1 exit and two directed crossings of the negative mirror's
     physical entrance before P2. This proves a turn, not its exact position.
-    The result is a measurement, never a new birth.
+    Neither measurement is a new birth.
     """
     from msplatform.components.multi_reflection_tof.prism_handoff import prism_station_bounds
     from msplatform.results.particle_data import read_particle_data
@@ -550,7 +580,11 @@ def second_prism_entry_from_trace(
         elif (surface == "second_prism_entry" and returned is not None
               and row["time_s"] > returned and axial > 0.0):
             if y_min <= y <= y_max:
-                return row
+                if post_prism_declaration is None:
+                    return row, None
+                if to_mr != RigidTransform.identity(post_prism_declaration["frame_id"]):
+                    raise ValueError("post-P2 observations must be stored in the MR frame")
+                return row, _post_prism_observations(data["events"], row, post_prism_declaration)
             raise ValueError("second-prism observation is outside the resolved upstream prism entrance")
     raise ValueError("second-prism entry lacks a same-particle P1 exit and ordered mirror observations")
 

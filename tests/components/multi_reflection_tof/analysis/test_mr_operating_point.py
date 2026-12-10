@@ -8,7 +8,7 @@ from msplatform.applications.mr_operating_point import (
     Design, Step, Workpoint, align_oa_focus, design_oa_seed, hold_published_workpoint,
     mirror_turning_bands, place_observed_oa_focus, first_prism_seed, plan_refined_mirror_field, publish_oa_focus_workpoint,
     publish_drift_period_workpoint, publish_sampled_mirror_workpoint, publish_workpoint,
-    second_prism_entry_from_trace, second_prism_seed, solve_mirror_seed, solve_operating_point,
+    read_prism_transport_observations, second_prism_seed, solve_mirror_seed, solve_operating_point,
 )
 from msplatform.contracts.rigid_transform import FramedPosition, PlaneSurface, RigidTransform
 
@@ -406,6 +406,27 @@ class OperatingPointTests(unittest.TestCase):
                 with hold_published_workpoint(cold, run):
                     self.fail("modified workpoint reached the consumer")
 
+    def test_post_prism_measurement_requires_original_aperture_crossing_and_turn(self):
+        from msplatform.applications.mr_operating_point import _post_prism_observations
+
+        entry = dict(particle_id=91, time_s=1e-6)
+        declaration = dict(particle_id=91, arm_observation_id="p2_low_field_reference",
+            arm_aperture_mm=dict(x_mm=[-1., 1.], y_mm=[0., 3.]),
+            mirror_regions=dict(positive=dict(z_min_mm=100., z_max_mm=300.)))
+        arm = dict(particle_id=91, event_kind="observation", surface_id="p2_low_field_reference",
+                   crossing_direction=1, time_s=2e-6, position_m=[0., .001, .015],
+                   velocity_m_s=[0., 20., 100.], component_id="mr")
+        turn = dict(particle_id=91, event_kind="mr_phase_origin", time_s=3e-6,
+                    position_m=[0., .002, .15], velocity_m_s=[0., 20., 0.], component_id="mr")
+        edge = dict(arm, position_m=[.001, .001, .015], time_s=1.5e-6)
+        result = _post_prism_observations([edge, arm, turn], entry, declaration)
+        self.assertEqual(result, dict(reference_time_s=2e-6, turn_time_s=3e-6,
+                                      tangent_ratio_vy_over_vz=.2, positive_mirror_turn_y_mm=2.))
+        self.assertIsNone(_post_prism_observations([arm], entry, declaration))
+        for rows in ([edge, turn], [dict(arm, particle_id=90), turn], [arm, dict(turn, time_s=1.5e-6)]):
+            with self.subTest(rows=rows), self.assertRaisesRegex(ValueError, "ordered post-P2"):
+                _post_prism_observations(rows, entry, declaration)
+
     def test_second_prism_entry_uses_the_same_continuous_reflected_particle(self):
         from msplatform.inputs.tracing_author import read_trace_author
         from msplatform.results.particle_data import write_particle_data
@@ -439,7 +460,8 @@ class OperatingPointTests(unittest.TestCase):
             self.assertEqual([plane.center_mm[0] for plane in in_run], [-.5, -2., -1.])
             self.assertEqual([plane.normal for plane in in_run], [(1., 0., 0.)] * 3)
             options = dict(to_mr=to_mr, physical_model=physical_model, plane_tolerance_mm=1e-8)
-            row = second_prism_entry_from_trace(Path(folder), reference_particle_id=1, **options)
+            row, post_prism = read_prism_transport_observations(Path(folder), reference_particle_id=1, **options)
+            self.assertIsNone(post_prism)
             self.assertEqual(row, result.events[-2])
             from types import SimpleNamespace
             from unittest.mock import Mock, patch
@@ -492,15 +514,15 @@ class OperatingPointTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "uniquely selected"):
                     second_prism_seed(*args, target_tangent_ratio_vy_over_vz=vy / vz)
             with self.assertRaisesRegex(ValueError, "same-particle"):
-                second_prism_entry_from_trace(Path(folder), reference_particle_id=2, **options)
+                read_prism_transport_observations(Path(folder), reference_particle_id=2, **options)
             physical_model["mirror"]["inner_face_z_mm"] = 2.2
             with self.assertRaisesRegex(ValueError, "negative_mirror_entrance observation is outside its physical plane"):
-                second_prism_entry_from_trace(Path(folder), reference_particle_id=1, **options)
+                read_prism_transport_observations(Path(folder), reference_particle_id=1, **options)
             physical_model["mirror"]["inner_face_z_mm"] = 2.
             physical_model["prisms"]["ground_shields"][0]["prism_clearance_polygon_yz_mm"] = [
                 [19., -.5], [21., -.5], [20., .5]]
             with self.assertRaisesRegex(ValueError, "second_prism_entry observation is outside its physical plane"):
-                second_prism_entry_from_trace(Path(folder), reference_particle_id=1, **options)
+                read_prism_transport_observations(Path(folder), reference_particle_id=1, **options)
 
     def test_drift_root_keeps_frozen_energy_and_requires_a_valid_bracket(self):
         from math import pi
