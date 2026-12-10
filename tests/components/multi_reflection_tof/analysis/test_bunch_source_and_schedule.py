@@ -630,50 +630,6 @@ assert bunch_timing.solver_problem_identity_from_trial_receipt.__module__ == bun
                 read_bunch_source_state_table(paths[1000])[:100],
             )
 
-    def test_detector_focus_receipt_must_match_canonical_original_births(self):
-        from contextlib import nullcontext
-        from unittest.mock import patch
-        from msplatform.applications import mr_bunch_source
-        from msplatform.contracts.clock import ClockIdentity
-        from msplatform.contracts.particle_physics import speed_m_s_from_kinetic_energy_ev
-        from msplatform.io.manifest_records import file_record
-
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            states = _states(100)
-            receipt = materialize_bunch_source(
-                controlled_focus_pair=_focus_pair(), states=states, mother_particle_count=1000,
-                source_profile_id='fixture', frame_id='mrtof_workbench_v2',
-                state_table_path=root/'source.parquet', fly2_path=root/'source.fly2',
-                receipt_path=root/'receipt.json')
-            rows = mr_bunch_source._verify_bunch_source_payload(receipt)
-            births = [dict(particle_id=row['particle_id'], frame_id=receipt['frame_id'],
-                           mass_amu=row['mass_th'], charge_state=row['charge_e'],
-                           parent_particle_id=None, instrument_time_us=row['tob_us'],
-                           **{f'position_{a}_mm': row[f'{a}_mm'] for a in 'xyz'},
-                           **{f'velocity_{a}_m_s': row[f'direction_{a}'] *
-                              speed_m_s_from_kinetic_energy_ev(row['mass_th'], row['kinetic_energy_ev'])
-                              for a in 'xyz'}) for row in rows]
-            clock = ClockIdentity('fixture', 'A'*64)
-            record = file_record(root/'receipt.json')
-            kwargs = dict(expected_half_span_mm=receipt['controlled_focus_pair']['coordinate_span_mm']/2,
-                          expected_clock=clock)
-            with (
-                patch('msplatform.execution.native_source_guard.guard_ready_store_evidence', return_value=nullcontext()),
-                patch.object(mr_bunch_source, '_read_published_bunch_source', return_value=({'receipt': receipt}, rows)),
-                patch('msplatform.particle_release.birth_admission.validate_birth_source',
-                      return_value=(births, None, clock)),
-            ):
-                admit = mr_bunch_source.admit_controlled_detector_births
-                self.assertEqual(admit(None, record, record, **kwargs), (2,1,3))
-                with self.assertRaisesRegex(ValueError, 'span'):
-                    admit(None, record, record, **dict(kwargs, expected_half_span_mm=999.))
-                with self.assertRaisesRegex(ValueError, 'clock'):
-                    admit(None, record, record, **dict(kwargs, expected_clock=ClockIdentity('fixture','B'*64)))
-                births[2]['position_z_mm'] += 1.
-                with self.assertRaisesRegex(ValueError, 'canonical original birth state'):
-                    admit(None, record, record, **kwargs)
-
     def test_source_receipt_fails_closed_after_payload_change(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

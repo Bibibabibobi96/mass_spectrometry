@@ -837,7 +837,12 @@ class OperatingPointTests(unittest.TestCase):
         stripe = Workpoint("stripe", self.design, Step.STRIPE_FOCUS, "p2")
         clock = dict(clock_epoch_id="instrument", authority_sha256="b" * 64)
         ids = (72, 81, 93)
-        source_rows = [dict(particle_id=pid) for pid in ids]
+        source_rows = [
+            dict(particle_id=pid, species_id="ion", mass_kg=1e-25, charge_state=1, charge_c=1.6e-19,
+                 time_s=0., velocity_m_s=[0., 0., 1.], position_m=[0., 0., z],
+                 lineage_status="primary_birth", parent_particle_id=None)
+            for pid, z in zip(ids, (-.0001, 0., .0001), strict=True)
+        ]
         initial = dict(metadata=dict(frame_id="instrument", clock=clock), initial_states=source_rows)
         stripe_trace = SimpleNamespace(metadata=dict(physical_source_sha256="a" * 64, drift_workpoint="drift"))
         candidate = SimpleNamespace(metadata=dict(physical_source_sha256="a" * 64,
@@ -851,34 +856,34 @@ class OperatingPointTests(unittest.TestCase):
         with (patch("msplatform.applications.mr_operating_point._hold_workpoint_result",
                     return_value=nullcontext((stripe, stripe_trace))),
               patch("msplatform.applications.mr_operating_point._read_prism_particle_data", return_value=initial),
-              patch("msplatform.applications.mr_bunch_source.admit_controlled_detector_births",
-                    return_value=ids) as admission,
               patch("msplatform.io.strict_json.load_json_object"),
               patch("msplatform.assembly.resolve_assembly.read_current_assembly_plan",
                     return_value=composition),
               patch("msplatform.applications.mr_operating_point.hold_first_prism_trajectory",
                     return_value=(candidate, "sealed-native-asset")),
               patch("msplatform.analysis.oa_mr_timing.measure_typed_detector_focus", return_value=-2.) as read):
-            measured = measure_detector_focus(store, stripe, detector_trial,
-                                              source_manifest={}, source_record={}, half_span_mm=.10)
+            with self.assertRaisesRegex(ValueError, "authored half-span"):
+                measure_detector_focus(store, stripe, detector_trial, reference_particle_id=81, half_span_mm=.12)
+            with self.assertRaisesRegex(ValueError, "original reference at the center"):
+                measure_detector_focus(store, stripe, detector_trial, reference_particle_id=72, half_span_mm=.10)
+            detector_trial.assert_not_called()
+            measured = measure_detector_focus(store, stripe, detector_trial, reference_particle_id=81, half_span_mm=.10)
             detector_trial.assert_called_once_with(ids, 0.)
-            self.assertEqual(admission.call_args.kwargs["expected_half_span_mm"], .10)
             read.assert_called_once_with(initial, particle_ids=ids, frame_id="instrument", clock=clock,
                                          detector_identity=("time-analyzer", "detector", "detector_active_face"))
             self.assertEqual(measured["detector_slope_us_per_mm"], -2.)
             candidate.metadata["physical_source_sha256"] = "c" * 64
             with self.assertRaisesRegex(ValueError, "keep its sealed physical state"):
-                measure_detector_focus(store, stripe, detector_trial,
-                                       source_manifest={}, source_record={}, half_span_mm=.10)
+                measure_detector_focus(store, stripe, detector_trial, reference_particle_id=81, half_span_mm=.10)
             candidate.metadata.update(te1_coordinate=.5, mirror_voltages_v=[0., 1., 2., 3., 4.5])
             measured = measure_detector_focus(
-                store, stripe, detector_trial, source_manifest={}, source_record={},
+                store, stripe, detector_trial, reference_particle_id=81,
                 half_span_mm=.10, te1_coordinate=.5)
             self.assertEqual(measured["detector_slope_us_per_mm"], -2.)
             self.assertEqual(measured["mirror_voltages_v"], [0., 1., 2., 3., 4.5])
             detector_trial.assert_called_with(ids, .5)
             with self.assertRaisesRegex(ValueError, "keep its sealed physical state"):
-                measure_detector_focus(store, stripe, detector_trial, source_manifest={}, source_record={},
+                measure_detector_focus(store, stripe, detector_trial, reference_particle_id=81,
                                        half_span_mm=.10, te1_coordinate=-.5)
             self.assertEqual(read.call_count, 2)
 

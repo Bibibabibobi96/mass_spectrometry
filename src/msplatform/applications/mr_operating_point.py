@@ -1057,10 +1057,9 @@ def fit_stripe_workpoint(store, second_prism: Workpoint, run_trial, *, maximum_t
 
 
 def measure_detector_focus(store, stripe: Workpoint, run_trial, *,
-                           source_manifest, source_record, half_span_mm: float, te1_coordinate: float = 0.):
+                           reference_particle_id: int, half_span_mm: float, te1_coordinate: float = 0.):
     """Measure the detector time slope (µs/mm) at the sealed Stripe bias or one bounded TE1 step."""
-    from msplatform.applications.mr_bunch_source import admit_controlled_detector_births
-    from msplatform.contracts.clock import ClockIdentity
+    from msplatform.analysis.oa_mr_timing import detector_focus_particle_ids
 
     if type(te1_coordinate) not in (int, float) or not -1. <= te1_coordinate <= 1.:
         raise ValueError("detector focus trial requires a coordinate within one TE1 fine step")
@@ -1068,15 +1067,10 @@ def measure_detector_focus(store, stripe: Workpoint, run_trial, *,
         parent, stripe_trace = held.enter_context(_hold_workpoint_result(
             store, stripe.run_id, expected_step=Step.STRIPE_FOCUS))
         if parent != stripe:
-            raise ValueError("detector baseline requires the exact sealed Stripe workpoint")
+            raise ValueError("detector focus requires the exact sealed Stripe workpoint")
         original = _read_prism_particle_data(stripe_trace)
-        metadata = original["metadata"]
-        clock = metadata["clock"]
-        detector_particles = admit_controlled_detector_births(
-            store, source_manifest, source_record, expected_half_span_mm=half_span_mm,
-            expected_clock=ClockIdentity(clock["clock_epoch_id"], clock["authority_sha256"]))
-        if set(detector_particles) != {row["particle_id"] for row in original["initial_states"]}:
-            raise ValueError("detector focus needs exactly the original controlled triplet")
+        detector_particles = detector_focus_particle_ids(original["initial_states"],
+            reference_particle_id=reference_particle_id, half_span_mm=half_span_mm)
         reference = run_trial(detector_particles, te1_coordinate)["trajectory"]
         return _read_detector_trial(held, store, stripe, stripe_trace, original, reference,
                                     detector_particles=detector_particles, te1_coordinate=te1_coordinate)[0]
