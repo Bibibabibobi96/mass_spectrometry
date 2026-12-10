@@ -559,14 +559,14 @@ def execute_tracing(session, *, fields_reference, particles, propagation, observ
 
 
 def build_simion_trace_result(source_rows, collection, *, backend_version, observation_bindings,
-                              observation_times_us, constants, detector_instance):
+                              observation_times_us, constants, detector_instance, contact_attribution=None):
     """Materialize the neutral result from explicitly verified SIMION rows."""
     from msplatform.adapters.simion.particle_data import native_result_rows
     from msplatform.results.model import _trace_result_from_recorded_si
 
     rows = native_result_rows(source_rows, collection, backend_version=backend_version,
         observation_bindings=observation_bindings, observation_times_us=observation_times_us,
-        constants=constants, detector_instance=detector_instance)
+        constants=constants, detector_instance=detector_instance, contact_attribution=contact_attribution)
     return _trace_result_from_recorded_si(**rows)
 
 
@@ -603,7 +603,8 @@ def _particle_observation_bindings(plan, geometry):
     return bindings
 
 
-def _publish_split_particle_data(session, plan, collection, geometry, document, executable_identity, records, *, recovery=None):
+def _publish_split_particle_data(session, plan, collection, geometry, document, executable_identity, records, *,
+                                 recovery=None, contact_attribution=None):
     from msplatform.io.manifest_records import file_record
     from msplatform.contracts.particle_physics import CONSTANTS
     from msplatform.results.particle_data import read_particle_data, write_particle_data
@@ -626,7 +627,7 @@ def _publish_split_particle_data(session, plan, collection, geometry, document, 
     result = build_simion_trace_result({row['particle_id']: row for row in plan['rows']}, collection,
         backend_version=version, observation_bindings=bindings,
         observation_times_us=plan['observations'].get('observation_times_us', []), constants=CONSTANTS,
-        detector_instance=plan['flight'].get('detector_instance'))
+        detector_instance=plan['flight'].get('detector_instance'), contact_attribution=contact_attribution)
     directory = session.result_dir/'particle_data'
     directory.mkdir(parents=True, exist_ok=True)
     names = ('initial_states.parquet', 'terminal_states.parquet', 'events.parquet', 'trajectories.h5', 'execution.json')
@@ -868,9 +869,15 @@ def execute_assembly_pulse(session, *, plan, compiled, geometry, workpoints, dri
             iob_record = file_record(session.canonical_path(iob), 'solver_native_binary')
             verify_record('saved Assembly tracing IOB', iob_record)
             borrowed.append(iob_record)
+    contacts = {slot: (row, workpoints[row['role']]['raw_definition'], compiled[row['role']]['rendered'])
+                for slot, row in enumerate(instances, 1) if 'surface_record' not in row}
+    for slot, (instance, definition, _) in contacts.items():
+        session.add_input(f'collision_definition_{slot}', definition)
+        borrowed.append(definition)
     return fly_assembly_pulse(session, plan=plan, geometry=geometry, drive=drive, physical_sha=physical_sha,
         iob=iob, binary=binary, build_metadata=build_metadata, records=records,
-        immutable_inputs=(*borrowed, *solved_records), limits=limits, allow_asynchronous_io=allow_asynchronous_io)
+        immutable_inputs=(*borrowed, *solved_records), limits=limits, allow_asynchronous_io=allow_asynchronous_io,
+        collision_sources=contacts)
 
 
 def bind_assembly_pulse_evidence(session, plan, build_metadata):
@@ -888,8 +895,11 @@ def bind_assembly_pulse_evidence(session, plan, build_metadata):
 
 
 def fly_assembly_pulse(session, *, plan, geometry, drive, physical_sha, iob, binary, build_metadata,
-                       records, immutable_inputs, limits, allow_asynchronous_io):
+                       records, immutable_inputs, limits, allow_asynchronous_io, collision_sources=None):
     """Fly the cold-verified workbench and publish the existing typed trace product."""
+    from contextlib import ExitStack
+    from msplatform.adapters.simion.collision_pa import contact_member
+    from msplatform.io.manifest_records import guarded_input_records
     from msplatform.io.manifest_records import file_record
 
     executable = session.context.tools['simion']
@@ -904,7 +914,21 @@ def fly_assembly_pulse(session, *, plan, geometry, drive, physical_sha, iob, bin
         flight=plan['flight'], batches=[dict(expected_particle_ids=list(rows), source_row_range=[1, len(rows)],
                                              build_metadata=build_metadata)])
     executable_identity = {key: binary[key] for key in ('bytes', 'sha256')}
-    result, version = _publish_split_particle_data(session, plan, collection, geometry, {'drive': drive}, executable_identity, records)
+    sources = collision_sources or {}
+    verified_slots = set()
+    with ExitStack() as guards:
+        def attribute_contact(final):
+            slot = final['instance']
+            if slot not in sources:
+                return None
+            if slot not in verified_slots:
+                instance, definition, _ = sources[slot]
+                guards.enter_context(guarded_input_records((instance['source_record'], definition)))
+                verified_slots.add(slot)
+            return contact_member(sources, final)
+
+        result, version = _publish_split_particle_data(session, plan, collection, geometry, {'drive': drive},
+            executable_identity, records, contact_attribution=attribute_contact)
     collection.pop('mr_phase_origin', None)  # The canonical event is in events.parquet; the native bracket is in stdout.
     collection_metadata = _publish_tracing_collection(session, collection, records, execution_ids=list(rows), rf=True)
     data = {key: record for key, record in records.items() if not key.startswith(('resource_', 'tracing_control_', 'seed_'))}

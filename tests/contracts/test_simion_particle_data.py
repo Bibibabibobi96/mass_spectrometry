@@ -4,7 +4,7 @@ from tempfile import TemporaryDirectory
 import copy
 import unittest
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from msplatform.adapters.simion.particle_data import native_result_rows
 from msplatform.adapters.simion.tracing_collection import read_native_events
@@ -266,6 +266,12 @@ class SimionParticleDataTests(unittest.TestCase):
         self.assertEqual([row['physical_outcome'] for row in result['terminal_rows']], [case[-1] for case in cases])
         self.assertEqual([row['native_termination_code'] for row in result['terminal_rows']], ['-1', '-3', None])
         self.assertTrue(all(row['electrode_id'] is None for row in result['terminal_rows']))
+        witness = Mock(return_value=dict(component_id='mirror', electrode_id='ground', native_entity_id='17'))
+        labelled = native_result_rows(source, collection, backend_version='SIMION 8.2',
+            observation_bindings={}, observation_times_us=(), constants=CONSTANTS,
+            detector_instance=None, contact_attribution=witness)
+        witness.assert_called_once()
+        self.assertEqual([row['electrode_id'] for row in labelled['terminal_rows']], ['ground', None, None])
 
     def test_zero_hit_and_incomplete_or_contradictory_evidence(self):
         source, collection, bindings = self.collected_fixture()

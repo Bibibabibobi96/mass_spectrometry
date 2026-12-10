@@ -7,7 +7,9 @@ import unittest
 from unittest.mock import patch
 
 from msplatform.adapters.simion.scalar_pa_payload import finalize_scalar_pair
-from msplatform.adapters.simion.collision_pa import collision_pa_header, COLLISION_NOTREFINABLE_FLAG
+from msplatform.adapters.simion.collision_pa import (
+    COLLISION_NOTREFINABLE_FLAG, collision_pa_header, contact_electrode_number, contact_member,
+)
 from msplatform.adapters.simion.standalone_pa_composition import HEADER, PaHeader
 
 
@@ -40,6 +42,40 @@ class ScalarPaPayloadTests(unittest.TestCase):
         self.assertEqual(collision_pa_header(self.v).nz,2)
         self.assertEqual(self.v.read_bytes()[HEADER.size:],expected)
         self.assertEqual(collision_pa_header(self.mask).nz,2)
+
+    def test_contact_reads_only_unambiguous_labels_from_actual_collidable_nodes(self):
+        carrier = self.root / 'carrier.pa'
+        definition = self.root / 'electrodes.pa#'
+        head = PaHeader(-2, 1, 100., 3, 3, 2, 0, 1., 1., 1.).pack()
+        carrier_values = [0.] * 18
+        label_values = [0.] * 18
+        carrier_values[1] = carrier_values[4] = 200.  # Both conductors are at 0 V.
+        label_values[1], label_values[4], label_values[7] = 217., 229., 245.
+        carrier.write_bytes(head + struct.pack('<18d', *carrier_values))
+        definition.write_bytes(head + struct.pack('<18d', *label_values))
+        self.assertEqual(contact_electrode_number(carrier, definition, (.99, 0., 0.)), 17)
+        self.assertEqual(contact_electrode_number(carrier, definition, (1., 1.1, 0.)), 29)
+        self.assertIsNone(contact_electrode_number(carrier, definition, (1., .5, 0.)))
+        self.assertIsNone(contact_electrode_number(carrier, definition, (1., 2., 0.)))
+        self.assertIsNone(contact_electrode_number(carrier, definition, (1., 1., 2.)))
+        first = dict(instance_id='input', electrode_group_id='ground', member_id='shield')
+        second = dict(instance_id='mirror', electrode_group_id='ground', member_id='entry')
+        geometry = dict(electrode_mapping=[dict(first, native_id=17), dict(second, native_id=29)],
+                        members=[first, second])
+        instance = dict(source_record=dict(path=carrier), placement=dict(x_mm=9., y_mm=0., z_mm=0.),
+                        grid=dict(dx_mm=1., dy_mm=1., dz_mm=1.))
+        sources = {2: (instance, dict(path=definition), geometry)}
+        terminal = dict(instance=2, x_mm=10., y_mm=1.1, z_mm=0.)
+        self.assertEqual(contact_member(sources, terminal),
+                         dict(component_id='mirror', electrode_id='entry', native_entity_id='29'))
+        self.assertIsNone(contact_member(sources, dict(terminal, instance=1)))
+        geometry['members'].append(dict(second, member_id='another_plate'))
+        self.assertIsNone(contact_member(sources, terminal)['electrode_id'])
+        geometry['same_static_voltage_overlaps'] = [dict(first=first, second=second)]
+        self.assertIsNone(contact_member(sources, terminal))
+        label_values[4] = 0.
+        definition.write_bytes(head + struct.pack('<18d', *label_values))
+        self.assertIsNone(contact_electrode_number(carrier, definition, (1., 1., 0.)))
 
     def test_zero_values_choose_positive_header_maximum(self):
         self.raw([0.0]*60,[0.0]*60);finalize_scalar_pair(self.v,self.mask,self.grid)

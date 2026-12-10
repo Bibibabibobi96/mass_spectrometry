@@ -774,6 +774,7 @@ def validate_assembly_workpoint_sources(inputs, compiled, geometries, fields):
                 or identity.get('parent_origin_mm') != compiled['background']['rendered']['domain']['minimum_mm']):
             raise ContractError(f'{role} local solve is not bound to the selected background workpoints')
         workpoints[role] = dict(points=point_records, report=artifact_record(field, 'workpoints'),
+            raw_definition=identity['sources']['raw_geometry'],
             witness=artifact_record(geometry, technical_role + '_surface.parquet'),
             surface_state=artifact_record(geometry, technical_role + '_surface_state.json'),
             projection_mask=artifact_record(geometry, technical_role + '_projected_nodes.parquet'),

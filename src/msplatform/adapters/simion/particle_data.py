@@ -63,7 +63,7 @@ def _state_row(pid: int, species: str, state: Mapping[str, Any], *, backend_vers
 def native_result_rows(source_rows: Mapping[int, Mapping[str, Any]], collection: Mapping[str, Any], *,
                        backend_version: str, observation_bindings: Mapping[str, Mapping[str, Any]],
                        observation_times_us: Sequence[float], constants: Mapping[str, Any],
-                       detector_instance: int | None) -> dict[str, Any]:
+                       detector_instance: int | None, contact_attribution=None) -> dict[str, Any]:
     """Project verified SIMION births and native 6D observations into SI rows.
 
     Each plane ID requires an explicit physical binding. This projection does
@@ -180,9 +180,10 @@ def native_result_rows(source_rows: Mapping[int, Mapping[str, Any]], collection:
         contact = taxonomy[pid].get('native_preaction_contact')
         if (taxonomy[pid].get('terminal_event') == 'non_detector_splat'
                 and isinstance(contact, Mapping) and contact.get('splat') == -1
+                and final['splat'] in (None, -1)
                 and _matches_final_native_step(contact, final, time_key='callback_instrument_time_us',
                                                step_key='callback_step_us')):
-            result['physical_outcome'] = 'surface_hit'
+            result.update(physical_outcome='surface_hit', native_termination_code='-1')
         # The common native recorder also covers Programs without an analyzer-specific outcome.
         if category == 'unknown_native_terminal':
             before, after = (phases.get(name) for name in ('other_actions_before', 'other_actions_after'))
@@ -199,6 +200,10 @@ def native_result_rows(source_rows: Mapping[int, Mapping[str, Any]], collection:
             result.update(physical_outcome='detected', component_id=binding['component_id'],
                           electrode_id=binding['electrode_id'], surface_id=binding['surface_id'],
                           attribution_method='declared_plane_observation', attribution_status='known')
+        elif result['physical_outcome'] == 'surface_hit' and contact_attribution is not None:
+            if attribution := contact_attribution(final):
+                result.update(attribution, attribution_method='native_collision_pa_definition',
+                              attribution_status='known')
         terminal_rows.append(result)
         particle_events = []
         for row, binding in crossings:
