@@ -49,11 +49,13 @@ class RecordedCalculations:
     @contextmanager
     def hold_workpoint(self, run_id):
         point = self.runs[run_id]
+        already_held = run_id in self.held
         self.held.add(run_id)
         try:
             yield point
         finally:
-            self.held.remove(run_id)
+            if not already_held:
+                self.held.remove(run_id)
 
     def focus_oa(self, design): return self._record(Step.OA_FOCUS, design)
     def solve_mirror(self, design, start): return self._record(Step.MIRROR, design, start)
@@ -79,6 +81,76 @@ class OperatingPointTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "requires a design"):
             solve_operating_point(self.calculations, self.calculations.hold_workpoint)
         self.assertEqual(self.calculations.calls, [])
+
+    def test_native_entry_recovers_exact_sources_from_drift_and_finishes_only_remaining_steps(self):
+        from unittest.mock import patch
+
+        from msplatform.applications import mr_field_execution as fields, mr_operating_point as operating
+
+        class Store:
+            def inspect_run(self, run_id):
+                self.assert_correct_run(run_id)
+                return Path(folder)
+
+            assert_correct_run = staticmethod(lambda run: self.assertEqual(run, drift_id))
+
+        saved = self.calculations
+        oa = saved.focus_oa(self.design)
+        with saved.hold_workpoint(oa) as start:
+            mirror = saved.solve_mirror(self.design, start)
+        with saved.hold_workpoint(mirror) as start:
+            drift_id = saved.select_drift_period(self.design, start)
+        saved.calls.clear()
+        source_request, birth = {"path": "sealed-field-request"}, {"path": "original-birth"}
+
+        @contextmanager
+        def hold_sources(_store, start):
+            self.assertEqual(start.run_id, drift_id)
+            yield dict(focused_input_asset="focused-assembly", source_request=source_request, source_record=birth)
+
+        def trace(_context, *, drift, **inputs):
+            self.assertEqual(drift.run_id, drift_id)
+            self.assertIs(inputs["source_record"], birth)
+            self.assertIs(inputs["field_request"]["source_request"], source_request)
+            if "stripe_workpoint" in inputs or "detector_workpoint" in inputs:
+                return {"trajectory": "native-trace"}
+            return saved.tune_first_prism(self.design, drift)
+
+        def prism(_context, *, first_prism, **inputs):
+            self.assertIs(inputs["source_record"], birth)
+            return saved.tune_second_prism(self.design, first_prism)
+
+        def stripes(_store, start, trial, *, maximum_trials):
+            self.assertEqual(maximum_trials, 20)
+            self.assertEqual(trial((1., 2.)), "native-trace")
+            return saved.focus_stripes(self.design, start)
+
+        def detector(_store, start, trial, **inputs):
+            self.assertEqual(inputs["reference_particle_id"], 7)
+            self.assertEqual(inputs["te1_coordinate"], 0.)
+            return trial((6, 7, 8), 0.)
+
+        with (
+            TemporaryDirectory() as folder,
+            patch.object(operating, "hold_published_workpoint", side_effect=lambda _, run: saved.hold_workpoint(run)),
+            patch.object(fields, "hold_prism_transport_sources", side_effect=hold_sources),
+            patch.object(fields, "trace_prism_transport", side_effect=trace),
+            patch.object(fields, "fit_prism_transport", side_effect=prism),
+            patch.object(operating, "fit_stripe_workpoint", side_effect=stripes),
+            patch.object(operating, "measure_detector_focus", side_effect=detector),
+            patch.object(operating, "publish_detector_workpoint",
+                         side_effect=lambda _, start, **inputs: saved.focus_detector(self.design, start)),
+        ):
+            (Path(folder) / "drift_period.json").write_text('{"reference_particle_id":7}', encoding="utf-8")
+            result = operating.run_native_operating_point(
+                Store(), context=None, approved_native=True, resume=drift_id,
+                transport={"field_request": {}}, prism_fit={}, stripe_maximum_trials=20,
+                detector_fit={"te1_coordinate": 0., "half_span_mm": .23, "maximum_abs_slope_us_per_mm": .4})
+            self.assertEqual(result.step, Step.DETECTOR_FOCUS)
+            self.assertEqual(saved.calls, [Step.FIRST_PRISM, Step.SECOND_PRISM, Step.STRIPE_FOCUS, Step.DETECTOR_FOCUS])
+            self.assertEqual(operating.run_native_operating_point(
+                Store(), context=None, approved_native=True, resume=result.run_id), result)
+            self.assertEqual(len(saved.calls), 4)
 
     def test_alignment_consumes_calculated_focus_even_after_geometry_changes(self):
         from msplatform.components.orthogonal_accelerator.accelerator_time_focus import accelerator_state

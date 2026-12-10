@@ -8,6 +8,7 @@ from collections.abc import Callable, Mapping, Sequence
 from contextlib import AbstractContextManager, ExitStack, contextmanager
 from dataclasses import dataclass, replace
 from enum import Enum
+from pathlib import Path
 import math
 from typing import TYPE_CHECKING, Protocol
 
@@ -1368,3 +1369,116 @@ def solve_operating_point(
 
         assert prior is not None  # The fresh sequence is nonempty.
         return prior
+
+
+def run_native_operating_point(
+    store, *, context, approved_native: bool = False, design: Design | None = None,
+    resume: str | None = None, oa: Mapping | None = None, mirror_field: Mapping | None = None,
+    mirror_fit: Mapping | None = None, drift_fit: Mapping | None = None,
+    transport: Mapping | None = None, prism_fit: Mapping | None = None,
+    stripe_maximum_trials: int | None = None, detector_fit: Mapping | None = None,
+) -> Workpoint:
+    """Run the SIMION stages from one design or continue from a sealed MR workpoint.
+
+    Options are the existing calculation inputs, supplied only for stages still
+    to run. The focused request and birth packet are recovered from the drift
+    workpoint; neither is an independent caller input.
+    """
+    from functools import partial
+
+    from msplatform.applications import mr_field_execution as fields
+    from msplatform.applications.native_tracing import run_native_trace
+    from msplatform.io.strict_json import load_json_object
+
+    if approved_native is not True:
+        raise ValueError("MR native operating point requires explicit execution approval")
+
+    hold = partial(hold_published_workpoint, store)
+
+    def options(value, stage):
+        if value is None:
+            raise ValueError(f"MR {stage} requires its authored calculation inputs")
+        return value
+
+    def publish(function, start, **inputs):
+        run, work = store.begin_run(scope="mrtof", operation="operating-point")
+        with store.run_writer(run):
+            store.mark_running(run)
+            return function(store, work, start, run_id=run, **inputs)
+
+    @contextmanager
+    def transport_inputs(start):
+        authored = options(transport, "transport")
+        with fields.hold_prism_transport_sources(store, start) as sources:
+            yield dict(authored, field_manifests={}, focused_input_asset=sources["focused_input_asset"],
+                       source_record=sources["source_record"], field_request=dict(
+                           authored["field_request"], source_request=sources["source_request"]))
+
+    def trace(start, inputs, **trial):
+        return fields.trace_prism_transport(context, artifact_store=store, drift=start,
+                                            approved_native=True, **inputs, **trial)
+
+    class NativeCalculations:
+        def focus_oa(self, chosen):
+            inputs = options(oa, "OA focus")
+            source = inputs.get("source_run_id")
+            request = inputs.get("request")
+            if (source is None) == (request is None):
+                raise ValueError("MR OA focus needs either a native trace request or a sealed source run")
+            if request is not None:
+                source = run_native_trace(request, context=context, artifact_root=store.root,
+                                          reserve_bytes=inputs["reserve_bytes"])["run_id"]
+            return publish_oa_focus_workpoint(store, chosen, source_run_id=source,
+                                              reference_particle_id=inputs["reference_particle_id"])
+
+        def solve_mirror(self, _chosen, start):
+            fit = options(mirror_fit, "mirror fit")
+            response = fields.run_focused_mirror_response(
+                store, start, context=context, approved_native=True, **options(mirror_field, "mirror field"))
+            if response["status"] != "success" or response["writers_confirmed"] is not True:
+                raise ValueError("MR mirror response did not complete and stop")
+            response_run = Path(response["manifest"]["path"]).parent.name
+            return publish(publish_sampled_mirror_workpoint, start, response_run=response_run, **fit)
+
+        def select_drift_period(self, _chosen, start):
+            return publish(publish_drift_period_workpoint, start, **options(drift_fit, "drift fit"))
+
+        def tune_first_prism(self, _chosen, start):
+            with transport_inputs(start) as inputs:
+                return trace(start, inputs)
+
+        def tune_second_prism(self, _chosen, start):
+            with hold(start.previous_run_id) as drift, transport_inputs(drift) as inputs:
+                return fields.fit_prism_transport(
+                    context, artifact_store=store, first_prism=start, approved_native=True,
+                    **options(prism_fit, "prism fit"), **inputs)
+
+        def focus_stripes(self, _chosen, start):
+            if stripe_maximum_trials is None:
+                raise ValueError("MR Stripe focus requires an authored trial budget")
+            with (hold(start.previous_run_id) as first, hold(first.previous_run_id) as drift,
+                  transport_inputs(drift) as inputs):
+                def trial(pair):
+                    return trace(drift, inputs, stripe_workpoint=start, trial_stripe_biases_v=pair)["trajectory"]
+
+                return fit_stripe_workpoint(store, start, trial, maximum_trials=stripe_maximum_trials)
+
+        def focus_detector(self, _chosen, start):
+            fit = options(detector_fit, "detector fit")
+            with (hold(start.previous_run_id) as second, hold(second.previous_run_id) as first,
+                  hold(first.previous_run_id) as drift, transport_inputs(drift) as inputs):
+                record = load_json_object(store.inspect_run(drift.run_id) / "drift_period.json")
+
+                def trial(particle_ids, coordinate):
+                    return trace(drift, inputs, detector_workpoint=start, detector_particle_ids=particle_ids,
+                                 detector_te1=coordinate)
+
+                coordinate = fit["te1_coordinate"]
+                measured = measure_detector_focus(
+                    store, start, trial, reference_particle_id=record["reference_particle_id"],
+                    half_span_mm=fit["half_span_mm"], te1_coordinate=coordinate)
+                return publish_detector_workpoint(
+                    store, start, trajectory_reference=measured["trajectory"], te1_coordinate=coordinate,
+                    maximum_abs_slope_us_per_mm=fit["maximum_abs_slope_us_per_mm"])
+
+    return solve_operating_point(NativeCalculations(), hold, design=design, resume=resume)
