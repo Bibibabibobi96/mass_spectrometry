@@ -875,11 +875,20 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
                 physical = copy.deepcopy(model)
                 if varied:
                     physical["mirror"].update(beam_slot_width_mm=24., outer_width_x_mm=131., length_y_mm=608.)
-                    physical["dual_stripe"]["beam_slot_width_mm"] = 5.5
+                    physical["dual_stripe"].update(beam_slot_width_mm=5.5, thickness_x_mm=28.)
                 physical_path = self.root / "physical.json"
                 physical_path.write_text(json.dumps(physical), encoding="utf-8")
                 request["physical_model"] = file_record(physical_path)
                 geometry = resolve_mr_geometry(physical, accelerator_geometry_authority=authority)
+                if varied:
+                    mirror_box = geometry["mirror_electrodes"][0]["box"]
+                    mirror_slot = geometry["mirror_electrodes"][0]["beam_slot"]
+                    self.assertEqual([mirror_slot[a] - mirror_box[a] for a in (0, 1)], [53.5, 14.0])
+                    self.assertEqual([mirror_box[a] - mirror_slot[a] for a in (3, 4)], [53.5, 14.0])
+                    stripe_slot = geometry["stripe_slot"]
+                    for electrode in geometry["stripe_electrodes"]:
+                        self.assertEqual(stripe_slot[0] - electrode["x"][0], 11.25)
+                        self.assertEqual(electrode["x"][1] - stripe_slot[3], 11.25)
                 parent_pitch = [.8, 2., 1.25] if varied else [1.] * 3
                 local_pitch = [.4, .8, .35] if varied else [.5] * 3
                 grid = plan_five_region_mirror_grid(geometry, parent_box, margin_mm=5.,
