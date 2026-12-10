@@ -97,7 +97,6 @@ savedBirth=guiNativeBirthObservation(saved,metadata,nativeOrder);
 [savedHits,~,savedOutcomes]=guiCensusAndTerminal(saved,interface,g);
 sourceReport=struct('source_binding_verified',true,'release_bindings',{sourceBindings}, ...
  'saved_native_birth_observation',savedBirth);
-fprintf(fid,'GUI_SOURCE_BINDING_JSON=%s\n',jsonencode(sourceReport));
 writeGuiJson(fullfile(observationRoot,'gui_source_binding.json'),sourceReport);
 for releaseIndex=1:numel(releaseTags)
  release=cpt.feature(releaseTags{releaseIndex});

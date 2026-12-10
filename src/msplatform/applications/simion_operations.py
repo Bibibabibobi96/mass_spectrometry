@@ -589,10 +589,10 @@ def solve_assembly_local(geometry: OpenedArtifact | Mapping[str, Any], *, reques
                          instance_id: str, background: OpenedArtifact | Mapping[str, Any],
                          context: ExecutionContext, artifact_store=None) -> OpenedArtifact:
     """Re-solve the selected component grid with its same-condition Assembly boundary."""
-    from msplatform.applications.assembly_fields import compile_simion_assembly_background, compile_simion_assembly_local
+    from msplatform.applications.assembly_fields import _compile_simion_local_geometry, compile_simion_assembly_background
 
-    compiled = compile_simion_assembly_local(request, instance_id=instance_id)
     parent_compiled = compile_simion_assembly_background(request)
+    compiled = _compile_simion_local_geometry(parent_compiled, request.to_dict()['numerics']['geometry'], instance_id)
     return _solve_assembly_workpoints(geometry, request=request, compiled=compiled, context=context,
         artifact_store=artifact_store, background=background, parent_compiled=parent_compiled)
 

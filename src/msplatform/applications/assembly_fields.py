@@ -451,12 +451,6 @@ def compile_simion_assembly_background(request: NativeTraceRequest) -> dict:
         pitch_mm=numerics['pitch_mm'], ideal_surface_rows=numerics['ideal_surface_rows'], boundary='native_zero_neumann'))
 
 
-def compile_simion_assembly_local(request: NativeTraceRequest, *, instance_id: str) -> dict:
-    """Place one exact local PA from the same authorized Assembly and field domain."""
-    background = compile_simion_assembly_background(request)
-    return _compile_simion_local_geometry(background, request.to_dict()['numerics']['geometry'], instance_id)
-
-
 def _compile_simion_local_geometry(background, numerics, instance_id):
     from types import SimpleNamespace
 
