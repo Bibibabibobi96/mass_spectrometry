@@ -306,7 +306,7 @@ $rows|ConvertTo-Json -Compress
             self.assertIsNone(mirror['field_binding'])
             self.assertTrue(mirror['response_basis'].endswith('response_basis.json'))
 
-    def execute(self, order, parents, crops=(), failure='', reused=(), skipped_point=None, mirror=False):
+    def execute(self, order, parents, crops=(), failure='', reused=(), skipped_point=None, role=None):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             levels = {}
@@ -330,8 +330,8 @@ $rows|ConvertTo-Json -Compress
                         window_labels=[label for label in order if label != 'parent'],
                         committed_new_bytes=10000, final_retained_estimate_bytes=9000,
                         refine_options=dict(convergence=1e-5))
-            if mirror:
-                plan['role'] = 'mrtof_mirror_response_basis_plan'
+            if role is not None:
+                plan['role'] = role
             if skipped_point is not None:
                 plan['refine_options']['skipped_point'] = skipped_point
             (root / 'plan.json').write_text(json.dumps(plan), encoding='utf-8')
@@ -349,9 +349,11 @@ foreach($fn in @($ast.EndBlock.Statements|Where-Object {$_-is[Management.Automat
 $loop=@($ast.FindAll({param($node) $node-is[Management.Automation.Language.ForEachStatementAst]-and $node.Extent.Text.Contains('$level=$plan.levels[$label]')},$true))
 if($loop.Count-ne1){throw 'Execution loop not unique.'}
 $mirrorMode=@($ast.FindAll({param($node) $node-is[Management.Automation.Language.AssignmentStatementAst]-and $node.Left.Extent.Text-eq'$isMirrorResponse'},$true))
-if($mirrorMode.Count-ne1){throw 'Mirror response mode assignment not unique.'}
+$transportMode=@($ast.FindAll({param($node) $node-is[Management.Automation.Language.AssignmentStatementAst]-and $node.Left.Extent.Text-eq'$isTransportScalar'},$true))
+if($mirrorMode.Count-ne1-or$transportMode.Count-ne1){throw 'Scalar mode assignment not unique.'}
 $plan=Get-Content -LiteralPath (Join-Path $Root 'plan.json') -Raw|ConvertFrom-Json -AsHashtable
 . ([scriptblock]::Create($mirrorMode[0].Extent.Text))
+. ([scriptblock]::Create($transportMode[0].Extent.Text))
 $isConsumerView=$false
 $RunDirectory=$Root;$pkg=@{run_dir=$Root};$runId='fixture';$exe='mock';$frozen=@{builder='builder.lua';crop_adapter='crop.lua'}
 $lease=$null;$parentGuard=$null;$parentDone=$false;$windowDone=$false
@@ -374,7 +376,11 @@ function Invoke-ResourceBudgetedProcess {
  if($ArgumentList[2]-eq'gem2pa'){
   $pa=Join-Path $WorkingDirectory $ArgumentList[4]
   [IO.File]::WriteAllBytes($pa,(New-Object byte[] 64))
-  if(-not$isMirrorResponse-or$label-eq'parent'){[IO.File]::WriteAllText($pa+'-surf','surface')}
+  if(-not($isMirrorResponse-or$isTransportScalar)-or$label-eq'parent'){
+   [IO.File]::WriteAllText($pa+'-surf','surface')
+  }elseif($Failure-eq'empty_surface'){
+   [IO.File]::WriteAllBytes($pa+'-surf',[byte[]]::new(0))
+  }
  }elseif($ArgumentList[2]-eq'lua'-and$ArgumentList[3]-eq'crop.lua'){
   if($TrackedScratch-ne$cropWork-or(Split-Path -Parent $ArgumentList[5])-ne$cropWork){
    throw 'Native crop samples escaped the metered private owner.'
@@ -384,6 +390,10 @@ function Invoke-ResourceBudgetedProcess {
   @{status='PASS';refine_after_crop=$false;consumer_dimensions=$dimensions}|ConvertTo-Json|Set-Content -LiteralPath $ArgumentList[6]
   if($Failure-eq'surface_lost'){Remove-Item -LiteralPath ($ArgumentList[4]+'-surf')}
  }elseif($Failure-eq'refine_failure'-and$label-eq'window_0'){return @{exit_code=1}}
+ elseif($ArgumentList[2]-eq'lua'-and$ArgumentList[3]-eq'builder.lua'){
+  $witness=if($Failure-eq'missing_witness'){'no witness'}else{'EMPTY_FRACTIONAL_SURFACE_NODES=567'}
+  [IO.File]::WriteAllText($RedirectStandardOutput,$witness)
+ }
  return @{exit_code=0}
 }
 $errorText=$null
@@ -418,11 +428,19 @@ finally{if($parentGuard){$parentGuard.Dispose()}}
         self.assertEqual(len(result['calls']), 4)
         self.assertTrue(result['levels']['window']['completed'])
 
-    def test_mirror_response_window_without_surface_uses_actual_mode(self):
-        result = self.execute(['parent', 'window'], {'window': 'parent'}, mirror=True)
-        self.assertIsNone(result['error'])
-        self.assertTrue(result['levels']['parent']['completed'])
-        self.assertTrue(result['levels']['window']['completed'])
+    def test_scalar_window_without_surface_requires_native_zero_offset_witness(self):
+        order, parents = ['parent', 'window'], {'window': 'parent'}
+        for role in ('mrtof_mirror_response_basis_plan', 'mrtof_geometry_transport_field_plan'):
+            with self.subTest(role=role):
+                result = self.execute(order, parents, role=role)
+                self.assertIsNone(result['error'])
+                self.assertTrue(result['levels']['parent']['completed'])
+                self.assertTrue(result['levels']['window']['completed'])
+                self.assertEqual(result['levels']['window']['empty_surface_nodes'], 567)
+                missing = self.execute(order, parents, role=role, failure='missing_witness')
+                self.assertIn('Missing native zero-offset evidence', missing['error'])
+                empty = self.execute(order, parents, role=role, failure='empty_surface')
+                self.assertIn('Required fractional companion is absent or empty', empty['error'])
 
     def test_explicit_skipped_point_transports_parent_cli_and_local_lua(self):
         for flag in (False, True):
