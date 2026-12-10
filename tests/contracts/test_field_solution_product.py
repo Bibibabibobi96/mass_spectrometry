@@ -164,9 +164,22 @@ class CurrentComsolFieldSolutionProducts(unittest.TestCase):
                     tools=dict(comsol_launcher=root/'comsol', matlab_root=root/'matlab'))
                 session = SimpleNamespace(run_dir=run, input_dir=run/'inputs', result_dir=run/'results',
                     log_dir=run/'logs', run_id=name, context=context, declare_file=lambda path, role: path,
-                    add_input=lambda name, record: None)
+                    add_input=lambda name, record: None, native_work_directory=lambda: run/'native-work')
+                writer_state = []
+                session.mark_native_work_writer_uncertain = writer_state.append
                 def native(operation, **kwargs):
                     operations.append(operation)
+                    arguments = kwargs['arguments']
+                    completion = Path(arguments[arguments.index('-CompletionPath') + 1])
+                    if mode != 'stationary':
+                        self.assertTrue(kwargs['run_in_native_work'])
+                        runtime = Path(arguments[arguments.index('-RunDir') + 1])
+                        self.assertEqual(runtime, session.native_work_directory()/'comsol_runtime'/operation)
+                        self.assertTrue(runtime.is_dir())
+                    write(completion, dict(schema_version=1, role='comsol_launcher_completion', run_id=name,
+                        operations=[dict(operation_id='launcher-attempt-1', observation=dict(exit_confirmed=True,
+                            returncode=0, process_id=1, process_started_at_utc_ticks=1))],
+                        host_release=dict(inherited=True, token='fixture-owner', result=None, error=None)))
                     if mode == 'stationary':
                         readback = solution('sol1'); readback.update(dataset_tag='assembly_field_solution',
                             solver_policy='comsol_stationary_default', solver_type='Stationary',
@@ -182,11 +195,11 @@ class CurrentComsolFieldSolutionProducts(unittest.TestCase):
                     write(run/'results'/(operation+'.json'), row)
                     (run/'logs'/(operation+'.bootstrap.log')).write_text('STATUS=PASS')
                 session.run_process = native
+                session.writer_state = writer_state
                 return session
             launcher = root/'native/launcher.ps1'; launcher.parent.mkdir(); launcher.write_text('INERT')
             with patch.object(native_execution, 'freeze_native_sources', return_value=(launcher, [])), \
-                 patch.object(native_execution, 'declare_runtime_files'), \
-                 patch.object(native_execution, 'require_launcher_completion'):
+                 patch.object(native_execution, 'declare_runtime_files'):
                 first_session = session_for('basis', 'basis')
                 first = pulse._execute_basis(first_session, source=source, off=off, on=on,
                                              projection=projection, maximum_mesh_elements=10, limits={})
@@ -198,10 +211,13 @@ class CurrentComsolFieldSolutionProducts(unittest.TestCase):
                 inputs.update(off_request=file_record(first_session.input_dir/'off_request.json', 'required_evidence'),
                               on_request=file_record(first_session.input_dir/'on_request.json', 'required_evidence'),
                               prepared_manifest=prepared)
-                recovered = pulse._execute_basis_recovery(session_for('basis-recovery', 'basis'), source=source,
+                self.assertEqual(first_session.writer_state, [True, False, True, False])
+                recovery_session = session_for('basis-recovery', 'basis')
+                recovered = pulse._execute_basis_recovery(recovery_session, source=source,
                     inputs=inputs, model=model, report=products['background']['data']['solve_pulse_basis'],
                     computed=computed, limits={}, failed_manifest=failed,
                     captured_at="2026-12-03T00:00:00+00:00")
+                self.assertEqual(recovery_session.writer_state, [True, False])
                 numerics = write(root/'numerics.json', {'kind': 'comsol_stationary_default'})
                 cold = stationary._execute_recovery(session_for('stationary-recovery', 'stationary'), source=source,
                     failed_manifest=failed, selected_output=model, numeric_record=numerics,
