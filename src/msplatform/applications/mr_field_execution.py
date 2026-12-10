@@ -802,8 +802,12 @@ def execute_transport_pulse(session, *, prepared, trace_plan, geometry, drive, p
 def trace_prism_transport(context, *, artifact_store, drift, field_manifests, field_request, oa_electrodes,
                           source_record, drive, clock_records, propagation, numerics, max_plane_records,
                           plane_tolerance_mm,
-                          focused_input_asset=None, approved_native=False, trial_prism_biases_v=None):
-    """Publish the P1 checkpoint or measure one explicit P1/P2 trial from the same birth."""
+                          focused_input_asset=None, approved_native=False, trial_prism_biases_v=None,
+                          stripe_workpoint=None, trial_stripe_biases_v=None):
+    """Publish P1 or measure one explicit P or S voltage trial from the same birth."""
+    stripe_trial = stripe_workpoint is not None
+    if stripe_trial != (trial_stripe_biases_v is not None) or (stripe_trial and trial_prism_biases_v is not None):
+        raise ValueError('MR Stripe voltage trial requires a sealed second prism and no replacement prism biases')
     if approved_native is not True:
         raise ValueError('MR prism transport requires its explicitly approved native run')
     from uuid import uuid4
@@ -811,7 +815,7 @@ def trace_prism_transport(context, *, artifact_store, drift, field_manifests, fi
     from msplatform.adapters.simion.resources import native_resource_path
     from msplatform.applications.mr_condition_sources import registered_native_manifest_record
     from msplatform.applications.mr_operating_point import (
-        Step, first_prism_seed, hold_first_prism_trajectory, hold_published_workpoint,
+        Step, first_prism_seed, hold_first_prism_trajectory, hold_published_workpoint, hold_return_stripe_entry,
         planar_return_stripe_face, prism_transport_observation_planes, publish_workpoint, read_prism_transport_observations,
         second_prism_phase_origin_observation,
     )
@@ -850,6 +854,15 @@ def trace_prism_transport(context, *, artifact_store, drift, field_manifests, fi
             raise ValueError('MR prism transport requires a sealed drift workpoint')
         drift_result = load_json_object(artifact_store.inspect_run(saved.run_id) / 'drift_period.json')
         reference_particle_id = drift_result['reference_particle_id']
+        stripe_manifest = None
+        if stripe_trial:
+            p2_saved, stripe_entry, prism_biases, p2_origin_target_y = held.enter_context(
+                hold_return_stripe_entry(artifact_store, stripe_workpoint))
+            first = held.enter_context(hold_published_workpoint(artifact_store, p2_saved.previous_run_id))
+            if (p2_saved.design != saved.design or first.previous_run_id != saved.run_id
+                    or stripe_entry['particle_id'] != reference_particle_id):
+                raise ValueError('MR Stripe trial requires the same sealed design, drift and reference particle')
+            stripe_manifest = file_record(artifact_store.inspect_run(p2_saved.run_id) / 'run_manifest.json')
         if str(drift_result['births_sha256']).upper() != str(source_record['sha256']).upper():
             raise ValueError('MR prism transport requires the original OA birth packet')
         held.enter_context(guarded_input_records([author_record, source_record, *clock_records.values(),
@@ -870,7 +883,9 @@ def trace_prism_transport(context, *, artifact_store, drift, field_manifests, fi
         instance, = (row for row in composition['composition']['instances'] if row['instance_id'] == mr)
         to_mr = RigidTransform.from_contract(instance['transform']).inverse()
         base = field_request['analyzer_voltages_v']
-        if trial_prism_biases_v is None:
+        if stripe_trial:
+            p1, p2 = prism_biases
+        elif trial_prism_biases_v is None:
             p1 = first_prism_seed(drift_result, model, to_mr).prism_bias_v
             p2 = base[PS_GROUPS['p2'][0] - 1]
         else:
@@ -882,6 +897,26 @@ def trace_prism_transport(context, *, artifact_store, drift, field_manifests, fi
                    for value, (lo, hi) in zip((p1, p2), bounds, strict=True)):
                 raise ValueError('P1/P2 trial voltages exceed the declared initial search window')
         s1, s2 = drift_result['stripe_seed_biases_v']
+        if stripe_trial:
+            from msplatform.components.multi_reflection_tof.prism_handoff import audit_two_prism_voltage_definition
+            from msplatform.components.multi_reflection_tof.workpoint_math import resolve_numerics
+            from msplatform.contracts.drift_phase_contract import resolve_drift_phase_contract
+
+            phase = resolve_drift_phase_contract(model)
+            origin_target_y = audit_two_prism_voltage_definition(model)['target_project_y_mm']
+            if p2_origin_target_y != origin_target_y:
+                raise ValueError('MR Stripe trial requires the canonical sealed P2 phase-origin target')
+            if drift_result['target_period_ratio'] != phase.target_half_oscillation_count / 2:
+                raise ValueError('MR Stripe trial K differs from the recorded drift selection')
+
+            envelope = resolve_numerics(model, dict(voltages_v=[s1, s2, p1, p2], frozen_problem=dict(
+                selected_axial_energy_per_charge_v=drift_result['axial_energy_per_charge_v'],
+                targets=dict(target_low_field_tangent_ratio_vy_over_vz=drift_result['target_tangent_ratio_vy_over_vz']))))
+            s1, s2 = trial_stripe_biases_v
+            if any(type(value) not in (int, float) or not low <= value <= high
+                   for value, low, high in zip((s1, s2), envelope['lower_bounds_v'][:2],
+                                               envelope['upper_bounds_v'][:2], strict=True)):
+                raise ValueError('MR Stripe trial voltages exceed the declared search envelope')
         voltages = resolve_voltage_authority(dict(analyzer_electrode_voltages_v=list(base)),
             dict(p1=p1, p2=p2, s1=s1, s2=s2),
             mirror_voltages_v=[0., *drift_result['voltages_v']])
@@ -902,6 +937,8 @@ def trace_prism_transport(context, *, artifact_store, drift, field_manifests, fi
         planes = prism_transport_observation_planes(model, frame_id=frame)
         phase_plane, phase_origin = second_prism_phase_origin_observation(
             model, fields[0]['geometry'], frame_id=frame, reference_particle_id=reference_particle_id)
+        if stripe_trial:
+            phase_origin['observe_stripe_phase'] = True
         planes[phase_origin['arm_observation_id']] = phase_plane
         stripe = planar_return_stripe_face(model, fields[0]['geometry'], frame_id=frame)
         stripe_gap = None
@@ -948,6 +985,9 @@ def trace_prism_transport(context, *, artifact_store, drift, field_manifests, fi
                 second_prism_entry={key: event[key] for key in ('particle_id', 'surface_id', 'time_s')})
             if post_prism is not None:
                 trajectory['metadata']['post_prism_observation'] = post_prism
+            if stripe_trial:
+                trajectory['metadata'].update(stripe_biases_v=[s1, s2],
+                    source_second_prism=p2_saved.run_id)
             return traced
 
         with standalone_native_store(artifact_store, task_key='mr-prism-transport', budget=budget) as owned:
@@ -961,6 +1001,7 @@ def trace_prism_transport(context, *, artifact_store, drift, field_manifests, fi
                 committed_new_bytes=budget,
                 commitment_inputs=[policy, author_record, geometry_record, model_record, source_record,
                                    file_record(artifact_store.inspect_run(saved.run_id) / 'run_manifest.json'),
+                                   *([stripe_manifest] if stripe_manifest is not None else []),
                                    *clock_records.values(), *native_sources.values(), *field_parents],
                 retention=stage['artifact_retention'], expected_operation_ids=ids,
                 operation_dependencies={child: [previous] for previous, child in zip(ids, ids[1:], strict=False)},
@@ -973,6 +1014,45 @@ def trace_prism_transport(context, *, artifact_store, drift, field_manifests, fi
         applied = trajectory.metadata['prism_biases_v']
         if applied != [p1, p2]:
             raise ValueError('recorded P1/P2 voltages differ from the applied pair')
+        if stripe_trial:
+            if (trajectory.metadata.get('stripe_biases_v') != [s1, s2]
+                    or trajectory.metadata.get('source_second_prism') != p2_saved.run_id):
+                raise ValueError('recorded Stripe trial differs from its voltages or sealed parent')
+            from msplatform.applications.mr_operating_point import _read_prism_particle_data
+
+            rows = [event for event in _read_prism_particle_data(trajectory)['events']
+                    if event['particle_id'] == reference_particle_id]
+            origin = [event for event in rows if event['event_kind'] == 'mr_phase_origin']
+            slows = [event for event in rows if event['event_kind'] == 'mr_first_slow_turn']
+            targets = [event for event in rows if event['event_kind'] == 'mr_target_k']
+            observation = trajectory.metadata.get('post_prism_observation')
+            if (observation is None or len(origin) != 1 or len(slows) != 1 or len(targets) != 1
+                    or not origin[0]['time_s'] < slows[0]['time_s'] < targets[0]['time_s']):
+                raise ValueError('MR Stripe trial lacks the measured first slow turn before its exact target K')
+            from msplatform.assembly.models.oa_mr_observations import _first_slow_turn_signature
+
+            phase_rows = []
+            fast_number = 0
+            for event in rows:
+                event_kind = event['event_kind']
+                if event_kind in ('mr_phase_origin', 'mr_fast_turn', 'mr_target_k'):
+                    phase_rows.append(dict(kind='fast_turn', ion=reference_particle_id,
+                        t_us=event['time_s'] * 1e6, n=fast_number, vy_mm_us=event['velocity_m_s'][1] / 1000))
+                    fast_number += 1
+                elif event_kind == 'mr_central_plane':
+                    phase_rows.append(dict(kind='central_plane_directional', ion=reference_particle_id,
+                        t_us=event['time_s'] * 1e6, direction_z=event['crossing_direction']))
+            signature = _first_slow_turn_signature(phase_rows,
+                dict(ion=reference_particle_id, t_us=slows[0]['time_s'] * 1e6))
+            if signature['status'] == 'observed':
+                signature = dict(status='observed', phase_key=signature['phase_key'])
+            observation = dict(observation, first_slow_turn_signature=signature,
+                Stripe_slow_turn_y_minus_L_mm=(slows[0]['position_m'][1] * 1000
+                    - model['dual_stripe_l0']['manufactured_design_abs_drift_length_L_mm']),
+                Stripe_target_phase_y_minus_origin_mm=(targets[0]['position_m'][1] * 1000
+                    - origin_target_y))
+            return dict(trajectory=reference, trajectory_asset_id=asset, observation=observation,
+                        prism_biases_v=applied, stripe_biases_v=[s1, s2])
         if trial_prism_biases_v is not None:
             observation = trajectory.metadata['post_prism_observation']
             return dict(trajectory=reference, trajectory_asset_id=asset, observation=observation, prism_biases_v=applied)

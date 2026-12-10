@@ -286,8 +286,10 @@ end
     observer = 'local assembly_observed_surfaces='+lua_value(surfaces)+'\n'
     if mirror_turn is not None:
         if (not isinstance(mirror_turn, Mapping)
-                or set(mirror_turn) != {'particle_id', 'arm_observation_id', 'frame_id', 'mirror_regions', 'arm_aperture_mm',
-                                        'target_half_oscillation_count'}
+                or set(mirror_turn) - {'observe_stripe_phase'} != {
+                    'particle_id', 'arm_observation_id', 'frame_id', 'mirror_regions',
+                    'arm_aperture_mm', 'target_half_oscillation_count'}
+                or ('observe_stripe_phase' in mirror_turn and mirror_turn['observe_stripe_phase'] is not True)
                 or type(mirror_turn['particle_id']) is not int or mirror_turn['particle_id'] not in ids
                 or not isinstance(mirror_turn['frame_id'], str) or not mirror_turn['frame_id']
                 or mirror_turn['frame_id'] != geometry.get('native_frame_id')
@@ -319,7 +321,7 @@ end
         program = program.replace(projected_axes, '            t,x,y,z,vx,vy,vz,', 1)
         observer += ('local mr_counter_factory=(function()\n'+native_sources['mirror_cycle_counter.lua']
                      +'\nend)()\nlocal mr_turn_config='+lua_value(mirror_turn)+'\n')
-        observer += r"""local mr_counter,mr_turn_emitted=nil,false
+        observer += r"""local mr_counter,mr_turn_emitted,mr_slow_emitted,mr_target_emitted=nil,false,false,false
 local function arm_mirror(id,direction,hit)
   local aperture=mr_turn_config.arm_aperture_mm
   if not mr_counter and id==mr_turn_config.arm_observation_id and direction=='outward'
@@ -327,12 +329,14 @@ local function arm_mirror(id,direction,hit)
       and hit.vy_mm_us>0 and hit.vz_mm_us>0
       and aperture.x_mm[1]<hit.x_mm and hit.x_mm<aperture.x_mm[2]
       and aperture.y_mm[1]<hit.y_mm and hit.y_mm<aperture.y_mm[2] then
-    mr_counter=mr_counter_factory.new(mr_turn_config.mirror_regions,1,-1,mr_turn_config.target_half_oscillation_count)
+    mr_counter=mr_counter_factory.new(mr_turn_config.mirror_regions,1,-1,mr_turn_config.target_half_oscillation_count,
+      mr_turn_config.observe_stripe_phase)
     mr_counter:arm_main_drift(hit)
   end
 end
 local function observe_mr_turn(e)
-  if not mr_counter or mr_turn_emitted or single_flight_canonical_particle_id()~=mr_turn_config.particle_id then return end
+  if not mr_counter or mr_target_emitted or (mr_turn_emitted and not mr_turn_config.observe_stripe_phase)
+      or single_flight_canonical_particle_id()~=mr_turn_config.particle_id then return end
   for _,event in ipairs(mr_counter:sample({t_us=e.t,x_mm=e.x,y_mm=e.y,z_mm=e.z,
       vx_mm_us=e.vx,vy_mm_us=e.vy,vz_mm_us=e.vz})) do
     if event.kind=='mirror_turn' and event.accepted and event.is_phase_origin_turn and event.side==1 then
@@ -340,7 +344,24 @@ local function observe_mr_turn(e)
         ion_number,single_flight_canonical_particle_id(),event.t_us,event.x_mm,event.y_mm,event.z_mm,
         event.vx_mm_us,event.vy_mm_us,event.vz_mm_us,event.bracket_start_us,event.bracket_end_us,event.localization))
       mr_turn_emitted=true
-      return
+      if not mr_turn_config.observe_stripe_phase then return end
+    elseif mr_turn_emitted and not mr_target_emitted then
+      local kind,direction=nil,0
+      if event.kind=='central_plane' and event.accepted then
+        kind,direction='mr_central_plane',event.direction
+      elseif event.kind=='mirror_turn' and event.accepted then
+        kind=event.half_cycles==mr_turn_config.target_half_oscillation_count and 'mr_target_k' or 'mr_fast_turn'
+      elseif event.kind=='slow_turn' and not mr_slow_emitted then
+        kind='mr_first_slow_turn'
+      end
+      if kind then
+        single_flight_write_trace(string.format('MR_STRIPE_PHASE_V1: {"kind":%q,"direction":%d,"half_cycles":%d,"ion":%d,"particle_id":%.0f,"instrument_time_us":%.17g,"position_mm":[%.17g,%.17g,%.17g],"velocity_mm_per_us":[%.17g,%.17g,%.17g],"bracket_start_us":%.17g,"bracket_end_us":%.17g,"localization":%q}',
+          kind,direction,event.half_cycles,ion_number,single_flight_canonical_particle_id(),
+          event.t_us,event.x_mm,event.y_mm,event.z_mm,event.vx_mm_us,event.vy_mm_us,event.vz_mm_us,
+          event.bracket_start_us,event.bracket_end_us,event.localization))
+        if kind=='mr_first_slow_turn' then mr_slow_emitted=true end
+        if kind=='mr_target_k' then mr_target_emitted=true end
+      end
     end
   end
 end
@@ -411,7 +432,8 @@ end
         observer = observer.replace('  assembly_observe_planes(p,e)\n',
             '  assembly_observe_planes(p,e,arm_mirror)\n  observe_mr_turn(e)\n', 1)
         observer = observer.replace('  return assembly_observation_initialize_run()\n',
-            '  mr_counter,mr_turn_emitted=nil,false\n  return assembly_observation_initialize_run()\n', 1)
+            '  mr_counter,mr_turn_emitted,mr_slow_emitted,mr_target_emitted=nil,false,false,false\n'
+            '  return assembly_observation_initialize_run()\n', 1)
     program = program.replace(anchor, observer+anchor, 1)
     metadata = dict(tracing_kind='assembly_pulse', plane_observations=definitions or None,
         native_instance_observations=dict(marker='ASSEMBLY_NATIVE_INSTANCE_TRANSITION_V1',

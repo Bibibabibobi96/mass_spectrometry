@@ -8,8 +8,8 @@ local function count(events, kind)
   for _, event in ipairs(events) do if event.kind == kind then n = n + 1 end end
   return n
 end
-local function driver(target_half_cycles)
-  local c, t, all = counter.new(regions, 1, -1, target_half_cycles or 3), 0, {}
+local function driver(target_half_cycles, observe_slow_turn)
+  local c, t, all = counter.new(regions, 1, -1, target_half_cycles or 3, observe_slow_turn), 0, {}
   local function step(z, vz, method, y, vy, x)
     t = t + 1
     local sample = {x_mm=x or 0,y_mm=y or 0,z_mm=z,vx_mm_us=0,
@@ -35,6 +35,25 @@ test('positive mirror turn is phase origin', function()
   local origin = arm_and_origin(step, 0)
   assert(count(origin, 'drift_phase_origin') == 1)
   assert(c:state().stage == 'main_drift' and c:state().half_cycles == 0)
+end)
+
+test('slow velocity turn is distinct from y=0, explicit and ordered before exact K', function()
+  local _, step, events = driver(1, true)
+  arm_and_origin(step, 1)
+  step(3, -1, nil, 2, 1)
+  step(-2, -1, nil, 3, 0)
+  step(-3, -1, nil, 3.5, 0)
+  local sign_change = step(-5, -1, nil, 4, -1)
+  local slow
+  for _, event in ipairs(sign_change) do if event.kind == 'slow_turn' then slow = event end end
+  assert(slow and slow.vy_mm_us == 0 and slow.y_mm == 3 and slow.localization == 'sampled_zero')
+  assert(count(events, 'drift_coordinate_return') == 0)
+  local target = mirror(step, -1, -1, 5)
+  assert(count(target, 'drift_phase_return') == 1)
+  local _, legacy_step, legacy_events = driver(1)
+  arm_and_origin(legacy_step, 2)
+  legacy_step(0, -1, nil, 4, -1)
+  assert(count(legacy_events, 'slow_turn') == 0)
 end)
 
 test('half-integer target returns at opposite mirror turn', function()

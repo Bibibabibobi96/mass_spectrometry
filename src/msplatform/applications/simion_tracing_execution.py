@@ -36,7 +36,7 @@ def _finish_rf_tracing_collection(source_provenance, flight, cohort_scope, *,
                                   ordered, births, terminals, focus_stops, cuts, ends, deadlines,
                                   strict_birth_and_observations, contacts, observation, dynamics, events, shared,
                                   assembly_raw, assembly_metadata, logs, incomplete, diagnostic_shared,
-                                  diagnostic_planes, ip_mr, policy, mirror_turn):
+                                  diagnostic_planes, ip_mr, policy, mirror_turn, stripe_phase):
     from msplatform.adapters.simion.rf_tracing_collection import _collect_assembly_observations
     from msplatform.results.terminal_facts import classify_tracing_terminals
 
@@ -69,6 +69,8 @@ def _finish_rf_tracing_collection(source_provenance, flight, cohort_scope, *,
         result['assembly_observations']['raw_logs'] = [str(path) for path in logs]
         if mirror_turn is not None:
             result['mr_phase_origin'] = mirror_turn
+        if stripe_phase:
+            result['mr_stripe_phase'] = stripe_phase
         result['census']['role']='assembly_full_mother_census'
         result['census']['terminal_taxonomy']['role']='assembly_raw_terminal_taxonomy'
     if strict_birth_and_observations:
@@ -947,6 +949,7 @@ def fly_assembly_pulse(session, *, plan, geometry, drive, physical_sha, iob, bin
 
         result, version = _publish_split_particle_data(session, plan, collection, geometry, {'drive': drive},
             executable_identity, records, contact_attribution=attribute_contact)
+    collection.pop('mr_stripe_phase', None)
     collection.pop('mr_phase_origin', None)  # The canonical event is in events.parquet; the native bracket is in stdout.
     collection_metadata = _publish_tracing_collection(session, collection, records, execution_ids=list(rows), rf=True)
     if plan['observations'].get('assembly_pulse_pilot') is not None:

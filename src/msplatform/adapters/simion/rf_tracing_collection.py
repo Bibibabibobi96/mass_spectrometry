@@ -182,6 +182,56 @@ def _mr_phase_origin(raw, declaration, frame, observation, births, terminals):
                            (*position, *velocity), strict=True)))
 
 
+def _mr_stripe_phase(raw, declaration, origin, terminals, incomplete):
+    if not raw:
+        return []
+    if not declaration or declaration.get('observe_stripe_phase') is not True or origin is None:
+        raise ValueError('MR Stripe phase has no admitted original mirror turn')
+    pid = origin['particle_id']
+    target = declaration['target_half_oscillation_count']
+    previous, half, slow = origin['instrument_time_us'], 0, False
+    events = []
+    for row, ids in raw:
+        if (set(row) != {'kind', 'direction', 'half_cycles', 'ion', 'particle_id', 'instrument_time_us',
+                         'position_mm', 'velocity_mm_per_us', 'bracket_start_us', 'bracket_end_us', 'localization'}
+                or type(row['ion']) is not int or not 1 <= row['ion'] <= len(ids)
+                or type(row['particle_id']) is not int or row['particle_id'] != pid or ids[row['ion'] - 1] != pid
+                or type(row['direction']) is not int or type(row['half_cycles']) is not int):
+            raise ValueError('MR Stripe phase particle identity or shape differs')
+        time, start, end = (row[key] for key in ('instrument_time_us', 'bracket_start_us', 'bracket_end_us'))
+        vectors = (row['position_mm'], row['velocity_mm_per_us'])
+        if (any(not isinstance(vec, list) or len(vec) != 3 for vec in vectors)
+                or any(type(v) not in (int, float) or not math.isfinite(v) for v in (time, start, end, *vectors[0], *vectors[1]))
+                or not previous <= time or time <= origin['instrument_time_us']
+                or not start <= time <= end <= terminals[pid]['instrument_time_us']
+                or row['localization'] not in {'linear_bracket', 'sampled_zero'} or half == target):
+            raise ValueError('MR Stripe phase differs from its ordered native bracket')
+        kind, direction = row['kind'], row['direction']
+        x, y, z = vectors[0]
+        vx, vy, vz = vectors[1]
+        if kind in {'mr_fast_turn', 'mr_target_k'}:
+            half += 1
+            side = 'negative' if half % 2 else 'positive'
+            region = declaration['mirror_regions'][side]
+            if (not region['z_min_mm'] <= z <= region['z_max_mm'] or vz != 0 or direction != 0
+                    or half > target or (kind == 'mr_target_k') != (half == target)):
+                raise ValueError('MR Stripe fast turn differs from the chosen K or mirror sequence')
+        elif kind == 'mr_first_slow_turn':
+            if slow or vy != 0 or direction != 0:
+                raise ValueError('MR Stripe first slow velocity turn differs')
+            slow = True
+        elif kind != 'mr_central_plane' or z != 0 or direction not in {-1, 1}:
+            raise ValueError('MR Stripe directional central-plane event differs')
+        if row['half_cycles'] != half:
+            raise ValueError('MR Stripe phase carries an inconsistent fast-turn number')
+        previous = time
+        events.append(dict(particle_id=pid, event_kind=kind, crossing_direction=direction,
+                           instrument_time_us=time, localization=row['localization'],
+                           observation_id=declaration['arm_observation_id'], x_mm=x, y_mm=y, z_mm=z,
+                           vx_mm_per_us=vx, vy_mm_per_us=vy, vz_mm_per_us=vz))
+    return [] if pid in incomplete else events
+
+
 def read_rf_tracing_facts(log_paths,*,source_rows,source_provenance,flight,batches,cohort_scope='complete'):
     from msplatform.adapters.simion.tracing_observations import read_plane_observations,read_cut_stop_events
     if len(log_paths)!=len(batches) or not batches:raise ValueError('RF log/unit binding differs')
@@ -191,7 +241,7 @@ def read_rf_tracing_facts(log_paths,*,source_rows,source_provenance,flight,batch
     consumed=[]
     assembly = flight.get('tracing_kind') == 'assembly_pulse'
     assembly_raw = []
-    mirror_raw = []
+    mirror_raw, stripe_raw = [], []
     assembly_metadata = batches[0]['build_metadata']
     plane_options = {}
     if assembly:
@@ -254,6 +304,10 @@ def read_rf_tracing_facts(log_paths,*,source_rows,source_provenance,flight,batch
                 if marker in line:
                     row = parse_json_object(line.split(marker, 1)[1].encode('utf-8'), source=f'{path}:{number}')
                     mirror_raw.append((row, ids))
+                marker = 'MR_STRIPE_PHASE_V1:'
+                if marker in line:
+                    row = parse_json_object(line.split(marker, 1)[1].encode('utf-8'), source=f'{path}:{number}')
+                    stripe_raw.append((row, ids))
             if focus and 'OA_FOCUS_INCOMPLETE_V1:' in line:
                 raise ValueError('OA focus callback history or terminal endpoint is incomplete')
             if focus and 'OA_FOCUS_STOP_V1:' in line:
@@ -409,7 +463,10 @@ def read_rf_tracing_facts(log_paths,*,source_rows,source_provenance,flight,batch
                     raise ValueError('IP–MR plane observation exceeds native lifetime')
     mirror_turn = _mr_phase_origin(mirror_raw, assembly_metadata.get('mirror_turn'),
                                    source_provenance.get('target_frame_id'), observation, births, terminals) if assembly else None
+    stripe_phase = _mr_stripe_phase(stripe_raw, assembly_metadata.get('mirror_turn'), mirror_turn,
+                                    terminals, incomplete) if assembly else []
     return dict(ordered=ordered, births=births, terminals=terminals, mirror_turn=mirror_turn,
+                stripe_phase=stripe_phase,
                 focus_stops=focus_stops, cuts=cuts, ends=ends,
                 deadlines=deadlines, strict_birth_and_observations=strict_birth_and_observations, contacts=contacts,
                 observation=observation, dynamics=dynamics, events=events,

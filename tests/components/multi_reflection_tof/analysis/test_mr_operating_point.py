@@ -756,9 +756,11 @@ class OperatingPointTests(unittest.TestCase):
                     key: stripe[key] for key in ("particle_id", "surface_id", "time_s")
                 }
                 events.append(stripe)
-                with hold_return_stripe_entry(cold, resumed) as (parent, crossing):
+                with hold_return_stripe_entry(cold, resumed) as (parent, crossing, prism_biases, p2_target_y):
                     self.assertEqual(parent, resumed)
                     self.assertEqual(crossing, stripe)
+                    self.assertEqual(prism_biases, [150, -200])
+                    self.assertEqual(p2_target_y, 3.2)
                 for row, key, value, error in (
                         (stripe, "particle_id", 10, "original closed native flight"),
                         (stripe, "crossing_direction", 1, "original inward crossing"),

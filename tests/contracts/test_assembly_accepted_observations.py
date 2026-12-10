@@ -256,6 +256,10 @@ segment.initialize_run();segment.initialize()
 step(1,11,1);step(2,14,-1)
 if arg[1]=='retract' then
   ion_time_of_flight=1.25;ion_pz_mm=12.;ion_vz_mm=.5;ion_py_mm=1.25
+elseif arg[1]=='stripe_phase' then
+  step(3,5,-2)
+  ion_vy_mm=-1;step(4,-5,-2)
+  step(5,-12,-1);step(6,-14,1);step(7,-13,2)
 else
   step(3,13,-2);step(4,12,-3)
 end
@@ -285,6 +289,15 @@ segment.terminate()
                               turn['vz_mm_per_us'], turn['localization']), (91, 5.5, 12.5, 0, 'linear_bracket'))
             self.assertEqual(facts['observation']['rows'][0]['observation_id'], 'p2_exit')
             self.assertIsNone(run(program, metadata, 'retract')[0])
+            self.assertEqual(run(program, metadata, 'stripe_phase')[1]['stripe_phase'], [])
+            stripe = copy.deepcopy(args)
+            stripe['mirror_turn'].update(observe_stripe_phase=True, target_half_oscillation_count=1)
+            stripe_program, stripe_metadata = render(stripe)
+            observed = run(stripe_program, stripe_metadata, 'stripe_phase')[1]['stripe_phase']
+            self.assertEqual([row['event_kind'] for row in observed],
+                             ['mr_central_plane', 'mr_first_slow_turn', 'mr_target_k'])
+            self.assertEqual(observed[1]['vy_mm_per_us'], 0.)
+            self.assertEqual(observed[2]['vz_mm_per_us'], 0.)
             blocked = copy.deepcopy(args)
             blocked['mirror_turn']['arm_aperture_mm']['x_mm'] = [0, 1]
             self.assertIsNone(run(*render(blocked))[0])

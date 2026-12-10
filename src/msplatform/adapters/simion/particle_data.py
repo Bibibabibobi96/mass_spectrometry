@@ -224,6 +224,15 @@ def native_result_rows(source_rows: Mapping[int, Mapping[str, Any]], collection:
                         component_id=binding['component_id'], attribution_status='known',
                         attribution_method=phase_origin['localization'])
             particle_events.append(turn)
+        for row in collection.get('mr_stripe_phase', ()):
+            if row['particle_id'] != pid:
+                continue
+            binding = observation_bindings[row['observation_id']]
+            event = _state_row(pid, species, row, backend_version=backend_version)
+            event.update(event_kind=row['event_kind'], crossing_direction=row['crossing_direction'],
+                         component_id=binding['component_id'], attribution_status='known',
+                         attribution_method=row['localization'])
+            particle_events.append(event)
         event_rows.extend(dict(event, event_sequence=index)
                           for index, event in enumerate(sorted(particle_events, key=lambda event: event['time_s']), start=1))
         for time in requested:

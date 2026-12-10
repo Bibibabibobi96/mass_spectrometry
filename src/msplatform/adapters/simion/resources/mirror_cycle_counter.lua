@@ -237,7 +237,19 @@ local function find_roots(self, sample)
     end
     self.y_before, self.y_zero, self.y_zero_emitted = sample, nil, false
   end
-  local root_priority = {turn=1, central=2, slow_coordinate=3}
+  local vy = self.vy_before
+  if self.observe_slow_turn then
+    if sample.vy_mm_us == 0 then
+      self.vy_zero = self.vy_zero or sample
+    else
+      if vy and sign(vy.vy_mm_us) ~= sign(sample.vy_mm_us) then
+        local root = self.vy_zero and zero_sample(self.vy_zero, sample) or root_sample(vy, sample, 'vy_mm_us')
+        roots[#roots + 1] = {kind='slow_turn', root=root}
+      end
+      self.vy_before, self.vy_zero = sample, nil
+    end
+  end
+  local root_priority = {turn=1, central=2, slow_coordinate=3, slow_turn=4}
   table.sort(roots, function(a, b)
     if a.root.t_us == b.root.t_us then return root_priority[a.kind] < root_priority[b.kind] end
     return a.root.t_us < b.root.t_us
@@ -245,7 +257,7 @@ local function find_roots(self, sample)
   return roots
 end
 
-function M.new(regions, origin_mirror_side, return_mirror_side, target_half_oscillation_count)
+function M.new(regions, origin_mirror_side, return_mirror_side, target_half_oscillation_count, observe_slow_turn)
   assert(type(regions) == 'table', 'explicit resolved mirror regions are required')
   local copy = {}
   for _, side in ipairs({'negative', 'positive'}) do
@@ -269,6 +281,7 @@ function M.new(regions, origin_mirror_side, return_mirror_side, target_half_osci
   copy.origin_mirror_side = origin_mirror_side
   copy.return_mirror_side = return_mirror_side
   copy.target_half_oscillation_count = target_half_oscillation_count
+  copy.observe_slow_turn = observe_slow_turn == true
   copy.stage, copy.phase = 'before_main_drift', 'awaiting_arm'
   copy.cycles, copy.half_cycles, copy.accepted_main_turns = 0, 0, 0
   copy.pre_origin_turns, copy.origin_crossings = 0, 0
@@ -291,6 +304,11 @@ function Counter:sample(input)
   for _, found in ipairs(find_roots(self, sample)) do
     if found.kind == 'turn' then mirror_event(self, events, found.root, found.before, found.after)
     elseif found.kind == 'central' then central_event(self, events, found.root, found.direction)
+    elseif found.kind == 'slow_turn' then
+      if self.stage == 'main_drift' and self.sequence_valid and self.phase_origin_turn
+          and found.root.t_us > self.phase_origin_turn.t_us then
+        emit(self, events, 'slow_turn', found.root)
+      end
     else slow_coordinate_event(self, events, found.root, found.direction) end
   end
   return events
@@ -304,6 +322,8 @@ function Counter:arm_main_drift(input)
   self.v_before, self.v_zero = self.last.vz_mm_us ~= 0 and self.last or nil, nil
   self.z_before, self.z_zero, self.z_zero_emitted = nil, nil, false
   self.y_before, self.y_zero, self.y_zero_emitted = self.last, nil, false
+  self.vy_before = self.last.vy_mm_us ~= 0 and self.last or nil
+  self.vy_zero = nil
   emit(self, events, 'main_drift_armed', zero_sample(self.last, self.last))
   return events
 end

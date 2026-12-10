@@ -146,7 +146,7 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
         checkpoint = self.root / "checkpoint"
         checkpoint.mkdir()
         store, parent = SimpleNamespace(inspect_run=lambda run: self.root,
-            begin_run=lambda: ("first-prism", checkpoint), run_writer=lambda run: nullcontext(),
+            begin_run=lambda *, scope, operation: ("first-prism", checkpoint), run_writer=lambda run: nullcontext(),
             mark_running=lambda run: None), {}
         (self.root / "run_manifest.json").write_text('{}', encoding="utf-8")
         (self.root / "drift_period.json").write_text(json.dumps(dict(reference_particle_id=91,
@@ -171,17 +171,20 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
         product = dict(metadata={})
         traced = dict(status="success", required_output_paths=["fixture"], manifest_extra_fields={
             "products":{"trajectory": product}})
-        field_geometry = dict(two_prism_low_field_reference_section=dict(
+        field_geometry = dict(stripe_slot=[-2., -10., -110., 2., 390., 110.],
+                              two_prism_low_field_reference_section=dict(
             axis="z", open_project_z_interval_mm=[12., 18.], reference_plane_project_z_mm=15.,
             transit_aperture_project_mm=dict(x_mm=[-1, 1], y_mm=[0, 2])))
         field_pair = (dict(geometry=field_geometry), object())
         calls = []
-        trial_pair = None
+        trial_pair, stripe_pair, p2_checkpoint = None, None, None
         def solve_fields(*args, **kwargs):
             self.assertEqual(kwargs["field_manifests"], {"off": off})
             self.assertEqual(kwargs["focused_input_asset"], "focus")
+            s1, s2 = stripe_pair or (14., 15.)
             self.assertEqual(kwargs["field_request"]["analyzer_voltages_v"], [
-                0., -8., 17., 22., 31., 0., -8., 17., 22., 31., 14., 14., 15., 15., 2., *(trial_pair or (-37., 2.)), 2., 2., 2.])
+                0., -8., 17., 22., 31., 0., -8., 17., 22., 31., s1, s1, s2, s2, 2.,
+                *(trial_pair or (-37., 2.)), 2., 2., 2.])
             calls.append("solve_missing")
             return {"off": off, "on": on}
         def open_fields(*args, **kwargs):
@@ -198,11 +201,13 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
             self.assertEqual(spec["operation_dependencies"]["fly"], ["verify_tracing_iob"])
             self.assertEqual(spec["expected_operation_ids"][0], "raster_world_collision")
             self.assertIs(spec["action"](session), traced)
-            self.assertEqual(product["metadata"], dict(second_prism_entry=entry, drift_workpoint="drift",
-                                                       prism_biases_v=list(trial_pair or (-37., 2.)),
-                                                       post_prism_observation=post_prism))
+            expected = dict(second_prism_entry=entry, drift_workpoint="drift",
+                            prism_biases_v=list(trial_pair or (-37., 2.)), post_prism_observation=post_prism)
+            if stripe_pair is not None:
+                expected.update(stripe_biases_v=list(stripe_pair), source_second_prism=p2_checkpoint.run_id)
+            self.assertEqual(product["metadata"], expected)
             return dict(status="success", manifest=refs[0])
-        with (patch.object(operating, "hold_published_workpoint", return_value=nullcontext(drift)),
+        with (patch.object(operating, "hold_published_workpoint", return_value=nullcontext(drift)) as reopened,
               patch.object(operating, "first_prism_seed", return_value=SimpleNamespace(prism_bias_v=-37.)) as seed,
               patch.object(fields, "_hold_focused_mirror_sources", return_value=(design, {})) as held_geometry,
               patch("msplatform.execution.stage_policy.read_stage_policy", return_value=(stage, policy)),
@@ -271,6 +276,53 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
                   self.assertRaisesRegex(ValueError, "did not observe") as incomplete):
                 fields.trace_prism_transport(context, approved_native=True, trial_prism_biases_v=trial_pair, **options)
             self.assertEqual(incomplete.exception.failure_output_paths, ["fixture"])
+            publish.assert_called_once()
+            calls.clear()
+            registered.side_effect = refs
+            measure.return_value = (entry, post_prism)
+            p1_checkpoint = operating.Workpoint("p1", design, operating.Step.FIRST_PRISM, drift.run_id)
+            p2_checkpoint = operating.Workpoint("p2", design, operating.Step.SECOND_PRISM, p1_checkpoint.run_id)
+            reopened.side_effect = lambda _, run: nullcontext(drift if run == drift.run_id else p1_checkpoint)
+            model = read_current_physical_model(self.request["physical_model"]["path"]).document
+            from msplatform.contracts.drift_phase_contract import resolve_drift_phase_contract
+            drift_document = self.root / "drift_period.json"
+            recorded = json.loads(drift_document.read_text(encoding="utf-8"))
+            recorded.update(stripe_seed_biases_v=[-200., 250.], axial_energy_per_charge_v=4000.,
+                            target_tangent_ratio_vy_over_vz=.07,
+                            target_period_ratio=resolve_drift_phase_contract(model).target_period_ratio)
+            drift_document.write_text(json.dumps(recorded), encoding="utf-8")
+            stripe_pair = (-210., 275.)
+            stripe_trial = dict(options, stripe_workpoint=p2_checkpoint, trial_stripe_biases_v=stripe_pair)
+            with self.assertRaisesRegex(ValueError, "requires a sealed second prism"):
+                fields.trace_prism_transport(context, approved_native=True, trial_stripe_biases_v=stripe_pair, **options)
+            with patch.object(operating, "hold_return_stripe_entry", side_effect=ValueError("missing P2 evidence")):
+                with self.assertRaisesRegex(ValueError, "missing P2 evidence"):
+                    fields.trace_prism_transport(context, approved_native=True, **stripe_trial)
+            self.assertEqual(calls, [])
+            typed = [dict(event_kind=kind, particle_id=91, time_s=t, position_m=[0., y, 0.],
+                          velocity_m_s=[0., vy, 0.], crossing_direction=direction)
+                     for kind, t, y, vy, direction in (("mr_phase_origin", 87e-6, 0., 1., 0),
+                     ("mr_central_plane", 89e-6, .3, 1., -1), ("mr_first_slow_turn", 90e-6, .38, 0., 0),
+                     ("mr_target_k", 95e-6, .001, -1., 0))]
+            with patch.object(operating, "hold_return_stripe_entry",
+                              return_value=nullcontext((p2_checkpoint, entry, trial_pair, 1.))):
+                with self.assertRaisesRegex(ValueError, "canonical sealed P2 phase-origin target"):
+                    fields.trace_prism_transport(context, approved_native=True, **stripe_trial)
+            self.assertEqual(calls, [])
+            with (patch.object(operating, "hold_return_stripe_entry",
+                               return_value=nullcontext((p2_checkpoint, entry, trial_pair, 0.))),
+                  patch.object(operating, "_read_prism_particle_data", return_value=dict(events=typed))):
+                with self.assertRaisesRegex(ValueError, "exceed the declared search envelope"):
+                    fields.trace_prism_transport(context, approved_native=True,
+                        **dict(stripe_trial, trial_stripe_biases_v=(210., 275.)))
+                self.assertEqual(calls, [])
+                result = fields.trace_prism_transport(context, approved_native=True, **stripe_trial)
+            self.assertEqual(result["stripe_biases_v"], list(stripe_pair))
+            self.assertEqual(result["prism_biases_v"], list(trial_pair))
+            self.assertTrue(prepare.call_args.kwargs["mirror_turn"]["observe_stripe_phase"])
+            self.assertAlmostEqual(result["observation"]["Stripe_target_phase_y_minus_origin_mm"], 1.)
+            self.assertEqual(result["observation"]["first_slow_turn_signature"]["phase_key"],
+                             dict(fast_turn_numbers=[0, 1], direction_z=-1, sampled_vy_signs=[1, -1]))
             publish.assert_called_once()
         log = self.root / "native.log"
         log.write_text("TRACE: detector_crossing ion=1 t=1 x=0 y=0 z=0\n", encoding="utf-8")

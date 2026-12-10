@@ -748,7 +748,11 @@ def hold_return_stripe_entry(store, second_prism: Workpoint):
     with _hold_workpoint_result(store, second_prism.run_id, expected_step=Step.SECOND_PRISM) as (saved, trace):
         if saved != second_prism:
             raise ValueError("Stripe restart requires the same sealed second-prism workpoint")
-        yield saved, _stripe_entry_from_trace(trace.metadata, _read_prism_particle_data(trace))
+        from msplatform.io.strict_json import load_json_object
+
+        frozen = load_json_object(store.inspect_run(saved.run_id) / "second_prism.json")
+        yield (saved, _stripe_entry_from_trace(trace.metadata, _read_prism_particle_data(trace)),
+               _applied_prism_biases(trace), frozen["targets"]["positive_mirror_turn_y_mm"])
 
 
 def _stripe_entry_from_trace(metadata, data):
