@@ -848,6 +848,8 @@ def trace_prism_transport(context, *, artifact_store, drift, field_manifests, fi
             raise ValueError('MR prism transport requires a sealed drift workpoint')
         drift_result = load_json_object(artifact_store.inspect_run(saved.run) / 'drift_period.json')
         reference_particle_id = drift_result['reference_particle_id']
+        if str(drift_result['births_sha256']).upper() != str(source_record['sha256']).upper():
+            raise ValueError('MR prism transport requires the original OA birth packet')
         held.enter_context(guarded_input_records([author_record, source_record, *clock_records.values(),
                                                   *native_sources.values()]))
         author = load_json_object(Path(author_record['path']))

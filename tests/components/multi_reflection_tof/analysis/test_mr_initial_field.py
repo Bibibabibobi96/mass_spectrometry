@@ -145,7 +145,8 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
         store, parent = SimpleNamespace(inspect_run=lambda run: self.root), {}
         (self.root / "run_manifest.json").write_text('{}', encoding="utf-8")
         (self.root / "drift_period.json").write_text(json.dumps(dict(reference_particle_id=91,
-            oa_focus_run="oa-focus", voltages_v=[-8, 17, 22, 31], stripe_seed_biases_v=[14, 15])),
+            oa_focus_run="oa-focus", voltages_v=[-8, 17, 22, 31], stripe_seed_biases_v=[14, 15],
+            births_sha256=file_record(source)["sha256"])),
             encoding="utf-8")
         stage = dict(limits={"transient_run_directory_bytes": 700}, artifact_retention={}, runtime={})
         policy = file_record(author)
@@ -203,6 +204,11 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
               patch.object(fields, "execute_transport_pulse", return_value=traced) as fly,
               patch.object(operating, "second_prism_entry_from_trace", return_value=entry) as measure,
               patch("msplatform.results.artifacts.open_artifact", return_value="trajectory") as read):
+            different_source = dict(options["source_record"], sha256="b"*64)
+            with self.assertRaisesRegex(ValueError, "requires the original OA birth packet"):
+                fields.trace_prism_transport(context, approved_native=True,
+                    **dict(options, source_record=different_source))
+            scope.assert_not_called()
             self.assertEqual(fields.trace_prism_transport(context, approved_native=True, **options), "trajectory")
             scope.assert_called_once_with(store, task_key="mr-prism-transport", budget=700)
             self.assertEqual(parent["reported_status"], "success")

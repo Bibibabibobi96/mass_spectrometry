@@ -186,19 +186,43 @@ def publish_oa_focus_workpoint(
     store, work, design: Design, *, run_id: str, reference_particle_id: int,
     exit_surface_id: str, focus_surface_id: str,
     exit_z_m: float, focus_z_m: float, plane_tolerance_m: float,
-    oa_pose: RigidTransform,
+    oa_pose: RigidTransform, source_record: Mapping,
     field_assets: tuple[str, ...] = (),
 ) -> str:
     """Finish the OA stage from particle data written in the same managed run."""
     from msplatform.analysis.oa_focus_events import focus_plane_measurements
     from msplatform.execution.recorded_file_removal import write_json_atomic
     from msplatform.inputs.mr_physical_model import read_current_physical_model
+    from pathlib import Path
+    from msplatform.contracts.clock import ClockIdentity, require_same_clock
+    from msplatform.contracts.particle_physics import AMU_KG
+    from msplatform.io.manifest_records import guarded_input_records
+    from msplatform.io.strict_json import load_json_object
+    from msplatform.particle_release.birth_admission import validate_birth_source
     from msplatform.results.particle_data import read_particle_data
 
     data = read_particle_data(work / "particle_data")
     if data["execution_status"] != "succeeded" or data["data_integrity"]["status"] != "complete":
         raise ValueError("MR needs a completed OA trace with intact particle data")
     initial = data["initial_states"]
+    with guarded_input_records([source_record]):
+        rows, _, clock = validate_birth_source(load_json_object(Path(source_record["path"])))
+    metadata = data["metadata"]
+    typed_clock = metadata["clock"]
+    require_same_clock(clock, ClockIdentity(typed_clock["clock_epoch_id"], typed_clock["authority_sha256"]))
+    if [row["particle_id"] for row in rows] != [row["particle_id"] for row in initial]:
+        raise ValueError("OA focus trace differs from the complete original birth cohort")
+    for row, observed in zip(rows, initial, strict=True):
+        if (row["frame_id"] != metadata["frame_id"]
+                or any(row[key] != observed[key] for key in ("species_id", "charge_state", "parent_particle_id"))
+                or row["particle_weight"] != observed["weight"]
+                or not math.isclose(row["mass_amu"] * AMU_KG, observed["mass_kg"], rel_tol=1e-12)
+                or not math.isclose(row["instrument_time_us"] * 1e-6, observed["time_s"], rel_tol=1e-12, abs_tol=1e-15)
+                or any(not math.isclose(row[f"position_{axis}_mm"] * 1e-3, observed["position_m"][j],
+                                        rel_tol=1e-12, abs_tol=1e-12) for j, axis in enumerate("xyz"))
+                or any(not math.isclose(row[f"velocity_{axis}_m_s"], observed["velocity_m_s"][j],
+                                        rel_tol=1e-12, abs_tol=1e-9) for j, axis in enumerate("xyz"))):
+            raise ValueError("OA focus trace differs from the original birth phase-space state")
     birth = next((row for row in initial if row["particle_id"] == reference_particle_id), None)
     if birth is None:
         raise ValueError("OA trace does not contain the designated reference birth")
@@ -218,6 +242,7 @@ def publish_oa_focus_workpoint(
         )
     write_json_atomic(work / "oa_focus.json", {
         "oa_pose": pose.to_contract(), "reference_particle_id": reference_particle_id,
+        "births_sha256": source_record["sha256"],
         "mirror_axial_energy_per_charge_v": axial_energy, "reference_state": reference,
     })
     return publish_workpoint(store, work, design, Step.OA_FOCUS, None,
@@ -392,6 +417,7 @@ def publish_drift_period_workpoint(store, work, mirror: Workpoint, *, run_id: st
             result, response_run=response_run, turning_bands_mm=bands,
             reference_state=observed_focus["reference_state"],
             reference_particle_id=observed_focus["reference_particle_id"], oa_focus_run=focus.run,
+            births_sha256=observed_focus["births_sha256"],
         ))
         return publish_workpoint(store, work, saved.design, Step.DRIFT_PERIOD, saved,
                                  run_id=run_id, required_assets=(response["asset_id"],))

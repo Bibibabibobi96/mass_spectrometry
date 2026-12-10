@@ -230,7 +230,20 @@ class OperatingPointTests(unittest.TestCase):
             electrode_id=None, axis=2, position_m=z, kind="observation")
             for name, z in (("exit", 0.), ("focus", -.003))]
         result = trace_particles(inputs)
-        metadata = dict(schema_version=3, frame_id="oa", clock=inputs["clock"], species=inputs["species"])
+        from msplatform.io.manifest_records import file_record
+        clock = dict(clock_epoch_id="fixture-clock", authority_sha256="a"*64)
+        metadata = dict(schema_version=3, frame_id="oa", clock=dict(inputs["clock"], **clock), species=inputs["species"])
+        row = dict(particle_id=1, parent_particle_id=None, generation=0, species_id="reference_ion",
+            particle_weight=1., source_component_id="accelerator", target_component_id="accelerator",
+            state_event="source_birth", frame_id="oa", clock_epoch_id=clock["clock_epoch_id"],
+            instrument_time_us=0., lineage_age_us=0., particle_age_us=0., last_component_elapsed_time_us=0.,
+            lineage_birth_time_us=0., particle_birth_time_us=0., mass_to_charge_Th=100.,
+            mass_amu=100., charge_state=1, position_x_mm=1., position_y_mm=0., position_z_mm=2.,
+            velocity_x_m_s=0., velocity_y_m_s=0., velocity_z_m_s=-speed,
+            kinetic_energy_eV=4000., phase_reference_id=None, phase_rad=None)
+        packet = dict(schema_version=1, role="canonical_release_realization", state_kind="source_birth",
+            rows=[row], mother=dict(records={1: row}, fates=[dict(particle_id=1, category="released")]),
+            clock=clock, realization=dict(spec=dict(particle_count=1)))
         resolved_geometry, mesh = mirror_mesh_fixture()
         with TemporaryDirectory() as folder:
             root = Path(folder)
@@ -261,7 +274,11 @@ class OperatingPointTests(unittest.TestCase):
                 bad_model["accelerator"]["focus_project_position_mm"][0] = .5
                 (bad_work / "physical_model.json").write_text(json.dumps(bad_model), encoding="utf-8")
                 bad_design = Design(design.assembly, store.put_asset("conditions", "off-axis", bad_work))
-                focus_arguments = dict(run_id=run, reference_particle_id=1,
+                release = root / "canonical_release.json"
+                wrong = root / "different_release.json"
+                release.write_text(json.dumps(packet), encoding="utf-8")
+                wrong.write_text(json.dumps(dict(packet, rows=[dict(row, position_x_mm=2.)])), encoding="utf-8")
+                focus_arguments = dict(run_id=run, reference_particle_id=1, source_record=file_record(release),
                     exit_surface_id="exit", focus_surface_id="focus", exit_z_m=0., focus_z_m=-.003,
                     plane_tolerance_m=1e-9, oa_pose=mount, field_assets=(assets[2],))
                 with patch("msplatform.applications.mr_operating_point._mr_mount",
@@ -269,6 +286,9 @@ class OperatingPointTests(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError, "outside the MR symmetry axis"):
                         publish_oa_focus_workpoint(store, work, bad_design, **focus_arguments)
                     self.assertFalse((work / "oa_focus.json").exists())
+                    wrong_arguments = dict(focus_arguments, source_record=file_record(wrong))
+                    with self.assertRaisesRegex(ValueError, "differs from the original birth phase-space state"):
+                        publish_oa_focus_workpoint(store, work, design, **wrong_arguments)
                     self.assertEqual(publish_oa_focus_workpoint(store, work, design, **focus_arguments), run)
             cold = ArtifactStore(root / "store")
             with hold_published_workpoint(cold, run) as point:
