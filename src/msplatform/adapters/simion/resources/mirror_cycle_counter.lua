@@ -300,8 +300,8 @@ function Counter:arm_main_drift(input)
   assert(self.stage == 'before_main_drift', 'main drift must be armed exactly once')
   local events = self:sample(input)
   self.stage, self.phase = 'armed_main_drift', 'awaiting_phase_origin_turn'
-  -- Do not carry a pre-P1 bracket into the P1/P2/reference-to-turn interval.
-  self.v_before, self.v_zero = nil, nil
+  -- Start the next bracket at the accepted arm state, not an earlier sample.
+  self.v_before, self.v_zero = self.last.vz_mm_us ~= 0 and self.last or nil, nil
   self.z_before, self.z_zero, self.z_zero_emitted = nil, nil, false
   self.y_before, self.y_zero, self.y_zero_emitted = self.last, nil, false
   emit(self, events, 'main_drift_armed', zero_sample(self.last, self.last))

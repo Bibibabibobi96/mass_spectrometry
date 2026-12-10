@@ -104,6 +104,26 @@ test('zero velocity without reversal is not a turn', function()
   assert(c:state().pre_origin_turns == 0 and c:state().stage == 'armed_main_drift')
 end)
 
+test('first accepted interval after arm can contain the mirror turn', function()
+  local c, step = driver()
+  step(11, 1, 'arm_main_drift', 0, 1)
+  local events = step(13, -1, nil, 1, 1)
+  assert(count(events, 'drift_phase_origin') == 1 and c:state().pre_origin_turns == 1)
+  for _, event in ipairs(events) do
+    if event.kind == 'mirror_turn' then
+      assert(event.t_us == 1.5 and event.z_mm == 12 and event.vz_mm_us == 0)
+    end
+  end
+end)
+
+test('zero at arm cannot inherit a pre-arm velocity sign', function()
+  local c, step = driver()
+  step(11, 1, nil, 0, 1)
+  step(12, 0, 'arm_main_drift', 1, 1)
+  local events = step(13, -1, nil, 2, 1)
+  assert(count(events, 'mirror_turn') == 0 and c:state().pre_origin_turns == 0)
+end)
+
 test('invalid phase contracts fail closed', function()
   assert(not pcall(counter.new, nil, 1, -1, 51))
   assert(not pcall(counter.new, regions, 1, 1, 51))
