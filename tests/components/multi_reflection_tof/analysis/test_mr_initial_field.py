@@ -1165,6 +1165,88 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
             self.assertEqual(fields.run_focused_mirror_response(store, focus, approved_native=True, **options), result)
             self.assertEqual(runner.call_count, 2)
 
+    def test_transport_resume_binds_exact_focused_request_and_stopped_original_birth(self):
+        from msplatform.applications import mr_condition_sources
+        from msplatform.storage import ArtifactStore
+
+        store = ArtifactStore(self.root / "resume-store")
+        composition = json.loads(self.paths["composition_plan"].read_text())
+        def write(path, value):
+            path.write_text(json.dumps(value), encoding="utf-8")
+            return file_record(path)
+
+        assembly = store.new_work()
+        write(assembly / "composition_plan.json", composition)
+        assembly_id = store.put_asset("geometry", "resume-assembly", assembly)
+        inputs = store.new_work()
+        for name in fields._MIRROR_GEOMETRY_INPUTS:
+            write(inputs / f"{name}.json", {"fixture": name})
+        conditions_id = store.put_asset("conditions", "resume-conditions", inputs)
+        design = operating.Design(assembly_id, conditions_id)
+        with store.claim_verified(conditions_id) as conditions:
+            sources = {name: file_record(conditions / f"{name}.json") for name in fields._MIRROR_GEOMETRY_INPUTS}
+
+        with store.inplace_asset("conditions", "resume-focused") as (focused_id, archive, _, seal):
+            sources["composition_plan"] = write(archive / "composition_plan.json", composition)
+            sources["source_request"] = write(archive / "request.json",
+                dict(sources, role=initial.GEOMETRY_MIRROR_RESPONSE_ROLE))
+            sources["sampling_plan"] = write(archive / "sampling_plan.json", {"source_request": sources["source_request"]})
+            seal()
+
+        source_run, raw = store.begin_run(scope="test", operation="oa")
+        with store.run_writer(source_run):
+            store.mark_running(source_run)
+            birth_name = "oa_focus_source_packet.json"
+            birth = write(raw / birth_name, {"rows": [{"particle_id": 11}]})
+            _, published = store.publish_run(raw, run_id=source_run)
+        original_manifest = file_record(published / "run_manifest.json")
+
+        def step(step, previous, data, required_assets=()):
+            run, work = store.begin_run(scope="test", operation="mr")
+            with store.run_writer(run):
+                store.mark_running(run)
+                result_name = "mirror" if step is operating.Step.MIRROR else step.value
+                write(work / f"{result_name}.json", data)
+                operating.publish_workpoint(store, work, design, step, previous, run_id=run,
+                                            required_assets=required_assets)
+            return operating.Workpoint(run, design, step, previous.run_id if previous else None)
+
+        focus = step(operating.Step.OA_FOCUS, None,
+            dict(source_run_id=source_run, source_manifest_sha256=original_manifest["sha256"],
+                 births_sha256=birth["sha256"], reference_particle_id=11))
+        sources["oa_focus_manifest"] = file_record(store.inspect_run(focus.run_id) / "run_manifest.json")
+        response_id = "sampled-response"
+        with store.inplace_asset("native_stage", "resume-response") as (response_asset, response_root, _, seal):
+            path = response_root / "runs" / response_id / "run_manifest.json"
+            path.parent.mkdir(parents=True)
+            response_record = write(path, {"project": "multi_reflection_tof", "inputs": sources})
+            seal()
+        manifest = json.loads(path.read_text())
+        summary = dict(role="mrtof_paired_mirror_sampled_response_basis", sources=dict(sources))
+        response = dict(state="ready", path=response_root, asset_id=response_asset)
+        mirror = step(operating.Step.MIRROR, focus, {"response_run": response_id}, (response_asset,))
+        drift_data = dict(response_run=response_id, oa_focus_run=focus.run_id,
+                          births_sha256=birth["sha256"], reference_particle_id=11)
+        drift = step(operating.Step.DRIFT_PERIOD, mirror, drift_data, (response_asset,))
+        bad_birth = step(operating.Step.DRIFT_PERIOD, mirror, dict(drift_data, births_sha256="0" * 64), (response_asset,))
+        with (patch.object(store, "native_run_status", return_value=response),
+              patch.object(operating, "resolve_focused_assembly", return_value=composition),
+              patch.object(mr_condition_sources, "registered_native_manifest_record", return_value=response_record),
+              patch.object(mr_condition_sources, "enter_native_stage",
+                           return_value=(None, manifest, None, summary, None))):
+            with fields.hold_prism_transport_sources(store, drift) as recovered:
+                self.assertEqual(recovered["focused_input_asset"], focused_id)
+                self.assertEqual(recovered["source_request"], sources["source_request"])
+                self.assertEqual(recovered["source_record"]["sha256"], birth["sha256"])
+                self.assertEqual(Path(recovered["source_record"]["path"]), published / birth_name)
+            with (self.assertRaisesRegex(ValueError, "original sealed OA focus"),
+                  fields.hold_prism_transport_sources(store, bad_birth)):
+                self.fail("foreign birth was accepted")
+            summary["sources"]["source_request"] = sources["sampling_plan"]
+            with (self.assertRaisesRegex(ValueError, "exact sampled mirror source records"),
+                  fields.hold_prism_transport_sources(store, drift)):
+                self.fail("substituted focused request was accepted")
+
     def test_geometry_derived_five_region_grid_uses_existing_field_compiler(self):
         from msplatform.components.multi_reflection_tof.native_field_science import plan_five_region_mirror_grid
 

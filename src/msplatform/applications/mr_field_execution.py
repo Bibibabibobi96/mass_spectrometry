@@ -488,6 +488,82 @@ def _hold_focused_mirror_sources(held, store, run, records):
     return point.design, guard_source_file(held, store.inspect_run(run) / 'run_manifest.json')
 
 
+@contextmanager
+def hold_prism_transport_sources(store, drift):
+    """Hold the focused field request and exact original OA birth for a saved drift point."""
+    from msplatform.applications.mr_condition_sources import (
+        absolute_stage_record, enter_native_stage, registered_native_manifest_record, same_stage_record,
+    )
+    from msplatform.applications.mr_initial_field import GEOMETRY_MIRROR_RESPONSE_ROLE
+    from msplatform.applications.mr_operating_point import Step, hold_published_workpoint
+    from msplatform.execution.stage_sources import guard_source_file
+    from msplatform.io.manifest_records import guarded_input_records
+
+    with ExitStack() as held:
+        saved = held.enter_context(hold_published_workpoint(store, drift.run_id))
+        if saved != drift or saved.step is not Step.DRIFT_PERIOD:
+            raise ValueError('MR transport sources require the sealed drift workpoint')
+        data = load_json_object(store.inspect_run(saved.run_id) / 'drift_period.json')
+        mirror = held.enter_context(hold_published_workpoint(store, saved.previous_run_id))
+        if (mirror.step is not Step.MIRROR or mirror.design != saved.design
+                or mirror.previous_run_id != data['oa_focus_run']
+                or load_json_object(store.inspect_run(mirror.run_id) / 'mirror.json')['response_run'] != data['response_run']):
+            raise ValueError('MR drift does not retain the same sealed sampled mirror and OA focus')
+        response = store.native_run_status(data['response_run'])
+        if response is None or response['state'] != 'ready':
+            raise ValueError('MR transport requires the stopped sampled mirror response')
+        manifest_path = response['path'] / 'runs' / data['response_run'] / 'run_manifest.json'
+        record = registered_native_manifest_record(store, str(manifest_path))
+        _, manifest, _, summary, _ = enter_native_stage(
+            held, store, record, mode='mirror_paired_response_samples', ready=True,
+        )
+        names = ('source_request', 'sampling_plan', 'composition_plan', 'oa_focus_manifest', *_MIRROR_GEOMETRY_INPUTS)
+        sources = summary.get('sources', {})
+        if (manifest.get('project') != 'multi_reflection_tof'
+                or summary.get('role') != 'mrtof_paired_mirror_sampled_response_basis'
+                or not isinstance(sources, Mapping) or any(
+                    name not in sources or name not in manifest['inputs']
+                    or not same_stage_record(sources[name], manifest['inputs'][name], manifest_path.parent)
+                    for name in names)):
+            raise ValueError('MR transport cannot bind the exact sampled mirror source records')
+        records = {name: absolute_stage_record(manifest['inputs'][name], manifest_path.parent) for name in names}
+        held.enter_context(guarded_input_records(records.values()))
+        request = records['source_request']
+        request_path = Path(request['path']).resolve(strict=True)
+        asset = store.asset_id_at_path(request_path.parent.relative_to(store.root))
+        if asset is None:
+            raise ValueError('MR transport focused request has no managed Store asset')
+        archive = held.enter_context(store.claim_verified(asset))
+        if ((request_path, Path(records['sampling_plan']['path']), Path(records['composition_plan']['path']))
+                != (archive / 'request.json', archive / 'sampling_plan.json', archive / 'composition_plan.json')):
+            raise ValueError('MR transport files differ from the focused Store asset')
+        declared = load_json_object(request_path)
+        sampling = load_json_object(archive / 'sampling_plan.json')
+        if (declared.get('role') != GEOMETRY_MIRROR_RESPONSE_ROLE
+                or not same_stage_record(sampling['source_request'], request)
+                or any(not same_stage_record(declared[name], records[name])
+                       for name in ('composition_plan', *_MIRROR_GEOMETRY_INPUTS))):
+            raise ValueError('MR transport request does not bind the sampled focused geometry')
+        design, focus_manifest = _hold_focused_mirror_sources(held, store, data['oa_focus_run'], records)
+        if design != saved.design or not same_stage_record(focus_manifest, records['oa_focus_manifest']):
+            raise ValueError('MR transport focus differs from its sampled mirror')
+        focus = load_json_object(Path(focus_manifest['path']).parent / 'oa_focus.json')
+        birth_root = store.inspect_run(focus['source_run_id'])
+        if store.run_status(focus['source_run_id'])['execution_status'] != 'succeeded':
+            raise ValueError('MR transport requires the successful original OA flight')
+        birth_manifest = guard_source_file(held, birth_root / 'run_manifest.json')
+        birth_name = 'oa_focus_source_packet.json'
+        birth_record = load_json_object(Path(birth_manifest['path']))['files'][birth_name]
+        birth_sha = birth_record['sha256'].upper()
+        if (birth_manifest['sha256'].upper() != focus['source_manifest_sha256'].upper()
+                or birth_sha != focus['births_sha256'].upper() or birth_sha != data['births_sha256'].upper()
+                or focus['reference_particle_id'] != data['reference_particle_id']):
+            raise ValueError('MR transport birth differs from the original sealed OA focus')
+        birth = dict(birth_record, path=str(birth_root / birth_name), sha256=birth_sha, exists=True)
+        held.enter_context(guarded_input_records((birth,)))
+        yield dict(focused_input_asset=asset, source_request=request, source_record=birth)
+
+
 def hold_transport_field(held: ExitStack, store: ArtifactStore, manifest_path: Path, *, request: Mapping) -> dict:
     """Hold one exact transport field from its successful registered producer."""
     from msplatform.applications.mr_condition_sources import (
