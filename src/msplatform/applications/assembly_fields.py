@@ -328,10 +328,10 @@ def _execute_fields(session, *, model_reference: Mapping, numerics: dict, limits
     plan = plan_field_workbench(compiled, field_design=field_design, field_facts=field_facts, components_resolved=document['components_resolved'],
         carriers=carriers, response_fields=responses, run_directory=session.run_dir, seed_record=seed,
         native_path_resource=frozen/'native_run_path.lua')
-    for ordinal, copy in enumerate(plan.input_copies, 1):
-        small('field_structural_seed_'+str(ordinal), Path(copy['destination']), source_path=copy['source_record']['path'])
+    for ordinal, input_copy in enumerate(plan.input_copies, 1):
+        small('field_structural_seed_'+str(ordinal), Path(input_copy['destination']), source_path=input_copy['source_record']['path'])
         for index in range(1, len(carriers)+1):
-            session.declare_file(Path(copy['destination']).parent/f'iob_seed_placeholder_{index:02d}.pa0', 'solver_native_binary')
+            session.declare_file(Path(input_copy['destination']).parent/f'iob_seed_placeholder_{index:02d}.pa0', 'solver_native_binary')
     for index, (path, text) in enumerate(plan.materializations.items(), 1):
         target = session.declare_file(path, 'required_evidence')
         target.parent.mkdir(parents=True, exist_ok=True)
