@@ -1373,7 +1373,7 @@ def solve_operating_point(
 
 
 def run_native_operating_point(request: "MrOperatingPointRequest", *, artifact_store, context,
-                               approved_native: bool = False) -> Workpoint:
+                               approved_native: bool = False, source_revision: str | None = None) -> Workpoint:
     """Run the SIMION stages from one design or continue from a sealed MR workpoint.
 
     Options are the existing calculation inputs, supplied only for stages still
@@ -1433,7 +1433,8 @@ def run_native_operating_point(request: "MrOperatingPointRequest", *, artifact_s
             if oa_request is not None:
                 source = run_native_trace(oa_request, context=context, artifact_root=store.root,
                                           high_water_bytes=store.high, low_water_bytes=store.low,
-                                          safety_bytes=store.safety, reserve_bytes=inputs["reserve_bytes"])["run_id"]
+                                          safety_bytes=store.safety, reserve_bytes=inputs["reserve_bytes"],
+                                          source_revision=source_revision)["run_id"]
             return publish_oa_focus_workpoint(store, chosen, source_run_id=source,
                                               reference_particle_id=inputs["reference_particle_id"])
 

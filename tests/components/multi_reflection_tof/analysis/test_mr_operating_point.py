@@ -189,9 +189,11 @@ class OperatingPointTests(unittest.TestCase):
                 calculate(MrOperatingPointRequest(
                     assembly_asset_id=self.design.assembly_asset_id, conditions_asset_id=self.design.conditions_asset_id,
                     mirror_field={}, mirror_fit={}, oa={"request": source_request, "reference_particle_id": 7,
-                    "reserve_bytes": 17}), artifact_store=store, context=None, approved_native=True)
+                    "reserve_bytes": 17}), artifact_store=store, context=None, approved_native=True,
+                    source_revision="1" * 40)
             native_oa.assert_called_once_with(source_request, context=None, artifact_root=store.root,
-                high_water_bytes=200, low_water_bytes=100, safety_bytes=50, reserve_bytes=17)
+                high_water_bytes=200, low_water_bytes=100, safety_bytes=50, reserve_bytes=17,
+                source_revision="1" * 40)
             run, = stalled_runs
             self.assertEqual(store.run_status(run)["execution_status"], "failed")
             self.assertEqual(store.recover_interrupted_runs(), [])
