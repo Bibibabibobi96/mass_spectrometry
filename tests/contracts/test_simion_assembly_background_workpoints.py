@@ -64,6 +64,35 @@ class WorkpointsFixture(unittest.TestCase):
 
 
 class BackgroundWorkpointsTests(WorkpointsFixture):
+    def test_named_unit_drives_preserve_exact_same_condition_parent(self):
+        from msplatform.applications.simion_operations import _assembly_workpoint_voltages
+
+        groups = {'oa': {'pusher': {'kind': 'pulse'}, 'puller': {'kind': 'pulse'}},
+                  'tof': {'drift': {'kind': 'static', 'voltage_v': -1234.125}}}
+        response_groups = {'response-001': ('oa', 'puller'), 'response-002': ('oa', 'pusher')}
+        mapping = [{'instance_id': component, 'electrode_group_id': group, 'native_id': index}
+                   for index, (component, group) in enumerate(
+                       (('oa', 'pusher'), ('oa', 'puller'), ('tof', 'drift')), 1)]
+        volts = _assembly_workpoint_voltages(groups, mapping, response_groups)
+        parent_plan = self.plan(workpoint_voltages_v=volts)
+        parent, _, _ = self.run_inert(parent_plan)
+        records = {row['workpoint']: {'record': row['record']} for row in parent['field_only_workpoints']}
+        local_volts = _assembly_workpoint_voltages(groups, [
+            dict(mapping[2], native_id=1)], response_groups)
+        options = dict(workpoint_voltages_v=local_volts, parent_workpoints=records,
+                       parent_origin_mm=self.arguments['origin_mm'],
+                       parent_source_identity=self.arguments['source_identity'])
+        local = self.plan(**options)
+        self.assertEqual(parent['identity']['native_voltages_v'],
+                         {'bias': [0.0, 0.0, -1234.125], 'response-001': [0.0, 1.0, 0.0],
+                          'response-002': [1.0, 0.0, 0.0]})
+        self.assertEqual(local['identity']['native_voltages_v'],
+                         {'bias': [-1234.125], 'response-001': [0.0], 'response-002': [0.0]})
+        self.assertEqual([row['arguments'][2] for row in local['operations']],
+                         [records[name]['record']['path'] for name in local_volts])
+        with self.assertRaisesRegex(ValueError, 'same named parent'):
+            self.plan(**(options | {'parent_workpoints': {'bias': records['bias']}}))
+
     def test_exact_native_vectors_same_raw_and_no_workbench_or_collision_installation(self):
         plan = self.plan(convergence_v=1e-6)
         self.assertFalse((self.root/'run').exists())

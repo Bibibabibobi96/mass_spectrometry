@@ -575,28 +575,40 @@ def solve_fields(model: OpenedArtifact | Mapping[str, Any], *, numerics: Mapping
 
 
 def solve_assembly_background(geometry: OpenedArtifact | Mapping[str, Any], *, request: NativeTraceRequest,
-                              context: ExecutionContext, artifact_store=None) -> OpenedArtifact:
-    """Solve OFF and ON on the same field-only Assembly PA through the normal owner."""
+                              context: ExecutionContext, artifact_store=None, response_groups=None) -> OpenedArtifact:
+    """Solve field-only OFF/ON or explicit unit-drive workpoints through the normal owner."""
     from msplatform.applications.assembly_fields import compile_simion_assembly_background
 
     compiled = compile_simion_assembly_background(request)
     return _solve_assembly_workpoints(geometry, request=request, compiled=compiled, context=context,
-                                      artifact_store=artifact_store)
+                                      artifact_store=artifact_store, response_groups=response_groups)
 
 
 def solve_assembly_local(geometry: OpenedArtifact | Mapping[str, Any], *, request: NativeTraceRequest,
                          instance_id: str, background: OpenedArtifact | Mapping[str, Any],
-                         context: ExecutionContext, artifact_store=None) -> OpenedArtifact:
+                         context: ExecutionContext, artifact_store=None, response_groups=None) -> OpenedArtifact:
     """Re-solve the selected component grid with its same-condition Assembly boundary."""
     from msplatform.applications.assembly_fields import compile_simion_assembly_background, compile_simion_assembly_local
 
     compiled = compile_simion_assembly_local(request, instance_id=instance_id)
     parent_compiled = compile_simion_assembly_background(request)
     return _solve_assembly_workpoints(geometry, request=request, compiled=compiled, context=context,
-        artifact_store=artifact_store, background=background, parent_compiled=parent_compiled)
+        artifact_store=artifact_store, background=background, parent_compiled=parent_compiled,
+        response_groups=response_groups)
 
 
-def _assembly_workpoint_voltages(groups, mapping):
+def _assembly_workpoint_voltages(groups, mapping, response_groups=None):
+    if response_groups is not None:
+        voltages = {'bias': {}, **{name: {} for name in response_groups}}
+        for row in mapping:
+            key = row['instance_id'], row['electrode_group_id']
+            drive = groups[key[0]][key[1]]
+            native_id = row['native_id']
+            voltages['bias'][native_id] = drive['voltage_v'] if drive['kind'] == 'static' else 0.0
+            for name, target in response_groups.items():
+                voltages[name][native_id] = float(key == target)
+        return voltages
+
     voltages = {'off': {}, 'on': {}}
     for row in mapping:
         drive = groups[row['instance_id']][row['electrode_group_id']]
@@ -612,7 +624,7 @@ def _assembly_workpoint_voltages(groups, mapping):
 
 
 def _solve_assembly_workpoints(geometry, *, request, compiled, context, artifact_store,
-                              background=None, parent_compiled=None):
+                              background=None, parent_compiled=None, response_groups=None):
     from datetime import datetime
     from uuid import uuid4
     from msplatform.adapters.simion import native_completion
@@ -646,7 +658,27 @@ def _solve_assembly_workpoints(geometry, *, request, compiled, context, artifact
     if convergence is None:
         raise ContractError('Assembly workpoints require explicit Refine convergence')
     groups = inputs['drive']['groups']
-    voltages = _assembly_workpoint_voltages(groups, compiled['rendered']['electrode_mapping'])
+    response_members = None
+    if response_groups is not None:
+        requested = tuple(response_groups)
+        driven = {(instance, group) for instance, rows in groups.items()
+                  for group, drive in rows.items() if drive['kind'] != 'static'}
+        if (not requested or len(set(requested)) != len(requested) or set(requested) != driven
+                or any(groups[instance][group]['kind'] != 'pulse' for instance, group in driven)):
+            raise ContractError('Assembly response groups must name every independently driven pulse group exactly once')
+        response_members = {f'response-{index:03d}': key
+                            for index, key in enumerate(sorted(requested), 1)}
+    rendered = compiled['rendered']
+    voltages = _assembly_workpoint_voltages(groups, rendered['electrode_mapping'], response_members)
+    if response_members is not None:
+        native_ids = {(row['instance_id'], row['electrode_group_id']): row['native_id']
+                      for row in rendered['electrode_mapping']}
+        for obligation in ('same_static_voltage_overlaps', 'contact_obligations'):
+            for row in rendered.get(obligation, ()):
+                first, second = (native_ids[(row[side]['instance_id'], row[side]['electrode_group_id'])]
+                                 for side in ('first', 'second'))
+                if any(vector[first] != vector[second] for vector in voltages.values()):
+                    raise ContractError('Assembly response cannot independently drive touching conductors')
     budget = stage['limits']['transient_run_directory_bytes']
     manifest = source.reference['manifest']
     sources = [(source, 'geometry_artifact')]
@@ -667,7 +699,9 @@ def _solve_assembly_workpoints(geometry, *, request, compiled, context, artifact
             projection_mask_record=data(role + '_projected_nodes.parquet'),
             native_surface_record=data(surface) if surface in source.data_records else None,
             source_identity={'physical_sha256': physical['sha256'], 'compiled_geometry_sha256': identity,
-                             'geometry_manifest_sha256': manifest['sha256']},
+                             'geometry_manifest_sha256': manifest['sha256'],
+                             **({'response_groups': {name: list(key) for name, key in response_members.items()}}
+                                if response_members is not None else {})},
             origin_mm=compiled['rendered']['domain']['minimum_mm'], workpoint_voltages_v=voltages,
             operating_builder=native_resource_path('build_dirichlet_patch_operating_pa.lua'), convergence_v=convergence)
         authority_records = [authority, manifest]
@@ -675,21 +709,28 @@ def _solve_assembly_workpoints(geometry, *, request, compiled, context, artifact
             receipt = load_json_object(parent.data_path('workpoints'))
             parent_identity = receipt['identity']
             common = parent_identity['source_identity']
-            expected = _assembly_workpoint_voltages(groups, parent_compiled['rendered']['electrode_mapping'])
+            expected = _assembly_workpoint_voltages(groups, parent_compiled['rendered']['electrode_mapping'], response_members)
             if (parent.metadata.get('scope') != 'assembly_background' or parent.metadata.get('collision_installation') != 'forbidden'
                     or parent.metadata.get('field_identity_sha256') != canonical_json_sha256(parent_identity)
                     or parent_identity['origin_mm'] != parent_compiled['rendered']['domain']['minimum_mm']
+                    or common.get('response_groups') != options['source_identity'].get('response_groups')
                     or common['physical_sha256'] != physical['sha256']
                     or common['compiled_geometry_sha256'] != canonical_json_sha256(parent_compiled)
                     or parent_identity['native_voltages_v'] != {name: list(vector.values()) for name, vector in expected.items()}):
                 raise ContractError('Assembly local parent field differs from the frozen physical source or workpoints')
             parent_records = {}
-            for name in ('off', 'on'):
+            for name in voltages:
                 record = dict(parent.data_records[name], path=str(parent.data_locations[name]))
                 parent_records[name] = {'record': record}
                 if name + '_surface' in parent.data_records:
                     parent_records[name]['native_surface_record'] = dict(parent.data_records[name + '_surface'],
                         path=str(parent.data_locations[name + '_surface']))
+            if response_members is not None and (
+                    receipt.get('status') != 'success'
+                    or receipt.get('identity_sha256') != parent.metadata['field_identity_sha256']
+                    or receipt.get('field_only_workpoints') !=
+                    [{'workpoint': name, **row} for name, row in parent_records.items()]):
+                raise ContractError('Assembly response workpoint receipt differs from the admitted parent files')
             options.update(source_identity=common, parent_workpoints=parent_records,
                 parent_source_identity=common, parent_origin_mm=parent_identity['origin_mm'])
             authority_records.append(parent.reference['manifest'])
@@ -717,7 +758,7 @@ def _solve_assembly_workpoints(geometry, *, request, compiled, context, artifact
             run_id=datetime.now().strftime('%Y%m%d_%H%M%S') + '__sim__simion__' + role + '-' + uuid4().hex[:12],
             payload=dict(action='solve_assembly_' + role, identity=prototype['identity'], stage_policy=stage),
             committed_new_bytes=budget, commitment_inputs=authority_records, retention=stage['artifact_retention'],
-            expected_operation_ids=ids, operation_dependencies={ids[1]: [ids[0]]}, action=execute,
+            expected_operation_ids=ids, operation_dependencies={name: [previous] for previous, name in zip(ids, ids[1:])}, action=execute,
             action_record=file_record(Path(__file__).resolve(), 'required_evidence'),
             source_references=[{'manifest_record': record} for record in authority_records[1:]], use_short_execution_path=True,
             completion_api=lambda: native_completion, artifact_store=store)
