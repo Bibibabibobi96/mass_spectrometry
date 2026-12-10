@@ -445,7 +445,7 @@ class TracingUnitOwnerTests(unittest.TestCase):
             def dispatch(*args,**kwargs):
                 value=actual_plan(*args,**kwargs)
                 value['estimation']=dict(kind='exact_resource_profile',per_process_memory_budget_bytes=1024**2,
-                    per_process_cpu_percent=1.,observed_batch_work_units=batch_counts[0])
+                    per_process_cpu_percent=1.,observed_batch_work_units=max(batch_counts))
                 value['limits'].update(maximum_concurrency=2,launch_stagger_seconds=1)
                 return value
             def fail_after_reuse(session,execute_action):
