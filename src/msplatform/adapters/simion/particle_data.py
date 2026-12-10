@@ -24,6 +24,19 @@ def _close(a: float, b: float) -> bool:
     return binary64_serialization_close(float(a), float(b))
 
 
+def _matches_final_native_step(action, final, *, time_key, step_key):
+    callback_time = action.get(time_key)
+    step = action.get(step_key, 0.0)
+    if (type(callback_time) not in (float, int) or type(step) not in (float, int)
+            or not math.isfinite(callback_time) or not math.isfinite(step) or step < 0
+            or action.get('instance') != final['instance']
+            or any(action.get(key) != final[key] for key in COORDINATES)):
+        return False
+    final_time = final['instrument_time_us']
+    return (final_time <= callback_time and
+            (final_time >= callback_time - step or _close(final_time, callback_time - step)))
+
+
 def _coordinates(row: Mapping[str, Any]) -> tuple[list[float], list[float], float]:
     values = [float(row[key]) for key in ('x_mm', 'y_mm', 'z_mm',
               'vx_mm_per_us', 'vy_mm_per_us', 'vz_mm_per_us', 'instrument_time_us')]
@@ -167,14 +180,20 @@ def native_result_rows(source_rows: Mapping[int, Mapping[str, Any]], collection:
         contact = taxonomy[pid].get('native_preaction_contact')
         if (taxonomy[pid].get('terminal_event') == 'non_detector_splat'
                 and isinstance(contact, Mapping) and contact.get('splat') == -1
-                and contact.get('instance') == final['instance']
-                and all(contact.get(key) == final[key] for key in COORDINATES)):
-            callback_time = contact['callback_instrument_time_us']
-            step = contact.get('callback_step_us', 0.0)
-            final_time = final['instrument_time_us']
-            if (step >= 0 and final_time <= callback_time
-                    and (final_time >= callback_time - step or _close(final_time, callback_time - step))):
-                result['physical_outcome'] = 'surface_hit'
+                and _matches_final_native_step(contact, final, time_key='callback_instrument_time_us',
+                                               step_key='callback_step_us')):
+            result['physical_outcome'] = 'surface_hit'
+        # The common native recorder also covers Programs without an analyzer-specific outcome.
+        if category == 'unknown_native_terminal':
+            before, after = (phases.get(name) for name in ('other_actions_before', 'other_actions_after'))
+            if (before is not None and after is not None and before['splat'] == after['splat']
+                    and final['splat'] in (None, before['splat']) and all(
+                        _matches_final_native_step(row, final, time_key='instrument_time_us', step_key='raw_step_us')
+                        for row in (before, after))):
+                if before['splat'] == -1 and final['instance'] > 0:
+                    result.update(physical_outcome='surface_hit', native_termination_code='-1')
+                elif before['splat'] == -3 and final['instance'] == 0:
+                    result.update(physical_outcome='escaped', native_termination_code='-3')
         if detected:
             binding = detection[0][1]
             result.update(physical_outcome='detected', component_id=binding['component_id'],

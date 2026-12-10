@@ -244,6 +244,29 @@ class SimionParticleDataTests(unittest.TestCase):
                 self.assertIsNone(terminal['component_id'])
                 self.assertIsNone(terminal['electrode_id'])
 
+    def test_shared_native_callbacks_distinguish_contact_escape_and_uncertain(self):
+        source, collection, _ = self.collected_fixture()
+        collection.update(canonical_events=[], native_shared_states=[])
+        collection.pop('plane_observations')
+        cases = [(91, -1, -1, 4, 'surface_hit'), (7, -3, -3, 0, 'escaped'),
+                 (103, -1, 0, 4, 'unknown')]
+        for (pid, before, after, slot, _), evidence, terminal, outcome in zip(
+                cases, collection['terminal_evidence']['particle_evidence'], collection['native_terminals'],
+                collection['census']['terminal_taxonomy']['particle_outcomes'], strict=True):
+            self.assertEqual(pid, terminal['particle_id'])
+            terminal['instance'] = slot
+            record = evidence['raw']['records']
+            record[-1].update(instance=slot, splat=None)
+            outcome['category'] = 'unknown_native_terminal'
+            record[1:1] = [dict(record[-1], event=event, splat=splat, instrument_time_us=2.0000000476837158,
+                               raw_step_us=4.7683715820313e-08)
+                           for event, splat in (('other_actions_before', before), ('other_actions_after', after))]
+        result = native_result_rows(source, collection, backend_version='SIMION 8.2',
+            observation_bindings={}, observation_times_us=(), constants=CONSTANTS, detector_instance=None)
+        self.assertEqual([row['physical_outcome'] for row in result['terminal_rows']], [case[-1] for case in cases])
+        self.assertEqual([row['native_termination_code'] for row in result['terminal_rows']], ['-1', '-3', None])
+        self.assertTrue(all(row['electrode_id'] is None for row in result['terminal_rows']))
+
     def test_zero_hit_and_incomplete_or_contradictory_evidence(self):
         source, collection, bindings = self.collected_fixture()
         collection['census']['terminal_taxonomy']['particle_outcomes'][0]['category'] = 'programmatic_age_stop'
