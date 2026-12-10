@@ -8,6 +8,7 @@ from typing import Any
 from msplatform.adapters.comsol.assembly_electrostatic_model import validate_request
 from msplatform.adapters.comsol.geometry_execution import resolve_geometry_request
 from msplatform.assembly.electrostatic_domain import ElectrostaticDomain
+from msplatform.contracts.pulse import project_pulsed_voltage_groups, voltage_drive_study
 from msplatform.contracts.rigid_transform import FramedPosition, FramedVector, RigidTransform
 from msplatform.physics import CONSTANTS
 
@@ -70,6 +71,11 @@ def compile_comsol_inputs(instrument: Any, particles: Any, *, composition: dict,
     requests = {name: validate_request(projection, {'group_voltages': values, **copy.deepcopy(fields),
                                                     'study': {'kind': 'stationary'}})
                 for name, values in voltages.items()}
+    native_electrode_voltages = project_pulsed_voltage_groups(pulse, groups=projection['electrode_groups'],
+        off_rows=requests['off']['group_voltages'], on_rows=requests['on']['group_voltages'])
+    field_study = voltage_drive_study(row['waveform'] for row in native_electrode_voltages)
+    if field_study != 'transient':
+        raise ValueError('COMSOL pulse requires an actual voltage change')
     rows = copy.deepcopy(particles.to_dict()['rows'])
     if not rows:
         raise ValueError('COMSOL requires original source births')
@@ -112,6 +118,7 @@ def compile_comsol_inputs(instrument: Any, particles: Any, *, composition: dict,
         raise ValueError('COMSOL observations must start at birth and end at the declared horizon after pulse')
     return {'geometry': copy.deepcopy(geometry), 'projection': projection, 'requests': requests,
             'pulse_groups': pulse_groups, 'drive': {'on_us': on, 'off_us': on + width},
+            'field_study': field_study, 'native_electrode_voltages': native_electrode_voltages,
             'source': {'rows': rows, 'clock': selected[0]['clock'], 'constants_version': CONSTANTS['version'],
                        'species': [item for item in species
                                    if item['species_id'] in {row['species_id'] for row in rows}]},

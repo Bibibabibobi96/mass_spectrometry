@@ -101,3 +101,20 @@ def pulse_voltage_waveform(pulse: Mapping[str, Any], *, off_v: float, on_v: floa
         return {'kind': 'constant', 'voltage_v': on_v if pulse['mode'] == 'held_on' else off_v}
     return {'kind': 'pulse', 'off_v': off_v, 'on_v': on_v, 'start_us': pulse['time_us'],
             'width_us': pulse['width_us'], 'rise_us': 0, 'fall_us': 0}
+
+
+def project_pulsed_voltage_groups(pulse, *, groups, off_rows, on_rows) -> list[dict]:
+    """Bind the normalized voltage waveforms to exact geometry order, not row position."""
+    def keyed(rows):
+        result = {(row['instance_id'], row['electrode_group_id']): row['voltage_v'] for row in rows}
+        if len(result) != len(rows):
+            raise ValueError('voltage endpoint rows require unique electrode group identities')
+        return result
+
+    off, on = keyed(off_rows), keyed(on_rows)
+    order = [(row['instance_id'], row['electrode_group_id']) for row in groups]
+    if len(set(order)) != len(order) or set(order) != off.keys() or set(order) != on.keys():
+        raise ValueError('voltage endpoint rows must cover the exact geometry electrode groups')
+    return [{'instance_id': instance, 'electrode_group_id': group,
+             'waveform': pulse_voltage_waveform(pulse, off_v=off[instance, group], on_v=on[instance, group])}
+            for instance, group in order]

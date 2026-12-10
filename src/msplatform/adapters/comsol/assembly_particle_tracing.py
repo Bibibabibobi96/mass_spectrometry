@@ -169,14 +169,11 @@ def prepare_assembly_pulse(assembly: Assembly, background: OpenedArtifact, on: O
         raise ValueError('pulse requires explicit on_us/off_us')
     if any(type(drive[k]) not in (int, float) or not math.isfinite(drive[k]) for k in drive) or drive['on_us'] >= drive['off_us']:
         raise ValueError('pulse times must be finite and ordered')
-    from msplatform.contracts.pulse import pulse_voltage_waveform, voltage_drive_study
+    from msplatform.contracts.pulse import project_pulsed_voltage_groups, voltage_drive_study
 
     pulse = {'mode': 'timed', 'time_us': drive['on_us'], 'width_us': drive['off_us'] - drive['on_us']}
-    native_electrode_voltages = []
-    for row in off['projection']['electrode_groups']:
-        instance, group = key = (row['instance_id'], row['electrode_group_id'])
-        native_electrode_voltages.append({'instance_id': instance, 'electrode_group_id': group,
-            'waveform': pulse_voltage_waveform(pulse, off_v=a[key], on_v=b[key])})
+    native_electrode_voltages = project_pulsed_voltage_groups(pulse, groups=off['projection']['electrode_groups'],
+        off_rows=r0['group_voltages'], on_rows=r1['group_voltages'])
     field_study = voltage_drive_study(row['waveform'] for row in native_electrode_voltages)
     if field_study != 'transient':
         raise ValueError('pulse field must have an actual nonzero voltage change')

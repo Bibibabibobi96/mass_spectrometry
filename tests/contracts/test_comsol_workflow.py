@@ -30,6 +30,15 @@ class ComsolWorkflowTests(unittest.TestCase):
         self.assertEqual(on['oa', 'repeller'], 2140.0)
         self.assertEqual(off['tof', 'reflectron_backplate'], on['tof', 'reflectron_backplate'])
         self.assertEqual(len(off), 43)
+        groups = result['projection']['electrode_groups']
+        rows = result['native_electrode_voltages']
+        self.assertEqual(result['field_study'], 'transient')
+        self.assertEqual([(r['instance_id'], r['electrode_group_id']) for r in rows],
+                         [(r['instance_id'], r['electrode_group_id']) for r in groups])
+        waveforms = {(row['instance_id'], row['electrode_group_id']): row['waveform'] for row in rows}
+        self.assertEqual(waveforms['oa', 'repeller']['on_v'], 2140.0)
+        self.assertEqual(waveforms['tof', 'reflectron_backplate'],
+                         {'kind': 'constant', 'voltage_v': off['tof', 'reflectron_backplate']})
         self.assertEqual(len(result['source']['rows']), 3)
         self.assertEqual(result['source']['rows'][0]['frame_id'], 'oatof_global')
         self.assertEqual(result['source']['rows'][0]['position_x_mm'], self.particles.rows[0]['position_x_mm'])
