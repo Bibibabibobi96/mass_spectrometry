@@ -664,7 +664,7 @@ class OperatingPointTests(unittest.TestCase):
             settings = store.put_asset("conditions", "physics-a", settings_work)
             design = Design(asset, settings)
             for step, message in ((Step.OA_FOCUS, "lacks its recorded particle result"),
-                                  (Step.DETECTOR_FOCUS, "no supported scientific result reader")):
+                                  (Step.DETECTOR_FOCUS, "lacks its trajectory reference")):
                 run, work = store.begin_run()
                 with store.run_writer(run):
                     store.mark_running(run)
@@ -926,6 +926,47 @@ class OperatingPointTests(unittest.TestCase):
         result = _select_stripe_trial(model, controls, (-200., 0.), measure, maximum_trials=20)
         self.assertAlmostEqual(result["stripe_biases_v"][0], -202.)
         self.assertTrue(all(pair[1] == 0. for pair in calls))
+
+    def test_detector_workpoint_resumes_only_from_a_measured_in_limit_trial(self):
+        from unittest.mock import patch
+
+        from msplatform.applications import mr_operating_point as mr
+        from msplatform.storage import ArtifactStore
+
+        with TemporaryDirectory() as folder:
+            root = Path(folder) / "store"
+            store = ArtifactStore(root)
+            assets = []
+            for kind in ("geometry", "conditions", "detector"):
+                work = store.new_work()
+                (work / "fixture.json").write_text("{}", encoding="utf-8")
+                assets.append(store.put_asset(kind, kind, work))
+            design = Design(*assets[:2])
+            stripe = Workpoint("stripe", design, Step.STRIPE_FOCUS, "p2")
+            reference = dict(product_id="trajectory", manifest={"path": "stopped native detector trial"})
+            observation = dict(trajectory=reference, trajectory_asset_id=assets[2],
+                               detector_slope_us_per_mm=-.2, mirror_voltages_v=[0., 1., 2., 3., 4.])
+            hold = mr._hold_workpoint_result
+
+            def open_result(owner, run, **options):
+                return nullcontext((stripe, object())) if run == stripe.run_id else hold(owner, run, **options)
+
+            with (patch.object(mr, "_hold_workpoint_result", side_effect=open_result),
+                  patch.object(mr, "_read_prism_particle_data"),
+                  patch.object(mr, "_read_detector_trial", side_effect=lambda *a, **k: (dict(observation), object()))):
+                with self.assertRaisesRegex(ValueError, "exceeds the declared focus limit"):
+                    mr.publish_detector_workpoint(store, stripe, trajectory_reference=reference,
+                                                  te1_coordinate=.5, maximum_abs_slope_us_per_mm=.1)
+                run = mr.publish_detector_workpoint(store, stripe, trajectory_reference=reference,
+                                                    te1_coordinate=.5, maximum_abs_slope_us_per_mm=.3)
+                reopened = ArtifactStore(root)
+                with mr.hold_published_workpoint(reopened, run) as point:
+                    self.assertEqual(point, Workpoint(run, design, Step.DETECTOR_FOCUS, stripe.run_id))
+                self.assertFalse((reopened.inspect_run(run) / "particle_data").exists())
+                observation["detector_slope_us_per_mm"] = -.1
+                with self.assertRaisesRegex(ValueError, "differs from its native selected trial"):
+                    with mr.hold_published_workpoint(reopened, run):
+                        self.fail("a different detector measurement became a completed workpoint")
 
     def test_stripe_publication_retains_one_selected_trial_and_rechecks_it_on_cold_open(self):
         from unittest.mock import patch

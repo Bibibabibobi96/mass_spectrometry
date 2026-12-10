@@ -1059,11 +1059,8 @@ def fit_stripe_workpoint(store, second_prism: Workpoint, run_trial, *, maximum_t
 def measure_detector_focus(store, stripe: Workpoint, run_trial, *,
                            source_manifest, source_record, half_span_mm: float, te1_coordinate: float = 0.):
     """Measure the detector time slope (µs/mm) at the sealed Stripe bias or one bounded TE1 step."""
-    from msplatform.analysis.oa_mr_timing import measure_typed_detector_focus
     from msplatform.applications.mr_bunch_source import admit_controlled_detector_births
-    from msplatform.assembly.resolve_assembly import read_current_assembly_plan
     from msplatform.contracts.clock import ClockIdentity
-    from msplatform.io.strict_json import load_json_object
 
     if type(te1_coordinate) not in (int, float) or not -1. <= te1_coordinate <= 1.:
         raise ValueError("detector focus trial requires a coordinate within one TE1 fine step")
@@ -1079,31 +1076,73 @@ def measure_detector_focus(store, stripe: Workpoint, run_trial, *,
             store, source_manifest, source_record, expected_half_span_mm=half_span_mm,
             expected_clock=ClockIdentity(clock["clock_epoch_id"], clock["authority_sha256"]))
         if set(detector_particles) != {row["particle_id"] for row in original["initial_states"]}:
-            raise ValueError("detector baseline needs exactly the original controlled triplet")
-
-        assembly = held.enter_context(store.claim_verified(parent.design.assembly_asset_id))
-        plan = read_current_assembly_plan(load_json_object(assembly / "composition_plan.json"))
-        detector_instance, = (name for name in plan["scope"]["instance_ids"]
-                              if plan["components"][name]["component_id"] == "multi_reflection_tof")
+            raise ValueError("detector focus needs exactly the original controlled triplet")
         reference = run_trial(detector_particles, te1_coordinate)["trajectory"]
-        trajectory, asset = hold_first_prism_trajectory(
-            held, store, reference, drift_run=stripe_trace.metadata["drift_workpoint"])
-        trial = trajectory.metadata
-        base_sha = stripe_trace.metadata["physical_source_sha256"]
-        if (trial.get("stripe_physical_sha256") != base_sha
-                or trial.get("te1_coordinate") != te1_coordinate
-                or (trial["physical_source_sha256"] == base_sha) != (te1_coordinate == 0.)
-                or trial.get("source_stripe_workpoint") != stripe.run_id
-                or trial.get("detector_particle_ids") != list(detector_particles)):
-            raise ValueError("detector trial must keep its sealed physical state and original controlled triplet")
-        data = _read_prism_particle_data(trajectory)
-        if data["initial_states"] != original["initial_states"]:
-            raise ValueError("detector trial changed the original release")
-        slope = measure_typed_detector_focus(data, particle_ids=detector_particles,
-            frame_id=metadata["frame_id"], clock=clock,
-            detector_identity=(detector_instance, "detector", "detector_active_face"))
-        return dict(trajectory=reference, trajectory_asset_id=asset, detector_slope_us_per_mm=slope,
-                    mirror_voltages_v=trial["mirror_voltages_v"])
+        return _read_detector_trial(held, store, stripe, stripe_trace, original, reference,
+                                    detector_particles=detector_particles, te1_coordinate=te1_coordinate)[0]
+
+
+def _read_detector_trial(held, store, stripe, stripe_trace, original, reference, *,
+                         detector_particles, te1_coordinate):
+    from msplatform.analysis.oa_mr_timing import measure_typed_detector_focus
+    from msplatform.assembly.resolve_assembly import read_current_assembly_plan
+    from msplatform.io.strict_json import load_json_object
+
+    trajectory, asset = hold_first_prism_trajectory(
+        held, store, reference, drift_run=stripe_trace.metadata["drift_workpoint"])
+    trial = trajectory.metadata
+    base_sha = stripe_trace.metadata["physical_source_sha256"]
+    ids = tuple(trial.get("detector_particle_ids", ()))
+    if (trial.get("stripe_physical_sha256") != base_sha
+            or trial.get("te1_coordinate") != te1_coordinate
+            or (trial["physical_source_sha256"] == base_sha) != (te1_coordinate == 0.)
+            or trial.get("source_stripe_workpoint") != stripe.run_id
+            or (detector_particles is not None and ids != tuple(detector_particles))
+            or set(ids) != {row["particle_id"] for row in original["initial_states"]}):
+        raise ValueError("detector trial must keep its sealed physical state and original controlled triplet")
+    data = _read_prism_particle_data(trajectory)
+    if data["initial_states"] != original["initial_states"]:
+        raise ValueError("detector trial changed the original release")
+    assembly = held.enter_context(store.claim_verified(stripe.design.assembly_asset_id))
+    plan = read_current_assembly_plan(load_json_object(assembly / "composition_plan.json"))
+    detector_instance, = (name for name in plan["scope"]["instance_ids"]
+                          if plan["components"][name]["component_id"] == "multi_reflection_tof")
+    metadata = original["metadata"]
+    slope = measure_typed_detector_focus(data, particle_ids=ids, frame_id=metadata["frame_id"],
+        clock=metadata["clock"], detector_identity=(detector_instance, "detector", "detector_active_face"))
+    return dict(trajectory=reference, trajectory_asset_id=asset, detector_slope_us_per_mm=slope,
+                mirror_voltages_v=trial["mirror_voltages_v"]), trajectory
+
+
+def publish_detector_workpoint(store, stripe: Workpoint, *, trajectory_reference,
+                               te1_coordinate: float, maximum_abs_slope_us_per_mm: float) -> str:
+    """Publish a measured detector trial only within the explicitly supplied slope limit (µs/mm)."""
+    from msplatform.execution.recorded_file_removal import write_json_atomic
+
+    with ExitStack() as held:
+        parent, stripe_trace = held.enter_context(_hold_workpoint_result(
+            store, stripe.run_id, expected_step=Step.STRIPE_FOCUS))
+        if parent != stripe:
+            raise ValueError("detector focus requires the exact sealed Stripe workpoint")
+        measured, _ = _read_detector_trial(held, store, stripe, stripe_trace,
+            _read_prism_particle_data(stripe_trace), trajectory_reference,
+            detector_particles=None, te1_coordinate=te1_coordinate)
+        _require_detector_focus(measured["detector_slope_us_per_mm"], maximum_abs_slope_us_per_mm)
+        asset = measured.pop("trajectory_asset_id")
+        run, work = store.begin_run(scope="mrtof", operation="operating-point")
+        with store.run_writer(run):
+            store.mark_running(run)
+            write_json_atomic(work / "detector_focus.json", dict(measured, te1_coordinate=te1_coordinate,
+                maximum_abs_slope_us_per_mm=maximum_abs_slope_us_per_mm))
+            return publish_workpoint(store, work, stripe.design, Step.DETECTOR_FOCUS, stripe,
+                                     run_id=run, required_assets=(asset,))
+
+
+def _require_detector_focus(slope, limit):
+    if type(limit) not in (int, float) or not math.isfinite(limit) or limit <= 0.:
+        raise ValueError("detector focus requires a positive declared slope limit")
+    if not math.isfinite(slope) or abs(slope) > limit:
+        raise ValueError("measured detector slope exceeds the declared focus limit")
 
 
 def _check_fitted_transport(trajectory, first_trajectory, targets, tolerances, *, data=None):
@@ -1193,11 +1232,9 @@ def _hold_workpoint_result(store, run: str, *, expected_step: Step | None = None
         response = store.native_run_status(data["response_run"])
         if response is None or response["state"] != "ready" or response["asset_id"] not in manifest["required_assets"]:
             raise ValueError(f"{step.value} workpoint lacks its retained regional response")
-    elif step in (Step.FIRST_PRISM, Step.SECOND_PRISM, Step.STRIPE_FOCUS):
+    else:
         if not summary["previous_run_id"] or f"{step.value}.json" not in manifest["files"]:
             raise ValueError(f"{step.value.replace('_', ' ')} workpoint lacks its trajectory reference")
-    else:
-        raise ValueError(f"{step.value} has no supported scientific result reader")
     design = Design(summary["assembly_asset_id"], summary["conditions_asset_id"])
     if not {design.assembly_asset_id, design.conditions_asset_id} <= set(manifest["required_assets"]):
         raise ValueError("published MR workpoint does not retain its design assets")
@@ -1231,6 +1268,20 @@ def _hold_workpoint_result(store, run: str, *, expected_step: Step | None = None
             if trial["trajectory_asset_id"] not in manifest["required_assets"] or trial["observation"] != frozen["observation"]:
                 raise ValueError("Stripe workpoint differs from its native selected trial")
             _require_stripe_closure(inputs.model, trial)
+        elif step is Step.DETECTOR_FOCUS:
+            parent, stripe_trace = held.enter_context(_hold_workpoint_result(
+                store, summary["previous_run_id"], expected_step=Step.STRIPE_FOCUS))
+            if parent.design != design:
+                raise ValueError("detector workpoint design differs from its Stripe workpoint")
+            frozen = load_json_object(root / "detector_focus.json")
+            coordinate = frozen.pop("te1_coordinate")
+            limit = frozen.pop("maximum_abs_slope_us_per_mm")
+            measured, trajectory = _read_detector_trial(held, store, parent, stripe_trace,
+                _read_prism_particle_data(stripe_trace), frozen["trajectory"],
+                detector_particles=None, te1_coordinate=coordinate)
+            if measured.pop("trajectory_asset_id") not in manifest["required_assets"] or measured != frozen:
+                raise ValueError("detector workpoint differs from its native selected trial")
+            _require_detector_focus(measured["detector_slope_us_per_mm"], limit)
         yield Workpoint(run, design, step, summary["previous_run_id"]), trajectory
 
 
