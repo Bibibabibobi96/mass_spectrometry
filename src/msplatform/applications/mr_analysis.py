@@ -325,6 +325,7 @@ def _sampled_mirror_screen_worker(response_manifest: str, expected_sha256: str, 
     from msplatform.execution.recorded_file_removal import write_json_atomic
     from msplatform.results.mr_mirror_family import publish_sampled_gamma_endpoints, publish_sampled_voltage_family
     from msplatform.storage import ArtifactStore
+    from msplatform.storage.store import _check_entry
 
     if type(workers) is not int or workers < 1:
         raise ValueError('Mirror screen workers must be a positive integer')
@@ -341,14 +342,16 @@ def _sampled_mirror_screen_worker(response_manifest: str, expected_sha256: str, 
     if (config['run_id'] != run.name or config['project'] != 'multi_reflection_tof'
             or config['mode'] != 'sampled_mirror_voltage_screen'):
         raise ValueError('Sampled mirror screen run does not match the authorized stage')
-    work = Path.cwd().resolve(strict=True)
+    work = Path.cwd()
     receipt_path = work / 'sampled_mirror_receipt.json'
     checkpoint = read_stage_json(run / 'summary.json')
-    if (work.parent != root / 'work' or re.fullmatch(r'[0-9a-f]{32}', work.name) is None
+    if (work.parent != root / 'work' or work.resolve(strict=True) != work
             or receipt_path.exists() or receipt_path.is_symlink()
             or checkpoint.get('role') != 'run_package_initialization_summary'
             or checkpoint.get('status') != 'checkpoint'):
         raise ValueError('Sampled mirror screen requires private work and the initialized owner checkpoint')
+    _check_entry(work.parent)
+    _check_entry(work)
     store = ArtifactStore(root)
     with ExitStack() as held:
         response_record = registered_native_manifest_record(store, response_manifest)

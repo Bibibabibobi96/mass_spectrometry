@@ -375,7 +375,8 @@ dofile(exporter)
 from pathlib import Path
 import sys
 from msplatform.applications import mr_analysis as a, mr_field_execution as owner
-def inert(held, store, *, response_manifest):
+def inert(held, store, *, response_manifest, workers):
+    assert workers == 4
     _, _, axis, _, transverse = owner.hold_sampled_mirror_response_pair(held, store, response_manifest)
     assert axis.z_mm.tolist() == list(range(6)) and not transverse.electrode_mask.any()
     row = dict(e_slice_index=0,e_voltage_v=52.,mirror_voltages_v=[0.,1.,2.,3.,52.],
@@ -388,7 +389,7 @@ def inert(held, store, *, response_manifest):
         controlled_software_fixture=True, field_consistent_endpoints=[dict(row,source_index=0,
         field_consistent_endpoint_status='gamma_preflight_failed',gamma_preflight_error='INERT_ONLY')],bracket_count=0)
 a.screen_sampled_mirror_voltages = inert
-raise SystemExit(a._sampled_mirror_screen_worker(sys.argv[1],sys.argv[2],int(sys.argv[3])))
+raise SystemExit(a._sampled_mirror_screen_worker(sys.argv[1],sys.argv[2],int(sys.argv[3]),int(sys.argv[4])))
 """
             def observed(session, operation, **kw):
                 operations.append(operation)
@@ -412,7 +413,7 @@ print('MIRROR_RESPONSE_SAMPLE=PASS')
 """
                     kw['arguments'] = ['-I','-B','-c',wire]
                 elif operation == 'screen_sampled_mirror_voltages':
-                    kw['arguments'] = ['-I','-B','-c',screen_shim,*kw['arguments'][-3:]]
+                    kw['arguments'] = ['-I','-B','-c',screen_shim,*kw['arguments'][-4:]]
                 else:
                     self.fail(f'unexpected provider or vendor operation: {operation}')
                 return real_process(session, operation, **kw)
