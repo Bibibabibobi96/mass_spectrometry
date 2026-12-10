@@ -8,7 +8,7 @@ from typing import Any
 from msplatform.adapters.comsol.assembly_electrostatic_model import validate_request
 from msplatform.adapters.comsol.geometry_execution import resolve_geometry_request
 from msplatform.assembly.electrostatic_domain import ElectrostaticDomain
-from msplatform.contracts.pulse import project_pulsed_voltage_groups, voltage_drive_study
+from msplatform.contracts.pulse import project_pulsed_voltage_groups, validate_pulse_timing, voltage_drive_study
 from msplatform.contracts.rigid_transform import FramedPosition, FramedVector, RigidTransform
 from msplatform.physics import CONSTANTS
 
@@ -45,11 +45,9 @@ def compile_comsol_inputs(instrument: Any, particles: Any, *, composition: dict,
             raise ValueError('COMSOL finite exterior requires an explicit potential')
     projection = resolve_geometry_request(instrument, **geometry)['projection']
     pulse = drive['pulse']
-    if set(pulse) != {'mode', 'time_us', 'width_us'} or pulse['mode'] != 'timed':
-        raise ValueError('COMSOL currently requires an explicit timed pulse')
-    on, width = pulse['time_us'], pulse['width_us']
-    if any(type(v) not in (int, float) or not math.isfinite(v) for v in (on, width)) or width <= 0:
-        raise ValueError('COMSOL pulse time and width must be finite and ordered')
+    if pulse.get('mode') not in {'timed', 'held_off'}:
+        raise ValueError('COMSOL requires a timed or held-OFF pulse')
+    validate_pulse_timing(pulse)
     voltages = {'off': [], 'on': []}
     pulse_groups = []
     for instance, groups in drive['groups'].items():
@@ -64,16 +62,20 @@ def compile_comsol_inputs(instrument: Any, particles: Any, *, composition: dict,
                 raise ValueError('unsupported COMSOL electrode drive')
             for state, voltage in (('off', low), ('on', high)):
                 voltages[state].append({'instance_id': instance, 'electrode_group_id': group, 'voltage_v': voltage})
-    if not pulse_groups:
-        raise ValueError('COMSOL requires explicit pulse electrode groups')
     requests = {name: validate_request(projection, {'group_voltages': values, **copy.deepcopy(fields),
                                                     'study': {'kind': 'stationary'}})
                 for name, values in voltages.items()}
+    if pulse['mode'] == 'held_off':
+        requests['on'] = requests['off']
     native_electrode_voltages = project_pulsed_voltage_groups(pulse, groups=projection['electrode_groups'],
         off_rows=requests['off']['group_voltages'], on_rows=requests['on']['group_voltages'])
     field_study = voltage_drive_study(row['waveform'] for row in native_electrode_voltages)
-    if field_study != 'transient':
-        raise ValueError('COMSOL pulse requires an actual voltage change')
+    drive_times = {}
+    if field_study == 'transient':
+        on = pulse['time_us']
+        drive_times = {'on_us': on, 'off_us': on + pulse['width_us']}
+    else:
+        pulse_groups = []
     rows = copy.deepcopy(particles.to_dict()['rows'])
     if not rows:
         raise ValueError('COMSOL requires original source births')
@@ -111,11 +113,13 @@ def compile_comsol_inputs(instrument: Any, particles: Any, *, composition: dict,
     end_time = (rows[0]['instrument_time_us'] + end['maximum_particle_age_us'] if 'maximum_particle_age_us' in end
                 else end['absolute_instrument_end_us'])
     if (not isinstance(times, list) or len(times) < 2 or times[0] != rows[0]['instrument_time_us'] or times[-1] != end_time
-            or times[-1] <= on + width or on < times[0] or any(type(t) not in (int, float) or not math.isfinite(t) for t in times)
+            or any(type(t) not in (int, float) or not math.isfinite(t) for t in times)
             or any(a >= b for a, b in zip(times, times[1:]))):
-        raise ValueError('COMSOL observations must start at birth and end at the declared horizon after pulse')
+        raise ValueError('COMSOL observations must start at birth and end at the declared horizon')
+    if drive_times and not times[0] <= drive_times['on_us'] < drive_times['off_us'] < times[-1]:
+        raise ValueError('COMSOL observations must span the declared pulse')
     return {'geometry': copy.deepcopy(geometry), 'projection': projection, 'requests': requests,
-            'pulse_groups': pulse_groups, 'drive': {'on_us': on, 'off_us': on + width},
+            'pulse_groups': pulse_groups, 'drive': drive_times,
             'field_study': field_study, 'native_electrode_voltages': native_electrode_voltages,
             'source': {'rows': rows, 'clock': selected[0]['clock'], 'constants_version': CONSTANTS['version'],
                        'species': [item for item in species

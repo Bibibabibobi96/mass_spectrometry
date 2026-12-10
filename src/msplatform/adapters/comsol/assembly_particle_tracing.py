@@ -166,7 +166,8 @@ def _prepare_particle_inputs(assembly, off, on_request, *, pulse_groups, drive, 
     if any(r0[key] != r1[key] for key in ('relative_permittivity', 'exterior', 'mesh', 'study')):
         raise ValueError('field workpoints differ beyond electrode voltages')
     a, b = _rows(r0), _rows(r1)
-    if set(a) != set(b) or not isinstance(pulse_groups, list) or not pulse_groups:
+    stationary = native_electrode_voltages is not None and drive == {}
+    if set(a) != set(b) or not isinstance(pulse_groups, list) or bool(pulse_groups) == stationary:
         raise ValueError('explicit pulse electrode groups and complete voltage coverage required')
     keys = [(item['instance_id'], item['electrode_group_id']) for item in pulse_groups]
     if len(set(keys)) != len(keys) or not set(keys) <= a.keys():
@@ -175,30 +176,32 @@ def _prepare_particle_inputs(assembly, off, on_request, *, pulse_groups, drive, 
         raise ValueError('only pulse groups may change voltage')
     if native_electrode_voltages is None and any(a[key] != 0 for key in keys):
         raise ValueError('stationary pulse basis requires zero OFF voltage for pulse groups')
-    if not isinstance(drive, Mapping) or set(drive) != {'on_us', 'off_us'}:
-        raise ValueError('pulse requires explicit on_us/off_us')
-    if any(type(drive[k]) not in (int, float) or not math.isfinite(drive[k]) for k in drive) or drive['on_us'] >= drive['off_us']:
-        raise ValueError('pulse times must be finite and ordered')
     from msplatform.contracts.pulse import project_pulsed_voltage_groups, voltage_drive_study
-
-    width = drive['off_us'] - drive['on_us']
-    if native_electrode_voltages is not None:
-        # Retain the authored width; subtracting rounded endpoints can change it by an ULP.
-        first_pulse = next((row['waveform'] for row in native_electrode_voltages
-                            if row['waveform']['kind'] == 'pulse'), None)
-        if first_pulse is None:
-            raise ValueError('direct COMSOL trace lacks an actual pulse waveform')
-        width = first_pulse['width_us']
-        if drive['on_us'] + width != drive['off_us']:
-            raise ValueError('direct COMSOL waveform does not end at its frozen pulse edge')
-    pulse = {'mode': 'timed', 'time_us': drive['on_us'], 'width_us': width}
+    if stationary:
+        pulse = {'mode': 'held_off'}
+    else:
+        if not isinstance(drive, Mapping) or set(drive) != {'on_us', 'off_us'}:
+            raise ValueError('pulse requires explicit on_us/off_us')
+        if any(type(drive[k]) not in (int, float) or not math.isfinite(drive[k]) for k in drive) or drive['on_us'] >= drive['off_us']:
+            raise ValueError('pulse times must be finite and ordered')
+        width = drive['off_us'] - drive['on_us']
+        if native_electrode_voltages is not None:
+            # Retain the authored width; subtracting rounded endpoints can change it by an ULP.
+            first_pulse = next((row['waveform'] for row in native_electrode_voltages
+                                if row['waveform']['kind'] == 'pulse'), None)
+            if first_pulse is None:
+                raise ValueError('direct COMSOL trace lacks an actual pulse waveform')
+            width = first_pulse['width_us']
+            if drive['on_us'] + width != drive['off_us']:
+                raise ValueError('direct COMSOL waveform does not end at its frozen pulse edge')
+        pulse = {'mode': 'timed', 'time_us': drive['on_us'], 'width_us': width}
     waves = project_pulsed_voltage_groups(pulse, groups=off['projection']['electrode_groups'],
         off_rows=r0['group_voltages'], on_rows=r1['group_voltages'])
     if native_electrode_voltages is not None and native_electrode_voltages != waves:
         raise ValueError('direct COMSOL waveforms differ from the frozen groups or pulse')
     field_study = voltage_drive_study(row['waveform'] for row in waves)
-    if field_study != 'transient':
-        raise ValueError('pulse field must have an actual nonzero voltage change')
+    if (field_study == 'stationary') != stationary:
+        raise ValueError('COMSOL field study differs from the declared drive')
     required = {'maximum_step_us', 'relative_tolerance', 'absolute_tolerance'}
     if not isinstance(numerics, Mapping) or set(numerics) != required or any(
             type(value) not in (int, float) or not math.isfinite(value) or value <= 0 for value in numerics.values()):
@@ -237,7 +240,8 @@ def _prepare_particle_inputs(assembly, off, on_request, *, pulse_groups, drive, 
     if any((row['instrument_time_us'], row['mass_amu'], row['charge_state'], row['species_id']) !=
            (first['instrument_time_us'], first['mass_amu'], first['charge_state'], first['species_id']) for row in rows):
         raise ValueError('one species and one common birth time are required per native batch')
-    if times[0] != first['instrument_time_us'] or times[-1] <= drive['off_us'] or drive['on_us'] < times[0]:
+    if times[0] != first['instrument_time_us'] or (not stationary and
+            (times[-1] <= drive['off_us'] or drive['on_us'] < times[0])):
         raise ValueError('observations must start at birth and span the declared pulse')
     source_plan = dict(source, rows=rows, source_time_us=first['instrument_time_us'],
                        mass_kg=float(first['mass_amu']) * CONSTANTS['atomic_mass_constant_kg'],
@@ -270,13 +274,21 @@ def _prepare_direct_particle_plan(assembly, prepared_model, *, projection, off_r
     plan = _prepare_particle_inputs(assembly, admitted, validate_request(projection, on_request),
         pulse_groups=pulse_groups, drive=drive, source=source, numerics=numerics,
         observation_times_us=observation_times_us, native_electrode_voltages=native_electrode_voltages)
-    if plan['source']['source_time_us'] >= plan['drive']['on_us']:
+    if plan['field_study'] == 'transient' and plan['source']['source_time_us'] >= plan['drive']['on_us']:
         raise ValueError('direct COMSOL tracing requires birth before the first ideal pulse edge')
     return dict(plan, schema_version=2, prepared=admitted, maximum_mesh_elements=maximum_mesh_elements)
 
 
 def _require_direct_field_facts(facts, plan):
     """Require the stopped solver's dual-sided ES edges and matched CPT times."""
+    if plan['field_study'] == 'stationary':
+        stationary = facts.get('stationary_field')
+        if (not isinstance(stationary, Mapping) or set(stationary) != {'mesh_elements', 'solution_tag'}
+                or type(stationary['mesh_elements']) is not int
+                or not 0 < stationary['mesh_elements'] <= plan['maximum_mesh_elements']
+                or stationary['solution_tag'] != 'sol_assembly_field' or 'transient_field' in facts):
+            raise ValueError('direct COMSOL trace lacks valid native stationary field evidence')
+        return
     transient = facts.get('transient_field')
     if not isinstance(transient, Mapping):
         raise ValueError('direct COMSOL trace lacks native transient field evidence')

@@ -141,12 +141,33 @@ class ComsolWorkflowTests(unittest.TestCase):
                     invoke=lambda evaluate: evaluate(), stage_cache=claim, implementation={}, epoch_record={})
         self.assertEqual(phases, ['basis_reference', 'basis_on_reference'])
 
+    def test_stationary_authoring_has_one_constant_drive_and_no_edges(self):
+        held = self.recipe()
+        held['drive']['pulse'] = {'mode': 'held_off'}
+        equal = self.recipe()
+        for groups in equal['drive']['groups'].values():
+            for group in groups.values():
+                if group['kind'] == 'pulse':
+                    group['on_voltage_v'] = group['off_voltage_v']
+        candidates = [compile_trace_requirements(recipe, self.instrument, self.particles)
+                      for recipe in (held, equal)]
+        self.assertEqual(*candidates)
+        compiled = candidates[0]
+        self.assertEqual(compiled['field_study'], 'stationary')
+        self.assertEqual(compiled['drive'], {})
+        self.assertEqual(compiled['pulse_groups'], [])
+        self.assertEqual(compiled['requests']['off'], compiled['requests']['on'])
+        self.assertEqual({row['waveform']['kind'] for row in compiled['native_electrode_voltages']}, {'constant'})
+        held['field_source']['reference'] = {'reference': {'product_id': 'background'}}
+        with self.assertRaisesRegex(ValueError, 'requires a varying timed pulse'):
+            compile_trace_requirements(held, self.instrument, self.particles)
+
     def test_rejects_unsupported_pulse_and_boundary(self):
         for mutation in ('boundary', 'pulse', 'horizon', 'bad_group', 'missing_tolerances'):
             recipe = self.recipe()
             inputs = recipe
             if mutation == 'boundary': inputs['physics']['boundary_policy'] = 'native_zero_neumann'
-            elif mutation == 'pulse': inputs['drive']['pulse']['mode'] = 'held_off'
+            elif mutation == 'pulse': inputs['drive']['pulse']['mode'] = 'table'
             elif mutation == 'horizon': recipe['recording']['observation_times_us'][-1] = 99.0
             elif mutation == 'bad_group': inputs['drive']['groups']['oa']['repeller']['off_voltage_v'] = float('nan')
             else: del inputs['numerics']['tracing']['birth_validation']['position_atol_m']

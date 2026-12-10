@@ -63,9 +63,12 @@ def build_geometry(assembly: Assembly, *, outer_box_mm: Mapping[str, Sequence[fl
 
 def compile_trace_requirements(inputs, instrument, particles):
     """Project the selected tracing science into the COMSOL input codec."""
-    return compile_comsol_inputs(instrument, particles, composition=inputs["composition"],
+    compiled = compile_comsol_inputs(instrument, particles, composition=inputs["composition"],
         drive=inputs["drive"], physics=inputs["physics"], numerics=inputs["numerics"],
         release=inputs["resolved_release"], recording=inputs["recording"], species=inputs["species"])
+    if inputs.get("field_source", {}).get("reference") is not None and compiled["field_study"] != "transient":
+        raise ValueError("explicit COMSOL OFF/ON field reference requires a varying timed pulse")
+    return compiled
 
 
 def run_comsol_stages(inputs: dict, instrument: Any, particles: Any, *, context: Any,

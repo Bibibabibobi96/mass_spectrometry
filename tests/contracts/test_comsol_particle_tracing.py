@@ -396,7 +396,15 @@ class ComsolParticleTracingTests(unittest.TestCase):
     def test_direct_publication_requires_actual_edge_and_mesh_evidence(self):
         from msplatform.adapters.comsol.assembly_particle_tracing import _require_direct_field_facts
 
-        plan = dict(maximum_mesh_elements=10, drive=dict(on_us=2., off_us=3.))
+        plan = dict(field_study='transient', maximum_mesh_elements=10, drive=dict(on_us=2., off_us=3.))
+        stationary = dict(plan, field_study='stationary', drive={})
+        proof = {'stationary_field': {'mesh_elements': 5, 'solution_tag': 'sol_assembly_field'}}
+        _require_direct_field_facts(proof, stationary)
+        for bad in ({}, dict(proof, transient_field={}),
+                    {'stationary_field': dict(proof['stationary_field'], solution_tag='legacy')},
+                    {'stationary_field': dict(proof['stationary_field'], mesh_elements=11)}):
+            with self.assertRaisesRegex(ValueError, 'native stationary field evidence'):
+                _require_direct_field_facts(bad, stationary)
         on, off = 2e-6, 3e-6
         proved = dict(mesh_elements=10, edge_ordinals=[[3, 4], [8, 9]],
                       edge_states=[[0, 1], [1, 0]], edge_times_s=[[on, on], [off, off]],
@@ -464,11 +472,14 @@ class ComsolParticleTracingTests(unittest.TestCase):
                   'observation_times_us': [10., 12.]}
         projection = {'projection': {'assembly_frame_id': 'world'}}
         direct = dict(common, schema_version=2, prepared=projection,
-                      maximum_mesh_elements=10, drive=dict(on_us=10.5, off_us=11.5))
+                      maximum_mesh_elements=10, field_study='transient', drive=dict(on_us=10.5, off_us=11.5))
         legacy = dict(common, schema_version=1, background=projection)
-        for scenario in ('success', 'success-v2', 'invalid-edge-facts', 'writer-fails', 'unknown-writer',
+        for scenario in ('success', 'success-v2', 'success-stationary', 'invalid-stationary-facts', 'invalid-edge-facts', 'writer-fails', 'unknown-writer',
                          'invalid-facts', 'invalid-birth'):
-            plan = direct if scenario in {'success-v2', 'invalid-edge-facts'} else legacy
+            if scenario.endswith('stationary') or scenario == 'invalid-stationary-facts':
+                plan = dict(direct, drive={}, field_study='stationary')
+            else:
+                plan = direct if scenario in {'success-v2', 'invalid-edge-facts'} else legacy
             with self.subTest(scenario=scenario), tempfile.TemporaryDirectory() as directory:
                 root = Path(directory)
                 store = ArtifactStore(root/'store')
@@ -547,6 +558,8 @@ class ComsolParticleTracingTests(unittest.TestCase):
                         on, off = 10.5e-6, 11.5e-6
                         facts['transient_field'] = dict(mesh_elements=5, edge_ordinals=[[1,2],[5,6]],
                             edge_times_s=[[on,on],[off,off]], edge_states=[[0,1],[1,0]], cpt_edge_times_s=[on,off])
+                    if scenario == 'success-stationary':
+                        facts['stationary_field'] = dict(mesh_elements=5, solution_tag='sol_assembly_field')
                     (root/'results/assembly_particle_facts.json').write_text(json.dumps(facts), encoding='utf-8')
                     (root/'logs/particle.bootstrap.log').write_text('STATUS=PASS',encoding='utf-8')
                     if scenario != 'unknown-writer':
@@ -565,7 +578,7 @@ class ComsolParticleTracingTests(unittest.TestCase):
                         return _execute_particle_trace(session, background=background, plan=plan,
                             epoch_record=file_record(epoch,'required_evidence'), epoch_us=10.,
                             position_atol_m=1e-12, velocity_atol_m_s=1e-9, limits={})
-                    if scenario in {'success', 'success-v2'}:
+                    if scenario in {'success', 'success-v2', 'success-stationary'}:
                         result=run()
                         self.assertEqual(result['status'],'success')
                         products=result['manifest_extra_fields']['products']['trajectory']['data']
@@ -585,6 +598,8 @@ class ComsolParticleTracingTests(unittest.TestCase):
                             run()
                         self.assertIn(root/'results/assembly_particle_facts.json', failed.exception.failure_output_paths)
                         self.assertFalse((root/'results/assembly_native_observations.parquet').exists())
+                        if scenario == 'invalid-stationary-facts':
+                            self.assertRegex(str(failed.exception), 'native stationary field evidence')
                         if scenario == 'invalid-edge-facts':
                             self.assertRegex(str(failed.exception), 'lacks native transient field evidence')
                         if scenario == 'unknown-writer':
