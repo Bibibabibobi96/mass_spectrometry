@@ -802,8 +802,8 @@ def execute_transport_pulse(session, *, prepared, trace_plan, geometry, drive, p
 def trace_prism_transport(context, *, artifact_store, drift, field_manifests, field_request, oa_electrodes,
                           source_record, drive, clock_records, propagation, numerics, max_plane_records,
                           plane_tolerance_mm,
-                          focused_input_asset=None, approved_native=False):
-    """Run one original-birth fly through the three physical MR handoff stations."""
+                          focused_input_asset=None, approved_native=False, trial_prism_biases_v=None):
+    """Publish the P1 checkpoint or measure one explicit P1/P2 trial from the same birth."""
     if approved_native is not True:
         raise ValueError('MR prism transport requires its explicitly approved native run')
     from uuid import uuid4
@@ -869,11 +869,21 @@ def trace_prism_transport(context, *, artifact_store, drift, field_manifests, fi
         model = read_current_physical_model(Path(model_record['path'])).document
         instance, = (row for row in composition['composition']['instances'] if row['instance_id'] == mr)
         to_mr = RigidTransform.from_contract(instance['transform']).inverse()
-        seed = first_prism_seed(drift_result, model, to_mr)
         base = field_request['analyzer_voltages_v']
+        if trial_prism_biases_v is None:
+            p1 = first_prism_seed(drift_result, model, to_mr).prism_bias_v
+            p2 = base[PS_GROUPS['p2'][0] - 1]
+        else:
+            from msplatform.components.multi_reflection_tof.two_prism_transport import two_prism_initial_search_bounds
+
+            bounds = two_prism_initial_search_bounds(model, charge_state=drift_result['reference_state']['charge_state'])
+            p1, p2 = trial_prism_biases_v
+            if any(type(value) not in (int, float) or not lo <= value <= hi
+                   for value, (lo, hi) in zip((p1, p2), bounds, strict=True)):
+                raise ValueError('P1/P2 trial voltages exceed the declared initial search window')
         s1, s2 = drift_result['stripe_seed_biases_v']
         voltages = resolve_voltage_authority(dict(analyzer_electrode_voltages_v=list(base)),
-            dict(p1=seed.prism_bias_v, p2=base[PS_GROUPS['p2'][0] - 1], s1=s1, s2=s2),
+            dict(p1=p1, p2=p2, s1=s1, s2=s2),
             mirror_voltages_v=[0., *drift_result['voltages_v']])
         field_request = dict(field_request, analyzer_voltages_v=voltages['analyzer_electrode_voltages_v'])
         particles = load_json_object(Path(source_record['path']))
@@ -921,6 +931,8 @@ def trace_prism_transport(context, *, artifact_store, drift, field_manifests, fi
                 event, post_prism = read_prism_transport_observations(session.result_dir / 'particle_data',
                     reference_particle_id=reference_particle_id, to_mr=RigidTransform.identity(frame),
                     physical_model=model, plane_tolerance_mm=plane_tolerance_mm, post_prism_declaration=phase_origin)
+                if trial_prism_biases_v is not None and post_prism is None:
+                    raise ValueError('P1/P2 trial did not observe the first post-P2 positive-mirror turn')
             except ValueError as failure:
                 # The completed flight remains diagnostic evidence even when it cannot advance the design.
                 failure.failure_output_paths = traced['required_output_paths']
@@ -930,7 +942,7 @@ def trace_prism_transport(context, *, artifact_store, drift, field_manifests, fi
             trajectory['metadata'].update(drift_workpoint=saved.run_id,
                 second_prism_entry={key: event[key] for key in ('particle_id', 'surface_id', 'time_s')})
             if post_prism is not None:
-                trajectory['metadata']['post_prism_observation'] = post_prism
+                trajectory['metadata']['post_prism_observation'] = dict(post_prism, prism_biases_v=[p1, p2])
             return traced
 
         with standalone_native_store(artifact_store, task_key='mr-prism-transport', budget=budget) as owned:
@@ -952,7 +964,12 @@ def trace_prism_transport(context, *, artifact_store, drift, field_manifests, fi
                 use_short_execution_path=True, completion_api=lambda: native_completion, artifact_store=artifact_store)
             owned['reported_status'] = result['status']
         reference = dict(manifest=result['manifest'], product_id='trajectory')
-        _, asset = hold_first_prism_trajectory(held, artifact_store, reference, drift_run=saved.run_id)
+        trajectory, asset = hold_first_prism_trajectory(held, artifact_store, reference, drift_run=saved.run_id)
+        if trial_prism_biases_v is not None:
+            observation = trajectory.metadata['post_prism_observation']
+            if observation['prism_biases_v'] != [p1, p2]:
+                raise ValueError('recorded P1/P2 trial voltages differ from the requested pair')
+            return dict(trajectory=reference, trajectory_asset_id=asset, observation=observation)
         run, work = artifact_store.begin_run()
         with artifact_store.run_writer(run):
             artifact_store.mark_running(run)

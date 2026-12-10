@@ -151,7 +151,7 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
         (self.root / "run_manifest.json").write_text('{}', encoding="utf-8")
         (self.root / "drift_period.json").write_text(json.dumps(dict(reference_particle_id=91,
             oa_focus_run="oa-focus", voltages_v=[-8, 17, 22, 31], stripe_seed_biases_v=[14, 15],
-            births_sha256=file_record(source)["sha256"])),
+            reference_state={"charge_state": 1}, births_sha256=file_record(source)["sha256"])),
             encoding="utf-8")
         stage = dict(limits={"transient_run_directory_bytes": 700}, artifact_retention={}, runtime={})
         policy = file_record(author)
@@ -176,11 +176,12 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
             transit_aperture_project_mm=dict(x_mm=[-1, 1], y_mm=[0, 2])))
         field_pair = (dict(geometry=field_geometry), object())
         calls = []
+        trial_pair = None
         def solve_fields(*args, **kwargs):
             self.assertEqual(kwargs["field_manifests"], {"off": off})
             self.assertEqual(kwargs["focused_input_asset"], "focus")
             self.assertEqual(kwargs["field_request"]["analyzer_voltages_v"], [
-                0., -8., 17., 22., 31., 0., -8., 17., 22., 31., 14., 14., 15., 15., 2., -37., 2., 2., 2., 2.])
+                0., -8., 17., 22., 31., 0., -8., 17., 22., 31., 14., 14., 15., 15., 2., *(trial_pair or (-37., 2.)), 2., 2., 2.])
             calls.append("solve_missing")
             return {"off": off, "on": on}
         def open_fields(*args, **kwargs):
@@ -198,14 +199,14 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
             self.assertEqual(spec["expected_operation_ids"][0], "raster_world_collision")
             self.assertIs(spec["action"](session), traced)
             self.assertEqual(product["metadata"], dict(second_prism_entry=entry, drift_workpoint="drift",
-                                                       post_prism_observation=post_prism))
+                                                       post_prism_observation=dict(post_prism, prism_biases_v=list(trial_pair or (-37., 2.)))))
             return dict(status="success", manifest=refs[0])
         with (patch.object(operating, "hold_published_workpoint", return_value=nullcontext(drift)),
               patch.object(operating, "first_prism_seed", return_value=SimpleNamespace(prism_bias_v=-37.)) as seed,
               patch.object(fields, "_hold_focused_mirror_sources", return_value=(design, {})) as held_geometry,
               patch("msplatform.execution.stage_policy.read_stage_policy", return_value=(stage, policy)),
               patch("msplatform.execution.owner.standalone_native_store", side_effect=open_store) as scope,
-              patch("msplatform.applications.mr_condition_sources.registered_native_manifest_record", side_effect=refs),
+              patch("msplatform.applications.mr_condition_sources.registered_native_manifest_record", side_effect=refs) as registered,
               patch("msplatform.applications.simion_tracing_plan.plan_assembly_pulse_trace",
                     return_value={"rows": [{"particle_id": 91}]}) as planner,
               patch.object(fields, "run_managed_stage", side_effect=owner),
@@ -214,7 +215,8 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
               patch.object(fields, "plan_transport_pulse", return_value={}) as prepare,
               patch.object(fields, "execute_transport_pulse", return_value=traced) as fly,
               patch.object(operating, "read_prism_transport_observations", return_value=(entry, post_prism)) as measure,
-              patch.object(operating, "hold_first_prism_trajectory", return_value=(object(), "native-trajectory")) as read,
+              patch.object(operating, "hold_first_prism_trajectory",
+                           return_value=(SimpleNamespace(metadata=product["metadata"]), "native-trajectory")) as read,
               patch.object(operating, "publish_workpoint", return_value="first-prism") as publish):
             different_source = dict(options["source_record"], sha256="b"*64)
             with self.assertRaisesRegex(ValueError, "requires the original OA birth packet"):
@@ -249,6 +251,25 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
                 run_id="first-prism", required_assets=("native-trajectory",))
             self.assertEqual(json.loads((checkpoint / "first_prism.json").read_text()), {"trajectory": reference})
             self.assertEqual([p.name for p in checkpoint.iterdir()], ["first_prism.json"])
+            calls.clear()
+            trial_pair = (-25., 27.)
+            registered.side_effect = refs
+            bounds_path = "msplatform.components.multi_reflection_tof.two_prism_transport.two_prism_initial_search_bounds"
+            with patch(bounds_path, return_value=((-60., -1.), (1., 60.))):
+                with self.assertRaisesRegex(ValueError, "exceed the declared initial search window"):
+                    fields.trace_prism_transport(context, approved_native=True, trial_prism_biases_v=(5., 27.), **options)
+                self.assertEqual(calls, [])
+                trial = fields.trace_prism_transport(context, approved_native=True, trial_prism_biases_v=trial_pair, **options)
+            self.assertEqual(trial["observation"], dict(post_prism, prism_biases_v=list(trial_pair)))
+            self.assertEqual(trial["trajectory_asset_id"], "native-trajectory")
+            calls.clear()
+            registered.side_effect = refs
+            measure.return_value = (entry, None)
+            with (patch(bounds_path, return_value=((-60., -1.), (1., 60.))),
+                  self.assertRaisesRegex(ValueError, "did not observe") as incomplete):
+                fields.trace_prism_transport(context, approved_native=True, trial_prism_biases_v=trial_pair, **options)
+            self.assertEqual(incomplete.exception.failure_output_paths, ["fixture"])
+            publish.assert_called_once()
         log = self.root / "native.log"
         log.write_text("TRACE: detector_crossing ion=1 t=1 x=0 y=0 z=0\n", encoding="utf-8")
         with self.assertRaisesRegex(ValueError, "no bound detector"):
