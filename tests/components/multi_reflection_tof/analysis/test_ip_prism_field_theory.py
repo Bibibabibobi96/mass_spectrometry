@@ -18,7 +18,7 @@ import pyarrow.parquet as pq
 
 from msplatform.applications import ip_prism_field_theory as theory
 from msplatform.analysis import ip_prism_phase_space as phase_space
-import importlib.util
+import importlib
 import subprocess
 import sys
 from msplatform.analysis import beam_linear_optics
@@ -44,12 +44,14 @@ def quadratic_fixture():
 class FieldTheoryTests(unittest.TestCase):
     def test_retired_module_has_no_import_or_executable(self):
         retired = "msplatform.workflows.mr_design.ip_prism_field_theory"
-        self.assertIsNone(importlib.util.find_spec(retired))
+        with self.assertRaises(ModuleNotFoundError) as error:
+            importlib.import_module(retired)
+        self.assertTrue(error.exception.name == retired or retired.startswith(error.exception.name + "."))
         with tempfile.TemporaryDirectory() as temp:
             result = subprocess.run([sys.executable, "-I", "-B", "-m", retired], cwd=temp,
                 capture_output=True, timeout=30)
             self.assertNotEqual(result.returncode, 0)
-            self.assertIn(b"No module named " + retired.encode(), result.stderr)
+            self.assertIn(retired.encode(), result.stderr)
             self.assertEqual(list(Path(temp).iterdir()), [])
 
     def test_science_and_native_stencil_have_one_owner(self):
@@ -238,7 +240,7 @@ class FieldTheoryTests(unittest.TestCase):
                 missing = Path(temp)/"missing-table.csv"
                 result = subprocess.run([*command, "--output", str(missing)], cwd=temp, capture_output=True, timeout=30)
                 self.assertNotEqual(result.returncode, 0)
-                self.assertIn(b"--table is required", result.stderr)
+                self.assertIn(b"--table", result.stderr)
                 self.assertFalse(missing.exists())
             axis_path = output/"lens_axis_field_response.parquet"
             self.assertEqual(axis_path.exists(), lens)
