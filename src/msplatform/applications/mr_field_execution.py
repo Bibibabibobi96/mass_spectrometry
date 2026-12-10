@@ -546,8 +546,8 @@ def hold_transport_fields(held, store, *, field_manifests, field_request, drive,
 
 
 def solve_transport_fields(context, *, artifact_store, focused_input_asset, field_request,
-                           drive, oa_instance, oa_electrodes, approved_native=False):
-    """Produce the exact paired assembly fields for one current transport workpoint."""
+                           drive, oa_instance, oa_electrodes, field_manifests=None, approved_native=False):
+    """Reuse exact stopped assembly fields; produce only missing phases."""
     from uuid import uuid4
     from msplatform.applications.mr_native_field import compile_request
     from msplatform.execution.native_artifact_controls import current_native_artifact_scope
@@ -556,31 +556,39 @@ def solve_transport_fields(context, *, artifact_store, focused_input_asset, fiel
     from msplatform.execution.stage_policy import read_stage_policy
     from msplatform.io.manifest_records import guarded_input_records
 
-    if approved_native is not True or not context.tools.get('simion') or not context.tools['simion'].is_file():
-        raise ValueError('MR transport fields require explicit native approval and installed SIMION')
     requests = transport_field_requests(field_request, drive=drive, oa_instance=oa_instance,
                                         oa_electrodes=oa_electrodes)
-    stage, policy = read_stage_policy(context, 'mr_native_condition')
+    manifests = {phase: Path(path) for phase, path in (field_manifests or {}).items()}
+    if set(manifests) - set(requests):
+        raise ValueError('MR transport fields accept only OFF and ON manifests')
+    missing = {phase: request for phase, request in requests.items() if phase not in manifests}
+    if missing and (approved_native is not True or not context.tools.get('simion')
+                    or not context.tools['simion'].is_file()):
+        raise ValueError('MR transport fields require explicit native approval and installed SIMION')
     source = field_request['source_request']
     host = {name: str(getattr(context, name)) for name in
             ('workspace', 'python_executable', 'powershell_executable', 'host_state_path', 'policy_path', 'execution_root')}
     host['tools'] = {name: str(path) for name, path in context.tools.items()}
     run_id = datetime.now().strftime('%Y%m%d_%H%M%S') + '__sim__simion__mr-transport-' + uuid4().hex[:12]
-    manifests = {}
     with ExitStack() as held:
         root = held.enter_context(artifact_store.claim_verified(focused_input_asset))
         if Path(source['path']).resolve(strict=True) != (root / 'request.json').resolve(strict=True):
             raise ValueError('MR transport fields must use the sealed focused assembly request')
         held.enter_context(guarded_input_records([source]))
-        plans = {phase: compile_request(request) for phase, request in requests.items()}
+        for phase, manifest in manifests.items():
+            hold_transport_field(held, artifact_store, manifest, request=requests[phase])
+        if not missing:
+            return manifests
+        stage, policy = read_stage_policy(context, 'mr_native_condition')
+        plans = {phase: compile_request(request) for phase, request in missing.items()}
         budget = sum(plan['committed_new_bytes'] for plan in plans.values())
-        limits = _simion_field_process_limits(plans['off']['levels']['parent']['resource_limits'])
+        limits = _simion_field_process_limits(next(iter(plans.values()))['levels']['parent']['resource_limits'])
         if any(plan['committed_new_bytes'] > stage['limits']['transient_run_directory_bytes'] for plan in plans.values()):
             raise ValueError('MR transport field exceeds the native stage commitment')
         with standalone_native_store(artifact_store, task_key='mr-transport-fields', budget=budget,
                                      required_assets=(focused_input_asset,)):
             work = current_native_artifact_scope()['work_directory']
-            for phase, request in requests.items():
+            for phase, request in missing.items():
                 path = work / f'{phase}.json'
                 write_json_atomic(path, request)
                 child = run_provider(context, artifact_store=artifact_store, kind='field_simion',
@@ -819,7 +827,7 @@ def execute_transport_pulse(session, *, prepared, trace_plan, geometry, drive, p
 def trace_prism_transport(context, *, artifact_store, field_manifests, field_request, oa_electrodes,
                           source_record, drive, clock_records, propagation, numerics, max_plane_records,
                           reference_particle_id, plane_tolerance_mm,
-                          approved_native=False):
+                          focused_input_asset=None, approved_native=False):
     """Run one original-birth fly through the three physical MR handoff stations."""
     if approved_native is not True:
         raise ValueError('MR prism transport requires its explicitly approved native run')
@@ -847,14 +855,14 @@ def trace_prism_transport(context, *, artifact_store, field_manifests, field_req
         raise ValueError('MR SIMION trace policy requires an explicit boolean I/O selection')
     if not context.tools['simion'].is_file():
         raise ValueError('MR prism transport requires the installed SIMION executable')
-    if set(field_manifests) != {'off', 'on'} or type(max_plane_records) is not int or max_plane_records < 2:
-        raise ValueError('MR prism transport needs both sealed field phases and room to record the mirror return')
+    if type(max_plane_records) is not int or max_plane_records < 2:
+        raise ValueError('MR prism transport needs room to record the mirror return')
+    if set(field_manifests) - {'off', 'on'} or (set(field_manifests) != {'off', 'on'} and focused_input_asset is None):
+        raise ValueError('MR prism transport needs sealed fields or the focused assembly input to produce them')
     if (type(reference_particle_id) is not int or reference_particle_id <= 0
             or type(plane_tolerance_mm) not in (int, float) or not math.isfinite(plane_tolerance_mm)
             or plane_tolerance_mm <= 0):
         raise ValueError('MR prism transport requires its reference particle and positive plane tolerance')
-    field_parents = [registered_native_manifest_record(artifact_store, str(field_manifests[key]))
-                     for key in ('off', 'on')]
     native_sources = {name: file_record(native_resource_path(name), 'required_evidence')
                       for name in ('rf_tracing.lua', 'pulse_timing_hook.lua', 'voltage_waveforms.lua',
                                    'scalar_field_adapter.lua', 'split_scalar_field.lua')}
@@ -887,6 +895,13 @@ def trace_prism_transport(context, *, artifact_store, field_manifests, field_req
         plan['expected_operation_ids'] = ids
         physical_sha = canonical_json_sha256(dict(field_request=field_request, drive=drive))
 
+        if set(field_manifests) != {'off', 'on'}:
+            field_manifests = solve_transport_fields(context, artifact_store=artifact_store,
+                focused_input_asset=focused_input_asset, field_request=field_request, drive=drive,
+                oa_instance=oa, oa_electrodes=oa_electrodes, field_manifests=field_manifests,
+                approved_native=approved_native)
+        field_parents = [registered_native_manifest_record(artifact_store, str(field_manifests[key]))
+                         for key in ('off', 'on')]
         fields = hold_transport_fields(held, artifact_store, field_manifests=field_manifests,
             field_request=field_request, drive=drive, oa_instance=oa, oa_electrodes=oa_electrodes)
 

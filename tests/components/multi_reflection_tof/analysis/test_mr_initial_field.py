@@ -146,7 +146,7 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
         refs = [file_record(off), file_record(on)]
         session = SimpleNamespace(run_dir=self.root, result_dir=self.root / "results",
                                   native_work_directory=lambda: self.root / "scratch")
-        options = dict(artifact_store=store, field_manifests={"off": off, "on": on},
+        options = dict(artifact_store=store, field_manifests={"off": off}, focused_input_asset="focus",
                        field_request={"source_request": file_record(author)}, oa_electrodes={}, source_record=file_record(source),
                        drive={}, clock_records={}, propagation={}, numerics={}, max_plane_records=2,
                        reference_particle_id=91, plane_tolerance_mm=1e-8)
@@ -158,11 +158,17 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
             "products":{"trajectory": product}})
         field_pair = (object(), object())
         calls = []
+        def solve_fields(*args, **kwargs):
+            self.assertEqual(kwargs["field_manifests"], {"off": off})
+            self.assertEqual(kwargs["focused_input_asset"], "focus")
+            calls.append("solve_missing")
+            return {"off": off, "on": on}
         def open_fields(*args, **kwargs):
+            self.assertEqual(kwargs["field_manifests"], {"off": off, "on": on})
             calls.append("field_proof")
             return field_pair
         def open_store(*args, **kwargs):
-            self.assertEqual(calls, ["field_proof"])
+            self.assertEqual(calls, ["solve_missing", "field_proof"])
             calls.append("store")
             return nullcontext(parent)
         def owner(ctx, **spec):
@@ -179,6 +185,7 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
               patch("msplatform.applications.simion_tracing_plan.plan_assembly_pulse_trace",
                     return_value={"rows": [{"particle_id": 91}]}) as planner,
               patch.object(fields, "run_managed_stage", side_effect=owner),
+              patch.object(fields, "solve_transport_fields", side_effect=solve_fields),
               patch.object(fields, "hold_transport_fields", side_effect=open_fields),
               patch.object(fields, "plan_transport_pulse", return_value={}) as prepare,
               patch.object(fields, "execute_transport_pulse", return_value=traced) as fly,
@@ -473,6 +480,16 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
                 self.assertEqual([call.kwargs["request"] for call in reread.call_args_list], requests_seen)
                 self.assertEqual(reserve.call_args.kwargs["budget"], sum(
                     native.compile_request(request)["committed_new_bytes"] for request in requests_seen))
+                requests_seen.clear()
+                reserve.reset_mock()
+                self.assertEqual(fields.solve_transport_fields(ctx, **field_options,
+                    field_manifests=field_manifests), field_manifests)
+                reserve.assert_not_called()
+                self.assertFalse(requests_seen)
+                self.assertEqual(fields.solve_transport_fields(ctx, **field_options, approved_native=True,
+                    field_manifests={"off": field_manifests["off"]}), field_manifests)
+                self.assertEqual(requests_seen, [field_request])
+                self.assertEqual(reserve.call_args.kwargs["budget"], admitted["committed_new_bytes"])
             resources = REPO / "src/msplatform/adapters/simion/resources"
             options = dict(field_request=common, drive=drive, trace_plan=trace_plan,
                 run_directory=stage, native_work_directory=self.root / "private",
