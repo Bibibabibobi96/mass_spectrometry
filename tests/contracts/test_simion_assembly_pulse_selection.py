@@ -32,6 +32,13 @@ def render(value):
 
 
 class AssemblyPulseSelectionTests(unittest.TestCase):
+    def test_frozen_physical_hash_accepts_windows_and_python_hex(self):
+        lowercase = binding()
+        uppercase = dict(lowercase, physical_source_sha256='A'*64)
+        self.assertEqual(render(uppercase), render(lowercase))
+        with self.assertRaisesRegex(ValueError, 'frozen physical source SHA-256'):
+            render(dict(lowercase, physical_source_sha256='X'*64))
+
     def test_held_off_selection_uses_actual_world_states_in_the_oa_frame(self):
         from msplatform.applications.simion_tracing_execution import _select_assembly_pulse_pilot
         from msplatform.contracts.rigid_transform import RigidTransform
