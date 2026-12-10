@@ -30,6 +30,9 @@
 | 查项目身份、各能力的证据边界与历史资产位置 | [项目描述符](config/project.json) |
 | 查当前物理模型与 CAD 变换 | [MR 物理模型](config/mr_physical_model_v2.json)、[坐标合同](config/cad_to_theory_frame.json) |
 
+反射镜组接地板的 Stripe 侧槽宽：在物理模型中设置 `mirror.grounded_inner_shield.slot_width_x_mm`。
+留空（`null` 或省略）时自动跟随 `dual_stripe.beam_slot_width_mm`；也可单独填写毫米值，不改变镜槽或 Stripe 槽。
+
 COMSOL 或其他求解器是否已有可执行入口，以 PROJECT 的当前说明为准，不从目录名或理论计划推定。
 实际执行的前提、输入、资源限制与产物检查由对应实施说明提供。
 

@@ -1056,6 +1056,28 @@ class MRTransportPhysicsTests(unittest.TestCase):
         self.assertTrue(all(item["beam_slot"][3] - item["beam_slot"][0] == 28.
                             for item in resolved["mirror_electrodes"]))
 
+    def test_mirror_shield_slot_accepts_an_independent_width_and_rejects_invalid_widths(self) -> None:
+        contract = read_current_physical_model(PROJECT.parents[3] / "src/msplatform/components/multi_reflection_tof/config/mr_physical_model_v2.json").document
+        contract["mirror"]["beam_slot_width_mm"] = 28.0
+        contract["dual_stripe"]["beam_slot_width_mm"] = 5.5
+        shield = contract["mirror"]["grounded_inner_shield"]
+        shield["slot_width_x_mm"] = 7.0
+        resolved = resolve_geometry(contract, **pure_geometry_inputs(contract))
+        for key, width in (("mirror_slot", 28.0), ("stripe_slot", 5.5), ("mirror_inner_shield_slot", 7.0)):
+            box = resolved[key]
+            self.assertEqual(box[3] - box[0], width)
+        self.assertEqual(resolved["metadata"]["mirror_inner_ground_shield_slot_width_mm"], 7.0)
+
+        for invalid_width in (0.0, -1.0, contract["mirror"]["outer_width_x_mm"]):
+            with self.subTest(invalid_width=invalid_width):
+                shield["slot_width_x_mm"] = invalid_width
+                with self.assertRaisesRegex(ModelContractError, "grounded_inner_shield.slot_width_x_mm"):
+                    resolve_geometry(contract, **pure_geometry_inputs(contract))
+
+        del shield["slot_width_x_mm"]
+        default_geometry = resolve_geometry(contract, **pure_geometry_inputs(contract))
+        self.assertEqual(default_geometry["metadata"]["mirror_inner_ground_shield_slot_width_mm"], 5.5)
+
     def test_low_field_reference_section_is_derived_and_thresholds_fail_closed(self) -> None:
         contract = read_current_physical_model(PROJECT.parents[3] / "src/msplatform/components/multi_reflection_tof/config/mr_physical_model_v2.json").document
         shifted = copy.deepcopy(contract)

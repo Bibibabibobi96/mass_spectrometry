@@ -319,7 +319,7 @@
     },
     "grounded_inner_shield": {
       "thickness_z_mm": 5,
-      "slot_width_x_mm": 4,
+      "slot_width_x_mm": null,
       "slot_length_y_mm": 580,
       "role": "Stripe-facing grounded shield plate; its narrow slot is the only opening on the inner mirror end face",
       "cad_evidence": "反射电极装配-电极A 盖板: 600 x 125 x 5 mm body, central approximately 580 x 4 mm longitudinal slot"

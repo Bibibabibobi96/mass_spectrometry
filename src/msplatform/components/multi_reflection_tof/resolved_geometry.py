@@ -971,9 +971,15 @@ def resolve_geometry(
     inner_shield_thickness = _number(
         inner_shield["thickness_z_mm"], "mirror.grounded_inner_shield.thickness_z_mm"
     )
-    # The grounded end plate aligns with the Stripe/Ion-Foil aperture.
-    # Its recorded CAD width does not override the current Stripe design.
-    inner_shield_slot_width = foil_slot_width
+    shield_width_override = inner_shield.get("slot_width_x_mm")
+    inner_shield_slot_width = (
+        foil_slot_width if shield_width_override is None else
+        _number(shield_width_override, "mirror.grounded_inner_shield.slot_width_x_mm")
+    )
+    if not 0.0 < inner_shield_slot_width < width_x:
+        raise ModelContractError(
+            "mirror.grounded_inner_shield.slot_width_x_mm must be positive and narrower than the shield"
+        )
     inner_shield_slot_length = _number(
         inner_shield["slot_length_y_mm"], "mirror.grounded_inner_shield.slot_length_y_mm"
     )
@@ -982,7 +988,6 @@ def resolve_geometry(
     )
     if (
         inner_shield_thickness != 5.0
-        or not 0.0 < inner_shield_slot_width < width_x
         or not 0.0 < inner_shield_slot_length <= length_y
         or outer_closure_thickness != 5.0
     ):
