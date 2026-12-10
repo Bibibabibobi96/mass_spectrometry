@@ -738,6 +738,46 @@ def hold_published_workpoint(store, run: str):
         yield point
 
 
+@contextmanager
+def hold_return_stripe_entry(store, second_prism: Workpoint):
+    """Reopen the geometric entry evidence from the stopped, sealed P2 trace.
+
+    Hold its Store lineage while the consumer uses the original typed event.
+    This is not a Stripe fit, a complete pass, or another particle birth.
+    """
+    with _hold_workpoint_result(store, second_prism.run_id, expected_step=Step.SECOND_PRISM) as (saved, trace):
+        if saved != second_prism:
+            raise ValueError("Stripe restart requires the same sealed second-prism workpoint")
+        yield saved, _stripe_entry_from_trace(trace.metadata, _read_prism_particle_data(trace))
+
+
+def _stripe_entry_from_trace(metadata, data):
+    post = metadata.get("post_prism_observation", {})
+    locator = post.get("stripe_geometric_entry_candidate")
+    if (not isinstance(locator, dict) or set(locator) != {"particle_id", "surface_id", "time_s"}
+            or locator["surface_id"] != "return_stripe_outer_face"
+            or type(locator["particle_id"]) is not int
+            or locator["particle_id"] != metadata["second_prism_entry"]["particle_id"]
+            or type(locator["time_s"]) not in (int, float) or not math.isfinite(locator["time_s"])):
+        raise ValueError("sealed P2 trace lacks its original Stripe geometric entry selector")
+    pid = locator["particle_id"]
+    rows = [row for row in data["events"] if row["particle_id"] == pid]
+    selected = [row for row in rows if row["event_kind"] == "observation"
+                and row["surface_id"] == locator["surface_id"] and row["time_s"] == locator["time_s"]]
+    turns = [row for row in rows if row["event_kind"] == "mr_phase_origin"
+             and row["time_s"] == post["turn_time_s"]]
+    ends = [row for row in data["terminal_states"] if row["particle_id"] == pid]
+    if len(selected) != 1 or len(turns) != 1 or len(ends) != 1:
+        raise ValueError("Stripe entry does not select one event in the original closed native flight")
+    event, turn, end = selected[0], turns[0], ends[0]
+    if (event["component_id"] != turn["component_id"] or not event["component_id"]
+            or event["crossing_direction"] != -1 or event["velocity_m_s"][2] >= 0
+            or event["position_m"][2] <= 0 or end["time_s"] is None
+            or not turn["time_s"] < event["time_s"] <= end["time_s"]):
+        raise ValueError("Stripe entry must be the original inward crossing after the positive mirror turn")
+    return event
+
+
 def _check_fitted_transport(trajectory, first_trajectory, targets, tolerances):
     """Validate the selected native observation against the two declared fit limits."""
     metadata = trajectory.metadata
@@ -758,7 +798,8 @@ def _check_fitted_transport(trajectory, first_trajectory, targets, tolerances):
     if min(observation[axes[1]], targets[axes[1]]) <= 0:
         raise ValueError("fitted prism trajectory requires a positive signed direction")
     _applied_prism_biases(trajectory)
-    events = _read_prism_particle_data(trajectory)["events"]
+    data = _read_prism_particle_data(trajectory)
+    events = data["events"]
     entry = _select_prism_entry(events, entry)
     rows = [row for row in events if row["particle_id"] == particle_id]
     reference = [row for row in rows if row["event_kind"] == "observation"
@@ -770,6 +811,8 @@ def _check_fitted_transport(trajectory, first_trajectory, targets, tolerances):
     measured = _post_prism_measurement(entry, reference[0], turns[0])
     if any(observation.get(key) != value for key, value in measured.items()):
         raise ValueError("fitted prism trace does not reproduce the recorded angle and positive-mirror turn")
+    if "stripe_geometric_entry_candidate" in observation:
+        _stripe_entry_from_trace(metadata, data)
 
 
 def publish_second_prism_workpoint(store, first_prism: Workpoint, *, trajectory_reference, targets, tolerances):

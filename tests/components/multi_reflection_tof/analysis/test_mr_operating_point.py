@@ -690,7 +690,7 @@ class OperatingPointTests(unittest.TestCase):
     def test_first_prism_checkpoint_reopens_exact_trajectory_without_copies(self):
         from types import SimpleNamespace
         from unittest.mock import patch
-        from msplatform.applications.mr_operating_point import publish_second_prism_workpoint
+        from msplatform.applications.mr_operating_point import hold_return_stripe_entry, publish_second_prism_workpoint
 
         with TemporaryDirectory() as folder:
             from msplatform.storage import ArtifactStore
@@ -728,13 +728,17 @@ class OperatingPointTests(unittest.TestCase):
                       dict(event_kind="observation", surface_id="p2_low_field_reference", particle_id=9,
                            component_id="mr", time_s=2e-6, crossing_direction=1, velocity_m_s=[0., 30., 100.]),
                       turn]
+            stripe = dict(event_kind="observation", surface_id="return_stripe_outer_face",
+                          particle_id=9, component_id="mr", time_s=4e-6, crossing_direction=-1,
+                          position_m=[0., .004, .095], velocity_m_s=[0., 30., -100.])
+            terminal = dict(particle_id=9, time_s=5e-6)
             fitted = SimpleNamespace(producer=trajectory.producer, metadata=dict(
                 trajectory.metadata, post_prism_observation=observation, prism_biases_v=[150, -200]))
             with (patch.object(cold, "native_run_status", return_value=dict(state="ready", asset_id=assets[2])),
                   patch("msplatform.applications.mr_condition_sources.registered_native_manifest_record",
                         return_value=record),
                   patch("msplatform.applications.mr_operating_point._read_prism_particle_data",
-                        return_value=dict(events=events)),
+                        return_value=dict(events=events, terminal_states=[terminal])),
                   patch("msplatform.results.artifacts.open_artifact",
                         side_effect=lambda ref, **_: fitted if ref == fitted_reference else trajectory) as opened):
                 with hold_published_workpoint(cold, run) as point:
@@ -745,6 +749,26 @@ class OperatingPointTests(unittest.TestCase):
                     tolerances=dict(positive_mirror_turn_y_mm=.1, tangent_ratio_vy_over_vz=.01))
                 with hold_published_workpoint(cold, second) as resumed:
                     self.assertEqual(resumed, Workpoint(second, design, Step.SECOND_PRISM, run))
+                with self.assertRaisesRegex(ValueError, "lacks its original Stripe"):
+                    with hold_return_stripe_entry(cold, resumed):
+                        self.fail("old P2 without a Stripe event was accepted as a Stripe restart")
+                observation["stripe_geometric_entry_candidate"] = {
+                    key: stripe[key] for key in ("particle_id", "surface_id", "time_s")
+                }
+                events.append(stripe)
+                with hold_return_stripe_entry(cold, resumed) as (parent, crossing):
+                    self.assertEqual(parent, resumed)
+                    self.assertEqual(crossing, stripe)
+                for row, key, value, error in (
+                        (stripe, "particle_id", 10, "original closed native flight"),
+                        (stripe, "crossing_direction", 1, "original inward crossing"),
+                        (terminal, "time_s", 3.5e-6, "original inward crossing")):
+                    before = row[key]
+                    row[key] = value
+                    with self.subTest(key=key), self.assertRaisesRegex(ValueError, error):
+                        with hold_return_stripe_entry(cold, resumed):
+                            self.fail("invalid Stripe restart reached its consumer")
+                    row[key] = before
                 turn["position_m"][1] = .00322
                 with self.assertRaisesRegex(ValueError, "does not reproduce the recorded angle and positive-mirror turn"):
                     with hold_published_workpoint(cold, second):
