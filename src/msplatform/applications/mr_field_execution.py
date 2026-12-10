@@ -979,15 +979,15 @@ def trace_prism_transport(context, *, artifact_store, drift, field_manifests, fi
 
 
 def fit_prism_transport(
-    context, *, artifact_store, drift, seed_prism_biases_v,
+    context, *, artifact_store, first_prism, seed_prism_biases_v,
     target_tangent_ratio_vy_over_vz, turn_y_tolerance_mm, tangent_ratio_tolerance,
     voltage_relative_step, maximum_trials, approved_native=False, **trace_inputs,
 ):
-    """Select a measured P1/P2 voltage pair without publishing unaccepted trials."""
+    """Fit and publish the measured P1/P2 result for the next stage."""
     import numpy as np
     from scipy.optimize import least_squares
 
-    from msplatform.applications.mr_operating_point import Step, hold_published_workpoint
+    from msplatform.applications.mr_operating_point import Step, hold_published_workpoint, publish_second_prism_workpoint
     from msplatform.components.multi_reflection_tof.prism_handoff import audit_two_prism_voltage_definition
     from msplatform.components.multi_reflection_tof.two_prism_transport import two_prism_initial_search_bounds
     from msplatform.inputs.mr_physical_model import read_current_physical_model
@@ -1001,8 +1001,11 @@ def fit_prism_transport(
                                  tangent_ratio_tolerance, voltage_relative_step))):
         raise ValueError('MR prism fitting requires positive finite targets and controls and at least three trials')
 
-    with hold_published_workpoint(artifact_store, drift.run_id) as saved:
-        if saved != drift or saved.step is not Step.DRIFT_PERIOD:
+    with hold_published_workpoint(artifact_store, first_prism.run_id) as parent:
+        if parent != first_prism or parent.step is not Step.FIRST_PRISM:
+            raise ValueError('MR prism fitting requires the sealed first-prism workpoint')
+    with hold_published_workpoint(artifact_store, parent.previous_run_id) as saved:
+        if saved.design != parent.design or saved.step is not Step.DRIFT_PERIOD:
             raise ValueError('MR prism fitting requires the sealed drift workpoint')
         drift_result = load_json_object(artifact_store.inspect_run(saved.run_id) / 'drift_period.json')
         with artifact_store.claim_verified(saved.design.conditions_asset_id) as inputs:
@@ -1043,7 +1046,11 @@ def fit_prism_transport(
             raise ValueError('MR prism voltages do not independently control both observations')
         if np.max(np.abs(error)) > 1.0:
             raise ValueError('MR prism fit did not satisfy both declared observables')
-        return dict(trials[selected][0], trial_count=len(trials))
+        axes = ('positive_mirror_turn_y_mm', 'tangent_ratio_vy_over_vz')
+        return publish_second_prism_workpoint(artifact_store, parent,
+            trajectory_reference=trials[selected][0]['trajectory'],
+            targets=dict(zip(axes, map(float, targets), strict=True)),
+            tolerances=dict(zip(axes, map(float, tolerances), strict=True)))
 
 
 def hold_sampled_mirror_response_pair(held: ExitStack, artifact_store: ArtifactStore, response_manifest: Path,

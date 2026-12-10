@@ -672,8 +672,53 @@ def hold_published_workpoint(store, run: str):
         yield point
 
 
+def _check_fitted_transport(trajectory, first_trajectory, targets, tolerances):
+    """Validate the selected native observation against the two declared fit limits."""
+    metadata = trajectory.metadata
+    observation = metadata.get("post_prism_observation", {})
+    axes = ("positive_mirror_turn_y_mm", "tangent_ratio_vy_over_vz")
+    entry = metadata["second_prism_entry"]
+    first = first_trajectory.metadata
+    frame = metadata.get("frame_id")
+    particle_id = entry.get("particle_id")
+    if (not isinstance(frame, str) or not frame or frame != first.get("frame_id")
+            or type(particle_id) is not int or particle_id != first["second_prism_entry"].get("particle_id")):
+        raise ValueError("fitted prism trajectory differs from the saved reference ion or frame")
+    for axis in axes:
+        value, target, tolerance = (row.get(axis) for row in (observation, targets, tolerances))
+        if (any(type(item) not in (int, float) or not math.isfinite(item) for item in (value, target, tolerance))
+                or tolerance <= 0 or abs(value - target) > tolerance):
+            raise ValueError(f"fitted prism trajectory does not meet {axis}")
+    if min(observation[axes[1]], targets[axes[1]]) <= 0:
+        raise ValueError("fitted prism trajectory requires a positive signed direction")
+    biases = observation.get("prism_biases_v")
+    if (not isinstance(biases, list) or len(biases) != 2
+            or any(type(value) not in (int, float) or not math.isfinite(value) for value in biases)):
+        raise ValueError("fitted prism trajectory lacks the measured voltage pair")
+
+
+def publish_second_prism_workpoint(store, first_prism: Workpoint, *, trajectory_reference, targets, tolerances):
+    """Retain just the selected transport result and its fit limits, not the individual trials."""
+    from msplatform.execution.recorded_file_removal import write_json_atomic
+
+    with (_hold_workpoint_result(store, first_prism.run_id, expected_step=Step.FIRST_PRISM)
+          as (saved, first_trajectory), ExitStack() as held):
+        if saved != first_prism:
+            raise ValueError("fitted prism checkpoint requires its exact saved first prism")
+        trajectory, asset = hold_first_prism_trajectory(
+            held, store, trajectory_reference, drift_run=saved.previous_run_id)
+        _check_fitted_transport(trajectory, first_trajectory, targets, tolerances)
+        run, work = store.begin_run()
+        with store.run_writer(run):
+            store.mark_running(run)
+            write_json_atomic(work / "second_prism.json",
+                              dict(trajectory=trajectory_reference, targets=targets, tolerances=tolerances))
+            return publish_workpoint(store, work, saved.design, Step.SECOND_PRISM, saved,
+                                     run_id=run, required_assets=(asset,))
+
+
 @contextmanager
-def _hold_workpoint_result(store, run: str):
+def _hold_workpoint_result(store, run: str, *, expected_step: Step | None = None):
     from msplatform.io.strict_json import load_json_object
 
     root = store.inspect_run(run)
@@ -686,6 +731,8 @@ def _hold_workpoint_result(store, run: str):
         raise ValueError("unsupported MR workpoint schema version")
     manifest = load_json_object(root / "run_manifest.json")
     step = Step(summary["step"])
+    if expected_step is not None and step is not expected_step:
+        raise ValueError(f"MR workpoint requires a saved {expected_step.value}")
     if step is Step.OA_FOCUS:
         if summary["previous_run_id"] is not None or not {
             "oa_focus.json", "particle_data/execution.json", "particle_data/initial_states.parquet",
@@ -700,9 +747,9 @@ def _hold_workpoint_result(store, run: str):
         response = store.native_run_status(data["response_run"])
         if response is None or response["state"] != "ready" or response["asset_id"] not in manifest["required_assets"]:
             raise ValueError(f"{step.value} workpoint lacks its retained regional response")
-    elif step is Step.FIRST_PRISM:
-        if not summary["previous_run_id"] or "first_prism.json" not in manifest["files"]:
-            raise ValueError("first prism workpoint lacks its trajectory reference")
+    elif step in (Step.FIRST_PRISM, Step.SECOND_PRISM):
+        if not summary["previous_run_id"] or f"{step.value}.json" not in manifest["files"]:
+            raise ValueError(f"{step.value.replace('_', ' ')} workpoint lacks its trajectory reference")
     else:
         raise ValueError(f"{step.value} has no supported scientific result reader")
     design = Design(summary["assembly_asset_id"], summary["conditions_asset_id"])
@@ -712,11 +759,20 @@ def _hold_workpoint_result(store, run: str):
         for asset in manifest["required_assets"]:
             held.enter_context(store.claim(asset))
         trajectory = None
-        if step is Step.FIRST_PRISM:
-            reference = load_json_object(root / "first_prism.json")["trajectory"]
-            trajectory, asset = hold_first_prism_trajectory(held, store, reference, drift_run=summary["previous_run_id"])
+        if step in (Step.FIRST_PRISM, Step.SECOND_PRISM):
+            record = load_json_object(root / f"{step.value}.json")
+            drift_run = summary["previous_run_id"]
+            if step is Step.SECOND_PRISM:
+                parent, first_trajectory = held.enter_context(
+                    _hold_workpoint_result(store, drift_run, expected_step=Step.FIRST_PRISM))
+                if parent.design != design:
+                    raise ValueError("fitted prism workpoint design differs from its first prism")
+                drift_run = parent.previous_run_id
+            trajectory, asset = hold_first_prism_trajectory(held, store, record["trajectory"], drift_run=drift_run)
             if asset not in manifest["required_assets"]:
-                raise ValueError("first prism workpoint does not retain its native trajectory")
+                raise ValueError("prism workpoint does not retain its native trajectory")
+            if step is Step.SECOND_PRISM:
+                _check_fitted_transport(trajectory, first_trajectory, record["targets"], record["tolerances"])
         yield Workpoint(run, design, step, summary["previous_run_id"]), trajectory
 
 

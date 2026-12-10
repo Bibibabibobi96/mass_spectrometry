@@ -635,6 +635,7 @@ class OperatingPointTests(unittest.TestCase):
     def test_first_prism_checkpoint_reopens_exact_trajectory_without_copies(self):
         from types import SimpleNamespace
         from unittest.mock import patch
+        from msplatform.applications.mr_operating_point import publish_second_prism_workpoint
 
         with TemporaryDirectory() as folder:
             from msplatform.storage import ArtifactStore
@@ -654,7 +655,8 @@ class OperatingPointTests(unittest.TestCase):
             record = file_record(manifest)
             reference = dict(manifest=record, product_id="trajectory")
             trajectory = SimpleNamespace(producer=dict(mode="mr_prism_transport", status="success"),
-                metadata=dict(drift_workpoint=drift.run_id, second_prism_entry=dict(surface_id="second_prism_entry")))
+                metadata=dict(drift_workpoint=drift.run_id, frame_id="mr",
+                              second_prism_entry=dict(surface_id="second_prism_entry", particle_id=9)))
             run, work = store.begin_run()
             with store.run_writer(run):
                 store.mark_running(run)
@@ -662,13 +664,27 @@ class OperatingPointTests(unittest.TestCase):
                 publish_workpoint(store, work, design, Step.FIRST_PRISM, drift, run_id=run,
                                   required_assets=(assets[2],))
             cold = ArtifactStore(root / "store")
+            fitted_reference = dict(manifest=record, product_id="fitted")
+            observation = dict(positive_mirror_turn_y_mm=3.25, tangent_ratio_vy_over_vz=.3, prism_biases_v=[150, -200])
+            fitted = SimpleNamespace(producer=trajectory.producer, metadata=dict(
+                trajectory.metadata, post_prism_observation=observation))
             with (patch.object(cold, "native_run_status", return_value=dict(state="ready", asset_id=assets[2])),
                   patch("msplatform.applications.mr_condition_sources.registered_native_manifest_record",
                         return_value=record),
-                  patch("msplatform.results.artifacts.open_artifact", return_value=trajectory) as opened):
+                  patch("msplatform.results.artifacts.open_artifact",
+                        side_effect=lambda ref, **_: fitted if ref == fitted_reference else trajectory) as opened):
                 with hold_published_workpoint(cold, run) as point:
                     self.assertEqual(point, Workpoint(run, design, Step.FIRST_PRISM, drift.run_id))
                 opened.assert_called_once_with(reference, expected_kind="trajectory_result")
+                second = publish_second_prism_workpoint(cold, point, trajectory_reference=fitted_reference,
+                    targets=dict(positive_mirror_turn_y_mm=3.2, tangent_ratio_vy_over_vz=.3),
+                    tolerances=dict(positive_mirror_turn_y_mm=.1, tangent_ratio_vy_over_vz=.01))
+                with hold_published_workpoint(cold, second) as resumed:
+                    self.assertEqual(resumed, Workpoint(second, design, Step.SECOND_PRISM, run))
+                observation["positive_mirror_turn_y_mm"] = 8
+                with self.assertRaisesRegex(ValueError, "does not meet positive_mirror_turn_y_mm"):
+                    with hold_published_workpoint(cold, second):
+                        self.fail("a rejected fit was accepted")
                 trajectory.metadata["drift_workpoint"] = "other"
                 with self.assertRaisesRegex(ValueError, "matching P2 entry evidence"):
                     with hold_published_workpoint(cold, run):

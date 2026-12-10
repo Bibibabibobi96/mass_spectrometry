@@ -282,6 +282,7 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
 
         design = operating.Design("assembly", "conditions")
         drift = operating.Workpoint("drift", design, operating.Step.DRIFT_PERIOD, "mirror")
+        first_prism = operating.Workpoint("first", design, operating.Step.FIRST_PRISM, drift.run_id)
         model = read_current_physical_model(self.request["physical_model"]["path"]).document
         (self.root / "physical_model.json").write_text(json.dumps(model), encoding="utf-8")
         (self.root / "drift_period.json").write_text(json.dumps({"reference_state": {"charge_state": 1}}),
@@ -289,7 +290,7 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
         store = Mock()
         store.inspect_run.return_value = self.root
         store.claim_verified.return_value = nullcontext(self.root)
-        options = dict(artifact_store=store, drift=drift, seed_prism_biases_v=(140., -140.),
+        options = dict(artifact_store=store, first_prism=first_prism, seed_prism_biases_v=(140., -140.),
             target_tangent_ratio_vy_over_vz=.27, turn_y_tolerance_mm=.005, tangent_ratio_tolerance=.0001,
             voltage_relative_step=.001, maximum_trials=24, approved_native=True)
         origin_y = model["dual_stripe_l0"]["theory_function_coordinate_registration"]["function_y_zero_project_y_mm"]
@@ -305,14 +306,16 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
                 "tangent_ratio_vy_over_vz": .27 + .001*(p1-131.) - .003*(p2+132.),
             }}
 
-        with (patch.object(operating, "hold_published_workpoint", return_value=nullcontext(drift)),
+        with (patch.object(operating, "hold_published_workpoint",
+                           side_effect=lambda _store, run: nullcontext({"drift": drift, "first": first_prism}[run])),
+              patch.object(operating, "publish_second_prism_workpoint", return_value="sealed-fit") as publish,
               patch.object(fields, "trace_prism_transport", side_effect=trace) as measured):
-            result = fields.fit_prism_transport(SimpleNamespace(), **options)
-            observation = result["observation"]
-            self.assertAlmostEqual(observation["prism_biases_v"][0], 131., places=2)
-            self.assertAlmostEqual(observation["prism_biases_v"][1], -132., places=2)
-            self.assertEqual(tuple(observation["prism_biases_v"]), requested[result["trajectory"] - 1])
-            self.assertEqual(result["trial_count"], len(set(requested)))
+            self.assertEqual(fields.fit_prism_transport(SimpleNamespace(), **options), "sealed-fit")
+            self.assertEqual(publish.call_args.args, (store, first_prism))
+            pair = requested[publish.call_args.kwargs["trajectory_reference"] - 1]
+            self.assertAlmostEqual(pair[0], 131., places=2)
+            self.assertAlmostEqual(pair[1], -132., places=2)
+            self.assertEqual(len(requested), len(set(requested)))
             measured.reset_mock()
             with self.assertRaisesRegex(ValueError, "exhausted the native trial budget"):
                 fields.fit_prism_transport(SimpleNamespace(), **dict(options, maximum_trials=3))
@@ -329,6 +332,7 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
             measured.return_value = {"observation": {"prism_biases_v": [141., -140.]}}
             with self.assertRaisesRegex(ValueError, "different voltage pair"):
                 fields.fit_prism_transport(SimpleNamespace(), **options)
+            publish.assert_called_once()
 
     def test_prism_triangles_slots_and_shield_clearance_use_the_current_design(self):
         model = read_current_physical_model(self.request["physical_model"]["path"]).document
