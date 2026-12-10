@@ -808,6 +808,23 @@ def execute_assembly_pulse(session, *, plan, compiled, geometry, workpoints, dri
                                        native_run=session.run_id)
     build_metadata['terminal_evidence'] = dict(schema_version=1, native_run=session.run_id)
     records.update(bind_assembly_pulse_evidence(session, plan, build_metadata))
+    if plan['observations'].get('assembly_pulse_pilot') is not None:
+        from msplatform.analysis import pulse_selection
+        from msplatform.execution.recorded_file_removal import write_json_atomic
+        selector_source = Path(pulse_selection.__file__).resolve(strict=True)
+        freeze('pulse_selection_source', native_dir / selector_source.name, source=selector_source)
+        pilot = session.declare_file(session.input_dir / 'pulse_pilot.json', 'required_evidence')
+        write_json_atomic(pilot, dict(observations=plan['observations'], effective_pulse=plan['flight']['pulse'],
+                                     original_pulse=drive['pulse'], capture=geometry['pulse_capture'],
+                                     physical_identity=plan['pulse_physical_identity']))
+        records['pulse_pilot'] = file_record(session.canonical_path(pilot), 'required_evidence')
+        session.add_input('pulse_pilot', records['pulse_pilot'])
+    if 'pulse_selection_use' in plan:
+        from msplatform.execution.recorded_file_removal import write_json_atomic
+        decision = session.declare_file(session.input_dir / 'pulse_selection_use.json', 'required_evidence')
+        write_json_atomic(decision, plan['pulse_selection_use'])
+        records['pulse_selection_use'] = file_record(session.canonical_path(decision), 'required_evidence')
+        session.add_input('pulse_selection_use', records['pulse_selection_use'])
     materialize(carrier, 'carrier_control_')
     carrier_records = {}
     for role, operation in zip(roles, carrier.operations, strict=True):
@@ -932,6 +949,15 @@ def fly_assembly_pulse(session, *, plan, geometry, drive, physical_sha, iob, bin
             executable_identity, records, contact_attribution=attribute_contact)
     collection.pop('mr_phase_origin', None)  # The canonical event is in events.parquet; the native bracket is in stdout.
     collection_metadata = _publish_tracing_collection(session, collection, records, execution_ids=list(rows), rf=True)
+    if plan['observations'].get('assembly_pulse_pilot') is not None:
+        from msplatform.execution.recorded_file_removal import write_json_atomic
+        from msplatform.results.simion_trajectory import RF_NATIVE_FACTS_ROLE
+        decision = _select_assembly_pulse_pilot(plan, geometry, collection, records)
+        decision['native_facts'] = records[RF_NATIVE_FACTS_ROLE]
+        decision['selector_source'] = records['pulse_selection_source']
+        output = session.declare_file(session.result_dir / 'pulse_selection.json', 'required_evidence')
+        write_json_atomic(output, decision)
+        records['pulse_selection'] = file_record(session.canonical_path(output), 'required_evidence')
     data = {key: record for key, record in records.items() if not key.startswith(('resource_', 'tracing_control_', 'seed_'))}
     paths = [record['path'] for record in data.values()]
     metadata = dict(particle_tracer='simion', tracing_kind='assembly_pulse', execution_count=len(rows),
@@ -943,6 +969,85 @@ def fly_assembly_pulse(session, *, plan, geometry, drive, physical_sha, iob, bin
     return dict(status='success', summary=metadata, output_paths=paths, required_output_paths=paths,
         retention_preserve_paths=[], manifest_extra_fields={'products': {'trajectory': dict(schema_version=2,
             kind='trajectory_result', status='complete', metadata=metadata, data=data)}})
+
+
+def _select_assembly_pulse_pilot(plan, geometry, collection, records):
+    from msplatform.analysis.pulse_selection import select_discovery_pulse
+    from msplatform.contracts.rigid_transform import FramedPosition, FramedVector, RigidTransform
+    from msplatform.contracts.particle_state import binary64_serialization_close
+
+    if (plan['flight']['pulse'] != {'mode': 'held_off'} or not collection.get('native_complete')
+            or not collection.get('observation_complete')):
+        raise ValueError('Assembly pulse selection requires a complete held-OFF original-cohort Fly')
+    capture = geometry['pulse_capture']
+    inverse = RigidTransform.from_contract(capture['local_to_assembly']).inverse()
+    bounds = {}
+    for axis in 'xyz':
+        low, high = (capture['bounds'][axis + suffix] for suffix in ('_min', '_max'))
+        if not low < high:
+            raise ValueError('OA first-gap capture bounds are not ordered')
+        bounds[axis] = dict(minimum_mm=low, maximum_mm=high, center_mm=(low+high)/2, full_width_mm=high-low)
+    snapshots = []
+    for row in collection['native_shared_states']:
+        local = inverse.transform_position(FramedPosition(geometry['native_frame_id'],
+                                                         tuple(row[a+'_mm'] for a in 'xyz')))
+        candidates = [t for t in plan['observations']['observation_times_us']
+                      if binary64_serialization_close(row['instrument_time_us'], t)]
+        if row['reason'] not in {'accepted_native_endpoint', 'actual_birth'} or len(candidates) != 1:
+            raise ValueError('held-OFF pulse scoring cannot consume interpolation or an undeclared endpoint')
+        velocity = inverse.transform_vector(FramedVector(geometry['native_frame_id'],
+                                                          tuple(row['v'+a+'_mm_per_us'] for a in 'xyz')))
+        snapshots.append(dict(row, candidate_time_us=candidates[0],
+                              **dict(zip((a+'_mm' for a in 'xyz'), local.coordinates_mm, strict=True)),
+                              **dict(zip(('v'+a+'_mm_per_us' for a in 'xyz'), velocity.components, strict=True))))
+    return select_discovery_pulse(
+        births_us={row['particle_id']: row['instrument_time_us'] for row in collection['canonical_events']
+                   if row['event'] == 'source_release'},
+        terminal_times_us={row['particle_id']: row['instrument_time_us'] for row in collection['native_terminals']},
+        snapshots=snapshots, candidate_times_us=plan['observations']['observation_times_us'],
+        pulse_width_us=plan['observations']['assembly_pulse_pilot']['width_us'], capture_bounds=bounds, frame_id=inverse.to_frame_id,
+        input_records=dict(collection=records['collection'], request=records['pulse_pilot'], frontend_geometry=records['pulse_pilot']))
+
+
+def resolve_assembly_pulse_selection(pilot, *, plan, geometry):
+    """Read the sealed typed pilot and rederive the exact previously published decision."""
+    from msplatform.analysis import pulse_selection
+    from msplatform.contracts.pulse import field_reference_drive, validate_pulse_timing
+    from msplatform.io.manifest_records import file_record
+    from msplatform.io.strict_json import load_json_object
+    from msplatform.results.simion_trajectory import RF_NATIVE_FACTS_ROLE, read_rf_collection_facts
+
+    producer = pilot.producer
+    expected = plan['pulse_physical_identity']
+    if (pilot.reference['product_id'] != 'trajectory' or pilot.product_schema_version != 2
+            or producer.get('project') != 'instrument_assembly' or producer.get('mode') != 'assembly_pulse_tracing'
+            or producer.get('status') != 'success' or pilot.metadata.get('tracing_kind') != 'assembly_pulse'
+            or pilot.metadata.get('particle_tracer') != 'simion'
+            or pilot.metadata.get('physical_source_sha256') != expected['physical_sha256']):
+        raise ValueError('pulse selection requires the same physical Assembly pilot')
+    wire = load_json_object(pilot.data_path('pulse_pilot'))
+    if (wire.get('effective_pulse') != {'mode': 'held_off'} or wire.get('physical_identity') != expected
+            or wire.get('capture') != geometry['pulse_capture']):
+        raise ValueError('held-OFF pilot mother, clock, field manifests or capture geometry differs')
+    observations = wire['observations']
+    control = observations['assembly_pulse_pilot']
+    field_reference_drive({'pulse': dict(mode='discover', **control)})
+    if observations['plane_observations'] != [] or observations['observation_times_us'] != control['candidate_times_us']:
+        raise ValueError('held-OFF pilot candidate observation contract differs')
+    records = pilot.data_records
+    selector = file_record(Path(pulse_selection.__file__).resolve(strict=True), 'required_evidence')
+    if selector['sha256'] != records['pulse_selection_source']['sha256']:
+        raise ValueError('held-OFF pilot selector differs from its current implementation')
+    collection = read_rf_collection_facts(pilot, load_json_object(pilot.data_path('collection')),
+                                          [row['particle_id'] for row in plan['rows']])
+    decision = _select_assembly_pulse_pilot(dict(flight={'pulse': {'mode': 'held_off'}}, observations=observations),
+                                            geometry, collection, records)
+    decision.update(native_facts=records[RF_NATIVE_FACTS_ROLE], selector_source=records['pulse_selection_source'])
+    if decision != load_json_object(pilot.data_path('pulse_selection')) or decision['status'] != 'success':
+        raise ValueError('held-OFF pilot has no authenticated supported pulse selection')
+    timing = dict(mode='timed', time_us=decision['actual_pulse_time_us'], width_us=decision['pulse_width_us'])
+    validate_pulse_timing(timing)
+    return dict(pilot=pilot.reference, decision=records['pulse_selection'], effective_pulse=timing)
 
 
 def _source_realization_evidence(particles):

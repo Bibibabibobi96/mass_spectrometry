@@ -32,6 +32,98 @@ def render(value):
 
 
 class AssemblyPulseSelectionTests(unittest.TestCase):
+    def test_held_off_selection_uses_actual_world_states_in_the_oa_frame(self):
+        from msplatform.applications.simion_tracing_execution import _select_assembly_pulse_pilot
+        from msplatform.contracts.rigid_transform import RigidTransform
+
+        pose = RigidTransform('oa', 'world', ((0,-1,0),(1,0,0),(0,0,1)), (20,10,0))
+        geometry = dict(native_frame_id='world', pulse_capture=dict(local_to_assembly=pose.to_contract(),
+            bounds={'x_min': -1, 'x_max': 1, 'y_min': -2, 'y_max': 2, 'z_min': -1, 'z_max': 1}))
+        request = {'candidate_times_us': [0., 1., 2.], 'width_us': 10.}
+        plan = {'flight': {'pulse': {'mode': 'held_off'}},
+                'observations': {'assembly_pulse_pilot': request, 'observation_times_us': request['candidate_times_us']}}
+        first = {'particle_id': 91, 'instrument_time_us': 0., 'event': 'source_release'}
+        last = {'particle_id': 91, 'instrument_time_us': 3., 'event': 'terminal'}
+        snapshot = dict(first, instrument_time_us=1.+2**-52, reason='accepted_native_endpoint',
+                        x_mm=20., y_mm=10.5, z_mm=0., vx_mm_per_us=1., vy_mm_per_us=0., vz_mm_per_us=0.)
+        census = dict(native_complete=True, observation_complete=True,
+                      canonical_events=[first, last], native_terminals=[last], native_shared_states=[snapshot])
+        evidence = {'collection': {'sha256': 'a'*64}, 'pulse_pilot': {'sha256': 'b'*64}}
+        result = _select_assembly_pulse_pilot(plan, geometry, census, evidence)
+        self.assertEqual(result['actual_pulse_time_us'], 1.)
+        self.assertEqual(result['pulse_width_us'], 10.)
+        self.assertEqual(result['selection']['native_frame_id'], 'oa')
+        self.assertEqual(result['selection']['selected']['eligible_ids'], [91])
+        self.assertEqual(result['selection']['candidates'][2]['unsupported_ids'], [91])
+        with self.assertRaisesRegex(ValueError, 'interpolation'):
+            _select_assembly_pulse_pilot(plan, geometry, dict(census, native_shared_states=[
+                dict(snapshot, reason='accepted_step_linear_interpolation')]), evidence)
+        result = _select_assembly_pulse_pilot(plan, geometry, dict(census, native_shared_states=[]), evidence)
+        self.assertEqual(result['status'], 'no_supported_candidate')
+        self.assertNotIn('actual_pulse_time_us', result)
+
+    def test_selected_assembly_pulse_cold_reads_exact_typed_pilot(self):
+        import json
+        from msplatform.analysis import pulse_selection
+        from msplatform.applications.simion_tracing_execution import (
+            _select_assembly_pulse_pilot, resolve_assembly_pulse_selection,
+        )
+        from msplatform.contracts.rigid_transform import RigidTransform
+        from msplatform.io.manifest_records import file_record
+        from msplatform.results.artifacts import open_artifact
+        from msplatform.results.simion_trajectory import RF_NATIVE_FACTS_ROLE, write_rf_collection_facts
+
+        pose = RigidTransform('oa', 'world', ((1,0,0),(0,1,0),(0,0,1)), (0,0,0))
+        geometry = dict(native_frame_id='world', pulse_capture=dict(local_to_assembly=pose.to_contract(),
+            bounds={axis+suffix: n for axis in 'xyz' for suffix, n in (('_min', -2), ('_max', 2))}))
+        identity = dict(physical_sha256='a'*64, source_manifests=[{'sha256': str(i)*64} for i in range(1,7)],
+                        cohort_sha256='b'*64, clock={'clock_epoch_id':'c'})
+        control = dict(candidate_times_us=[1.], width_us=10.)
+        observations = dict(observation_times_us=[1.], plane_observations=[], assembly_pulse_pilot=control)
+        plan = dict(flight={'pulse': {'mode': 'held_off'}}, observations=observations,
+                    pulse_physical_identity=identity, rows=[{'particle_id': 91}])
+        row = dict(particle_id=91, ion=1, instance=2, charge_state=1, mass_amu=100., log='original',
+                   x_mm=0., y_mm=0., z_mm=0., vx_mm_per_us=0., vy_mm_per_us=0., vz_mm_per_us=0.)
+        birth = dict(row, event='source_release', reason='none', raw_line_number=1, instrument_time_us=0.)
+        snapshot = dict(row, event='shared', reason='accepted_native_endpoint', raw_line_number=2, instrument_time_us=1.)
+        terminal = dict(row, event='terminal', reason='deadline', raw_line_number=3, instrument_time_us=2.)
+        raw = dict(native_complete=True, observation_complete=True, canonical_events=[birth,snapshot,terminal],
+                   native_terminals=[terminal], native_shared_states=[snapshot], native_pulse_states=[])
+        with tempfile.TemporaryDirectory() as work:
+            directory = Path(work).resolve()
+            def write(name, data):
+                path = directory / name
+                path.write_text(json.dumps(data), encoding='utf8')
+                return file_record(path, 'required_evidence')
+            compact, table = write_rf_collection_facts(directory / 'facts.parquet', raw, [91])
+            selector = directory/'selector.py'
+            selector.write_bytes(Path(pulse_selection.__file__).read_bytes())
+            records = {'collection': write('collection.json', compact), RF_NATIVE_FACTS_ROLE: table,
+                       'pulse_pilot': write('pulse_pilot.json', dict(observations=observations,
+                           effective_pulse={'mode': 'held_off'}, physical_identity=identity, capture=geometry['pulse_capture'])),
+                       'pulse_selection_source': file_record(selector, 'required_evidence')}
+            decision = _select_assembly_pulse_pilot(plan, geometry, raw, records)
+            decision.update(native_facts=table, selector_source=records['pulse_selection_source'])
+            def publish(decision):
+                records['pulse_selection'] = write('selection.json', decision)
+                manifest = write('run_manifest.json', dict(schema_version=2, role='simulation_run_manifest',
+                    project='instrument_assembly', mode='assembly_pulse_tracing', status='success',
+                    run_id='synthetic-held-off', inputs={}, outputs=list(records.values()),
+                    products={'trajectory': dict(schema_version=2, kind='trajectory_result', status='complete',
+                        metadata=dict(particle_tracer='simion', tracing_kind='assembly_pulse',
+                                      physical_source_sha256=identity['physical_sha256']), data=records)}))
+                return open_artifact(dict(manifest=manifest, product_id='trajectory'), expected_kind='trajectory_result')
+            pilot = publish(decision)
+            self.assertEqual(resolve_assembly_pulse_selection(pilot, plan=plan, geometry=geometry)['effective_pulse'],
+                             {'mode':'timed','time_us':1.,'width_us':10.})
+            for key in ('physical_sha256','cohort_sha256','clock','source_manifests'):
+                bad_plan = dict(plan, pulse_physical_identity=dict(identity, **{key: None}))
+                with self.subTest(key=key), self.assertRaises(ValueError):
+                    resolve_assembly_pulse_selection(pilot, plan=bad_plan, geometry=geometry)
+            wrong = publish(dict(decision, pulse_width_us=7.25))
+            with self.assertRaisesRegex(ValueError, 'no authenticated'):
+                resolve_assembly_pulse_selection(wrong, plan=plan, geometry=geometry)
+
     def test_rejects_clock_overlap_and_unsupported_window(self):
         for mutate, error in (
             (lambda b: b.update(clock_epoch_id='other'), 'clock mismatch'),

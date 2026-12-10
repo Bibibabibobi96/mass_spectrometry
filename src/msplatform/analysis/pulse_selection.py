@@ -119,7 +119,8 @@ def _capture_bounds(geometry: dict) -> dict:
 def select_discovery_pulse(
     *, births_us: dict[int, float], snapshots: list[dict],
     terminal_times_us: dict[int, float], candidate_times_us: list[float],
-    frontend_geometry: dict, pulse_width_us: float, input_records: dict,
+    pulse_width_us: float, input_records: dict, frontend_geometry: dict | None = None,
+    capture_bounds: dict | None = None, frame_id: str | None = None,
 ) -> dict:
     """Use only actual births, snapshots, lifetime endpoints and first-gap geometry.
 
@@ -179,9 +180,15 @@ def select_discovery_pulse(
             rows.append(dict(particle_id=pid, instrument_time_us=time, status=status))
         census[time] = rows
         counts.append(tally)
+    if frontend_geometry is not None:
+        if capture_bounds is not None or frame_id is not None:
+            raise ValueError("pulse selection must use exactly one capture geometry authority")
+        capture_bounds = _capture_bounds(frontend_geometry)
+        frame_id = frontend_geometry["composition_plan"]["assembly_frame_id"]
+    if not isinstance(frame_id, str) or not frame_id or not isinstance(capture_bounds, dict):
+        raise ValueError("pulse selection requires an explicit capture region and frame")
     selection = select_actual_occupancy_pulse(
-        observations, census, candidate_times_us, _capture_bounds(frontend_geometry),
-        frame_id=frontend_geometry["composition_plan"]["assembly_frame_id"])
+        observations, census, candidate_times_us, capture_bounds, frame_id=frame_id)
     selection["execution_cohort_count"] = len(births_us)
     selection["candidate_status_counts"] = counts
     success = selection["status"] == "selected"

@@ -784,7 +784,7 @@ def validate_assembly_workpoint_sources(inputs, compiled, geometries, fields):
 
 
 def trace_assembly_pulse(request: NativeTraceRequest, particles, *, geometry_sources, field_sources,
-                         propagation, observations, clock_records, context, artifact_store=None):
+                         propagation, observations, clock_records, context, artifact_store=None, selected_pilot=None):
     """Trace original births through one authenticated three-domain SIMION Assembly."""
     from datetime import datetime
     from functools import partial
@@ -793,10 +793,12 @@ def trace_assembly_pulse(request: NativeTraceRequest, particles, *, geometry_sou
     from msplatform.adapters.simion.model_execution import _clock_reference
     from msplatform.applications.simion_tracing_plan import plan_assembly_pulse_trace
     from msplatform.applications.assembly_fields import _request_assembly, compile_simion_pulse_assembly
-    from msplatform.applications.simion_tracing_execution import execute_assembly_pulse
+    from msplatform.applications.simion_tracing_execution import execute_assembly_pulse, resolve_assembly_pulse_selection
     from msplatform.assembly.detector_surface import resolve_detector_surface
+    from msplatform.execution.native_source_guard import registered_store_stage
     from msplatform.execution.owner import run_managed_stage
     from msplatform.execution.stage_policy import read_stage_policy
+    from msplatform.io.file_identity import canonical_json_sha256
     from msplatform.io.manifest_records import file_record
     from msplatform.particle_release.realization import particle_document
 
@@ -816,6 +818,11 @@ def trace_assembly_pulse(request: NativeTraceRequest, particles, *, geometry_sou
     sources = ([(value, 'geometry_artifact') for value in geometries.values()]
                + [(value, 'field_bundle') for value in fields.values()])
     source_manifests = [value.reference['manifest'] for value, _ in sources]
+    if selected_pilot is not None:
+        if 'assembly_pulse_pilot' in observations:
+            raise ValueError('held-OFF and selected Assembly pulse modes are mutually exclusive')
+        selected_pilot = artifact_reader.open_artifact(_artifact_reference(selected_pilot), expected_kind='trajectory_result')
+        sources.append((selected_pilot, 'trajectory_result'))
     stage, authority = read_stage_policy(context, 'trace', required_roles=('solver_native_binary',))
     runtime = stage.get('runtime', {})
     asynchronous = runtime.get('simion_allow_asynchronous_io')
@@ -838,9 +845,27 @@ def trace_assembly_pulse(request: NativeTraceRequest, particles, *, geometry_sou
             detector_active_face=dict(instance_id=detector['instance_id'], surface_id=detector['surface_id'],
                 native_frame_id=detector['frame_id'], native={key: detector[key] for key in ('center_mm', 'normal', 'radius_mm')}),
             ideal_surface_projections=[row for role in ('oa', 'tof') for row in compiled[role]['rendered']['ideal_surface_projection']])
-        plan = plan_assembly_pulse_trace(particles=particle_document(particles), geometry=geometry, drive=drive,
+        if 'assembly_pulse_pilot' in observations or selected_pilot is not None:
+            oa = local_names['oa']
+            geometry['pulse_capture'] = dict(
+                bounds=instrument.components_resolved[oa]['first_gap_bounds_mm'],
+                local_to_assembly=next(row['transform'] for row in layout['composition']['instances']
+                                       if row['instance_id'] == oa))
+        cohort = particle_document(particles)
+        plan = plan_assembly_pulse_trace(particles=cohort, geometry=geometry, drive=drive,
             clock_records=clock_records, propagation=propagation, observations=observations,
             numerics=inputs['numerics']['tracing']['simion'])
+        if 'pulse_capture' in geometry:
+            plan['pulse_physical_identity'] = dict(physical_sha256=physical_sha, source_manifests=source_manifests.copy(),
+                                                   cohort_sha256=canonical_json_sha256(cohort), clock=drive['clock'])
+        if selected_pilot is not None:
+            reference = selected_pilot.reference['manifest']
+            if registered_store_stage(store, reference)[2][1] != 'ready':
+                raise ValueError('selected Assembly pulse pilot is not a ready Store stage')
+            selected = resolve_assembly_pulse_selection(selected_pilot, plan=plan, geometry=geometry)
+            plan['pulse_selection_use'] = selected
+            plan['flight']['pulse'] = selected['effective_pulse']
+            source_manifests.append(reference)
         ids = plan['expected_operation_ids']
         result = run_managed_stage(context,
             descriptor=dict(project='instrument_assembly', mode='assembly_pulse_tracing', software=['SIMION']),

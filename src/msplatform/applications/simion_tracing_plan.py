@@ -96,7 +96,15 @@ def plan_assembly_pulse_trace(*, particles, geometry, drive, clock_records, prop
     if (propagation['scope'] != 'continuous_assembly' or propagation['stop'] is not None
             or propagation['consumed_plane_events']):
         raise ValueError('Assembly pulse trace requires continuous original births without relaunch')
-    if set(observations) != {'plane_observations', 'observation_times_us'}:
+    pilot = observations.get('assembly_pulse_pilot')
+    expected = {'plane_observations', 'observation_times_us'}
+    if pilot is not None:
+        expected.add('assembly_pulse_pilot')
+        from msplatform.contracts.pulse import field_reference_drive
+        if set(pilot) != {'candidate_times_us', 'width_us'} or observations['plane_observations'] or observations['observation_times_us'] != pilot['candidate_times_us']:
+            raise ValueError('Assembly held-OFF pilot must record only its explicit candidate times')
+        field_reference_drive({'pulse': dict(mode='discover', **pilot)})
+    if set(observations) != expected:
         raise ValueError('Assembly pulse trace requires explicit recording without field interventions')
     rows, mother, source_clock = _birth_states(particles, geometry)
     if any(row['source_component_id'] != geometry['birth_instance_id'] for row in rows):
@@ -106,7 +114,8 @@ def plan_assembly_pulse_trace(*, particles, geometry, drive, clock_records, prop
     native, provenance = project_source_states(rows, mother=mother, clock=clock, state_kind='source_birth',
         clock_records=clock_records)
     deadlines, horizon = _native_birth_deadlines(rows, mother, propagation['end_policy'])
-    flight_input = dict(numerics, maximum_flight_us=horizon, pulse=drive['pulse'])
+    flight_input = dict(numerics, maximum_flight_us=horizon,
+                        pulse={'mode': 'held_off'} if pilot is not None else drive['pulse'])
     if observations['observation_times_us']:
         flight_input['observation_times_us'] = observations['observation_times_us']
     flight = validate_native_flight(flight_input, requires_rf=False)
@@ -114,6 +123,8 @@ def plan_assembly_pulse_trace(*, particles, geometry, drive, clock_records, prop
     if detector is None and any(row.get('schema_version') == 2 for row in observations['plane_observations']):
         raise ValueError('detector observation requires its native instance')
     flight.update(tracing_kind='assembly_pulse', detector_instance=detector)
+    if pilot is not None:
+        flight['actual_observation_endpoints'] = True
     return dict(rows=rows, native_source_rows=native, source_provenance=provenance, species=species,
         absolute_deadlines_us_by_particle_id=deadlines, flight=flight, observations=copy.deepcopy(observations),
         expected_operation_ids=('export_background_collision_carrier', 'export_oa_collision_carrier', 'export_tof_collision_carrier',

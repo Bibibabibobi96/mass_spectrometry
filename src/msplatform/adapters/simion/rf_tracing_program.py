@@ -180,10 +180,15 @@ def render_assembly_pulse_controls(plan, *, binding=None, drive, geometry, nativ
     from msplatform.adapters.simion.tracing_program import render_assembly_pulse_selection, render_native_pulse_scalar
     from msplatform.contracts.pulse import validate_pulse_timing
 
-    pulse = drive['pulse']
+    pulse = plan['flight'].get('pulse', drive['pulse'])
     validate_pulse_timing(pulse)
-    if pulse['mode'] != 'timed':
-        raise ValueError('this Assembly representative requires its original timed pulse')
+    held_off = plan['observations'].get('assembly_pulse_pilot') is not None
+    selected = plan.get('pulse_selection_use')
+    if held_off and selected is not None:
+        raise ValueError('held-OFF and selected Assembly pulse controls cannot coincide')
+    expected_pulse = {'mode': 'held_off'} if held_off else (selected['effective_pulse'] if selected else drive['pulse'])
+    if pulse != expected_pulse:
+        raise ValueError('Assembly effective pulse differs from its authored run or held-OFF pilot')
     sources = dict(scalar_adapter_source=native_sources['scalar_field_adapter.lua'],
                    scalar_composer_source=native_sources['split_scalar_field.lua'])
     if scalar_fields is None:
@@ -201,12 +206,15 @@ def render_assembly_pulse_controls(plan, *, binding=None, drive, geometry, nativ
     program = 'simion.workbench_program()\n' + _native_birth_program_prefix(plan, slots)
     program += 'local rf_trajectory_quality='+lua_value(plan['flight']['trajectory_quality'])+'\n'
     program += 'local rf_grouped=nil\nlocal rf_static_operating=true\nlocal rf_committed_observations=true\n'
+    program += 'local rf_request_actual_endpoints='+lua_value(held_off)+'\n'
     program += native_sources['rf_tracing.lua']
     program += '\nlocal assembly_pulse_hook=(function()\n'+native_sources['pulse_timing_hook.lua']+'\nend)()\n'
     program += 'local assembly_waveforms=(function()\n'+native_sources['voltage_waveforms.lua']+'\nend)()\n'
+    timing = ('pulse_mode=function() return 2 end' if held_off else
+              'pulse_mode=function() return 1 end,pulse_time_us='+lua_value(pulse['time_us'])
+              + ',pulse_width_us='+lua_value(pulse['width_us']))
     program += ('local assembly_pulse=assembly_pulse_hook.compile_physical{voltage_waveforms=assembly_waveforms,'
-        'pulse_mode=function() return 1 end,pulse_time_us='+lua_value(pulse['time_us'])
-        + ',pulse_width_us='+lua_value(pulse['width_us'])+'}\n')
+                + timing + '}\n')
     program += 'assembly_pulse.instrument_time_us=single_flight_instrument_time_us\n'
     if scalar_fields is None:
         program += '\nlocal assembly_field=(function()\n'+module+'\nend)().new(assembly_pulse)\n'

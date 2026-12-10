@@ -309,7 +309,13 @@ def read_rf_tracing_facts(log_paths,*,source_rows,source_provenance,flight,batch
                 if row['reason']not in {'unknown','deadline','accepted_cut'}:raise ValueError('RF terminal reason is undeclared')
                 terminals[pid]=row
             elif event=='shared':
-                if row['instrument_time_us']not in flight.get('observation_times_us',[]):raise ValueError('RF shared time is undeclared')
+                candidates = flight.get('observation_times_us', [])
+                if flight.get('actual_observation_endpoints'):
+                    if (row['reason'] not in {'accepted_native_endpoint', 'actual_birth'}
+                            or sum(binary64_serialization_close(row['instrument_time_us'], t) for t in candidates) != 1):
+                        raise ValueError('held-OFF shared observation lacks one actual native endpoint')
+                elif row['instrument_time_us'] not in candidates:
+                    raise ValueError('RF shared time is undeclared')
                 if any(r['particle_id']==pid and r['instrument_time_us']==row['instrument_time_us'] for r in shared):raise ValueError('RF shared state duplicated')
                 shared.append(row)
             elif event=='preaction_contact' and strict_birth_and_observations:
@@ -390,7 +396,8 @@ def read_rf_tracing_facts(log_paths,*,source_rows,source_provenance,flight,batch
                 keys=('instrument_time_us','x_mm','y_mm','z_mm','vx_mm_per_us','vy_mm_per_us','vz_mm_per_us','instance')
                 if any(row[key] != births[pid][key] for key in keys):
                     raise ValueError('actual birth observation differs from native initialize state')
-            elif row['reason']!='accepted_step_linear_interpolation':
+            elif row['reason'] != ('accepted_native_endpoint' if flight.get('actual_observation_endpoints')
+                                   else 'accepted_step_linear_interpolation'):
                 raise ValueError('IP–MR shared observation exceeds native lifetime or method')
         if observation is not None:
             for row in observation['rows']:
