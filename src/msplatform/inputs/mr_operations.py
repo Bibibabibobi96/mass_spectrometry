@@ -6,6 +6,29 @@ from collections.abc import Mapping
 
 
 @dataclass(frozen=True)
+class MrOperatingPointRequest:
+    """Direct MR run or continuation from a completed Store workpoint."""
+
+    assembly_asset_id: str | None = None
+    conditions_asset_id: str | None = None
+    resume: str | None = None
+    oa: Mapping | None = None
+    mirror_field: Mapping | None = None
+    mirror_fit: Mapping | None = None
+    drift_fit: Mapping | None = None
+    transport: Mapping | None = None
+    prism_fit: Mapping | None = None
+    stripe_maximum_trials: int | None = None
+    detector_fit: Mapping | None = None
+
+    def __post_init__(self):
+        if (self.assembly_asset_id is None) != (self.conditions_asset_id is None):
+            raise ValueError("MR design requires both assembly and conditions assets")
+        if self.resume is None and self.assembly_asset_id is None:
+            raise ValueError("a new MR operating point requires a design")
+
+
+@dataclass(frozen=True)
 class MirrorFamilyRequest:
     contract: Path
 

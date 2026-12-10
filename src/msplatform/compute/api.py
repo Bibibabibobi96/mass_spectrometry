@@ -46,7 +46,7 @@ if TYPE_CHECKING:
     from .ion_processor import IonProcessorNativeRequest, IonProcessorWholeUnitReplayRequest
     from msplatform.inputs.mr_operations import (
         BunchPulseScheduleRequest, ExactKOperatingPointRequest, FixedGridVoltageCorrectionRequest,
-        MirrorFamilyRequest, MirrorResponseBasisRequest, MrNativeFamilyRequest,
+        MirrorFamilyRequest, MirrorResponseBasisRequest, MrNativeFamilyRequest, MrOperatingPointRequest,
         SampledMirrorVoltageScreenRequest, StripeOperatingSeedRequest, TimestepConvergenceRequest,
     )
     from .oa_focus import FocusAdjustmentStepRequest, FocusTraceAnalysisRequest
@@ -93,7 +93,7 @@ def calculate(request: OaDesignRequest | ReferenceTraceRequest | ReferenceFieldR
                        | PairedStaticFieldRequest | PairedAcceleratorPulseRequest
                        | TrajectoryAnalysisRequest | TrajectoryComparisonRequest
                        | OaTwoZoneComsolRequest | OaTwoZoneSimionEvaluationRequest
-                       | MirrorFamilyRequest | MirrorResponseBasisRequest | SampledMirrorVoltageScreenRequest
+                       | MirrorFamilyRequest | MirrorResponseBasisRequest | SampledMirrorVoltageScreenRequest | MrOperatingPointRequest
                        | ExactKOperatingPointRequest | StripeOperatingSeedRequest
                        | FixedGridVoltageCorrectionRequest | TimestepConvergenceRequest
                        | BunchPulseScheduleRequest | MrConditionGridRequest | MrNativeFamilyRequest
@@ -324,9 +324,15 @@ def calculate(request: OaDesignRequest | ReferenceTraceRequest | ReferenceFieldR
         return calculate_ideal_rf_mass_filter_analysis(request, **execution_options)
     from msplatform.inputs.mr_operations import (
         BunchPulseScheduleRequest, ExactKOperatingPointRequest, FixedGridVoltageCorrectionRequest,
-        MirrorFamilyRequest, MirrorNativeDiagnosticsRequest, MirrorResponseBasisRequest, SampledMirrorVoltageScreenRequest,
+        MirrorFamilyRequest, MirrorNativeDiagnosticsRequest, MirrorResponseBasisRequest, MrOperatingPointRequest,
+        SampledMirrorVoltageScreenRequest,
         StripeOperatingSeedRequest, TimestepConvergenceRequest,
     )
+    if type(request) is MrOperatingPointRequest:
+        from msplatform.applications.mr_operating_point import run_native_operating_point
+
+        point = run_native_operating_point(request, **execution_options)
+        return {"run_id": point.run_id, "step": point.step.value, "previous_run_id": point.previous_run_id}
     if type(request) is MirrorResponseBasisRequest:
         from msplatform.applications.mr_field_execution import run_mirror_response_basis
         return run_mirror_response_basis(request, **execution_options)

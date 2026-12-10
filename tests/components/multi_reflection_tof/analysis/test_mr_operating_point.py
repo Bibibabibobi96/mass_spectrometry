@@ -10,6 +10,8 @@ from msplatform.applications.mr_operating_point import (
     publish_drift_period_workpoint, publish_sampled_mirror_workpoint, publish_workpoint,
     read_prism_transport_observations, second_prism_seed, solve_mirror_seed, solve_operating_point,
 )
+from msplatform.compute.api import calculate
+from msplatform.inputs.mr_operations import MrOperatingPointRequest
 from msplatform.contracts.rigid_transform import FramedPosition, PlaneSurface, RigidTransform
 
 
@@ -142,14 +144,14 @@ class OperatingPointTests(unittest.TestCase):
                          side_effect=lambda _, start, **inputs: saved.focus_detector(self.design, start)),
         ):
             (Path(folder) / "drift_period.json").write_text('{"reference_particle_id":7}', encoding="utf-8")
-            result = operating.run_native_operating_point(
-                Store(), context=None, approved_native=True, resume=drift_id,
-                transport={"field_request": {}}, prism_fit={}, stripe_maximum_trials=20,
+            request = MrOperatingPointRequest(
+                resume=drift_id, transport={"field_request": {}}, prism_fit={}, stripe_maximum_trials=20,
                 detector_fit={"te1_coordinate": 0., "half_span_mm": .23, "maximum_abs_slope_us_per_mm": .4})
-            self.assertEqual(result.step, Step.DETECTOR_FOCUS)
+            result = calculate(request, artifact_store=Store(), context=None, approved_native=True)
+            self.assertEqual(result["step"], Step.DETECTOR_FOCUS.value)
             self.assertEqual(saved.calls, [Step.FIRST_PRISM, Step.SECOND_PRISM, Step.STRIPE_FOCUS, Step.DETECTOR_FOCUS])
-            self.assertEqual(operating.run_native_operating_point(
-                Store(), context=None, approved_native=True, resume=result.run_id), result)
+            self.assertEqual(calculate(MrOperatingPointRequest(resume=result["run_id"]),
+                artifact_store=Store(), context=None, approved_native=True), result)
             self.assertEqual(len(saved.calls), 4)
 
     def test_native_fresh_entry_keeps_store_limits_and_stops_a_failed_fit(self):
@@ -184,9 +186,10 @@ class OperatingPointTests(unittest.TestCase):
         ):
             store = ArtifactStore(Path(folder), high_water_bytes=200, low_water_bytes=100, safety_bytes=50)
             with self.assertRaisesRegex(ValueError, "unfit measured mirror"):
-                operating.run_native_operating_point(
-                    store, context=None, approved_native=True, design=self.design, mirror_field={}, mirror_fit={},
-                    oa={"request": source_request, "reference_particle_id": 7, "reserve_bytes": 17})
+                calculate(MrOperatingPointRequest(
+                    assembly_asset_id=self.design.assembly_asset_id, conditions_asset_id=self.design.conditions_asset_id,
+                    mirror_field={}, mirror_fit={}, oa={"request": source_request, "reference_particle_id": 7,
+                    "reserve_bytes": 17}), artifact_store=store, context=None, approved_native=True)
             native_oa.assert_called_once_with(source_request, context=None, artifact_root=store.root,
                 high_water_bytes=200, low_water_bytes=100, safety_bytes=50, reserve_bytes=17)
             run, = stalled_runs
