@@ -14,7 +14,7 @@ from uuid import uuid4
 from msplatform.adapters.comsol.assembly_field_solution import validate_solution_readback
 from msplatform.adapters.simion.standalone_pa_composition import HEADER
 from msplatform.adapters.comsol.native_execution import (
-    declare_runtime_files, freeze_native_sources, matlab_text, observe_private_comsol_writer, require_launcher_completion,
+    freeze_native_sources, matlab_text, require_launcher_completion, run_private_comsol_process,
 )
 from msplatform.adapters.comsol.tool_paths import comsol_tool_paths
 from msplatform.contracts.machine_contracts import ContractError
@@ -274,7 +274,7 @@ def execute_export(session: Any, *, source: Any, manifest_record: Mapping[str, A
     bootstrap = session.declare_file(session.log_dir / 'export_world_scalar.bootstrap.log', 'required_evidence')
     completion = session.declare_file(session.log_dir / 'export_world_scalar.launcher.json', 'required_evidence')
     task = session.declare_file(session.input_dir / 'export_world_scalar.m', 'required_evidence')
-    runtime = session.run_dir / 'comsol_runtime' / 'export_world_scalar'; runtime.mkdir(parents=True)
+    runtime = raw_dir / 'export_world_scalar'; runtime.mkdir()
     matlab = launcher.parent.parent / 'matlab'
     call = 'export_assembly_world_scalar_field(' + ','.join(map(matlab_text, (source.data_locations['model'],
         frozen['projection']['path'], frozen['reopen_geometry']['path'], grid_path))) + ',' + str(HEADER.size) + ',' + matlab_text(raw_dir) + ')'
@@ -296,25 +296,14 @@ def execute_export(session: Any, *, source: Any, manifest_record: Mapping[str, A
         '-TaskScript', str(task), '-ReportPath', str(bootstrap), '-StartupAttempts', '1', '-RunId', session.run_id,
         '-RunDir', str(runtime), '-CompletionPath', str(completion)]
     failure_candidates = [report, *(item['report'] for item in batch.values())]
-    primary = None
     try:
-        with observe_private_comsol_writer(session, completion):
-            session.run_process('export_world_scalar', executable=session.context.powershell_executable, arguments=args,
-                                role='COMSOL', stage='solver', limits=limits, immutable_input_records=guards)
+        run_private_comsol_process(session, 'export_world_scalar', completion=completion, bootstrap=bootstrap,
+            executable=session.context.powershell_executable, arguments=args,
+            role='COMSOL', stage='solver', limits=limits, immutable_input_records=guards)
     except BaseException as error:
-        primary = error
         prior = list(getattr(error, 'failure_output_paths', ()))
         error.failure_output_paths = [*prior, *(path for path in failure_candidates if path.is_file())]
         raise
-    finally:
-        try:
-            declare_runtime_files(session, runtime, bootstrap=bootstrap)
-        except BaseException as error:
-            if primary is None:
-                prior = list(getattr(error, 'failure_output_paths', ()))
-                error.failure_output_paths = [*prior, *(path for path in failure_candidates if path.is_file())]
-                raise
-            primary.add_note('COMSOL diagnostic preservation failed: ' + repr(error))
     try:
         require_launcher_completion(completion, session.run_id)
         if 'STATUS=PASS' not in bootstrap.read_text(encoding='utf-8-sig'):

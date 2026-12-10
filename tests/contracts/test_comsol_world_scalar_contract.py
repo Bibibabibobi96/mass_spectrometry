@@ -93,7 +93,7 @@ class WorldScalarTests(unittest.TestCase):
                     (root/'results/export_world_scalar_batch.json').write_text(json.dumps(
                         dict(status='success',scope='assembly_world_scalar_grid_batch',grid_count=1,compute_calls=0)),encoding='utf8')
                 session.run_process=simulate
-                with patch.object(subject,'freeze_native_sources',return_value=(root/'native/launcher.ps1',[])),patch.object(subject,'declare_runtime_files'),patch.object(subject,'require_launcher_completion'),patch.object(subject,'observe_private_comsol_writer',return_value=nullcontext()):
+                with patch.object(subject,'freeze_native_sources',return_value=(root/'native/launcher.ps1',[])),patch('msplatform.adapters.comsol.native_execution.declare_launcher_diagnostics'),patch.object(subject,'require_launcher_completion'),patch('msplatform.adapters.comsol.native_execution.observe_private_comsol_writer',return_value=nullcontext()):
                     if unexpected_compute:
                         with self.assertRaisesRegex(ValueError,'report differs'):
                             subject.execute_export(session,source=source,manifest_record=historical_writer,grid=grid,baseline={'vacuum_domains':[1]},solution_identity=self.solution,limits={},grids={'world':grid},scalar_grid_format=subject.CARTESIAN_SCALAR_GRID_FORMAT)
