@@ -7,7 +7,7 @@
 - 任务分支：`task/architecture-migration-20261202`。本页引用 [51dd6a6c][d-current] 只为定位已核查的历史证据，不代表任务分支现状。D 开始前对照为 [d904f3a5][d-base]；验收时解析实际 HEAD，并记录与结果绑定的完整 SHA。
 - 旧 `src/msplatform/workflows/`、`backends/`、`recipes/` 已无跟踪文件，原 59 条静态诊断已归零。旧目录不存在不等于所有旧名称、动态执行和反向依赖已退役。
 - MR Corridor 主场及窗口已按规范发布 HDF5；RF N100 与 OA 探测器两条链已用 Parquet；MR 已删无消费者的旧 CSV 前置模块，OA 源诊断已区分未观测和适格。本页锚点已实测普通 wheel 离仓的 HDF5 失败续跑，只补缺失单元、已完成不重跑；不代表完整两路或原生验收。
-- **D 未完成，本机 Repository 未放行。** [51dd6a6c 的推送检查][d-push]仅是增量；它不替代以 D0 作对照的累计 Changed。[旧累计 Changed][d-changed]是 59ff6a47 的文档阶段失败，不是该锚点的新结果。[旧版两路离仓安装][d-previous]也不能替代后续提交。最终在同一干净 SHA 上核现行入口、累计 Changed、两路完整离仓、失败恢复及适用原生；本机 Repository 只在独立审核放行后执行。
+- **D 未完成，本机 Repository 未放行。** [bda7dedfe 的 Windows Changed][d-push]通过、Repository 跳过；该次只核推送增量，不替代以 D0 作对照的累计 Changed。[旧累计 Changed][d-changed]是 59ff6a47 的文档阶段失败，不是该锚点的新结果。[旧版两路离仓安装][d-previous]也不能替代后续提交。最终在同一干净 SHA 上核现行入口、累计 Changed、两路完整离仓、失败恢复及适用原生；本机 Repository 只在独立审核放行后执行。
 - 同一实验的几何、位姿、边界和物理输入必须一致。SIMION 和 COMSOL 可以使用不同网格及算法。只判断已提交证据的范围，旧调查不证明现行 OA–SRTOF 装配已经贯通。
 
 ### D0–D6 状态
@@ -62,7 +62,7 @@
 ### 尚未关闭的工作
 
 1. 按实际调用复核余下反向依赖、旧执行和同义或重复实现，连同解决的独立证据记入问题与改进清单。
-2. 核对 RF 与 MR 的原生输入、场和恢复凭据；OA–SRTOF 需复核实际选中 PA、接缝和粒子终态，未抵达不等于该行为通过。
+2. 核对 RF 与 MR 的原生输入、场和恢复凭据。固定版本 `396a8b578` 的 OA–SRTOF SIMION 运行 `particle-tracing/run-0009` 证实三颗离子在脉冲内由 OA 局部 PA 切到背景 PA。表面撞击已观察，电极身份尚未确认；COMSOL 未取得同源追踪结果。两项均不算最终验收。
 3. 同一候选 SHA 做真实 Changed、两路完整离仓安装、适用原生及失败恢复。涉及 Windows 原生运行时，按实际请求复核磁盘准入及受保护输入；不把腾出的空间、交接或排队当验收证据。审批后才运行本机 Repository；不重复执行已知失败且未改变的 SHA。
 
 ### 验证成本与范围
@@ -77,7 +77,7 @@
 
 [d-current]: https://github.com/Bibibabibobi96/mass_spectrometry/commit/51dd6a6c31e77f296528e58491def2bcc9767ada
 [d-changed]: https://github.com/Bibibabibobi96/mass_spectrometry/actions/runs/47707210076
-[d-push]: https://github.com/Bibibabibobi96/mass_spectrometry/actions/runs/47718463764
+[d-push]: https://github.com/Bibibabibobi96/mass_spectrometry/actions/runs/48474194080
 [d-previous]: https://github.com/Bibibabibobi96/mass_spectrometry/commit/45271a166d05102dbd463cf3aaa4b6cb0d1981f0
 [d-early-changed]: https://github.com/Bibibabibobi96/mass_spectrometry/actions/runs/47627866971/job/146013362602
 [d-base]: https://github.com/Bibibabibobi96/mass_spectrometry/blob/d904f3a56fcc0191838a639eab54d9f9cfc80026/docs/development/architecture-migration.md
