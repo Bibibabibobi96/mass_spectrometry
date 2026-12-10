@@ -1382,13 +1382,18 @@ def solve_operating_point(
             position = 0
 
         for step, run in steps[position:]:
-            run_id = run(design, prior)
-            previous_run = prior.run_id if prior else None
-            if not run_id or run_id == previous_run:
-                raise ValueError(f"{step.value} did not publish a new workpoint")
-            point = held.enter_context(hold_workpoint(run_id))
-            if point != Workpoint(run_id, design, step, previous_run):
-                raise ValueError(f"{step.value} did not publish the workpoint required by the next step")
+            try:
+                run_id = run(design, prior)
+                previous_run = prior.run_id if prior else None
+                if not run_id or run_id == previous_run:
+                    raise ValueError(f"{step.value} did not publish a new workpoint")
+                point = held.enter_context(hold_workpoint(run_id))
+                if point != Workpoint(run_id, design, step, previous_run):
+                    raise ValueError(f"{step.value} did not publish the workpoint required by the next step")
+            except (Exception, KeyboardInterrupt) as failure:
+                if prior is not None:
+                    failure.add_note(f"MR resume run_id: {prior.run_id}")
+                raise
             prior = point
 
         assert prior is not None  # The fresh sequence is nonempty.

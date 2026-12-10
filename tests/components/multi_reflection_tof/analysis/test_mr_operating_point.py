@@ -1175,14 +1175,16 @@ class OperatingPointTests(unittest.TestCase):
 
     def test_resume_after_interruption_runs_only_missing_steps(self):
         self.calculations.interrupt_at = Step.SECOND_PRISM
-        with self.assertRaisesRegex(RuntimeError, "operator stopped"):
+        with self.assertRaisesRegex(RuntimeError, "operator stopped") as failure:
             self.solve()
         self.assertEqual(self.calculations.held, set())
         retained = list(self.calculations.runs)
         self.assertEqual([self.calculations.runs[k].step for k in retained], list(Step)[:4])
         self.calculations.interrupt_at = None
         self.calculations.calls.clear()
-        end = self.solve(resume=retained[-1])
+        note, = failure.exception.__notes__
+        self.assertEqual(note, f"MR resume run_id: {retained[-1]}")
+        end = self.solve(resume=note.removeprefix("MR resume run_id: "))
         self.assertEqual(self.calculations.calls, list(Step)[4:])
         self.assertEqual(end.step, Step.DETECTOR_FOCUS)
         self.calculations.calls.clear()
