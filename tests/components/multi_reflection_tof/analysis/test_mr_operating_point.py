@@ -761,10 +761,9 @@ class OperatingPointTests(unittest.TestCase):
             velocity_m_s=[0., 0., -speed], mass_kg=mass, charge_state=1)
         result = {"target_slow_energy_per_charge_v": 5., "reference_state": focus}
         ray = first_prism_seed(result, contract, pose.inverse())
-        self.assertAlmostEqual(ray.prism_bias_v, sqrt(5 * 4000))
+        self.assertEqual(ray.prism_bias_v, 200.)
         self.assertEqual((ray.entry_edge_index, ray.exit_edge_index), (2, 0))
-        with self.assertRaisesRegex(ValueError, "drift-energy target is absent"):
-            first_prism_seed({"reference_state": focus}, contract, pose.inverse())
+        self.assertEqual(ray, first_prism_seed({**result, "target_slow_energy_per_charge_v": 7.}, contract, pose.inverse()))
         focus["position_mm"][1] += 3.
         with self.assertRaisesRegex(ValueError, "reference ray inside the gap"):
             first_prism_seed(result, contract, pose.inverse())

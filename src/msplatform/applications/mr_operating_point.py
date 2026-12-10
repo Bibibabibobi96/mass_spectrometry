@@ -446,7 +446,9 @@ def detector_mirror_direction(store, drift: Workpoint) -> dict:
 
 
 def _prism_seed(state, contract, to_mr, *, prism_name, target_direction):
-    from msplatform.components.multi_reflection_tof.prism_analytic import solve_triangular_prism_seed
+    from msplatform.components.multi_reflection_tof.prism_analytic import (
+        solve_triangular_prism_seed, trace_triangular_hard_boundary_prism,
+    )
     from msplatform.contracts.particle_physics import ELEMENTARY_CHARGE_C
 
     frame = state["frame_id"]
@@ -469,21 +471,22 @@ def _prism_seed(state, contract, to_mr, *, prism_name, target_direction):
     sign = 1 if charge > 0 else -1
     if sign < 0:
         bounds = (-bounds[1], -bounds[0])
+    if target_direction is None:
+        # P1 only seeds the approach to the pre-reflection. The target drift
+        # direction applies after P2, not at the P1 exit.
+        trial = trace_triangular_hard_boundary_prism(
+            triangle, (y, z), (vy, vz), energy, sum(bounds) / 2, charge_sign=sign,
+        )
+        if trial.status != "transmitted" or trial.resulting_unit_direction_yz[1] * vz <= 0:
+            raise ValueError("first-prism discovery seed must transmit toward the pre-reflection")
+        return trial
     return solve_triangular_prism_seed(triangle, (y, z), (vy, vz), target_direction(energy, vz), energy,
                                      charge_sign=sign, voltage_bounds_v=bounds)
 
 
 def first_prism_seed(drift, contract, to_mr):
-    """Seed P1 from the measured focus, tuned drift energy and current geometry."""
-    slow = drift.get("target_slow_energy_per_charge_v")
-    z_sign = contract["prism_transport"]["first_prism"]["entry_reference"]["direction_project"][2]
-
-    def target(energy, _vz):
-        if type(slow) not in (int, float) or not 0 < slow < energy:
-            raise ValueError("first-prism drift-energy target is absent or outside the measured planar energy")
-        return math.sqrt(slow / energy), math.copysign(math.sqrt(1. - slow / energy), z_sign)
-
-    return _prism_seed(drift["reference_state"], contract, to_mr, prism_name="first_prism", target_direction=target)
+    """Seed one P1 trial from the measured focus and authored voltage window."""
+    return _prism_seed(drift["reference_state"], contract, to_mr, prism_name="first_prism", target_direction=None)
 
 
 def prism_transport_observation_planes(physical_model, *, frame_id: str) -> dict[str, PlaneSurface]:
