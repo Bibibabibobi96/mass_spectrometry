@@ -127,8 +127,7 @@ def plan_assembly_pulse_trace(*, particles, geometry, drive, clock_records, prop
         flight['actual_observation_endpoints'] = True
     return dict(rows=rows, native_source_rows=native, source_provenance=provenance, species=species,
         absolute_deadlines_us_by_particle_id=deadlines, flight=flight, observations=copy.deepcopy(observations),
-        expected_operation_ids=('export_background_collision_carrier', 'export_oa_collision_carrier', 'export_tof_collision_carrier',
-                                'build_tracing_iob', 'verify_tracing_iob', 'fly'))
+        expected_operation_ids=('build_tracing_iob', 'verify_tracing_iob', 'fly'))
 
 
 def _split_tracing_contract(geometry: Mapping, propagation: Mapping, observations: Mapping) -> int:

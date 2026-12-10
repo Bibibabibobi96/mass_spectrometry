@@ -1,7 +1,10 @@
 """Pure carrier export plans; inert bytes never qualify native PA behavior."""
+import copy
 from pathlib import Path
 import tempfile
+from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 from msplatform.adapters.simion.tracing_workbench import plan_assembly_pulse_collision_carriers
 from msplatform.io.manifest_records import file_record
 from msplatform.io.scientific_parquet import publish_rows
@@ -76,3 +79,154 @@ class CarrierPlanTests(unittest.TestCase):
         sources = dict(self.sources);sources['oa']=dict(sources['oa'],path=str(self.root/'oa.pa1'))
         with self.assertRaises(ValueError): self.plan(source_records=sources,source_report_binding=sources)
         self.assertFalse((self.root/'run').exists())
+
+
+class CarrierIdentityTests(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        self.roles = ('background', 'oa', 'tof')
+        self.executable = self.root / 'simion.exe'
+        self.executable.write_bytes(b'inert version one')
+        self.compiled = {
+            role: {'rendered': {'dimensions': [3, 3, 3], 'pitch_mm': [1, 1, 1],
+                                'domain': {'minimum_mm': [0, 0, 0], 'maximum_mm': [2, 2, 2]}}}
+            for role in self.roles
+        }
+        self.workpoints = {}
+        for role in self.roles:
+            self.workpoints[role] = {
+                'compiled_record': self.record(role + '-geometry.json'),
+                'witness': self.record(role + '-witness.parquet'),
+                'surface_state': self.record(role + '-surface-state.json'),
+                'raw_definition': self.record(role + '.pa#', 'solver_native_binary'),
+                'projection_mask': self.record(role + '-mask.parquet'),
+                'points': {
+                    'off': {'record': self.record(role + '-off.pa0', 'solver_native_binary'),
+                            'native_surface_record': self.record(role + '-off.pa-surf', 'solver_native_binary')},
+                    'on': {'record': self.record(role + '-on.pa0', 'solver_native_binary')},
+                },
+            }
+
+    def record(self, name, role='required_evidence'):
+        path = self.root / name
+        path.write_bytes(name.encode('ascii'))
+        return file_record(path, role)
+
+    def identity(self, workpoints=None, *, executable=None):
+        from msplatform.applications.simion_tracing_execution import assembly_collision_carrier_identity
+
+        return assembly_collision_carrier_identity(
+            self.compiled, self.workpoints if workpoints is None else workpoints,
+            executable=self.executable if executable is None else executable,
+        )
+
+    def test_identity_ignores_placement_of_identical_files_and_on_endpoint(self):
+        baseline = self.identity()
+        moved = self.root / 'moved'
+        moved.mkdir()
+        def relocate(records):
+            if 'path' in records:
+                source = Path(records['path'])
+                target = moved / source.name
+                target.write_bytes(source.read_bytes())
+                return file_record(target, records['retention_role'])
+            return {key: relocate(value) for key, value in records.items()}
+        alternate = relocate(self.workpoints)
+        endpoint = alternate['oa']['points']['on']['record']
+        other_on = Path(endpoint['path'])
+        other_on.write_bytes(b'different on endpoint')
+        alternate['oa']['points']['on']['record'] = file_record(other_on, endpoint['retention_role'])
+        alternate_exe = moved / self.executable.name
+        alternate_exe.write_bytes(self.executable.read_bytes())
+        self.assertEqual(self.identity(alternate, executable=alternate_exe), baseline)
+
+    def test_collision_authorities_and_executable_invalidate_identity(self):
+        baseline = self.identity()
+        for role, keys in (
+            ('background', ('projection_mask',)),
+            ('oa', ('compiled_record',)),
+            ('oa', ('raw_definition',)),
+            ('tof', ('witness',)),
+            ('tof', ('surface_state',)),
+            ('background', ('points', 'off', 'record')),
+            ('tof', ('points', 'off', 'native_surface_record')),
+        ):
+            with self.subTest(role=role, keys=keys):
+                changed = copy.deepcopy(self.workpoints)
+                target = changed[role]
+                for key in keys[:-1]:
+                    target = target[key]
+                original = target[keys[-1]]
+                path = Path(original['path'])
+                previous = path.read_bytes()
+                try:
+                    path.write_bytes(b'different authority')
+                    target[keys[-1]] = file_record(path, original['retention_role'])
+                    self.assertNotEqual(self.identity(changed), baseline)
+                finally:
+                    path.write_bytes(previous)
+        self.executable.write_bytes(b'inert version two')
+        self.assertNotEqual(self.identity(), baseline)
+
+
+    def test_distinct_cohorts_reuse_one_carrier_and_keep_separate_traces(self):
+        from msplatform.applications import assembly_fields, native_tracing, simion_operations
+        from msplatform.results import artifacts
+
+        declared = {
+            role: {name: {'reference': {'manifest': self.record(f'{role}-{name}-ref.json'),
+                                       'product_id': name}}
+                   for name in ('geometry', 'fields')}
+            for role in self.roles
+        }
+        inputs = {'field_source': {'assembly_workpoints': declared},
+                  'drive': {'groups': {}}, 'numerics': {'tracing': {'simion': {}}},
+                  'gas_environment': {'status': 'vacuum'}, 'gas_data': {}, 'resource_snapshots': {}}
+        context = SimpleNamespace(tools={'simion': self.executable})
+        for name in ('instrument_clock_authority_v1.json', 'instrument_epoch_v1.json'):
+            self.record(name)
+
+        cache = {}
+
+        def cached_stage(name, key, kind, produce):
+            cache_id = (name, key, kind)
+            reused = cache_id in cache
+            if not reused:
+                cache[cache_id] = produce()
+            return cache[cache_id], {'reused': reused, 'task_key': key}
+
+        carrier = object()
+        first_trace, second_trace = object(), object()
+        with (
+            patch.object(native_tracing.native_trace_request, 'NativeTraceRequest', return_value=object()),
+            patch.object(assembly_fields, 'compile_simion_pulse_assembly',
+                         return_value=(self.compiled, dict(zip(self.roles, self.roles, strict=True)))),
+            patch.object(artifacts, 'open_artifact', side_effect=lambda ref, **_: SimpleNamespace(reference=ref)),
+            patch.object(native_tracing, '_flight_request', return_value=({}, {})),
+            patch.object(simion_operations, 'validate_assembly_workpoint_sources', return_value=self.workpoints),
+            patch.object(simion_operations, 'prepare_assembly_collision_carriers', return_value=carrier) as prepare,
+            patch.object(simion_operations, 'trace_assembly_pulse', side_effect=(first_trace, second_trace)) as fly,
+            patch.object(simion_operations, 'build_geometry') as build,
+        ):
+            cohorts = ([{'particle_id': 7}], [{'particle_id': 11}])
+            first, second = [
+                native_tracing._run_simion_assembly_pulse_stages(
+                    inputs, object(), particles, context=context, invoke=lambda produce: produce(),
+                    stage_cache=cached_stage, implementation={}, resources=self.root,
+                )
+                for particles in cohorts
+            ]
+
+        build.assert_not_called()
+        prepare.assert_called_once()
+        self.assertEqual(fly.call_count, 2)
+        self.assertEqual([call.args[1] for call in fly.call_args_list], list(cohorts))
+        self.assertTrue(all(call.kwargs['carriers'] is carrier for call in fly.call_args_list))
+        self.assertIs(first[0], first_trace)
+        self.assertIs(second[0], second_trace)
+        self.assertFalse(first[1]['collision_carriers']['reused'])
+        self.assertTrue(second[1]['collision_carriers']['reused'])
+        self.assertEqual(first[1]['collision_carriers']['task_key'], second[1]['collision_carriers']['task_key'])
+        self.assertNotEqual(first[1]['trace']['task_key'], second[1]['trace']['task_key'])

@@ -674,15 +674,111 @@ def _publish_tracing_collection(session, publication, records, *, execution_ids=
     return metadata
 
 
-def execute_assembly_pulse(session, *, plan, compiled, geometry, workpoints, drive, physical_sha,
-                           limits, allow_asynchronous_io):
-    """Prepare verified collision carriers, cold-open the workbench, then Fly once."""
+def assembly_collision_carrier_identity(compiled, workpoints, *, executable):
+    """Identity of the detached native collision files, not a flight or a voltage waveform."""
+    from msplatform.adapters.simion.resources import native_resource_path
+    from msplatform.io.manifest_records import file_record
+
+    def content(record):
+        return {key: record[key] for key in ('sha256', 'bytes')}
+
+    roles = ('background', 'oa', 'tof')
+    if set(compiled) != set(roles) or set(workpoints) != set(roles):
+        raise ValueError('collision carriers require the three bound Assembly domains')
+    sources = {}
+    for role in roles:
+        item = workpoints[role]
+        off = item['points']['off']
+        sources[role] = dict(geometry=content(item['compiled_record']),
+            off=content(off['record']), surface=content(off['native_surface_record'])
+            if 'native_surface_record' in off else None,
+            witness=content(item['witness']), surface_state=content(item['surface_state']),
+            definition=content(item['raw_definition']))
+    return dict(schema_version=1, role='simion_assembly_collision_carriers', sources=sources,
+        projection_mask=content(workpoints['background']['projection_mask']),
+        executable=content(file_record(executable)),
+        exporter=content(file_record(native_resource_path('export_detached_standalone_pa.lua'))))
+
+
+def execute_assembly_collision_carriers(session, *, compiled, workpoints, identity, limits, allow_asynchronous_io):
+    """Export the three detached carriers once, in their own managed native stage."""
+    from msplatform.adapters.simion.resources import native_resource_path
+    from msplatform.adapters.simion.tracing_workbench import plan_assembly_pulse_collision_carriers
+    from msplatform.io.manifest_records import file_record, freeze_file, verify_record
     from msplatform.io.simion_projected_nodes import read_projected_nodes, write_projected_nodes_wire
+
+    roles = ('background', 'oa', 'tof')
+    executable = session.context.tools['simion']
+    if assembly_collision_carrier_identity(compiled, workpoints, executable=executable) != identity:
+        raise ValueError('collision carrier identity changed before export')
+    off = {role: row['points']['off']['record'] for role, row in workpoints.items()}
+    plan = plan_assembly_pulse_collision_carriers(background_geometry=compiled['background'],
+        source_records=off, source_report_binding=off,
+        source_report_records={role: row['report'] for role, row in workpoints.items()},
+        projection_mask_record=workpoints['background']['projection_mask'], run_directory=session.run_dir)
+    native_dir = session.input_dir/'native_sources'
+    exporter = 'export_detached_standalone_pa.lua'
+    script = session.declare_file(native_dir/exporter, 'required_evidence')
+    script.parent.mkdir(parents=True, exist_ok=True)
+    frozen_script = freeze_file(native_resource_path(exporter), script, retention_role='required_evidence')
+    script_record = file_record(session.canonical_path(script), 'required_evidence')
+    if frozen_script['sha256'] != identity['exporter']['sha256']:
+        raise ValueError('collision exporter changed while being frozen')
+    session.add_input('collision_exporter', script_record)
+    materials = []
+    for path, content in plan.materializations.items():
+        target = session.declare_file(Path(path), 'required_evidence')
+        with target.open('x', encoding='utf-8', newline='\n') as stream:
+            stream.write(content)
+        record = file_record(session.canonical_path(target), 'required_evidence')
+        session.add_input('collision_projection_control', record)
+        materials.append(record)
+    records, outputs = {}, []
+    for role, operation in zip(roles, plan.operations, strict=True):
+        output = session.declare_file(Path(operation['outputs'][0]), 'solver_native_binary')
+        surface = session.declare_file(Path(operation['optional_surface']), 'solver_native_binary')
+        output.parent.mkdir(parents=True, exist_ok=True)
+        source = workpoints[role]['points']['off']
+        inputs = [*operation['immutable_input_records'], script_record, *materials]
+        if 'native_surface_record' in source:
+            inputs.append(source['native_surface_record'])
+        if role == 'background':
+            mask = workpoints[role]['projection_mask']
+            wire = session.native_work_directory() / 'background_projection_mask.csv'
+            verify_record('background collision projection mask', mask)
+            write_projected_nodes_wire(wire, read_projected_nodes(Path(mask['path'])))
+            verify_record('background collision projection mask', mask)
+            operation = dict(operation, arguments=list(operation['arguments']))
+            operation['arguments'][operation['projection_mask_argument_index']] = str(wire)
+            inputs.append(file_record(wire, 'required_evidence'))
+        name = operation['operation_id']
+        argv = tracing_prepare_arguments(operation, native_source_directory=native_dir,
+            resource_names=(exporter,), executable=executable, allow_asynchronous_io=allow_asynchronous_io)
+        session.run_process(name, executable=executable, arguments=argv[1:], role='SIMION',
+            stage=operation['stage'], limits=limits, immutable_input_records=_unique_inputs(inputs),
+            **({'run_in_native_work': True} if role == 'background' else {}))
+        ordinal = session.expected_operation_ids.index(name) + 1
+        require_tracing_workbench_completion((session.log_dir/f'operation_{ordinal:04d}.stdout.log').read_bytes(), operation)
+        if surface.exists() != ('native_surface_record' in source):
+            raise ValueError(f'{role} detached collision surface closure differs')
+        records[role] = file_record(session.canonical_path(output), 'solver_native_binary')
+        outputs.append(str(output))
+        if surface.exists():
+            records[role + '_surface'] = file_record(session.canonical_path(surface), 'solver_native_binary')
+            outputs.append(str(surface))
+    metadata = dict(identity=identity, first_projected_extra=plan.operations[0]['first_projected_extra'])
+    return dict(status='success', summary=dict(collision_carriers=list(roles), refine_calls=0),
+        output_paths=outputs, required_output_paths=outputs, retention_preserve_paths=[],
+        manifest_extra_fields=dict(products=dict(collision_carriers=dict(schema_version=1,
+            kind='geometry_artifact', status='complete', metadata=metadata, data=records))))
+
+
+def execute_assembly_pulse(session, *, plan, compiled, geometry, workpoints, carriers, drive, physical_sha,
+                           limits, allow_asynchronous_io):
+    """Mount Store-owned collision carriers, cold-open the workbench, then Fly once."""
     from msplatform.adapters.simion.resources import native_resource_path
     from msplatform.adapters.simion.rf_tracing_program import render_assembly_pulse_controls
-    from msplatform.adapters.simion.tracing_workbench import (
-        plan_assembly_pulse_collision_carriers, plan_assembly_pulse_tracing_workbench,
-    )
+    from msplatform.adapters.simion.tracing_workbench import plan_assembly_pulse_tracing_workbench
     from msplatform.io.manifest_records import freeze_file
     from msplatform.execution.resources import resource_path
     from msplatform.io.manifest_records import file_record, verify_record
@@ -708,7 +804,7 @@ def execute_assembly_pulse(session, *, plan, compiled, geometry, workpoints, dri
         records[name] = record
         return record
 
-    resource_names = ('export_detached_standalone_pa.lua', 'build_tracing_iob.lua', 'iob_core.lua',
+    resource_names = ('build_tracing_iob.lua', 'iob_core.lua',
         'rf_tracing.lua', 'pulse_timing_hook.lua', 'voltage_waveforms.lua', 'scalar_field_adapter.lua',
         'split_scalar_field.lua', 'native_terminal_recording.lua')
     native_dir = session.input_dir/'native_sources'
@@ -717,26 +813,18 @@ def execute_assembly_pulse(session, *, plan, compiled, geometry, workpoints, dri
     frozen_plan_source = freeze('tracing_plan_source', native_dir / plan_source.name, source=plan_source)
     native_path = native_dir/'native_run_path.lua'
     freeze('resource_native_run_path.lua', native_path, source=resource_path(native_path.name))
-    off = {role: row['points']['off']['record'] for role, row in workpoints.items()}
-    reports = {role: row['report'] for role, row in workpoints.items()}
     solved_records = [record for row in workpoints.values() for point in row['points'].values() for record in point.values()]
     borrowed = [row[key] for row in workpoints.values() for key in ('witness', 'surface_state', 'compiled_record')]
     original_plan_source = file_record(plan_source, 'required_evidence')
     if any(original_plan_source[key] != frozen_plan_source[key] for key in ('bytes', 'sha256')):
         raise ValueError('Assembly pulse tracing plan source copy differs')
     borrowed.extend((original_plan_source, *plan['source_provenance']['clock_records'].values()))
-    from msplatform.applications.assembly_fields import validate_assembly_background_geometry
-    validate_assembly_background_geometry(compiled['background'])
-    carrier = plan_assembly_pulse_collision_carriers(background_geometry=compiled['background'],
-        source_records=off, source_report_records=reports, source_report_binding=off,
-        projection_mask_record=workpoints['background']['projection_mask'], run_directory=session.run_dir)
-
     def materialize(stage, prefix, *, surface_wires=None):
         return {Path(path): freeze(prefix + str(index), Path(path),
                                   text=bind_native_wire_paths(text, surface_wires) if surface_wires else text)
                 for index, (path, text) in enumerate(stage.materializations.items(), 1)}
 
-    def dispatch(operation, inputs, *, restored_controls=(), private_work=False):
+    def dispatch(operation, inputs, *, restored_controls=()):
         name = operation['operation_id']
         argv = tracing_prepare_arguments(operation, native_source_directory=native_dir,
             resource_names=resource_names, executable=executable, allow_asynchronous_io=allow_asynchronous_io)
@@ -748,8 +836,7 @@ def execute_assembly_pulse(session, *, plan, compiled, geometry, workpoints, dri
         failure = None
         try:
             session.run_process(name, executable=executable, arguments=argv[1:], role='SIMION', stage=operation['stage'],
-                                limits=limits, immutable_input_records=immutable,
-                                **({'run_in_native_work': True} if private_work else {}))
+                                limits=limits, immutable_input_records=immutable)
         except BaseException as error:
             failure = error
         for record in restored_controls:
@@ -776,7 +863,7 @@ def execute_assembly_pulse(session, *, plan, compiled, geometry, workpoints, dri
         placement = dict(zip(('x_mm', 'y_mm', 'z_mm'), origin, strict=True), az_deg=0, el_deg=0, rt_deg=0, scale=1)
         spec = workpoints[role]
         if role == 'background':
-            cleared = carrier.operations[0]['first_projected_extra']
+            cleared = carriers.metadata['first_projected_extra']
             node = [cleared[axis + '_gu'] for axis in 'xyz']
             samples = [dict(gu=node, metal=False, potential_v=spec['off_voltages'][cleared['actual_native_id']])]
             # find_at selects the open PA interior. The outer-face condition is
@@ -829,38 +916,13 @@ def execute_assembly_pulse(session, *, plan, compiled, geometry, workpoints, dri
         write_json_atomic(decision, plan['pulse_selection_use'])
         records['pulse_selection_use'] = file_record(session.canonical_path(decision), 'required_evidence')
         session.add_input('pulse_selection_use', records['pulse_selection_use'])
-    materialize(carrier, 'carrier_control_')
-    carrier_records = {}
-    for role, operation in zip(roles, carrier.operations, strict=True):
-        output = session.declare_file(Path(operation['outputs'][0]), 'solver_native_binary')
-        surface = session.declare_file(Path(operation['optional_surface']), 'solver_native_binary')
-        output.parent.mkdir(parents=True, exist_ok=True)
-        source = workpoints[role]['points']['off']
-        export_inputs = [*operation['immutable_input_records']]
-        if 'native_surface_record' in source:
-            export_inputs.append(source['native_surface_record'])
-        if role == 'background':
-            mask = workpoints[role]['projection_mask']
-            wire = session.native_work_directory() / 'background_projection_mask.csv'
-            verify_record('background collision projection mask', mask)
-            write_projected_nodes_wire(wire, read_projected_nodes(Path(mask['path'])))
-            verify_record('background collision projection mask', mask)
-            operation = dict(operation, arguments=list(operation['arguments']))
-            index = operation['projection_mask_argument_index']
-            if operation['arguments'][index] != mask['path']:
-                raise ValueError('Collision carrier cannot replace a different projection mask')
-            operation['arguments'][index] = str(wire)
-            export_inputs.append(file_record(wire, 'required_evidence'))
-        records[role + '_carrier_export'] = dispatch(operation, export_inputs, private_work=(role == 'background'))
-        carrier_records[role] = dict(source_record=file_record(session.canonical_path(output), 'solver_native_binary'))
-        if surface.exists() != ('native_surface_record' in workpoints[role]['points']['off']):
-            raise ValueError(f'{role} detached collision surface closure differs')
-        if surface.exists():
-            carrier_records[role]['surface_record'] = file_record(session.canonical_path(surface), 'solver_native_binary')
-        borrowed.extend(carrier_records[role].values())
-
     for row in instances:
-        row.update(carrier_records[row['role']])
+        role = row['role']
+        row['source_record'] = carriers.data_record(role)
+        borrowed.append(row['source_record'])
+        if role + '_surface' in carriers.data_records:
+            row['surface_record'] = carriers.data_record(role + '_surface')
+            borrowed.append(row['surface_record'])
     workbench = plan_assembly_pulse_tracing_workbench(instances=instances,
         geometry_identity=workpoints['background']['compiled_record'], source_identity=records['source_provenance'],
         cold_probes=probe_specs, run_directory=session.run_dir, program=program,

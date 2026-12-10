@@ -218,14 +218,23 @@ def _run_simion_assembly_pulse_stages(inputs, instrument, particles, *, context,
             raise ValueError('selected Assembly pilot differs from the explicitly declared manifest')
     else:
         selected = None
+    from msplatform.applications.simion_tracing_execution import assembly_collision_carrier_identity
+
+    workpoints = simion.validate_assembly_workpoint_sources(inputs, compiled, geometry, fields)
+    collision_identity = assembly_collision_carrier_identity(compiled, workpoints, executable=context.tools['simion'])
+    carrier_key = canonical_json_sha256(collision_identity)
+    carriers, receipts['collision_carriers'] = stage_cache('collision_carriers', carrier_key, 'geometry_artifact',
+        lambda: invoke(lambda: simion.prepare_assembly_collision_carriers(compiled=compiled, workpoints=workpoints,
+            identity=collision_identity, geometry_sources=geometry, field_sources=fields, context=context)))
     clock_files = dict(clock_authority=file_record(resources/'instrument_clock_authority_v1.json'),
                        instrument_epoch=file_record(resources/'instrument_epoch_v1.json'))
-    trace_key = _trace_cache_key(field_key=canonical_json_sha256(keys), particles=particle_document(particles),
+    trace_key = _trace_cache_key(field_key=canonical_json_sha256(dict(workpoints=keys, collision_carriers=carrier_key)),
+        particles=particle_document(particles),
         propagation=propagation, observations=observations, numerics=inputs['numerics']['tracing']['simion'],
         inputs=inputs, implementation=implementation, tracing_execution={'assembly_pulse_selection': selection}
         if selection is not None else None)
     trajectory, receipts['trace'] = stage_cache('trace', trace_key, 'trajectory_result', lambda: invoke(lambda:
-        simion.trace_assembly_pulse(request, particles, geometry_sources=geometry, field_sources=fields,
+        simion.trace_assembly_pulse(request, particles, geometry_sources=geometry, field_sources=fields, carriers=carriers,
             propagation=propagation, observations=observations, clock_records=clock_files, context=context,
             selected_pilot=selected)))
     return trajectory, receipts
@@ -1358,6 +1367,11 @@ def _execute(store, inputs, context, run_id, work, reservation, source_revision,
                 if assembly_pulse and (tracing_execution or {}).get("assembly_pulse_pilot") is not None:
                     _write(work / "pulse_selection.json", json.loads(trajectory.data_path("pulse_selection").read_text(encoding="utf-8-sig")))
                     account(work)
+                if assembly_pulse:
+                    carrier_owner = batch_receipts['collision_carriers']['producer_owner']
+                    if carrier_owner['kind'] != 'artifact_store_native_stage':
+                        raise ValueError('Assembly collision carriers are not owned by the selected Store')
+                    required_assets.append(carrier_owner['asset_id'])
                 if assembly_pulse and (tracing_execution or {}).get("assembly_pulse_selection") is not None:
                     pilot_owner = batch_receipts['pulse_pilot_reference']['producer_owner']
                     if pilot_owner['kind'] != 'artifact_store_native_stage':

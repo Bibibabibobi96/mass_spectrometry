@@ -824,7 +824,43 @@ def validate_assembly_workpoint_sources(inputs, compiled, geometries, fields):
     return workpoints
 
 
-def trace_assembly_pulse(request: NativeTraceRequest, particles, *, geometry_sources, field_sources,
+def prepare_assembly_collision_carriers(*, compiled, workpoints, identity, geometry_sources, field_sources, context):
+    """Produce a reusable geometry product under the existing native Store owner."""
+    from datetime import datetime
+    from functools import partial
+    from uuid import uuid4
+    from msplatform.adapters.simion import native_completion
+    from msplatform.applications.simion_tracing_execution import execute_assembly_collision_carriers
+    from msplatform.execution.owner import run_managed_stage
+    from msplatform.execution.stage_policy import read_stage_policy
+    from msplatform.io.manifest_records import file_record
+
+    sources = ([(value, 'geometry_artifact') for value in geometry_sources.values()]
+               + [(value, 'field_bundle') for value in field_sources.values()])
+    manifests = [value.reference['manifest'] for value, _ in sources]
+    stage, authority = read_stage_policy(context, 'trace', required_roles=('solver_native_binary',))
+    budget = stage['limits']['transient_run_directory_bytes']
+    ids = tuple('export_' + role + '_collision_carrier' for role in ('background', 'oa', 'tof'))
+    with _native_store_scope(context, None, task_key='simion-assembly-collision-carriers',
+                             budget=budget, sources=sources) as store:
+        result = run_managed_stage(context,
+            descriptor=dict(project='instrument_assembly', mode='collision_carriers', software=['SIMION']),
+            run_id=datetime.now().strftime('%Y%m%d_%H%M%S') + '__simion__collision-' + uuid4().hex[:12],
+            payload=dict(action='prepare_assembly_collision_carriers', carrier_identity=identity),
+            committed_new_bytes=budget, commitment_inputs=[authority, *manifests],
+            retention=stage['artifact_retention'], expected_operation_ids=ids,
+            operation_dependencies={child: [parent] for parent, child in zip(ids, ids[1:], strict=False)},
+            action=partial(execute_assembly_collision_carriers, compiled=compiled, workpoints=workpoints,
+                identity=identity, limits=stage['limits'],
+                allow_asynchronous_io=stage.get('runtime', {}).get('simion_allow_asynchronous_io')),
+            action_record=file_record(Path(execute_assembly_collision_carriers.__code__.co_filename).resolve(), 'required_evidence'),
+            source_references=[{'manifest_record': record} for record in manifests], use_short_execution_path=True,
+            completion_api=lambda: native_completion, artifact_store=store)
+    return artifact_reader.open_artifact({'manifest': result['manifest'], 'product_id': 'collision_carriers'},
+                                         expected_kind='geometry_artifact')
+
+
+def trace_assembly_pulse(request: NativeTraceRequest, particles, *, geometry_sources, field_sources, carriers,
                          propagation, observations, clock_records, context, artifact_store=None, selected_pilot=None):
     """Trace original births through one authenticated three-domain SIMION Assembly."""
     from datetime import datetime
@@ -834,7 +870,9 @@ def trace_assembly_pulse(request: NativeTraceRequest, particles, *, geometry_sou
     from msplatform.adapters.simion.model_execution import _clock_reference
     from msplatform.applications.simion_tracing_plan import plan_assembly_pulse_trace
     from msplatform.applications.assembly_fields import _request_assembly, compile_simion_pulse_assembly
-    from msplatform.applications.simion_tracing_execution import execute_assembly_pulse, resolve_assembly_pulse_selection
+    from msplatform.applications.simion_tracing_execution import (
+        assembly_collision_carrier_identity, execute_assembly_pulse, resolve_assembly_pulse_selection,
+    )
     from msplatform.assembly.detector_surface import resolve_detector_surface
     from msplatform.execution.native_source_guard import registered_store_stage
     from msplatform.execution.owner import run_managed_stage
@@ -856,9 +894,11 @@ def trace_assembly_pulse(request: NativeTraceRequest, particles, *, geometry_sou
                   for role in roles}
     fields = {role: artifact_reader.open_artifact(_artifact_reference(field_sources[role]), expected_kind='field_bundle')
               for role in roles}
+    carriers = artifact_reader.open_artifact(_artifact_reference(carriers), expected_kind='geometry_artifact')
     sources = ([(value, 'geometry_artifact') for value in geometries.values()]
                + [(value, 'field_bundle') for value in fields.values()])
     source_manifests = [value.reference['manifest'] for value, _ in sources]
+    sources.append((carriers, 'geometry_artifact'))
     if selected_pilot is not None:
         if 'assembly_pulse_pilot' in observations:
             raise ValueError('held-OFF and selected Assembly pulse modes are mutually exclusive')
@@ -878,6 +918,12 @@ def trace_assembly_pulse(request: NativeTraceRequest, particles, *, geometry_sou
                              records=clock_records.values(), sources=sources) as store:
         _clock_reference({'drive': drive}, clock_files)
         workpoints = validate_assembly_workpoint_sources(inputs, compiled, geometries, fields)
+        expected_members = set(roles) | {role + '_surface' for role in roles
+            if 'native_surface_record' in workpoints[role]['points']['off']}
+        if (carriers.product_id != 'collision_carriers' or set(carriers.data_records) != expected_members
+                or carriers.metadata.get('identity') != assembly_collision_carrier_identity(
+                    compiled, workpoints, executable=context.tools['simion'])):
+            raise ContractError('collision carriers do not match the bound SIMION geometry and OFF fields')
 
         background = compiled['background']['rendered']
         detector = resolve_detector_surface(instrument, background['physical_members'])
@@ -913,14 +959,17 @@ def trace_assembly_pulse(request: NativeTraceRequest, particles, *, geometry_sou
             run_id=datetime.now().strftime('%Y%m%d_%H%M%S') + '__sim__simion__pulse-' + uuid4().hex[:12],
             payload=dict(action='trace_assembly_pulse', physical_sha256=physical_sha, source_manifests=source_manifests,
                          source_provenance=plan['source_provenance'], particle_rows=plan['rows'], stage_policy=stage),
-            committed_new_bytes=budget, commitment_inputs=[authority, *source_manifests, *clock_records.values()],
+            committed_new_bytes=budget, commitment_inputs=[
+                authority, *source_manifests, carriers.reference['manifest'], *clock_records.values()],
             retention=stage['artifact_retention'], expected_operation_ids=ids,
             operation_dependencies={child: [parent] for parent, child in zip(ids, ids[1:], strict=False)},
             action=partial(execute_assembly_pulse, plan=plan, compiled=compiled, geometry=geometry,
-                workpoints=workpoints, drive=drive, physical_sha=physical_sha,
+                workpoints=workpoints, carriers=carriers, drive=drive, physical_sha=physical_sha,
                 limits=stage['limits'], allow_asynchronous_io=asynchronous),
             action_record=file_record(Path(execute_assembly_pulse.__code__.co_filename).resolve(), 'required_evidence'),
-            source_references=[{'manifest_record': record} for record in source_manifests], use_short_execution_path=True,
+            source_references=[{'manifest_record': record}
+                               for record in (*source_manifests, carriers.reference['manifest'])],
+            use_short_execution_path=True,
             completion_api=lambda: native_completion, artifact_store=store)
     return artifact_reader.open_artifact({'manifest': result['manifest'], 'product_id': 'trajectory'}, expected_kind='trajectory_result')
 
