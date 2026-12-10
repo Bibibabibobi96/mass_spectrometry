@@ -475,7 +475,8 @@ class OperatingPointTests(unittest.TestCase):
                 "initial_states.parquet", "terminal_states.parquet", "events.parquet",
                 "trajectories.h5", "execution.json")}
             trajectory = SimpleNamespace(data_path=paths.__getitem__,
-                                         metadata=dict(frame_id="assembly", second_prism_entry=selector))
+                                         metadata=dict(frame_id="assembly", second_prism_entry=selector,
+                                                       prism_biases_v=[118.5, -129.]))
             triangle = [(19.75, 0.), (20.75, 0.), (19.75, 1.)]
             face = [coord for point in triangle for coord in point]
             physical_model["prisms"]["electrodes"][0].update(
@@ -504,7 +505,8 @@ class OperatingPointTests(unittest.TestCase):
                 patch("msplatform.inputs.mr_physical_model.read_current_physical_model",
                       return_value=SimpleNamespace(document=physical_model)) as read_model,
             ):
-                seed = second_prism_seed(*args)
+                first_bias, seed = second_prism_seed(*args)
+                self.assertEqual(first_bias, 118.5)
                 self.assertAlmostEqual(seed.prism_bias_v, expected_voltage)
                 self.assertAlmostEqual(seed.incident_kinetic_energy_per_charge_v, energy)
                 mount.assert_called_once_with(store, point.design)
@@ -674,7 +676,7 @@ class OperatingPointTests(unittest.TestCase):
                                   required_assets=(assets[2],))
             cold = ArtifactStore(root / "store")
             fitted_reference = dict(manifest=record, product_id="fitted")
-            observation = dict(positive_mirror_turn_y_mm=3.25, tangent_ratio_vy_over_vz=.3, prism_biases_v=[150, -200],
+            observation = dict(positive_mirror_turn_y_mm=3.25, tangent_ratio_vy_over_vz=.3,
                                reference_time_s=2e-6, turn_time_s=3e-6)
             turn = dict(event_kind="mr_phase_origin", particle_id=9, component_id="mr", time_s=3e-6,
                         position_m=[0., .00325, .12], velocity_m_s=[0., 30., 0.])
@@ -683,7 +685,7 @@ class OperatingPointTests(unittest.TestCase):
                            component_id="mr", time_s=2e-6, crossing_direction=1, velocity_m_s=[0., 30., 100.]),
                       turn]
             fitted = SimpleNamespace(producer=trajectory.producer, metadata=dict(
-                trajectory.metadata, post_prism_observation=observation))
+                trajectory.metadata, post_prism_observation=observation, prism_biases_v=[150, -200]))
             with (patch.object(cold, "native_run_status", return_value=dict(state="ready", asset_id=assets[2])),
                   patch("msplatform.applications.mr_condition_sources.registered_native_manifest_record",
                         return_value=record),

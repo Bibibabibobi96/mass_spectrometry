@@ -939,10 +939,10 @@ def trace_prism_transport(context, *, artifact_store, drift, field_manifests, fi
                 raise
             trajectory = traced['manifest_extra_fields']['products']['trajectory']
             # Keep an exact row selector, not a second copy of the trajectory/event table.
-            trajectory['metadata'].update(drift_workpoint=saved.run_id,
+            trajectory['metadata'].update(drift_workpoint=saved.run_id, prism_biases_v=[p1, p2],
                 second_prism_entry={key: event[key] for key in ('particle_id', 'surface_id', 'time_s')})
             if post_prism is not None:
-                trajectory['metadata']['post_prism_observation'] = dict(post_prism, prism_biases_v=[p1, p2])
+                trajectory['metadata']['post_prism_observation'] = post_prism
             return traced
 
         with standalone_native_store(artifact_store, task_key='mr-prism-transport', budget=budget) as owned:
@@ -965,11 +965,12 @@ def trace_prism_transport(context, *, artifact_store, drift, field_manifests, fi
             owned['reported_status'] = result['status']
         reference = dict(manifest=result['manifest'], product_id='trajectory')
         trajectory, asset = hold_first_prism_trajectory(held, artifact_store, reference, drift_run=saved.run_id)
+        applied = trajectory.metadata['prism_biases_v']
+        if applied != [p1, p2]:
+            raise ValueError('recorded P1/P2 voltages differ from the applied pair')
         if trial_prism_biases_v is not None:
             observation = trajectory.metadata['post_prism_observation']
-            if observation['prism_biases_v'] != [p1, p2]:
-                raise ValueError('recorded P1/P2 trial voltages differ from the requested pair')
-            return dict(trajectory=reference, trajectory_asset_id=asset, observation=observation)
+            return dict(trajectory=reference, trajectory_asset_id=asset, observation=observation, prism_biases_v=applied)
         run, work = artifact_store.begin_run()
         with artifact_store.run_writer(run):
             artifact_store.mark_running(run)
@@ -979,7 +980,7 @@ def trace_prism_transport(context, *, artifact_store, drift, field_manifests, fi
 
 
 def fit_prism_transport(
-    context, *, artifact_store, first_prism, seed_prism_biases_v,
+    context, *, artifact_store, first_prism,
     turn_y_tolerance_mm, tangent_ratio_tolerance,
     voltage_relative_step, maximum_trials, approved_native=False, **trace_inputs,
 ):
@@ -989,6 +990,7 @@ def fit_prism_transport(
 
     from msplatform.applications.mr_operating_point import (
         Step, hold_published_workpoint, prism_target_tangent_ratio, publish_second_prism_workpoint,
+        second_prism_seed,
     )
     from msplatform.components.multi_reflection_tof.prism_handoff import audit_two_prism_voltage_definition
     from msplatform.components.multi_reflection_tof.two_prism_transport import two_prism_initial_search_bounds
@@ -1015,9 +1017,10 @@ def fit_prism_transport(
         definition = audit_two_prism_voltage_definition(model)
         bounds = two_prism_initial_search_bounds(model, charge_state=drift_result['reference_state']['charge_state'])
         lower, upper = zip(*bounds, strict=True)
-        seed = tuple(seed_prism_biases_v)
-        if len(seed) != 2 or any(type(value) not in (float, int) or not lo <= value <= hi
-                                 for value, lo, hi in zip(seed, lower, upper, strict=True)):
+        p1, p2 = second_prism_seed(artifact_store, parent)
+        seed = p1, p2.prism_bias_v
+        if any(type(value) not in (float, int) or not lo <= value <= hi
+               for value, lo, hi in zip(seed, lower, upper, strict=True)):
             raise ValueError('P1/P2 seed voltages exceed the declared initial search window')
 
         targets = np.array([definition['target_project_y_mm'], tangent_ratio])
@@ -1032,7 +1035,7 @@ def fit_prism_transport(
                 trial = trace_prism_transport(context, artifact_store=artifact_store, drift=saved,
                     trial_prism_biases_v=pair, approved_native=True, **trace_inputs)
                 measured = trial['observation']
-                if measured['prism_biases_v'] != list(pair):
+                if trial['prism_biases_v'] != list(pair):
                     raise ValueError('MR prism trial observation belongs to a different voltage pair')
                 observed = np.array([measured['positive_mirror_turn_y_mm'], measured['tangent_ratio_vy_over_vz']])
                 if not np.isfinite(observed).all() or observed[1] <= 0.0:

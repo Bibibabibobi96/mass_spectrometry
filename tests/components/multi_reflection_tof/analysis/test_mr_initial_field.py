@@ -199,7 +199,8 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
             self.assertEqual(spec["expected_operation_ids"][0], "raster_world_collision")
             self.assertIs(spec["action"](session), traced)
             self.assertEqual(product["metadata"], dict(second_prism_entry=entry, drift_workpoint="drift",
-                                                       post_prism_observation=dict(post_prism, prism_biases_v=list(trial_pair or (-37., 2.)))))
+                                                       prism_biases_v=list(trial_pair or (-37., 2.)),
+                                                       post_prism_observation=post_prism))
             return dict(status="success", manifest=refs[0])
         with (patch.object(operating, "hold_published_workpoint", return_value=nullcontext(drift)),
               patch.object(operating, "first_prism_seed", return_value=SimpleNamespace(prism_bias_v=-37.)) as seed,
@@ -260,7 +261,8 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
                     fields.trace_prism_transport(context, approved_native=True, trial_prism_biases_v=(5., 27.), **options)
                 self.assertEqual(calls, [])
                 trial = fields.trace_prism_transport(context, approved_native=True, trial_prism_biases_v=trial_pair, **options)
-            self.assertEqual(trial["observation"], dict(post_prism, prism_biases_v=list(trial_pair)))
+            self.assertEqual(trial["observation"], post_prism)
+            self.assertEqual(trial["prism_biases_v"], list(trial_pair))
             self.assertEqual(trial["trajectory_asset_id"], "native-trajectory")
             calls.clear()
             registered.side_effect = refs
@@ -291,7 +293,7 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
         store = Mock()
         store.inspect_run.return_value = self.root
         store.claim_verified.return_value = nullcontext(self.root)
-        options = dict(artifact_store=store, first_prism=first_prism, seed_prism_biases_v=(140., -140.),
+        options = dict(artifact_store=store, first_prism=first_prism,
             turn_y_tolerance_mm=.005, tangent_ratio_tolerance=.0001,
             voltage_relative_step=.001, maximum_trials=24, approved_native=True)
         origin_y = model["dual_stripe_l0"]["theory_function_coordinate_registration"]["function_y_zero_project_y_mm"]
@@ -302,13 +304,16 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
             self.assertIs(inputs["drift"], drift)
             self.assertTrue(inputs["approved_native"])
             requested.append((p1, p2))
-            return {"trajectory": len(requested), "trajectory_asset_id": "sealed", "observation": {
-                "prism_biases_v": [p1, p2], "positive_mirror_turn_y_mm": origin_y + .4*(p1-131.) + .15*(p2+132.),
+            return {"trajectory": len(requested), "trajectory_asset_id": "sealed", "prism_biases_v": [p1, p2],
+                    "observation": {
+                "positive_mirror_turn_y_mm": origin_y + .4*(p1-131.) + .15*(p2+132.),
                 "tangent_ratio_vy_over_vz": .27 + .001*(p1-131.) - .003*(p2+132.),
             }}
 
         with (patch.object(operating, "hold_published_workpoint",
                            side_effect=lambda _store, run: nullcontext({"drift": drift, "first": first_prism}[run])),
+              patch.object(operating, "second_prism_seed", return_value=(140., SimpleNamespace(prism_bias_v=-140.)))
+              as seed,
               patch.object(operating, "publish_second_prism_workpoint", return_value="sealed-fit") as publish,
               patch.object(fields, "trace_prism_transport", side_effect=trace) as measured):
             drift_result.write_text(json.dumps(dict(drift_record, target_tangent_ratio_vy_over_vz=None)),
@@ -318,6 +323,8 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
             measured.assert_not_called()
             drift_result.write_text(json.dumps(drift_record), encoding="utf-8")
             self.assertEqual(fields.fit_prism_transport(SimpleNamespace(), **options), "sealed-fit")
+            seed.assert_called_once_with(store, first_prism)
+            self.assertEqual(requested[0], (140., -140.))
             self.assertEqual(publish.call_args.args, (store, first_prism))
             self.assertEqual(publish.call_args.kwargs["targets"]["tangent_ratio_vy_over_vz"], .27)
             pair = requested[publish.call_args.kwargs["trajectory_reference"] - 1]
@@ -328,8 +335,9 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "exhausted the native trial budget"):
                 fields.fit_prism_transport(SimpleNamespace(), **dict(options, maximum_trials=3))
             self.assertEqual(measured.call_count, 3)
-            measured.side_effect = lambda context, *, trial_prism_biases_v, **inputs: {"observation": {
+            measured.side_effect = lambda context, *, trial_prism_biases_v, **inputs: {
                 "prism_biases_v": list(trial_prism_biases_v),
+                "observation": {
                 "positive_mirror_turn_y_mm": origin_y + trial_prism_biases_v[0] - 140.,
                 "tangent_ratio_vy_over_vz": .27,
             }}
@@ -337,7 +345,7 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
                 fields.fit_prism_transport(SimpleNamespace(), **options)
 
             measured.side_effect = None
-            measured.return_value = {"observation": {"prism_biases_v": [141., -140.]}}
+            measured.return_value = {"observation": {}, "prism_biases_v": [141., -140.]}
             with self.assertRaisesRegex(ValueError, "different voltage pair"):
                 fields.fit_prism_transport(SimpleNamespace(), **options)
             publish.assert_called_once()

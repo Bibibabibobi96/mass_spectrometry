@@ -650,8 +650,16 @@ def _select_prism_entry(events, selector):
     return rows[0]
 
 
+def _applied_prism_biases(trajectory):
+    biases = trajectory.metadata.get("prism_biases_v")
+    if (not isinstance(biases, list) or len(biases) != 2
+            or any(type(value) not in (int, float) or not math.isfinite(value) for value in biases)):
+        raise ValueError("prism trajectory lacks the applied voltage pair")
+    return biases
+
+
 def second_prism_seed(store, first_prism: Workpoint):
-    """Seed P2 from the original ion and its sealed design, without overrides."""
+    """Return the applied P1 voltage and the P2 seed from the original ion."""
     from msplatform.inputs.mr_physical_model import read_current_physical_model
     from msplatform.io.strict_json import load_json_object
 
@@ -666,6 +674,7 @@ def second_prism_seed(store, first_prism: Workpoint):
         ratio = prism_target_tangent_ratio(load_json_object(store.inspect_run(drift.run_id) / "drift_period.json"))
         data = _read_prism_particle_data(trajectory)
         metadata = trajectory.metadata
+        p1, _ = _applied_prism_biases(trajectory)
         entry = _select_prism_entry(data["events"], metadata["second_prism_entry"])
         initial, = (row for row in data["initial_states"] if row["particle_id"] == entry["particle_id"])
         if initial["species_id"] != entry["species_id"] or entry["time_s"] <= initial["time_s"]:
@@ -684,7 +693,7 @@ def second_prism_seed(store, first_prism: Workpoint):
                  if state["frame_id"] == mount.from_frame_id else mount.inverse())
         with store.claim_verified(saved.design.conditions_asset_id) as inputs:
             contract = read_current_physical_model(inputs / "physical_model.json").document
-            return _prism_seed(state, contract, to_mr, prism_name="second_prism", target_direction=target)
+            return p1, _prism_seed(state, contract, to_mr, prism_name="second_prism", target_direction=target)
 
 
 @contextmanager
@@ -713,10 +722,7 @@ def _check_fitted_transport(trajectory, first_trajectory, targets, tolerances):
             raise ValueError(f"fitted prism trajectory does not meet {axis}")
     if min(observation[axes[1]], targets[axes[1]]) <= 0:
         raise ValueError("fitted prism trajectory requires a positive signed direction")
-    biases = observation.get("prism_biases_v")
-    if (not isinstance(biases, list) or len(biases) != 2
-            or any(type(value) not in (int, float) or not math.isfinite(value) for value in biases)):
-        raise ValueError("fitted prism trajectory lacks the measured voltage pair")
+    _applied_prism_biases(trajectory)
     events = _read_prism_particle_data(trajectory)["events"]
     entry = _select_prism_entry(events, entry)
     rows = [row for row in events if row["particle_id"] == particle_id]
