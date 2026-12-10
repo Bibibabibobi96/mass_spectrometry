@@ -238,6 +238,7 @@ segment.terminate()
         args['native_sources']['mirror_cycle_counter.lua'] = (
             RESOURCES / 'mirror_cycle_counter.lua').read_text(encoding='utf-8')
         args['mirror_turn'] = dict(particle_id=91, arm_observation_id='p2_exit', frame_id='world',
+            arm_aperture_mm=dict(x_mm=[-1, 1], y_mm=[0, 2]),
             mirror_regions=dict(negative=dict(z_min_mm=-20, z_max_mm=-10), positive=dict(z_min_mm=10, z_max_mm=20)),
             target_half_oscillation_count=3)
         program, metadata = render(args)
@@ -284,6 +285,9 @@ segment.terminate()
                               turn['vz_mm_per_us'], turn['localization']), (91, 5.5, 12.5, 0, 'linear_bracket'))
             self.assertEqual(facts['observation']['rows'][0]['observation_id'], 'p2_exit')
             self.assertIsNone(run(program, metadata, 'retract')[0])
+            blocked = copy.deepcopy(args)
+            blocked['mirror_turn']['arm_aperture_mm']['x_mm'] = [0, 1]
+            self.assertIsNone(run(*render(blocked))[0])
             args['mirror_turn']['mirror_regions']['positive']['z_min_mm'] = 13
             self.assertIsNone(run(*render(args))[0])
 

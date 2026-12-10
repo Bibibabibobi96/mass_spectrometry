@@ -162,9 +162,12 @@ def _mr_phase_origin(raw, declaration, frame, observation, births, terminals):
     if (position[2] <= 0 or not region['z_min_mm'] <= position[2] <= region['z_max_mm']
             or velocity[1] <= 0 or velocity[2] != 0):
         raise ValueError('MR mirror turn differs from the positive mirror region or direction')
+    aperture = declaration['arm_aperture_mm']
     arm = next((plane for plane in (observation or {}).get('rows', ())
                 if plane['observation_id'] == declaration['arm_observation_id']
-                and plane['particle_id'] == pid and plane['direction'] == 'outward'), None)
+                and plane['particle_id'] == pid and plane['direction'] == 'outward'
+                and plane['vy_mm_per_us'] > 0 and plane['vz_mm_per_us'] > 0
+                and all(aperture[axis][0] < plane[axis] < aperture[axis][1] for axis in ('x_mm', 'y_mm'))), None)
     localization = row['localization']
     if (arm is None or (observation or {}).get('status') != 'complete'
             or not births[pid]['instrument_time_us'] <= arm['instrument_time_us'] <= start

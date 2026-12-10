@@ -278,7 +278,7 @@ end
     observer = 'local assembly_observed_surfaces='+lua_value(surfaces)+'\n'
     if mirror_turn is not None:
         if (not isinstance(mirror_turn, Mapping)
-                or set(mirror_turn) != {'particle_id', 'arm_observation_id', 'frame_id', 'mirror_regions',
+                or set(mirror_turn) != {'particle_id', 'arm_observation_id', 'frame_id', 'mirror_regions', 'arm_aperture_mm',
                                         'target_half_oscillation_count'}
                 or type(mirror_turn['particle_id']) is not int or mirror_turn['particle_id'] not in ids
                 or not isinstance(mirror_turn['frame_id'], str) or not mirror_turn['frame_id']
@@ -287,6 +287,12 @@ end
                        and item['schema_version'] == 3 and item.get('particle_id') == mirror_turn['particle_id']
                        for item in definitions or ()) != 1):
             raise ValueError('MR mirror turn requires an exact native-frame particle and arm-plane binding')
+        aperture = mirror_turn['arm_aperture_mm']
+        if (not isinstance(aperture, Mapping) or set(aperture) != {'x_mm', 'y_mm'}
+                or any(not isinstance(bounds, list) or len(bounds) != 2
+                       or any(type(value) not in (int, float) or not math.isfinite(value) for value in bounds)
+                       or bounds[0] >= bounds[1] for bounds in aperture.values())):
+            raise ValueError('MR arm plane requires a finite open shield aperture')
         plane_emit = "          single_flight_write_trace(string.format('PLANE_OBSERVATION_V1:"
         if program.count(plane_emit) != 1:
             raise ValueError('MR turn arm-plane observation insertion point differs')
@@ -298,7 +304,7 @@ end
         program = program.replace(plane_emit, r"""          local t,x,y,z,vx,vy,vz=
 """+projected_axes.strip().removesuffix(',')+r"""
           if arm_mirror then
-            arm_mirror(plane.observation_id,direction,occurrence,
+            arm_mirror(plane.observation_id,direction,
               {t_us=t,x_mm=x,y_mm=y,z_mm=z,vx_mm_us=vx,vy_mm_us=vy,vz_mm_us=vz})
           end
 """+plane_emit, 1)
@@ -306,9 +312,13 @@ end
         observer += ('local mr_counter_factory=(function()\n'+native_sources['mirror_cycle_counter.lua']
                      +'\nend)()\nlocal mr_turn_config='+lua_value(mirror_turn)+'\n')
         observer += r"""local mr_counter,mr_turn_emitted=nil,false
-local function arm_mirror(id,direction,occurrence,hit)
-  if not mr_counter and id==mr_turn_config.arm_observation_id and direction=='outward' and occurrence==1
-      and single_flight_canonical_particle_id()==mr_turn_config.particle_id then
+local function arm_mirror(id,direction,hit)
+  local aperture=mr_turn_config.arm_aperture_mm
+  if not mr_counter and id==mr_turn_config.arm_observation_id and direction=='outward'
+      and single_flight_canonical_particle_id()==mr_turn_config.particle_id
+      and hit.vy_mm_us>0 and hit.vz_mm_us>0
+      and aperture.x_mm[1]<hit.x_mm and hit.x_mm<aperture.x_mm[2]
+      and aperture.y_mm[1]<hit.y_mm and hit.y_mm<aperture.y_mm[2] then
     mr_counter=mr_counter_factory.new(mr_turn_config.mirror_regions,1,-1,mr_turn_config.target_half_oscillation_count)
     mr_counter:arm_main_drift(hit)
   end

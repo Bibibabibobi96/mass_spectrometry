@@ -170,7 +170,8 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
         traced = dict(status="success", required_output_paths=["fixture"], manifest_extra_fields={
             "products":{"trajectory": product}})
         field_geometry = dict(two_prism_low_field_reference_section=dict(
-            axis="z", open_project_z_interval_mm=[12., 18.], reference_plane_project_z_mm=15.))
+            axis="z", open_project_z_interval_mm=[12., 18.], reference_plane_project_z_mm=15.,
+            transit_aperture_project_mm=dict(x_mm=[-1, 1], y_mm=[0, 2])))
         field_pair = (dict(geometry=field_geometry), object())
         calls = []
         def solve_fields(*args, **kwargs):
@@ -234,6 +235,7 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
             self.assertEqual(phase_origin["particle_id"], 91)
             self.assertEqual(phase_origin["frame_id"], planner.call_args.kwargs["geometry"]["native_frame_id"])
             self.assertEqual(actual_planes["p2_low_field_reference"].center_mm[2], 15.)
+            self.assertEqual(phase_origin["arm_aperture_mm"], {"x_mm": [-1, 1], "y_mm": [0, 2]})
             self.assertIn("mirror_cycle_counter.lua", prepare.call_args.kwargs["native_sources"])
             self.assertEqual(measure.call_args.args[0], session.result_dir / "particle_data")
             self.assertEqual(measure.call_args.kwargs["reference_particle_id"], 91)
@@ -296,7 +298,8 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
 
         model = read_current_physical_model(self.request["physical_model"]["path"]).document
         field = dict(two_prism_low_field_reference_section=dict(
-            axis="z", open_project_z_interval_mm=[9., 11.], reference_plane_project_z_mm=10.))
+            axis="z", open_project_z_interval_mm=[9., 11.], reference_plane_project_z_mm=10.,
+            transit_aperture_project_mm=dict(x_mm=[-1, 1], y_mm=[0, 2])))
         first_plane, first = operating.second_prism_phase_origin_observation(
             model, field, frame_id="fixture", reference_particle_id=691)
         modified = deepcopy(model)

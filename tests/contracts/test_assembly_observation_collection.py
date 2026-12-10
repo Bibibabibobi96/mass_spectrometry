@@ -35,8 +35,10 @@ class AssemblyCollectionTests(unittest.TestCase):
 
     def test_mr_turn_needs_same_particle_crossing_and_continued_native_lifetime(self):
         declaration = dict(frame_id='mr', particle_id=7, arm_observation_id='p2_exit',
+                           arm_aperture_mm=dict(x_mm=[-1, 1], y_mm=[0, 2]),
                            mirror_regions=dict(positive=dict(z_min_mm=8, z_max_mm=12)))
-        plane = dict(observation_id='p2_exit', particle_id=7, direction='outward', instrument_time_us=4.)
+        plane = dict(observation_id='p2_exit', particle_id=7, direction='outward', instrument_time_us=4.,
+                     x_mm=0, y_mm=1, vy_mm_per_us=1, vz_mm_per_us=1)
         turn = dict(ion=1, particle_id=7, instrument_time_us=6., position_mm=[0, 1, 10],
                     velocity_mm_per_us=[0, 2, 0], bracket_start_us=5., bracket_end_us=7.,
                     localization='linear_bracket')
@@ -56,7 +58,7 @@ class AssemblyCollectionTests(unittest.TestCase):
                         dict(bracket_end_us=10), dict(localization='sampled_zero')):
             with self.subTest(changed=changed), self.assertRaises(ValueError):
                 admit([dict(turn, **changed)])
-        for crossing in (dict(plane, particle_id=8), dict(plane, direction='inward')):
+        for crossing in (dict(plane, particle_id=8), dict(plane, direction='inward'), dict(plane, x_mm=2)):
             with self.subTest(crossing=crossing), self.assertRaises(ValueError):
                 admit([turn], crossing=crossing)
         with self.assertRaisesRegex(ValueError, 'duplicated'):
