@@ -586,6 +586,7 @@ if mode=='verify' or mode=='verify_geometry' or mode=='verify_model' or mode=='v
   -- This checks only frozen points, never RF/pulse fields or their continuity.
   local probes=spec.native_priority_occupancy_probes
   assert(type(probes)=='table' and #probes>0,'frozen native priority/occupancy points are required')
+  local find_at=assert(simion.wb.find_at,'native priority/occupancy requires simion.wb.find_at')
   local checked,observed,mismatches=0,0,{}
   for _,probe in ipairs(probes) do
     assert(type(probe.label)=='string' and type(probe.point_mm)=='table'
@@ -595,7 +596,7 @@ if mode=='verify' or mode=='verify_geometry' or mode=='verify_model' or mode=='v
       assert(type(value)=='number' and value==value and math.abs(value)<math.huge,
         'nonfinite priority/occupancy point')
     end
-    local electrode,electric,magnetic=simion.wb:find_at(point[1],point[2],point[3])
+    local electrode,electric,magnetic=find_at(simion.wb,point[1],point[2],point[3])
     local source_index,source,gu,potential,node_electrode
     if probe.expected_node_electrode~=nil then
       assert(type(probe.expected_node_electrode)=='boolean' and probe.basis
