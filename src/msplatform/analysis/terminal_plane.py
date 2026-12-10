@@ -2,9 +2,7 @@
 
 from __future__ import annotations
 
-import argparse
 import csv
-import json
 import math
 from collections import Counter
 from pathlib import Path
@@ -92,38 +90,3 @@ def analyze_terminal_plane(
         "axis_center_mm": [axis_center_x_mm, axis_center_y_mm],
         "transmitted_spatial_distribution": spatial,
     }, transmitted)
-
-
-def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--final-state", required=True, type=Path)
-    parser.add_argument("--source-count", required=True, type=int)
-    parser.add_argument("--pass-code", required=True, type=int)
-    parser.add_argument("--axis-center-x-mm", required=True, type=float)
-    parser.add_argument("--axis-center-y-mm", required=True, type=float)
-    parser.add_argument("--output", required=True, type=Path)
-    parser.add_argument("--transmitted-output", required=True, type=Path)
-    args = parser.parse_args()
-    metrics, transmitted = analyze_terminal_plane(
-        args.final_state,
-        source_count=args.source_count,
-        pass_code=args.pass_code,
-        axis_center_x_mm=args.axis_center_x_mm,
-        axis_center_y_mm=args.axis_center_y_mm,
-    )
-    args.output.parent.mkdir(parents=True, exist_ok=True)
-    args.output.write_text(json.dumps(metrics, indent=2) + "\n", encoding="utf-8")
-    args.transmitted_output.parent.mkdir(parents=True, exist_ok=True)
-    with args.transmitted_output.open("w", encoding="utf-8", newline="") as stream:
-        writer = csv.DictWriter(stream, fieldnames=sorted(REQUIRED_COLUMNS), lineterminator="\n")
-        writer.writeheader()
-        writer.writerows(transmitted)
-    print(
-        "SIMION_TERMINAL_PLANE_ANALYSIS=PASS "
-        f"TRANSMISSION={metrics['transmission_fraction']:.9g}"
-    )
-    return 0
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())
