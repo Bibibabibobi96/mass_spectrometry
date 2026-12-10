@@ -533,6 +533,7 @@ def _post_prism_observations(events, entry: dict, declaration: dict) -> dict | N
     aperture = declaration["arm_aperture_mm"]
     arm = next((row for row in rows if row["event_kind"] == "observation"
                 and row["surface_id"] == declaration["arm_observation_id"]
+                and entry["time_s"] < row["time_s"] < turn["time_s"]
                 and row["crossing_direction"] == 1
                 and all(value > 0.0 for value in row["velocity_m_s"][1:])
                 and all(aperture[axis][0] < coord * 1000.0 < aperture[axis][1]

@@ -426,11 +426,13 @@ class OperatingPointTests(unittest.TestCase):
         turn = dict(particle_id=91, event_kind="mr_phase_origin", time_s=3e-6,
                     position_m=[0., .002, .15], velocity_m_s=[0., 20., 0.], component_id="mr")
         edge = dict(arm, position_m=[.001, .001, .015], time_s=1.5e-6)
-        result = _post_prism_observations([edge, arm, turn], entry, declaration)
+        earlier_pass = dict(arm, time_s=.5e-6, velocity_m_s=[0., 10., 100.])
+        result = _post_prism_observations([earlier_pass, edge, arm, turn], entry, declaration)
         self.assertEqual(result, dict(reference_time_s=2e-6, turn_time_s=3e-6,
                                       tangent_ratio_vy_over_vz=.2, positive_mirror_turn_y_mm=2.))
         self.assertIsNone(_post_prism_observations([arm], entry, declaration))
-        for rows in ([edge, turn], [dict(arm, particle_id=90), turn], [arm, dict(turn, time_s=1.5e-6)]):
+        for rows in ([earlier_pass, turn], [edge, turn], [dict(arm, particle_id=90), turn],
+                     [arm, dict(turn, time_s=1.5e-6)]):
             with self.subTest(rows=rows), self.assertRaisesRegex(ValueError, "ordered post-P2"):
                 _post_prism_observations(rows, entry, declaration)
 
