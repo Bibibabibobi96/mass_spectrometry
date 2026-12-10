@@ -696,8 +696,8 @@ def assembly_collision_carrier_identity(compiled, workpoints, *, executable):
             definition=content(item['raw_definition']))
     return dict(schema_version=1, role='simion_assembly_collision_carriers', sources=sources,
         projection_mask=content(workpoints['background']['projection_mask']),
-        executable=content(file_record(executable)),
-        exporter=content(file_record(native_resource_path('export_detached_standalone_pa.lua'))))
+        executable=content(file_record(executable, 'solver_native_binary')),
+        exporter=content(file_record(native_resource_path('export_detached_standalone_pa.lua'), 'required_evidence')))
 
 
 def execute_assembly_collision_carriers(session, *, compiled, workpoints, identity, limits, allow_asynchronous_io):
