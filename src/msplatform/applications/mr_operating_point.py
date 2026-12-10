@@ -1291,6 +1291,25 @@ def _hold_workpoint_result(store, run: str, *, expected_step: Step | None = None
         yield Workpoint(run, design, step, summary["previous_run_id"]), trajectory
 
 
+def _resolve_refinement_geometry(store, design: Design) -> tuple[dict, float]:
+    from msplatform.adapters.simion.mr_geometry import resolve_mr_geometry
+    from msplatform.assembly.resolve_assembly import read_current_assembly_plan
+    from msplatform.components.multi_reflection_tof.accelerator_requirements import read_accelerator_geometry_authority
+    from msplatform.inputs.mr_physical_model import read_current_physical_model
+    from msplatform.io.strict_json import load_json_object
+
+    with (store.claim_verified(design.assembly_asset_id) as assembly,
+          store.claim_verified(design.conditions_asset_id) as inputs):
+        plan = read_current_assembly_plan(load_json_object(assembly / "composition_plan.json"))
+        oa, = (component for component in plan["components"].values()
+               if component["component_id"] == "orthogonal_accelerator")
+        model = read_current_physical_model(inputs / "physical_model.json").document
+        authority = read_accelerator_geometry_authority(model, component_contract_path=inputs / "oa_component_contract.json",
+                                                        geometry_profile_id=oa["geometry_profile_id"])
+        phase_y_mm = model["mirror"]["theory_requirements"]["real_3d_l0_voltage_family_profile"]["axis_probe_y_mm"]
+        return resolve_mr_geometry(model, accelerator_geometry_authority=authority), phase_y_mm
+
+
 def plan_refined_mirror_field(
     store, workpoint: Workpoint, *, parent_box_mm: list[float], parent_pitch_mm: list[float],
     local_pitches_mm: list[list[float]], margin_mm: float,
@@ -1304,11 +1323,11 @@ def plan_refined_mirror_field(
             raise ValueError("regional mirror field needs the saved sampled mirror or tuned drift result")
         record = "mirror.json" if saved.step is Step.MIRROR else "drift_period.json"
         result = load_json_object(store.inspect_run(saved.run_id) / record)
-        with store.claim_verified(saved.design.assembly_asset_id) as assembly:
-            geometry = load_json_object(assembly / "geometry.json")
+        geometry, phase_y_mm = _resolve_refinement_geometry(store, saved.design)
         return plan_five_region_mirror_grid(
-            geometry, parent_box_mm, parent_pitch_mm=parent_pitch_mm, local_pitches_mm=local_pitches_mm,
-            margin_mm=margin_mm, turn_bands_mm=result["turning_bands_mm"],
+            geometry, parent_box_mm,
+            parent_pitch_mm=parent_pitch_mm, local_pitches_mm=local_pitches_mm,
+            margin_mm=margin_mm, phase_y_mm=phase_y_mm, turn_bands_mm=result["turning_bands_mm"],
         )
 
 

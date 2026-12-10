@@ -1096,6 +1096,22 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'mating faces differ'):
                 operating.resolve_focused_assembly(store, point)
 
+    def test_refined_mesh_reads_the_current_store_design_without_geometry_sidecar(self):
+        from msplatform.storage import ArtifactStore
+
+        store = ArtifactStore(self.root / "store")
+        assembly = store.new_work()
+        (assembly / "composition_plan.json").write_bytes(self.paths["composition_plan"].read_bytes())
+        assembly_id = store.put_asset("geometry", "mirror-grid-assembly", assembly)
+        conditions = store.new_work()
+        for role in ("physical_model", "oa_component_contract"):
+            (conditions / (role + ".json")).write_bytes(Path(self.request[role]["path"]).read_bytes())
+        inputs_id = store.put_asset("conditions", "mirror-grid-conditions", conditions)
+        geometry, phase_y = operating._resolve_refinement_geometry(store, operating.Design(assembly_id, inputs_id))
+        model = read_current_physical_model(Path(self.request["physical_model"]["path"])).document
+        self.assertEqual(geometry, resolve_mr_geometry(model, accelerator_geometry_authority=geometry_authority(model)))
+        self.assertEqual(phase_y, model["mirror"]["theory_requirements"]["real_3d_l0_voltage_family_profile"]["axis_probe_y_mm"])
+
     def test_sampling_ownership_is_derived_on_the_same_physical_lattice(self):
         parent = dict(box_mm=[0, -2, -6, 4, 2, 6], pitch_mm=[1, 1, 1], dimensions=[5, 5, 13])
         local = dict(box_mm=[0, -1, -4, 2, 1, 4], pitch_mm=[.5, .5, .5], dimensions=[5, 5, 17],

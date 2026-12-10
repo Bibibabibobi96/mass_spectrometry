@@ -366,7 +366,7 @@ class OperatingPointTests(unittest.TestCase):
             for role in ("geometry", "conditions", "fields"):
                 work = store.new_work()
                 if role == "geometry":
-                    (work / "geometry.json").write_text(json.dumps(resolved_geometry), encoding="utf-8")
+                    (work / "composition_plan.json").write_text("{}", encoding="utf-8")
                 elif role == "conditions":
                     import msplatform
 
@@ -486,7 +486,10 @@ class OperatingPointTests(unittest.TestCase):
                 self.assertAlmostEqual(result["reduced_period_mm_per_sqrt_v"], pi / sqrt(.32))
                 manifest = json.loads((mirror_root / "run_manifest.json").read_text(encoding="utf-8"))
                 self.assertEqual(set(manifest["required_assets"]), {response_asset, *assets[:2]})
-            refined = plan_refined_mirror_field(cold, mirror_point, **mesh)
+            geometry_resolver = "msplatform.applications.mr_operating_point._resolve_refinement_geometry"
+            with patch(geometry_resolver, return_value=(resolved_geometry, 0.)) as resolver:
+                refined = plan_refined_mirror_field(cold, mirror_point, **mesh)
+                resolver.assert_called_once_with(cold, design)
             self.assertEqual([w["pitch_mm"] for w in refined["windows"]], mesh["local_pitches_mm"])
             self.assertLess(refined["windows"][0]["active_box_mm"][2][0], result["turning_bands_mm"][1][0])
             drift_run, drift_work = cold.begin_run()
@@ -515,9 +518,11 @@ class OperatingPointTests(unittest.TestCase):
                 self.assertEqual(tuned["turning_bands_mm"], [list(band) for band in expected])
             from msplatform.components.multi_reflection_tof.native_field_science import plan_five_region_mirror_grid
             with patch("msplatform.components.multi_reflection_tof.native_field_science.plan_five_region_mirror_grid",
-                       wraps=plan_five_region_mirror_grid) as planner:
+                       wraps=plan_five_region_mirror_grid) as planner, patch(
+                           geometry_resolver, return_value=(resolved_geometry, 3.)):
                 plan_refined_mirror_field(cold, drift, **mesh)
                 self.assertEqual(planner.call_args.kwargs["turn_bands_mm"], tuned["turning_bands_mm"])
+                self.assertEqual(planner.call_args.kwargs["phase_y_mm"], 3.)
             with self.assertRaisesRegex(ValueError, "saved sampled mirror"):
                 plan_refined_mirror_field(cold, point, **mesh)
             (published / "oa_focus.json").write_text("{}", encoding="utf-8")
