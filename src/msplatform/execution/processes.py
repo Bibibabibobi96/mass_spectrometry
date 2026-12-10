@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 from pathlib import Path
 import subprocess
@@ -423,7 +424,8 @@ def _interpret_batch_result(output: bytes, errors: bytes, returncode: int) -> di
         if len(lines) != 1:
             raise ValueError('no unique batch receipt')
         receipt = json.loads(lines[0])
-        if (not isinstance(receipt, dict) or set(receipt) != {'observations','attempts','not_started','error','host_release'}
+        if (not isinstance(receipt, dict)
+                or set(receipt) - {'initial_observation'} != {'observations','attempts','not_started','error','host_release'}
                 or not isinstance(receipt['observations'], dict) or not isinstance(receipt['not_started'], list)
                 or not isinstance(receipt['attempts'], list)):
             raise ValueError('batch result fields differ')
@@ -468,12 +470,15 @@ def _interpret_batch_result(output: bytes, errors: bytes, returncode: int) -> di
 def run_observed_process_group(context: ExecutionContext, *, specifications: Sequence[Mapping[str, Any]],
                                dispatch_plan: Mapping[str, Any], run_directory: Path, usage_path: Path,
                                role: str, stage: str, run_id: str, observed_operation_id: str | None = None,
-                               immutable_input_records: Sequence[Mapping[str, Any]] = ()) -> dict[str, Any]:
+                               immutable_input_records: Sequence[Mapping[str, Any]] = (),
+                               observation_only: bool = False) -> dict[str, Any]:
     """Transport a fixed-unit group to the sole existing installed dispatcher.
 
     There is no Python pool, retry, resource policy or lifecycle here. An observed
-    operation is the real largest missing unit from the existing fixed planner.
-    Native/semantic completion remains the consuming backend's responsibility.
+    recovery operation is the real largest missing fixed unit. Observation-only
+    runs one cold prefix to exit and returns the installed observer's metrics, so
+    the caller can declare the unseen tail afterwards. Native/semantic completion
+    remains the consuming backend's responsibility.
     """
     from msplatform.execution.recorded_file_removal import write_json_atomic
     inherited_host_token(context)
@@ -504,7 +509,22 @@ def run_observed_process_group(context: ExecutionContext, *, specifications: Seq
                      'scheduler_batch':dict(spec['scheduler_batch'])})
     if dispatch_plan.get('role') != 'simion_repository_dispatch_plan':
         raise ValueError('batch requires the existing repository dispatch plan')
-    if observed_operation_id is not None:
+    if type(observation_only) is not bool:
+        raise ValueError('observation_only requires a boolean')
+    if observation_only:
+        estimation = dispatch_plan.get('estimation', {})
+        waves = dispatch_plan.get('waves', [])
+        if (role != 'SIMION' or dispatch_plan.get('schema_version') != 3 or estimation.get('kind') != 'initial_observation'
+                or 'recovered_missing_observation' in estimation or len(rows) != 1 or observed_operation_id not in seen
+                or len(waves) != 1 or waves[0].get('coverage') != 'initial_observation_only'):
+            raise ValueError('observation-only requires the sole cold SIMION prefix of an initial-observation plan')
+        first = waves[0].get('batches', [])
+        unit = rows[0]['scheduler_batch']
+        if len(first) != 1 or not first[0] or any(
+                key not in unit or type(unit[key]) is not type(value) or unit[key] != value
+                for key, value in first[0].items()):
+            raise ValueError('observation-only operation differs from the planned first batch')
+    elif observed_operation_id is not None:
         if observed_operation_id not in seen or dispatch_plan.get('estimation',{}).get('recovered_missing_observation') is not True:
             raise ValueError('observed operation requires the existing fixed-partition missing-unit observation plan')
     records, paths = [], set()
@@ -523,11 +543,30 @@ def run_observed_process_group(context: ExecutionContext, *, specifications: Seq
         run_directory=str(run_directory),usage_path=str(usage_path),role=role,stage=stage,run_id=run_id,
         immutable_input_records=records,context={name:str(getattr(context,name)) for name in
             ('workspace','python_executable','host_state_path','policy_path')})
+    if observation_only:
+        request['observation_only'] = True
     def checked(output, errors, returncode):
         receipt = _interpret_batch_result(output,errors,returncode)
         completed = set(receipt['observations'])
         pending = receipt['not_started']
         if len(pending) != len(set(pending)) or completed.intersection(pending) or completed.union(pending) != seen:
             raise ProcessExecutionError('Batch result does not cover its exact declared operations',receipt)
+        if observation_only:
+            initial = receipt.get('initial_observation')
+            memory = ('observed_peak_process_tree_managed_memory_bytes', 'available_memory_bytes', 'total_physical_memory_bytes')
+            cpu = ('observed_process_cpu_percent', 'observed_background_cpu_percent')
+            attempts = receipt['attempts']
+            attempt = attempts[0] if len(attempts) == 1 else None
+            if (not isinstance(initial, dict) or set(initial) != {'operation_id', *memory, *cpu}
+                    or initial['operation_id'] != observed_operation_id
+                    or any(type(initial[key]) is not int or initial[key] <= 0 for key in memory)
+                    or initial['available_memory_bytes'] > initial['total_physical_memory_bytes']
+                    or any(type(initial[key]) not in (float, int) or not math.isfinite(initial[key]) or initial[key] < 0 for key in cpu)
+                    or not isinstance(attempt, dict) or attempt.get('operation_id') != observed_operation_id
+                    or attempt.get('attempt') != 1 or attempt.get('pressure_terminated') is not False
+                    or attempt.get('observation') != receipt['observations'][observed_operation_id]):
+                raise ProcessExecutionError('Invalid stopped SIMION initial observation', receipt)
+        elif 'initial_observation' in receipt:
+            raise ProcessExecutionError('Unexpected SIMION initial observation', receipt)
         return receipt
     return _invoke_process_owner(context,request,'batch_process_owner.ps1',checked)

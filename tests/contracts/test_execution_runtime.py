@@ -991,6 +991,70 @@ class NormalOwnerTests(unittest.TestCase):
                 work = store.root/store.run_status(scope['parent_run_id'])['work_path']
                 (work/'result.json').write_text('{}', encoding='utf-8')
 
+    @unittest.skipUnless(os.name == "nt" and shutil.which("pwsh"), "Windows PowerShell execution required")
+    def test_adaptive_owner_preserves_initial_request_and_cold_reads_actual_tail(self):
+        from msplatform.execution import owner
+        from msplatform.execution.native_source_guard import guard_ready_store_evidence
+        from msplatform.execution.run_session import effective_stage_operation_ids
+        from msplatform.io.manifest_records import file_record
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            context = self._context(root)
+            initial = []
+            def action(session):
+                initial.append(session.execution_request.read_bytes())
+                options = dict(executable=Path(sys.executable), arguments=["-c", "print('inert')"],
+                               role="GATE", stage="software_tests", limits=None)
+                with self.assertRaisesRegex(ValueError, "completed prefix"):
+                    session.append_adaptive_operations(["tail"], {"tail": ["first"]})
+                with self.assertRaisesRegex(ValueError, "undeclared"):
+                    session.run_process("tail", **options)
+                session.run_process("first", **options)
+                with self.assertRaisesRegex(ValueError, "Adaptive tail"):
+                    session.append_adaptive_operations(["tail"], {"tail": ["tail"]})
+                session.append_adaptive_operations(["tail"], {"tail": ["first"]})
+                with self.assertRaisesRegex(ValueError, "one declaration"):
+                    session.append_adaptive_operations(["extra"], {"extra": ["tail"]})
+                session.run_process("tail", **options)
+                return self._action(session)
+
+            args = dict(self._arguments(root, action), adaptive_operations=True, expected_operation_ids=["first"])
+            with patch.dict(os.environ, {"MASS_SPECTROMETRY_HOST_RESOURCE_TOKEN": ""}), patch(
+                    "msplatform.execution.capacity_policy.load_capacity_policy", return_value=self._policy()):
+                result = owner.run_managed_stage(context, **args)
+            manifest_record = result["manifest"]
+            path = Path(manifest_record["path"]).parent
+            self.assertEqual((path/"inputs/execution_request.json").read_bytes(), initial[0])
+            request = json.loads(initial[0])
+            self.assertEqual(request["expected_operation_ids"], ["first"])
+            completion = json.loads((path/"results/execution_completion.json").read_text(encoding="utf-8"))
+            self.assertEqual([row["operation_id"] for row in completion["writer_completion"]["operations"]],
+                             ["first", "tail"])
+            with (patch("msplatform.execution.capacity_policy.load_capacity_policy", return_value=self._policy()),
+                  self._source_scope(args["artifact_store"], manifest_record),
+                  guard_ready_store_evidence(args["artifact_store"], manifest_record) as (manifest, _)):
+                self.assertIn(completion["adaptive_operation_plan"], manifest["outputs"])
+
+            absent = dict(completion)
+            del absent["adaptive_operation_plan"]
+            with self.assertRaisesRegex(ValueError, "plan is missing"):
+                effective_stage_operation_ids(path, request, absent)
+            with self.assertRaisesRegex(ValueError, "Static stage"):
+                effective_stage_operation_ids(path, dict(request, adaptive_operations=False), completion)
+            plan_path = Path(completion["adaptive_operation_plan"]["path"])
+            plan = json.loads(plan_path.read_text(encoding="utf-8"))
+            plan["prefix_completion_sha256"] = "0" * 64
+            plan_path.write_text(json.dumps(plan), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "does not bind"):
+                effective_stage_operation_ids(path, request,
+                    dict(completion, adaptive_operation_plan=file_record(plan_path, "required_evidence")))
+            with (patch("msplatform.execution.capacity_policy.load_capacity_policy", return_value=self._policy()),
+                  self.assertRaises((AssertionError, ValueError, OSError)),
+                  self._source_scope(args["artifact_store"], manifest_record),
+                  guard_ready_store_evidence(args["artifact_store"], manifest_record)):
+                self.fail("changed adaptive operation plan was admitted by the cold reader")
+
     def test_store_scope_is_required_and_standalone_rejects_legacy_protection(self):
         from msplatform.execution import owner
         from msplatform.storage import ArtifactStore

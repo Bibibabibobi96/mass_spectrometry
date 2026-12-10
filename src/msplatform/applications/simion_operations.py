@@ -872,7 +872,7 @@ def trace_assembly_pulse(request: NativeTraceRequest, particles, *, geometry_sou
     from msplatform.applications.simion_tracing_plan import plan_assembly_pulse_trace
     from msplatform.applications.assembly_fields import _request_assembly, compile_simion_pulse_assembly
     from msplatform.applications.simion_tracing_execution import (
-        assembly_collision_carrier_identity, assembly_fly_applicability, automatic_fly_batch_counts,
+        adaptive_fly_prefix, assembly_collision_carrier_identity, assembly_fly_applicability, initial_fly_partition,
         execute_assembly_pulse, resolve_assembly_pulse_selection,
     )
     from msplatform.assembly.detector_surface import resolve_detector_surface
@@ -955,28 +955,31 @@ def trace_assembly_pulse(request: NativeTraceRequest, particles, *, geometry_sou
             plan['pulse_selection_use'] = selected
             plan['flight']['pulse'] = selected['effective_pulse']
             source_manifests.append(reference)
+        counts, initial_dispatch = (), None
         if parallel:
             from msplatform.adapters.simion.tracing_units import partition_tracing_units
 
             if any(spec.get('schema_version') == 3 for spec in observations['plane_observations']):
                 raise ContractError('parallel Assembly pulse tracing does not partition particle-specific plane observations')
-            counts = automatic_fly_batch_counts(plan, assembly_fly_applicability(plan, physical_sha), dispatch_profiles)
+            counts, initial_dispatch = initial_fly_partition(plan, assembly_fly_applicability(plan, physical_sha), dispatch_profiles)
             if counts:
                 plan.update(partition_tracing_units(plan, batch_counts=counts))
-        ids = plan['expected_operation_ids']
+        ids, dependencies = adaptive_fly_prefix(plan, initial_dispatch)
         result = run_managed_stage(context,
             descriptor=dict(project='instrument_assembly', mode='assembly_pulse_tracing', software=['SIMION']),
             run_id=datetime.now().strftime('%Y%m%d_%H%M%S') + '__sim__simion__pulse-' + uuid4().hex[:12],
             payload=dict(action='trace_assembly_pulse', physical_sha256=physical_sha, source_manifests=source_manifests,
                          source_provenance=plan['source_provenance'], particle_rows=plan['rows'], stage_policy=stage,
-                         **({'parallel': True, 'unit_size': plan['unit_size'], 'dispatch_profiles': list(dispatch_profiles)} if parallel else {})),
+                         **({'parallel': True, 'dispatch_profiles': list(dispatch_profiles)} if parallel else {}),
+                         **({'initial_dispatch': initial_dispatch} if initial_dispatch is not None else
+                            {'batch_counts': counts} if counts else {})),
             committed_new_bytes=budget, commitment_inputs=[
                 authority, *source_manifests, carriers.reference['manifest'], *clock_records.values()],
             retention=stage['artifact_retention'], expected_operation_ids=ids,
-            operation_dependencies=plan['operation_dependencies'],
+            operation_dependencies=dependencies, adaptive_operations=initial_dispatch is not None,
             action=partial(execute_assembly_pulse, plan=plan, compiled=compiled, geometry=geometry,
                 workpoints=workpoints, carriers=carriers, drive=drive, physical_sha=physical_sha,
-                limits=stage['limits'], allow_asynchronous_io=asynchronous, dispatch_profiles=dispatch_profiles),
+                limits=stage['limits'], allow_asynchronous_io=asynchronous, dispatch_profiles=dispatch_profiles, initial_dispatch=initial_dispatch),
             action_record=file_record(Path(execute_assembly_pulse.__code__.co_filename).resolve(), 'required_evidence'),
             source_references=[{'manifest_record': record}
                                for record in (*source_manifests, carriers.reference['manifest'])],
@@ -1455,12 +1458,12 @@ def _trace(fields: OpenedArtifact | Mapping[str, Any],
     if type(parallel) is not bool or (parallel and (unit_size is not None or recovery is not None)):
         raise ContractError('parallel tracing cannot change a fixed recovery partition')
     graph = plan_tracing_execution(model, **planning)
-    batch_counts, dispatch_identity = (), None
+    batch_counts, dispatch_identity, initial_dispatch = (), None, None
     if parallel:
-        from msplatform.applications.simion_tracing_execution import automatic_fly_batch_counts
+        from msplatform.applications.simion_tracing_execution import initial_fly_partition
 
         dispatch_identity = tracing_applicability(graph)
-        batch_counts = automatic_fly_batch_counts(graph, dispatch_identity, profiles)
+        batch_counts, initial_dispatch = initial_fly_partition(graph, dispatch_identity, profiles)
         if batch_counts:
             planning['batch_counts'] = batch_counts
             graph = plan_tracing_execution(model, **planning)
@@ -1578,6 +1581,9 @@ def _trace(fields: OpenedArtifact | Mapping[str, Any],
         guarded_records.extend([birth_authority['manifest'], *birth_authority['records'].values()])
     if hs1_request is not None:
         guarded_records.extend([hs1_request['vendor_record'], hs1_request['environment_record']])
+    from msplatform.applications.simion_tracing_execution import adaptive_fly_prefix
+
+    ids, dependencies = adaptive_fly_prefix(graph, initial_dispatch)
     with _native_store_scope(context, artifact_store, task_key='standalone-simion-trace',
             budget=stage['limits']['transient_run_directory_bytes'], sources=store_sources,
             records=guarded_records, recovery=recovery) as store:
@@ -1589,7 +1595,8 @@ def _trace(fields: OpenedArtifact | Mapping[str, Any],
                 propagation=copy.deepcopy(dict(propagation)), observations=copy.deepcopy(dict(observations)),
                 numerics=copy.deepcopy(dict(numerics)),
                 unit_size=unit_size, recovery_reference=recovery, dispatch_profiles=copy.deepcopy(profiles),
-                **({'batch_counts': batch_counts, 'dispatch_identity': dispatch_identity} if batch_counts else {}),
+                **({'initial_dispatch': initial_dispatch, 'dispatch_identity': dispatch_identity} if initial_dispatch is not None else
+                   {'batch_counts': batch_counts, 'dispatch_identity': dispatch_identity} if batch_counts else {}),
                 **({'scalar_field_basis': graph['scalar_field_basis']} if scalar_field_basis is not None else {}),
                 **({'birth_source_authority': birth_authority} if birth_authority is not None else {}),
                 **({'hs1_identity': graph['hs1_identity'], 'hs1_vendor_record': dict(hs1_request['vendor_record']),
@@ -1597,8 +1604,8 @@ def _trace(fields: OpenedArtifact | Mapping[str, Any],
                 stage_policy=stage),
             committed_new_bytes=stage["limits"]["transient_run_directory_bytes"],
             commitment_inputs=commitment_inputs, retention=stage["artifact_retention"],
-            expected_operation_ids=tuple(graph["expected_operation_ids"]),
-            operation_dependencies=graph["operation_dependencies"],
+            expected_operation_ids=ids, operation_dependencies=dependencies,
+            adaptive_operations=initial_dispatch is not None,
             action=partial(execute_tracing, fields_reference=source, particles=packet,
                 tracing_identity=tracing_applicability, recovery_preparer=prepare_tracing_recovery_for_session,
                 rf_field_binding=bind_rf_tracing_fields, neutral_field_binding=bind_neutral_tracing_fields,
@@ -1610,7 +1617,7 @@ def _trace(fields: OpenedArtifact | Mapping[str, Any],
                 propagation=graph["propagation"], observations=graph["observations"], numerics=graph["numerics"],
                 limits=stage["limits"],
                 unit_size=unit_size, recovery_reference=recovery, dispatch_profiles=profiles,
-                batch_counts=batch_counts, dispatch_identity=dispatch_identity,
+                batch_counts=batch_counts, dispatch_identity=dispatch_identity, initial_dispatch=initial_dispatch,
                 **({'birth_source_authority': birth_authority} if birth_authority is not None else {}),
                 **({'focus_testplane_record': focus_testplane_record, 'focus_authority_validator': validate_focus_authority}
                        if focus_testplane_record is not None else {}),

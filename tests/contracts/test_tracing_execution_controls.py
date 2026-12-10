@@ -85,21 +85,48 @@ class TracingExecutionControlsTests(unittest.TestCase):
 
     def test_auto_partition_uses_dispatch_and_keeps_original_ordinals(self):
         from msplatform.adapters.simion.tracing_units import partition_tracing_units
-        from msplatform.applications.simion_tracing_execution import _fixed_fly_dispatch, automatic_fly_batch_counts
+        from msplatform.applications.simion_tracing_execution import (
+            _fixed_fly_dispatch, adaptive_fly_prefix, initial_fly_partition, observe_first_fly,
+        )
+        from unittest.mock import Mock
 
         plan = {"rows": [{"particle_id": 1000 + 3*i} for i in range(23)],
                 "numerics": {"trajectory_quality": 0}}
-        counts = automatic_fly_batch_counts(plan, "a" * 64, ())
-        self.assertEqual(counts, (3, 3, 3, 3, 3, 3, 3, 2))
+        counts, initial = initial_fly_partition(plan, "a" * 64, ())
+        self.assertEqual(counts, (3, 20))
         plan.update(partition_tracing_units(plan, batch_counts=counts))
-        dispatch, observer = _fixed_fly_dispatch(plan, "a" * 64, (), plan["units"])
-        self.assertEqual(observer, plan["units"][0]["operation_ids"][2])
-        self.assertEqual(dispatch["estimation"]["kind"], "initial_observation")
-        self.assertEqual(dispatch["waves"][0]["batches"][0]["count"], counts[0])
+        first = plan["units"][0]
+        ids, predecessors = adaptive_fly_prefix(plan, initial)
+        self.assertEqual(ids, tuple(first["operation_ids"]))
+        self.assertNotIn(plan["units"][1]["operation_ids"][0], predecessors)
+
+        spec = dict(operation_id=ids[-1], scheduler_batch=first["scheduler_batch"])
+        gib = 1024**3
+        sample = dict(operation_id=ids[-1], observed_peak_process_tree_managed_memory_bytes=gib,
+            available_memory_bytes=20*gib, total_physical_memory_bytes=32*gib,
+            observed_process_cpu_percent=10.0, observed_background_cpu_percent=1.0)
+        session = Mock(operation_dependencies=predecessors)
+        session.run_process_group.return_value = {"initial_observation": sample,
+                                                  "observations": {ids[-1]: {"exit_code": 0}}}
+        def append(tail, dependencies):
+            self.assertTrue(tail)
+            session.operation_dependencies.update(dependencies)
+        session.append_adaptive_operations.side_effect = append
+        initial["host"]["logical_processors"] = 8
+        measured = observe_first_fly(session, plan, initial, spec, ())
+        self.assertGreater(len(plan["units"]), 2)
+        self.assertEqual(plan["units"][0], first)
+        self.assertEqual(measured["waves"][0]["batches"], [unit["scheduler_batch"] for unit in plan["units"]])
         self.assertEqual([value for unit in plan["units"] for value in unit["expected_particle_ids"]],
                          [row["particle_id"] for row in plan["rows"]])
-        self.assertEqual(len({unit["operation_ids"][2] for unit in plan["units"]}), len(plan["units"]))
-        self.assertEqual(automatic_fly_batch_counts(dict(plan, rows=plan["rows"][:1]), "a" * 64, ()), ())
+        self.assertEqual(session.run_process_group.call_args.args[0], [spec])
+        for unit in plan["units"][1:]:
+            self.assertEqual(session.operation_dependencies[unit["operation_ids"][0]], [ids[-1]])
+        session.run_process_group.return_value["initial_observation"] = None
+        with self.assertRaisesRegex(ValueError, "resource observations"):
+            observe_first_fly(session, plan, initial, spec, ())
+        session.append_adaptive_operations.assert_called_once()
+        self.assertEqual(initial_fly_partition(dict(plan, rows=plan["rows"][:1]), "a" * 64, ()), ((), None))
 
         from msplatform.execution import simion_dispatch as scheduler
         identity = dict(solver="SIMION", field_kind="electrostatic", case_input_sha256="a" * 64,
@@ -113,7 +140,8 @@ class TracingExecutionControlsTests(unittest.TestCase):
                 total_physical_memory_bytes=200000, logical_processors=4, **kwargs))
 
         with patch.object(scheduler, "plan_simion_dispatch", side_effect=stable_host):
-            unequal = automatic_fly_batch_counts(plan, "a" * 64, [profile])
+            unequal, observation = initial_fly_partition(plan, "a" * 64, [profile])
+            self.assertIsNone(observation)
             self.assertGreater(len(unequal), 1)
             self.assertNotEqual(min(unequal), max(unequal))
             partitioned = dict(plan)

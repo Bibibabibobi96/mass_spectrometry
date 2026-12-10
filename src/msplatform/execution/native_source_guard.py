@@ -321,7 +321,9 @@ def _guard_store_stage_evidence(store, manifest_record: Mapping[str, Any], *, re
             historical_reason = str(completion.get('exception') or status)
             if row[4] != reason and (version != 1 or row[4] != historical_reason):
                 raise ValueError('stage writer completion differs')
-        if ready or scientific:
+        adaptive = ("adaptive_operation_plan" in completion
+                    or (path.parent / "inputs/adaptive_operations.json").exists())
+        if ready or scientific or adaptive:
             from msplatform.contracts.stage_wire import request_stage_action
             request_record = inputs.get('execution_request')
             request = load_json_object(hold(request_record))
@@ -355,8 +357,18 @@ def _guard_store_stage_evidence(store, manifest_record: Mapping[str, Any], *, re
                     or writer.get('resource_releases') != [] or summary.get('status') != status
                     or any(config.get(name) != manifest.get(name) for name in ('run_id', 'project', 'mode'))):
                 raise ValueError('scientific stage request, configuration or writer proof differs')
-        expected_ids = tuple(request.get('expected_operation_ids', ())) if ready else tuple(
-            item['operation_id'] for item in operations)
+        if ready or adaptive:
+            from msplatform.execution.run_session import effective_stage_operation_ids
+
+            def held_plan(record):
+                matches = [item for item in manifest['outputs'] if same_identity(item, record)]
+                if len(matches) != 1:
+                    raise ValueError('Adaptive operation plan is not an exact sealed manifest output')
+                return hold(record)
+
+            expected_ids = effective_stage_operation_ids(path.parent, request, completion, read_record=held_plan)
+        else:
+            expected_ids = tuple(item['operation_id'] for item in operations)
         if ready and (len(expected_ids) != len(set(expected_ids))
                 or set(expected_ids) != {item['operation_id'] for item in operations}
                 or any(item['observation'].get('returncode') != 0 for item in operations)):

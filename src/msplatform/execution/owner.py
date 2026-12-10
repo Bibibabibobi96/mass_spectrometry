@@ -26,7 +26,7 @@ from msplatform.execution.manifest_publication import build_run_manifest
 from msplatform.io.manifest_records import file_record, verify_record
 from msplatform.execution.recorded_file_removal import write_json_atomic
 from msplatform.execution.run_paths import create_execution_alias, path_capacity, remove_execution_alias
-from msplatform.execution.run_session import RunSession
+from msplatform.execution.run_session import RunSession, effective_stage_operation_ids
 from msplatform.io.manifest_records import TERMINAL_JOURNAL_NAME
 from msplatform.execution.terminal_publication import TERMINAL_LOCK_NAME
 from msplatform.execution.stage_publication import publish_stage_terminal
@@ -296,7 +296,10 @@ def recover_managed_native_store_stage(store, asset_id: str, *, context: Executi
             verify_record("native stage recovery " + name, completion[name])
         writer = completion.get("writer_completion", {})
         operations = writer.get("operations", [])
-        expected = tuple(request["expected_operation_ids"])
+        adaptive = completion.get("adaptive_operation_plan")
+        if adaptive is not None and manifest["outputs"].count(adaptive) != 1:
+            raise ValueError("Adaptive operation plan is not an exact sealed manifest output")
+        expected = effective_stage_operation_ids(root, request, completion)
         native_process_receipt.validate_writer_completion(writers_stopped=True, expected_operation_ids=expected,
             operations=operations, resource_releases=writer.get("resource_releases", []))
         operation_ids = {item["operation_id"] for item in operations}
@@ -675,6 +678,8 @@ def _publish(session: RunSession, request: Mapping[str, Any], completion: Mappin
     verify_record("completion request", completion["execution_request"])
     verify_record("completion run config", completion["run_config"])
     _writer_completion(session)
+    if effective_stage_operation_ids(root, request, completion) != session.expected_operation_ids:
+        raise ValueError("Finalization operation plan differs from its managed session")
     _, action = request_stage_action(request)
     for index, authority in enumerate([action["entrypoint"], *request["capacity"]["commitment_inputs"]]):
         verify_record(f"owner authority {index}", authority)
@@ -691,10 +696,12 @@ def _publish(session: RunSession, request: Mapping[str, Any], completion: Mappin
             failed_run=completion["status"] != "success",
             recovery_inputs=(session.execution_request, completion_path),
             resume=retention_path.exists())
+    adaptive = completion.get("adaptive_operation_plan")
+    adaptive_output = [Path(adaptive["path"])] if adaptive is not None else []
     observed_logs = [Path(name) for name in session.file_roles
                      if Path(name).parent == root / "logs" and Path(name).is_file()]
     return publish_stage_terminal(completion_path, root / "logs/capacity_session.json", None,
-        retention_api=lambda: _retention_api(session, completion_api), additional_output_paths=[*observed_logs, *getattr(session, "_additional_failed_evidence", ())])
+        retention_api=lambda: _retention_api(session, completion_api), additional_output_paths=[*observed_logs, *adaptive_output, *getattr(session, "_additional_failed_evidence", ())])
 
 
 def _finalize(session: RunSession, request: dict[str, Any], completion: dict[str, Any], *,
@@ -724,7 +731,8 @@ def run_managed_stage(context: ExecutionContext, *, descriptor: Mapping[str, Any
         protected_paths: Sequence[Path] = (), protected_cache_keys: Sequence[str] = (),
         source_references: Sequence[Mapping[str, Any]] = (),
         expected_relative_paths: Sequence[str] = (), use_short_execution_path: bool = False,
-        completion_api: Callable[[], Any] | None = None, artifact_store=None) -> dict[str, Any]:
+        completion_api: Callable[[], Any] | None = None, artifact_store=None,
+        adaptive_operations: bool = False) -> dict[str, Any]:
     """Create one package, run one bound action, then finalize with the sole journal.
 
     The action returns status, summary, output_paths, required_output_paths,
@@ -780,6 +788,8 @@ def run_managed_stage(context: ExecutionContext, *, descriptor: Mapping[str, Any
     if source_path is None or Path(source_path).resolve() != Path(action_record["path"]).resolve():
         raise ValueError("Prepared callable source differs from its bound action record")
     ids = tuple(expected_operation_ids)
+    if type(adaptive_operations) is not bool or (adaptive_operations and not ids):
+        raise ValueError("Adaptive stage requires a boolean opt-in and an initial operation prefix")
     if (any(not isinstance(name, str) or not name for name in ids) or len(set(ids)) != len(ids)
             or any(name not in ids or any(parent not in ids or parent == name for parent in parents)
                    for name, parents in operation_dependencies.items())):
@@ -834,7 +844,8 @@ def run_managed_stage(context: ExecutionContext, *, descriptor: Mapping[str, Any
                 commitment_inputs=list(commitment_inputs), protected_paths=list(map(str, protected_paths)),
                 protected_cache_keys=list(protected_cache_keys), source_references=list(source_references)),
             action=dict(owner_kind="managed_action", entrypoint=dict(action_record)), retention=dict(retention), paths=paths,
-            expected_operation_ids=list(ids), operation_dependencies=dict(operation_dependencies))
+            expected_operation_ids=list(ids), operation_dependencies=dict(operation_dependencies),
+            **({"adaptive_operations": True} if adaptive_operations else {}))
         for target in (session.run_config, session.execution_request, run_root / "run_manifest.json", run_root / "summary.json",
                        run_root / "logs/capacity_session.json", run_root / "results/execution_completion.json"):
             session.declare_file(target, "required_evidence")
@@ -872,9 +883,16 @@ def run_managed_stage(context: ExecutionContext, *, descriptor: Mapping[str, Any
             updated_request["action"]["entrypoint"] = frozen_action_record
             write_json_atomic(session.execution_request, updated_request)
             request = updated_request
+            request_guard = nullcontext()
+            if adaptive_operations:
+                from msplatform.io.file_identity import guarded_file_identity
+                frozen_request = file_record(session.execution_request, "required_evidence")
+                session._adaptive_request_record = frozen_request
+                request_guard = guarded_file_identity(session.execution_request,
+                    expected_bytes=frozen_request["bytes"], expected_sha256=frozen_request["sha256"])
             session.add_input("owner_authority_0", frozen_action_record)
             from msplatform.execution.native_artifact_controls import protect_native_controls, protect_native_stage_writer
-            with protect_native_controls(store, run_id=parent_scope["run_id"],
+            with request_guard, protect_native_controls(store, run_id=parent_scope["run_id"],
                     claim_ids=(*parent_scope["claim_ids"], stage_claim),
                     reservation_ids=parent_scope["reservation_ids"], work_directory=parent_scope["work_directory"]), \
                  protect_native_stage_writer(store, parent_run_id=parent_scope["run_id"],
@@ -897,7 +915,7 @@ def run_managed_stage(context: ExecutionContext, *, descriptor: Mapping[str, Any
         if set(result) != {"status", "summary", "output_paths", "required_output_paths",
                            "retention_preserve_paths", "manifest_extra_fields"}:
             raise ValueError("Prepared action completion fields differ")
-        if result["status"] == "success" and (set(session._completed) != set(ids)
+        if result["status"] == "success" and (set(session._completed) != set(session.expected_operation_ids)
                 or any(code != 0 for code in session._completed.values())):
             raise ValueError("Successful action did not complete all declared operations")
         _writer_completion(session)
@@ -931,6 +949,13 @@ def run_managed_stage(context: ExecutionContext, *, descriptor: Mapping[str, Any
                                                        notes=getattr(primary, "__notes__", [])), **result)
         for name in ("output_paths", "required_output_paths", "retention_preserve_paths"):
             completion[name] = [str(session.canonical_path(path)) for path in completion[name]]
+        if session._adaptive_plan_record is not None:
+            completion["adaptive_operation_plan"] = session._adaptive_plan_record
+        if (adaptive_operations and session._adaptive_request_record is not None
+                and completion["execution_request"] != session._adaptive_request_record):
+            raise ValueError("Original adaptive execution request changed during its action")
+        if effective_stage_operation_ids(run_root, request, completion) != session.expected_operation_ids:
+            raise ValueError("Completion operation plan differs from its managed session")
         completion["file_roles"] = session.file_roles
         completion["runtime"] = package
         write_json_atomic(run_root / "results/execution_completion.json", completion)

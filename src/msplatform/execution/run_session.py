@@ -4,15 +4,86 @@ from dataclasses import dataclass, field
 from contextlib import ExitStack
 import copy
 import json
+import re
 import sys
 from pathlib import Path
 from threading import RLock
 from typing import Any, Iterable, Mapping, Sequence
 from msplatform.execution.context import ExecutionContext
-from msplatform.io.manifest_records import verify_record
-from msplatform.io.file_identity import FileIdentityGuard, file_sha256_unbuffered, guarded_file_identity
+from msplatform.io.manifest_records import file_record, verify_record
+from msplatform.contracts.native_process_receipt import validate_writer_completion
+from msplatform.io.file_identity import FileIdentityGuard, canonical_json_sha256, file_sha256_unbuffered, guarded_file_identity
 from msplatform.execution.processes import ProcessExecutionError, _prepare_process_request, run_observed_process, run_observed_process_group
 from msplatform.execution.recorded_file_removal import write_json_atomic
+
+
+_ADAPTIVE_PLAN_PATH = Path("inputs/adaptive_operations.json")
+
+
+def _adaptive_tail(prefix, operation_ids, dependencies):
+    if not isinstance(operation_ids, (list, tuple)) or not isinstance(dependencies, Mapping):
+        raise ValueError("Adaptive tail requires an ordered operation list and dependency mapping")
+    tail = tuple(operation_ids)
+    if (not tail or any(not isinstance(name, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", name)
+                        for name in tail) or len(set(tail)) != len(tail) or set(prefix) & set(tail)
+            or set(dependencies) != set(tail)):
+        raise ValueError("Adaptive tail requires new unique operation IDs with explicit dependencies")
+    seen = set(prefix)
+    for name in tail:
+        parents = dependencies[name]
+        if (not isinstance(parents, (list, tuple)) or not parents
+                or any(not isinstance(parent, str) or parent not in seen for parent in parents)
+                or len(set(parents)) != len(parents)):
+            raise ValueError("Adaptive tail dependencies must point to earlier declared operations")
+        seen.add(name)
+    return tail
+
+
+def _completed_adaptive_prefix(prefix, operations, releases):
+    selected = [row for row in operations if row["operation_id"] in prefix]
+    release_ids = {row["resource_release_id"] for row in selected}
+    receipts = [row for row in releases if row["release_id"] in release_ids]
+    proof = validate_writer_completion(writers_stopped=True, expected_operation_ids=prefix,
+        operations=selected, resource_releases=receipts)
+    if ({row["operation_id"] for row in selected} != set(prefix)
+            or any(row["observation"]["returncode"] != 0 for row in selected)):
+        raise ValueError("Adaptive declaration requires actual successful prefix writer completion")
+    return canonical_json_sha256(proof)
+
+
+def effective_stage_operation_ids(root, request, completion, *, read_record=None):
+    """Authenticate an optional one-shot expansion without changing the original request."""
+    prefix = tuple(request["expected_operation_ids"])
+    adaptive = request.get("adaptive_operations", False)
+    record = completion.get("adaptive_operation_plan")
+    path = Path(root) / _ADAPTIVE_PLAN_PATH
+    if adaptive is False:
+        if record is not None:
+            raise ValueError("Static stage cannot carry an adaptive operation plan")
+        return prefix
+    if adaptive is not True or not prefix:
+        raise ValueError("Adaptive stage requires explicit opt-in and a nonempty prefix")
+    if record is None:
+        if completion["status"] == "success" or path.exists():
+            raise ValueError("Adaptive operation plan is missing from its completion")
+        return prefix
+    if not isinstance(record, dict) or Path(record["path"]) != path:
+        raise ValueError("Adaptive operation plan is outside its canonical run path")
+    if read_record is None:
+        verify_record("adaptive operation plan", record)
+    else:
+        path = read_record(record)
+    plan = json.loads(path.read_text(encoding="utf-8-sig"))
+    writer = completion["writer_completion"]
+    if (not isinstance(plan, dict) or set(plan) != {"schema_version", "role", "run_id", "execution_request",
+            "prefix_completion_sha256", "tail_operation_ids", "tail_dependencies"}
+            or type(plan["schema_version"]) is not int or plan["schema_version"] != 1
+            or plan["role"] != "adaptive_native_operation_plan" or plan["run_id"] != completion["run_id"]
+            or plan["execution_request"] != completion["execution_request"]
+            or plan["prefix_completion_sha256"] != _completed_adaptive_prefix(
+                prefix, writer["operations"], writer["resource_releases"])):
+        raise ValueError("Adaptive operation plan does not bind its original request and completed prefix")
+    return prefix + _adaptive_tail(prefix, plan["tail_operation_ids"], plan["tail_dependencies"])
 
 
 @dataclass
@@ -41,6 +112,8 @@ class RunSession:
     _completed: dict[str, int] = field(default_factory=dict, repr=False)
     _attempted: set[str] = field(default_factory=set, repr=False)
     _lock: Any = field(default_factory=RLock, repr=False)
+    _adaptive_request_record: dict[str, Any] | None = field(default=None, init=False, repr=False)
+    _adaptive_plan_record: dict[str, Any] | None = field(default=None, init=False, repr=False)
     _input_binding_active: bool = field(default=False, init=False, repr=False)
     _immutable_guard_stacks: dict[str, ExitStack] = field(default_factory=dict, init=False, repr=False)
     _immutable_guards: dict[str, FileIdentityGuard] = field(default_factory=dict, init=False, repr=False)
@@ -79,6 +152,28 @@ class RunSession:
     def writers_stopped(self) -> bool:
         with self._lock:
             return not self._active and not self._native_work_writer_uncertain
+
+    def append_adaptive_operations(self, operation_ids: Sequence[str],
+                                   dependencies: Mapping[str, Sequence[str]]) -> None:
+        """Declare the exact tail once, only after the immutable prefix drained."""
+        with self._lock:
+            request = self._adaptive_request_record
+            if request is None or self._adaptive_plan_record is not None:
+                raise ValueError("Adaptive operations require explicit opt-in and one declaration")
+            prefix = self.expected_operation_ids
+            if not self.writers_stopped or set(self._completed) != set(prefix):
+                raise ValueError("Adaptive operations require a completed prefix with no active writers")
+            digest = _completed_adaptive_prefix(prefix, self.operations, self.resource_releases)
+            tail = _adaptive_tail(prefix, operation_ids, dependencies)
+            dependencies = {name: list(dependencies[name]) for name in tail}
+            verify_record("original adaptive execution request", request)
+            path = self.declare_file(self.artifact_run_dir / _ADAPTIVE_PLAN_PATH, "required_evidence")
+            write_json_atomic(path, dict(schema_version=1, role="adaptive_native_operation_plan", run_id=self.run_id,
+                execution_request=request, prefix_completion_sha256=digest, tail_operation_ids=list(tail),
+                tail_dependencies=dependencies), allow_nan=False, replace=False)
+            self._adaptive_plan_record = file_record(path, "required_evidence")
+            self.expected_operation_ids = prefix + tail
+            self.operation_dependencies = dict(self.operation_dependencies, **dependencies)
 
     @property
     def environment(self) -> dict[str, str]:
@@ -440,7 +535,8 @@ class RunSession:
 
     def run_process_group(self, specifications: Sequence[Mapping[str, Any]], *, dispatch_plan: Mapping[str, Any],
                           group_id: str, role: str, stage: str, observed_operation_id: str | None = None,
-                          immutable_input_records: Sequence[Mapping[str, Any]] = ()) -> dict[str, Any]:
+                          immutable_input_records: Sequence[Mapping[str, Any]] = (),
+                          observation_only: bool = False) -> dict[str, Any]:
         """Record a fixed-unit group executed by the existing public dispatcher.
 
         Operations have no dependencies on other members of this concurrent
@@ -453,6 +549,12 @@ class RunSession:
         if not specifications or isinstance(specifications,(str,bytes)):
             raise ValueError('batch specifications must be a nonempty sequence')
         ids = [row['operation_id'] for row in specifications]
+        if type(observation_only) is not bool:
+            raise ValueError("observation_only requires a boolean")
+        if observation_only and (self._adaptive_request_record is None or self._adaptive_plan_record is not None
+                or not self.expected_operation_ids or ids != [self.expected_operation_ids[-1]]
+                or observed_operation_id != ids[0]):
+            raise ValueError("Observation-only group requires the last operation of its adaptive prefix")
         if len(ids) != len(set(ids)):
             raise ValueError('batch operation IDs are duplicated')
         prepared, receipt_paths = [], {}
@@ -500,7 +602,8 @@ class RunSession:
         try:
             receipt = run_observed_process_group(self.context,specifications=prepared,dispatch_plan=dispatch_plan,
                 run_directory=self.artifact_run_dir,usage_path=usage,role=role,stage=stage,run_id=self.run_id,
-                observed_operation_id=observed_operation_id,immutable_input_records=immutable_input_records)
+                observed_operation_id=observed_operation_id,immutable_input_records=immutable_input_records,
+                **({"observation_only": True} if observation_only else {}))
             return receipt
         except BaseException as failure:
             primary = failure
