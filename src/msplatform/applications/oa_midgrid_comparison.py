@@ -436,7 +436,7 @@ def evaluate_midgrid_table(
                       file_record(resolved["request_path"], "required_evidence")]
     source_records.extend(file_record(_project_file(record, name), "required_evidence")
                           for name, record in resolved["document"]["authorities"].items())
-    run_id, work = artifact_store.begin_run()
+    run_id, work = artifact_store.begin_run(scope="orthogonal-accelerator-single-reflection-tof", operation="electrode-comparison")
     summary = dict(schema_version=2, role="oa_midgrid_comparison", comparison_run_id=run_id,
         selection_id=selection_id, table_id=resolved["document"]["table_id"],
         science_status="not_evaluated", performance_claim_allowed=False, rows=[])

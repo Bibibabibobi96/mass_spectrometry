@@ -189,8 +189,10 @@ class PublicRecordedBirthTests(unittest.TestCase):
         from types import SimpleNamespace
         from msplatform.applications.native_tracing import _native_owner_evidence
         with tempfile.TemporaryDirectory() as directory:
-            store=SimpleNamespace(root=Path(directory)/'store')
-            stage=store.root/'assets/native_stage/ab/0123456789abcdef/runs/actual/run_manifest.json'
+            asset_directory=Path('assets/native_stage/ab/asset-0042')
+            store=SimpleNamespace(root=Path(directory)/'store',
+                asset_id_at_path=lambda path: '0123456789abcdef' if path==asset_directory else None)
+            stage=store.root/asset_directory/'runs/actual/run_manifest.json'
             artifact=SimpleNamespace(reference={'manifest':{'path':str(stage),'bytes':1,'sha256':'A'*64},'product_id':'fields'})
             evidence=_native_owner_evidence(store,artifact)
             self.assertEqual(evidence['kind'],'artifact_store_native_stage')

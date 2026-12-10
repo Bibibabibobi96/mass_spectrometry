@@ -51,7 +51,7 @@ def compare_recorded_working_points(request: OaWorkingPointComparisonRequest, *,
             records[f"source_{i}/run_manifest.json"] = references[i]
             for name, record in arm["records"].items():
                 records[f"source_{i}/" + name + Path(record["path"]).suffix] = record
-        run_id, work = artifact_store.begin_run()
+        run_id, work = artifact_store.begin_run(scope="orthogonal-accelerator-single-reflection-tof", operation="recorded-working-point")
         with artifact_store.run_writer(run_id):
             try:
                 with artifact_store.reserve(budget_bytes) as reservation:

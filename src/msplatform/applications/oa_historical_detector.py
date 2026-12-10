@@ -98,7 +98,7 @@ def _publish_records(records, manifest_record, *, store, reserve_bytes, extra_in
     else:
         metrics, spectra, source_arrays = analyze_peak_frame(
             frame, float(request["nominal_mass_Da"]), settings)
-    run_id, work = store.begin_run()
+    run_id, work = store.begin_run(scope="orthogonal-accelerator-single-reflection-tof", operation="detector-analysis")
     with store.run_writer(run_id):
         try:
             with store.reserve(reserve_bytes):

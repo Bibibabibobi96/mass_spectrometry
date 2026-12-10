@@ -273,7 +273,8 @@ def recover_managed_native_store_stage(store, asset_id: str, *, context: Executi
             raise ValueError("native Store stage run identity is unavailable")
         root = candidates[0]
         if (not stage_directory.is_relative_to(store.root / "assets" / "native_stage")
-                or stage_directory.name != asset_id or root.resolve(strict=True) != root):
+                or store.asset_id_at_path(stage_directory.relative_to(store.root)) != asset_id
+                or root.resolve(strict=True) != root):
             raise ValueError("native Store stage recovery root differs")
         manifest_path = root / "run_manifest.json"
         require_completed_terminal_publication(manifest_path)
@@ -789,13 +790,16 @@ def run_managed_stage(context: ExecutionContext, *, descriptor: Mapping[str, Any
     if parent_scope is None or parent_scope["store"] is not store_scope["store"]:
         raise ValueError("Store native stage requires the existing protected parent scope")
     store = store_scope["store"]
+    project = descriptor["project"]
+    parent_path = Path(str(store.run_status(parent_scope["run_id"])["run_path"]))
+    scope = (parent_path.parts[1] if project == "instrument_assembly" and len(parent_path.parts) == 4
+             and parent_path.name.startswith("run-") else project)
     _asset, stage_directory, stage_claim, stage_seal = store_scope["lifetime"].enter_context(
-        store.inplace_asset("native_stage", store_scope["task_key"] + ":" + run_id, run_id=run_id))
+        store.inplace_asset("native_stage", store_scope["task_key"] + ":" + run_id, run_id=run_id, scope=scope))
     store_scope['produced'].append(_asset)
     run_root = stage_directory / "runs" / run_id
     root = store.root
     result_path = parent_scope["work_directory"] / ("native-result-" + run_id + ".json")
-    project = descriptor["project"]
     policy_selection = capture_capacity_policy(context.capacity_policy_path)
     policy_snapshot = policy_selection["snapshot"]
     capacity = dict(schema_version=1, role="store_native_stage_capacity", status="active",

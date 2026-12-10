@@ -174,7 +174,10 @@ def sample_response_axis(
                 parts = manifest_path.relative_to(artifact_store.root).parts
                 if len(parts) < 6 or parts[:2] != ("assets", "native_stage"):
                     raise ValueError("field source Store identity is invalid")
-                required_assets = (parts[3],)
+                asset_id = artifact_store.asset_id_at_path(Path(*parts[:4]))
+                if asset_id is None:
+                    raise ValueError('field source has no registered Store asset')
+                required_assets = (asset_id,)
             key = canonical_json_sha256(dict(action="sample_reflectron_responses", binding=binding,
                                              maximum_x_mm=maximum_x_mm, exporter=file_record(exporter, "required_evidence")))
             with standalone_native_store(artifact_store, task_key=key,

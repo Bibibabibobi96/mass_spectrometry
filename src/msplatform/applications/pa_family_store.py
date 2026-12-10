@@ -37,7 +37,8 @@ def resolve_private_pa_builder(path: Path, store_root: Path, identity: dict, fil
     if (path.parent.name != 'inputs' or len(parts) != 6 or parts[:2] != ('assets', 'native_stage')
             or parts[4] != 'runs'):
         raise _identity.PAFamilyCacheError('private PA descriptor is outside its stage inputs')
-    config = json.loads((run / 'run_config.json').read_text(encoding='utf-8-sig'))
+    config_path = run / 'run_config.json'
+    config = json.loads(config_path.read_text(encoding='utf-8-sig'))
     document = json.loads(path.read_text(encoding='utf-8-sig'))
     if (config.get('run_id') != run.name or str(path) not in config.get('inputs', {}).values()
             or set(document) != {'schema_version', 'role', 'run_id', 'builders'}
@@ -55,8 +56,18 @@ def resolve_private_pa_builder(path: Path, store_root: Path, identity: dict, fil
     except ValueError as exc:
         raise _identity.PAFamilyCacheError('private PA builder belongs to a different Store') from exc
     if (len(relative) != 4 or relative[:2] != ('assets', 'simion_pa_family')
-            or relative[3] != item['asset_id'] or item['filenames'] != list(filenames)):
+            or not isinstance(item['asset_id'], str) or not item['asset_id']
+            or item['filenames'] != list(filenames)):
         raise _identity.PAFamilyCacheError('private PA builder selection differs')
+    # A private worker must not open the Store. The parent's exact descriptor
+    # and this transaction's original producer binding jointly establish identity.
+    transaction = _load_store_transaction(directory / _records.TRANSACTION_NAME,
+        cache_key=key, identity=identity, filenames=filenames)
+    producer = transaction.get('producer') or {}
+    if (transaction['owner'] != item['asset_id']
+            or producer.get('run_config_path') != str(config_path)
+            or producer.get('run_config_sha256') != file_sha256(config_path)):
+        raise _identity.PAFamilyCacheError('private PA builder owner or producer differs')
     return item['asset_id'], directory
 
 
@@ -300,7 +311,10 @@ def validate_ready_pa_publication(store, held: ExitStack, before: Mapping[str, A
         raise _identity.PAFamilyCacheError('PA generation belongs to a different Store') from exc
     if len(parts) != 5 or parts[:2] != ('assets', 'simion_pa_family') or parts[4] != 'generation':
         raise _identity.PAFamilyCacheError('PA generation has no exact Store asset path')
-    directory, sealed = held.enter_context(store.claim_with_records(parts[3]))
+    asset_id = store.asset_id_at_path(Path(*parts[:4]))
+    if asset_id is None:
+        raise _identity.PAFamilyCacheError('PA generation has no registered Store owner')
+    directory, sealed = held.enter_context(store.claim_with_records(asset_id))
     if (directory != store.root.joinpath(*parts[:4])
             or (directory / 'generation').resolve() != generation):
         raise _identity.PAFamilyCacheError('PA generation claim differs')
@@ -763,7 +777,7 @@ def advance_private_pa_family(directory: Path, asset_id: str, identity: Mapping[
                               retained_inventory_recovery=None, published_pin_reason=None):
     """Advance only parent-selected private files; never publish or open a Store."""
     directory = Path(directory).resolve(strict=True)
-    if directory.name != asset_id or directory.parent.parent.name != 'simion_pa_family':
+    if directory.parent.parent.name != 'simion_pa_family':
         raise _identity.PAFamilyCacheError('private PA builder path identity differs')
     names = _records._family_names(filenames)
     receipt = None if response_receipt is None else _records._normalize_response_receipt(response_receipt, names)
@@ -1001,7 +1015,9 @@ def hold_private_pa_builders(session, store, plan, *, handoff=None, frozen_recor
     if scope is None or owner is None or scope['store'] is not store or owner['store'] is not store:
         raise ValueError('private PA builders require the current protected Store stage')
     stage_claim = scope['claim_ids'][-1]
-    stage_asset = session._store_stage_directory.name
+    stage_asset = store.asset_id_at_path(session._store_stage_directory.relative_to(store.root))
+    if stage_asset is None:
+        raise ValueError('private PA builders require a registered Store stage')
     held, entries = [], []
     previous_by_key = {}
     for source in (handoff or {}).get('sources', []):

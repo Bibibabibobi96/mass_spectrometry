@@ -12,8 +12,8 @@
 下文既有`formal/`目录、资产清单与旧资格字段仅解释历史只读身份；原产物不改身份或路径，
 不再接受新发布、追加写入或晋升操作。
 
-新根布局是 `runs/YYYY/MM/<run_id>/`、`assets/<kind>/<hash_prefix>/<asset_id>/`、
-`work/<task_id>/`、`cache/` 和 `catalog.sqlite`。run_id 是短独立身份；创建月固定，UTC 完整时间入 manifest。
+新根布局是 `runs/<scope>/<operation>/run-<number>/`、`assets/<kind>/<scope>/asset-<number>/`、
+`work/<operation>-<number>/`、`cache/` 和 `catalog.sqlite`。run_id 是短独立身份；创建月固定，UTC 完整时间入 manifest。
 资产不可变，task key 与文件摘要证明内容；同 key 并发生产可有不同发布身份，不相互覆盖。
 作者输入与机器解析结果的格式和交接按[数据格式与传递](#数据格式与传递)。
 

@@ -76,6 +76,17 @@ def _token(value: str) -> str:
     return value
 
 
+def _directory_label(value: str) -> str:
+    """Use short canonical names in both Windows and POSIX paths."""
+    if not isinstance(value, str):
+        raise ValueError("a path label must be a short lowercase ASCII name")
+    value = re.sub(r"[-_]+", "-", value)
+    if (not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,119}", value)
+            or re.fullmatch(r"con|prn|aux|nul|com[0-9]|lpt[0-9]", value)):
+        raise ValueError("a path label must be a short lowercase ASCII name")
+    return value
+
+
 class ArtifactStore:
     """Own one dedicated artifact root; no operation targets legacy owners."""
 
@@ -247,9 +258,46 @@ class ArtifactStore:
         finally:
             db.close()
 
-    def new_work(self) -> Path:
+    def _next_directory_number(self) -> int:
+        # Old catalogs acquire this table on their first write under the new
+        # policy. A committed number is not recycled after deletion or failure.
+        with self._transaction() as db:
+            db.execute("CREATE TABLE IF NOT EXISTS directory_sequence "
+                       "(id INTEGER PRIMARY KEY CHECK(id=1), number INTEGER NOT NULL)")
+            db.execute("INSERT INTO directory_sequence VALUES(1,1) "
+                       "ON CONFLICT(id) DO UPDATE SET number=number+1")
+            return db.execute("SELECT number FROM directory_sequence WHERE id=1").fetchone()[0]
+
+    def _prepare_payload_parent(self, destination: Path) -> None:
+        directory = self.root
+        _check_entry(directory)
+        for part in destination.parent.relative_to(self.root).parts:
+            if part == "..":
+                raise ValueError("artifact destination escapes its Store")
+            directory /= part
+            directory.mkdir(exist_ok=True)
+            if not stat.S_ISDIR(_check_entry(directory).st_mode):
+                raise ValueError("artifact parent must be an ordinary directory")
+
+    def _asset_path(self, kind: str, scope: str) -> Path:
+        return Path("assets") / kind / _directory_label(scope) / f"asset-{self._next_directory_number():04d}"
+
+    def _run_path(self, scope: str, operation: str) -> Path:
+        return (Path("runs") / _directory_label(scope) / _directory_label(operation)
+                / f"run-{self._next_directory_number():04d}")
+
+    def asset_id_at_path(self, relative: Path) -> str | None:
+        """Look up an exact catalog path without taking identity from its name."""
+        with self._db() as db:
+            identities = db.execute("SELECT id FROM assets WHERE path=?", (relative.as_posix(),)).fetchall()
+        if len(identities) > 1:
+            raise ValueError("artifact directory has more than one catalog owner")
+        return identities[0][0] if identities else None
+
+    def new_work(self, *, operation: str = "staging") -> Path:
         """Create an exclusive private writable directory."""
-        path = self.root / "work" / uuid4().hex
+        path = self.root / "work" / f"{_directory_label(operation)}-{self._next_directory_number():04d}"
+        self._prepare_payload_parent(path)
         path.mkdir()
         self._owned_work.add(path)
         return path
@@ -275,22 +323,22 @@ class ArtifactStore:
         _check_entry(path)
         return path
 
-    def put_asset(self, kind: str, key: str, source_dir: str | Path, *, retention: str = "cache") -> str:
+    def put_asset(self, kind: str, key: str, source_dir: str | Path, *, retention: str = "cache",
+                  scope: str = "shared") -> str:
         """Publish a complete immutable asset. Its source is a private work directory."""
-        return self._put_asset(kind, key, source_dir, retention=retention, claim_id=None)[0]
+        return self._put_asset(kind, key, source_dir, retention=retention, scope=scope, claim_id=None)[0]
 
     def _put_asset(self, kind: str, key: str, source_dir: str | Path, *, retention: str,
-                   claim_id: str | None) -> tuple[str, Path]:
+                   scope: str, claim_id: str | None) -> tuple[str, Path]:
         _token(kind)
         if not isinstance(key, str) or not key or retention not in {"cache", "preserve"}:
             raise ValueError("explicit key and supported retention are required")
         source = self._work(source_dir)
         records = _records(source)
         asset_id = uuid4().hex
-        prefix = hashlib.sha256(key.encode("utf-8")).hexdigest()[:2]
-        relative = Path("assets") / kind / prefix / asset_id
+        relative = self._asset_path(kind, scope)
         destination = self.root / relative
-        destination.parent.mkdir(parents=True, exist_ok=True)
+        self._prepare_payload_parent(destination)
         with self._transaction() as db:
             db.execute("INSERT INTO assets VALUES(?,?,?,?,?,?,?,?,?,NULL,?)",
                        (asset_id, key, relative.as_posix(), "publishing", retention,
@@ -307,11 +355,11 @@ class ArtifactStore:
 
     @contextmanager
     def put_asset_claimed(self, kind: str, key: str, source_dir: str | Path,
-                          *, retention: str = "cache") -> Iterator[tuple[str, Path]]:
+                          *, retention: str = "cache", scope: str = "shared") -> Iterator[tuple[str, Path]]:
         """Publish with a claim established atomically with the ready state."""
         claim_id = uuid4().hex
         with self._control_lock(claim_id):
-            identity, path = self._put_asset(kind, key, source_dir, retention=retention, claim_id=claim_id)
+            identity, path = self._put_asset(kind, key, source_dir, retention=retention, scope=scope, claim_id=claim_id)
             self._active_control_ids.add(claim_id)
             try:
                 yield identity, path
@@ -360,7 +408,8 @@ class ArtifactStore:
                 BEGIN SELECT RAISE(ABORT, 'native stage requires registered run identity'); END''')
 
     @contextmanager
-    def inplace_asset(self, kind: str, key: str, *, retention: str = "cache", run_id: str | None = None):
+    def inplace_asset(self, kind: str, key: str, *, retention: str = "cache", run_id: str | None = None,
+                      scope: str = "shared"):
         """Write at a stable Store-owned asset path, then seal under the same claim.
 
         A failed or interrupted writer remains publishing and cannot be reused or
@@ -377,9 +426,9 @@ class ArtifactStore:
         if run_id is not None and kind != 'native_stage':
             raise ValueError('native run identity is only valid for a native stage')
         identity, claim_id = uuid4().hex, uuid4().hex
-        relative = Path("assets") / kind / hashlib.sha256(key.encode("utf-8")).hexdigest()[:2] / identity
+        relative = self._asset_path(kind, scope)
         destination = self.root / relative
-        destination.parent.mkdir(parents=True, exist_ok=True)
+        self._prepare_payload_parent(destination)
         with self._control_lock(claim_id):
             destination.mkdir()
             try:
@@ -824,14 +873,15 @@ class ArtifactStore:
             self._recover_controls(bound_ids)
         return bool(changed)
 
-    def begin_run(self, *, run_id: str | None = None) -> tuple[str, Path]:
+    def begin_run(self, *, run_id: str | None = None, scope: str = "platform",
+                  operation: str = "calculation") -> tuple[str, Path]:
         """Register a queued run and its private workspace before admission."""
         if run_id is None:
             run_id = uuid4().hex
         if not isinstance(run_id, str) or re.fullmatch(r"[0-9a-f]{32}", run_id) is None:
             raise ValueError("run_id must be a lowercase hexadecimal Store identity")
-        work = self.new_work()
-        relative = (Path("runs") / datetime.now(timezone.utc).strftime("%Y/%m") / run_id).as_posix()
+        relative = self._run_path(scope, operation).as_posix()
+        work = self.new_work(operation=operation)
         try:
             with self._transaction() as db:
                 result = db.execute("INSERT INTO run_execution VALUES(?,?,?,?,NULL) ON CONFLICT(id) DO NOTHING",
@@ -918,6 +968,50 @@ class ArtifactStore:
             raise ValueError("invalid terminal execution status")
         self._change_status(run_id, execution_status, reason, ("running",))
 
+    def list_assets(self, *, scope: str | None = None, kind: str | None = None) -> list[dict[str, object]]:
+        """Find registered assets without traversing the payload directories."""
+        scope = _directory_label(scope) if scope is not None else None
+        kind = _token(kind) if kind is not None else None
+        with self._db() as db:
+            rows = db.execute("SELECT id,path,state FROM assets ORDER BY rowid DESC").fetchall()
+        results = []
+        for identity, path, state in rows:
+            parts = Path(path).parts
+            named = len(parts) == 4 and re.fullmatch(r"asset-[0-9]+", parts[-1]) is not None
+            if ((scope is not None and (not named or parts[2] != scope))
+                    or (kind is not None and (len(parts) < 2 or parts[1] != kind))):
+                continue
+            results.append(dict(asset_id=identity, asset_number=parts[-1] if named else None,
+                                asset_path=path, state=state))
+        return results
+
+    def list_runs(self, *, scope: str | None = None, operation: str | None = None) -> list[dict[str, object]]:
+        """Find published and in-progress runs using their catalog paths."""
+        scope = _directory_label(scope) if scope is not None else None
+        operation = _directory_label(operation) if operation is not None else None
+        with self._db() as db:
+            rows = db.execute("SELECT id,path,status,reason FROM run_execution ORDER BY rowid DESC").fetchall()
+        results = []
+        for identity, path, status, reason in rows:
+            parts = Path(path).parts
+            named = len(parts) == 4 and re.fullmatch(r"run-[0-9]+", parts[-1]) is not None
+            if ((scope is not None and (not named or parts[1] != scope))
+                    or (operation is not None and (not named or parts[2] != operation))):
+                continue
+            results.append(dict(run_id=identity, run_number=parts[-1] if named else None,
+                                run_path=path, execution_status=status, reason=reason))
+        return results
+
+    def resolve_run_id(self, selector: str) -> str:
+        """Resolve a human run number without changing the stable Store ID."""
+        if not re.fullmatch(r"run-[0-9]+", selector):
+            return selector
+        with self._db() as db:
+            matches = db.execute("SELECT id FROM run_execution WHERE path LIKE ?", ("%/" + selector,)).fetchall()
+        if len(matches) != 1:
+            raise KeyError(selector)
+        return matches[0][0]
+
     def run_status(self, run_id: str) -> dict[str, object]:
         with self._db() as db:
             row = db.execute("SELECT e.status,e.reason,e.path,r.state,e.work FROM run_execution e LEFT JOIN runs r ON r.id=e.id WHERE e.id=?", (run_id,)).fetchone()
@@ -936,7 +1030,7 @@ class ArtifactStore:
         implicit_run = run_id is None
         if implicit_run:
             run_id = uuid4().hex
-            relative = Path("runs") / datetime.now(timezone.utc).strftime("%Y/%m") / run_id
+            relative = self._run_path("platform", "calculation")
             with self._transaction() as db:
                 db.execute("INSERT INTO run_execution VALUES(?,?,?,?,NULL)", (run_id, relative.as_posix(), work.name, "running"))
         else:
@@ -966,7 +1060,7 @@ class ArtifactStore:
                 self.finish_run(run_id, "failed", reason=reason)
             raise ValueError(reason)
         destination = self.root / relative
-        destination.parent.mkdir(parents=True, exist_ok=True)
+        self._prepare_payload_parent(destination)
         with self._transaction() as db:
             for asset_id in set(required_assets) | set(provenance_assets):
                 if not db.execute("SELECT 1 FROM assets WHERE id=? AND state='ready'", (asset_id,)).fetchone():
@@ -1225,7 +1319,7 @@ class ArtifactStore:
                 if db.execute("SELECT 1 FROM native_bindings WHERE run_id=? AND state='active'", (run_id,)).fetchone():
                     raise ValueError('active native binding prevents run publication recovery')
         if payload == source:
-            destination.parent.mkdir(parents=True, exist_ok=True)
+            self._prepare_payload_parent(destination)
             os.replace(source, destination)
         with self._transaction() as db:
             if require_no_active and db.execute("SELECT 1 FROM native_bindings WHERE run_id=? AND state='active'", (run_id,)).fetchone():
@@ -1309,7 +1403,7 @@ class ArtifactStore:
                     if _records(payload) != json.loads(expected):
                         raise ValueError("interrupted publication payload is missing or modified")
                     if payload == source:
-                        destination.parent.mkdir(parents=True, exist_ok=True)
+                        self._prepare_payload_parent(destination)
                         os.replace(source, destination)
                     with self._transaction() as db:
                         db.execute(f"UPDATE {table} SET state='ready' WHERE id=? AND state='publishing'", (identity,))

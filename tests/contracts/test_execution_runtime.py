@@ -978,7 +978,7 @@ class NormalOwnerTests(unittest.TestCase):
         from msplatform.execution.owner import standalone_native_store
         from msplatform.io.file_identity import guarded_file_identity
         manifest_path = Path(manifest_record['path']).resolve(strict=True)
-        identity = manifest_path.relative_to(store.root).parts[3]
+        identity = store.asset_id_at_path(manifest_path.relative_to(store.root).parents[2])
         with standalone_native_store(store, task_key='source-consumer', budget=1000000) as scope:
             try:
                 if store.asset_status(identity)['state'] == 'ready':

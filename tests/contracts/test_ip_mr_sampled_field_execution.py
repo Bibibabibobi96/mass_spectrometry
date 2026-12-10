@@ -107,7 +107,7 @@ class SampledFieldExecutionTests(unittest.TestCase):
             from msplatform.execution.capacity_protection import load_capacity_protection_leases
             context=selected['context'];policy=context.stage_policy_path
             def assert_store_claim(manifest_path):
-                asset_id = Path(manifest_path).resolve().relative_to(store.root).parts[3]
+                asset_id = store.asset_id_at_path(Path(manifest_path).resolve().relative_to(store.root).parents[2])
                 with store._db() as db:
                     self.assertIsNotNone(db.execute('SELECT 1 FROM claims WHERE asset_id=?',(asset_id,)).fetchone())
             stage=json.loads(policy.read_text(encoding='utf8'));stage['stages']['export_assembly_world_scalar']={
@@ -198,7 +198,7 @@ class SampledFieldExecutionTests(unittest.TestCase):
             completion=json.loads((reuse_run/'results/execution_completion.json').read_text(encoding='utf-8-sig'))
             self.assertEqual(completion['writer_completion']['operations'],[])
             self.assertEqual(completion['writer_completion']['resource_releases'],[])
-            asset_id=reuse_run.relative_to(store.root).parts[3]
+            asset_id=store.asset_id_at_path(reuse_run.relative_to(store.root).parents[1])
             self.assertEqual(store.asset_status(asset_id)['state'],'ready')
             logical=sum(path.stat().st_size for path in reuse_run.rglob('*') if path.is_file())
             self.assertGreater(logical,0)

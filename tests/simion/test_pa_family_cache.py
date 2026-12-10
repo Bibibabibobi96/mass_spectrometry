@@ -544,6 +544,8 @@ class StoreTransactionTests(unittest.TestCase):
                     'builders': [{'cache_key': canonical_pa_family_cache_key(identity()),
                                   'asset_id': asset, 'directory': str(directory), 'filenames': list(names)}]}
                 descriptor.write_text(json.dumps(document), encoding='utf-8')
+                self.assertNotEqual(directory.name, asset)
+                self.assertEqual(self.store.asset_id_at_path(directory.relative_to(self.store.root)), asset)
                 self.assertEqual(resolve_private_pa_builder(descriptor, self.store.root, identity(), names), (asset, directory))
                 identity_path = run / 'inputs' / 'identity.json'
                 identity_path.write_text(json.dumps(identity()), encoding='utf-8')
@@ -558,6 +560,11 @@ class StoreTransactionTests(unittest.TestCase):
                 other = ArtifactStore(self.root / 'wrong-store')
                 with self.assertRaises(PAFamilyCacheError):
                     resolve_private_pa_builder(descriptor, other.root, identity(), names)
+                initial = config.read_bytes()
+                config.write_bytes(initial + b' ')
+                with self.assertRaisesRegex(PAFamilyCacheError, 'owner or producer differs'):
+                    resolve_private_pa_builder(descriptor, self.store.root, identity(), names)
+                config.write_bytes(initial)
                 document['builders'][0]['asset_id'] = 'wrong'
                 descriptor.write_text(json.dumps(document), encoding='utf-8')
                 with self.assertRaises(PAFamilyCacheError):

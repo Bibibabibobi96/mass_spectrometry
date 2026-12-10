@@ -347,7 +347,7 @@ def analyze_recorded_population(request, *, artifact_store, budget_bytes):
                 for origin in (record, *records):
                     registered_store_stage(artifact_store, origin)
                 current = _bind_current_recorded_population(source.parent, manifest)
-            run_id, output = artifact_store.begin_run()
+            run_id, output = artifact_store.begin_run(scope="ion-processor", operation="population-analysis")
             with artifact_store.run_writer(run_id):
                 try:
                     with artifact_store.reserve(budget_bytes) as reservation:

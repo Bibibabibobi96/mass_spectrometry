@@ -80,6 +80,40 @@ class ArtifactStoreTests(unittest.TestCase):
         (work / "data").write_bytes(content)
         return self.store.put_asset("field", key, work)
 
+    def test_named_directories_preserve_store_identity_after_reopen(self) -> None:
+        store = self.store
+        run_id, work = store.begin_run(scope="oa-srtof", operation="particle-tracing")
+        self.assertRegex(work.name, r"^particle-tracing-[0-9]+$")
+        (work / "terminal_states.parquet").write_bytes(b"test payload")
+        with store.run_writer(run_id):
+            store.mark_running(run_id)
+            _, path = store.publish_run(work, run_id=run_id)
+        self.assertEqual(path.relative_to(store.root).parts[:3], ("runs", "oa-srtof", "particle-tracing"))
+        self.assertRegex(path.name, r"^run-[0-9]+$")
+        reopened = ArtifactStore(store.root)
+        self.assertEqual(reopened.resolve_run_id(path.name), run_id)
+        self.assertEqual(reopened.inspect_run(run_id), path)
+        self.assertEqual(reopened.list_runs(scope="oa-srtof", operation="particle-tracing")[0]["run_id"], run_id)
+        self.assertEqual(reopened.list_runs(scope="mrtof"), [])
+        for label in ("../outside", "con", "trailing."):
+            with self.assertRaises(ValueError):
+                reopened.begin_run(scope=label)
+
+    def test_asset_directories_are_not_identity_and_are_not_reused(self) -> None:
+        store = self.store
+        with store.inplace_asset("field", "same physics", scope="oa-srtof") as (old_id, old, _, seal):
+            (old / "field.h5").write_bytes(b"test payload")
+            seal()
+        self.assertRegex(old.name, r"^asset-[0-9]+$")
+        self.assertNotEqual(old.name, old_id)
+        self.assertEqual(store.asset_id_at_path(old.relative_to(store.root)), old_id)
+        store.collect(target_bytes=0)
+        with store.inplace_asset("field", "same physics", scope="oa-srtof") as (new_id, new, _, seal):
+            (new / "field.h5").write_bytes(b"test payload")
+            seal()
+        self.assertGreater(int(new.name[6:]), int(old.name[6:]))
+        self.assertEqual(ArtifactStore(store.root).asset_id_at_path(new.relative_to(store.root)), new_id)
+
     def test_publish_refuses_payload_changed_between_seal_and_registration(self) -> None:
         from msplatform.storage import store as store_module
 
@@ -678,7 +712,7 @@ class ArtifactStoreTests(unittest.TestCase):
         with self.store._db() as db:
             self.assertEqual(db.execute("SELECT state FROM assets WHERE id=?", (identity,)).fetchone()[0], "publishing")
 
-    def test_creation_month_survives_interrupted_publication_in_next_month(self) -> None:
+    def test_registered_path_survives_interrupted_publication_in_next_month(self) -> None:
         from datetime import datetime, timezone
         class January(datetime):
             @classmethod
@@ -690,7 +724,8 @@ class ArtifactStoreTests(unittest.TestCase):
                 return datetime(2026, 2, 1, 0, 1, tzinfo=timezone.utc)
         with patch("msplatform.storage.store.datetime", January):
             run, work = self.store.begin_run()
-        self.assertEqual(self.store.run_status(run)["run_path"], f"runs/2026/01/{run}")
+        registered = self.store.run_status(run)["run_path"]
+        self.assertRegex(registered, r"^runs/platform/calculation/run-[0-9]+$")
         (work / "payload").write_bytes(b"original")
         with self.store.run_writer(run):
             self.store.mark_running(run)
@@ -701,8 +736,8 @@ class ArtifactStoreTests(unittest.TestCase):
         with patch("msplatform.storage.store.datetime", February):
             self.assertEqual(self.store.recover_publications(), [run])
             self.assertEqual(self.store.recover_publications(), [])
-        self.assertEqual(self.store.inspect_run(run), self.store.root / "runs" / "2026" / "01" / run)
-        self.assertFalse((self.store.root / "runs" / "2026" / "02" / run).exists())
+        self.assertEqual(self.store.inspect_run(run), self.store.root / registered)
+        self.assertEqual(self.store.run_status(run)["run_path"], registered)
 
     def test_registered_legacy_paths_remain_readable_and_collectable(self) -> None:
         asset = self.asset("legacy-field")
@@ -726,11 +761,12 @@ class ArtifactStoreTests(unittest.TestCase):
         self.assertEqual(self.store.collect(100)["released_bytes"], 3)
         self.assertEqual(self.store.inspect_run(run), legacy_run)
 
-    def test_asset_new_path_uses_kind_and_key_hash_prefix(self) -> None:
+    def test_new_asset_uses_kind_scope_and_an_independent_number(self) -> None:
         identity = self.asset("layout-key")
         _, path = self.store.find_asset("layout-key")
-        self.assertEqual(path.relative_to(self.store.root).as_posix(),
-            f"assets/field/{hashlib.sha256(b'layout-key').hexdigest()[:2]}/{identity}")
+        relative = path.relative_to(self.store.root)
+        self.assertRegex(relative.as_posix(), r"^assets/field/shared/asset-[0-9]+$")
+        self.assertEqual(self.store.asset_id_at_path(relative), identity)
 
     def test_manifest_and_private_work_disposal(self) -> None:
         import json

@@ -37,7 +37,9 @@ def guard_paired_saved_model(store, manifest_path: Path, *, _seen=None):
             parts = path.relative_to(store.root).parts
             if len(parts) < 6 or parts[:2] != ('assets','native_stage'):
                 raise ValueError('paired Store model source identity differs')
-            asset_id = parts[3]
+            asset_id = store.asset_id_at_path(Path(*parts[:4]))
+            if asset_id is None:
+                raise ValueError('paired Store model source has no registered asset')
             token, asset = stack.enter_context(store.claim_token(asset_id))
             if not path.is_relative_to(asset):
                 raise ValueError('paired Store claim differs')
@@ -138,7 +140,9 @@ def guard_paired_saved_samples(store, manifest_path: Path):
             parts=path.relative_to(store.root).parts
             if len(parts)<6 or parts[:2]!=('assets','native_stage'):
                 raise ValueError('paired Store samples source identity differs')
-            asset_id=parts[3]
+            asset_id = store.asset_id_at_path(Path(*parts[:4]))
+            if asset_id is None:
+                raise ValueError('paired Store samples source has no registered asset')
             _,asset=stack.enter_context(store.claim_token(asset_id))
             if not path.is_relative_to(asset):
                 raise ValueError('paired Store samples claim differs')

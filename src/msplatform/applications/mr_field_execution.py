@@ -976,7 +976,7 @@ def trace_prism_transport(context, *, artifact_store, drift, field_manifests, fi
         if trial_prism_biases_v is not None:
             observation = trajectory.metadata['post_prism_observation']
             return dict(trajectory=reference, trajectory_asset_id=asset, observation=observation, prism_biases_v=applied)
-        run, work = artifact_store.begin_run()
+        run, work = artifact_store.begin_run(scope="mrtof", operation="field-execution")
         with artifact_store.run_writer(run):
             artifact_store.mark_running(run)
             write_json_atomic(work / 'first_prism.json', dict(trajectory=reference))

@@ -235,7 +235,7 @@ def discover_store_resource_profiles(artifact_store: Any) -> list[dict[str, Any]
             run_dir.relative_to(asset_dir / "runs")
         except ValueError:
             continue
-        if asset_dir.name != asset_id or run_dir.parent.name != "runs":
+        if asset_dir != artifact_store.root / relative or run_dir.parent != asset_dir / "runs":
             continue
         profile = _profile_from_verified_run(run_dir)
         if profile is not None and profile["source"]["run_id"] == run_id:

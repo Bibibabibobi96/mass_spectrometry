@@ -11,9 +11,15 @@
 `claim(asset_id)` 适用于已知精确身份；`pin` 与必要 run 引用阻止回收。
 `publish_run(work, required_assets=(), provenance_assets=())` 固定月桶和独立 JSON manifest；
 `inspect_run` 复核 SQL/JSON 及载荷；`discard_work` 只清当前实例创建的精确私有写区。
-新 run 在 `begin_run` 登记时固定 UTC `runs/YYYY/MM/<run_id>`，跨月发布或恢复仍使用该登记路径；
+新 run 在 `begin_run` 登记时固定 `runs/<scope>/<operation>/run-<number>`，跨月发布或恢复仍使用该登记路径；
 单步 `publish_run` 在其创建运行身份时固定月桶。资产采用
-`assets/<kind>/<sha256(key)前两位>/<asset_id>`，写区为 `work/<task_id>`，元数据保存在
+目录编号由同一 Store 的 SQLite 台账分配，与稳定 run/asset ID 和内容校验值分离；
+历史目录通过台账按登记路径读取，不自动移动或改写已封存清单。可用
+`msplatform results list --artifact-root <store> --scope orthogonal-accelerator-single-reflection-tof` 查找，
+或加 `--asset-kind native_stage` 查看原生阶段资产；
+`msplatform results inspect run-0042 --artifact-root <store>` 复读同一份发布。
+
+`assets/<kind>/<sha256(key)前两位>/<asset_id>`，写区为 `work/<operation>-<number>`，元数据保存在
 `catalog.sqlite`。历史 Store 的登记路径由数据库作为权威，读取、恢复和回收不重排旧文件；
 manifest 当前的 `created_utc` 记录发布时刻，不能据此反推已经登记的创建月桶。
 `reference_tracing` 的 run 自含证据，因此其性能缓存用 provenance 引用。

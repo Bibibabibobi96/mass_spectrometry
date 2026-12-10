@@ -89,7 +89,7 @@ class NeutralSampledRecoveryTests(unittest.TestCase):
         typed_basis = any(Path(path).suffix == '.h5' for path in expected_paths)
         private_by_run = {}
         def check(session, records):
-            expected_claims={Path(ref['manifest']['path']).resolve().relative_to(store.root).parts[3] for ref in refs}
+            expected_claims={store.asset_id_at_path(Path(ref['manifest']['path']).resolve().relative_to(store.root).parents[2]) for ref in refs}
             with store._db() as db:
                 actual_claims={row[0] for row in db.execute('SELECT asset_id FROM claims')}
             self.assertTrue(expected_claims <= actual_claims)

@@ -842,10 +842,11 @@ def _native_owner_evidence(store, artifact):
     path = Path(manifest['path']).resolve()
     native_assets = (store.root / 'assets' / 'native_stage').resolve()
     if path.is_relative_to(native_assets):
-        parts = path.relative_to(store.root).parts
-        if len(parts) < 6 or parts[:2] != ('assets', 'native_stage'):
+        from msplatform.execution.native_source_guard import store_manifest_asset
+        asset_id = store_manifest_asset(store, path)
+        if asset_id is None:
             raise ValueError('native Store manifest path differs from its asset identity')
-        return {'kind': 'artifact_store_native_stage', 'asset_id': parts[3], 'manifest': manifest}
+        return {'kind': 'artifact_store_native_stage', 'asset_id': asset_id, 'manifest': manifest}
     return {'kind': 'protected_external_native_source', 'manifest': manifest}
 
 
@@ -966,7 +967,7 @@ def run_native_trace(request: native_trace_request.NativeTraceRequest, *, contex
     report = preflight_native(inputs, context=context, artifact_store=store)
     if not report["host_available"]:
         raise ValueError("selected native execution tools are unavailable")
-    run_id, work = store.begin_run()
+    run_id, work = store.begin_run(scope=inputs["assembly"]["name"], operation="particle-tracing")
     if request.source_bytes is not None:
         (work / "author.json").write_bytes(request.source_bytes)
     if tracing_execution is not None:

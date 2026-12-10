@@ -529,7 +529,7 @@ def calculate_peak_comparison(request, *, artifact_store, budget_bytes):
                     peak_metrics, particle_table, oa_peak_comparison_tables, peak_spectrum, paired_source_mapping)
     code_paths = tuple(Path(module.__file__).resolve(strict=True) for module in code_modules)
     with _held_peak_inputs((request.left, request.right, contract, *code_paths), output_dir=Path('.'), output_names=()) as verify:
-        run_id, work = artifact_store.begin_run()
+        run_id, work = artifact_store.begin_run(scope="orthogonal-accelerator-single-reflection-tof", operation="peak-analysis")
         with artifact_store.run_writer(run_id):
             try:
                 with artifact_store.reserve(budget_bytes) as reservation:

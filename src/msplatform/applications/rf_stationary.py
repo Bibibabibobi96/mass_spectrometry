@@ -164,7 +164,9 @@ def saved_comsol(*, parent_manifest: Path, sampling_plan: Path, budget: Path, ru
             parts = manifest_path.relative_to(store.root).parts
             if len(parts) < 6 or parts[:2] != ('assets', 'native_stage'):
                 raise ValueError('RF saved source Store identity differs')
-            asset = parts[3]
+            asset = store.asset_id_at_path(Path(*parts[:4]))
+            if asset is None:
+                raise ValueError('RF source has no registered Store asset')
             asset_path = guards.enter_context(store.claim_verified(asset))
             if asset_path != store.root.joinpath(*parts[:4]):
                 raise ValueError('RF saved source Store owner differs')
@@ -397,7 +399,9 @@ def simion_samples(*, request_path: Path, budget: Path, run_id: str, source_id: 
             parts = manifest_path.relative_to(store.root).parts
             if len(parts) < 6 or parts[:2] != ('assets', 'native_stage'):
                 raise ValueError('RF SIMION source Store identity differs')
-            asset = parts[3]
+            asset = store.asset_id_at_path(Path(*parts[:4]))
+            if asset is None:
+                raise ValueError('RF source has no registered Store asset')
             asset_path = guards.enter_context(store.claim_verified(asset))
             if asset_path != store.root.joinpath(*parts[:4]):
                 raise ValueError('RF SIMION source Store owner differs')

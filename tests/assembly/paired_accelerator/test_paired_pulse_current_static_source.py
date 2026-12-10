@@ -193,7 +193,7 @@ class PairedPulseCurrentStaticTests(unittest.TestCase):
                 source=read_current_paired_static_field_source(author['static_field_manifest'])
                 if failure=='tamper':Path(source['field_record']['path']).write_bytes(b'changed')
                 else:
-                    stage_id=Path(author['static_field_manifest']['path']).relative_to(store.root).parts[3]
+                    stage_id=store.asset_id_at_path(Path(author['static_field_manifest']['path']).relative_to(store.root).parents[2])
                     with store.claim(stage_id):store.collect(target_bytes=10**12)
                     self.assertEqual(store.asset_status(source['asset_id'])['state'],'deleted')
                 with mock.patch.object(RunSession,'run_process') as native,self.assertRaises((ValueError,KeyError)):

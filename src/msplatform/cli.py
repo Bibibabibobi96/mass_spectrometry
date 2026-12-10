@@ -2056,6 +2056,11 @@ def _build_parser() -> argparse.ArgumentParser:
     inspect = results.add_parser("inspect", help="verify and recompute statistics from published data")
     inspect.add_argument("run_id")
     inspect.add_argument("--artifact-root", required=True)
+    result_list = results.add_parser("list", help="list managed runs by component, assembly or operation")
+    result_list.add_argument("--artifact-root", required=True)
+    result_list.add_argument("--scope")
+    result_list.add_argument("--operation")
+    result_list.add_argument("--asset-kind", help="list assets of this kind")
     export_csv = results.add_parser("export-csv", help="export a verified typed product as an external CSV")
     from msplatform.results.export import CSV_KINDS
 
@@ -2293,6 +2298,15 @@ def main(argv: Sequence[str] | None = None) -> int:
             from msplatform.compute.inputs import load_reference_requests
             requests = load_reference_requests(args.parameters)
             output = calculate_many(requests, artifact_root=args.artifact_root, source_revision=args.source_revision)
+        elif args.command == "results" and args.results_command == "list":
+            from msplatform.storage import ArtifactStore
+            if not (Path(args.artifact_root) / ".msplatform-store").is_file():
+                raise ValueError("results list requires an existing ArtifactStore")
+            if args.asset_kind and args.operation:
+                raise ValueError("choose either an asset kind or a run operation")
+            store = ArtifactStore(args.artifact_root)
+            output = ({"assets": store.list_assets(scope=args.scope, kind=args.asset_kind)}
+                      if args.asset_kind else {"runs": store.list_runs(scope=args.scope, operation=args.operation)})
         elif args.command == "results":
             from msplatform.applications.tracing import inspect_results
             output = inspect_results(args.run_id, artifact_root=args.artifact_root)

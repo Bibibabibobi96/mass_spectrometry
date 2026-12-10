@@ -228,9 +228,9 @@ def _field_store_owner(store: Any, manifest: Path):
         raise ValueError("IP native field requires a ready source in the explicit Store")
     status = store.asset_status(asset_id)
     registered = store.native_run_status(manifest.parent.name)
-    expected = store.root.joinpath(*manifest.relative_to(store.root).parts[:4])
+    owner = Path(status["path"]).resolve()
     if (registered is None or registered["asset_id"] != asset_id
-            or Path(status["path"]).resolve() != expected):
+            or manifest.parent.parent != owner / "runs"):
         raise ValueError("IP native field source must be a registered Store stage")
     return manifest, asset_id, status
 
@@ -243,8 +243,7 @@ def _guard_native_field_metadata(stack: ExitStack, store: Any, manifest: Path):
     # ready asset plus its sealed manifest projection must not repeat that read.
     asset_path, sealed = stack.enter_context(store.claim_with_records(asset_id))
     asset = asset_path.resolve(strict=True)
-    expected = store.root.joinpath(*manifest.relative_to(store.root).parts[:4])
-    if asset != expected or asset != Path(status["path"]).resolve(strict=True):
+    if manifest.parent.parent != asset / "runs" or asset != Path(status["path"]).resolve(strict=True):
         raise ValueError("IP native field Store owner differs")
 
     def sealed_member(record):

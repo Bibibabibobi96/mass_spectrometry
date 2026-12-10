@@ -158,7 +158,7 @@ def make_inert(self, compiled, original, calls, field_guards, tracing_guards, fa
                 while not ready.exists() and worker.is_alive() and time.monotonic()<deadline:time.sleep(.05)
                 self.assertTrue(ready.exists(),'inert child did not reach pause')
                 claim_store=ArtifactStore(Path(directory)/'store')
-                expected={Path(ref['manifest']['path']).resolve().relative_to(claim_store.root).parts[3] for ref in live_refs}
+                expected={claim_store.asset_id_at_path(Path(ref['manifest']['path']).resolve().relative_to(claim_store.root).parents[2]) for ref in live_refs}
                 with claim_store._db() as db:actual={row[0] for row in db.execute('SELECT asset_id FROM claims')}
                 self.assertTrue(expected<=actual)
                 live_checks.append(len(live_refs))

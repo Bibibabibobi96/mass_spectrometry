@@ -29,7 +29,10 @@ def guard_current_static_field(store, manifest_record):
     with ExitStack() as held:
         parts=path.relative_to(store.root).parts
         if len(parts)<6:raise ValueError('current static Store identity differs')
-        stage=held.enter_context(store.claim(parts[3]))
+        asset_id = store.asset_id_at_path(Path(*parts[:4]))
+        if asset_id is None:
+            raise ValueError('current static source has no registered Store asset')
+        stage=held.enter_context(store.claim(asset_id))
         if not path.is_relative_to(stage):raise ValueError('current static producer claim differs')
         held.enter_context(guarded_file_identity(path,expected_bytes=manifest_record['bytes'],expected_sha256=manifest_record['sha256']))
         source=read_current_paired_static_field_source(manifest_record)

@@ -195,7 +195,9 @@ def held_recorded_runtime():
             parts=generation.relative_to(store.root).parts
             if len(parts)!=5 or parts[:2]!=('assets','simion_pa_family') or parts[4]!='generation':
                 raise ValueError('Recorded PA family has no exact Store owner')
-            asset_root=held.enter_context(store.claim_verified(parts[3]))
+            asset_id=store.asset_id_at_path(Path(*parts[:4]))
+            if asset_id is None:raise ValueError('Recorded PA family has no exact Store owner')
+            asset_root=held.enter_context(store.claim_verified(asset_id))
             if (asset_root/'generation').resolve()!=generation:raise ValueError('Recorded PA family claim differs')
             for record in [asset['source_raw'],*asset['source_responses']]:
                 held.enter_context(guarded_file_identity(generation/record['name'],expected_bytes=record['bytes'],expected_sha256=record['sha256']))

@@ -783,7 +783,7 @@ def publish_second_prism_workpoint(store, first_prism: Workpoint, *, trajectory_
         trajectory, asset = hold_first_prism_trajectory(
             held, store, trajectory_reference, drift_run=saved.previous_run_id)
         _check_fitted_transport(trajectory, first_trajectory, targets, tolerances)
-        run, work = store.begin_run()
+        run, work = store.begin_run(scope="mrtof", operation="operating-point")
         with store.run_writer(run):
             store.mark_running(run)
             write_json_atomic(work / "second_prism.json",

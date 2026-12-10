@@ -210,7 +210,7 @@ class SampledTracingProducerTests(unittest.TestCase):
                 for item in admission['basis']['bases'].values():
                     for level in [item, *item.get('refinement_windows', [])]:
                         manifest_path = Path(level['field_solution_reference']['manifest']['path']).resolve()
-                        asset_id = manifest_path.relative_to(store.root).parts[3]
+                        asset_id = store.asset_id_at_path(manifest_path.relative_to(store.root).parents[2])
                         with store._db() as db:
                             self.assertIsNotNone(db.execute('SELECT 1 FROM claims WHERE asset_id=?', (asset_id,)).fetchone())
                 protected['checked']=len(admission['immutable_input_records'])

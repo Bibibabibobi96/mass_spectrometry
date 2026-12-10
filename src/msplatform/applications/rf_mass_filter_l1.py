@@ -427,7 +427,9 @@ def _guard_analysis_parent(store, manifest_path):
                 parts = path.relative_to(store.root).parts
                 if len(parts) < 6:
                     raise ValueError('L1 Store source path differs')
-                store_asset = parts[3]
+                store_asset = store.asset_id_at_path(Path(*parts[:4]))
+                if store_asset is None:
+                    raise ValueError('L1 source has no registered Store asset')
                 status = store.asset_status(store_asset)
                 if status['state'] not in {'ready', 'failed'}:
                     raise ValueError('L1 Store source is not sealed')
