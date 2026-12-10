@@ -28,8 +28,6 @@ def inert_native(arguments, *, model_relative_paths, failure=None):
     runtime = Path(value("-RunDir")) / "comsol_tmp"
     runtime.mkdir()
     (runtime / "inert.tmp").write_bytes(b"diagnostic only")
-    if failure == "process":
-        raise RuntimeError("inert original process failure")
     result = dict(status="PASS", execution_mode="build_only", model_path=str(model), contract_path=str(contract),
         contract_project_id=resolved["project_id"], contract_model_id=resolved["model_id"],
         selected_mode_id=resolved["selected_mode_id"], parameter_bindings_verified=True,
@@ -40,14 +38,20 @@ def inert_native(arguments, *, model_relative_paths, failure=None):
     if task.stem == "verify_model" and failure == "solved":
         result["solution_data_empty"] = [False, True]
     report.write_text(json.dumps(result), encoding="utf-8")
-    Path(value("-ReportPath")).write_text("STATUS=RUNNING\nSTATUS=PASS\n", encoding="utf-8")
+    bootstrap = Path(value("-ReportPath"))
+    bootstrap.write_text("STATUS=RUNNING\nSTATUS=PASS\n", encoding="utf-8")
+    Path(str(bootstrap) + ".launcher.attempt1.stdout.log").write_text("inert launcher diagnostic", encoding="utf-8")
     receipt = dict(schema_version=1, role="comsol_launcher_completion", run_id=value("-RunId"),
         operations=[dict(operation_id="launcher-attempt-1", observation=dict(exit_confirmed=True,
             returncode=0, process_id=1234, process_started_at_utc_ticks=12345))],
         host_release=dict(inherited=True, token="inert-outer-owner", result=None, error=None))
     if failure == "exit":
         receipt["operations"][0]["observation"]["exit_confirmed"] = False
+    if failure == "process":
+        receipt["operations"][0]["observation"]["returncode"] = 23
     Path(value("-CompletionPath")).write_text(json.dumps(receipt), encoding="utf-8")
+    if failure == "process":
+        raise RuntimeError("inert original process failure")
 
 
 class InertComsolSession(RunSession):
@@ -63,6 +67,13 @@ class InertComsolSession(RunSession):
             execution_request=root / "execution_request.json", result_path=root / "Result.json",
             expected_operation_ids=("build_model", "verify_model"))
         self.model_relative_paths = model_relative_paths
+        if model_relative_paths:
+            from msplatform.storage import ArtifactStore
+            self._native_work_store = ArtifactStore(root.parent / "fixture-store")
+            self.artifact_root = self._native_work_store.root
+            self._store_managed = True
+            self.capacity_session["status"] = "active"
+        root.mkdir(exist_ok=True)
         for path in (self.input_dir, self.result_dir, self.log_dir):
             path.mkdir()
         self.run_config.write_text('{"inputs":{}}', encoding="utf-8")

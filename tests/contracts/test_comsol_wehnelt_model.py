@@ -39,7 +39,7 @@ class WehneltModelTests(unittest.TestCase):
 
     def test_three_saved_stages_use_same_owner_transport_and_separate_cold_process(self):
         with tempfile.TemporaryDirectory() as directory:
-            session = InertComsolSession(Path(directory), model_relative_paths=wehnelt_model.NATIVE_MODEL.model_relative_paths)
+            session = InertComsolSession(Path(directory) / "run", model_relative_paths=wehnelt_model.NATIVE_MODEL.model_relative_paths)
             resolved = build_request.resolve_wehnelt_build_request(*inputs(),
                 mode_id="build_only_smoke", evidence_particle_count=3)
             result = model_execution.execute_unsolved_model(session, resolved=resolved,
@@ -116,7 +116,7 @@ class WehneltModelTests(unittest.TestCase):
     def test_readback_cannot_rewrite_intermediate_stage_or_accept_solved_data(self):
         for failure, message in (("tamper_stage", "changed"), ("solved", "unsolved")):
             with self.subTest(failure=failure), tempfile.TemporaryDirectory() as directory:
-                session = InertComsolSession(Path(directory),
+                session = InertComsolSession(Path(directory) / "run",
                     model_relative_paths=wehnelt_model.NATIVE_MODEL.model_relative_paths, failure=failure)
                 resolved = build_request.resolve_wehnelt_build_request(*inputs(),
                     mode_id="build_only_smoke", evidence_particle_count=3)

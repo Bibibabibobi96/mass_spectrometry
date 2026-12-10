@@ -86,7 +86,7 @@ class EiModelTests(unittest.TestCase):
 
     def test_action_uses_canonical_frozen_topology_and_two_launcher_processes(self):
         with tempfile.TemporaryDirectory() as directory:
-            session = InertComsolSession(Path(directory), model_relative_paths=ei_model.NATIVE_MODEL.model_relative_paths)
+            session = InertComsolSession(Path(directory) / "run", model_relative_paths=ei_model.NATIVE_MODEL.model_relative_paths)
             resolved = resolve_ei_build_request(*inputs(), mode_id="build_only_smoke")
             result = model_execution.execute_unsolved_model(session, resolved=resolved, limits={"explicit": 1}, spec=ei_model.NATIVE_MODEL)
             self.assertEqual([row[0] for row in session.calls], ["build_model", "verify_model"])
@@ -112,29 +112,31 @@ class EiModelTests(unittest.TestCase):
                     session.classify_file(path)
 
     def test_action_rejects_solved_missing_exit_and_changed_mph(self):
-        for failure, message in (("solved", "unsolved"), ("exit", "native exit"), ("tamper", "changed")):
+        for failure, message in (("solved", "unsolved"), ("exit", "Native writer observation"), ("tamper", "changed")):
             with self.subTest(failure=failure), tempfile.TemporaryDirectory() as directory:
-                session = InertComsolSession(Path(directory), model_relative_paths=ei_model.NATIVE_MODEL.model_relative_paths, failure=failure)
+                session = InertComsolSession(Path(directory) / "run", model_relative_paths=ei_model.NATIVE_MODEL.model_relative_paths, failure=failure)
                 resolved = resolve_ei_build_request(*inputs(), mode_id="build_only_smoke")
                 with self.assertRaisesRegex((ValueError, AssertionError), message):
                     model_execution.execute_unsolved_model(session, resolved=resolved, limits={}, spec=ei_model.NATIVE_MODEL)
 
     def test_failure_preserves_and_declares_known_runtime_diagnostics(self):
         with tempfile.TemporaryDirectory() as directory:
-            session = InertComsolSession(Path(directory), model_relative_paths=ei_model.NATIVE_MODEL.model_relative_paths, failure="process")
+            session = InertComsolSession(Path(directory) / "run", model_relative_paths=ei_model.NATIVE_MODEL.model_relative_paths, failure="process")
             resolved = resolve_ei_build_request(*inputs(), mode_id="build_only_smoke")
             with self.assertRaisesRegex(RuntimeError, "inert original"):
                 model_execution.execute_unsolved_model(session, resolved=resolved, limits={}, spec=ei_model.NATIVE_MODEL)
-            path = session.run_dir / "comsol_runtime/build_model/comsol_tmp/inert.tmp"
+            self.assertFalse((session.run_dir / "comsol_runtime").exists())
+            path = session.native_work_directory() / "build_model/comsol_tmp/inert.tmp"
             self.assertTrue(path.is_file())
-            self.assertEqual(session.classify_file(path), "solver_native_binary")
+            diagnostic = session.log_dir / "build_model.bootstrap.log.launcher.attempt1.stdout.log"
+            self.assertEqual(session.classify_file(diagnostic), "required_evidence")
             self.assertEqual(len(session.calls), 1)
 
     def test_diagnostic_collection_failure_does_not_replace_original_process_error(self):
         with tempfile.TemporaryDirectory() as directory:
-            session = InertComsolSession(Path(directory), model_relative_paths=ei_model.NATIVE_MODEL.model_relative_paths, failure="process")
+            session = InertComsolSession(Path(directory) / "run", model_relative_paths=ei_model.NATIVE_MODEL.model_relative_paths, failure="process")
             resolved = resolve_ei_build_request(*inputs(), mode_id="build_only_smoke")
-            with patch.object(model_execution, "declare_runtime_files", side_effect=OSError("inert secondary diagnostics")):
+            with patch("msplatform.adapters.comsol.native_execution.declare_launcher_diagnostics", side_effect=OSError("inert secondary diagnostics")):
                 with self.assertRaisesRegex(RuntimeError, "inert original") as caught:
                     model_execution.execute_unsolved_model(session, resolved=resolved, limits={}, spec=ei_model.NATIVE_MODEL)
             self.assertTrue(any("inert secondary diagnostics" in note for note in caught.exception.__notes__))
@@ -221,6 +223,8 @@ class EiModelTests(unittest.TestCase):
                             self.assertEqual(manifest["status"], "failed")
                             self.assertNotIn("products", manifest)
                             self.assertEqual(len(calls), 1)
+                            self.assertFalse(list(store.root.rglob("inert.tmp")))
+                            self.assertTrue((manifests[0].parent / "logs/build_model.bootstrap.log.launcher.attempt1.stdout.log").is_file())
                             continue
                         if registered_arguments is None:
                             product = operation(*documents, mode_id="build_only_smoke", context=context,
@@ -235,6 +239,17 @@ class EiModelTests(unittest.TestCase):
                     self.assertEqual(product.kind, "prepared_model")
                     self.assertEqual(product.data_path("model").read_bytes(), b"EXPLICIT_INERT_MPH_NOT_A_COMSOL_MODEL")
                     self.assertEqual(len(calls), 2)
+                    runtime_dirs = []
+                    for call in calls:
+                        args = call["arguments"]
+                        runtime = Path(args[args.index("-RunDir") + 1])
+                        self.assertTrue(runtime.is_relative_to(store.root / "work"))
+                        runtime_dirs.append(runtime)
+                    self.assertEqual(runtime_dirs[0].parent, runtime_dirs[1].parent)
+                    self.assertFalse(runtime_dirs[0].parent.exists())
+                    self.assertFalse(list(store.root.rglob("inert.tmp")))
+                    for name in ("build_model", "verify_model"):
+                        self.assertTrue((product.manifest_location.parent / f"logs/{name}.bootstrap.log.launcher.attempt1.stdout.log").is_file())
                     manifest = json.loads(product.manifest_location.read_text(encoding="utf-8"))
                     self.assertEqual(manifest["status"], "success")
                     self.assertNotIn("formal_eligible", manifest)

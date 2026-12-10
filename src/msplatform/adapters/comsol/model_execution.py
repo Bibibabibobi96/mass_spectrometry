@@ -19,7 +19,7 @@ from msplatform.execution.stage_policy import read_stage_policy
 from msplatform.io.manifest_records import file_record, verify_record
 from msplatform.results.artifacts import OpenedArtifact, open_artifact
 from .native_execution import (
-    declare_runtime_files, freeze_native_sources, matlab_text, require_launcher_completion,
+    freeze_native_sources, matlab_text, require_launcher_completion, run_private_comsol_process,
 )
 
 @dataclass(frozen=True)
@@ -105,6 +105,7 @@ def execute_unsolved_model(session, *, resolved: dict, limits: Mapping[str, Any]
     model = models[-1]
     host = json.dumps({name: str(getattr(session.context, name)) for name in
                       ("workspace", "python_executable", "host_state_path", "policy_path")})
+    scratch = session.native_work_directory()
     reports = {}
     original_models = []
     for operation in session.expected_operation_ids:
@@ -113,8 +114,8 @@ def execute_unsolved_model(session, *, resolved: dict, limits: Mapping[str, Any]
         bootstrap = session.declare_file(session.log_dir / (operation + ".bootstrap.log"), "required_evidence")
         completion = session.declare_file(session.log_dir / (operation + ".launcher.json"), "required_evidence")
         task = session.declare_file(session.input_dir / (operation + ".m"), "required_evidence")
-        runtime = session.run_dir / "comsol_runtime" / operation
-        runtime.mkdir(parents=True)
+        runtime = scratch / operation
+        runtime.mkdir()
         function = spec.verify_function if verify else spec.build_function
         values = [model, contract] if verify else [contract, session.run_dir, *spec.build_extra_arguments]
         call = function + "(" + ",".join(matlab_text(value) for value in values) + ")"
@@ -132,21 +133,9 @@ def execute_unsolved_model(session, *, resolved: dict, limits: Mapping[str, Any]
                      "-RunDir", str(runtime), "-CompletionPath", str(completion)]
         guards = [*sources, contract_record, task_record]
         guards.extend(original_models)
-        primary = None
-        try:
-            session.run_process(operation, executable=session.context.powershell_executable,
-                arguments=arguments, role="COMSOL", stage="solver", limits=limits,
-                immutable_input_records=guards)
-        except BaseException as error:
-            primary = error
-            raise
-        finally:
-            try:
-                declare_runtime_files(session, runtime, bootstrap=bootstrap)
-            except BaseException as secondary:
-                if primary is None:
-                    raise
-                primary.add_note(f"COMSOL runtime diagnostic preservation failed: {secondary!r}")
+        run_private_comsol_process(session, operation, completion=completion, bootstrap=bootstrap,
+                                   executable=session.context.powershell_executable, arguments=arguments,
+                                   role="COMSOL", stage="solver", limits=limits, immutable_input_records=guards)
         for record in guards:
             verify_record("COMSOL immutable input", record)
         require_launcher_completion(completion, session.run_id)
