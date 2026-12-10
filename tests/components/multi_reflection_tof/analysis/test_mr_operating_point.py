@@ -232,25 +232,14 @@ class OperatingPointTests(unittest.TestCase):
         inputs["frame_id"] = "oa"
         inputs["field_source"]["electric_field_v_m"] = [0., 0., 0.]
         speed = sqrt(2 * 4000 * ELEMENTARY_CHARGE_C / (100 * AMU_KG))
-        inputs["initial_states"][0].update(position_m=[.001, 0., .002], velocity_m_s=[0., 0., -speed])
+        inputs["initial_states"][0].update(position_m=[.001, .070, .002], velocity_m_s=[0., 0., -speed])
         inputs["surfaces"] = [dict(surface_id=name, component_id="reference_cell",
             electrode_id=None, axis=2, position_m=z, kind="observation")
             for name, z in (("exit", 0.), ("focus", -.003))]
         result = trace_particles(inputs)
-        from msplatform.io.manifest_records import file_record
+        from msplatform.analysis.oa_focus_events import focus_plane_measurements
         clock = dict(clock_epoch_id="fixture-clock", authority_sha256="a"*64)
         metadata = dict(schema_version=3, frame_id="oa", clock=dict(inputs["clock"], **clock), species=inputs["species"])
-        row = dict(particle_id=1, parent_particle_id=None, generation=0, species_id="reference_ion",
-            particle_weight=1., source_component_id="accelerator", target_component_id="accelerator",
-            state_event="source_birth", frame_id="oa", clock_epoch_id=clock["clock_epoch_id"],
-            instrument_time_us=0., lineage_age_us=0., particle_age_us=0., last_component_elapsed_time_us=0.,
-            lineage_birth_time_us=0., particle_birth_time_us=0., mass_to_charge_Th=100.,
-            mass_amu=100., charge_state=1, position_x_mm=1., position_y_mm=0., position_z_mm=2.,
-            velocity_x_m_s=0., velocity_y_m_s=0., velocity_z_m_s=-speed,
-            kinetic_energy_eV=4000., phase_reference_id=None, phase_rad=None)
-        packet = dict(schema_version=1, role="canonical_release_realization", state_kind="source_birth",
-            rows=[row], mother=dict(records={1: row}, fates=[dict(particle_id=1, category="released")]),
-            clock=clock, realization=dict(spec=dict(particle_count=1)))
         resolved_geometry, mesh = mirror_mesh_fixture()
         with TemporaryDirectory() as folder:
             root = Path(folder)
@@ -269,47 +258,52 @@ class OperatingPointTests(unittest.TestCase):
                     (work / "input.json").write_text("{}", encoding="utf-8")
                 assets.append(store.put_asset(role, role, work))
             design = Design(*assets[:2])
-            run, work = store.begin_run()
-            with store.run_writer(run):
-                store.mark_running(run)
-                products = work / "particle_data"
-                products.mkdir()
-                write_particle_data(products, result, metadata=metadata)
-                mount = RigidTransform("oa", "mr", ((1, 0, 0), (0, 1, 0), (0, 0, 1)), (0, 0, 0))
-                bad_work = store.new_work()
-                bad_model = json.loads(source.read_text(encoding="utf-8"))
-                bad_model["accelerator"]["focus_project_position_mm"][0] = .5
-                (bad_work / "physical_model.json").write_text(json.dumps(bad_model), encoding="utf-8")
-                bad_design = Design(design.assembly_asset_id, store.put_asset("conditions", "off-axis", bad_work))
-                release = root / "canonical_release.json"
-                wrong = root / "different_release.json"
-                release.write_text(json.dumps(packet), encoding="utf-8")
-                wrong.write_text(json.dumps(dict(packet, rows=[dict(row, position_x_mm=2.)])), encoding="utf-8")
-                focus_arguments = dict(run_id=run, reference_particle_id=1, source_record=file_record(release),
-                    exit_surface_id="exit", focus_surface_id="focus", exit_z_m=0., focus_z_m=-.003,
-                    plane_tolerance_m=1e-9, oa_pose=mount, field_assets=(assets[2],))
-                with patch("msplatform.applications.mr_operating_point._mr_mount",
-                           return_value=RigidTransform.identity("mr")):
-                    with self.assertRaisesRegex(ValueError, "outside the MR symmetry axis"):
-                        publish_oa_focus_workpoint(store, work, bad_design, **focus_arguments)
-                    self.assertFalse((work / "oa_focus.json").exists())
-                    wrong_arguments = dict(focus_arguments, source_record=file_record(wrong))
-                    with self.assertRaisesRegex(ValueError, "differs from the original birth phase-space state"):
-                        publish_oa_focus_workpoint(store, work, design, **wrong_arguments)
-                    self.assertEqual(publish_oa_focus_workpoint(store, work, design, **focus_arguments), run)
+            source_run, work = store.begin_run()
+            with store.run_writer(source_run):
+                store.mark_running(source_run)
+                write_particle_data(work, result, metadata=metadata)
+                store.publish_run(work, run_id=source_run, required_assets=(assets[2],))
+            native = store.inspect_run(source_run)
+            data = read_particle_data(native)
+            measurements = focus_plane_measurements(data["initial_states"], data["terminal_states"], data["events"],
+                frame_id="oa", exit_surface_id="exit", focus_surface_id="focus", exit_z_m=0.,
+                focus_z_m=-.003, plane_tolerance_m=1e-9)
+            mount = RigidTransform("oa", "mr", ((1, 0, 0), (0, 1, 0), (0, 0, 1)), (0, 0, 0))
+            source_pose = RigidTransform("oa", "oa", mount.rotation, (0., 70., 0.))
+            observation = dict(data=data, result={"measurements": measurements},
+                composition={"instances": [{"transform": source_pose.to_contract()}]},
+                manifest_path=native / "run_manifest.json", birth_sha256="a" * 64, required_assets=(assets[2],))
+            bad_work = store.new_work()
+            bad_model = json.loads(source.read_text(encoding="utf-8"))
+            bad_model["accelerator"]["focus_project_position_mm"][0] = .5
+            (bad_work / "physical_model.json").write_text(json.dumps(bad_model), encoding="utf-8")
+            bad_design = Design(design.assembly_asset_id, store.put_asset("conditions", "off-axis", bad_work))
+            focus_arguments = dict(source_run_id=source_run, reference_particle_id=1)
+            with (patch("msplatform.applications.oa_focus_results.hold_focus_trace", return_value=nullcontext(observation)),
+                  patch("msplatform.applications.mr_operating_point._assembly_mount",
+                        side_effect=lambda _store, _design, owner: mount if owner == "orthogonal_accelerator"
+                        else RigidTransform.identity("mr"))):
+                with self.assertRaisesRegex(ValueError, "outside the MR symmetry axis"):
+                    publish_oa_focus_workpoint(store, bad_design, **focus_arguments)
+                with self.assertRaisesRegex(ValueError, "designated reference birth"):
+                    publish_oa_focus_workpoint(store, design, **dict(focus_arguments, reference_particle_id=23))
+                run = publish_oa_focus_workpoint(store, design, **focus_arguments)
             cold = ArtifactStore(root / "store")
             with hold_published_workpoint(cold, run) as point:
                 self.assertEqual(point.step, Step.OA_FOCUS)
                 published = cold.inspect_run(run)
                 proof = json.loads((published / "oa_focus.json").read_text(encoding="utf-8"))
                 self.assertAlmostEqual(proof["oa_pose"]["translation_mm"][0], -1.)
+                self.assertAlmostEqual(proof["oa_pose"]["translation_mm"][1], -50.)
                 self.assertAlmostEqual(proof["oa_pose"]["translation_mm"][2], 3.)
                 self.assertEqual(proof["reference_state"]["frame_id"], "mr")
                 self.assertAlmostEqual(proof["reference_state"]["position_mm"][2], 0.)
                 self.assertAlmostEqual(proof["reference_state"]["position_mm"][1], -50.)
                 self.assertAlmostEqual(proof["reference_state"]["velocity_m_s"][2], -speed)
                 self.assertAlmostEqual(proof["mirror_axial_energy_per_charge_v"], 4000.)
-                self.assertEqual(read_particle_data(published / "particle_data")["events"], result.events)
+                self.assertEqual(proof["source_run_id"], source_run)
+                self.assertFalse((published / "particle_data").exists())
+                self.assertEqual(read_particle_data(native)["events"], result.events)
                 self.assertIn(assets[2], json.loads((published / "run_manifest.json").read_text())["required_assets"])
                 cold.collect(target_bytes=1)
                 self.assertEqual(cold.asset_status(design.assembly_asset_id)["state"], "ready")
@@ -545,7 +539,7 @@ class OperatingPointTests(unittest.TestCase):
                 patch.object(mr_operating_point, "_hold_workpoint_result",
                              return_value=nullcontext((point, trajectory))),
                 patch.object(mr_operating_point, "hold_published_workpoint", return_value=nullcontext(drift_point)),
-                patch.object(mr_operating_point, "_mr_mount", return_value=to_mr.inverse()) as mount,
+                patch.object(mr_operating_point, "_assembly_mount", return_value=to_mr.inverse()) as mount,
                 patch("msplatform.inputs.mr_physical_model.read_current_physical_model",
                       return_value=SimpleNamespace(document=physical_model)) as read_model,
             ):
@@ -553,7 +547,7 @@ class OperatingPointTests(unittest.TestCase):
                 self.assertEqual(first_bias, 118.5)
                 self.assertAlmostEqual(seed.prism_bias_v, expected_voltage)
                 self.assertAlmostEqual(seed.incident_kinetic_energy_per_charge_v, energy)
-                mount.assert_called_once_with(store, point.design)
+                mount.assert_called_once_with(store, point.design, "multi_reflection_tof")
                 store.claim_verified.assert_called_once_with(point.design.conditions_asset_id)
                 read_model.assert_called_once_with(Path(folder) / "physical_model.json")
                 wrong = Workpoint(point.run_id, Design("shifted-mount", "inputs"), point.step, point.previous_run_id)

@@ -100,6 +100,7 @@ def align_oa_focus(
 def place_observed_oa_focus(
     measurements: Mapping, reference_birth: Mapping, *,
     mr_focus_y_mm: float, oa_pose: RigidTransform, mr_pose: RigidTransform,
+    source_pose: RigidTransform | None = None,
 ) -> tuple[RigidTransform, dict, float]:
     """Use the selected focus-plane observation, not a terminal state or ideal seed."""
     from msplatform.contracts.particle_physics import AMU_KG, kinetic_energy_ev_from_speed_m_s
@@ -118,9 +119,14 @@ def place_observed_oa_focus(
         raise ValueError("MR mirror design requires a positively charged reference particle")
     frame = measurements["frame_id"]
     focus = FramedPosition(frame, tuple(1e3 * x for x in observation["position_m"]))
+    direction = FramedVector(frame, tuple(observation["velocity_m_s"]))
+    if source_pose is not None:
+        source_to_local = source_pose.inverse()
+        focus = source_to_local.transform_position(focus)
+        direction = source_to_local.transform_vector(direction)
     pose = align_oa_focus(focus, _mr_focus_target(mr_pose, mr_focus_y_mm), oa_pose)
     position = pose.transform_position(focus)
-    velocity = pose.transform_vector(FramedVector(frame, tuple(observation["velocity_m_s"])))
+    velocity = pose.transform_vector(direction)
     axial_speed = mr_pose.inverse().transform_vector(velocity).components[2]
     reference = dict(frame_id=position.frame_id, position_mm=position.coordinates_mm,
                      velocity_m_s=velocity.components, mass_kg=reference_birth["mass_kg"], charge_state=charge_state)
@@ -172,81 +178,51 @@ def publish_workpoint(store, work, design: Design, step: Step, previous: Workpoi
     return run
 
 
-def _mr_mount(store, design: Design) -> RigidTransform:
+def _assembly_mount(store, design: Design, component_id: str) -> RigidTransform:
     from msplatform.assembly.resolve_assembly import read_current_assembly_plan
     from msplatform.io.strict_json import load_json_object
 
     with store.claim_verified(design.assembly_asset_id) as assembly:
         composition = read_current_assembly_plan(load_json_object(assembly / "composition_plan.json"))["composition"]
-    mr, = (row for row in composition["instances"] if row["component_id"] == "multi_reflection_tof")
-    return RigidTransform.from_contract(mr["transform"])
+    member, = (row for row in composition["instances"] if row["component_id"] == component_id)
+    return RigidTransform.from_contract(member["transform"])
 
 
-def publish_oa_focus_workpoint(
-    store, work, design: Design, *, run_id: str, reference_particle_id: int,
-    exit_surface_id: str, focus_surface_id: str,
-    exit_z_m: float, focus_z_m: float, plane_tolerance_m: float,
-    oa_pose: RigidTransform, source_record: Mapping,
-    field_assets: tuple[str, ...] = (),
-) -> str:
-    """Finish the OA stage from particle data written in the same managed run."""
-    from msplatform.analysis.oa_focus_events import focus_plane_measurements
+def publish_oa_focus_workpoint(store, design: Design, *, source_run_id: str,
+                               reference_particle_id: int) -> str:
+    """Place OA in MR from an already sealed public OA trace; retain its existing evidence."""
+    from msplatform.applications.oa_focus_results import hold_focus_trace
     from msplatform.execution.recorded_file_removal import write_json_atomic
     from msplatform.inputs.mr_physical_model import read_current_physical_model
-    from pathlib import Path
-    from msplatform.contracts.clock import ClockIdentity, require_same_clock
-    from msplatform.contracts.particle_physics import AMU_KG
-    from msplatform.io.manifest_records import guarded_input_records
-    from msplatform.io.strict_json import load_json_object
-    from msplatform.particle_release.birth_admission import validate_birth_source
-    from msplatform.results.particle_data import read_particle_data
+    from msplatform.io.file_identity import file_sha256
 
-    data = read_particle_data(work / "particle_data")
-    if data["execution_status"] != "succeeded" or data["data_integrity"]["status"] != "complete":
-        raise ValueError("MR needs a completed OA trace with intact particle data")
-    initial = data["initial_states"]
-    with guarded_input_records([source_record]):
-        rows, _, clock = validate_birth_source(load_json_object(Path(source_record["path"])))
-    metadata = data["metadata"]
-    typed_clock = metadata["clock"]
-    require_same_clock(clock, ClockIdentity(typed_clock["clock_epoch_id"], typed_clock["authority_sha256"]))
-    if [row["particle_id"] for row in rows] != [row["particle_id"] for row in initial]:
-        raise ValueError("OA focus trace differs from the complete original birth cohort")
-    for row, observed in zip(rows, initial, strict=True):
-        if (row["frame_id"] != metadata["frame_id"]
-                or any(row[key] != observed[key] for key in ("species_id", "charge_state", "parent_particle_id"))
-                or row["particle_weight"] != observed["weight"]
-                or not math.isclose(row["mass_amu"] * AMU_KG, observed["mass_kg"], rel_tol=1e-12)
-                or not math.isclose(row["instrument_time_us"] * 1e-6, observed["time_s"], rel_tol=1e-12, abs_tol=1e-15)
-                or any(not math.isclose(row[f"position_{axis}_mm"] * 1e-3, observed["position_m"][j],
-                                        rel_tol=1e-12, abs_tol=1e-12) for j, axis in enumerate("xyz"))
-                or any(not math.isclose(row[f"velocity_{axis}_m_s"], observed["velocity_m_s"][j],
-                                        rel_tol=1e-12, abs_tol=1e-9) for j, axis in enumerate("xyz"))):
-            raise ValueError("OA focus trace differs from the original birth phase-space state")
-    birth = next((row for row in initial if row["particle_id"] == reference_particle_id), None)
-    if birth is None:
-        raise ValueError("OA trace does not contain the designated reference birth")
-    measured = focus_plane_measurements(
-        initial, data["terminal_states"], data["events"], frame_id=data["metadata"]["frame_id"],
-        exit_surface_id=exit_surface_id, focus_surface_id=focus_surface_id,
-        exit_z_m=exit_z_m, focus_z_m=focus_z_m, plane_tolerance_m=plane_tolerance_m,
-    )
-    with store.claim_verified(design.conditions_asset_id) as inputs:
+    with (hold_focus_trace(store, source_run_id) as source,
+          store.claim_verified(design.conditions_asset_id) as inputs):
+        matches = [row for row in source["data"]["initial_states"] if row["particle_id"] == reference_particle_id]
+        if len(matches) != 1:
+            raise ValueError("OA trace does not contain the designated reference birth")
+        instance, = source["composition"]["instances"]
+        source_pose = RigidTransform.from_contract(instance["transform"])
         placement = read_current_physical_model(inputs / "physical_model.json").document["accelerator"]
         coordinates = placement["focus_project_position_mm"]
         if coordinates[0] != 0 or coordinates[2] != 0 or placement["focus_plane_constraint"] != "z=0":
             raise ValueError("OA focus target is outside the MR symmetry axis")
         pose, reference, axial_energy = place_observed_oa_focus(
-            measured, birth, mr_focus_y_mm=placement["focus_y_anchor"]["project_y_mm"],
-            oa_pose=oa_pose, mr_pose=_mr_mount(store, design),
+            source["result"]["measurements"], matches[0], mr_focus_y_mm=placement["focus_y_anchor"]["project_y_mm"],
+            oa_pose=_assembly_mount(store, design, "orthogonal_accelerator"),
+            mr_pose=_assembly_mount(store, design, "multi_reflection_tof"), source_pose=source_pose,
         )
-    write_json_atomic(work / "oa_focus.json", {
-        "oa_pose": pose.to_contract(), "reference_particle_id": reference_particle_id,
-        "births_sha256": source_record["sha256"],
-        "mirror_axial_energy_per_charge_v": axial_energy, "reference_state": reference,
-    })
-    return publish_workpoint(store, work, design, Step.OA_FOCUS, None,
-                             run_id=run_id, required_assets=field_assets)
+        run, work = store.begin_run(scope="mrtof", operation="operating-point")
+        with store.run_writer(run):
+            store.mark_running(run)
+            write_json_atomic(work / "oa_focus.json", {
+                "oa_pose": pose.to_contract(), "reference_particle_id": reference_particle_id,
+                "source_run_id": source_run_id, "source_manifest_sha256": file_sha256(source["manifest_path"]),
+                "births_sha256": source["birth_sha256"],
+                "mirror_axial_energy_per_charge_v": axial_energy, "reference_state": reference,
+            })
+            return publish_workpoint(store, work, design, Step.OA_FOCUS, None,
+                                     run_id=run, required_assets=source["required_assets"])
 
 
 def resolve_focused_assembly(store, oa: Workpoint) -> dict:
@@ -763,7 +739,7 @@ def second_prism_seed(store, first_prism: Workpoint):
                 raise ValueError("second prism requires the original ion entering along positive MR z")
             return ratio, 1.
 
-        mount = _mr_mount(store, saved.design)
+        mount = _assembly_mount(store, saved.design, "multi_reflection_tof")
         to_mr = (RigidTransform.identity(state["frame_id"])
                  if state["frame_id"] == mount.from_frame_id else mount.inverse())
         with store.claim_verified(saved.design.conditions_asset_id) as inputs:
@@ -1213,11 +1189,14 @@ def _hold_workpoint_result(store, run: str, *, expected_step: Step | None = None
     if expected_step is not None and step is not expected_step:
         raise ValueError(f"MR workpoint requires a saved {expected_step.value}")
     if step is Step.OA_FOCUS:
-        if summary["previous_run_id"] is not None or not {
-            "oa_focus.json", "particle_data/execution.json", "particle_data/initial_states.parquet",
-            "particle_data/terminal_states.parquet", "particle_data/events.parquet",
-        } <= manifest["files"].keys():
+        from msplatform.io.file_identity import file_sha256
+
+        if summary["previous_run_id"] is not None or "oa_focus.json" not in manifest["files"]:
             raise ValueError("OA focus workpoint lacks its recorded particle result")
+        focus = load_json_object(root / "oa_focus.json")
+        source = store.inspect_run(focus["source_run_id"])
+        if file_sha256(source / "run_manifest.json") != focus["source_manifest_sha256"]:
+            raise ValueError("OA focus workpoint does not retain its original sealed trace")
     elif step in (Step.MIRROR, Step.DRIFT_PERIOD):
         record = "mirror.json" if step is Step.MIRROR else "drift_period.json"
         if not summary["previous_run_id"] or record not in manifest["files"]:

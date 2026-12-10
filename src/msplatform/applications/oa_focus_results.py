@@ -30,17 +30,9 @@ _NAMES = ('resolved.json','oa_focus_campaign.json','oa_focus_component_contract.
     'events.parquet','trajectories.h5','execution.json')
 
 
-def publish_focus_analysis(*, store, source_run_id: str, budget_bytes: int,
-                           exit_surface_id: str, focus_surface_id: str) -> dict:
-    """Cold-read one completed focus run and publish its derived analysis.
-
-    The originating run and exact original birth cohort remain the authority.
-    No vendor process, re-sampling, or cache-derived native evidence is used.
-    """
-    if (exit_surface_id, focus_surface_id) != ('oa_focus_exit', 'oa_focus_plane'):
-        raise ValueError('focus surfaces must match the native producer bindings')
-    if type(budget_bytes) is not int or budget_bytes <= 0:
-        raise ValueError('budget_bytes must be a positive integer')
+@contextmanager
+def hold_focus_trace(store, source_run_id: str):
+    """Hold the stopped public OA trajectory and its authenticated focus observations."""
     with ExitStack() as stack:
         root = store.inspect_run(source_run_id)
         manifest_path = root / 'run_manifest.json'
@@ -109,12 +101,33 @@ def publish_focus_analysis(*, store, source_run_id: str, budget_bytes: int,
             if calculated != load(name):
                 raise ValueError('focus projected birth rows differ from the original packet and model')
         data = read_particle_data(root)
-        facts = authenticated_focus_model_facts(campaign, authority['geometry_profile'], model,
-            campaign_record=authority['campaign'], model_sha256=authority['model_sha256'],
-            composition=projection['composition'], clock=authority['clock'])
         result = analyze_focus_result(data, campaign=campaign, geometry_profile=authority['geometry_profile'],
             authority=authority, projected_birth_rows=calculated,
-            exit_surface_id=exit_surface_id, focus_surface_id=focus_surface_id)
+            exit_surface_id="oa_focus_exit", focus_surface_id="oa_focus_plane")
+        yield dict(data=data, result=result, campaign=campaign, authority=authority, model=model,
+                   composition=projection['composition'], manifest_path=manifest_path,
+                   birth_sha256=records['oa_focus_source_packet.json']['sha256'],
+                   required_assets=tuple(manifest['required_assets']))
+
+
+def publish_focus_analysis(*, store, source_run_id: str, budget_bytes: int,
+                           exit_surface_id: str, focus_surface_id: str) -> dict:
+    """Cold-read one completed focus run and publish its derived analysis.
+
+    The originating run and exact original birth cohort remain the authority.
+    No vendor process, re-sampling, or cache-derived native evidence is used.
+    """
+    if (exit_surface_id, focus_surface_id) != ('oa_focus_exit', 'oa_focus_plane'):
+        raise ValueError('focus surfaces must match the native producer bindings')
+    if type(budget_bytes) is not int or budget_bytes <= 0:
+        raise ValueError('budget_bytes must be a positive integer')
+    with hold_focus_trace(store, source_run_id) as source:
+        campaign, authority, model = (source[key] for key in ('campaign', 'authority', 'model'))
+        manifest_path = source['manifest_path']
+        result = source['result']
+        facts = authenticated_focus_model_facts(campaign, authority['geometry_profile'], model,
+            campaign_record=authority['campaign'], model_sha256=authority['model_sha256'],
+            composition=source['composition'], clock=authority['clock'])
         # The selected scientific rows already live in the manifest-bound native event table.
         for key in ('selected_exit_states', 'selected_focus_states'):
             result['measurements'].pop(key)
