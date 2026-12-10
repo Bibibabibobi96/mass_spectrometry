@@ -130,6 +130,36 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
             self.assertEqual(result["summary"]["native_calls"], len(ids))
             self.assertEqual(result["summary"]["refine_calls"], 0)
 
+    def test_passive_plane_uses_the_existing_accepted_step_reader(self):
+        from msplatform.adapters.simion.tracing_observations import read_plane_observations
+
+        name = "negative_mirror_entrance"
+        frame = "mr"
+        definition = dict(schema_version=3, observation_id=name, source_instance_id="mr",
+                          surface_id=name, max_records=2)
+        plane = dict(frame_id=frame, center_mm=[0., 0., -2.], normal=[0., 0., 1.])
+        row = dict(observation_id=name, ion=1, particle_id=91, direction="inward", occurrence=1,
+                   method="accepted_step_linear_interpolation", instrument_time_us=81,
+                   step_start_instrument_time_us=80, step_end_instrument_time_us=82,
+                   signed_distance_before_mm=1, signed_distance_after_mm=-1)
+        for axis in "xyz":
+            key = axis + "_mm"
+            row[key] = -2 if axis == "z" else 0
+            row["step_start_" + key] = -1 if axis == "z" else 0
+            row["step_end_" + key] = -3 if axis == "z" else 0
+            key = "v" + axis + "_mm_per_us"
+            row[key] = row["step_start_" + key] = row["step_end_" + key] = -1 if axis == "z" else 0
+        path = self.root / "one-crossing.log"
+        path.write_text("PLANE_OBSERVATION_V1: " + " ".join(f"{k}={v}" for k, v in row.items()), encoding="utf-8")
+        options = dict(plane_authority={name: plane}, native_frame_id=frame)
+        result = read_plane_observations([path], [91], [1], [definition], **options)
+        self.assertEqual(result["rows"][0]["z_mm"], -2.)
+        with self.assertRaisesRegex(ValueError, "detector.*authority"):
+            read_plane_observations([path], [91], [1], [dict(definition, schema_version=2)], **options)
+        plane["center_mm"][-1] = -3.
+        with self.assertRaisesRegex(ValueError, "passive plane step bracket"):
+            read_plane_observations([path], [91], [1], [definition], **options)
+
     def test_measured_focus_updates_the_assembly_gap_without_moving_mr(self):
         original = json.loads(self.paths['composition_plan'].read_text(encoding='utf-8'))
         source_file = self.root / 'composition_plan.json'
@@ -317,22 +347,42 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
             off_pa.write_bytes(b"held OFF test payload")
             off = dict(scalar, sources=dict(scalar["sources"], scalar_pa=str(off_pa)),
                        records=dict(scalar["records"], scalar_pa=file_record(off_pa, "solver_native_binary")))
+            composition = json.loads(changed.read_text(encoding="utf-8"))
+            mr, = (row for row in composition["composition"]["instances"]
+                   if row["component_id"] == "multi_reflection_tof")
+            stations = ("first_prism_exit", "negative_mirror_entrance", "second_prism_entry")
+            definitions = [dict(schema_version=3, observation_id=name, source_instance_id=mr["instance_id"],
+                                surface_id=name, max_records=2) for name in stations]
+            trace_geometry = dict(role="simion_assembly_pulse_geometry", composition_plan=composition,
+                                  native_frame_id=composition["assembly_frame_id"], ideal_surface_projections=[])
             trace_plan = dict(rows=[dict(particle_id=91, instrument_time_us=78, particle_birth_time_us=12,
                               velocity_x_m_s=1000, velocity_y_m_s=0, velocity_z_m_s=0)],
                               absolute_deadlines_us_by_particle_id={91:104},
-                              flight=dict(maximum_step_us=20, trajectory_quality=8),
-                              observations=dict(plane_observations=[]))
+                              flight=dict(maximum_step_us=20, trajectory_quality=8, tracing_kind="assembly_pulse"),
+                              observations=dict(plane_observations=definitions))
             common = {k: field_request[k] for k in ("source_request", "analyzer_voltages_v", "detector_voltage_v")}
             resources = REPO / "src/msplatform/adapters/simion/resources"
+            options = dict(field_manifests=field_manifests, field_request=common, drive=drive,
+                oa_instance="accelerator", oa_electrodes=oa_electrodes, trace_plan=trace_plan,
+                run_directory=stage, native_work_directory=self.root / "private",
+                native_path_resource=resources / "native_run_path.lua",
+                native_sources={name:(resources/name).read_text(encoding="utf-8") for name in (
+                    "rf_tracing.lua", "pulse_timing_hook.lua", "voltage_waveforms.lua",
+                    "scalar_field_adapter.lua", "split_scalar_field.lua")})
+            with (patch.object(fields, "hold_transport_field", side_effect=[off, scalar]), ExitStack() as held,
+                  self.assertRaisesRegex(ValueError, "differs from the frozen field geometry")):
+                fields.plan_transport_pulse(held, store, trace_geometry=dict(trace_geometry, composition_plan=original),
+                                            **options)
             with patch.object(fields, "hold_transport_field", side_effect=[off, scalar]) as protect, ExitStack() as held:
-                prepared = fields.plan_transport_pulse(held, store, field_manifests=field_manifests,
-                    field_request=common, drive=drive, oa_instance="accelerator", oa_electrodes=oa_electrodes,
-                    trace_plan=trace_plan, trace_geometry=dict(ideal_surface_projections=[]),
-                    run_directory=stage, native_work_directory=self.root / "private",
-                    native_path_resource=resources / "native_run_path.lua",
-                    native_sources={name:(resources/name).read_text(encoding="utf-8") for name in (
-                        "rf_tracing.lua", "pulse_timing_hook.lua", "voltage_waveforms.lua",
-                        "scalar_field_adapter.lua", "split_scalar_field.lua")})
+                prepared = fields.plan_transport_pulse(held, store, trace_geometry=trace_geometry, **options)
+                from msplatform.applications.simion_tracing_execution import _particle_observation_bindings
+
+                authority = prepared["observations"]["plane_observation_authority"]
+                self.assertEqual(set(authority), set(stations))
+                self.assertTrue(all(set(row) == {"frame_id", "normal", "center_mm"} for row in authority.values()))
+                bindings = _particle_observation_bindings(trace_plan, trace_geometry)
+                self.assertEqual({key: (v["kind"], v["surface_id"]) for key, v in bindings.items()},
+                                 {key: ("observation", key) for key in stations})
                 self.assertEqual([row.args[2] for row in protect.call_args_list], list(field_manifests.values()))
                 self.assertEqual(protect.call_args_list[0].kwargs["request"]["oa_voltages_v"],
                                  {str(i): 0. for i in oa_drive})

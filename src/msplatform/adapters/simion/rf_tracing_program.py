@@ -346,10 +346,10 @@ end
         consumed_plane_events=[], propagation_stop=None,
         source_clock=dict(original_birth_times_us=[row['particle_birth_time_us'] for row in plan['rows']],
                           absolute_deadlines_us=[plan['absolute_deadlines_us_by_particle_id'][pid] for pid in ids]))
-    detector_ids = [row['observation_id'] for row in definitions or () if row['schema_version'] == 2]
-    if detector_ids:
+    verified_ids = [row['observation_id'] for row in definitions or () if row['schema_version'] in (2, 3)]
+    if verified_ids:
         metadata['plane_observation_authority'] = {
-            key: plane_metadata['plane_observation_authority'][key] for key in detector_ids}
+            key: plane_metadata['plane_observation_authority'][key] for key in verified_ids}
     return program, metadata
 
 

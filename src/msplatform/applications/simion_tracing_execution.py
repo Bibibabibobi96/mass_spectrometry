@@ -577,7 +577,7 @@ def _particle_observation_bindings(plan, geometry):
                     kind='observation' if focus else 'detector') for row in definitions}
 
     bindings = {}
-    face = geometry['detector_active_face']
+    face = geometry.get('detector_active_face', {})
     for row in definitions:
         observation_id = row['observation_id']
         instance = row['source_instance_id']
@@ -586,11 +586,16 @@ def _particle_observation_bindings(plan, geometry):
         if type(row.get('schema_version')) is int and row['schema_version'] == 1 and 'port_id' in row:
             # collection.json retains the actual port in the original definition.
             kind, surface = 'observation', observation_id
-        elif (type(row.get('schema_version')) is int and row['schema_version'] == 2
+        elif (type(row.get('schema_version')) is int and row['schema_version'] == 2 and face
               and (instance, row.get('surface_id')) == (face['instance_id'], face['surface_id'])):
             kind, surface = 'detector', face['surface_id']
+        elif type(row.get('schema_version')) is int and row['schema_version'] == 3:
+            from msplatform.adapters.simion.tracing_program import resolved_passive_plane
+            surface = row['surface_id']
+            resolved_passive_plane(geometry, instance, surface)
+            kind = 'observation'
         else:
-            raise ValueError('Assembly particle observation does not bind a provider port or detector face')
+            raise ValueError('Assembly particle observation does not bind a provider port, detector face or resolved plane')
         bindings[observation_id] = dict(component_id=instance, surface_id=surface, electrode_id=None, kind=kind)
     return bindings
 

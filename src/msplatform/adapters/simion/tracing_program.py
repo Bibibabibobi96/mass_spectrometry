@@ -2381,6 +2381,15 @@ end
     return program
 
 
+def resolved_passive_plane(geometry, instance_id, surface_id):
+    """Return a physical plane compiled by the owning assembly, never a caller-supplied position."""
+    plane = geometry.get('passive_observation_planes', {}).get(instance_id, {}).get(surface_id)
+    if (geometry.get('role') != 'simion_assembly_pulse_geometry'
+            or not isinstance(plane, PlaneSurface) or plane.frame_id != geometry['native_frame_id']):
+        raise ValueError('passive observation requires its resolved native plane')
+    return plane
+
+
 def _instrument_plane_observations(program: str, definitions: list[dict], geometry: dict, *,
                                    consumed_plane_events=None, particle_ids=None, start_times_us=None, propagation_stop=None, build_metadata=None) -> str:
     """Add a versioned passive accepted-step wire; never change native motion.
@@ -2396,7 +2405,7 @@ def _instrument_plane_observations(program: str, definitions: list[dict], geomet
     declarations, ids, planes, radii = [], set(), {}, {}
     for spec in definitions:
         if (not isinstance(spec, dict) or type(spec.get("schema_version")) is not int
-                or spec["schema_version"] not in (1, 2)
+                or spec["schema_version"] not in (1, 2, 3)
                 or set(spec) != ({"schema_version", "observation_id", "source_instance_id", "port_id", "max_records"}
                                  if spec["schema_version"] == 1 else
                                  {"schema_version", "observation_id", "source_instance_id", "surface_id", "max_records"})
@@ -2415,7 +2424,7 @@ def _instrument_plane_observations(program: str, definitions: list[dict], geomet
                 raise ValueError("plane observation requires an actual provider port")
             pose = poses[instance]
             plane = pose.transform_plane(PlaneSurface(component["local_frame_id"], tuple(port["center_mm"]), tuple(port["outward_normal"])))
-        else:
+        elif spec["schema_version"] == 2:
             face = geometry.get('detector_active_face')
             if (geometry.get('role') not in {'simion_split_oa_tof_geometry', 'simion_assembly_pulse_geometry'} or not isinstance(face, dict)
                     or face.get('instance_id') != instance or face.get('surface_id') != spec['surface_id']
@@ -2426,6 +2435,8 @@ def _instrument_plane_observations(program: str, definitions: list[dict], geomet
             if type(radius) not in (int, float) or not math.isfinite(radius) or radius <= 0:
                 raise ValueError('detector active face requires a positive finite radius')
             plane = PlaneSurface(face['native_frame_id'], tuple(native['center_mm']), tuple(native['normal']))
+        else:
+            plane = resolved_passive_plane(geometry, instance, spec["surface_id"])
         if plane.frame_id != geometry["native_frame_id"]:
             raise ValueError("plane observation requires the actual native world frame")
         ids.add(spec["observation_id"])

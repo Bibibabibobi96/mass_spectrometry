@@ -77,43 +77,51 @@ def read_plane_observations(log_paths, ordered_particle_ids, batch_counts, defin
                     row = {key: float(fields[key]) for key in numeric}
                     if not all(math.isfinite(value) for value in row.values()):
                         raise ValueError("nonfinite plane observation")
-                    if not projected and definitions_by_id[fields['observation_id']].get('schema_version') == 2:
+                    version = definitions_by_id[fields['observation_id']].get('schema_version')
+                    if not projected and version in (2, 3):
+                        label = 'detector' if version == 2 else 'passive plane'
+                        keys_required = {'frame_id', 'center_mm', 'normal'}
+                        if version == 2:
+                            keys_required.add('radius_mm')
                         authority = (plane_authority or {}).get(fields['observation_id'])
-                        if (not isinstance(authority, dict) or set(authority) != {'frame_id', 'center_mm', 'normal', 'radius_mm'}
+                        if (not isinstance(authority, dict) or set(authority) != keys_required
                                 or authority['frame_id'] != native_frame_id):
-                            raise ValueError('detector observation lacks its frozen native surface authority')
-                        center, normal, radius = authority['center_mm'], authority['normal'], authority['radius_mm']
+                            raise ValueError(f'{label} observation lacks its frozen native surface authority')
+                        center, normal = authority['center_mm'], authority['normal']
+                        radius = authority.get('radius_mm')
                         if (not isinstance(center, list) or not isinstance(normal, list) or len(center) != 3 or len(normal) != 3
-                                or any(type(x) not in (int, float) or not math.isfinite(x) for x in [*center, *normal, radius])
-                                or radius <= 0 or not binary64_serialization_close(sum(n*n for n in normal), 1.)):
-                            raise ValueError('invalid detector surface authority')
+                                or any(type(x) not in (int, float) or not math.isfinite(x) for x in [*center, *normal])
+                                or (version == 2 and (type(radius) not in (int,float) or not math.isfinite(radius) or radius <= 0))
+                                or not binary64_serialization_close(sum(n*n for n in normal), 1.)):
+                            raise ValueError(f'invalid {label} surface authority')
                         for boundary, measured in (('start', row['signed_distance_before_mm']),
                                                    ('end', row['signed_distance_after_mm'])):
                             distance = sum((row[f'step_{boundary}_{axis}_mm'] - c)*n
                                            for axis, c, n in zip('xyz', center, normal, strict=True))
                             if not binary64_serialization_close(distance, measured):
-                                raise ValueError('detector step bracket differs from frozen surface')
+                                raise ValueError(f'{label} step bracket differs from frozen surface')
                         a, b = row['signed_distance_before_mm'], row['signed_distance_after_mm']
                         if a == b:
-                            raise ValueError('detector step bracket does not cross the surface')
+                            raise ValueError(f'{label} step bracket does not cross the surface')
                         fraction = -a / (b - a)
                         expected_time = (row['step_start_instrument_time_us'] + fraction *
                                          (row['step_end_instrument_time_us'] - row['step_start_instrument_time_us']))
                         if not binary64_serialization_close(row['instrument_time_us'], expected_time):
-                            raise ValueError('detector observation time differs from accepted-step interpolation')
+                            raise ValueError(f'{label} observation time differs from accepted-step interpolation')
                         for axis in 'xyz':
                             for prefix, suffix in (('', '_mm'), ('v', '_mm_per_us')):
                                 name = prefix + axis + suffix
                                 start, end = row['step_start_' + name], row['step_end_' + name]
                                 if not binary64_serialization_close(row[name], start + fraction*(end-start)):
-                                    raise ValueError('detector 6D observation differs from accepted-step interpolation')
+                                    raise ValueError(f'{label} 6D observation differs from accepted-step interpolation')
                         offset_vector = [row[axis + '_mm'] - c for axis, c in zip('xyz', center, strict=True)]
                         axial = sum(x*n for x, n in zip(offset_vector, normal, strict=True))
                         if not binary64_serialization_close(axial, 0.):
-                            raise ValueError('detector observation does not lie on the frozen surface')
-                        radial2 = sum(x*x for x in offset_vector) - axial*axial
-                        if radial2 > radius*radius and not binary64_serialization_close(radial2, radius*radius):
-                            raise ValueError('detector observation lies outside the frozen active disk')
+                            raise ValueError(f'{label} observation does not lie on the frozen surface')
+                        if radius is not None:
+                            radial2 = sum(x*x for x in offset_vector) - axial*axial
+                            if radial2 > radius*radius and not binary64_serialization_close(radial2, radius*radius):
+                                raise ValueError('detector observation lies outside the frozen active disk')
                     a, b = row["signed_distance_before_mm"], row["signed_distance_after_mm"]
                     if (not row["step_start_instrument_time_us"] <= row["instrument_time_us"] <= row["step_end_instrument_time_us"]
                             or row["step_start_instrument_time_us"] >= row["step_end_instrument_time_us"]

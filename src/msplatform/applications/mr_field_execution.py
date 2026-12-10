@@ -539,6 +539,32 @@ def plan_transport_pulse(held, store, *, field_manifests, field_request, drive, 
                 for phase, values in phases.items()}
     off, on = (hold_transport_field(held, store, field_manifests[phase], request=requests[phase])
                for phase in ('off', 'on'))
+    if any(row.get('schema_version') == 3 for row in trace_plan['observations']['plane_observations']):
+        from msplatform.applications.mr_operating_point import prism_transport_observation_planes
+        from msplatform.contracts.rigid_transform import RigidTransform
+        from msplatform.inputs.mr_physical_model import read_current_physical_model
+        from msplatform.io.manifest_records import verify_record
+
+        source_record = field_request['source_request']
+        verify_record('transport geometry request', source_record)
+        source = load_json_object(Path(source_record['path']))
+        for key in ('physical_model', 'composition_plan'):
+            verify_record(key, source[key])
+        composition = load_json_object(Path(source['composition_plan']['path']))
+        mr_instance, = (row for row in composition['composition']['instances']
+                        if row['component_id'] == 'multi_reflection_tof'
+                        and row['instance_id'] in composition['scope']['instance_ids'])
+        pose = RigidTransform.from_contract(mr_instance['transform'])
+        model = read_current_physical_model(Path(source['physical_model']['path'])).document
+        for key in ('physical_model', 'composition_plan'):
+            verify_record(key, source[key])
+        verify_record('transport geometry request', source_record)
+        planes = prism_transport_observation_planes(model, frame_id=pose.from_frame_id)
+        if trace_geometry['composition_plan'] != composition:
+            raise ValueError('Transport observation assembly differs from the frozen field geometry')
+        if trace_geometry['native_frame_id'] == pose.to_frame_id:
+            planes = {key: pose.transform_plane(plane) for key, plane in planes.items()}
+        trace_geometry['passive_observation_planes'] = {mr_instance['instance_id']: planes}
     program, observations = render_assembly_pulse_controls(trace_plan, scalar_fields=(off, on),
         collision_slots=['world'], drive=drive, geometry=trace_geometry, native_sources=native_sources)
     grid = off['grid']
