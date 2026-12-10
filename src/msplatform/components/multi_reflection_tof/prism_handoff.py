@@ -55,6 +55,27 @@ def prism_station_bounds(contract: dict[str, Any], prism: str) -> tuple[float, f
     return bounds
 
 
+def second_prism_reference_geometry(contract: dict[str, Any]) -> tuple[dict[str, Any], tuple[float, float], tuple[float, float]]:
+    """Return the P2 shield, cross-slot axial bounds and downstream reference interval.
+
+    The interval belongs to the current geometry. It does not qualify finite
+    field flatness or represent a turning point.
+    """
+    try:
+        electrode_id = int(contract["prism_transport"]["second_prism"]["electrode_id"])
+        geometry = contract["prisms"]
+        electrode, = (row for row in geometry["electrodes"] if isinstance(row, dict) and row.get("id") == electrode_id)
+        shield, = (row for row in geometry["ground_shields"] if isinstance(row, dict)
+                   and row.get("station") == electrode["station"])
+        z_min, z_max = (_finite(value, "P2 cross-aperture z") for value in shield["cross_aperture"]["z_mm"])
+        clearance_z = max(_finite(point[1], "P2 clearance z") for point in shield["prism_clearance_polygon_yz_mm"])
+    except (KeyError, TypeError, ValueError, IndexError) as error:
+        raise ModelContractError("P2 low-field reference needs one grounded shield with finite cross-aperture bounds") from error
+    if not z_min < clearance_z < z_max:
+        raise ModelContractError("P2 shield geometry has no positive-z low-field reference section")
+    return shield, (z_min, z_max), (clearance_z, z_max)
+
+
 def audit_two_prism_voltage_definition(contract: dict[str, Any]) -> dict[str, Any]:
     """Classify whether the two pre-Stripe prism voltages are structurally defined.
 
@@ -85,37 +106,7 @@ def audit_two_prism_voltage_definition(contract: dict[str, Any]) -> dict[str, An
         raise ModelContractError("two-prism definition audit lacks prism identities or function-origin y") from error
     if prism_ids[0] == prism_ids[1] or not math.isfinite(origin_y):
         raise ModelContractError("two-prism identities must be distinct and the function-origin y finite")
-    geometry = contract.get("prisms")
-    electrodes = geometry.get("electrodes") if isinstance(geometry, dict) else None
-    shields = geometry.get("ground_shields") if isinstance(geometry, dict) else None
-    if not isinstance(electrodes, list) or not isinstance(shields, list):
-        raise ModelContractError("two-prism definition audit needs prism and grounded-shield geometry")
-    second_electrodes = [item for item in electrodes if isinstance(item, dict) and item.get("id") == prism_ids[1]]
-    if len(second_electrodes) != 1:
-        raise ModelContractError("two-prism definition audit needs exactly one P2 geometry")
-    p2_station = second_electrodes[0].get("station")
-    matching_shields = [item for item in shields if isinstance(item, dict) and item.get("station") == p2_station]
-    if len(matching_shields) != 1:
-        raise ModelContractError("two-prism definition audit needs exactly one grounded shield at the P2 station")
-    aperture = matching_shields[0].get("cross_aperture")
-    try:
-        mechanical_z = tuple(float(value) for value in aperture["z_mm"])
-        clearance_z = tuple(
-            float(point[1])
-            for point in matching_shields[0]["prism_clearance_polygon_yz_mm"]
-        )
-    except (KeyError, TypeError, ValueError) as error:
-        raise ModelContractError(
-            "P2 shield must declare its cross-aperture and prism-clearance z bounds"
-        ) from error
-    if len(mechanical_z) != 2 or not all(math.isfinite(value) for value in mechanical_z) or not mechanical_z[0] < mechanical_z[1]:
-        raise ModelContractError("P2 shield cross-aperture z bounds must be finite and ordered")
-    low_field_lower = max(clearance_z)
-    low_field_upper = mechanical_z[1]
-    if not all(math.isfinite(value) for value in clearance_z) or not (
-        mechanical_z[0] < low_field_lower < low_field_upper
-    ):
-        raise ModelContractError("P2 shield geometry has no positive-z low-field section")
+    shield, mechanical_z, (low_field_lower, low_field_upper) = second_prism_reference_geometry(contract)
     low_field_plane = 0.5 * (low_field_lower + low_field_upper)
 
     common = {
@@ -142,7 +133,7 @@ def audit_two_prism_voltage_definition(contract: dict[str, Any]) -> dict[str, An
         ],
         "p2_exit_mechanical_acceptance": {
             "project_z_open_interval_mm": [mechanical_z[0], mechanical_z[1]],
-            "source": f"P2_station_grounded_shield_id_{matching_shields[0].get('id')}_cross_aperture",
+            "source": f"P2_station_grounded_shield_id_{shield.get('id')}_cross_aperture",
             "semantics": "the z bounds geometrically bracket the post-P2 low-field reference section",
         },
         "p2_low_field_reference_section": {
