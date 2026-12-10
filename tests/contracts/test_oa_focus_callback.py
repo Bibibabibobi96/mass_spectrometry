@@ -152,8 +152,10 @@ obs.initialize();obs.tstep_adjust();obs.other_actions()
         return result.stdout
 
     @unittest.skipUnless(LUA.is_file(), 'plain Lua unavailable')
-    def test_coincident_forward_planes_stop_immediately_and_close_at_terminal(self):
-        out = self.run_case("t=2;ion_pz_mm=-1;obs.other_actions();assert(ion_splat==1);obs.terminate()")
+    def test_coincident_forward_planes_preserve_crossing_as_the_last_completed_step(self):
+        out = self.run_case("t=2;ion_pz_mm=-1;obs.other_actions();assert(ion_splat==0);"
+                            "t=3;ion_pz_mm=-2;obs.other_actions();assert(ion_splat==-1);"
+                            "t=2;ion_pz_mm=-1;obs.terminate()")
         rows = [line for line in out.splitlines() if line.startswith('PLANE_OBSERVATION_V1:')]
         self.assertEqual(len(rows), 2)
         self.assertIn('observation_id=oa_focus_exit', rows[0])
@@ -162,8 +164,9 @@ obs.initialize();obs.tstep_adjust();obs.other_actions()
 
     @unittest.skipUnless(LUA.is_file(), 'plain Lua unavailable')
     def test_terminal_mismatch_and_rollback_do_not_emit_events(self):
-        for tail in ("t=2;ion_pz_mm=-1;obs.other_actions();ion_pz_mm=-2;obs.terminate()",
-                     "t=1;ion_pz_mm=.5;obs.other_actions();t=.5;obs.other_actions();obs.terminate()"):
+        for tail in ("t=2;ion_pz_mm=-1;obs.other_actions();t=3;ion_pz_mm=-3;obs.other_actions();t=2;ion_pz_mm=-2;obs.terminate()",
+                     "t=1;ion_pz_mm=.5;obs.other_actions();t=.5;obs.other_actions();obs.terminate()",
+                     "t=2;ion_pz_mm=-1;obs.other_actions();ion_splat=1;obs.other_actions();obs.terminate()"):
             with self.subTest(tail=tail):
                 out = self.run_case(tail)
                 self.assertIn('OA_FOCUS_INCOMPLETE_V1:', out)
@@ -171,10 +174,10 @@ obs.initialize();obs.tstep_adjust();obs.other_actions()
 
     @unittest.skipUnless(LUA.is_file(), 'plain Lua unavailable')
     def test_terminal_at_interpolated_plane_is_reconciled_without_replacing_state(self):
-        out = self.run_case('t=2;ion_pz_mm=-1;obs.other_actions();t=1;ion_pz_mm=0;obs.terminate()')
+        out = self.run_case('t=2;ion_pz_mm=-1;obs.other_actions();t=3;ion_pz_mm=-2;obs.other_actions();t=1;ion_pz_mm=0;obs.terminate()')
         self.assertIn('terminal_mode=plane_reconciled',out)
         self.assertEqual(out.count('PLANE_OBSERVATION_V1:'),2)
-        wrong = self.run_case('t=2;ion_pz_mm=-1;obs.other_actions();t=1;ion_pz_mm=.01;obs.terminate()')
+        wrong = self.run_case('t=2;ion_pz_mm=-1;obs.other_actions();t=3;ion_pz_mm=-2;obs.other_actions();t=1;ion_pz_mm=.01;obs.terminate()')
         self.assertIn('OA_FOCUS_INCOMPLETE_V1:',wrong)
         self.assertNotIn('PLANE_OBSERVATION_V1:',wrong)
 
@@ -183,7 +186,7 @@ obs.initialize();obs.tstep_adjust();obs.other_actions()
         # Exact native action/terminate values from failed run e24551c4ac834e319c732de29fc0c54d.
         # The start of this synthetic bracket is independently constructed; the
         # historical log did not retain the previous action and is not relabeled native evidence.
-        action='t=.023755725259154967;ion_pz_mm=-.99999999999999989;obs.other_actions();'
+        action='t=.023755725259154967;ion_pz_mm=-.99999999999999989;obs.other_actions();t=.024;ion_pz_mm=-1.5;obs.other_actions();'
         terminal='t=.023035854796756332;ion_pz_mm=4.2351647362715017e-22;'
         kwargs=dict(initial_z=32,initial_vz=-1389.1388134859185)
         out=self.run_case(action+terminal+'obs.terminate()',**kwargs)
@@ -201,7 +204,7 @@ obs.initialize();obs.tstep_adjust();obs.other_actions()
 
     @unittest.skipUnless(LUA.is_file(), 'plain Lua unavailable')
     def test_first_step_starting_on_plane_keeps_original_boundary_rule(self):
-        out = self.run_case('t=1;ion_pz_mm=-1;obs.other_actions();assert(ion_splat==1);obs.terminate()',initial_z=0)
+        out = self.run_case('t=1;ion_pz_mm=-1;obs.other_actions();t=2;ion_pz_mm=-2;obs.other_actions();t=1;ion_pz_mm=-1;obs.terminate()',initial_z=0)
         rows=[line for line in out.splitlines() if line.startswith('PLANE_OBSERVATION_V1:')]
         self.assertEqual(len(rows),2)
 
@@ -262,7 +265,11 @@ obs.initialize();obs.tstep_adjust();assert(ion_time_step>0 and ion_time_step<10)
         stub += ''.join('ion_p'+axis+'_mm='+repr(position[i])+';ion_v'+axis+'_mm='+repr(velocity[i])+';\n' for i, axis in enumerate('xyz'))
         tail = '\nsegment.initialize_run();segment.initialize();segment.other_actions();ion_time_of_flight=1;\n'
         tail += ''.join('ion_p'+axis+'_mm='+repr(position[i]+normal[i])+';\n' for i, axis in enumerate('xyz'))
-        tail += 'segment.other_actions();assert(ion_splat==1);segment.terminate()\n'
+        tail += 'segment.other_actions();assert(ion_splat==0);ion_time_of_flight=2;ion_time_step=1;\n'
+        tail += ''.join('ion_p'+axis+'_mm='+repr(position[i]+normal[i]*2)+';\n' for i, axis in enumerate('xyz'))
+        tail += 'segment.other_actions();assert(ion_splat==-1);ion_time_of_flight=1;\n'
+        tail += ''.join('ion_p'+axis+'_mm='+repr(position[i]+normal[i])+';\n' for i, axis in enumerate('xyz'))
+        tail += 'segment.terminate()\n'
         with tempfile.TemporaryDirectory() as directory:
             script = Path(directory) / 'rendered.lua'
             script.write_text(stub+rendered+tail, encoding='utf8')
@@ -287,7 +294,13 @@ obs.initialize();obs.tstep_adjust();assert(ion_time_step>0 and ion_time_step<10)
                     source_provenance=plan['source_provenance'],flight=plan['flight'],batches=[dict(
                         source_row_range=[1,1],expected_particle_ids=[state['particle_id']],build_metadata=controls['build_metadata'])])
             from msplatform.applications.simion_tracing_execution import attach_terminal_evidence
-            attach_terminal_evidence(collected, [log], [dict(expected_particle_ids=[state['particle_id']],build_metadata=controls['build_metadata'])])
+            terminal_batch = [dict(expected_particle_ids=[state['particle_id']], build_metadata=controls['build_metadata'])]
+            attach_terminal_evidence(collected, [log], terminal_batch)
+            wrong_step = log.read_text(encoding='utf8').replace('"raw_step_us":1,', '"raw_step_us":0.5,')
+            self.assertNotEqual(wrong_step, log.read_text(encoding='utf8'))
+            bad_log.write_text(wrong_step, encoding='utf8')
+            with self.assertRaisesRegex(ValueError, 'focus stop lacks matching native action'):
+                attach_terminal_evidence(collected, [bad_log], terminal_batch)
             from msplatform.applications.simion_tracing_execution import build_simion_trace_result
             from msplatform.physics import CONSTANTS
             bindings={name:dict(component_id='two',surface_id=name,electrode_id=None,kind='observation') for name in ('oa_focus_exit','oa_focus_plane')}

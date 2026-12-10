@@ -42,6 +42,12 @@ function M.new(spec,TestPlane,clock,particle_id,emit)
       end
     end,
     other_actions=function()
+      if finished[ion_number]=='scheduled' and ion_splat==0 then
+        -- SIMION's precise stop example kills on the next step so the
+        -- crossing step remains the last completed state.
+        finished[ion_number]='requested';ion_splat=-1
+        return
+      end
       local current=state();local p=previous[ion_number];local found=candidates[ion_number]
       for _,plane in ipairs(planes) do plane.test.other_actions() end
       if not p then previous[ion_number]=current;return end
@@ -58,7 +64,7 @@ function M.new(spec,TestPlane,clock,particle_id,emit)
         end
         if found[spec.focus_id] then
           if not found[spec.exit_id] or found[spec.exit_id].t>found[spec.focus_id].t then invalid[ion_number]=true end
-          finished[ion_number]=true;ion_splat=1
+          finished[ion_number]='scheduled'
         end
       end
       previous[ion_number]=current
@@ -69,7 +75,11 @@ function M.new(spec,TestPlane,clock,particle_id,emit)
         emit(string.format('OA_FOCUS_INCOMPLETE_V1: ion=%d particle_id=%.0f reason=unresolved_callback_history',ion_number,particle_id()))
         return
       end
-      if finished[ion_number] then
+      if finished[ion_number]=='scheduled' then
+        emit(string.format('OA_FOCUS_INCOMPLETE_V1: ion=%d particle_id=%.0f reason=focus_stop_not_requested',ion_number,particle_id()))
+        return
+      end
+      if finished[ion_number]=='requested' then
         local focus=found[spec.focus_id];local endpoint=focus.endpoint
         local endpoint_match,plane_match=true,true
         for _,key in ipairs({'t','x','y','z','vx','vy','vz','instance'}) do
