@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import copy
-from contextlib import nullcontext
 from datetime import datetime
 from functools import partial
 from importlib.resources import files
@@ -10,7 +9,7 @@ import json
 from pathlib import Path
 from uuid import uuid4
 
-from msplatform.adapters.comsol.native_execution import observe_private_comsol_writer, require_launcher_completion
+from msplatform.adapters.comsol.native_execution import require_launcher_completion
 from msplatform.adapters.comsol.oa_two_zone_model import (
     launch_native_model, validate_saved_context, _report_value)
 from msplatform.adapters.comsol.tool_paths import comsol_tool_paths
@@ -209,12 +208,10 @@ def execute_two_zone_model(session, *, contract, analysis, source_record, valida
         report=session.log_dir/(operation+'.txt')
         completion=session.log_dir/(operation+'.launcher.json')
         try:
-            observation = observe_private_comsol_writer(session, completion) if operation == 'solve_model' else nullcontext()
-            with observation:
-                launch_native_model(session,operation=operation,matlab=matlab,launcher=launcher,
-                    contract_path=contract_path,source=source,model=model,host=host,limits=limits,
-                    sources=sources,model_record=native_model_record,
-                    detector_wire=wire if operation == 'solve_model' else None)
+            launch_native_model(session,operation=operation,matlab=matlab,launcher=launcher,
+                contract_path=contract_path,source=source,model=model,host=host,limits=limits,
+                sources=sources,model_record=native_model_record,
+                detector_wire=wire if operation == 'solve_model' else None)
         except BaseException as error:
             failure=error
         reports[operation] = report

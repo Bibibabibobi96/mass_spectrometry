@@ -5,7 +5,7 @@ import json
 import math
 from pathlib import Path
 from msplatform.io.manifest_records import file_record
-from .native_execution import declare_runtime_files, matlab_text
+from .native_execution import matlab_text, run_private_comsol_process
 
 def launch_native_model(session, *, operation, matlab, launcher, contract_path, source, model,
                         host, limits, sources, model_record=None, detector_wire=None):
@@ -22,24 +22,22 @@ def launch_native_model(session, *, operation, matlab, launcher, contract_path, 
     else:
         call = "setenv('OATOF_CONTRACT_PATH',"+matlab_text(contract_path)+");\nsetenv('OATOF_COMSOL_MODEL_PATH',"+matlab_text(model)+");\nverify_oatof_comsol_sync;\n"
     task.write_text('addpath('+matlab_text(matlab)+');\n'+call,encoding='utf-8',newline='\n')
-    runtime = session.run_dir/'comsol_runtime'/operation
-    runtime.mkdir(parents=True,exist_ok=True)
+    runtime = session.native_work_directory() / operation
+    runtime.mkdir()
     environment = {'COMSOL_BOOTSTRAP_REPORT':str(report)}
     if operation == 'solve_model':
         if detector_wire is None or not detector_wire.is_dir():
             raise ValueError('fresh two-zone solve requires its private detector wire directory')
         environment['MSPLATFORM_OA_DETECTOR_WIRE'] = str(detector_wire)
-    try:
-        session.run_process(operation, executable=session.context.powershell_executable,
-            arguments=['-NoProfile','-File',str(launcher),'-HostContextJson',host,
-                '-WorkingDirectory',str(session.run_dir),'-ComsolLauncherPath',str(session.context.tools['comsol_launcher']),
-                '-MatlabRootPath',str(session.context.tools['matlab_root']),'-TaskScript',str(task),
-                '-ReportPath',str(report),'-RunId',session.run_id,'-RunDir',str(runtime),'-CompletionPath',str(completion)],
-            role='COMSOL',stage='solver',limits=limits,environment=environment,
-            immutable_input_records=[*sources,file_record(source,'required_evidence'),file_record(task,'required_evidence'),
-                *([model_record] if model_record is not None else [])])
-    finally:
-        declare_runtime_files(session,runtime,bootstrap=report)
+    run_private_comsol_process(session, operation, completion=completion, bootstrap=report,
+        executable=session.context.powershell_executable,
+        arguments=['-NoProfile','-File',str(launcher),'-HostContextJson',host,
+            '-WorkingDirectory',str(session.run_dir),'-ComsolLauncherPath',str(session.context.tools['comsol_launcher']),
+            '-MatlabRootPath',str(session.context.tools['matlab_root']),'-TaskScript',str(task),
+            '-ReportPath',str(report),'-StartupAttempts','1','-RunId',session.run_id,'-RunDir',str(runtime),'-CompletionPath',str(completion)],
+        role='COMSOL',stage='solver',limits=limits,environment=environment,
+        immutable_input_records=[*sources,file_record(source,'required_evidence'),file_record(task,'required_evidence'),
+            *([model_record] if model_record is not None else [])])
     return report,completion
 
 
