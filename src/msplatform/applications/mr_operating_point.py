@@ -848,13 +848,13 @@ class Calculations(Protocol):
 
 
 def solve_operating_point(
-    design: Design,
     calculations: Calculations,
     hold_workpoint: Callable[[str], AbstractContextManager[Workpoint]],
     *,
+    design: Design | None = None,
     resume: str | None = None,
 ) -> Workpoint:
-    """Run from the resolved design or from one sealed workpoint of that design.
+    """Run a new design or recover the design directly from a sealed workpoint.
 
     The holder is the existing Store boundary: it must verify stopped successful
     publication, identities, immutable contents and the scientific output role.
@@ -872,12 +872,15 @@ def solve_operating_point(
     with ExitStack() as held:
         prior = held.enter_context(hold_workpoint(resume)) if resume is not None else None
         if prior is not None:
-            if prior.run_id != resume or prior.design != design:
+            if prior.run_id != resume or (design is not None and prior.design != design):
                 raise ValueError("saved MR workpoint belongs to a different design or run")
+            design = prior.design
             if not isinstance(prior.step, Step):
                 raise ValueError("saved MR workpoint has an unknown calculation step")
             position = next(i for i, (step, _) in enumerate(steps) if step is prior.step) + 1
         else:
+            if design is None:
+                raise ValueError("a new MR operating point requires a design")
             position = 0
 
         for step, run in steps[position:]:

@@ -70,8 +70,15 @@ class OperatingPointTests(unittest.TestCase):
         self.calculations = RecordedCalculations()
 
     def solve(self, *, design=None, resume=None):
-        return solve_operating_point(design or self.design, self.calculations,
-                                     self.calculations.hold_workpoint, resume=resume)
+        if design is None and resume is None:
+            design = self.design
+        return solve_operating_point(self.calculations, self.calculations.hold_workpoint,
+                                     design=design, resume=resume)
+
+    def test_new_run_requires_design_before_calculating(self):
+        with self.assertRaisesRegex(ValueError, "requires a design"):
+            solve_operating_point(self.calculations, self.calculations.hold_workpoint)
+        self.assertEqual(self.calculations.calls, [])
 
     def test_alignment_consumes_calculated_focus_even_after_geometry_changes(self):
         from msplatform.components.orthogonal_accelerator.accelerator_time_focus import accelerator_state
@@ -628,7 +635,7 @@ class OperatingPointTests(unittest.TestCase):
                 reopened = ArtifactStore(root / "store")
                 reopened.inspect_run(run)  # Storage is valid; the scientific result is not.
                 with self.assertRaisesRegex(ValueError, message):
-                    solve_operating_point(design, self.calculations,
+                    solve_operating_point(self.calculations,
                         lambda saved: hold_published_workpoint(reopened, saved), resume=run)
                 self.assertEqual(self.calculations.calls, [])
             run, work = store.begin_run()
