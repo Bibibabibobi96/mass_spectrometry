@@ -1,5 +1,6 @@
 import copy
 import json
+from contextlib import nullcontext
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -168,8 +169,11 @@ class ExplicitRequestTests(unittest.TestCase):
                     (root/'logs'/(operation+'.bootstrap.log')).write_text('STATUS=PASS',encoding='utf8')
                     row=dict(baseline,operation=mode,scope='assembly_electrostatic_unsolved',model_path=str(output),group_voltages_v=[2,-3],relative_permittivity=1,exterior_voltage_v=0,mesh=request['mesh'],compute_calls=0,solution_count=0,model_rewritten=(mode=='build'))
                     (root/'results'/(operation+'.json')).write_text(json.dumps(row),encoding='utf8')
+                scratch = root/'inert-private'
+                scratch.mkdir()
+                session.native_work_directory = lambda: scratch
                 session.run_process=simulate
-                with patch.object(mod,'freeze_native_sources',return_value=(root/'native'/'launcher.ps1',[])), patch.object(mod,'declare_runtime_files'), patch.object(mod,'require_launcher_completion'):
+                with patch.object(mod,'freeze_native_sources',return_value=(root/'native'/'launcher.ps1',[])), patch.object(mod,'observe_private_comsol_writer',return_value=nullcontext()), patch.object(mod,'require_launcher_completion'):
                     if tamper:
                         with self.assertRaises((AssertionError,ValueError)): mod.execute_model(session,source=source,projection=self.projection,request=request,limits={})
                     else:
