@@ -564,6 +564,25 @@ class ComsolParticleTracingTests(unittest.TestCase):
             self.assertEqual(frozen.terminal_states[0]['time_s'], 1e-6)
             self.assertEqual(frozen.terminal_states[0]['velocity_m_s'], [1.0, 2.0, 3.0])
             self.assertEqual(frozen.terminal_states[0]['attribution_status'], 'unavailable')
+            wire = path.read_text().splitlines()
+            members = [{'code': 1, 'instance_id': 'oa', 'member_id': 'grid', 'faces': [17]}]
+            for prior, code, expected in [('0', '1', 'surface_hit'), ('1', '1', 'unknown'),
+                                          ('0', '0', 'unknown'), ('0', 'nan', 'unknown'),
+                                          ('0', '2', 'unknown')]:
+                with self.subTest(prior=prior, code=code):
+                    path.write_text('\n'.join([wire[0] + ',wall_contact_code',
+                                               wire[1] + ',' + prior, wire[2] + ',' + code]), encoding='utf-8')
+                    observed = read_observations(path, **kwargs, wall_contact_members=members,
+                                                 detector_contact_code=2)
+                    terminal = observed.terminal_states[0]
+                    self.assertEqual(terminal['physical_outcome'], expected)
+                    self.assertEqual((terminal['component_id'], terminal['electrode_id']),
+                                     ('oa', 'grid') if expected == 'surface_hit' else (None, None))
+                    self.assertEqual(observed.data_integrity['detector_observation']['status'], 'unavailable')
+            with self.assertRaisesRegex(ValueError, 'ambiguous'):
+                read_observations(path, **kwargs, wall_contact_members=[*members,
+                    {'code': 3, 'instance_id': 'oa', 'member_id': 'wall', 'faces': [17]}])
+            write(2)
             with self.assertRaisesRegex(ValueError, 'boundary policy'):
                 read_observations(path, **{**kwargs, 'boundary_policy': 'unverified'})
             path.write_text(path.read_text().replace(',2,11', ',2,13'), encoding='utf-8')

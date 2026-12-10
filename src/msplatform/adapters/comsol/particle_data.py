@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
+from msplatform.adapters.comsol.detector_facts import contact_members_by_code
 from msplatform.contracts.particle_state import binary64_serialization_close
 from msplatform.results.model import TraceResult
 
@@ -21,7 +22,7 @@ _COLUMNS = ('particle_id', 'native_particle_index', 'instrument_time_us', 'x_mm'
             'vx_m_per_s', 'vy_m_per_s', 'vz_m_per_s', 'state_present', 'solver_raw_status', 'solver_stop_time_us')
 
 
-def _native_evidence_schema(*, monitored: bool, frame_id: str, backend_version: str):
+def _native_evidence_schema(*, monitored: bool, contact: bool, frame_id: str, backend_version: str):
     import pyarrow as pa
 
     if not isinstance(frame_id, str) or not frame_id:
@@ -36,21 +37,23 @@ def _native_evidence_schema(*, monitored: bool, frame_id: str, backend_version: 
     ]
     if monitored:
         fields.append(pa.field('detector_flag', pa.float64(), nullable=False))
+    if contact:
+        fields.append(pa.field('wall_contact_code', pa.float64(), nullable=False))
     units = {'instrument_time_us': 'us', 'solver_stop_time_us': 'us',
              **dict.fromkeys(_COLUMNS[3:6], 'mm'), **dict.fromkeys(_COLUMNS[6:9], 'm/s')}
-    metadata = dict(schema_version=1, role='comsol_native_particle_observations',
+    metadata = dict(schema_version=2 if contact else 1, role='comsol_native_particle_observations',
                     particle_tracer='comsol', backend_version=backend_version, coordinate_frame=frame_id,
                     clock_basis='instrument', detector_observation='requested' if monitored else 'not_requested',
                     units=units, nonfinite_values='original_native_floating_values')
     return pa.schema(fields, metadata={b'msplatform': json.dumps(metadata, sort_keys=True).encode('utf-8')})
 
 
-def _write_native_evidence(path: Path, rows: list[tuple], *, monitored: bool, frame_id: str,
+def _write_native_evidence(path: Path, rows: list[tuple], *, monitored: bool, contact: bool, frame_id: str,
                            backend_version: str) -> None:
     import pyarrow as pa
     import pyarrow.parquet as pq
 
-    schema = _native_evidence_schema(monitored=monitored, frame_id=frame_id, backend_version=backend_version)
+    schema = _native_evidence_schema(monitored=monitored, contact=contact, frame_id=frame_id, backend_version=backend_version)
     columns = zip(*rows, strict=True)
     arrays = [pa.array(values, type=field.type) for field, values in zip(schema, columns, strict=True)]
     # Python floats become Arrow floats without pandas' implicit NaN-to-null conversion.
@@ -58,9 +61,31 @@ def _write_native_evidence(path: Path, rows: list[tuple], *, monitored: bool, fr
         pq.write_table(pa.Table.from_arrays(arrays, schema=schema), stream, compression='zstd')
 
 
+def _observed_contact(entries: list[dict], members: dict[int, dict], *, frozen: bool) -> dict | None:
+    if not frozen or not members:
+        return None
+    code = entries[-1]['wall_contact_code']
+    if code not in members:
+        return None
+    codes = [entry['wall_contact_code'] for entry in entries]
+    first = codes.index(code)
+    if any(value != 0 for value in codes[:first]) or any(value != code for value in codes[first:]):
+        return None
+    # The code must turn on at the native Freeze, not merely occur on a later sample.
+    stop = entries[-1]['stop_s']
+    lower, upper = entries[max(0, first - 1)]['time_s'], entries[first]['time_s']
+    if ((stop < lower and not binary64_serialization_close(stop, lower))
+            or (stop > upper and not binary64_serialization_close(stop, upper))
+            or entries[first]['status'] != 2 or not entries[first]['present']
+            or any(row['status'] != 2 or not row['present'] for row in entries[first:])):
+        return None
+    return members[code]
+
+
 def read_observations(path: Path, *, initial_states: list[dict], epoch_us: float, backend_version: str,
                       observation_times_us: list[float], position_atol_m: float, velocity_atol_m_s: float,
                       boundary_policy: str, detector_contract: dict | None = None,
+                      wall_contact_members: list[dict] | None = None, detector_contact_code: int = 0,
                       evidence_path: Path | None = None, frame_id: str | None = None) -> TraceResult:
     """Decode private native rows with exact IDs and classify missing facts explicitly.
 
@@ -85,8 +110,10 @@ def read_observations(path: Path, *, initial_states: list[dict], epoch_us: float
     with Path(path).open(encoding='utf-8-sig', newline='') as stream:
         reader = csv.DictReader(stream)
         columns = tuple(reader.fieldnames or ())
-        monitored = columns == (*_COLUMNS, 'detector_flag')
-        if columns != _COLUMNS and not monitored:
+        contact = columns[-1:] == ('wall_contact_code',)
+        base_columns = columns[:-1] if contact else columns
+        monitored = base_columns == (*_COLUMNS, 'detector_flag')
+        if base_columns != _COLUMNS and not monitored:
             raise ValueError('COMSOL particle columns differ from the native contract')
         if monitored != (detector_contract is not None):
             raise ValueError('native detector flags require their verified detector contract')
@@ -94,6 +121,9 @@ def read_observations(path: Path, *, initial_states: list[dict], epoch_us: float
                 detector_contract.get('surface_id') != 'detector_active_face' or
                 not detector_contract.get('instance_id') or not detector_contract.get('member_id')):
             raise ValueError('verified detector contract is invalid')
+        if contact != (wall_contact_members is not None) or (not contact and detector_contact_code != 0):
+            raise ValueError('native wall contact codes require their committed member mapping')
+        members = contact_members_by_code(wall_contact_members, detector_contact_code) if contact else {}
         rows = list(reader)
     grouped: dict[int, list[dict[str, Any]]] = {pid: [] for pid in source}
     indices = {}
@@ -105,6 +135,7 @@ def read_observations(path: Path, *, initial_states: list[dict], epoch_us: float
             stop = float(raw['solver_stop_time_us'])
             state = [float(raw[k]) for k in _COLUMNS[3:9]]
             detector_flag = float(raw['detector_flag']) if monitored else None
+            wall_code = float(raw['wall_contact_code']) if contact else None
         except (ValueError, TypeError, KeyError) as error:
             raise ValueError('invalid native particle observation') from error
         if (pid not in source or idx < 1 or present not in (0, 1) or status not in range(5)
@@ -115,10 +146,10 @@ def read_observations(path: Path, *, initial_states: list[dict], epoch_us: float
         indices[pid] = idx
         if evidence_rows is not None:
             evidence_rows.append((pid, idx, time, *state, bool(present), status, stop,
-                                  *((detector_flag,) if monitored else ())))
+                                  *((detector_flag,) if monitored else ()), *((wall_code,) if contact else ())))
         grouped[pid].append({'time_s': (time - epoch_us) * 1e-6, 'state': state, 'present': bool(present),
                              'status': status, 'stop_s': (stop - epoch_us) * 1e-6 if math.isfinite(stop) else None,
-                             'detector_flag': detector_flag})
+                             'detector_flag': detector_flag, 'wall_contact_code': wall_code})
     terminals, samples, missing, detector_missing, events = [], [], [], [], []
     for pid, initial in source.items():
         entries = grouped[pid]
@@ -136,7 +167,7 @@ def read_observations(path: Path, *, initial_states: list[dict], epoch_us: float
                 samples.append((pid, row['time_s'], [v * 1e-3 for v in row['state'][:3]], row['state'][3:]))
         final = entries[-1] if entries else None
         # COMSOL 6.4 Freeze preserves both position and velocity after impact.
-        # The entity remains unknown; no electrode is inferred from coordinates.
+        # The entity is attributed only from causal, bound native wall contact.
         expected_times = [(t - epoch_us) * 1e-6 for t in observation_times_us]
         complete_samples = bool(final and final['present'] and [item['time_s'] for item in entries] == expected_times)
         active = bool(complete_samples and final['status'] == 1 and all(item['present'] for item in entries))
@@ -185,6 +216,11 @@ def read_observations(path: Path, *, initial_states: list[dict], epoch_us: float
             direction = (normal_velocity > 0) - (normal_velocity < 0)
             event = dict(terminal, event_kind='detector', event_sequence=1, crossing_direction=direction)
             events.append(event)
+        elif member := _observed_contact(entries, members, frozen=frozen):
+            terminals[-1].update(physical_outcome='surface_hit', component_id=member['instance_id'],
+                                 electrode_id=member['member_id'], attribution_status='known',
+                                 attribution_method='native_wall_contact_auxiliary',
+                                 native_entity_id=str(member['code']))
     arrays = {'particle_id': np.array([s[0] for s in samples], dtype=np.int64),
               'time_s': np.array([s[1] for s in samples], dtype=np.float64),
               'position_m': np.array([s[2] for s in samples], dtype=np.float64).reshape(-1, 3),
@@ -194,7 +230,7 @@ def read_observations(path: Path, *, initial_states: list[dict], epoch_us: float
     detector_reason = ('detector_observation_unsupported' if not monitored else
                        'detector_observation_incomplete' if detector_missing else None)
     if evidence_rows is not None:
-        _write_native_evidence(evidence_path, evidence_rows, monitored=monitored, frame_id=frame_id,
+        _write_native_evidence(evidence_path, evidence_rows, monitored=monitored, contact=contact, frame_id=frame_id,
                                backend_version=backend_version)
     return TraceResult(list(source.values()), terminals, events, arrays, 'succeeded',
                        {'status': 'incomplete' if missing or detector_missing else 'complete', 'mother_count': len(source),

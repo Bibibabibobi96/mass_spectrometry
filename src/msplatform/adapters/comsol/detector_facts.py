@@ -29,4 +29,48 @@ def validate_comsol_particle_facts(facts: Mapping[str, Any], plan: Mapping[str, 
             raise ValueError("native detector boundary evidence is invalid")
     elif facts.get("detector_observation_native") not in (None, False):
         raise ValueError("native detector evidence has no frozen authored surface")
+    if "wall_contact_members" in facts or "detector_contact_code" in facts:
+        rows = contact_members_by_code(facts.get("wall_contact_members"), facts.get("detector_contact_code"))
+        authored = plan["native"]["members"]
+        if facts["detector_contact_code"] != (len(authored) + 1 if detector is not None else 0):
+            raise ValueError("native detector contact code differs from the frozen plan")
+        def selections(name):
+            raw = facts.get(name)
+            selected = [raw] if type(raw) is int else raw
+            if (not isinstance(selected, list) or any(type(face) is not int or face <= 0 for face in selected)
+                    or len(set(selected)) != len(selected)):
+                raise ValueError("invalid COMSOL native contact face selection")
+            return set(selected)
+        allowed = selections("metal_faces") - selections("outer_faces") - selections("ideal_sheet_faces")
+        if detector is not None:
+            allowed -= selections("detector_faces")
+        for code, row in rows.items():
+            if code > len(authored):
+                raise ValueError("COMSOL wall contact code has no frozen member")
+            member = authored[code - 1]
+            if (member["representation_role"] != "physical_solid"
+                    or any(row[name] != member[name] for name in ("instance_id", "member_id"))
+                    or not set(row["faces"]) <= allowed):
+                raise ValueError("COMSOL wall contact member differs from the frozen member or native selection")
     return version
+
+
+def contact_members_by_code(members: list[dict], detector_code: int) -> dict[int, dict]:
+    if not isinstance(members, list) or type(detector_code) is not int or not 0 <= detector_code <= 2**53-1:
+        raise ValueError('invalid COMSOL wall contact authority')
+    by_code, identities, faces = {}, set(), set()
+    for row in members:
+        if not isinstance(row, dict) or set(row) != {'code', 'instance_id', 'member_id', 'faces'}:
+            raise ValueError('invalid COMSOL wall contact member')
+        code, selection = row['code'], row['faces']
+        identity = row['instance_id'], row['member_id']
+        if (type(code) is not int or not 0 < code <= 2**53-1 or code == detector_code or code in by_code
+                or not all(isinstance(value, str) and value for value in identity) or identity in identities
+                or not isinstance(selection, list) or not selection
+                or any(type(face) is not int or face <= 0 for face in selection)
+                or len(set(selection)) != len(selection) or faces.intersection(selection)):
+            raise ValueError('ambiguous or invalid COMSOL wall contact member')
+        by_code[code] = row
+        identities.add(identity)
+        faces.update(selection)
+    return by_code

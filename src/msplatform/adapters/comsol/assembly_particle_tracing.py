@@ -612,6 +612,8 @@ def _execute_particle_trace(session: Any, *, background: OpenedArtifact, plan: d
             backend_version=_comsol_version_label(version), observation_times_us=plan['observation_times_us'],
             position_atol_m=position_atol_m, velocity_atol_m_s=velocity_atol_m_s,
             boundary_policy=native_facts['boundary_policy'], detector_contract=detector,
+            wall_contact_members=native_facts.get('wall_contact_members'),
+            detector_contact_code=native_facts.get('detector_contact_code', 0),
             evidence_path=output, frame_id=plan['background']['projection']['assembly_frame_id'])
         particle_paths = _declare_particle_outputs(session)
         write_particle_data(session.result_dir, result, metadata={'schema_version': 2,

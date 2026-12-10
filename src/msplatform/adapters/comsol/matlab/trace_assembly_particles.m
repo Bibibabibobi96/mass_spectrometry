@@ -44,6 +44,7 @@ cpt.selection.named(plan.native.vacuum_selection);
 members=plan.native.members;if isstruct(members),members=num2cell(members);end
 vacuumFaces=double(comp.selection('assembly_reference_vacuum_faces').entities());
 vacuumFaces=vacuumFaces(:)';metal=[];sheets=[];
+memberFaces=cell(size(members));
 for k=1:numel(members)
     member=members{k};
     if strcmp(member.representation_role,'ideal_surface')
@@ -51,7 +52,8 @@ for k=1:numel(members)
         sheets=union(sheets,intersect(selected(:)',vacuumFaces));
     else
         selected=double(comp.selection(sprintf('assembly_member_adj_%04d',k)).entities());
-        metal=union(metal,intersect(selected(:)',vacuumFaces));
+        memberFaces{k}=intersect(selected(:)',vacuumFaces);
+        metal=union(metal,memberFaces{k});
     end
     assert(~isempty(intersect(selected(:)',vacuumFaces)), ...
         'assembly:BoundaryMember','A declared member has no selected vacuum faces.');
@@ -62,33 +64,38 @@ assert(isempty(intersect(metal,sheets)) && isempty(intersect(metal,outer)) && ..
     isempty(intersect(sheets,outer)) && ...
     isequal(sort(assignedFaces(:)),sort(vacuumFaces(:))), ...
     'assembly:BoundaryPartition','Metal, ideal sheets and outer faces must be disjoint and exhaustive.');
-detector=[];
+detector=[]; detectorCode=0;
 if isfield(plan,'detector_active_face') && ~isempty(plan.detector_active_face)
     detector=verified_detector_faces(model,plan,members,vacuumFaces,metal);
-    aux=cpt.create('aux_detector','AuxiliaryField',-1);
-    aux.set('fieldVariableName','assembly_detector_flag');aux.set('R','0');
-    aux.set('Integrate','WithRespectToTime');
-    detectorWall=cpt.create('wall_assembly_detector','Wall',2);
-    detectorWall.selection.set(detector);detectorWall.set('WallCondition','Freeze');
-    detectorWall.set('caux_aux_detector','1');detectorWall.set('daux_aux_detector','1');
-    detectorReadback=double(detectorWall.selection.entities());
-    assert(strcmp(char(detectorWall.getString('caux_aux_detector')),'1') && ...
-        strcmp(char(detectorWall.getString('daux_aux_detector')),'1') && ...
-        isequal(sort(detectorReadback(:)),sort(detector(:))), ...
-        'assembly:DetectorWall','Detector wall readback differs');
+    detectorCode=numel(members)+1;
 end
-remainingMetal=setdiff(metal,detector);
-for row={{'wall_assembly_metal',remainingMetal,'Freeze'},{'wall_assembly_outer',outer,'Freeze'}, ...
-         {'wall_assembly_ideal',sheets,'Pass'}}
-    item=row{1};
-    if ~isempty(item{2})
-        wall=cpt.create(item{1},'Wall',2);wall.selection.set(item{2});wall.set('WallCondition',item{3});
-        readFaces=double(wall.selection.entities());
-        assert(strcmp(char(wall.getString('WallCondition')),item{3}) && ...
-            isequal(sort(readFaces(:)),sort(double(item{2}(:)))), ...
-            'assembly:WallReadback','CPT wall selection or condition differs.');
-    end
+% No code is assigned to a face with multiple physical owners.
+aux=cpt.create('aux_wall_contact','AuxiliaryField',-1);
+aux.set('fieldVariableName','assembly_wall_contact_code');aux.set('R','0');
+aux.set('Integrate','WithRespectToTime');
+coverage=zeros(size(metal));
+for k=1:numel(memberFaces)
+    coverage=coverage+ismember(metal,memberFaces{k});
 end
+assert(isempty(setdiff(detector,metal(coverage==1))), ...
+    'assembly:DetectorCoverage','Native detector boundary has multiple physical owners.');
+uniqueMetal=setdiff(metal(coverage==1),detector);
+labelled=[];wallMembers={};
+for k=1:numel(memberFaces)
+    selected=intersect(memberFaces{k},uniqueMetal);
+    if isempty(selected),continue;end
+    add_verified_wall(cpt,sprintf('wall_assembly_member_%04d',k),selected,'Freeze',k);
+    labelled=union(labelled,selected);
+    member=members{k};
+    wallMembers{end+1}=struct('code',k,'instance_id',member.instance_id, ...
+        'member_id',member.member_id,'faces',{num2cell(selected)}); %#ok<AGROW>
+end
+if ~isempty(detector)
+    add_verified_wall(cpt,'wall_assembly_detector',detector,'Freeze',detectorCode);
+end
+add_verified_wall(cpt,'wall_assembly_metal',setdiff(metal,union(labelled,detector)),'Freeze',0);
+add_verified_wall(cpt,'wall_assembly_outer',outer,'Freeze',0);
+add_verified_wall(cpt,'wall_assembly_ideal',sheets,'Pass',0);
 cpt.feature('pp1').set('mp',sprintf('%.17g[kg]',plan.source.mass_kg));
 cpt.feature('pp1').set('Z',sprintf('%.0f',plan.source.charge_state));
 cpt.prop('StoreParticleStatusData').set('StoreParticleStatusData',true);
@@ -111,7 +118,7 @@ study=model.study.create('std_assembly_particle'); transient=study.create('time'
 transient.set('tlist',strtrim(sprintf('%.17g ',times*1e-6)));
 transient.setEntry('activate','es',false); transient.setEntry('activate','cpt',true);
 cpt.feature('pp1').set('StudyStep','std_assembly_particle/time'); rel.set('StudyStep','std_assembly_particle/time');
-if ~isempty(detector),aux.set('StudyStep','std_assembly_particle/time');end
+aux.set('StudyStep','std_assembly_particle/time');
 sol=model.sol.create('sol_assembly_particle'); sol.study('std_assembly_particle');
 sol.createAutoSequence('std_assembly_particle'); sol.attach('std_assembly_particle');
 sol.feature('v1').set('notsolmethod','sol');
@@ -125,8 +132,8 @@ time.set('atolglobal',sprintf('%.17g',plan.numerics.absolute_tolerance));
 dataset=model.result.dataset.create('assembly_particles','Particle'); dataset.set('solution','sol_assembly_particle');
 model.study('std_assembly_particle').run;
 expr={'cpt.pidx','qx/1[mm]','qy/1[mm]','qz/1[mm]', ...
-    'cpt.vx/1[m/s]','cpt.vy/1[m/s]','cpt.vz/1[m/s]','cpt.fs','cpt.st/1[us]'};
-if ~isempty(detector),expr{end+1}='assembly_detector_flag';end
+    'cpt.vx/1[m/s]','cpt.vy/1[m/s]','cpt.vz/1[m/s]','cpt.fs','cpt.st/1[us]', ...
+    'assembly_wall_contact_code'};
 p=mphparticle(model,'dataset','assembly_particles','t',times*1e-6,'expr',expr,'dataonly','on');
 assert(numel(p.t)==numel(times) && all(abs(p.t(:)*1e6-times)<=8*eps(max(1,abs(times)))));
 count=size(data,1); nt=numel(times); raw=double(p.d1);
@@ -146,18 +153,27 @@ assert(all(~isfinite(indexValues) | indexValues==expectedIndices,'all'), ...
     'assembly:ParticleIDs','Native trajectory index changed between samples.');
 initial=reshape(values(1,:,2:7),count,6);
 assert(all(abs(initial-data)<=32*eps(max(ones(size(data)),max(abs(initial),abs(data)))),'all'));
+codes=values(:,:,10);
+allowed=[0,detectorCode,cellfun(@(member) member.code,wallMembers)];
+assert(all(codes(1,:)==0) && all(isnan(codes) | ismember(codes,allowed),'all'), ...
+    'assembly:WallContactCode','Native birth or wall contact code differs');
 fid=fopen(observationsWirePath,'w'); assert(fid>=0);
 closer=onCleanup(@() fclose(fid));
 fprintf(fid,'particle_id,native_particle_index,instrument_time_us,x_mm,y_mm,z_mm,vx_m_per_s,vy_m_per_s,vz_m_per_s,state_present,solver_raw_status,solver_stop_time_us');
 if ~isempty(detector),fprintf(fid,',detector_flag');end
-fprintf(fid,'\n');
+fprintf(fid,',wall_contact_code\n');
 for j=1:count
     for i=1:nt
         v=reshape(values(i,j,2:7),1,6); present=all(isfinite(v));
         fprintf(fid,'%.0f,%.0f,%.17g,',plan.source.particle_ids(j),j,times(i));
         fprintf(fid,'%.17g,',v); fprintf(fid,'%d,%.0f,%.17g',present,values(i,j,8),values(i,j,9));
-        if ~isempty(detector),fprintf(fid,',%.17g',values(i,j,10));end
-        fprintf(fid,'\n');
+        code=codes(i,j);
+        if ~isempty(detector)
+            detectorFlag=code;
+            if isfinite(code),detectorFlag=double(code==detectorCode);end
+            fprintf(fid,',%.17g',detectorFlag);
+        end
+        fprintf(fid,',%.17g\n',code);
     end
 end
 clear closer
@@ -165,9 +181,27 @@ facts=struct('comsol_version',char(ModelUtil.getComsolVersion()), ...
     'particle_count',count,'stored_times_us',times,'study_completed',true, ...
     'boundary_policy','metal_and_outer_freeze_ideal_pass', ...
     'metal_faces',metal,'outer_faces',outer,'ideal_sheet_faces',sheets, ...
-    'detector_faces',detector,'detector_observation_native',~isempty(detector));
+    'detector_faces',detector,'detector_observation_native',~isempty(detector), ...
+    'detector_contact_code',detectorCode,'wall_contact_members',{wallMembers});
 fid=fopen(fullfile(outputDir,'assembly_particle_facts.json'),'w');assert(fid>=0);
 closer=onCleanup(@() fclose(fid));fprintf(fid,'%s',jsonencode(facts));clear closer
+end
+
+function add_verified_wall(cpt,tag,faces,condition,code)
+if isempty(faces),return;end
+wall=cpt.create(tag,'Wall',2);
+wall.selection.set(faces);wall.set('WallCondition',condition);
+actualFaces=double(wall.selection.entities());
+assert(strcmp(char(wall.getString('WallCondition')),condition) && ...
+    isequal(sort(actualFaces(:)),sort(faces(:))), ...
+    'assembly:WallReadback','CPT wall selection or condition differs.');
+if code~=0
+    expression=sprintf('%d',code);
+    wall.set('caux_aux_wall_contact','1');wall.set('daux_aux_wall_contact',expression);
+    assert(strcmp(char(wall.getString('caux_aux_wall_contact')),'1') && ...
+        strcmp(char(wall.getString('daux_aux_wall_contact')),expression), ...
+        'assembly:WallContactReadback','CPT wall contact code differs.');
+end
 end
 
 function faces=verified_detector_faces(model,plan,members,vacuumFaces,metal)
