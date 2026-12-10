@@ -1,4 +1,4 @@
-"""CAD-backed field-only projection of the complete five-grid neutral Assembly."""
+"""CAD-backed field-only projection of the neutral OA–SRTOF assembly."""
 import copy
 import itertools
 import math
