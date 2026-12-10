@@ -845,7 +845,7 @@ def prepare_assembly_collision_carriers(*, compiled, workpoints, identity, geome
                              budget=budget, sources=sources) as store:
         result = run_managed_stage(context,
             descriptor=dict(project='instrument_assembly', mode='collision_carriers', software=['SIMION']),
-            run_id=datetime.now().strftime('%Y%m%d_%H%M%S') + '__simion__collision-' + uuid4().hex[:12],
+            run_id=datetime.now().strftime('%Y%m%d_%H%M%S') + '__build__simion__collision-' + uuid4().hex[:12],
             payload=dict(action='prepare_assembly_collision_carriers', carrier_identity=identity),
             committed_new_bytes=budget, commitment_inputs=[authority, *manifests],
             retention=stage['artifact_retention'], expected_operation_ids=ids,
