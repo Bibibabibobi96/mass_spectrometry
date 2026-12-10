@@ -274,6 +274,10 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
             request = dict(self.request, role='mr_geometry_mirror_response_field_request',
                            response_groups=['B', 'C', 'D', 'E'], basis_normalization_v=10000.,
                            numerical_contract=self.request['physical_model'], maximum_committed_new_bytes=10**14)
+            request['resource_limits'] = dict(
+                automatic_retry_count=0, wall_clock_seconds_by_solver={"simion": 300},
+                transient_run_directory_bytes=2**40, process_tree_working_set_bytes=2**32,
+                minimum_system_available_memory_bytes=2**30, compact_final_retained_bytes=2**38)
             request.pop('exact_k_manifest')
             before = initial.compile_geometry_mirror_responses(request)['plans']['B']['candidate_authority']
             focused_request = dict(request, composition_plan=file_record(changed))
@@ -282,7 +286,7 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
             delta = [a - b for a, b in zip(origin, before['assembly']['accelerator_iob_origin_mm'], strict=True)]
             for actual, expected in zip(delta, edge['upstream_outward_normal'], strict=True):
                 self.assertAlmostEqual(actual, 2.0 * expected)
-            author = self.root / 'mirror_response.json'
+            author = self.root / 'request.json'
             author.write_text(json.dumps(focused_request), encoding='utf-8')
             member = native.compile_request(dict(schema_version=1, role='mr_mirror_response_member_request',
                                                   source_request=file_record(author), response_group='B'))
@@ -433,6 +437,42 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
                               flight=dict(maximum_step_us=20, trajectory_quality=8, tracing_kind="assembly_pulse"),
                               observations=dict(plane_observations=definitions))
             common = {k: field_request[k] for k in ("source_request", "analyzer_voltages_v", "detector_voltage_v")}
+            from msplatform.execution import native_artifact_controls, owner, stage_policy
+            ctx = SimpleNamespace(**dict.fromkeys(
+                ("workspace", "python_executable", "powershell_executable", "host_state_path",
+                 "policy_path", "execution_root"), self.root), tools={"simion": author})
+            field_work = self.root / "field-owner"
+            field_work.mkdir()
+            requests_seen = []
+
+            def child(_, *, arguments, **kwargs):
+                request = json.loads(Path(arguments["RequestPath"]).read_text(encoding="utf-8"))
+                requests_seen.append(request)
+                phase = arguments["RunId"].rsplit("__", 1)[-1]
+                self.assertTrue(arguments["Approved"])
+                self.assertEqual(kwargs["kind"], "field_simion")
+                return dict(status="success", writers_confirmed=True,
+                            manifest={"path": str(field_manifests[phase])})
+
+            field_options = dict(artifact_store=store, focused_input_asset="sealed-field-input", field_request=common,
+                                 drive=drive, oa_instance="accelerator", oa_electrodes=oa_electrodes)
+            with (patch.object(owner, "standalone_native_store", return_value=nullcontext({})) as reserve,
+                  patch.object(native_artifact_controls, "current_native_artifact_scope",
+                               return_value={"work_directory": field_work}),
+                  patch.object(stage_policy, "read_stage_policy", return_value=(
+                      dict(limits=dict(transient_run_directory_bytes=2**50)), {})),
+                  patch.object(fields, "run_provider", side_effect=child),
+                  patch.object(fields, "hold_transport_field", return_value={}) as reread):
+                with self.assertRaisesRegex(ValueError, "explicit native approval"):
+                    fields.solve_transport_fields(ctx, **field_options)
+                reserve.assert_not_called()
+                self.assertEqual(fields.solve_transport_fields(ctx, **field_options, approved_native=True),
+                                 field_manifests)
+                self.assertEqual(reserve.call_args.kwargs["required_assets"], ("sealed-field-input",))
+                self.assertEqual(requests_seen[-1], field_request)
+                self.assertEqual([call.kwargs["request"] for call in reread.call_args_list], requests_seen)
+                self.assertEqual(reserve.call_args.kwargs["budget"], sum(
+                    native.compile_request(request)["committed_new_bytes"] for request in requests_seen))
             resources = REPO / "src/msplatform/adapters/simion/resources"
             options = dict(field_request=common, drive=drive, trace_plan=trace_plan,
                 run_directory=stage, native_work_directory=self.root / "private",

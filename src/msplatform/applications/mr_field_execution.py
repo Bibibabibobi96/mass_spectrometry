@@ -517,23 +517,81 @@ def hold_transport_field(held: ExitStack, store: ArtifactStore, manifest_path: P
     return read_native_scalar_binding(output('results/field_binding.json'), hold=hold)
 
 
-def hold_transport_fields(held, store, *, field_manifests, field_request, drive, oa_instance, oa_electrodes):
-    """Admit both exact voltage phases before the trace allocates a run."""
+def transport_field_requests(field_request, *, drive, oa_instance, oa_electrodes):
+    """The field producer and continuous trace use the same two physical inputs."""
     from msplatform.assembly.models.oa_tof.split_fields import split_scalar_workpoints
 
-    if (set(field_manifests) != {'off', 'on'} or set(field_request) != {
-            'source_request', 'analyzer_voltages_v', 'detector_voltage_v'}):
-        raise ValueError('Transport needs two explicit phase manifests and one common physical condition')
-    phases = split_scalar_workpoints(dict(groups={oa_instance: drive['groups'][oa_instance]}))
-    if (set(oa_electrodes) != set(drive['groups'][oa_instance])
+    if set(field_request) != {'source_request', 'analyzer_voltages_v', 'detector_voltage_v'}:
+        raise ValueError('Transport needs one common physical condition')
+    groups = drive['groups'][oa_instance]
+    if (set(oa_electrodes) != set(groups)
             or any(type(i) is not int or i <= 0 for i in oa_electrodes.values())
             or len(set(oa_electrodes.values())) != len(oa_electrodes)):
         raise ValueError('Transport drive must cover the authoritative OA groups once')
-    requests = {phase: dict(field_request, schema_version=1, role='mr_geometry_transport_field_request',
-                oa_voltages_v={str(number): values[(oa_instance, group)] for group, number in oa_electrodes.items()})
-                for phase, values in phases.items()}
-    return tuple(hold_transport_field(held, store, field_manifests[phase], request=requests[phase])
-                 for phase in ('off', 'on'))
+    phases = split_scalar_workpoints(dict(groups={oa_instance: groups}))
+    return {phase: dict(field_request, schema_version=1, role='mr_geometry_transport_field_request',
+                       oa_voltages_v={str(number): values[(oa_instance, group)]
+                                      for group, number in oa_electrodes.items()})
+            for phase, values in phases.items()}
+
+
+def hold_transport_fields(held, store, *, field_manifests, field_request, drive, oa_instance, oa_electrodes):
+    """Admit both exact voltage phases before the trace allocates a run."""
+    requests = transport_field_requests(field_request, drive=drive, oa_instance=oa_instance,
+                                        oa_electrodes=oa_electrodes)
+    if set(field_manifests) != set(requests):
+        raise ValueError('Transport needs both explicit phase manifests')
+    return tuple(hold_transport_field(held, store, field_manifests[phase], request=request)
+                 for phase, request in requests.items())
+
+
+def solve_transport_fields(context, *, artifact_store, focused_input_asset, field_request,
+                           drive, oa_instance, oa_electrodes, approved_native=False):
+    """Produce the exact paired assembly fields for one current transport workpoint."""
+    from uuid import uuid4
+    from msplatform.applications.mr_native_field import compile_request
+    from msplatform.execution.native_artifact_controls import current_native_artifact_scope
+    from msplatform.execution.owner import standalone_native_store
+    from msplatform.execution.recorded_file_removal import write_json_atomic
+    from msplatform.execution.stage_policy import read_stage_policy
+    from msplatform.io.manifest_records import guarded_input_records
+
+    if approved_native is not True or not context.tools.get('simion') or not context.tools['simion'].is_file():
+        raise ValueError('MR transport fields require explicit native approval and installed SIMION')
+    requests = transport_field_requests(field_request, drive=drive, oa_instance=oa_instance,
+                                        oa_electrodes=oa_electrodes)
+    stage, policy = read_stage_policy(context, 'mr_native_condition')
+    source = field_request['source_request']
+    host = {name: str(getattr(context, name)) for name in
+            ('workspace', 'python_executable', 'powershell_executable', 'host_state_path', 'policy_path', 'execution_root')}
+    host['tools'] = {name: str(path) for name, path in context.tools.items()}
+    run_id = datetime.now().strftime('%Y%m%d_%H%M%S') + '__sim__simion__mr-transport-' + uuid4().hex[:12]
+    manifests = {}
+    with ExitStack() as held:
+        root = held.enter_context(artifact_store.claim_verified(focused_input_asset))
+        if Path(source['path']).resolve(strict=True) != (root / 'request.json').resolve(strict=True):
+            raise ValueError('MR transport fields must use the sealed focused assembly request')
+        held.enter_context(guarded_input_records([source]))
+        plans = {phase: compile_request(request) for phase, request in requests.items()}
+        budget = sum(plan['committed_new_bytes'] for plan in plans.values())
+        limits = _simion_field_process_limits(plans['off']['levels']['parent']['resource_limits'])
+        if any(plan['committed_new_bytes'] > stage['limits']['transient_run_directory_bytes'] for plan in plans.values()):
+            raise ValueError('MR transport field exceeds the native stage commitment')
+        with standalone_native_store(artifact_store, task_key='mr-transport-fields', budget=budget,
+                                     required_assets=(focused_input_asset,)):
+            work = current_native_artifact_scope()['work_directory']
+            for phase, request in requests.items():
+                path = work / f'{phase}.json'
+                write_json_atomic(path, request)
+                child = run_provider(context, artifact_store=artifact_store, kind='field_simion',
+                    arguments=dict(RequestPath=str(path), RunId=run_id + '__' + phase, Approved=True,
+                                   PythonExe=str(context.python_executable), HostContextJson=json.dumps(host)),
+                    policy=policy, limits=limits)
+                if child.get('status') != 'success' or child.get('writers_confirmed') is not True:
+                    raise ValueError('MR transport field did not finish and stop: ' + phase)
+                manifests[phase] = Path(child['manifest']['path'])
+                hold_transport_field(held, artifact_store, manifests[phase], request=request)
+    return manifests
 
 
 def plan_transport_pulse(*, scalar_fields, field_request, drive, trace_plan, trace_geometry, native_sources,
@@ -1103,13 +1161,13 @@ def _admit_mirror_response_member(held, artifact_store, record, *, group, expect
     return member,descriptor_record
 
 
-def _mirror_provider_process_limits(limits):
+def _simion_field_process_limits(limits):
     """Project the field contract's SIMION duration into the managed process cap."""
     required = {'wall_clock_seconds_by_solver', 'transient_run_directory_bytes',
                 'process_tree_working_set_bytes', 'minimum_system_available_memory_bytes',
                 'compact_final_retained_bytes','automatic_retry_count'}
     if not isinstance(limits, Mapping) or set(limits) != required:
-        raise ValueError('Mirror response fields require their exact common bounded limits')
+        raise ValueError('SIMION fields require their exact common bounded limits')
     values = {name: limits[name] for name in required - {'wall_clock_seconds_by_solver'}}
     by_solver = limits['wall_clock_seconds_by_solver']
     seconds = by_solver.get('simion') if isinstance(by_solver, Mapping) else None
@@ -1117,7 +1175,7 @@ def _mirror_provider_process_limits(limits):
             or type(values['automatic_retry_count']) is not int or values['automatic_retry_count'] != 0
             or any(type(value) is not int or value <= 0 for name,value in values.items()
                    if name != 'automatic_retry_count')):
-        raise ValueError('Mirror response fields require their exact common bounded SIMION limits')
+        raise ValueError('SIMION fields require their exact common bounded limits')
     return dict(values,wall_clock_seconds=seconds)
 
 
@@ -1217,10 +1275,10 @@ def run_mirror_response_basis(request, *, context, artifact_store, approved_nati
         _mirror_regional_segments(layout, sampling, expected)  # Check before any field starts.
         operations = [f'sample_mirror_responses_{i:02d}' for i in range(1, len(expected) + 1)]
         source_limits = plans['plans']['B']['levels']['parent']['resource_limits']
-        field_limits = _mirror_provider_process_limits(source_limits)
+        field_limits = _simion_field_process_limits(source_limits)
         if any(level['resource_limits'] != source_limits
                for plan in plans['plans'].values() for level in plan['levels'].values()):
-            raise ValueError('Mirror response fields require their exact common bounded limits')
+            raise ValueError('SIMION fields require their exact common bounded limits')
         missing = tuple(group for group in groups if group not in supplied)
         required_bytes = sum(plans['plans'][group]['committed_new_bytes'] for group in missing)
         if committed_new_bytes < required_bytes + limits['transient_run_directory_bytes']:
