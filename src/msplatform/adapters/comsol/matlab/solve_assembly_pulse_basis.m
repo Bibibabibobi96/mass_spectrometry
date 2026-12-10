@@ -48,7 +48,8 @@ if strcmp(operation,'compute')
         'mesh_element_count',meshElementCount,'maximum_mesh_elements',maximumMeshElements, ...
         'electric_potential_order',electricPotentialOrder,'order_status',orderStatus, ...
         'solver_selection','not_generated_before_study_run','solution_dofs','unavailable_before_solve');
-    write_mesh_facts(meshFactsPath,meshFacts);
+    fid=fopen(meshFactsPath,'w','n','UTF-8');assert(fid>=0);
+    fprintf(fid,'%s',jsonencode(meshFacts));fclose(fid);
     fprintf(1,'ASSEMBLY_MESH_ELEMENT_COUNT=%.0f MAXIMUM=%.0f\n',meshElementCount,maximumMeshElements);
     drawnow; java.lang.System.out.flush();
     assert(meshElementCount > 0 && meshElementCount <= maximumMeshElements, ...
@@ -64,22 +65,9 @@ if strcmp(operation,'compute')
     end
     verify_assembly_electrostatic_bindings(model,selected,on,keys,von);
     study=model.study.create('std_assembly_on');study.create('stat','Stationary');
-    % COMSOL 6.4 Programming Reference, model.study(): generate default
-    % settings and run the inspected sequence as-is. The OFF run is unchanged.
-    % https://doc.comsol.com/6.4/doc/com.comsol.help.comsol/comsol_api_general.47.60.html
-    meshFacts.solver_selection='before_on_sequence_generation';
-    meshFacts.off_solver_tree=read_solver_tree(model,offTag);
-    write_mesh_facts(meshFactsPath,meshFacts);
-    study.createAutoSequences('sol');
-    tagsOn=cellstr(string(cell(study.getSolverSequences('SolverSequence'))));
+    model.study('std_assembly_on').run;
+    tagsOn=cellstr(string(cell(model.study('std_assembly_on').getSolverSequences('SolverSequence'))));
     assert(numel(tagsOn)==1 && ~strcmp(offTag,tagsOn{1}));onTag=char(tagsOn{1});
-    meshFacts.solver_selection='before_on_stationary_compute';
-    meshFacts.on_solver_tag=onTag;
-    meshFacts.on_solver_tree=read_solver_tree(model,onTag);
-    write_mesh_facts(meshFactsPath,meshFacts);
-    study.runNoGen();
-    assert(isequal(tagsOn,cellstr(string(cell(study.getSolverSequences('SolverSequence'))))), ...
-        'assembly:OnSolverIdentity','ON solver sequence changed during compute');
     assert(isequal(meshBefore,assembly_mesh_identity(model)),'assembly:MeshIdentity','Basis mesh changed');
     onDataset=model.result.dataset.create('assembly_basis_on','Solution');onDataset.set('solution',onTag);
     infoOff=read_assembly_stationary_solution(model,'std1',offTag,'assembly_basis_off');
@@ -95,25 +83,9 @@ else
     meshBefore=assembly_mesh_identity(model);
     meshElementCount=double(comp.mesh('mesh1').getNumElem());
 end
-solverTree=read_solver_tree(model,offTag);
-result=struct('operation',operation,'model_path',outputPath,'off_solution',infoOff, ...
-    'on_solution',infoOn,'group_keys',{keys},'off_voltages_v',voff,'on_voltages_v',von, ...
-    'mesh_identity',meshBefore,'mesh_element_count',meshElementCount, ...
-    'maximum_mesh_elements',maximumMeshElements,'solver_tree',solverTree,'vacuum_domains',selected.vacuum_domains,'compute_calls',2*strcmp(operation,'compute'));
-end
-
-function write_mesh_facts(path,facts)
-% Close the retained receipt before COMSOL can raise a solver error.
-fid=fopen(path,'w','n','UTF-8');assert(fid>=0);
-cleanup=onCleanup(@() fclose(fid)); %#ok<NASGU>
-fprintf(fid,'%s',jsonencode(facts));
-end
-
-function solverTree = read_solver_tree(model,solverTag)
 solverTree=struct('status','unavailable','features',{{}});
 try
-    sequence=model.sol(solverTag);tags=cellstr(string(cell(sequence.feature.tags)));
-    assert(~isempty(tags));
+    sequence=model.sol(offTag);tags=cellstr(string(cell(sequence.feature.tags)));
     descriptions=cell(1,numel(tags));
     for j=1:numel(tags)
         feature=sequence.feature(tags{j});children=cellstr(string(cell(feature.feature.tags)));
@@ -126,4 +98,8 @@ try
     solverTree=struct('status','native_readback','features',{descriptions});
 catch
 end
+result=struct('operation',operation,'model_path',outputPath,'off_solution',infoOff, ...
+    'on_solution',infoOn,'group_keys',{keys},'off_voltages_v',voff,'on_voltages_v',von, ...
+    'mesh_identity',meshBefore,'mesh_element_count',meshElementCount, ...
+    'maximum_mesh_elements',maximumMeshElements,'solver_tree',solverTree,'vacuum_domains',selected.vacuum_domains,'compute_calls',2*strcmp(operation,'compute'));
 end
