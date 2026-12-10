@@ -441,6 +441,24 @@ class OperatingPointTests(unittest.TestCase):
             options = dict(to_mr=to_mr, physical_model=physical_model, plane_tolerance_mm=1e-8)
             row = second_prism_entry_from_trace(Path(folder), reference_particle_id=1, **options)
             self.assertEqual(row, result.events[-2])
+            from contextlib import nullcontext
+            from types import SimpleNamespace
+            from unittest.mock import patch
+            from msplatform.applications import mr_operating_point
+
+            point = Workpoint("p1", Design("assembly", "inputs"), Step.FIRST_PRISM, "drift")
+            selector = {key: row[key] for key in ("particle_id", "surface_id", "time_s")}
+            paths = {"particle_data_" + name.replace(".", "_"): Path(folder) / name for name in (
+                "initial_states.parquet", "terminal_states.parquet", "events.parquet",
+                "trajectories.h5", "execution.json")}
+            trajectory = SimpleNamespace(data_path=paths.__getitem__,
+                                         metadata=dict(frame_id="assembly", second_prism_entry=selector))
+            with patch.object(mr_operating_point, "_hold_workpoint_result",
+                              return_value=nullcontext((point, trajectory))):
+                self.assertEqual(mr_operating_point.read_second_prism_entry(object(), point), row)
+                selector["time_s"] = row["time_s"] + 1.
+                with self.assertRaisesRegex(ValueError, "uniquely selected"):
+                    mr_operating_point.read_second_prism_entry(object(), point)
             with self.assertRaisesRegex(ValueError, "same-particle"):
                 second_prism_entry_from_trace(Path(folder), reference_particle_id=2, **options)
             physical_model["mirror"]["inner_face_z_mm"] = 2.2

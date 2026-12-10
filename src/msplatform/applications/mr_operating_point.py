@@ -540,9 +540,43 @@ def hold_first_prism_trajectory(held, store, reference, *, drift_run):
     return trajectory, asset
 
 
+def read_second_prism_entry(store, first_prism: Workpoint) -> dict:
+    """Consume the exact observed entrance from a sealed P1 workpoint."""
+    from msplatform.results.particle_data import read_particle_data
+
+    if first_prism.step is not Step.FIRST_PRISM:
+        raise ValueError("second prism requires a saved first-prism workpoint")
+    with _hold_workpoint_result(store, first_prism.run) as (saved, trajectory):
+        if saved != first_prism:
+            raise ValueError("second prism requires the same sealed first-prism workpoint")
+        names = ("initial_states.parquet", "terminal_states.parquet", "events.parquet",
+                 "trajectories.h5", "execution.json")
+        paths = [trajectory.data_path("particle_data_" + name.replace(".", "_")) for name in names]
+        directory = paths[0].parent
+        if paths != [directory / name for name in names]:
+            raise ValueError("second prism requires the declared particle data set")
+        data = read_particle_data(directory)
+        metadata = trajectory.metadata
+        if (data["execution_status"] != "succeeded" or data["data_integrity"]["status"] != "complete"
+                or data["metadata"]["frame_id"] != metadata["frame_id"]):
+            raise ValueError("second prism requires the completed first-prism trace in its published frame")
+        selector = metadata["second_prism_entry"]
+        rows = [row for row in data["events"] if row["event_kind"] == "observation"
+                and all(row[key] == selector[key] for key in ("particle_id", "surface_id", "time_s"))]
+        if len(rows) != 1:
+            raise ValueError("the sealed first-prism trace lacks one uniquely selected P2 entry")
+        return rows[0]
+
+
 @contextmanager
 def hold_published_workpoint(store, run: str):
     """Cold-open a successful same-Store step and hold its required assets."""
+    with _hold_workpoint_result(store, run) as (point, _):
+        yield point
+
+
+@contextmanager
+def _hold_workpoint_result(store, run: str):
     from msplatform.io.strict_json import load_json_object
 
     root = store.inspect_run(run)
@@ -578,12 +612,13 @@ def hold_published_workpoint(store, run: str):
     with ExitStack() as held:
         for asset in manifest["required_assets"]:
             held.enter_context(store.claim(asset))
+        trajectory = None
         if step is Step.FIRST_PRISM:
             reference = load_json_object(root / "first_prism.json")["trajectory"]
-            _, asset = hold_first_prism_trajectory(held, store, reference, drift_run=summary["previous_run"])
+            trajectory, asset = hold_first_prism_trajectory(held, store, reference, drift_run=summary["previous_run"])
             if asset not in manifest["required_assets"]:
                 raise ValueError("first prism workpoint does not retain its native trajectory")
-        yield Workpoint(run, design, step, summary["previous_run"])
+        yield Workpoint(run, design, step, summary["previous_run"]), trajectory
 
 
 def plan_refined_mirror_field(
