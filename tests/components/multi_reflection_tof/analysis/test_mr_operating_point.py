@@ -979,7 +979,7 @@ class OperatingPointTests(unittest.TestCase):
         with TemporaryDirectory() as folder:
             store = ArtifactStore(Path(folder) / "store")
             asset_ids = []
-            for kind in ("geometry", "conditions", "evidence"):
+            for kind in ("geometry", "conditions", "evidence", "off_field", "on_field"):
                 work = store.new_work()
                 (work / "fixture.json").write_text("{}", encoding="utf-8")
                 asset_ids.append(store.put_asset(kind, kind, work))
@@ -995,7 +995,8 @@ class OperatingPointTests(unittest.TestCase):
             context = mr._StripeInputs(parent=p2, trajectory=object(), particle_data={}, particle_id=91,
                 origin_target=0., prism_fit={}, drift_run_id="drift", model=model, seed=(-200., 250.), numerics=limits)
             reference = dict(product_id="trajectory", manifest={"path": "held native manifest"})
-            measured = dict(trajectory=reference, trajectory_asset_id=asset_ids[2], stripe_biases_v=[-200., 250.],
+            measured = dict(trajectory=reference, trajectory_asset_id=asset_ids[2], field_assets=asset_ids[3:],
+                stripe_biases_v=[-200., 250.],
                 observation=dict(Stripe_slow_turn_y_minus_L_mm=.05, Stripe_target_phase_y_minus_origin_mm=-.05,
                     first_slow_turn_signature=dict(status="observed", phase_key={"direction_z": -1})))
             read = mr._check_stripe_trial
@@ -1014,6 +1015,8 @@ class OperatingPointTests(unittest.TestCase):
                     self.assertEqual(point, Workpoint(run, design, Step.STRIPE_FOCUS, p2.run_id))
                 folder = reopened.inspect_run(run)
                 self.assertFalse((folder / "particle_data").exists())
+                self.assertTrue(set(asset_ids[2:]) <= set(json.loads(
+                    (folder / "run_manifest.json").read_text(encoding="utf-8"))["required_assets"]))
                 self.assertEqual(verify.call_count, 3)
                 self.assertEqual(load_inputs.call_count, 2)  # Once on produce, once on cold open.
                 measured["observation"]["Stripe_slow_turn_y_minus_L_mm"] = .2

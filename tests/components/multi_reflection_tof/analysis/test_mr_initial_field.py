@@ -219,7 +219,8 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
             calls.append("field_proof")
             return field_pair
         def open_store(*args, **kwargs):
-            self.assertEqual(calls, ["solve_missing", "field_proof"])
+            self.assertEqual(calls, ["field_proof"] if detector_checkpoint is not None and te1_expected is None
+                             else ["solve_missing", "field_proof"])
             calls.append("store")
             return nullcontext(parent)
         def owner(ctx, **spec):
@@ -239,7 +240,8 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
                     expected.update(te1_coordinate=.5, mirror_voltages_v=te1_expected)
                     self.assertNotEqual(spec["payload"]["physical_sha256"], receipt["physical_source_sha256"])
             elif stripe_pair is not None:
-                expected.update(stripe_biases_v=list(stripe_pair), source_second_prism=p2_checkpoint.run_id)
+                expected.update(stripe_biases_v=list(stripe_pair), source_second_prism=p2_checkpoint.run_id,
+                                transport_field_manifests={"off": str(off), "on": str(on)})
             self.assertEqual(product["metadata"], expected)
             if detector_checkpoint is not None:
                 product["metadata"]["physical_source_sha256"] = spec["payload"]["physical_sha256"]
@@ -375,6 +377,7 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
             selection = dict(options, source_record=file_record(source), field_request=detector_request,
                              detector_workpoint=detector_checkpoint, detector_particle_ids=triplet)
             receipt = dict(stripe_biases_v=list(stripe_pair),
+                           transport_field_manifests={"off": str(off), "on": str(on)},
                            physical_source_sha256=canonical_json_sha256(dict(field_request=applied_field, drive={})))
             reopened.side_effect = lambda _, run: nullcontext(
                 {drift.run_id: drift, p1_checkpoint.run_id: p1_checkpoint, p2_checkpoint.run_id: p2_checkpoint}[run])
@@ -394,6 +397,9 @@ class PairedMirrorResponseFieldTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "exact sealed Stripe field and drive"):
                     fields.trace_prism_transport(context, approved_native=True,
                         **dict(selection, field_request=dict(detector_request, detector_voltage_v=-301.)))
+                with self.assertRaisesRegex(ValueError, "exact stopped Stripe OFF/ON fields"):
+                    fields.trace_prism_transport(context, approved_native=True,
+                        **dict(selection, field_manifests={"off": on}))
                 self.assertEqual(calls, [])
                 result = fields.trace_prism_transport(context, approved_native=True, **selection)
             self.assertEqual(result["detector_particle_ids"], triplet)

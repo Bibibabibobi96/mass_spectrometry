@@ -968,6 +968,9 @@ def _hold_stripe_inputs(held, store, p2_run_id):
 
 
 def _check_stripe_trial(held, store, inputs: _StripeInputs, reference, biases):
+    from pathlib import Path
+    from msplatform.applications.mr_condition_sources import registered_native_manifest_record
+
     limits = inputs.numerics
     if (len(biases) != 2 or any(type(v) not in (int, float) or not lo <= v <= hi
             for v, lo, hi in zip(biases, limits["lower_bounds_v"][:2], limits["upper_bounds_v"][:2], strict=True))):
@@ -984,8 +987,17 @@ def _check_stripe_trial(held, store, inputs: _StripeInputs, reference, biases):
     _check_fitted_transport(trajectory, inputs.trajectory,
                             inputs.prism_fit["targets"], inputs.prism_fit["tolerances"], data=data)
     observation = _measure_stripe_trial(trajectory, inputs.model, inputs.particle_id, inputs.origin_target, data=data)
+    phases = trajectory.metadata.get("transport_field_manifests", {})
+    if set(phases) != {"off", "on"}:
+        raise ValueError("Stripe trial lacks its stopped OFF/ON fields")
+    field_assets = []
+    for phase in ("off", "on"):
+        record = registered_native_manifest_record(store, phases[phase])
+        status = store.native_run_status(Path(record["path"]).parent.name)
+        field_assets.append(status["asset_id"])
+        held.enter_context(store.claim(status["asset_id"]))
     return dict(trajectory=reference, trajectory_asset_id=asset, stripe_biases_v=list(biases),
-                observation=observation), trajectory
+                observation=observation, field_assets=field_assets), trajectory
 
 
 def _require_stripe_closure(model, trial):
@@ -1029,7 +1041,7 @@ def fit_stripe_workpoint(store, second_prism: Workpoint, run_trial, *, maximum_t
                 key: selected[key] for key in ("trajectory", "stripe_biases_v", "observation")
             })
             return publish_workpoint(store, work, second_prism.design, Step.STRIPE_FOCUS, second_prism,
-                                     run_id=run, required_assets=(selected["trajectory_asset_id"],))
+                                     run_id=run, required_assets=(selected["trajectory_asset_id"], *selected["field_assets"]))
 
 
 def measure_detector_focus(store, stripe: Workpoint, run_trial, *,
@@ -1256,7 +1268,8 @@ def _hold_workpoint_result(store, run: str, *, expected_step: Step | None = None
                 raise ValueError("Stripe workpoint lacks its exact measured trial")
             trial, trajectory = _check_stripe_trial(held, store, inputs,
                                                     frozen["trajectory"], frozen["stripe_biases_v"])
-            if trial["trajectory_asset_id"] not in manifest["required_assets"] or trial["observation"] != frozen["observation"]:
+            if (not {trial["trajectory_asset_id"], *trial["field_assets"]} <= set(manifest["required_assets"])
+                    or trial["observation"] != frozen["observation"]):
                 raise ValueError("Stripe workpoint differs from its native selected trial")
             _require_stripe_closure(inputs.model, trial)
         elif step is Step.DETECTOR_FOCUS:

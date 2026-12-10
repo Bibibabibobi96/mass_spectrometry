@@ -1018,6 +1018,13 @@ def trace_prism_transport(context, *, artifact_store, drift, field_manifests, fi
                 raise ValueError('MR detector trial requires exactly the admitted z triplet centred on the original reference')
             if stripe_trace.metadata.get('physical_source_sha256') != physical_sha:
                 raise ValueError('MR detector base trial requires the exact sealed Stripe field and drive')
+            if not detector_te1:
+                stripe_fields = stripe_trace.metadata.get('transport_field_manifests', {})
+                if set(stripe_fields) != {'off', 'on'} or any(
+                        phase not in stripe_fields or Path(path) != Path(stripe_fields[phase])
+                        for phase, path in field_manifests.items()):
+                    raise ValueError('MR detector baseline requires the exact stopped Stripe OFF/ON fields')
+                field_manifests = {phase: Path(path) for phase, path in stripe_fields.items()}
         detector_voltage_evidence = (dict(te1_coordinate=detector_te1,
                                           stripe_physical_sha256=physical_sha,
                                           mirror_voltages_v=[0., *drift_result['voltages_v']])
@@ -1115,7 +1122,9 @@ def trace_prism_transport(context, *, artifact_store, drift, field_manifests, fi
                     detector_particle_ids=list(detector_particle_ids), **detector_voltage_evidence)
             if stripe_trial:
                 trajectory['metadata'].update(stripe_biases_v=[s1, s2],
-                    source_second_prism=p2_saved.run_id)
+                    source_second_prism=p2_saved.run_id,
+                    transport_field_manifests={key: record['path'] for key, record in
+                                               zip(('off', 'on'), field_parents, strict=True)})
             return traced
 
         with standalone_native_store(artifact_store, task_key='mr-prism-transport', budget=budget) as owned:
