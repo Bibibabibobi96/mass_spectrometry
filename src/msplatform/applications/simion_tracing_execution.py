@@ -869,8 +869,10 @@ def execute_assembly_pulse(session, *, plan, compiled, geometry, workpoints, dri
             iob_record = file_record(session.canonical_path(iob), 'solver_native_binary')
             verify_record('saved Assembly tracing IOB', iob_record)
             borrowed.append(iob_record)
+    # SIMION Fly does not use the Refine-only fractional surface offsets:
+    # https://simion.com/info/surface_enhancement.html#status
     contacts = {slot: (row, workpoints[row['role']]['raw_definition'], compiled[row['role']]['rendered'])
-                for slot, row in enumerate(instances, 1) if 'surface_record' not in row}
+                for slot, row in enumerate(instances, 1)}
     for slot, (instance, definition, _) in contacts.items():
         session.add_input(f'collision_definition_{slot}', definition)
         borrowed.append(definition)

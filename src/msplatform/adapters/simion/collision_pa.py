@@ -45,8 +45,9 @@ def contact_electrode_number(carrier: Path, definition: Path, grid_point: tuple[
     """Read the uniquely labeled metal in a witnessed contact's native voxel.
 
     The caller must bind both files to the actual PA slot and establish native
-    contact first. This reader only handles plain unmirrored 3D occupancy, not
-    fractional surfaces or arbitrary geometry proximity.
+    contact first. Fly uses the unmirrored 3D PA's discrete occupancy even when
+    Refine uses a fractional-surface companion. This identifies the electrode
+    actually hit by Fly, not a sub-grid CAD face.
     """
     occupancy = collision_pa_header(carrier)
     labels = collision_pa_header(definition, definition=True)
