@@ -768,6 +768,30 @@ class ArtifactStoreTests(unittest.TestCase):
         self.assertRegex(relative.as_posix(), r"^assets/field/shared/asset-[0-9]+$")
         self.assertEqual(self.store.asset_id_at_path(relative), identity)
 
+    def test_directory_numbers_survive_failed_run_and_collection_across_reopen(self) -> None:
+        failed, scratch = self.store.begin_run()
+        failed_path = self.store.run_status(failed)["run_path"]
+        with self.store.run_writer(failed):
+            self.store.mark_running(failed)
+            self.store.finish_run(failed, "failed", reason="test failure")
+        self.store.discard_work(scratch)
+        self.asset("before-reopen")
+        _, asset_path = self.store.find_asset("before-reopen")
+        self.assertEqual(self.store.collect(100)["released_bytes"], 3)
+        self.assertFalse(asset_path.exists())
+
+        reopened = ArtifactStore(self.store.root)
+        self.assertEqual(reopened.run_status(failed)["run_path"], failed_path)
+        next_run, next_work = reopened.begin_run()
+        try:
+            next_path = reopened.run_status(next_run)["run_path"]
+            numbers = [int(Path(path).name.rsplit("-", 1)[1])
+                       for path in (failed_path, scratch, asset_path, next_path, next_work)]
+            self.assertEqual(numbers, sorted(set(numbers)))
+            self.assertIsNone(reopened.find_asset("before-reopen"))
+        finally:
+            reopened.discard_work(next_work)
+
     def test_manifest_and_private_work_disposal(self) -> None:
         import json
         work = self.store.new_work()
