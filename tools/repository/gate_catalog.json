@@ -5388,7 +5388,7 @@
       "repository_gate_group": "regression",
       "owner_kind": "component",
       "matches": [
-        {"regex": "^src/msplatform/(?:applications/mr_(?:operating_point|field_execution|initial_field)|inputs/mr_operations)\\.py$", "reason": "mr_continuous_operating_point_changed"},
+        {"regex": "^src/msplatform/(?:applications/(?:mr_(?:operating_point|field_execution|initial_field)|oa_mr_timing)|inputs/mr_operations)\\.py$", "reason": "mr_continuous_operating_point_changed"},
         {"exact": "src/msplatform/applications/mr_analysis.py", "reason": "mr_managed_field_execution_changed"},
         {"regex": "^src/msplatform/(?:applications/oa_mr_geometry|assembly/models/oa_mr)\\.py$", "reason": "mr_oa_geometry_projection_changed"},
         {"exact": "src/msplatform/applications/resources/run_native_static_field_provider.ps1", "reason": "native_scalar_provider_freezer_changed"},
@@ -5796,7 +5796,7 @@
         "dependencies": [
           {
             "matches": [
-              {"regex": "^src/msplatform/(?:applications/mr_(?:operating_point|field_execution|initial_field)|inputs/mr_operations)\\.py$", "reason": "mr_continuous_operating_point_changed"}
+              {"regex": "^src/msplatform/(?:applications/(?:mr_(?:operating_point|field_execution|initial_field)|oa_mr_timing)|inputs/mr_operations)\\.py$", "reason": "mr_continuous_operating_point_changed"}
             ],
             "modules": ["tests/components/multi_reflection_tof/analysis/test_mr_operating_point.py", "tests/components/multi_reflection_tof/analysis/test_mr_initial_field.py"],
             "dependency_profile": "locked"
