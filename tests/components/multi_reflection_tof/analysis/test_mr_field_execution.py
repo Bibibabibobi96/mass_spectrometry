@@ -629,14 +629,14 @@ print('MIRROR_RESPONSE_SAMPLE=PASS')
         caps=dict(wall_clock_seconds_by_solver={'simion':45},transient_run_directory_bytes=4,
             process_tree_working_set_bytes=3,minimum_system_available_memory_bytes=2,
             compact_final_retained_bytes=1,automatic_retry_count=0)
-        plain=owner._mirror_provider_process_limits(caps)
+        plain=owner._simion_field_process_limits(caps)
         self.assertEqual(plain['wall_clock_seconds'],45)
         self.assertNotIn('wall_clock_seconds_by_solver',plain)
         self.assertEqual(caps['wall_clock_seconds_by_solver'],{'simion':45})
         for bad in (plain,dict(caps,wall_clock_seconds_by_solver={'comsol':45}),
                     dict(caps,wall_clock_seconds_by_solver={'simion':0})):
             with self.assertRaisesRegex(ValueError,'bounded'):
-                owner._mirror_provider_process_limits(bad)
+                owner._simion_field_process_limits(bad)
 
     def test_explicit_member_reuse_runs_only_missing_groups_and_keeps_source_assets(self):
         from msplatform.execution.native_artifact_controls import (
